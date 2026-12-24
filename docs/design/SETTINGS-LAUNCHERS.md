@@ -296,10 +296,10 @@ the card is on and IPv4 is Automatic. net_server restarts only the family a
 request names (DHCP for IPv4); before, a request for IPv4 also started SLAAC
 and DHCPv6, even on a card whose IPv6 was manual or Off (#5240). The Wi-Fi view's Advanced… opens the page
 directly; NetworkStatus still launches the program by signature and lands
-on the page. The program still links `NetworkSettingsAddOn`,
-`IPAddressControl`, `InterfaceAddressView`, `ServiceListItem` and
-`ServiceView`, because the network_settings add-ons link against it
-(`<nogrist>Network`). The window (`NetworkWindow.cpp` and the rest) and
+on the page. `NetworkSettingsAddOn`, `IPAddressControl`,
+`InterfaceAddressView`, `ServiceListItem` and `ServiceView`, which the
+network_settings add-ons need, were in the program until 24 Dec 2026 and are
+now in `libr5networksettings.so` (#5911). The window (`NetworkWindow.cpp` and the rest) and
 its lock-bar patch in `apply-users.py` are gone.
 
 ### Users and Accounts → `accounts`

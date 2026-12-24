@@ -26,6 +26,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | An account's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`, and since 10 Dec 2026 every standard folder (`r5_find_user_folder()`, `r5_user_folder_name()`). Since 8 Dec 2026 also the disk checks (`namespace BStorageKit`): `BSystemCheck` (the other operating systems on a disk, and whether R5 can go next to them), `r5_is_windows_volume()` and `r5_get_esp_system_folders()`; since 14 Dec 2026 `r5_is_haiku_loader()`; since 17 Dec 2026 `r5_install_file()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use the folders; the Installer, installer-check, mount_server, DriveSetup and the update service the disk checks; Data translations (Settings page and launcher) `r5_install_file()`. See "Storage calls" and "Disk checks" below |
 | `libr5media.so` | `<R5Media.h>` | `distro/media/lib` | Media calls (added 18 Dec 2026, #5679): the audio devices (`r5_media_get_audio_devices()`, the default one, choosing one), virtual surround (read, write through the lock, the value the running mixer started with) and restarting the media services. R5's own, MIT. Both images. It links `libbe`, `libmedia` and `libr5ui.so`. The Sound page of Settings, the Deskbar speaker (desklink) and Media use it. See "Media calls" below |
 | `libr5update.so` | `<R5Update.h>` | `distro/update/lib` | The client side of the R5 update service (`update_service`, uid 0): check now, the service's state, and Login's "this start reached Sign in". R5's own, MIT. Both images. It links `libr5admin.so`. See "Update service" below |
+| `libr5networksettings.so` | `<NetworkSettingsAddOn.h>` | `distro/network/settings` | The classes and views the network settings add-ons share (added 24 Dec 2026, #5911). Haiku's code, MIT, moved out of the Network program. Both images. See "Network settings add-ons" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
 
@@ -1562,6 +1563,23 @@ Added 13 Dec 2026 (`docs/design/GPU-SENSORS.md`, #4716), in the same library, he
 The C calls take the struct's size (the macros pass `sizeof`), so a struct can grow at the end. The numbers of the kinds, engines and throttle flags are the kernel's (`r5_gpu.h`) and never change. The class has a private data pointer and `_reserved[8]`. Users: ActivityMonitor (one temperature line per sensor and the GPU lines), ProcessController (a GPU bar per team), Settings › Information (the GPU temperature in the graphics line).
 
 The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSORS`, `R5_GPU_GET_ACTIVITY`, `R5_GPU_GET_CLIENTS`, `docs/GPU-ARCHITECTURE.md`), answered by the read-only sensor node `/dev/sensors/gpu/<driver>/<n>`. The processor and ACPI temperatures come from the text Haiku's thermal drivers return on `read()`.
+
+## Network settings add-ons
+
+Added 24 Dec 2026 (#5911). `libr5networksettings.so` holds the classes of Haiku's `<NetworkSettingsAddOn.h>` (`BNetworkSettingsAddOn`, `BNetworkSettingsItem`, `BNetworkInterfaceListItem`, namespace `BNetworkKit`) and the views its add-ons share: `ServiceView`, `ServiceListItem`, `InterfaceAddressView` and `IPAddressControl`. The code is Haiku's (`src/preferences/network`, MIT); R5 adds no call. The Jamfile is in `distro/network/settings`. It links `libbe` and `libbnetapi.so`. Both images.
+
+In Haiku these classes are in the Network program, and an add-on in `add-ons/Network Settings` finds them there, because that program loads it. In R5 the Discovery page of Settings loads it, and that page is an add-on too. The runtime loader does not look in an add-on, or in a library only that add-on brought in, for the symbols of the next add-on. So the add-on links the library itself:
+
+```
+Addon FTPService :
+	FTPServiceAddOn.cpp
+	: be bnetapi shared libr5networksettings.so [ TargetLibstdc++ ] localestub
+	;
+```
+
+An add-on that was built for Haiku expects the classes in the program and does not name the library. The Discovery page opens the library with `RTLD_GLOBAL` before it loads the add-ons, so such an add-on finds them too.
+
+`gNetworkWindow` (Haiku's private `NetworkWindow.h`) is in the library once. The program that shows the add-ons sets it to the view or window that wants to know about a changed item.
 
 ## Online accounts
 
