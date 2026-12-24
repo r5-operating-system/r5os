@@ -117,9 +117,9 @@ struct vnode {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex v_size_lock; /* held by whoever changes the size, from the clusters until the file cache
-		has the new size and, if the file got shorter, the pages it lost are written. Taken
-		before the lock of this vnode; dosfs_io, dosfs_read_pages and dosfs_write_pages do not
-		need it. */
+		has the new size. If the file got shorter, until the pages it lost are written; if it got
+		longer, until the new part has its zeros and, for a write, its data. Taken before the lock
+		of this vnode; dosfs_io, dosfs_read_pages and dosfs_write_pages do not need it. */
 	// SPDX-SnippetEnd
 };
 

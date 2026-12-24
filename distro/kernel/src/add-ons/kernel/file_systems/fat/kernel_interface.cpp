@@ -2201,6 +2201,62 @@ dosfs_rstat(fs_volume* volume, fs_vnode* vnode, struct stat* stat)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the file cache the size that the file has now, after detrunc or deextend, also
+	when that failed: both can return an error with the new size in place.
+	The caller holds v_size_lock, and not the lock of the node: this waits for pages, and
+	dosfs_io needs that lock for them. If the file got shorter, the page writer can still have
+	pages the cache just lost, and call dosfs_io for them later. The file must not grow before
+	that, or they end up on top of new data.
+*/
+static status_t
+update_cache_size(struct vnode* bsdNode, off_t previousSize)
+{
+	const off_t size = reinterpret_cast<denode*>(bsdNode->v_data)->de_FileSize;
+	status_t status = file_cache_set_size(bsdNode->v_cache, size);
+	if (size < previousSize)
+		file_cache_wait_for_removed_pages(bsdNode->v_cache);
+	return status;
+}
+
+
+/*!	Takes back a larger size, because what belongs there could not be written. The new part
+	would show what the disk held before.
+	The caller holds v_size_lock, and not the lock of the node.
+*/
+static void
+undo_growth(struct vnode* bsdNode, off_t previousSize)
+{
+	mount* bsdVolume = bsdNode->v_mount;
+	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
+	denode* fatNode = reinterpret_cast<denode*>(bsdNode->v_data);
+	int truncFlag = (bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0 ? IO_SYNC : 0;
+
+	WriteLocker locker(bsdNode->v_vnlock->haikuRW);
+	const off_t grownSize = fatNode->de_FileSize;
+	if (grownSize <= previousSize)
+		return;
+
+	// v_resizing as in dosfs_wstat: without it, detrunc reads and writes the end of the last
+	// cluster in the file cache. That fails when the cluster is not all in the file, and it
+	// can wait for a page that waits for this node. The end needs no zeros here: whoever makes
+	// the file longer writes them.
+	bsdNode->v_resizing = true;
+	rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
+	status_t status = B_FROM_POSIX_ERROR(detrunc(fatNode, previousSize, truncFlag, NOCRED));
+	rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+	bsdNode->v_resizing = false;
+	if (status != B_OK)
+		REPORT_ERROR(status);
+	locker.Unlock();
+
+	update_cache_size(bsdNode, grownSize);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 statMask)
 {
@@ -2284,29 +2340,38 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 		status = B_FROM_POSIX_ERROR(detrunc(fatNode, stat->st_size, 0, NOCRED));
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
 		bsdNode->v_resizing = false;
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// The size can be the new one all the same.
+			locker.Unlock();
+			undo_growth(bsdNode, previousSize);
+			update_cache_size(bsdNode, previousSize);
 			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 
 		PRINT("dosfs_wstat: inode %" B_PRIu64 ", @ %p size change from %" B_PRIdOFF " to %" B_PRIu64
 			"\n", fatNode->de_inode, bsdNode, previousSize, stat->st_size);
 
 		locker.Unlock();
 			// avoid deadlock with dosfs_io
-		file_cache_set_size(bsdNode->v_cache, fatNode->de_FileSize);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// The page writer can still have pages the cache just lost, and call dosfs_io for them
-		// later. The file must not grow before that, or they end up on top of new data.
-		if (shrinking)
-			file_cache_wait_for_removed_pages(bsdNode->v_cache);
-		sizeLocker.Unlock();
-		// SPDX-SnippetEnd
+		update_cache_size(bsdNode, previousSize);
+		// The lock is held until the zeros are there. Otherwise they could end up on top of
+		// what another program writes to the new part.
 		if (shrinking == false && (statMask & B_STAT_SIZE_INSECURE) == 0) {
 			status = fill_gap_with_zeros(bsdNode, previousSize, fatNode->de_FileSize);
-			if (status != B_OK)
+			if (status != B_OK) {
+				undo_growth(bsdNode, previousSize);
 				RETURN_ERROR(status);
+			}
 		}
+		sizeLocker.Unlock();
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -2471,22 +2536,25 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 			status = _dosfs_access(bsdVolume, existingBsdNode, open_mode_to_access(openMode));
 			if (status != B_OK)
 				RETURN_ERROR(status);
-			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
-			status = B_FROM_POSIX_ERROR(detrunc(existingFatNode, 0, 0, NOCRED));
-			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-			if (status != B_OK)
-				RETURN_ERROR(status);
-
-			existingLocker.Unlock();
-				// avoid deadlock that can happen when reducing cache size
-			file_cache_set_size(existingBsdNode->v_cache, 0);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// as in dosfs_wstat; the lock of the directory is still held, but no page is
-			// written for a directory
-			file_cache_wait_for_removed_pages(existingBsdNode->v_cache);
+			const off_t previousSize = existingFatNode->de_FileSize;
+			// SPDX-SnippetEnd
+			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
+			status = B_FROM_POSIX_ERROR(detrunc(existingFatNode, 0, 0, NOCRED));
+			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+
+			existingLocker.Unlock();
+				// avoid deadlock that can happen when reducing cache size
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The lock of the directory is still held, but no page is written for a directory.
+			update_cache_size(existingBsdNode, previousSize);
 			sizeLocker.Unlock();
+			if (status != B_OK)
+				RETURN_ERROR(status);
 			// SPDX-SnippetEnd
 
 			if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
@@ -2687,16 +2755,14 @@ dosfs_open(fs_volume* volume, fs_vnode* vnode, int openMode, void** _cookie)
 		rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		status = B_FROM_POSIX_ERROR(detrunc(fatNode, 0, 0, NOCRED));
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-		if (status != B_OK)
-			RETURN_ERROR(status);
 
 		writeLocker.Unlock();
-		status = file_cache_set_size(bsdNode->v_cache, 0);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// as in dosfs_wstat
-		file_cache_wait_for_removed_pages(bsdNode->v_cache);
+		status_t cacheStatus = update_cache_size(bsdNode, cookie->fLastSize);
+		if (status == B_OK)
+			status = cacheStatus;
 		sizeLocker.Unlock();
 		// SPDX-SnippetEnd
 		if (status != B_OK)
@@ -2874,8 +2940,16 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
 		bsdNode->v_resizing = false;
 		// if there is not enough free space to extend as requested, we return here
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// deextend can fail with the new size in place
+			locker.Unlock();
+			undo_growth(bsdNode, origSize);
 			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 
 		PRINT("setting file size to %lu (%lu clusters)\n", fatNode->de_FileSize,
 			de_clcount(fatVolume, fatNode->de_FileSize));
@@ -2913,21 +2987,8 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (grown) {
-			// return file to its previous size
-			int truncFlag = ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) ? IO_SYNC : 0;
-			locker.Lock();
-			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
-			status_t undoStatus = B_FROM_POSIX_ERROR(detrunc(fatNode, origSize, truncFlag, NOCRED));
-			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-			if (undoStatus != B_OK)
-				REPORT_ERROR(undoStatus);
-			off_t newSize = fatNode->de_FileSize;
-			locker.Unlock();
-			file_cache_set_size(bsdNode->v_cache, newSize);
-			// as in dosfs_wstat
-			file_cache_wait_for_removed_pages(bsdNode->v_cache);
-		}
+		if (grown)
+			undo_growth(bsdNode, origSize);
 		// SPDX-SnippetEnd
 		RETURN_ERROR(status);
 	}
@@ -2935,8 +2996,16 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	// do the zeroing that is disabled in deextend
 	if (static_cast<u_long>(pos) > origSize) {
 		status = fill_gap_with_zeros(bsdNode, origSize, pos);
-		if (status != B_OK)
-			REPORT_ERROR(status);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// As in BFS: without the zeros, the file would show what the disk held there.
+			undo_growth(bsdNode, origSize);
+			*length = 0;
+			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 	}
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
