@@ -19,6 +19,7 @@
 #include <Entry.h>
 #include <Message.h>
 #include <Path.h>
+#include <String.h>
 
 #include <R5Admin.h>
 #include <R5InstallerDeskbar.h>
@@ -37,6 +38,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
+			int					_OpenVolumeSetting(const char* name,
+									BString& relative, struct stat& st);
 			void				_UseVolumeLanguage();
 
 			MainVolume			fVolume;
@@ -92,6 +95,29 @@ RecoveryApp::MessageReceived(BMessage* message)
 }
 
 
+/*!	Opens root's settings file \a name on the R5 volume, which Sign in uses
+	too: in root's home since the home layout of 9 Dec 2026, in /boot/home
+	on an older R5. \a relative gets its path on the volume.
+*/
+int
+RecoveryApp::_OpenVolumeSetting(const char* name, BString& relative,
+	struct stat& st)
+{
+	static const char* const kFolders[] = {
+		"system/var/root/config/settings",
+		"home/config/settings"
+	};
+	for (size_t i = 0; i < sizeof(kFolders) / sizeof(kFolders[0]); i++) {
+		relative.SetToFormat("%s/%s", kFolders[i], name);
+		int fd = recovery_open(fVolume.Path(), relative.String(), O_RDONLY,
+			&st);
+		if (fd >= 0)
+			return fd;
+	}
+	return -1;
+}
+
+
 /*!	The language and keymap of the R5 on this disk, so recovery speaks the
 	person's language and types as their keyboard does (owner, 8 Dec 2026);
 	the pill changes both afterwards. Before the window is built, so its
@@ -109,13 +135,10 @@ RecoveryApp::_UseVolumeLanguage()
 	// from memory. The volume is mounted read-only, so the file that was
 	// checked is the file that is read.
 	static const off_t kMaxSettingsSize = 64 * 1024;
-	static const char* kSettings = "home/config/settings";
 
-	BString keymapRelative(kSettings);
-	keymapRelative << "/Key_map";
+	BString keymapRelative;
 	struct stat st;
-	int fd = recovery_open(fVolume.Path(), keymapRelative.String(), O_RDONLY,
-		&st);
+	int fd = _OpenVolumeSetting("Key_map", keymapRelative, st);
 	if (fd >= 0) {
 		close(fd);
 		BPath keymapPath(fVolume.Path(), keymapRelative.String());
@@ -128,10 +151,8 @@ RecoveryApp::_UseVolumeLanguage()
 
 	// The language last: its B_LOCALE_CHANGED makes the pill draw its
 	// language and keyboard items again, so both show the disk's.
-	BString localeRelative(kSettings);
-	localeRelative << "/Locale settings";
-	fd = recovery_open(fVolume.Path(), localeRelative.String(), O_RDONLY,
-		&st);
+	BString localeRelative;
+	fd = _OpenVolumeSetting("Locale settings", localeRelative, st);
 	if (fd < 0)
 		return;
 	char* buffer = NULL;

@@ -23,9 +23,7 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceTypes.h>
-#include <DiskDeviceVisitor.h>
 #include <Entry.h>
-#include <List.h>
 #include <fs_volume.h>
 #include <Partition.h>
 #include <Path.h>
@@ -53,55 +51,6 @@
 namespace {
 
 
-// The BFS partitions on the disk recovery started from, in the order of
-// the disk: not the recovery partition, not recovery's own volume. Recovery
-// never looks at another disk (installer and recovery audit A1): Erase
-// formats what it finds here.
-class MainVolumeVisitor : public BDiskDeviceVisitor {
-public:
-	MainVolumeVisitor(partition_id bootDevice, partition_id bootPartition)
-		:
-		fBootDevice(bootDevice),
-		fBootPartition(bootPartition)
-	{
-	}
-
-	virtual bool Visit(BDiskDevice* device)
-	{
-		return Visit(device, 0);
-	}
-
-	virtual bool Visit(BPartition* partition, int32 level)
-	{
-		if (partition->ID() == fBootPartition
-			|| partition->Device() == NULL
-			|| partition->Device()->ID() != fBootDevice
-			|| partition->ContentType() == NULL
-			|| strcmp(partition->ContentType(), kPartitionTypeBFS) != 0
-			|| r5_is_recovery_partition_type(partition->Type())) {
-			return false;
-		}
-		fCandidates.AddItem((void*)(addr_t)partition->ID());
-		return false;
-	}
-
-	int32 CountCandidates() const
-	{
-		return fCandidates.CountItems();
-	}
-
-	partition_id CandidateAt(int32 index) const
-	{
-		return (partition_id)(addr_t)fCandidates.ItemAt(index);
-	}
-
-private:
-	partition_id	fBootDevice;
-	partition_id	fBootPartition;
-	BList			fCandidates;
-};
-
-
 BString
 size_text(off_t bytes)
 {
@@ -119,7 +68,8 @@ MainVolume::MainVolume()
 	fStatus(B_NO_INIT),
 	fPartitionID(-1),
 	fDevice(-1),
-	fEraseTarget(-1)
+	fEraseTarget(-1),
+	fOtherSystems(false)
 {
 }
 
@@ -137,6 +87,7 @@ MainVolume::FindAndMount()
 	fPartitionID = -1;
 	fDevice = -1;
 	fEraseTarget = -1;
+	fOtherSystems = false;
 
 	// Only the disk recovery started from (audit A1). Without knowing it,
 	// no volume is used at all: Erase would not know which disk it is on.
@@ -151,33 +102,31 @@ MainVolume::FindAndMount()
 			"known\n");
 		return fStatus = B_ENTRY_NOT_FOUND;
 	}
-	partition_id bootDeviceID = bootDisk.ID();
-	MainVolumeVisitor visitor(bootDeviceID, bootPartition->ID());
-	bootDisk.VisitEachDescendant(&visitor);
+	fOtherSystems = install_has_other_system(bootDisk);
 
-	// Every BFS partition on that disk, until one holds R5: a data
-	// partition before R5's is unmounted again and the next one is tried
-	// (audit A9).
-	for (int32 i = 0; i < visitor.CountCandidates(); i++) {
-		if (_TryPartition(visitor.CandidateAt(i), bootDeviceID) == B_OK) {
-			syslog(LOG_INFO, "Recovery: R5 volume at %s, read-only\n",
-				fPath.String());
-			fEraseTarget = fPartitionID;
-			return fStatus = B_OK;
-		}
+	// Only the partition of the R5 that this recovery belongs to. Another
+	// BFS volume on this disk, Haiku or a second R5, is another system: its
+	// files are not shown, and Erase never formats it.
+	BPartition* r5 = install_recovery_r5_partition(bootPartition);
+	if (r5 == NULL) {
+		syslog(LOG_WARNING, "Recovery: the partition of its R5 was not "
+			"found\n");
+		return fStatus = B_ENTRY_NOT_FOUND;
 	}
-	// R5 is not readable: Erase can still format R5's own partition, the
-	// one right before the recovery partition (audit A10).
-	if (BPartition* r5 = install_r5_partition_before(bootPartition)) {
-		fEraseTarget = r5->ID();
-		fDiskName.SetToFormat(B_TRANSLATE("Internal disk (%s)"),
-			size_text(bootDisk.Size()).String());
+	fEraseTarget = r5->ID();
+	fDiskName.SetToFormat(B_TRANSLATE("Internal disk (%s)"),
+		size_text(bootDisk.Size()).String());
+	fStatus = _TryPartition(fEraseTarget, bootDisk.ID());
+	if (fStatus == B_OK) {
+		syslog(LOG_INFO, "Recovery: R5 volume at %s, read-only\n",
+			fPath.String());
+	} else {
+		// Erase can still format it (audit A10).
 		syslog(LOG_WARNING, "Recovery: R5's partition %" B_PRId32 " holds no "
 			"readable R5; Erase can format it\n", fEraseTarget);
+		fStatus = B_ENTRY_NOT_FOUND;
 	}
-	syslog(LOG_WARNING, "Recovery: no R5 volume found on the disk recovery "
-		"started from\n");
-	return fStatus = B_ENTRY_NOT_FOUND;
+	return fStatus;
 }
 
 
@@ -210,7 +159,7 @@ MainVolume::_TryPartition(int32 id, int32 bootDeviceID)
 		mountedHere = true;
 		// Mount() updates the device, and its partition objects may be made
 		// again: read the partition again by its ID, and ask the mounted
-		// volume for its root, as WorkerThread::_MountPartition() does.
+		// volume for its root, as r5_mount_partition() does.
 		status = roster.GetPartitionWithID(id, &device, &partition);
 		if (status != B_OK) {
 			syslog(LOG_ERR, "Recovery: partition %" B_PRId32 " gone after "
@@ -249,8 +198,6 @@ MainVolume::_TryPartition(int32 id, int32 bootDeviceID)
 	fPath = mountPoint.Path();
 	fPartitionID = id;
 	fDevice = volume.Device();
-	fDiskName.SetToFormat(B_TRANSLATE("Internal disk (%s)"),
-		size_text(device.Size()).String());
 	return B_OK;
 }
 
@@ -515,57 +462,4 @@ recovery_folder_size(const char* path, bool skipUsers)
 	}
 	closedir(dir);
 	return total;
-}
-
-
-// #pragma mark - copy targets
-
-
-int32
-recovery_copy_targets(CopyTargetList& targets)
-{
-	targets.MakeEmpty();
-	BVolumeRoster roster;
-	BVolume bootVolume;
-	roster.GetBootVolume(&bootVolume);
-
-	BDiskDeviceRoster diskRoster;
-	BVolume volume;
-	while (roster.GetNextVolume(&volume) == B_OK) {
-		if (volume == bootVolume || !volume.IsPersistent()
-			|| volume.IsReadOnly()) {
-			continue;
-		}
-		// A USB stick, a memory card, and also a USB hard disk or SSD that
-		// says its media is fixed (audit A6): the rule of the mount_server
-		// (r5_is_external_disk(), libr5storage). Never an internal disk.
-		BDiskDevice device;
-		BPartition* partition = NULL;
-		if (diskRoster.FindPartitionByVolume(volume, &device, &partition)
-				!= B_OK
-			|| !r5_is_external_disk(&device)) {
-			continue;
-		}
-		BDirectory rootDirectory;
-		BEntry rootEntry;
-		BPath rootPath;
-		if (volume.GetRootDirectory(&rootDirectory) != B_OK
-			|| rootDirectory.GetEntry(&rootEntry) != B_OK
-			|| rootEntry.GetPath(&rootPath) != B_OK) {
-			continue;
-		}
-		char name[B_FILE_NAME_LENGTH];
-		if (volume.GetName(name) != B_OK)
-			strlcpy(name, rootPath.Leaf(), sizeof(name));
-
-		CopyTarget* target = new(std::nothrow) CopyTarget;
-		if (target == NULL)
-			break;
-		target->name = name;
-		target->path = rootPath.Path();
-		target->capacity = volume.Capacity();
-		target->free = volume.FreeBytes();
-		targets.AddItem(target);
-	}
-	return targets.CountItems();
 }

@@ -43,6 +43,16 @@ void __heap_terminate_after(void);
 void __heap_before_fork(void);
 void __heap_after_fork_child(void);
 void __heap_after_fork_parent(void);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void __locale_before_fork(void);
+void __locale_after_fork_child(void);
+void __locale_after_fork_parent(void);
+void __time_zone_before_fork(void);
+void __time_zone_after_fork_child(void);
+void __time_zone_after_fork_parent(void);
+// SPDX-SnippetEnd
 void __heap_thread_init(void);
 void __heap_thread_exit(void);
 

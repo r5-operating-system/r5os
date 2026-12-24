@@ -1,0 +1,127 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef R5_SCALE_HOST_RECT_H
+#define R5_SCALE_HOST_RECT_H
+
+
+// What src/servers/app/R5Scale.h uses of <Rect.h> and <Region.h>, for
+// scripts/test-r5-scale.cpp on the host.
+
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <vector>
+
+
+typedef int32_t int32;
+typedef uint32_t uint32;
+
+
+struct clipping_rect {
+	int32	left;
+	int32	top;
+	int32	right;
+	int32	bottom;
+};
+
+
+class BRect {
+public:
+	BRect(float l, float t, float r, float b)
+		:
+		left(l),
+		top(t),
+		right(r),
+		bottom(b)
+	{
+	}
+
+	bool IsValid() const { return left <= right && top <= bottom; }
+
+	float	left;
+	float	top;
+	float	right;
+	float	bottom;
+};
+
+
+class BRegion {
+public:
+	int32 CountRects() const { return (int32)fRects.size(); }
+	clipping_rect RectAt(int32 index) const { return fRects[index]; }
+	clipping_rect RectAtInt(int32 index) const { return fRects[index]; }
+	void Include(const clipping_rect& rect)
+	{
+		_Exclude(rect);
+		fRects.push_back(rect);
+	}
+
+	void Include(const BRegion* region)
+	{
+		std::vector<clipping_rect> rects(region->fRects);
+		for (const clipping_rect& rect : rects)
+			Include(rect);
+	}
+
+	void Exclude(const BRegion* region)
+	{
+		std::vector<clipping_rect> rects(region->fRects);
+		for (const clipping_rect& rect : rects)
+			_Exclude(rect);
+	}
+
+	void IntersectWith(const BRegion* region)
+	{
+		BRegion outside(*this);
+		outside.Exclude(region);
+		Exclude(&outside);
+	}
+
+	void OffsetBy(int32 x, int32 y)
+	{
+		for (clipping_rect& rect : fRects) {
+			rect.left += x;
+			rect.right += x;
+			rect.top += y;
+			rect.bottom += y;
+		}
+	}
+
+private:
+	void _Exclude(const clipping_rect& cut)
+	{
+		std::vector<clipping_rect> rest;
+		for (clipping_rect rect : fRects) {
+			if (cut.left > rect.right || cut.right < rect.left
+				|| cut.top > rect.bottom || cut.bottom < rect.top) {
+				rest.push_back(rect);
+				continue;
+			}
+			if (rect.top < cut.top) {
+				rest.push_back({ rect.left, rect.top, rect.right,
+					cut.top - 1 });
+				rect.top = cut.top;
+			}
+			if (rect.bottom > cut.bottom) {
+				rest.push_back({ rect.left, cut.bottom + 1, rect.right,
+					rect.bottom });
+				rect.bottom = cut.bottom;
+			}
+			if (rect.left < cut.left)
+				rest.push_back({ rect.left, rect.top, cut.left - 1,
+					rect.bottom });
+			if (rect.right > cut.right)
+				rest.push_back({ cut.right + 1, rect.top, rect.right,
+					rect.bottom });
+		}
+		fRects = rest;
+	}
+
+	std::vector<clipping_rect> fRects;
+};
+
+
+#endif	// R5_SCALE_HOST_RECT_H

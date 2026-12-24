@@ -40,6 +40,8 @@ Application power_daemon :
 	# SPDX-License-Identifier: MIT
 	# the holds (docs/design/KEEP-SCREEN-ON.md)
 	power_holds.cpp
+	# the sleep (docs/POWER.md, section 6)
+	power_sleep.cpp
 	# SPDX-SnippetEnd
 	;
 

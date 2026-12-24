@@ -880,6 +880,12 @@
 #define file_cache_disable				fssh_file_cache_disable
 #define file_cache_set_size				fssh_file_cache_set_size
 #define file_cache_sync					fssh_file_cache_sync
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define file_cache_wait_for_removed_pages	\
+	fssh_file_cache_wait_for_removed_pages
+// SPDX-SnippetEnd
 
 #define file_cache_read					fssh_file_cache_read
 #define file_cache_write				fssh_file_cache_write

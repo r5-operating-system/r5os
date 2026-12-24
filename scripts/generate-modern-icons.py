@@ -14,7 +14,7 @@ fit the other icons: a boot and a treasure map. Chosen by the owner on 22 Dec
 	W1  Network: Haiku's globe with a router
 	D2  RemoteDesktop: one desktop on a screen and on a laptop
 	S1  DriveSetup: Haiku's drive with a pie chart, the parts of the disk
-	H2  Disks: the mount_server's drive with a USB stick
+	H2  Disks: Haiku's drive with an NVMe board and a USB stick
 	T2  NetworkStatus: a network plug with Haiku's status light
 	L2  BootManager: a disk with a power button
 	K2  CharacterMap: four blocks with special characters
@@ -486,7 +486,10 @@ def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str,
 	text = text.replace("resource vector_icon array {", "resource vector_icon {")
 	block = (opening(holders, what, **made) + "resource vector_icon {\n" + floor.quoted(data)
 		+ "\n};\n// SPDX-SnippetEnd\n")
-	text = floor.replace_icon(text, block, path.name)
+	if "resource vector_icon {" in text:
+		text = floor.replace_icon(text, block, path.name)
+	else:		# a program of R5's that had no icon
+		text = text.rstrip("\n") + "\n\n" + block
 	# Haiku's files have spaces at some line ends; git diff --check refuses them
 	return "\n".join(line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
 

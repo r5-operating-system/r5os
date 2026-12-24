@@ -39,6 +39,9 @@ struct InstallPartition {
 				// that cannot be read (encrypted, or not known to R5)
 			bool				tooSmall;
 				// gray only because it is smaller than neededSize
+			bool				earlierR5;
+				// R5 of an earlier or stopped installation
+				// (install_is_earlier_r5()): also usable next to Windows
 			bool				fits;
 				// R5 and its recovery partition fit here, whatever the
 				// disk's other rules say; the window uses it when
@@ -79,8 +82,14 @@ struct InstallDisk {
 				// Windows is the only other system and the disk has an EFI
 				// partition: its free space can take R5, whose loader goes
 				// to EFI/R5 (owner, 14 Dec 2026)
+			bool				windowsAsleep;
+				// SystemCheck found Windows hibernated or in Fast Startup:
+				// nothing next to it can be chosen
 			bool				hasESP;
 				// a GUID partition map with an EFI system partition
+			bool				supported;
+				// R5 can start from it (install_check_sector_size());
+				// false: nothing on it can be chosen
 			bool				selectable;
 				// erasing it fits (install_erased_disk_fits())
 			off_t				neededSize;
@@ -122,6 +131,10 @@ private:
 // The GPT type name of an EFI system partition. Haiku has no public
 // constant for it: kPartitionTypeEFI is the GUID partition map itself.
 extern const char* kInstallEFIType;
+// The EFI partition that erasing a disk makes. FAT32 needs 65525 clusters:
+// with 4096-byte sectors that is 256 MiB and a little, so 300 MiB, as
+// Microsoft advises for such disks.
+static const off_t kInstallEFISize = 300LL * 1024 * 1024;
 
 // The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
 partition_id install_find_esp(BDiskDevice& device);
@@ -153,6 +166,22 @@ bool install_esp_has_non_windows_system(const char* mountPoint);
 // reserved or recovery partition. The window greys the other cards and the
 // worker checks it again before it writes. The size is not checked.
 bool install_partition_usable(BPartition* partition);
+// The disk's partitions as one string: its own size, and the place, size,
+// type and file system of each partition. A mount does not change it. A card
+// swapped in its reader keeps the disk's number, so the erase question, the
+// window and the worker compare this too.
+BString install_disk_layout(BPartition* disk);
+// The size in bytes of the sectors the disk is addressed in, from its
+// geometry. BPartition::BlockSize() of a disk is not that: a file system on
+// the whole disk puts its own block size there. An error when the disk cannot
+// be asked.
+status_t install_sector_size(const BDiskDevice& device, uint32& sectorSize);
+// B_NOT_SUPPORTED when R5 cannot start from the disk: the boot loader knows
+// disks with sectors of 512 bytes, and of 4096 when the computer started through
+// EFI. Another error when the disk cannot be asked. The window greys the disk
+// and the worker refuses it by this, for every way to install, before anything
+// is deleted.
+status_t install_check_sector_size(const BDiskDevice& device);
 // The smallest disk or partition R5 is installed on (4 GB).
 off_t install_minimum_floor();
 // The R5 recovery partition already on the disk (an earlier R5's, of the
@@ -166,14 +195,14 @@ off_t install_align_up(off_t offset);
 off_t install_align_down(off_t offset);
 // The bytes R5's partition gets in the space of "size" bytes at "offset"
 // when a new recovery partition of 6 GB takes the end of it, both on
-// 1 MiB boundaries, exactly as WorkerThread::_CreateR5AndRecovery() places
+// 1 MiB boundaries, exactly as r5_create_r5_and_recovery() places
 // them. 0 or less when they do not fit (installer and recovery audit A2).
 off_t install_room_next_to_recovery(off_t offset, off_t size);
 // True when a disk of "diskSize" bytes, erased, holds R5 of "minimum"
 // bytes (its EFI partition included) next to a new recovery partition:
-// the GUID partition map at both ends, the EFI partition of 256 MiB and
+// the GUID partition map at both ends, the EFI partition of 300 MiB and
 // the 1 MiB boundaries are counted, on the safe side, as
-// WorkerThread::_PrepareWholeDisk() lays the disk out. The window and the
+// r5_prepare_whole_disk() lays the disk out. The window and the
 // worker use the same rule, and the worker checks it before it erases.
 bool install_erased_disk_fits(off_t diskSize, off_t minimum);
 // The smallest disk that install_erased_disk_fits() takes for "minimum":
@@ -189,9 +218,26 @@ off_t install_partition_needed(off_t offset, off_t minimum,
 // R5's partition as the installer lays it out: the partition of R5's
 // partition type right before "recovery", the recovery partition, in the
 // same partition map, with nothing between them. Its file system may be
-// damaged or gone. NULL when there is none. Recovery erases only this one
-// when it cannot find R5 (installer and recovery audit A10).
+// damaged or gone. NULL when there is none.
 BPartition* install_r5_partition_before(BPartition* recovery);
+// True when "partition" is that one, before the disk's own recovery
+// partition: what an earlier or a stopped installation of R5 left. It may be
+// used again next to Windows, where no other partition may. The window and
+// the worker use the same rule.
+bool install_is_earlier_r5(BDiskDevice& device, BPartition* partition);
+
+// The text of the recovery marker (R5_RECOVERY_MARKER): it says which
+// partition holds the R5 that recovery belongs to, by its place and size on
+// the disk. A recovery partition that is used again is not always right
+// after its R5.
+BString install_recovery_marker_text(const BPartition* r5);
+// The partition of the R5 that the running recovery system belongs to, on
+// the disk of "recovery", the partition it started from: the one its marker
+// names, whatever is in it now. A marker from before 23 Dec 2026 names
+// none; then it is install_r5_partition_before(). NULL when there is none:
+// recovery then reads and erases nothing, never another system's partition
+// (installer audit of 23 Dec 2026, finding 1).
+BPartition* install_recovery_r5_partition(BPartition* recovery);
 
 // Haiku's string_for_size(), as DriveSetup and Tracker show a size.
 BString install_size_string(off_t bytes);

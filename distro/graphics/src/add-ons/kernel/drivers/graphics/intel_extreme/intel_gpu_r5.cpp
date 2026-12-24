@@ -372,7 +372,8 @@ static void
 intel_wake()
 {
 	intel_gpu* gpu = sIntelGpu;
-	if (!sPowerOn || sAwake || gpu == NULL)
+	// kernel_on: not after the shutdown hook released forcewake
+	if (!sPowerOn || sAwake || gpu == NULL || !gpu->kernel_on)
 		return;
 	if (intel_gpu_forcewake_wake(*gpu) != B_OK)
 		gpu->diag_fw_timeouts++;
@@ -611,7 +612,9 @@ intel_progress()
 		intel_rest();
 		return;
 	}
-	if (sActive != NULL || sKernelSwitch)
+	// Nothing new for an engine that hung and waits for its reset, or that
+	// was turned off (Linux: nop_submit_request())
+	if (sActive != NULL || sKernelSwitch || sLost)
 		return;
 	// The oldest unfinished request whose context has work the engine has
 	// not been given yet. A context whose last submit is done but whose
@@ -1303,11 +1306,15 @@ intel_stage_u(void* info)
 // #pragma mark - hang test (I4)
 
 
+static void intel_clear_queue(uint64 value);
+
+
 // gpu_hang_test: one batch whose MI_SEMAPHORE_WAIT polls a word that stays
 // 0, the Intel form of AMD's WAIT_REG_MEM job (r5_hang_ib.h). It is a
 // kernel job in the core's job list, so the watchdog sees it, and the hang
-// policy resets the GT as for any hang. Writing 1 to the word lets the
-// engine finish it, which hang_release does when the GPU is turned off.
+// policy resets the GT as for any hang. When the GPU is turned off,
+// hang_release resets the GT; only when that reset fails it writes 1 to the
+// word, which lets the engine finish the job.
 static stage_space sHangSpace = { NULL, -1, NULL, NULL, 0 };
 static uint64 sHangSequence = 0;
 
@@ -1399,9 +1406,35 @@ intel_hang_done()
 }
 
 
+// Linux __intel_gt_set_wedged(): "Even if the GPU reset fails, it should
+// still stop the engines". Before this a second hang went to OFF with the
+// hung batch still running, at full clock, until the restart. True when the
+// GT was reset: no engine runs, the queue is empty and the GT may park.
+static bool
+intel_stop_for_off()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on)
+		return false;
+	intel_wake();
+	status_t status = intel_gpu_reset(*gpu, true);
+	INTEL_KERNEL_LOG("GT reset for gpu off %s\n",
+		status == B_OK ? "ok" : "failed");
+	if (status != B_OK)
+		return false;
+	intel_clear_queue(sSequence);
+	intel_stage_left_close();
+	intel_hang_close();
+	gpu_engine_stopped();
+	return true;
+}
+
+
 static void
 intel_hang_release()
 {
+	if (intel_stop_for_off())
+		return;
 	if (sHangSpace.area < B_OK && sHangSpace.vm == NULL)
 		return;
 	if (intel_hang_done()) {
@@ -1586,6 +1619,8 @@ intel_read_reg(void* /*info*/, uint32_t offset, uint32_t* value)
 {
 	// The render engine's timestamp, low and high (R5_GPU_INTEL_REG_*);
 	// nothing else.
+	if (sIntelGpu != NULL && !sIntelGpu->kernel_on)
+		return B_NO_INIT;
 	if (sIntelGpu == NULL || value == NULL
 		|| (offset != R5_GPU_INTEL_REG_TIMESTAMP
 			&& offset != R5_GPU_INTEL_REG_TIMESTAMP_HI))
@@ -1751,7 +1786,7 @@ static int
 intel_log_state(const char* why, char* line, uint32_t bytes)
 {
 	intel_gpu* gpu = sIntelGpu;
-	if (gpu == NULL || line == NULL || bytes == 0)
+	if (gpu == NULL || !gpu->kernel_on || line == NULL || bytes == 0)
 		return B_ERROR;
 	intel_wake();
 	const uint32 base = INTEL_RENDER_RING_BASE;
@@ -1779,7 +1814,7 @@ intel_dump(const char* why)
 {
 	// The core calls this with NULL from every retire pass; only a reason
 	// is a request to dump.
-	if (why == NULL || sIntelGpu == NULL)
+	if (why == NULL || sIntelGpu == NULL || !sIntelGpu->kernel_on)
 		return B_OK;
 	intel_wake();
 	int result = intel_dump_awake(why);
@@ -1908,13 +1943,39 @@ intel_fault_take(uint32_t* pasid, uint32_t* vmid, uint64_t* addr)
 static int
 intel_fault_status(uint32_t* status)
 {
+	*status = 0;
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on)
+		return B_OK;
 	intel_wake();
-	*status = sIntelGpu != NULL
-		? intel_gpu_read(*sIntelGpu, INTEL_GEN8_RING_FAULT_REG) : 0;
+	*status = intel_gpu_read(*sIntelGpu, INTEL_GEN8_RING_FAULT_REG);
 	// review of boot i7d: the GT parks again when idle (not on a valid
 	// fault, which intel_park() leaves for the retire pass)
 	intel_rest();
 	return B_OK;
+}
+
+
+// gpu_watchdog(): an error the command streamer stopped on, and whose work
+// the engine holds. Contexts finish out of order here, so the oldest job can
+// belong to a file that only waits.
+static uint32_t
+intel_hang_state(uint32_t* pasid)
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on)
+		return 0;
+	uint32_t state = 0;
+	uint32 error = (uint32)atomic_get(&gpu->cs_error);
+	if (error != 0) {
+		INTEL_KERNEL_LOG("command streamer error EIR 0x%04" B_PRIx32 "\n",
+			error);
+		state |= R5_GPU_HANG_FATAL;
+	}
+	if (sActive != NULL || sKernelSwitch) {
+		*pasid = sActive != NULL ? sActive->pasid : 0;
+		state |= R5_GPU_HANG_PASID;
+	}
+	return state;
 }
 
 
@@ -2185,6 +2246,7 @@ r5_gpu_backend_ops gR5GpuOps = {
 	NULL,					// vm_map_batch: flushed per table page
 	intel_batches_coherent,	// batches_coherent (round 1, K11)
 	intel_wait_boost_end,	// wait_boost_end (#5614 review)
+	intel_hang_state,		// hang_state (Intel audit)
 };
 
 

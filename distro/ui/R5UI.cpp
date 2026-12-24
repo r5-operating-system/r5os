@@ -49,8 +49,10 @@
 #include <String.h>
 #include <View.h>
 
+#include <AppServerLink.h>
 #include <BMCPrivate.h>
 #include <MenuPrivate.h>
+#include <R5ServerProtocol.h>
 
 #include <algorithm>
 #include <fcntl.h>
@@ -881,4 +883,29 @@ r5_draw_text_matches(BView* view, const BFont& font, const char* text,
 	}
 	// the text goes over the plates
 	view->SetDrawingMode(B_OP_OVER);
+}
+
+
+// #pragma mark - Work area
+
+
+status_t
+r5_screen_work_area(screen_id id, BRect* _area)
+{
+	if (_area == NULL)
+		return B_BAD_VALUE;
+
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_GET_WORK_AREA);
+	link.Attach<int32>(id.id);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	if (status == B_OK)
+		status = code;
+	BRect area;
+	if (status == B_OK)
+		status = link.Read<BRect>(&area);
+	if (status == B_OK)
+		*_area = area;
+	return status;
 }

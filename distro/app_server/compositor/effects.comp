@@ -49,6 +49,12 @@
 // storage image of binding 4 at targetX, targetY. The levels keep the
 // words' byte order (R8G8B8A8 holds B, G, R, A as they come).
 //
+// Display scaling (R5Scale.h): with 0x80 in the mode, modes 6 and 8 read a
+// shared view that was drawn at its logical size. sourceX, sourceY are then
+// in pixels of the screen and offset is the scale; a whole scale repeats the
+// pixels, another one filters bilinearly (SCALING.md, V7). 0x800 in the
+// amount of mode 8: the pixel replaces what lies below.
+//
 // Compiled by scripts/gen-compositor-shaders.sh.
 
 #version 450
@@ -235,6 +241,17 @@ blurredSpan(float p, float a, float b, float w)
 }
 
 
+// The source buffer's pixel, clamped to its edge.
+vec4
+unpackSource(ivec2 at)
+{
+	ivec2 p = clamp(at, ivec2(0), ivec2(int(effect.sourceWidth) - 1,
+		int(effect.sourceHeight) - 1));
+	return unpack(source.pixels[uint(p.y) * effect.sourceStride
+		+ uint(p.x)]);
+}
+
+
 // Bilinear filtering of the source level at a position in texel-centre
 // coordinates (texel i is at i), clamped to the level's edge.
 vec4
@@ -256,6 +273,29 @@ sampleBilinear(vec2 at)
 	int y = int(base.y);
 	vec4 top = mix(texel(x, y), texel(x + 1, y), f.x);
 	vec4 bottom = mix(texel(x, y + 1), texel(x + 1, y + 1), f.x);
+	return mix(top, bottom, f.y);
+}
+
+
+// Modes 6 and 8: the pixel of the shared view at `at`, in pixels of the
+// screen from its left top corner.
+vec4
+sharePixel(ivec2 at)
+{
+	if ((effect.mode & 0x80u) == 0u)
+		return windowPixel(at);
+	vec2 position = (vec2(at) + 0.5) / effect.offset;
+	if (fract(effect.offset) == 0.0) {
+		ivec2 whole = ivec2(floor(position));
+		return unpackSource(whole);
+	}
+	vec2 centre = position - 0.5;
+	vec2 base = floor(centre);
+	vec2 f = centre - base;
+	ivec2 p = ivec2(base);
+	vec4 top = mix(unpackSource(p), unpackSource(p + ivec2(1, 0)), f.x);
+	vec4 bottom = mix(unpackSource(p + ivec2(0, 1)),
+		unpackSource(p + ivec2(1, 1)), f.x);
 	return mix(top, bottom, f.y);
 }
 
@@ -424,8 +464,12 @@ main()
 
 	if (mode == 8u) {
 		// #5613: a premultiplied pixel of a shared view over what lies below
-		vec4 pixel = unpack(source.pixels[(effect.sourceY + at.y)
-			* effect.sourceStride + effect.sourceX + at.x]);
+		vec4 pixel = sharePixel(ivec2(effect.sourceX + at.x,
+			effect.sourceY + at.y));
+		if ((effect.amount & 0x800u) != 0u) {
+			target.pixels[index] = pack(vec4(pixel.rgb, 1.0));
+			return;
+		}
 		vec4 below = unpack(target.pixels[index]);
 		target.pixels[index] = pack(vec4(pixel.rgb
 			+ below.rgb * (1.0 - pixel.a), 1.0));
@@ -438,7 +482,7 @@ main()
 		// the arc, over what lies below by the pixel's coverage.
 		ivec2 here = ivec2(effect.targetX + at.x, effect.targetY + at.y);
 		float distance = cornerDistance(here);
-		vec4 pixel = windowPixel(ivec2(effect.sourceX + at.x,
+		vec4 pixel = sharePixel(ivec2(effect.sourceX + at.x,
 			effect.sourceY + at.y));
 		vec4 below = unpack(target.pixels[index]);
 		float coverage = clamp(0.5 - distance, 0.0, 1.0);

@@ -4,7 +4,3 @@
 # Known undefined behaviour in old code, read by scripts/quality/host-tests.py.
 # Each line names the issue that tracks the fix. A new report is never added
 # here to make a check pass: fix it.
-
-# BFS B+tree keys are packed on disk; compareKeys() reads an int64 key from a
-# 4-byte aligned address (Haiku code): #5525
-alignment:QueryParserUtils.cpp

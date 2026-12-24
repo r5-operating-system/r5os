@@ -170,7 +170,9 @@ TBarView::TBarView(BRect frame, bool vertical, bool left, bool top,
 	fGrowRunner(NULL),
 	fGrowItem(NULL),
 	fGrowStart(0),
-	fGrowProgress(-1)
+	fGrowProgress(-1),
+	fScreenEdge(0),
+	fScreenEdgeMargin(0.0f)
 // SPDX-SnippetEnd
 {
 	// get window tab height
@@ -825,6 +827,13 @@ TBarView::SizeWindow(BRect screenFrame)
 void
 TBarView::PositionWindow(BRect screenFrame)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// every placement comes through here
+	UpdateScreenEdge();
+// SPDX-SnippetEnd
+
 	float windowWidth;
 	float windowHeight;
 	GetPreferredWindowSize(screenFrame, &windowWidth, &windowHeight);

@@ -7,6 +7,15 @@
 #include "exfat_update.h"
 
 #include <file_systems/fs_ops_support.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <file_cache.h>
+#include <thread.h>
+#include <vm/PageWriteFailures.h>
+#include <vm/vm_page.h>
+#include <vm/VMCache.h>
+// SPDX-SnippetEnd
 
 
 extern fs_vnode_ops gExfatVnodeOps;
@@ -58,15 +67,25 @@ fill_node(Inode* inode, exfat_node* node, exfat_node* up)
 }
 
 
+/*!	Takes over what was written to the disk. Data past the valid length on the
+	disk can still be only in the file cache, or can have been written by the
+	page writer since the last commit: the length in memory stays the larger one,
+	or the next commit would write the old one and lose that data.
+*/
 static void
 adopt(Inode* inode, const exfat_node* node, Inode* holder)
 {
+	uint64 memoryValid = (uint64)inode->ValidSize();
+	if (memoryValid > node->data_length)
+		memoryValid = node->data_length;
 	ino_t parent = holder != NULL ? holder->ID() : inode->Parent();
 	inode->AdoptStream(node->first_cluster, node->data_length,
 		node->valid_length, node->flags, node->attributes,
 		node->secondary_count, node->entry_cluster, node->entry_index,
 		node->name_hash, false, node->primary);
 	inode->SetLastCluster(node->last_cluster, node->last_index);
+	if (memoryValid > node->valid_length)
+		inode->SetValidLength(memoryValid);
 	if (inode->ID() == 1)
 		return;
 	inode->GetVolume()->MoveNode(inode->ID(), node->entry_cluster,
@@ -239,6 +258,11 @@ publish_new(Volume* volume, Inode* directory, const exfat_node* created,
 		cookie->open_mode = openMode & EXFAT_OPEN_MODE_USER_MASK;
 		cookie->last_size = inode->Size();
 		cookie->last_notification = system_time();
+		// exfat_free_cookie() turns the cache on again.
+		if ((openMode & O_NOCACHE) != 0 && (inode->FileCache() == NULL
+				|| file_cache_disable(inode->FileCache()) != B_OK)) {
+			cookie->open_mode &= ~O_NOCACHE;
+		}
 		*_cookie = cookie;
 	}
 	if (_id != NULL)
@@ -701,8 +725,106 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 }
 
 
-status_t
-exfat_set_file_size(Inode* inode, off_t size)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes back the part of the file cache before \a size.
+	The caller must have a reference to the inode.
+*/
+static status_t
+write_back_start(Inode* inode, off_t size)
+{
+	VMCache* cache = file_cache_vm_cache(inode->FileCache());
+	inode->ReadLock();
+	if (size > inode->ValidSize())
+		size = inode->ValidSize();
+	inode->ReadUnlock();
+	if (cache == NULL || size == 0)
+		return B_OK;
+
+	cache->Lock();
+	status_t status = vm_page_write_modified_page_range(cache, 0,
+		(size + B_PAGE_SIZE - 1) / B_PAGE_SIZE);
+	cache->Unlock();
+	return status;
+}
+// SPDX-SnippetEnd
+
+
+static bool
+has_unwritten_pages(Inode* inode, off_t from, off_t to)
+{
+	VMCache* cache = file_cache_vm_cache(inode->FileCache());
+	if (cache == NULL || from >= to)
+		return false;
+	cache->Lock();
+	bool result = vm_page_has_unwritten_pages(cache, from / B_PAGE_SIZE,
+		(to + B_PAGE_SIZE - 1) / B_PAGE_SIZE);
+	cache->Unlock();
+	return result;
+}
+
+
+//!	Whether something goes away when the inode is freed now.
+bool
+exfat_has_unsaved_data(Inode* inode)
+{
+	return inode->IsFile() && !inode->IsDeleted()
+		&& (inode->NeedsCommit()
+			|| has_unwritten_pages(inode, 0, inode->Size()));
+}
+
+
+static bool
+is_interrupted()
+{
+	return thread_is_interrupted(thread_get_current_thread(), B_CAN_INTERRUPT);
+}
+
+
+/*!	Clears the rest of the page \a oldSize ends in, up to \a newSize, in the
+	file cache. A program that mapped the file can have written there, and that
+	must not become part of the file when it grows (POSIX, mmap()).
+
+	The write makes the page a modified one. When it lies behind the valid
+	length, everything before it is filled with zeros for that. So a page there
+	is only cleared when a program changed it; the others hold zeros anyway.
+*/
+static status_t
+clear_page_end(Inode* inode, off_t oldSize, off_t newSize)
+{
+	size_t used = (size_t)(oldSize % B_PAGE_SIZE);
+	if (used == 0 || inode->FileCache() == NULL)
+		return B_OK;
+	inode->ReadLock();
+	const bool pastValid = oldSize > inode->ValidSize();
+	inode->ReadUnlock();
+	if (pastValid && !has_unwritten_pages(inode, oldSize, oldSize + 1))
+		return B_OK;
+	size_t length = B_PAGE_SIZE - used;
+	if ((off_t)length > newSize - oldSize)
+		length = (size_t)(newSize - oldSize);
+	size_t cleared;
+	status_t status;
+	do {
+		// (with O_NOCACHE this goes to write_data() at once)
+		cleared = length;
+		status = file_cache_write(inode->FileCache(), oldSize, NULL, &cleared);
+	} while (status == VM_PAGE_WRITTEN_IN_PART && !is_interrupted());
+	if (status == VM_PAGE_WRITTEN_IN_PART)
+		return B_INTERRUPTED;
+	if (status == B_OK && cleared != length)
+		status = B_IO_ERROR;
+	return status;
+}
+
+
+/*!	\param writeBack Whether what stays of a file that gets shorter is written
+		first. Not when a write that failed takes its new size back: a page
+		that cannot be written must not keep it from doing that.
+*/
+static status_t
+set_file_size(Inode* inode, off_t size, bool writeBack)
 {
 	Volume* volume = inode->GetVolume();
 	if (volume->IsReadOnly())
@@ -725,12 +847,17 @@ exfat_set_file_size(Inode* inode, off_t size)
 		return status;
 	}
 	off_t oldSize = inode->Size();
-	uint64 memoryValid = (uint64)inode->ValidSize();
 	uint64 valid = inode->CommittedValid();
 	if (size < oldSize && (uint64)size < valid)
 		valid = (uint64)size;
-	if (size < oldSize && inode->FileCache() != NULL) {
-		status = file_cache_sync(inode->FileCache());
+	if (writeBack && size < oldSize && inode->FileCache() != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only what stays. The rest goes away with its clusters, and a page of
+		// it that cannot be written must not keep the file from being cut.
+		status = write_back_start(inode, size);
+		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			inode->WriteUnlock();
 			release_parent(volume, &grand);
@@ -760,7 +887,7 @@ exfat_set_file_size(Inode* inode, off_t size)
 	fill_node(inode, &node, parent.held ? &parent.node : NULL);
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)size, valid,
-		&time, true);
+		&time, writeBack);
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
@@ -769,16 +896,28 @@ exfat_set_file_size(Inode* inode, off_t size)
 				: (parent.inode->ID() != 1 ? volume->RootNode() : NULL));
 		if (grand.held)
 			adopt(grand.inode, &grand.node, NULL);
-		uint64 memory = memoryValid;
-		if (size < oldSize && (uint64)size < memory)
-			memory = (uint64)size;
-		if (memory > (uint64)inode->ValidSize())
-			inode->SetValidLength(memory);
 	}
 	allocation.Unlock();
 	inode->MetaUnlock();
-	if (status == B_OK)
+	if (status == B_OK) {
 		inode->ApplyCacheSize(oldSize);
+		inode->SetChanged();
+		if (writeBack)
+			inode->SetTimeKept(false);
+		if (size < oldSize) {
+			// The page writer can still have a page of the part that is gone.
+			// It must be done before the file can grow again, or it writes the
+			// old data over the new. It needs MetaLock() for that at most, so
+			// waiting here with WriteLock() is safe.
+			file_cache_wait_for_removed_pages(inode->FileCache());
+		} else if (size > oldSize) {
+			status = clear_page_end(inode, oldSize, size);
+			if (status != B_OK) {
+				// An ftruncate() that fails leaves the size as it was.
+				set_file_size(inode, oldSize, false);
+			}
+		}
+	}
 	inode->WriteUnlock();
 	release_parent(volume, &grand);
 	release_parent(volume, &parent);
@@ -786,6 +925,30 @@ exfat_set_file_size(Inode* inode, off_t size)
 		notify_stat_changed(volume->ID(), inode->Parent(), inode->ID(),
 			B_STAT_SIZE | B_STAT_MODIFICATION_TIME);
 	return status;
+}
+
+
+status_t
+exfat_set_file_size(Inode* inode, off_t size)
+{
+	return set_file_size(inode, size, true);
+}
+
+
+/*!	exFAT has no owner and no mode for each file, only the read-only attribute
+	of a file. A mode that leaves that as it is changes nothing, and anyone may
+	ask for it: cp -p, tar and Tracker do that for every file, also on a stick
+	that belongs to another person.
+*/
+static uint32
+stat_changes(Inode* inode, const struct stat* stat, uint32 mask)
+{
+	if ((mask & B_STAT_MODE) != 0
+		&& (inode->IsDirectory()
+			|| ((stat->st_mode ^ inode->Mode()) & S_IWUSR) == 0)) {
+		mask &= ~(uint32)B_STAT_MODE;
+	}
+	return mask;
 }
 
 
@@ -809,6 +972,10 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	status_t allowed = check_write_stat_permissions(inode->GroupID(),
+		inode->UserID(), inode->Mode(), stat_changes(inode, stat, mask), stat);
+	if (allowed != B_OK)
+		return allowed;
 	if ((mask & (B_STAT_SIZE | B_STAT_MODE | B_STAT_MODIFICATION_TIME
 			| B_STAT_CREATION_TIME | B_STAT_ACCESS_TIME
 			| B_STAT_CHANGE_TIME)) == 0) {
@@ -848,7 +1015,11 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		if (grand.held)
 			fill_node(grand.inode, &grand.node, NULL);
 		fill_node(inode, &node, parent.held ? &parent.node : NULL);
-		if (status == B_OK && (mask & B_STAT_MODE) != 0) {
+		// The read-only attribute is only the write bits of a file
+		// (Inode::Mode()). On a folder Windows uses it to mean "customised",
+		// so a chmod of a folder leaves it as it is.
+		if (status == B_OK && (mask & B_STAT_MODE) != 0
+			&& !inode->IsDirectory()) {
 			uint16 attributes = node.attributes;
 			if ((stat->st_mode & S_IWUSR) == 0)
 				attributes |= EXFAT_ENTRY_ATTRIB_READ_ONLY;
@@ -880,15 +1051,12 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 				&createTime);
 		note_disk(volume, status);
 		if (status == B_OK) {
-			// fill_node() took the valid length that is on the disk. Data that
-			// is still only in the file cache counts too: without this, the
-			// commit at close writes the old length and the file reads as
-			// zeros after a remount.
-			uint64 memoryValid = (uint64)inode->ValidSize();
+			// A copy sets the time on the open file, after the last write. The
+			// commit at close must not replace it with the current time.
+			if ((mask & B_STAT_MODIFICATION_TIME) != 0)
+				inode->SetTimeKept(true);
 			adopt(inode, &node, parent.held ? parent.inode
 				: volume->RootNode());
-			if (memoryValid > (uint64)inode->ValidSize())
-				inode->SetValidLength(memoryValid);
 			if (parent.held)
 				adopt(parent.inode, &parent.node, grand.held ? grand.inode
 					: (parent.inode->ID() != 1 ? volume->RootNode() : NULL));
@@ -910,6 +1078,145 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 }
 
 
+//!	Makes a file longer for a write(). The caller holds WriteLock().
+static status_t
+grow_file(Inode* inode, off_t oldSize, off_t size)
+{
+	Volume* volume = inode->GetVolume();
+	held_parent parent;
+	held_parent grand;
+	status_t status = hold_parent(volume, inode, &parent, &grand);
+	if (status == B_OK) {
+		inode->MetaLock();
+		MutexLocker allocation(volume->AllocLock());
+		bool locked = true;
+		if (!parents_current(inode, &parent, &grand)) {
+			allocation.Unlock();
+			inode->MetaUnlock();
+			release_parent(volume, &grand);
+			release_parent(volume, &parent);
+			status = rehold_parent(volume, inode, &parent, &grand,
+				allocation);
+			locked = status == B_OK;
+		}
+		if (status == B_OK) {
+			if (parent.held)
+				fill_node(parent.inode, &parent.node, NULL);
+			if (grand.held)
+				fill_node(grand.inode, &grand.node, NULL);
+			exfat_node node;
+			fill_node(inode, &node, parent.held ? &parent.node : NULL);
+			status = exfat_set_size(volume->Store(), volume->Disk(),
+				parent.held ? &parent.node : NULL, &node, (uint64)size,
+				inode->CommittedValid(), NULL, false);
+			note_disk(volume, status);
+			if (status == B_OK) {
+				adopt(inode, &node, parent.held ? parent.inode
+					: volume->RootNode());
+				if (parent.held)
+					adopt(parent.inode, &parent.node,
+						grand.held ? grand.inode
+						: (parent.inode->ID() != 1 ? volume->RootNode()
+							: NULL));
+				if (grand.held)
+					adopt(grand.inode, &grand.node, NULL);
+			}
+		}
+		if (locked) {
+			allocation.Unlock();
+			inode->MetaUnlock();
+		}
+	}
+	if (status == B_OK) {
+		inode->ApplyCacheSize(oldSize);
+		inode->SetChanged();
+	}
+	release_parent(volume, &grand);
+	release_parent(volume, &parent);
+	return status;
+}
+
+
+/*!	Writes zeros to the disk from the valid length up to \a end, a part of it
+	at most, and moves the valid length past them. The caller holds MetaLock().
+
+	This does not go through the file cache: a page there that holds data of the
+	file for this part (a program wrote it through mmap(), or past the valid
+	length) stays modified, and is written over the zeros later.
+*/
+static status_t
+zero_to(Volume* volume, Inode* inode, off_t end)
+{
+	static const uint8 kZeros[B_PAGE_SIZE] = {};
+	const size_t kVecs = 64;
+	iovec vecs[kVecs];
+	off_t valid = inode->ValidSize();
+	off_t left = end - valid;
+	size_t bytes = 0;
+	size_t count = 0;
+	// Only the first vec is short, so that the others are whole sectors of the
+	// disk.
+	size_t piece = B_PAGE_SIZE - (size_t)(valid % B_PAGE_SIZE);
+	while (count < kVecs && left > 0) {
+		if ((off_t)piece > left)
+			piece = (size_t)left;
+		vecs[count].iov_base = (void*)kZeros;
+		vecs[count].iov_len = piece;
+		count++;
+		bytes += piece;
+		left -= (off_t)piece;
+		piece = B_PAGE_SIZE;
+	}
+	size_t done = bytes;
+	status_t status = exfat_device_transfer(volume, inode, valid, vecs, count,
+		&done, true);
+	if (status == B_OK && done == 0)
+		status = B_IO_ERROR;
+	if (status == B_OK)
+		inode->SetValidLength((uint64)(valid + (off_t)done));
+	return status;
+}
+
+
+/*!	Fills the part between the valid length and \a pos with zeros on the disk,
+	before a write() at \a pos. That can take hours for a file of many GB, so
+	the program that asked for it does the work, and a signal ends it.
+	WriteLock() is given back between the parts, so that sync() and others do
+	not wait for the end. The caller has to look afterwards what changed.
+
+	Deleting the file ends it, too. Only when the file was deleted before the
+	write() (\a wasDeleted), as temporary files are, the program still wants
+	it.
+
+	After B_INTERRUPTED the caller takes the new size back. A write() that is
+	restarted after a signal begins again then.
+*/
+static status_t
+fill_gap(Inode* inode, off_t pos, off_t end, bool wasDeleted)
+{
+	Volume* volume = inode->GetVolume();
+	while (true) {
+		inode->MetaLock();
+		const bool done = inode->ValidSize() >= pos || inode->Size() < end;
+		status_t status = B_OK;
+		if (!done) {
+			status = volume->IsReadOnly() ? B_READ_ONLY_DEVICE
+				: zero_to(volume, inode, pos);
+		}
+		inode->MetaUnlock();
+		if (done || status != B_OK)
+			return status;
+		if (is_interrupted())
+			return B_INTERRUPTED;
+
+		inode->WriteUnlock();
+		inode->WriteLock();
+		if (inode->IsDeleted() && !wasDeleted)
+			return B_ENTRY_NOT_FOUND;
+	}
+}
+
+
 status_t
 exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 	const void* buffer, size_t* length)
@@ -923,7 +1230,11 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		return B_IS_A_DIRECTORY;
 	if (inode->FileCache() == NULL)
 		return B_BAD_VALUE;
-	if ((inode->Attributes() & EXFAT_ENTRY_ATTRIB_READ_ONLY) != 0)
+	// The open mode decides, not the read-only attribute: exfat_open()
+	// checked the permissions, and a file created without write permission
+	// (open(O_CREAT | O_WRONLY, 0444), as cp and tar do) is still written
+	// through the descriptor that created it.
+	if ((cookie->open_mode & O_RWMASK) == O_RDONLY)
 		return B_NOT_ALLOWED;
 	if (pos < 0)
 		return B_BAD_VALUE;
@@ -933,100 +1244,68 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 	if (chain != B_OK)
 		return chain;
 	inode->WriteLock();
-	if ((cookie->open_mode & O_APPEND) != 0)
-		pos = inode->Size();
-	if (*length > 0 && pos > OFF_MAX - (off_t)*length) {
-		inode->WriteUnlock();
-		return B_DEVICE_FULL;
-	}
-	off_t end = pos + (off_t)*length;
-	uint64 limit = (uint64)volume->Disk()->cluster_count * volume->ClusterSize();
-	if (end < 0 || (uint64)end > limit) {
-		inode->WriteUnlock();
-		return B_DEVICE_FULL;
-	}
-	off_t oldData = inode->Size();
-	off_t oldValid = inode->ValidSize();
+	const size_t bytes = *length;
+	const bool wasDeleted = inode->IsDeleted();
+	off_t end;
+	off_t oldData;
 	status_t status = B_OK;
-	static const uint8 kZeroPage[4096] = {};
-	if (end > oldData) {
-		held_parent parent;
-		held_parent grand;
-		status = hold_parent(volume, inode, &parent, &grand);
-		if (status == B_OK) {
-			inode->MetaLock();
-			MutexLocker allocation(volume->AllocLock());
-			bool locked = true;
-			if (!parents_current(inode, &parent, &grand)) {
-				allocation.Unlock();
-				inode->MetaUnlock();
-				release_parent(volume, &grand);
-				release_parent(volume, &parent);
-				status = rehold_parent(volume, inode, &parent, &grand,
-					allocation);
-				locked = status == B_OK;
-			}
-			if (status == B_OK) {
-				if (parent.held)
-					fill_node(parent.inode, &parent.node, NULL);
-				if (grand.held)
-					fill_node(grand.inode, &grand.node, NULL);
-				exfat_node node;
-				fill_node(inode, &node, parent.held ? &parent.node : NULL);
-				status = exfat_set_size(volume->Store(), volume->Disk(),
-					parent.held ? &parent.node : NULL, &node, (uint64)end,
-					inode->CommittedValid(), NULL, false);
-				note_disk(volume, status);
-				if (status == B_OK) {
-					adopt(inode, &node, parent.held ? parent.inode
-						: volume->RootNode());
-					if ((uint64)oldValid > (uint64)inode->ValidSize())
-						inode->SetValidLength((uint64)oldValid);
-					if (parent.held)
-						adopt(parent.inode, &parent.node,
-							grand.held ? grand.inode
-							: (parent.inode->ID() != 1 ? volume->RootNode()
-								: NULL));
-					if (grand.held)
-						adopt(grand.inode, &grand.node, NULL);
-				}
-			}
-			if (locked) {
-				allocation.Unlock();
-				inode->MetaUnlock();
-			}
+	bool grown;
+	while (true) {
+		if ((cookie->open_mode & O_APPEND) != 0)
+			pos = inode->Size();
+		uint64 limit = (uint64)volume->Disk()->cluster_count
+			* volume->ClusterSize();
+		if (pos > OFF_MAX - (off_t)bytes || (uint64)pos + bytes > limit) {
+			inode->WriteUnlock();
+			return B_DEVICE_FULL;
 		}
-		if (status == B_OK)
-			inode->ApplyCacheSize(oldData);
-		release_parent(volume, &grand);
-		release_parent(volume, &parent);
-	}
-	if (status == B_OK && pos > inode->ValidSize()) {
-		size_t gap = (size_t)(pos - inode->ValidSize());
-		off_t at = inode->ValidSize();
-		while (gap > 0) {
-			size_t piece = gap > sizeof(kZeroPage) ? sizeof(kZeroPage) : gap;
-			status = file_cache_write(inode->FileCache(), at, kZeroPage, &piece);
-			if (status != B_OK || piece == 0)
-				break;
-			at += (off_t)piece;
-			gap -= piece;
+		end = pos + (off_t)bytes;
+		oldData = inode->Size();
+		grown = false;
+		if (end > oldData) {
+			status = grow_file(inode, oldData, end);
+			grown = status == B_OK;
 		}
+		if (grown && pos > oldData)
+			status = clear_page_end(inode, oldData, pos);
+		if (status != B_OK || bytes == 0)
+			break;
+
+		const uint32 changes = inode->Changes();
+		status = fill_gap(inode, pos, end, wasDeleted);
+		if (inode->Changes() != changes) {
+			// Somebody else has used the file with its new size meanwhile: it
+			// is not ours any more to take back.
+			grown = false;
+		}
+		if (status != B_OK || inode->Size() >= end)
+			break;
+		// somebody made it shorter: once more
 	}
-	size_t written = *length;
+	size_t written = bytes;
 	if (status == B_OK && written > 0)
 		status = file_cache_write(inode->FileCache(), pos, buffer, &written);
-	if (status == B_OK) {
-		off_t newValid = oldValid;
-		if (pos <= oldValid && pos + (off_t)written > oldValid)
-			newValid = pos + (off_t)written;
-		else if (pos > oldValid)
-			newValid = pos + (off_t)written;
+	if (status != B_OK)
+		written = 0;
+	if (written > 0) {
 		inode->MetaLock();
-		inode->SetValidLength((uint64)newValid);
-		if (written > 0)
-			inode->SetDataDirty(true);
+		// (fill_gap() has moved the valid length up to pos)
+		off_t valid = inode->ValidSize();
+		if (pos <= valid && pos + (off_t)written > valid)
+			inode->SetValidLength((uint64)(pos + (off_t)written));
+		inode->SetDataDirty(true);
+		inode->SetTimeKept(false);
 		inode->MetaUnlock();
+		inode->SetChanged();
+	}
+	if (grown && pos + (off_t)written < end) {
+		// The file has its new size already, but not all of the data. What
+		// got none is taken back, or the next append would start behind it.
+		// That fails only when the entry cannot be written; the part then
+		// reads as zeros.
+		off_t keep = written > 0 && pos + (off_t)written > oldData
+			? pos + (off_t)written : oldData;
+		set_file_size(inode, keep, false);
 	}
 	inode->WriteUnlock();
 	if (status != B_OK) {
@@ -1040,140 +1319,93 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 }
 
 
-status_t
-exfat_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
-	off_t pos, const iovec* vecs, size_t count, size_t* _numBytes)
-{
-	Volume* volume = (Volume*)_volume->private_volume;
-	Inode* inode = (Inode*)_node->private_node;
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
-	if (inode->Map() == NULL)
-		return B_BAD_VALUE;
+/*!	Writes data of the file, from kernel memory, to the disk.
 
+	exFAT keeps one valid length for a file, and everything behind it reads as
+	zeros. Data that is written behind it has to move it, and what lies between
+	has to be zeros on the disk by then. A write() does that itself, see
+	fill_gap(). What a program wrote through mmap() is only seen here, so here
+	it is done for that, and not when the file grows: making a file of 8 GB
+	costs nothing until something is written at its end.
+
+	A large gap is not filled in one call: that would hold up the page writer of
+	this disk, and nothing could stop it. After kMaxZeros the caller gets
+	VM_PAGE_WRITTEN_IN_PART and calls again after other pages. It ends when the
+	file is gone (deleted, and not open or mapped any more): then nobody calls.
+
+	A bad sector in the gap keeps the data behind it from being written; there
+	is no way in exFAT to leave out a part. close() and fsync() return that
+	error.
+
+	The new length goes to the disk with the
+	next commit, after the data; a stick that is pulled before that still has
+	the old one.
+*/
+static status_t
+write_data(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes)
+{
+	size_t bytes = *_numBytes;
 	inode->ReadLock();
-	status_t status = exfat_device_transfer(volume, inode, pos, vecs, count,
-		_numBytes, true);
-	inode->ReadUnlock();
-	return status;
-}
-
-
-status_t
-exfat_commit_inode(Inode* inode, bool flushDrive)
-{
-	if (!inode->NeedsCommit())
-		return B_OK;
-	Volume* volume = inode->GetVolume();
-	if (volume->IsReadOnly())
-		return B_OK;
-	inode->WriteLock();
-	if (!inode->NeedsCommit()) {
-		inode->WriteUnlock();
+	off_t end = pos + (off_t)bytes;
+	if (end > inode->Size())
+		end = inode->Size();
+	if (pos >= inode->Size()) {
+		// The file was made shorter while this was on its way: nothing is left
+		// to write.
+		inode->ReadUnlock();
 		return B_OK;
 	}
-	if (inode->FileCache() != NULL) {
-		status_t status = file_cache_sync(inode->FileCache());
-		if (status != B_OK) {
-			inode->WriteUnlock();
-			return status;
-		}
-	}
-	if (flushDrive) {
-		status_t flushed = volume->FlushDrive();
-		if (flushed != B_OK) {
-			inode->WriteUnlock();
-			return flushed;
-		}
-	}
-	held_parent parent;
-	held_parent grand;
-	memset(&parent, 0, sizeof(parent));
-	memset(&grand, 0, sizeof(grand));
-	status_t status = hold_parent(volume, inode, &parent, &grand);
-	if (status != B_OK) {
-		inode->WriteUnlock();
+	if (end <= inode->ValidSize()) {
+		status_t status = exfat_device_transfer(volume, inode, pos, vecs,
+			count, _numBytes, true);
+		if (status == B_OK && pos + (off_t)*_numBytes >= inode->Size())
+			*_numBytes = bytes;
+		inode->ReadUnlock();
 		return status;
 	}
-	inode->MetaLock();
-	MutexLocker allocation(volume->AllocLock());
-	if (!parents_current(inode, &parent, &grand)) {
-		allocation.Unlock();
-		inode->MetaUnlock();
-		release_parent(volume, &grand);
-		release_parent(volume, &parent);
-		status = rehold_parent(volume, inode, &parent, &grand, allocation);
-		if (status != B_OK) {
-			inode->WriteUnlock();
-			return status;
-		}
-	}
-	if (parent.held)
-		fill_node(parent.inode, &parent.node, NULL);
-	if (grand.held)
-		fill_node(grand.inode, &grand.node, NULL);
-	exfat_node node;
-	fill_node(inode, &node, parent.held ? &parent.node : NULL);
-	exfat_time time = current_time();
-	status = exfat_set_size(volume->Store(), volume->Disk(),
-		parent.held ? &parent.node : NULL, &node, (uint64)inode->Size(),
-		(uint64)inode->ValidSize(), &time, true);
-	note_disk(volume, status);
-	if (status == B_OK) {
-		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
-		inode->SetDataDirty(false);
-		if (parent.held)
-			adopt(parent.inode, &parent.node, grand.held ? grand.inode
-				: (parent.inode->ID() != 1 ? volume->RootNode() : NULL));
-	}
-	allocation.Unlock();
-	inode->MetaUnlock();
-	inode->WriteUnlock();
-	release_parent(volume, &grand);
-	release_parent(volume, &parent);
-	return status;
-}
+	inode->ReadUnlock();
 
-
-status_t
-exfat_commit(fs_volume* _volume, fs_vnode* _node)
-{
-	return exfat_commit_inode((Inode*)_node->private_node, false);
-}
-
-
-status_t
-exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
-{
-	Volume* volume = (Volume*)_volume->private_volume;
-	Inode* inode = (Inode*)_node->private_node;
-	inode->WriteLock();
+	// The lock is given back between the parts, so that others can use the
+	// file while a large part is zeroed.
+	const off_t kMaxZeros = 1024 * 1024;
 	status_t status = B_OK;
-	if (inode->FileCache() != NULL)
-		status = file_cache_sync(inode->FileCache());
-	if (status == B_OK)
-		status = volume->FlushDrive();
-	inode->WriteUnlock();
-	if (status == B_OK)
-		status = exfat_commit_inode(inode, true);
-	if (status == B_OK)
-		status = block_cache_sync(volume->BlockCache());
-	if (status == B_OK)
-		status = volume->FlushDrive();
+	off_t zeros = 0;
+	while (true) {
+		inode->MetaLock();
+		const off_t valid = inode->ValidSize();
+		if (valid >= pos || pos >= inode->Size())
+			break;
+		if (volume->IsReadOnly())
+			status = B_READ_ONLY_DEVICE;
+		else if (zeros >= kMaxZeros)
+			status = VM_PAGE_WRITTEN_IN_PART;
+		else
+			status = zero_to(volume, inode, pos);
+		if (status != B_OK)
+			break;
+		zeros += inode->ValidSize() - valid;
+		inode->MetaUnlock();
+	}
+	if (status == B_OK && pos < inode->Size()) {
+		status = exfat_device_transfer(volume, inode, pos, vecs, count,
+			_numBytes, true);
+		end = pos + (off_t)*_numBytes;
+		if (end > inode->Size())
+			end = inode->Size();
+		if (status == B_OK && end > inode->ValidSize())
+			inode->SetValidLength((uint64)end);
+		if (status == B_OK && end >= inode->Size())
+			*_numBytes = bytes;
+	} else if (status != B_OK)
+		*_numBytes = 0;
+	inode->MetaUnlock();
 	return status;
 }
 
 
-status_t
-exfat_sync_volume(fs_volume* _volume)
-{
-	Volume* volume = (Volume*)_volume->private_volume;
-	return volume->SyncDisk();
-}
-
-
-void
-exfat_zero_past_valid(Inode* inode, off_t pos, const iovec* vecs, size_t count,
+static void
+zero_past_valid(Inode* inode, off_t pos, const iovec* vecs, size_t count,
 	size_t bytes)
 {
 	off_t valid = inode->ValidSize();
@@ -1205,4 +1437,334 @@ exfat_zero_past_valid(Inode* inode, off_t pos, const iovec* vecs, size_t count,
 		offset = 0;
 		index++;
 	}
+}
+
+
+static status_t
+read_data(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes)
+{
+	inode->ReadLock();
+	status_t status = exfat_device_transfer(volume, inode, pos, vecs, count,
+		_numBytes, false);
+	if (status == B_OK)
+		zero_past_valid(inode, pos, vecs, count, *_numBytes);
+	inode->ReadUnlock();
+	return status;
+}
+
+
+static bool
+has_user_memory(const iovec* vecs, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		if (IS_USER_ADDRESS(vecs[i].iov_base))
+			return true;
+	}
+	return false;
+}
+
+
+/*!	The memory of a program gets here when the file cache is passed by: with
+	O_NOCACHE, and for 64 KiB or more when memory is low. The kernel may only
+	touch it with user_memcpy(), so the data goes through a buffer. It is
+	copied while the inode is not locked for the transfer: that can read a page
+	of this same file, when the program mapped it.
+*/
+static status_t
+transfer_user(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes, bool write)
+{
+	size_t todo = *_numBytes;
+	*_numBytes = 0;
+	size_t bufferSize = 64 * 1024;
+	if (bufferSize > todo)
+		bufferSize = todo;
+	if (bufferSize == 0)
+		return B_OK;
+	uint8* buffer = (uint8*)malloc(bufferSize);
+	if (buffer == NULL && bufferSize > B_PAGE_SIZE) {
+		bufferSize = B_PAGE_SIZE;
+		buffer = (uint8*)malloc(bufferSize);
+	}
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+
+	status_t status = B_OK;
+	size_t index = 0;
+	size_t offset = 0;
+	size_t total = 0;
+	while (total < todo && index < count) {
+		if (offset >= vecs[index].iov_len) {
+			index++;
+			offset = 0;
+			continue;
+		}
+		size_t length = vecs[index].iov_len - offset;
+		if (length > todo - total)
+			length = todo - total;
+		if (length > bufferSize)
+			length = bufferSize;
+		uint8* memory = (uint8*)vecs[index].iov_base + offset;
+		bool user = IS_USER_ADDRESS(memory);
+		if (write) {
+			if (!user)
+				memcpy(buffer, memory, length);
+			else if (user_memcpy(buffer, memory, length) != B_OK)
+				status = B_BAD_ADDRESS;
+			if (status != B_OK)
+				break;
+		}
+		iovec vec;
+		vec.iov_base = buffer;
+		vec.iov_len = length;
+		size_t done = length;
+		status = write
+			? write_data(volume, inode, pos + (off_t)total, &vec, 1, &done)
+			: read_data(volume, inode, pos + (off_t)total, &vec, 1, &done);
+		if (status != B_OK)
+			break;
+		if (!write) {
+			if (!user)
+				memcpy(memory, buffer, done);
+			else if (user_memcpy(memory, buffer, done) != B_OK)
+				status = B_BAD_ADDRESS;
+			if (status != B_OK)
+				break;
+		}
+		total += done;
+		offset += done;
+		if (done < length)
+			break;
+	}
+	free(buffer);
+	*_numBytes = total;
+	return status;
+}
+
+
+status_t
+exfat_read_file(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes)
+{
+	if (has_user_memory(vecs, count)) {
+		return transfer_user(volume, inode, pos, vecs, count, _numBytes,
+			false);
+	}
+	return read_data(volume, inode, pos, vecs, count, _numBytes);
+}
+
+
+status_t
+exfat_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
+	off_t pos, const iovec* vecs, size_t count, size_t* _numBytes)
+{
+	Volume* volume = (Volume*)_volume->private_volume;
+	Inode* inode = (Inode*)_node->private_node;
+	if (volume->IsReadOnly())
+		return B_READ_ONLY_DEVICE;
+	if (inode->Map() == NULL)
+		return B_BAD_VALUE;
+
+	if (has_user_memory(vecs, count)) {
+		return transfer_user(volume, inode, pos, vecs, count, _numBytes,
+			true);
+	}
+	return write_data(volume, inode, pos, vecs, count, _numBytes);
+}
+
+
+/*!	Writes the data of a file to the disk, also what the page writer has in
+	hand at this time. The caller holds WriteLock() and nothing else: writing a
+	page needs MetaLock().
+
+	What write() left is below the valid length. That comes second, and what
+	was written through mmap() behind it first, because that moves the valid
+	length, and may have to stop (a large gap, a bad sector in it). The rest of
+	the file is committed all the same.
+
+	\param behind When to give up on the part behind the valid length.
+	\param failures When to give up on the other part.
+	\param _valid Up to there the data is on the disk, when this returns B_OK.
+	\param _behindStatus Whether the part behind the valid length is, too.
+*/
+static status_t
+write_file_data(Inode* inode, PageWriteFailures* behind,
+	PageWriteFailures* failures, uint64* _valid, status_t* _behindStatus)
+{
+	*_behindStatus = B_OK;
+	inode->ReadLock();
+	off_t valid = inode->ValidSize();
+	const off_t size = inode->Size();
+	inode->ReadUnlock();
+
+	VMCache* cache = file_cache_vm_cache(inode->FileCache());
+	if (cache == NULL) {
+		*_valid = (uint64)valid;
+		return B_OK;
+	}
+
+	const uint32 endPage = (size + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
+	cache->Lock();
+	if (valid < size) {
+		*_behindStatus = vm_page_write_back_range(cache, valid / B_PAGE_SIZE,
+			endPage, behind);
+		cache->Unlock();
+		inode->ReadLock();
+		valid = inode->ValidSize();
+		inode->ReadUnlock();
+		cache->Lock();
+	}
+	const uint32 validPage = (valid + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
+	status_t status = vm_page_write_back_range(cache, 0, validPage, failures);
+	cache->Unlock();
+
+	// The page writer can move the valid length at any time, after it wrote a
+	// page. Only what is certainly on the disk counts: not a page that was
+	// written after the drive's cache is flushed.
+	inode->ReadLock();
+	valid = inode->ValidSize();
+	inode->ReadUnlock();
+	if (valid > (off_t)validPage * B_PAGE_SIZE)
+		valid = (off_t)validPage * B_PAGE_SIZE;
+	*_valid = (uint64)valid;
+	return status;
+}
+
+
+/*!	Writes the entry of a file whose data is on the disk up to \a valid. The
+	caller holds WriteLock().
+*/
+static status_t
+commit_entry(Inode* inode, uint64 valid)
+{
+	Volume* volume = inode->GetVolume();
+	held_parent parent;
+	held_parent grand;
+	memset(&parent, 0, sizeof(parent));
+	memset(&grand, 0, sizeof(grand));
+	status_t status = hold_parent(volume, inode, &parent, &grand);
+	if (status != B_OK)
+		return status;
+	inode->MetaLock();
+	MutexLocker allocation(volume->AllocLock());
+	if (!parents_current(inode, &parent, &grand)) {
+		allocation.Unlock();
+		inode->MetaUnlock();
+		release_parent(volume, &grand);
+		release_parent(volume, &parent);
+		status = rehold_parent(volume, inode, &parent, &grand, allocation);
+		if (status != B_OK)
+			return status;
+	}
+	if (parent.held)
+		fill_node(parent.inode, &parent.node, NULL);
+	if (grand.held)
+		fill_node(grand.inode, &grand.node, NULL);
+	exfat_node node;
+	fill_node(inode, &node, parent.held ? &parent.node : NULL);
+	exfat_time time = current_time();
+	status = exfat_set_size(volume->Store(), volume->Disk(),
+		parent.held ? &parent.node : NULL, &node, (uint64)inode->Size(),
+		valid, &time, !inode->IsTimeKept());
+	note_disk(volume, status);
+	if (status == B_OK) {
+		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
+		inode->SetDataDirty(false);
+		if (parent.held)
+			adopt(parent.inode, &parent.node, grand.held ? grand.inode
+				: (parent.inode->ID() != 1 ? volume->RootNode() : NULL));
+	}
+	allocation.Unlock();
+	inode->MetaUnlock();
+	release_parent(volume, &grand);
+	release_parent(volume, &parent);
+	return status;
+}
+
+
+/*!	For close() and sync().
+	\param failures NULL: close(). It does not wait for a large gap behind the
+		valid length to be filled. Only mmap() leaves one, and close() is not
+		msync(): the page writer goes on with it, and the next sync() or the
+		last close commits it.
+*/
+status_t
+exfat_commit_inode(Inode* inode, PageWriteFailures* failures)
+{
+	// A file system does not see a write through mmap(). Behind the valid
+	// length it has to: the data is not part of the file on the disk until the
+	// entry says so.
+	if (!inode->NeedsCommit()
+		&& (!inode->IsFile() || inode->IsDeleted()
+			|| !has_unwritten_pages(inode, inode->ValidSize(),
+				inode->Size()))) {
+		return B_OK;
+	}
+	if (inode->GetVolume()->IsReadOnly()) {
+		// It became that while the file was open: what is left to do is lost,
+		// and whoever closes the file or calls fsync() has to know.
+		return B_READ_ONLY_DEVICE;
+	}
+
+	inode->WriteLock();
+	PageWriteFailures closing(true);
+	uint64 valid;
+	status_t behind;
+	status_t status = write_file_data(inode,
+		failures != NULL ? failures : &closing, failures, &valid, &behind);
+	if (status == B_OK && inode->NeedsCommit())
+		status = commit_entry(inode, valid);
+	inode->WriteUnlock();
+
+	if (failures == NULL && (behind == B_TIMED_OUT || behind == B_INTERRUPTED))
+		behind = B_OK;
+	return status != B_OK ? status : behind;
+}
+
+
+status_t
+exfat_commit(fs_volume* _volume, fs_vnode* _node)
+{
+	return exfat_commit_inode((Inode*)_node->private_node, NULL);
+}
+
+
+status_t
+exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
+{
+	Volume* volume = (Volume*)_volume->private_volume;
+	Inode* inode = (Inode*)_node->private_node;
+	inode->WriteLock();
+	uint64 valid;
+	status_t behind;
+	status_t status = write_file_data(inode, NULL, NULL, &valid, &behind);
+	if (volume->IsReadOnly()) {
+		inode->WriteUnlock();
+		if (status == B_OK)
+			status = behind;
+		if (status == B_OK
+			&& (inode->NeedsCommit() || volume->Disk()->dirty)) {
+			status = B_READ_ONLY_DEVICE;
+		}
+		return status;
+	}
+	if (status == B_OK)
+		status = volume->FlushDrive();
+	if (status == B_OK && inode->NeedsCommit())
+		status = commit_entry(inode, valid);
+	inode->WriteUnlock();
+	if (status == B_OK)
+		status = block_cache_sync(volume->BlockCache());
+	if (status == B_OK)
+		status = volume->FlushDrive();
+	return status != B_OK ? status : behind;
+}
+
+
+status_t
+exfat_sync_volume(fs_volume* _volume)
+{
+	Volume* volume = (Volume*)_volume->private_volume;
+	return volume->SyncDisk();
 }

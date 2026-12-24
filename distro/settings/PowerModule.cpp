@@ -17,6 +17,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Box.h>
 #include <Catalog.h>
 #include <CheckBox.h>
@@ -894,31 +895,31 @@ PowerView::_SyncEnabled()
 	bool allowed = service && fContext != NULL
 		&& fContext->AdminChangeAllowed();
 
-	fDisplayBattery->SetEnabled(allowed);
-	fDisplayAC->SetEnabled(allowed);
+	r5_admin_enable_locked(fDisplayBattery, service, allowed);
+	r5_admin_enable_locked(fDisplayAC, service, allowed);
 	set_label_enabled(fDisplayLabel, allowed);
 	// Sleep is step 4 of docs/POWER.md: gray until it works.
-	fSleepBattery->SetEnabled(allowed && fSleepWorks);
-	fSleepAC->SetEnabled(allowed && fSleepWorks);
+	bool sleep = service && fSleepWorks;
+	r5_admin_enable_locked(fSleepBattery, sleep, allowed);
+	r5_admin_enable_locked(fSleepAC, sleep, allowed);
 	set_label_enabled(fSleepLabel, allowed && fSleepWorks);
-	fLid->SetEnabled(allowed);
+	r5_admin_enable_locked(fLid, service, allowed);
 	set_label_enabled(fLidLabel, allowed);
-	fButton->SetEnabled(allowed);
+	r5_admin_enable_locked(fButton, service, allowed);
 	set_label_enabled(fButtonLabel, allowed);
 	set_menu_item_enabled(fLid, "sleep", fSleepWorks);
 	set_menu_item_enabled(fButton, "sleep", fSleepWorks);
-	fExternal->SetEnabled(allowed);
+	r5_admin_enable_locked(fExternal, service, allowed);
 
-	bool profiles = allowed && fCanChangeProfile;
-	fProfileBattery->SetEnabled(profiles);
-	fProfileAC->SetEnabled(profiles);
-	set_label_enabled(fProfileLabel, profiles);
+	bool profiles = service && fCanChangeProfile;
+	r5_admin_enable_locked(fProfileBattery, profiles, allowed);
+	r5_admin_enable_locked(fProfileAC, profiles, allowed);
+	set_label_enabled(fProfileLabel, profiles && allowed);
 	fBrightness->SetEnabled(service);
 
-	bool wake = allowed && fSleepWorks;
-	fWakeLid->SetEnabled(wake);
-	fWakeKeyboard->SetEnabled(wake);
-	fWakeMouse->SetEnabled(wake);
+	r5_admin_enable_locked(fWakeLid, sleep, allowed);
+	r5_admin_enable_locked(fWakeKeyboard, sleep, allowed);
+	r5_admin_enable_locked(fWakeMouse, sleep, allowed);
 	set_label_enabled(fWakeTitle, fSleepWorks);
 }
 

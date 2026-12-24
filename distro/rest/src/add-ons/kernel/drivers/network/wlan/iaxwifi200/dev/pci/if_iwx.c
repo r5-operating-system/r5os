@@ -786,7 +786,14 @@ iwx_alloc_fw_monitor_block(struct iwx_softc *sc, uint8_t max_power,
 	struct iwx_dma_info *fw_mon = &sc->fw_mon;
 	uint32_t size = 0;
 	uint8_t power;
-	int err;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5551: iwx_alloc_fw_monitor() adds 11 in 8 bits, so a size from the
+	// firmware file above 244 ends below min_power and nothing is tried. As
+	// with a size that is too big: no monitor buffer, and no error.
+	int err = 0;
+	// SPDX-SnippetEnd
 
 	if (fw_mon->size)
 		return 0;

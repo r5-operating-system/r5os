@@ -413,6 +413,14 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// situations where this does not cause any harm as the block bitmap will
 	// get fixed anyway in this case).
 	if ((inode->Flags() & INODE_DONT_FREE_SPACE) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// checkfs removes files with this flag, and they are in the list like
+		// all others
+		if (inode->IsDeleted())
+			volume->RemovedInodes().Remove(inode);
+		// SPDX-SnippetEnd
 		delete inode;
 		return B_OK;
 	}
@@ -832,6 +840,14 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 		{
 			// let's makebootable (or anyone else) update the boot block
 			// while BFS is mounted
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The boot block is written together with the superblock, which
+			// must stay as it is after the journal was aborted.
+			if (volume->IsReadOnly())
+				return B_READ_ONLY_DEVICE;
+			// SPDX-SnippetEnd
 			update_boot_block update;
 			if (bufferLength != sizeof(update_boot_block))
 				return B_BAD_VALUE;
@@ -923,8 +939,21 @@ bfs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 {
 	FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
-	return inode->Sync();
+
+	status_t status = inode->Sync();
+
+	// After an abort nobody knows if the file itself is on the disk: it may
+	// have been made by a transaction that was lost.
+	Journal* journal = volume->GetJournal(inode->BlockNumber());
+	if (status == B_OK && journal != NULL)
+		status = journal->AbortStatus();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -937,6 +966,41 @@ bfs_read_stat(fs_volume* _volume, fs_vnode* _node, struct stat* stat)
 	fill_stat_buffer(inode, *stat);
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits for the pages that a change of the size took out of the file cache
+	(Inode::WaitForRemovedPages()), also when the change fails after that.
+
+	Declare it after the locker of fGapLock and before the Transaction: then the
+	transaction is over and fLock free when it waits, and fGapLock is still held.
+*/
+class RemovedPagesWaiter {
+public:
+	RemovedPagesWaiter(Inode* inode, bool wait = true)
+		:
+		fInode(wait ? inode : NULL)
+	{
+	}
+
+	~RemovedPagesWaiter()
+	{
+		Wait();
+	}
+
+	void Wait()
+	{
+		if (fInode != NULL)
+			fInode->WaitForRemovedPages(false);
+		fInode = NULL;
+	}
+
+private:
+	Inode*	fInode;
+};
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -972,6 +1036,7 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	// instead of being overwritten by the zeros (as in Inode::WriteAt(), with
 	// the same order: fGapLock, transaction, inode lock).
 	WriteLocker gapLocker(inode->GapLock(), false, (mask & B_STAT_SIZE) != 0);
+	RemovedPagesWaiter pagesWaiter(inode, (mask & B_STAT_SIZE) != 0);
 	off_t gapStart = 0;
 	off_t gapEnd = 0;
 	status_t status;
@@ -1078,14 +1143,23 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 
 	// The transaction has ended and with it the hold on the inode's lock,
-	// which a write operation must not keep anyway. The size has changed even
-	// if the transaction failed afterwards, so the blocks are zeroed either
-	// way.
-	if (gapEnd > gapStart) {
-		status_t fillStatus = inode->FillGapWithZeros(gapStart, gapEnd);
-		if (status == B_OK)
-			status = fillStatus;
+	// which a write operation must not keep anyway. If it failed, the file has
+	// its old size again, and there is nothing to fill. If the zeros do not all
+	// get there (a signal can stop them), the file gets its old size back:
+	// the new blocks still hold what was there before.
+	if (status == B_OK && gapEnd > gapStart) {
+		status = inode->FillGapWithZeros(gapStart, gapEnd);
+		if (status != B_OK) {
+			Transaction transaction;
+			status_t undoStatus = inode->UndoGrowth(transaction, gapEnd,
+				gapStart);
+			if (undoStatus != B_OK) {
+				FATAL(("Could not take back the size of inode %" B_PRIdINO
+					": %s!\n", inode->ID(), strerror(undoStatus)));
+			}
+		}
 	}
+	pagesWaiter.Wait();
 	gapLocker.Unlock();
 	// SPDX-SnippetEnd
 
@@ -1129,6 +1203,11 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	bool created;
 	status_t status = Inode::Create(transaction, directory, name,
 		S_FILE | (mode & S_IUMSK), openMode, 0, &created, _vnodeID, &inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool haveVnode = status == B_OK;
+	// SPDX-SnippetEnd
 
 	// Disable the file cache, if requested?
 	if (status == B_OK && (openMode & O_NOCACHE) != 0
@@ -1151,6 +1230,13 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		}
 	} else {
 		entry_cache_remove(volume->ID(), directory->ID(), name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// only a caller that gets B_OK puts the vnode
+		if (haveVnode)
+			put_vnode(volume->FSVolume(), *_vnodeID);
+		// SPDX-SnippetEnd
 		delete cookie;
 	}
 
@@ -1200,6 +1286,12 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		// The following call will have to write the inode back, so
 		// we don't have to do that here...
 		status = link->WriteAt(transaction, 0, (const uint8*)path, &length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && length != strlen(path))
+			status = B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	if (status == B_OK)
@@ -1536,6 +1628,14 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		if ((openMode & O_RWMASK) == O_RDONLY)
 			return B_NOT_ALLOWED;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Not while a write grows the file, as in bfs_write_stat(): it would
+		// find its data and its zeros behind the end.
+		WriteLocker gapLocker(inode->GapLock());
+		RemovedPagesWaiter pagesWaiter(inode);
+		// SPDX-SnippetEnd
 		Transaction transaction(volume, inode->BlockNumber());
 		inode->WriteLockInTransaction(transaction);
 
@@ -2124,12 +2224,21 @@ bfs_write_attr(fs_volume* _volume, fs_vnode* _file, void* _cookie,
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_file->private_node;
 
-	Transaction transaction(volume, inode->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This can wait, so it comes before the attribute is locked.
+	Transaction transaction;
+	status_t status = inode->StartAttributeWrite(transaction, cookie->name);
+	if (status != B_OK)
+		return status;
+
 	Attribute attribute(inode, cookie);
 
 	bool created;
-	status_t status = attribute.Write(transaction, cookie, pos,
+	status = attribute.Write(transaction, cookie, pos,
 		(const uint8*)buffer, _length, &created);
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		status = transaction.Done();
 		if (status == B_OK) {
@@ -2255,6 +2364,13 @@ bfs_create_special_node(fs_volume* _volume, fs_vnode* _directory,
 			notify_entry_created(volume->ID(), directory->ID(), name, id);
 		else
 			entry_cache_remove(volume->ID(), directory->ID(), name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// only a caller that gets B_OK puts the vnode
+		if (status != B_OK)
+			put_vnode(volume->FSVolume(), id);
+		// SPDX-SnippetEnd
 	}
 
 	return status;

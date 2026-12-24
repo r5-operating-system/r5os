@@ -27,10 +27,6 @@ msgctxt "Settings: Discovery"
 msgid "Cancel"
 msgstr "Abbrechen"
 
-msgctxt "ServiceView"
-msgid "Disable"
-msgstr "Deaktivieren"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Discovery"
@@ -92,10 +88,6 @@ msgctxt "Settings: Discovery"
 msgid "OK"
 msgstr "OK"
 
-msgctxt "ServiceListItem"
-msgid "on"
-msgstr "an"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Shared from this computer"
@@ -117,10 +109,6 @@ msgctxt "Settings: Discovery"
 msgid "Devices and services on your network"
 msgstr "Geräte und Dienste in Ihrem Netzwerk"
 
-msgctxt "ServiceView"
-msgid "Enable"
-msgstr "Aktivieren"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Find devices (Bonjour)"
@@ -136,10 +124,6 @@ msgstr "Apps erreichen einen .local-Namen. Drucker und Lautsprecher in dieser Li
 msgctxt "Settings: Discovery"
 msgid "No device answered on this network."
 msgstr "Kein Gerät in diesem Netzwerk hat geantwortet."
-
-msgctxt "ServiceListItem"
-msgid "off"
-msgstr "aus"
 
 #, fuzzy
 msgctxt "Settings: Discovery"

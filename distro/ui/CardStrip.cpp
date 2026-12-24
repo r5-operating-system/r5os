@@ -25,6 +25,8 @@
 
 #include "CardStrip.h"
 
+#include "AdminLock.h"
+
 #include "CardDrawing.h"
 #include "ChoiceCard.h"
 #include "R5ModernStyle.h"
@@ -719,8 +721,13 @@ BCardStrip::MouseDown(BPoint where)
 			return;
 		}
 	}
-	if (_HasEndCard() && fData->endEnabled
-		&& _CardFrame(_Count()).Contains(where)) {
+	if (_HasEndCard() && _CardFrame(_Count()).Contains(where)) {
+		if (!fData->endEnabled) {
+			// Only the end card waits for the lock, not the whole strip.
+			if (r5_admin_is_marked_locked(this))
+				r5_admin_press_locked(this);
+			return;
+		}
 		BMessage copy(*fData->endMessage);
 		Invoke(&copy);
 	}

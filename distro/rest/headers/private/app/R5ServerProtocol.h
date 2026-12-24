@@ -53,7 +53,15 @@ enum {
 	// desktop's person (r5_cursor_scale). Program -> app_server, no data,
 	// no reply; ServerApp passes it on to the Desktop, which makes its
 	// cursors again. 'r5Cs' as a number.
-	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373
+	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373,
+	// Display scaling (docs/design/SCALING.md): the size of a view in
+	// pixels, for the images of a Vulkan surface, with a reply. Program ->
+	// app_server: int32 view token, uint32 width, uint32 height (the
+	// view's size as the program has it). Back: uint32 width, uint32
+	// height, the same numbers at a scale of 1. B_BAD_VALUE: no such view.
+	// An older app_server answers B_ERROR: it has no scale. 'r5Vp' as a
+	// number.
+	AS_R5_VIEW_PIXELS = 0x72355670
 };
 
 
@@ -65,6 +73,32 @@ enum {
 	// instead of copying it. The WSI's copy path sets it for a
 	// premultiplied swapchain, after it made the pixels straight.
 	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000
+};
+
+
+// The work area (docs/design/SNAP.md, section 4): the screen without the
+// strip along the edge where the Deskbar is.
+enum {
+	// Deskbar's window keeps the strip along an edge free. Deskbar ->
+	// app_server, no reply: int32 window token, int32 edge (R5_EDGE_*),
+	// float margin (what a floating Deskbar leaves between itself and the
+	// edge, in logical units). The size of the strip follows from the
+	// window. From another program it is ignored. 'r5Re' as a number.
+	AS_R5_RESERVE_SCREEN_EDGE = 0x72355265,
+	// Program -> app_server, with a reply: int32 screen id. Back: BRect,
+	// the work area on the current workspace, in the coordinates and units
+	// of AS_GET_SCREEN_FRAME. An older app_server answers B_ERROR.
+	// 'r5Wa' as a number.
+	AS_R5_GET_WORK_AREA = 0x72355761
+};
+
+
+enum {
+	R5_EDGE_NONE	= 0,
+	R5_EDGE_LEFT	= 1,
+	R5_EDGE_TOP		= 2,
+	R5_EDGE_RIGHT	= 3,
+	R5_EDGE_BOTTOM	= 4
 };
 
 

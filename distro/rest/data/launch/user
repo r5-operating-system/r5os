@@ -97,7 +97,14 @@ target login {
 # system has the marker r5-recovery, which only the installer's "Setting up
 # recovery" writes. It starts Deskbar's recovery pill and Recovery, as root,
 # instead of Sign in or the welcome screen; no desktop and no Tracker.
+#
+# "env" here and in the two targets below, as in the target desktop (issue
+# #5538). These programs run as root: SetupEnvironment then takes root's own
+# home and no script or folder of a person. It is read when the target's
+# first job starts, so "installer" gets the language of the welcome screen.
 target recovery {
+	env /system/boot/SetupEnvironment
+
 	job x-vnd.R5OS-recovery-deskbar {
 		launch /system/Deskbar --installer --recovery
 		on initial_volumes_mounted
@@ -120,10 +127,22 @@ run {
 # SPDX-SnippetEnd
 
 target first_boot {
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	env /system/boot/SetupEnvironment
+	# SPDX-SnippetEnd
+
 	job x-vnd.Haiku-FirstBootPrompt
 }
 
 target installer {
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	env /system/boot/SetupEnvironment
+	# SPDX-SnippetEnd
+
 	job x-vnd.Haiku-Installer
 }
 

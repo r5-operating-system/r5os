@@ -21,6 +21,11 @@
 #include <ServerProtocolStructs.h>
 
 #include "HWInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5Scale.h"
+// SPDX-SnippetEnd
 
 
 class BPoint;
@@ -207,6 +212,15 @@ public:
 								int32 yOffset) const;
 
 			void			SetRendererOffset(int32 offsetX, int32 offsetY);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: from the units of the drawing calls to pixels.
+	// Painter draws at 100 % only. The last virtual function, so the ones
+	// above keep their places.
+	virtual	r5_scale_map	R5Map() const { return r5_scale_map(); }
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors

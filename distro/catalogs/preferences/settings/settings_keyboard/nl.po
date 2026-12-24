@@ -309,8 +309,8 @@ msgstr "NUM LOCK"
 
 #, fuzzy
 msgctxt "Settings: Keyboard"
-msgid "Alt (Haiku)"
-msgstr "Alt (Haiku)"
+msgid "Alt (default)"
+msgstr "Alt (standaard)"
 
 #, fuzzy
 msgctxt "Modifier keys window"

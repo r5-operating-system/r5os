@@ -170,7 +170,6 @@ DRIVERS = "add-ons/print/drivers/"
 # Copies of Haiku's rdefs in distro/rest/src
 PROGRAMS = (
 	("preferences/notifications/Notifications.rdef", notifications, NOTIFICATIONS),
-	("servers/notification/notification_server.rdef", notifications, NOTIFICATIONS),
 	("preferences/printers/Printers.rdef", printer, PRINTER),
 	*((DRIVERS + driver, printer, PRINTER) for driver in ("canon_lips/lips3/Lips3.rdef",
 		"canon_lips/lips4/Lips4.rdef", "gutenprint/Gutenprint.rdef", "pcl5/PCL5.rdef",

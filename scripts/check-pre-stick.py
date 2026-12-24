@@ -32,9 +32,9 @@ PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-26.3.2-12-x86_64.hpkg",
-    "mesa_radv-26.3.2-12-x86_64.hpkg",
-    "mesa_anv-26.3.2-12-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-13-x86_64.hpkg",
+    "mesa_radv-26.3.2-13-x86_64.hpkg",
+    "mesa_anv-26.3.2-13-x86_64.hpkg",
     "vulkan_loader-1.4.367-5-x86_64.hpkg",
     "vulkan_tools-1.4.367-2-x86_64.hpkg",
     "vulkanteapot-1.0.0-9-x86_64.hpkg",
@@ -96,8 +96,9 @@ LOGIN_SOURCES = (
     ("src/apps/login/AccountAdmin.h", "distro/users/AccountAdmin.h"),
     ("src/apps/login/HomeLock.cpp", "distro/users/HomeLock.cpp"),
     ("src/apps/login/HomeLock.h", "distro/users/HomeLock.h"),
-    ("src/apps/login/MimeDatabaseRefresh.cpp", "distro/users/MimeDatabaseRefresh.cpp"),
-    ("src/apps/login/MimeDatabaseRefresh.h", "distro/users/MimeDatabaseRefresh.h"),
+    ("src/apps/login/MimeDatabaseConversion.cpp", "distro/users/MimeDatabaseConversion.cpp"),
+    ("src/apps/login/MimeDatabaseConversion.h", "distro/users/MimeDatabaseConversion.h"),
+    ("src/apps/login/ShippedIcons.h", "distro/users/ShippedIcons.h"),
 )
 
 SCRIPTS = {
@@ -430,6 +431,21 @@ PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
 # What plant-m10-stick.sh p6x1h plants as the HP's start h1 (stick 10).
 P6_HP_H1 = b"gpu_debug true\ngpu_p6_boot h1\n"
+# The I8 stick (plant-m10-stick.sh i8): the AMD laptop's start, and the
+# Intel laptop's starts 1 to 6 as boot-next writes them
+I8_HP = b"gpu_debug true\ngpu_i8_boot r\n"
+I8_ON = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
+         "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power true",
+         "gpu_compositor true"]
+I8_STARTS = {
+    "1": I8_ON + ["gpu_i8_boot 1"],
+    "2": I8_ON + ["gpu_hang_test 1", "gpu_i8_boot 2"],
+    "3": I8_ON + ["gpu_hang_test 2", "gpu_i8_boot 3"],
+    "4": ["gpu false", "gpu_i8_boot 4"],
+    "5": I8_ON + ["gpu_debug true", "gpu_lock_split false", "gpu_sync_wake_exact false",
+                  "intel_hotplug_log true", "gpu_p6_boot i5", "gpu_i8_boot 5"],
+    "6": I8_ON + ["gpu_debug true", "gpu_lock_split true", "gpu_sync_wake_exact true",
+                  "gpu_retire_priority 20", "gpu_p6_boot i6", "gpu_i8_boot 6"]}
 # What plant-m10-stick.sh p7 plants as the HP's start p7h (#5567 P6 stick):
 # every P6 switch on, with gpu_debug.
 P7_SWITCHES = ["gpu_compositor_scanout true", "gpu_rect_compose true",
@@ -1070,6 +1086,87 @@ def check_p6_x1h(commit: str, stage: Path) -> None:
     print("p6 x1h and h1 starts ok")
 
 
+def check_i8_boots(commit: str) -> None:
+    """The I8 stick: "plant-m10-stick.sh i8" plants the AMD laptop's r and
+    the Intel laptop's 1; boot-next walks 1 to 6 and removes the file, a start
+    that froze is noted and skipped, and check names every start. The
+    lines check looks for have a source."""
+    stage = ROOT / "generated" / "_pre-stick-i8"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in ("boot-next", "check", "p6-measure"):
+        data = blob(commit, f"distro/graphics/boot/{name}").replace(b"\r\n", b"\n")
+        (stage / name).write_bytes(data)
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    block = plant.split("\ni8)", 1)[1].split(";;", 1)[0] if "\ni8)" in plant else ""
+    if "gpu_debug true\\ngpu_i8_boot r" not in block:
+        die("plant-m10-stick.sh i8 does not plant the AMD start r")
+    for line in I8_STARTS["1"]:
+        if line.replace(" ", "\\ ") not in block:
+            die(f"plant-m10-stick.sh i8: intel_extreme has no '{line}'")
+    drivers = "distro/graphics/src/add-ons/kernel/drivers/graphics"
+    for text, path in (
+            ("GT reset for gpu off %s", f"{drivers}/intel_extreme/intel_gpu_r5.cpp"),
+            ("intel_gpu: switches ring %d fence %d kernel %d",
+             f"{drivers}/intel_extreme/intel_extreme.cpp"),
+            ("watching the ports", f"{drivers}/intel_extreme/intel_display_watch.cpp"),
+            ("gpu compositor restarted after reset", "distro/app_server/Compositor.cpp")):
+        if text not in blob(commit, path).decode("utf-8"):
+            die(f"{path} at {commit} does not print {text!r}, which check wants")
+    i = "$T/us/kernel/drivers/intel_extreme"
+    r = "$T/us/kernel/drivers/radeon_hd"
+    which = ('R5_P6_MACHINE=x1 CHECK_WAIT=0 CHECK_LIVE=0 R5_SYSLOG=$T/none '
+             'R5_CACHE=$T/cache sh "$D/check" which 2>&1 | tail -n 1')
+    script = ["#!/bin/sh", "set -u", "T=$(mktemp -d)", "trap 'rm -rf $T' EXIT",
+              "mkdir -p $T/home $T/us/kernel/drivers",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us BOOT_NEXT_YES=0",
+              'D="$(dirname "$0")"',
+              f"printf 'gpu_debug true\\ngpu_i8_boot r\\n' > {r}",
+              "printf '" + "\\n".join(I8_STARTS["1"]) + "\\n' > " + i,
+              'R5_P6_MACHINE=hp sh "$D/boot-next" > $T/o || echo "r boot-next failed"',
+              'echo "== r radeon"', f"cat {r} 2>/dev/null || echo '(none)'",
+              'echo "== r intel"', f"cat {i}"]
+    for start in "123456":
+        script += [f'echo "== {start} which"', which]
+        if start == "3":
+            # a freeze on start 3: started, not finished
+            script += ["mkdir -p $T/home/i8/3", ": > $T/home/i8/3/started"]
+        script += [f'R5_P6_MACHINE=x1 sh "$D/boot-next" > $T/o || echo "{start} boot-next failed"',
+                   f'echo "== {start} next"', f"cat {i} 2>/dev/null || echo '(none)'"]
+    script += ['echo "== froze"', "cat $T/home/i8/3/froze", 'echo "== end"']
+    # p6-measure's lines for i6, good and with a switch that did not come on
+    for name, split in (("good", 1), ("bad", 0)):
+        script += [f"mkdir -p $T/{name}", f"printf 'gpu_p6_boot i6\\n' > $T/{name}/settings",
+                   "printf '%s\\n' "
+                   f"'intel_extreme: 10 s gpu lock 9 hold us avg 1 max 2 wait us avg 1 max 2 split {split}' "
+                   f"'intel_extreme: 10 s syncwait wakes 5 spurious 0 exact 1' "
+                   f"'intel_extreme: 10 s retire wakes 5 late us avg 1 max 2 priority 20' "
+                   f"> $T/{name}/syslog.txt", f'echo "== m {name}"',
+                   f'sh "$D/p6-measure" checks $T/{name} || true']
+    run = stage / "run-i8.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    out = wsl(f"sh '{wsl(f"wslpath -u '{run}'").strip()}'")
+    if "failed" in out:
+        die(f"i8: boot-next failed: {out}")
+
+    def part(name: str) -> list[str]:
+        text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
+        return [line for line in text.strip().splitlines() if line]
+
+    if part("r radeon") != ["(none)"] or part("r intel") != I8_STARTS["1"]:
+        die(f"i8 r: radeon_hd {part('r radeon')}, intel_extreme {part('r intel')}")
+    for start in "123456":
+        if part(f"{start} which")[0].split(" ")[:2] != ["i8", start]:
+            die(f"i8 {start}: check reads {part(f'{start} which')}")
+        want = I8_STARTS.get(str(int(start) + 1), ["(none)"])
+        if part(f"{start} next") != want:
+            die(f"i8 {start}: next is {part(f'{start} next')}, want {want}")
+    if "did not finish" not in "\n".join(part("froze")):
+        die("i8: a start that froze is not reported")
+    if part("m good")[-1] != "start i6: PASS" or part("m bad")[-1] != "start i6: FAIL":
+        die(f"i8: p6-measure judges i6 as {part('m good')} and {part('m bad')}")
+    print("i8 starts r and 1 to 6 ok")
+
+
 def check_p7(commit: str, stage: Path) -> None:
     """#5567 P6 stick: "plant-m10-stick.sh p7" plants the HP's p7h only
     (h1 with every P6 switch on and gpu_debug; P6 on Intel is off, #5649).
@@ -1565,6 +1662,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (p6 start HP 1)")
     elif settings == sha256(P6_HP_H1):
         print(f"home radeon_hd {settings} (p6 start HP h1)")
+    elif settings == sha256(I8_HP):
+        print(f"home radeon_hd {settings} (I8 stick, AMD start r)")
     elif settings == sha256(P6_HP_P7H):
         print(f"home radeon_hd {settings} (p7 start HP p7h)")
     elif settings != wanted:
@@ -1622,6 +1721,7 @@ def main() -> int:
     check_r3_boots(commit)
     check_perf1_boots(commit)
     check_p6_boots(commit)
+    check_i8_boots(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

@@ -13,6 +13,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Box.h>
 #include <Button.h>
@@ -71,6 +72,8 @@ static const uint32 kMsgPlace = 'dplc';
 static const uint32 kMsgScreensPoll = 'dspl';
 static const uint32 kMsgMainScreen = 'dmai';
 static const int32 kMaxScreens = 8;
+static const int32 kMaxWorkspaces = 32;
+	// as app_server's
 
 
 struct DisplayChoice {
@@ -270,6 +273,7 @@ public:
 			"Search words, separated by spaces. Keep the English "
 			"words and add words in your language."); }
 	virtual	bool				RequiresAdmin() const { return true; }
+			bool				Unlocked() const;
 
 	virtual	BView*				CreateView(SettingsContext* context,
 									BRect frame);
@@ -302,6 +306,8 @@ private:
 			struct opened_screen {
 				int32			id;
 				display_mode	mode;
+				display_mode	modes[kMaxWorkspaces];
+					// per workspace; mode is that of the one on screen
 				bool			hasMode;
 				bool			main;
 				BString			key;
@@ -512,6 +518,13 @@ DisplayModule::CreateView(SettingsContext* context, BRect frame)
 }
 
 
+bool
+DisplayModule::Unlocked() const
+{
+	return fContext != NULL && fContext->AdminChangeAllowed();
+}
+
+
 void
 DisplayModule::ClearView(DisplayView* view)
 {
@@ -554,7 +567,13 @@ DisplayModule::_CaptureOpened()
 		opened.x = (int32)(screen->frame.left - mainFrame.left);
 		opened.y = (int32)(screen->frame.top - mainFrame.top);
 		screen_id id = { screen->id };
-		opened.hasMode = BScreen(id).GetMode(&opened.mode) == B_OK;
+		BScreen opener(id);
+		opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
+		for (int32 j = 0; opened.hasMode && j < kMaxWorkspaces; j++) {
+			// A workspace without a mode of its own has the screen's.
+			if (opener.GetMode(j, &opened.modes[j]) != B_OK)
+				opened.modes[j] = opened.mode;
+		}
 	}
 }
 
@@ -696,14 +715,19 @@ DisplayModule::RevertSettings(SettingsContext* context)
 		if (!opened.hasMode)
 			continue;
 		screen_id id = { opened.id };
-		display_mode mode;
-		if (BScreen(id).GetMode(&mode) == B_OK
-			&& memcmp(&mode, &opened.mode, sizeof(mode)) == 0)
-			continue;
-		status_t result = display_screen_set_mode(opened.id, opened.mode,
-			false, true);
-		if (result != B_OK && opened.id == fScreenId)
-			status = result;
+		BScreen screen(id);
+		// Keep stores the mode for every workspace, so each one goes back.
+		int32 count = min_c(count_workspaces(), kMaxWorkspaces);
+		for (int32 j = 0; j < count; j++) {
+			display_mode mode;
+			if (screen.GetMode(j, &mode) == B_OK
+				&& memcmp(&mode, &opened.modes[j], sizeof(mode)) == 0)
+				continue;
+			mode = opened.modes[j];
+			status_t result = screen.SetMode(j, &mode, true);
+			if (result != B_OK && opened.id == fScreenId)
+				status = result;
+		}
 	}
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
 		// The places and the main screen from when the page was opened.
@@ -1024,11 +1048,8 @@ DisplayView::_ApplySizes()
 	float u = unit();
 	BFont title = sized_font(u * 12.5f, true);
 	BFont hint = sized_font(u * 11.5f, false);
+	// The background of these two is the card's: they take it by themselves.
 	fArrangeTitle->SetFont(&title);
-	fArrangeTitle->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeTitle->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fArrangeTitle->SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	fArrangeHint->SetFont(&hint);
 	fArrangeHint->SetHighColor(quiet_color(140));
@@ -1381,7 +1402,8 @@ DisplayView::_UpdatePicture()
 		DisplayScreen* shown = screens.ItemAt(selectedIndex);
 		bool isMain = shown->main;
 		fMainCheck->SetValue(isMain ? B_CONTROL_ON : B_CONTROL_OFF);
-		fMainCheck->SetEnabled(!isMain && shown->key.Length() > 0);
+		r5_admin_enable_locked(fMainCheck,
+			!isMain && shown->key.Length() > 0, fModule->Unlocked());
 		if (screens.CountItems() > 1) {
 			if (fMainCheck->IsHidden(fMainCheck))
 				fMainCheck->Show();
@@ -1419,16 +1441,17 @@ DisplayView::_UpdateApply()
 			< 0.15f
 		&& fModule->Selected().allWorkspaces
 			== fModule->Active().allWorkspaces;
-	fApply->SetEnabled(!same && !fConfirming);
+	bool unlocked = fModule->Unlocked();
+	r5_admin_enable_locked(fApply, !same && !fConfirming, unlocked);
 	bool menus = !fConfirming;
 	if (fResolutionField != NULL)
-		fResolutionField->SetEnabled(menus);
+		r5_admin_enable_locked(fResolutionField, menus, unlocked);
 	if (fColorsField != NULL)
-		fColorsField->SetEnabled(menus);
+		r5_admin_enable_locked(fColorsField, menus, unlocked);
 	if (fRefreshField != NULL)
-		fRefreshField->SetEnabled(menus);
+		r5_admin_enable_locked(fRefreshField, menus, unlocked);
 	if (fScopeField != NULL)
-		fScopeField->SetEnabled(menus);
+		r5_admin_enable_locked(fScopeField, menus, unlocked);
 }
 
 

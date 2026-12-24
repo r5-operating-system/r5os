@@ -36,6 +36,15 @@ enum {
 	PAGE_EVENT_NOT_BUSY	= 0x01		// page not busy anymore
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	PAGE_EVENT_WRITTEN_IN_PART	= 0x02
+		// comes with PAGE_EVENT_NOT_BUSY: see VM_PAGE_WRITTEN_IN_PART
+};
+// SPDX-SnippetEnd
+
 
 extern ObjectCache* gCacheRefObjectCache;
 extern ObjectCache* gAnonymousCacheObjectCache;
@@ -110,8 +119,13 @@ public:
 
 	inline	VMCacheRef*			CacheRef() const	{ return fCacheRef; }
 
-			void				WaitForPageEvents(vm_page* page, uint32 events,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32				WaitForPageEvents(vm_page* page, uint32 events,
 									bool relock);
+									// returns all events that came
+			// SPDX-SnippetEnd
 			void				NotifyPageEvents(vm_page* page, uint32 events)
 									{ if (fPageEventWaiters != NULL)
 										_NotifyPageEvents(page, events); }
@@ -168,7 +182,17 @@ public:
 									AsyncIOCallback* callback);
 	virtual	bool				CanWritePage(off_t offset);
 	virtual	ModifiedPageQueue*	ModifiedQueue();
-			status_t			WriteModified();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			WriteModified(
+									class PageWriteFailures* failures = NULL);
+			status_t			WriteBack(
+									class PageWriteFailures* failures = NULL);
+			void				WaitForRemovedPages();
+			bool				HasUnwrittenPages();
+			void				GiveUpWriting();
+			// SPDX-SnippetEnd
 
 	virtual	int32				MaxPagesPerWrite() const
 									{ return -1; } // no restriction
@@ -220,6 +244,13 @@ public:
 			uint32				page_count;
 			uint32				temporary : 1;
 			uint32				type : 6;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32				writing_given_up : 1;
+				// Its pages are lost: a write-back is an error if there are
+				// modified ones, and does not try to write them.
+			// SPDX-SnippetEnd
 
 #if DEBUG_CACHE_LIST
 			VMCache*			debug_previous;

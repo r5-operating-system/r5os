@@ -63,6 +63,8 @@ static int gDeferRetire;
 static int gJobAgeUs;
 static int gWatch;
 static int gLost;
+/* GET_INFO says lost for this file alone (#5907). */
+static int gLostFd = -1;
 /* GET_INFO also sets R5_GPU_CAP_GUILTY (this file's job hung). */
 static int gGuilty;
 static uint64_t gPageVa;
@@ -279,7 +281,6 @@ host_cover(int old_api, size_t bytes, unsigned pieces)
 int
 r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 {
-	(void)fd;
 	gCalls++;
 	if (bytes == 0) {
 		gShort++;
@@ -300,7 +301,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		info->vendor = 0x1002;
 		info->device = 0x15e7;
 		info->capabilities = R5_GPU_CAP_RENDER;
-		if (gLost)
+		if (gLost || (gLostFd >= 0 && fd == gLostFd))
 			info->capabilities |= R5_GPU_CAP_LOST;
 		if (gGuilty)
 			info->capabilities |= R5_GPU_CAP_GUILTY;
@@ -2347,6 +2348,29 @@ main(void)
 	CHECK(major == 3);
 	CHECK(dev != NULL);
 	CHECK(gReadOffset == 0x063eu);
+
+	/* #5907: a second device shares the first one's open file, as on Linux,
+	 * until a GPU reset lost that file. Then it gets a file of its own, and
+	 * the devices after it share that one. */
+	{
+		int again = open("/dev/null", O_RDWR);
+		amdgpu_device_handle second = NULL;
+		amdgpu_device_handle third = NULL;
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &second) == 0);
+		CHECK(second == dev);
+		CHECK(amdgpu_device_deinitialize(second) == 0);
+		second = NULL;
+		gLostFd = amdgpu_device_get_fd(dev);
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &second) == 0);
+		CHECK(second != NULL && second != dev);
+		CHECK(amdgpu_device_get_fd(second) != gLostFd);
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &third) == 0);
+		CHECK(third == second);
+		CHECK(amdgpu_device_deinitialize(third) == 0);
+		CHECK(amdgpu_device_deinitialize(second) == 0);
+		gLostFd = -1;
+		close(again);
+	}
 
 	uint32_t working = 0;
 	ret = amdgpu_query_info(dev, AMDGPU_INFO_ACCEL_WORKING, sizeof(working),

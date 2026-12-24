@@ -164,6 +164,11 @@ class PDFWriter : public PrinterDriver, public PictureIterator {
 		void		FillPolygon(int32 numPoints, BPoint *points, bool isClosed);
 		void        StrokeShape(BShape *shape);
 		void        FillShape(BShape *shape);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void		DrawShapeAtPen(BShape* shape, bool stroke);
+		// SPDX-SnippetEnd
 		void		DrawString(char *string, float deltax, float deltay);
 		void		DrawPixels(BRect src, BRect dest, int32 width, int32 height, int32 bytesPerRow, int32 pixelFormat, int32 flags, void *data);
 		void		SetClippingRects(BRect *rects, uint32 numRects);

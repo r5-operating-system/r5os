@@ -61,6 +61,11 @@
 #include <Path.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <SeparatorView.h>
 #include <Size.h>
 #include <SpaceLayoutItem.h>
@@ -1703,6 +1708,12 @@ BrowserWindow::ResizeRequested(float width, float height, BWebView* view)
 	// window decorator border.
 	BScreen screen(this);
 	BRect screenFrame = screen.Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// beside the Deskbar, as BWindow::Zoom()
+	r5_screen_work_area(screen.ID(), &screenFrame);
+// SPDX-SnippetEnd
 	BRect decoratorFrame = DecoratorFrame();
 	BRect frame = Frame();
 
@@ -1711,8 +1722,12 @@ BrowserWindow::ResizeRequested(float width, float height, BWebView* view)
 	screenFrame.top += decoratorFrame.top - frame.top;
 	screenFrame.bottom += decoratorFrame.bottom - frame.bottom;
 
-	width = min_c(width, screen.Frame().Width());
-	height = min_c(height, screen.Frame().Height());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	width = min_c(width, screenFrame.Width());
+	height = min_c(height, screenFrame.Height());
+// SPDX-SnippetEnd
 
 	frame.right = frame.left + width;
 	frame.bottom = frame.top + height;

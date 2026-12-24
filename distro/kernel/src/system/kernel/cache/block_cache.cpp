@@ -4097,16 +4097,18 @@ block_cache_delete(void* _cache, bool allowWrites)
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	uint32 unwrittenBlocks = 0;
 	cached_block* block = cache->hash.Clear(true);
 	while (block != NULL) {
 		cached_block* next = block->next;
-		if (allowWrites
-			&& (block->original_data != NULL || block->parent_data != NULL)) {
-			// A transaction's change that the sync above could not write:
-			// the device failed, or is gone and its volume is unmounted by
-			// force (airos-works/haiku#222). There is nowhere to put it.
+		if (block->original_data != NULL || block->parent_data != NULL) {
+			// A transaction's change that could not be written: the device
+			// failed, or is gone and its volume is unmounted by force
+			// (airos-works/haiku#222). There is nowhere to put it. Also
+			// without allowWrites: a file system that became read-only
+			// because of that error does not allow writes anymore.
 			if (block->parent_data != NULL)
 				cache->FreeBlockParentData(block);
 			if (block->original_data != NULL) {

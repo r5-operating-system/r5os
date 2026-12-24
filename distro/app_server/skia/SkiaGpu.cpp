@@ -2145,8 +2145,13 @@ SkiaGpu::RunWork(const char** _reason)
 	// a Shutdown() or an Abandon() while the snaps went on
 	if (atomic_get(&fAbandoned) != 0) {
 		// the recorders and their surfaces stay (as below)
-		for (size_t i = 0; i < items.size(); i++)
-			(void)items[i].release();
+		{
+			// #5633, 15: RemoveTarget() reads the items under this lock
+			BAutolock _(fTargetLock);
+			for (size_t i = 0; i < items.size(); i++)
+				(void)items[i].release();
+			items.clear();
+		}
 		atomic_set64(&fDone, ticket);
 		_ReleaseWaiters();
 		return false;
@@ -2154,9 +2159,9 @@ SkiaGpu::RunWork(const char** _reason)
 	if (fShutDown) {
 		// Shutdown() dropped the targets' devices; the items go with the
 		// context (DestroyContext())
+		BAutolock _(fTargetLock);
 		for (size_t i = 0; i < items.size(); i++)
 			sLeftovers.push_back(std::move(items[i]));
-		BAutolock _(fTargetLock);
 		items.clear();
 		atomic_set64(&fDone, ticket);
 		_ReleaseWaiters();
@@ -2175,6 +2180,32 @@ SkiaGpu::RunWork(const char** _reason)
 		fForceFail = false;
 		*_reason = "forced failure";
 		ok = false;
+	}
+	// #5633, 25: with two runs the other slot's run may still be on the GPU.
+	// Without new work nothing below waits for it, but a Finish() was told
+	// that everything drawn so far is done.
+	if (fTwoRuns && items.empty() && fRunBusy[runSlot ^ 1]
+		&& atomic_get(&fWaiters) > 0) {
+		uint32 other = runSlot ^ 1;
+		status_t waited = _WaitRunFence(fRunFences[other]);
+		fRunInFlight = false;
+		fRunBusy[other] = false;
+		if (waited == B_OK) {
+			BAutolock queueLock(sQueueLock);
+			for (size_t i = 0; i < fRetiredSemaphores[other].size(); i++) {
+				sDestroySemaphore(sDevice,
+					(VkSemaphore)fRetiredSemaphores[other][i], NULL);
+			}
+			fRetiredSemaphores[other].clear();
+		} else {
+			*_reason = waited == B_TIMED_OUT ? "fence timeout" : "device lost";
+			ok = false;
+			if (waited == B_TIMED_OUT) {
+				// audit 1.12, A3-2: the GPU may still use all of it
+				KeepImageMemory();
+				Abandon();
+			}
+		}
 	}
 	for (size_t i = 0; ok && i < items.size(); i++) {
 		if (!items[i]->recording)
@@ -2363,8 +2394,13 @@ SkiaGpu::RunWork(const char** _reason)
 			if (atomic_get(&fAbandoned) != 0) {
 				// The recorder and its surfaces stay. Destroying them
 				// calls back into RADV.
-				for (size_t i = 0; i < items.size(); i++)
-					(void)items[i].release();
+				{
+					// #5633, 15: as above
+					BAutolock _(fTargetLock);
+					for (size_t i = 0; i < items.size(); i++)
+						(void)items[i].release();
+					items.clear();
+				}
 				atomic_set64(&fDone, ticket);
 				_ReleaseWaiters();
 				return false;
@@ -2446,8 +2482,11 @@ SkiaGpu::RunWork(const char** _reason)
 	}
 
 	if (!ok) {
+		// #5633, 15: as above
+		BAutolock _(fTargetLock);
 		for (size_t i = 0; i < items.size(); i++)
 			sLeftovers.push_back(std::move(items[i]));
+		items.clear();
 	}
 
 	// M13 step 2: new pipelines go to disk, at most every 10 s (Graphite
@@ -2491,7 +2530,13 @@ SkiaGpu::Finish(bigtime_t timeout)
 {
 	if (fShutDown)
 		return B_ERROR;
-	return WaitTicket(atomic_add64(&fTicket, 1) + 1, timeout);
+	// #5633, 25: counted before the ticket. A run that takes the ticket sees
+	// the waiter then; otherwise it held windows back, or left its work on
+	// the GPU, and still marked the ticket done.
+	atomic_add(&fWaiters, 1);
+	status_t status = WaitTicket(atomic_add64(&fTicket, 1) + 1, timeout);
+	atomic_add(&fWaiters, -1);
+	return status;
 }
 
 

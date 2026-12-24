@@ -42,6 +42,11 @@
 #include <MenuItem.h>
 #include <Mime.h>
 #include <NodeInfo.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <OverlayScrollView.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <Query.h>
@@ -199,8 +204,8 @@ AppTypesView::AppTypesView()
 	fTypeListView->SetSelectionMessage(new BMessage(kMsgTypeSelected));
 	fTypeListView->SetInvocationMessage(new BMessage(kMsgTypeInvoked));
 
-	BScrollView* scrollView = new BScrollView("scrollview", fTypeListView,
-		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* scrollView
+		= new BAppearanceKit::BOverlayScrollView("scrollview", fTypeListView);
 	// The list fills its column.
 	scrollView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		B_SIZE_UNLIMITED));

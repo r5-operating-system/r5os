@@ -25,6 +25,11 @@
 #include <locks.h>
 
 #include "Commands.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "StoredUIDs.h"
+// SPDX-SnippetEnd
 
 
 class BFile;
@@ -70,7 +75,18 @@ public:
 			void				SetListener(FolderListener* listener);
 			void				SetUIDValidity(uint32 uidValidity);
 
-			uint32				LastUID() const { return fLastUID; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			uint32				UIDValidity() const { return fUIDValidity; }
+			// The message was never stored here, so it is to be fetched.
+			bool				NeedsMessage(uint32 uid);
+			// The message is not on the server (anymore): the file, if it
+			// still has \a uid, is not one of the server's from now on.
+	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
+			// Keeps on disk what MessageStored() added.
+			void				WriteStoredUIDs();
+// SPDX-SnippetEnd
 
 			status_t			GetMessageEntryRef(uint32 uid, entry_ref& ref);
 			status_t			GetMessageUID(const entry_ref& ref,
@@ -137,6 +153,42 @@ public:
 			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
 									bool trash);
 			void				MoveDone(uint32 uid);
+
+			// The message file \a ref came to this folder, and its message
+			// is \a uid here on the server: it is this folder's now, and
+			// not fetched again. False when it has to be fetched.
+			bool				AdoptMessage(const entry_ref& ref,
+									uint32 uidValidity, uint32 uid,
+									bool partial = false);
+			// \a ref is the file of this folder's message \a uid, wherever
+			// it is now, and it is the person's own.
+			bool				IsMessage(const entry_ref& ref,
+									uint32 uid) const;
+
+			// A message file that came back to this folder, from the Trash
+			// or from outside the account. Its UID is one the folder no
+			// longer acts on, so nothing here removes the file, until
+			// AdoptMessage() gives it a UID the server has.
+	struct RestoredMessage {
+		entry_ref	ref;
+		uint32		uid;
+		uint32		uidValidity;
+	};
+			// False when the file is not one of this folder's messages.
+			bool				AddRestored(const entry_ref& ref);
+			bool				HasRestored();
+			bool				TakeRestored(RestoredMessage& message);
+			void				ReturnRestored(
+									const RestoredMessage& message);
+			bool				HasFile(uint32 uid);
+			// The message file \a ref as it is sent, with CRLF line ends;
+			// \a data is freed with free(). B_ENTRY_NOT_FOUND when the file
+			// does not have all of the message.
+	static	status_t			ReadMessage(const entry_ref& ref, char*& data,
+									size_t& size);
+			// Empty when it has none.
+	static	BString				MessageID(const entry_ref& ref);
+			uint32				StoredFlags(const entry_ref& ref) const;
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
 									const entry_ref& to);
@@ -192,6 +244,14 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+			bool				_IsFromHere(BNode& node,
+									status_t& status) const;
+			void				_AddRestored(const RestoredMessage& message);
+			status_t			_RemoveBody(BFile& file) const;
+			status_t			_WriteMailboxName(BNode& node) const;
+
+			void				_ReadStoredUIDs(BNode& node);
+			void				_WriteStoredUIDs();
 			void				_ReadDetached(BNode& node);
 			void				_WriteDetached();
 			void				_Detach(uint32 uid, bool trash);
@@ -216,12 +276,28 @@ private:
 			BString				fMailboxName;
 			ino_t				fNodeID;
 			uint32				fUIDValidity;
-			uint32				fLastUID;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// What was ever stored here, also when its file is gone by now.
+			StoredUIDs			fStoredUIDs;
+			bool				fStoredUIDsChanged;
+			// There was a list on disk, or it was made from all files.
+			bool				fStoredUIDsKnown;
+			// All files were read. If not, a file that is missing in
+			// fRefMap says nothing.
+			bool				fFolderStateComplete;
+// SPDX-SnippetEnd
 			FolderListener*		fListener;
 			mutex				fLock;
 			mutex				fFolderStateLock;
 			thread_id			fReadFolderStateThread;
 			bool				fFolderStateInitialized;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fFolderStateRequested;
+// SPDX-SnippetEnd
 			bool				fQuitFolderState;
 			UIDToRefMap			fRefMap;
 			UIDToFlagsMap		fFlagsMap;
@@ -240,6 +316,7 @@ private:
 			// those read at the start that still have to be sent.
 			std::map<uint32, PendingMove> fPendingMoves;
 			PendingMoveList		fMoveReplays;
+			std::vector<RestoredMessage> fRestored;
 
 			void				_ReadMoves(BNode& node);
 			void				_WriteMoves();

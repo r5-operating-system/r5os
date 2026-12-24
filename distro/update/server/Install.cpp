@@ -720,6 +720,9 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 		const BString& file = files.StringAt(i);
 		if (file.FindFirst('/') >= 0)
 			continue;
+		// A list written before 24 Dec 2026 names every package twice.
+		if (files.IndexOf(file) < i)
+			continue;
 
 		// The loader finds an old state's package in its own folder, then
 		// in the newer ones, then in system/packages.

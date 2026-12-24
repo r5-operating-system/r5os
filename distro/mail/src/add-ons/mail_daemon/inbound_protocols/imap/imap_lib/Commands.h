@@ -13,9 +13,20 @@
 #include <vector>
 
 #include "Response.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CopyUID.h"
+// SPDX-SnippetEnd
 
 
 namespace IMAP {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+class Protocol;
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -217,6 +228,12 @@ private:
 			BString				fSequence;
 			uint32				fFlags;
 			FetchListener*		fListener;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The response being read brought the data of a message.
+			bool				fHasData = false;
+// SPDX-SnippetEnd
 };
 
 
@@ -386,8 +403,29 @@ private:
 BString BuildUIDSet(MessageUIDList& uids, size_t max);
 
 
+/*!	What UID MOVE and UID COPY have in common: a server with UIDPLUS
+	(RFC 4315) says where the messages are now, with COPYUID. For COPY it is
+	in the tagged OK, for MOVE in an untagged one before the EXPUNGEs
+	(RFC 6851, 4.3); both are read for both.
+*/
+class CopyUIDCommand : public Command, public Handler {
+public:
+	virtual	bool				HandleUntagged(Response& response);
+	virtual	status_t			HandleTagged(Response& response);
+
+			// Empty when the server did not say.
+			const CopiedMessages& Copied() const { return fCopied; }
+
+private:
+			bool				_ReadCopyUID(Response& response);
+
+private:
+			CopiedMessages		fCopied;
+};
+
+
 //! UID MOVE (RFC 6851): the messages go to \a mailboxName.
-class MoveCommand : public Command {
+class MoveCommand : public CopyUIDCommand {
 public:
 								MoveCommand(const BString& uidSet,
 									const char* mailboxName);
@@ -401,7 +439,7 @@ private:
 
 
 //! UID COPY (RFC 3501), for a server without MOVE.
-class CopyCommand : public Command {
+class CopyCommand : public CopyUIDCommand {
 public:
 								CopyCommand(const BString& uidSet,
 									const char* mailboxName);
@@ -427,6 +465,66 @@ public:
 private:
 			BString				fUIDSet;
 			uint32				fFlags;
+};
+
+
+//! UID STORE -FLAGS: takes \a flags away and leaves the others.
+class RemoveFlagsCommand : public Command {
+public:
+								RemoveFlagsCommand(uint32 uid, uint32 flags);
+
+	virtual	BString				CommandString();
+
+private:
+			uint32				fUID;
+			uint32				fFlags;
+};
+
+
+//! UID SEARCH: the messages with this Message-ID, or the one with this UID.
+class SearchCommand : public Command, public Handler {
+public:
+								SearchCommand(const char* messageID);
+								SearchCommand(uint32 uid);
+
+	virtual	BString				CommandString();
+	virtual	bool				HandleUntagged(Response& response);
+
+			const MessageUIDList& UIDs() const { return fUIDs; }
+
+private:
+			BString				fMessageID;
+			uint32				fUID;
+			MessageUIDList		fUIDs;
+};
+
+
+/*!	APPEND: puts the message \a data, with CRLF line ends, in a mailbox. It
+	is sent when the server asks for it.
+*/
+class AppendCommand : public Command, public Handler {
+public:
+								AppendCommand(Protocol& protocol,
+									const char* mailboxName, uint32 flags,
+									const char* data, size_t size);
+
+	virtual	BString				CommandString();
+	virtual	bool				HandleUntagged(Response& response);
+	virtual	status_t			HandleTagged(Response& response);
+
+			// 0 when the server did not say (APPENDUID, RFC 4315).
+			uint32				UIDValidity() const { return fUIDValidity; }
+			uint32				UID() const { return fUID; }
+
+private:
+			Protocol&			fProtocol;
+			BString				fMailboxName;
+			uint32				fFlags;
+			const char*			fData;
+			size_t				fSize;
+			bool				fSent;
+			uint32				fUIDValidity;
+			uint32				fUID;
 };
 
 

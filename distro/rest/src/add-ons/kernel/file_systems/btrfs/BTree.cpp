@@ -714,7 +714,15 @@ BTree::InsertEntries(Transaction& transaction, Path* path,
 
 	uint32 upperLimit;
 	if (slot > 0) {
-		path->GetEntry(slot - 1, NULL, NULL, NULL, &upperLimit);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// #5551: without that entry there is no limit to write below
+		status_t status = path->GetEntry(slot - 1, NULL, NULL, NULL,
+			&upperLimit);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	} else
 		upperLimit = fVolume->BlockSize() - sizeof(btrfs_header);
 
@@ -751,7 +759,21 @@ BTree::RemoveEntries(Transaction& transaction, Path* path,
 	// SPDX-SnippetEnd
 	for (int i = 0; i < num; i++) {
 		uint32 itemSize;
-		path->GetEntry(slot + i, NULL, &_data[i], &itemSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// #5551: nothing is removed when an entry cannot be read, or its
+		// copy has no memory; the item size was not set then
+		status = path->GetEntry(slot + i, NULL,
+			_data != NULL ? &_data[i] : NULL, &itemSize);
+		if (status != B_OK) {
+			while (_data != NULL && i-- > 0) {
+				free(_data[i]);
+				_data[i] = NULL;
+			}
+			return status;
+		}
+		// SPDX-SnippetEnd
 		length -= itemSize;
 	}
 

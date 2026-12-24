@@ -11,10 +11,6 @@ msgctxt "Settings: Discovery"
 msgid "AirPlay speaker"
 msgstr "AirPlay-luidspreker"
 
-msgctxt "ServiceView"
-msgid "Disable"
-msgstr "Uitschakelen"
-
 #, fuzzy
 msgctxt "Settings: Rename"
 msgid "Name:"
@@ -77,10 +73,6 @@ msgctxt "Settings: Discovery"
 msgid "An item that is on is also announced, so other devices list it."
 msgstr "Een onderdeel dat aan staat wordt ook aangekondigd, zodat andere apparaten het tonen."
 
-msgctxt "ServiceListItem"
-msgid "on"
-msgstr "aan"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "OK"
@@ -112,10 +104,6 @@ msgctxt "Settings: Discovery"
 msgid "Devices and services on your network"
 msgstr "Apparaten en diensten op je netwerk"
 
-msgctxt "ServiceView"
-msgid "Enable"
-msgstr "Inschakelen"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Find devices (Bonjour)"
@@ -131,10 +119,6 @@ msgstr "Apps kunnen een .local-naam bereiken. Printers en luidsprekers in deze l
 msgctxt "Settings: Discovery"
 msgid "No device answered on this network."
 msgstr "Geen apparaat op dit netwerk gaf antwoord."
-
-msgctxt "ServiceListItem"
-msgid "off"
-msgstr "uit"
 
 #, fuzzy
 msgctxt "Settings: Discovery"

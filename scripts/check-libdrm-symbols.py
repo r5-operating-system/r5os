@@ -31,6 +31,8 @@ R5_EXPORTS = (
     "r5_drm_fd_to_token", "r5_drm_mark_set", "r5_drm_token_to_fd",
     "r5_drm_import_bytes", "r5_drm_mark_get", "r5_drm_import_size",
     "r5_bo_cpu_map", "r5_bo_cpu_unmap", "r5_drm_render_node",
+    # libdrm_amdgpu.so itself calls it (haiku-lost-device.patch, -12)
+    "r5_drm_file_lost",
 )
 
 

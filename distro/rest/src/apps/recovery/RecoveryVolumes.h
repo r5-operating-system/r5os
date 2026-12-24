@@ -26,11 +26,11 @@ public:
 								MainVolume();
 								~MainVolume();
 
-			// Finds the R5 BFS volume (not the recovery partition) on the
-			// disk recovery started from, never on another disk, and mounts
-			// it read-only when it is not mounted yet. Every BFS partition
-			// of that disk is tried until one holds R5. mount_server
-			// mounts no fixed disk in recovery.
+			// Finds the partition of the R5 this recovery belongs to
+			// (install_recovery_r5_partition()), on the disk recovery
+			// started from, and mounts it read-only when it is not mounted
+			// yet. Never another system's partition. mount_server mounts no
+			// fixed disk in recovery.
 			status_t			FindAndMount();
 			status_t			InitCheck() const { return fStatus; }
 
@@ -38,12 +38,15 @@ public:
 			const char*			Path() const { return fPath.String(); }
 			int32				PartitionID() const { return fPartitionID; }
 			dev_t				Device() const { return fDevice; }
-			// The partition Erase formats: R5's volume when it was found,
-			// otherwise R5's partition right before the recovery partition,
-			// even when its file system is damaged (audit A10). -1 when
-			// there is neither: Erase is not offered.
+			// The partition Erase formats: that same one, even when its
+			// file system is damaged (audit A10). -1 when it was not found:
+			// Erase is not offered.
 			int32				EraseTarget() const
 									{ return fEraseTarget; }
+			// Windows, Linux or another system is on the disk too. Erase
+			// leaves it as it is.
+			bool				HasOtherSystems() const
+									{ return fOtherSystems; }
 			// "Internal disk (512 GB)" as the erase alert names it.
 			const char*			DiskName() const { return fDiskName.String(); }
 
@@ -56,6 +59,7 @@ private:
 			int32				fPartitionID;
 			dev_t				fDevice;
 			int32				fEraseTarget;
+			bool				fOtherSystems;
 };
 
 
@@ -100,20 +104,6 @@ int32			recovery_home_owners(const char* root, HomeOwnerList& owners);
 // The bytes of the files under "path", without following links; for a
 // home of the administrator, without home/users.
 off_t			recovery_folder_size(const char* path, bool skipUsers);
-
-
-// A USB drive or external disk that files can be copied to.
-struct CopyTarget {
-	BString		name;
-	BString		path;		// its mount point
-	off_t		capacity;
-	off_t		free;
-};
-
-typedef BObjectList<CopyTarget, true> CopyTargetList;
-
-// The mounted, writable, removable volumes, without the boot volume.
-int32			recovery_copy_targets(CopyTargetList& targets);
 
 
 #endif	// RECOVERY_VOLUMES_H

@@ -17,6 +17,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Region.h>
+#include <Locker.h>
+
+#include "R5Scale.h"
 // SPDX-SnippetEnd
 
 
@@ -110,6 +113,40 @@ public:
 			BRect				R5FromClient(BRect frame) const
 									{ BPoint o = R5Origin();
 									  return frame.OffsetByCopy(o.x, o.y); }
+
+			// Display scaling (R5Scale.h, docs/design/SCALING.md): one scale
+			// for all screens. Every frame above is in logical units; the
+			// real frames are the pixels of the screens and of the drawing
+			// buffer. At a scale of 1 both are the same. The calls below are
+			// safe from any thread; they answer from the last layout, also
+			// while the desktop is hidden.
+			void				SetR5Scale(float scale);
+			float				R5Scale() const { return fR5Scale; }
+			BRect				R5RealFrame() const;
+			// The map of a window whose left top corner is \a anchor.
+			r5_scale_map		R5MapFor(BPoint anchor) const;
+			BPoint				R5ToReal(BPoint point) const;
+			BPoint				R5FromReal(BPoint point) const;
+			// \a region, screen by screen; what is on no screen goes.
+			// exact: only the pixels that are the region's on the grid of
+			// the screen, else one more on every side.
+			void				R5ToReal(BRegion& region,
+									bool exact = false) const;
+			// The screens in pixels (GetScreenRegion(), ScreenFrameAt()).
+			void				R5GetRealRegion(BRegion& region) const;
+			BRect				R5RealFrameAt(int32 index) const;
+			// input_server works in pixels with the main screen at (0, 0):
+			// to the pixels of the desktop and to logical units.
+			BPoint				R5RealOrigin() const;
+			BPoint				R5InputToReal(BPoint point) const
+									{ return point + R5RealOrigin(); }
+			BPoint				R5FromInput(BPoint point) const
+									{ return R5FromReal(R5InputToReal(point)); }
+			BRect				R5RealToInput(BRect frame) const
+									{ return frame.OffsetByCopy(
+										-R5RealOrigin().x, -R5RealOrigin().y); }
+			// A frame a screen configuration holds (pixels), in logical units.
+			BRect				R5FromStored(BRect frame) const;
 // SPDX-SnippetEnd
 
 private:
@@ -121,13 +158,30 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			void				_R5Layout();
+			BRect				_R5Place(bool logical);
+			void				_R5SharePlaces();
 // SPDX-SnippetEnd
 
 	struct screen_item {
 		Screen*	screen;
 		BRect	frame;
 		// TODO: do we want to have a different color per screen as well?
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BRect	real;
+// SPDX-SnippetEnd
 	};
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	struct r5_place {
+		BRect	frame;
+		BRect	real;
+	};
+	static const int32 kR5MaxPlaces = 16;
+// SPDX-SnippetEnd
 
 			BRect				fFrame;
 			BObjectList<screen_item, true> fScreenList;
@@ -141,6 +195,14 @@ private:
 				// read without the screen lock (R5ClientScreenID())
 			int64				fR5Origin;
 				// x in the high, y in the low 32 bits (R5Origin())
+			int64				fR5RealOrigin;
+				// the same in pixels (R5RealOrigin())
+			// display scaling: the screens of the last layout
+			float				fR5Scale;
+			BRect				fR5RealFrame;
+	mutable	BLocker				fR5PlacesLock;
+			r5_place			fR5Places[kR5MaxPlaces];
+			int32				fR5PlaceCount;
 // SPDX-SnippetEnd
 };
 

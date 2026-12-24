@@ -18,6 +18,7 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `preferences/r5ui` | `libr5ui.so`: the admin lock, the password field, the account cards, the accent names | `x-vnd.R5OS-libr5ui` |
 | `preferences/r5game` | `libr5game.so`, the Game Kit views and the high score list | `x-vnd.R5OS-libr5game` |
 | `libs/r5online` | `libr5online.so`: the page the browser shows after signing in | `x-vnd.R5OS-libr5online` |
+| `libs/r5networksettings` | `libr5networksettings.so`: the parts shared by the network settings add-ons (service on/off, the address fields) | `x-vnd.R5OS-libr5networksettings` |
 | `apps/login/Login` | Sign in and the lock screen | `x-vnd.Haiku-Login` |
 | `preferences/bluetooth` | the Bluetooth program | `x-vnd.Haiku-BluetoothPrefs` |
 | `preferences/wifi` | the Wi-Fi program | `x-vnd.Haiku-WiFi` |
@@ -97,6 +98,8 @@ When the English of a text changes, `export` keeps the translation of the most s
 - every `fuzzy` text, so a translation marked "Needs editing" is not shipped. That text stays English too.
 
 A language with nothing translated gets no catalog at all.
+
+Programs without a folder in `distro/catalogs` keep Haiku's own catalogs, in all of Haiku's languages. Where such a program names this system, `catalogs.py apply` writes R5 there too, from three short tables in the script: English texts that R5 changed (`R5_NAME_TEXTS`), translations that say Haiku where the English says "the system" (`R5_NAME_TRANSLATIONS`), and new R5 texts in Dutch, German and French (`R5_NEW_TEXTS`). The build stops when a text in a table is no longer in Haiku's catalog.
 
 ## Weblate
 

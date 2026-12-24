@@ -30,6 +30,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_speed_stats.h>
+#include <vm/PageWriteFailures.h>
 // SPDX-SnippetEnd
 
 #include "IORequest.h"
@@ -356,9 +357,16 @@ reserve_pages(file_cache_ref* ref, vm_page_reservation* reservation,
 				if (previous < 0)
 					previous = LAST_ACCESSES - 1;
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// (Not those whose last write failed: a disk can take long to
+				// fail again, and that frees no memory.)
+				PageWriteFailures failures(true);
 				vm_page_write_modified_page_range(cache,
 					ref->LastAccessPageOffset(previous, true),
-					ref->LastAccessPageOffset(index, true));
+					ref->LastAccessPageOffset(index, true), true, &failures);
+				// SPDX-SnippetEnd
 			} else {
 				// free some pages from our cache
 				// TODO: start with oldest
@@ -896,6 +904,7 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 		vm_page* page = cache->LookupPage(offset);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (toModified > 0 || page != NULL) {
 			// We may need to wait for the modified queue to go under quota, or
@@ -911,8 +920,12 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				return partial(status);
 
 			if (toModified > 0) {
+				// (Zeros fill what a file grew by, and a file system takes the
+				// growth back when they stop: a program with a fast timer
+				// would never get there.)
 				locker.Unlock();
-				status = modifiedQueue->WaitIfOverQuota(toModified, 0, B_CAN_INTERRUPT);
+				status = modifiedQueue->WaitIfOverQuota(toModified, 0,
+					useBuffer ? B_CAN_INTERRUPT : B_KILL_CAN_INTERRUPT);
 				locker.Lock();
 				if (status != B_OK)
 					return partial(status);
@@ -1848,6 +1861,30 @@ file_cache_sync(void* _cacheRef)
 
 	return ref->cache->WriteModified();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+VMCache*
+file_cache_vm_cache(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	return ref != NULL ? ref->cache : NULL;
+}
+
+
+extern "C" void
+file_cache_wait_for_removed_pages(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return;
+
+	AutoLocker<VMCache> locker(ref->cache);
+	ref->cache->WaitForRemovedPages();
+}
+// SPDX-SnippetEnd
 
 
 extern "C" status_t

@@ -102,7 +102,10 @@ enum {
 	/* Sync files (step I3d): the sequence a syncobj point waits for,
 	 * or a syncobj point that follows a sequence. Older callers
 	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
-	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 38
+	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 38,
+	/* Which job of any file still uses a shared buffer (#5586,
+	 * r5_gpu_bo_fence below). */
+	R5_GPU_BO_FENCE = R5_GPU_OP_BASE + 39
 };
 
 #define R5_GPU_CAP_RENDER 1u
@@ -1089,5 +1092,36 @@ typedef struct {
 	uint32_t	flags;		/* in: 0 */
 	uint32_t	_pad;
 } r5_gpu_syncobj_fence;
+
+
+/* R5_GPU_BO_FENCE (+ 39), added 23 Dec 2026 (#5586): the jobs of every file
+ * that use a buffer more than one file has. What Linux keeps in the
+ * buffer's dma_resv, for the few buffers that are shared.
+ *
+ * SET: the caller's own job sequence uses the count buffers in handles.
+ * The library calls it right after CS_SUBMIT, before the program hears
+ * that its batch was submitted. A job that is done already is B_OK.
+ *
+ * GET: sequence (out) is the highest scheduler number, at most up_to, of a
+ * job not done yet that uses handles[0]; 0 when there is none. Jobs from
+ * before the buffer's last BO_EXPORT count through the exporter's last job
+ * at that moment. up_to 0 means "now", and the kernel writes the number it
+ * took back, so a caller waits for what it found with FENCE_WAIT and asks
+ * again with the same up_to until sequence is 0: files finish out of order,
+ * and work submitted after the first GET is not waited for.
+ *
+ * A caller that never sends SET (the AMD front end) changes nothing. */
+#define R5_GPU_BO_FENCE_SET 1u
+#define R5_GPU_BO_FENCE_GET 2u
+#define R5_GPU_BO_FENCE_HANDLES 16u
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* 1 */
+	uint32_t	op;			/* R5_GPU_BO_FENCE_SET or _GET */
+	uint32_t	count;		/* in: handles used; GET: 1 */
+	uint64_t	sequence;	/* SET in, GET out: a scheduler number */
+	uint64_t	up_to;		/* GET in and out; SET: 0 */
+	uint32_t	handles[R5_GPU_BO_FENCE_HANDLES];	/* the caller's own */
+} r5_gpu_bo_fence;
 
 #endif

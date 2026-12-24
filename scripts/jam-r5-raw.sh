@@ -58,7 +58,8 @@ if sed 's/\r$//' "$WIN/distro/WHATSNEW" \
 	touch "$HAIKU/src/apps/aboutsystem/AboutSystem.rdef"
 fi
 
-cd "$HAIKU/generated.x86_64"
+. "$WIN/scripts/haiku-build-dir.sh"
+r5_enter_haiku_build_dir "$HAIKU" || exit 1
 # One job per core; R5_JAM_JOBS overrides it (for example 1 to read an error).
 jobs="${R5_JAM_JOBS:-$(nproc)}"
 profile="@r5-raw"
@@ -106,5 +107,11 @@ if [[ "$jam_exit" -eq 0 ]]; then
 		exit 1
 	fi
 	echo mesa_exit=0
+	# R5 must know its own loader (#5930).
+	if [[ ${#extra[@]} -eq 0 ]] \
+			&& ! python3 "$WIN/scripts/check-loader-mark.py"; then
+		echo loader_mark_exit=1
+		exit 1
+	fi
 fi
 exit "$jam_exit"

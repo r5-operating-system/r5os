@@ -184,7 +184,8 @@ Steps 1 to 5 in one branch, for the owner's review (one PR, not merged).
   kind and the program's edge line (`Compositor.cpp`, `CompositorEffects.cpp`). libr5icons: glyphs
   12 to 19 and level glyphs 3 and 4 for the tray.
 - **Zoom.** `TBarWindow` answers BDeskbar's "Frame" with the margin; the pill answers
-  `B_DESKBAR_TOP` or `B_DESKBAR_BOTTOM`. `BWindow::Zoom()` in libbe is unchanged.
+  `B_DESKBAR_TOP` or `B_DESKBAR_BOTTOM`. Since 24 Dec 2026 `BWindow::Zoom()` asks app_server for
+  the work area instead (`SNAP.md`, section 4), also with the Classic Deskbar.
 - **Tests.** `scripts/qemu-deskbar-styles.py` with `scripts/deskbar-styles-guest.sh`, and
   `r5-effects-test zoom [autohide]` and `deskbar-add <path>`.
 

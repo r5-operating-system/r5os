@@ -11,7 +11,7 @@
  *   ~/config/settings/Keymap) with "Save as…", the keyboard drawing (Haiku's
  *   KeyboardLayouts), Haiku's KeyboardLayoutView (keys light up when
  *   pressed, a key dragged onto another swaps them, a right click changes a
- *   modifier key) and the shortcut key, Alt (Haiku) or Ctrl (Windows and
+ *   modifier key) and the shortcut key, Alt (default) or Ctrl (Windows and
  *   Linux), Haiku's "Switch shortcut keys".
  * - Typing: the key repeat rate and delay (Input's KeyboardSettings), a
  *   field to try them, and "Num Lock on" at the start (the keymap's lock
@@ -585,7 +585,7 @@ KeyboardView::_LayoutTab()
 	fShortcutKey = new BSegmentedControl("shortcut key",
 		new BMessage(kMsgShortcutKey));
 	fShortcutKey->SetFont(r5_settings_plain_font());
-	fShortcutKey->AddSegment(B_TRANSLATE("Alt (Haiku)"));
+	fShortcutKey->AddSegment(B_TRANSLATE("Alt (default)"));
 	fShortcutKey->AddSegment(B_TRANSLATE("Ctrl (Windows and Linux)"));
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
@@ -1284,7 +1284,7 @@ KeyboardModule::SaveKeymapAs(const entry_ref& ref, const char* name)
 }
 
 
-/*!	0: Alt (Haiku), 1: Ctrl (Windows and Linux), -1: neither, when the
+/*!	0: Alt (default), 1: Ctrl (Windows and Linux), -1: neither, when the
 	modifier keys were set otherwise.
 */
 int32

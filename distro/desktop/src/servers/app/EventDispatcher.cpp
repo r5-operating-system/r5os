@@ -20,6 +20,11 @@
 #include "EventStream.h"
 #include "HWInterface.h"
 #include "InputManager.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5ScaleBits.h"
+// SPDX-SnippetEnd
 #include "ServerBitmap.h"
 
 #include <MessagePrivate.h>
@@ -105,11 +110,21 @@ r5_to_client(Desktop* desktop, BPoint where)
 }
 
 
+// input_server counts pixels, app_server logical units (display scaling,
+// docs/design/SCALING.md); at a scale of 1 they are the same.
 static BPoint
-r5_from_client(Desktop* desktop, BPoint where)
+r5_from_input(Desktop* desktop, BPoint where)
 {
 	return desktop != NULL
-		? desktop->VirtualScreen().R5FromClient(where) : where;
+		? desktop->VirtualScreen().R5FromInput(where) : where;
+}
+
+
+static BPoint
+r5_input_to_real(Desktop* desktop, BPoint where)
+{
+	return desktop != NULL
+		? desktop->VirtualScreen().R5InputToReal(where) : where;
 }
 // SPDX-SnippetEnd
 
@@ -656,6 +671,15 @@ EventDispatcher::SetHWInterface(HWInterface* interface)
 	// adopt the cursor position of the new HW interface
 	if (interface != NULL)
 		fLastCursorPosition = interface->CursorPosition();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// in logical units, as everything but the pointer itself
+	if (interface != NULL && fDesktop != NULL) {
+		fLastCursorPosition = fDesktop->VirtualScreen().R5FromReal(
+			fLastCursorPosition);
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -672,7 +696,25 @@ EventDispatcher::SetDragMessage(BMessage& message,
 		return;
 	}
 
-	fHWInterface->SetDragBitmap(bitmap, offsetFromCursor);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: the picture of the drag is a program's bitmap,
+	// enlarged as its pointer (Desktop::_R5CursorFor()).
+	float scale = fDesktop != NULL ? fDesktop->VirtualScreen().R5Scale() : 1.0f;
+	BReference<UtilityBitmap> scaled;
+	if (scale != 1.0f && bitmap != NULL) {
+		scaled.SetTo(r5_scaled_bitmap(bitmap,
+			max_c((int32)(bitmap->Width() * scale + 0.5f), 1),
+			max_c((int32)(bitmap->Height() * scale + 0.5f), 1)), true);
+	}
+	if (scaled.IsSet()) {
+		fHWInterface->SetDragBitmap(scaled.Get(),
+			BPoint(floorf(offsetFromCursor.x * scale + 0.5f),
+				floorf(offsetFromCursor.y * scale + 0.5f)));
+	} else
+		fHWInterface->SetDragBitmap(bitmap, offsetFromCursor);
+// SPDX-SnippetEnd
 
 	fDragMessage = message;
 	fDraggingMessage = true;
@@ -824,13 +866,16 @@ EventDispatcher::_EventLoop()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		// A pointer position from input_server is in client coordinates.
+		// A pointer position from input_server is in client coordinates,
+		// in pixels.
+		BPoint realWhere;
 		if (event->what == B_MOUSE_MOVED || event->what == B_MOUSE_DOWN
 			|| event->what == B_MOUSE_UP
 			|| event->what == B_MOUSE_WHEEL_CHANGED) {
 			BPoint clientWhere;
 			if (event->FindPoint("where", &clientWhere) == B_OK) {
-				BPoint where = r5_from_client(fDesktop, clientWhere);
+				BPoint where = r5_from_input(fDesktop, clientWhere);
+				realWhere = r5_input_to_real(fDesktop, clientWhere);
 				event->ReplacePoint("where", where);
 				// A position set by a program or a new layout (rare): one
 				// line, client and app_server coordinates.
@@ -868,8 +913,11 @@ EventDispatcher::_EventLoop()
 					BAutolock _(fCursorLock);
 
 					if (fHWInterface != NULL) {
-						fHWInterface->MoveCursorTo(fLastCursorPosition.x,
-							fLastCursorPosition.y);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						fHWInterface->MoveCursorTo(realWhere.x, realWhere.y);
+// SPDX-SnippetEnd
 					}
 				}
 
@@ -1105,7 +1153,7 @@ EventDispatcher::_CursorLoop()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			where = r5_from_client(fDesktop, where);
+			where = r5_input_to_real(fDesktop, where);
 // SPDX-SnippetEnd
 			BAutolock _(fCursorLock);
 

@@ -30,6 +30,11 @@
 #include <Roster.h>
 #include <RosterPrivate.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <String.h>
 
 #include "constants.h"
@@ -229,7 +234,23 @@ SoftwareUpdaterWindow::Zoom(BPoint origin, float width, float height)
 {
 	// Override default zoom behavior and keep window at same position instead
 	// of centering on screen
-	BWindow::Zoom(Frame().LeftTop(), width, height);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// It moves only as far as needed to stay beside the Deskbar.
+	BScreen screen(this);
+	BRect area = screen.Frame();
+	r5_screen_work_area(screen.ID(), &area);
+	BRect frame = Frame();
+	BRect decorator = DecoratorFrame();
+	area.left += frame.left - decorator.left;
+	area.top += frame.top - decorator.top;
+	area.right += frame.right - decorator.right;
+	area.bottom += frame.bottom - decorator.bottom;
+	origin.x = std::max(area.left, std::min(frame.left, area.right - width));
+	origin.y = std::max(area.top, std::min(frame.top, area.bottom - height));
+	BWindow::Zoom(origin, width, height);
+// SPDX-SnippetEnd
 }
 
 

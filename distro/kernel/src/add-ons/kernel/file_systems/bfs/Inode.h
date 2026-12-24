@@ -158,9 +158,22 @@ public:
 			status_t			WriteAt(Transaction& transaction, off_t pos,
 									const uint8* buffer, size_t* length);
 			status_t			FillGapWithZeros(off_t oldSize, off_t newSize);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			UndoGrowth(Transaction& transaction,
+									off_t grownSize, off_t size);
+			// SPDX-SnippetEnd
 
 			status_t			SetFileSize(Transaction& transaction,
 									off_t size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				WaitForRemovedPages(bool inTransaction);
+			status_t			StartAttributeWrite(Transaction& transaction,
+									const char* name);
+			// SPDX-SnippetEnd
 			status_t			Append(Transaction& transaction, off_t bytes);
 			status_t			TrimPreallocation(Transaction& transaction);
 			bool				NeedsTrimming() const;
@@ -293,6 +306,7 @@ private:
 				// (across the growth, zeroing the gap and its own data),
 				// shared by all others; bfs_write_stat(): held exclusively
 				// across a change of the size and zeroing the new blocks;
+				// bfs_open(): held exclusively while it cuts the file to 0;
 				// always taken before the transaction and fLock
 			// SPDX-SnippetEnd
 			Volume*				fVolume;
@@ -307,6 +321,18 @@ private:
 			off_t				fOldLastModified;
 				// we need those values to ensure we will remove
 				// the correct keys from the indices
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				fCreatedInTransaction;
+				// by the transaction that has it locked now
+			uint32				fRemovedPages;
+			uint32				fWaitedForRemovedPages;
+				// how often the inode got shorter, and the number up to which
+				// StartAttributeWrite() has waited; only with the journal
+				// locked
+			// SPDX-SnippetEnd
 
 			mutable recursive_lock fSmallDataLock;
 			SinglyLinkedList<AttributeIterator> fIterators;

@@ -30,6 +30,7 @@
 #include "SettingsModule.h"
 
 #include <AccentButton.h>
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Button.h>
 #include <Card.h>
@@ -44,6 +45,7 @@
 #include <Messenger.h>
 #include <Note.h>
 #include <OS.h>
+#include <OverlayScrollView.h>
 #include <R5Update.h>
 #include <ScrollView.h>
 #include <SegmentedControl.h>
@@ -309,8 +311,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context,
 	fNote->SetKind(B_NOTE_ERROR);
 	fSummary = new BStringView("summary text", "");
 	fPackages = new BListView("packages", B_SINGLE_SELECTION_LIST);
-	BScrollView* packagesScroll = new BScrollView("packages scroll",
-		fPackages, 0, false, true);
+	BScrollView* packagesScroll = new BOverlayScrollView("packages scroll",
+		fPackages);
 	packagesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fCheckNow = new BButton("check now", B_TRANSLATE("Check now"),
 		new BMessage(kMsgUpdateCheckNow));
@@ -331,8 +333,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context,
 	// Installed: the earlier states.
 	fStates = new BListView("states", B_SINGLE_SELECTION_LIST);
 	fStates->SetSelectionMessage(new BMessage(kMsgUpdateStateSelected));
-	BScrollView* statesScroll = new BScrollView("states scroll", fStates, 0,
-		false, true);
+	BScrollView* statesScroll = new BOverlayScrollView("states scroll",
+		fStates);
 	statesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fGoBack = new BButton("go back", B_TRANSLATE("Go back…"),
 		new BMessage(kMsgUpdateGoBack));
@@ -460,6 +462,8 @@ SoftwareUpdateView::MessageReceived(BMessage* message)
 
 		case kMsgUpdateTab:
 			fPages->SetVisibleItem(fTabs->Value());
+			if (Window() != NULL)
+				Window()->PostMessage(kMsgAdminLockedParts);
 			break;
 
 		case kMsgRepositoriesChannelChanged:
@@ -727,12 +731,12 @@ SoftwareUpdateView::_UpdateControls()
 		|| strcmp(state, R5_UPDATE_STATE_INSTALLING) == 0
 		|| strcmp(state, R5_UPDATE_STATE_RESTARTING) == 0;
 
-	fCheckNow->SetEnabled(admin && channelOn && !busy);
+	r5_admin_enable_locked(fCheckNow, channelOn && !busy, admin);
 	// The test channel installs at once; elsewhere the build waits for
 	// this button (docs/design/INSTALL-UPDATE.md).
-	fInstall->SetEnabled(admin && !test
-		&& strcmp(state, R5_UPDATE_STATE_READY) == 0);
-	fTestChannel->SetEnabled(admin && !busy);
+	r5_admin_enable_locked(fInstall, !test
+		&& strcmp(state, R5_UPDATE_STATE_READY) == 0, admin);
+	r5_admin_enable_locked(fTestChannel, !busy, admin);
 
 	BString when;
 	BString selected = _SelectedState(&when);
@@ -745,7 +749,8 @@ SoftwareUpdateView::_UpdateControls()
 		label.SetToFormat(B_TRANSLATE("Go back to before %s…"), when.String());
 		fGoBack->SetLabel(label.String());
 	}
-	fGoBack->SetEnabled(admin && !selected.IsEmpty() && !runsNow && !busy);
+	r5_admin_enable_locked(fGoBack, !selected.IsEmpty() && !runsNow && !busy,
+		admin);
 
 	fRepositories->UpdateControls();
 

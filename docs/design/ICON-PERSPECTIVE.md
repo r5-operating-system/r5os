@@ -788,3 +788,57 @@ The archives had Haiku's parcel with a flag. The owner asked for icons based on 
 ![Archives](icon-perspective/archives.png)
 
 `scripts/generate-archive-icons.py` writes them (`docs/ICONS.md`, "Archives").
+
+## 33. Backgrounds, video, power_daemon, VirtualMemory, Input, DeviceManager and Time (23 Dec 2026)
+
+Old objects (the video tape, the lamp, the chip, the roll of wallpaper) and three pairs of programs with the same icon: Media and Input, Devices and DeviceManager, Clock and Time. Of each pair one program keeps the icon: Media, Devices and Clock. Each subject has three sketches, A to G; Haiku's icon is at the left.
+
+![Round 1](icon-perspective/computer7-round1.png)
+
+**Chosen (owner, 23 Dec 2026): A3, B3, C2, D1, E1, F2 and G3.** The lines of Haiku's brush and mouse are wider than in the sketches: at 32 pixels A3 and E1 had 81 % of their outline dark, and 90 % is the limit.
+
+![Chosen](icon-perspective/computer7.png)
+
+`scripts/generate-computer-icons.py` writes them (`docs/ICONS.md`).
+
+## 34. The servers and daemons, and the USB floppy drive (23 Dec 2026)
+
+Asked by the owner after section 33: the floppy disk and package_daemon. Tracker's own floppy disk is used by no program; the one with the USB sign shows for a USB floppy drive.
+
+![Round 1](icon-perspective/servers-round1.png)
+
+**Chosen (owner, 23 Dec 2026): H1**, the drive with a disk in it, **and J1**, the server with the box of a package.
+
+The owner then asked whether the other daemons should not change too. Eleven still had Haiku's picture: monkeys, a croissant, a dove, a saw in a log.
+
+![Round 2](icon-perspective/servers-round2.png)
+
+**Changed by the owner:** app_server has Haiku's three blocks in place of the window. The owner also asked for a new mount_server:
+
+![Round 3](icon-perspective/servers-round3.png)
+
+**Chosen: K2**, the USB stick. The envelope of mail_daemon also replaces the dove in the notification of new mail (owner). The owner then asked for the server behind bluetooth_server, keystore_server and notification_server too. Two servers were still missing:
+
+![Round 4](icon-perspective/servers-round4.png)
+
+**Chosen: L3**, the signpost, **and M3**, the name card. All of them:
+
+![Chosen](icon-perspective/servers.png)
+
+`scripts/generate-server-icons.py` writes them (`docs/ICONS.md`).
+
+### The last six (23 Dec 2026)
+
+Eight programs in `/boot/system/servers` still had the general application icon. The owner first asked for the clipboard between VirtualBox and R5, which does not use VirtualBox's logo:
+
+![Clipboard](icon-perspective/servers-round5.png)
+
+**Chosen: V1**, the clipboard. Then the others:
+
+![Round 6](icon-perspective/servers-round6a.png)
+
+![Round 6](icon-perspective/servers-round6b.png)
+
+**Chosen: A1, C2, D1, E2 and F1.** airplay_deskbar and bluetooth_deskbar stay as they are (owner): in the Deskbar they are symbols.
+
+![Chosen](icon-perspective/servers-last.png)

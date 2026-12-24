@@ -18,6 +18,7 @@
 
 
 class BMessage;
+class BString;
 
 
 // The one message a watching program gets. Its int32 "change" says what
@@ -34,8 +35,17 @@ enum power_change {
 	B_POWER_SETTINGS_CHANGED	= 4,
 		// the machine's power settings were changed
 	B_POWER_WILL_SLEEP			= 5,
+		// sent since 24 Dec 2026: the computer goes to sleep. Save what must
+		// not be lost and close connections before MessageReceived()
+		// returns. It waits for all programs together at most 5 seconds,
+		// and a program cannot refuse. To go on after MessageReceived(),
+		// keep the message with DetachCurrentMessage() and delete it when
+		// you are done
 	B_POWER_DID_WAKE			= 6,
-		// reserved for sleep (docs/POWER.md, step 4); not sent yet
+		// follows every B_POWER_WILL_SLEEP: int32 "status", B_OK after a
+		// sleep; otherwise the computer stayed awake, string "reason".
+		// After a sleep "reason" is only there when a device did not come
+		// back, and names it
 	B_POWER_HOLDS_CHANGED		= 7
 		// added 15 Dec 2026: a program took or dropped a hold
 		// (BPowerKit::BPowerHold); read GetHolds() again
@@ -124,6 +134,16 @@ public:
 	// (power_hold_flags), int32 "team", int32 "uid". B_NO_INIT without
 	// the power service.
 			status_t			GetHolds(BMessage* holds) const;
+
+	// Added 24 Dec 2026 (docs/POWER.md, section 6). An admin request, like
+	// SetSettings(). Sleep() returns before the computer sleeps: B_OK when
+	// it is under way, and the watchers get B_POWER_DID_WAKE when it is
+	// over. Any other result: it stays awake, and "reason" says why, in
+	// English. "wakeAfter" is in seconds, 0 for never.
+			status_t			Sleep(uint32 wakeAfter = 0,
+									BString* reason = NULL);
+			status_t			AllowSleep();
+				// after a wake that failed, sleep is off until this
 
 private:
 								BPowerRoster(const BPowerRoster&);

@@ -64,6 +64,14 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 	BString cleanReason = _CleanReason(reason);
 
 	AutoLocker<BLocker> _(fLock);
+	if (*_token >= 0) {
+		int32 index = _IndexOf(sender.team, *_token);
+		if (index >= 0 && fHolds[index].image == image)
+			return B_BAD_VALUE;
+		// The team ran exec() since: the old program holds nothing.
+		if (index >= 0)
+			fHolds.erase(fHolds.begin() + index);
+	}
 	size_t sameTeam = 0;
 	size_t sameAccount = 0;
 	for (size_t i = 0; i < fHolds.size(); i++) {
@@ -78,9 +86,12 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 		return B_BUSY;
 
 	Hold hold;
-	hold.token = fNextToken++;
-	if (fNextToken <= 0)
-		fNextToken = 1;
+	hold.token = *_token;
+	if (hold.token < 0) {
+		hold.token = fNextToken++;
+		if (fNextToken <= 0)
+			fNextToken = 1;
+	}
 	hold.team = sender.team;
 	hold.image = image;
 	hold.uid = sender.uid;
@@ -102,16 +113,30 @@ status_t
 PowerHolds::Remove(const r5_admin_sender& sender, int32 token)
 {
 	AutoLocker<BLocker> _(fLock);
-	for (size_t i = 0; i < fHolds.size(); i++) {
-		if (fHolds[i].token != token)
-			continue;
-		if (fHolds[i].team != sender.team)
-			return B_NOT_ALLOWED;
-		_Log("power_daemon: hold %" B_PRId32 " released\n", token);
-		fHolds.erase(fHolds.begin() + i);
+	int32 index = _IndexOf(sender.team, token);
+	if (index >= 0) {
+		_Log("power_daemon: hold %" B_PRId32 " of team %" B_PRId32
+			" released\n", token, sender.team);
+		fHolds.erase(fHolds.begin() + index);
 		return B_OK;
 	}
+	for (size_t i = 0; i < fHolds.size(); i++) {
+		if (fHolds[i].token == token)
+			return B_NOT_ALLOWED;
+	}
 	return B_BAD_VALUE;
+}
+
+
+//! Two teams may use the same number. Called with fLock held.
+int32
+PowerHolds::_IndexOf(team_id team, int32 token) const
+{
+	for (size_t i = 0; i < fHolds.size(); i++) {
+		if (fHolds[i].team == team && fHolds[i].token == token)
+			return (int32)i;
+	}
+	return -1;
 }
 
 

@@ -54,6 +54,11 @@ IMAPProtocol::IMAPProtocol(const BMailAccountSettings& settings)
 	}
 
 	mutex_init(&fWorkerLock, "imap worker lock");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	mutex_init(&fFoldersLock, "imap folders lock");
+// SPDX-SnippetEnd
 
 	PostMessage(B_READY_TO_RUN);
 }
@@ -148,8 +153,14 @@ IMAPProtocol::CheckSubscribedFolders(IMAP::Protocol& protocol, bool idle)
 	for (int32 i = 0; i < newFolders.CountStrings(); i++) {
 		const BString& mailbox = newFolders.StringAt(i);
 		IMAPFolder* folder = _CreateFolder(mailbox, separator);
-		if (folder != NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (folder != NULL) {
+			MutexLocker foldersLocker(fFoldersLock);
 			fFolders.insert(std::make_pair(mailbox, folder));
+		}
+// SPDX-SnippetEnd
 	}
 
 	// Distribute the mailboxes evenly to the workers
@@ -197,6 +208,19 @@ IMAPProtocol::MessageStored(IMAPFolder& folder, entry_ref& ref,
 		NotifyBodyFetched(ref, stream, attributes);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+IMAPFolder*
+IMAPProtocol::FolderNamed(const BString& mailbox)
+{
+	MutexLocker locker(fFoldersLock);
+	FolderMap::const_iterator found = fFolders.find(mailbox);
+	return found != fFolders.end() ? found->second : NULL;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -529,8 +553,20 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		return;
 
 	IMAPFolder* source = _FolderFor(from);
-	if (source == NULL || source->Ref().device != device)
+	if (source == NULL || source->Ref().device != device) {
+		// Into a folder from outside the account: a message that was here
+		// before, restored from the Trash, goes back on the server too
+		// (#5192). The next check does it when there is no worker now.
+		entry_ref ref(device, to, name);
+		IMAPFolder* folder = _FolderFor(to);
+		if (folder == NULL || folder->Ref().device != device
+			|| !IMAPFolder::IsOwn(ref) || !folder->AddRestored(ref))
+			return;
+		WorkerMap::const_iterator worker = fWorkerMap.find(folder);
+		if (worker != fWorkerMap.end())
+			worker->second->EnqueueRestoreMessages(*folder);
 		return;
+	}
 
 	// Tracker may give the file a new name in the Trash.
 	const char* fromName;

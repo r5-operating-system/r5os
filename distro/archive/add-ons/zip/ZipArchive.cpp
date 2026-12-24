@@ -33,6 +33,19 @@ using namespace BArchiveKit;
 static const mz_uint kMaxEntries = 100000;
 static const mz_uint16 kMadeByUnix = (3 << 8) | 20;
 
+// The "BeOS Extra Field" of Info-ZIP (proginfo/extrafld.txt), in which zip
+// and unzip keep attributes: tag, size of what follows, size of the
+// attributes, flags; when they are compressed also the method and the
+// CRC-32. All of a file's extra fields together stay under 64 KB; miniz may
+// add 28 bytes for a large file.
+static const mz_uint16 kAttributesTag = 0x6542;
+static const size_t kAttributesHeader = 2 + 2 + 4 + 1;
+static const size_t kCompressedHeader = 2 + 4;
+static const uint8 kAttributesNotCompressed = 0x01;
+static const size_t kMaxExtraField = 65535 - 28;
+// Above this the attributes are compressed.
+static const size_t kMaxPlainAttributes = 32 * 1024;
+
 
 // The unpacked data goes no further than the size the archive declares,
 // whatever the compressed data holds.
@@ -259,7 +272,15 @@ private:
 	struct ReadSource {
 		BDataIO*	data;
 		mz_uint64	size;
+		status_t	status;
 	};
+			typedef std::vector<uint8> ExtraField;
+	static	void				_Append(ExtraField& field, uint32 value,
+									int32 bytes);
+	static	status_t			_MakeAttributeFields(
+									const archive_entry_info& info,
+									ExtraField& local, ExtraField& central);
+			status_t			_WriteError() const;
 
 	static	size_t				_ReadData(void* cookie, mz_uint64 offset,
 									void* buffer, size_t size);
@@ -268,13 +289,15 @@ private:
 			mz_zip_archive		fZip;
 			bool				fOpen;
 			mz_uint				fLevel;
+			status_t			fWriteStatus;
 };
 
 
 ZipWriter::ZipWriter(BPositionIO* target, int32 level)
 	:
 	fTarget(target),
-	fOpen(false)
+	fOpen(false),
+	fWriteStatus(B_OK)
 {
 	mz_zip_zero_struct(&fZip);
 	switch (level) {
@@ -303,9 +326,74 @@ size_t
 ZipWriter::_Write(void* cookie, mz_uint64 offset, const void* buffer,
 	size_t size)
 {
-	BPositionIO* target = (BPositionIO*)cookie;
-	ssize_t done = target->WriteAt((off_t)offset, buffer, size);
+	ZipWriter* writer = (ZipWriter*)cookie;
+	ssize_t done = writer->fTarget->WriteAt((off_t)offset, buffer, size);
+	if (done != (ssize_t)size && writer->fWriteStatus == B_OK) {
+		writer->fWriteStatus = done < 0 ? (status_t)done : B_DEVICE_FULL;
+	}
 	return done < 0 ? 0 : (size_t)done;
+}
+
+
+// miniz only says that it failed; the reason is the stream's.
+status_t
+ZipWriter::_WriteError() const
+{
+	return fWriteStatus != B_OK ? fWriteStatus : B_ERROR;
+}
+
+
+// Little-endian, as everything in a zip.
+void
+ZipWriter::_Append(ExtraField& field, uint32 value, int32 bytes)
+{
+	for (int32 i = 0; i < bytes; i++)
+		field.push_back((uint8)(value >> (8 * i)));
+}
+
+
+// B_BUFFER_OVERFLOW when the attributes do not fit, also compressed.
+status_t
+ZipWriter::_MakeAttributeFields(const archive_entry_info& info,
+	ExtraField& local, ExtraField& central)
+{
+	if (info.attributes == NULL || info.attributes_size == 0)
+		return B_OK;
+
+	const uint8* data = (const uint8*)info.attributes;
+	size_t size = info.attributes_size;
+	ExtraField compressed;
+	bool compress = size > kMaxPlainAttributes;
+	if (compress) {
+		compressed.resize(kMaxExtraField - kAttributesHeader
+			- kCompressedHeader);
+		// A negative window: deflate without a zlib header, as in a zip.
+		size = tdefl_compress_mem_to_mem(&compressed[0], compressed.size(),
+			info.attributes, info.attributes_size,
+			tdefl_create_comp_flags_from_zip_params(MZ_DEFAULT_LEVEL,
+				-MZ_DEFAULT_WINDOW_BITS, MZ_DEFAULT_STRATEGY));
+		if (size == 0)
+			return B_BUFFER_OVERFLOW;
+		data = &compressed[0];
+	}
+
+	uint8 flags = compress ? 0 : kAttributesNotCompressed;
+	_Append(local, kAttributesTag, 2);
+	_Append(local, 4 + 1 + (compress ? kCompressedHeader : 0) + size, 2);
+	_Append(local, info.attributes_size, 4);
+	_Append(local, flags, 1);
+	if (compress) {
+		_Append(local, MZ_DEFLATED, 2);
+		_Append(local, mz_crc32(MZ_CRC32_INIT, (const uint8*)info.attributes,
+			info.attributes_size), 4);
+	}
+	local.insert(local.end(), data, data + size);
+
+	_Append(central, kAttributesTag, 2);
+	_Append(central, 4 + 1, 2);
+	_Append(central, info.attributes_size, 4);
+	_Append(central, flags, 1);
+	return B_OK;
 }
 
 
@@ -326,6 +414,8 @@ ZipWriter::_ReadData(void* cookie, mz_uint64 offset, void* buffer,
 	while (total < size) {
 		ssize_t done = source->data->Read((uint8*)buffer + total,
 			size - total);
+		if (done < 0)
+			source->status = (status_t)done;
 		if (done <= 0)
 			break;
 		total += done;
@@ -338,7 +428,7 @@ status_t
 ZipWriter::Init()
 {
 	fZip.m_pWrite = &_Write;
-	fZip.m_pIO_opaque = fTarget;
+	fZip.m_pIO_opaque = this;
 	if (!mz_zip_writer_init_v2(&fZip, 0, 0))
 		return B_ERROR;
 	fOpen = true;
@@ -354,12 +444,22 @@ ZipWriter::Add(const archive_entry_info& info, BDataIO* data)
 	// The kit gives a clean path that stays in the archive.
 	BString path(info.path);
 	MZ_TIME_T modified = info.modified;
+	ExtraField local;
+	ExtraField central;
+	status_t status = _MakeAttributeFields(info, local, central);
+	if (status != B_OK)
+		return status;
+	const char* localData = local.empty() ? NULL : (const char*)&local[0];
+	const char* centralData = central.empty() ? NULL
+		: (const char*)&central[0];
 
 	if (S_ISDIR(info.mode)) {
 		path << '/';
 		if (!mz_zip_writer_add_mem_ex_v2(&fZip, path.String(), NULL, 0, NULL,
-				0, 0, 0, 0, &modified, NULL, 0, NULL, 0))
-			return B_ERROR;
+				0, 0, 0, 0, &modified, localData, local.size(), centralData,
+				central.size())) {
+			return _WriteError();
+		}
 		r5_zip_set_last_attributes(&fZip, kMadeByUnix,
 			((mz_uint32)(S_IFDIR | (info.mode & 0777)) << 16) | 0x10);
 		return B_OK;
@@ -369,13 +469,17 @@ ZipWriter::Add(const archive_entry_info& info, BDataIO* data)
 	// size, which miniz needs.
 	if (data == NULL || info.size < 0)
 		return B_BAD_VALUE;
-	ReadSource source = { data, (mz_uint64)info.size };
+	ReadSource source = { data, (mz_uint64)info.size, B_OK };
 
 	mz_uint level = S_ISLNK(info.mode) ? 0 : fLevel;
 	if (!mz_zip_writer_add_read_buf_callback(&fZip, path.String(), &_ReadData,
-			&source, source.size, &modified, NULL, 0, level, NULL, 0,
-			NULL, 0))
-		return B_ERROR;
+			&source, source.size, &modified, NULL, 0, level, localData,
+			local.size(), centralData, central.size())) {
+		return source.status != B_OK ? source.status : _WriteError();
+	}
+	// miniz takes a read error for the end of the file.
+	if (source.status != B_OK)
+		return source.status;
 	mode_t type = S_ISLNK(info.mode) ? S_IFLNK : S_IFREG;
 	r5_zip_set_last_attributes(&fZip, kMadeByUnix,
 		(mz_uint32)(type | (info.mode & 0777)) << 16);
@@ -392,11 +496,10 @@ ZipWriter::Finish()
 	mz_zip_writer_end(&fZip);
 	fOpen = false;
 	if (!done)
-		return B_ERROR;
+		return _WriteError();
+	// Only here a disk says that it did not take the data.
 	BFile* file = dynamic_cast<BFile*>(fTarget);
-	if (file != NULL)
-		file->Sync();
-	return B_OK;
+	return file != NULL ? file->Sync() : B_OK;
 }
 
 
@@ -435,7 +538,7 @@ ZipAddOn::GetFormatInfo(int32 index, archive_format_info* info)
 	strlcpy(info->mime_type, "application/zip", sizeof(info->mime_type));
 	strlcpy(info->extensions, "zip", sizeof(info->extensions));
 	info->abilities = B_ARCHIVE_CAN_READ | B_ARCHIVE_CAN_WRITE;
-	info->options = B_ARCHIVE_OPTION_LEVEL;
+	info->options = B_ARCHIVE_OPTION_LEVEL | B_ARCHIVE_OPTION_ATTRIBUTES;
 	info->open_as_folder = true;
 	return B_OK;
 }

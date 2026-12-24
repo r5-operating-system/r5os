@@ -148,11 +148,12 @@ static int nvme_ctrlr_set_intel_support_log_pages(struct nvme_ctrlr *ctrlr)
 	struct nvme_intel_log_page_dir *log_page_dir;
 	int ret;
 
-	log_page_dir = nvme_zmalloc(sizeof(struct nvme_intel_log_page_dir), 64);
-	if (!log_page_dir) {
-		nvme_err("Allocate log_page_directory failed\n");
-		return ENOMEM;
-	}
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	log_page_dir = ctrlr->start_buffer;
+	memset(log_page_dir, 0, sizeof(struct nvme_intel_log_page_dir));
+	/* SPDX-SnippetEnd */
 
 	ret = nvme_admin_get_log_page(ctrlr, NVME_INTEL_LOG_PAGE_DIR,
 				      NVME_GLOBAL_NS_TAG,
@@ -163,8 +164,6 @@ static int nvme_ctrlr_set_intel_support_log_pages(struct nvme_ctrlr *ctrlr)
 	else
 		nvme_ctrlr_construct_intel_support_log_page_list(ctrlr,
 								 log_page_dir);
-
-	nvme_free(log_page_dir);
 
 	return ret;
 }
@@ -432,15 +431,12 @@ static int nvme_ctrlr_identify(struct nvme_ctrlr *ctrlr)
 	 * R5: the controller writes the data into DMA memory (nvme_mem.h), not
 	 * into the controller structure on the heap, which has no device
 	 * address when the IOMMU translates the controller. */
-	struct nvme_ctrlr_data *cdata;
+	struct nvme_ctrlr_data *cdata = ctrlr->start_buffer;
 
-	cdata = nvme_zmalloc(sizeof(struct nvme_ctrlr_data), PAGE_SIZE);
-	if (!cdata)
-		return ENOMEM;
+	memset(cdata, 0, sizeof(*cdata));
 	ret = nvme_admin_identify_ctrlr(ctrlr, cdata);
 	if (ret == 0)
 		memcpy(&ctrlr->cdata, cdata, sizeof(ctrlr->cdata));
-	nvme_free(cdata);
 	/* SPDX-SnippetEnd */
 	if (ret != 0) {
 		nvme_notice("Identify controller failed\n");
@@ -556,18 +552,28 @@ static void nvme_ctrlr_destruct_namespaces(struct nvme_ctrlr *ctrlr)
 	}
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 static int nvme_ctrlr_construct_namespaces(struct nvme_ctrlr *ctrlr)
 {
 	unsigned int i, nr_ns = ctrlr->cdata.nn;
 	struct nvme_ns *ns = NULL;
+	const bool again = ctrlr->nr_ns != 0;
 
 	/*
-	 * ctrlr->nr_ns may be 0 (startup) or a different number of
-	 * namespaces (reset), so check if we need to reallocate.
+	 * ctrlr->nr_ns is 0 at startup. After a reset the namespaces stay where
+	 * they are: a new one is not seen until the next start, and without an
+	 * old one the reset fails.
 	 */
-	if (nr_ns != ctrlr->nr_ns) {
-
-		nvme_ctrlr_destruct_namespaces(ctrlr);
+	if (again) {
+		if (nr_ns < ctrlr->nr_ns) {
+			nvme_err("%u namespaces instead of %u\n", nr_ns,
+				 ctrlr->nr_ns);
+			return -1;
+		}
+		nr_ns = ctrlr->nr_ns;
+	} else {
 
 		ctrlr->ns = calloc(nr_ns, sizeof(struct nvme_ns));
 		if (!ctrlr->ns)
@@ -587,15 +593,30 @@ static int nvme_ctrlr_construct_namespaces(struct nvme_ctrlr *ctrlr)
 		ns = &ctrlr->ns[i];
 		if (nvme_ns_construct(ctrlr, ns, i + 1) != 0)
 			goto fail;
+		if (!again) {
+			ns->first_nsze = ctrlr->nsdata[i].nsze;
+			ns->first_sector_size = ns->sector_size;
+		}
+	}
+	if (!again) {
+		memcpy(ctrlr->first_sn, ctrlr->cdata.sn, sizeof(ctrlr->first_sn));
+		memcpy(ctrlr->first_mn, ctrlr->cdata.mn, sizeof(ctrlr->first_mn));
 	}
 
 	return 0;
 
 fail:
-	nvme_ctrlr_destruct_namespaces(ctrlr);
+	/*
+	 * After a reset or a sleep the driver above still has its pointers to the
+	 * namespaces. They stay; the caller marks the controller as failed, and
+	 * then no command reaches it.
+	 */
+	if (!again)
+		nvme_ctrlr_destruct_namespaces(ctrlr);
 
 	return -1;
 }
+/* SPDX-SnippetEnd */
 
 /*
  * Forward declaration.
@@ -856,14 +877,22 @@ static int nvme_ctrlr_unmap_bars(struct nvme_ctrlr *ctrlr)
  */
 static void nvme_ctrlr_fail(struct nvme_ctrlr *ctrlr)
 {
-	unsigned int i;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT */
+	struct nvme_qpair *qpair;
+	/* SPDX-SnippetEnd */
 
 	ctrlr->failed = true;
 
 	nvme_qpair_fail(&ctrlr->adminq);
-	if (ctrlr->ioq)
-		for (i = 0; i < ctrlr->io_queues; i++)
-			nvme_qpair_fail(&ctrlr->ioq[i]);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT */
+	/* (only the queue pairs in use were constructed) */
+	TAILQ_FOREACH(qpair, &ctrlr->active_io_qpairs, tailq)
+		nvme_qpair_fail(qpair);
+	/* SPDX-SnippetEnd */
 }
 
 /*
@@ -1005,7 +1034,6 @@ static int nvme_ctrlr_init(struct nvme_ctrlr *ctrlr)
 static int nvme_ctrlr_reset(struct nvme_ctrlr *ctrlr)
 {
 	struct nvme_qpair *qpair;
-	unsigned int i;
 
 	if (ctrlr->resetting || ctrlr->failed)
 		/*
@@ -1019,8 +1047,13 @@ static int nvme_ctrlr_reset(struct nvme_ctrlr *ctrlr)
 
 	/* Disable all queues before disabling the controller hardware. */
 	nvme_qpair_disable(&ctrlr->adminq);
-	for (i = 0; i < ctrlr->io_queues; i++)
-		nvme_qpair_disable(&ctrlr->ioq[i]);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT */
+	/* (only the queue pairs in use were constructed) */
+	TAILQ_FOREACH(qpair, &ctrlr->active_io_qpairs, tailq)
+		nvme_qpair_disable(qpair);
+	/* SPDX-SnippetEnd */
 
 	/* Set the state back to INIT to cause a full hardware reset. */
 	nvme_ctrlr_set_state(ctrlr, NVME_CTRLR_STATE_INIT,
@@ -1045,6 +1078,92 @@ out:
 
 	return ctrlr->failed ? -1 : 0;
 }
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 jmgasper
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*
+ * Notify the controller that power will be removed.
+ */
+int nvme_ctrlr_suspend(struct nvme_ctrlr *ctrlr)
+{
+	union nvme_csts_register csts;
+
+	pthread_mutex_lock(&ctrlr->lock);
+	if (ctrlr->other_disk) {
+		/* It was shut down when it was found, and not started again. */
+		pthread_mutex_unlock(&ctrlr->lock);
+		return 0;
+	}
+	nvme_ctrlr_shutdown(ctrlr);
+	csts.raw = nvme_reg_mmio_read_4(ctrlr, csts.raw);
+	pthread_mutex_unlock(&ctrlr->lock);
+
+	return csts.bits.shst == NVME_SHST_COMPLETE ? 0 : -1;
+}
+
+/*
+ * Whether this is still the disk of the first start.
+ */
+static bool nvme_ctrlr_is_same_disk(struct nvme_ctrlr *ctrlr)
+{
+	unsigned int i;
+
+	if (memcmp(ctrlr->first_sn, ctrlr->cdata.sn, sizeof(ctrlr->first_sn)) != 0
+	    || memcmp(ctrlr->first_mn, ctrlr->cdata.mn,
+		      sizeof(ctrlr->first_mn)) != 0)
+		return false;
+	for (i = 0; i < ctrlr->nr_ns; i++) {
+		if (ctrlr->ns[i].first_nsze != ctrlr->nsdata[i].nsze
+		    || ctrlr->ns[i].first_sector_size
+			!= ctrlr->ns[i].sector_size)
+			return false;
+	}
+	return true;
+}
+
+/*
+ * Reinitialize the controller and its active queue pairs after power was
+ * restored. Nothing is allocated here (start_buffer).
+ */
+int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr)
+{
+	int ret;
+
+	pthread_mutex_lock(&ctrlr->lock);
+
+	/*
+	 * Once another disk was here, the requests keep failing, also when the
+	 * first one is back: it does not have what was written meanwhile.
+	 */
+	if (ctrlr->other_disk) {
+		pthread_mutex_unlock(&ctrlr->lock);
+		return -1;
+	}
+
+	/*
+	 * The controller lost power, so commands that were pending while
+	 * suspending may have failed it. Reset would do nothing then, leaving
+	 * the controller dead, so start over.
+	 */
+	ctrlr->resetting = false;
+	ctrlr->failed = false;
+
+	ret = nvme_ctrlr_reset(ctrlr);
+	if (ret == 0 && !nvme_ctrlr_is_same_disk(ctrlr)) {
+		nvme_crit("Another disk than before the sleep\n");
+		ctrlr->other_disk = true;
+		nvme_ctrlr_fail(ctrlr);
+		nvme_ctrlr_shutdown(ctrlr);
+		ret = -1;
+	}
+
+	pthread_mutex_unlock(&ctrlr->lock);
+
+	return ret;
+}
+/* SPDX-SnippetEnd */
 
 /*
  * Set a controller options.
@@ -1126,6 +1245,21 @@ nvme_ctrlr_attach(struct pci_device *pci_dev,
 	/* Set default transfer size */
 	ctrlr->max_xfer_size = NVME_MAX_XFER_SIZE;
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	ctrlr->start_buffer = nvme_zmalloc(nvme_max(
+		sizeof(struct nvme_ctrlr_data),
+		sizeof(struct nvme_intel_log_page_dir)), PAGE_SIZE);
+	if (ctrlr->start_buffer == NULL) {
+		nvme_err("Allocate start buffer failed\n");
+		nvme_ctrlr_unmap_bars(ctrlr);
+		pthread_mutex_destroy(&ctrlr->lock);
+		free(ctrlr);
+		return NULL;
+	}
+	/* SPDX-SnippetEnd */
+
 	/* Create the admin queue pair */
 	ret = nvme_qpair_construct(ctrlr, &ctrlr->adminq, 0,
 				   NVME_ADMIN_ENTRIES, NVME_ADMIN_TRACKERS);
@@ -1173,6 +1307,11 @@ void nvme_ctrlr_detach(struct nvme_ctrlr *ctrlr)
 	}
 
 	nvme_qpair_destroy(&ctrlr->adminq);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	nvme_free(ctrlr->start_buffer);
+	/* SPDX-SnippetEnd */
 
 	nvme_ctrlr_unmap_bars(ctrlr);
 
