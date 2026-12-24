@@ -19,6 +19,8 @@
 
 #include <algorithm>
 #include <limits.h>
+#include <map>
+#include <math.h>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +37,8 @@
 #include <ObjectList.h>
 #include <ServerMemoryAllocator.h>
 #include <ServerProtocol.h>
+#include <R5ServerProtocol.h>
+#include <ServerReadOnlyMemory.h>
 #include <locks.h>
 
 #include "ColorConversion.h"
@@ -71,6 +75,134 @@ BBitmap::Private::ReconnectToAppServer()
 {
 	fBitmap->_ReconnectToAppServer();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The sharp pictures (BitmapPrivate.h) beside the bitmaps, so BBitmap keeps
+// its size. At 100 % there are none, and a bitmap that goes looks only at the
+// count. Never freed: bitmaps may go after the statics of libbe.
+typedef std::map<const BBitmap*, BBitmap*> SharpMap;
+static SharpMap* sSharpMap = NULL;
+static int32 sSharpCount = 0;
+static mutex sSharpLock = MUTEX_INITIALIZER("sharp bitmaps");
+
+
+static BBitmap*
+take_sharp(const BBitmap* bitmap)
+{
+	if (atomic_get(&sSharpCount) == 0)
+		return NULL;
+
+	MutexLocker _(sSharpLock);
+	SharpMap::iterator found = sSharpMap->find(bitmap);
+	if (found == sSharpMap->end())
+		return NULL;
+	BBitmap* sharp = found->second;
+	sSharpMap->erase(found);
+	atomic_add(&sSharpCount, -1);
+	return sharp;
+}
+
+
+float
+BBitmap::Private::SharpScale()
+{
+	if (be_app == NULL)
+		return 1.0f;
+	const server_read_only_memory* shared
+		= BApplication::Private::ServerReadOnlyMemory();
+	if (shared == NULL || !(shared->largest_scale > 1.0f))
+		return 1.0f;
+	return shared->largest_scale;
+}
+
+
+BBitmap*
+BBitmap::Private::CreateSharp() const
+{
+	float scale = SharpScale();
+	if (scale == 1.0f || !fBitmap->IsValid() || fBitmap->fServerToken < 0
+		|| (fBitmap->fFlags & (B_BITMAP_NO_SERVER_LINK
+			| B_BITMAP_ACCEPTS_VIEWS | B_BITMAP_WILL_OVERLAY)) != 0)
+		return NULL;
+
+	// Rounded down: the place on the screen is this size or one pixel larger
+	BRect bounds(0, 0,
+		floorf((fBitmap->fBounds.IntegerWidth() + 1) * scale) - 1,
+		floorf((fBitmap->fBounds.IntegerHeight() + 1) * scale) - 1);
+	BBitmap* sharp = new(std::nothrow) BBitmap(bounds, fBitmap->fColorSpace);
+	if (sharp != NULL && !sharp->IsValid()) {
+		delete sharp;
+		return NULL;
+	}
+	return sharp;
+}
+
+
+status_t
+BBitmap::Private::SetSharp(BBitmap* sharp)
+{
+	BBitmap* before = take_sharp(fBitmap);
+	if (sharp == NULL && before == NULL)
+		return B_OK;
+
+	// with a reply: app_server copies the pixels of the bitmap before the
+	// program can go on and change them
+	status_t status = B_BAD_VALUE;
+	if (fBitmap->fServerToken >= 0 && (sharp == NULL || (sharp->IsValid()
+			&& sharp != fBitmap && sharp->fServerToken >= 0))) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SET_SHARP_BITMAP);
+		link.Attach<int32>(fBitmap->fServerToken);
+		link.Attach<int32>(sharp != NULL ? sharp->fServerToken : -1);
+		status_t error = link.FlushWithReply(status);
+		if (error != B_OK)
+			status = error;
+	}
+	if (status == B_OK && sharp != NULL) {
+		MutexLocker _(sSharpLock);
+		try {
+			if (sSharpMap == NULL)
+				sSharpMap = new SharpMap;
+			(*sSharpMap)[fBitmap] = sharp;
+			atomic_add(&sSharpCount, 1);
+			sharp = NULL;
+		} catch (const std::bad_alloc&) {
+			// app_server has it and draws it; only Sharp() does not know
+		}
+	}
+
+	delete sharp;
+	delete before;
+	return status;
+}
+
+
+const BBitmap*
+BBitmap::Private::Sharp() const
+{
+	if (atomic_get(&sSharpCount) == 0)
+		return NULL;
+	BBitmap* sharp;
+	{
+		MutexLocker _(sSharpLock);
+		SharpMap::iterator found = sSharpMap->find(fBitmap);
+		if (found == sSharpMap->end())
+			return NULL;
+		sharp = found->second;
+	}
+
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_CHECK_SHARP_BITMAP);
+	link.Attach<int32>(fBitmap->fServerToken);
+	status_t status;
+	if (link.FlushWithReply(status) != B_OK || status != B_OK)
+		return NULL;
+	return sharp;
+}
+// SPDX-SnippetEnd
 
 
 /*!	\brief Returns the number of bytes per row needed to store the actual
@@ -1250,6 +1382,13 @@ BBitmap::_InitObject(BRect bounds, color_space colorSpace, uint32 flags,
 void
 BBitmap::_CleanUp()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// before the lock of the list: it is a bitmap too
+	delete take_sharp(this);
+// SPDX-SnippetEnd
+
 	if (fWindow != NULL) {
 		if (fWindow->Lock())
 			delete fWindow;

@@ -5302,6 +5302,9 @@ Desktop::_R5AdoptScale()
 	}
 	float scale = fCompositor != NULL ? fCompositor->WantedScale() : 1.0f;
 	float before = fVirtualScreen.R5Scale();
+	// before the programs hear of it: their next icons are made for it
+	if (fServerReadOnlyMemory != NULL)
+		fServerReadOnlyMemory->largest_scale = scale;
 	if (scale == before)
 		return false;
 

@@ -3972,6 +3972,18 @@ static sk_sp<SkShader> bitmap_straight_linear_shader(
 	not drawing), one upload, and the drawing on the GPU with the variant
 	Painter picks.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_on_pixel(float edge)
+{
+	// what a float loses in a size of a few thousand pixels
+	return fabsf(edge - roundf(edge)) < 0.001f;
+}
+// SPDX-SnippetEnd
+
+
 BRect
 SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	BRect viewRect, uint32 options)
@@ -3982,6 +3994,34 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	BRect touched = TransformAlignAndClipRect(viewRect);
 	if (!touched.IsValid() || bitmap == NULL || !bitmap->IsValid())
 		return touched;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Phase 3 of docs/design/SCALING.md: the same picture with more pixels.
+	// Sharp() compares the pixels now, after the program asked for this
+	// drawing: what it wrote before that is seen. The part that is drawn has
+	// to lie on whole pixels of the sharp picture.
+	BReference<ServerBitmap> sharp;
+	if (fScaled && (options & B_TILE_BITMAP) == 0)
+		sharp = bitmap->Sharp();
+	if (sharp.IsSet()) {
+		if (!fSubpixelPrecise)
+			align_rect_to_pixels(&bitmapRect);
+		double byX = (double)sharp->Width() / bitmap->Width();
+		double byY = (double)sharp->Height() / bitmap->Height();
+		BRect part(bitmapRect.left * byX, bitmapRect.top * byY,
+			(bitmapRect.right + 1) * byX - 1,
+			(bitmapRect.bottom + 1) * byY - 1);
+		if (is_on_pixel(part.left) && is_on_pixel(part.top)
+			&& is_on_pixel(part.right) && is_on_pixel(part.bottom)) {
+			bitmapRect.Set(roundf(part.left), roundf(part.top),
+				roundf(part.right), roundf(part.bottom));
+			bitmap = sharp;
+		} else
+			sharp.Unset();
+	}
+// SPDX-SnippetEnd
 
 	// BitmapPainter::_DetermineTransform()
 	BRect bitmapBounds = bitmap->Bounds();
@@ -4042,6 +4082,18 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		} else {
 			destinationRect.Set(real.fLeft, real.fTop, real.fRight - 1,
 				real.fBottom - 1);
+			// A sharp picture has its size rounded down to whole pixels.
+			// The place on the screen can be one pixel larger: 1:1 at its
+			// left top then, not stretched by that pixel. A copy fills its
+			// place.
+			if (sharp.IsSet() && fDrawingMode != B_OP_COPY) {
+				float spareX = destinationRect.Width() - sourceRect.Width();
+				float spareY = destinationRect.Height() - sourceRect.Height();
+				if (spareX >= 0 && spareX <= 1 && spareY >= 0 && spareY <= 1) {
+					destinationRect.right -= spareX;
+					destinationRect.bottom -= spareY;
+				}
+			}
 			scaleX = (destinationRect.Width() + 1) / (sourceRect.Width() + 1);
 			scaleY = (destinationRect.Height() + 1)
 				/ (sourceRect.Height() + 1);
@@ -4079,7 +4131,12 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		: (int32)space;
 			// SPDX-SnippetEnd
 	// step 5c: the texture of the same bytes, from an earlier drawing
-	bool owned = bitmap->Owner() == NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// nobody writes into a sharp picture: no hash of its pixels
+	bool owned = bitmap->Owner() == NULL || sharp.IsSet();
+// SPDX-SnippetEnd
 	// The key is the bitmap's serial, not its address: a deleted bitmap's
 	// address can come back for a new one of the same size (R5).
 	const void* textureId = (const void*)(addr_t)bitmap->Serial();
@@ -4217,7 +4274,8 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (fScaled && fMap.IsFractional() && (hasScale || !onPixels))
+	if (fScaled && (fMap.IsFractional() || sharp.IsSet())
+		&& (hasScale || !onPixels))
 		bilinear = true;
 // SPDX-SnippetEnd
 	SkSamplingOptions sampling(bilinear && (hasScale || !fIdentityTransform)

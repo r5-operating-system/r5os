@@ -24,9 +24,13 @@ next_bitmap_serial()
 // SPDX-SnippetEnd
 
 #include <new>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <Bitmap.h>
+#include <PthreadMutexLocker.h>
 
 #include "BitmapManager.h"
 #include "ClientMemoryAllocator.h"
@@ -39,6 +43,32 @@ next_bitmap_serial()
 
 using std::nothrow;
 using namespace BPrivate;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// One sharp picture and the pixels it belongs to. It does not change after it
+// was made: who draws takes a reference under the lock, and compares without.
+struct ServerBitmap::SharpPicture : BReferenceable {
+	BReference<ServerBitmap>	bitmap;
+	uint8*						pixels;
+
+	SharpPicture()
+		:
+		pixels(NULL)
+	{
+	}
+
+	virtual ~SharpPicture()
+	{
+		free(pixels);
+	}
+};
+
+
+static pthread_mutex_t sSharpLock = PTHREAD_MUTEX_INITIALIZER;
+// SPDX-SnippetEnd
 
 
 /*!	A word about memory housekeeping and why it's implemented this way:
@@ -181,6 +211,78 @@ ServerBitmap::ImportBits(const void *bits, int32 bitsLength, int32 bytesPerRow,
 		PixelsChanged();
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives this bitmap a sharp picture: the same picture with more pixels,
+	drawn in its place on a scaled screen. NULL takes it away.
+
+	The program shares the memory of this bitmap and may write into it at any
+	time, and app_server is not told. The sharp picture would then show what
+	the bitmap no longer is. So a copy of all pixels is kept, made here while
+	the program waits for the reply, and Sharp() compares every byte with it
+	at each drawing. No hash: two different pictures are never taken for the
+	same one.
+*/
+status_t
+ServerBitmap::SetSharp(ServerBitmap* sharp)
+{
+	BReference<SharpPicture> picture;
+	if (sharp != NULL) {
+		// The pixels of a bitmap that takes views may still be on their way
+		// from the GPU (SkiaOffscreen.h). A sharp picture has none itself,
+		// so bitmaps cannot keep each other alive in a circle.
+		if (sharp == this || !IsValid() || !sharp->IsValid()
+			|| BitsLength() == 0 || Overlay() != NULL
+			|| sharp->Overlay() != NULL
+			|| ((fFlags | sharp->fFlags) & B_BITMAP_ACCEPTS_VIEWS) != 0
+			|| sharp->fSpace != fSpace || sharp->fWidth < fWidth
+			|| sharp->fHeight < fHeight)
+			return B_BAD_VALUE;
+		{
+			PthreadMutexLocker locker(&sSharpLock);
+			if (sharp->fSharp.IsSet())
+				return B_BAD_VALUE;
+		}
+
+		picture.SetTo(new(std::nothrow) SharpPicture, true);
+		if (!picture.IsSet())
+			return B_NO_MEMORY;
+		picture->pixels = (uint8*)malloc(BitsLength());
+		if (picture->pixels == NULL)
+			return B_NO_MEMORY;
+		memcpy(picture->pixels, fBuffer, BitsLength());
+		picture->bitmap.SetTo(sharp, false);
+		// libbe writes no more into it: a texture of it stays right
+		sharp->PixelsChanged();
+	}
+
+	// the one before is let go after the lock
+	PthreadMutexLocker locker(&sSharpLock);
+	BReference<SharpPicture> before(fSharp);
+	fSharp = picture;
+	locker.Unlock();
+	return B_OK;
+}
+
+
+//!	The sharp picture, or NULL when there is none or the pixels have changed.
+BReference<ServerBitmap>
+ServerBitmap::Sharp() const
+{
+	BReference<SharpPicture> picture;
+	{
+		PthreadMutexLocker locker(&sSharpLock);
+		picture = fSharp;
+	}
+	if (!picture.IsSet()
+		|| memcmp(picture->pixels, fBuffer, BitsLength()) != 0)
+		return BReference<ServerBitmap>();
+	return picture->bitmap;
+}
+// SPDX-SnippetEnd
 
 
 area_id

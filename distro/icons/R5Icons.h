@@ -347,4 +347,37 @@ status_t r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data,
 	size_t size, float fraction, r5_icon_corner corner);
 
 
+// Added 24 Dec 2026 (display scaling, docs/design/SCALING.md, phase 3).
+//
+// On a desktop larger than 100 % a bitmap is enlarged. A sharp picture is the
+// same picture made with more pixels, which app_server draws in the bitmap's
+// place. The bitmap keeps its size, so a layout and DrawBitmap() stay as they
+// are. Every call above that makes a bitmap gives it one, and so does
+// BIconUtils::GetVectorIcon(). These calls are for a picture a program makes
+// itself.
+//
+// The sharp picture is shown as long as the bitmap has the pixels it had when
+// it got it. A program that writes into the bitmap afterwards shows what it
+// wrote, enlarged. A copy (new BBitmap(bitmap)) and an archive have none.
+
+// How much larger to make it: the largest scale of the screens in use, 1 at
+// 100 % and in a program without app_server. Cheap: no message. After
+// B_SCREEN_CHANGED, make the pictures again.
+float r5_sharp_scale();
+
+// Gives `bitmap` its sharp picture, after both were drawn: the same color
+// space, floorf(width * r5_sharp_scale()) by floorf(height * ...) pixels, and
+// neither with B_BITMAP_ACCEPTS_VIEWS. The call takes `sharp` over, also when
+// it fails. NULL takes the one it has away.
+status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp);
+
+// The sharp picture of `bitmap`, or NULL when it has none or was changed
+// since. It belongs to the bitmap; do not write into it.
+const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap);
+
+// A copy of `bitmap` with a copy of its sharp picture, or NULL. The caller
+// deletes it. For a view that keeps a bitmap of its own.
+BBitmap* r5_bitmap_copy(const BBitmap* bitmap);
+
+
 #endif
