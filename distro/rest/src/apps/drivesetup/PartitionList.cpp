@@ -303,7 +303,6 @@ PartitionListRow::PartitionListRow(BPartition* partition)
 	// SPDX-License-Identifier: MIT
 	// R5: the start disk has the icon any other disk has, without Haiku's
 	// leaf; the column Parameters says "Boot".
-	// SPDX-SnippetEnd
 	if (fEncrypted)
 		BIconUtils::GetVectorIcon(kEncrypted, sizeof(kEncrypted), icon);
 	else if (fReadOnly)
@@ -321,6 +320,7 @@ PartitionListRow::PartitionListRow(BPartition* partition)
 		delete icon;
 		icon = NULL;
 	}
+	// SPDX-SnippetEnd
 
 	SetField(new BBitmapStringField(icon, path.Path()), kDeviceColumn);
 

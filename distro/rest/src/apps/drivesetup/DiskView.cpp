@@ -102,7 +102,6 @@ public:
 		// SPDX-License-Identifier: MIT
 		// R5: the start disk is drawn like any other disk, without Haiku's
 		// leaf (see PartitionListRow).
-		// SPDX-SnippetEnd
 		if (fEncrypted)
 			BIconUtils::GetVectorIcon(kEncrypted, sizeof(kEncrypted), fIcon);
 		else if (fReadOnly)
@@ -115,6 +114,7 @@ public:
 			delete fIcon;
 			fIcon = NULL;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	virtual void MouseDown(BPoint where)
