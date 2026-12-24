@@ -551,6 +551,15 @@ View::_UpdateOverlayView() const
 
 	IntRect destination = fBitmapDestination;
 	LocalToScreenTransform().Apply(&destination);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the overlay is put on the screen's pixels (display scaling)
+	if (fWindow != NULL && !fWindow->IsOffscreenWindow()) {
+		destination = fWindow->Desktop()->VirtualScreen().R5MapFor(
+			fWindow->Frame().LeftTop()).ToReal((BRect)destination);
+	}
+// SPDX-SnippetEnd
 
 	overlay->Configure(fBitmapSource, destination);
 }
