@@ -163,6 +163,11 @@ public:
 			// The white page and its edge; the canvas origin of the view is
 			// the canvas origin of the layout.
 			void				DrawPaper(BView* view, int32 page) const;
+			// The document's watermark, for a page without DrawPaper(): on
+			// paper, in a PDF and in the preview. White must be under it.
+			// Before DrawText(), with the same `offset`.
+			void				DrawWatermark(BView* view, int32 page,
+									BPoint offset = B_ORIGIN) const;
 			// The text of the page, at `offset` from the canvas.
 			void				DrawText(BView* view, int32 page,
 									BPoint offset = B_ORIGIN) const;
@@ -284,8 +289,6 @@ private:
 			static void			_DrawShape(BView* view,
 									const Decoration& decoration,
 									BRect rect);
-			void				_DrawWatermark(BView* view,
-									BRect page) const;
 			// The paragraphs of a table cell, the boxes not yet added;
 			// returns the height of their lines.
 			float				_LayoutParagraphs(const BDocument& document,

@@ -61,7 +61,7 @@ fi
 
 say "efi phase 1, root uid $(id -u)"
 if [ ! -e /dev/misc/efi_vars ]; then
-	say "FAIL /dev/misc/efi_vars missing (no UEFI start, or the module did not load)"
+	say "FAIL /dev/misc/efi_vars missing (no UEFI start)"
 	grep "efi" /var/log/syslog | tail -5 | while IFS= read -r line; do
 		say "syslog $line"
 	done

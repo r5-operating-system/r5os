@@ -72,8 +72,10 @@ enum install_refusal {
 	R5_REFUSAL_OTHER			= 0,
 	R5_REFUSAL_WINDOWS_ASLEEP	= 1,
 		// hibernated, or Fast Startup kept its session
-	R5_REFUSAL_START_FULL		= 2
+	R5_REFUSAL_START_FULL		= 2,
 		// no room for R5's start file on the EFI partition
+	R5_REFUSAL_SECTOR_SIZE		= 3
+		// R5 cannot start from this disk; trying again does not help
 };
 // SPDX-SnippetEnd
 
