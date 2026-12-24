@@ -169,7 +169,10 @@ service::operator==(const struct service& other) const
 //	#pragma mark -
 
 
-Services::Services(const BMessage& services)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+Services::Services()
 	:
 	fListener(-1),
 	fUpdate(0),
@@ -191,13 +194,12 @@ Services::Services(const BMessage& services)
 	fMinSocket = fWritePipe + 1;
 	fMaxSocket = fWritePipe + 1;
 
-	_Update(services);
-
 	fListener = spawn_thread(_Listener, "services listener", B_NORMAL_PRIORITY,
 		this);
 	if (fListener >= B_OK)
 		resume_thread(fListener);
 }
+// SPDX-SnippetEnd
 
 
 Services::~Services()

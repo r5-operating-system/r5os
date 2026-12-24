@@ -32,7 +32,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 A service that does not start now shows "off". Three faults in net_server hid that:
 
 - A program that could not be started still counted as running.
-- When sshd ended by itself, nothing noticed. net_server now waits for the process of such a service and sends the notice when it ends.
+- When sshd ended by itself, nothing noticed. net_server now waits for the process of such a service and sends the notice when it ends, also for a service that is started with the computer.
 - A service that got only some of its ports was dropped but kept them open, so a second try failed too.
 
 `Services.cpp`, `Services.h` and `NetServer.h` are now copies in `distro/rest`. **Tested:** the changed files compile with the cross compiler. **Not tested:** this second part was not in an image yet.

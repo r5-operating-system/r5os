@@ -41,7 +41,14 @@ typedef std::map<int, service_connection*> ServiceSocketMap;
 
 class Services : public BHandler {
 public:
-								Services(const BMessage& services);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Starts no service yet: send kMsgUpdateServices with the settings
+			// after AddHandler(). A service that ends by itself is reported
+			// to this handler, which needs its looper for that.
+								Services();
+// SPDX-SnippetEnd
 	virtual						~Services();
 
 			status_t			InitCheck() const;
