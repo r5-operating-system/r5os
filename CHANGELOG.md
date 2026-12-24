@@ -26,7 +26,118 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The changed files compile without errors or warnings (syntax only, with R5's compiler), on `main` with display scaling (#5934).
 
-**Mistake, found in the first QEMU run (24 Dec 2026).** `BWindow::Zoom()` still filled the whole screen, while `r5_screen_work_area()` gave the right area. `Zoom()` made a `BScreen` while it was writing its own message. That asks app_server for the screen over the same connection, so it ended the message before the screen's id was in it. The id is now read first. No other place in the tree does this. The fix is not run yet.
+**Mistake, found in the first QEMU run (24 Dec 2026).** `BWindow::Zoom()` still filled the whole screen, while `r5_screen_work_area()` gave the right area. `Zoom()` made a `BScreen` while it was writing its own message. That asks app_server for the screen over the same connection, so it ended the message before the screen's id was in it. The id is now read first. No other place in the tree does this. In the second run (24 Dec 2026) the window stays beside the Deskbar in every place that `scripts/qemu-deskbar-styles.py` measures, and with the Deskbar at the left, at 150 %, at 1440x900, on a second screen (whole), and for two people with the Deskbar in different places. With Shift and with auto-hide it fills the screen. **Not tested:** always on top and auto-raise turned on and off, a change of the scale while running, the installer's Deskbar, and a real computer.
+
+## 2026-12-24 - Kernel: sleep and wake (S3), round 1, off by default
+
+**Problem.** R5 cannot sleep ([#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487). This round builds the generic S3 path of `docs/POWER.md`, section 6, and the part that QEMU can prove. Nothing changes for users: it is off, and Settings, the lid and the power button do not offer Sleep.
+
+**What changed.**
+
+- The kernel can go to S3 and come back: programs, disks, user threads, a mark on the disk, devices, processors, firmware, and the same way back. A step that fails undoes the steps before it, and the computer goes on. Every wait has a limit, also the ones on the way back; the table is in `docs/POWER.md`.
+- It is on only with `s3 true` in the driver settings file `sleep`.
+- Before anything stops, every driver is checked. A device whose driver cannot sleep keeps the computer awake, and the reason names it. That is every graphics card but QEMU's, so also Radeon: the GFX9 sequences are not touched.
+- These drivers sleep and wake: PCI, AHCI, NVMe, xHCI, PS/2, the wired cards on the FreeBSD layer, virtio disk and network over PCI, and the framebuffer and VESA drivers on QEMU's card.
+- Programs that watch the power service get "will sleep" and "did wake". They have 5 seconds together and cannot refuse.
+- New calls `BPowerRoster::Sleep()` and `AllowSleep()`, and the command `r5sleep`.
+- When the computer did not come back from a sleep, sleep is off from the next start until an administrator turns it on again.
+- A reset of a virtio device waits at most 1 second; it waited without an end.
+
+The processor part, and most of the driver parts, come from air/OS (MIT, `THIRD_PARTY_NOTICES.md`). The order, virtio, AHCI and the programs' part are new.
+
+**Mistakes made and fixed on the way.** The order in `docs/POWER.md` stopped the timers second. Every wait with a limit after that needs them, so they stop last now. The first NVMe version took a lock in the thread that puts the disk to sleep and released it in the one that wakes it, which panics; `r5_sleep_gate.h` replaced it, and the other drivers were checked for the same mistake.
+
+**Found by the review, and fixed before the first build.**
+
+- The kernel did not link: `r5_suspend.cpp` and `r5_suspend.S` both became `r5_suspend.o`. The second is `r5_suspend_asm.S` now.
+- With the hardware clock on local time, every sleep moved the clock by twice the time zone. The clock is now set from the hardware clock minus the zone, and the hardware clock is not written.
+- Writing and removing the mark had no limit, while all programs stood still.
+- On the way back each driver call needed new memory, a semaphore and a thread while the disks slept. When there was none, the device was never woken. The threads now exist before the first device stops.
+- The EFI loader took the memory for sleep before the memory that starts the other processors. A computer with little low memory might not have started. It comes last now.
+- A processor could stop inside an interrupt with a lock held. It stops in the idle loop now. A processor that is started a second time no longer moves its time stamp counter twice, and an answer of the first try is not taken for the second.
+- NVMM left the processor's extension on. S3 forgets it, and an Intel processor that has it on does not restart. It is off during the sleep now.
+- The press of the power button that wakes the computer also counted as a press for the power service.
+- The computer refuses to sleep where the way back cannot work: five-level page tables, no I/O APIC, and a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)).
+- A check during a sleep, or a driver that is being added at that moment, could hold the sleep up.
+- Writing the disks always counted as done: `sync()` never reports an error. Each volume is written on its own now, and one that fails keeps the computer awake and is named.
+- A USB disk had no part in the sleep. Its driver now lets the running operation finish, empties the disk's cache and refuses when that fails. After the wake it waits until the disk is ready before any request goes to it.
+- Another USB disk of the same type in the same port was taken for the old one. The serial number, the size and the first 4 KiB are compared now, and for NVMe the serial number, the model and the size.
+- A SATA disk that was late after the wake was taken for an empty port, without an error. The port now remembers that there was a disk, and all disks have 15 seconds together to come back.
+- When NVMe could not read its namespaces after the wake, the disk driver was left with a pointer to freed memory. That could happen after any reset of the controller.
+- A disk behind a USB hub was refused only after the programs had stopped, and USB drivers such as those for Wi-Fi were not checked. Both are checked before anything stops now ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+- After a sleep that did not go on, every PCI device got its addresses again while it was working. Only what differs is written now, and the wake signal (PME) of a device is back as it was.
+- A virtio device that did not reset was used all the same. That is logged now, and its caller hears it.
+- The speed that was chosen for a network card was lost.
+- `r5sleep` waited for ever when the power service stopped.
+- R5 does not sleep when it was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)).
+- The QEMU test did not fail when one of its parts was missing.
+
+**Found by the second review of the drivers.**
+
+- A card reader with an empty slot after the wake held everything up for 15 seconds. Then the whole reader was gone until it was plugged in again, and a built-in one until a restart. It is waited for 1 second now, and the USB stack finds the reader again, with the card that is in it. The volumes in its other slots go and come back too.
+- A live session from a disc could not sleep: the overlay file systems gave an error when the file system below them had nothing to write.
+- Another NVMe disk was refused at the first wake, but not at the second: it was compared with itself. It is compared with the disk of the first start now, and once refused it stays so.
+- The NVMe wake needed new memory while the disks slept, and left the comparison out without a word when there was none. All of it exists before the sleep now. For USB and network drivers, which allocate for each transfer, 4 MB is kept free.
+- A USB disk that could not be read was called another disk. The serial number is tried three times, and the log tells the two apart.
+- A USB network adapter that was pulled out could keep the computer awake.
+- The reason named the driver of a USB device, such as `h2generic`. It names the device too now.
+- A USB floppy drive that does not answer was waited for without a limit. It has 10 seconds now.
+- A SATA disk whose link is up but that stays silent gets one more reset after 5 seconds.
+- The QEMU test could miss a line that was still being written. The same was wrong in `exfat-qemu-test.py` and `godot-g2-drive.py`.
+
+**Found by the second review of the kernel part.**
+
+- A hardware clock that was reset during the sleep, or whose battery is empty, would have set the time back by years. The old time stays now, and the log says so.
+- A driver that went away did not wait for its own sleep hook when that had run out of its time, and freed what the hook still used.
+- While the first processor waited for the others to stop, it handled no messages, and another one could wait for its answer. The sleep was then called off after 1 second. It handles them now, and asks once more before it gives up.
+- A processor that was slow to come back could be reset while it held a lock, and the next try then waited for that lock for ever. It is not reset any more once it reached the kernel, and has 10 seconds from there. When it hangs even then, the computer restarts without a log line first, because that needs the same lock.
+- The documents said that every wait has a limit. The firmware's own methods have none.
+
+**Found by the first QEMU run** (Jarvis, 24 Dec 2026, on 9a41010519 with main; 1 and 4 processors).
+
+- R5 started, but no sleep happened: "the device 1b36:0010 (0:2.0) has no driver that can sleep". libnvme turned the disk's PCI function on through the old PCI module, and the PCI bus manager took it for an old-style driver without a sleep hook. It uses the module and cookie that `nvme_disk` has now. The compile checks and the host test could not see this. The host test now looks for the old module in every driver that sleeps through the device manager.
+- Found while looking for the same mistake: a method of the firmware that writes a device's command register was noted as an old-style driver, too. One that does so in a sleep would have refused the next one. ACPI writes past that note now.
+- Nothing refused a sleep while the AMD IOMMU is on (`iommu true`, off by default). It forgets its tables in a sleep and nothing sets it up again. The computer stays awake and says so.
+- The same run without the NVMe disk stayed awake, too: "the driver bus_managers/acpi/driver_v1 cannot sleep". Nearly every ACPI device is a node below another one, and the check took the lower one for a driver on a device. The same would have happened next with `bus_managers/pci/legacy_v1`, the note that an old-style driver uses a PCI function (the network card of the test).
+- The whole device tree of the QEMU machine and of a normal computer was compared with the check. `acpi_video` and `amd_thermal` have nothing to put to sleep either and no longer refuse. The rule is in `r5_sleep_drivers.h`, and the host test walks both trees with it.
+- The check stopped at the first thing that refused. It goes on now and writes a line "sleep: cannot sleep: ..." for every driver and device. The person still sees one reason.
+- These fixes ran in the next QEMU test: nothing refused any more.
+
+**Found by the first sleep that was entered** (Jarvis, 24 Dec 2026, on 4932e1d8e6; 1 and 4 processors). With one processor the computer went to sleep and woke, but no PCI device came back. With four it hung before the sleep.
+
+- **No PCI device came back.** The memory window for the PCI configuration is itself set up by a register of the host bridge (PCIEXBAR), and a sleep clears it. SeaBIOS writes it back through that same window, so nothing arrives (`pci_config_writel()` in its `src/hw/pci.c`, called by `pci_resume()`). Every write of the restore went nowhere, every read gave 0, and all drivers said "No error". Linux does not notice: it reads the first 256 bytes of the first PCI segment through the I/O ports 0xcf8 and 0xcfc.
+  - Right after the wake, before ACPI's `_WAK`, the host bridge's ID is now read through the window and compared with the one before the sleep. When it is right, nothing is written; that is the normal case on a computer whose firmware does its work.
+  - When it is not, the registers that QEMU's reset cleared are written back through the ports (`r5_pci_window.h`). These are PCIEXBAR and what SeaBIOS lost the same way: the address of the ACPI registers, the interrupt routing, RCBA and the SMBus. If the window stays away, the ports are used from then on. If they do not answer either, that is an error.
+  - The PCI bus manager waits for the device's own ID; 0 is no answer any more. It reads the addresses back after writing them. A device that did not take them is left switched off, is named in the syslog, and the bus manager returns an error.
+- **Hang with more processors.** The scheduler moves the interrupts of a processor that goes away while it holds its big lock. For an MSI interrupt `msi.cpp` wrote a line to the syslog there. That wakes the syslog thread, which needs the same lock. It could also happen outside a sleep, when a processor is turned off or a busy one hands over an interrupt. The line is still written, by a timer a millisecond later.
+- Found in the same place: an interrupt that its device cannot move alone (an MSI with several messages) kept that loop going forever, with the lock held. Each interrupt is tried once now, and one that cannot move stays. The scheduler could also choose the processor that was going away.
+- **The FreeBSD layer stopped the kernel.** `bus_generic_resume()` was not written, only a panic. Every network driver on iflib (`ipro1000`, `intel22x`, `vmx`) calls it at the end of each resume, so it would have come with a card that works, too. `bus_generic_suspend()` was the same. Both now ask the devices below.
+- **Hooks that did not notice.** Every resume hook was read again: what does it look at first, and is 0 or all ones an answer? AHCI compares its version register and fails at once, instead of after 15 seconds. xHCI compares two registers that are never 0, and returns an error when the controller does not start or does not carry out commands. The virtio bus manager looks whether the device shows its status bits, virtio disk compares the size, virtio network the address. PS/2 asks for an answer. The FreeBSD layer looks at the card's ID and whether it is switched on, and at the end whether the interface runs. NVMe, the USB disk and QEMU's display noticed already.
+- A device that did not come back is named: a line in the syslog with the number of them, and the reason in "did wake" and in `r5sleep`. The computer slept, so the result is still "no error".
+- These fixes ran in the next QEMU test (below).
+
+**Found by the first ten sleeps** (Jarvis, 24 Dec 2026, on d049f623b5 with main and three other branches; 1 and 4 processors). With one and with four processors the computer slept and woke 11 times: nine of the ten rounds, the round with a slow program, and the last sleep that was meant to end in a reset. AHCI, NVMe and virtio disks were written and read back all the time, and both networks answered after each wake. The programs ran again about 1.3 to 1.8 seconds after the start of the sleep, once after 3.1 and once after 21.5. That includes the way into the sleep, but not the time asleep. SeaBIOS lost the configuration window at every wake, and R5 set it up again.
+
+- **The USB disk was taken for another one at every wake**, "a disk with another serial number", and its volumes would have been gone. The compare used the length that the request returned. Over xHCI that is the length that was asked for, 255 bytes, so what was left in the buffer behind the serial number counted too. The length now comes from the string descriptor itself, and an answer that is no string is "not readable", not another disk. The name of a USB device in the reason for staying awake used the same call. The cause is from reading the code and was not measured. The wrong length itself is older and is [#5947](https://github.com/r5-operating-system/r5os/issues/5947).
+- **The test said "ok" for a round in which the USB disk had failed.** A round is ok now when no device stayed away and every disk was written and read back again after the wake. The load of a disk stops at its first failure instead of writing the same line thousands of times. It writes two patterns in turn, because a write that got lost was not noticed with one.
+- **The desktop stood still for 20 seconds after one wake** (four processors, once in 22 sleeps): "removing the mark did not finish in 20000 ms". In the same 20 seconds a PS/2 mouse, a network link and a USB device were not reported either, and all of it came as soon as the programs ran. The kernel hands its messages for programs to the registrar in memory that both share, with a lock that both take. The registrar can be stopped while it has that lock. Then every kernel thread that has something to report waits for a program that stands still. The cause was found by reading the code and fits all four lines of that log. A later run showed the registrar with the lock (below). Now, when all programs stand still, the kernel looks whether that lock is free. If not, the registrar gets 10 ms to go on, as often as it takes. The syslog then has "the registrar had the lock of the messages".
+- **The mark is written before the programs stop, and removed after they run again.** A disk that is late no longer keeps the desktop waiting. In exchange, what programs write between the mark and their stop is not on the disk during the sleep, and a power failure in the moment between the start of the programs and the removal of the mark counts as a wake that failed.
+- **In both runs one of the ten rounds did not sleep**: "the thread r5-desktop did not stop". It was starting a program, and that wait ends only when the new program is loaded. The new program had been stopped already. A program that is being loaded now goes on until it is loaded. A thread that is killed may also end, because the end of its program waits for it. That one was found by looking for the same mistake.
+- **`r5sleep` said that the computer slept when it had stayed awake at a later step**, so the test called that round ok. The kernel took the result from the end of its own thread, which is always 0 for a kernel thread.
+- When a step of the sleep is late, the syslog now names the kernel threads that wait for a lock or for a semaphore of a program.
+- **The test of a failed wake tested nothing.** The host reset QEMU, and the guest woke normally. QEMU keeps the shutdown byte of a sleep in the CMOS over a reset, and SeaBIOS then wakes the computer. The host now kills QEMU while the guest sleeps and starts a new one with the same disks.
+- These fixes are compiled, and the parts that can run on a host are tested there. They ran in the next QEMU test (below).
+
+**The whole QEMU test passed with four processors** (Jarvis, 24 Dec 2026, on the code of 90cf309bea with main and #5945). The computer slept and woke 12 times: ten rounds, the slow program, and the sleep in which the power goes. After each wake AHCI, NVMe, virtio and the USB disk were written and read back. After the lost power sleep was off, and an administrator could turn it on again. The same run on an installed disk that starts through UEFI (OVMF), with four processors, had no failure either. With one processor all of this worked too, but the test failed on one check, below. The programs ran again 1.1 to 1.2 seconds after every wake, in all three runs, and everything was done after 1.1 to 3.0 seconds. The way into the sleep took 0.1 to 3.2 seconds, most of it for writing the disks. In the UEFI run the syslog had "the registrar had the lock of the messages, let go 1 times" once, and that sleep and its wake were normal. So the registrar can be stopped with the lock, and the fix works. No wake took 20 seconds.
+
+- **"The clock went on 3 s", in two of the ten rounds with one processor**, for a sleep of 5 seconds. The clock was right and the sleep was too short. Until somebody has signed in, the test presses Enter every 15 seconds. QEMU wakes a sleeping computer for every key, and R5 leaves the keyboard on. All rounds under 5 seconds, in both runs, came before the sign-in and none after it. That is from the logs and QEMU's source; the key itself is not in the log. The test now presses no key while the computer sleeps. The check on the clock stays as it was.
+- **One line in the syslog at each wake** has the kept time, the hardware clock, which of the two was taken, and the system time before the sleep, right after it and at that moment. A third run (24 Dec 2026, one processor, with the change of the test) passed as a whole: ten rounds of 6 or 7 seconds, no failure. The clock line was in the syslog at all 12 wakes, and the hardware clock was taken each time.
+
+**Limits.** No S0ix, no AMD or Intel parts, no graphics driver of a real computer, no Wi-Fi, no sound. The other limits are in `docs/POWER.md`; what real computers need is [#5940](https://github.com/r5-operating-system/r5os/issues/5940).
+
+**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings and a hardware clock that was reset, a late hook that still uses its device, the gate in front of a disk with four users, a program that does not answer, what `usb_disk` decides after a wake. It also runs the real `nvme_ctrlr.c` with a controller that is played: another disk is refused at every wake, and a wake asks for no memory. The NVMe code from before the second review fails nine of those checks. The test covers `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_sleep_gate.h`, `r5_sleep_drivers.h`, `r5_rtc.h`, `r5_usb.h`, `usb_disk_wake.h`, `nvme_ctrlr.c` and the power service. It runs no other driver, and not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The compile check of the pull request builds and links the kernel, the drivers, the boot loader and `haiku.hpkg`. `scripts/check-smap.py` passes.
+
+**Not tested:** a sleep that is refused, and a real computer.
 
 ## 2026-12-24 - Names: the system calls itself R5 in more places
 
