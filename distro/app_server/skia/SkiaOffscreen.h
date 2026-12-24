@@ -15,6 +15,7 @@
 #include <SupportDefs.h>
 
 #include "IntRect.h"
+#include "R5Scale.h"
 
 
 class DrawingEngine;
@@ -30,6 +31,11 @@ class ServerBitmap;
 DrawingEngine*	skia_offscreen_engine(HWInterface* lockInterface,
 					ServerBitmap* bitmap, const IntRect& origin,
 					bool track = false);
+
+// Display scaling: an engine of skia_offscreen_engine() that draws a layer or
+// a mask at the size it has on screen. origin is in pixels then.
+void			skia_offscreen_set_map(DrawingEngine* engine,
+					const r5_scale_map& map);
 
 // app_server is about to read this bitmap's pixels (DrawBitmap(), a drag
 // bitmap): if the GPU draws into it, its memory is brought up to date.
