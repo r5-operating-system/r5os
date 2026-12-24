@@ -7,7 +7,8 @@
 // what the programs hear. Start: scripts/test-sleep-order.sh
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
-// r5_sleep_drivers.h, r5_pci_window.h, r5_rtc.h, r5_usb.h and usb_disk_wake.h,
+// r5_sleep_drivers.h, r5_pci_window.h, r5_rtc.h, r5_usb.h, usb_disk_wake.h,
+// r5_acpi_nvs.h and r5_wake_power.h,
 // with stand-ins for the kernel's
 // locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
@@ -23,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include <r5_acpi_nvs.h>
 #include <r5_pci_window.h>
 #include <r5_rtc.h>
 #include <r5_sleep_drivers.h>
@@ -31,6 +33,7 @@
 #include <r5_sleep_request.h>
 #include <r5_sleep_worker.h>
 #include <r5_usb.h>
+#include <r5_wake_power.h>
 #include <usb_disk_wake.h>
 
 #include "power_sleep.h"
@@ -1153,6 +1156,156 @@ test_pci_window()
 }
 
 
+//	#pragma mark - the firmware's memory and power
+
+
+static void
+test_acpi_nvs()
+{
+	r5_acpi_nvs_args args = {};
+	uint64 size;
+	const uint64 limit = 0x100000000ULL;
+	check(!r5_acpi_nvs_is_complete(NULL, limit, &size)
+			&& !r5_acpi_nvs_is_complete(&args, limit, &size),
+		"nvs: no list from the boot loader");
+	args.magic = R5_ACPI_NVS_MAGIC;
+	check(r5_acpi_nvs_is_complete(&args, limit, &size) && size == 0,
+		"nvs: a computer without such memory");
+
+	r5_acpi_nvs_add(&args, 0x7f000000, 0x1000);
+	r5_acpi_nvs_add(&args, 0x7f001000, 0x2000);
+	r5_acpi_nvs_add(&args, 0x7efff000, 0x1000);
+	r5_acpi_nvs_add(&args, 0x9fc00, 0x400);
+	r5_acpi_nvs_add(&args, 0x1000, 0);
+	check(args.count == 2 && args.ranges[0].start == 0x7efff000
+			&& args.ranges[0].size == 0x4000
+			&& r5_acpi_nvs_is_complete(&args, limit, &size) && size == 0x4400,
+		"nvs: ranges that touch become one");
+
+	r5_acpi_nvs_args high = {};
+	high.magic = R5_ACPI_NVS_MAGIC;
+	r5_acpi_nvs_add(&high, limit - 0x1000, 0x1000);
+	check(r5_acpi_nvs_is_complete(&high, limit, &size),
+		"nvs: up to the limit");
+	high.ranges[0].size += 1;
+	check(!r5_acpi_nvs_is_complete(&high, limit, &size),
+		"nvs: beyond the limit");
+	high.ranges[0].size = ~(uint64)0;
+	check(!r5_acpi_nvs_is_complete(&high, limit, &size),
+		"nvs: a size that overflows");
+
+	r5_acpi_nvs_args many = {};
+	many.magic = R5_ACPI_NVS_MAGIC;
+	for (int i = 0; i < R5_ACPI_NVS_MAX_RANGES; i++)
+		r5_acpi_nvs_add(&many, i * 0x2000, 0x1000);
+	check(r5_acpi_nvs_is_complete(&many, limit, &size), "nvs: a full list");
+	r5_acpi_nvs_add(&many, 0x1000000, 0x1000);
+	check(!r5_acpi_nvs_is_complete(&many, limit, &size),
+		"nvs: one more than fits is not silently left out");
+
+	check(r5_firmware_year("04/01/2014") == 2014
+			&& r5_firmware_year("11/23/2011") == 2011
+			&& r5_firmware_year("07/15/99") == 1999
+			&& r5_firmware_year("07/15/08") == 2008,
+		"nvs: the year of the firmware");
+	check(r5_firmware_year(NULL) == 0 && r5_firmware_year("") == 0
+			&& r5_firmware_year("2014-04-01") == 0
+			&& r5_firmware_year("04/01/") == 0
+			&& r5_firmware_year("04/01/x") == 0,
+		"nvs: no year that can be read");
+}
+
+
+struct played_power {
+	std::map<int, bool>	on;
+	int					broken = 0;
+	int					silent = 0;
+	std::string			log;
+
+	bool GetState(void* handle, bool* _on)
+	{
+		int id = (int)(uintptr_t)handle;
+		if (id == silent)
+			return false;
+		*_on = on[id];
+		return true;
+	}
+
+	bool SetState(void* handle, bool state)
+	{
+		int id = (int)(uintptr_t)handle;
+		if (id == broken)
+			return false;
+		on[id] = state;
+		log += (state ? "+" : "-") + std::to_string(id);
+		return true;
+	}
+};
+
+
+static void
+test_wake_power()
+{
+	#define HANDLE(id) ((void*)(uintptr_t)(id))
+	played_power power;
+	R5WakePower<played_power> wake(power);
+	r5_power_resource resources[4];
+	wake.SetTo(resources, 4);
+	// handle, order, the deepest state it stays on in
+	wake.Add(HANDLE(1), 2, 5);
+	wake.Add(HANDLE(2), 0, 3);
+	wake.Add(HANDLE(3), 1, 3);
+	wake.Add(HANDLE(4), 1, 0);
+	check(!wake.Add(HANDLE(5), 0, 5), "power: no more than there is room for");
+
+	void* const lid[] = { HANDLE(1), HANDLE(2) };
+	void* const button[] = { HANDLE(2), HANDLE(3) };
+	void* const shallow[] = { HANDLE(1), HANDLE(4) };
+	void* const unknown[] = { HANDLE(9) };
+	check(wake.CanWakeFrom(lid, 2, 3) && wake.CanWakeFrom(NULL, 0, 3)
+			&& !wake.CanWakeFrom(shallow, 2, 3)
+			&& !wake.CanWakeFrom(unknown, 1, 3),
+		"power: a resource that is off in S3 cannot wake from it");
+
+	power.on = { { 3, true }, { 4, true } };
+	wake.NoteStates();
+	check(wake.TurnOn(lid, 2) && wake.TurnOn(button, 2)
+			&& power.log == "+2+1",
+		"power: in their order, each once, and not what is on");
+	wake.TurnOff(lid, 2);
+	check(power.log == "+2+1-1", "power: the other device still needs one");
+	wake.TurnOff(button, 2);
+	check(power.log == "+2+1-1-2" && power.on[3],
+		"power: what was on before stays on");
+
+	// the firmware leaves two off in its wake method, one of them on purpose
+	power.log = "";
+	power.on = { { 3, false }, { 4, true } };
+	check(wake.Restore() == 1 && power.log == "+3",
+		"power: after the wake it is as before");
+
+	power.log = "";
+	power.on.clear();
+	power.broken = 1;
+	wake.NoteStates();
+	check(!wake.TurnOn(lid, 2) && power.log == "+2-2",
+		"power: one that does not come on: the others go off again");
+	check(wake.TurnOn(button, 2) && power.log == "+2-2+2+3",
+		"power: the next device is not in the way of that");
+	wake.TurnOff(button, 2);
+
+	power.log = "";
+	power.broken = 0;
+	power.silent = 2;
+	wake.NoteStates();
+	wake.TurnOn(lid, 2);
+	wake.TurnOff(lid, 2);
+	check(power.log == "+2+1-1" && wake.Restore() == 0,
+		"power: one that does not tell its state is not switched off");
+	#undef HANDLE
+}
+
+
 int
 main()
 {
@@ -1167,6 +1320,8 @@ main()
 	test_usb_disk();
 	test_tree_walk();
 	test_pci_window();
+	test_acpi_nvs();
+	test_wake_power();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
 	return sFailures == 0 ? 0 : 1;
 }

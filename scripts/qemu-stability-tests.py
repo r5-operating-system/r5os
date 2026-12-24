@@ -49,7 +49,11 @@ Optional, for another round of tests with the same harness:
               takes the way of a wake. The kernel log goes on in the same
               file.
               Use with STAB_ROOT=scripts/sleep-root.sh,
-              STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="".
+              STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="". TESTS
+              has the driver r5_sleep_test and multicast_ping_test, from
+              scripts/build-stability-tests.sh; they go into the image, too.
+  STAB_SLEEP_SETTINGS  with STAB_SLEEP: more lines for the settings of the
+              sleep, separated by ";", e.g. "acpi_nvs true"
 """
 
 import json
@@ -315,10 +319,25 @@ def main():
         "mkdir myfs/home/users/user/stabtests"]
     if sleep_test:
         with open(os.path.join(stage, "sleep"), "w", newline="\n") as handle:
-            handle.write("s3 true\n")
+            handle.write("s3 true\n" + "".join(
+                line.strip() + "\n" for line in os.environ.get(
+                    "STAB_SLEEP_SETTINGS", "").split(";") if line.strip()))
+        driver = os.path.join(tests, "r5_sleep_test")
+        files.append("multicast_ping_test")
+        for path in (driver, os.path.join(tests, files[-1])):
+            if not os.path.exists(path):
+                print("FAIL no %s; run scripts/build-stability-tests.sh" % path)
+                return 1
+        folder = "myfs/system/non-packaged"
+        for name in ("", "/add-ons", "/kernel", "/drivers", "/misc"):
+            folder += name
+            commands.append("mkdir " + folder)
         commands += [
             "rm myfs/system/settings/kernel/drivers/sleep",
-            "cp :%s/sleep myfs/system/settings/kernel/drivers/sleep" % stage]
+            "cp :%s/sleep myfs/system/settings/kernel/drivers/sleep" % stage,
+            "rm %s/r5_sleep_test" % folder,
+            "cp :%s %s/r5_sleep_test" % (driver, folder),
+            "chmod 755 %s/r5_sleep_test" % folder]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -453,7 +472,7 @@ def main():
         done = False
         # The parts of scripts/sleep-root.sh. The host counts them itself: the
         # script starts each part without the failures of the one before.
-        missing = {"stab: sleep part %d ok" % part for part in (1, 2, 3)}
+        missing = {"stab: sleep part %d ok" % part for part in range(5)}
         if not sleep_test:
             missing = set()
         # STAB_DEADLINE: seconds from boot for a guest script that runs
