@@ -26,6 +26,29 @@ and UBSan and runs it:
   and compares it byte for byte, deletes and renames, and runs `checkfs`
   again. `bfs_shell` runs in its non-interactive mode (`-n`), so every
   command's status is checked. Every count `checkfs` prints must be 0.
+  After that the same volume is used on a disk that refuses writes to the
+  log, the superblock or one metadata block (`bfs-write-faults.cpp`, put
+  between `bfs_shell` and its writes by the linker). The volume must become
+  read-only, `sync` must say so, and the next mount must find no damage.
+  Last, writes into files and attributes that stop early, with and without an
+  error (`bfs-short-writes.cpp`, put between BFS and the file cache by the
+  linker): the contents and the size are compared, also after a new mount.
+  The same for a file that is cut to nothing first, with and without a size
+  index, for a rename that has to move an attribute, and for a file that
+  `checkfs` removes. Then the old pages of a file that was cut
+  (`removed_pages.py`, `removed-pages.cpp`): BFS, FAT, ext2 and NTFS each run in
+  fs_shell with real threads, and a stand-in for the page writer writes the old
+  pages as late as it can, together with a page of another file. The new data
+  has to stay, and a wait that hangs ends the test after 10 seconds. It also
+  checks who may set a size, a larger size while another thread uses the file,
+  FAT and ext2 on a disk that refuses metadata, and that `fsync()` and `sync()` end while another
+  thread cuts the file. Last, what `sync()`, `fsync()` and the unmount of ext2
+  leave on the disk (`ext2_sync.py`, `ext2-sync.cpp`), with a journal, without
+  extents and without a journal: `e2fsck` has to find nothing, and a new mount
+  every change. The same files have the tests for a full ext2 volume, for sizes at
+  the end of an indirect block, for files with holes that Linux tools made, and
+  for the order in which the log writes and flushes the drive. ext2 needs
+  `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
   files and folders in every combination on ext2, ext3 and ext4 volumes,
@@ -91,7 +114,7 @@ On Linux or in WSL, from the repository root, with the files of your branch
 checked out (`haiku/` included):
 
 ```sh
-sudo apt install g++ cppcheck clang-tidy
+sudo apt install g++ cppcheck clang-tidy dosfstools
 python3 scripts/quality/host-tests.py
 git fetch origin
 python3 scripts/quality/static-check.py origin/main HEAD

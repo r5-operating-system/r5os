@@ -9,10 +9,6 @@ msgctxt "Settings: Discovery"
 msgid "AirPlay speaker"
 msgstr ""
 
-msgctxt "ServiceView"
-msgid "Disable"
-msgstr ""
-
 msgctxt "Settings: Rename"
 msgid "Name:"
 msgstr ""
@@ -62,10 +58,6 @@ msgctxt "Settings: Discovery"
 msgid "An item that is on is also announced, so other devices list it."
 msgstr ""
 
-msgctxt "ServiceListItem"
-msgid "on"
-msgstr ""
-
 msgctxt "Settings: Discovery"
 msgid "OK"
 msgstr ""
@@ -90,10 +82,6 @@ msgctxt "Settings: Discovery"
 msgid "Devices and services on your network"
 msgstr ""
 
-msgctxt "ServiceView"
-msgid "Enable"
-msgstr ""
-
 msgctxt "Settings: Discovery"
 msgid "Find devices (Bonjour)"
 msgstr ""
@@ -104,10 +92,6 @@ msgstr ""
 
 msgctxt "Settings: Discovery"
 msgid "No device answered on this network."
-msgstr ""
-
-msgctxt "ServiceListItem"
-msgid "off"
 msgstr ""
 
 msgctxt "Settings: Discovery"

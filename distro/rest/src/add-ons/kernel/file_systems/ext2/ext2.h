@@ -445,13 +445,12 @@ struct ext2_extent_entry {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Up to EXT2_EXTENT_MAX_LENGTH, or one less if nothing was written to the
-	// blocks yet ("fallocate" on Linux). Those read as zeros.
-	void SetLength(uint16 _length, bool unwritten = false) {
-		length = B_HOST_TO_LENDIAN_INT16(
-			_length + (unwritten ? EXT2_EXTENT_MAX_LENGTH : 0)); }
+	// Above 0x8000, Linux has reserved the blocks but not written them.
 	bool IsUnwritten() const
-		{ return B_LENDIAN_TO_HOST_INT16(length) > EXT2_EXTENT_MAX_LENGTH; }
+		{ return B_LENDIAN_TO_HOST_INT16(length) > 0x8000; }
+	void SetLength(uint16 _length, bool unwritten = false) {
+		length = B_HOST_TO_LENDIAN_INT16(unwritten
+			? _length | 0x8000 : _length); }
 	// SPDX-SnippetEnd
 	void SetPhysicalBlock(uint64 block) {
 		physical_block = B_HOST_TO_LENDIAN_INT32(block & 0xffffffff);

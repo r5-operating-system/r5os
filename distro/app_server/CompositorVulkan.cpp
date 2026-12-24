@@ -22,6 +22,7 @@ status_t
 Compositor::_InitVulkan(bool radv, const char** _reason)
 {
 	_ExitVulkan();
+	_ForgetOldDevice();
 
 	CompositorVulkan* vk = new(std::nothrow) CompositorVulkan;
 	if (vk == NULL) {
@@ -127,7 +128,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkPhysicalDevice devices[8];
 	if (vk->vkEnumeratePhysicalDevices(vk->instance, &count, devices)
 			< VK_SUCCESS || count == 0) {
-		*_reason = "no vulkan device";
+		*_reason = "no vulkan physical device";
 		return B_ERROR;
 	}
 	vk->physical = VK_NULL_HANDLE;
@@ -290,9 +291,11 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	vk->extensionCount = deviceInfo.enabledExtensionCount;
 	for (uint32 i = 0; i < vk->extensionCount; i++)
 		vk->extensions[i] = enabled[i];
-	if (vk->vkCreateDevice(vk->physical, &deviceInfo, NULL, &vk->device)
-			!= VK_SUCCESS) {
-		*_reason = "no vulkan device";
+	VkResult created = vk->vkCreateDevice(vk->physical, &deviceInfo, NULL,
+		&vk->device);
+	if (created != VK_SUCCESS) {
+		log_line("vkCreateDevice on %s: %d", vk->deviceName, (int)created);
+		*_reason = "vulkan device not created";
 		return B_ERROR;
 	}
 	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
@@ -469,6 +472,7 @@ status_t
 Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 {
 	_ExitVulkan();
+	_ForgetOldDevice();
 
 	CompositorVulkan* vk = new(std::nothrow) CompositorVulkan;
 	if (vk == NULL) {
@@ -707,6 +711,32 @@ Compositor::_InitImages(const char** _reason)
 		return false;
 	}
 	return true;
+}
+
+
+/*!	#5907: what this compositor still remembers of the device _ExitVulkan()
+	just let go of. A fence of that device was polled on the next one, where
+	it was never submitted, and counted as its "fence timeout" 15 s later;
+	fGpuBusy kept every buffer of the next device and made each later
+	failure one of the whole device. The objects stay with the old device.
+*/
+void
+Compositor::_ForgetOldDevice()
+{
+	BAutolock composeSlot(fComposeSlot);
+	fPendingFence = false;
+	fPendingNeedPresent = false;
+	fPendingDamage.MakeEmpty();
+	fPendingSkipped = 0;
+	fForceTimeoutActive = false;
+	for (int i = 0; i < 2; i++)
+		fSlotCopies[i].clear();
+	fKeptCopies.clear();
+	atomic_set(&fDrainWanted, 0);
+	// under the lock of _FreeBuffer(); fVulkan is NULL here, so a buffer of
+	// the old device is not freed through the next one
+	BAutolock bufferFree(fBufferFreeLock);
+	atomic_set(&fGpuBusy, 0);
 }
 
 
@@ -1437,7 +1467,7 @@ Compositor::_AllocateOrMakeRoom(uint32 width, uint32 height,
 		}
 		if (oldest == NULL)
 			return NULL;
-		oldest->iface->SetBuffer(NULL, 0, 0);
+		oldest->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 		if (SkiaDrawingEngine* skia = dynamic_cast<SkiaDrawingEngine*>(
 				oldest->window->GetDrawingEngine()))
 			skia->ReleaseBuffer();

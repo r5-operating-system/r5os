@@ -48,6 +48,11 @@
 #include <RecentItems.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <String.h>
 #include <TypeConstants.h>
 #include <View.h>
@@ -411,6 +416,14 @@ MainWin::~MainWin()
 	fController->RemoveListener(fControllerObserver);
 	fController->SetPeakListener(NULL);
 	fController->SetVideoTarget(NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The view is deleted below, and the controller still handles what is in
+	// its queue until B_QUIT_REQUESTED: the next file, a subtitle, the play
+	// state (issue #5641).
+	fController->SetVideoView(NULL);
+	// SPDX-SnippetEnd
 	fController->Unlock();
 
 	// give the views a chance to detach from any notifiers
@@ -2150,6 +2163,12 @@ MainWin::_ResizeWindow(int percent, bool useNoVideoWidth, bool stayOnScreen)
 
 	if (stayOnScreen) {
 		BRect screenFrame(BScreen(this).Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// beside the Deskbar, as BWindow::Zoom()
+		r5_screen_work_area(BScreen(this).ID(), &screenFrame);
+// SPDX-SnippetEnd
 		BRect frame(Frame());
 		BRect decoratorFrame(DecoratorFrame());
 

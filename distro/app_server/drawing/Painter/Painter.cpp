@@ -253,6 +253,13 @@ Painter::~Painter()
 void
 Painter::AttachToBuffer(RenderingBuffer* buffer)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5907: a buffer that cannot be used must not leave the one before,
+	// which may be gone
+	DetachFromBuffer();
+	// SPDX-SnippetEnd
 	if (buffer && buffer->InitCheck() >= B_OK
 		&& (buffer->ColorSpace() == B_RGBA32
 			|| buffer->ColorSpace() == B_RGB32)) {
@@ -265,8 +272,17 @@ Painter::AttachToBuffer(RenderingBuffer* buffer)
 			buffer->Width(), buffer->Height(), buffer->BytesPerRow());
 
 		fAttached = true;
-		fValidClipping = fClippingRegion != NULL
-			&& fClippingRegion->Frame().IsValid();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// #5907: the region again, not only its flag. ConstrainClipping()
+		// sets no clip box while there is no buffer, so a region that came
+		// in between left the box of the buffer before.
+		if (fClippingRegion != NULL)
+			ConstrainClipping(fClippingRegion);
+		else
+			fValidClipping = false;
+		// SPDX-SnippetEnd
 
 		// These are the AGG renders and rasterizes which
 		// will be used for stroking paths
@@ -290,7 +306,17 @@ Painter::DetachFromBuffer()
 BRect
 Painter::Bounds() const
 {
-	return BRect(0, 0, fBuffer.width() - 1, fBuffer.height() - 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5907: AGG's width() and height() are unsigned. Without a buffer
+	// "0 - 1" was 4294967295, so every region was inside these bounds and
+	// DrawingEngine::FillRegion() wrote through a NULL row.
+	if (!fAttached)
+		return BRect();
+	return BRect(0, 0, (int32)fBuffer.width() - 1,
+		(int32)fBuffer.height() - 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1176,6 +1202,15 @@ Painter::FillRectVerticalGradient(BRect r,
 void
 Painter::FillRectNoClipping(const clipping_rect& r, const rgb_color& c) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5907: the only drawing call that does not look at the clipping,
+	// which is not valid without a buffer
+	if (!fAttached)
+		return;
+	// SPDX-SnippetEnd
+
 	int32 y = (int32)r.top;
 
 	uint8* dst = fBuffer.row_ptr(y) + r.left * 4;

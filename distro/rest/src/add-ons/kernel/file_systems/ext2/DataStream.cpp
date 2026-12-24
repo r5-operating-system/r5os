@@ -43,12 +43,13 @@ DataStream::DataStream(Volume* volume, ext2_data_stream* stream,
 	fRemovedBlocks(0),
 	fSize(size)
 {
-	fNumBlocks = size == 0 ? 0 : ((size - 1) >> fVolume->BlockShift()) + 1;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fChangedBlocks = 0;
+	fBlocksAllocated = 0;
+	fBlocksFreed = 0;
 	// SPDX-SnippetEnd
+	fNumBlocks = size == 0 ? 0 : ((size - 1) >> fVolume->BlockShift()) + 1;
 }
 
 
@@ -72,12 +73,7 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 
 	if (index < EXT2_DIRECT_BLOCKS) {
 		// direct blocks
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// 0 is a hole, here and below, as in ExtentStream.
 		block = B_LENDIAN_TO_HOST_INT32(fStream->direct[index]);
-		// SPDX-SnippetEnd
 		if (_count) {
 			*_count = 1;
 			uint32 nextBlock = block;
@@ -91,13 +87,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (fStream->indirect == 0) {
+			// a hole: files from Linux can have them
 			block = 0;
-			if (_count != NULL)
-				*_count = 1;
 			return B_OK;
 		}
 		// SPDX-SnippetEnd
-
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
 			fStream->indirect));
@@ -119,12 +113,9 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		// SPDX-License-Identifier: MIT
 		if (fStream->double_indirect == 0) {
 			block = 0;
-			if (_count != NULL)
-				*_count = 1;
 			return B_OK;
 		}
 		// SPDX-SnippetEnd
-
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
 			fStream->double_indirect));
@@ -159,12 +150,9 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		// SPDX-License-Identifier: MIT
 		if (fStream->triple_indirect == 0) {
 			block = 0;
-			if (_count != NULL)
-				*_count = 1;
 			return B_OK;
 		}
 		// SPDX-SnippetEnd
-
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
 			fStream->triple_indirect));
@@ -222,12 +210,17 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		B_PRIdOFF "\n", fNumBlocks, numBlocks);
 	
 	off_t targetBlocks = numBlocks;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fWaiting = _BlocksNeeded(numBlocks);
-	numBlocks = fWaiting;
+	fBlocksAllocated = 0;
 
 	status_t status;
 
-	if (fNumBlocks <= kMaxDirect) {
+	// (< and not <=: a level that is full already has no place for more, and
+	// _AddBlocks() would look behind the end of its block)
+	if (fNumBlocks < kMaxDirect) {
 		status = _AddForDirectBlocks(transaction, targetBlocks);
 
 		if (status != B_OK) {
@@ -238,18 +231,16 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		TRACE("DataStream::Enlarge(): current size: %" B_PRIdOFF
 			", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 	
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fNumBlocks == targetBlocks)
-			return _FinishEnlarge(transaction, numBlocks);
-		// SPDX-SnippetEnd
+		if (fNumBlocks == targetBlocks) {
+			numBlocks = fBlocksAllocated;
+			return B_OK;
+		}
 	}
 
 	TRACE("DataStream::Enlarge(): indirect current size: %" B_PRIdOFF
 		", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 
-	if (fNumBlocks <= kMaxIndirect) {
+	if (fNumBlocks < kMaxIndirect) {
 		status = _AddForIndirectBlock(transaction, targetBlocks);
 
 		if (status != B_OK) {
@@ -260,18 +251,16 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		TRACE("DataStream::Enlarge(): current size: %" B_PRIdOFF
 			", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 	
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fNumBlocks == targetBlocks)
-			return _FinishEnlarge(transaction, numBlocks);
-		// SPDX-SnippetEnd
+		if (fNumBlocks == targetBlocks) {
+			numBlocks = fBlocksAllocated;
+			return B_OK;
+		}
 	}
 
 	TRACE("DataStream::Enlarge(): indirect2 current size: %" B_PRIdOFF
 		", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 
-	if (fNumBlocks <= kMaxDoubleIndirect) {
+	if (fNumBlocks < kMaxDoubleIndirect) {
 		status = _AddForDoubleIndirectBlock(transaction, targetBlocks);
 
 		if (status != B_OK) {
@@ -282,12 +271,10 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		TRACE("DataStream::Enlarge(): current size: %" B_PRIdOFF
 			", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 	
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fNumBlocks == targetBlocks)
-			return _FinishEnlarge(transaction, numBlocks);
-		// SPDX-SnippetEnd
+		if (fNumBlocks == targetBlocks) {
+			numBlocks = fBlocksAllocated;
+			return B_OK;
+		}
 	}
 
 	TRACE("DataStream::Enlarge(): indirect3 current size: %" B_PRIdOFF
@@ -296,13 +283,9 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 	TRACE("DataStream::Enlarge(): allocated: %" B_PRIu32 ", waiting: %"
 		B_PRIu32 "\n", fAllocated, fWaiting);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	status = _AddForTripleIndirectBlock(transaction, targetBlocks);
-	if (status != B_OK)
-		return status;
-	return _FinishEnlarge(transaction, numBlocks);
+	numBlocks = fBlocksAllocated;
+	return status;
 	// SPDX-SnippetEnd
 }
 
@@ -316,6 +299,18 @@ DataStream::Shrink(Transaction& transaction, off_t& numBlocks)
 	fFreeStart = 0;
 	fFreeCount = 0;
 	fRemovedBlocks = 0;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlocksFreed = 0;
+
+	// The rest expects that at least one block goes away.
+	if (numBlocks >= fNumBlocks) {
+		numBlocks = 0;
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	off_t blocksToRemove = fNumBlocks - numBlocks;
 
@@ -334,7 +329,7 @@ DataStream::Shrink(Transaction& transaction, off_t& numBlocks)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			numBlocks = fChangedBlocks;
+			numBlocks = fBlocksFreed;
 			// SPDX-SnippetEnd
 
 			return _PerformFree(transaction);
@@ -354,7 +349,7 @@ DataStream::Shrink(Transaction& transaction, off_t& numBlocks)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			numBlocks = fChangedBlocks;
+			numBlocks = fBlocksFreed;
 			// SPDX-SnippetEnd
 
 			return _PerformFree(transaction);
@@ -374,7 +369,7 @@ DataStream::Shrink(Transaction& transaction, off_t& numBlocks)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			numBlocks = fChangedBlocks;
+			numBlocks = fBlocksFreed;
 			// SPDX-SnippetEnd
 
 			return _PerformFree(transaction);
@@ -392,72 +387,49 @@ DataStream::Shrink(Transaction& transaction, off_t& numBlocks)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	numBlocks = fChangedBlocks;
+	numBlocks = fBlocksFreed;
 	// SPDX-SnippetEnd
 
 	return _PerformFree(transaction);
 }
 
 
-uint32
-DataStream::_BlocksNeeded(off_t numBlocks)
-{
-	TRACE("DataStream::BlocksNeeded(): num blocks %" B_PRIdOFF "\n", numBlocks);
-	off_t blocksNeeded = 0;
-
-	if (numBlocks > fNumBlocks) {
-		blocksNeeded += numBlocks - fNumBlocks;
-
-		if (numBlocks > kMaxDirect) {
-			if (fNumBlocks <= kMaxDirect)
-				blocksNeeded += 1;
-
-			if (numBlocks > kMaxIndirect) {
-				if (fNumBlocks <= kMaxIndirect) {
-					blocksNeeded += 2 + (numBlocks - kMaxIndirect - 1)
-						/ kIndirectsPerBlock;
-				} else {
-					blocksNeeded += (numBlocks - kMaxIndirect - 1)
-						/ kIndirectsPerBlock - (fNumBlocks
-							- kMaxIndirect - 1) / kIndirectsPerBlock;
-				}
-
-				if (numBlocks > kMaxDoubleIndirect) {
-					if (fNumBlocks <= kMaxDoubleIndirect) {
-						blocksNeeded += 2 + (numBlocks - kMaxDoubleIndirect - 1)
-							/ kIndirectsPerBlock2;
-					} else {
-						blocksNeeded += (numBlocks - kMaxDoubleIndirect - 1)
-							/ kIndirectsPerBlock - (fNumBlocks 
-								- kMaxDoubleIndirect - 1) / kIndirectsPerBlock;
-					}
-				}
-			}
-		}
-	}
-
-	TRACE("DataStream::BlocksNeeded(): %" B_PRIdOFF "\n", blocksNeeded);
-	return blocksNeeded;
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Gives back what was allocated too much, and sets \a numBlocks to the number
-	of blocks that were used. _BlocksNeeded() can't see which blocks a file with
-	holes already has.
+/*!	The number of indirect blocks, of all levels, that a file without holes has
+	next to its \a numBlocks blocks of data.
 */
-status_t
-DataStream::_FinishEnlarge(Transaction& transaction, off_t& numBlocks)
+/*static*/ off_t
+DataStream::IndirectBlocks(off_t numBlocks, uint32 indirectsPerBlock)
 {
-	numBlocks = fChangedBlocks;
-	if (fAllocated == 0)
-		return B_OK;
+	off_t left = numBlocks - EXT2_DIRECT_BLOCKS;
+	off_t count = 0;
 
-	const uint32 count = fAllocated;
-	fAllocated = 0;
-	return fVolume->FreeBlocks(transaction, fAllocatedPos, count);
+	// the indirect, the double indirect and the triple indirect block
+	off_t maxBlocks = indirectsPerBlock;
+	for (int32 level = 1; level <= 3 && left > 0; level++) {
+		const off_t blocks = min_c(left, maxBlocks);
+		for (off_t width = indirectsPerBlock; width <= maxBlocks;
+				width *= indirectsPerBlock)
+			count += (blocks + width - 1) / width;
+		left -= blocks;
+		maxBlocks *= indirectsPerBlock;
+	}
+
+	return count;
+}
+
+
+uint32
+DataStream::_BlocksNeeded(off_t numBlocks)
+{
+	if (numBlocks <= fNumBlocks)
+		return 0;
+
+	return numBlocks - fNumBlocks
+		+ IndirectBlocks(numBlocks, kIndirectsPerBlock)
+		- IndirectBlocks(fNumBlocks, kIndirectsPerBlock);
 }
 // SPDX-SnippetEnd
 
@@ -475,8 +447,10 @@ DataStream::_GetBlock(Transaction& transaction, uint32& blockNum)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// (more than _BlocksNeeded() are needed when indirect blocks are missing
+		// because of a hole)
 		status_t status = fVolume->AllocateBlocks(transaction, 1,
-			max_c(fWaiting, 1), blockGroup, fAllocatedPos, fAllocated);
+			fWaiting > 0 ? fWaiting : 1, blockGroup, fAllocatedPos, fAllocated);
 		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			ERROR("DataStream::_GetBlock(): AllocateBlocks() failed()\n");
@@ -488,7 +462,8 @@ DataStream::_GetBlock(Transaction& transaction, uint32& blockNum)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		fWaiting -= min_c(fWaiting, fAllocated);
+		fWaiting -= min_c(fAllocated, fWaiting);
+		fBlocksAllocated += fAllocated;
 		// SPDX-SnippetEnd
 
 		TRACE("DataStream::_GetBlock(): newAllocated: %" B_PRIu32 ", newpos: %"
@@ -497,11 +472,6 @@ DataStream::_GetBlock(Transaction& transaction, uint32& blockNum)
 	}
 
 	fAllocated--;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fChangedBlocks++;
-	// SPDX-SnippetEnd
 	blockNum = (uint32)fAllocatedPos++;
 
 	return B_OK;
@@ -718,16 +688,17 @@ DataStream::_MarkBlockForRemoval(Transaction& transaction, uint32* block)
 	TRACE("DataStream::_MarkBlockForRemoval(*(%p) = %" B_PRIu32
 		"): free start: %" B_PRIu32 ", free count: %" B_PRIu32 "\n", block,
 		B_LENDIAN_TO_HOST_INT32(*block), fFreeStart, fFreeCount);
+	uint32 blockNum = B_LENDIAN_TO_HOST_INT32(*block);
+	*block = 0;
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	uint32 blockNum = B_LENDIAN_TO_HOST_INT32(*block);
 	if (blockNum == 0) {
 		// a hole
 		return B_OK;
 	}
-	*block = 0;
-	fChangedBlocks++;
+	fBlocksFreed++;
 	// SPDX-SnippetEnd
 
 	if (blockNum != fFreeStart + fFreeCount) {
@@ -783,7 +754,7 @@ DataStream::_FreeBlocks(Transaction& transaction, uint32* block, off_t start,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (blockNum == 0) {
-		// All of it is a hole.
+		// a hole, without the indirect blocks for it
 		fRemovedBlocks += end - start;
 		return B_OK;
 	}

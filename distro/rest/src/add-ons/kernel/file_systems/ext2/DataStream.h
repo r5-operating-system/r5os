@@ -28,15 +28,14 @@ public:
 	status_t		Enlarge(Transaction& transaction, off_t& numBlocks);
 	status_t		Shrink(Transaction& transaction, off_t& numBlocks);
 
-private:
-	uint32			_BlocksNeeded(off_t end);
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	status_t		_FinishEnlarge(Transaction& transaction,
-						off_t& numBlocks);
+	static	off_t	IndirectBlocks(off_t numBlocks, uint32 indirectsPerBlock);
 	// SPDX-SnippetEnd
+
+private:
+	uint32			_BlocksNeeded(off_t end);
 
 	status_t		_GetBlock(Transaction& transaction, uint32& block);
 	status_t		_PrepareBlock(Transaction& transaction, uint32* pos,
@@ -98,14 +97,15 @@ private:
 
 	off_t			fNumBlocks;
 	uint32			fRemovedBlocks;
-	off_t			fSize;
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// what was really allocated or freed: holes have no blocks
-	uint32			fChangedBlocks;
+	off_t			fBlocksAllocated;
+	off_t			fBlocksFreed;
+		// what Enlarge() and Shrink() return: a file from Linux can have holes,
+		// so its size does not tell how many blocks it has
 	// SPDX-SnippetEnd
+	off_t			fSize;
 };
 
 #endif	// DATASTREAM_H

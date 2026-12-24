@@ -13,6 +13,13 @@
 #include <stdio.h>
 
 #include <algorithm>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+#include <r5_sleep.h>
+#include <usb/USB_massbulk.h>
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -324,6 +331,41 @@ Hub::PortOf(const Device* child) const
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Names each disk that is connected through a hub below this one as a reason
+	to stay awake. Returns whether there is one.
+*/
+bool
+Hub::RefuseSleepOfDisks(char* reason, size_t size) const
+{
+	bool refused = false;
+	for (int32 i = 0; i < USB_MAX_PORT_COUNT; i++) {
+		if (fChildren[i] == NULL || (fChildren[i]->Type() & USB_OBJECT_HUB) == 0)
+			continue;
+
+		const Hub* hub = (const Hub*)fChildren[i];
+		for (int32 j = 0; j < USB_MAX_PORT_COUNT; j++) {
+			Device* disk = hub->fChildren[j];
+			if (disk == NULL
+				|| !disk->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
+				continue;
+			}
+			char name[R5_USB_NAME_LENGTH];
+			disk->GetProductName(name, sizeof(name));
+			r5_sleep_refuse(reason, size, "the disk \"%s\" is connected "
+				"through a USB hub", name);
+			refused = true;
+		}
+		if (hub->RefuseSleepOfDisks(reason, size))
+			refused = true;
+	}
+	return refused;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Hub::UpdatePortStatus(uint8 index)
 {
@@ -587,6 +629,21 @@ Hub::Explore(change_item **changeList)
 					? fChildren[i]->USBID() : 0);
 		}
 #endif
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Its driver no longer knows what this is (usb_disk after a sleep). The
+		// old device goes first. The next pass sees a connected port without a
+		// device and sets it up: by then the controller has given up the old
+		// slot, without which it does not address the new one.
+		if (fChildren[i] != NULL && fChildren[i]->IsToAddAgain()) {
+			TRACE_ALWAYS("port %" B_PRId32 ": adding the device again\n", i);
+			fChildren[i]->Changed(changeList, false);
+			fChildren[i] = NULL;
+			continue;
+		}
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

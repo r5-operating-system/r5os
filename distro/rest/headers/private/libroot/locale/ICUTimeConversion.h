@@ -32,6 +32,13 @@ public:
 	virtual void				Initialize(
 									TimeConversionDataBridge* dataBridge);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// \a phase is one of LOCALE_FORK_* (issue #5620)
+	static	void				Fork(int phase);
+			// SPDX-SnippetEnd
+
 			status_t			TZSet(const char* timeZoneID, const char* tz);
 
 			status_t			Localtime(const time_t* inTime,

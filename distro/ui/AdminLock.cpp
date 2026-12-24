@@ -16,6 +16,7 @@
 #include <Control.h>
 #include <LayoutBuilder.h>
 #include <MessageFilter.h>
+#include <MessageQueue.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <ScrollBar.h>
@@ -99,6 +100,83 @@ public:
 private:
 	AdminLockBar*	fBar;
 };
+
+
+// The mark of r5_admin_mark_locked(). It is a filter of the view itself, so it
+// goes away with the view and nobody keeps a list of views.
+class LockedPartFilter : public BMessageFilter {
+public:
+	LockedPartFilter(BView* part, bool top, bool clicks)
+		:
+		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_MOUSE_DOWN),
+		fPart(part),
+		fTop(top),
+		fClicks(clicks)
+	{
+	}
+
+	bool IsTop() const { return fTop; }
+	bool Clicks() const { return fClicks; }
+
+	virtual filter_result
+	Filter(BMessage* message, BHandler** target)
+	{
+		(void)target;
+		if (!fClicks || message->GetInt32("buttons", B_PRIMARY_MOUSE_BUTTON)
+				!= B_PRIMARY_MOUSE_BUTTON) {
+			return B_DISPATCH_MESSAGE;
+		}
+		r5_admin_press_locked(fPart);
+		return B_SKIP_MESSAGE;
+	}
+
+private:
+	BView*			fPart;
+	bool			fTop;
+	bool			fClicks;
+};
+
+
+static LockedPartFilter*
+locked_filter(BView* view)
+{
+	BList* filters = view->FilterList();
+	if (filters == NULL)
+		return NULL;
+	for (int32 i = 0; i < filters->CountItems(); i++) {
+		LockedPartFilter* filter = dynamic_cast<LockedPartFilter*>(
+			(BMessageFilter*)filters->ItemAt(i));
+		if (filter != NULL)
+			return filter;
+	}
+	return NULL;
+}
+
+
+// The click lands on the innermost view (the text of a text control, the
+// menu bar of a menu field), so the views inside get the filter too.
+static void
+set_locked_filter(BView* view, bool locked, bool top, bool clicks)
+{
+	if (dynamic_cast<BScrollBar*>(view) != NULL)
+		return;
+	LockedPartFilter* filter = locked_filter(view);
+	if (filter != NULL && (!locked || filter->IsTop() != top
+			|| filter->Clicks() != clicks)) {
+		view->RemoveFilter(filter);
+		delete filter;
+		filter = NULL;
+	}
+	if (locked && filter == NULL) {
+		filter = new(std::nothrow) LockedPartFilter(view, top, clicks);
+		if (filter != NULL)
+			view->AddFilter(filter);
+	}
+	if (!clicks && locked)
+		return;
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		set_locked_filter(child, locked, false, clicks);
+}
 
 
 static status_t
@@ -289,6 +367,56 @@ void
 r5_admin_prompt_unlock(BMessenger target)
 {
 	start_elevation(target);
+}
+
+
+void
+r5_admin_mark_locked(BView* view, bool locked, bool clicks)
+{
+	if (view == NULL)
+		return;
+	bool was = r5_admin_is_marked_locked(view);
+	if (!was && !locked)
+		return;
+	set_locked_filter(view, locked, true, clicks);
+	BWindow* window = view->Window();
+	// One look for a whole page of marks.
+	if (was != locked && window != NULL
+		&& window->MessageQueue()->FindMessage(kMsgAdminLockedParts,
+			(int32)0) == NULL) {
+		window->PostMessage(kMsgAdminLockedParts);
+	}
+}
+
+
+bool
+r5_admin_is_marked_locked(BView* view)
+{
+	LockedPartFilter* filter = view != NULL ? locked_filter(view) : NULL;
+	return filter != NULL && filter->IsTop();
+}
+
+
+bool
+r5_admin_shows_locked(BView* view)
+{
+	if (view == NULL)
+		return false;
+	if (r5_admin_is_marked_locked(view))
+		return true;
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++) {
+		if (!child->IsHidden(child) && r5_admin_shows_locked(child))
+			return true;
+	}
+	return false;
+}
+
+
+void
+r5_admin_press_locked(BView* view)
+{
+	if (view != NULL && view->Window() != NULL)
+		view->Window()->PostMessage(kMsgAdminLockPressed);
 }
 
 

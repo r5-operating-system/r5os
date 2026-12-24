@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "fssh.h"
@@ -19,6 +20,35 @@
 #include "fssh_node_monitor.h"
 #include "fssh_stat.h"
 #include "syscalls.h"
+
+
+extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
+	fssh_off_t offset, const void* buffer, fssh_size_t* _size);
+
+/*!	No buffer means zeros. The file cache of the shell does not know that. */
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
+	const void* buffer, fssh_size_t* _size)
+{
+	if (buffer != NULL)
+		return __real_fssh_file_cache_write(cacheRef, offset, buffer, _size);
+
+	const std::vector<char> zeros(1024 * 1024);
+	const fssh_size_t size = *_size;
+	*_size = 0;
+	while (*_size < size) {
+		fssh_size_t bytes = std::min(size - *_size,
+			(fssh_size_t)zeros.size());
+		fssh_status_t status = __real_fssh_file_cache_write(cacheRef,
+			offset + *_size, zeros.data(), &bytes);
+		if (status != FSSH_B_OK)
+			return status;
+		if (bytes == 0)
+			break;
+		*_size += bytes;
+	}
+	return FSSH_B_OK;
+}
 
 
 namespace FSShell {

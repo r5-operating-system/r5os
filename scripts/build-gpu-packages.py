@@ -36,9 +36,13 @@ MESA_VERSION = "26.3.2"
 # libdrm-r5 stand-in fds are pipes, found by inode (#5642).
 # libdrm -11: the Intel front end waits for every program that uses a
 # shared buffer (#5586).
-MESA_REVISION = "12"
+# libdrm -12: a new device does not share an open file that a GPU reset
+# lost, so app_server's restart stays on the GPU (#5907).
+# Mesa -13: a Vulkan view has the size of its pixels when the desktop is
+# drawn larger (#5934).
+MESA_REVISION = "13"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "11"
+LIBDRM_REVISION = "12"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"

@@ -8,6 +8,9 @@ the programs from scripts/build-stability-tests.sh, the radeon_hd settings
 for Skia on Lavapipe under the compositor (gpu_draw, gpu_compositor_lavapipe)
 and a UserBootscript that runs scripts/stability-guest.sh after Sign in.
 Prints the guest's "stab:" lines and saves the screenshots it asks for.
+Returns 1 when a line says FAIL, the kernel panics or stops in the debugger,
+the session does not start, or a script whose last line is "stab: done" does
+not get there; the sleep test also when one of its parts does not say "ok".
 
 Usage: qemu-stability-tests.py IMAGE OUT TESTS [stress-seconds]
 
@@ -33,10 +36,24 @@ Optional, for another round of tests with the same harness:
               system partition (FAT32, 64 MiB, \\EFI\\BOOT\\BOOTX64.EFI) and
               IMAGE as the BFS partition. Needs sgdisk and mtools (mformat,
               mmd, mcopy) in WSL.
+  STAB_SMP    the number of processors instead of 4
+  STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
+              6): q35 with only devices that can sleep (AHCI, NVMe, virtio
+              and USB disks, e1000e and virtio network cards, xHCI, the
+              standard VGA), and sleep turned on in the image. When the guest
+              says "sleep power off", QEMU is killed while the computer
+              sleeps, and a new one starts with the same disks and the same
+              OVMF variables. A reset does not do: QEMU keeps the CMOS
+              shutdown byte of a sleep (0xfe) over a reset, and SeaBIOS then
+              takes the way of a wake. The kernel log goes on in the same
+              file.
+              Use with STAB_ROOT=scripts/sleep-root.sh,
+              STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="".
 """
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -209,6 +226,20 @@ class Qmp:
             print("png:", error)
 
 
+def is_suspended(qmp):
+    state = qmp.call("query-status").get("return", {})
+    return state.get("status") == "suspended"
+
+
+def start_qemu(command, qmp_path, errors):
+    # A QEMU that was killed leaves its socket behind.
+    if os.path.exists(qmp_path):
+        os.remove(qmp_path)
+    with open(errors, "a") as handle:
+        return subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                stderr=handle)
+
+
 def main():
     if len(sys.argv) < 4:
         print(__doc__)
@@ -219,7 +250,8 @@ def main():
     image = os.path.join(out, "stab.image")
     serial = os.path.join(out, "serial.log")
     qmp_path = os.path.join(out, "qmp.sock")
-    for name in (serial, qmp_path):
+    qemu_errors = os.path.join(out, "qemu.err")
+    for name in (serial, qmp_path, qemu_errors):
         if os.path.exists(name):
             os.remove(name)
     shutil.copyfile(source, image)
@@ -249,6 +281,11 @@ def main():
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "stabtest"), "w", newline="\n") as handle:
         handle.write(guest)
+    # Only a script that always says so: others end in another way, or say it
+    # in one of their modes.
+    says_done = re.compile(
+        r'^(say "?done"?|echo "stab: done"[^|;]*)$', re.MULTILINE)
+    must_end = says_done.search(guest) is not None
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
         handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/stabtest %s "
@@ -258,6 +295,9 @@ def main():
         handle.write(os.environ.get(
             "STAB_RADEON", "gpu_draw true;gpu_compositor_lavapipe true")
             .replace(";", "\n") + "\n")
+    sleep_test = os.environ.get("STAB_SLEEP") == "1"
+    if sleep_test:
+        machine = "q35,accel=kvm"
     settings = "myfs/home/users/user/config/settings"
     # bfs_shell's cp does not replace a file, so each target is removed first
     commands = [
@@ -272,6 +312,12 @@ def main():
         "rm myfs/home/users/user/stabtest",
         "cp :%s/stabtest myfs/home/users/user/stabtest" % stage,
         "mkdir myfs/home/users/user/stabtests"]
+    if sleep_test:
+        with open(os.path.join(stage, "sleep"), "w", newline="\n") as handle:
+            handle.write("s3 true\n")
+        commands += [
+            "rm myfs/system/settings/kernel/drivers/sleep",
+            "cp :%s/sleep myfs/system/settings/kernel/drivers/sleep" % stage]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -300,6 +346,7 @@ def main():
             root_script = handle.read().replace("\r\n", "\n")
         with open(os.path.join(stage, "stabroot"), "w", newline="\n") as handle:
             handle.write(root_script)
+        must_end = must_end or says_done.search(root_script) is not None
         with open(os.path.join(stage, "root-job"), "w", newline="\n") as handle:
             handle.write("job x-vnd.R5OS-stab-root {\n"
                          "\tlaunch /bin/sh /boot/home/users/user/stabroot\n"
@@ -318,8 +365,8 @@ def main():
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
-    if "Unmounting FS failed" in text or files[-1] not in bfs(
-            image, ["ls myfs/home/users/user/stabtests"]):
+    if "Unmounting FS failed" in text or (files and files[-1] not in bfs(
+            image, ["ls myfs/home/users/user/stabtests"])):
         print(text)
         print("FAIL bfs_shell did not plant the tests")
         return 1
@@ -347,17 +394,37 @@ def main():
             handle.truncate(int(os.environ["STAB_NVME"]) * 1024 * 1024)
         drives += ["-drive", "file=%s,format=raw,if=none,id=nvm0" % nvme,
                    "-device", "nvme,serial=r5nvme0,drive=nvm0"]
-    qemu = subprocess.Popen([
-        "qemu-system-x86_64", "-name", "R5-stab",
-        "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
-        "-smp", "4", "-display", "none"] + firmware + drives + [
-        "-vga", "std", "-usb", "-device", "usb-tablet",
+    devices = [
+        "-usb", "-device", "usb-tablet",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
         "-device", "virtio-rng-pci,rng=rng0",
-        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
-        "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait" % qmp_path],
-        stdout=subprocess.DEVNULL,
-        stderr=open(os.path.join(out, "qemu.err"), "w"))
+        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
+    if sleep_test:
+        for name in ("nvme", "virtio", "usb"):
+            with open(os.path.join(out, name + ".img"), "wb") as handle:
+                handle.truncate(64 * 1024 * 1024)
+            drives += ["-drive", "file=%s,format=raw,if=none,id=%s-disk" % (
+                os.path.join(out, name + ".img"), name)]
+        devices = [
+            "-global", "ICH9-LPC.disable_s3=0",
+            "-device", "nvme,serial=r5nvme0,drive=nvme-disk",
+            "-device", "virtio-blk-pci,drive=virtio-disk",
+            "-device", "qemu-xhci,id=xhci",
+            "-device", "usb-tablet,bus=xhci.0",
+            "-device", "usb-storage,bus=xhci.0,drive=usb-disk",
+            "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
+            "-netdev", "user,id=net1,net=10.0.3.0/24",
+            "-device", "virtio-net-pci,netdev=net1"]
+    command = [
+        "qemu-system-x86_64", "-name", "R5-stab",
+        "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
+        "-smp", os.environ.get("STAB_SMP", "4"),
+        "-display", "none"] + firmware + drives + devices + [
+        "-vga", "std",
+        "-chardev", "file,id=serial0,append=on,path=" + serial,
+        "-serial", "chardev:serial0",
+        "-qmp", "unix:%s,server,nowait" % qmp_path]
+    qemu = start_qemu(command, qmp_path, qemu_errors)
     try:
         qmp = Qmp(qmp_path)
         boot = time.time()
@@ -367,14 +434,51 @@ def main():
         # click positions broke when the welcome screen changed.
         next_enter = boot + 30
         seen = 0
+        suspended_since = None
+        power_off_by = None
+        failures = 0
+        done = False
+        # The parts of scripts/sleep-root.sh. The host counts them itself: the
+        # script starts each part without the failures of the one before.
+        missing = {"stab: sleep part %d ok" % part for part in (1, 2, 3)}
+        if not sleep_test:
+            missing = set()
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
             os.environ.get("STAB_DEADLINE", int(seconds) + 900))
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.5)
+            if sleep_test:
+                if not is_suspended(qmp):
+                    suspended_since = None
+                elif suspended_since is None:
+                    suspended_since = time.time()
+                elif power_off_by is not None:
+                    print("host: the power goes while it sleeps")
+                    qemu.kill()
+                    qemu.wait()
+                    qemu = start_qemu(command, qmp_path, qemu_errors)
+                    qmp = Qmp(qmp_path)
+                    power_off_by = None
+                    suspended_since = None
+                    # the welcome screen and Sign in once more
+                    started = False
+                    boot = time.time()
+                    next_enter = boot + 30
+                elif time.time() - suspended_since > 30:
+                    print("host: FAIL the clock did not wake it, waking it")
+                    failures += 1
+                    qmp.call("system_wakeup")
+                    suspended_since = None
+                if power_off_by is not None and time.time() > power_off_by:
+                    print("host: FAIL it did not sleep, the power stays on")
+                    failures += 1
+                    power_off_by = None
             if not started:
-                if time.time() >= next_enter:
+                # A key wakes a computer that sleeps, in QEMU too: the round
+                # is then shorter than the clock was set for.
+                if time.time() >= next_enter and not is_suspended(qmp):
                     qmp.key("ret")
                     next_enter = time.time() + 15
                 if time.time() - boot > 400:
@@ -383,24 +487,44 @@ def main():
                     return 1
             try:
                 with open(serial, errors="replace") as handle:
+                    # Each line counts once: one that is still being written
+                    # waits for the next look.
                     lines = [line.strip() for line in handle
-                             if "stab:" in line or "PANIC" in line
-                             or "KERN: debugger" in line]
+                             if line.endswith("\n")
+                             and ("stab:" in line or "PANIC" in line
+                                  or (sleep_test and "sleep: " in line)
+                                  or "KERN: debugger" in line)]
             except OSError:
                 lines = []
             for line in lines[seen:]:
                 seen += 1
                 print(line)
+                if ("PANIC" in line or "KERN: debugger" in line
+                        or ("stab:" in line and "FAIL" in line)):
+                    failures += 1
+                missing = {part for part in missing if part not in line}
                 if "stab: start" in line:
                     started = True
                 if "stab: drag " in line:
                     x1, y1, x2, y2 = (int(v) for v in line.split()[-4:])
                     qmp.drag(x1, y1, x2, y2)
+                if line.endswith("stab: sleep power off"):
+                    power_off_by = time.time() + 60
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):
+                    done = True
                     deadline = time.time()
         print("boot to end %.0f s" % (time.time() - boot))
+        if must_end and not done:
+            print("FAIL the test did not end")
+            failures += 1
+        for part in sorted(missing):
+            print("FAIL no line \"%s\"" % part)
+            failures += 1
+        if failures:
+            print("FAILED, %d failure(s)" % failures)
+            return 1
         return 0
     finally:
         qemu.terminate()

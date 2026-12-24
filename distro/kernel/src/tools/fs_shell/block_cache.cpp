@@ -1028,6 +1028,11 @@ fssh_cache_sync_transaction(void* _cache, int32_t id)
 	block_cache* cache = (block_cache*)_cache;
 	MutexLocker locker(&cache->lock);
 	fssh_status_t status = FSSH_B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fssh_status_t firstError = FSSH_B_OK;
+	// SPDX-SnippetEnd
 
 	TRACE(("cache_sync_transaction(id %d)\n", id));
 
@@ -1041,12 +1046,21 @@ fssh_cache_sync_transaction(void* _cache, int32_t id)
 
 		if (transaction->id <= id && !transaction->open) {
 			// write back all of their remaining dirty blocks
-			while (transaction->num_blocks > 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Like the kernel, go on with the others when a block cannot be
+			// written, and return the error at the end.
+			status = FSSH_B_OK;
+			while (transaction->num_blocks > 0 && status == FSSH_B_OK) {
 				status = write_cached_block(cache, transaction->blocks.Head(),
 					false);
-				if (status != FSSH_B_OK)
-					return status;
 			}
+			if (status != FSSH_B_OK) {
+				firstError = status;
+				continue;
+			}
+			// SPDX-SnippetEnd
 
 			hash_remove_current(cache->transaction_hash, &iterator);
 			delete_transaction(cache, transaction);
@@ -1059,7 +1073,11 @@ fssh_cache_sync_transaction(void* _cache, int32_t id)
 	wait_for_notifications(cache);
 		// make sure that all pending FSSH_TRANSACTION_WRITTEN notifications
 		// are handled after we return
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1292,6 +1310,11 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 	// revert all changes back to the version of the parent
 
 	cached_block* block = transaction->first_block;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cached_block* last = NULL;
+	// SPDX-SnippetEnd
 	cached_block* next;
 	for (; block != NULL; block = next) {
 		next = block->transaction_next;
@@ -1303,6 +1326,33 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 				fssh_memcpy(block->current_data, block->original_data,
 					cache->block_size);
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The block is no longer part of the transaction, as in the
+			// kernel. Or it still counts for the size of the transaction.
+			if (last != NULL)
+				last->transaction_next = next;
+			else
+				transaction->first_block = next;
+
+			block->transaction_next = NULL;
+			block->transaction = NULL;
+			block->discard = false;
+			transaction->num_blocks--;
+
+			if (block->previous_transaction == NULL) {
+				cache->Free(block->original_data);
+				block->original_data = NULL;
+				block->is_dirty = false;
+
+				if (block->ref_count == 0) {
+					block->unused = true;
+					cache->unused_blocks.Add(block);
+				}
+			}
+			continue;
+			// SPDX-SnippetEnd
 		} else if (block->parent_data != block->current_data) {
 			// the block has been changed and must be restored
 			TRACE(("cache_abort_sub_transaction(id = %ld): restored contents of block %lld\n",
@@ -1314,6 +1364,11 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 
 		block->parent_data = NULL;
 		block->discard = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		last = block;
+		// SPDX-SnippetEnd
 	}
 
 	// all subsequent changes will go into the main transaction
@@ -1390,8 +1445,19 @@ fssh_status_t
 fssh_cache_add_transaction_listener(void* _cache, int32_t id, int32_t events,
 	fssh_transaction_notification_hook hookFunction, void* data)
 {
-	// TODO: this is currently not used in a critical context in BFS
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	block_cache* cache = (block_cache*)_cache;
+	MutexLocker locker(&cache->lock);
+
+	cache_transaction* transaction = lookup_transaction(cache, id);
+	if (transaction == NULL)
+		return FSSH_B_BAD_VALUE;
+
+	return add_transaction_listener(cache, transaction, events, hookFunction,
+		data);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1399,8 +1465,28 @@ fssh_status_t
 fssh_cache_remove_transaction_listener(void* _cache, int32_t id,
 	fssh_transaction_notification_hook hookFunction, void* data)
 {
-	// TODO: this is currently not used in a critical context in BFS
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	block_cache* cache = (block_cache*)_cache;
+	MutexLocker locker(&cache->lock);
+
+	cache_transaction* transaction = lookup_transaction(cache, id);
+	if (transaction == NULL)
+		return FSSH_B_BAD_VALUE;
+
+	ListenerList::Iterator iterator = transaction->listeners.GetIterator();
+	while (iterator.HasNext()) {
+		cache_listener* listener = iterator.Next();
+		if (listener->data == data && listener->hook == hookFunction) {
+			iterator.Remove();
+			delete_notification(listener);
+			return FSSH_B_OK;
+		}
+	}
+
+	return FSSH_B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
 }
 
 

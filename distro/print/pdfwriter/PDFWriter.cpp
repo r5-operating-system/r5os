@@ -2054,8 +2054,11 @@ PDFWriter::StrokeShape(BShape *shape)
 	if (!MakesPDF())
 		return;
 	BeginTransparency();
-	DrawShape iterator(this, true);
-	iterator.Iterate(shape);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShapeAtPen(shape, true);
+	// SPDX-SnippetEnd
 	EndTransparency();
 }
 
@@ -2067,10 +2070,36 @@ PDFWriter::FillShape(BShape *shape)
 	SetColor();
 	if (!MakesPDF()) return;
 	BeginTransparency();
-	DrawShape iterator(this, false);
-	iterator.Iterate(shape);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShapeAtPen(shape, false);
+	// SPDX-SnippetEnd
 	EndTransparency();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Draws a shape where the screen draws it: its points count from the pen
+	location, and both are scaled (app_server, ServerWindow.cpp,
+	AS_FILL_SHAPE).
+*/
+void
+PDFWriter::DrawShapeAtPen(BShape* shape, bool stroke)
+{
+	const BPoint pen(fState->penX, fState->penY);
+	PushInternalState();
+	SetOrigin(pen);
+	{
+		// The shape is painted when the iterator goes.
+		DrawShape iterator(this, stroke);
+		iterator.Iterate(shape);
+	}
+	PopInternalState();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -2424,7 +2453,13 @@ void
 PDFWriter::SetFontRotate(float rotation)
 {
 	REPORT(kDebug, fPage, "SetFontRotate rotation=%f", rotation);
-	fState->beFont.SetRotation(RAD2DEGREE(rotation));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// app_server records the rotation in degrees (ServerPicture.cpp,
+	// WriteFontState()), as BFont has it.
+	fState->beFont.SetRotation(rotation);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2448,7 +2483,14 @@ void
 PDFWriter::SetFontShear(float shear)
 {
 	REPORT(kDebug, fPage, "SetFontShear shear=%f", shear);
-	fState->beFont.SetShear(shear);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// app_server records the shear in radians from upright
+	// (ServerPicture.cpp, WriteFontState()); BFont has degrees, and upright
+	// is 90. Without this an upright font became one that leans 45 degrees.
+	fState->beFont.SetShear(RAD2DEGREE(shear) + 90);
+	// SPDX-SnippetEnd
 }
 
 

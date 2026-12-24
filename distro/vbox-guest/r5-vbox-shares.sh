@@ -13,6 +13,10 @@
 # or replaced). The link "VBox Share" on the Desktop is made by the person,
 # through r5-desktop, not by root.
 
+# Login starts this without PATH (issue #5538); only the system's programs.
+PATH=/bin:/boot/system/bin
+export PATH
+
 home=$1
 login=$2
 log=/boot/system/var/log/r5-vbox-shares.log

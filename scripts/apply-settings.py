@@ -257,6 +257,13 @@ def patch_jams() -> None:
         "SYSTEM_ADD_ONS_SETTINGS += settings_appearance ;\n",
         "settings addon on minimum",
     )
+    # The Leaves screen saver draws the leaf of Haiku's logo (owner, 24 Dec 2026).
+    replace_once(
+        HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
+        "\tIFS\n\tLeaves\n\tMessage\n",
+        "\tIFS\n\tMessage\n",
+        "no Leaves screen saver",
+    )
     regular = HAIKU / "build" / "jam" / "images" / "definitions" / "regular"
     # The split below turns this line into settings_fonts and settings_look;
     # inserting it again on a later apply left one more empty line each time.

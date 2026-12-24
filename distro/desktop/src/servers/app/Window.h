@@ -41,6 +41,7 @@ class Window;
 struct window_outline;
 struct window_outline_cache;
 struct window_outline_rect;
+struct r5_scale_map;
 // SPDX-SnippetEnd
 
 
@@ -165,6 +166,8 @@ public:
 			// the radius the program asked for. \a blended: the GPU mode.
 			void				GetOutline(window_outline* outline,
 									bool blended);
+			void				GetRealOutline(window_outline* outline,
+									const r5_scale_map& map);
 			void				SetCornerRadius(float radius);
 			// the cut corners and the CPU rim of the outline now (empty
 			// for a square window), for a radius change (as ResizeBy())
@@ -206,6 +209,17 @@ public:
 									{ return fTransitionShow; }
 			bigtime_t			TransitionHide() const
 									{ return fTransitionHide; }
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The edge of the screen this window keeps free (WorkArea.h);
+			// written with all windows locked.
+			void				SetReservedEdge(int32 edge, float margin);
+			int32				ReservedEdge() const
+									{ return fReservedEdge; }
+			float				ReservedMargin() const
+									{ return fReservedMargin; }
 // SPDX-SnippetEnd
 
 			void				ScrollViewBy(View* view, int32 dx, int32 dy);
@@ -463,6 +477,12 @@ protected:
 			bigtime_t			fTransitionHide;
 			// the outline's regions, built once per shape (WindowOutline.h)
 			window_outline_cache* fOutlineCache;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fReservedEdge;
+			float				fReservedMargin;
 // SPDX-SnippetEnd
 
 			// Our part of the "global" dirty region (what needs to be redrawn).

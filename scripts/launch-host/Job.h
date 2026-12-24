@@ -5,6 +5,9 @@
 /* Host stand-in for scripts/test-launch-log.cpp: only what Log.cpp uses. */
 #pragma once
 
+// The guard of the real Job.h, which is next to Log.cpp and so found first.
+#define JOB_H
+
 #include <Message.h>
 
 

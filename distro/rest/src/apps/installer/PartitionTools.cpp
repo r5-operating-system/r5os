@@ -20,9 +20,19 @@
 
 
 const char* const kR5VolumeName = "R5";
-const char* const kR5BFSParameters = "block_size 2048;\n";
 
 static const char* kBootPath = "/boot";
+
+
+const char*
+r5_bfs_parameters(const BDiskDevice& device)
+{
+	// 4096 also when the sector size is not known: it always works.
+	uint32 sectorSize;
+	return install_sector_size(device, sectorSize) == B_OK
+			&& sectorSize <= 2048
+		? "block_size 2048;\n" : "block_size 4096;\n";
+}
 
 
 /*!	Parameters on one log line: a disk system's parameters end in "\n".
@@ -108,11 +118,12 @@ r5_create_partition(BDiskDevice& device, const char* step, off_t& offset,
 		install_log("%s: CreateChild: %s", step, strerror(status));
 		return status;
 	}
+	// The commit can write part of the map before it fails.
+	changed = true;
 	status = scope.Commit();
 	install_log("%s: commit create: %s", step, strerror(status));
 	if (status != B_OK)
 		return status;
-	changed = true;
 
 	device.Update();
 	for (int32 i = 0; i < device.CountChildren(); i++) {

@@ -35,7 +35,8 @@ int32		msi_assign_interrupt_to_cpu(uint32 irq, int32 cpu);
 /*!	R5: called with interrupts off and a spinlock held when a vector moves.
 	Writes \a address for entry \a index (vector start + index) to the
 	device. Returns false when the device cannot move that vector alone; the
-	vector then stays where it is.
+	vector then stays where it is. The scheduler's locks may be held, too: the
+	hook writes no log and releases no semaphore, it would wait for ever.
 */
 typedef bool (*msi_retarget_hook)(void* cookie, uint32 index, uint64 address);
 

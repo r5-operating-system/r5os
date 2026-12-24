@@ -1,7 +1,6 @@
-1	english	x-vnd.R5OS-settings_discovery	2380895667
+1	english	x-vnd.R5OS-settings_discovery	3769710376
 Open Printers	Settings: Discovery		Open Printers
 AirPlay speaker	Settings: Discovery		AirPlay speaker
-Disable	ServiceView		Disable
 Name:	Settings: Rename		Name:
 Discovery	Settings: Discovery		Discovery
 Cancel	Settings: Rename		Cancel
@@ -14,17 +13,14 @@ Name:	Settings: Discovery		Name:
 This computer	Settings: Discovery		This computer
 Nothing found	Settings: Discovery		Nothing found
 An item that is on is also announced, so other devices list it.	Settings: Discovery		An item that is on is also announced, so other devices list it.
-on	ServiceListItem		on
 OK	Settings: Discovery		OK
 Rename	Settings: Rename		Rename
 Shared from this computer	Settings: Discovery		Shared from this computer
 Rename…	Settings: Discovery		Rename…
 File sharing	Settings: Discovery		File sharing
 Devices and services on your network	Settings: Discovery		Devices and services on your network
-Enable	ServiceView		Enable
 Find devices (Bonjour)	Settings: Discovery		Find devices (Bonjour)
 Apps can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay.	Settings: Discovery		Apps can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay.
 No device answered on this network.	Settings: Discovery		No device answered on this network.
-off	ServiceListItem		off
 Let other devices find this computer	Settings: Discovery		Let other devices find this computer
 Use letters, digits and -, up to 63, not starting or ending with -.	Settings: Discovery		Use letters, digits and -, up to 63, not starting or ending with -.

@@ -113,8 +113,17 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.cpp",
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.h",
+        "src/add-ons/kernel/busses/pci/x86/r5_pci_window.h",
         "src/add-ons/kernel/busses/pci/x86/kernel_interface.cpp",
         "src/system/kernel/vm/vm_page_writer.cpp",
+        # R5: a page whose write failed is marked, tried again alone, and
+        # does not hold up the others (#5808)
+        "headers/private/kernel/file_cache.h",
+        "headers/private/kernel/vm/PageWriteFailures.h",
+        "headers/private/kernel/vm/vm_page.h",
+        "headers/private/kernel/vm/vm_types.h",
+        "src/system/kernel/vm/ModifiedPageQueue.h",
+        "src/system/kernel/vm/PageWriteRetry.h",
         # R5: opt-in block_cache size stats (r5_bfs_cache_stats)
         "src/system/kernel/cache/block_cache.cpp",
         # R5: sequential read-ahead and a prefetch size that does not wrap
@@ -311,9 +320,14 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",
         "src/add-ons/kernel/file_systems/bfs/Volume.cpp",
+        # R5: a volume whose log cannot be written becomes read-only (#5847)
+        "src/add-ons/kernel/file_systems/bfs/Volume.h",
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
+        # R5: a USB disk goes to sleep (docs/POWER.md, section 6)
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.h",
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h",
         # R5: the icon of a USB floppy drive
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
@@ -345,6 +359,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/device_manager/devfs.cpp",
         "headers/private/kernel/fs/devfs.h",
         "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
+        # R5: a disk that is erased gets its own sector size back
+        "src/system/kernel/disk_device_manager/KPartition.cpp",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
@@ -676,6 +692,9 @@ def install_boot_menu() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     for relative in (
         "headers/private/kernel/boot/platform/generic/text_menu.h",
+        # the sector size of the start disk (installer audit, 23 Dec 2026)
+        "headers/private/kernel/boot/vfs.h",
+        "src/system/boot/loader/partitions.cpp",
         "src/system/boot/loader/menu.cpp",
         # the boot partition choice leaves every partition in gPartitions,
         # so the menu sees the recovery partition
@@ -815,9 +834,14 @@ def install_fat() -> None:
     files = (
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/direntry.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_conv.c",
+        # R5: an entry that could not be written stays marked as modified
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_denode.c",
         # R5 (#4950): the lookup also gives the name as it is stored, so the
         # entry cache only holds that name.
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_lookup.c",
+        # R5: a lock per file for changes of its size
+        "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_subr.c",
+        "src/add-ons/kernel/file_systems/fat/bsd/sys/vnode.h",
         "src/add-ons/kernel/file_systems/fat/debug.h",
         "src/add-ons/kernel/file_systems/fat/encodings.cpp",
         "src/add-ons/kernel/file_systems/fat/encodings.h",
@@ -933,7 +957,15 @@ def install_airos_storage() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     files = (
         "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        # R5: sync() of a volume with nothing to write is no error
+        "src/add-ons/kernel/file_systems/layers/attribute_overlay/attribute_overlay.cpp",
+        "src/add-ons/kernel/file_systems/layers/log_overlay/log_overlay.cpp",
         "headers/private/fs_shell/fssh_api_wrapper.h",
+        # R5: the wait for removed pages, for the host tests
+        "headers/private/fs_shell/fssh_fs_cache.h",
+        "src/tools/fs_shell/file_cache.cpp",
+        # R5: a cut attribute waits for its removed pages
+        "src/add-ons/kernel/file_systems/bfs/Attribute.cpp",
         "src/add-ons/kernel/file_systems/bfs/Inode.h",
         "src/add-ons/kernel/file_systems/bfs/Journal.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
@@ -941,6 +973,8 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
         "src/tools/fs_shell/block_cache.cpp",
+        # R5: removing an entry while walking the table lost others (#5847)
+        "src/tools/fs_shell/hash.cpp",
         "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
@@ -1110,6 +1144,71 @@ def install_hotkeys() -> None:
             raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
 
 
+def install_sleep() -> None:
+    """Sleep (docs/POWER.md, section 6): the kernel's part and the devices
+    QEMU has. The S3 core and the PCI, ACPI, NVMe and xHCI parts come from
+    air/OS (airos-works/haiku, jmgasper, MIT); THIRD_PARTY_NOTICES.md,
+    "Sleep and wake from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/kernel/r5_sleep.h",
+        "headers/private/kernel/r5_sleep_drivers.h",
+        "headers/private/kernel/r5_sleep_gate.h",
+        "headers/private/kernel/r5_usb.h",
+        "headers/private/kernel/r5_sleep_order.h",
+        "headers/private/kernel/r5_sleep_worker.h",
+        "headers/private/kernel/r5_rtc.h",
+        "src/add-ons/kernel/drivers/power/acpi_button/acpi_button.cpp",
+        "headers/private/kernel/kdevice_manager.h",
+        "headers/private/kernel/real_time_clock.h",
+        "headers/private/kernel/arch/x86/arch_kernel_args.h",
+        "headers/private/kernel/arch/x86/descriptors.h",
+        "headers/private/kernel/arch/x86/ioapic.h",
+        "headers/private/system/r5_sleep_request.h",
+        "headers/os/drivers/ACPI.h",
+        "src/system/boot/platform/bios_ia32/mmu.cpp",
+        "src/system/kernel/r5_sleep.cpp",
+        "src/system/kernel/messaging/MessagingService.cpp",
+        "src/system/kernel/messaging/MessagingService.h",
+        "src/add-ons/kernel/drivers/graphics/common/r5_bochs_sleep.h",
+        "src/add-ons/kernel/drivers/graphics/common/r5_bochs_sleep.cpp",
+        "src/add-ons/kernel/drivers/graphics/framebuffer/Jamfile",
+        "src/add-ons/kernel/drivers/graphics/framebuffer/driver.cpp",
+        "src/add-ons/kernel/drivers/graphics/vesa/Jamfile",
+        "src/add-ons/kernel/drivers/graphics/vesa/driver.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioModule.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioDevice.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioPrivate.h",
+        "src/add-ons/kernel/drivers/disk/virtual/virtio_block/virtio_block.cpp",
+        "src/add-ons/kernel/bus_managers/ps2/ps2_common.cpp",
+        "src/add-ons/kernel/bus_managers/ps2/ps2_keyboard.cpp",
+        "src/libs/compat/freebsd_network/driver.c",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme.h",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_controller.cpp",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_controller.h",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_port.h",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_sim.cpp",
+        "src/add-ons/kernel/bus_managers/pci/pci_module.cpp",
+        "src/add-ons/kernel/bus_managers/pci/pci_root.cpp",
+        "src/system/kernel/arch/x86/r5_suspend.cpp",
+        "src/system/kernel/arch/x86/64/r5_suspend_asm.S",
+        "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
+        "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
+        "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "sleep")
+    jam = HAIKU / "src/system/kernel/arch/x86/Jamfile"
+    for anchor, line in (
+        ("\t\tstubs.S\n", "\t\tr5_suspend.cpp\n"),
+        ("\t\tr5_suspend.cpp\n", "\t\tr5_suspend_asm.S\n"),
+    ):
+        insert_once(jam, anchor, anchor + line, line, "sleep jam")
+    insert_once(HAIKU / "src/system/kernel/Jamfile", "\tshutdown.cpp\n",
+        "\tr5_sleep.cpp\n\tshutdown.cpp\n", "\tr5_sleep.cpp\n",
+        "sleep jam")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -1133,6 +1232,7 @@ def main() -> int:
     install_airos_kernel()
     install_renku_driver_fixes()
     install_hotkeys()
+    install_sleep()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0
