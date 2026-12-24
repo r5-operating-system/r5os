@@ -1,0 +1,176 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""What sync(), fsync() and the unmount of ext2 leave on the disk (part of the
+bfs group of host-tests.py, #5943).
+
+The other cases are about the blocks of a file: a full volume, sizes that end
+with an indirect block, and files with holes that Linux tools made.
+
+Each case changes a new volume in ext2_shell with the commands of ext2-sync.cpp.
+Then e2fsck has to find nothing, and a new mount has to find every change. The
+cases with r5stop end without an unmount: what was synced has to be there.
+"""
+from __future__ import annotations
+
+import pathlib
+import subprocess
+
+EXT3 = "ext3, no extents"
+VOLUMES = {
+    "ext4": ["-O", "^metadata_csum"],
+    EXT3: ["-O", "^metadata_csum,^extents,^64bit"],
+    "ext4, no journal": ["-O", "^metadata_csum,^has_journal"],
+}
+# Without extents and with blocks of 1 KB, a file of 64 MB needs a triple
+# indirect block. A block has the numbers of 256 others.
+# The log is small, so that a large change has to be written at once.
+SMALL_BLOCKS = [*VOLUMES[EXT3], "-b", "1024", "-J", "size=1"]
+ALL = 12 + 256 + 256 * 256
+
+BLOCK = 4096
+# The files of r5holes: their size and where they have data, in blocks.
+TAIL = (300, range(10))
+PIECES = (799, range(0, 800, 2))
+INDIRECT = (1102, (0, 1100, 1101))
+HOLES = {
+    "tail": TAIL, "remove-tail": TAIL, "pieces": PIECES,
+    "remove-pieces": PIECES, "indirect": INDIRECT, "remove-indirect": INDIRECT,
+    "remove-empty": (300, ()), "middle": (60, (*range(10), *range(50, 60))),
+    "reserved": (2, range(2)),
+}
+# Reserved blocks in so many pieces that their extents need a block.
+SCATTERED = {"scattered": (0, range(0))}
+SCATTER = [f"fallocate /scattered {block} {block}" for block in range(4, 40, 2)]
+FAR = {"far": (2**20 + 1, (2**20,))}
+
+MIX, LEAF = ["r5mix /myfs"], ["r5leaf /myfs"]
+CHECK = ["r5check /myfs 9"]
+A, B = "r5write /myfs/a", "r5write /myfs/b"
+BOTH = ["r5read /myfs/a", "r5read /myfs/b"]
+
+# name, commands, how it ends, commands after a new mount
+CASES = [
+    ("a change after sync(), then unmount", [A, "sync", B], "quit", BOTH),
+    ("a second sync(), then no unmount", [A, "sync", B, "sync"], "r5stop",
+        BOTH),
+    ("fsync(), then no unmount", [A, "sync", B, "r5fsync /myfs/b"], "r5stop",
+        BOTH),
+    ("freed extent blocks used for data", LEAF, "quit", CHECK),
+    ("freed extent blocks, sync(), no unmount", [*LEAF, "sync"], "r5stop",
+        CHECK),
+    ("files cut during sync()", MIX, "quit", CHECK),
+    ("files cut during sync(), no unmount", [*MIX, "sync"], "r5stop",
+        CHECK),
+    ("change time", ["r5times /myfs/times"], "quit", ["ls /myfs/times"]),
+    ("fdatasync(), then no unmount", [A, "sync", "r5fdatasync /myfs/b"],
+        "r5stop", BOTH),
+    ("the drive writes its cache", [A, "r5flush /myfs/b {events}"], "quit",
+        BOTH),
+    ("a full volume", ["r5full /myfs"], "quit", [A, A.replace("write", "read")]),
+    ("two threads append", ["r5append /myfs/a"], "quit", []),
+    ("a file of 12 blocks", [f"r5edge /myfs/a {BLOCK} 12 1036"], "quit", []),
+    ("files with holes", ["r5holes /myfs {reserved}"], "quit", []),
+    ("reserved blocks in pieces", ["r5extend /myfs/scattered 0 {fill}"], "quit",
+        []),
+    ("a hole of 4 GB", ["r5far /myfs/far"], "quit", []),
+]
+# only for SMALL_BLOCKS
+SMALL_CASES = [
+    ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
+        "quit", ["r5read /myfs/a"]),
+    ("indirect blocks", ["r5blocks"], "quit", []),
+    ("sizes with indirect blocks",
+        [f"r5edge /myfs/a 1024 12 268 {ALL} {ALL + 10} {ALL + 1000} 268 5"],
+        "quit", []),
+]
+
+
+def make_files(folder: pathlib.Path, files: dict) -> None:
+    folder.mkdir(exist_ok=True)
+    for file in folder.iterdir():
+        file.unlink()
+    for name, (size, data) in files.items():
+        with open(folder / name, "wb") as file:
+            for block in data:
+                file.seek(block * BLOCK)
+                file.write(b"L" * BLOCK)
+            file.truncate(size * BLOCK)
+
+
+def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
+        tag: str, options: list[str], case: tuple) -> list[str]:
+    _, commands, end, after = case
+    image = work / "volume.img"
+    # (a file of 4 GB needs a triple indirect block, and those tools are slow)
+    extents = "^extents" not in options[1]
+    commands = [command.format(reserved=int(extents),
+        # more than the largest free part, so that the file also needs the
+        # block that had its extents
+        fill=2760 if extents else 2500,
+        # the log, its commit block, the blocks in their place, the start
+        # of the log, an empty log
+        events="WF" * (1 if "^has_journal" in options[1] else 5))
+        for command in commands]
+    files = HOLES if commands[0].startswith("r5holes") else \
+        FAR if commands[0].startswith("r5far") else \
+        SCATTERED if commands[0].startswith("r5extend") else {}
+    if files:
+        make_files(work / "files", files)
+        options = [*options, "-d", "files"]
+    # The files of r5leaf have to need the blocks that were freed.
+    megabytes = 16 if commands[0] in (LEAF[0], "r5full /myfs") \
+        or files is SCATTERED else \
+        320 if commands[0].startswith("r5logfail") else \
+        128 if "1024" in options else 64
+    with open(image, "wb") as file:
+        # not zeros, to see when a file shows what the disk held
+        file.write(b"Z" * (megabytes * 1024 * 1024))
+    subprocess.run(["mkfs.ext4", "-q", "-F", *options, image.name], cwd=work,
+        env=env, check=True, capture_output=True)
+    if extents and ("reserved" in files or "scattered" in files):
+        (work / "reserve").write_text("\n".join(SCATTER
+            if "scattered" in files else ["fallocate /reserved 2 60"]) + "\n")
+        subprocess.run(["debugfs", "-w", "-f", "reserve", image.name],
+            cwd=work, env=env, check=True, capture_output=True)
+
+    problems, output = host.fssh_session(binary, work, env, f"{tag}-1",
+        [(command, False) for command in [*commands, end]])
+    # r5stop has no answer.
+    problems = [p for p in problems if "'r5stop'" not in p]
+    said = [line for line in output.splitlines()
+        if line.startswith("r5ext2: ")]
+    if problems or said:
+        return said or problems[:4]
+
+    fsck = subprocess.run(["e2fsck", "-f", "-n", image.name], cwd=work,
+        env=env, capture_output=True, text=True)
+    (work / f"{tag}-e2fsck.log").write_text(fsck.stdout + fsck.stderr)
+    said = [] if fsck.returncode == 0 else ["e2fsck: " + line
+        for line in fsck.stdout.splitlines()[1:]
+        if line and not line.startswith("Pass ")][:4]
+
+    problems, output = host.fssh_session(binary, work, env, f"{tag}-2",
+        [(command, False) for command in [*after, "quit"]])
+    said += [line for line in output.splitlines()
+        if line.startswith("r5ext2: ")] or problems[:4]
+    return said
+
+
+def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
+        result) -> None:
+    volumes = [(kind, options, CASES) for kind, options in VOLUMES.items()]
+    volumes.append(("ext3, blocks of 1 KB", SMALL_BLOCKS, SMALL_CASES))
+    for volume, (kind, options, cases) in enumerate(volumes):
+        for number, case in enumerate(cases):
+            label = f"ext2, sync: {kind}: {case[0]}"
+            print(f"== {label}")
+            said = check(host, binary, work, env, f"sync-{volume}-{number}",
+                options, case)
+            if said:
+                result.fail(f"{label}: " + "; ".join(said),
+                    "sync(), fsync() and the unmount write every transaction, "
+                    "and a new block has no old contents in the block cache "
+                    "(docs/KERNEL.md, \"The log of ext2\"); the logs are in "
+                    "generated/quality/cut-ext2/run")
+            else:
+                result.passed.append(label)
