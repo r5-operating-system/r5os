@@ -173,11 +173,13 @@ short_write(int fd, const write_case& info)
 	if (buffer == MAP_FAILED)
 		return -2;
 	memset(buffer, '#', info.length);
-	if (mprotect(buffer + readable, info.length - readable, PROT_NONE) != 0)
+	// (not PROT_NONE: the kernel can read such a page of a program anyway)
+	if (munmap(buffer + readable, info.length - readable) != 0)
 		return -2;
 
 	ssize_t result = pwrite(fd, buffer, info.length, info.position);
-	munmap(buffer, info.length);
+	if (readable > 0)
+		munmap(buffer, readable);
 	return result;
 }
 

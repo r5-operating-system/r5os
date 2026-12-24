@@ -22,6 +22,11 @@
 PATH=/boot/system/bin:/bin:$PATH
 export PATH
 volume=/bfs5924
+finish() {
+	say "done"
+	echo "trtest: done" > /dev/dprintf 2> /dev/null
+		# (ends qemu-tracker-cleanup.py)
+}
 say() { echo "trtest: 5924 $*" > /dev/dprintf 2> /dev/null; }
 run() {
 	"$test" "$1" "$volume" > /tmp/5924.txt 2>&1
@@ -48,7 +53,7 @@ for raw in $(find /dev/disk/virtual -name raw 2> /dev/null); do
 done
 if [ -z "$device" ]; then
 	say "FAIL no BFS disk named short could be mounted"
-	say "done"
+	finish
 	exit 1
 fi
 
@@ -61,4 +66,4 @@ if unmount $volume && mount -t bfs "$device" $volume; then
 else
 	say "FAIL the volume could not be mounted again"
 fi
-say "done"
+finish
