@@ -1617,15 +1617,15 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 		display_mode oldMode;
 		screen->GetMode(oldMode);
 
-		if (!memcmp(&oldMode, &mode, sizeof(display_mode))) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		if (!memcmp(&oldMode, &mode, sizeof(display_mode))) {
 			if (makeDefault)
 				_R5StoreScreenMode(workspace, screen, mode);
-// SPDX-SnippetEnd
 			return B_OK;
 		}
+// SPDX-SnippetEnd
 
 		// Set the new one
 
@@ -1645,16 +1645,16 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 		screen_configuration* configuration
 			= fWorkspaces[workspace].CurrentScreenConfiguration().GetByID(
 				screen->ID());
-		if (configuration != NULL
-			&& !memcmp(&configuration->mode, &mode, sizeof(display_mode))) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		if (configuration != NULL
+			&& !memcmp(&configuration->mode, &mode, sizeof(display_mode))) {
 			if (makeDefault)
 				_R5StoreScreenMode(workspace, screen, mode);
-// SPDX-SnippetEnd
 			return B_OK;
 		}
+// SPDX-SnippetEnd
 	}
 
 	// Update our configurations
