@@ -517,7 +517,12 @@ Journal::_WriteTransactionToLog()
 	TRACE("Journal::_WriteTransactionToLog(): finished managing space for "
 		"the transaction\n");
 
-	fHasSubTransaction = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// fHasSubTransaction stays until the log is written: after an error only
+	// the last change is taken back. The ones before it have returned already.
+	// SPDX-SnippetEnd
 	if (!fIsStarted)
 		StartLog();
 
@@ -665,6 +670,12 @@ Journal::_WriteTransactionToLog()
 	mutex_lock(&fLogEntriesLock);
 	fLogEntries.Add(logEntry);
 	mutex_unlock(&fLogEntriesLock);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHasSubTransaction = false;
+	// SPDX-SnippetEnd
 
 	if (detached) {
 		fTransactionID = cache_detach_sub_transaction(fFilesystemBlockCache,
@@ -1374,6 +1385,11 @@ Journal::_TransactionDone(bool success)
 				" failed, aborting subtransaction\n", fTransactionID);
 			cache_abort_sub_transaction(fFilesystemBlockCache, fTransactionID);
 			// parent is unaffected
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fHasSubTransaction = false;
+			// SPDX-SnippetEnd
 		} else {
 			TRACE("Journal::_TransactionDone(): transaction %" B_PRIu32
 				" failed, aborting\n", fTransactionID);
