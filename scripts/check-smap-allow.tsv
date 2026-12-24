@@ -6,6 +6,7 @@
 #   kind    user-area (kernel code creates an area with user access) or
 #           access (a direct access the check reports that is not one)
 #   name    the name the finding gives in brackets or after "through"/"on"
+#           (function():name allows it in that function only)
 #   reason  why it is right; for a user-area: who uses the mapping and why
 #           the kernel never reads or writes through it
 # A line that matches no finding fails the check: remove it with the code.
@@ -28,4 +29,4 @@ access	distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/ioctl.c	range	NT
 access	distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/win32_io.c	argp	NTFS-3G's Windows device layer: not built, win32_io.c is not in the libntfs Jamfile.
 access	distro/rest/src/add-ons/kernel/drivers/nvmm/nvmm.c	args	nvmm_ioctl() gets only the kernel copy that nvmm_control_hook() in nvmm_haiku.cpp makes (BStackOrHeapArray kernel_data, copied in with os_copy_from_user() for IOC_IN, zeroed otherwise); it has no other caller. Guest data behind pointers in args goes through os_copy_from_user()/os_copy_to_user().
 access	distro/kernel/src/add-ons/kernel/file_systems/exfat/exfat_transfer.cpp	dest	exfat_device_transfer() gets kernel memory only: exfat_read_file() and exfat_write_pages() in exfat_vfs.cpp send every vec that is a user address through transfer_user(), which copies it with user_memcpy() to and from a kernel buffer. scripts/exfat-host/vfs (user-memory) faults on any other access.
-access	distro/kernel/src/add-ons/kernel/file_systems/exfat/exfat_vfs.cpp	iov_base	zero_past_valid() is called by read_data() only, which gets the kernel buffer of transfer_user() when the vecs are user addresses.
+access	distro/kernel/src/add-ons/kernel/file_systems/exfat/exfat_vfs.cpp	zero_past_valid():iov_base	zero_past_valid() is called by read_data() only, which gets the kernel buffer of transfer_user() when the vecs are user addresses.

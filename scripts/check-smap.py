@@ -152,6 +152,7 @@ class Finding:
 	line: int
 	name: str
 	message: str
+	function: str = ""  # access: the function it is in
 
 
 @dataclass
@@ -846,7 +847,8 @@ def find_access(directory: Directory) -> list[Finding]:
 		seen.add(key)
 		findings.append(Finding("access", source.path, line, name,
 			f"{how} {name} in {function.name}(): {taint.why}; use a "
-			"kernel-only mapping or user_memcpy()/user_memset()"))
+			"kernel-only mapping or user_memcpy()/user_memset()",
+			function.name))
 
 	for source in directory.sources:
 		for function in source.functions:
@@ -1026,7 +1028,8 @@ def find_problems(read: Reader, paths: list[str]
 	left = []
 	for finding in findings:
 		match = [a for a in allow if a.kind == finding.kind
-			and a.path == finding.path and a.name == finding.name]
+			and a.path == finding.path and a.name in (finding.name,
+				f"{finding.function}():{finding.name}")]
 		for entry in match:
 			entry.used = True
 		if not match:
