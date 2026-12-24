@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Programs started without PATH find other programs
+
+**Problem.** `timeout 5 head -c 512 FILE` read nothing in a job that ran as root ([#5575](https://github.com/r5-operating-system/r5os/issues/5575)). `timeout` was not at fault. A job of the launch daemon has no `PATH` in its environment. The shell then uses its own default, finds `timeout`, and does not pass that default on. `timeout` starts `head` with `execvp()`, and that found nothing at all without `PATH`. Haiku has the same behaviour; Linux falls back to a standard path.
+
+**What changed.** Without `PATH`, `execvp()`, `execvpe()`, `execlp()` and `posix_spawnp()` look in the standard folders: `/boot/system/non-packaged/bin`, `/bin`, `/boot/system/apps` and `/boot/system/preferences`. That is the list `confstr(_CS_PATH)` already gave and the runtime loader already used. An empty `PATH` stays empty.
+
+**Limits.** `strace` and the debugger kit search `PATH` with their own code and still need it. The exit code of the first run was not kept, so that it was 127 there is a conclusion from the code.
+
+**Tested.** `image.cpp` compiles with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/exec-default-path-guest.sh`: 7 of 7 PASS. **Not tested:** the same script on an older image, where its lines "without PATH" would show the cause.
+
 ## 2026-12-23 - Recovery, first boot and the installer get the normal environment
 
 **Problem** ([#5538](https://github.com/r5-operating-system/r5os/issues/5538), after #5530). The launch targets `recovery`, `first_boot` and `installer` had no `env` line, so their programs started without `PATH`, `LIBRARY_PATH`, `ADDON_PATH`, the locale and the `XDG_*` folders. The script `r5-vbox-shares`, which Login starts as root, had no `PATH` either.
