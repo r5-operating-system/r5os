@@ -2273,8 +2273,7 @@ WritanWindow::_Reload()
 BRect
 WritanWindow::_PaperOf(int32 page) const
 {
-	page_setup setup = fDocument->SectionAt(
-		fPageView->Layout().PageAt(page).section)->PageSetup();
+	const page_setup& setup = fPageView->Layout().PageAt(page).setup;
 	return BRect(0, 0, setup.width, setup.height);
 }
 
