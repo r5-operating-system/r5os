@@ -4960,12 +4960,14 @@ fs_sync(fssh_dev_t device)
 	if (status < FSSH_B_OK)
 		return status;
 
-	fssh_mutex_lock(&sMountMutex);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without sMountMutex, as in the kernel: a file system that waits here for
+	// its journal would stop a thread that publishes a node in a transaction.
 	if (HAS_FS_MOUNT_CALL(mount, sync))
 		status = FS_MOUNT_CALL_NO_PARAMS(mount, sync);
-
-	fssh_mutex_unlock(&sMountMutex);
+	// SPDX-SnippetEnd
 
 	struct vnode *previousVnode = NULL;
 	while (true) {
