@@ -225,25 +225,28 @@ bool
 DirectBuffer::_Copy(Shown& shown)
 {
 	clipping_rect frame = shown.region.FrameInt();
-	int32 first = max_c(frame.left, 0);
-	int32 last = min_c(frame.right, (int32)fWidth - 1);
-	if (first > last)
-		return false;
+	int32 width = frame.right - frame.left + 1;
+	int32 first = min_c(max_c(frame.left, 0), (int32)fWidth - 1);
+	int32 last = min_c(max_c(frame.right, 0), (int32)fWidth - 1);
+	int32 count = last - first + 1;
+	// where the first column goes; with only a unit outside, that is its own
+	int32 before = min_c(max_c(first - frame.left, 0), width - count);
+	bool after = before + count < width;
 	bool changed = false;
-	size_t length = (size_t)(last - first + 1) * 4;
+	size_t length = (size_t)count * 4;
 	uint8* to = shown.bitmap->Bits();
 	for (int32 y = frame.top; y <= frame.bottom; y++) {
 		int32 row = min_c(max_c(y, 0), (int32)fHeight - 1);
 		const uint8* from = fBits + (size_t)row * BytesPerRow()
 			+ (size_t)first * 4;
-		uint8* start = to + (size_t)(first - frame.left) * 4;
+		uint8* start = to + (size_t)before * 4;
 		if (memcmp(start, from, length) != 0) {
 			memcpy(start, from, length);
 			changed = true;
 		}
-		if (frame.left < first)
+		if (before > 0)
 			memcpy(to, start, 4);
-		if (frame.right > last)
+		if (after)
 			memcpy(start + length, start + length - 4, 4);
 		to += shown.bitmap->BytesPerRow();
 	}
