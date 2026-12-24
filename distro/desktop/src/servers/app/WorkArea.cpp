@@ -10,6 +10,7 @@
 
 #include <AutoLocker.h>
 
+#include <PrivateScreen.h>
 #include <R5ServerProtocol.h>
 
 #include "Desktop.h"

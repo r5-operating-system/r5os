@@ -54,6 +54,25 @@ Added 22 Nov 2026 for the Deskbar styles (`docs/design/DESKBAR-STYLES.md`), at t
 
 The rule for tray symbols, with an example, is in `docs/ICONS.md` ("Tray symbols").
 
+## Work area
+
+Added 24 Dec 2026 (`docs/design/SNAP.md`, section 4), at the end of `<R5UI.h>`:
+
+| Call | What it does |
+|---|---|
+| `status_t r5_screen_work_area(screen_id id, BRect* _area)` | The screen without the whole strip along the edge where the Deskbar is, with 2 units between. In the coordinates and units of `BScreen::Frame()`, on the current workspace. A Deskbar with auto-hide or auto-raise keeps no strip; a screen without the Deskbar is given whole. `B_BAD_VALUE` for a NULL `_area`, or the error for a screen that is not there; `_area` is then unchanged |
+
+The shape is that of `get_deskbar_frame()`. app_server works the area out, in `WorkArea.cpp`; no other code has the rule. Deskbar tells it which edge it keeps free (`TBarView::UpdateScreenEdge()`, `AS_R5_RESERVE_SCREEN_EDGE`), and the size of the strip follows from its window.
+
+A window's `Frame()` is without its tab and border, so leave room for them. Ask again when you need the area: the Deskbar can move or grow, and there is no message for that.
+
+**`BWindow::Zoom()`** fills the same area. libbe asks app_server itself, so a program that links only libbe gets it too, and the ABI is the same. What a program gets:
+
+- **It does nothing special, or overrides the hook `Zoom(BPoint, float, float)`:** the rectangle that the hook gets lies in the work area, less the window's tab and border. `SetZoomLimits()` and `SetSizeLimits()` make it smaller, in the middle of the area. With Shift down it is the whole screen, as before.
+- **It calls `Zoom(origin, width, height)` with a rectangle of its own:** exactly that rectangle. It is not cut or moved, also when it lies under the Deskbar. Use `r5_screen_work_area()` to work one out.
+
+To know whether one spot is covered, for example for an icon, use `get_deskbar_frame()`: beside a Deskbar in a corner, the rest of its strip is free to use.
+
 ## Open a Settings page
 
 Added 25 Nov 2026 (issue #4615), at the end of `<R5UI.h>`:
