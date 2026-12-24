@@ -7,6 +7,13 @@
 #include "exfat_update.h"
 
 #include <file_systems/fs_ops_support.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vfs.h>
+#include <vm/vm_page.h>
+#include <vm/VMCache.h>
+// SPDX-SnippetEnd
 
 
 extern fs_vnode_ops gExfatVnodeOps;
@@ -701,6 +708,39 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes back the part of the file cache before \a size.
+	The caller must have a reference to the inode.
+*/
+static status_t
+write_back_start(Inode* inode, off_t size)
+{
+	if (size == 0)
+		return B_OK;
+
+	struct vnode* vnode;
+	VMCache* cache;
+	status_t status = vfs_lookup_vnode(inode->GetVolume()->ID(), inode->ID(),
+		&vnode);
+	if (status == B_OK)
+		status = vfs_get_vnode_cache(vnode, &cache, false);
+	if (status != B_OK) {
+		// not known by that number (any more)
+		return file_cache_sync(inode->FileCache());
+	}
+
+	cache->Lock();
+	status = vm_page_write_modified_page_range(cache, 0,
+		(size + B_PAGE_SIZE - 1) / B_PAGE_SIZE);
+	cache->Unlock();
+	cache->ReleaseRef();
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 exfat_set_file_size(Inode* inode, off_t size)
 {
@@ -730,7 +770,13 @@ exfat_set_file_size(Inode* inode, off_t size)
 	if (size < oldSize && (uint64)size < valid)
 		valid = (uint64)size;
 	if (size < oldSize && inode->FileCache() != NULL) {
-		status = file_cache_sync(inode->FileCache());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only what stays. The rest goes away with its clusters, and a page of
+		// it that cannot be written must not keep the file from being cut.
+		status = write_back_start(inode, size);
+		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			inode->WriteUnlock();
 			release_parent(volume, &grand);

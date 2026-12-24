@@ -644,6 +644,11 @@ VMCache::Init(const char* name, uint32 cacheType, uint32 allocationFlags)
 	virtual_base = 0;
 	virtual_end = 0;
 	temporary = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	writing_given_up = 0;
+	// SPDX-SnippetEnd
 	page_count = 0;
 	fWiredPagesCount = 0;
 	fFaultCount = 0;
@@ -1084,8 +1089,14 @@ VMCache::CountWritableAreas(VMArea* ignoreArea) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes back all modified pages.
+	\param failures When to give up, see PageWriteFailures; can be \c NULL.
+*/
 status_t
-VMCache::WriteModified()
+VMCache::WriteModified(PageWriteFailures* failures)
 {
 	TRACE(("VMCache::WriteModified(cache = %p)\n", this));
 
@@ -1093,11 +1104,42 @@ VMCache::WriteModified()
 		return B_OK;
 
 	Lock();
-	status_t status = vm_page_write_modified_pages(this);
+	status_t status = vm_page_write_modified_pages(this, failures);
 	Unlock();
 
 	return status;
 }
+
+
+/*!	Whether the cache has pages the disk does not have, or that are being
+	written (or read) right now.
+*/
+bool
+VMCache::HasUnwrittenPages()
+{
+	if (temporary)
+		return false;
+
+	Lock();
+	bool result = vm_page_has_unwritten_pages(this, 0,
+		(virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT);
+	Unlock();
+
+	return result;
+}
+
+
+/*!	For a cache that is about to be deleted, with pages that cannot be written:
+	the write-backs that are still to come fail at once.
+*/
+void
+VMCache::GiveUpWriting()
+{
+	Lock();
+	writing_given_up = 1;
+	Unlock();
+}
+// SPDX-SnippetEnd
 
 
 /*!	Commits the memory to the store if the \a commitment is larger than
