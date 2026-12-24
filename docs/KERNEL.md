@@ -383,7 +383,9 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
   | NTFS | `vnode::size_lock` of the file, taken before `volume::lock` | `volume::lock` |
   | FAT | `vnode::v_size_lock` of the file, taken before the lock of the node | the lock of the node and the FAT lock |
 
-  In ext2 and BFS nobody waits for the transaction while holding the lock of an inode with pages: `Inode::WriteAt()` of BFS only tries to get the journal then. In NTFS a write takes the size lock too, and lets it go before it copies the data. In ext2 a write keeps it until its transaction is done. In FAT a write that makes the file larger keeps it until its data is there or the size is taken back, so nobody else can change that part of the file meanwhile.
+  In ext2 and BFS nobody waits for the transaction while holding the lock of an inode with pages: `Inode::WriteAt()` of BFS only tries to get the journal then. In NTFS a write takes the size lock too, and lets it go before it copies the data. In ext2 a write keeps it until its transaction is done. In FAT a write or a `truncate()` that makes the file larger keeps it until the data and the zeros are there or the size is taken back, so nobody else can change that part of the file meanwhile.
+
+  FAT takes a size back with `undo_growth()`. It sets `v_resizing`, as every change of the size that is not a whole number of clusters has to: `detrunc()` otherwise reads and writes the end of the last cluster through the file cache, with the node and the FAT lock held. `detrunc()` and `deextend()` can return an error with the new size in place, so the file cache always gets the size from the node (`update_cache_size()`).
 
   **A run has pages of several files.** So nobody may wait with a lock held that the pages of *any* file of the volume need, not only the file that was cut. That is why a BFS attribute is not waited for in its transaction: the first attribute of a file makes the attribute folder, and that locks the file itself until the transaction ends.
 
