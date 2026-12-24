@@ -20,6 +20,7 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
+#include <String.h>
 
 #include <R5Admin.h>
 #include <R5AdminWire.h>
@@ -28,6 +29,7 @@
 
 #include "PowerBattery.h"
 #include "PowerProtocol.h"
+#include "PowerTell.h"
 
 
 using BPrivate::BatteryReader;
@@ -135,6 +137,47 @@ power_info(r5_power_info& info)
 }
 
 
+// #pragma mark - before a sleep
+
+
+/*!	The power service waits for this team while it has the message. The
+	targets are told in a thread, so the watcher's looper stays free: a target
+	may call StopWatching() while it gets ready.
+*/
+struct sleep_notice {
+	BMessage*				message;
+	std::vector<BMessenger>	targets;
+};
+
+
+static thread_id sSleepNoticeThread = -1;
+	// only the watcher's looper changes it
+
+
+static status_t
+sleep_notice_thread(void* data)
+{
+	sleep_notice* notice = (sleep_notice*)data;
+	BMessage message(kMsgPowerChanged);
+	message.AddInt32("change", B_POWER_WILL_SLEEP);
+	power_tell_and_wait(notice->targets, message, kPowerSleepNotice);
+	delete notice->message;
+		// answers the service
+	delete notice;
+	return B_OK;
+}
+
+
+static void
+wait_for_sleep_notice()
+{
+	status_t result;
+	if (sSleepNoticeThread >= 0)
+		wait_for_thread(sSleepNoticeThread, &result);
+	sSleepNoticeThread = -1;
+}
+
+
 // #pragma mark - the watcher
 
 
@@ -207,8 +250,11 @@ public:
 				_Poll();
 				break;
 			case kMsgPowerChanged:
-				// from the service: the profile or the settings
-				_Send(*message);
+				// from the service: the profile, the settings or a sleep
+				if (message->GetInt32("change", 0) == B_POWER_WILL_SLEEP)
+					_TellSleep();
+				else
+					_Send(*message);
 				break;
 			default:
 				BLooper::MessageReceived(message);
@@ -279,6 +325,27 @@ private:
 		fWatchingService = service.SendMessage(&request) == B_OK;
 	}
 
+	void _TellSleep()
+	{
+		wait_for_sleep_notice();
+			// the one of the last sleep, which is done
+		sleep_notice* notice = new(std::nothrow) sleep_notice;
+		if (notice == NULL)
+			return;
+		notice->targets = fTargets;
+		notice->message = DetachCurrentMessage();
+		thread_id thread = spawn_thread(&sleep_notice_thread,
+			"power sleep notice", B_NORMAL_PRIORITY, notice);
+		if (thread >= 0 && resume_thread(thread) == B_OK) {
+			sSleepNoticeThread = thread;
+			return;
+		}
+		if (thread >= 0)
+			kill_thread(thread);
+		delete notice->message;
+		delete notice;
+	}
+
 	void _Send(const BMessage& message)
 	{
 		for (size_t i = 0; i < fTargets.size(); i++)
@@ -320,6 +387,7 @@ public:
 	{
 		BAutolock locker(sWatcherLock);
 		quit_watcher();
+		wait_for_sleep_notice();
 	}
 };
 
@@ -510,6 +578,39 @@ BPowerRoster::GetHolds(BMessage* holds) const
 	status = holds->GetInt32("status", B_ERROR);
 	holds->RemoveName("status");
 	return status;
+}
+
+
+status_t
+BPowerRoster::Sleep(uint32 wakeAfter, BString* reason)
+{
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerSleep);
+	request.AddInt32("wake after", (int32)wakeAfter);
+	BMessage reply;
+	status_t status = r5_admin_send(service, &request, &reply,
+		kServiceTimeout);
+	if (status != B_OK)
+		return status;
+	if (reason != NULL)
+		*reason = reply.GetString("reason", "");
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+status_t
+BPowerRoster::AllowSleep()
+{
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerAllowSleep);
+	BMessage reply;
+	status_t status = r5_admin_send(service, &request, &reply,
+		kServiceTimeout);
+	return status == B_OK ? reply.GetInt32("status", B_ERROR) : status;
 }
 
 

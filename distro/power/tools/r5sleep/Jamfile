@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# r5sleep: puts the computer to sleep (docs/POWER.md, section 6). Copied to
+# src/bin/r5sleep by scripts/apply-power.py.
+
+SubDir HAIKU_TOP src bin r5sleep ;
+
+UsePrivateHeaders power ;
+
+Application r5sleep :
+	r5sleep.cpp
+	: be libr5power.so [ TargetLibstdc++ ] ;

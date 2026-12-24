@@ -267,7 +267,8 @@ def main():
             time.sleep(0.4)
             try:
                 with open(serial, errors="replace") as f:
-                    lines = [line.strip() for line in f if "exfat:" in line]
+                    lines = [line.strip() for line in f
+                             if "exfat:" in line and line.endswith("\n")]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:

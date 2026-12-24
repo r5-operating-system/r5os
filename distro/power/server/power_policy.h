@@ -27,6 +27,7 @@
 #include <set>
 
 #include "power_holds.h"
+#include "power_sleep.h"
 // SPDX-SnippetEnd
 #include <SupportDefs.h>
 
@@ -45,13 +46,13 @@ class BServer;
 	after an admin request (libr5admin.so) from an administrator.
 
 	air/OS's sleep, its deep sleep, its wired-network handling and its
-	app_server display layout are not here: sleep is step 4 of
-	docs/POWER.md, and R5's app_server has no display layout call.
+	app_server display layout are not here: sleep is in power_sleep.cpp,
+	and R5's app_server has no display layout call.
 	Dimming on battery is step 3.
 
 	Every public call takes the policy's lock itself.
 */
-class PowerPolicy {
+class PowerPolicy : public PowerSleepListener {
 public:
 								PowerPolicy(BServer* server);
 
@@ -87,6 +88,11 @@ public:
 			void				HoldsChanged(uid_t uid);
 				// on the looper, from kMsgPowerHoldsChanged
 
+	// Added 24 Dec 2026: PowerSleepListener, on the sleep's thread
+	virtual	void				GetSleepWatchers(
+									std::vector<BMessenger>& watchers);
+	virtual	void				DidWake(const BMessage& message);
+
 private:
 			void				_PostHoldsChanged(uid_t uid);
 			bool				_DisplayHeld();
@@ -103,6 +109,7 @@ private:
 			bool				_HasExternalDisplay();
 			void				_SetDisplay(bool on);
 			void				_Broadcast(int32 change, int32 profile = -1);
+			void				_BroadcastMessage(const BMessage& message);
 			bool				_SleepWorks();
 			status_t			_Write(const BMessage& settings);
 

@@ -590,20 +590,60 @@ bus_get_dma_tag(device_t dev)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the devices below \a dev, such as the PHY of a network card. The iflib
+	drivers call these at the end of their suspend, shutdown and resume methods.
+	One without the method has nothing to do.
+*/
 int
 bus_generic_suspend(device_t dev)
 {
-	UNIMPLEMENTED();
-	return B_ERROR;
+	device_t child = NULL;
+	while ((child = (device_t)list_get_next_item(&dev->children, child))
+			!= NULL) {
+		if (!device_is_attached(child)
+			|| child->methods.device_suspend == NULL) {
+			continue;
+		}
+		int error = child->methods.device_suspend(child);
+		if (error == 0)
+			continue;
+
+		// those before it go on
+		device_t awake = NULL;
+		while ((awake = (device_t)list_get_next_item(&dev->children, awake))
+				!= child) {
+			if (device_is_attached(awake)
+				&& awake->methods.device_resume != NULL) {
+				awake->methods.device_resume(awake);
+			}
+		}
+		return error;
+	}
+	return 0;
 }
 
 
 int
 bus_generic_resume(device_t dev)
 {
-	UNIMPLEMENTED();
-	return B_ERROR;
+	int result = 0;
+	device_t child = NULL;
+	while ((child = (device_t)list_get_next_item(&dev->children, child))
+			!= NULL) {
+		if (!device_is_attached(child)
+			|| child->methods.device_resume == NULL) {
+			continue;
+		}
+		int error = child->methods.device_resume(child);
+		if (result == 0)
+			result = error;
+	}
+	return result;
 }
+// SPDX-SnippetEnd
 
 
 void

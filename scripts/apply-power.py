@@ -14,7 +14,9 @@ the Haiku tree:
   changed it, with R5's policy and admin port, over src/servers/power;
 - powerhold (distro/power/tools/powerhold), the command that keeps the
   screen on (docs/design/KEEP-SCREEN-ON.md), into src/bin/powerhold, with
-  its SubInclude and its line in the regular image.
+  its SubInclude and its line in the regular image;
+- r5sleep (distro/power/tools/r5sleep), the command that puts the computer
+  to sleep (docs/POWER.md, section 6), in the same way.
 
 The kernel side (the profile syscalls and cpufreq version 2) is copied by
 apply-kernel-bugs.py, the Power page by apply-settings.py, PowerStatus by
@@ -35,7 +37,7 @@ LIB_FILES = ("PowerBattery.cpp", "PowerRoster.cpp", "SensorRoster.cpp",
     "Jamfile")
 PUBLIC_HEADERS = ("PowerRoster.h", "SensorRoster.h", "PowerHold.h",
     "R5Chassis.h")
-PRIVATE_HEADERS = ("PowerProtocol.h", "PowerBattery.h")
+PRIVATE_HEADERS = ("PowerProtocol.h", "PowerBattery.h", "PowerTell.h")
 SERVER_FILES = (
     "Jamfile",
     "ac_monitor.cpp", "ac_monitor.h",
@@ -46,8 +48,10 @@ SERVER_FILES = (
     "power_policy.cpp", "power_policy.h",
     "sensor_watch.cpp", "sensor_watch.h",
     "power_holds.cpp", "power_holds.h",
+    "power_sleep.cpp", "power_sleep.h",
 )
 TOOL_FILES = ("Jamfile", "powerhold.cpp")
+SLEEP_TOOL_FILES = ("Jamfile", "r5sleep.cpp")
 
 
 def install(source: pathlib.Path, dest: pathlib.Path) -> bool:
@@ -119,6 +123,19 @@ def main() -> int:
         "SYSTEM_BIN += userguide quicktour welcome ;\n",
         "SYSTEM_BIN += powerhold ;\n",
         "powerhold image")
+
+    # r5sleep
+    install_all([(POWER / "tools" / "r5sleep" / name,
+        HAIKU / "src/bin/r5sleep" / name) for name in SLEEP_TOOL_FILES],
+        "r5sleep")
+    insert_once(HAIKU / "src/bin/Jamfile",
+        "SubInclude HAIKU_TOP src bin powerhold ;\n",
+        "SubInclude HAIKU_TOP src bin r5sleep ;\n",
+        "r5sleep jam")
+    insert_once(HAIKU / "build/jam/images/definitions/regular",
+        "SYSTEM_BIN += powerhold ;\n",
+        "SYSTEM_BIN += r5sleep ;\n",
+        "r5sleep image")
     return 0
 
 

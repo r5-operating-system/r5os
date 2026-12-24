@@ -198,6 +198,11 @@ VirtioQueue::VirtioQueue(VirtioDevice* device, uint16 queueNumber,
 
 	DisableInterrupt();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPhysAddr = physAddr;
+	// SPDX-SnippetEnd
 	device->SetupQueue(fQueueNumber, physAddr,
 		physAddr + ((addr_t)fRing.avail - (addr_t)fRing.desc),
 		physAddr + ((addr_t)fRing.used - (addr_t)fRing.desc));
@@ -283,6 +288,50 @@ VirtioQueue::Interrupt()
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the device has answered a request whose driver has not fetched the
+	answer.
+*/
+bool
+VirtioQueue::HasUndelivered()
+{
+	InterruptsSpinLocker locker(fLock);
+	return fRingUsedIndex != used_index(fRing);
+}
+
+
+/*!	The device was reset: it counts from zero again, and knows none of the
+	requests. The descriptors of the unanswered ones are still in memory; the
+	device gets them again, not in their old order. The caller makes sure that
+	no answer is undelivered, and tells the device to look at the queue when
+	it runs.
+*/
+status_t
+VirtioQueue::Restart()
+{
+	InterruptsSpinLocker locker(fLock);
+
+	uint16 available = 0;
+	for (uint16 i = 0; i < fRingSize; i++) {
+		if (fDescriptors[i]->Size() > 0)
+			fRing.avail->ring[available++] = i;
+	}
+	fRing.used->flags = 0;
+	fRing.used->idx = 0;
+	fRingUsedIndex = 0;
+	memory_write_barrier();
+	fRing.avail->idx = available;
+	locker.Unlock();
+
+	return fDevice->SetupQueue(fQueueNumber, fPhysAddr,
+		fPhysAddr + ((addr_t)fRing.avail - (addr_t)fRing.desc),
+		fPhysAddr + ((addr_t)fRing.used - (addr_t)fRing.desc));
+}
+// SPDX-SnippetEnd
 
 
 bool

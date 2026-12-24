@@ -23,6 +23,11 @@
 // SPDX-SnippetEnd
 #include <fs/devfs.h>
 #include <kdevice_manager.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 
 
 Stack::Stack()
@@ -38,6 +43,11 @@ Stack::Stack()
 
 	mutex_init(&fStackLock, "usb stack lock");
 	mutex_init(&fExploreLock, "usb explore lock");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fExplorePaused = 0;
+	// SPDX-SnippetEnd
 	fExploreSem = create_sem(0, "usb explore sem");
 	if (fExploreSem < B_OK) {
 		TRACE_ERROR("failed to create semaphore\n");
@@ -262,6 +272,16 @@ Stack::Explore()
 		dmLocker.Unlock();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fExplorePaused > 0) {
+		// ContinueExplore() starts the next pass
+		mutex_unlock(&fExploreLock);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	int32 semCount = 0;
 	get_sem_count(fExploreSem, &semCount);
 	if (semCount > 0)
@@ -291,6 +311,89 @@ Stack::Explore()
 	mutex_unlock(&fExploreLock);
 	RescanDrivers(rescanList);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Stack::PauseExplore(bigtime_t timeout)
+{
+	status_t status = mutex_lock_with_timeout(&fExploreLock,
+		B_RELATIVE_TIMEOUT, timeout);
+	if (status != B_OK)
+		return status;
+
+	fExplorePaused++;
+	mutex_unlock(&fExploreLock);
+	return B_OK;
+}
+
+
+void
+Stack::ContinueExplore()
+{
+	MutexLocker locker(fExploreLock);
+	if (--fExplorePaused == 0)
+		TriggerExplore();
+}
+
+
+/*!	After a sleep the host controller resets each device on its own ports and
+	gives it back its configuration. That is enough for the drivers in this
+	list, which only wait for reports or act for a program. Any other one would
+	have to set its device up again, and none does yet. A driver in the device
+	tree, like the one for disks, is asked there.
+*/
+status_t
+Stack::CheckSleep(char* reason, size_t size)
+{
+	static const char* const kSleepingDrivers[] = {
+		"usb_hid",
+		"usb_modeswitch",
+		"usb_raw"
+	};
+
+	if (mutex_lock_with_timeout(&fExploreLock, B_RELATIVE_TIMEOUT, 5000000)
+			!= B_OK) {
+		r5_sleep_refuse(reason, size, "a USB device is being added or removed");
+		return B_BUSY;
+	}
+	MutexLocker locker(fExploreLock, true);
+
+	status_t result = B_OK;
+	for (int32 i = 0; i < fBusManagers.Count(); i++) {
+		Hub* rootHub = fBusManagers.ElementAt(i)->GetRootHub();
+		if (rootHub != NULL && rootHub->RefuseSleepOfDisks(reason, size))
+			result = B_NOT_SUPPORTED;
+	}
+
+	for (usb_driver_info* driver = fDriverList; driver != NULL;
+			driver = driver->link) {
+		if (driver->cookies == NULL)
+			continue;
+		bool sleeps = false;
+		for (size_t i = 0; i < B_COUNT_OF(kSleepingDrivers); i++) {
+			if (strcmp(driver->driver_name, kSleepingDrivers[i]) == 0)
+				sleeps = true;
+		}
+		if (sleeps)
+			continue;
+		for (usb_driver_cookie* cookie = driver->cookies; cookie != NULL;
+				cookie = cookie->link) {
+			char name[R5_USB_NAME_LENGTH] = "?";
+			BReference<Object> object(GetObject(cookie->device), true);
+			if (object.IsSet() && (object->Type() & USB_OBJECT_DEVICE) != 0)
+				((Device*)object.Get())->GetProductName(name, sizeof(name));
+			r5_sleep_refuse(reason, size, "the USB device \"%s\" cannot sleep "
+				"(driver %s)", name, driver->driver_name);
+			result = B_NOT_SUPPORTED;
+		}
+	}
+	return result;
+}
+// SPDX-SnippetEnd
+
 
 void
 Stack::AddBusManager(BusManager *busManager)

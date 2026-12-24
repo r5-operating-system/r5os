@@ -51,6 +51,18 @@ const uint32 kMsgPowerGetHolds		= 'r5pl';
 	// reply: int32 "status", a BMessage "hold" for each hold of the
 	// sender's account (every account for uid 0)
 
+// Sleep (docs/POWER.md, section 6; added 24 Dec 2026), to the admin port,
+// administrator or grant
+const uint32 kMsgPowerSleep			= 'r5pz';
+	// int32 "wake after", seconds, 0 for never; reply: int32 "status",
+	// string "reason". B_OK: under way, the watchers hear how it ends
+const uint32 kMsgPowerAllowSleep	= 'r5py';
+	// sleep on again after a wake that failed; reply: int32 "status"
+
+static const bigtime_t kPowerSleepNotice = 5000000;
+	// how long all programs together get before a sleep; then the computer
+	// sleeps anyway (owner, 24 Dec 2026)
+
 static const size_t kPowerHoldReasonMax = 128;
 	// bytes; a longer reason is cut at a character boundary
 static const size_t kPowerHoldsPerTeam = 8;

@@ -118,12 +118,23 @@ struct ioapic {
 	area_id				register_area;
 	ioapic_registers*	registers;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	uint64				saved_entries[MAX_SUPPORTED_REDIRECTION_ENTRIES];
+	// SPDX-SnippetEnd
+
 	ioapic*				next;
 };
 
 
 static int32 sIOAPICPhys = 0;
 static ioapic* sIOAPICs = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool sInUse = false;
+// SPDX-SnippetEnd
 static int32 sSourceOverrides[ISA_INTERRUPT_COUNT];
 
 
@@ -872,10 +883,64 @@ ioapic_init(kernel_args* args)
 	// IO-APIC interrupt routing occurs after PCI initialization.
 	sIOAPICPhys = args->arch_args.ioapic_phys;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sInUse = true;
+	// SPDX-SnippetEnd
 	// prefer the ioapic over the normal pic
 	dprintf("using io-apics for interrupt routing\n");
 	arch_int_set_interrupt_controller(ioapicController);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// Both run on the boot processor with interrupts off, while the others are
+// halted or idle (r5_suspend.cpp).
+void
+ioapic_suspend()
+{
+	for (struct ioapic* current = sIOAPICs; current != NULL;
+			current = current->next) {
+		SpinLocker locker(current->registers_lock);
+		for (uint32 i = 0; i <= current->max_redirection_entry; i++) {
+			current->saved_entries[i] = ioapic_read_64(*current,
+				IO_APIC_REDIRECTION_TABLE + 2 * i);
+		}
+	}
+}
+
+
+void
+ioapic_resume()
+{
+	for (struct ioapic* current = sIOAPICs; current != NULL;
+			current = current->next) {
+		SpinLocker locker(current->registers_lock);
+		ioapic_write_32(*current, IO_APIC_ID,
+			current->apic_id << IO_APIC_ID_SHIFT);
+		for (uint32 i = 0; i <= current->max_redirection_entry; i++) {
+			ioapic_write_64(*current, IO_APIC_REDIRECTION_TABLE + 2 * i,
+				current->saved_entries[i],
+				(current->saved_entries[i] & IO_APIC_INTERRUPT_MASKED) != 0);
+		}
+	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the interrupts go through the I/O APICs, not through the old PIC. */
+bool
+ioapic_in_use()
+{
+	return sInUse;
+}
+// SPDX-SnippetEnd
 
 
 void

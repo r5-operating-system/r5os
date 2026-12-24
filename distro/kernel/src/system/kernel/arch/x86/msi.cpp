@@ -25,7 +25,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <string.h>
+
 #include <arch/x86/arch_int.h>
+#include <timer.h>
 #include <util/AutoLock.h>
 // SPDX-SnippetEnd
 
@@ -43,6 +46,8 @@ struct MSIConfiguration {
 	uint32				fIndex;
 	msi_retarget_hook	fHook;
 	void*				fHookCookie;
+	bool				fStayNoted;
+		// the line that it cannot move alone was written
 	// SPDX-SnippetEnd
 };
 
@@ -55,6 +60,24 @@ static uint32 sBootCPUAPICId = 0;
 // SPDX-License-Identifier: MIT
 // R5: guards the hooks against a move on another CPU.
 static spinlock sMSILock = B_SPINLOCK_INITIALIZER;
+
+// Moves are rare (rebalance, a CPU that is turned off); the line about them is
+// the evidence on hardware. The scheduler moves a vector while it holds its
+// locks, and a line in the syslog wakes a thread, which needs the same locks.
+// So a timer writes the lines a moment later. Guarded by sMSILock.
+struct msi_move {
+	uint32	vector;
+	int32	from;
+	int32	to;
+		// the same as from: the device cannot move this vector alone
+};
+
+static const uint32 kMaxMSIMoves = 32;
+static msi_move sMSIMoves[kMaxMSIMoves];
+static uint32 sMSIMoveCount = 0;
+	// can be more than there is room for
+static bool sMSITimerSet = false;
+static timer sMSITimer;
 
 
 static inline uint64
@@ -181,6 +204,52 @@ msi_free_vectors(uint32 count, uint32 startVector)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Runs in the timer interrupt, which comes when no lock of the scheduler is
+	held here: those are taken with interrupts off.
+*/
+static int32
+msi_report_moves(timer* /*timer*/)
+{
+	msi_move moves[kMaxMSIMoves];
+	InterruptsSpinLocker locker(sMSILock);
+	const uint32 count = sMSIMoveCount;
+	const uint32 kept = min_c(count, kMaxMSIMoves);
+	memcpy(moves, sMSIMoves, kept * sizeof(msi_move));
+	sMSIMoveCount = 0;
+	sMSITimerSet = false;
+	locker.Unlock();
+
+	for (uint32 i = 0; i < kept; i++) {
+		if (moves[i].from == moves[i].to) {
+			dprintf("msi: vector %" B_PRIu32 " stays on cpu %" B_PRId32
+				", its device cannot move it alone\n", moves[i].vector,
+				moves[i].from);
+		} else {
+			dprintf("msi: vector %" B_PRIu32 " moved from cpu %" B_PRId32
+				" to cpu %" B_PRId32 "\n", moves[i].vector, moves[i].from,
+				moves[i].to);
+		}
+	}
+	if (count > kept)
+		dprintf("msi: and %" B_PRIu32 " more moves\n", count - kept);
+	return B_HANDLED_INTERRUPT;
+}
+
+
+/*!	sMSILock is held. */
+static void
+msi_note_move(uint32 vector, int32 from, int32 to)
+{
+	if (sMSIMoveCount < kMaxMSIMoves)
+		sMSIMoves[sMSIMoveCount] = { vector, from, to };
+	sMSIMoveCount++;
+	if (!sMSITimerSet) {
+		sMSITimerSet = add_timer(&sMSITimer, &msi_report_moves, 1000,
+			B_ONE_SHOT_RELATIVE_TIMER) == B_OK;
+	}
+}
+
+
 /*!	R5: Haiku only changed the RAM copy here, so the device kept sending to
 	the CPU it got at configure time. Now the hook of the bus manager writes
 	the new address to the device (the MSI capability, or the MSI-X table
@@ -204,14 +273,15 @@ msi_assign_interrupt_to_cpu(uint32 irq, int32 cpu)
 	if (config.fHook != NULL
 		&& !config.fHook(config.fHookCookie, config.fIndex, address)) {
 		// The device cannot move this vector alone; it stays.
+		if (config.fCPU != cpu && !config.fStayNoted) {
+			config.fStayNoted = true;
+			msi_note_move(irq, config.fCPU, config.fCPU);
+		}
 		return config.fCPU;
 	}
 
-	if (config.fHook != NULL && config.fCPU != cpu) {
-		// Moves are rare (rebalance); the line is the evidence on hardware.
-		dprintf("msi: vector %" B_PRIu32 " moved from cpu %" B_PRId32
-			" to cpu %" B_PRId32 "\n", irq, config.fCPU, cpu);
-	}
+	if (config.fHook != NULL && config.fCPU != cpu)
+		msi_note_move(irq, config.fCPU, cpu);
 	config.fCurrentAddress = address;
 	config.fCPU = cpu;
 	if (config.fAddress != NULL)
@@ -229,6 +299,7 @@ msi_set_retarget_hook(uint32 startVector, uint32 count,
 		MSIConfiguration& config = sMSIConfigurations[startVector + i];
 		config.fHook = hook;
 		config.fHookCookie = hook != NULL ? cookie : NULL;
+		config.fStayNoted = false;
 	}
 }
 
