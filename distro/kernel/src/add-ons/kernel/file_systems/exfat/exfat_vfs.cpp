@@ -860,6 +860,8 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 	inode->MetaUnlock();
 	if (status == B_OK) {
 		inode->ApplyCacheSize(oldSize);
+		if (writeBack)
+			inode->SetTimeKept(false);
 		if (size > oldSize)
 			status = clear_page_end(inode, oldSize, size);
 	}
@@ -996,6 +998,10 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 				&createTime);
 		note_disk(volume, status);
 		if (status == B_OK) {
+			// A copy sets the time on the open file, after the last write. The
+			// commit at close must not replace it with the current time.
+			if ((mask & B_STAT_MODIFICATION_TIME) != 0)
+				inode->SetTimeKept(true);
 			adopt(inode, &node, parent.held ? parent.inode
 				: volume->RootNode());
 			if (parent.held)
@@ -1130,6 +1136,7 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		if (pos <= valid && pos + (off_t)written > valid)
 			inode->SetValidLength((uint64)(pos + (off_t)written));
 		inode->SetDataDirty(true);
+		inode->SetTimeKept(false);
 		inode->MetaUnlock();
 	}
 	if (grown && pos + (off_t)written < end) {
@@ -1481,7 +1488,7 @@ exfat_commit_inode(Inode* inode, bool flushDrive)
 	exfat_time time = current_time();
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)inode->Size(),
-		(uint64)inode->ValidSize(), &time, true);
+		(uint64)inode->ValidSize(), &time, !inode->IsTimeKept());
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());

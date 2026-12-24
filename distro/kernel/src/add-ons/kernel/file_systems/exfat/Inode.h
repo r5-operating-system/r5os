@@ -108,6 +108,9 @@ public:
 							{ fLastCluster = cluster; fLastIndex = index; }
 			bool		IsDataDirty() const { return fDataDirty; }
 			void		SetDataDirty(bool dirty) { fDataDirty = dirty; }
+			// The modification time was set after the last write.
+			bool		IsTimeKept() const { return fTimeKept; }
+			void		SetTimeKept(bool kept) { fTimeKept = kept; }
 			bool		NeedsCommit() const
 							{ return IsFile() && !IsDeleted()
 								&& (fDataDirty
@@ -203,6 +206,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			bool		fDeleted;
 			bool		fDataDirty;
+			bool		fTimeKept;
 			mutex		fWriterLock;
 			int32		fWriter;
 			int32		fWriteDepth;

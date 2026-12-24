@@ -444,6 +444,7 @@ Inode::_Init()
 	// SPDX-License-Identifier: MIT
 	fDeleted = false;
 	fDataDirty = false;
+	fTimeKept = false;
 	mutex_init(&fWriterLock, "exfat writer");
 	atomic_set(&fWriter, -1);
 	fWriteDepth = 0;
