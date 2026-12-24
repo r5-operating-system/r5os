@@ -3960,9 +3960,10 @@ static sk_sp<SkRuntimeEffect> bitmap_over_effect();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect();
+static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect(bool strict);
 static sk_sp<SkShader> bitmap_straight_linear_shader(
-	const sk_sp<SkImage>& image, const SkMatrix& toImage, SkTileMode tile);
+	const sk_sp<SkImage>& image, const SkMatrix& toImage, SkTileMode tile,
+	const SkV4& limits, bool straight);
 // SPDX-SnippetEnd
 
 
@@ -4236,12 +4237,19 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	SkMatrix straightToImage;
+	// The filter must not take a colour from beside the part that is drawn
+	// (a strip of icons): the middles of its first and last pixels. A tiled
+	// bitmap repeats as a whole.
+	const SkV4 limits = tile
+		? SkV4{ -1.0e6f, -1.0e6f, 1.0e6f, 1.0e6f }
+		: SkV4{ floorf(sourceRect.left) + 0.5f, floorf(sourceRect.top) + 0.5f,
+			ceilf(sourceRect.right) + 0.5f, ceilf(sourceRect.bottom) + 0.5f };
 	if (fScaled && sampling.filter == SkFilterMode::kLinear
-		&& space != B_CMAP8 && at.invert(&straightToImage)) {
+		&& at.invert(&straightToImage)) {
 		// a program's bitmap that did not ask for a filter must not get
 		// dark edges next to transparent pixels
 		sk_sp<SkShader> filtered = bitmap_straight_linear_shader(image,
-			straightToImage, tileMode);
+			straightToImage, tileMode, limits, space != B_CMAP8);
 		if (filtered != nullptr)
 			source.colors = filtered;
 	}
@@ -4344,7 +4352,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 			SkMatrix toImage;
 			bool premultiplied = bilinear && at.invert(&toImage);
 			sk_sp<SkRuntimeEffect> effect = premultiplied
-				? bitmap_over_linear_effect() : bitmap_over_effect();
+				? bitmap_over_linear_effect(fScaled) : bitmap_over_effect();
 			if (effect != nullptr) {
 				SkRuntimeShaderBuilder builder(effect);
 				if (premultiplied) {
@@ -4355,6 +4363,8 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 						toImage.getSkewX(), toImage.getTranslateX() };
 					builder.uniform("toImageY") = SkV3{ toImage.getSkewY(),
 						toImage.getScaleY(), toImage.getTranslateY() };
+					if (fScaled)
+						builder.uniform("limits") = limits;
 				} else
 					builder.child("image") = source.colors;
 				builder.uniform("mode") = (space == B_CMAP8
@@ -4511,10 +4521,40 @@ bitmap_over_effect()
 	the premultiplied texels. image is sampled nearest in its own pixels
 	(decal outside, as the filtered shader was); toImageX and toImageY are
 	the rows of the screen to bitmap matrix.
+	strict is for display scaling only: limits (left, top, right, bottom) are
+	the middles of the pixels it may read. Without it the source is as it was,
+	so nothing changes at 100 %.
 */
 static sk_sp<SkRuntimeEffect>
-bitmap_over_linear_effect()
+bitmap_over_linear_effect(bool strict)
 {
+	if (strict) {
+		static sk_sp<SkRuntimeEffect> sStrict = SkRuntimeEffect::MakeForShader(
+			SkString(
+				"uniform shader image;\n"
+				"uniform int mode;\n"
+				"uniform float3 toImageX;\n"
+				"uniform float3 toImageY;\n"
+				"uniform float4 limits;\n"
+				"half4 texel(float2 q) {\n"
+				"  half4 c = image.eval(clamp(q, limits.xy, limits.zw));\n"
+				"  if (mode == 2)\n"
+				"    return c.a > 0.0 ? half4(c.rgb, 1) : half4(0);\n"
+				"  return half4(c.rgb * c.a, c.a);\n"
+				"}\n"
+				"half4 main(float2 p) {\n"
+				"  float2 q = float2(dot(toImageX, float3(p, 1)),\n"
+				"    dot(toImageY, float3(p, 1))) - 0.5;\n"
+				"  float2 b = floor(q);\n"
+				"  half2 f = half2(q - b);\n"
+				"  b += 0.5;\n"
+				"  half4 top = mix(texel(b), texel(b + float2(1, 0)), f.x);\n"
+				"  half4 bottom = mix(texel(b + float2(0, 1)),\n"
+				"    texel(b + float2(1, 1)), f.x);\n"
+				"  return mix(top, bottom, f.y);\n"
+				"}\n")).effect;
+		return sStrict;
+	}
 	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
 		SkString(
 			"uniform shader image;\n"
@@ -4544,23 +4584,28 @@ bitmap_over_linear_effect()
 
 
 /*!	The same filter for the R5 shader, which takes straight alpha: the
-	texels are filtered premultiplied, then divided by the alpha.
+	texels are filtered premultiplied, then divided by the alpha. Without
+	straight they are filtered as they are (B_CMAP8). limits: as in
+	bitmap_over_linear_effect(). Only used with display scaling.
 */
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static sk_sp<SkShader>
 bitmap_straight_linear_shader(const sk_sp<SkImage>& image,
-	const SkMatrix& toImage, SkTileMode tile)
+	const SkMatrix& toImage, SkTileMode tile, const SkV4& limits,
+	bool straight)
 {
 	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
 		SkString(
 			"uniform shader image;\n"
 			"uniform float3 toImageX;\n"
 			"uniform float3 toImageY;\n"
+			"uniform float4 limits;\n"
+			"uniform int straight;\n"
 			"half4 texel(float2 q) {\n"
-			"  half4 c = image.eval(q);\n"
-			"  return half4(c.rgb * c.a, c.a);\n"
+			"  half4 c = image.eval(clamp(q, limits.xy, limits.zw));\n"
+			"  return straight != 0 ? half4(c.rgb * c.a, c.a) : c;\n"
 			"}\n"
 			"half4 main(float2 p) {\n"
 			"  float2 q = float2(dot(toImageX, float3(p, 1)),\n"
@@ -4572,6 +4617,8 @@ bitmap_straight_linear_shader(const sk_sp<SkImage>& image,
 			"  half4 bottom = mix(texel(b + float2(0, 1)),\n"
 			"    texel(b + float2(1, 1)), f.x);\n"
 			"  half4 c = mix(top, bottom, f.y);\n"
+			"  if (straight == 0)\n"
+			"    return c;\n"
 			"  return c.a > 0.0 ? half4(c.rgb / c.a, c.a) : half4(0);\n"
 			"}\n")).effect;
 	if (sEffect == nullptr)
@@ -4583,6 +4630,8 @@ bitmap_straight_linear_shader(const sk_sp<SkImage>& image,
 		toImage.getSkewX(), toImage.getTranslateX() };
 	builder.uniform("toImageY") = SkV3{ toImage.getSkewY(),
 		toImage.getScaleY(), toImage.getTranslateY() };
+	builder.uniform("limits") = limits;
+	builder.uniform("straight") = straight ? 1 : 0;
 	return builder.makeShader();
 }
 // SPDX-SnippetEnd
