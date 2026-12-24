@@ -834,9 +834,14 @@ def install_fat() -> None:
     files = (
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/direntry.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_conv.c",
+        # R5: an entry that could not be written stays marked as modified
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_denode.c",
         # R5 (#4950): the lookup also gives the name as it is stored, so the
         # entry cache only holds that name.
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_lookup.c",
+        # R5: a lock per file for changes of its size
+        "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_subr.c",
+        "src/add-ons/kernel/file_systems/fat/bsd/sys/vnode.h",
         "src/add-ons/kernel/file_systems/fat/debug.h",
         "src/add-ons/kernel/file_systems/fat/encodings.cpp",
         "src/add-ons/kernel/file_systems/fat/encodings.h",
@@ -956,6 +961,11 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/layers/attribute_overlay/attribute_overlay.cpp",
         "src/add-ons/kernel/file_systems/layers/log_overlay/log_overlay.cpp",
         "headers/private/fs_shell/fssh_api_wrapper.h",
+        # R5: the wait for removed pages, for the host tests
+        "headers/private/fs_shell/fssh_fs_cache.h",
+        "src/tools/fs_shell/file_cache.cpp",
+        # R5: a cut attribute waits for its removed pages
+        "src/add-ons/kernel/file_systems/bfs/Attribute.cpp",
         "src/add-ons/kernel/file_systems/bfs/Inode.h",
         "src/add-ons/kernel/file_systems/bfs/Journal.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",

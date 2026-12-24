@@ -61,7 +61,7 @@ This is the page with a scale per screen (phase 4). What phase 2 has is in "Phas
 - In Safe mode the menu is grey and reads "100 %", with the hint "Safe mode always draws at 100 %."
 - With one screen the menu stays. Only the multi-screen rows go away, as today.
 - Glass: the page is part of the Settings window, which follows `set_window_glass()` (`docs/r5book/appearance-effects.html`). Without a GPU it is the plain theme panel. The mockup shows both.
-- The page fits 1030 by 610 at font 12 without a scrollbar (measured in the mockup).
+- The page fits 1030 by 610 at font 12 without a scrollbar.
 
 ## Developer calls (libr5ui, `R5UI.h`, added at the end, described in `docs/LIBR5.md` in the same change)
 
@@ -255,6 +255,7 @@ A step fits when the screen has at least 921 by 592 units at that step: the smal
 
 - It goes as a new screen mode does: the windows get `B_SCREEN_CHANGED`, now with `float "r5:scale"`.
 - A window that was wholly on its screen is moved back onto it when the larger scale leaves less room, also in its places on other workspaces. It keeps its size, so a window larger than the screen still hangs over the right and the bottom edge.
+- With more than one screen a window stays on its own. A smaller first screen moves the next one to the left, so a window at its right edge, as the Deskbar, would lie on the second. It goes back before the windows get their screen (`_R5KeepOnScreens()`), also for a smaller mode. The places on other workspaces follow when the scale changes (`_R5KeepPlaces()`), and not for another mode, because a workspace can have a mode of its own.
 - Above 1920x1080 R5 picks a larger default font at 100 %. Scaled, it uses the normal one, and it switches with the scale. Fonts the person chose do not change.
 - While a `BWindowScreen` has the screen the desktop stays at 100 %, and the choice follows when it gives the screen back.
 
@@ -262,6 +263,7 @@ A step fits when the screen has at least 921 by 592 units at that step: the smal
 
 - Scale is the row under Refresh rate, with one hint line. It works while the lock is closed (`SettingsPersonalPart`, `distro/settings/ModuleAPI.md`).
 - Each tile shows the scale under its name (`BScreenArrangement::SetScreenCaption()`).
+- The page has no scrollbar at 1030 by 610 and font 12. In the first image it was 25 pixels too high: the real page has a row the mockup does not have (Colors), and the hint takes two lines, in English, Dutch, German and French. The rows are now as close as in the mockup (5 instead of 8), which gives 18 pixels, and the arrangement is 132 units high instead of 150, which gives 16 (`kRowSpacing`, `kArrangementHeight`).
 - Defaults forgets the choice. That is 100 % until the recommended step comes by itself.
 - The places of the screens are stored in pixels, so they stay right at every scale.
 

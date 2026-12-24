@@ -79,6 +79,13 @@ static const uint32 kMsgScale = 'dscl';
 static const int32 kMaxScreens = 8;
 // room for r5_screen_scale_steps()
 static const int32 kMaxScales = 16;
+// In units of unit(). With these the page fits the window as it opens, 1030 by
+// 610 at font 12, with every row and two lines of hint under Scale.
+static const float kArrangementHeight = 132.0f;
+static const float kRowSpacing = 5.0f;
+	// the mockup's (docs/design/scaling-mockup)
+static const int32 kMaxWorkspaces = 32;
+	// as app_server's
 
 
 struct DisplayChoice {
@@ -341,6 +348,8 @@ private:
 			struct opened_screen {
 				int32			id;
 				display_mode	mode;
+				display_mode	modes[kMaxWorkspaces];
+					// per workspace; mode is that of the one on screen
 				bool			hasMode;
 				bool			main;
 				BString			key;
@@ -617,7 +626,13 @@ DisplayModule::_CaptureOpened()
 		opened.y = (int32)floorf((screen->frame.top - mainFrame.top)
 			* fScale + 0.5f);
 		screen_id id = { screen->id };
-		opened.hasMode = BScreen(id).GetMode(&opened.mode) == B_OK;
+		BScreen opener(id);
+		opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
+		for (int32 j = 0; opened.hasMode && j < kMaxWorkspaces; j++) {
+			// A workspace without a mode of its own has the screen's.
+			if (opener.GetMode(j, &opened.modes[j]) != B_OK)
+				opened.modes[j] = opened.mode;
+		}
 	}
 }
 
@@ -830,14 +845,19 @@ DisplayModule::RevertSettings(SettingsContext* context)
 		if (!opened.hasMode)
 			continue;
 		screen_id id = { opened.id };
-		display_mode mode;
-		if (BScreen(id).GetMode(&mode) == B_OK
-			&& memcmp(&mode, &opened.mode, sizeof(mode)) == 0)
-			continue;
-		status_t result = display_screen_set_mode(opened.id, opened.mode,
-			false, true);
-		if (result != B_OK && opened.id == fScreenId)
-			status = result;
+		BScreen screen(id);
+		// Keep stores the mode for every workspace, so each one goes back.
+		int32 count = min_c(count_workspaces(), kMaxWorkspaces);
+		for (int32 j = 0; j < count; j++) {
+			display_mode mode;
+			if (screen.GetMode(j, &mode) == B_OK
+				&& memcmp(&mode, &opened.modes[j], sizeof(mode)) == 0)
+				continue;
+			mode = opened.modes[j];
+			status_t result = screen.SetMode(j, &mode, true);
+			if (result != B_OK && opened.id == fScreenId)
+				status = result;
+		}
 	}
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
 		// The places and the main screen from when the page was opened.
@@ -1077,7 +1097,7 @@ DisplayView::DisplayView(DisplayModule* module)
 	fScreenGroup = new BGroupView(B_VERTICAL, 0);
 	fScreenGroup->SetViewColor(network_box_fill());
 	fScreenBox->AddChild(fScreenGroup);
-	BGridView* controls = new BGridView(u * 12.0f, u * 8.0f);
+	BGridView* controls = new BGridView(u * 12.0f, kRowSpacing * u);
 	controls->SetViewColor(network_box_fill());
 	fColorsLabelItem = fColorsField->CreateLabelLayoutItem();
 	fColorsMenuItem = fColorsField->CreateMenuBarLayoutItem();
@@ -1177,9 +1197,9 @@ DisplayView::_ApplySizes()
 	fArrangeTitle->SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	fArrangeHint->SetFont(&hint);
 	fArrangeHint->SetHighColor(quiet_color(140));
-	fScreens->SetExplicitMinSize(BSize(u * 220.0f, u * 150.0f));
-	fScreens->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, u * 150.0f));
-	fScreens->SetExplicitPreferredSize(BSize(B_SIZE_UNLIMITED, u * 150.0f));
+	fScreens->SetExplicitMinSize(BSize(u * 220.0f, kArrangementHeight * u));
+	fScreens->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, kArrangementHeight * u));
+	fScreens->SetExplicitPreferredSize(BSize(B_SIZE_UNLIMITED, kArrangementHeight * u));
 
 	float side = u * 14.0f;
 	BGroupLayout* arrangeLayout
@@ -1208,7 +1228,7 @@ DisplayView::_ApplySizes()
 			? dynamic_cast<BGroupLayout*>(fScreenGroup->GetLayout()) : NULL;
 	if (screenLayout != NULL) {
 		screenLayout->SetInsets(side, u * 8.0f, side, u * 12.0f);
-		screenLayout->SetSpacing(u * 8.0f);
+		screenLayout->SetSpacing(kRowSpacing * u);
 	}
 	BGroupLayout* workLayout
 		= fWorkGroup != NULL

@@ -23,6 +23,12 @@
 #define DESKTOP_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vector>
+
+// SPDX-SnippetEnd
 #include <AutoDeleter.h>
 #include <Autolock.h>
 #include <InterfaceDefs.h>
@@ -423,6 +429,8 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			void				_R5StoreScreenMode(int32 workspace,
+									Screen* screen, const display_mode& mode);
 			void				_R5RescueWindows();
 			void				_R5PlaceWindowsOnShow(BPoint hiddenOrigin);
 			void				_R5PlaceOnMainScreen(Window* window);
@@ -441,6 +449,10 @@ private:
 									BRegion& available) const;
 			BPoint				_R5OutsideScreen(Window* window,
 									int32 workspace);
+			void				_R5KeepOnScreens();
+			void				_R5KeepPlaces(
+									const std::vector<Screen*>& screens,
+									const std::vector<BRect>& before);
 			void				_R5ChangeScale();
 			ServerCursor*		_R5CursorFor(ServerCursor* cursor);
 // SPDX-SnippetEnd

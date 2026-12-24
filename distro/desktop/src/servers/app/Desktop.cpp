@@ -1285,7 +1285,18 @@ Desktop::Activate()
 		// of the main screen they landed on that screen). That was the
 		// main screen: every window moves to its real place, and hears
 		// B_SCREEN_CHANGED with the frame of its screen.
-		if (fVirtualScreen.CountScreens() > 1
+		// The same goes for one screen that has another mode now: after a
+		// start that was the mode of Sign in, and not the person's own.
+		bool newMode = false;
+		if (Screen* screen = fVirtualScreen.ScreenAt(
+				fVirtualScreen.R5MainIndex())) {
+			display_mode mode;
+			screen->GetMode(mode);
+			newMode = mode.virtual_width != fHiddenMode.virtual_width
+				|| mode.virtual_height != fHiddenMode.virtual_height
+				|| mode.space != fHiddenMode.space;
+		}
+		if (newMode || fVirtualScreen.CountScreens() > 1
 			|| fVirtualScreen.R5Origin() != r5HiddenOrigin)
 			_R5PlaceWindowsOnShow(r5HiddenOrigin);
 		// A window that was shown while the desktop was hidden and is on no
@@ -1560,6 +1571,25 @@ Desktop::GetLastMouseState(BPoint* position, int32* buttons) const
 //	#pragma mark - Screen methods
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Stores \a mode as the one \a screen gets on \a workspace from now on, also
+	after a restart. The caller has the write lock of fWindowLock.
+*/
+void
+Desktop::_R5StoreScreenMode(int32 workspace, Screen* screen,
+	const display_mode& mode)
+{
+	monitor_info info;
+	bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
+	fWorkspaces[workspace].StoredScreenConfiguration().Set(screen->ID(),
+		hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
+	StoreWorkspaceConfiguration(workspace);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 	bool makeDefault)
@@ -1596,13 +1626,26 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 
 	// Check if the mode has actually changed
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A mode that is already there may still have to be stored: Settings tries
+	// one without makeDefault, and Keep sets the same one again with it (#5951).
+// SPDX-SnippetEnd
 	if (workspace == fCurrentWorkspace) {
 		// retrieve from current screen
 		display_mode oldMode;
 		screen->GetMode(oldMode);
 
-		if (!memcmp(&oldMode, &mode, sizeof(display_mode)))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!memcmp(&oldMode, &mode, sizeof(display_mode))) {
+			if (makeDefault)
+				_R5StoreScreenMode(workspace, screen, mode);
 			return B_OK;
+		}
+// SPDX-SnippetEnd
 
 		// Set the new one
 
@@ -1622,9 +1665,16 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 		screen_configuration* configuration
 			= fWorkspaces[workspace].CurrentScreenConfiguration().GetByID(
 				screen->ID());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (configuration != NULL
-			&& !memcmp(&configuration->mode, &mode, sizeof(display_mode)))
+			&& !memcmp(&configuration->mode, &mode, sizeof(display_mode))) {
+			if (makeDefault)
+				_R5StoreScreenMode(workspace, screen, mode);
 			return B_OK;
+		}
+// SPDX-SnippetEnd
 	}
 
 	// Update our configurations
@@ -1638,15 +1688,12 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 	fWorkspaces[workspace].CurrentScreenConfiguration().Set(id,
 		hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
 // SPDX-SnippetEnd
-	if (makeDefault) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		fWorkspaces[workspace].StoredScreenConfiguration().Set(id,
-			hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
+	if (makeDefault)
+		_R5StoreScreenMode(workspace, screen, mode);
 // SPDX-SnippetEnd
-		StoreWorkspaceConfiguration(workspace);
-	}
 
 	_ScreenChanged(screen);
 	if (workspace == fCurrentWorkspace)
@@ -5286,6 +5333,20 @@ Desktop::_R5AdoptScale()
 }
 
 
+/*!	How far a frame reaches past the right and the bottom edge of a screen; no
+	more than moves its left top corner to the screen's.
+*/
+static BPoint
+r5_outside(const BRect& frame, const BRect& screenFrame)
+{
+	return BPoint(
+		max_c(0, min_c(frame.right - screenFrame.right,
+			frame.left - screenFrame.left)),
+		max_c(0, min_c(frame.bottom - screenFrame.bottom,
+			frame.top - screenFrame.top)));
+}
+
+
 /*!	How far the window, with its border and its tab, reaches past the right and
 	the bottom edge of its screen; no more than moves its left top corner to
 	the screen's. (0, 0): nothing to move. \a workspace: where it is stored for
@@ -5294,25 +5355,118 @@ Desktop::_R5AdoptScale()
 BPoint
 Desktop::_R5OutsideScreen(Window* window, int32 workspace)
 {
-	BRect screenFrame = fVirtualScreen.Frame();
-	if (window->Screen() != NULL) {
-		AutoReadLocker _(fScreenLock);
-		fVirtualScreen.ScreenFrameByID(window->Screen()->ID(), screenFrame);
-	}
 	BRegion full;
 	window->GetFullRegion(&full);
 	BRect frame = full.Frame();
+	BRect screenFrame = fVirtualScreen.Frame();
+	const Screen* screen = window->Screen();
 	if (workspace >= 0) {
-		frame.OffsetBy(window->Anchor(workspace).position
-			- window->Frame().LeftTop());
+		BPoint offset = window->Anchor(workspace).position
+			- window->Frame().LeftTop();
+		frame.OffsetBy(offset);
+		// it can be another one than on the current workspace
+		screen = _DetermineScreenFor(window->Frame().OffsetByCopy(offset));
+	}
+	if (screen != NULL) {
+		AutoReadLocker _(fScreenLock);
+		fVirtualScreen.ScreenFrameByID(screen->ID(), screenFrame);
 	}
 	if (!screenFrame.IsValid() || !frame.IsValid())
 		return B_ORIGIN;
-	return BPoint(
-		max_c(0, min_c(frame.right - screenFrame.right,
-			frame.left - screenFrame.left)),
-		max_c(0, min_c(frame.bottom - screenFrame.bottom,
-			frame.top - screenFrame.top)));
+	return r5_outside(frame, screenFrame);
+}
+
+
+/*!	More than one screen, after their frames changed and the windows moved
+	along with the left top corner of theirs, before the clipping is rebuilt:
+	that gives a window the screen it lies on. On a screen that became smaller
+	(a larger scale, a smaller mode) a window at the right or the bottom edge
+	lies on the next screen now, as the Deskbar does. It goes back onto its
+	own.
+*/
+void
+Desktop::_R5KeepOnScreens()
+{
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		// a stack moves as one; the last two cover their screens
+		Window* top = window->TopLayerStackWindow();
+		if (window->Screen() == NULL || (top != NULL && top != window)
+			|| window->IsOffscreenWindow()
+			|| window->Feel() == kDesktopWindowFeel
+			|| window->Feel() == kWindowScreenFeel)
+			continue;
+		BRect screenFrame;
+		{
+			AutoReadLocker _(fScreenLock);
+			fVirtualScreen.ScreenFrameByID(window->Screen()->ID(),
+				screenFrame);
+		}
+		if (!screenFrame.IsValid()
+			|| _DetermineScreenFor(window->Frame()) == window->Screen())
+			continue;
+		BPoint outside = _R5OutsideScreen(window, -1);
+		window->MoveBy(-(int32)outside.x, -(int32)outside.y);
+	}
+}
+
+
+/*!	The same for the places windows have on other workspaces, after another
+	scale. Not for another mode: a workspace can have a mode of its own, and
+	its places belong to that.
+*/
+void
+Desktop::_R5KeepPlaces(const std::vector<Screen*>& screens,
+	const std::vector<BRect>& before)
+{
+	std::vector<BRect> after;
+	{
+		AutoReadLocker _(fScreenLock);
+		for (size_t j = 0; j < screens.size(); j++) {
+			BRect frame;
+			fVirtualScreen.ScreenFrameByID(screens[j]->ID(), frame);
+			after.push_back(frame);
+		}
+	}
+
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->IsOffscreenWindow()
+			|| window->Feel() == kDesktopWindowFeel
+			|| window->Feel() == kWindowScreenFeel)
+			continue;
+		BRegion full;
+		window->GetFullRegion(&full);
+		for (int32 i = 0; i < kMaxWorkspaces; i++) {
+			BPoint& place = window->Anchor(i).position;
+			if (i == fCurrentWorkspace || !window->InWorkspace(i)
+				|| place == kInvalidWindowPosition)
+				continue;
+			// the screen it was on
+			BRect frame = window->Frame().OffsetToCopy(place);
+			int32 best = -1;
+			float bestArea = 0;
+			for (size_t j = 0; j < screens.size(); j++) {
+				BRect part = before[j] & frame;
+				if (!before[j].IsValid() || !part.IsValid())
+					continue;
+				float area = (part.Width() + 1) * (part.Height() + 1);
+				if (area > bestArea) {
+					bestArea = area;
+					best = j;
+				}
+			}
+			if (best < 0 || !after[best].IsValid())
+				continue;
+			place += after[best].LeftTop() - before[best].LeftTop();
+			if (_DetermineScreenFor(window->Frame().OffsetToCopy(place))
+					== screens[best])
+				continue;
+			BRect border = full.Frame().OffsetByCopy(
+				place - window->Frame().LeftTop());
+			place -= r5_outside(border, after[best]);
+		}
+	}
 }
 
 
@@ -5330,7 +5484,9 @@ Desktop::_R5ChangeScale()
 	std::vector<std::pair<Window*, int32> > whole;
 	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
 			window = window->NextWindow(kAllWindowList)) {
-		if (window->IsHidden() || !window->IsNormal())
+		if (window->IsHidden() || window->IsOffscreenWindow()
+			|| window->Feel() == kDesktopWindowFeel
+			|| window->Feel() == kWindowScreenFeel)
 			continue;
 		if (_R5OutsideScreen(window, -1) == B_ORIGIN)
 			whole.push_back(std::make_pair(window, (int32)-1));
@@ -5343,9 +5499,21 @@ Desktop::_R5ChangeScale()
 		}
 	}
 
+	std::vector<Screen*> screens;
+	std::vector<BRect> before;
+	{
+		AutoReadLocker _(fScreenLock);
+		for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
+			screens.push_back(fVirtualScreen.ScreenAt(i));
+			before.push_back(fVirtualScreen.ScreenFrameAt(i));
+		}
+	}
+
 	Screen* screen = fVirtualScreen.ScreenAt(fVirtualScreen.R5MainIndex());
 	if (screen != NULL) {
 		_ScreenChanged(screen);
+		if (screens.size() > 1)
+			_R5KeepPlaces(screens, before);
 	} else {
 		// hidden: no screen, the programs hear the new size all the same
 		_R5AdoptScale();
@@ -5690,7 +5858,10 @@ Desktop::_ScreenChanged(Screen* screen)
 				continue;
 			for (Window* window = fAllWindows.FirstWindow(); window != NULL;
 					window = window->NextWindow(kAllWindowList)) {
-				if (window->Screen() == r5Screens[i])
+				// MoveBy() moves the whole stack
+				Window* top = window->TopLayerStackWindow();
+				if (window->Screen() == r5Screens[i]
+					&& (top == NULL || top == window))
 					window->MoveBy(dx, dy);
 			}
 		}
@@ -5718,6 +5889,7 @@ Desktop::_ScreenChanged(Screen* screen)
 				window->SetScreen(r5Screens[r5MainAfter]);
 			}
 		}
+		_R5KeepOnScreens();
 		dirty = fScreenRegion;
 		gInputManager->R5UpdateScreens(r5ScreensUpdate);
 		_R5RescueWindows();
