@@ -23,7 +23,8 @@ VOLUMES = {
 }
 # Without extents and with blocks of 1 KB, a file of 64 MB needs a triple
 # indirect block. A block has the numbers of 256 others.
-SMALL_BLOCKS = [*VOLUMES[EXT3], "-b", "1024"]
+# The log is small, so that a large change has to be written at once.
+SMALL_BLOCKS = [*VOLUMES[EXT3], "-b", "1024", "-J", "size=1"]
 ALL = 12 + 256 + 256 * 256
 
 BLOCK = 4096
@@ -75,6 +76,8 @@ CASES = [
 ]
 # only for SMALL_BLOCKS
 SMALL_CASES = [
+    ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
+        "quit", ["r5read /myfs/a"]),
     ("indirect blocks", ["r5blocks"], "quit", []),
     ("sizes with indirect blocks",
         [f"r5edge /myfs/a 1024 12 268 {ALL} {ALL + 10} {ALL + 1000} 268 5"],
@@ -117,6 +120,7 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     # The files of r5leaf have to need the blocks that were freed.
     megabytes = 16 if commands[0] in (LEAF[0], "r5full /myfs") \
         or files is SCATTERED else \
+        320 if commands[0].startswith("r5logfail") else \
         128 if "1024" in options else 64
     with open(image, "wb") as file:
         # not zeros, to see when a file shows what the disk held

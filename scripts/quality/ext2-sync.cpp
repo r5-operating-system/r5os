@@ -38,6 +38,10 @@
 		r5far <file>		a hole of 4 GB
 		r5extend <file> <blocks> <more>
 							adds blocks to a file from Linux
+		r5logfail <file> <other>
+							writes a block, and then makes another file so large
+							that the log has to be written, which fails. The first
+							file has to stay.
 		r5stop				ends the program without an unmount, as when the power
 							goes
 */
@@ -78,6 +82,7 @@ fssh_status_t	_kern_fdatasync(int fd) __attribute__((weak));
 
 // in removed-pages.cpp
 extern std::string gDiskEvents;
+extern bool gFailDisk;
 
 // DataStream::IndirectBlocks(): the headers of ext2 do not fit in here.
 extern fssh_off_t indirect_blocks(fssh_off_t blocks, uint32_t perBlock)
@@ -742,6 +747,32 @@ command_extend(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_logfail(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	int fd = open_file(argv[2], FSSH_O_RDWR | FSSH_O_CREAT);
+	if (fd < 0)
+		return fail(argv[2], fd);
+	fssh_status_t status = command_write(2, argv);
+	if (status == FSSH_B_OK) {
+		// without the zeros, which would fail first
+		struct fssh_stat stat;
+		memset(&stat, 0, sizeof(stat));
+		stat.fssh_st_size = 270 * 1024 * 1024;
+			// needs more indirect blocks than the log has
+		gFailDisk = true;
+		if (FSShell::_kern_write_stat(fd, NULL, false, &stat, sizeof(stat),
+				FSSH_B_STAT_SIZE | FSSH_B_STAT_SIZE_INSECURE) == FSSH_B_OK)
+			status = fail("the log was not written");
+		gFailDisk = false;
+	}
+	FSShell::_kern_close(fd);
+	return status != FSSH_B_OK ? status : command_read(2, argv);
+}
+
+
+static fssh_status_t
 command_stop(int argc, const char* const* argv)
 {
 	fflush(stdout);
@@ -769,6 +800,7 @@ static struct RegisterCommands {
 			command_holes, "r5holes", "files with holes",
 			command_far, "r5far", "a hole of 4 GB",
 			command_extend, "r5extend", "add blocks to a file",
+			command_logfail, "r5logfail", "an error while the log is written",
 			command_stop, "r5stop", "end without an unmount",
 			NULL);
 	}

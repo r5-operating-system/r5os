@@ -176,6 +176,8 @@ static std::function<void()> sDuringZeros;
 	// what another thread does when the first zeros are written
 static bool sFailBlocks;
 	// no block of metadata can be changed
+bool gFailDisk;
+	// for ext2-sync.cpp: nothing gets to the disk
 static bool sFailZeros;
 static bool sWriteHalf;
 	// a write to the file cache stops halfway, and says so
@@ -333,6 +335,8 @@ __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
 {
 	std::lock_guard<std::mutex> locker(io_lock());
+	if (gFailDisk)
+		return FSSH_B_IO_ERROR;
 	gDiskEvents += 'W';
 	return __real_fssh_write_pos(fd, pos, buffer, count);
 }
@@ -352,6 +356,8 @@ __wrap_fssh_writev_pos(int fd, fssh_off_t pos, const struct fssh_iovec* vecs,
 	int count)
 {
 	std::lock_guard<std::mutex> locker(io_lock());
+	if (gFailDisk)
+		return FSSH_B_IO_ERROR;
 	gDiskEvents += 'W';
 	return __real_fssh_writev_pos(fd, pos, vecs, count);
 }
