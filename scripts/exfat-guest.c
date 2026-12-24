@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
+#include <OS.h>
+
 
 static void
 say(const char* text)
@@ -71,7 +73,10 @@ enum {
 	kGapEnd		= 1024 * 1024 + 5,
 	kNoCache	= 200000,
 	kRaceSize	= 256 * 1024,
-	kRaceRounds	= 60
+	kRaceRounds	= 60,
+	kPartSize	= 12 * 1024 * 1024,
+	kPartSync	= 8 * 1024 * 1024,
+	kPartRounds	= 4
 };
 
 
@@ -178,6 +183,145 @@ race(void)
 		ok = close(grown) == 0 && ok;
 	free(before);
 	free(after);
+	return ok;
+}
+
+
+/* One page near the end of an empty file, written through mmap(): the gap
+   before it is zeroed 1 MiB at a time, by the page writer or by whoever waits
+   for the page. What is tested is what happens to the page between two parts:
+   the page writer has to sleep after that, and whoever waits has to end. */
+
+static bigtime_t
+page_writer_time(void)
+{
+	bigtime_t time = 0;
+	int32 cookie = 0;
+	thread_info info;
+	while (get_next_thread_info(B_SYSTEM_TEAM, &cookie, &info) == B_OK) {
+		if (strncmp(info.name, "page writer", 11) == 0)
+			time += info.kernel_time;
+	}
+	return time;
+}
+
+
+/* 1 when the page writers do nothing for a second. */
+static int
+page_writers_rest(const char* name)
+{
+	char line[128];
+	usleep(200000);
+	bigtime_t before = page_writer_time();
+	usleep(1000000);
+	bigtime_t used = page_writer_time() - before;
+	snprintf(line, sizeof(line), "exfat: %s page writers used %d us", name,
+		(int)used);
+	say(line);
+	return before > 0 && used < 200000;
+}
+
+
+/* The new file with its page, and the page writer awake when wake is set. */
+static int
+open_part(const char* name, size_t size, int wake)
+{
+	int fd = open(name, O_RDWR | O_CREAT | O_TRUNC, 0644);
+	int ok = fd >= 0 && ftruncate(fd, size) == 0;
+	off_t at = size - 2 * B_PAGE_SIZE;
+	for (int i = 0; ok && i < 1 + wake; i++) {
+		char* map = (char*)mmap(NULL, B_PAGE_SIZE, PROT_READ | PROT_WRITE,
+			MAP_SHARED, fd, at);
+		ok = map != (char*)MAP_FAILED;
+		if (!ok)
+			break;
+		/* The page is in the queue of the page writer after the munmap(). */
+		if (i == 0) {
+			for (int j = 0; j < B_PAGE_SIZE; j++)
+				map[j] = pattern(at + j);
+		} else
+			ok = msync(map, B_PAGE_SIZE, MS_ASYNC) == 0;
+		ok = munmap(map, B_PAGE_SIZE) == 0 && ok;
+	}
+	if (!ok && fd >= 0) {
+		close(fd);
+		fd = -1;
+	}
+	return fd;
+}
+
+
+enum { kPartFsync, kPartCut, kPartUnlink };
+
+
+static int
+part(const char* name, int what)
+{
+	int ok = 1;
+	for (int i = 0; ok && i < kPartRounds; i++) {
+		int fd = open_part("part.bin", kPartSize, 1);
+		if (fd < 0)
+			return 0;
+		/* at another place in the work of the page writer each time */
+		usleep(i * 4000);
+		if (what == kPartCut)
+			ok = ftruncate(fd, 0) == 0;
+		else if (what == kPartUnlink)
+			ok = unlink("part.bin") == 0;
+		ok = fsync(fd) == 0 && ok;
+		ok = close(fd) == 0 && ok;
+		if (what == kPartFsync) {
+			ok = ok && compare("part.bin", kPartSize,
+				kPartSize - 2 * B_PAGE_SIZE, NULL, B_PAGE_SIZE) == 0;
+		}
+		ok = page_writers_rest(name) && ok;
+		if (what != kPartUnlink)
+			ok = unlink("part.bin") == 0 && ok;
+	}
+	return ok;
+}
+
+
+static int
+part_close(void)
+{
+	char line[128];
+	int fd = open_part("part.bin", kPartSize, 1);
+	if (fd < 0)
+		return 0;
+	bigtime_t started = system_time();
+	int ok = close(fd) == 0;
+	bigtime_t used = system_time() - started;
+	snprintf(line, sizeof(line), "exfat: part-close took %d us", (int)used);
+	say(line);
+	sync();
+	ok = ok && used < 5000000 && compare("part.bin", kPartSize,
+		kPartSize - 2 * B_PAGE_SIZE, NULL, B_PAGE_SIZE) == 0;
+	ok = page_writers_rest("part-close") && ok;
+	return unlink("part.bin") == 0 && ok;
+}
+
+
+/* The page writer has the page when msync() is called; the last file stays for
+   the check after the remount. */
+static int
+part_msync(void)
+{
+	int ok = 1;
+	for (int i = 0; ok && i < kPartRounds; i++) {
+		int fd = open_part("partsync.bin", kPartSync, 1);
+		if (fd < 0)
+			return 0;
+		usleep(i * 2000);
+		void* map = mmap(NULL, B_PAGE_SIZE, PROT_READ | PROT_WRITE,
+			MAP_SHARED, fd, kPartSync - 2 * B_PAGE_SIZE);
+		ok = map != MAP_FAILED;
+		if (ok) {
+			ok = msync(map, B_PAGE_SIZE, MS_SYNC) == 0;
+			munmap(map, B_PAGE_SIZE);
+		}
+		ok = close(fd) == 0 && ok;
+	}
 	return ok;
 }
 
@@ -292,6 +436,12 @@ prepare(void)
 	step("rights", ok && status == 0);
 
 	step("race", race());
+
+	step("part-msync", part_msync());
+	step("part-fsync", part("part-fsync", kPartFsync));
+	step("part-cut", part("part-cut", kPartCut));
+	step("part-unlink", part("part-unlink", kPartUnlink));
+	step("part-close", part_close());
 	return 0;
 }
 
@@ -321,9 +471,12 @@ verify(void)
 	step("race-grown-remount", compare("racegrown.bin", kRaceSize, 0, NULL, 0)
 		== 0);
 
+	step("part-msync-remount", compare("partsync.bin", kPartSync,
+		kPartSync - 2 * B_PAGE_SIZE, NULL, B_PAGE_SIZE) == 0);
+
 	const char* const kFiles[] = { "gap.bin", "map.bin", "mapwrite.bin",
 		"nocache.bin", "rights.txt", "person.txt",
-		"race.bin", "racegrown.bin" };
+		"race.bin", "racegrown.bin", "partsync.bin" };
 	for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); i++)
 		unlink(kFiles[i]);
 	return 0;

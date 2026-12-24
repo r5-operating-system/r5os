@@ -157,7 +157,7 @@ def main():
     print("copy", image_src)
     shutil.copy(image_src, image)
     subprocess.check_call(["dd", "if=/dev/zero", "of=" + card, "bs=1M",
-                           "count=16", "status=none"])
+                           "count=32", "status=none"])
     subprocess.check_call([mkfs, "-c", "32K", card])
     host = os.path.join(out, "exfat_host")
     src = os.path.join(ROOT, "distro/kernel/src/add-ons/kernel/file_systems/"
