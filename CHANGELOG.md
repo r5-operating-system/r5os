@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - ext2, NTFS, FAT, BFS: old data no longer comes back in a file that was emptied and written again
+
+**Problem.** A program empties a file, or makes it shorter, and writes new data to it. The page writer can still have old pages of that file, and nobody waited for it. When it wrote them after the new data, the file had old data on the disk. Found by reading during the exFAT work (#5703); nobody has reported it.
+
+**Cause.** `file_cache_set_size()` takes a page out of the cache while the page writer has it. exFAT got a wait for that in #5703. ext2 and NTFS write the pages of a run one after the other, so the last one can be seconds behind. FAT, BFS and nfs4 have an `io()` hook, and the question was if they still have a gap. They do: the page writer marks all pages of a run as busy, and then calls `io()` for one part after the other, and once more for each page after an error.
+
+**What changed.** After a file got shorter, ext2, NTFS, FAT and BFS call `file_cache_wait_for_removed_pages()` before it can grow again.
+
+- **ext2** lets go of the inode and waits inside its transaction.
+- **NTFS and FAT** have a new lock per file for changes of its size. A write takes it for a moment, also in NTFS when the file does not grow.
+- **BFS** waits with the lock that already stops other writes from making the file larger. For attributes, `create()` with `O_TRUNC` and a write that is taken back it waits inside the transaction. Other changes to that volume wait too, for as long as the page writer needs for the pages it has.
+- **nfs4** has the gap and still does not wait: that could deadlock (`docs/KERNEL.md`, "Writes that fail"). One thing is fixed there: a page write behind the new end of the file is refused. Its length wrapped around before.
+
+Which lock is held during the wait, and why that is safe, is in `docs/KERNEL.md`.
+
+**Limits.**
+
+- nfs4, as above.
+- NTFS: `fs_write_stat()` refuses a new size to everyone who may write to the file, because it takes `B_OK` (0) of `fs_access()` for "no". So `ftruncate()` does not work there, and the wait in it was not run. Not fixed here.
+- ext2 and BFS: when a transaction fails, the size goes back to the one on the disk without a wait.
+- FAT can still report a failed write as complete ([#5926](https://github.com/r5-operating-system/r5os/issues/5926)).
+
+**Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can. 21 cases: `open()` and `create()` with `O_TRUNC`, a smaller size, a write that fails, and BFS attributes. The old code fails all 21, with old data in the file; the new code passes. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. **Not tested:** the real page writer, QEMU, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.
+
 ## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
 
 **Problem.** A write into an existing file could cut off data that it never touched ([#5924](https://github.com/r5-operating-system/r5os/issues/5924)). Example: a file of 100 KB and a write of 200 KB at its start, which a signal stops after 10 KB. The file was then 10 KB.
