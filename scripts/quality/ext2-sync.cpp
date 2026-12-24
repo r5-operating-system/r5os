@@ -36,6 +36,8 @@
 							made with Linux tools (HOLES). reserved is 1 when there
 							is one with blocks behind its end.
 		r5far <file>		a hole of 4 GB
+		r5extend <file> <blocks> <more>
+							adds blocks to a file from Linux
 		r5stop				ends the program without an unmount, as when the power
 							goes
 */
@@ -612,6 +614,13 @@ public:
 		return *this;
 	}
 
+	HoleFile& Sync()
+	{
+		if (fStatus == FSSH_B_OK)
+			fStatus = FSShell::_kern_fsync(fFD);
+		return *this;
+	}
+
 	HoleFile& Check(size_t size)
 	{
 		if (fStatus != FSSH_B_OK)
@@ -721,6 +730,18 @@ command_far(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_extend(int argc, const char* const* argv)
+{
+	if (argc != 4)
+		return FSSH_B_BAD_VALUE;
+	// Sync() writes the log before another change can start: from then on the
+	// block cache itself leaves out what was given away.
+	return HoleFile(argv[1]).Has(0, atoi(argv[2])).Append(atoi(argv[3])).Sync()
+		.Check().Status();
+}
+
+
+static fssh_status_t
 command_stop(int argc, const char* const* argv)
 {
 	fflush(stdout);
@@ -747,6 +768,7 @@ static struct RegisterCommands {
 			command_append, "r5append", "append with two threads",
 			command_holes, "r5holes", "files with holes",
 			command_far, "r5far", "a hole of 4 GB",
+			command_extend, "r5extend", "add blocks to a file",
 			command_stop, "r5stop", "end without an unmount",
 			NULL);
 	}

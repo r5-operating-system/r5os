@@ -37,6 +37,9 @@ HOLES = {
     "remove-empty": (300, ()), "middle": (60, (*range(10), *range(50, 60))),
     "reserved": (2, range(2)),
 }
+# Reserved blocks in so many pieces that their extents need a block.
+SCATTERED = {"scattered": (0, range(0))}
+SCATTER = [f"fallocate /scattered {block} {block}" for block in range(4, 40, 2)]
 FAR = {"far": (2**20 + 1, (2**20,))}
 
 MIX, LEAF = ["r5mix /myfs"], ["r5leaf /myfs"]
@@ -66,6 +69,8 @@ CASES = [
     ("two threads append", ["r5append /myfs/a"], "quit", []),
     ("a file of 12 blocks", [f"r5edge /myfs/a {BLOCK} 12 1036"], "quit", []),
     ("files with holes", ["r5holes /myfs {reserved}"], "quit", []),
+    ("reserved blocks in pieces", ["r5extend /myfs/scattered 0 {fill}"], "quit",
+        []),
     ("a hole of 4 GB", ["r5far /myfs/far"], "quit", []),
 ]
 # only for SMALL_BLOCKS
@@ -96,25 +101,33 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     # (a file of 4 GB needs a triple indirect block, and those tools are slow)
     extents = "^extents" not in options[1]
     commands = [command.format(reserved=int(extents),
-        # the log, its commit block, the blocks in their place, an empty log
-        events="WF" * (1 if "^has_journal" in options[1] else 4))
+        # more than the largest free part, so that the file also needs the
+        # block that had its extents
+        fill=2760 if extents else 2500,
+        # the log, its commit block, the blocks in their place, the start
+        # of the log, an empty log
+        events="WF" * (1 if "^has_journal" in options[1] else 5))
         for command in commands]
     files = HOLES if commands[0].startswith("r5holes") else \
-        FAR if commands[0].startswith("r5far") else {}
+        FAR if commands[0].startswith("r5far") else \
+        SCATTERED if commands[0].startswith("r5extend") else {}
     if files:
         make_files(work / "files", files)
         options = [*options, "-d", "files"]
     # The files of r5leaf have to need the blocks that were freed.
-    megabytes = 16 if commands[0] in (LEAF[0], "r5full /myfs") else \
+    megabytes = 16 if commands[0] in (LEAF[0], "r5full /myfs") \
+        or files is SCATTERED else \
         128 if "1024" in options else 64
     with open(image, "wb") as file:
         # not zeros, to see when a file shows what the disk held
         file.write(b"Z" * (megabytes * 1024 * 1024))
     subprocess.run(["mkfs.ext4", "-q", "-F", *options, image.name], cwd=work,
         env=env, check=True, capture_output=True)
-    if "reserved" in files and extents:
-        subprocess.run(["debugfs", "-w", "-R", "fallocate /reserved 2 60",
-            image.name], cwd=work, env=env, check=True, capture_output=True)
+    if extents and ("reserved" in files or "scattered" in files):
+        (work / "reserve").write_text("\n".join(SCATTER
+            if "scattered" in files else ["fallocate /reserved 2 60"]) + "\n")
+        subprocess.run(["debugfs", "-w", "-f", "reserve", image.name],
+            cwd=work, env=env, check=True, capture_output=True)
 
     problems, output = host.fssh_session(binary, work, env, f"{tag}-1",
         [(command, False) for command in [*commands, end]])

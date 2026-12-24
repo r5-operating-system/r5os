@@ -59,6 +59,11 @@
 		gap		set a larger size, while another thread writes the last page: that
 			page has to stay, and what is between has to be zeros
 		gapcut	the same, while another thread empties the file: both have to end
+		half	a write of 100 bytes at the end of a small file stops halfway: the
+			file ends there, and has zeros behind that when it grows
+		zeros	the zeros for a larger size cannot be written: the file has to
+			keep its size
+		zeroswrite	the same, for a write behind the end of the file
 		append	a write of 100 bytes at the end of a small file fails: the file
 			has to have its old size, and zeros behind that when it grows
 		disk	open(O_TRUNC), while no block of metadata can be changed
@@ -109,6 +114,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -170,6 +176,9 @@ static std::function<void()> sDuringZeros;
 	// what another thread does when the first zeros are written
 static bool sFailBlocks;
 	// no block of metadata can be changed
+static bool sFailZeros;
+static bool sWriteHalf;
+	// a write to the file cache stops halfway, and says so
 static bool sFailAfterAccess;
 	// from open() on, not while it looks for the name
 static fssh_status_t sWriteError;
@@ -626,6 +635,11 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 		// It ends in this time, or it waits until the zeros are there.
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
 	}
+	if (sFailZeros && buffer == NULL) {
+		return FSSH_B_IO_ERROR;
+	}
+	if (sWriteHalf && buffer != NULL)
+		*_size /= 2;
 	if (sFailWrite && buffer != NULL) {
 		if (sOtherWrite) {
 			sOtherWrite = false;
@@ -640,7 +654,9 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 			// It ends in this time, or it waits for the write that fails.
 			std::this_thread::sleep_for(std::chrono::milliseconds(200));
 		}
-		*_size = 0;
+		// The real file cache leaves the length alone when it fails.
+		if (sWriteError == FSSH_B_OK)
+			*_size = 0;
 		return sWriteError;
 	}
 	// No buffer means zeros. The file cache of the shell does not know that.
@@ -655,6 +671,22 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 
 extern "C" void* __real_fssh_block_cache_get_writable(void* cache,
 	fssh_off_t blockNumber, int32_t transaction);
+extern "C" void* __real_fssh_block_cache_get_empty(void* cache,
+	fssh_off_t blockNumber, int32_t transaction);
+extern "C" void __real_fssh_block_cache_discard(void* cache,
+	fssh_off_t blockNumber, fssh_size_t numBlocks);
+extern "C" fssh_status_t __real_fssh_cache_end_transaction(void* cache,
+	int32_t id, fssh_transaction_notification_hook hook, void* data);
+extern "C" fssh_status_t __real_fssh_cache_start_sub_transaction(void* cache,
+	int32_t id);
+extern "C" fssh_status_t __real_fssh_cache_next_block_in_transaction(
+	void* cache, int32_t id, bool mainOnly, long* _cookie,
+	fssh_off_t* _blockNumber, void** _data, void** _unchangedData);
+
+static std::set<fssh_off_t> sDiscarded;
+	// Blocks that left the block cache in this transaction because they get the
+	// data of a file. Only ext2 needs it, and it has the lock of its journal
+	// for all of these calls.
 
 extern "C" void*
 __wrap_fssh_block_cache_get_writable(void* cache, fssh_off_t blockNumber,
@@ -662,8 +694,62 @@ __wrap_fssh_block_cache_get_writable(void* cache, fssh_off_t blockNumber,
 {
 	if (sFailBlocks)
 		return NULL;
+	sDiscarded.erase(blockNumber);
 	return __real_fssh_block_cache_get_writable(cache, blockNumber,
 		transaction);
+}
+
+
+extern "C" void*
+__wrap_fssh_block_cache_get_empty(void* cache, fssh_off_t blockNumber,
+	int32_t transaction)
+{
+	sDiscarded.erase(blockNumber);
+	return __real_fssh_block_cache_get_empty(cache, blockNumber, transaction);
+}
+
+
+extern "C" void
+__wrap_fssh_block_cache_discard(void* cache, fssh_off_t blockNumber,
+	fssh_size_t numBlocks)
+{
+	for (fssh_size_t i = 0; i < numBlocks; i++)
+		sDiscarded.insert(blockNumber + i);
+	__real_fssh_block_cache_discard(cache, blockNumber, numBlocks);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_cache_end_transaction(void* cache, int32_t id,
+	fssh_transaction_notification_hook hook, void* data)
+{
+	sDiscarded.clear();
+	return __real_fssh_cache_end_transaction(cache, id, hook, data);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_cache_start_sub_transaction(void* cache, int32_t id)
+{
+	sDiscarded.clear();
+	return __real_fssh_cache_start_sub_transaction(cache, id);
+}
+
+
+/*!	The driver calls this for what it writes to the log. */
+extern "C" fssh_status_t
+__wrap_fssh_cache_next_block_in_transaction(void* cache, int32_t id,
+	bool mainOnly, long* _cookie, fssh_off_t* _blockNumber, void** _data,
+	void** _unchangedData)
+{
+	fssh_status_t status = __real_fssh_cache_next_block_in_transaction(cache,
+		id, mainOnly, _cookie, _blockNumber, _data, _unchangedData);
+	if (status == FSSH_B_OK && !mainOnly && _blockNumber != NULL
+		&& sDiscarded.count(*_blockNumber) != 0) {
+		printf("r5ext2: the log gets the old contents of block %lld, which has "
+			"data now\n", (long long)*_blockNumber);
+	}
+	return status;
 }
 
 
@@ -934,14 +1020,32 @@ check_sizes(int fd, fssh_size_t size)
 
 
 static fssh_status_t
-check_append(int fd, fssh_off_t oldSize)
+check_append(int fd, const std::string& how, fssh_off_t oldSize)
 {
 	const fssh_size_t kMore = 100, kLater = 1000;
-	sFailWrite = true;
+	const bool isHalf = how == "half";
+	sFailWrite = how == "append";
+	sFailZeros = how == "zeros" || how == "zeroswrite";
+	sWriteHalf = isHalf;
 	sWriteError = FSSH_B_BAD_ADDRESS;
-	write_stream(fd, 'N', oldSize, kMore);
-	sFailWrite = false;
-	fssh_status_t status = check_sizes(fd, oldSize);
+	fssh_status_t status = how == "zeros" ? set_size(fd, kMore)
+		: write_stream(fd, 'N', how == "zeroswrite" ? kMore : oldSize, kMore);
+	sFailWrite = sFailZeros = sWriteHalf = false;
+	if (status == FSSH_B_OK) {
+		printf("r5cut: no error for a write that failed\n");
+		return FSSH_B_BAD_DATA;
+	}
+
+	const fssh_off_t newSize = isHalf ? oldSize + kMore / 2 : oldSize;
+	struct fssh_stat stat;
+	status = FSShell::_kern_read_stat(fd, NULL, false, &stat, sizeof(stat));
+	if (status == FSSH_B_OK && stat.fssh_st_size != newSize) {
+		printf("r5cut: the size is %lld, not %lld\n",
+			(long long)stat.fssh_st_size, (long long)newSize);
+		return FSSH_B_BAD_DATA;
+	}
+	if (status == FSSH_B_OK && !isHalf)
+		status = check_sizes(fd, oldSize);
 	if (status == FSSH_B_OK)
 		status = set_size(fd, kLater);
 	if (status != FSSH_B_OK)
@@ -951,7 +1055,7 @@ check_append(int fd, fssh_off_t oldSize)
 	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), kLater);
 	fssh_size_t wrong = 0;
 	for (fssh_ssize_t i = 0; i < bytes; i++)
-		wrong += data[i] != (i < oldSize ? 'O' : '\0');
+		wrong += data[i] != (i < oldSize ? 'O' : i < newSize ? 'N' : '\0');
 	if (bytes == (fssh_ssize_t)kLater && wrong == 0)
 		return FSSH_B_OK;
 	printf("r5cut: %lld bytes in the longer file, %lld of them wrong\n",
@@ -1056,6 +1160,7 @@ command_cut(int argc, const char* const* argv)
 		status = fd < 0 ? fd : write_stream(fd, 'O', 0,
 			how == "undo" || how == "behind" || how == "after"
 				|| how == "gap" || how == "gapcut" || how == "append"
+				|| how == "half" || how == "zeros" || how == "zeroswrite"
 				|| how == "diskgrow" ? newSize : (fssh_off_t)kFileSize);
 	}
 	if (status == FSSH_B_OK) {
@@ -1069,8 +1174,9 @@ command_cut(int argc, const char* const* argv)
 			status = check_sync(fd, how);
 		else if (how == "gap" || how == "gapcut")
 			status = check_gap(fd, how, newSize);
-		else if (how == "append")
-			status = check_append(fd, newSize);
+		else if (how == "append" || how == "half" || how == "zeros"
+			|| how == "zeroswrite")
+			status = check_append(fd, how, newSize);
 		else if (how.compare(0, 4, "disk") == 0)
 			status = check_disk(fd, how, newSize);
 		else

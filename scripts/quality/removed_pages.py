@@ -26,6 +26,8 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     acquire_sem_etc release_sem release_sem_etc find_thread
     geteuid check_access_permissions
     read_pos write_pos readv_pos writev_pos block_cache_get_writable
+    block_cache_get_empty block_cache_discard cache_end_transaction
+    cache_start_sub_transaction cache_next_block_in_transaction
     ioctl""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
@@ -56,7 +58,8 @@ SYNC = [("fsync", 0), ("sync", 0)]
 # Zeros for a larger size, while another thread uses the file. The size is the
 # one before; it is no whole number of pages.
 GAP = [("gap", 5000), ("gapcut", 5000)]
-APPEND = ("append", 10)
+# Writes and zeros that fail or stop early.
+APPEND = [(how, 10) for how in ("append", "half", "zeros", "zeroswrite")]
 DISK = {"fat": [("disk", 0), ("disksize", 0), ("diskgrow", 10)],
     "ext2": [("diskkept", 0), ("disksizekept", 0), ("diskgrow", 10)]}
 
@@ -303,7 +306,7 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
         if name != "ntfs":
             # NTFS keeps how far a file is written, and writes no zeros here.
             cases += [("-", *gap) for gap in GAP]
-            cases.append(("-", *APPEND))
+            cases += [("-", *append) for append in APPEND]
         cases += [("-", *disk) for disk in DISK.get(name, [])]
         if name == "bfs":
             cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
