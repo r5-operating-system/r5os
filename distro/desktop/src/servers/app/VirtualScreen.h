@@ -28,6 +28,14 @@ class DrawingEngine;
 class HWInterface;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The key a monitor is remembered by (r5_monitor_key.h), "" without one.
+void r5_screen_key(Screen* screen, char* key, size_t size);
+// SPDX-SnippetEnd
+
+
 class VirtualScreen {
 public:
 								VirtualScreen();
