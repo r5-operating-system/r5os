@@ -78,6 +78,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 # SPDX-License-Identifier: MIT
 # libr5storage.so: r5_update_old_home_path() (home layout, 9 Dec 2026).
 			be network tracker translation libr5storage.so
+			libr5ui.so
 # SPDX-SnippetEnd
 			:
 			WebPositive.rdef

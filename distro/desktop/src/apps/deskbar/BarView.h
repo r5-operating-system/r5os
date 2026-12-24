@@ -172,6 +172,11 @@ public:
 								float* width, float* height);
 			void			SizeWindow(BRect screenFrame);
 			void			PositionWindow(BRect screenFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			UpdateScreenEdge();
+// SPDX-SnippetEnd
 
 			void			CheckForScrolling();
 
@@ -257,6 +262,9 @@ private:
 			TTeamMenuItem*	fGrowItem;
 			bigtime_t		fGrowStart;
 			float			fGrowProgress;
+			int32			fScreenEdge;
+				// what app_server was told (UpdateScreenEdge())
+			float			fScreenEdgeMargin;
 // SPDX-SnippetEnd
 };
 

@@ -5,7 +5,7 @@
 
 Drag a window to an edge of the screen and it takes half of it; drag it to a corner and it takes a quarter. At the top edge a small bar shows the layouts to choose from. The feature was agreed with the owner in [#4878](https://github.com/r5-operating-system/r5os/issues/4878) on 4 Dec 2026. [#3741](https://github.com/r5-operating-system/r5os/issues/3741) (Haiku #19900) asks for the same thing with Ctrl+Alt.
 
-The owner approved this design on 24 Dec 2026. Nothing here is built or measured yet; the code starts when the owner says so. File and line numbers are those of `main` at 7910debfea.
+The owner approved this design on 24 Dec 2026. Step 1 has code since that day (section 12); the other steps do not. Nothing is measured yet. File and line numbers are those of `main` at 7910debfea.
 
 Mockup: `docs/design/snap-mockup/`. `index.html` shows every picture, and the PNG files are drawn from it.
 
@@ -116,14 +116,14 @@ A program that asks for steps in its size (`SetWindowAlignment()`) can end a few
 | Auto-hide or auto-raise | None: the Deskbar moves out of the way |
 | Always on top | As for the same Deskbar without it |
 
-**One implementation, in app_server.** It already has the frames of the screens and of the Deskbar's window. The one thing it does not know is which edge the Deskbar keeps. Deskbar tells it, with one new message next to `set_window_shadow()`: its window, and left, right, top, bottom or none. Deskbar sends it at start and when its place, layout, auto-hide or auto-raise changes. app_server accepts it only from a Deskbar window, checked by signature as `Desktop::_ScreenChanged()` does now. The strip follows from the window's own frame, so it stays right when the Deskbar grows.
+**One implementation, in app_server.** It already has the frames of the screens and of the Deskbar's window. The one thing it does not know is which edge the Deskbar keeps. Deskbar tells it, with one new message next to `set_window_shadow()`: its window, the edge (left, right, top, bottom or none), and the margin of a floating Deskbar. Deskbar sends it at start and when its place, layout, auto-hide or auto-raise changes. app_server accepts it only from a Deskbar window, checked by signature as `Desktop::_ScreenChanged()` does now. The strip follows from the size of the window and that margin, so it stays right when the Deskbar grows, and also just after a change of the resolution or the scale, when the Deskbar is not at its new place yet. All of it is in logical units.
 
 **One call in libr5ui:** `status_t r5_screen_work_area(screen_id id, BRect* _area)`, added at the end of `R5UI.h` and described in `docs/LIBR5.md`. It asks app_server. Without a Deskbar on that screen it gives the screen's frame.
 
 **Who uses it**
 
 - Snapping, inside app_server.
-- `BWindow::Zoom()`. libbe does not link libr5ui, so it sends the same question to app_server itself. This replaces its own rule with six Deskbar cases (`Window.cpp:1772`), and changes three of them. Today a zoomed window goes under a compact Deskbar at the top right, and under a vertical Deskbar that is always on top; both strips are now kept free. For a horizontal or compact Deskbar with auto-raise, Zoom keeps the strip free today, and no longer does. Holding Shift still zooms over the Deskbar.
+- `BWindow::Zoom()`. libbe does not link libr5ui, so it sends the same question to app_server itself. This replaces its own rule with six Deskbar cases (`Window.cpp:1772`), and changes the result in five cases. Today a zoomed window goes under a compact Deskbar at the top right, and under a vertical Deskbar that is always on top; both strips are now kept free. For a horizontal or compact Deskbar with auto-raise, Zoom keeps the strip free today, and no longer does. A window that is not tall enough to fill the area, and fits below the Deskbar, took the full width; now the strip stays free there too. On a second screen the Deskbar of the first one was subtracted; now that screen is filled whole. Programs with a Zoom of their own that went to the edge of the screen (Tracker, Mail, ShowImage and others, listed in `CHANGELOG.md`) use the same area. Holding Shift still zooms over the Deskbar.
 - Not Tracker's icon grid (#4877). That asks something else: is this one spot covered? `BPoseView::IsValidLocation()` (`PoseView.cpp:4378`) uses the exact Deskbar frame, so icons may stand next to a Deskbar in the strip. That stays.
 
 **When something changes** while windows are snapped (another resolution, a Deskbar that moves, auto-hide on or off), app_server gives each snapped window its place in the new area. A window whose smallest size no longer fits keeps its frame, moved onto the screen as today, and is no longer snapped.
@@ -256,7 +256,7 @@ Each step is a pull request of its own and useful by itself. Steps 1 and 2 are i
 
 | Step | What | QEMU | A real computer |
 |---|---|---|---|
-| 1 | **The area.** The edge message from Deskbar, `r5_screen_work_area()`, Zoom uses it. `docs/LIBR5.md`, R5Book | Zoom with every case of `areas.png`; always on top, auto-hide, auto-raise; Shift + Zoom; a Deskbar that grows | – |
+| 1 | **The area** (code of 24 Dec 2026). The edge message from Deskbar, `r5_screen_work_area()`, Zoom uses it. `docs/LIBR5.md`, R5Book | Zoom with every case of `areas.png`; always on top, auto-hide, auto-raise; Shift + Zoom; a Deskbar that grows | – |
 | 2 | **The setting.** `window_snapping()`, the box Windows, the name Deskbar, `AGENTS.md`, `docs/SETTINGS.md`. Merged together with step 3, so that no check box is shown that does nothing | Fits 1030 by 610; Revert, Defaults; kept after signing in again; another person has their own | – |
 | 3 | **Snapping without a picture,** plus the keys. Halves, quarters, maximize; old size; zoom button; limits; Stack & Tile; changes of screen and Deskbar | The list below. Also in Safe mode | – |
 | 4 | **The preview area,** with the compositor and with Painter; theme corners; Escape | R5, R5 Modern, Classic; light and dark; effects off; Safe mode; change of font size and theme; time per frame on Lavapipe | Smooth with a GPU; Lavapipe speed on a real processor |

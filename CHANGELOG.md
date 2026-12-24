@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Zoom: a window no longer goes under the Deskbar
+
+**Problem.** `BWindow::Zoom()` had its own rule for the Deskbar, with six cases. A zoomed window went under a compact Deskbar at the top right, and under a vertical one that is always on top. On a second screen it subtracted the Deskbar of the first. This is step 1 of `docs/design/SNAP.md` ([#4878](https://github.com/r5-operating-system/r5os/issues/4878)).
+
+**What changed.** app_server works out the work area: the screen without the whole strip along the Deskbar's edge (`WorkArea.cpp`, the only place with the rule). Deskbar tells it which edge it keeps, and the margin when it floats (`AS_R5_RESERVE_SCREEN_EDGE`). The size of the strip follows from Deskbar's window, so it is also right just after a change of the resolution or the scale. `BWindow::Zoom()` asks for that area, and no longer sends messages to Deskbar. New in libr5ui: `r5_screen_work_area()`, for other programs. The ABI of libbe is the same. A program that calls `Zoom()` with its own rectangle gets exactly that rectangle.
+
+**Programs with a Zoom or a fit of their own.** They used the whole screen, and now use the same call: Tracker (Zoom and Resize to fit), Mail, ShowImage, MediaPlayer (the size of the video), Expander, Terminal (a second tab), Debugger's team list, SoftwareUpdater, the two windows of Media's Routing page, and a page in WebPositive or Aomi that sizes its window. The size still follows the contents; only the limit is new. A window that was behind the Deskbar moves out from under it. Aomi and the games Doubles, Memory and Patience each worked out the Deskbar's strip themselves; that code is gone.
+
+**Chosen.** By the owner, 24 Dec 2026: the whole strip stays free, also beside a Deskbar in a corner. So the Classic Deskbar changes too, and that replaces the choice of 22 Nov. Two results are new: with auto-raise no strip is kept, and a window that is not tall enough to fill the screen no longer takes the full width below the Deskbar.
+
+**Not changed.** Tracker's icon grid asks whether one spot is covered, which is another question. The magnetic screen edge stays at the edge of the screen, as the design says. Windows that open in the middle of the screen (HaikuDepot, DriveSetup, Settings, Appsolutely) stay as they are: `CenterOnScreen()` uses the whole screen.
+
+**Tested.** The changed files compile without errors or warnings (syntax only, with R5's compiler), on `main` with display scaling (#5934).
+
+**Mistake, found in the first QEMU run (24 Dec 2026).** `BWindow::Zoom()` still filled the whole screen, while `r5_screen_work_area()` gave the right area. `Zoom()` made a `BScreen` while it was writing its own message. That asks app_server for the screen over the same connection, so it ended the message before the screen's id was in it. The id is now read first. No other place in the tree does this. In the second run (24 Dec 2026) the window stays beside the Deskbar in every place that `scripts/qemu-deskbar-styles.py` measures, and with the Deskbar at the left, at 150 %, at 1440x900, on a second screen (whole), and for two people with the Deskbar in different places. With Shift and with auto-hide it fills the screen. **Not tested:** always on top and auto-raise turned on and off, a change of the scale while running, the installer's Deskbar, and a real computer.
+
 ## 2026-12-24 - Kernel: sleep and wake (S3), round 1, off by default
 
 **Problem.** R5 cannot sleep ([#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487). This round builds the generic S3 path of `docs/POWER.md`, section 6, and the part that QEMU can prove. Nothing changes for users: it is off, and Settings, the lid and the power button do not offer Sleep.

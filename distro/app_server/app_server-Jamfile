@@ -110,6 +110,7 @@ Application app_server :
 	VirtualScreen.cpp
 	Window.cpp
 	WindowList.cpp
+	WorkArea.cpp
 	Workspace.cpp
 	WorkspacesView.cpp
 

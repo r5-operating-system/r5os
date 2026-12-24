@@ -67,6 +67,8 @@ Application Deskbar :
 # SPDX-License-Identifier: MIT
 	# the Deskbar menu panel (docs/design/DESKBAR-MENU.md)
 	DeskbarMenuPanel.cpp
+	# the edge app_server keeps free (docs/design/SNAP.md)
+	ScreenEdge.cpp
 # SPDX-SnippetEnd
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

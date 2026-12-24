@@ -13,7 +13,6 @@
 #include <Bitmap.h>
 #include <ByteOrder.h>
 #include <Catalog.h>
-#include <Deskbar.h>
 #include <Handler.h>
 #include <Looper.h>
 #include <OS.h>
@@ -2275,45 +2274,6 @@ BServoContentView::AnswerControl(int64 control, bool accept)
 }
 
 
-// The part of the screen windows may use: the screen without the Deskbar
-// when it lies along an edge. Asked again at most every two seconds.
-static BRect
-usable_screen(const BRect& screen)
-{
-	static BLocker lock("aomi deskbar");
-	static bigtime_t asked = 0;
-	static BRect bar;
-	static deskbar_location where = B_DESKBAR_BOTTOM;
-	BAutolock locker(lock);
-	if (system_time() - asked > 2000000) {
-		BDeskbar deskbar;
-		bar = deskbar.Frame();
-		where = deskbar.Location();
-		asked = system_time();
-	}
-	BRect usable(screen);
-	if (!bar.IsValid() || !bar.Intersects(screen))
-		return usable;
-	switch (where) {
-		case B_DESKBAR_TOP:
-			usable.top = bar.bottom + 1;
-			break;
-		case B_DESKBAR_BOTTOM:
-			usable.bottom = bar.top - 1;
-			break;
-		case B_DESKBAR_LEFT_TOP:
-		case B_DESKBAR_LEFT_BOTTOM:
-			usable.left = bar.right + 1;
-			break;
-		case B_DESKBAR_RIGHT_TOP:
-		case B_DESKBAR_RIGHT_BOTTOM:
-			usable.right = bar.left - 1;
-			break;
-	}
-	return usable.IsValid() ? usable : screen;
-}
-
-
 status_t
 BServoContentView::UpdateScreen()
 {
@@ -2325,11 +2285,14 @@ BServoContentView::UpdateScreen()
 	if (!screen.IsValid())
 		return B_ERROR;
 	BRect frame = screen.Frame();
+	// what a page gets as the available screen: without the Deskbar's strip
+	BRect usable = frame;
+	r5_screen_work_area(screen.ID(), &usable);
 	BMessage call(kEngCall);
 	call.AddPointer("tab", fTab);
 	call.AddInt32("op", kOpScreen);
 	call.AddRect("screen", frame);
-	call.AddRect("usable", usable_screen(frame));
+	call.AddRect("usable", usable);
 	call.AddRect("window", Window()->DecoratorFrame());
 	return sEngineMessenger.SendMessage(&call);
 }

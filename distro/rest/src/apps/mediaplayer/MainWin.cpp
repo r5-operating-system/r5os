@@ -48,6 +48,11 @@
 #include <RecentItems.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <String.h>
 #include <TypeConstants.h>
 #include <View.h>
@@ -2158,6 +2163,12 @@ MainWin::_ResizeWindow(int percent, bool useNoVideoWidth, bool stayOnScreen)
 
 	if (stayOnScreen) {
 		BRect screenFrame(BScreen(this).Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// beside the Deskbar, as BWindow::Zoom()
+		r5_screen_work_area(BScreen(this).ID(), &screenFrame);
+// SPDX-SnippetEnd
 		BRect frame(Frame());
 		BRect decoratorFrame(DecoratorFrame());
 

@@ -1,0 +1,26 @@
+SubDir HAIKU_TOP src apps cortex ParameterView ;
+
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) NodeManager ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) support ] ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# <R5UI.h>; Media links libr5ui.so (src/preferences/media).
+UsePrivateHeaders interface ;
+# SPDX-SnippetEnd
+
+SubDirCcFlags -DCORTEX_NAMESPACE=cortex ;
+
+StaticLibrary cortex_parameter_view.a :
+	ParameterWindowManager.cpp
+	ParameterWindow.cpp
+	ParameterContainerView.cpp
+;
+
+DoCatalogs cortex_parameter_view.a :
+	x-vnd.Cortex.ParameterView
+	:
+	ParameterWindow.cpp
+;
