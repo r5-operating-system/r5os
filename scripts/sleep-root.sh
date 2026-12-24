@@ -53,31 +53,70 @@ done
 say "sleep network: $(ls /dev/net 2> /dev/null | tr '\n' ' ')"
 say "sleep processors: $(sysinfo -cpu 2> /dev/null | grep -c 'CPU #')"
 
-dd if=/dev/urandom of=/tmp/pattern bs=64k count=128 2> /dev/null
-SUM=$(sha256sum < /tmp/pattern)
+# Two patterns in turn: a write that got lost reads back as the other one
+for i in 0 1; do
+	dd if=/dev/urandom of=/tmp/pattern$i bs=64k count=128 2> /dev/null
+	sha256sum < /tmp/pattern$i > /tmp/sum$i
+done
 
-# Writes the pattern and reads it back until /tmp/stop is there
+# Writes a pattern and reads it back until /tmp/stop is there, or until the
+# first failure. /tmp/load-NAME.count has the number of times that went well.
 load() {
 	name=$1
 	target=$2
 	n=0
-	while [ ! -e /tmp/stop ]; do
-		if ! dd if=/tmp/pattern of="$target" bs=64k conv=notrunc \
+	why=
+	while [ ! -e /tmp/stop ] && [ -z "$why" ]; do
+		i=$((n % 2))
+		if ! dd if=/tmp/pattern$i of="$target" bs=64k conv=notrunc \
 				2> /tmp/load-$name.txt; then
-			say "sleep FAIL $name write: $(tail -1 /tmp/load-$name.txt)"
-			touch /tmp/load-failed
+			why="write: $(tail -1 /tmp/load-$name.txt)"
+		elif [ "$(dd if="$target" bs=64k count=128 \
+				2> /tmp/load-$name.txt | sha256sum)" \
+				!= "$(cat /tmp/sum$i)" ]; then
+			why="reads back something else: $(tail -1 /tmp/load-$name.txt)"
+		else
+			n=$((n + 1))
+			echo $n > /tmp/load-$name.new
+			mv /tmp/load-$name.new /tmp/load-$name.count
 		fi
-		if [ "$(dd if="$target" bs=64k count=128 2> /dev/null \
-				| sha256sum)" != "$SUM" ]; then
-			say "sleep FAIL $name reads back something else"
-			touch /tmp/load-failed
-		fi
-		n=$((n + 1))
 	done
+	if [ -n "$why" ]; then
+		say "sleep FAIL $name $why"
+		touch /tmp/load-$name.failed /tmp/load-failed
+	fi
 	say "sleep load $name: $n times written and read back"
 }
 
-rm -f /tmp/stop /tmp/load-failed
+# Whether each disk is written and read back again. The time that runs now may
+# have begun before the sleep, so it has to be the second one from here.
+disks_work() {
+	broken=
+	for name in nvme virtio usb boot; do
+		want=$(($(cat /tmp/load-$name.count 2> /dev/null || echo 0) + 2))
+		waited=0
+		while [ ! -e /tmp/load-$name.failed ] && [ $waited -lt 60 ] \
+				&& [ "$(cat /tmp/load-$name.count 2> /dev/null || echo 0)" \
+					-lt $want ]; do
+			sleep 1
+			waited=$((waited + 1))
+		done
+		if [ -e /tmp/load-$name.failed ] || [ $waited -ge 60 ]; then
+			broken="$broken $name"
+		fi
+	done
+	[ -z "$broken" ]
+}
+
+# r5sleep succeeds when the computer slept, also when a device stayed away
+all_back() {
+	case "$1" in
+		*"did not come back"*) return 1 ;;
+	esac
+	return 0
+}
+
+rm -f /tmp/stop /tmp/load-*
 load nvme "$NVME" &
 load virtio "$VIRTIO" &
 load usb "$USB" &
@@ -91,8 +130,13 @@ while [ $round -le $ROUNDS ]; do
 		# the clock has to have gone on during the sleep
 		if [ $took -lt 4 ] || [ $took -gt 60 ]; then
 			bad "round $round: the clock went on $took s"
+		elif ! all_back "$out"; then
+			bad "round $round: $out"
+		elif ! disks_work; then
+			bad "round $round: not written and read back after the wake:$broken"
+		else
+			say "sleep round $round ok, $took s"
 		fi
-		say "sleep round $round ok, $took s"
 	else
 		bad "round $round: $out"
 	fi
@@ -123,6 +167,7 @@ sleep 2
 before=$(date +%s)
 out=$(r5sleep --wake 5 2>&1) || bad "with a slow program: $out"
 took=$(($(date +%s) - before))
+all_back "$out" || bad "with a slow program: $out"
 [ $took -lt 9 ] && bad "the slow program got no time ($took s)"
 [ $took -gt 45 ] && bad "the slow program held the sleep up ($took s)"
 sleep 20

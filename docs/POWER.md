@@ -230,7 +230,7 @@ Where power work uses the UEFI runtime services:
 
 ### What is built (S3, round 1, 24 Dec 2026)
 
-The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. In QEMU S3 was entered and left, but the devices did not come back yet. It has not run on a computer. `CHANGELOG.md` has the state of the tests.
+The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. In QEMU the computer sleeps and wakes ten times in a row with its disks and networks, apart from the USB disk, whose fix has not run there yet. It has not run on a computer. `CHANGELOG.md` has the state of the tests.
 
 - **Turning it on:** the driver settings file `/boot/system/settings/kernel/drivers/sleep` with the line `s3 true`. It is read at every request.
 - **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
@@ -271,7 +271,7 @@ From parking until the other processors run again, interrupts are off on the fir
 - **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
 - **The same disk after the wake.** A disk can be exchanged while the computer sleeps, and what the file system has in memory would then go to the wrong one.
   - NVMe compares the serial number, the model and the size of each namespace with those of the first start. On a difference every request fails, and that stays so until the next start of R5, also when the first disk is back.
-  - A USB disk is compared twice. xHCI compares the device descriptor and the serial number. The disk driver compares the size and the first 4 KiB: the partition table with its identifier, or the start of the file system. On a difference the old disk counts as pulled out, so nothing that was kept in memory reaches the new one. The USB stack then finds the device again, and what is in it now works.
+  - A USB disk is compared twice. xHCI compares the device descriptor and the serial number, as long as its string descriptor says it is ([#5947](https://github.com/r5-operating-system/r5os/issues/5947)). The disk driver compares the size and the first 4 KiB: the partition table with its identifier, or the start of the file system. On a difference the old disk counts as pulled out, so nothing that was kept in memory reaches the new one. The USB stack then finds the device again, and what is in it now works.
   - A serial number or a first block that cannot be read, in three tries, has the same result: nobody knows what disk it is. The log says "not readable" then, and not "another disk".
   - A card reader is one device. When the card in one slot was taken out or exchanged, the volumes on the cards in its other slots go too, and appear again.
   - A USB stick without a serial number, and a card in a card reader, have only the size and the first 4 KiB. Two copies of the same image on two such sticks cannot be told apart.
@@ -323,7 +323,7 @@ Known limits:
 
 ### Test in QEMU
 
-`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back, a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a line says FAIL, when the kernel panics, when one of the three parts does not say "ok", or when the test does not end.
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back (a round is ok when no device stayed away and each disk did so again after the wake), a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a line says FAIL, when the kernel panics, when one of the three parts does not say "ok", or when the test does not end.
 
 ### Every x86-64-v2 processor
 

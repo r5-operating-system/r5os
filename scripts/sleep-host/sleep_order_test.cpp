@@ -766,6 +766,25 @@ test_usb_disk()
 	check(wakeUnits() == B_OK && log == "01", "usb: a reader that is the same "
 		"stays");
 
+	// A buffer with something old behind the string, as over xHCI
+	uint8 answer[255];
+	memset(answer, 0xa5, sizeof(answer));
+	answer[0] = 6;
+	answer[1] = 3;
+	check(r5_usb_string_length(answer, sizeof(answer)) == 6,
+		"usb: a string is as long as it says itself");
+	check(r5_usb_string_length(answer, 4) == 4,
+		"usb: and not longer than the buffer");
+	check(r5_usb_string_length(answer, 1) == 0,
+		"usb: half a header is no string");
+	answer[1] = 2;
+	check(r5_usb_string_length(answer, sizeof(answer)) == 0,
+		"usb: another descriptor is no string");
+	answer[0] = 0;
+	answer[1] = 3;
+	check(r5_usb_string_length(answer, sizeof(answer)) == 0,
+		"usb: a string without a length is none");
+
 	const uint8 name[] = { 20, 3, ' ', 0, 'A', 0, '"', 0, '\n', 0, ' ', 0,
 		0xe9, 0, 0xac, 0x20, ' ', 0, 'x' };
 	char text[64];

@@ -24,6 +24,21 @@
 #define R5_USB_NAME_LENGTH			64
 
 
+/*!	The length of a string descriptor in a buffer of size bytes, as the
+	descriptor itself says it; 0 when it is none. The length that a request
+	returns does not say what the device sent: over xHCI it is what was asked
+	for, and behind the descriptor is what was in the buffer before.
+*/
+static inline size_t
+r5_usb_string_length(const uint8* descriptor, size_t size)
+{
+	if (size < 2 || descriptor[0] < 2
+		|| descriptor[1] != 0x03 /* USB_DESCRIPTOR_STRING */)
+		return 0;
+	return descriptor[0] < size ? descriptor[0] : size;
+}
+
+
 /*!	Makes text (UTF-8) of a string descriptor: two bytes, then UTF-16, little
 	endian. Leaves out what would spoil a line of text, and spaces at the end.
 	Returns the length.

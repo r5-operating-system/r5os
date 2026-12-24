@@ -1812,6 +1812,8 @@ XHCI::_ConfigureResetDevice(xhci_device* device, uint32 endpointFlags)
 
 	// A different device can share the vendor and product IDs. Check
 	// the entire descriptor before restoring the old configuration.
+	// (actualLength is what was asked for, also when the device sent less;
+	// the comparison covers the length in the descriptor.)
 	usb_device_descriptor descriptor;
 	size_t actualLength = 0;
 	status = usbDevice->DefaultPipe()->SendRequest(

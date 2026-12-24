@@ -579,6 +579,10 @@ Device::HasInterfaceClass(uint8 interfaceClass) const
 }
 
 
+/*!	Gets the string descriptor \a index in the device's first language.
+	\a _length is the length that the descriptor has itself. B_ENTRY_NOT_FOUND
+	when the device has no such string, B_BAD_DATA when the answer is none.
+*/
 status_t
 Device::GetString(uint8 index, uint8* text, size_t size, size_t* _length)
 {
@@ -590,11 +594,15 @@ Device::GetString(uint8 index, uint8* text, size_t size, size_t* _length)
 	uint16 language = 0x0409;
 	size_t length = 0;
 	if (GetDescriptor(USB_DESCRIPTOR_STRING, 0, 0, text, size, &length) == B_OK
-		&& length >= 4) {
+		&& r5_usb_string_length(text, min_c(length, size)) >= 4) {
 		language = text[2] | (text[3] << 8);
 	}
-	return GetDescriptor(USB_DESCRIPTOR_STRING, index, language, text, size,
-		_length);
+	status_t status = GetDescriptor(USB_DESCRIPTOR_STRING, index, language,
+		text, size, &length);
+	if (status != B_OK)
+		return status;
+	*_length = r5_usb_string_length(text, min_c(length, size));
+	return *_length != 0 ? B_OK : B_BAD_DATA;
 }
 
 
