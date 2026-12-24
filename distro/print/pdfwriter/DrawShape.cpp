@@ -39,14 +39,17 @@ THE SOFTWARE.
 #endif
 
 // --------------------------------------------------
-DrawShape::DrawShape(PDFWriter *writer, bool stroke, bool fillAtEnd)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+DrawShape::DrawShape(PDFWriter *writer, bool stroke)
 	: fWriter(writer)
 	, fStroke(stroke)
-	, fFillAtEnd(fillAtEnd)
 	, fDrawn(false)
 	, fCurrentPoint(0, 0)
 {
 }
+// SPDX-SnippetEnd
 
 
 // --------------------------------------------------
@@ -131,15 +134,17 @@ status_t
 DrawShape::IterateClose(void)
 {
 	REPORT(kDebug, 0, "IterateClose %s", IsDrawing() ? (fStroke ? "stroke" : "fill") : "clip");
-	if (fDrawn) REPORT(kDebug, 0, ">>> IterateClose called multiple times!");
 	if (TransformPath())
 		fSubPath.Close();
 	else
 		PDF_closepath(Pdf());
-	// A glyph closes once per contour. Filling on the first close drops
-	// the rest (the hole in an o, a second letter part).
-	if (!fFillAtEnd)
-		Draw();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A shape closes once per contour. The destructor paints them all
+	// together: painting here dropped every contour after the first (the
+	// hole in an o, a second letter part).
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

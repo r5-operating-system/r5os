@@ -24,6 +24,7 @@
 
 #include "ReadingView.h"
 
+#include "ComposeWindow.h"
 #include "HtmlToText.h"
 #include "Outbox.h"
 #include "Sendan.h"
@@ -625,6 +626,11 @@ ReadingView::_AnswerReceipt(bool send)
 	if (!fHasMessage)
 		return;
 	if (send) {
+		BMailAccounts accounts;
+		if (sendan_outbound_account(accounts, -1) == NULL) {
+			sendan_say_no_account(B_TRANSLATE("Read receipt"));
+			return;
+		}
 		status_t status = sendan_send_read_receipt(fRef, false);
 		if (status != B_OK) {
 			BString text(B_TRANSLATE("The read receipt could not be sent: "

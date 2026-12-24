@@ -115,6 +115,13 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.h",
         "src/add-ons/kernel/busses/pci/x86/kernel_interface.cpp",
         "src/system/kernel/vm/vm_page_writer.cpp",
+        # R5: a page whose write failed is marked, tried again alone, and
+        # does not hold up the others (#5808)
+        "headers/private/kernel/vm/PageWriteFailures.h",
+        "headers/private/kernel/vm/vm_page.h",
+        "headers/private/kernel/vm/vm_types.h",
+        "src/system/kernel/vm/ModifiedPageQueue.h",
+        "src/system/kernel/vm/PageWriteRetry.h",
         # R5: opt-in block_cache size stats (r5_bfs_cache_stats)
         "src/system/kernel/cache/block_cache.cpp",
         # R5: sequential read-ahead and a prefetch size that does not wrap

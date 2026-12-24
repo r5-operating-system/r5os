@@ -65,6 +65,12 @@
 #include <vfs.h>
 #include <vm/vm.h>
 #include <vm/VMCache.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vm/PageWriteFailures.h>
+#include <vm/vm_page.h>
+// SPDX-SnippetEnd
 #include <wait_for_objects.h>
 
 #include "EntryCache.h"
@@ -179,6 +185,15 @@ struct fs_mount {
 	EntryCache		entry_cache;
 	bool			unmounting;
 	bool			owns_file_device;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			write_back_failed = false;
+						// It is unmounted by force after a sync that failed:
+						// pages that failed are not tried again.
+	bool			device_gone = false;
+						// ... and nothing at all could be written.
+	// SPDX-SnippetEnd
 };
 
 
@@ -453,7 +468,11 @@ static status_t dec_vnode_ref_count(struct vnode* vnode, bool alwaysFree,
 static inline void put_vnode(struct vnode* vnode);
 static status_t fs_unmount(char* path, dev_t mountID, uint32 flags,
 	bool kernel);
-static status_t fs_sync(dev_t device);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t fs_sync(dev_t device, PageWriteFailures* failures = NULL);
+// SPDX-SnippetEnd
 static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
 
 
@@ -1019,6 +1038,7 @@ free_vnode(struct vnode* vnode, bool reenter)
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (!vnode->IsRemoved() && HAS_FS_CALL(vnode, fsync)) {
 		// The file system's io hook takes a reference of its own for each
@@ -1036,7 +1056,38 @@ free_vnode(struct vnode* vnode, bool reenter)
 		// only the data needs to go back, this is no request to make it
 		// durable (that would cost a journal commit for every unlink, whose
 		// parent directory is freed here)
-		FS_CALL(vnode, fsync, true);
+
+		if (vnode->mount->write_back_failed && vnode->cache != NULL) {
+			// The sync of this forced unmount has tried all pages already. Only
+			// write what was added since, if the device still takes anything;
+			// what is left then is lost. The file system may write the cache
+			// back more than once from here on: that fails at once.
+			if (!vnode->mount->device_gone) {
+				PageWriteFailures failures(true);
+				vnode->cache->WriteModified(&failures);
+			}
+			if (vnode->cache->HasUnwrittenPages())
+				vnode->cache->GiveUpWriting();
+		}
+
+		status_t status = FS_CALL(vnode, fsync, true);
+		if (status != B_OK && vnode->cache != NULL
+			&& vnode->cache->HasUnwrittenPages()) {
+			// A forced unmount gets here with data that cannot be written, and
+			// the device may be gone with many files open. Everybody else who
+			// frees a vnode has looked before that nothing is left to write
+			// (free_unused_vnodes()); only what a program writes in the moment
+			// between can still fail here. (A file system can also return an
+			// error for a file that has nothing left to write, as BFS does once
+			// its journal has stopped.)
+			static bigtime_t sLastLog = -10 * 1000 * 1000;
+			if (system_time() - sLastLog > 10 * 1000 * 1000) {
+				sLastLog = system_time();
+				dprintf("free_vnode(): changes of node %" B_PRIdDEV ":%"
+					B_PRIdINO " are lost: %s\n", vnode->device, vnode->id,
+					strerror(status));
+			}
+		}
 
 		// An io hook's reference can be put after the request's waiter was
 		// woken: wait for the last one.
@@ -1451,11 +1502,27 @@ free_unused_vnodes(int32 level)
 		nodeLocker.Unlock();
 		vnodesReadLocker.Unlock();
 
-		if (vnode->cache != NULL)
-			vnode->cache->WriteModified();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Pages whose last write failed are not tried again: a disk can take
+		// long to fail, and the memory is needed now.
+		bool canFree = true;
+		if (vnode->cache != NULL) {
+			PageWriteFailures failures(true);
+			vnode->cache->WriteModified(&failures);
 
-		dec_vnode_ref_count(vnode, true, false);
+			// Freeing the vnode frees its pages, and those the disk does not
+			// have are the only copy. That includes a page the page writer is
+			// writing at this time: the write-back skipped it, and it is not
+			// known how that ends.
+			canFree = !vnode->cache->HasUnwrittenPages();
+		}
+
+		// (a vnode that is kept goes to the end of the list)
+		dec_vnode_ref_count(vnode, canFree, false);
 			// this should free the vnode when it's still unused
+		// SPDX-SnippetEnd
 	}
 
 	unused_vnodes_check_done();
@@ -7169,6 +7236,59 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes back what is modified in the file cache of \a vnode, and waits also
+	for the pages the page writer is writing at this time, which the write-back
+	skips. If one of those fails, the write-back is done again, and says why.
+	The caller must have a reference to the vnode and must not hold any file
+	system lock.
+	\param useHook Use the fsync() hook of the file system instead of writing
+		only the pages.
+	\param failures When to give up, see PageWriteFailures; can be \c NULL.
+		Not used with the hook.
+*/
+static status_t
+write_back_vnode(struct vnode* vnode, bool useHook, bool dataOnly,
+	PageWriteFailures* failures)
+{
+	static const int32 kMaxTries = 4;
+		// (the page writer can pick up the same page again in between)
+
+	// The hook can also flush the write cache of the drive (exFAT). A page that
+	// reached the drive only after that needs the hook once more. Not a third
+	// time: when "allOnDrive" is set, everything that was modified when we were
+	// called had reached the drive before the hook ran.
+	bool allOnDrive = !useHook;
+
+	for (int32 i = 0; i < kMaxTries; i++) {
+		status_t status;
+		if (useHook)
+			status = FS_CALL(vnode, fsync, dataOnly);
+		else
+			status = vnode->cache->WriteModified(failures);
+
+		VMCache* cache = vnode->cache;
+		if (status != B_OK || cache == NULL || cache->temporary)
+			return status;
+
+		bool waited = false;
+		cache->Lock();
+		const bool failed = vm_page_wait_for_writes(cache, 0,
+			(cache->virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT, &waited);
+		cache->Unlock();
+		if (!failed && (!waited || allOnDrive))
+			return B_OK;
+
+		allOnDrive = !failed || !useHook;
+	}
+
+	return B_IO_ERROR;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 common_sync(int fd, bool dataOnly, bool kernel)
 {
@@ -7180,10 +7300,14 @@ common_sync(int fd, bool dataOnly, bool kernel)
 		return B_FILE_ERROR;
 
 	status_t status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (HAS_FS_CALL(vnode, fsync))
-		status = FS_CALL(vnode, fsync, dataOnly);
+		status = write_back_vnode(vnode, true, dataOnly, NULL);
 	else
 		status = B_UNSUPPORTED;
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -8608,7 +8732,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// unmount goes on when that fails: the device may be gone, and then
 	// nothing will ever be written (airos-works/haiku#222).
 	// SPDX-SnippetEnd
-	err = fs_sync(path != NULL ? pathVnode->device : mountID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PageWriteFailures failures;
+	err = fs_sync(path != NULL ? pathVnode->device : mountID, &failures);
+	const bool syncFailed = err != B_OK;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -8740,6 +8870,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 		vnodesWriteLocker.Lock();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mount->write_back_failed = syncFailed;
+	mount->device_gone = failures.IsDiskGone();
+	// SPDX-SnippetEnd
+
 	// We can safely continue. Mark all of the vnodes busy and this mount
 	// structure in unmounting state. Also undo the vnode covers/covered_by
 	// links.
@@ -8844,8 +8981,12 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
-fs_sync(dev_t device)
+fs_sync(dev_t device, PageWriteFailures* failures)
+// SPDX-SnippetEnd
 {
 	struct fs_mount* mount;
 	status_t status = get_mount(device, &mount);
@@ -8862,6 +9003,15 @@ fs_sync(dev_t device)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	status_t pagesStatus = B_OK;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One object for all files: when the disk is gone, the first ones find out,
+	// and the others are not tried. A shutdown waits for this.
+	PageWriteFailures ownFailures;
+	if (failures == NULL)
+		failures = &ownFailures;
 	// SPDX-SnippetEnd
 
 	while (true) {
@@ -8915,11 +9065,14 @@ fs_sync(dev_t device)
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (vnode->cache != NULL && !vnode->IsRemoved()) {
+		if (vnode->cache != NULL && !vnode->IsRemoved()
+			&& !failures->IsDiskGone()) {
 			// (a page that cannot be written makes it an error: an unmount
 			// then fails unless it is forced, its vnode would lose it)
-			status_t writeStatus = vnode->cache->WriteModified();
+			status_t writeStatus = write_back_vnode(vnode, false, true,
+				failures);
 			if (writeStatus != B_OK && pagesStatus == B_OK)
 				pagesStatus = writeStatus;
 		}

@@ -30,6 +30,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_speed_stats.h>
+#include <vm/PageWriteFailures.h>
 // SPDX-SnippetEnd
 
 #include "IORequest.h"
@@ -356,9 +357,16 @@ reserve_pages(file_cache_ref* ref, vm_page_reservation* reservation,
 				if (previous < 0)
 					previous = LAST_ACCESSES - 1;
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// (Not those whose last write failed: a disk can take long to
+				// fail again, and that frees no memory.)
+				PageWriteFailures failures(true);
 				vm_page_write_modified_page_range(cache,
 					ref->LastAccessPageOffset(previous, true),
-					ref->LastAccessPageOffset(index, true));
+					ref->LastAccessPageOffset(index, true), true, &failures);
+				// SPDX-SnippetEnd
 			} else {
 				// free some pages from our cache
 				// TODO: start with oldest
