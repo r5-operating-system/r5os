@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - USB: a keyboard could go dead when it was closed while it was read
+
+**Problem.** In QEMU the USB keyboard went dead after the first sign-in, once in four starts. A second keyboard that was plugged in then worked at once, and the log said nothing ([#5885](https://github.com/r5-operating-system/r5os/issues/5885)).
+
+**Cause.** A fault in the UHCI driver, which Haiku has too. A new transfer was put in the driver's list, the lock was released, and only then its queue head was linked into the schedule of the controller. When the device was closed in between, the canceled transfer was taken out of a queue it was not in yet, and freed. After that the freed memory was linked into the schedule. It worked until that memory was used again: then the controller no longer reached the transfers that were queued behind it.
+
+**What changed.** The transfer goes into the list and into the schedule under one hold of the lock. EHCI had the same fault and has the same fix. In OHCI nothing was freed too early, but a transfer could still run after it was canceled; that is fixed as well, also for isochronous transfers. XHCI already did it right.
+
+**Limits.** That this fault is what happened in that QEMU run is not proven: it was seen once, and its log is gone. The fault explains everything that was seen. What closed the keyboard at that moment was not found; input_server closes and opens it again when a device shows up twice at the start.
+
+**Tested.** `scripts/test-uhci-transfers.sh` runs the real `uhci.cpp` on Linux against a small model of the controller, and closes the keyboard at that moment. With the old file the keyboard sends 0 of 50 reports, the tablet and a second keyboard all 50. With the new file all three send 50, also under ASan and UBSan. By the lead in QEMU, in a local build with UHCI and with OHCI: sign in, type, a second keyboard in and out ten times, typing on both works. With EHCI the second keyboard loses keys, also without this change ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)). **24 Dec 2026 (lead, QEMU):** 24 MB written to a USB disk and read back, again and again, while a keyboard is plugged in and out. EHCI: 12 rounds, no fault. OHCI: one run of 12 rounds had faults, two later runs (12 and 40 rounds) had none. A build of 20 December, without this change, also fails some writes there and logs the same error, so it is older than this change; noted at [#5893](https://github.com/r5-operating-system/r5os/issues/5893).
+
 ## 2026-12-23 - Date and time: the clock stays right while the computer runs
 
 **Problem.** With "Set the time automatically" on, R5 asked a time server only when the network first came up ([#5668](https://github.com/r5-operating-system/r5os/issues/5668)). A computer that stays on for days drifts.
