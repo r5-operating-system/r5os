@@ -226,6 +226,11 @@ class Qmp:
             print("png:", error)
 
 
+def is_suspended(qmp):
+    state = qmp.call("query-status").get("return", {})
+    return state.get("status") == "suspended"
+
+
 def start_qemu(command, qmp_path, errors):
     # A QEMU that was killed leaves its socket behind.
     if os.path.exists(qmp_path):
@@ -445,8 +450,7 @@ def main():
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.5)
             if sleep_test:
-                state = qmp.call("query-status").get("return", {})
-                if state.get("status") != "suspended":
+                if not is_suspended(qmp):
                     suspended_since = None
                 elif suspended_since is None:
                     suspended_since = time.time()
@@ -472,7 +476,9 @@ def main():
                     failures += 1
                     power_off_by = None
             if not started:
-                if time.time() >= next_enter:
+                # A key wakes a computer that sleeps, in QEMU too: the round
+                # is then shorter than the clock was set for.
+                if time.time() >= next_enter and not is_suspended(qmp):
                     qmp.key("ret")
                     next_enter = time.time() + 15
                 if time.time() - boot > 400:

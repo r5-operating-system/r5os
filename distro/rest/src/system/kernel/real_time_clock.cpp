@@ -134,24 +134,30 @@ rtc_init(kernel_args *args)
 // SPDX-License-Identifier: MIT
 /*!	Resynchronizes the real time clock with the hardware clock, e.g. after
 	the system time was stopped while sleeping. Keeps the time when the hardware
-	clock says an earlier one.
+	clock says an earlier one. Writes to the syslog what it did: \a slept and
+	\a woke are system_time() right before and right after the sleep.
 */
 void
-rtc_resync_from_hardware(void)
+rtc_resync_from_hardware(bigtime_t slept, bigtime_t woke)
 {
 	// Not rtc_hw_to_system(): that is for the start, when the time zone is not
 	// known yet. It adds the offset and writes the hardware clock.
 	bigtime_t hardware = r5_rtc_hardware_to_utc(arch_rtc_get_hw_time(), sIsGMT,
 		sTimezoneOffset);
-	bigtime_t kept = real_time_clock_usecs();
-	if (!r5_rtc_is_after_sleep(hardware, kept)) {
-		dprintf("sleep: the hardware clock says %" B_PRId64 " s, before the "
-			"%" B_PRId64 " s of the sleep; the time stays\n",
-			hardware / 1000000, kept / 1000000);
+	bigtime_t now = system_time();
+	bigtime_t kept = arch_rtc_get_system_time_offset(sRealTimeData) + now;
+	bool isAfter = r5_rtc_is_after_sleep(hardware, kept);
+	// The hardware clock counts whole seconds, so the difference is the time
+	// asleep only to a second or two.
+	dprintf("sleep: clock: kept %" B_PRId64 " ms, hardware %" B_PRId64 " ms (%+"
+		B_PRId64 " ms), took the %s time; system time %" B_PRId64 " us before "
+		"the sleep, %" B_PRId64 " us after it, %" B_PRId64 " us now\n",
+		kept / 1000, hardware / 1000, (hardware - kept) / 1000,
+		isAfter ? "hardware" : "kept", slept, woke, now);
+	if (!isAfter)
 		return;
-	}
 
-	bigtime_t offset = hardware - system_time();
+	bigtime_t offset = hardware - now;
 	arch_rtc_set_system_time_offset(sRealTimeData, offset);
 #ifdef _COMPAT_MODE
 	arch_rtc_set_system_time_offset(sRealTimeDataCompat, offset);

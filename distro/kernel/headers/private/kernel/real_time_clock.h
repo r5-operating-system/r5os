@@ -29,9 +29,11 @@ bigtime_t rtc_boot_time(void);
 	// Returns the time at which the system was booted in microseconds since Jan 1, 1970 UTC.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-void rtc_resync_from_hardware(void);
-	// after a sleep, in which system_time() stood still
+void rtc_resync_from_hardware(bigtime_t slept, bigtime_t woke);
+	// after a sleep, in which system_time() stood still; what it was before and
+	// after the sleep, for the syslog
 // SPDX-SnippetEnd
 
 // Both functions use the passed struct tm only partially

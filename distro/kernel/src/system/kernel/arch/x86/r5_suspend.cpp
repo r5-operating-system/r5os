@@ -1008,6 +1008,8 @@ arch_sleep_enter(uint32 wakeAfter)
 
 	bool slept = false;
 	bool entered = false;
+	bigtime_t sleepTime = 0;
+	bigtime_t wakeTime = 0;
 	const char* message = NULL;
 	if (status == B_OK) {
 		INFO("entering S3 with %" B_PRId32 " processors\n", cpuCount);
@@ -1042,6 +1044,7 @@ arch_sleep_enter(uint32 wakeAfter)
 
 			sSlept = true;
 			entered = true;
+			sleepTime = system_time();
 			context->tsc = x86_read_msr(IA32_MSR_TSC);
 			if (x86_suspend_save_context(context) == 0) {
 				wbinvd();
@@ -1050,8 +1053,10 @@ arch_sleep_enter(uint32 wakeAfter)
 				if (status == B_OK)
 					status = B_ERROR;
 				sSlept = false;
-			} else
+			} else {
 				slept = true;
+				wakeTime = system_time();
+			}
 		}
 
 		if (slept) {
@@ -1093,7 +1098,7 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (prepared)
 		sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, false);
 	if (slept)
-		rtc_resync_from_hardware();
+		rtc_resync_from_hardware(sleepTime, wakeTime);
 	if (alarm)
 		disarm_rtc_alarm();
 	if (armed)
