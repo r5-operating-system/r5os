@@ -100,10 +100,11 @@ VirtioDevice::VirtioDevice(device_node *node)
 
 VirtioDevice::~VirtioDevice()
 {
-	if (fQueues != NULL) {
-		_DestroyQueues(fQueueCount);
-	}
-	fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_RESET);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_ResetAndDestroyQueues();
+	// SPDX-SnippetEnd
 }
 
 
@@ -231,10 +232,11 @@ VirtioDevice::AllocateQueues(size_t count, virtio_queue *queues,
 void
 VirtioDevice::FreeQueues()
 {
-	if (fQueues != NULL)
-		_DestroyQueues(fQueueCount);
-
-	fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_RESET);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_ResetAndDestroyQueues();
+	// SPDX-SnippetEnd
 	fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_DRIVER);
 }
 
@@ -350,8 +352,7 @@ VirtioDevice::Suspend()
 		return B_OK;
 
 	atomic_set(&fAsleep, 1);
-	fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_RESET);
-	if (fController->get_status(fCookie) != 0) {
+	if (fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_RESET) != B_OK) {
 		ERROR("the device does not reset, not sleeping\n");
 		Resume();
 		return B_TIMED_OUT;
@@ -420,6 +421,30 @@ VirtioDevice::Resume()
 	for (size_t i = 0; i < fQueueCount; i++)
 		fQueues[i]->NotifyHost();
 	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The device lets go of the queues with the reset. When that fails it may
+	still write to them, so then their memory is not used for anything else.
+*/
+void
+VirtioDevice::_ResetAndDestroyQueues()
+{
+	status_t status = fController->set_status(fCookie,
+		VIRTIO_CONFIG_STATUS_RESET);
+	if (fQueues == NULL)
+		return;
+	if (status != B_OK) {
+		ERROR("the device keeps its queues, their memory stays in use\n");
+		fQueues = NULL;
+		fQueueCount = 0;
+		return;
+	}
+	_DestroyQueues(fQueueCount);
 }
 // SPDX-SnippetEnd
 

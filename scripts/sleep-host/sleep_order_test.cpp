@@ -3,9 +3,16 @@
 //
 // The parts of a sleep that need no hardware (docs/POWER.md, section 6): the
 // order of the steps and the way back, the calls with a limit, the answer of a
-// processor that comes too late, the clock, and what the programs hear. Of the
-// kernel this is r5_sleep_order.h, r5_sleep_worker.h and r5_rtc.h, not
-// r5_sleep.cpp and r5_suspend.cpp themselves. Start: scripts/test-sleep-order.sh
+// processor that comes too late, the clock, the gate in front of a disk, and
+// what the programs hear. Start: scripts/test-sleep-order.sh
+//
+// Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h
+// and r5_rtc.h, with stand-ins for the kernel's locks, threads and condition
+// variables. It does not run r5_sleep.cpp (which steps there are, writing the
+// volumes, stopping the programs, the checks, the mark for the next start),
+// r5_suspend.cpp and its assembly, the device manager, or any driver: not
+// their suspend and resume hooks, and not the lock with which usb_disk keeps
+// its requests waiting. Those need QEMU or a computer.
 
 #include <atomic>
 #include <stdio.h>
@@ -13,6 +20,7 @@
 #include <vector>
 
 #include <r5_rtc.h>
+#include <r5_sleep_gate.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
 #include <r5_sleep_worker.h>
@@ -542,6 +550,99 @@ test_service()
 }
 
 
+//	#pragma mark - the gate
+
+
+struct gate_test {
+	R5SleepGate			gate;
+	std::atomic<bool>	stop{false};
+	std::atomic<bool>	asleep{false};
+	std::atomic<int>	inside{0};
+	std::atomic<int>	passed{0};
+	std::atomic<int>	wrong{0};
+};
+
+
+static void
+gate_user(gate_test* test)
+{
+	while (!test->stop) {
+		{
+			R5SleepGateLocker locker(test->gate);
+			test->inside++;
+			if (test->asleep)
+				test->wrong++;
+			std::this_thread::yield();
+			if (test->asleep)
+				test->wrong++;
+			test->inside--;
+			test->passed++;
+		}
+		std::this_thread::yield();
+	}
+}
+
+
+static void
+test_gate()
+{
+	gate_test test;
+	test.gate.Init("gate");
+
+	// Close() waits for who is inside.
+	std::atomic<bool> closed{false};
+	test.gate.Enter();
+	std::thread closer([&] { test.gate.Close(); closed = true; });
+	snooze(50000);
+	check(!closed, "the gate waits for a request that is inside");
+	test.gate.Leave();
+	closer.join();
+	check(closed, "the gate closes after it");
+
+	// Another thread opens it than the one that closed it.
+	std::atomic<bool> entered{false};
+	std::thread user([&] {
+		test.gate.Enter();
+		entered = true;
+		test.gate.Leave();
+	});
+	snooze(50000);
+	check(!entered, "a request waits at a closed gate");
+	test.gate.Open();
+	user.join();
+	check(entered, "and goes on when it opens");
+
+	std::vector<std::thread> users;
+	for (int i = 0; i < 4; i++)
+		users.emplace_back(gate_user, &test);
+	for (int i = 0; i < 200; i++) {
+		std::thread([&] {
+			test.gate.Close();
+			if (test.inside != 0)
+				test.wrong++;
+			test.asleep = true;
+		}).join();
+		snooze(200);
+		std::thread([&] {
+			test.asleep = false;
+			test.gate.Open();
+		}).join();
+		const int before = test.passed;
+		bigtime_t end = system_time() + 5000000;
+		while (test.passed == before && system_time() < end)
+			std::this_thread::yield();
+		if (test.passed == before)
+			test.wrong++;
+	}
+	test.stop = true;
+	for (std::thread& thread : users)
+		thread.join();
+	check(test.wrong == 0, "200 sleeps with four users: nobody inside, "
+		"nobody left waiting");
+	test.gate.Uninit();
+}
+
+
 int
 main()
 {
@@ -549,6 +650,7 @@ main()
 	test_park();
 	test_start();
 	test_clock();
+	test_gate();
 	test_calls();
 	test_tell();
 	test_service();

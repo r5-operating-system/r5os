@@ -90,6 +90,11 @@ private:
 			void				_DumpFeatures(const char* title,
 									uint64 features,
 									const char* (*get_feature_name)(uint64));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_ResetAndDestroyQueues();
+			// SPDX-SnippetEnd
 			void				_DestroyQueues(size_t count);
 
 

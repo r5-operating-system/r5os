@@ -216,6 +216,9 @@ public:
 		// are back. The first fails when a pass takes longer than timeout.
 		status_t						PauseExplore(bigtime_t timeout);
 		void							ContinueExplore();
+		// Before the first program is told. Whether every device can sleep
+		// that has a driver the device tree does not know, or is a disk.
+		status_t						CheckSleep(char *reason, size_t size);
 		// SPDX-SnippetEnd
 
 private:
@@ -618,6 +621,12 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 											const usb_configuration_info *
 												configuration);
 		status_t						SetConfigurationAt(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool							HasInterfaceClass(
+											uint8 interfaceClass) const;
+		// SPDX-SnippetEnd
 		status_t						Unconfigure(bool atDeviceLevel);
 
 		status_t						SetAltInterface(
@@ -706,6 +715,13 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		uint8							PortOf(const Device* child) const;
 		uint8							EnumeratingPort() const
 											{ return fEnumeratingPort; }
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// a disk that is not on a port of this hub, but on one further on
+		bool							HasDiskBelow() const;
 		// SPDX-SnippetEnd
 
 		status_t						UpdatePortStatus(uint8 index);

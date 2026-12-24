@@ -43,6 +43,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			_EnableJMicronAHCI();
+			status_t		_WakePorts(int count);
 			// SPDX-SnippetEnd
 			void			FlushPostedWrites();
 

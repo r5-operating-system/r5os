@@ -51,6 +51,7 @@
 
 #include <KernelExport.h>
 #include <driver_settings.h>
+#include <fs_info.h>
 
 #include <boot_device.h>
 #include <condition_variable.h>
@@ -133,15 +134,67 @@ static bool sWakeFailed;
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
 
+static char sSyncVolume[B_FILE_NAME_LENGTH];
+	// The volume that do_sync() is writing, then the one it could not write.
+	// Not in the request: a call that is late can outlive that.
+
 
 //	#pragma mark - calls with a limit
 
 
+/*!	Writes every volume that can be written, and says which one failed. sync()
+	keeps that to itself. The others are still written after a failure.
+*/
 static status_t
 do_sync(r5_sleep_call* /*call*/)
 {
-	sync();
-	return B_OK;
+	char failed[sizeof(sSyncVolume)] = "";
+	status_t result = B_OK;
+	int32 cookie = 0;
+	dev_t device;
+	while ((device = next_dev(&cookie)) >= 0) {
+		fs_info info;
+		status_t status = fs_stat_dev(device, &info);
+		if (status == B_OK && (info.flags & B_FS_IS_READONLY) != 0)
+			continue;
+		if (status != B_OK)
+			snprintf(sSyncVolume, sizeof(sSyncVolume), "%" B_PRIdDEV, device);
+		else {
+			strlcpy(sSyncVolume, info.volume_name[0] != '\0'
+				? info.volume_name : info.fsh_name, sizeof(sSyncVolume));
+		}
+
+		status = vfs_sync_volume(device);
+		if (status == B_OK || (status == B_BAD_VALUE
+				&& fs_stat_dev(device, &info) == B_BAD_VALUE)) {
+			// (it can have been unmounted meanwhile)
+			continue;
+		}
+		INFO("the volume %s (%" B_PRIdDEV ") is not written: %s\n",
+			sSyncVolume, device, strerror(status));
+		if (result == B_OK) {
+			result = status;
+			strlcpy(failed, sSyncVolume, sizeof(failed));
+		}
+	}
+	strlcpy(sSyncVolume, failed, sizeof(sSyncVolume));
+	return result;
+}
+
+
+static status_t
+sync_volumes(char* reason, size_t size)
+{
+	status_t status = sWorkers.Call(&do_sync, "writing the disks", NULL, NULL,
+		false, false, kSyncLimit);
+	if (status == B_TIMED_OUT) {
+		snprintf(reason, size, "the disk \"%s\" did not finish writing",
+			sSyncVolume);
+	} else if (status != B_OK) {
+		snprintf(reason, size, "the disk \"%s\" could not be written: %s",
+			sSyncVolume, strerror(status));
+	}
+	return status;
 }
 
 
@@ -234,6 +287,59 @@ userland_volume(char* reason, size_t size)
 }
 
 
+/*!	Whether R5 runs from a USB disk. When that does not come back after the
+	sleep, nothing is left to say so or to write to.
+*/
+static bool
+runs_from_usb(char* reason, size_t size)
+{
+	static const char* const kUSBDisks = "/dev/disk/usb/";
+	fs_info info;
+	if (fs_stat_dev(gBootDevice, &info) != B_OK
+		|| strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) != 0) {
+		return false;
+	}
+	strlcpy(reason, "R5 was started from a USB disk", size);
+	return true;
+}
+
+
+/*!	Asks whoever registered a sleep check. The caller has sSleepLock, for
+	reading or writing, so nobody takes a check away meanwhile.
+*/
+static status_t
+run_checks(char* reason, size_t size)
+{
+	// The checks may ask r5_sleep_has_hook(), so they run on a copy.
+	const int32 kMaxChecks = 16;
+	r5_sleep_check checks[kMaxChecks];
+	void* cookies[kMaxChecks];
+	int32 count = 0;
+	{
+		MutexLocker locker(sHookLock);
+		CheckList::Iterator iterator = sChecks.GetIterator();
+		while (sleep_check* check = iterator.Next()) {
+			if (count == kMaxChecks) {
+				strlcpy(reason, "too many sleep checks", size);
+				return B_NO_MEMORY;
+			}
+			checks[count] = check->check;
+			cookies[count++] = check->cookie;
+		}
+	}
+
+	// They look at the device tree. Whoever has its lock may itself wait for
+	// sSleepLock, to register a hook, so there is a limit.
+	status_t status = r5_sleep_lock_drivers(reason, size);
+	if (status != B_OK)
+		return status;
+	for (int32 i = 0; i < count && status == B_OK; i++)
+		status = checks[i](cookies[i], reason, size);
+	r5_sleep_unlock_drivers();
+	return status;
+}
+
+
 static status_t
 check_sleep(char* reason, size_t size)
 {
@@ -262,15 +368,14 @@ check_sleep(char* reason, size_t size)
 	if (status != B_OK)
 		return status;
 #else
+	status_t status;
 	strlcpy(reason, "this processor cannot sleep yet", size);
 	return B_NOT_SUPPORTED;
 #endif
 
-	// The checks may ask r5_sleep_has_hook(), so they run on a copy.
-	const int32 kMaxChecks = 8;
-	r5_sleep_check checks[kMaxChecks];
-	void* cookies[kMaxChecks];
-	int32 count = 0;
+	if (runs_from_usb(reason, size))
+		return B_NOT_SUPPORTED;
+
 	// Read-locked, so that nobody takes a check away while it runs. A sleep
 	// holds it for writing: then there is nothing to check, and a program that
 	// waited here could not be stopped.
@@ -280,23 +385,9 @@ check_sleep(char* reason, size_t size)
 		return B_BUSY;
 	}
 	ReadLocker sleepLocker(sSleepLock, true);
-	{
-		MutexLocker locker(sHookLock);
-		CheckList::Iterator iterator = sChecks.GetIterator();
-		while (sleep_check* check = iterator.Next()) {
-			if (count == kMaxChecks) {
-				strlcpy(reason, "too many sleep checks", size);
-				return B_NO_MEMORY;
-			}
-			checks[count] = check->check;
-			cookies[count++] = check->cookie;
-		}
-	}
-	for (int32 i = 0; i < count; i++) {
-		status_t status = checks[i](cookies[i], reason, size);
-		if (status != B_OK)
-			return status;
-	}
+	status = run_checks(reason, size);
+	if (status != B_OK)
+		return status;
 	sleepLocker.Unlock();
 
 	if (userland_volume(reason, size))
@@ -400,12 +491,7 @@ static status_t
 sync_disks(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
-	status_t status = sWorkers.Call(&do_sync, "writing the disks", NULL, NULL,
-		false, false, kSyncLimit);
-	if (status != B_OK)
-		strlcpy(request->reason, "the disks did not finish writing",
-			sizeof(request->reason));
-	return status;
+	return sync_volumes(request->reason, sizeof(request->reason));
 }
 
 
@@ -482,18 +568,17 @@ mark_sleep(void* _request)
 		status = sWorkers.Call(&do_mark, "writing the mark", NULL, NULL, false,
 			true, kSyncLimit);
 	}
-	if (status == B_OK) {
-		// what the programs wrote until they stopped
-		status = sWorkers.Call(&do_sync, "writing the disks", NULL, NULL, false,
-			false, kSyncLimit);
-		if (status != B_OK)
-			unmark_sleep(request);
-	}
 	if (status != B_OK) {
 		snprintf(request->reason, sizeof(request->reason),
 			"the mark for the next start was not written: %s",
 			strerror(status));
+		return status;
 	}
+
+	// what the programs wrote until they stopped
+	status = sync_volumes(request->reason, sizeof(request->reason));
+	if (status != B_OK)
+		unmark_sleep(request);
 	return status;
 }
 
@@ -538,10 +623,13 @@ suspend_devices(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
 
-	// The tree is checked again: since the first check a device can have been
-	// plugged in.
+	// Everything is checked again: since the first check a device can have
+	// been plugged in.
+	status_t status = run_checks(request->reason, sizeof(request->reason));
+	if (status != B_OK)
+		return status;
 	uint32 generation = 0;
-	status_t status = r5_sleep_collect_drivers(&request->drivers,
+	status = r5_sleep_collect_drivers(&request->drivers,
 		&request->driver_count, &generation, request->reason,
 		sizeof(request->reason));
 	if (status != B_OK)

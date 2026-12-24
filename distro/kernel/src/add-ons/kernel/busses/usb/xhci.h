@@ -154,6 +154,14 @@ struct xhci_device {
 	phys_addr_t device_ctx_addr;
 	struct xhci_device_ctx *device_ctx;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// of a disk, before a sleep: its serial number, as a number of its own
+	// (_ReadSerial()); 0 without one
+	uint64 serial;
+	// SPDX-SnippetEnd
+
 	xhci_endpoint endpoints[XHCI_MAX_ENDPOINTS - 1];
 };
 
@@ -230,6 +238,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bool				_HasDiskBehindHub();
+			uint64				_ReadSerial(Device* device);
 			void				_RebuildRing(xhci_endpoint* endpoint);
 			void				_WakeEndpoint(xhci_endpoint* endpoint);
 			void				_LosePort(uint32 rootPort);

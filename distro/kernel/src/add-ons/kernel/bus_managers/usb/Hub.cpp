@@ -13,6 +13,12 @@
 #include <stdio.h>
 
 #include <algorithm>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+#include <usb/USB_massbulk.h>
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -320,6 +326,31 @@ Hub::PortOf(const Device* child) const
 			return i + 1;
 	}
 	return 0;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+Hub::HasDiskBelow() const
+{
+	for (int32 i = 0; i < USB_MAX_PORT_COUNT; i++) {
+		if (fChildren[i] == NULL || (fChildren[i]->Type() & USB_OBJECT_HUB) == 0)
+			continue;
+
+		const Hub *hub = (const Hub *)fChildren[i];
+		for (int32 j = 0; j < USB_MAX_PORT_COUNT; j++) {
+			if (hub->fChildren[j] != NULL && hub->fChildren[j]
+					->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
+				return true;
+			}
+		}
+		if (hub->HasDiskBelow())
+			return true;
+	}
+	return false;
 }
 // SPDX-SnippetEnd
 

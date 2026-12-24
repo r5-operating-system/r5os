@@ -15,6 +15,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
 #include <usb/R5USBSpeed.h>
 
 // The public numbers are the bus manager's own.
@@ -154,6 +155,17 @@ debug_clear_stall(int argc, char *argv[])
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+usb_sleep_check(void *stack, char *reason, size_t size)
+{
+	return ((Stack *)stack)->CheckSleep(reason, size);
+}
+// SPDX-SnippetEnd
+
+
 static int32
 bus_std_ops(int32 op, ...)
 {
@@ -177,6 +189,11 @@ bus_std_ops(int32 op, ...)
 			}
 
 			gUSBStack = stack;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_register_sleep_check(&usb_sleep_check, stack);
+			// SPDX-SnippetEnd
 
 			add_debugger_command("get_usb_pipe_for_id",
 				&debug_get_pipe_for_id,
@@ -194,6 +211,11 @@ bus_std_ops(int32 op, ...)
 
 		case B_MODULE_UNINIT:
 			TRACE_MODULE("uninit\n");
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_unregister_sleep_check(&usb_sleep_check, gUSBStack);
+			// SPDX-SnippetEnd
 			delete gUSBStack;
 			gUSBStack = NULL;
 

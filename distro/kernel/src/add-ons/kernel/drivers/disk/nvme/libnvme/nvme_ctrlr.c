@@ -556,18 +556,28 @@ static void nvme_ctrlr_destruct_namespaces(struct nvme_ctrlr *ctrlr)
 	}
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 static int nvme_ctrlr_construct_namespaces(struct nvme_ctrlr *ctrlr)
 {
 	unsigned int i, nr_ns = ctrlr->cdata.nn;
 	struct nvme_ns *ns = NULL;
+	const bool again = ctrlr->nr_ns != 0;
 
 	/*
-	 * ctrlr->nr_ns may be 0 (startup) or a different number of
-	 * namespaces (reset), so check if we need to reallocate.
+	 * ctrlr->nr_ns is 0 at startup. After a reset the namespaces stay where
+	 * they are: a new one is not seen until the next start, and without an
+	 * old one the reset fails.
 	 */
-	if (nr_ns != ctrlr->nr_ns) {
-
-		nvme_ctrlr_destruct_namespaces(ctrlr);
+	if (again) {
+		if (nr_ns < ctrlr->nr_ns) {
+			nvme_err("%u namespaces instead of %u\n", nr_ns,
+				 ctrlr->nr_ns);
+			return -1;
+		}
+		nr_ns = ctrlr->nr_ns;
+	} else {
 
 		ctrlr->ns = calloc(nr_ns, sizeof(struct nvme_ns));
 		if (!ctrlr->ns)
@@ -592,10 +602,17 @@ static int nvme_ctrlr_construct_namespaces(struct nvme_ctrlr *ctrlr)
 	return 0;
 
 fail:
-	nvme_ctrlr_destruct_namespaces(ctrlr);
+	/*
+	 * After a reset or a sleep the driver above still has its pointers to the
+	 * namespaces. They stay; the caller marks the controller as failed, and
+	 * then no command reaches it.
+	 */
+	if (!again)
+		nvme_ctrlr_destruct_namespaces(ctrlr);
 
 	return -1;
 }
+/* SPDX-SnippetEnd */
 
 /*
  * Forward declaration.
@@ -1083,9 +1100,23 @@ int nvme_ctrlr_suspend(struct nvme_ctrlr *ctrlr)
  */
 int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr)
 {
+	struct nvme_ctrlr_data *before;
+	uint64_t *sizes;
+	unsigned int i;
 	int ret;
 
+	/* What the disk was, to see that it is not another one now */
+	before = malloc(sizeof(*before));
+	sizes = calloc(ctrlr->nr_ns + 1, 2 * sizeof(*sizes));
+
 	pthread_mutex_lock(&ctrlr->lock);
+	if (before != NULL && sizes != NULL) {
+		memcpy(before, &ctrlr->cdata, sizeof(*before));
+		for (i = 0; i < ctrlr->nr_ns; i++) {
+			sizes[2 * i] = ctrlr->nsdata[i].nsze;
+			sizes[2 * i + 1] = ctrlr->ns[i].sector_size;
+		}
+	}
 
 	/*
 	 * The controller lost power, so commands that were pending while
@@ -1097,8 +1128,26 @@ int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr)
 
 	ret = nvme_ctrlr_reset(ctrlr);
 
+	if (ret == 0 && before != NULL && sizes != NULL) {
+		bool same = memcmp(before->sn, ctrlr->cdata.sn,
+				   sizeof(before->sn)) == 0
+			&& memcmp(before->mn, ctrlr->cdata.mn,
+				  sizeof(before->mn)) == 0;
+		for (i = 0; i < ctrlr->nr_ns; i++) {
+			same = same && sizes[2 * i] == ctrlr->nsdata[i].nsze
+				&& sizes[2 * i + 1] == ctrlr->ns[i].sector_size;
+		}
+		if (!same) {
+			nvme_crit("Another disk than before the sleep\n");
+			nvme_ctrlr_fail(ctrlr);
+			ret = -1;
+		}
+	}
+
 	pthread_mutex_unlock(&ctrlr->lock);
 
+	free(before);
+	free(sizes);
 	return ret;
 }
 /* SPDX-SnippetEnd */

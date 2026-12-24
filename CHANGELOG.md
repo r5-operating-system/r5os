@@ -43,10 +43,22 @@ The processor part, and most of the driver parts, come from air/OS (MIT, `THIRD_
 - The press of the power button that wakes the computer also counted as a press for the power service.
 - The computer refuses to sleep where the way back cannot work: five-level page tables, no I/O APIC, and a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)).
 - A check during a sleep, or a driver that is being added at that moment, could hold the sleep up.
+- Writing the disks always counted as done: `sync()` never reports an error. Each volume is written on its own now, and one that fails keeps the computer awake and is named.
+- A USB disk had no part in the sleep. Its driver now lets the running operation finish, empties the disk's cache and refuses when that fails. After the wake it waits until the disk is ready before any request goes to it.
+- Another USB disk of the same type in the same port was taken for the old one. The serial number, the size and the first 4 KiB are compared now, and for NVMe the serial number, the model and the size.
+- A SATA disk that was late after the wake was taken for an empty port, without an error. The port now remembers that there was a disk, and all disks have 15 seconds together to come back.
+- When NVMe could not read its namespaces after the wake, the disk driver was left with a pointer to freed memory. That could happen after any reset of the controller.
+- A disk behind a USB hub was refused only after the programs had stopped, and USB drivers such as those for Wi-Fi were not checked. Both are checked before anything stops now ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+- After a sleep that did not go on, every PCI device got its addresses again while it was working. Only what differs is written now, and the wake signal (PME) of a device is back as it was.
+- A virtio device that did not reset was used all the same. That is logged now, and its caller hears it.
+- The speed that was chosen for a network card was lost.
+- `r5sleep` waited for ever when the power service stopped.
+- R5 does not sleep when it was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)).
+- The QEMU test did not fail when one of its parts was missing.
 
 **Limits.** No S0ix, no AMD or Intel parts, no graphics driver of a real computer, no Wi-Fi, no sound. The other limits are in `docs/POWER.md`; what real computers need is [#5940](https://github.com/r5-operating-system/r5os/issues/5940).
 
-**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings, a program that does not answer. It tests `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_rtc.h` and the power service, not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The changed files compile with the cross compiler; nothing was linked. `scripts/check-smap.py` passes.
+**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings, the gate in front of a disk with four users, a program that does not answer. It tests `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_sleep_gate.h`, `r5_rtc.h` and the power service. It runs no driver, and not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The changed files compile with the cross compiler; nothing was linked. `scripts/check-smap.py` passes.
 
 **Not tested:** no image was built with this, so no sleep has run yet, in QEMU or on a computer. The QEMU test is written (`STAB_SLEEP=1` of `scripts/qemu-stability-tests.py`) and has not run either.
 

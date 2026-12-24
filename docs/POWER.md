@@ -211,7 +211,11 @@ Where power work uses the UEFI runtime services:
   - Before anything stops, the power service sends "will sleep" to every program that watches through `BPowerRoster` (section 3), as the registrar asks programs before a shutdown. Media, network and Bluetooth servers use it to finish what they are doing.
   - The service waits 5 seconds for all programs together, and then sleeps anyway. A program cannot refuse (owner, 24 Dec 2026).
   - After the wake, every watching program gets "did wake", also when the computer stayed awake after all.
-- **Drivers are checked before anything stops** (owner, 24 Dec 2026). When a device has no driver that can sleep and wake it, the computer stays awake and the reason names it. That includes every graphics card whose driver has no resume path.
+- **Drivers are checked before anything stops** (owner, 24 Dec 2026). When a device has no driver that can sleep and wake it, the computer stays awake and the reason names it. That includes every graphics card whose driver has no resume path. The check asks three places:
+  - the device tree: every driver in it, and every PCI device that is switched on;
+  - the USB stack: every USB driver that uses a device, and disks behind a hub;
+  - the network cards of the FreeBSD layer that are connected through USB.
+  The same checks run again when the programs are stopped, because a device can have been plugged in meanwhile. What a check cannot know is whether a device does as it is told: a disk that cannot write its cache, or a controller that does not stop, is found in step 6. The devices that sleep already are then woken, and the computer stays awake.
 - **Order to sleep:**
   1. Check the setting, the last wake, the firmware and every driver.
   2. Tell the programs (above).
@@ -237,13 +241,15 @@ What each step waits for. No step holds a lock of the kernel while it waits, apa
 | Step | Waits for | Limit | When the limit is over |
 |---|---|---|---|
 | programs | every watching program | 5 s together | goes on, and logs which program was not ready |
-| disks | `sync()` | 60 s | stays awake |
+| disks | every volume that can be written, one after the other | 60 s together | stays awake, and names the volume. The same when one reports an error |
 | user threads | every user thread to stop | 20 s | lets them all go, stays awake |
-| mark | the mark on the disk, then `sync()` | 60 s each | removes it, stays awake |
+| mark | the mark on the disk, then every volume again | 60 s each | removes it, stays awake |
 | devices | the lock of the device manager | 5 s | stays awake |
 | devices | each driver's hook | 20 s each | wakes the devices that sleep, stays awake |
 | park the other processors | an answer from each | 1 s | takes the request back from the one that did not answer, restarts the others, stays awake |
 | wake: devices | each driver's hook | 20 s each | goes on without that device, and logs it |
+| wake: SATA disks | every disk on one controller to spin up | 15 s together | its requests fail |
+| wake: a USB disk | the disk to be ready | 15 s | it counts as pulled out |
 | wake: mark | removing it from the disk | 20 s | the programs go on; the mark goes away when the disk answers |
 | wake: start the other processors | each to run again | 1 s for each of three tries | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
 
@@ -252,12 +258,17 @@ The calls into the drivers and to the disk run in worker threads (`r5_sleep_work
 From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one.
 
 - **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake, and that is written to the disk before the programs go on. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
-- **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the devices on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
+- **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the input devices and disks on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
 - **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
 - **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
+- **The same disk after the wake.** A disk can be exchanged while the computer sleeps, and what the file system has in memory would then go to the wrong one.
+  - NVMe compares the serial number, the model and the size of each namespace. On a difference every request fails.
+  - A USB disk is compared twice. xHCI compares the device descriptor and the serial number. The disk driver compares the size and the first 4 KiB: the partition table with its identifier, or the start of the file system. On a difference the old disk counts as pulled out.
+  - A USB stick without a serial number, and a card in a card reader, have only the size and the first 4 KiB. Two copies of the same image on two such sticks cannot be told apart.
+  - AHCI only sees whether a disk of the same kind (disk or optical drive) answers.
 - **The clock** is read from the hardware clock after the wake. The hardware clock itself is not written.
-- **Everything else keeps the computer awake,** with its name in the reason: every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, a USB disk behind a hub, and the other virtio devices.
-- **So do these:** a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)), whose file system is a program that stops with the others; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
+- **Everything else keeps the computer awake,** with its name in the reason: every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, the other virtio devices, a USB disk behind a hub, and every USB device that is not a disk or an input device, such as Bluetooth, a camera or a network adapter ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+- **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)), whose file system is a program that stops with the others; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
 
 What runs with sleep off, too:
 
@@ -267,7 +278,10 @@ What runs with sleep off, too:
 - the way out of the kernel tests one more thread flag, and the idle loop reads one number;
 - drivers register their hooks; NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;
 - AHCI, NVMe, xHCI and virtio set up their hardware through new functions that the wake uses, too;
-- the reset of a virtio device waits at most 1 second.
+- the reset of a virtio device waits at most 1 second. When it fails that is logged, a device that is starting is not used, and the memory of its queues is not used again;
+- a USB disk looks whether the computer sleeps before each operation;
+- the USB stack registers a sleep check, and so does the driver of a USB network card;
+- after a reset of an NVMe controller its namespaces stay where they were in memory. When that reset fails, requests fail.
 
 Known limits:
 
@@ -277,7 +291,10 @@ Known limits:
   - the power resources that `_PRW` names for a wake device are not switched on.
 - `r5sleep --wake 1` wakes after 2 seconds: the hardware clock counts whole seconds. The time counts from the moment the computer goes to sleep.
 - Losing power while asleep looks like a failed wake.
-- A disk that is exchanged for another one during the sleep is not noticed.
+- A SATA disk that is exchanged for another one during the sleep is not noticed.
+- Swap on a USB disk is not checked ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)). When that disk does not come back, programs whose memory was there stop.
+- A disk that needs more than 15 seconds to spin up counts as gone.
+- The network card gets back the speed that was chosen for it; other settings of a driver are not looked at.
 - PCI Express error reporting and other extended configuration space is not put back.
 - A USB hub and the devices behind it are found anew after the wake. PS/2 mice are published anew.
 - Whether the firmware took xHCI back during S3 is not checked.
@@ -285,7 +302,7 @@ Known limits:
 
 ### Test in QEMU
 
-`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back, a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a round fails or the test does not end.
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back, a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a line says FAIL, when the kernel panics, when one of the three parts does not say "ok", or when the test does not end.
 
 ### Every x86-64-v2 processor
 

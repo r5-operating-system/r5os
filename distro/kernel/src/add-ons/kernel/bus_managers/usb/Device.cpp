@@ -558,6 +558,28 @@ Device::SetConfiguration(const usb_configuration_info* configuration)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether an interface that is in use now has this class. */
+bool
+Device::HasInterfaceClass(uint8 interfaceClass) const
+{
+	const usb_configuration_info* configuration = Configuration();
+	if (configuration == NULL)
+		return false;
+	for (size_t i = 0; i < configuration->interface_count; i++) {
+		const usb_interface_info* active = configuration->interface[i].active;
+		if (active != NULL
+			&& active->descr->interface_class == interfaceClass) {
+			return true;
+		}
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Device::SetConfigurationAt(uint8 index)
 {

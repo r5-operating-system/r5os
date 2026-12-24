@@ -389,7 +389,10 @@ get_status(void* cookie)
 #define VIRTIO_RESET_TIMEOUT	1000000
 
 
-static void
+/*!	Adds \a status, or resets the device with 0. Only a reset can fail: the
+	device may then still use the memory of its queues.
+*/
+static status_t
 set_status(void* cookie, uint8 status)
 {
 	CALLED();
@@ -420,6 +423,13 @@ set_status(void* cookie, uint8 status)
 			legacy_write_8(bus, bus->base_addr + VIRTIO_PCI_STATUS, status | old);
 		}
 	}
+	if (status == 0 && get_status(cookie) != 0) {
+		ERROR("device %u:%u.%u does not reset, its status is %#x\n",
+			bus->info.bus, bus->info.device, bus->info.function,
+			get_status(cookie));
+		return B_TIMED_OUT;
+	}
+	return B_OK;
 }
 // SPDX-SnippetEnd
 
@@ -734,6 +744,28 @@ notify_queue(void* cookie, uint16 queue)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives back what init_bus() took. */
+static void
+free_bus(virtio_pci_sim_info* bus)
+{
+	if (bus->virtio1) {
+		for (int i = 0; i < 6; i++) {
+			// (0 when init_bus() did not get to it)
+			if (bus->registersArea[i] > 0)
+				delete_area(bus->registersArea[i]);
+		}
+		delete[] bus->notifyOffsets;
+	} else if (bus->legacyMmio)
+		delete_area(bus->registersArea[0]);
+	delete bus;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_bus(device_node* node, void** bus_cookie)
 {
@@ -887,7 +919,15 @@ init_bus(device_node* node, void** bus_cookie)
 	}
 
 
-	set_status(bus, VIRTIO_CONFIG_STATUS_RESET);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = set_status(bus, VIRTIO_CONFIG_STATUS_RESET);
+	if (status != B_OK) {
+		free_bus(bus);
+		return status;
+	}
+	// SPDX-SnippetEnd
 	set_status(bus, VIRTIO_CONFIG_STATUS_ACK);
 
 	TRACE("init_bus() %p node %p pci %p device %p\n", bus, node,
@@ -920,21 +960,10 @@ uninit_bus(void* bus_cookie)
 		remove_io_interrupt_handler(bus->irq, virtio_pci_interrupt, bus);
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Dru Satori
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (bus->virtio1) {
-		for (int i = 0; i < 6; i++) {
-			if (bus->registersArea[i] >= 0)
-				delete_area(bus->registersArea[i]);
-			else
-				break;
-		}
-		delete[] bus->notifyOffsets;
-	} else if (bus->legacyMmio)
-		delete_area(bus->registersArea[0]);
+	free_bus(bus);
 	// SPDX-SnippetEnd
-
-	delete bus;
 }
 
 
@@ -1089,8 +1118,7 @@ suspend_bus(void* /*cookie*/, int32 /*state*/)
 static status_t
 resume_bus(void* cookie)
 {
-	set_status(cookie, VIRTIO_CONFIG_STATUS_RESET);
-	return get_status(cookie) == 0 ? B_OK : B_TIMED_OUT;
+	return set_status(cookie, VIRTIO_CONFIG_STATUS_RESET);
 }
 
 

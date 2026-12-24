@@ -11,10 +11,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*
- * The R5 change in this file is the SPDX snippet. It is haiku-pi
- * d3cc8e3fd1 (star row 54), copyright 2026 Witold Bołt. The Haiku copyright
- * and the license above still cover the original work. The snippet is
- * MIT.
+ * The R5 changes in this file are the SPDX snippets. The one of Witold Bołt is
+ * haiku-pi d3cc8e3fd1 (star row 54). The Haiku copyright and the license above
+ * still cover the original work. The snippets are MIT.
  */
 // SPDX-SnippetEnd
 
@@ -122,6 +121,13 @@ disk_device_s::disk_device_s()
 {
 	recursive_lock_init(&io_lock, "usb_disk i/o lock");
 	mutex_init(&lock, "usb_disk device lock");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	asleep = false;
+	awake.Init(this, "usb_disk awake");
+	start_buffer = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -129,12 +135,40 @@ disk_device_s::~disk_device_s()
 {
 	recursive_lock_destroy(&io_lock);
 	mutex_destroy(&lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	free(start_buffer);
+	// SPDX-SnippetEnd
 
 	if (notify >= 0)
 		delete_sem(notify);
 	if (interruptLock >= 0)
 		delete_sem(interruptLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the lock around a whole operation. While the computer sleeps the
+	operation waits here. The caller has no other lock of the device.
+*/
+static void
+lock_io_when_awake(disk_device* device)
+{
+	while (true) {
+		recursive_lock_lock(&device->io_lock);
+		if (!device->asleep)
+			return;
+
+		ConditionVariableEntry entry;
+		device->awake.Add(&entry);
+		recursive_lock_unlock(&device->io_lock);
+		entry.Wait();
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -997,8 +1031,13 @@ usb_disk_update_capacity_16(device_lun* lun)
 }
 
 
-status_t
-usb_disk_update_capacity(device_lun* lun)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the size of the medium into \a lun. */
+static status_t
+usb_disk_read_capacity(device_lun* lun)
+// SPDX-SnippetEnd
 {
 	size_t dataLength = sizeof(scsi_read_capacity_10_parameter);
 	scsi_read_capacity_10_parameter parameter;
@@ -1097,6 +1136,21 @@ usb_disk_update_capacity(device_lun* lun)
 #else
 	lun->write_protected = (lun->device_type == B_CD);
 #endif
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return B_OK;
+}
+
+
+status_t
+usb_disk_update_capacity(device_lun* lun)
+{
+	status_t result = usb_disk_read_capacity(lun);
+	if (result != B_OK)
+		return result;
+	// SPDX-SnippetEnd
 
 	if (lun->io_scheduler != NULL
 			&& lun->io_scheduler->GetDMAResource()->BlockSize() != lun->block_size) {
@@ -1237,6 +1291,15 @@ usb_disk_attach(device_node* node, usb_device newDevice, void** cookie)
 	device->is_atapi = false;
 	device->is_ufi = false;
 	device->luns = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->start_buffer = (uint8*)malloc(USB_DISK_START_SIZE);
+	if (device->start_buffer == NULL) {
+		delete device;
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	// scan through the interfaces to find our bulk-only or CBI data interface
 	const usb_configuration_info* configuration = gUSBModule->get_configuration(newDevice);
@@ -1642,7 +1705,12 @@ usb_disk_close(void* cookie)
 	device_lun* lun = (device_lun*)cookie;
 	disk_device* device = lun->device;
 
-	RecursiveLocker ioLocker(device->io_lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	lock_io_when_awake(device);
+	RecursiveLocker ioLocker(device->io_lock, true);
+	// SPDX-SnippetEnd
 	MutexLocker deviceLocker(device->lock);
 
 	if (!device->removed)
@@ -1692,7 +1760,12 @@ static status_t
 acquire_io_lock(disk_device* device, MutexLocker& locker, RecursiveLocker& ioLocker)
 {
 	locker.Unlock();
-	ioLocker.SetTo(device->io_lock, false, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	lock_io_when_awake(device);
+	ioLocker.SetTo(device->io_lock, true);
+	// SPDX-SnippetEnd
 	locker.Lock();
 
 	if (!locker.IsLocked() || !ioLocker.IsLocked())
@@ -1977,7 +2050,12 @@ usb_disk_do_io(void* cookie, IOOperation* operation)
 {
 	device_lun* lun = (device_lun*)cookie;
 
-	RecursiveLocker ioLocker(lun->device->io_lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	lock_io_when_awake(lun->device);
+	RecursiveLocker ioLocker(lun->device->io_lock, true);
+	// SPDX-SnippetEnd
 	MutexLocker deviceLocker(lun->device->lock);
 
 	// SPDX-SnippetBegin
@@ -2253,6 +2331,187 @@ usb_disk_removed(void* _cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//	#pragma mark - sleep
+
+
+// How long a disk may take to be ready after a wake. It is under
+// R5_SLEEP_HOOK_LIMIT.
+static const bigtime_t kWakeLimit = 15000000;
+
+
+/*!	Makes a number of the first blocks of the medium: the partition table with
+	the disk's identifier, or the start of a file system with its own. Another
+	disk of the same size has something else there.
+*/
+static status_t
+usb_disk_read_start(device_lun* lun, uint64& hash)
+{
+	size_t blockCount = max_c(USB_DISK_START_SIZE / lun->block_size, 1);
+	if (blockCount > lun->block_count)
+		blockCount = lun->block_count;
+
+	iovec vec;
+	vec.iov_base = lun->device->start_buffer;
+	vec.iov_len = blockCount * lun->block_size;
+	struct transfer_data data;
+	data.vecs = &vec;
+	data.vec_count = 1;
+
+	status_t status = B_ERROR;
+	for (int32 tries = 0; tries < 3 && status != B_OK; tries++) {
+		size_t length = vec.iov_len;
+		status = usb_disk_block_read(lun, 0, blockCount, data, &length);
+		if (status == B_OK && length != vec.iov_len)
+			status = B_IO_ERROR;
+	}
+	if (status != B_OK)
+		return status;
+
+	// FNV-1a
+	hash = 0xcbf29ce484222325ULL;
+	for (size_t i = 0; i < vec.iov_len; i++) {
+		hash ^= lun->device->start_buffer[i];
+		hash *= 0x100000001b3ULL;
+	}
+	return B_OK;
+}
+
+
+/*!	Lets the disk write its cache, and notes what disk it is. */
+static status_t
+usb_disk_prepare_sleep(device_lun* lun)
+{
+	lun->had_media = lun->media_present && !lun->media_changed
+		&& lun->block_count > 0;
+	if (!lun->had_media)
+		return B_OK;
+
+	const uint8 syncSupport = lun->device->sync_support;
+	status_t status = B_ERROR;
+	for (int32 tries = 0; tries < 3 && status != B_OK; tries++) {
+		status = usb_disk_synchronize(lun, false);
+		if (status == B_UNSUPPORTED || status == B_DEV_INVALID_IOCTL) {
+			// it has no cache
+			status = B_OK;
+		}
+	}
+	if (status != B_OK) {
+		// The next attempt must not take these errors for a missing cache.
+		lun->device->sync_support = syncSupport;
+		TRACE_ALWAYS("%s did not empty its cache, not sleeping: %s\n",
+			lun->name, strerror(status));
+		return status;
+	}
+
+	// (an audio CD has no data there)
+	lun->start_known = usb_disk_read_start(lun, lun->start_hash) == B_OK;
+	return B_OK;
+}
+
+
+/*!	Waits until the disk is ready and has told what happened to it (a reset, a
+	power up, a medium that may be another one): the first commands get that
+	for an answer, and the block writer would take it for an error. Then sees
+	whether it is the same disk.
+*/
+static status_t
+usb_disk_wake(device_lun* lun, bigtime_t end)
+{
+	if (!lun->had_media)
+		return B_OK;
+
+	const uint64 blockCount = lun->block_count;
+	const uint32 blockSize = lun->block_size;
+
+	if (lun->device->is_ufi)
+		usb_disk_send_diagnostic(lun);
+			// as at the start: until then it stalls the others
+
+	status_t status;
+	while (true) {
+		const bigtime_t start = system_time();
+		status = usb_disk_test_unit_ready(lun);
+		// (another try can take as long as this one)
+		const bigtime_t now = system_time();
+		if (status == B_OK || lun->device->removed || now + now - start >= end)
+			break;
+
+		// (unlocked, so that it can be taken away)
+		mutex_unlock(&lun->device->lock);
+		snooze(100000);
+		mutex_lock(&lun->device->lock);
+	}
+	if (status == B_OK)
+		status = usb_disk_read_capacity(lun);
+	if (status != B_OK) {
+		TRACE_ALWAYS("%s is not ready after the sleep: %s\n", lun->name,
+			strerror(status));
+		return status;
+	}
+
+	uint64 hash = 0;
+	if (lun->block_count != blockCount || lun->block_size != blockSize
+		|| (lun->start_known && (usb_disk_read_start(lun, hash) != B_OK
+			|| hash != lun->start_hash))) {
+		TRACE_ALWAYS("%s is another disk than before the sleep\n", lun->name);
+		return B_DEV_MEDIA_CHANGED;
+	}
+	return B_OK;
+}
+
+
+/*!	Before the computer sleeps, and before the host controller stops. Waits for
+	the operation that runs; each of its transfers has a limit. New ones wait
+	in lock_io_when_awake().
+*/
+static status_t
+usb_disk_suspend(void* _cookie, int32 /*state*/)
+{
+	disk_device* device = (disk_device*)_cookie;
+	RecursiveLocker ioLocker(device->io_lock);
+	MutexLocker locker(device->lock);
+
+	for (uint8 i = 0; i < device->lun_count && !device->removed; i++) {
+		status_t status = usb_disk_prepare_sleep(device->luns[i]);
+		if (status != B_OK && !device->removed)
+			return status;
+	}
+	device->asleep = true;
+	return B_OK;
+}
+
+
+/*!	After the wake, when the host controller has set the device up again. A disk
+	that does not come back, or another one in its place, counts as pulled out:
+	nothing more is written to it.
+*/
+static status_t
+usb_disk_resume(void* _cookie)
+{
+	disk_device* device = (disk_device*)_cookie;
+	RecursiveLocker ioLocker(device->io_lock);
+	MutexLocker locker(device->lock);
+
+	const bigtime_t end = system_time() + kWakeLimit;
+	status_t status = B_OK;
+	for (uint8 i = 0; i < device->lun_count && status == B_OK; i++) {
+		status = device->removed ? B_DEV_NOT_READY
+			: usb_disk_wake(device->luns[i], end);
+	}
+	locker.Unlock();
+	if (status != B_OK)
+		usb_disk_device_removed(device);
+
+	device->asleep = false;
+	device->awake.NotifyAll();
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark -
 
 
@@ -2285,6 +2544,9 @@ struct device_module_info sUsbDiskDevice = {
 	NULL,	// deselect
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 struct driver_module_info sUsbDiskDriver = {
 	{
 		USB_DISK_DRIVER_MODULE_NAME,
@@ -2299,7 +2561,10 @@ struct driver_module_info sUsbDiskDriver = {
 	usb_disk_register_child_devices,
 	NULL,	// rescan
 	usb_disk_removed,
+	usb_disk_suspend,
+	usb_disk_resume,
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&sUsbDiskDriver,

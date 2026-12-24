@@ -41,6 +41,10 @@ typedef struct r5_sleep_driver {
 		// a call into it never returned: it stays initialized for good
 } r5_sleep_driver;
 
+status_t r5_sleep_lock_drivers(char* reason, size_t size);
+	// The device tree's lock, for the sleep checks that look at it: taken
+	// here with a limit, they do not wait for it.
+void r5_sleep_unlock_drivers(void);
 status_t r5_sleep_check_drivers(char* reason, size_t size);
 	// can every driver in the tree sleep? The first that cannot is the reason.
 status_t r5_sleep_collect_drivers(r5_sleep_driver** _drivers, int32* _count,

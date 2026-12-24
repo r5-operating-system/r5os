@@ -235,9 +235,11 @@ _fbsd_init_hardware()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // The devices with a sleep hook, by their root device, and whether their
-// interface goes up again after the sleep.
+// interface goes up again after the sleep, with which speed.
 static device_t sSleepRoots[MAX_DEVICES];
 static bool sDownForSleep[MAX_DEVICES];
+static int sMediaForSleep[MAX_DEVICES];
+static bool sHasSleepCheck = false;
 
 
 /*!	Puts the interface of one device to sleep and wakes it. It goes down for
@@ -260,6 +262,7 @@ sleep_hook(void* cookie, bool resume)
 	if (!resume) {
 		for (i = 0; i < gDeviceCount; i++) {
 			struct ifnet* ifp = gDevices[i];
+			struct ifmediareq media;
 			if (ifp == NULL || ifp->root_device != root)
 				continue;
 
@@ -268,6 +271,12 @@ sleep_hook(void* cookie, bool resume)
 				continue;
 
 			IFF_LOCKGIANT(ifp);
+			sMediaForSleep[i] = IFM_MAKEWORD(IFM_ETHER, IFM_AUTO, 0, 0);
+			memset(&media, 0, sizeof(media));
+			if (ifp->if_ioctl(ifp, SIOCGIFMEDIA, (caddr_t)&media) == 0
+				&& media.ifm_current != 0) {
+				sMediaForSleep[i] = media.ifm_current;
+			}
 			ifp->if_flags &= ~IFF_UP;
 			ifp->if_ioctl(ifp, SIOCSIFFLAGS, NULL);
 			IFF_UNLOCKGIANT(ifp);
@@ -300,7 +309,7 @@ sleep_hook(void* cookie, bool resume)
 		if (sDownForSleep[i]) {
 			struct ifreq request;
 			memset(&request, 0, sizeof(request));
-			request.ifr_media = IFM_MAKEWORD(IFM_ETHER, IFM_AUTO, 0, 0);
+			request.ifr_media = sMediaForSleep[i];
 			ifp->if_ioctl(ifp, SIOCSIFMEDIA, (caddr_t)&request);
 			ifp->if_flags |= IFF_UP;
 			sDownForSleep[i] = false;
@@ -344,10 +353,32 @@ register_sleep_hook(device_t root, device_t device)
 }
 
 
+/*!	A USB device is not in the device tree and has no hook yet. */
+static status_t
+usb_sleep_check(void* cookie, char* reason, size_t size)
+{
+	snprintf(reason, size, "the USB driver %s cannot sleep", gDriverName);
+	return B_NOT_SUPPORTED;
+}
+
+
+static void
+register_usb_sleep_check()
+{
+	if (!sHasSleepCheck)
+		sHasSleepCheck = r5_register_sleep_check(&usb_sleep_check, NULL) == B_OK;
+}
+
+
 static void
 unregister_sleep_hooks()
 {
 	int32 i;
+
+	if (sHasSleepCheck) {
+		r5_unregister_sleep_check(&usb_sleep_check, NULL);
+		sHasSleepCheck = false;
+	}
 	for (i = 0; i < MAX_DEVICES && sSleepRoots[i] != NULL; i++) {
 		r5_unregister_sleep_hook(&sleep_hook, sSleepRoots[i]);
 		sSleepRoots[i] = NULL;
@@ -414,6 +445,8 @@ _fbsd_init_drivers()
 			// SPDX-License-Identifier: MIT
 			if (sProbedDevices[p].bus == BUS_pci)
 				register_sleep_hook(root, device);
+			else
+				register_usb_sleep_check();
 			// SPDX-SnippetEnd
 		} else
 			device_delete_child(NULL, root);

@@ -27,7 +27,9 @@ public:
 	// SPDX-License-Identifier: MIT
 	void		InitRegisters();
 	status_t	Suspend(bigtime_t end);
-	void		Resume();
+	void		StartWake();
+	bool		ContinueWake(bigtime_t now);
+	status_t	FinishWake();
 	// SPDX-SnippetEnd
 
 	void		Interrupt();
@@ -62,6 +64,7 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status_t	_SleepCommand(uint8 command, bigtime_t end);
+	void		_StartLink();
 
 	// SPDX-SnippetEnd
 	bool		Enable();
@@ -90,6 +93,10 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	phys_addr_t				fPhysicalAddress;
+	bigtime_t				fBusyLimit;
+		// how long Probe() waits for a disk that is busy
+	bigtime_t				fLinkStart;
+	bool					fAwake;
 	// SPDX-SnippetEnd
 	spinlock						fSpinlock;
 	volatile uint32					fCommandsActive;

@@ -9,7 +9,8 @@ for Skia on Lavapipe under the compositor (gpu_draw, gpu_compositor_lavapipe)
 and a UserBootscript that runs scripts/stability-guest.sh after Sign in.
 Prints the guest's "stab:" lines and saves the screenshots it asks for.
 Returns 1 when a line says FAIL, the kernel panics or stops in the debugger,
-or the session does not start; the sleep test also when it does not end.
+the session does not start, or a script whose last line is "stab: done" does
+not get there; the sleep test also when one of its parts does not say "ok".
 
 Usage: qemu-stability-tests.py IMAGE OUT TESTS [stress-seconds]
 
@@ -47,6 +48,7 @@ Optional, for another round of tests with the same harness:
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -259,6 +261,11 @@ def main():
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "stabtest"), "w", newline="\n") as handle:
         handle.write(guest)
+    # Only a script that always says so: others end in another way, or say it
+    # in one of their modes.
+    says_done = re.compile(
+        r'^(say "?done"?|echo "stab: done"[^|;]*)$', re.MULTILINE)
+    must_end = says_done.search(guest) is not None
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
         handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/stabtest %s "
@@ -319,6 +326,7 @@ def main():
             root_script = handle.read().replace("\r\n", "\n")
         with open(os.path.join(stage, "stabroot"), "w", newline="\n") as handle:
             handle.write(root_script)
+        must_end = must_end or says_done.search(root_script) is not None
         with open(os.path.join(stage, "root-job"), "w", newline="\n") as handle:
             handle.write("job x-vnd.R5OS-stab-root {\n"
                          "\tlaunch /bin/sh /boot/home/users/user/stabroot\n"
@@ -409,6 +417,11 @@ def main():
         reset_at = None
         failures = 0
         done = False
+        # The parts of scripts/sleep-root.sh. The host counts them itself: the
+        # script starts each part without the failures of the one before.
+        missing = {"stab: sleep part %d ok" % part for part in (1, 2, 3)}
+        if not sleep_test:
+            missing = set()
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
@@ -463,6 +476,7 @@ def main():
                 if ("PANIC" in line or "KERN: debugger" in line
                         or ("stab:" in line and "FAIL" in line)):
                     failures += 1
+                missing = {part for part in missing if part not in line}
                 if "stab: start" in line:
                     started = True
                 if "stab: drag " in line:
@@ -476,8 +490,11 @@ def main():
                     done = True
                     deadline = time.time()
         print("boot to end %.0f s" % (time.time() - boot))
-        if sleep_test and not done:
+        if must_end and not done:
             print("FAIL the test did not end")
+            failures += 1
+        for part in sorted(missing):
+            print("FAIL no line \"%s\"" % part)
             failures += 1
         if failures:
             print("FAILED, %d failure(s)" % failures)

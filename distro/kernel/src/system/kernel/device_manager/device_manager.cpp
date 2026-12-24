@@ -2564,10 +2564,13 @@ device_manager_get_lock()
 //	#pragma mark - sleep
 
 
-// ACPI drivers with nothing to put to sleep: they only read values from the
-// firmware or pass its messages on, and the firmware restores itself in _WAK.
-// The PCI controllers there only give access to the configuration space.
+// Drivers with nothing to put to sleep. Those of ACPI only read values from
+// the firmware or pass its messages on, and the firmware restores itself in
+// _WAK. The PCI controllers there only give access to the configuration space.
+// A USB device behind a hub is a node below another one; its host controller
+// sets it up again.
 static const char* const kStatelessDrivers[] = {
+	"bus_managers/usb/device/driver_v1",
 	"busses/pci/ecam/driver_v1",
 	"busses/pci/x86/driver_v1",
 	"drivers/power/acpi_ac/driver_v1",
@@ -2584,6 +2587,7 @@ static const bigtime_t kSleepLockLimit = 5000000;
 static const char* const kDeviceNodes[] = {
 	"bus_managers/acpi/driver_v1",
 	"bus_managers/pci/driver_v1",
+	"bus_managers/usb/device/driver_v1",
 	"bus_managers/virtio/device/v1"
 };
 
@@ -2690,6 +2694,20 @@ check_sleep_drivers(int32& hooks, char* reason, size_t size)
 		return B_OK;
 	snprintf(reason, size, "the driver %s cannot sleep", node->ModuleName());
 	return B_NOT_SUPPORTED;
+}
+
+
+status_t
+r5_sleep_lock_drivers(char* reason, size_t size)
+{
+	return lock_for_sleep(reason, size);
+}
+
+
+void
+r5_sleep_unlock_drivers(void)
+{
+	recursive_lock_unlock(&sLock);
 }
 
 

@@ -25,6 +25,8 @@
 #include <PowerRoster.h>
 #include <String.h>
 
+#include <PowerProtocol.h>
+
 
 class SleepWatcher : public BLooper {
 public:
@@ -71,12 +73,26 @@ public:
 		}
 	}
 
-	status_t WaitForWake(BString& reason)
+	// The power service tells about the wake. When it stops, or another one
+	// takes its place, nobody will.
+	status_t WaitForWake(const BMessenger& service, BString& reason)
 	{
-		while (acquire_sem(fWoken) == B_INTERRUPTED)
-			;
-		reason = fReason;
-		return fStatus;
+		while (true) {
+			status_t status = acquire_sem_etc(fWoken, 1, B_RELATIVE_TIMEOUT,
+				2000000);
+			if (status == B_OK) {
+				reason = fReason;
+				return fStatus;
+			}
+			if (status != B_TIMED_OUT && status != B_INTERRUPTED) {
+				reason = "";
+				return status;
+			}
+			if (!service.IsValid()) {
+				reason = "the power service stopped";
+				return B_ERROR;
+			}
+		}
 	}
 
 private:
@@ -141,16 +157,24 @@ main(int argc, char** argv)
 		watch ? (bigtime_t)seconds * 1000000 : 0);
 	watcher->Run();
 	BMessenger target(watcher);
+	const BMessenger service(R5_POWER_SERVICE_SIGNATURE);
 	status_t status = BPowerRoster::StartWatching(target);
 	BString reason;
-	while (watch && status == B_OK)
-		watcher->WaitForWake(reason);
-			// until Ctrl-C
+	while (watch) {
+		// until Ctrl-C
+		if (status == B_OK)
+			watcher->WaitForWake(service, reason);
+		if (status != B_OK || !service.IsValid()) {
+			fprintf(stderr, "r5sleep: %s\n", status != B_OK
+				? strerror(status) : "the power service stopped");
+			return 1;
+		}
+	}
 
 	if (status == B_OK)
 		status = roster.Sleep(seconds, &reason);
 	if (status == B_OK)
-		status = watcher->WaitForWake(reason);
+		status = watcher->WaitForWake(service, reason);
 
 	BPowerRoster::StopWatching(target);
 	if (watcher->Lock())

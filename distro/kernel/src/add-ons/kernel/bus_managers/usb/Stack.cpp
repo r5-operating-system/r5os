@@ -332,6 +332,55 @@ Stack::ContinueExplore()
 	if (--fExplorePaused == 0)
 		TriggerExplore();
 }
+
+
+/*!	After a sleep the host controller resets each device on its own ports and
+	gives it back its configuration. That is enough for the drivers in this
+	list, which only wait for reports or act for a program. Any other one would
+	have to set its device up again, and none does yet. A driver in the device
+	tree, like the one for disks, is asked there.
+*/
+status_t
+Stack::CheckSleep(char *reason, size_t size)
+{
+	static const char *const kSleepingDrivers[] = {
+		"usb_hid",
+		"usb_modeswitch",
+		"usb_raw"
+	};
+
+	if (mutex_lock_with_timeout(&fExploreLock, B_RELATIVE_TIMEOUT, 5000000)
+			!= B_OK) {
+		strlcpy(reason, "a USB device is being added or removed", size);
+		return B_BUSY;
+	}
+	MutexLocker locker(fExploreLock, true);
+
+	for (int32 i = 0; i < fBusManagers.Count(); i++) {
+		Hub *rootHub = fBusManagers.ElementAt(i)->GetRootHub();
+		if (rootHub != NULL && rootHub->HasDiskBelow()) {
+			strlcpy(reason, "a disk is connected through a USB hub", size);
+			return B_NOT_SUPPORTED;
+		}
+	}
+
+	for (usb_driver_info *driver = fDriverList; driver != NULL;
+			driver = driver->link) {
+		if (driver->cookies == NULL)
+			continue;
+		bool sleeps = false;
+		for (size_t i = 0; i < B_COUNT_OF(kSleepingDrivers); i++) {
+			if (strcmp(driver->driver_name, kSleepingDrivers[i]) == 0)
+				sleeps = true;
+		}
+		if (!sleeps) {
+			snprintf(reason, size, "the USB driver %s cannot sleep",
+				driver->driver_name);
+			return B_NOT_SUPPORTED;
+		}
+	}
+	return B_OK;
+}
 // SPDX-SnippetEnd
 
 

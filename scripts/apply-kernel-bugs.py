@@ -324,6 +324,8 @@ def install_kernel_sources() -> None:
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
+        # R5: a USB disk goes to sleep (docs/POWER.md, section 6)
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.h",
         # R5: the icon of a USB floppy drive
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
@@ -1131,7 +1133,7 @@ def install_sleep() -> None:
     """Sleep (docs/POWER.md, section 6): the kernel's part and the devices
     QEMU has. The S3 core and the PCI, ACPI, NVMe and xHCI parts come from
     air/OS (airos-works/haiku, jmgasper, MIT); THIRD_PARTY_NOTICES.md,
-    "Sleep from air/OS", names the commits."""
+    "Sleep and wake from air/OS", names the commits."""
     root = pathlib.Path(__file__).resolve().parents[1]
     for relative in (
         "headers/private/kernel/r5_sleep.h",

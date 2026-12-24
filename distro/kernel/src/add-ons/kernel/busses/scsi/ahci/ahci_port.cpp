@@ -59,6 +59,18 @@
 #define DSM_MAX_RANGE_VALUE			UINT16_C(0xffff)
 #define DSM_MAX_LBA_VALUE			UINT64_C(0xffffffffffff)
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long Probe() waits for a disk that is busy. A suspend or resume hook has
+// 20 seconds for all ports (R5_SLEEP_HOOK_LIMIT).
+static const bigtime_t kBusyLimit = 31000000;
+static const bigtime_t kSleepBusyLimit = 1000000;
+
+// The link of a disk that sleeps is reset again when it is not up after this.
+static const bigtime_t kLinkLimit = 2000000;
+// SPDX-SnippetEnd
+
 
 AHCIPort::AHCIPort(AHCIController* controller, int index)
 	:
@@ -82,6 +94,13 @@ AHCIPort::AHCIPort(AHCIController* controller, int index)
 	fTrimReturnsZeros(false),
 	fMaxTrimRangeBlocks(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBusyLimit = kBusyLimit;
+	fLinkStart = 0;
+	fAwake = true;
+	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	fRequestSem = create_sem(1, "ahci request");
 	fResponseSem = create_sem(0, "ahci response");
@@ -227,7 +246,9 @@ AHCIPort::Suspend(bigtime_t end)
 			ERROR("port %d: the disk did not empty its cache: %s\n", fIndex,
 				strerror(status));
 			fPortReset = false;
+			fBusyLimit = kSleepBusyLimit;
 			PortReset();
+			fBusyLimit = kBusyLimit;
 			FinishTransfer();
 			return status;
 		}
@@ -250,9 +271,30 @@ AHCIPort::Suspend(bigtime_t end)
 }
 
 
-/*!	Starts the disk again and lets the requests go on that waited. */
+/*!	Resets the link (COMRESET, AHCI 1.3.1, 10.4.2). The port is stopped. */
 void
-AHCIPort::Resume()
+AHCIPort::_StartLink()
+{
+	fRegs->sctl = (fRegs->sctl & ~HBA_PORT_DET_MASK) | SCTL_PORT_DET_INIT;
+	FlushPostedWrites();
+	snooze(1100);
+		// 1 ms at least
+	fRegs->sctl = (fRegs->sctl & ~HBA_PORT_DET_MASK) | SCTL_PORT_DET_NOINIT;
+	FlushPostedWrites();
+	fLinkStart = system_time();
+}
+
+
+/*!	Starts the port after a sleep. The controller calls this for every port
+	first, so that all disks spin up at the same time, then ContinueWake()
+	until they are ready or the time is over, and then FinishWake().
+
+	PortReset() is for the start of the computer: it takes a port where no
+	disk answers at once for empty. Here fDevicePresent still tells that there
+	was a disk, and a disk that has just got its power back may be late.
+*/
+void
+AHCIPort::StartWake()
 {
 	fCommandsActive = 0;
 	fPortReset = false;
@@ -261,8 +303,77 @@ AHCIPort::Resume()
 	if ((fRegs->cmd & PORT_CMD_FRE) == 0)
 		InitRegisters();
 			// this port slept, another one did not
-	Init2();
+
+	fAwake = !fDevicePresent;
+	if (!fAwake) {
+		Disable();
+		_StartLink();
+	}
+}
+
+
+/*!	Whether the disk is ready, or there was none. */
+bool
+AHCIPort::ContinueWake(bigtime_t now)
+{
+	if (fAwake)
+		return true;
+
+	if ((fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT) {
+		// Its first message sets the task file, which is 0x7f until then.
+		if ((fRegs->tfd & (ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST)) != 0)
+			return false;
+		fAwake = true;
+		return true;
+	}
+
+	if (now - fLinkStart > kLinkLimit)
+		_StartLink();
+	return false;
+}
+
+
+/*!	Lets the requests go on that waited. When the disk stayed away they fail,
+	and so does this.
+*/
+status_t
+AHCIPort::FinishWake()
+{
+	status_t status = B_OK;
+	if (!fDevicePresent) {
+		// It was empty. A disk that is there now is not waited for.
+		fBusyLimit = kSleepBusyLimit;
+		Init2();
+		fBusyLimit = kBusyLimit;
+	} else {
+		_ClearErrorRegister();
+		fRegs->is = fRegs->is;
+		if (fAwake) {
+			if (fIsATAPI)
+				fRegs->cmd |= PORT_CMD_ATAPI;
+			else
+				fRegs->cmd &= ~PORT_CMD_ATAPI;
+			if (!Enable())
+				status = B_ERROR;
+			else if ((fRegs->sig == SATA_SIG_ATAPI) != fIsATAPI)
+				status = B_DEV_NOT_READY;
+					// something else is connected now
+		} else
+			status = B_TIMED_OUT;
+
+		if (status != B_OK) {
+			ERROR("port %d: the disk did not come back after the sleep: %s "
+				"(ssts %#" B_PRIx32 ", tfd %#" B_PRIx32 ")\n", fIndex,
+				strerror(status), fRegs->ssts, fRegs->tfd);
+			fDevicePresent = false;
+			fIsATAPI = false;
+				// (a request for an ATAPI device does not look at the other)
+		}
+		fRegs->ie = PORT_INT_MASK;
+		FlushPostedWrites();
+	}
 	FinishTransfer();
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -455,7 +566,11 @@ AHCIPort::Probe()
 		}
 	}
 
-	wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY, 31000000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY, fBusyLimit);
+	// SPDX-SnippetEnd
 
 	fDevicePresent = (fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT;
 	fIsATAPI = fRegs->sig == SATA_SIG_ATAPI;

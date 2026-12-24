@@ -66,7 +66,7 @@ struct PCIDev {
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// what a sleep needs (docs/POWER.md, section 6)
 	bool				used_by_old_module = false;
@@ -182,7 +182,7 @@ public:
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			SaveConfiguration();
 			void			RestoreConfiguration();
@@ -224,7 +224,7 @@ private:
 			void			_RefreshDeviceInfo(PCIBus *bus);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			_SaveConfiguration(PCIBus* bus);
 			void			_SaveDeviceConfiguration(PCIDev* device);
@@ -232,6 +232,9 @@ private:
 								bigtime_t end);
 			void			_RestoreDeviceConfiguration(PCIDev* device,
 								bigtime_t end);
+			bool			_RestoreConfig(PCIDev* device, uint16 offset,
+								uint8 size, uint32 value);
+			void			_RestoreMSIX(PCIDev* device, uint8 capability);
 			bool			_GetVirtualBus(PCIDev* device,
 								uint8& virtualBus);
 			status_t		_CheckSleep(PCIBus* bus, device_node* root,

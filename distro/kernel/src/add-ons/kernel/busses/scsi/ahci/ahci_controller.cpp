@@ -394,10 +394,7 @@ AHCIController::Suspend()
 		if (status != B_OK) {
 			dprintf("ahci: port %d does not go to sleep: %s\n", i,
 				strerror(status));
-			while (--i >= 0) {
-				if (fPort[i] != NULL)
-					fPort[i]->Resume();
-			}
+			_WakePorts(i);
 			return status;
 		}
 	}
@@ -435,9 +432,44 @@ AHCIController::Resume()
 	FlushPostedWrites();
 
 	// Also when the reset failed: a request then fails, it does not hang.
-	for (int i = 0; i < fPortCount; i++) {
+	status_t portStatus = _WakePorts(fPortCount);
+	return status != B_OK ? status : portStatus;
+}
+
+
+/*!	Wakes the first \a count ports together. A disk may take
+	kWakeLimit to spin up, which is under R5_SLEEP_HOOK_LIMIT with the rest.
+*/
+status_t
+AHCIController::_WakePorts(int count)
+{
+	static const bigtime_t kWakeLimit = 15000000;
+
+	for (int i = 0; i < count; i++) {
 		if (fPort[i] != NULL)
-			fPort[i]->Resume();
+			fPort[i]->StartWake();
+	}
+
+	const bigtime_t end = system_time() + kWakeLimit;
+	while (true) {
+		const bigtime_t now = system_time();
+		bool ready = true;
+		for (int i = 0; i < count; i++) {
+			if (fPort[i] != NULL && !fPort[i]->ContinueWake(now))
+				ready = false;
+		}
+		if (ready || now >= end)
+			break;
+		snooze(10000);
+	}
+
+	status_t status = B_OK;
+	for (int i = 0; i < count; i++) {
+		if (fPort[i] == NULL)
+			continue;
+		status_t portStatus = fPort[i]->FinishWake();
+		if (status == B_OK)
+			status = portStatus;
 	}
 	return status;
 }
