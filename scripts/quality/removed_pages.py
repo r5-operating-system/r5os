@@ -262,8 +262,9 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
             print(f"== {name}, removed pages: {folder.relative_to(ROOT)} is "
                 "not in this tree, skipped")
             continue
-        if name == "ext2" and shutil.which("mkfs.ext4") is None:
-            print("== ext2, removed pages: no mkfs.ext4 (e2fsprogs), skipped")
+        if name == "ext2" and (shutil.which("mkfs.ext4") is None
+                or shutil.which("e2fsck") is None):
+            print("== ext2, removed pages: no e2fsprogs, skipped")
             continue
         binary = build_shell(host, build, name, cc, cxx, workers, result)
         if binary is None:
