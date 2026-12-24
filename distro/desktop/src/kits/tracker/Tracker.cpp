@@ -1314,6 +1314,29 @@ TTracker::LaunchAndCloseParentIfOK(const entry_ref* launchThis,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// In a thread of its own: in Tracker's own thread the alert held up
+// everything opened after it.
+static status_t
+ShowBrokenLinkAlert(entry_ref ref)
+{
+	BAlert* alert = new BAlert("",
+		B_TRANSLATE("There was an error resolving the link."),
+		B_TRANSLATE_COMMENT("Get info", "Tracker's 'Get info' panel [ALT+I]"),
+		B_TRANSLATE("Cancel"), 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	if (alert->Go() == 0) {
+		BMessage message(kGetInfo);
+		message.AddRef("refs", &ref);
+		BMessenger(kTrackerSignature).SendMessage(&message);
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 	const node_ref* nodeToSelect, OpenSelector selector,
@@ -1324,19 +1347,12 @@ TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 	status_t result = entry.InitCheck();
 
 	if (result != B_OK) {
-		BAlert* alert = new BAlert("",
-			B_TRANSLATE("There was an error resolving the link."),
-			B_TRANSLATE_COMMENT("Get info", "Tracker's 'Get info' panel [ALT+I]"),
-			B_TRANSLATE("Cancel"), 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		int32 choice = alert->Go();
-
-		if (choice == 0) {
-			BMessenger tracker(kTrackerSignature);
-			BMessage message(kGetInfo);
-			message.AddRef("refs", ref);
-			tracker.SendMessage(&message);
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		LaunchInNewThread("broken link alert", B_NORMAL_PRIORITY,
+			&ShowBrokenLinkAlert, *ref);
+// SPDX-SnippetEnd
 		return result;
 	} else
 		model = new Model(&entry);

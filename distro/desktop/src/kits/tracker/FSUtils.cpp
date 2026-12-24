@@ -4990,6 +4990,46 @@ SniffIfGeneric(const BMessage* refs)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Shows that a launch failed, in a thread of its own. All launches of
+	Tracker run one after another in the launch looper; an alert that waited
+	there for its button held up every program started after it. Without
+	\a button the alert has only Cancel, else \a action runs when the
+	person chooses \a button. The arguments are copied.
+*/
+static void
+ShowLaunchAlert(const BString& text, const BString& button = BString(),
+	const std::function<status_t()>& action = std::function<status_t()>())
+{
+	LaunchFileTask("launch alert", [=]() -> status_t {
+		bool choice = button.Length() > 0;
+		BAlert* alert = new BAlert("", text.String(), B_TRANSLATE("Cancel"),
+			choice ? button.String() : NULL, NULL, B_WIDTH_AS_USUAL,
+			B_WARNING_ALERT);
+		if (choice)
+			alert->SetShortcut(0, B_ESCAPE);
+		else
+			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		if (alert->Go() == 1 && action)
+			return action();
+		return B_OK;
+	});
+}
+
+
+//!	The same, with Find: the Open With window for \a refs.
+static void
+ShowLaunchAlertWithFind(const BString& text, const BMessage& refs)
+{
+	ShowLaunchAlert(text, B_TRANSLATE("Find"), [=]() -> status_t {
+		return TrackerOpenWith(&refs);
+	});
+}
+// SPDX-SnippetEnd
+
+
 static void
 _TrackerLaunchAppWithDocuments(const entry_ref* appRef, const BMessage* refs,
 	bool openWithOK)
@@ -5032,17 +5072,17 @@ _TrackerLaunchAppWithDocuments(const entry_ref* appRef, const BMessage* refs,
 		alertString.ReplaceFirst("%error", strerror(error));
 		if (refs != NULL && openWithOK && error != B_SHUTTING_DOWN) {
 			alertString << B_TRANSLATE_NOCOLLECT(kFindAlternativeStr);
-			BAlert* alert = new BAlert("", alertString.String(), B_TRANSLATE("Cancel"),
-				B_TRANSLATE("Find"), 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-			alert->SetShortcut(0, B_ESCAPE);
-			if (alert->Go() == 1)
-				error = TrackerOpenWith(refs);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			ShowLaunchAlertWithFind(alertString, *refs);
+// SPDX-SnippetEnd
 		} else {
-			BAlert* alert = new BAlert("", alertString.String(),
-				B_TRANSLATE("Cancel"), 0, 0, B_WIDTH_AS_USUAL,
-				B_WARNING_ALERT);
-			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-			alert->Go();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			ShowLaunchAlert(alertString);
+// SPDX-SnippetEnd
 		}
 	}
 }
@@ -5271,31 +5311,34 @@ _TrackerLaunchDocuments(const entry_ref*, const BMessage* refs,
 				// offer the possibility to change the permissions
 
 				alertString << B_TRANSLATE("\nShould this be fixed?");
-				BAlert* alert = new BAlert("", alertString.String(),
-					B_TRANSLATE("Cancel"), B_TRANSLATE("Proceed"), 0,
-					B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-				alert->SetShortcut(0, B_ESCAPE);
-				if (alert->Go() == 1) {
-					BEntry entry(&documentRef);
-					mode_t permissions;
-
-					error = entry.GetPermissions(&permissions);
-					if (error == B_OK) {
-						error = entry.SetPermissions(permissions
-							& ~(S_IXUSR | S_IXGRP | S_IXOTH));
-					}
-					if (error == B_OK) {
-						// we updated the permissions, so let's try again
-						_TrackerLaunchDocuments(NULL, refs, false);
-						return;
-					} else {
-						alertString.SetTo(B_TRANSLATE("Could not update "
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				BMessage launchRefs(*refs);
+				BString name(app.name);
+				ShowLaunchAlert(alertString, B_TRANSLATE("Proceed"),
+					[=]() -> status_t {
+						BEntry entry(&documentRef);
+						mode_t permissions;
+						status_t status = entry.GetPermissions(&permissions);
+						if (status == B_OK) {
+							status = entry.SetPermissions(permissions
+								& ~(S_IXUSR | S_IXGRP | S_IXOTH));
+						}
+						if (status == B_OK) {
+							// we updated the permissions, so let's try again
+							_TrackerLaunchDocuments(NULL, &launchRefs, false);
+							return B_OK;
+						}
+						BString text(B_TRANSLATE("Could not update "
 							"permissions of file \"%name\". %error"));
-						alertString.ReplaceFirst("%name", app.name);
-						alertString.ReplaceFirst("%error", strerror(error));
-					}
-				} else
-					return;
+						text.ReplaceFirst("%name", name.String());
+						text.ReplaceFirst("%error", strerror(status));
+						ShowLaunchAlert(text);
+						return status;
+					});
+				return;
+// SPDX-SnippetEnd
 			}
 
 			alternative = B_TRANSLATE_NOCOLLECT(kFindApplicationStr);
@@ -5361,18 +5404,17 @@ _TrackerLaunchDocuments(const entry_ref*, const BMessage* refs,
 		if (openWithOK) {
 			ASSERT(alternative);
 			alertString << alternative;
-			BAlert* alert = new BAlert("", alertString.String(),
-				B_TRANSLATE("Cancel"), B_TRANSLATE("Find"), 0,
-				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-			alert->SetShortcut(0, B_ESCAPE);
-			if (alert->Go() == 1)
-				error = TrackerOpenWith(refs);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			ShowLaunchAlertWithFind(alertString, *refs);
+// SPDX-SnippetEnd
 		} else {
-			BAlert* alert = new BAlert("", alertString.String(),
-				B_TRANSLATE("Cancel"), 0, 0, B_WIDTH_AS_USUAL,
-				B_WARNING_ALERT);
-			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-			alert->Go();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			ShowLaunchAlert(alertString);
+// SPDX-SnippetEnd
 		}
 	}
 }
