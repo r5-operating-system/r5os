@@ -97,6 +97,7 @@ HOST_TESTS = [
     ("scripts/test-compose-period.cpp", []),
     ("scripts/test-dying-stack.cpp", []),
     ("scripts/test-fault-signal.cpp", []),
+    ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-imap-copyuid.cpp", [

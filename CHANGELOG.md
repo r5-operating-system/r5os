@@ -12,6 +12,45 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
+
+**Problem.** A restart while the welcome screen of a new disk was starting stayed at "The application "Deskbar" might be blocked on a modal panel" until somebody clicked ([#5895](https://github.com/r5-operating-system/r5os/issues/5895)). Seen in QEMU every time, with and without the change for #5887.
+
+**Cause.** Two faults together. The log shows that Deskbar started after the restart was asked for.
+
+- The registrar put every program that started during a shut down on the list of user applications. For those it waits for the person when they do not quit in 3 seconds and have a modal window. Deskbar always has one, the hidden window of the application switcher. A system application is asked to quit too, but is not waited for.
+- Deskbar tells the welcome screen that the bar is there, and asks launch_daemon where the welcome screen is. That had already quit for the restart. For a job that has ended, launch_daemon kept the question until the job would start again, which it did not. So Deskbar never got to the request to quit. That it stood at this call was found by reading, not measured; the bar on the screen and the log fit.
+
+Haiku has both.
+
+**What changed.** The registrar puts a program that starts during a shut down on the list it belongs to, as it does with those that run already. launch_daemon answers at once that a job that has ended is not there. A service is still started when it is asked for, and a job that is starting is still waited for.
+
+**Limits.** A question about a job that has never run still waits until it runs. The hidden window of the application switcher still counts as a modal window.
+
+**Tested.** The files compile with the cross compiler, and the host test of the launch log passes. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** `scripts/early-shutdown-root.sh` over seven starts, no FAIL; start 6 restarts in those seconds, without a click. An ordinary restart from the Deskbar with an unsaved document still asks about it, and restarts.
+
+## 2026-12-23 - Packages: the setup after an install is done again when it was cut off
+
+**Problem.** At the first start after an install, package_daemon sets up all packages: settings files, users and groups, and scripts. The file that asks for this was removed before the work began, so that a package that fails could not cause a loop. When the computer went off or restarted during the work, it was never done ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). Haiku does the same.
+
+**What changed.** The file `FirstBootProcessingNeeded` is removed when the work is done. Before each attempt the number of the attempt is written in it, and is on the disk before the work begins. After three attempts that did not end, package_daemon gives up and logs it. An attempt that ends with an error is also tried again at the next start; it was not before. The file is read and written without following links, because the folder of a person's own packages belongs to that person.
+
+**Limits.** A script of a package can run more than once; that already happens at every update of a package. A script that ends with an error does not count as a failed attempt, as before. A settings file that was half copied when the power went is not repaired. Each attempt that was cut off leaves an empty `transaction-N` folder.
+
+**Tested.** `scripts/test-first-boot-file.cpp` on Linux, with ASan and UBSan: the count, the installer's text, an empty file, links and a pipe. In QEMU the log said that the work was done. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** work that is cut off is done again, and after three attempts it gives up. The first version of the script never saw the file, because it looked before package_daemon had read the packages; it now waits for the first attempt to be counted.
+
+## 2026-12-23 - Shut down: restarting very early in the start no longer hangs
+
+**Problem.** A restart from a launch job, while the splash was still there, left QEMU on the splash ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). The power button takes the same way.
+
+**Cause.** Found by reading the code. For its window, the shut down asked for a connection with app_server on the registrar's main thread, without a time limit. While app_server is starting, it waits for an answer of that same thread. launch_daemon does too, and it is asked first where app_server is. Then nothing starts any more, and nothing shuts down. Haiku has the same code.
+
+**What changed.** The connection is made on the shut down's own thread, so the registrar goes on answering. It is only made when app_server has completed its registration. Before that the computer shuts down without the window, and the log says so.
+
+**Limits.** Without a window there is no question either: a shut down that asks first goes ahead when app_server is not up yet. That was already so when there was no app_server. An app_server that is registered but no longer answers still holds the shut down, as before.
+
+**Tested.** By the lead in QEMU, in a local build, with the first version of `scripts/early-shutdown-root.sh`. The build without this change hung at the first restart, for good. The build with it restarted twice in a row while app_server was not up yet, and the log said so. The third restart waited for a click on both builds: that is [#5895](https://github.com/r5-operating-system/r5os/issues/5895), in its own entry.
+
 ## 2026-12-23 - Power Kit: a late hold can always be released, and a hold does not stall a window
 
 **Problem** ([#5596](https://github.com/r5-operating-system/r5os/issues/5596)). `r5_power_hold()` waited half a second for the power service. After that it said the hold had failed, but the request was still in the service's port. The service then took the hold, and the program had no number to release it with, so the screen stayed on until the program quit. A release could time out in the same way.
