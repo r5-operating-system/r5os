@@ -912,6 +912,79 @@ intersect_area(VMArea* area, addr_t& address, addr_t& size, addr_t& offset)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Hands the page mappings of the end section of \a area to \a secondArea,
+	which has just been made of it. The pages stay mapped, only the mapping
+	objects change hands.
+
+	Nobody knows how many mappings an area has, and walking all of them for
+	each cut is too much for a heap that gives back many small pieces from its
+	end. So the walk stops after as many mappings as the end section has pages;
+	from there on it is cheaper to look at those pages.
+
+	The address space must be write locked, and the complete cache chain of both
+	areas must be locked.
+*/
+static void
+move_mappings_to_second_area(VMArea* area, VMArea* secondArea)
+{
+	// Other kinds of areas have no mapping objects.
+	if (area->wiring != B_NO_LOCK)
+		return;
+
+	const addr_t secondBase = secondArea->Base();
+	const page_num_t secondPageCount = secondArea->Size() / B_PAGE_SIZE;
+
+	VMTranslationMap* map = area->address_space->TranslationMap();
+	map->Lock();
+
+	VMAreaMappings::Iterator it = area->mappings.GetIterator();
+	for (page_num_t i = 0; i < secondPageCount && it.HasNext(); i++) {
+		vm_page_mapping* mapping = it.Next();
+		if (virtual_page_address(area, mapping->page) < secondBase)
+			continue;
+
+		it.Remove();
+		mapping->area = secondArea;
+		secondArea->mappings.Add(mapping);
+	}
+
+	if (it.HasNext()) {
+		for (page_num_t i = 0; i < secondPageCount; i++) {
+			phys_addr_t physicalAddress;
+			uint32 flags;
+			if (map->Query(secondBase + i * B_PAGE_SIZE, &physicalAddress,
+					&flags) != B_OK || (flags & PAGE_PRESENT) == 0) {
+				continue;
+			}
+
+			vm_page* page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
+			if (page == NULL)
+				continue;
+
+			// A page is in an area only once. There is no match when the walk
+			// above moved the mapping already.
+			vm_page_mappings::Iterator pageIt = page->mappings.GetIterator();
+			while (vm_page_mapping* mapping = pageIt.Next()) {
+				if (mapping->area != area)
+					continue;
+
+				area->mappings.Remove(mapping);
+				mapping->area = secondArea;
+				secondArea->mappings.Add(mapping);
+				break;
+			}
+		}
+	}
+
+	map->Unlock();
+}
+// SPDX-SnippetEnd
+
+
 /*!	Cuts a piece out of an area. If the given cut range covers the complete
 	area, it is deleted. If it covers the beginning or the end, the area is
 	resized accordingly. If the range covers some part in the middle of the
@@ -1217,10 +1290,19 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		}
 	} else {
 		// Reuse the existing cache.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Device and null caches have no commitment and cannot Commit().
+		uint32 mappingFlags = 0;
+		if (cache->type == CACHE_TYPE_DEVICE || cache->type == CACHE_TYPE_NULL)
+			mappingFlags |= CREATE_AREA_DONT_COMMIT_MEMORY;
+
 		error = vm_map_cache(addressSpace, cache, secondCacheOffset,
 			area->name, secondSize, area->wiring, area->protection,
-			area->protection_max, REGION_NO_PRIVATE_MAP, 0,
+			area->protection_max, REGION_NO_PRIVATE_MAP, mappingFlags,
 			&addressRestrictions, kernel, &secondArea, NULL);
+		// SPDX-SnippetEnd
 		if (error != B_OK) {
 			addressSpace->ResizeArea(area, oldSize, allocationFlags);
 			free_etc(areaNewProtections, allocationFlags);
@@ -1251,20 +1333,7 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		// Pages of the source caches may be mapped too.
 		cacheChainLocker.LockAllSourceCaches();
 	}
-	if (area->wiring == B_NO_LOCK) {
-		VMTranslationMap* map = addressSpace->TranslationMap();
-		map->Lock();
-		for (VMAreaMappings::Iterator it = area->mappings.GetIterator();
-				vm_page_mapping* mapping = it.Next();) {
-			if (virtual_page_address(area, mapping->page) < secondBase)
-				continue;
-
-			it.Remove();
-			mapping->area = secondArea;
-			secondArea->mappings.Add(mapping);
-		}
-		map->Unlock();
-	}
+	move_mappings_to_second_area(area, secondArea);
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin

@@ -16,7 +16,13 @@
  * this fault cannot happen; it takes a file without the cache, or a computer
  * that is low on memory.
  *
- * The rounds take turns: a private mapping; a private mapping after fork(),
+ * With "holes" it measures munmap() instead, for pieces of 64 KB that are cut
+ * from the high to the low address, every 128 KB: what free() does in a large
+ * heap with many small holes. The large front part then stays one area, and a
+ * kernel that looks at all of it for every piece takes very long. Over 20
+ * seconds is a FAIL.
+ *
+ * The rounds with reads take turns: a private mapping; a private mapping after fork(),
  * where the pages are in a cache below; and a shared mapping that a child has
  * too, where the split keeps one cache. Each round checks what was read, that
  * the rest of the block kept its contents, and that new memory is empty. At
@@ -24,6 +30,9 @@
  * one: memory without pages of its own. Prints PASS, FAIL or SKIP lines.
  *
  * Usage: unmap_read_stress [SECONDS [FILE]]
+ *        unmap_read_stress holes
+ * Without the reads the second form does not reach the panic, so an old kernel
+ * can be measured too.
  */
 
 #include <errno.h>
@@ -47,6 +56,9 @@ static const size_t kRead = 1024 * 1024;
 static const size_t kPiece = 2 * 1024 * 1024;
 static const size_t kBlock = 256 * 1024 * 1024;
 static const size_t kFile = 64 * 1024 * 1024;
+static const size_t kHole = 64 * 1024;
+static const size_t kHoleBlock = 512 * 1024 * 1024;
+static const bigtime_t kHoleLimit = 20 * 1000000LL;
 static const int kReaders = 2;
 static const size_t kTail = 2 * kReaders * kRead;
 	// the end of the block: a buffer per reader, each with a gap before it
@@ -133,6 +145,98 @@ read_thread(void* _reader)
 }
 
 
+/*!	A block with a word in every page, and for the kinds 1 and 2 a child that
+	has it too.
+*/
+static uint8_t*
+make_block(int kind, int round, size_t size, pid_t& child)
+{
+	child = -1;
+	uint8_t* block = (uint8_t*)mmap(NULL, size, PROT_READ | PROT_WRITE,
+		MAP_ANONYMOUS | (kind == 2 ? MAP_SHARED : MAP_PRIVATE), -1, 0);
+	if (block == MAP_FAILED) {
+		fail("mmap of the block: errno %lld", errno);
+		return NULL;
+	}
+	for (size_t at = 0; at < size; at += kPage)
+		*(uint64_t*)(block + at) = block_word(round, at);
+	if (kind == 0)
+		return block;
+
+	child = fork();
+	if (child == 0) {
+		while (true)
+			pause();
+	}
+	if (child < 0) {
+		fail("fork: errno %lld", errno);
+		munmap(block, size);
+		return NULL;
+	}
+	return block;
+}
+
+
+static void
+delete_block(uint8_t* block, size_t size, pid_t child)
+{
+	if (child > 0) {
+		kill(child, SIGKILL);
+		waitpid(child, NULL, 0);
+	}
+	if (munmap(block, size) != 0)
+		fail("munmap of the block: errno %lld", errno);
+}
+
+
+/*!	Cuts holes from the end of a block to its start and prints the time. */
+static void
+test_holes(int kind)
+{
+	// the time is of interest for the first kind, the others are for the
+	// contents and the bookkeeping
+	const size_t size = kind == 0 ? kHoleBlock : kHoleBlock / 8;
+	pid_t child;
+	uint8_t* block = make_block(kind, kind, size, child);
+	if (block == NULL)
+		return;
+
+	int64_t cuts = 0;
+	bigtime_t spent = 0, slowest = 0;
+	size_t at = size;
+	while (at > 2 * kHole && spent <= 3 * kHoleLimit) {
+		at -= 2 * kHole;
+		bigtime_t start = system_time();
+		if (munmap(block + at, kHole) != 0) {
+			fail("munmap of a hole: errno %lld", errno);
+			break;
+		}
+		bigtime_t took = system_time() - start;
+		spent += took;
+		if (took > slowest)
+			slowest = took;
+		cuts++;
+	}
+	printf("INFO holes, %s, %zu MB: %" B_PRId64 " of %zu cuts, munmap() "
+		"%" B_PRId64 " ms in total, %" B_PRId64 " us at most\n",
+		kRoundNames[kind], size / (1024 * 1024), cuts, size / (2 * kHole) - 1,
+		spent / 1000, slowest);
+	if (spent > kHoleLimit)
+		fail("the holes took more than %lld s", kHoleLimit / 1000000);
+
+	int64_t lost = 0;
+	for (size_t i = 0; i < size; i += kPage) {
+		if (i >= at && (i - at) % (2 * kHole) < kHole)
+			continue;
+		if (*(uint64_t*)(block + i) != block_word(kind, i))
+			lost++;
+	}
+	if (lost != 0)
+		fail("%lld pages next to a hole lost their contents", lost);
+	delete_block(block, size, child);
+}
+
+
 /*!	One block: cut pieces from its front to its end while the readers run.
 	The end always stays in the area that is cut, and each piece leaves a page
 	in front, so every piece is cut out of the middle.
@@ -141,29 +245,10 @@ static bool
 run_round(int round, int fd, int64_t& cuts, int64_t& reads, bigtime_t& spent,
 	bigtime_t& slowest)
 {
-	const int kind = round % 3;
-	uint8_t* block = (uint8_t*)mmap(NULL, kBlock, PROT_READ | PROT_WRITE,
-		MAP_ANONYMOUS | (kind == 2 ? MAP_SHARED : MAP_PRIVATE), -1, 0);
-	if (block == MAP_FAILED) {
-		fail("mmap of the block: errno %lld", errno);
+	pid_t child;
+	uint8_t* block = make_block(round % 3, round, kBlock, child);
+	if (block == NULL)
 		return false;
-	}
-	for (size_t at = 0; at < kBlock; at += kPage)
-		*(uint64_t*)(block + at) = block_word(round, at);
-
-	pid_t child = -1;
-	if (kind != 0) {
-		child = fork();
-		if (child == 0) {
-			while (true)
-				pause();
-		}
-		if (child < 0) {
-			fail("fork: errno %lld", errno);
-			munmap(block, kBlock);
-			return false;
-		}
-	}
 
 	Reader readers[kReaders] = {};
 	__atomic_store_n(&sStop, false, __ATOMIC_RELEASE);
@@ -231,12 +316,7 @@ run_round(int round, int fd, int64_t& cuts, int64_t& reads, bigtime_t& spent,
 	if (dirty != 0)
 		fail("%lld pages of new memory are not empty", dirty);
 
-	if (child > 0) {
-		kill(child, SIGKILL);
-		waitpid(child, NULL, 0);
-	}
-	if (munmap(block, kBlock) != 0)
-		fail("munmap of the block: errno %lld", errno);
+	delete_block(block, kBlock, child);
 	return ok;
 }
 
@@ -312,9 +392,17 @@ test_device_memory()
 int
 main(int argc, char** argv)
 {
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	if (argc > 1 && strcmp(argv[1], "holes") == 0) {
+		for (int kind = 0; kind < 3; kind++)
+			test_holes(kind);
+		if (sFailures == 0)
+			printf("PASS holes\n");
+		return sFailures == 0 ? 0 : 1;
+	}
+
 	int seconds = argc > 1 ? atoi(argv[1]) : 60;
 	const char* path = argc > 2 ? argv[2] : "unmap_read_stress.data";
-	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	if (!make_file(path)) {
 		fail("could not write the 64 MB file: errno %lld", errno);

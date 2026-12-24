@@ -24,18 +24,23 @@ An ordinary read does not reach this: the disk writes into the file cache, and t
 
 - Only the piece is unmapped. The end stays mapped, and its page mappings move to the new area. From RenkuOS `962d652ec4` (pull request 837, merged, by Ian Dumych, MIT).
 - `lock_memory_etc()`, `vm_wire_page()` and `vm_unwire_page()` look up the area again after they had to let go of the address space, because a split can move their wired range to the new area. From the same commit. The move of the wired ranges was in R5 already (8db6fe3f89).
+- Only the page mappings of the end are looked for. RenkuOS walks all mapped pages of the area for every cut. The walk now stops after as many entries as the end has pages; when there are more, those pages are looked up by address.
+- Cutting device memory in the middle no longer asks its cache to reserve memory. That call has no code for a device: a panic in a debug kernel, and undefined behaviour in a normal one. Haiku has the same fault.
+- A debug kernel checks that no wired range crosses the cut, as RenkuOS does.
 - The new area gets the cache type and the memory type of the old one. RenkuOS and Haiku leave both at zero. That did no harm while the end was unmapped. With the end mapped, deleting the second half of a cut frame buffer would look for pages that do not exist, and write-combined memory would not go back to write-back.
 
 **Not chosen: waiting until the end is not wired either.** A thread that waits for a shared mutex keeps its page wired for as long as it waits, so `munmap()` and `free()` could wait forever, also when the thread that must unlock the mutex is the one that frees. A program that keeps reading would hold them up as well; the RenkuOS commit says that was tried and blocked `munmap()` for minutes.
 
 **Limits.**
 
-- A split now walks the list of all mapped pages of the area, also those before the piece. It no longer unmaps the end, and the program no longer faults it in again. A piece near the end of a very large heap can cost more than before. The test prints the time of `munmap()`, so it can be compared.
+- The work for one cut depends on the size of the end, not on the size of the area. As before, a piece near the start of a large area is expensive, because the pages of the end move to a new cache. The time in R5 has not been measured; the test prints it.
 - `unlock_memory_etc()` still looks in the cache for a wired page that is not mapped. `cut_area()` does not need it any more, but it is not shown that nothing else does.
 - On a processor without PAT, the memory type of the end of a cut device area is lost when its first part is deleted.
 - Pages that are being swapped in or out during a split are a fault of their own: [#5917](https://github.com/r5-operating-system/r5os/issues/5917).
 
-**Tested.** `vm.cpp`, `VMArea.cpp` and `user_mutex.cpp` compile with the cross compiler for x86_64. New test `distro/tests/kernel/unmap_read_stress.cpp` with `scripts/unmap-read-guest.sh`: two threads read into the end of a 256 MB block while pieces of 2 MB are cut out of the middle and mapped back, for a private block, one after `fork()` and a shared one, with a check of all contents, and a page cut out of a clone of the frame buffer. It compiles for R5, passes on Linux with a stand-in for `OS.h`, and reports wrong contents that were put in on purpose. **Not tested:** nothing ran in R5 yet, so neither the panic on the old kernel nor the fix on the new one. ARM64 and RISC-V were not compiled.
+**Mistakes in the first version of this fix**, found by two independent reviews before it was merged: it walked all mapped pages for every cut, which could make `free()` very slow in a large heap with many holes, and it relied on cutting device memory while the call above was still there.
+
+**Tested.** `vm.cpp`, `VMArea.cpp` and `user_mutex.cpp` compile with the cross compiler for x86_64, with and without kernel asserts. The function that moves the mappings, taken from `vm.cpp` and run on the host with stand-ins for the page tables, put every mapping in the right list in 20000 random splits. New test `distro/tests/kernel/unmap_read_stress.cpp` with `scripts/unmap-read-guest.sh`: two threads read into the end of a 256 MB block while pieces of 2 MB are cut out of the middle and mapped back, for a private block, one after `fork()` and a shared one, with a check of all contents, and a page cut out of a clone of the frame buffer. With `holes` it cuts 4095 holes of 64 KB from the end to the start of a 512 MB block and prints the time; over 20 seconds is a failure. It compiles for R5, passes on Linux with a stand-in for `OS.h`, and reports wrong contents that were put in on purpose. **In QEMU (lead, 24 Dec 2026):** on an image from before the fix the test hits the same panic right after it starts. **Not tested:** the fix itself did not run in R5 yet. ARM64 and RISC-V were not compiled.
 
 ## 2026-12-23 - Several threads can use setlocale() at the same time
 
