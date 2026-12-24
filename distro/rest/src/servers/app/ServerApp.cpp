@@ -4549,6 +4549,49 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		// Display scaling: the pixels a view covers (R5ServerProtocol.h)
+		case AS_R5_VIEW_PIXELS:
+		{
+			int32 viewToken = -1;
+			uint32 width = 0;
+			uint32 height = 0;
+			link.Read<int32>(&viewToken);
+			link.Read<uint32>(&width);
+			status_t status = link.Read<uint32>(&height);
+			if (status == B_OK && (width == 0 || height == 0
+					|| width > INT16_MAX || height > INT16_MAX))
+				status = B_BAD_VALUE;
+			if (status == B_OK && !fDesktop->LockSingleWindow())
+				status = B_ERROR;
+			if (status == B_OK) {
+				View* view = NULL;
+				if (fViewTokens.GetToken(viewToken, B_HANDLER_TOKEN,
+						(void**)&view) != B_OK || view == NULL
+					|| view->Window() == NULL) {
+					status = B_BAD_VALUE;
+				} else if (!view->Window()->IsOffscreenWindow()) {
+					// as Compositor::_ShareShape() places the images
+					r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
+						view->Window()->Frame().LeftTop());
+					IntPoint origin(view->Bounds().left, view->Bounds().top);
+					view->LocalToScreenTransform().Apply(&origin);
+					BRect real = map.ToReal(BRect(origin.x, origin.y,
+						origin.x + (float)width - 1,
+						origin.y + (float)height - 1));
+					width = (uint32)real.IntegerWidth() + 1;
+					height = (uint32)real.IntegerHeight() + 1;
+				}
+				fDesktop->UnlockSingleWindow();
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<uint32>(width);
+				fLink.Attach<uint32>(height);
+			}
+			fLink.Flush();
+			break;
+		}
+
 		// #5613: a see-through shared view (R5ServerProtocol.h,
 		// Compositor::ShareAlpha)
 		case AS_R5_SHARE_ALPHA:

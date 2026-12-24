@@ -99,6 +99,9 @@ struct r5_surface {
 	BView *view;
 	uint32_t width;
 	uint32_t height;
+	/* The size the program sees; width and height are pixels. */
+	uint32_t view_width;
+	uint32_t view_height;
 	bigtime_t refresh;
 	BBitmap *view_bitmap;
 	pthread_mutex_t bitmap_mu;
@@ -110,6 +113,8 @@ struct r5_surface {
 		  view(NULL),
 		  width(1),
 		  height(1),
+		  view_width(1),
+		  view_height(1),
 		  refresh(16667),
 		  view_bitmap(NULL),
 		  no_share(false)
@@ -184,6 +189,12 @@ struct r5_swapchain {
 	struct r5_image *images;
 	uint32_t width;
 	uint32_t height;
+	/* Display scaling (r5_size_changed()): made with the surface's current
+	 * extent, the view's size then, and the last question to app_server. */
+	bool native_size;
+	uint32_t view_width;
+	uint32_t view_height;
+	bigtime_t size_checked;
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	pthread_mutex_t present_mu;
@@ -279,15 +290,51 @@ r5_lock_window(struct r5_surface *surface, bigtime_t timeout, BWindow **window_o
 	return true;
 }
 
+/* Display scaling (docs/design/SCALING.md): a view's size in the pixels of
+ * the screen, so the images are shown 1:1. app_server says it for the size
+ * the program sees; at 100 %, and with an app_server without a scale, that
+ * is the size itself. The caller has the window locked. */
+static void
+r5_view_pixels(BView *view, uint32_t *width, uint32_t *height)
+{
+	if (be_app == NULL || *width == 0 || *height == 0)
+		return;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_VIEW_PIXELS);
+	link.Attach<int32>(_get_object_token_(view));
+	link.Attach<uint32>(*width);
+	link.Attach<uint32>(*height);
+	int32 code = B_ERROR;
+	uint32 pixels_w = 0;
+	uint32 pixels_h = 0;
+	if (link.FlushWithReply(code) == B_OK && code == B_OK
+		&& link.Read<uint32>(&pixels_w) == B_OK
+		&& link.Read<uint32>(&pixels_h) == B_OK
+		&& pixels_w > 0 && pixels_h > 0) {
+		*width = pixels_w;
+		*height = pixels_h;
+	}
+}
+
+/* The view's size as the program sees it, and in pixels. */
+static void
+r5_read_size(struct r5_surface *surface)
+{
+	BRect bounds = surface->view->Bounds();
+	surface->view_width = (uint32_t)(bounds.IntegerWidth() + 1);
+	surface->view_height = (uint32_t)(bounds.IntegerHeight() + 1);
+	surface->width = surface->view_width;
+	surface->height = surface->view_height;
+	r5_view_pixels(surface->view, &surface->width, &surface->height);
+}
+
 static void
 r5_read_extent(struct r5_surface *surface)
 {
 	BWindow *window = NULL;
 	if (!r5_lock_window(surface, surface->refresh, &window))
 		return;
-	BRect bounds = surface->view->Bounds();
-	surface->width = (uint32_t)(bounds.IntegerWidth() + 1);
-	surface->height = (uint32_t)(bounds.IntegerHeight() + 1);
+	r5_read_size(surface);
 	if (surface->width == 0)
 		surface->width = 1;
 	if (surface->height == 0)
@@ -981,6 +1028,30 @@ r5_fifo_wait(struct r5_swapchain *chain, BWindow *window)
 	chain->last_present = system_time();
 }
 
+/* Whether the view has another size than the images. A chain made with the
+ * size of the surface follows it; one a program made with the size it sees
+ * is enlarged by app_server and stays as it is. app_server is asked when the
+ * view's size changed, and once a second for a new scale. The caller has the
+ * window locked. */
+static bool
+r5_size_changed(struct r5_swapchain *chain, BView *view)
+{
+	BRect bounds = view->Bounds();
+	uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
+	uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
+	if (!chain->native_size && live_w == chain->width
+		&& live_h == chain->height)
+		return false;
+	bigtime_t now = system_time();
+	if (chain->native_size && live_w == chain->view_width
+		&& live_h == chain->view_height
+		&& now - chain->size_checked < 1000000)
+		return false;
+	chain->size_checked = now;
+	r5_view_pixels(view, &live_w, &live_h);
+	return live_w != chain->width || live_h != chain->height;
+}
+
 /* A shared present. Mesa submitted the copy into the linear buffer
  * before this call, so the mark (the file's last submit) covers the
  * frame. app_server shows it once the ring has passed that number. */
@@ -1022,10 +1093,7 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 			r5_release_image(chain, image_index);
 			return VK_SUCCESS;
 		}
-		BRect bounds = surface->view->Bounds();
-		uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
-		uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
-		mismatch = live_w != chain->width || live_h != chain->height;
+		mismatch = r5_size_changed(chain, surface->view);
 		/* WaitForRetrace can need the window thread. Do not hold its
 		 * lock. */
 		window->Unlock();
@@ -1199,9 +1267,7 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 	}
 
 	BRect bounds = surface->view->Bounds();
-	uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
-	uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
-	bool mismatch = live_w != chain->width || live_h != chain->height;
+	bool mismatch = r5_size_changed(chain, surface->view);
 	pthread_mutex_lock(&chain->mu);
 	bool already = chain->out_of_date;
 	pthread_mutex_unlock(&chain->mu);
@@ -1406,6 +1472,11 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
 	chain->height = info->imageExtent.height;
+	chain->native_size = chain->width == surface->width
+		&& chain->height == surface->height;
+	chain->view_width = surface->view_width;
+	chain->view_height = surface->view_height;
+	chain->size_checked = system_time();
 	chain->refresh = surface->refresh;
 	chain->shared = true;
 	chain->view_token = _get_object_token_(surface->view);
@@ -1639,6 +1710,11 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
 	chain->height = info->imageExtent.height;
+	chain->native_size = chain->width == surface->width
+		&& chain->height == surface->height;
+	chain->view_width = surface->view_width;
+	chain->view_height = surface->view_height;
+	chain->size_checked = system_time();
 	chain->refresh = surface->refresh;
 	chain->premultiplied = r5_wants_premultiplied(info);
 	pthread_mutex_init(&chain->mu, NULL);
@@ -1797,9 +1873,7 @@ wsi_CreateViewSurfaceRFIVE(VkInstance _instance,
 	surface->view = info->view;
 	surface->icd.view = info->view;
 	surface->window = BMessenger(window);
-	BRect bounds = info->view->Bounds();
-	surface->width = (uint32_t)(bounds.IntegerWidth() + 1);
-	surface->height = (uint32_t)(bounds.IntegerHeight() + 1);
+	r5_read_size(surface);
 	if (surface->width == 0)
 		surface->width = 1;
 	if (surface->height == 0)

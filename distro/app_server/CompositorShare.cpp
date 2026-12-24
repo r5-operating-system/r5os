@@ -305,7 +305,12 @@ Compositor::_ShareShape(Share* share)
 	const r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
 		window->Frame().LeftTop());
 	share->scale = map.scale;
-	if (!map.IsIdentity()) {
+	if (map.IsIdentity()) {
+		// images of the view's size: at another scale the program is told
+		// that the size changed
+		if (share->count > 0)
+			share->sizeKnown = true;
+	} else {
 		clipping_rect logical;
 		logical.left = origin.x;
 		logical.top = origin.y;
