@@ -24,7 +24,11 @@
 #include <generic_syscall.h>
 #include <kernel.h>
 #include <kmodule.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <r5_sleep.h>
+// SPDX-SnippetEnd
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
 #include <util/Stack.h>

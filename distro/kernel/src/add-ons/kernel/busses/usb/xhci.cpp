@@ -3585,12 +3585,12 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 // SPDX-License-Identifier: MIT
 /*!	Puts the descriptor on the endpoint's ring, without telling the
 	controller. The endpoint is locked. Was part of _LinkDescriptorForPipe()
 	in Haiku.
 */
-// SPDX-SnippetEnd
 status_t
 XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
@@ -3680,12 +3680,8 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 
 	// Everything is ready, so write the cycle bit.
 	endpoint->trbs[link].flags |= B_HOST_TO_LENDIAN_INT32(TRB_3_CYCLE_BIT);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
-	// SPDX-License-Identifier: MIT
 	descriptor->ring_link = (uint8)link;
 	descriptor->ring_event_data = (uint8)eventdata;
-	// SPDX-SnippetEnd
 
 	TRACE("_LinkDescriptorForPipe pLink %p phys 0x%" B_PRIxPHYSADDR
 		" 0x%" B_PRIxPHYSADDR " 0x%08" B_PRIx32 "\n", &endpoint->trbs[link],
@@ -3696,6 +3692,7 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 	endpoint->next = next;
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -4893,50 +4890,27 @@ XHCI::FinishThread(void* data)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void
 XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 {
-// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (endpoint == NULL || endpoint->trbs == NULL || endpoint->device == NULL
 		|| td == NULL || td->trbs == NULL
 		|| td->trb_used >= td->trb_count
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		|| _GetEndpointState(endpoint) != ENDPOINT_STATE_HALTED) {
 		return;
 	}
-		// SPDX-SnippetEnd
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// The link at the end of the descriptor returns to its Event Data TRB
 	// on the endpoint ring. The ring continues at the TRB after that one.
 	// On this CPU the descriptor buffer is host endian, which is little
 	// endian, so the swap is a no-op.
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	const phys_addr_t resume = B_LENDIAN_TO_HOST_INT64(
 		td->trbs[td->trb_used].address) + sizeof(xhci_trb);
 
 	MutexLocker endpointLocker(endpoint->lock);
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (endpoint->recovering)
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		return;
 	endpoint->recovering = true;
 	endpointLocker.Unlock();
@@ -4952,15 +4926,7 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		endpoint->next = 0;
 		status = SetTRDequeue(endpoint->trb_addr, 0, endpoint->id + 1,
 			endpoint->device->slot);
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	} else if (status == B_OK) {
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		status = SetTRDequeue(resume, 0, endpoint->id + 1,
 			endpoint->device->slot);
 	}
@@ -4970,21 +4936,13 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 			strerror(status));
 	}
 	endpoint->recovering = false;
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	const bool ring = !endpoint->td_list.IsEmpty() && !endpoint->asleep;
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	endpointLocker.Unlock();
 
 	if (ring)
 		Ring(endpoint->device->slot, endpoint->id + 1);
 }
-	// SPDX-SnippetEnd
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

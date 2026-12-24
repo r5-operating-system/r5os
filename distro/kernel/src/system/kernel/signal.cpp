@@ -32,7 +32,11 @@
 #include <debug.h>
 #include <kernel.h>
 #include <kscheduler.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <r5_sleep.h>
+// SPDX-SnippetEnd
 #include <sem.h>
 #include <syscall_restart.h>
 #include <syscall_utils.h>

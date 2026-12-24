@@ -3849,14 +3849,14 @@ static const uint16 kPMEEnable = 0x0100;
 
 
 static inline uint8
-saved_config8(PCIDev *device, uint16 offset)
+saved_config8(PCIDev* device, uint16 offset)
 {
 	return device->saved_config[offset / 4] >> ((offset % 4) * 8);
 }
 
 
 static inline uint16
-saved_config16(PCIDev *device, uint16 offset)
+saved_config16(PCIDev* device, uint16 offset)
 {
 	return saved_config8(device, offset)
 		| ((uint16)saved_config8(device, offset + 1) << 8);
@@ -3864,7 +3864,7 @@ saved_config16(PCIDev *device, uint16 offset)
 
 
 static inline uint32
-saved_config32(PCIDev *device, uint16 offset)
+saved_config32(PCIDev* device, uint16 offset)
 {
 	return saved_config16(device, offset)
 		| ((uint32)saved_config16(device, offset + 2) << 16);
@@ -3873,7 +3873,7 @@ saved_config32(PCIDev *device, uint16 offset)
 
 /*!	Finds a capability in the saved configuration space. */
 static uint8
-saved_capability(PCIDev *device, uint8 capabilityID)
+saved_capability(PCIDev* device, uint8 capabilityID)
 {
 	if ((saved_config16(device, PCI_status) & PCI_status_capabilities) == 0)
 		return 0;
@@ -3919,7 +3919,7 @@ PCI::RestoreConfiguration()
 
 
 void
-PCI::_SaveDeviceConfiguration(PCIDev *device)
+PCI::_SaveDeviceConfiguration(PCIDev* device)
 {
 	for (uint16 i = 0; i < B_COUNT_OF(device->saved_config); i++)
 		device->saved_config[i] = ReadConfig(device, i * 4, 4);
@@ -3941,9 +3941,9 @@ PCI::_SaveDeviceConfiguration(PCIDev *device)
 
 
 void
-PCI::_SaveConfiguration(PCIBus *bus)
+PCI::_SaveConfiguration(PCIBus* bus)
 {
-	for (PCIDev *device = bus->child; device != NULL; device = device->next) {
+	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
 		_SaveDeviceConfiguration(device);
 
 		if (device->child != NULL)
@@ -3953,9 +3953,9 @@ PCI::_SaveConfiguration(PCIBus *bus)
 
 
 void
-PCI::_RestoreConfiguration(PCIBus *bus, bigtime_t end)
+PCI::_RestoreConfiguration(PCIBus* bus, bigtime_t end)
 {
-	for (PCIDev *device = bus->child; device != NULL; device = device->next) {
+	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
 		if (device->config_saved)
 			_RestoreDeviceConfiguration(device, end);
 
@@ -3966,7 +3966,7 @@ PCI::_RestoreConfiguration(PCIBus *bus, bigtime_t end)
 
 
 void
-PCI::_RestoreDeviceConfiguration(PCIDev *device, bigtime_t end)
+PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
 {
 	// Wait until the device responds again.
 	while ((ReadConfig(device, PCI_vendor_id, 2) & 0xffff) == 0xffff) {
@@ -4048,7 +4048,7 @@ PCI::_RestoreDeviceConfiguration(PCIDev *device, bigtime_t end)
 
 	// On AMD systems MSI messages are only forwarded when the HyperTransport
 	// MSI mapping is enabled, and that is lost while sleeping.
-	ht_mapping_info *htMapping = &device->ht_mapping;
+	ht_mapping_info* htMapping = &device->ht_mapping;
 	if (htMapping->ht_mapping_capable) {
 		WriteConfig(device, htMapping->capability_offset + PCI_ht_command, 2,
 			htMapping->control_value);
@@ -4086,15 +4086,15 @@ PCI::_RestoreDeviceConfiguration(PCIDev *device, bigtime_t end)
 
 	WriteConfig(device, PCI_command, 2, command);
 
-	msix_info *msix = &device->msix;
+	msix_info* msix = &device->msix;
 	if (msixCapability != 0) {
 		if (msix->configured_count > 0 && msix->table_address != 0
 			&& (command & PCI_command_memory) != 0) {
 			// The same entries as in ConfigureMSIX(), each to the processor
 			// its vector belongs to now
 			for (uint32 i = 0; i < msix->configured_count; i++) {
-				volatile uint32 *entry
-					= (uint32 *)(msix->table_address + 16 * i);
+				volatile uint32* entry
+					= (uint32*)(msix->table_address + 16 * i);
 				uint64 address = msix->address_value;
 #if defined(__i386__) || defined(__x86_64__)
 				address = msi_vector_address(msix->start_vector + i);
@@ -4164,7 +4164,7 @@ pci_get_legacy_driver(device_node* root, PCIDev* dev, char* name, size_t size)
 	\a device by.
 */
 bool
-PCI::_GetVirtualBus(PCIDev *device, uint8 &virtualBus)
+PCI::_GetVirtualBus(PCIDev* device, uint8& virtualBus)
 {
 	for (int i = 0; i < 256; i++) {
 		uint8 domain;
@@ -4186,9 +4186,9 @@ PCI::_GetVirtualBus(PCIDev *device, uint8 &virtualBus)
 	works without any driver. They need a sleep hook for that function.
 */
 status_t
-PCI::_CheckSleep(PCIBus *bus, device_node *root, char *reason, size_t size)
+PCI::_CheckSleep(PCIBus* bus, device_node* root, char* reason, size_t size)
 {
-	for (PCIDev *device = bus->child; device != NULL; device = device->next) {
+	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
 		char driver[B_OS_NAME_LENGTH] = "";
 		bool needsHook = device->used_by_old_module
 			|| device->info.class_base == PCI_display;
@@ -4220,7 +4220,7 @@ PCI::_CheckSleep(PCIBus *bus, device_node *root, char *reason, size_t size)
 
 
 status_t
-PCI::CheckSleep(char *reason, size_t size)
+PCI::CheckSleep(char* reason, size_t size)
 {
 	for (uint8 i = 0; i < fDomainCount; i++) {
 		if (fDomainData[i].bus == NULL)
@@ -4238,7 +4238,7 @@ PCI::CheckSleep(char *reason, size_t size)
 void
 PCI::NoteOldModuleUse(uint8 domain, uint8 bus, uint8 _device, uint8 function)
 {
-	PCIDev *device = FindDevice(domain, bus, _device, function);
+	PCIDev* device = FindDevice(domain, bus, _device, function);
 	if (device != NULL)
 		device->used_by_old_module = true;
 }

@@ -206,9 +206,10 @@ public:
 	std::recursive_mutex lock;
 };
 
-class BAutolock {
+template<typename Lock>
+class AutoLocker {
 public:
-	BAutolock(BLocker& locker) : fLock(locker.lock) {}
+	AutoLocker(Lock& locker) : fLock(locker.lock) {}
 private:
 	std::lock_guard<std::recursive_mutex> fLock;
 };

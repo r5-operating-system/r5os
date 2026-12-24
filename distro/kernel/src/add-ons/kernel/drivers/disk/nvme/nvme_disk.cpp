@@ -400,6 +400,10 @@ nvme_disk_unmap_vecs(nvme_disk_driver_info* info,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
 /*!	Sets the features a controller forgets when it is reset: at the start and
 	after a sleep. Was part of nvme_disk_init_device() in Haiku.
 */
@@ -430,15 +434,11 @@ nvme_disk_configure_features(nvme_disk_driver_info* info)
 			}
 
 			uint32_t tableSize = 32 * sizeof(uint64);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// R5: the controller reads the table: DMA memory, not the heap.
 			uint64* table = (uint64*)nvme_mem_alloc_dma(info->dmaDevice,
 				tableSize, 0, NULL);
 			if (table == NULL)
 				return B_NO_MEMORY;
-			// SPDX-SnippetEnd
 			memset(table, 0, tableSize);
 
 			// configure apst: the table is filled with two differents states which matches
@@ -477,9 +477,6 @@ nvme_disk_configure_features(nvme_disk_driver_info* info)
 				TRACE_ALWAYS("\t%" B_PRIx64 " %" B_PRIx64" %" B_PRIx64" %" B_PRIx64 "\n",
 					table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]);
 			}
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
-			// SPDX-License-Identifier: MIT
 			bool enableAPST = firstStateSet || secondStateSet;
 			if ((info->ctrlr->quirks & NVME_QUIRK_NO_APST) != 0) {
 				// the controller hangs with APST; make sure it is off
@@ -489,21 +486,17 @@ nvme_disk_configure_features(nvme_disk_driver_info* info)
 			int err = nvme_ctrlr_set_feature(info->ctrlr, false,
 				NVME_FEAT_AUTONOMOUS_POWER_STATE_TRANSITION,
 				enableAPST ? 1 : 0, 0, 0, 0, 0, table, tableSize, NULL);
-			// SPDX-SnippetEnd
 			if (err != 0)
 				TRACE_ERROR("failed to set apst table!\n");
 			else
 				TRACE_ALWAYS("\t=> feature apst table set\n");
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			nvme_free(table);
-			// SPDX-SnippetEnd
 		}
 	}
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 static status_t

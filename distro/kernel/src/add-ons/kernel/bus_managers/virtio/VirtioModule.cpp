@@ -271,16 +271,16 @@ std_ops(int32 op, ...)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static status_t
-virtio_device_suspend(void *_device, int32 /*state*/)
+virtio_device_suspend(void* _device, int32 /*state*/)
 {
-	return ((VirtioDevice *)_device)->Suspend();
+	return ((VirtioDevice*)_device)->Suspend();
 }
 
 
 static status_t
-virtio_device_resume(void *_device)
+virtio_device_resume(void* _device)
 {
-	return ((VirtioDevice *)_device)->Resume();
+	return ((VirtioDevice*)_device)->Resume();
 }
 // SPDX-SnippetEnd
 

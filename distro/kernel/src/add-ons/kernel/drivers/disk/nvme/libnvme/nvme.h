@@ -567,14 +567,14 @@ extern int nvme_ctrlr_close(struct nvme_ctrlr *ctrlr);
  *
  * @return 0 when the controller says that everything is on the disk.
  */
-extern int nvme_ctrlr_suspend(struct nvme_ctrlr *ctrlr);
+extern int nvme_ctrlr_suspend(struct nvme_ctrlr* ctrlr);
 
 /**
  * @brief Set the controller and its queues in use up again
  *
  * @return 0 on success and a negative error code on failure.
  */
-extern int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr);
+extern int nvme_ctrlr_resume(struct nvme_ctrlr* ctrlr);
 /* SPDX-SnippetEnd */
 
 /**

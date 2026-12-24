@@ -90,7 +90,7 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			PowerSleep			fSleep;
+			PowerSleep			fSleep{&fPolicy};
 			// SPDX-SnippetEnd
 			PowerMonitor*		fPowerMonitors[4];
 			uint32				fMonitorCount;
@@ -120,7 +120,6 @@ PowerManagementDaemon::PowerManagementDaemon()
 	fTickInterval(0),
 // SPDX-SnippetEnd
 	fPolicy(this),
-	fSleep(&fPolicy),
 	fMonitorCount(0),
 	fQuitRequested(false)
 {

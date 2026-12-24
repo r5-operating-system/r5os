@@ -186,7 +186,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			void			SaveConfiguration();
 			void			RestoreConfiguration();
-			status_t		CheckSleep(char *reason, size_t size);
+			status_t		CheckSleep(char* reason, size_t size);
 			void			NoteOldModuleUse(uint8 domain, uint8 bus,
 								uint8 device, uint8 function);
 			// SPDX-SnippetEnd
@@ -226,16 +226,16 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			void			_SaveConfiguration(PCIBus *bus);
-			void			_SaveDeviceConfiguration(PCIDev *device);
-			void			_RestoreConfiguration(PCIBus *bus,
+			void			_SaveConfiguration(PCIBus* bus);
+			void			_SaveDeviceConfiguration(PCIDev* device);
+			void			_RestoreConfiguration(PCIBus* bus,
 								bigtime_t end);
-			void			_RestoreDeviceConfiguration(PCIDev *device,
+			void			_RestoreDeviceConfiguration(PCIDev* device,
 								bigtime_t end);
-			bool			_GetVirtualBus(PCIDev *device,
-								uint8 &virtualBus);
-			status_t		_CheckSleep(PCIBus *bus, device_node *root,
-								char *reason, size_t size);
+			bool			_GetVirtualBus(PCIDev* device,
+								uint8& virtualBus);
+			status_t		_CheckSleep(PCIBus* bus, device_node* root,
+								char* reason, size_t size);
 			// SPDX-SnippetEnd
 
 			uint64			_BarSize(uint64 bits);

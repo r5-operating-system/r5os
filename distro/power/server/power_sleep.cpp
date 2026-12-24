@@ -9,7 +9,7 @@
 #include <string.h>
 #include <syslog.h>
 
-#include <Autolock.h>
+#include <AutoLocker.h>
 #include <PowerRoster.h>
 
 #include <PowerProtocol.h>
@@ -40,7 +40,7 @@ PowerSleep::~PowerSleep()
 status_t
 PowerSleep::Start(uint32 wakeAfter, BString& reason)
 {
-	BAutolock locker(fLock);
+	AutoLocker<BLocker> locker(fLock);
 	if (fBusy) {
 		reason = "the computer is already going to sleep";
 		return B_BUSY;
@@ -125,7 +125,7 @@ PowerSleep::_Sleep()
 
 	{
 		// Before the watchers hear it: one of them may ask for the next.
-		BAutolock locker(fLock);
+		AutoLocker<BLocker> locker(fLock);
 		fBusy = false;
 	}
 

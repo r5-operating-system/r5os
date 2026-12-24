@@ -2,6 +2,8 @@
  * Copyright 2026, Haiku, Inc. All rights reserved.
  * Copyright 2012, Alex Smith, alex@alex-smith.me.uk.
  * Distributed under the terms of the MIT License.
+ *
+ * SPDX-License-Identifier: MIT
  */
 
 

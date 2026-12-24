@@ -178,14 +178,14 @@ ahci_sim_bus_removed(void *cookie)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static status_t
-ahci_sim_suspend(void *cookie, int32 /*state*/)
+ahci_sim_suspend(void* cookie, int32 /*state*/)
 {
 	return static_cast<AHCIController *>(cookie)->Suspend();
 }
 
 
 static status_t
-ahci_sim_resume(void *cookie)
+ahci_sim_resume(void* cookie)
 {
 	return static_cast<AHCIController *>(cookie)->Resume();
 }

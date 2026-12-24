@@ -357,14 +357,14 @@ ahci_register_child_devices(void *cookie)
 	here; the hooks say that this device can sleep.
 */
 static status_t
-ahci_suspend(void *cookie, int32 state)
+ahci_suspend(void* cookie, int32 state)
 {
 	return B_OK;
 }
 
 
 static status_t
-ahci_resume(void *cookie)
+ahci_resume(void* cookie)
 {
 	return B_OK;
 }

@@ -830,6 +830,10 @@ prepare_sleep_state(uint8 state, void (*wakeFunc)(void), size_t size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 enter_sleep_state(uint8 state)
 {
@@ -840,9 +844,6 @@ enter_sleep_state(uint8 state)
 	cpu_status cpu = disable_interrupts();
 	status = AcpiEnterSleepState(state);
 	restore_interrupts(cpu);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (state == ACPI_POWER_STATE_OFF)
 		panic("AcpiEnterSleepState should not return.");
 
@@ -851,8 +852,8 @@ enter_sleep_state(uint8 state)
 	ERROR("enter_sleep_state(%d) failed: %s\n", state,
 		AcpiFormatException(status));
 	return B_ERROR;
-	// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

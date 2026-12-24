@@ -1431,7 +1431,7 @@ AcpiOsEnterSleep (
 	// and give up after a second.
 	ACPI_STATUS status = AcpiHwWritePm1Control(RegaValue, RegbValue);
 	if (ACPI_FAILURE(status))
-		return (status);
+		return status;
 	for (int32 i = 0; i < 1000; i++) {
 		UINT32 awake = 0;
 		status = AcpiReadBitRegister(ACPI_BITREG_WAKE_STATUS, &awake);
@@ -1439,6 +1439,6 @@ AcpiOsEnterSleep (
 			break;
 		AcpiOsStall(1000);
 	}
-	return (AE_CTRL_TERMINATE);
+	return AE_CTRL_TERMINATE;
 	// SPDX-SnippetEnd
 }
