@@ -653,6 +653,8 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/intel22x/dev/igc/if_igc.c",
+        "src/add-ons/kernel/drivers/network/ether/ipro1000/dev/e1000/if_em.c",
         "src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp",
         "src/add-ons/kernel/drivers/network/ether/etherpci/etherpci.c",
         "src/add-ons/kernel/drivers/network/ether/wb840/device.c",

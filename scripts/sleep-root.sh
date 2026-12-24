@@ -5,6 +5,8 @@
 # STAB_ROOT of the sleep test (docs/POWER.md, section 6), for
 # scripts/qemu-stability-tests.py with STAB_SLEEP. Runs as root.
 #
+#  0. multicast addresses added and removed while packets come in: the network
+#     cards go on receiving (the network programs do that after every wake)
 #  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
 #     then four sleeps that the driver r5_sleep_test stops, each at another
 #     step: the computer stays awake, says why, and everything works (part 4)
@@ -120,15 +122,45 @@ all_back() {
 }
 
 # the e1000e card and the virtio card, each on its own network
+CARDS="ipro1000/0:10.0.2.2 virtio/0:10.0.3.2"
+
+# When a network does not answer, the log gets the state of the card, and the
+# result of a second try. That one does not make it good.
 networks_work() {
-	for host in 10.0.2.2 10.0.3.2; do
+	for entry in $CARDS; do
+		host=${entry#*:}
+		card=/dev/net/${entry%:*}
 		if ping -c 3 $host > /tmp/ping.txt 2>&1; then
 			say "sleep $1 network $host ok"
-		else
-			bad "$1: no network $host: $(tail -1 /tmp/ping.txt)"
+			continue
 		fi
+		bad "$1: no network $host: $(tail -1 /tmp/ping.txt)"
+		{
+			ifconfig $card
+			route list
+		} > /tmp/network.txt 2>&1
+		while IFS= read -r line; do
+			say "sleep $1 network: $line"
+		done < /tmp/network.txt
+		sleep 10
+		ping -c 3 $host > /tmp/ping.txt 2>&1
+		say "sleep $1 network $host, 10 s later: $(tail -1 /tmp/ping.txt)"
+		ifconfig $card 2>&1 | grep 'Receive\|Transmit' > /tmp/network.txt
+		while IFS= read -r line; do
+			say "sleep $1 network, 10 s later: $line"
+		done < /tmp/network.txt
 	done
 }
+
+# --- multicast addresses while packets come in
+for entry in $CARDS; do
+	/boot/home/users/user/stabtests/multicast_ping_test ${entry#*:} 100 \
+		> /tmp/multicast.txt 2>&1 \
+		|| bad "multicast on ${entry%:*}: exit $?"
+	while IFS= read -r line; do say "sleep $line"; done < /tmp/multicast.txt
+done
+[ $fail = 0 ] && say "sleep part 0 ok"
+fail=0
 
 rm -f /tmp/stop /tmp/load-*
 load nvme "$NVME" &
@@ -191,6 +223,10 @@ fail=0
 ls /dev/misc > /dev/null	# finds the driver
 TEST=/dev/misc/r5_sleep_test
 if [ -e "$TEST" ]; then
+	# The driver counts from the start, so also the sleeps of part 1.
+	set -- $(cat "$TEST")
+	want="hook $(($2 + 3)) $(($3 + 3)) tree $(($5 + 2)) $(($6 + 2))"
+	say "sleep counts before the stopped ones: $*"
 	stopped_sleep refuse "the test driver refuses"
 	stopped_sleep hook "the test hook did not go to sleep"
 	stopped_sleep tree "r5_sleep_test/tree_v1 did not go to sleep"
@@ -203,7 +239,7 @@ if [ -e "$TEST" ]; then
 	networks_work "after the stopped ones"
 	# hook: asleep for tree and late and the last one; tree: for the last two
 	counts=$(cat "$TEST")
-	[ "$counts" = "hook 3 3 tree 2 2" ] || bad "slept and woke: $counts"
+	[ "$counts" = "$want" ] || bad "slept and woke: $counts, not $want"
 else
 	bad "the driver r5_sleep_test is not there"
 fi

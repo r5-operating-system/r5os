@@ -104,6 +104,10 @@
 #   r5_sleep_test                  a driver for the kernel that keeps the
 #                                  computer awake when it is told to (root;
 #                                  scripts/sleep-root.sh, STAB_SLEEP)
+#   multicast_ping_test            a network card keeps receiving when a
+#                                  multicast address is added or removed
+#                                  while packets come in (root;
+#                                  scripts/sleep-root.sh, STAB_SLEEP)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -229,6 +233,9 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
 	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/multicast_ping_test" \
+	"$WIN/distro/tests/kernel/multicast_ping_test.cpp" \
+	-L"$LIBS/system/libnetwork" -lnetwork
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
