@@ -77,6 +77,8 @@ public:
 	// target (r5-draw-compare --scale); a window's comes from its
 	// WindowHWInterface.
 			void				SetScale(float scale);
+			void				SetMap(const r5_scale_map& map);
+	virtual	r5_scale_map		R5Map() const;
 
 	virtual	void				FrameBufferChanged();
 

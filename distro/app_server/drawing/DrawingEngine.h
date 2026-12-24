@@ -21,6 +21,11 @@
 #include <ServerProtocolStructs.h>
 
 #include "HWInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5Scale.h"
+// SPDX-SnippetEnd
 
 
 class BPoint;
@@ -56,6 +61,9 @@ public:
 	// with no lock held. An engine that draws on the GPU waits there for
 	// the work it queued (SkiaDrawingEngine); this one draws at once.
 	virtual	void			WaitForPendingWork() {}
+	// Display scaling: from the units of the drawing calls to pixels.
+	// Painter draws at 100 % only.
+	virtual	r5_scale_map	R5Map() const { return r5_scale_map(); }
 // SPDX-SnippetEnd
 
 	// locking

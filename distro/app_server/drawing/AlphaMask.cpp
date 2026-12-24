@@ -109,6 +109,7 @@ AlphaMask::AlphaMask(AlphaMask* previousMask, AlphaMask* other)
 // SPDX-License-Identifier: MIT
 	// the same buffer at the same offsets (fMask's copy keeps them)
 	fBitsFrame = other->fBitsFrame;
+	fMap = other->fMap;
 // SPDX-SnippetEnd
 
 	if (previousMask != NULL)
@@ -155,25 +156,39 @@ AlphaMask::~AlphaMask()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 IntPoint
-AlphaMask::SetCanvasGeometry(IntPoint origin, IntRect bounds)
+AlphaMask::SetCanvasGeometry(IntPoint origin, IntRect bounds,
+	const r5_scale_map& map)
 {
 	RecursiveLocker locker(fLock);
 
 	if (origin == fCanvasOrigin && bounds.Width() == fCanvasBounds.Width()
-		&& bounds.Height() == fCanvasBounds.Height())
+		&& bounds.Height() == fCanvasBounds.Height() && map == fMap)
 		return fCanvasOrigin;
+
+	// bits of another size
+	const bool rescaled = map.scale != fMap.scale;
+	fMap = map;
+// SPDX-SnippetEnd
 
 	IntPoint oldOrigin = fCanvasOrigin;
 	fCanvasOrigin = origin;
 	IntRect oldBounds = fCanvasBounds;
 	fCanvasBounds = IntRect(0, 0, bounds.Width(), bounds.Height());
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (fPreviousMask != NULL)
-		fPreviousMask->SetCanvasGeometry(origin, bounds);
+		fPreviousMask->SetCanvasGeometry(origin, bounds, map);
 
-	if (fClippedToCanvas && (fCanvasBounds.Width() > oldBounds.Width()
-		|| fCanvasBounds.Height() > oldBounds.Height())) {
+	if (rescaled || (fClippedToCanvas
+			&& (fCanvasBounds.Width() > oldBounds.Width()
+				|| fCanvasBounds.Height() > oldBounds.Height()))) {
+// SPDX-SnippetEnd
 		// The canvas is now larger than before and we previously
 		// drew the alpha mask clipped to the (old) bounds of the
 		// canvas. So we now have to redraw the alpha mask with the
@@ -235,10 +250,12 @@ AlphaMask::_Generate()
 		return;
 	}
 
-	fBits.SetTo(new(std::nothrow) UtilityBitmap(fBounds, B_GRAY8, 0), true);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	IntRect pixelBounds = _PixelBounds();
+	fBits.SetTo(new(std::nothrow) UtilityBitmap(pixelBounds, B_GRAY8, 0),
+		true);
 	// Without memory for the bits the mask's buffer still pointed at the
 	// old bits, which the line above just released, and a bitmap without
 	// bits was written through a NULL pointer below. The mask becomes
@@ -264,15 +281,16 @@ AlphaMask::_Generate()
 // SPDX-License-Identifier: MIT
 		// a previous mask without bits (a layer's opacity, or one that
 		// could not be made) has no rows to read: only its outside opacity
+		const IntRect previousFrame = fPreviousMask->_PixelBounds();
 		if (fPreviousMask->fBits != NULL
-			&& fPreviousMask->fBounds.Intersects(fBounds)) {
+			&& previousFrame.Intersects(pixelBounds)) {
+			IntRect previousBounds(pixelBounds.OffsetByCopy(
+				-previousFrame.left, -previousFrame.top));
+			if (previousBounds.right > previousFrame.Width())
+				previousBounds.right = previousFrame.Width();
+			if (previousBounds.bottom > previousFrame.Height())
+				previousBounds.bottom = previousFrame.Height();
 // SPDX-SnippetEnd
-			IntRect previousBounds(fBounds.OffsetByCopy(
-				-fPreviousMask->fBounds.left, -fPreviousMask->fBounds.top));
-			if (previousBounds.right > fPreviousMask->fBounds.Width())
-				previousBounds.right = fPreviousMask->fBounds.Width();
-			if (previousBounds.bottom > fPreviousMask->fBounds.Height())
-				previousBounds.bottom = fPreviousMask->fBounds.Height();
 
 			int32 y = previousBounds.top;
 
@@ -355,12 +373,46 @@ AlphaMask::_PreviousMaskBounds() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+r5_scale_map
+AlphaMask::_LocalMap() const
+{
+	// the bits do not depend on where the canvas is
+	r5_scale_map map;
+	map.scale = fMap.scale;
+	return map;
+}
+
+
+IntRect
+AlphaMask::_PixelBounds() const
+{
+	if (fMap.scale == 1.0f || !fBounds.IsValid())
+		return fBounds;
+	return IntRect(_LocalMap().ToReal((BRect)fBounds));
+}
+// SPDX-SnippetEnd
+
+
 void
 AlphaMask::_AttachMaskToBuffer()
 {
 	const IntPoint maskOffset = _Offset();
-	const int32 offsetX = fBounds.left + maskOffset.x + fCanvasOrigin.x;
-	const int32 offsetY = fBounds.top + maskOffset.y + fCanvasOrigin.y;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32 offsetX = fBounds.left + maskOffset.x + fCanvasOrigin.x;
+	int32 offsetY = fBounds.top + maskOffset.y + fCanvasOrigin.y;
+	if (!fMap.IsIdentity()) {
+		const IntRect pixelBounds = _PixelBounds();
+		offsetX = pixelBounds.left
+			+ fMap.EdgeX(maskOffset.x + fCanvasOrigin.x);
+		offsetY = pixelBounds.top
+			+ fMap.EdgeY(maskOffset.y + fCanvasOrigin.y);
+	}
+// SPDX-SnippetEnd
 
 	fMask.attach(fBuffer, offsetX, offsetY, fOutsideOpacity);
 // SPDX-SnippetBegin
@@ -470,7 +522,12 @@ VectorAlphaMask<VectorMaskType>::_RenderSource(const IntRect& canvasBounds)
 	if (!fBounds.IsValid())
 		return NULL;
 
-	BReference<ServerBitmap> bitmap(_CreateTemporaryBitmap(fBounds), true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const IntRect pixelBounds = _PixelBounds();
+	BReference<ServerBitmap> bitmap(_CreateTemporaryBitmap(pixelBounds), true);
+// SPDX-SnippetEnd
 	if (bitmap == NULL)
 		return NULL;
 
@@ -484,8 +541,14 @@ VectorAlphaMask<VectorMaskType>::_RenderSource(const IntRect& canvasBounds)
 	// pixels are in the bitmap after the read point below. The origin is
 	// the renderer offset Painter gets.
 	ObjectDeleter<DrawingEngine> engine(skia_offscreen_engine(&interface,
-		bitmap, fBounds));
+		bitmap, pixelBounds));
 	const bool gpu = engine.IsSet();
+	// Painter draws at 100 % only; without Skia the desktop goes there
+	if (R5Scale() != 1.0f) {
+		if (!gpu)
+			return NULL;
+		skia_offscreen_set_map(engine.Get(), _LocalMap());
+	}
 	if (!gpu)
 		engine.SetTo(interface.CreateDrawingEngine());
 // SPDX-SnippetEnd

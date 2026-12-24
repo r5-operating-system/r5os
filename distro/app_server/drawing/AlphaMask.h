@@ -15,6 +15,11 @@
 #include "DrawState.h"
 #include "drawing/Painter/defines.h"
 #include "IntRect.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5Scale.h"
+// SPDX-SnippetEnd
 
 
 class BShape;
@@ -36,8 +41,17 @@ public:
 								AlphaMask(uint8 backgroundOpacity);
 	virtual						~AlphaMask();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// R5: map says how the canvas is drawn on screen (display
+			// scaling); the mask's bits have the size of its pixels
 			IntPoint			SetCanvasGeometry(IntPoint origin,
-									IntRect bounds);
+									IntRect bounds, const r5_scale_map& map
+										= r5_scale_map());
+			float				R5Scale() const
+								{ return fMap.scale; }
+// SPDX-SnippetEnd
 
 			scanline_unpacked_masked_type* Scanline()
 								{ return &fScanline; }
@@ -81,6 +95,13 @@ protected:
 			const IntRect&		_PreviousMaskBounds() const;
 	virtual	void				_AddToCache() = 0;
 			void				_SetOutsideOpacity();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// fBounds in pixels: with a scale of 1, fBounds
+			IntRect				_PixelBounds() const;
+			r5_scale_map		_LocalMap() const;
+// SPDX-SnippetEnd
 
 private:
 	virtual	ServerBitmap*		_RenderSource(const IntRect& canvasBounds) = 0;
@@ -120,6 +141,7 @@ private:
 // SPDX-License-Identifier: MIT
 			int32				fGeneration;
 			IntRect				fBitsFrame;
+			r5_scale_map		fMap;
 // SPDX-SnippetEnd
 };
 

@@ -882,8 +882,12 @@ CanvasCallbacks::ClipToPicture(int32 pictureToken, const BPoint& where,
 	BReference<AlphaMask> mask(new(std::nothrow) PictureAlphaMask(fCanvas->GetAlphaMask(),
 		picture, *fCanvas->CurrentState(), where, clipToInverse), true);
 	fCanvas->SetAlphaMask(mask);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fCanvas->CurrentState()->GetAlphaMask()->SetCanvasGeometry(BPoint(0, 0),
-		fCanvas->Bounds());
+		fCanvas->Bounds(), fCanvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 	fCanvas->ResyncDrawState();
 }
 
@@ -1199,8 +1203,12 @@ CanvasCallbacks::ClipToRect(const BRect& rect, bool inverse)
 {
 	bool needDrawStateUpdate = fCanvas->ClipToRect(rect, inverse);
 	if (needDrawStateUpdate) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		fCanvas->CurrentState()->GetAlphaMask()->SetCanvasGeometry(BPoint(0, 0),
-			fCanvas->Bounds());
+			fCanvas->Bounds(), fCanvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 		fCanvas->ResyncDrawState();
 	}
 	fCanvas->UpdateCurrentDrawingRegion();
@@ -1225,8 +1233,12 @@ CanvasCallbacks::ClipToShape(int32 opCount, const uint32 opList[],
 	shapeData.ptSize = ptCount * sizeof(BPoint);
 
 	fCanvas->ClipToShape(&shapeData, inverse);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fCanvas->CurrentState()->GetAlphaMask()->SetCanvasGeometry(BPoint(0, 0),
-		fCanvas->Bounds());
+		fCanvas->Bounds(), fCanvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 	fCanvas->ResyncDrawState();
 
 	free(shapeData.opList);

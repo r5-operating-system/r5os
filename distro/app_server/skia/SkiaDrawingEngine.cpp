@@ -939,7 +939,22 @@ SkiaDrawingEngine::SetScale(float scale)
 {
 	r5_scale_map map;
 	map.scale = scale;
-	fSkia->SetMap(map);
+	SetMap(map);
+}
+
+
+void
+SkiaDrawingEngine::SetMap(const r5_scale_map& map)
+{
+	if (fSkia != NULL)
+		fSkia->SetMap(map);
+}
+
+
+r5_scale_map
+SkiaDrawingEngine::R5Map() const
+{
+	return fSkia != NULL ? fSkia->Map() : r5_scale_map();
 }
 
 
