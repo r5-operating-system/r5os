@@ -220,7 +220,14 @@ InodeAllocator::~InodeAllocator()
 				fTransaction->RemoveListener(fInode->fTree);
 			fTransaction->RemoveListener(fInode);
 
-			remove_vnode(volume->FSVolume(), fInode->ID());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A volume that is still being made is not mounted: the VFS knows
+			// neither the volume nor this inode, see New()
+			if (!volume->IsInitializing())
+				remove_vnode(volume->FSVolume(), fInode->ID());
+			// SPDX-SnippetEnd
 		} else
 			volume->Free(*fTransaction, fRun);
 	}
