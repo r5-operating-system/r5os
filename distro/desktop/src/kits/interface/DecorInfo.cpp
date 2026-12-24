@@ -285,10 +285,10 @@ DecorInfo::_Init(bool isUpdate)
 		// 22 Nov 2026): its name in Appearance is Classic (Haiku).
 		fName = gSystemCatalog.GetString(B_TRANSLATE_MARK("Classic (Haiku)"),
 			B_TRANSLATION_CONTEXT);
-// SPDX-SnippetEnd
 		fShortDescription = gSystemCatalog.GetString(B_TRANSLATE_MARK(
-				"Default Haiku window decorator."),
+				"Haiku's own window decorator."),
 			B_TRANSLATION_CONTEXT);
+// SPDX-SnippetEnd
 
 		// The following is to get the modification time of the app_server
 		// and, thusly, the Default decorator...

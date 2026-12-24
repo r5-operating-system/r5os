@@ -16,7 +16,7 @@ resource app_version
 	internal = 0,
 
 	short_info = "Power Management 0.01",
-	long_info = "Haiku Power Management Daemon 0.01 Development"
+	long_info = "R5 Power Management Daemon 0.01 Development"
 };
 
 resource(1, "BEOS:APP_FLAGS") #'APPF' $"04000000";

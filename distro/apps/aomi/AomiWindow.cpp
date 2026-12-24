@@ -745,7 +745,6 @@ shortcut_tiles(std::vector<ShortcutTile>* tiles)
 		uint8		r, g, b;
 	} kDefaults[] = {
 		{ "R5", "https://r5-operating-system.github.io/", 0, 132, 255 },
-		{ "Haiku", "https://www.haiku-os.org/", 124, 58, 237 },
 		{ "Servo", "https://servo.org/", 28, 34, 44 },
 		{ "Wikipedia", "https://www.wikipedia.org/", 24, 148, 66 },
 		{ "DuckDuckGo", "https://duckduckgo.com/", 222, 88, 51 },

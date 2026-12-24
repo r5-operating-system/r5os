@@ -87,6 +87,14 @@ Checks:
 	                another owner without Haiku's "MIT License" line.
 	indent-tabs     such an added line is indented with tabs, not spaces
 	                (" * " in a block comment passes).
+	product-name    text a person sees calls this system R5 (owner, 24 Dec
+	                2026): an added line under distro/ has no "Haiku" or
+	                "BeOS" in a string of a C, C++ or rdef file, and no
+	                translation (msgstr of a .po file) says it where the
+	                English does not. A copyright, a log line, a comparison
+	                and text about Haiku itself pass; the names that stay and
+	                the single exceptions are in
+	                scripts/check-product-name-allow.tsv.
 	ported-from-pair
 	                a commit message with Ported-from: also has
 	                Ported-from-license:, and the other way round.
@@ -1543,6 +1551,94 @@ def haiku_style_findings(text: str, added: set[int],
 	return sorted(found)
 
 
+# product-name: "Haiku" or "BeOS" as a word of its own. HaikuDepot, HaikuPorts
+# and x-vnd.Haiku-... are other names and pass.
+PRODUCT_RE = re.compile(r"(?<![\w.-])(?:Haiku|BeOS)(?![\w-]|\.[a-z])")
+PRODUCT_ALLOW = "scripts/check-product-name-allow.tsv"
+PRODUCT_EXTENSIONS = {".c", ".cc", ".cpp", ".h", ".hpp", ".rdef"}
+# Taken out of a string first: the copyright of the original work.
+PRODUCT_COPYRIGHT_RE = re.compile(
+	r"(?:©|\(c\)|copyright)(?:[^\"\\]|\\u00a9)*|(?:the )?haiku,? inc\b\.?",
+	re.IGNORECASE)
+# A statement that starts with one of these is no text for a person: a log,
+# a trace, or a comparison with a name that comes from outside.
+PRODUCT_CODE_RE = re.compile(r"\b(?:k?dprintf|debug_printf|syslog|panic|\w*TRACE\w*"
+	r"|\w*_log|\w*LOG\w*|HD(?:INFO|DEBUG|ERROR|TRACE|FATAL)|str(?:n?case)?n?cmp"
+	r"|strstr|memcmp|I?FindFirst|I?Compare)\s*\(")
+STRING_RE = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\\n]|\\.)*\""
+	r"|'(?:[^'\\\n]|\\.)*'", re.S)
+
+
+def product_allow_list(text: str) -> list[tuple[str, str]]:
+	"""(path pattern, text) of each line: path, text, reason."""
+	allowed = []
+	for line in split_lines(text):
+		if line.strip() and not line.startswith("#"):
+			fields = line.split("\t")
+			if len(fields) != 3 or not all(f.strip() for f in fields):
+				raise ValueError(f"{PRODUCT_ALLOW}: not path, text and reason, "
+					f"with tabs: {line!r}")
+			allowed.append((fields[0], fields[1]))
+	return allowed
+
+
+def product_name_findings(path: str, text: str, added: set[int],
+		allowed: list[tuple[str, str]]) -> list[tuple[int, str]]:
+	"""(line, string) for each added string that names Haiku or BeOS."""
+	names = [name for pattern, name in allowed if fnmatch.fnmatch(path, pattern)]
+
+	def named(value: str) -> bool:
+		for name in names:
+			value = value.replace(name, "")
+		return PRODUCT_RE.search(PRODUCT_COPYRIGHT_RE.sub("", value)) is not None
+
+	found = []
+	if path.endswith(".po"):
+		english, field_name = "", ""
+		for number, line in enumerate(split_lines(text), 1):
+			match = re.match(r'(msgctxt|msgid|msgstr)?\s*"(.*)"$', line)
+			if match is None:
+				continue
+			field_name = match.group(1) or field_name
+			if match.group(1) == "msgid":
+				english = ""
+			if field_name == "msgid":
+				english += match.group(2)
+			elif field_name == "msgstr" and number in added \
+					and named(match.group(2)) and not PRODUCT_RE.search(english):
+				found.append((number, match.group(2)))
+		return found
+
+	if extension(path) not in PRODUCT_EXTENSIONS:
+		return found
+	statement, last = "", 0
+	for match in STRING_RE.finditer(text):
+		between = text[last:match.start()]
+		last = match.end()
+		ends = max(between.rfind(end) for end in ";{}")
+		statement = between[ends + 1:] if ends >= 0 else statement + between
+		value = match.group(0)
+		if value[0] != '"' or statement.lstrip().startswith("#include"):
+			continue
+		number = text.count("\n", 0, match.start()) + 1
+		if number in added and named(value) \
+				and not PRODUCT_CODE_RE.search(statement):
+			found.append((number, value))
+	return found
+
+
+def check_product_name(report: Report, blobs: Blobs, head: str, path: str,
+		text: str, added: set[int]) -> None:
+	report.count("product-name")
+	if "Haiku" not in text and "BeOS" not in text:
+		return
+	allowed = product_allow_list(decode(blobs.get(head, PRODUCT_ALLOW) or b""))
+	for number, value in product_name_findings(path, text, added, allowed):
+		report.add("FAIL", "product-name", path, number,
+			f"{value[:70]}: a person sees this name; write R5, or add the text "
+			f"to {PRODUCT_ALLOW} when it really is about Haiku or BeOS")
+
+
 def space_indented(line: str) -> bool:
 	"""Indented with spaces, not tabs. " * text" in a block comment passes."""
 	rest = line.lstrip("\t")
@@ -2325,6 +2421,14 @@ def check(base: str, head: str, labels: set[str],
 			# 6. Review rules a script can check (docs/REVIEW-RULES.md).
 			check_review_rules(report, path, decode(data), added)
 
+		# 7. Text a person sees says R5.
+		if not labels & {LABEL_THIRD_PARTY, LABEL_UPSTREAM} \
+				and path.startswith("distro/") and "/tests/" not in path \
+				and extension(path) in PRODUCT_EXTENSIONS | {".po"}:
+			check_product_name(report, blobs, head, path, decode(data),
+				set(added_lines(origin_spec, head_spec)) if origin_spec
+				else set(range(1, len(lines) + 1)))
+
 		# 4. No line-ending rewrite, and git diff --check on the changed lines.
 		report.count("line-endings")
 		if change.status != "A" and path in added_all and path in added_real:
@@ -2413,7 +2517,8 @@ def main() -> int:
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
 			"pebble-one-source", "license-info", "gpu-core-neutral", "smap",
-			"snippet-placement", "haiku-style", "indent-tabs", "ported-from-pair",
+			"snippet-placement", "haiku-style", "indent-tabs", "product-name",
+			"ported-from-pair",
 			"subject-length", "tested-section") + REVIEW_CHECKS:
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")

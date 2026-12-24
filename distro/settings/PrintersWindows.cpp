@@ -891,14 +891,14 @@ DriverWindow::MessageReceived(BMessage* message)
 class TestPageWindow : public BWindow {
 public:
 	TestPageWindow(BPrintJob* job, const char* name, const char* driver,
-		const char* transport, const char* transportAddress)
+		const char* transport, const char* transportAddress, int32 resolution)
 		:
 		BWindow(job->PaperRect().OffsetByCopy(-20000, -20000),
 			B_TRANSLATE("Test page"), B_TITLED_WINDOW, 0),
 		fJob(job)
 	{
 		fTestPage = new TestPageView(job->PrintableRect(), name, driver,
-			transport, transportAddress);
+			transport, transportAddress, resolution);
 		AddChild(fTestPage);
 	}
 
@@ -955,10 +955,18 @@ print_test_page(const char* name, const char* driver, const char* transport,
 	settings->RemoveName("last_page");
 	settings->AddInt32("last_page", -1);
 
+	// The dots per inch, for the picture on the page. Not from
+	// BPrintJob::GetResolution(): that call loads the default printer's.
+	int64 resolution;
+	if (reply.FindInt64(PSRV_FIELD_XRES, &resolution) != B_OK
+		|| resolution <= 0) {
+		resolution = 300;
+	}
+
 	BPrintJob* job = new BPrintJob(B_TRANSLATE("Test page"));
 	job->SetSettings(settings);
 	BWindow* window = new TestPageWindow(job, name, driver, transport,
-		transportAddress);
+		transportAddress, resolution);
 	window->Show();
 	window->PostMessage(kMsgPrintTestPage);
 }
