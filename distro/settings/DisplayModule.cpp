@@ -859,6 +859,9 @@ DisplayModule::RevertSettings(SettingsContext* context)
 				status = result;
 		}
 	}
+	// The scale the page opened with may not fit the mode there was until now.
+	if (scaleStatus != B_OK)
+		scaleStatus = SetScale(fOpenedScale);
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
 		// The places and the main screen from when the page was opened.
 		const char* keys[kMaxScreens];
