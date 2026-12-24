@@ -167,6 +167,11 @@ public:
 
 			status_t			SetFileSize(Transaction& transaction,
 									off_t size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				WaitForRemovedPages(bool inTransaction);
+			// SPDX-SnippetEnd
 			status_t			Append(Transaction& transaction, off_t bytes);
 			status_t			TrimPreallocation(Transaction& transaction);
 			bool				NeedsTrimming() const;

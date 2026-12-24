@@ -968,6 +968,41 @@ bfs_read_stat(fs_volume* _volume, fs_vnode* _node, struct stat* stat)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits for the pages that a change of the size took out of the file cache
+	(Inode::WaitForRemovedPages()), also when the change fails after that.
+
+	Declare it after the locker of fGapLock and before the Transaction: then the
+	transaction is over and fLock free when it waits, and fGapLock is still held.
+*/
+class RemovedPagesWaiter {
+public:
+	RemovedPagesWaiter(Inode* inode, bool wait = true)
+		:
+		fInode(wait ? inode : NULL)
+	{
+	}
+
+	~RemovedPagesWaiter()
+	{
+		Wait();
+	}
+
+	void Wait()
+	{
+		if (fInode != NULL)
+			fInode->WaitForRemovedPages(false);
+		fInode = NULL;
+	}
+
+private:
+	Inode*	fInode;
+};
+// SPDX-SnippetEnd
+
+
 static status_t
 bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	uint32 mask)
@@ -1001,6 +1036,7 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	// instead of being overwritten by the zeros (as in Inode::WriteAt(), with
 	// the same order: fGapLock, transaction, inode lock).
 	WriteLocker gapLocker(inode->GapLock(), false, (mask & B_STAT_SIZE) != 0);
+	RemovedPagesWaiter pagesWaiter(inode, (mask & B_STAT_SIZE) != 0);
 	off_t gapStart = 0;
 	off_t gapEnd = 0;
 	status_t status;
@@ -1123,6 +1159,7 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 			}
 		}
 	}
+	pagesWaiter.Wait();
 	gapLocker.Unlock();
 	// SPDX-SnippetEnd
 
@@ -1597,6 +1634,7 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		// Not while a write grows the file, as in bfs_write_stat(): it would
 		// find its data and its zeros behind the end.
 		WriteLocker gapLocker(inode->GapLock());
+		RemovedPagesWaiter pagesWaiter(inode);
 		// SPDX-SnippetEnd
 		Transaction transaction(volume, inode->BlockNumber());
 		inode->WriteLockInTransaction(transaction);

@@ -11,6 +11,13 @@
 #include "Inode.h"
 #include "BPlusTree.h"
 #include "Index.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+#include <file_cache.h>
+#endif
+// SPDX-SnippetEnd
 
 
 #if BFS_TRACING && !defined(FS_SHELL) && !defined(_BOOT_MODE)
@@ -1954,6 +1961,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			keepSize = max_c(oldSize, pos + (off_t)*_length);
 
 		status_t undoStatus = UndoGrowth(transaction, newSize, keepSize);
+		WaitForRemovedPages(transaction.IsStarted());
 		if (undoStatus != B_OK) {
 			FATAL(("Could not take back the size of inode %" B_PRIdINO
 				": %s!\n", ID(), strerror(undoStatus)));
@@ -2776,6 +2784,43 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits until the page writer is done with the pages that SetFileSize() took
+	out of the file cache when it made the file shorter. It has marked all pages
+	of a run as busy before it calls bfs_io() for each part of them. Without this
+	it can call bfs_io() for an old page after the file was cut, has grown again
+	and got new data at that place.
+
+	Nobody may make the file longer before this is back:
+	- \a inTransaction \c false: the caller holds fGapLock exclusively, and not
+	  fLock. A write to a file (not to an attribute) needs fGapLock to grow it.
+	- \a inTransaction \c true: this inode, and no other with a file cache, is
+	  locked in the caller's transaction, which is not done yet. Every growth is
+	  in a transaction, and there is one at a time.
+
+	bfs_io() needs fLock, so that is free while this waits. It needs neither
+	fGapLock nor the journal, and nobody waits for the journal with an fLock
+	held (WriteAt() only tries it then).
+*/
+void
+Inode::WaitForRemovedPages(bool inTransaction)
+{
+	if (FileCache() == NULL)
+		return;
+
+	// (this flag only changes with the journal locked)
+	const bool unlock = inTransaction && (Flags() & INODE_IN_TRANSACTION) != 0;
+	if (unlock)
+		rw_lock_write_unlock(&fLock);
+	file_cache_wait_for_removed_pages(FileCache());
+	if (unlock)
+		rw_lock_write_lock(&fLock);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Inode::Append(Transaction& transaction, off_t bytes)
 {
@@ -3580,6 +3625,12 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 				inode->WriteLockInTransaction(transaction);
 
 				status_t status = inode->SetFileSize(transaction, 0);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Also after an error: the pages can be gone already.
+				inode->WaitForRemovedPages(true);
+				// SPDX-SnippetEnd
 				if (status == B_OK)
 					status = inode->WriteBack(transaction);
 
