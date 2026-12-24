@@ -147,6 +147,8 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-License-Identifier: MIT
 	fOwnerUID = geteuid();
 	fOwnerGID = getegid();
+	mutex_init(&fBounceLock, "exfat bounce buffer");
+	fBounceBuffer = NULL;
 	// SPDX-SnippetEnd
 	fInodesClusterTree = new InodesClusterTree;
 	fInodesInoTree = new InodesInoTree;
@@ -172,6 +174,8 @@ Volume::~Volume()
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	exfat_disk_close(&fDisk);
+	mutex_destroy(&fBounceLock);
+	free(fBounceBuffer);
 	mutex_destroy(&fAllocLock);
 	mutex_destroy(&fLock);
 	// SPDX-SnippetEnd
@@ -660,8 +664,11 @@ Volume::FinishMount()
 	fStore.drive_flush = exfat_store_drive_flush;
 
 	uint8* boot = (uint8*)malloc(BlockSize());
-	if (boot == NULL)
+	fBounceBuffer = (uint8*)malloc(BlockSize());
+	if (boot == NULL || fBounceBuffer == NULL) {
+		free(boot);
 		return B_NO_MEMORY;
+	}
 	status_t status = exfat_store_read(this, 0, boot, 1);
 	if (status == B_OK)
 		status = exfat_disk_open(&fStore, boot, &fDisk);

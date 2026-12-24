@@ -183,6 +183,9 @@ public:
 			status_t			SyncOpenInodes();
 			bool				HasLostChanges();
 			status_t			FlushDrive();
+			// one block, for the parts of a file that are not whole blocks
+			mutex*				BounceLock() { return &fBounceLock; }
+			uint8*				BounceBuffer() { return fBounceBuffer; }
 			void				RegisterInode(Inode* inode);
 			void				UnregisterInode(Inode* inode);
 			// exFAT keeps no owners: the whole volume belongs to one person.
@@ -224,6 +227,8 @@ private:
 			exfat_disk			fDisk;
 			uid_t				fOwnerUID;
 			gid_t				fOwnerGID;
+			mutex				fBounceLock;
+			uint8*				fBounceBuffer;
 			// SPDX-SnippetEnd
 };
 

@@ -33,7 +33,12 @@ public:
 					uint64, uint8, bool)
 				{ return (ino_t)cluster * 1000 + offset; }
 
+	mutex*		BounceLock() { return &bounceLock; }
+	uint8*		BounceBuffer() { return bounceBuffer; }
+
 	exfat_super_block superBlock;
+	mutex		bounceLock;
+	uint8		bounceBuffer[512];
 };
 
 #endif
