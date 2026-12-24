@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings: the list always scrolls visibly, and gray parts are gray (#5912)
+
+**Problem.** Four small faults, seen in QEMU: a text on Discovery with one word per line, a list at the left that sometimes had no scroll bar, spinner buttons on Display that stayed dark while the lock was closed, and date and time fields that did not look disabled.
+
+**Causes and changes.**
+
+- Discovery: the text about .local names shared a row with two buttons in a box a third of the page wide. It has a line of its own now, above the buttons.
+- The list at the left: `SettingsList` hid and showed its bar itself, in `UpdateScrollBar()`. That was called after a click in the list, a search and a resize, but not when a card on Home, a tag or `--page` opened a page and unfolded its category. The list is now in a `BOverlayScrollView`, as the lists on the pages, and that code is gone. The bar shows while the list scrolls and while the pointer is at its edge.
+- Display: `SpinnerButton::Draw()` works out a paler colour for a disabled button, but uses it only for the arrow styles. The plus and minus were always drawn in the normal text colour. They are gray now when the button is disabled, in every program, also at the end of a spinner's range.
+- Date and time: Haiku's `DateEdit` and `TimeEdit` never looked at `IsEnabled()` when they drew. `DateTimeEdit.cpp` is now a copy in `distro/rest`; a disabled field has the gray text and background of a `BTextControl`, and its arrows are gray too.
+
+**Tested.** The four changed files compile with the cross compiler. In QEMU (the lead), light and dark: the list and its scroll bar, the text on Discovery, the gray plus and minus, the gray date fields, and typing a date.
+
+**Added after that run, both seen in the dark mode:**
+
+- Display: dark strips behind "Arrangement" and the line beside it. The card gives its labels its own color, but the page set them back to the document color each time it was refreshed, for example when the lock opened. Those lines are gone. The labels on the other cards do not do this.
+- Tool tips, in every program: after a change from light to dark the text stayed black. `BTextToolTip` took the color once, when it was made. It now takes it each time the tip is shown, and when the colors change while it is shown. `ToolTip.cpp` is a copy in `distro/desktop` for this.
+
+**In QEMU (lead, 24 Dec 2026):** no strips on Display in the dark mode, with the lock closed and open, and light text in the tooltip of the lock after a change from light to dark.
+
 ## 2026-12-24 - Memory given back while a file is read next to it no longer stops the computer
 
 **Problem.** The kernel could panic with "get_memory_map() called on unmapped memory!" when a program freed memory in one thread while another read a file into memory of the same area ([#5916](https://github.com/r5-operating-system/r5os/issues/5916)). Seen once in two installations in QEMU, on 24 December.
