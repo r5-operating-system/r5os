@@ -20,7 +20,7 @@ The stick is written only with `scripts/write-stick.py`; it is read back with `s
 
 ## The run, in order
 
-Since 24 Dec 2026 the script has two more steps for the sleep of R5, `gpu` and `long`, and more sleeps. They are in `docs/design/SLEEP-LINUX-CAPTURE.md`, with the kernel line that the `gpu` step needs.
+Since 24 Dec 2026 the script has two more steps for the sleep of R5, `gpu` and `long`, more sleeps, and a step `fold` for `docs/design/TOUCH.md`. The order is now `fold`, `touch`, `gpu`, then the other steps, and every step counts down instead of waiting for Enter. They are in `docs/design/SLEEP-LINUX-CAPTURE.md`, with the kernel line that the `gpu` step needs.
 
 Everything first goes to `/tmp/r5lap` (the live system runs from RAM with `copytoram`). After each step the script masks and copies to `R5TRACE:/out-laptop-<amd|intel>-<n>/`, so a hang later loses nothing. The services that would act on their own are stopped: iwd (no scans, no network names), and logind's handling of the lid and the power button (a `systemd-inhibit` block). A `cat /dev/kmsg` runs for the whole session; each step writes an `R5MARK` line into the kernel log and into the event trace, so the reader can cut both by step.
 
@@ -28,7 +28,7 @@ Everything first goes to `/tmp/r5lap` (the live system runs from RAM with `copyt
 |---|---|---|
 | 0 Packages | nothing | about 2 min (keyring) |
 | 1 Inventory | nothing | 30 s |
-| 2 Touch | 25 s of touchpad, touch screen, TrackPoint | 1 min |
+| 2 Touch | touchpad, touch screen, TrackPoint, in short named steps | 1 to 2 min |
 | 3 Keys | brightness, volume, mute keys | 30 s |
 | 4 Audio (Intel) | hears two short tones | 1 min |
 | 5 Bluetooth LE | pairing mode, picks two numbers, uses both devices | 3 min (skip with `s`) |
@@ -55,7 +55,7 @@ air/OS commits: `intel_hid` (`adb51fe`), `acpi_video` (`fb3d9aa`), i2c_hid on In
 - **Inventory:** every ACPI device with its HID, path and `_STA` (the reader picks INT33D5 intel-hid, LNXVIDEO, lid, buttons, EC, LPS0, LPSS I2C, GPIO controllers, AMD PMC, WMI, ThinkPad and HP devices); every PCI device with its power state, D3cold and ACPI path; I2C devices with their ACPI node; `/proc/interrupts`; the pin control and GPIO debugfs (the interrupt pin of each I2C HID device and how it is configured); backlight devices; DMI chassis type, BIOS version and date (no serial numbers).
 - **Keys:** 25 s in which the owner presses brightness up and down, volume up and down, mute and microphone mute. Recorded from each input device that has those keys: which device sent which key, and the scancode. Any event frame with another key is dropped, so typing cannot end up in the capture. At the same time the kernel log has the EC queries, ACPI notifications, video, intel-hid, thinkpad_acpi, hp-wmi and WMI messages, and the GPE counts before and after.
 - **Intel power and display bits (X1):** in every snapshot the PMC files above and i915's `runtime_pm_status`, `dmc_info` (DC states), `power_domain_info`, `edp_psr_status`, `frequency_info` and `drpc`. Only these named files are read: some debugfs files act when read.
-- **Not captured:** tablet mode (`tabletmode`, intel_hid's switch): the X1 has no hinge, and the convertible's hinge sensor stays out (owner, 14 Dec 2026). The Haswell GT2 server ID (`44549b4`) needs no capture.
+- **Not captured:** tablet mode (`tabletmode`, intel_hid's switch): the X1 has no hinge, and the convertible's hinge sensor stayed out of this round (owner, 14 Dec 2026). It is in the later step `fold`, for `docs/design/TOUCH.md`. The Haswell GT2 server ID (`44549b4`) needs no capture.
 
 ### Group 7: touchpads (both machines)
 
@@ -63,7 +63,7 @@ air/OS commits: `f1f2b36`, `c3d35da`, `abd359f`.
 
 - **I2C HID (the convertible's touchpad and touch screen):** the I2C adapter of each device is traced (only those adapters), then `i2c_hid_acpi` and `hid_multitouch` are unloaded and loaded again, so the whole probe is recorded: the HID descriptor read, SET_POWER, RESET, GET/SET_REPORT of the feature reports (Input Mode, Surface/Button switch, Contact Count Maximum, Pad Type, certification), with i2c-hid and hid-multitouch debug messages. Each report descriptor is saved.
 - **PS/2 and SMBus (the X1's touchpad and TrackPoint):** i8042 debug on (keyboard bytes stay hidden: `unmask_kbd_data` is off by default), the AUX port is rescanned, so the psmouse protocol detection, the Synaptics InterTouch hand-over to RMI4 over SMBus and the TrackPoint pass-through are in the log; the SMBus adapter is traced too.
-- **25 s of use:** one finger, two fingers, two-finger scroll, a click, a palm; on the touch screen one and two fingers; the TrackPoint. Raw reports of every digitizer hidraw node and the events of every pointer evdev node, with the I2C traffic of each report.
+- **Less than a minute of use:** one finger, a two-finger scroll, two clicks, a palm; on the touch screen one finger, five fingers and a palm; the TrackPoint. Raw reports of every digitizer hidraw node and the events of every pointer evdev node, with the I2C traffic of each report.
 - **Resume:** the same I2C traffic during the four sleeps (group 5), for `abd359f` (contacts again after a sleep).
 - **Not captured:** an Elantech PS/2 touchpad (`c3d35da`): neither machine has one; that commit will be marked not tested on hardware.
 

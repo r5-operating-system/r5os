@@ -13,10 +13,12 @@
 #   copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915
 # (the gpu step loads the graphics driver itself, under the trace), then:
 #   mount -L R5TRACE /mnt && bash /mnt/laptop.sh
-# Optional words: nogpu, notouch, nokeys, noaudio, nobt, nosleep, nolong,
-# noxhci skip that step; "only gpu sleep long" runs only the steps named (and
-# the inventory). What the gpu, sleep and long steps record for the sleep of
-# R5, and why: docs/design/SLEEP-LINUX-CAPTURE.md.
+# Optional words: nofold, notouch, nogpu, nokeys, noaudio, nobt, nosleep,
+# nolong, noxhci skip that step; "only gpu sleep long" runs only the steps
+# named (and the inventory). What the gpu, sleep and long steps record for the
+# sleep of R5, and why: docs/design/SLEEP-LINUX-CAPTURE.md. The fold step is
+# step 0 of docs/design/TOUCH.md. What needs a person comes first, each with a
+# countdown; the sleeps that wake by the clock and the battery test come last.
 #
 # Everything is written to /tmp first. Before every save to the stick,
 # mask-capture.py masks MAC and Bluetooth addresses, network names, device
@@ -155,11 +157,26 @@ flush_input() {
 	while read -r -t 0.1 -n 256 _; do :; done
 }
 
+# countdown <seconds> <text> [command]: until the time is over, Enter is
+# pressed, or the command succeeds. The seconds go to the screen only.
+countdown() {
+	local left=$1 text=$2 until=${3:-false}
+	while [ "$left" -gt 0 ]; do
+		printf '\r>>> %3d s  %s ' "$left" "$text" > /dev/tty
+		read -r -t 1 _ && break
+		$until && break
+		left=$((left - 1))
+	done
+	printf '\n' > /dev/tty
+}
+
+# A step for the person: what to do, and 60 seconds to get ready.
 ask() {
 	flush_input
 	echo
 	echo ">>> $*"
-	read -r -p ">>> Press Enter when ready. " _
+	printf '\a' > /dev/tty
+	countdown 60 "to get ready. Enter starts at once."
 }
 
 # Mask, then copy to the stick.
@@ -261,14 +278,15 @@ probe() {
 	echo "$1" >> $T/dynamic_events 2>/dev/null || echo "probe not set: $1"
 }
 
-calls_on() {
-	local e
+probes_set() {
 	if [ ! -d $T/events/r5 ]; then
 		# Every AML method that starts, also one that another method calls:
 		# its name and those of the two nodes above it. In struct
 		# acpi_namespace_node the name is at 12 and the parent at 16.
 		probe 'p:r5/aml acpi_ds_begin_method_execution name=+12(%di):char[4] parent=+12(+16(%di)):char[4] above=+12(+16(+16(%di))):char[4]'
 		probe 'p:r5/dsm acpi_evaluate_dsm name=+12(%di):char[4] uuid=+0(%si):x8[16] rev=%dx:u64 func=%cx:u64'
+		# What the firmware tells about a device: the lid, a button, WMI.
+		probe 'p:r5/notify acpi_ev_queue_notify_request name=+12(%di):char[4] parent=+12(+16(%di)):char[4] value=%si:x32'
 		# The registers behind the firmware: PM1, GPE, SMI, EC, and memory.
 		probe 'p:r5/port_write acpi_os_write_port port=%di:x64 value=%si:x32 width=%dx:u32'
 		probe 'f:r5/port_read acpi_os_read_port%return port=$arg1:x64 value=+0($arg2):x32 width=$arg3:u32'
@@ -280,6 +298,11 @@ calls_on() {
 			probe 'f:r5/smn_read amd_smn_read%return node=$arg1:u16 address=$arg2:x32 value=+0($arg3):x32'
 		fi
 	fi
+}
+
+calls_on() {
+	local e
+	probes_set
 	# Only here, because the module comes and goes with the gpu step.
 	[ "$M" = amd ] && [ ! -d $T/events/r5/pmc_cmd ] \
 		&& probe 'p:r5/pmc_cmd amd_pmc:amd_pmc_send_cmd arg=%si:x32 msg=%cx:x8 ret=%r8:x8'
@@ -471,123 +494,112 @@ echo "probes: $(ls $T/events/r5 2>/dev/null | grep -vx 'enable\|filter' | tr '\n
 echo > $I/trace
 save inventory
 
-# --- 1b. graphics and the power controller, across a sleep (sleep of R5) ----
-# mmiotrace sees only registers that are mapped after it starts, so both
-# drivers are loaded here. It takes the other CPUs offline; afterwards the
-# drivers stay loaded for the other steps. Every phase is a file of its own,
-# on the stick before the next one starts.
+# --- 1a. folding a convertible (docs/design/TOUCH.md, step 0) ---------------
+# Everything that may know the position, while the person folds: the switches,
+# the lid, the firmware of HP (hp-wmi) and the sensors, and whether the
+# keyboard and the touchpad still send. Then the same with the sensor driver
+# started under mmiotrace: its registers, for the reader of the clean room.
 
-DEFAULT_SLEEP=$(sed 's/.*\[\(.*\)\].*/\1/' /sys/power/mem_sleep)
-gpu_reader_start() {
-	PART=$1
-	rm -f "$RAW/gpu.fifo"
-	mkfifo "$RAW/gpu.fifo"
-	zstd -q -1 < "$RAW/gpu.fifo" > "$OUT/gpu/$PART.mmio.zst" &
-	ZSTD=$!
-	cat $T/trace_pipe > "$RAW/gpu.fifo" &
-	PIPE=$!
-}
-gpu_reader_stop() {
-	sleep 2
-	kill $PIPE 2>/dev/null
-	wait $PIPE 2>/dev/null
-	wait $ZSTD 2>/dev/null
-	# FAT keeps even seconds only: with those, save() copies this file once.
-	touch -d "@$(( $(date +%s) / 2 * 2 ))" "$OUT/gpu/$PART.mmio.zst"
-	echo "$PART: $(zstd -dc "$OUT/gpu/$PART.mmio.zst" | wc -l) lines," \
-		"$(zstd -dc "$OUT/gpu/$PART.mmio.zst" | grep -c 'LOST') times lost" \
-		| tee -a "$OUT/gpu/parts.txt"
-	dump_trace "$OUT/gpu/$PART.events.txt"
-}
-# gpu_part <name>: ends the phase, saves it and starts the next one.
-gpu_part() {
-	gpu_reader_stop
-	gpu_reader_start "$1"
-	save "gpu, before $1"
-	mark "gpu $1"
-	echo "R5MARK gpu $1" > $T/trace_marker
-}
-gpu_sleep() {
-	echo "$1" > /sys/power/mem_sleep
-	rtcwake -m mem -s 20 > "$OUT/gpu/$PART.result.txt" 2>&1
-	echo "R5MARK gpu $PART resumed" > $T/trace_marker
-	mark "gpu $PART resumed"
-	echo "$DEFAULT_SLEEP" > /sys/power/mem_sleep
-	sleep 12
-	snap "$OUT/gpu/$PART.after"
-}
-
-if skip gpu; then
-	echo "gpu: skipped"
-elif ! grep -qw mmiotrace $T/available_tracers; then
-	echo "gpu: skipped (no mmiotrace in this kernel)"
+CHASSIS=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null)
+if skip fold; then
+	echo "fold: skipped"
+elif [ "$CHASSIS" != 31 ] && [ "$CHASSIS" != 32 ]; then
+	echo "fold: skipped, the firmware says this is no convertible (chassis $CHASSIS)"
 else
-	mark "gpu"
-	mkdir -p "$OUT/gpu"
-	sleep_messages
-	calls_on
-	modprobe -r $PMC 2>/dev/null
-	lsmod | grep -q "^$PMC " && echo "gpu: $PMC stays loaded, its registers are not traced"
-	modprobe drm
-	# The driver's and the display's messages (DRM_UT_DRIVER, DRM_UT_KMS).
-	echo 0x6 > /sys/module/drm/parameters/debug
-	echo 0 > $T/tracing_on
-	echo > $T/trace
-	# Everything happens on CPU 0, so only that buffer is large.
-	echo 1024 > $T/buffer_size_kb
-	echo 262144 > $T/per_cpu/cpu0/buffer_size_kb
-	echo mmiotrace > $T/current_tracer
-	gpu_reader_start 1-probe
-	echo 1 > $T/tracing_on
-	echo "R5MARK gpu 1-probe" > $T/trace_marker
-	mark "gpu 1-probe"
-	modprobe $PMC || echo "modprobe $PMC failed: $?"
-	calls_on
-	modprobe $GPU || echo "modprobe $GPU failed: $?"
-	sleep 25
-	snap "$OUT/gpu/1-probe.after"
+	mark "fold"
+	d=$OUT/fold
+	mkdir -p "$d"
+	probes_set
+	# What the firmware of HP is asked, and what it answers.
+	lsmod | grep -q '^hp_wmi ' && [ ! -d $T/events/r5/hp_wmi ] \
+		&& probe 'f:r5/hp_wmi hp_wmi_perform_query%return query=$arg1:x32 command=$arg2:x32 value=+0($arg3):x32 in=$arg4:s32 out=$arg5:s32 ret=$retval:s32'
+	for e in aml notify hp_wmi; do ev_on r5/$e; done
+	dyndbg "file drivers/acpi/ec.c +p"
+	dyndbg "file drivers/acpi/button.c +p"
+	dyndbg "file drivers/acpi/bus.c +p"
+	dyndbg "module hp_wmi +p"
+	dyndbg "module wmi +p"
+	{
+		ls /sys/devices/platform/hp-wmi/
+		for x in /sys/bus/iio/devices/iio:device*; do
+			echo "== $(basename "$x") $(readlink -f "$x")"
+			grep -H . "$x"/name "$x"/in_* 2>/dev/null
+		done
+	} > "$d/sources.txt" 2>&1
+	ask "Folding, about 4 minutes in two rounds. Read this first: the picture may be upside down later. Each step has a countdown, and a beep when the next one starts. In every position: press the letter A three times and stroke the touchpad, also when they are behind the screen. Laptop = as you type. Tent = standing on its edges like a roof. Stand = the keys down on the table, the screen up. Tablet = folded flat, the screen up."
+	$TOOLS record --mode fold --out "$d/session" --marker $I/trace_marker \
+		--step "laptop:12:LAPTOP: press A three times, stroke the touchpad, tap the screen" \
+		--step "tent:20:TENT: fold it, then press A and stroke the touchpad" \
+		--step "stand:20:STAND: keys down on the table, then press A and stroke the touchpad" \
+		--step "tablet:20:TABLET: fold it flat, then press A and stroke the touchpad" \
+		--step "turn-left:10:TABLET: turn it a quarter to the LEFT and hold it still" \
+		--step "upside-down:10:TABLET: another quarter, now UPSIDE DOWN, hold it still" \
+		--step "turn-right:10:TABLET: another quarter, its RIGHT side is down now, hold it still" \
+		--step "flat:10:TABLET: put it flat on the table and do not touch it" \
+		--step "laptop-again:20:LAPTOP: fold it back, then press A and stroke the touchpad" \
+		--step "lid:15:LID: close it, count to 3, and open it again"
+	dump_trace "$d/session-trace.txt"
+	save fold
 
-	# The display alone: what the idle timer of the display does.
-	gpu_part 2-blank
-	setterm --term linux --blank force > /dev/tty 2>/dev/null
-	sleep 10
-	echo "R5MARK gpu 2-blank on again" > $T/trace_marker
-	setterm --term linux --blank poke > /dev/tty 2>/dev/null
-	sleep 5
-
-	gpu_part 3-s2idle
-	gpu_sleep s2idle
-	if grep -qw deep /sys/power/mem_sleep; then
-		gpu_part 4-deep
-		gpu_sleep deep
+	hub=no
+	if ! lsmod | grep -q '^amd_sfh '; then
+		echo "fold: no amd_sfh, so no second round"
+	elif ! grep -qw mmiotrace $T/available_tracers; then
+		echo "fold: no second round (no mmiotrace in this kernel)"
+	else
+		mark "fold sensor hub"
+		modprobe -r amd_sfh_tabletmode 2>/dev/null
+		modprobe -r amd_sfh && hub=yes \
+			|| echo "fold: no second round, amd_sfh does not unload"
 	fi
-	gpu_part 5-monitor
-	flush_input
-	read -r -p ">>> If you have a monitor with HDMI: connect it, wait for a picture, press Enter. Without one: type s and Enter. " a
-	if [ "$a" != s ]; then
-		sleep 5
-		gpu_part 6-s2idle-monitor
-		gpu_sleep s2idle
-		ask "Take the monitor's cable out again."
-		sleep 5
+	if [ $hub = yes ]; then
+		echo 0 > $T/tracing_on
+		echo > $T/trace
+		echo 1024 > $T/buffer_size_kb
+		echo 32768 > $T/per_cpu/cpu0/buffer_size_kb
+		echo mmiotrace > $T/current_tracer
+		cat $T/trace_pipe > "$RAW/sfh-mmiotrace.txt" &
+		PIPE=$!
+		echo 1 > $T/tracing_on
+		echo "R5MARK probe" > $T/trace_marker
+		modprobe amd_sfh dyndbg=+p || echo "modprobe amd_sfh failed: $?"
+		sleep 10
+		{
+			for x in /sys/bus/iio/devices/iio:device*; do
+				echo "$(basename "$x") $(cat "$x/name")"
+			done
+			lsmod | grep 'sfh\|hid_sensor'
+		} > "$d/sensors-again.txt" 2>&1
+		ask "Second round, 1 minute: only fold, no keys."
+		$TOOLS record --mode fold --out "$d/sensor-hub" --marker $T/trace_marker \
+			--step "laptop:6:LAPTOP: leave it" \
+			--step "tent:13:TENT: fold it and hold it still" \
+			--step "stand:13:STAND: keys down on the table" \
+			--step "tablet:13:TABLET: fold it flat" \
+			--step "laptop-again:15:LAPTOP: fold it back"
+		echo "R5MARK unload" > $T/trace_marker
+		modprobe -r amd_sfh_tabletmode 2>/dev/null
+		modprobe -r amd_sfh
+		echo 0 > $T/tracing_on
+		sleep 2
+		kill $PIPE 2>/dev/null
+		wait $PIPE 2>/dev/null
+		for i in 1 2 3 4 5; do
+			echo nop > $T/current_tracer 2>/dev/null && break
+			sleep 1
+		done
+		echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
+		echo 1 > $T/tracing_on
+		mv "$RAW/sfh-mmiotrace.txt" "$d/sfh-mmiotrace.txt"
+		echo "sensor hub: $(wc -l < "$d/sfh-mmiotrace.txt") lines"
+		echo "CPUs online again: $(cat /sys/devices/system/cpu/online)"
+		dump_trace "$d/sensor-hub-trace.txt"
+		modprobe amd_sfh
 	fi
-	echo 0 > $T/tracing_on
-	gpu_reader_stop
-	for i in 1 2 3 4 5; do
-		echo nop > $T/current_tracer 2>/dev/null && break
-		sleep 1
-	done
-	echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
-	echo 1 > $T/tracing_on
-	echo 0 > /sys/module/drm/parameters/debug
-	calls_off
-	rm -f "$RAW/gpu.fifo"
-	echo "CPUs online again: $(cat /sys/devices/system/cpu/online)"
-	for b in /sys/class/backlight/*; do
-		echo "$(basename "$b") type=$(cat "$b/type") max=$(cat "$b/max_brightness")" \
-			"brightness=$(cat "$b/brightness") actual=$(cat "$b/actual_brightness")"
-	done > "$OUT/inventory/backlight.txt" 2>&1
-	save gpu
+	for e in aml notify hp_wmi; do ev_off r5/$e; done
+	dyndbg "file drivers/acpi/bus.c -p"
+	dyndbg "module wmi -p"
+	save fold-sensors
 fi
 
 # --- 2. touchpads, touch screen, TrackPoint (group 7, group 6 i2c) ----------
@@ -683,15 +695,165 @@ else
 		cp "$h/report_descriptor" "$d/$n.rdesc" 2>/dev/null
 		{ cat "$h/uevent"; readlink -f "$h"; ls "$h/hidraw" 2>/dev/null; } > "$d/$n.txt"
 	done
-	ask "Touch test, 25 seconds. After Enter: one finger moving, two fingers, two-finger scroll, a click, then your palm flat on the pad. Touch screen: one and two fingers. TrackPoint: push it."
+	steps=(--step "pad-one:5:TOUCHPAD: one finger, moving"
+		--step "pad-two:6:TOUCHPAD: scroll with two fingers"
+		--step "pad-click:5:TOUCHPAD: click twice"
+		--step "pad-palm:6:TOUCHPAD: your palm flat on it")
+	if [ -n "$i2chid" ] && grep -l "$(printf '\005\015\011\004')" "$d"/*.rdesc \
+			> /dev/null 2>&1; then
+		steps+=(--step "screen-one:6:TOUCH SCREEN: one finger, a tap and a stroke"
+			--step "screen-five:7:TOUCH SCREEN: five fingers at the same time, moving"
+			--step "screen-palm:7:TOUCH SCREEN: your palm flat on it")
+	fi
+	grep -qi trackpoint /proc/bus/input/devices \
+		&& steps+=(--step "trackpoint:6:TRACKPOINT: push it in all directions")
+	ask "Touch test, less than a minute, a few short steps with a countdown."
 	mark "touch session"
-	$TOOLS record --mode touch --seconds 25 --out "$d/session"
+	$TOOLS record --mode touch --out "$d/session" --marker $I/trace_marker "${steps[@]}"
 	mark "touch session done"
 	dump_trace "$d/session-trace.txt"
 	echo 0 > /sys/module/i8042/parameters/debug 2>/dev/null
 	for e in i2c_write i2c_read i2c_reply i2c_result; do ev_off i2c/$e; done
 	for e in smbus_write smbus_read smbus_reply smbus_result; do ev_off smbus/$e; done
 	save touch
+fi
+
+# --- 1b. graphics and the power controller, across a sleep (sleep of R5) ----
+# mmiotrace sees only registers that are mapped after it starts, so both
+# drivers are loaded here. It takes the other CPUs offline; afterwards the
+# drivers stay loaded for the other steps. Every phase is a file of its own,
+# on the stick before the next one starts.
+
+DEFAULT_SLEEP=$(sed 's/.*\[\(.*\)\].*/\1/' /sys/power/mem_sleep)
+gpu_reader_start() {
+	PART=$1
+	rm -f "$RAW/gpu.fifo"
+	mkfifo "$RAW/gpu.fifo"
+	zstd -q -1 < "$RAW/gpu.fifo" > "$OUT/gpu/$PART.mmio.zst" &
+	ZSTD=$!
+	cat $T/trace_pipe > "$RAW/gpu.fifo" &
+	PIPE=$!
+}
+gpu_reader_stop() {
+	sleep 2
+	kill $PIPE 2>/dev/null
+	wait $PIPE 2>/dev/null
+	wait $ZSTD 2>/dev/null
+	# FAT keeps even seconds only: with those, save() copies this file once.
+	touch -d "@$(( $(date +%s) / 2 * 2 ))" "$OUT/gpu/$PART.mmio.zst"
+	echo "$PART: $(zstd -dc "$OUT/gpu/$PART.mmio.zst" | wc -l) lines," \
+		"$(zstd -dc "$OUT/gpu/$PART.mmio.zst" | grep -c 'LOST') times lost" \
+		| tee -a "$OUT/gpu/parts.txt"
+	dump_trace "$OUT/gpu/$PART.events.txt"
+}
+# gpu_part <name>: ends the phase, saves it and starts the next one.
+gpu_part() {
+	gpu_reader_stop
+	gpu_reader_start "$1"
+	save "gpu, before $1"
+	mark "gpu $1"
+	echo "R5MARK gpu $1" > $T/trace_marker
+}
+gpu_sleep() {
+	echo "$1" > /sys/power/mem_sleep
+	rtcwake -m mem -s 20 > "$OUT/gpu/$PART.result.txt" 2>&1
+	echo "R5MARK gpu $PART resumed" > $T/trace_marker
+	mark "gpu $PART resumed"
+	echo "$DEFAULT_SLEEP" > /sys/power/mem_sleep
+	sleep 12
+	snap "$OUT/gpu/$PART.after"
+}
+
+# A connected screen that is not the built-in one.
+monitor_in() {
+	grep -lx connected /sys/class/drm/card*-*/status 2>/dev/null \
+		| grep -qv 'eDP\|LVDS\|DSI'
+}
+monitor_out() { ! monitor_in; }
+
+if skip gpu; then
+	echo "gpu: skipped"
+elif ! grep -qw mmiotrace $T/available_tracers; then
+	echo "gpu: skipped (no mmiotrace in this kernel)"
+else
+	mark "gpu"
+	mkdir -p "$OUT/gpu"
+	if ! skip sleep; then
+		echo
+		echo ">>> Nothing to do for about 4 minutes, but stay near: the screen goes"
+		echo ">>> dark and comes back a few times. A beep says when it is your turn."
+	fi
+	sleep_messages
+	calls_on
+	modprobe -r $PMC 2>/dev/null
+	lsmod | grep -q "^$PMC " && echo "gpu: $PMC stays loaded, its registers are not traced"
+	modprobe drm
+	# The driver's and the display's messages (DRM_UT_DRIVER, DRM_UT_KMS).
+	echo 0x6 > /sys/module/drm/parameters/debug
+	echo 0 > $T/tracing_on
+	echo > $T/trace
+	# Everything happens on CPU 0, so only that buffer is large.
+	echo 1024 > $T/buffer_size_kb
+	echo 262144 > $T/per_cpu/cpu0/buffer_size_kb
+	echo mmiotrace > $T/current_tracer
+	gpu_reader_start 1-probe
+	echo 1 > $T/tracing_on
+	echo "R5MARK gpu 1-probe" > $T/trace_marker
+	mark "gpu 1-probe"
+	modprobe $PMC || echo "modprobe $PMC failed: $?"
+	calls_on
+	modprobe $GPU || echo "modprobe $GPU failed: $?"
+	sleep 25
+	snap "$OUT/gpu/1-probe.after"
+
+	# The display alone: what the idle timer of the display does.
+	gpu_part 2-blank
+	setterm --term linux --blank force > /dev/tty 2>/dev/null
+	sleep 10
+	echo "R5MARK gpu 2-blank on again" > $T/trace_marker
+	setterm --term linux --blank poke > /dev/tty 2>/dev/null
+	sleep 5
+
+	gpu_part 3-s2idle
+	gpu_sleep s2idle
+	if grep -qw deep /sys/power/mem_sleep; then
+		gpu_part 4-deep
+		gpu_sleep deep
+	fi
+	gpu_part 5-monitor
+	flush_input
+	echo
+	echo ">>> Connect a monitor with an HDMI cable now. Without one: press Enter."
+	printf '\a' > /dev/tty
+	countdown 60 "to connect it. It goes on by itself." monitor_in
+	if monitor_in; then
+		sleep 10
+		gpu_part 6-s2idle-monitor
+		gpu_sleep s2idle
+		echo ">>> Take the monitor's cable out again."
+		printf '\a' > /dev/tty
+		countdown 60 "to take it out. It goes on by itself." monitor_out
+		sleep 5
+	else
+		echo "gpu: no monitor connected" | tee -a "$OUT/gpu/parts.txt"
+	fi
+	echo 0 > $T/tracing_on
+	gpu_reader_stop
+	for i in 1 2 3 4 5; do
+		echo nop > $T/current_tracer 2>/dev/null && break
+		sleep 1
+	done
+	echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
+	echo 1 > $T/tracing_on
+	echo 0 > /sys/module/drm/parameters/debug
+	calls_off
+	rm -f "$RAW/gpu.fifo"
+	echo "CPUs online again: $(cat /sys/devices/system/cpu/online)"
+	for b in /sys/class/backlight/*; do
+		echo "$(basename "$b") type=$(cat "$b/type") max=$(cat "$b/max_brightness")" \
+			"brightness=$(cat "$b/brightness") actual=$(cat "$b/actual_brightness")"
+	done > "$OUT/inventory/backlight.txt" 2>&1
+	save gpu
 fi
 
 # --- 3. brightness and volume keys, ACPI video, intel_hid (group 6) ---------
@@ -713,7 +875,7 @@ else
 	dyndbg "module thinkpad_acpi +p"
 	dyndbg "module hp_wmi +p"
 	dyndbg "module wmi +p"
-	ask "Keys test, 25 seconds. After Enter press, one at a time: brightness up twice, brightness down twice, volume up, volume down, mute, microphone mute (if there is one). No other keys."
+	ask "Keys test, 25 seconds. When it starts press, one at a time: brightness up twice, brightness down twice, volume up, volume down, mute, microphone mute (if there is one). No other keys."
 	mark "keys session"
 	$TOOLS record --mode keys --seconds 25 --out "$d/session"
 	mark "keys session done"
@@ -934,6 +1096,16 @@ fi
 
 # --- 6. sleep, wake and power (group 5) ------------------------------------
 
+# The charger is out: no supply but the battery is online.
+charger_out() {
+	local p
+	for p in /sys/class/power_supply/*; do
+		[ "$(cat "$p/type" 2>/dev/null)" = Battery ] && continue
+		[ "$(cat "$p/online" 2>/dev/null)" = 1 ] && return 1
+	done
+	return 0
+}
+
 cycle() {
 	local name=$1 mode=$2 secs=$3 c=$OUT/sleep/$1
 	mkdir -p "$c"
@@ -993,6 +1165,51 @@ else
 	}
 	wifi_check "before sleep"
 
+	# With a person: c to f. By the clock, without one: a, b, g and h.
+	# c. Woken by opening the lid.
+	if ls /proc/acpi/button/lid/*/state > /dev/null 2>&1; then
+		ask "Lid test. When it starts: close the lid, count slowly to 20, then open it."
+		if $TOOLS wait-lid --state closed --timeout 90; then
+			sleep 2
+			cycle 3-lid default 120
+		else
+			echo "lid not closed within 90 s" > "$OUT/sleep/3-lid-skipped.txt"
+		fi
+		save sleep-3
+	fi
+
+	# d. Woken by the power button.
+	ask "Power button test. When it starts the laptop goes to sleep. When the screen is dark, press the power button ONCE, SHORT (not long)."
+	sleep 3
+	cycle 4-power-button default 90
+	save sleep-4
+
+	# e. Woken by a key.
+	ask "Keyboard test. When it starts the laptop goes to sleep. When the screen is dark, count to 5 and press the space bar once. If nothing happens, wait: it wakes by itself within 60 seconds."
+	sleep 3
+	cycle 5-keyboard default 60
+	flush_input
+	save sleep-5
+
+	# f. The charger: the firmware wakes the processor for it, and the
+	# computer has to go on sleeping.
+	ask "Charger test. Connect the charger now. When it starts the laptop goes to sleep. When the screen is dark: take the charger out, count to 5, put it back. Then do nothing: it wakes by itself within 60 seconds."
+	sleep 3
+	cycle 6-charger default 60
+	save sleep-6
+
+	if ! skip long; then
+		echo
+		echo ">>> Take the charger out and leave it out."
+		printf '\a' > /dev/tty
+		countdown 60 "to take it out. It goes on by itself." charger_out
+	fi
+	[ -n "$BTMON" ] || {
+		echo
+		echo ">>> That was all you have to do. The rest runs by itself: about $(skip long \
+			&& echo 3 || echo 14) minutes. Leave the laptop open and do not touch it."
+	}
+
 	# a. Suspend to idle, woken by the clock, with a disk open on USB.
 	mount -o ro -L R5TRACE /mnt
 	exec 7< /mnt/laptop.sh
@@ -1015,38 +1232,6 @@ else
 	else
 		echo "no deep (S3) in /sys/power/mem_sleep" > "$OUT/sleep/no-deep.txt"
 	fi
-
-	# c. Woken by opening the lid.
-	if ls /proc/acpi/button/lid/*/state > /dev/null 2>&1; then
-		ask "Lid test. After Enter: close the lid, count slowly to 20, then open it."
-		if $TOOLS wait-lid --state closed --timeout 90; then
-			sleep 2
-			cycle 3-lid default 120
-		else
-			echo "lid not closed within 90 s" > "$OUT/sleep/3-lid-skipped.txt"
-		fi
-		save sleep-3
-	fi
-
-	# d. Woken by the power button.
-	ask "Power button test. After Enter the laptop goes to sleep. When the screen is dark, press the power button ONCE, SHORT (not long)."
-	sleep 3
-	cycle 4-power-button default 90
-	save sleep-4
-
-	# e. Woken by a key.
-	ask "Keyboard test. After Enter the laptop goes to sleep. When the screen is dark, count to 5 and press the space bar once. If nothing happens, wait: it wakes by itself within 60 seconds."
-	sleep 3
-	cycle 5-keyboard default 60
-	flush_input
-	save sleep-5
-
-	# f. The charger: the firmware wakes the processor for it, and the
-	# computer has to go on sleeping.
-	ask "Charger test. Connect the charger, then press Enter. When the screen is dark: take the charger out, count to 5, put it back. Then do nothing: it wakes by itself within 60 seconds."
-	sleep 3
-	cycle 6-charger default 60
-	save sleep-6
 
 	# g. A sleep that does not reach the deepest state, to see how the
 	# counters and the blocker lists say so.
@@ -1087,9 +1272,17 @@ if skip long; then
 	echo "long: skipped"
 else
 	flush_input
-	read -r -p ">>> Battery test, 10 minutes. Take the charger out, press Enter and leave the laptop alone; it wakes by itself. To skip: type s and Enter. " a
-	if [ "$a" != s ]; then
-		mkdir -p "$OUT/sleep"
+	if ! charger_out; then
+		echo
+		echo ">>> Battery test, 10 minutes. Take the charger out and leave the laptop"
+		echo ">>> alone; it wakes by itself."
+		printf '\a' > /dev/tty
+		countdown 60 "to take it out. Without that this test is left out." charger_out
+	fi
+	mkdir -p "$OUT/sleep"
+	if ! charger_out; then
+		echo "long: left out, the charger is connected" | tee "$OUT/sleep/no-battery-test.txt"
+	else
 		cycle 9-battery default 600
 		save long
 	fi
@@ -1161,4 +1354,5 @@ kill $KMSG $INHIBIT 2>/dev/null
 sleep 1
 save end
 echo
+printf '\a' > /dev/tty
 echo "Done. Type: poweroff"

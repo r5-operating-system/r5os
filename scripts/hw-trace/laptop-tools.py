@@ -11,13 +11,19 @@
 		The configuration space of every PCI device, all 4096 bytes, as
 		hex lines; lines with only zeros are left out. The device serial
 		number (often made from a network address) is not printed.
-	laptop-tools.py record --mode touch|keys --seconds S --out DIR
-		Records input for S seconds. touch: every hidraw node of a
+	laptop-tools.py record --mode touch|keys|fold --out DIR
+			(--seconds S | --step NAME:S:TEXT ...) [--marker FILE]
+		Records input for S seconds. With steps it shows TEXT and a
+		countdown on the screen for each, and writes when it began to
+		steps.txt, the kernel log and FILE (a trace_marker). touch: every hidraw node of a
 		digitizer (touchpad, touch screen) as raw reports, and every
 		evdev pointer (touchpad, TrackPoint, mouse, touch screen) as
 		events. keys: evdev devices with brightness, volume or switch
 		keys; a frame holding any other key is dropped, so no typing is
-		recorded.
+		recorded. fold: every input device, and the reports of digitizers
+		and of the sensor hub; keys that type something are written as
+		key 0, but for A. Twice a second samples.txt gets the lid, the
+		switches, the sensors and what hp-wmi says.
 	laptop-tools.py kmsg FILE
 		Copies /dev/kmsg to FILE until killed. When the kernel overwrote
 		records before they were read (EPIPE, e.g. while user space is
@@ -29,11 +35,13 @@
 """
 
 import argparse
+import fcntl
 import glob
 import os
 import select
 import struct
 import sys
+import threading
 import time
 
 AMD_MSRS = [
@@ -185,80 +193,234 @@ KEY_WANTED = {113: "MUTE", 114: "VOLUMEDOWN", 115: "VOLUMEUP",
 EVENT = struct.Struct("llHHi")
 
 
-def cmd_record(args):
-	os.makedirs(args.out, exist_ok=True)
-	nodes = []	# (fd, kind, name, out file)
-	if args.mode == "touch":
+# The keys that type something; A (30) is the one the fold step asks for.
+TYPING = (set(range(2, 14)) | set(range(16, 28)) | set(range(31, 42))
+	| set(range(43, 54)) | set(range(71, 84)) | {55, 57, 86, 89, 98, 117, 121,
+	124})
+
+
+def hidraw_is_sensor(node):
+	"""True for a sensor hub: Usage Page Sensor (0x20) at its start."""
+	name = os.path.basename(node)
+	try:
+		with open("/sys/class/hidraw/%s/device/report_descriptor" % name,
+				"rb") as f:
+			return f.read(2) == b"\x05\x20"
+	except OSError:
+		return False
+
+
+def without_typing(frame):
+	"""A frame of events that no longer says which letter was pressed."""
+	if not any(e[1] == EV_KEY and e[2] in TYPING for e in frame):
+		return frame
+	return [(t, typ, 0 if typ == EV_KEY and code in TYPING else code,
+			0 if typ == EV_MSC else val) for t, typ, code, val in frame]
+
+
+def input_nodes(mode):
+	"""[(node, kind, name, has switches)] of the devices to record."""
+	nodes = []
+	if mode != "keys":
 		for node in sorted(glob.glob("/dev/hidraw*")):
-			if hidraw_is_digitizer(node):
-				nodes.append((node, "hidraw", hidraw_name(node)))
+			if hidraw_is_digitizer(node) \
+					or (mode == "fold" and hidraw_is_sensor(node)):
+				nodes.append((node, "hidraw", hidraw_name(node), False))
 	for node in sorted(glob.glob("/dev/input/event*")):
 		base = "/sys/class/input/%s/device" % os.path.basename(node)
 		absb, relb, keyb, swb = (bits(base + "/capabilities/" + c)
 			for c in ("abs", "rel", "key", "sw"))
-		if args.mode == "touch":
+		if mode == "touch":
 			want = has(absb, 0x35) or has(relb, 0) or has(absb, 0)
 			want = want and not has(keyb, 30)	# not a keyboard (KEY_A)
-		else:
+		elif mode == "keys":
 			want = any(has(keyb, k) for k in (113, 114, 115, 224, 225, 248)) \
 				or swb != 0
+		else:
+			want = True
 		if want:
-			nodes.append((node, "evdev", sysfs_name(base + "/name")))
-	opened = []
-	with open(os.path.join(args.out, "devices.txt"), "w") as idx:
-		for i, (node, kind, name) in enumerate(nodes):
+			nodes.append((node, "evdev", sysfs_name(base + "/name"),
+				swb != 0))
+	return nodes
+
+
+class Recorder:
+	def __init__(self, mode, out):
+		self.mode = mode
+		self.dropped = 0
+		self.fds = {}	# fd: [kind, name, out file, frame, has switches]
+		self.start = time.monotonic()
+		os.makedirs(out, exist_ok=True)
+		self.index = open(os.path.join(out, "devices.txt"), "w")
+		for i, (node, kind, name, switches) in enumerate(input_nodes(mode)):
 			try:
 				fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
 			except OSError as e:
-				idx.write("%s %s %s: %s\n" % (node, kind, name, e))
+				self.index.write("%s %s %s: %s\n" % (node, kind, name, e))
 				continue
 			fn = "%d-%s-%s.txt" % (i, kind, os.path.basename(node))
-			out = open(os.path.join(args.out, fn), "w")
-			out.write("# %s %s %s\n" % (node, kind, name))
-			idx.write("%s %s %s -> %s\n" % (node, kind, name, fn))
-			opened.append([fd, kind, out, []])
+			f = open(os.path.join(out, fn), "w")
+			f.write("# %s %s %s\n" % (node, kind, name))
+			self.index.write("%s %s %s -> %s\n" % (node, kind, name, fn))
+			self.fds[fd] = [kind, name, f, [], switches]
 			print("recording %s (%s)" % (name, kind))
-	t0 = time.monotonic()
-	end = t0 + args.seconds
-	fds = {o[0]: o for o in opened}
-	dropped = 0
-	while fds:
-		left = end - time.monotonic()
-		if left <= 0:
-			break
-		ready, _, _ = select.select(list(fds), [], [], min(left, 0.5))
-		for fd in ready:
-			o = fds[fd]
+		self.count = len(self.fds)
+
+	def now(self):
+		return time.monotonic() - self.start
+
+	def _read(self, fd):
+		kind, _name, out, frame, _switches = self.fds[fd]
+		try:
+			data = os.read(fd, 4096)
+		except BlockingIOError:
+			return
+		except OSError:
+			self._close(fd)
+			return
+		if not data:
+			self._close(fd)
+			return
+		t = self.now()
+		if kind == "hidraw":
+			out.write("%.6f %s\n" % (t, data.hex()))
+			return
+		for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
+			_s, _us, typ, code, val = EVENT.unpack_from(data, off)
+			frame.append((t, typ, code, val))
+			if typ != EV_SYN or code != 0:
+				continue
+			done = frame[:]
+			frame.clear()
+			if self.mode == "keys" and any(e[1] == EV_KEY
+					and e[2] not in KEY_WANTED for e in done):
+				self.dropped += 1
+				continue
+			if self.mode == "fold":
+				done = without_typing(done)
+			for event in done:
+				out.write("%.6f %d %d %d\n" % event)
+
+	def run(self, end):
+		"""Records until end (time of now())."""
+		while True:
+			left = end - self.now()
+			if left <= 0:
+				return
+			if not self.fds:
+				time.sleep(left)
+				return
+			ready, _, _ = select.select(list(self.fds), [], [], left)
+			for fd in ready:
+				self._read(fd)
+
+	def switches(self):
+		"""The state of every switch, also one that sent nothing."""
+		out = []
+		for fd, (_kind, name, _out, _frame, switches) in list(self.fds.items()):
+			if not switches:
+				continue
+			state = bytearray(8)
 			try:
-				data = os.read(fd, 4096)
-			except BlockingIOError:
-				continue
+				# EVIOCGSW(8)
+				fcntl.ioctl(fd, 0x80000000 | 8 << 16 | ord("E") << 8 | 0x1b,
+					state)
 			except OSError:
-				del fds[fd]
 				continue
-			t = time.monotonic() - t0
-			if o[1] == "hidraw":
-				o[2].write("%.6f %s\n" % (t, data.hex()))
-				continue
-			for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
-				_s, _us, typ, code, val = EVENT.unpack_from(data, off)
-				o[3].append((t, typ, code, val))
-				if typ != EV_SYN or code != 0:
-					continue
-				frame, o[3] = o[3], []
-				if args.mode == "keys" and any(e[1] == EV_KEY
-						and e[2] not in KEY_WANTED for e in frame):
-					dropped += 1
-					continue
-				for (ft, ftyp, fcode, fval) in frame:
-					o[2].write("%.6f %d %d %d\n" % (ft, ftyp, fcode, fval))
-	for o in opened:
-		o[2].close()
-		os.close(o[0])
-	if dropped:
-		with open(os.path.join(args.out, "devices.txt"), "a") as idx:
-			idx.write("frames with other keys dropped: %d\n" % dropped)
-	print("recorded %.0f s from %d devices" % (args.seconds, len(opened)))
+			out.append("%s=0x%x" % (name.replace(" ", "_"),
+				int.from_bytes(state, "little")))
+		return out
+
+	def _close(self, fd):
+		self.fds.pop(fd)[2].close()
+		os.close(fd)
+
+	def close(self):
+		for fd in list(self.fds):
+			self._close(fd)
+		if self.dropped:
+			self.index.write("frames with other keys dropped: %d\n"
+				% self.dropped)
+		self.index.close()
+
+
+def sample(recorder):
+	"""One line with everything that may know the position."""
+	words = ["%.3f" % recorder.now()]
+	for path in glob.glob("/proc/acpi/button/lid/*/state"):
+		words.append("lid=" + sysfs_name(path).split()[-1])
+	words += recorder.switches()
+	for name in ("tablet", "dock", "als"):
+		path = "/sys/devices/platform/hp-wmi/" + name
+		if os.path.exists(path):
+			words.append("hp_%s=%s" % (name, sysfs_name(path)))
+	for d in sorted(glob.glob("/sys/bus/iio/devices/iio:device*")):
+		for path in sorted(glob.glob(d + "/in_*_raw")):
+			words.append("%s/%s=%s" % (sysfs_name(d + "/name"),
+				os.path.basename(path)[3:-4], sysfs_name(path)))
+	return " ".join(words)
+
+
+def sample_until(recorder, path, stop):
+	"""A thread of its own: a sensor may take seconds to answer."""
+	with open(path, "w") as f:
+		while not stop.is_set():
+			f.write(sample(recorder) + "\n")
+			stop.wait(0.5)
+
+
+def write_to(path, text):
+	try:
+		with open(path, "w") as f:
+			f.write(text)
+	except OSError:
+		pass
+
+
+def cmd_record(args):
+	steps = []
+	for step in args.step or []:
+		name, seconds, text = step.split(":", 2)
+		steps.append((name, float(seconds), text))
+	recorder = Recorder(args.mode, args.out)
+	total = sum(s[1] for s in steps)
+	end = recorder.now()
+	log = open(os.path.join(args.out, "steps.txt"), "w") if steps else None
+	stop = threading.Event()
+	sampler = None
+	if args.mode == "fold":
+		sampler = threading.Thread(target=sample_until, args=(recorder,
+			os.path.join(args.out, "samples.txt"), stop))
+		sampler.start()
+	if not steps:
+		recorder.run(args.seconds)
+	for number, (name, seconds, text) in enumerate(steps):
+		log.write("%.3f %s\n" % (recorder.now(), name))
+		log.flush()
+		for path in ("/dev/kmsg", args.marker):
+			if path:
+				write_to(path, "R5MARK step %s\n" % name)
+		print("== step %s" % name)
+		following = steps[number + 1][2] if number + 1 < len(steps) else "ready"
+		write_to("/dev/tty", "\a\n\n>>> %d of %d: %s\n    (then: %s)\n"
+			% (number + 1, len(steps), text, following))
+		end += seconds
+		while recorder.now() < end:
+			write_to("/dev/tty", "\r    %3d s  (all steps: %3d s) "
+				% (round(end - recorder.now()), round(total)))
+			before = recorder.now()
+			recorder.run(min(end, before + 0.5))
+			total -= recorder.now() - before
+	if steps:
+		write_to("/dev/tty", "\a\n")
+	seconds = recorder.now()
+	stop.set()
+	if sampler:
+		sampler.join()
+	recorder.close()
+	if log:
+		log.close()
+	print("recorded %.0f s from %d devices" % (seconds, recorder.count))
 	return 0
 
 
@@ -302,9 +464,11 @@ def main():
 	sub.add_parser("msr")
 	sub.add_parser("pciconf")
 	r = sub.add_parser("record")
-	r.add_argument("--mode", choices=("touch", "keys"), required=True)
+	r.add_argument("--mode", choices=("touch", "keys", "fold"), required=True)
 	r.add_argument("--seconds", type=float, default=25)
 	r.add_argument("--out", required=True)
+	r.add_argument("--step", action="append")
+	r.add_argument("--marker")
 	k = sub.add_parser("kmsg")
 	k.add_argument("file")
 	w = sub.add_parser("wait-lid")

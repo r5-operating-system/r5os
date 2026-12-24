@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Sleep and wake: what to record under Linux
 
-For round 3 (S0ix with its AMD and Intel parts) and round 4 (graphics) of `docs/POWER.md`, section 8. The rule is in `docs/HARDWARE-BRINGUP.md`: record first, compare the whole path, fix every difference in one change. Each laptop is started once, so this list has to be complete before that start.
+For round 3 (S0ix with its AMD and Intel parts) and round 4 (graphics) of `docs/POWER.md`, section 8. On the convertible the same start also does step 0 of `docs/design/TOUCH.md`, see "Folding". The rule is in `docs/HARDWARE-BRINGUP.md`: record first, compare the whole path, fix every difference in one change. Each laptop is started once, so this list has to be complete before that start.
 
 The script is `scripts/hw-trace/capture-laptop.sh`, on the stick that `make-laptop-stick.sh` builds. Its older steps are described in `docs/design/AIROS-HW-CAPTURE.md`.
 
@@ -37,20 +37,54 @@ What a sleep does to the memory of the graphics chip follows from 13: a driver t
 
 Not recorded: the sound amplifier of the AMD laptop (clean room; every line about it is dropped before the first save), and the content of Wi-Fi and Bluetooth traffic. Bluetooth, touchpad and sound across a sleep are in the older steps.
 
+## Folding (step 0 of TOUCH.md)
+
+The words `fold` and `touch`. `fold` does nothing on a computer whose firmware does not say that it is a convertible.
+
+| TOUCH.md | Recorded | Where |
+|---|---|---|
+| 1. Report descriptors; one finger, five fingers, a palm | `touch`: every report of the touch screen and the touchpad, one named step each | `touch/*.rdesc`, `touch/session/` |
+| 2. Touch screen, keyboard, touchpad and tablet switch while folding | `fold`: every input device at once, through laptop, tent, stand, tablet, a quarter turn to the left, upside down, a quarter turn to the right, flat, laptop, and the lid closed and opened | `fold/session/*-evdev-*.txt`, `steps.txt` |
+| 3. The firmware's device mode in each position, and its events | twice a second the lid, every switch, and `tablet`, `dock` and `als` of hp-wmi; a probe on each question to the firmware with its answer; ACPI notifications and the firmware methods that run | `fold/session/samples.txt`, `fold/session-trace.txt`, `kmsg.txt` |
+| 4. Which sensors, and their values | names and all attributes once; raw values twice a second; the raw reports of the sensor hub | `fold/sources.txt`, `samples.txt`, `*-hidraw-*.txt` |
+| 5. mmiotrace from loading `amd-sfh` through one full fold | the driver is unloaded, loaded under the trace, and the person folds once more | `fold/sfh-mmiotrace.txt`, `fold/sensor-hub/` |
+| 6. Chassis type | the inventory; 31 (convertible) since 14 Dec | `inventory/machine.txt` |
+| 7. Do the keys and the touchpad still send when folded | the person presses A and strokes the touchpad in each position | as 2 |
+
+A key that types something is written as key 0; only the A keeps its number. `sfh-mmiotrace.txt` and `sensor-hub-trace.txt` are for the reader of the clean room (TOUCH.md, 4.2), not for the author of the driver.
+
 ## The start
 
 1. In the start menu press `e` and add to the end of the line: `copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915`
 2. Log in as `root` (no password), then:
-   - AMD laptop: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only gpu touch sleep long`
+   - AMD laptop: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only fold touch gpu sleep long`
    - Intel laptop: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only gpu sleep long`
-3. Do what the lines with `>>>` ask. Have the charger connected, and a monitor with an HDMI cable at hand if there is one.
+3. Do what the lines with `>>>` ask. Have the charger connected, and a monitor with an HDMI cable at hand if there is one. Each step says what to do, gives 60 seconds to get ready (Enter starts at once) and counts down. A step that nobody does ends by itself.
 
-It takes about 25 minutes, 10 of them the battery test. `touch` is there for the AMD laptop because its recording of 14 Dec missed the traffic of the touchpad.
+What needs a person comes first:
 
-The graphics step comes first. If the laptop hangs in it, what came before is on the stick: start again and use `nogpu` for the rest.
+| Step | The person | AMD | Intel |
+|---|---|---|---|
+| Inventory | nothing | 1 min | 1 min |
+| `fold` | folds and turns the laptop, presses A, strokes the touchpad; then folds once more | 6 min | - |
+| `touch` | touchpad and touch screen | 2 min | - |
+| `gpu` | waits, stays near: the screen goes dark a few times | 4 min | 4 min |
+| | connects a monitor, takes it out again | 2 min | 2 min |
+| `sleep` | lid, power button, space bar, charger out and in, charger out | 6 min | 6 min |
+| **With a person** | | **21 min** | **13 min** |
+| `sleep` | nothing: sleeps that wake by the clock | 3 min | 4 min |
+| `long` | nothing: the battery test | 11 min | 11 min |
+| **Total** | | **about 35 min** | **about 28 min** |
+
+The times are the waits in the script added up, with an estimate for the saves. No run has been timed yet.
+
+The wait of 4 minutes is in the middle because the driver of the graphics chip has to be loaded, under the trace, before the laptop can sleep and wake with a picture. Nothing the person does can go before it except `fold` and `touch`.
+
+`touch` was also needed because the recording of 14 Dec missed the traffic of the touchpad. If the laptop hangs in `gpu`, the steps before it are on the stick: start again with `only sleep long` and without `modprobe.blacklist` on the kernel line.
 
 ## Limits
 
-- mmiotrace turns the other processors off. The register order is right, the times are not, and the deepest state may not be reached in those sleeps. The sleeps of steps 1 to 9 run with all processors.
+- mmiotrace turns the other processors off. The register order is right, the times are not, and the deepest state may not be reached in those sleeps. The sleeps of the `sleep` and `long` steps run with all processors. The first round of `fold` does too, the second does not.
+- The sleeps that wake by the clock run on the battery when `long` follows, because the charger is taken out before them. On 14 Dec they ran on the charger; `battery.txt` of each sleep says which it was.
 - mmiotrace sees what a driver maps after it starts. Drivers that were there before (GPIO, NVMe) are covered by their own state and events only.
 - The probes use names of functions in Linux 7.3. The script sets them once at the start and writes "probe not set" in `run.txt` for one that the kernel does not know.
