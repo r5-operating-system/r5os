@@ -848,6 +848,12 @@ VMCache::FreeRemovedPage(vm_page* page)
 	AssertLocked();
 
 	fRemovedBusyPages.Remove(page);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
+		// for WaitForRemovedPages()
+	// SPDX-SnippetEnd
 	vm_page_free(this, page);
 }
 
@@ -962,6 +968,10 @@ VMCache::MoveAllPages(VMCache* fromCache)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2008-2011 Ingo Weinhold
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Waits until one or more events happened for a given page which belongs to
 	this cache.
 	The cache must be locked. It will be unlocked by the method. \a relock
@@ -970,8 +980,9 @@ VMCache::MoveAllPages(VMCache* fromCache)
 	\param events The mask of events the caller is interested in.
 	\param relock If \c true, the cache will be locked when returning,
 		otherwise it won't be locked.
+	\return The events that came, also those not in \a events.
 */
-void
+uint32
 VMCache::WaitForPageEvents(vm_page* page, uint32 events, bool relock)
 {
 	PageEventWaiter waiter;
@@ -989,7 +1000,10 @@ VMCache::WaitForPageEvents(vm_page* page, uint32 events, bool relock)
 
 	if (relock)
 		Lock();
+
+	return waiter.events;
 }
+// SPDX-SnippetEnd
 
 
 /*!	Makes this cache the source of the \a consumer cache,
@@ -1108,6 +1122,50 @@ VMCache::WriteModified(PageWriteFailures* failures)
 	Unlock();
 
 	return status;
+}
+
+
+/*!	Like WriteModified(), but when this returns B_OK, everything that was
+	modified at the time of the call is on the disk, also what the page writer
+	was writing then. The VFS calls this for fsync() and sync(). A file system
+	calls it, or vm_page_write_back_range(), before it writes metadata that says
+	that the data is there.
+	See vm_page_write_back_range(): the caller must not hold a lock that
+	writing or reading a page needs.
+*/
+status_t
+VMCache::WriteBack(PageWriteFailures* failures)
+{
+	if (temporary)
+		return B_OK;
+
+	Lock();
+	status_t status = vm_page_write_back_range(this, 0,
+		(virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT, failures);
+	Unlock();
+
+	return status;
+}
+
+
+/*!	Waits for the pages that Resize() took out of the cache while they were
+	being written (or read). Nobody finds them in the cache any more, but their
+	old contents are still on the way to the disk. If the file grows again and
+	is written at the same place, that write can come first, and the old one
+	goes over it. So a file system calls this after it made a file shorter, and
+	before anybody can make it longer again.
+	The cache must be locked; it is unlocked while this waits. The caller must
+	not hold a lock that writing or reading a page needs, or the write never
+	ends; and nobody else may make the file shorter meanwhile, or this waits for
+	those pages too.
+*/
+void
+VMCache::WaitForRemovedPages()
+{
+	AssertLocked();
+
+	while (vm_page* page = fRemovedBusyPages.Head())
+		WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
 }
 
 
@@ -1633,6 +1691,11 @@ VMCache::_NotifyPageEvents(vm_page* page, uint32 events)
 		if (waiter->page == page && (waiter->events & events) != 0) {
 			// remove from list and unblock
 			*it = waiter->next;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			waiter->events = events;
+			// SPDX-SnippetEnd
 			thread_unblock(waiter->thread, B_OK);
 		} else
 			it = &waiter->next;
