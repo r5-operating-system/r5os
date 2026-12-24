@@ -33,20 +33,27 @@
 #include <r5_sleep_order.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <ACPI.h>
 #include <KernelExport.h>
+#include <driver_settings.h>
+#include <drivers/smbios.h>
 
 #include <boot/kernel_args.h>
+#include <boot/r5_acpi_nvs.h>
+#include <boot_item.h>
 #include <cpu.h>
 #include <debug.h>
 #include <kernel.h>
+#include <lock.h>
 #include <real_time_clock.h>
 #include <scheduler.h>
 #include <smp.h>
 #include <thread.h>
 #include <timer.h>
+#include <util/AutoLock.h>
 #include <arch/smp.h>
 #include <arch/timer.h>
 #include <arch/x86/apic.h>
@@ -57,6 +64,8 @@
 #include <arch/x86/descriptors.h>
 #include <arch/x86/ioapic.h>
 #include <arch/x86/r5_msr.h>
+
+#include "acpi_irq_routing_table.h"
 
 
 #define INFO(x...) dprintf("sleep: " x)
@@ -212,6 +221,13 @@ static uint32 sVariableMTRRs;
 static bool sHasFixedMTRRs;
 
 static acpi_module_info* sACPI;
+
+static const uint64 kNVSLimit = 0x100000000ULL;
+	// The boot loaders map all below it, whatever the memory is.
+static mutex sNVSLock = MUTEX_INITIALIZER("r5 sleep nvs");
+static const r5_acpi_nvs_args* sNVS;
+static uint8* sNVSCopy;
+	// NULL when the firmware keeps this memory itself
 
 
 static inline phys_addr_t
@@ -871,6 +887,94 @@ enable_sci_after_wake()
 }
 
 
+//	#pragma mark - ACPI NVS memory
+
+
+/*!	Whether the firmware loses its ACPI NVS memory in S3. Its year tells, or
+	the line "acpi_nvs true" or "acpi_nvs false" in the settings of the sleep,
+	for a computer that is an exception.
+*/
+static bool
+firmware_loses_nvs()
+{
+	void* settings = load_driver_settings("sleep");
+	if (settings != NULL) {
+		const char* value = get_driver_parameter(settings, "acpi_nvs", NULL,
+			NULL);
+		bool keep = get_driver_boolean_parameter(settings, "acpi_nvs", false,
+			true);
+		unload_driver_settings(settings);
+		if (value != NULL)
+			return keep;
+	}
+
+	int32 year = 0;
+	smbios_module_info* smbios;
+	if (get_module(SMBIOS_MODULE_NAME, (module_info**)&smbios) == B_OK) {
+		year = r5_firmware_year(smbios->firmware_date());
+		put_module(SMBIOS_MODULE_NAME);
+	}
+	return year <= R5_ACPI_NVS_LAST_YEAR;
+}
+
+
+/*!	Gets the memory for the copy, while it can still be had. */
+static status_t
+prepare_nvs(char* reason, size_t size)
+{
+	MutexLocker locker(sNVSLock);
+	if (!firmware_loses_nvs()) {
+		free(sNVSCopy);
+		sNVSCopy = NULL;
+		return B_OK;
+	}
+	if (sNVSCopy != NULL)
+		return B_OK;
+
+	sNVS = (const r5_acpi_nvs_args*)get_boot_item(R5_ACPI_NVS_BOOT_ITEM, NULL);
+	uint64 total;
+	if (!r5_acpi_nvs_is_complete(sNVS, kNVSLimit, &total)) {
+		strlcpy(reason, "the boot loader did not say where the firmware keeps "
+			"its memory", size);
+		return B_NOT_SUPPORTED;
+	}
+	if (total == 0)
+		return B_OK;
+	sNVSCopy = (uint8*)malloc(total);
+	if (sNVSCopy == NULL) {
+		strlcpy(reason, "there is not enough memory to keep the firmware's",
+			size);
+		return B_NO_MEMORY;
+	}
+	INFO("keeps %" B_PRIu64 " bytes of the firmware's memory in %" B_PRIu32
+		" ranges\n", total, sNVS->count);
+	return B_OK;
+}
+
+
+/*!	Saves it after the firmware's _PTS, and puts it back before its _WAK. */
+static void
+copy_nvs(bool restore)
+{
+	if (sNVSCopy == NULL)
+		return;
+	uint8* copy = sNVSCopy;
+	for (uint32 i = 0; i < sNVS->count; i++) {
+		void* memory = (void*)(KERNEL_PMAP_BASE + sNVS->ranges[i].start);
+		size_t size = sNVS->ranges[i].size;
+		if (restore)
+			memcpy(memory, copy, size);
+		else
+			memcpy(copy, memory, size);
+		copy += size;
+	}
+	INFO("the firmware's memory is %s\n", restore ? "put back" : "kept");
+}
+
+
+//	#pragma mark -
+
+
 status_t
 arch_sleep_init(struct kernel_args* args)
 {
@@ -944,7 +1048,7 @@ arch_sleep_check(char* reason, size_t size)
 		strlcpy(reason, "the firmware has no S3", size);
 		return B_NOT_SUPPORTED;
 	}
-	return B_OK;
+	return prepare_nvs(reason, size);
 }
 
 
@@ -1004,6 +1108,8 @@ arch_sleep_enter(uint32 wakeAfter)
 			// also after an error: _PTS may have run
 		if (status != B_OK)
 			INFO("the firmware refused to prepare S3\n");
+		else
+			copy_nvs(false);
 	}
 
 	bool slept = false;
@@ -1084,6 +1190,8 @@ arch_sleep_enter(uint32 wakeAfter)
 			sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, true);
 		}
 		if (slept) {
+			copy_nvs(true);
+
 			// The button that woke the computer is not a press for the power
 			// service. Interrupts are still off, so its handler did not run.
 			sACPI->reset_fixed_event(ACPI_EVENT_POWER_BUTTON);
@@ -1095,14 +1203,16 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (message != NULL)
 		INFO("%s\n", message);
 
+	if (slept)
+		r5_restore_irq_links(sACPI);
+	if (armed)
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false);
 	if (prepared)
 		sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, false);
 	if (slept)
 		rtc_resync_from_hardware(sleepTime, wakeTime);
 	if (alarm)
 		disarm_rtc_alarm();
-	if (armed)
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false);
 
 	if (pinned)
 		thread_unpin_from_current_cpu(thread);

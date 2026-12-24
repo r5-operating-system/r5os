@@ -6,6 +6,8 @@
 # scripts/qemu-stability-tests.py with STAB_SLEEP. Runs as root.
 #
 #  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
+#     then four sleeps that the driver r5_sleep_test stops, each at another
+#     step: the computer stays awake, says why, and everything works (part 4)
 #  2. a program that does not get ready: the sleep goes on after 5 s
 #  3. a sleep the computer does not wake from (the host takes its power away):
 #     after the next start sleep is off, until r5sleep --allow
@@ -117,6 +119,17 @@ all_back() {
 	return 0
 }
 
+# the e1000e card and the virtio card, each on its own network
+networks_work() {
+	for host in 10.0.2.2 10.0.3.2; do
+		if ping -c 3 $host > /tmp/ping.txt 2>&1; then
+			say "sleep $1 network $host ok"
+		else
+			bad "$1: no network $host: $(tail -1 /tmp/ping.txt)"
+		fi
+	done
+}
+
 rm -f /tmp/stop /tmp/load-*
 load nvme "$NVME" &
 load virtio "$VIRTIO" &
@@ -142,23 +155,62 @@ while [ $round -le $ROUNDS ]; do
 		bad "round $round: $out"
 	fi
 	sleep 3
-	# the e1000e card and the virtio card, each on its own network
-	for host in 10.0.2.2 10.0.3.2; do
-		if ping -c 3 $host > /tmp/ping.txt 2>&1; then
-			say "sleep round $round network $host ok"
-		else
-			bad "round $round: no network $host: $(tail -1 /tmp/ping.txt)"
-		fi
-	done
+	networks_work "round $round"
 	[ $round = 1 ] && say "shot sleep-1"
 	round=$((round + 1))
 done
 say "shot sleep-$ROUNDS"
-touch /tmp/stop
-wait
 [ -e /tmp/load-failed ] && fail=1
 [ -e /boot/system/var/log/r5-sleep-mark ] && bad "the mark is still there"
 [ $fail = 0 ] && say "sleep part 1 ok"
+
+# --- a sleep that is stopped, while the disks are still busy
+# Each needs the reason in $2, and leaves everything as it was.
+stopped_sleep() {
+	echo "$1" > "$TEST" || bad "$1: the test driver does not take it"
+	before=$(date +%s)
+	if out=$(r5sleep --wake 5 2>&1); then
+		bad "$1: slept"
+	else
+		case "$out" in
+			*"$2"*) ;;
+			*) bad "$1: wrong reason: $out" ;;
+		esac
+	fi
+	took=$(($(date +%s) - before))
+	# The late one gets 20 s, and the programs at most 5.
+	[ $took -gt 45 ] && bad "$1: stopped after $took s"
+	echo off > "$TEST"
+	[ -e /boot/system/var/log/r5-sleep-mark ] && bad "$1: the mark is there"
+	disks_work || bad "$1: not written and read back after it:$broken"
+	networks_work "$1"
+	say "sleep $1 stopped after $took s: $out"
+}
+
+fail=0
+ls /dev/misc > /dev/null	# finds the driver
+TEST=/dev/misc/r5_sleep_test
+if [ -e "$TEST" ]; then
+	stopped_sleep refuse "the test driver refuses"
+	stopped_sleep hook "the test hook did not go to sleep"
+	stopped_sleep tree "r5_sleep_test/tree_v1 did not go to sleep"
+	stopped_sleep late "r5_sleep_test/tree_v1 did not go to sleep"
+	# It falls asleep after its limit and is then woken; no sleep before that.
+	sleep 5
+	out=$(r5sleep --wake 5 2>&1) || bad "no sleep after the stopped ones: $out"
+	all_back "$out" || bad "after the stopped ones: $out"
+	disks_work || bad "after the stopped ones, not written and read back:$broken"
+	networks_work "after the stopped ones"
+	# hook: asleep for tree and late and the last one; tree: for the last two
+	counts=$(cat "$TEST")
+	[ "$counts" = "hook 3 3 tree 2 2" ] || bad "slept and woke: $counts"
+else
+	bad "the driver r5_sleep_test is not there"
+fi
+touch /tmp/stop
+wait
+[ -e /tmp/load-failed ] && fail=1
+[ $fail = 0 ] && say "sleep part 4 ok"
 
 # --- a program that needs 20 s
 fail=0

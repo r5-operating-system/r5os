@@ -288,8 +288,16 @@ From parking until the other processors run again, interrupts are off on the fir
 - **The syslog names all of them** after one try, a line "sleep: cannot sleep: ..." for each driver and device. The person sees the first.
 - **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)), whose file system is a program that stops with the others; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
 
+**What the firmware can lose** (round 2, [#5940](https://github.com/r5-operating-system/r5os/issues/5940)). Compared with Linux 7.3:
+
+- **The ACPI NVS memory.** The boot loader notes where it is, from the memory map of UEFI or of the BIOS (`boot/r5_acpi_nvs.h`). For firmware from before 2012, the kernel copies it after `_PTS` and puts it back before `_WAK`. Newer firmware is left alone, as in Linux: ACPI does not ask for this in S3, and on some computers it does harm. The year is in the firmware's release date (SMBIOS). Linux also has a list of computers that are an exception in one way or the other. R5 has no such list: the line `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep takes the place of the year. When the copy is needed and the boot loader gave no complete list, the computer stays awake.
+- **PCI interrupt links.** What `_SRS` set at the start is kept, and set again after the wake, before `_WAK`. The link itself is not asked: after S3 its `_CRS` can be empty.
+- **Power resources.** The ones that `_PRW` names for the lid and the buttons are switched on before `_DSW`, in the order the firmware gives, and off again after the wake. When one does not come on, or cannot stay on in S3, that device does not wake the computer, and the syslog says so. After `_WAK`, a resource that was on before the sleep and is off now is switched on. R5 does not count who uses a resource, so it never switches one off that it did not switch on.
+- **Wake events.** All events (GPEs) are off from the wake until `_WAK`, so the one that woke the computer is not handled before that. The wake devices are disarmed before `_WAK`; in round 1 that came after it.
+
 What runs with sleep off, too:
 
+- the boot loader notes the ranges of the ACPI NVS memory, and the kernel keeps what the PCI interrupt links were set to;
 - the boot loader reserves five pages below 640 KB, after everything the start needs there;
 - the kernel keeps a copy of the microcode update it loaded;
 - at the start it reads which registers the processor has (CPUID, the MTRR capabilities) and looks for the mark;
@@ -312,10 +320,6 @@ Known limits:
 - With the AMD IOMMU on (`iommu true`) the computer stays awake: its driver has no resume.
 - The firmware's methods for a sleep and a wake have no limit. One that hangs, hangs the computer.
 - A driver whose hook never returns cannot be unloaded any more: what the hook uses would be freed.
-- For real hardware ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)), compared with Linux:
-  - the ACPI NVS memory is not saved and put back;
-  - PCI interrupt links are not set again (`_SRS`);
-  - the power resources that `_PRW` names for a wake device are not switched on.
 - `r5sleep --wake 1` wakes after 2 seconds: the hardware clock counts whole seconds. The time counts from the moment the computer goes to sleep.
 - Losing power while asleep looks like a failed wake. What programs wrote between the mark and their stop, normally a fraction of a second, is then lost, as with any power failure.
 - A SATA disk that is exchanged for another one during the sleep is not noticed.
@@ -329,7 +333,7 @@ Known limits:
 
 ### Test in QEMU
 
-`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back (a round is ok when no device stayed away and each disk did so again after the wake), a program that needs 20 seconds, and a sleep during which the power goes: the host kills QEMU and starts a new one with the same disks. (A reset is no test of that. QEMU keeps the CMOS shutdown byte of a sleep over a reset, and SeaBIOS then wakes the computer.) The host presses Enter until somebody has signed in, but not while the computer sleeps: every key wakes it. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a line says FAIL, when the kernel panics, when one of the three parts does not say "ok", or when the test does not end.
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back (a round is ok when no device stayed away and each disk did so again after the wake), a program that needs 20 seconds, and a sleep during which the power goes, and four that are stopped. The power: the host kills QEMU and starts a new one with the same disks. (A reset is no test of that. QEMU keeps the CMOS shutdown byte of a sleep over a reset, and SeaBIOS then wakes the computer.) The host presses Enter until somebody has signed in, but not while the computer sleeps: every key wakes it. For the four that are stopped the harness puts the driver `r5_sleep_test` in its copy of the image (`distro/tests/kernel`, built by `scripts/build-stability-tests.sh`; no image has it). It refuses in the check, lets its hook fail, fails as the last driver of the tree when all the others sleep, and needs longer than its limit. Each time the computer has to stay awake, name the driver, leave no mark, and go on with its disks and networks. A normal sleep has to work after that. Run it with `STAB_SMP=1` and `STAB_SMP=4`. With `STAB_SLEEP_SETTINGS="acpi_nvs true"` and OVMF it copies the NVS memory, which it otherwise does not: the firmware of QEMU is from after 2011. It returns 1 when a line says FAIL, when the kernel panics, when one of the four parts does not say "ok", or when the test does not end.
 
 ### Every x86-64-v2 processor
 
@@ -399,6 +403,7 @@ Other defaults:
    - Built 22 Nov 2026 (build 10067). The owner moved two parts of step 3 into it: PowerStatus and its Deskbar item read the battery through `libr5power.so`, and the brightness slider (`BScreen::SetBrightness()`) is on the page. Dimming on battery, the `_BCM` fallback, thermal and the low-battery notification stay in step 3. A processor with only ACPI `_PSS` gets gray profile menus until `_PSS` is built. The state of the tests is in `CHANGELOG.md`.
 3. Battery, thermal, the low-battery notification and brightness (`BScreen` first) on the 5625U. PowerStatus and its Deskbar replicant move to `BPowerRoster`.
 4. Sleep and wake for every x86-64-v2 computer (its own round, the owner's go first): the generic S0ix and S3 paths and the AMD and Intel vendor parts together, tested in QEMU (S3), on the 5625U (AMD) and on the X1 Carbon (Intel).
+   - Round 2, in parts, 24 Dec 2026: what the firmware can lose in S3, and a test of a sleep that is stopped.
    - Round 1, 24 Dec 2026: the generic S3 path, off by default (section 6, "What is built"). S0ix, the vendor parts, the GPU's resume, the Wi-Fi and sound drivers, and Sleep in Settings are not built.
 5. ARM64 and RISC-V, in their own trees, when those targets boot.
 
