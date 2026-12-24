@@ -91,6 +91,9 @@ status_t r5_sleep_init(struct kernel_args* args);
 	// after the boot volume is mounted; sees whether the last wake failed
 void r5_sleep_trap_thread(void);
 	// a user thread on its way out of the kernel waits here
+team_id r5_messaging_held_by(void);
+	// The kernel shares a lock with the registrar, for the messages it sends to
+	// programs. The registrar's team while somebody has it, otherwise -1.
 
 // The processor's part, in arch/<cpu>/r5_suspend.cpp
 status_t arch_sleep_init(struct kernel_args* args);

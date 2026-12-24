@@ -1158,6 +1158,8 @@ def install_sleep() -> None:
         "headers/os/drivers/ACPI.h",
         "src/system/boot/platform/bios_ia32/mmu.cpp",
         "src/system/kernel/r5_sleep.cpp",
+        "src/system/kernel/messaging/MessagingService.cpp",
+        "src/system/kernel/messaging/MessagingService.h",
         "src/add-ons/kernel/drivers/graphics/common/r5_bochs_sleep.h",
         "src/add-ons/kernel/drivers/graphics/common/r5_bochs_sleep.cpp",
         "src/add-ons/kernel/drivers/graphics/framebuffer/Jamfile",

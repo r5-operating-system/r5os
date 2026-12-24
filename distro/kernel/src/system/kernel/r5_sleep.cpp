@@ -16,10 +16,10 @@
 
 	step			waits for						limit	when it is over
 	"disks"			sync()							60 s	stay awake
+	"mark"			the mark on the disk			60 s	remove it, stay
+															awake
 	"programs"		every user thread to stop		20 s	let all go, stay
 															awake
-	"mark"			the mark on the disk, sync()	60 s	remove it, stay
-													each	awake
 	"devices"		the device manager's lock		5 s		stay awake
 					memory for the way back			10 s	stay awake
 					each driver's hook				20 s	wake those that
@@ -30,8 +30,12 @@
 	and on the way back:
 
 	"devices"		each driver's hook				20 s	go on without it
-	"mark"			removing it from the disk		20 s	go on, the thread
+	"mark"			removing it from the disk		5 s		go on, the thread
 															removes it later
+
+	The mark is written before the programs stop and removed after they run
+	again: a program that stands still can have something that the file system
+	or the disk needs, and a slow disk does not keep the desktop waiting.
 
 	A call that ran out of its time goes on in its own thread
 	(r5_sleep_worker.h). When it is a driver that did fall asleep after all,
@@ -69,6 +73,7 @@
 #include <syscalls.h>
 #include <team.h>
 #include <thread.h>
+#include <util/atomic.h>
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
 #include <vfs.h>
@@ -81,8 +86,8 @@
 #define INFO(x...) dprintf("sleep: " x)
 
 
-// Written just before the devices stop and removed after the wake. When it is
-// still there at the next start, the computer did not come back.
+// Written just before the programs stop and removed when they run again. When
+// it is still there at the next start, the computer did not come back.
 static const char* const kMarkPath = "/boot/system/var/log/r5-sleep-mark";
 static const char* const kBusyReason
 	= "the computer is already going to sleep";
@@ -90,8 +95,8 @@ static const char* const kSettingsName = "sleep";
 	// the driver settings file; "s3 true" turns sleep on
 
 static const bigtime_t kSyncLimit = 60000000;
-static const bigtime_t kUnmarkLimit = 20000000;
-	// The programs wait for this one after a wake.
+static const bigtime_t kUnmarkLimit = 5000000;
+	// Whoever asked for the sleep hears of the wake after it.
 static const bigtime_t kCheckLimit = 1000000;
 static const bigtime_t kMemoryLimit = 10000000;
 static const uint32 kWakeMemory = 4 * 1024 * 1024;
@@ -130,6 +135,8 @@ struct sleep_request {
 	int32				driver_count;
 	bool				memory_kept;
 	bool				slept;
+	status_t			status;
+		// Not the thread's own: wait_for_thread() gives 0 for a kernel thread.
 	int32				failed_wakes;
 	char				first_failed[R5_SLEEP_REASON_LENGTH];
 	bigtime_t			start;
@@ -151,6 +158,8 @@ static bool sWakeFailed;
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
+static team_id sLetGoTeam = -1;
+	// may run for a moment, see free_messaging()
 
 static char sSyncVolume[B_FILE_NAME_LENGTH];
 	// The volume that do_sync() is writing, then the one it could not write.
@@ -158,6 +167,69 @@ static char sSyncVolume[B_FILE_NAME_LENGTH];
 
 
 //	#pragma mark - calls with a limit
+
+
+/*!	A call did not come back in time: writes to the syslog which kernel threads
+	wait for a lock, or for a semaphore of a program.
+*/
+static void
+report_waits()
+{
+	int32 lines = 0;
+	Team* kernelTeam = team_get_kernel_team();
+	ThreadListIterator iterator;
+	while (Thread* thread = iterator.Next()) {
+		int32 type = -1;
+		char name[B_OS_NAME_LENGTH] = "";
+		sem_id sem = -1;
+		if (thread->team == kernelTeam) {
+			InterruptsSpinLocker locker(thread->scheduler_lock);
+			// (the lock is there for as long as the thread waits for it)
+			const char* lockName = NULL;
+			if (thread->state == B_THREAD_WAITING) {
+				type = thread->wait.type;
+				if (type == THREAD_BLOCK_TYPE_MUTEX)
+					lockName = ((mutex*)thread->wait.object)->name;
+				else if (type == THREAD_BLOCK_TYPE_RW_LOCK)
+					lockName = ((rw_lock*)thread->wait.object)->name;
+				else if (type == THREAD_BLOCK_TYPE_SEMAPHORE)
+					sem = (sem_id)(addr_t)thread->wait.object;
+			}
+			if (lockName != NULL)
+				strlcpy(name, lockName, sizeof(name));
+		}
+
+		sem_info info;
+		if (type == THREAD_BLOCK_TYPE_MUTEX
+			|| type == THREAD_BLOCK_TYPE_RW_LOCK) {
+			INFO("%s (%" B_PRId32 ") waits for the lock \"%s\"\n", thread->name,
+				thread->id, name);
+			lines++;
+		} else if (sem >= 0 && get_sem_info(sem, &info) == B_OK
+			&& info.team != kernelTeam->id) {
+			INFO("%s (%" B_PRId32 ") waits for the semaphore \"%s\" of team %"
+				B_PRId32 "\n", thread->name, thread->id, info.name, info.team);
+			lines++;
+		}
+		thread->ReleaseReference();
+		if (lines == 16)
+			break;
+	}
+}
+
+
+static status_t
+limited_call(r5_sleep_function function, const char* name, void* first,
+	void* second, bool resume, bool undoWhenLate, bigtime_t limit,
+	int32* _uses = NULL)
+{
+	int32 late = sWorkers.CountLate();
+	status_t status = sWorkers.Call(function, name, first, second, resume,
+		undoWhenLate, limit, _uses);
+	if (status == B_TIMED_OUT && sWorkers.CountLate() > late)
+		report_waits();
+	return status;
+}
 
 
 /*!	Writes every volume that can be written, and says which one failed. sync()
@@ -203,7 +275,7 @@ do_sync(r5_sleep_call* /*call*/)
 static status_t
 sync_volumes(char* reason, size_t size)
 {
-	status_t status = sWorkers.Call(&do_sync, "writing the disks", NULL, NULL,
+	status_t status = limited_call(&do_sync, "writing the disks", NULL, NULL,
 		false, false, kSyncLimit);
 	if (status == B_TIMED_OUT) {
 		snprintf(reason, size, "the disk \"%s\" did not finish writing",
@@ -276,6 +348,11 @@ write_mark(const char* text)
 	status_t status = written < 0 ? written
 		: written < length ? B_IO_ERROR : _kern_fsync(fd, false);
 	_kern_close(fd);
+	if (status == B_OK) {
+		// Its entry in the directory, too, and what the programs wrote since
+		// all volumes were written
+		status = vfs_sync_volume(gBootDevice);
+	}
 	if (status != B_OK)
 		_kern_unlink(-1, kMarkPath);
 	return status;
@@ -530,12 +607,20 @@ void
 r5_sleep_trap_thread(void)
 {
 	Thread* thread = thread_get_current_thread();
+	Team* team = thread->team;
 	while (true) {
 		ConditionVariableEntry entry;
 		sThawCondition.Add(&entry);
-		if (atomic_get(&sFrozen) == 0)
+		if (atomic_get(&sFrozen) == 0 || atomic_get(&sLetGoTeam) == team->id)
 			break;
-		entry.Wait();
+		// Another thread may wait for these two, and nothing ends its wait:
+		// - a program that is still being loaded, for the one that starts it
+		// - a thread that is killed, for the end of its team
+		if (atomic_pointer_get(&team->loading_info) != NULL
+			|| (thread->AllPendingSignals() & KILL_SIGNALS) != 0) {
+			break;
+		}
+		entry.Wait(B_KILL_CAN_INTERRUPT);
 	}
 	atomic_and(&thread->flags, ~THREAD_FLAGS_TRAP_FOR_SLEEP);
 }
@@ -552,6 +637,27 @@ sync_disks(void* _request)
 }
 
 
+/*!	All programs stand still. The kernel shares a lock with one of them, the
+	registrar: when it stopped with that lock, every kernel thread that has a
+	message for a program (a file changed, a device came or went) would wait
+	for it until the programs run again. So it gets a moment to go on, until it
+	stops without the lock. Returns whether that was needed.
+*/
+static bool
+free_messaging()
+{
+	team_id team = r5_messaging_held_by();
+	if (team < 0)
+		return false;
+	atomic_set(&sLetGoTeam, team);
+	sThawCondition.NotifyAll();
+		// the others see that it is not for them
+	snooze(kFreezeInterval);
+	atomic_set(&sLetGoTeam, -1);
+	return true;
+}
+
+
 static status_t
 freeze_programs(void* _request)
 {
@@ -561,6 +667,7 @@ freeze_programs(void* _request)
 	bigtime_t end = system_time() + kFreezeLimit;
 	char name[B_OS_NAME_LENGTH + 16] = "";
 	int32 passes = 0;
+	int32 letGo = 0;
 	int32 running;
 	while (true) {
 		running = freeze_pass(request->caller, name, sizeof(name));
@@ -570,8 +677,12 @@ freeze_programs(void* _request)
 		if (running == 0) {
 			snooze(kFreezeInterval);
 			running = freeze_pass(request->caller, name, sizeof(name));
-			if (running == 0)
-				break;
+			if (running == 0) {
+				if (!free_messaging())
+					break;
+				letGo++;
+				strlcpy(name, "of the messaging service", sizeof(name));
+			}
 		}
 		if (system_time() > end) {
 			thaw_threads();
@@ -584,6 +695,10 @@ freeze_programs(void* _request)
 		snooze(kFreezeInterval);
 	}
 	INFO("programs stopped after %" B_PRId32 " passes\n", passes);
+	if (letGo > 0) {
+		INFO("the registrar had the lock of the messages, let go %" B_PRId32
+			" times\n", letGo);
+	}
 
 	// Again: one can have been mounted since the check. Now no more can.
 	if (userland_volume(request->reason, sizeof(request->reason))) {
@@ -601,13 +716,13 @@ thaw_programs(void* /*request*/)
 }
 
 
-/*!	When the disk does not answer, the programs go on without waiting for it;
-	the mark goes away when it does.
+/*!	The programs run already. When the disk does not answer, the mark goes away
+	when it does.
 */
 static void
 unmark_sleep(void* /*request*/)
 {
-	status_t status = sWorkers.Call(&do_mark, "removing the mark", NULL, NULL,
+	status_t status = limited_call(&do_mark, "removing the mark", NULL, NULL,
 		true, false, kUnmarkLimit);
 	if (status != B_OK)
 		INFO("the mark is not removed: %s\n", strerror(status));
@@ -619,23 +734,17 @@ mark_sleep(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
 
-	// for the mark, sync() and the mark's removal
-	status_t status = sWorkers.Prepare(3);
+	// for the mark and its removal
+	status_t status = sWorkers.Prepare(2);
 	if (status == B_OK) {
-		status = sWorkers.Call(&do_mark, "writing the mark", NULL, NULL, false,
+		status = limited_call(&do_mark, "writing the mark", NULL, NULL, false,
 			true, kSyncLimit);
 	}
 	if (status != B_OK) {
 		snprintf(request->reason, sizeof(request->reason),
 			"the mark for the next start was not written: %s",
 			strerror(status));
-		return status;
 	}
-
-	// what the programs wrote until they stopped
-	status = sync_volumes(request->reason, sizeof(request->reason));
-	if (status != B_OK)
-		unmark_sleep(request);
 	return status;
 }
 
@@ -664,7 +773,7 @@ resume_drivers(sleep_request* request)
 		r5_sleep_driver& driver = request->drivers[i];
 		if (!driver.asleep)
 			continue;
-		status_t status = sWorkers.Call(&do_driver, driver.name, driver.module,
+		status_t status = limited_call(&do_driver, driver.name, driver.module,
 			driver.data, true, false, R5_SLEEP_HOOK_LIMIT);
 			// It has a worker for sure (suspend_devices()), so the hook ran.
 		driver.asleep = false;
@@ -683,7 +792,7 @@ resume_hooks(sleep_request* request)
 	while (sleep_hook* hook = iterator.Next()) {
 		if (!hook->asleep)
 			continue;
-		status_t status = sWorkers.Call(&do_hook, hook->name,
+		status_t status = limited_call(&do_hook, hook->name,
 			(void*)hook->hook, hook->cookie, true, false, R5_SLEEP_HOOK_LIMIT,
 			&hook->uses);
 		hook->asleep = false;
@@ -719,7 +828,7 @@ suspend_devices(void* _request)
 		return status;
 	}
 
-	status = sWorkers.Call(&do_memory, "keeping memory free", NULL, NULL, false,
+	status = limited_call(&do_memory, "keeping memory free", NULL, NULL, false,
 		true, kMemoryLimit);
 	if (status != B_OK) {
 		strlcpy(request->reason, "there is not enough free memory",
@@ -732,7 +841,7 @@ suspend_devices(void* _request)
 	// top of what is in the tree.
 	HookList::ReverseIterator iterator = sHooks.GetReverseIterator();
 	while (sleep_hook* hook = iterator.Next()) {
-		status = sWorkers.Call(&do_hook, hook->name, (void*)hook->hook,
+		status = limited_call(&do_hook, hook->name, (void*)hook->hook,
 			hook->cookie, false, true, R5_SLEEP_HOOK_LIMIT, &hook->uses);
 		INFO("put %s to sleep: %s\n", hook->name, strerror(status));
 		if (status != B_OK) {
@@ -748,7 +857,7 @@ suspend_devices(void* _request)
 	// the tree, children first
 	for (int32 i = 0; status == B_OK && i < request->driver_count; i++) {
 		r5_sleep_driver& driver = request->drivers[i];
-		status = sWorkers.Call(&do_driver, driver.name, driver.module,
+		status = limited_call(&do_driver, driver.name, driver.module,
 			driver.data, false, true, R5_SLEEP_HOOK_LIMIT);
 		INFO("put %s to sleep: %s\n", driver.name, strerror(status));
 		if (status == B_OK)
@@ -805,8 +914,8 @@ sleep_processor(void* _request)
 
 static const r5_sleep_step kSteps[] = {
 	{ "disks",		&sync_disks,		NULL },
-	{ "programs",	&freeze_programs,	&thaw_programs },
 	{ "mark",		&mark_sleep,		&unmark_sleep },
+	{ "programs",	&freeze_programs,	&thaw_programs },
 	{ "devices",	&suspend_devices,	&resume_devices },
 	{ "processor",	&sleep_processor,	NULL }
 };
@@ -845,6 +954,7 @@ sleep_thread(void* _request)
 		}
 	}
 	sWorkers.Retire();
+	request->status = status;
 	return status;
 }
 
@@ -873,10 +983,9 @@ enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 			B_URGENT_DISPLAY_PRIORITY, request);
 		if (thread >= 0) {
 			// No signal ends this wait: the request has to outlive the thread.
-			status_t result = B_ERROR;
-			status = wait_for_thread(thread, &result);
+			status = wait_for_thread(thread, NULL);
 			if (status == B_OK)
-				status = result;
+				status = request->status;
 		} else
 			status = thread;
 		rw_lock_write_unlock(&sSleepLock);
