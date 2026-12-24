@@ -431,10 +431,13 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 		new BMessage(kMsgOpenPrinters));
 	BLayoutBuilder::Group<>(group)
 		.Add(scroll)
-		.AddGroup(B_HORIZONTAL, u * 10)
-			.Add(network_hint(B_TRANSLATE("Apps can reach a .local name. "
-				"Printers and speakers in this list are also offered by "
-				"Printers and AirPlay.")), 1)
+		// the box is narrow: the hint has the whole width, not what the
+		// buttons leave
+		.Add(network_hint(B_TRANSLATE("Apps can reach a .local name. "
+			"Printers and speakers in this list are also offered by "
+			"Printers and AirPlay.")), 0)
+		.AddGroup(B_HORIZONTAL, u * 10, 0)
+			.AddGlue()
 			.Add(fOpenPrinters, 0)
 			.Add(fRefresh, 0)
 			.End();
