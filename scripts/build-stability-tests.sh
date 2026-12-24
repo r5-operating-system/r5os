@@ -82,6 +82,11 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   rich_text_pictures_test        a picture in a BRichTextView through a
+#                                  draft and through copy and paste
+#   power_hold_test                holds while the power service is busy
+#                                  (GitHub #5596; root;
+#                                  scripts/power-hold-root.sh)
 #   setlocale_stress               setlocale(), numbers from streams and
 #                                  strcoll() from several threads (GitHub
 #                                  #5620, scripts/setlocale-race-guest.sh)
@@ -159,6 +164,11 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/admin_trust_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/power_hold_test" \
+	-I"$WIN/distro/power/lib" \
+	"$WIN/distro/tests/kernel/power_hold_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5power.so | head -1)")" \
+	-lbe -lr5power
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
@@ -207,4 +217,9 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/rich_text_pictures_test" \
+	-I"$WIN/distro/ui" \
+	"$WIN/distro/tests/interface/rich_text_pictures_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5ui.so | head -1)")" \
+	-lbe -lr5ui -Wl,--allow-shlib-undefined
 ls -l "$OUT"

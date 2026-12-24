@@ -85,10 +85,13 @@ FILES = (
     "ChromeView.h",
     "RichTextView.cpp",
     "RichTextView.h",
+    "ImageRuns.h",
     "FormatBar.cpp",
     "FormatBar.h",
     "OverlayScrollBar.cpp",
     "OverlayScrollBar.h",
+    "OverlayScrollView.cpp",
+    "OverlayScrollView.h",
 )
 
 
@@ -125,7 +128,8 @@ def apply_r5ui(haiku: pathlib.Path | None = None) -> None:
             "ColorDots.h", "ColorPicker.h", "SegmentedControl.h",
             "ToolButton.h", "SettingsWindow.h", "AboutPanel.h",
             "SourceListView.h", "SummaryListView.h", "ChromeView.h",
-            "RichTextView.h", "FormatBar.h", "OverlayScrollBar.h"):
+            "RichTextView.h", "FormatBar.h", "OverlayScrollBar.h",
+            "OverlayScrollView.h"):
         shutil.copy2(SRC / name, headers / name)
         print(f"copied {name} into the public headers")
 

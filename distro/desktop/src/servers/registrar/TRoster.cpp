@@ -1883,6 +1883,23 @@ TRoster::AddAppInfo(AppInfoList& apps, team_id team)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether an application is running that has completed its registration: a
+	pre-registered one may still be waiting for an answer of the registrar.
+*/
+bool
+TRoster::IsAppRegistered(const char* signature)
+{
+	BAutolock _(fLock);
+
+	RosterAppInfo* info = fRegisteredApps.InfoFor(signature);
+	return info != NULL && info->state == APP_STATE_REGISTERED;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 TRoster::AddWatcher(Watcher* watcher)
 {

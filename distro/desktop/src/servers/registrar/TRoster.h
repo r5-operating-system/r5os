@@ -91,6 +91,11 @@ public:
 								AppInfoList& backgroundApps,
 								HashSet<HashKey32<team_id> >& vitalSystemApps);
 			status_t		AddAppInfo(AppInfoList& apps, team_id team);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool			IsAppRegistered(const char* signature);
+// SPDX-SnippetEnd
 
 			status_t		AddWatcher(Watcher* watcher);
 			void			RemoveWatcher(Watcher* watcher);

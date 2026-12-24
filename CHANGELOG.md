@@ -48,7 +48,772 @@ The functions and their signatures did not change. The changed classes are priva
 | first version | 26 / 597 ns | 29 / 927 ns | 21 / 429 ns |
 | now | 13 / 22 ns | 12 / 23 ns | 11 / 21 ns |
 
-All changed files, and the add-on's other files, compile with the cross compiler. **Not tested:** in R5. `scripts/setlocale-race-guest.sh` does that in QEMU, with the real ICU, `fork()`, `vfork()` and the real `mbrtowc()` and `strcoll()`. The time conversion's part of `fork()` is only a stand-in in the host test.
+All changed files, and the add-on's other files, compile with the cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day), four processors:** `scripts/setlocale-race-guest.sh`, with the real ICU, `fork()` and `vfork()`: 338542 rounds, 0 failures, and no more memory after 300 freed locales. The real `mbrtowc()` takes 32 ns with one thread and 139 ns with eight, `strcoll()` 107 and 464 ns. The first image build stopped at `locks.h`: the Jamfile of the locale folder did not look in the shared headers. **Not tested:** changing the language, and the same times on an older image. The time conversion's part of `fork()` is only a stand-in in the host test.
+
+## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
+
+**Problem.** A restart while the welcome screen of a new disk was starting stayed at "The application "Deskbar" might be blocked on a modal panel" until somebody clicked ([#5895](https://github.com/r5-operating-system/r5os/issues/5895)). Seen in QEMU every time, with and without the change for #5887.
+
+**Cause.** Two faults together. The log shows that Deskbar started after the restart was asked for.
+
+- The registrar put every program that started during a shut down on the list of user applications. For those it waits for the person when they do not quit in 3 seconds and have a modal window. Deskbar always has one, the hidden window of the application switcher. A system application is asked to quit too, but is not waited for.
+- Deskbar tells the welcome screen that the bar is there, and asks launch_daemon where the welcome screen is. That had already quit for the restart. For a job that has ended, launch_daemon kept the question until the job would start again, which it did not. So Deskbar never got to the request to quit. That it stood at this call was found by reading, not measured; the bar on the screen and the log fit.
+
+Haiku has both.
+
+**What changed.** The registrar puts a program that starts during a shut down on the list it belongs to, as it does with those that run already. launch_daemon answers at once that a job that has ended is not there. A service is still started when it is asked for, and a job that is starting is still waited for.
+
+**Limits.** A question about a job that has never run still waits until it runs. The hidden window of the application switcher still counts as a modal window.
+
+**Tested.** The files compile with the cross compiler, and the host test of the launch log passes. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** `scripts/early-shutdown-root.sh` over seven starts, no FAIL; start 6 restarts in those seconds, without a click. An ordinary restart from the Deskbar with an unsaved document still asks about it, and restarts.
+
+## 2026-12-23 - Packages: the setup after an install is done again when it was cut off
+
+**Problem.** At the first start after an install, package_daemon sets up all packages: settings files, users and groups, and scripts. The file that asks for this was removed before the work began, so that a package that fails could not cause a loop. When the computer went off or restarted during the work, it was never done ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). Haiku does the same.
+
+**What changed.** The file `FirstBootProcessingNeeded` is removed when the work is done. Before each attempt the number of the attempt is written in it, and is on the disk before the work begins. After three attempts that did not end, package_daemon gives up and logs it. An attempt that ends with an error is also tried again at the next start; it was not before. The file is read and written without following links, because the folder of a person's own packages belongs to that person.
+
+**Limits.** A script of a package can run more than once; that already happens at every update of a package. A script that ends with an error does not count as a failed attempt, as before. A settings file that was half copied when the power went is not repaired. Each attempt that was cut off leaves an empty `transaction-N` folder.
+
+**Tested.** `scripts/test-first-boot-file.cpp` on Linux, with ASan and UBSan: the count, the installer's text, an empty file, links and a pipe. In QEMU the log said that the work was done. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** work that is cut off is done again, and after three attempts it gives up. The first version of the script never saw the file, because it looked before package_daemon had read the packages; it now waits for the first attempt to be counted.
+
+## 2026-12-23 - Shut down: restarting very early in the start no longer hangs
+
+**Problem.** A restart from a launch job, while the splash was still there, left QEMU on the splash ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). The power button takes the same way.
+
+**Cause.** Found by reading the code. For its window, the shut down asked for a connection with app_server on the registrar's main thread, without a time limit. While app_server is starting, it waits for an answer of that same thread. launch_daemon does too, and it is asked first where app_server is. Then nothing starts any more, and nothing shuts down. Haiku has the same code.
+
+**What changed.** The connection is made on the shut down's own thread, so the registrar goes on answering. It is only made when app_server has completed its registration. Before that the computer shuts down without the window, and the log says so.
+
+**Limits.** Without a window there is no question either: a shut down that asks first goes ahead when app_server is not up yet. That was already so when there was no app_server. An app_server that is registered but no longer answers still holds the shut down, as before.
+
+**Tested.** By the lead in QEMU, in a local build, with the first version of `scripts/early-shutdown-root.sh`. The build without this change hung at the first restart, for good. The build with it restarted twice in a row while app_server was not up yet, and the log said so. The third restart waited for a click on both builds: that is [#5895](https://github.com/r5-operating-system/r5os/issues/5895), in its own entry.
+
+## 2026-12-23 - Power Kit: a late hold can always be released, and a hold does not stall a window
+
+**Problem** ([#5596](https://github.com/r5-operating-system/r5os/issues/5596)). `r5_power_hold()` waited half a second for the power service. After that it said the hold had failed, but the request was still in the service's port. The service then took the hold, and the program had no number to release it with, so the screen stayed on until the program quit. A release could time out in the same way.
+
+The half second was also a real stall. Every hold first asked the service's looper for the admin port, and that looper also switches displays and tells the watchers. The thread that keeps the list of holds is quick, but was only asked after that.
+
+**What changed.**
+
+- The library chooses the number of a hold and sends it along. The service keeps a hold by program and number.
+- Once a request is in the port it will be carried out, in order. A late answer is therefore `B_OK` with a valid number, and a release always comes after its hold. After an error nothing is held.
+- The library finds the admin port in the service's own list of ports, without the looper, and keeps it for the next call. A call waits at most 50 ms for the answer.
+
+No function changed its signature, and a request without a number still works as before.
+
+**Limits.** When the answer is late, a program does not hear that it went over the limit of holds. When the port itself is full (16 requests waiting), a call still fails after 50 ms; a release can then be sent again with the same number.
+
+**Tested.** `scripts/test-power-holds.sh` runs the service's list on the host: 11 checks pass. The library, the service and the other users of `R5AdminWire.h` that were compiled (`R5Admin.cpp`, `EventStream.cpp`, `Input.cpp`) pass the cross compiler; `MidiRoster.cpp` was not compiled. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/power-hold-root.sh`, which suspends the service's threads and measures each call: all 14 lines PASS. **Not tested:** on hardware.
+
+## 2026-12-23 - USB: a keyboard could go dead when it was closed while it was read
+
+**Problem.** In QEMU the USB keyboard went dead after the first sign-in, once in four starts. A second keyboard that was plugged in then worked at once, and the log said nothing ([#5885](https://github.com/r5-operating-system/r5os/issues/5885)).
+
+**Cause.** A fault in the UHCI driver, which Haiku has too. A new transfer was put in the driver's list, the lock was released, and only then its queue head was linked into the schedule of the controller. When the device was closed in between, the canceled transfer was taken out of a queue it was not in yet, and freed. After that the freed memory was linked into the schedule. It worked until that memory was used again: then the controller no longer reached the transfers that were queued behind it.
+
+**What changed.** The transfer goes into the list and into the schedule under one hold of the lock. EHCI had the same fault and has the same fix. In OHCI nothing was freed too early, but a transfer could still run after it was canceled; that is fixed as well, also for isochronous transfers. XHCI already did it right.
+
+**Limits.** That this fault is what happened in that QEMU run is not proven: it was seen once, and its log is gone. The fault explains everything that was seen. What closed the keyboard at that moment was not found; input_server closes and opens it again when a device shows up twice at the start.
+
+**Tested.** `scripts/test-uhci-transfers.sh` runs the real `uhci.cpp` on Linux against a small model of the controller, and closes the keyboard at that moment. With the old file the keyboard sends 0 of 50 reports, the tablet and a second keyboard all 50. With the new file all three send 50, also under ASan and UBSan. By the lead in QEMU, in a local build with UHCI and with OHCI: sign in, type, a second keyboard in and out ten times, typing on both works. With EHCI the second keyboard loses keys, also without this change ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)). **24 Dec 2026 (lead, QEMU):** 24 MB written to a USB disk and read back, again and again, while a keyboard is plugged in and out. EHCI: 12 rounds, no fault. OHCI: one run of 12 rounds had faults, two later runs (12 and 40 rounds) had none. A build of 20 December, without this change, also fails some writes there and logs the same error, so it is older than this change; noted at [#5893](https://github.com/r5-operating-system/r5os/issues/5893).
+
+## 2026-12-23 - Date and time: the clock stays right while the computer runs
+
+**Problem.** With "Set the time automatically" on, R5 asked a time server only when the network first came up ([#5668](https://github.com/r5-operating-system/r5os/issues/5668)). A computer that stays on for days drifts.
+
+**What changed.**
+
+- The job `update-time` (`data/launch/r5-time`) now also runs every four hours, and when the network comes back. Its conditions are tested each time, so it does nothing while automatic time is off or there is no network.
+- launch_daemon has a new event for launch files, `interval <seconds>` (at least 60), next to `network_available`. It works in a person's own launch files too. Looked at first: launch_daemon's events (none is timed), `BMessageRunner` (needs the registrar, which starts later), and the power service and Login (neither has to do with the time servers).
+- `network_available` now comes at the start of the system. launch_daemon asked the kernel to report network changes before anything had opened a socket. The kernel can only do that once the network stack is loaded, which the first socket does, so the request failed, and nobody looked at the result. The job for the time sync (#5196) therefore did not run at the start in QEMU, and that was never seen, because its entry says it had not been run. The watcher now opens a socket first, and a failure is in the syslog. Haiku has the same fault.
+- A condition in a block of a launch file keeps all its arguments. launch_daemon made one condition of each argument, so `setting <file> "synchronize at boot"` inside `or { }` became two conditions without a field, and neither could hold for the file that Time writes. The sync only ran while that file did not exist yet, and the first sync makes it. With an empty file the job ran although automatic time was off, because an empty name was found in every text file. Directly after `if` and `not` it was right. Haiku has the same fault; no other launch file in this repository uses `setting`. `file_exists <a> <b>` inside `or { }` now means both files, as it does everywhere else; no launch file here had that either.
+- The `setting` condition frees the text file it read. It lost that memory on every test, and the conditions are now tested much more often.
+- When one event of a job cannot be registered (an `interval` that is too short), the job is dropped. Its other events stayed known to the watchers and pointed to deleted memory; they are taken back now. Two faults on that path are gone too: the three watchers kept a pointer to themselves after they were deleted, and an external event was never found again.
+- `Time --update --retry`, which the job uses, tries again after 5, 15 and 40 seconds. When a cable or Wi-Fi comes back, the address or the name server can be a moment later.
+- `Time --update` no longer writes back the settings it read before it asked the server. A change made on the Date and time page in the meantime would have been undone.
+- The NTP client only accepts an answer from the server it asked, to that question, and from a server that has the time (audit finding N15). Before, any packet on that port could set the clock.
+- A sync by the system sets the clock to the microsecond, as Haiku does. It was rounded to whole seconds, so each sync could have moved the clock by up to half a second.
+- The page shows the latest sync when it is opened again.
+
+**Limits.** The four hours count from the start of the computer. A large jump of the clock is still accepted when the server says so; there is no authentication (NTS).
+
+**Tested.** On the host: `scripts/test-ntp-client.sh`, nine answers from a server in the test, of which only the good one sets the clock. The changed files compile with the cross compiler. **First run in QEMU (lead):** the job never started, neither at the start nor after the network came back, while `Time --update` by hand worked. That is the `network_available` fault above. **Second run in QEMU (lead):** the sync at the start worked, but not the one after the network came back, and with an emptied settings file the clock was set. That is the fault with the arguments above. `scripts/test-launch-conditions.sh` now reads the launch file with launch_daemon's own parser and conditions on the host: 20 cases pass, and eight of them fail with Haiku's two files, in the same way as in QEMU. The test scripts also kept their notes in `/var/tmp`, which R5 does not have, and one check printed PASS and FAIL together because of it. **Third run in QEMU (lead, one image with the six service fixes of this day):** `scripts/clock-sync-guest.sh`, two starts, no FAIL. The sync at the start wrote its time, the clock was right again after the network came back, it was left alone while automatic time was off, and right again with it on. `interval 60` ran 3 times in about 200 seconds. **Not tested:** the four hours themselves, and Wi-Fi.
+
+## 2026-12-23 - MediaPlayer: closing the window no longer leaves the video view in use
+
+**Problem.** The question in [#5641](https://github.com/r5-operating-system/r5os/issues/5641) was whether `NodeManager` can use the peak listener after its window is gone. Traced: it cannot. `_SetUpAudioNodes()` is only reached through `Controller::SetTo()`, which holds the controller's lock from start to end, and the window clears the pointer under that same lock before it deletes the view.
+
+The pointer next to it was not cleared. `Controller` kept its `VideoView` after the window had deleted it, and went on until it handled `B_QUIT_REQUESTED`. A next file, a subtitle or a change of the play state that was still in its queue then used deleted memory. Haiku has the same fault.
+
+**What changed.** The window also clears the video view under the lock, and the controller works without one. The question whether overlay is active, which the info window asks from its own thread, now takes the lock too.
+
+**Tested.** Both files compile with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** MediaPlayer opened and closed 25 times. **Not tested:** a video with subtitles, two players, and the info window. The crash is a race and was found by reading; it was never seen, so this run does not prove that it is gone.
+
+## 2026-12-23 - Programs started without PATH find other programs
+
+**Problem.** `timeout 5 head -c 512 FILE` read nothing in a job that ran as root ([#5575](https://github.com/r5-operating-system/r5os/issues/5575)). `timeout` was not at fault. A job of the launch daemon has no `PATH` in its environment. The shell then uses its own default, finds `timeout`, and does not pass that default on. `timeout` starts `head` with `execvp()`, and that found nothing at all without `PATH`. Haiku has the same behaviour; Linux falls back to a standard path.
+
+**What changed.** Without `PATH`, `execvp()`, `execvpe()`, `execlp()` and `posix_spawnp()` look in the standard folders: `/boot/system/non-packaged/bin`, `/bin`, `/boot/system/apps` and `/boot/system/preferences`. That is the list `confstr(_CS_PATH)` already gave and the runtime loader already used. An empty `PATH` stays empty.
+
+**Limits.** `strace` and the debugger kit search `PATH` with their own code and still need it. The exit code of the first run was not kept, so that it was 127 there is a conclusion from the code.
+
+**Tested.** `image.cpp` compiles with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/exec-default-path-guest.sh`: 7 of 7 PASS. **Not tested:** the same script on an older image, where its lines "without PATH" would show the cause.
+
+## 2026-12-23 - Recovery, first boot and the installer get the normal environment
+
+**Problem** ([#5538](https://github.com/r5-operating-system/r5os/issues/5538), after #5530). The launch targets `recovery`, `first_boot` and `installer` had no `env` line, so their programs started without `PATH`, `LIBRARY_PATH`, `ADDON_PATH`, the locale and the `XDG_*` folders. The script `r5-vbox-shares`, which Login starts as root, had no `PATH` either.
+
+**What changed.** The three targets read `/system/boot/SetupEnvironment`, as the target `desktop` does. They run as root. For root that script takes root's own home (`/boot/system/var/root`) and never reads a person's `UserSetupEnvironment`, which is what is wanted here. `r5-vbox-shares` now sets a `PATH` with only the system's programs. It does not go through `r5-desktop`: mounting takes root, and `r5-desktop` gives up root.
+
+**Limits.** The values are read once, when the first job of a target starts. After Cancel in the installer, another language on the welcome screen does not change the `LC_*` values of a second start; the language of the windows does not depend on them.
+
+**Tested.** Both scripts pass `sh -n`; the rest was read from the code. **First run in QEMU (lead):** the welcome screen comes up, Install R5 goes to the disk page, and the normal start works. The check of the values itself, `scripts/launch-target-env-root.sh`, proved nothing. It wrote its jobs to `settings/launch`, a folder that a fresh image does not have, and which the launch_daemon of the system reads. The targets belong to the session of uid 0, which reads `settings/user_launch`. It also started a job whose target was not started; launch_daemon skips such a job and still answers that it worked. The script now uses the right folder, turns the programs of the targets off, starts the targets, and shows what launch_daemon says when a job does not run. **Second run in QEMU (lead, one image with the six service fixes of this day):** 18 PASS for the three targets, no FAIL. **Not tested:** the recovery partition itself, and the shared folder in VirtualBox.
+
+**Found, not repaired.** A restart from a launch job very early in the first start left QEMU on the splash; the script now waits a minute. By reading the code, the registrar can wait for itself when a shut down is asked before app_server is up. That is for an issue of its own.
+
+## 2026-12-23 - Network: reading the route table while it changes no longer crashes
+
+**Problem.** `net_server` stopped in the debugger once at start-up on 3 December ([#4838](https://github.com/r5-operating-system/r5os/issues/4838)), without a backtrace. The start-up code was read for races. One crash could be proven. `BNetworkRoute::GetRoutes()` asks how large the route table is and then reads it. When a route went away in between, the kernel filled only the start of the buffer, and the code took the rubbish after it for routes and followed its pointers. Since #5759 `net_server` asks for the default gateway each time it writes the name servers, which happens while IPv4 and IPv6 are still being set up. Settings, Connections and the Wi-Fi Kit ask it too. Haiku has the same fault.
+
+**This is not the crash of 3 December:** `net_server` did not read the route table then. That one is still unexplained, and the issue stays open.
+
+**What changed.** The buffer is cleared, and an entry without an interface name ends the list. When routes were added in between, the table is asked again, at most five times, instead of reporting no gateway. The `route` command had the same fault and also stops at the end of the list. `NetworkRoute.cpp` and `route.cpp` are now R5 copies in `distro/rest`.
+
+**Also read, nothing found:** the start and stop of the DHCP, SLAAC and DHCPv6 threads and of their looper, the services list and its listener thread, the mDNS thread and its watcher, and the interface list, whose size the kernel does report.
+
+**Tested.** `scripts/test-route-list.sh`, a host test with the real `NetworkRoute.cpp`: the old code crashes when a route goes away, the new code passes all 7 checks. Both files compile with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** the network gets its address, and the address and the route are right. **Not tested:** a route that goes away while R5 lists the routes, which only the host test does.
+
+## 2026-12-23 - JSON: emoji and damaged text are read and written correctly
+
+**Problem.** Found while review writing for Appsolutely was built, in Haiku's `libshared.a`:
+
+- `BJsonTextWriter` wrote a character above U+FFFF, such as an emoji, as five or six hex digits and then sent only the first four. The reader got another character, and the terminating zero went one or two bytes past `fUnicodeAssemblyBuffer`.
+- The same loop decoded UTF-8 without looking at the length: a text that ends in the middle of a character was read past its end, and a quote after a broken character was swallowed.
+- `BJson::Parse()` did not join a surrogate pair: `\ud83d\ude00` became two halves of three bytes, which is not valid UTF-8.
+
+**What changed.** Copies of Haiku's files in `distro/rest/src/kits/shared`:
+
+- `JsonTextWriter.cpp` writes a character above U+FFFF as a UTF-16 surrogate pair. Bytes that are not UTF-8 become one `\ufffd`, together with the continuation bytes after them, and nothing past the end of the text is read. The check is `UTF8NextCharLen()` from Haiku's `utf8_functions.h`, plus overlong forms, surrogates and values above U+10FFFF.
+- `Json.cpp` joins a high and a low surrogate that follow each other into one character. A surrogate without its other half becomes U+FFFD; the text is not refused.
+
+**Who uses it.** The writer: only HaikuDepot's `WebAppInterface.cpp`, and the copy of it in Appsolutely. The parser: these two programs, the Online Accounts Kit, the update service and `BGeolocation`. The classes are in a static library, so a program gets the fix when it is linked again.
+
+**Limit.** The parser does not check text that is in the JSON as plain UTF-8 bytes; those are passed on as they are.
+
+**Tested.** Two new cases in `JsonTextWriterTest` and four in `JsonToMessageTest` (`distro/rest/src/tests/kits/shared`). On Linux, with AddressSanitizer, Haiku's host `libbe`, a stand-in for the CppUnit macros and the two `BUnicodeChar` calls copied: these two tests, `JsonEndToEndTest` and `JsonErrorHandlingTest` pass, 42 cases. They cover a pair, a half without the other, a pair cut in two at every place by the input or by a growing buffer, and text that is written and read back. With the old files the pair tests fail and the damaged text reads out of bounds. The files also compile with the R5 cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** the image builds, starts and runs. **Not tested:** the unit tests in R5 itself, and the programs above with a server.
+
+## 2026-12-24 - BFS: making a volume on a disk that is just too small says so
+
+**Problem ([#5867](https://github.com/r5-operating-system/r5os/issues/5867)).** On a disk only a little larger than the BFS log there is room for a new inode, but not for its B+tree. `~InodeAllocator()` then called `remove_vnode()` for that inode. A volume that is still being made is not mounted, so the VFS got a NULL volume and read from it. Old Haiku code. Seen on the host with disks of 524 and 528 KB; the kernel has the same read, which was not tried.
+
+**What changed.** The destructor asks `IsInitializing()` first, as `New()` and `Keep()` already do. The error is now "No space left on device". The other calls to the VFS vnode functions in BFS were read too: they are guarded, are not reached while a volume is made, or go through `get_vnode()`, which returns an error for a NULL volume. btrfs, FAT, NTFS and XFS do not use vnodes while they make a volume.
+
+**Tested.** Two new cases in the BFS host test (`scripts/quality/host-tests.py`), with 524 and 528 KB. Without the fix both fail, with it all thirteen BFS tests pass with the sanitizers and the leak check. By hand: 177 sizes around the limit, with block sizes of 1, 2, 4 and 8 KB, without a crash or a leak. `Inode.cpp` compiles for x86_64. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** `mkfs -t bfs` on image files of 100, 300, 528, 600 and 1024 KB ends with an error and R5 keeps running; 2048 KB works and mounts. The old crash was not seen there.
+
+## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
+
+**Problem.** BFS went on when the disk refused a write to its log. The end of the log moved to an entry that was not on the disk, so a crash after that would replay old data. A metadata block that could not be written ended in a kernel panic, "no space in log after sync", as soon as the log was full ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)). Found by reading the code in a review of #5808; not seen on a real disk.
+
+**What changed.** `docs/KERNEL.md`, "BFS on a disk that refuses writes", describes the rules.
+
+- Both writes to the log are checked, short ones too. When one fails, the end of the log does not move and the transaction stays open, so its owner can undo it.
+- When the log or the superblock cannot be written, or the log is full and cannot be emptied, the volume becomes read-only and the log says why. There is no panic. What is in the log stays valid for the next mount.
+- `sync` no longer loses the error of the log when the blocks after it could be written. Making a new BFS volume fails when its log cannot be written.
+- `FlushLogAndLockJournal()` and `Lock()` leave the journal in the right state after an error.
+- At an unmount after a failed write, the block cache could still call the journal that was already deleted. It cannot anymore.
+- When the last older entry was written at the same moment as a new one was added, the superblock could say that the log was empty. The end of the log and the list of entries now change together.
+- A volume that became read-only can be unmounted without force. An unmount after a lost folder or file no longer panics ("inode still around"), nor does one after an undone change to a block that an older transaction could not write, and a file that could not be made no longer keeps the volume busy. Making a new volume that fails after its first folder does not panic there either ([#5866](https://github.com/r5-operating-system/r5os/issues/5866)): it returns the error.
+- A file that could not be removed stays a normal file. Its blocks could be freed before.
+- With a full log, the journal first writes all older blocks that can be written, and only then gives up.
+- `fsync()` returns the error after the journal has stopped, and the boot block cannot be written anymore then.
+- `fs_shell`, the tool that makes BFS images on the build computer, could lose an open transaction when it emptied a full log, and skip others (`hash_remove_current()`, from Haiku). The new test found this. The kernel has a different table.
+- After an error the log flusher waits before it tries again. It used to try without a pause.
+
+**Chosen path.** The idea is that of Linux's jbd2: stop the journal, keep what is in it, refuse changes. No code was taken. A transaction is refused when it is done and not when it starts: most callers in BFS do not check whether it started, and would use a null pointer.
+
+**Limits.** An unmount without force is refused as long as a metadata block cannot be written and the volume is not read-only yet, and also when the journal stops during that unmount; the next one works. One bad block also fails the write of the metadata next to it ([#5877](https://github.com/r5-operating-system/r5os/issues/5877)). One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log ([#5864](https://github.com/r5-operating-system/r5os/issues/5864)). While a bad block keeps the start of the log in place, a replay can write an old metadata block over a newer file ([#5863](https://github.com/r5-operating-system/r5os/issues/5863)). A batch that is split can log an unfinished change ([#5862](https://github.com/r5-operating-system/r5os/issues/5862)).
+
+The compile check of a pull request now leaves `src/tools/fs_shell` out: it tried to build a FUSE tool there that R5 does not use, and the host test already builds the rest.
+
+**Mistake on the way.** The first version still panicked at an unmount after a failed write to the log. The test did not see it, because `fs_shell` ignored the listeners of a transaction. It calls them now. The independent review found this. A second review found another panic, new in this change: the block cache only freed what is left of old changes when it may still write, and a volume that became read-only may not. The host test cannot show that one, because `fs_shell` has its own block cache.
+
+**Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has nine new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block (also with a full log), or the log of a new volume, and on one where making a folder, making a file or removing a file fails halfway. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. All eleven BFS tests pass together with the cleanup of `Volume::Initialize()` below, now without an exception for leaks. By hand: with a write error on the boot block or the superblock, making a volume reports the error; with the old `Inode.cpp` the same test stops in the panic. In QEMU, on a disk that refuses a block of the log: the volume becomes read-only, new folders fail with "Read-only file system", files can still be read, and it unmounts without force once nobody uses it. After mounting it again `checkfs` finds nothing wrong. A USB disk that was removed while folders were made, three times, became read-only too, and nothing stopped. **Not tested:** real hardware.
+
+## 2026-12-23 - Disks with 4096-byte sectors: installing, starting and FAT
+
+**Problem.** Found by reading the code (installer audit, finding 5, and two reviews of the first fix).
+
+- `mkdos`, as in Haiku, made FAT with the physical sector size of the disk. Many SATA disks have physical sectors of 4096 bytes and are addressed in sectors of 512. On those a FAT32 partition of 256 MiB counts as too small. The installer had deleted the old partitions by then, so the person was left with an empty disk, and trying again failed the same way.
+- On a disk that is addressed in 4096-byte sectors, the boot loader looked for the partition map at byte 512, so R5 could not start from it.
+- A disk with a file system directly on it, without partitions, kept that file system's block size after it was erased. The new partition map then went to the wrong place, also on an ordinary disk.
+
+**What changed.**
+
+- `mkdos` takes the sector size from the disk's geometry. The first version of this fix used the block size in the partition information, which is still 0 at that moment. A cluster is never more than 32 KiB, the FAT has an entry for every cluster, the data starts on a physical sector, a disk that does not tell its sector size is refused instead of taken for 512, "hidden sectors" is the partition's place instead of its size, and both allocations are checked. Removing FAT clears the boot sector; it cleared the sector after it.
+- The FAT driver counted in blocks of 512 bytes and in sectors in one sum. Good volumes with 4096-byte sectors were mounted read-only, their label was not found, and `fsync()` skipped the last part of the FAT, on every FAT volume. Reading the FAT ahead at mount asked for the wrong sectors on such a volume.
+- `KPartition::UninitializeContents()` gives a disk its own sector size back.
+- The boot loader reads the partition map of a disk with 4096-byte sectors in those. Optical discs stay at 512, because the map on the R5 image counts in 512.
+- Removing a GUID partition map no longer needs 12 KiB of kernel stack.
+- The installer has one check of the sector size, from the geometry, for its disk cards and for every way to install. A disk with other sectors than 512 or 4096 bytes is grey and says "R5 can't start from this kind of disk". The worker refuses it before anything is deleted, without "Try again".
+- The same goes for a disk with 4096-byte sectors when the computer started through BIOS, because only the EFI loader can start from it. `/dev/misc/efi_vars` tells how the computer started: it is now there on every start through EFI, also in Safe mode, where opening it fails with `B_NOT_SUPPORTED`. Before, it was missing in both cases.
+- When an installation stops after the erase began, the text also says that what was on the disk or the partition before is gone, or probably gone when the erase itself failed.
+- "Nothing on it was changed" is only shown when nothing was written: `changed` is set before each commit.
+- The start partition is 300 MiB instead of 256, so after an erase R5's own partition starts at 301 MiB instead of 257, also on an ordinary disk with 512-byte sectors. On a disk with 4096-byte sectors BFS gets blocks of 4096 bytes.
+
+**Limit.** A computer that starts through BIOS cannot start from a disk that is addressed in 4096-byte sectors, so the installer refuses it there. The check looks at this start: a computer that can do both has to start the installer through EFI. FAT32 counts sectors in 32 bits, so on a disk with 512-byte sectors, also with physical sectors of 4096, a FAT32 volume uses the first 2 TiB of a larger partition.
+
+**Tested.** `scripts/test-mkdos.cpp`, a new host test in the quality checks, makes FAT volumes in files for 512/512, 512/4096 and 4096/4096 (addressed/physical), from 299 MiB to 129 GiB, and checks the layout, and that a disk without a known sector size is refused; `fsck.fat` checks them too in the pull request. The rest is compiled by the compile check. In QEMU, started through EFI: installed with Erase disk on a disk with 512-byte sectors on 4096-byte blocks, on an NVMe and a SCSI disk with 4096-byte sectors, and on a 3 TiB disk. Each one starts without the installation medium, and signs in. `fsck.fat`, `sgdisk -v` and `sfdisk --verify` find nothing wrong. On the first three, files written to the EFI partition read back after mounting it again, and `fsck.fat` is still clean. **Not tested:** a disk with 2048-byte sectors, and real hardware.
+
+## 2026-12-23 - Kernel: a disk that refuses a write is reported, and does not stop the rest
+
+**Problem.** When a disk refused a write, `fsync()` and unmount said that all was well, the log filled with a line for each page and each try, and the installer stayed at the same place ([#5808](https://github.com/r5-operating-system/r5os/issues/5808)).
+
+**Cause.** Found by reading the code:
+
+- `vm_page_write_modified_page_range()` and its low-memory variant dropped the error and returned `B_OK`. With that, `FlushAndRemoveAllPages()` never ended when a page could not be written.
+- One bad block fails a write of up to 256 pages. The page writer built the same group again each time, so 255 good pages never got to the disk either.
+- Those pages kept counting for the quota of modified pages, and `write()` waits for that quota without a time limit. This explains the installer that did not go on. It is not measured.
+- `fsync()` skipped pages the page writer was writing at that time, so it could return before such a write failed.
+- In low memory the kernel freed files whose pages could not be written, and the data with them.
+
+**What changed.** `docs/KERNEL.md`, "Writes that fail", describes the rules. In short: pages of a failed group are written one by one, a page that still fails is marked and kept, tried again with pauses, logged in one line per 10 s, and no longer counts for the quota. `fsync()`, `msync()` and unmount return the error each time. More than 128 MB of such pages on one disk (1/32 of the memory if that is less) makes `write()` to it fail. In low memory a file with such pages is kept. `fsync()` and `sync()` give up after 16 failures in a row in a file, and `sync()` leaves a disk that took nothing for 30 s, so a shutdown ends. On exFAT a file with a bad page can be made shorter.
+
+**Chosen path.** Haiku's current source has the same faults. RenkuOS (merged pull requests 1774 and 1593) ends the wait with an error when nothing could be written for 5 s, and logs once per 10 s; the log interval is the same here, no code was taken. It does not separate the bad page from the good ones. Linux reports the error once and then marks the page as written; R5 keeps the page, so a second `fsync()` fails too.
+
+**A mistake on the way.** The first version left the group in the queue and tried its pages one by one later. The host test showed that good pages behind more than 32 bad ones then had to wait for a long time, or for ever. Now the group is written one by one at once. Two independent reviews of the second version found more: a bus reset of 1 s made the disk look so slow that `write()` waited for ever with nothing to write; `sync()` on a disk that fails by timeout could take hours; low memory could free a file while its last write was failing; and the page writer went through the whole queue for each 32 pages it tried again. A review after that found that each group of a run of the page writer counted its failures from zero: with 128 groups on a disk that fails each write after 30 s, one run could take an hour, and `fsync()`, `sync()` and unmount wait for it. A run now counts for all its groups together, and that wait ends at the first page that failed. After a forced unmount the log also said that changes were lost for files that had nothing left to write; it checks that now. The host test now has a clock and the quota, and fails for each of the old rules.
+
+**Limits.** Errors of the disk's own write cache (`B_FLUSH_DRIVE_CACHE`) are still not reported by `sync` and `fsync()` on BFS. A forced unmount loses what could not be written. A disk that refuses metadata can still cause a kernel panic on BFS ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)), and `fsync()` on BFS does not write the journal.
+
+**Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the rules and a model of the page writer and of `sync()`, not the kernel code itself. In QEMU, on a disk with one bad sector: writing 900 MB with `fsync` ends with an I/O error in seconds, and a second `fsync` fails too, also with 1 GB of memory. The start disk goes on at normal speed. Unmounting is refused while the file is there and works after it is removed. A single failure is written again and gives no error. A USB disk that was removed during writes, three times, did not stop the computer. The installer stops with "R5 couldn't be installed" when the disk refuses a part of the files. **Not tested:** a disk that fails slowly, exFAT, the `page` command of the debugger, Reset in Recovery, and real hardware.
+
+## 2026-12-23 - Writan: the watermark is in the PDF and on paper
+
+**Problem.** A watermark showed in the window, but not in a PDF and not on paper ([#5889](https://github.com/r5-operating-system/r5os/issues/5889)).
+
+**Cause.** `DocumentLayout::DrawPaper()` drew it together with the white page and its shadow. Only the window draws that. Printing and Tracker's preview picture draw just the text. The form of `DrawString()` was not the problem: a string at one point is what the drivers play.
+
+**What changed.** `DocumentLayout::DrawWatermark()` is a call of its own. The window, the print view and the preview picture use it, always behind the text. A see-through color is mixed with white before drawing. PDF Writer leaves out transparency in PDF 1.3, its default, so "DRAFT" in half see-through silver would have been solid silver.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with an A4 Word file with a diagonal "DRAFT": the window looks as before, and the PDF has the watermark behind the text, at 45 degrees, in the same light grey and in the middle of the A4 page. It is also the first test of rotated text in PDF Writer. **Not tested:** a real printer, and Tracker's preview picture.
+
+**Limits.** Turned text in a PDF needs the PDF Writer fix of #5882.
+
+## 2026-12-23 - Print setup: the first Save as PDF works with OK alone
+
+**Problem.** The first time a person used Save as PDF in Writan, Print setup showed "Undefined" for the paper and the print job. OK closed the window and nothing was saved or said. It worked after opening Print job setup once.
+
+**Cause.** Writan sends settings that hold only the name of the PDF printer. The window took the driver's defaults only when it had no settings at all, so it left these as they were and still enabled OK. `BPrintJob::ConfigJob()` then found no page range and returned an error, which a program cannot tell from Cancel. OK also kept the incomplete settings for that printer, so the next time went the same way.
+
+**What changed.** `ConfigWindow` (print_addon_server) checks whether the settings hold the paper and the page range, and fills what is missing from the driver's defaults: one whole page, all pages, one copy. Values that are there stay. This also repairs incomplete settings kept earlier. If a driver gives no defaults, OK stays disabled until both setups have been opened, as in Haiku.
+
+**Tested.** `ConfigWindow.cpp` compiles with the cross compiler. In QEMU, on a new account: Print setup shows "Letter, Portrait" and "All pages", and OK alone saves the PDF. Cancel saves nothing. **Not tested:** incomplete settings that were kept from an earlier try, and changing to another printer in the window.
+
+## 2026-12-23 - Save as PDF: Japanese text upright, and shapes where they belong
+
+**Problem.** In a PDF from Writan, Japanese text leaned backwards by 45 degrees, and in bold it ended up in the top left corner of the page ([#5881](https://github.com/r5-operating-system/r5os/issues/5881)). The screen was right.
+
+**Cause.** All of it was in PDF Writer, in how it plays the recorded page:
+
+- app_server records the slant of a font in radians from upright. PDF Writer took that number as degrees, so upright (0) became the most slanted font there is. Only fonts that are drawn as outlines show it, such as Noto Sans CJK.
+- It drew a shape from the corner of the page, not from the pen. Writan draws bold Japanese, Arabic and equations as shapes.
+- It painted a shape after its first contour. The rest was left out or ended up in the next shape.
+- app_server records the rotation of a font in degrees. PDF Writer converted it once more, so text at 45 degrees came out at 58, and 90 at 117. Writan's diagonal watermark uses this.
+
+**What changed.** PDF Writer uses the units that app_server records. `DrawShapeAtPen()` draws every shape and glyph outline from the pen and paints all contours together. Writan is not changed.
+
+**Tested.** `scripts/test-pdf-shapes.sh`, new, builds the real shape code on the host and compares coordinates with the screen's formula. It passes, and it fails when any one of the four faults is put back. The changed files compile with the cross compiler. In QEMU, a PDF made from a Word file with Writan: Japanese text stands upright on the line, also in 24 points, bold and red, with every part there. Arabic text and an equation with a fraction and a root are in their place, and a Latin line is as before. **Not tested:** rotated text, because Writan does not print its watermark at all (#5889).
+
+**Limits.** Arcs of a shape (`BShape::ArcTo()`) and shapes filled with a gradient are still not drawn in a PDF. A slanted font that is embedded in the PDF is still drawn upright.
+
+## 2026-12-23 - R5Book: a page for the Online Kit
+
+**Problem.** The R5Book had no page for `libr5online.so`, so a developer had only the header to go by ([#5217](https://github.com/r5-operating-system/r5os/issues/5217)).
+
+**What changed.** `docs/r5book/online-kit.html` describes `BOnlineAccount`, `BOnlineAccountRoster`, `BSignInRequest`, `r5_online_get_password()` and `r5_online_get_access_token()`: how a program finds the person's accounts and follows changes, which call gives the password or the token, and what is in the settings file and in the key store. The page is in the sidebar, the search, the class index, the start page and the README of the book. `docs/LIBR5.md` links to it.
+
+**Limits.** Signing in through the browser is described, but it cannot be used until R5 is registered with Microsoft and Google. The page says so.
+
+**Tested.** Read against the header and the source of the library. No code changed.
+
+## 2026-12-23 - Mail: a message restored from the Trash stays
+
+**Problem.** A message moved to Tracker's Trash goes to the Trash on the IMAP server too. When it was restored, nothing happened on the server. At the next start the add-on took the file for a message that the server no longer had, and removed it from the computer again ([#5192](https://github.com/r5-operating-system/r5os/issues/5192)).
+
+**What changed.**
+
+- A file that comes back to its folder is not one of the folder's messages until the server is known to have it, and under which UID. Until then nothing removes it, also not after a restart: its old UID is in `IMAP:detached`, and `_ReadFolderState()` no longer registers such a file.
+- The message is put back on the server, while `mail_daemon` runs or at its next start. The add-on looks for it in the folder first. Then it looks in the server's Trash by its Message-ID (`UID SEARCH`), and moves it back. When it is not there anymore, it sends the file again (`APPEND`). The file gets the new UID.
+- When the message is back on the server already and has a file of its own, the restored file stays as a copy that the add-on does not touch.
+- A message that was moved out of the account and comes back to its folder goes the same way.
+
+- **Found in review:** a message that was thrown away and restored twice was put in the list twice. The second time took the UID off the file, and the message went to the Trash after a restart. A file is in the list once now, and a file that the folder has already is left as it is. A message that is not completely downloaded is not sent to the server.
+
+**Limits.** Only a message that was in the same folder before is put back on the server. Restored into another folder, it is a file on this computer only, and nothing removes it. A message without a Message-ID is not found in the server's Trash: it is sent again, and the old one stays in the Trash. When two messages have the same Message-ID, the one that came into the Trash last comes back, which may be the other one. Mail programs that sort by the time the server got a message show one that was sent again as new. A message of more than 64 MB is not sent again.
+
+**Tested.** `scripts/test-imap-copyuid.cpp` also checks finding the Message-ID and the line ends, 48 cases in all. All changed files compile with the cross compiler. In QEMU, against the test server: a message put back from the Trash went back to the Inbox on the server, with the mail service on and off. When the server's Trash was emptied in between, it was uploaded again. Every message was in the Inbox once, also after a restart. One that was put in the Trash while the mail service was off was uploaded again as well, and its old copy stayed in the server's Trash. **Not tested:** a real mail server.
+
+## 2026-12-23 - Mail: a message moved to another IMAP folder is not fetched again
+
+**Problem.** After a message was moved to another folder of an IMAP account, the moved file still had its old UID. The add-on removed the file, and the next check fetched the message again: it was gone from the new folder for a moment, and was downloaded twice ([#5191](https://github.com/r5-operating-system/r5os/issues/5191)).
+
+**What changed.**
+
+- The `imap` add-on reads the `COPYUID` answer of `UID MOVE` and `UID COPY` (RFC 4315, RFC 6851). The moved file gets its new UID and UIDVALIDITY and belongs to the new folder at once. Without `COPYUID`, or when the file has only a header, it goes as before.
+- The moved message is added to the list of messages that were stored in its new folder. So it is not fetched as a new one, and it goes to the server's Trash when it is deleted later.
+- A message file stores the mailbox its UID is from, in `IMAP:mailbox`. Many servers give all folders the same UIDVALIDITY. After a restart in the middle of a move, a moved file could be taken for the message with the same number in its new folder, and be removed with it. Files from before get the name of the folder they are in.
+- In `scripts/imap-test-server.py`, `MOVE`, `UIDPLUS` and the special folders can be turned off.
+
+- **Found in review, all able to lose mail:**
+  - A response only counts when it brought data, also for the text of a message. The items in it may come in any order.
+  - "OK" on a move does not say that the message was there. When the server does not say what it moved, and the message was not found first, the file stays on the computer. Before, it was removed.
+  - A file that is not completely downloaded is not taken over, and a second download of the text no longer comes after the part that was there already.
+  - A file is only taken over or removed when it still is the message that was moved.
+  - A folder that is asked for a message before the first check got to it is read then. The add-on waited for it forever.
+
+**Limit.** A message whose text was not downloaded yet is still fetched again after a move.
+
+**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. The parser of the add-on itself was run on the host against eight answers, with flags in between, items in another order and short texts. In QEMU, against the test server: a message moved to Archive and back was there once each time, also after a restart of the mail service, and the server got no new request for its text. That was with a server that sends more flags than usual, and with one that knows neither `MOVE` nor `COPYUID`; there the message is fetched as before. **Not tested:** a real mail server, and a message of which only the header is here.
+
+## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
+
+**Problem ([#5879](https://github.com/r5-operating-system/r5os/issues/5879)).** When the first download of an IMAP folder broke off, the next check moved the messages that were not downloaded yet to the Trash on the server. In QEMU, 699 of 1200 messages went there. The `imap` add-on downloads the newest messages first and kept only the highest UID that it stored. A lower UID without a file counted as deleted by the person.
+
+**What changed.** The highest UID is no longer used. Each folder keeps which messages were ever stored on this computer, in the attribute `IMAP:stored`. Only one of those can go to the server's Trash when its file is gone. Every other message without a file is downloaded, whatever the reason that it is missing.
+
+- A message counts as stored after its file, UID and UIDVALIDITY are written. A full disk, or a message that the server leaves out, now means that a later check asks for it again.
+- Accounts from before this update have no such list. The first check makes it from the files that are there, so messages that an earlier broken-off download missed are downloaded.
+- The old version could also have such moves to the Trash waiting on disk. A waiting move is only sent for a message that is in the list.
+- When the server numbers the folder again (UIDVALIDITY) in the middle of a check or a download, it stops for that folder, and the next check starts over.
+- The flags of a message that nobody asked for, in the middle of a download, were taken for the message before it. They are left alone now.
+- **Found in review, all able to lose mail, and older than this change:**
+  - When the files of a folder could not all be read at the start, the missing ones counted as deleted by the person. Now nothing is taken for deleted then, here or on the server, until a start where all files can be read. The syslog says so.
+  - On a full disk the file of a new message can keep its temporary name. The add-on now looks which name the file really has.
+  - In a folder with more than 500 messages, a check goes in parts. A message that the server refused to move, or that came in, between two parts was removed from this computer at the end of the check. The same happened to a file that could not be opened at that moment.
+  - A move or a flag that waited while the server numbered the folder again went to another message. It is dropped now.
+  - With "Remove mail from server when deleted" off, a deletion was not remembered. Turning it on later moved all those messages to the Trash.
+- A message that the add-on removes itself, because the server no longer has it, leaves the list too.
+- When the text of a message does not come, the texts of the others still do.
+- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. It can drop the connection, leave out a message, number a folder again, refuse a move and answer a check slowly.
+
+**Limits.** Mail that already went to the Trash this way does not come back by itself. A message that was deleted here just before the first check after the update, and did not go to the Trash on the server yet, is downloaded once more.
+
+**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 29 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. In QEMU with this change, against the test server: the connection was lost after 100 of 1200 messages. The next check sent no `UID MOVE`, all 1200 arrived, and the Trash stayed empty. A message deleted while the mail service was off, and one while it was on, went to the Trash, and nothing else. With one unreadable file nothing was moved until that file could be read again. After the server numbered the folder again, all messages came in once under their new numbers. A move that the server refused in the middle of a check came back to the Inbox. **Not tested:** a full disk, updating with a broken-off download on the disk, and a real mail server.
+
+## 2026-12-23 - BFS: making a volume cleans up after itself
+
+**Problem ([#5524](https://github.com/r5-operating-system/r5os/issues/5524)).** Every time a BFS volume was made, by DriveSetup or the installer, `Volume::Initialize()` left its journal, the root folder, the index nodes and an attribute cookie in memory. By reading the code: the journal also has a kernel thread, "bfs log flusher". That thread stayed too, waiting until the next start, with a pointer to a volume that was gone. Old Haiku code; the timed flush of R5 made the thread more active.
+
+**What changed.** `Volume::Initialize()` in `distro/kernel/.../bfs/Volume.cpp` deletes them itself, also when it fails halfway: after the transaction has ended and before the block cache goes. `CreateVolumeID()` deletes its cookie. It also returns the error when the last sync fails. Before, a disk that refused those writes was reported as formatted. Going on after that error would also let a later write use the deleted journal. `scripts/quality/lsan-initialize.supp`, which hid these leaks from the host test, is gone.
+
+**Tested.** On the host with AddressSanitizer and LeakSanitizer: the BFS volume test passes without that file. Volumes of 2, 5 and 40 MB, with three block sizes and one without indices, are made without a leak; the old code leaks in each. A failure forced just before and just after the end of the transaction leaves nothing behind and reads no freed memory. New in the BFS test: an initialize on a disk that refuses the writes behind the log must fail; without the check it reports success. `Volume.cpp` compiles with the cross compiler. In QEMU: a spare disk was made as BFS five times in a row. There was one "bfs log flusher" thread after each time, two while the new volume was mounted, and one again after unmounting. A file on the volume reads back. **Not tested:** a disk with write errors in R5; the old code was not run there either. The compile check on GitHub now leaves out `src/tools/fs_shell`, which it cannot build without FUSE; the host tests build those sources. **Limits:** two older faults remain. A failed initialize can panic the kernel once the first folder is made ([#5866](https://github.com/r5-operating-system/r5os/issues/5866), from reading the code), and a partition just larger than the log makes it read a NULL volume ([#5867](https://github.com/r5-operating-system/r5os/issues/5867), seen on the host).
+
+## 2026-12-23 - launch_daemon: a removed launch event is logged as removed
+
+**Problem ([#5845](https://github.com/r5-operating-system/r5os/issues/5845)).** When a program took back a launch event, launch_daemon wrote "External event registered" in its log. The event itself stayed in memory. If two programs had an event with the same name, removing one also took the short name from the other. Old Haiku code.
+
+**What changed.** `_HandleUnregisterLaunchEvent()` in `distro/rest/.../launch/LaunchDaemon.cpp` logs "External event unregistered", deletes the event, and takes the short name only when it belongs to that event. An event that was not registered is not logged; the reply stays the same.
+
+**Tested.** The changed function ran on the host with small stand-ins and AddressSanitizer. `LaunchDaemon.cpp` compiles with the cross compiler. In QEMU: after the mount server was told to quit, `launch_roster log` says that `initial_volumes_mounted` was unregistered, and registered again when the server came back. **Limit:** a program that registers its event again does not reach the jobs that were waiting for it ([#5873](https://github.com/r5-operating-system/r5os/issues/5873), from reading the code).
+
+## 2026-12-23 - Writan: text from an input method looks like the document
+
+**Problem.** Writan showed the words that an input method composes in the system font, at about the height of the caret. When they were confirmed they took the document's font, and jumped ([#4925](https://github.com/r5-operating-system/r5os/issues/4925)). With dark colours they were also in a dark box on the white page.
+
+**What changed.**
+
+- The composed text is laid out and drawn by the document's own layout: font, size, bold, italic, colour, highlight, spacing, and the colour of a tracked change. It is on the baseline of its line, and goes with the zoom. The line under it stays until it is confirmed.
+- In a paragraph from right to left it goes to the left of the caret.
+- The places that the input method gets for its own window come from the same layout.
+- `DocumentLayout::DrawText()` is split: the part that draws a run (`_DrawRun()`) and the highlight (`_DrawHighlight()`) are functions now, so there is one way to draw text.
+
+**Limits.** The composed text is one line on top of the text after the caret, as before: that text moves aside, and a long line is broken, when the words are confirmed. A line also gets higher only then, for example with a larger font. In an equation, it has the font of the text around the equation, not the slanted letters of the formula.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with input method messages from `WritanGuestTool`: a Latin and a Japanese word in the default font, and both in 24 points, bold and red. Only the line under the text goes away when it is confirmed. Text that is larger than its line makes the line higher only then. Save as PDF has the Latin text as before; Japanese text is slanted there, with and without this change. **Not tested:** dark mode, zoom, tracked changes, Escape, and Arabic text.
+
+## 2026-12-23 - btrfs and Intel Wi-Fi: three variables that could be read before they were set
+
+**Problem.** The compiler warns about variables that may be used before they are set ([#5551](https://github.com/r5-operating-system/r5os/issues/5551)). Six of those warnings are in files under `distro/`; three were real.
+
+- **btrfs, `BTree::RemoveEntries()`** ignored the error when an entry could not be read. When memory ran out it still removed the item, with a length nobody had set, and its caller then used a pointer that was NULL.
+- **btrfs, `BTree::InsertEntries()`** ignored the same error, so new items could be written at a random place in the block. Only a damaged tree gets there.
+- **Intel Wi-Fi (`iaxwifi200`):** a buffer size above 244 in the firmware file wrapped around, no buffer was tried, and the function returned whatever was in `err`.
+
+**What changed.** btrfs returns the error; `RemoveEntries()` does so before it changes anything. The Wi-Fi driver goes on without the debug buffer, as it does for a size that is too big.
+
+**False alarms, left as they are.** The three in malloc. In `realloc()` the variables are set and used under the same setting. In `unmap()` the cache would need fewer than four slots, and R5 always has 64, because it does not read `MALLOC_OPTIONS`.
+
+**Tested.** Both files compile with the cross compiler; the three warnings show with the old files and not with the new ones. Built into an image: the build log has no `uninitialized` warning for these two files. **Not tested:** on a btrfs disk or on Wi-Fi hardware.
+
+## 2026-12-23 - Tracker: an alert about one program no longer holds up the next
+
+**Problem.** While Tracker showed "Could not open ...", the Deskbar menu started nothing else. After Cancel the programs that had been chosen came up. The menu hands each program to Tracker, and Tracker starts them all on one thread (`LaunchLooper`). That thread waited in the alert until a button was pressed. Haiku has the same design; the R5 menu is not the cause.
+
+**What changed.** The alert gets a thread of its own, and the launches still run one after another on the launch looper. This is for every alert of a failed launch, also the ones with Find and with "Should this be fixed?". The alert for a link that leads nowhere had the same mistake in a worse place, the main thread of Tracker, and is fixed too. When the Deskbar starts a program itself, because Tracker is not running, its main thread no longer waits either.
+
+**Tested.** `FSUtils.cpp` and `Tracker.cpp` compile with the cross compiler. In QEMU, with `scripts/launch-alert-guest.sh`: StyledEdit started one second after a broken program put up its alert, and ShowImage one second after the alert of a broken link. A text file marked as executable opens in StyledEdit after Proceed.
+
+## 2026-12-23 - Sendan: replies and forwards keep the pictures of the message
+
+**Problem.** The pictures inside a mail were gone from the text of a reply or a forward, and a forward had them only as attachments ([#5168](https://github.com/r5-operating-system/r5os/issues/5168)).
+
+**What changed.** Sendan puts each picture of the original back where it was in the quoted or forwarded text, and sends it again as a picture in the text (`multipart/related`), like one from the picture button.
+
+- When the original has pictures in its text, the quote comes from its HTML part, because only that part says where they go. Every other mail is quoted from its plain text, as before.
+- `sendan_html_to_text()` can leave a mark for each `cid:` picture and list their Content-IDs. `sendan_get_attachments()` can also return the HTML part.
+- Each picture gets a Content-ID of this message, never the one the sender chose.
+- The pictures get no card. Delete the quote, and they are not sent. The other attachments of a forward are cards, as before, and so is a picture that R5 cannot show or that the text does not use.
+
+**Limits.** In a mail quoted from its HTML, a link keeps only its text and a list has no bullets. That was already so for mail with only HTML. The reading pane still shows no pictures in the text.
+
+**Tested.** On the host: the changed files compile with the cross compiler, and the new HTML code was run on 13 small texts with AddressSanitizer: odd quotes, `%40`, comments, styles, cut-off tags, and marks that the sender wrote. In QEMU: a sent reply carries the picture inside the text, a reply without the quote does not, and Forward shows the picture and keeps the other attachment as a card. **Not tested:** sending the forwarded message.
+
+## 2026-12-23 - Sendan: a picture stays in a draft
+
+**Problem.** A draft with a picture in the text came back as plain text: the picture was "[red.png]" and all formatting was gone. `BRichTextView` names a picture in the colour of its run, with alpha 7. `BTextView::FlattenRunArray()` always writes alpha 255, so after opening the draft no run named a picture. The text then differed from the file, and Sendan fell back to plain text.
+
+**What changed.**
+
+- `BRichTextView` puts the alpha back in the flattened runs. The draft (`GetContent()`) and the clipboard and drag data both go through this one step. `BTextView::FlattenRunArray()` is the same, because StyledEdit's files and the Be clipboard type use it.
+- Drafts that were saved without the mark open with their picture again. A run becomes a picture only when its colour is the number of a picture saved in the draft, its font has the size of that picture, and it holds nothing but a picture's spaces.
+
+**Limit.** A draft that was opened as plain text and then saved again has lost its picture for good.
+
+**Tested.** `scripts/test-image-runs.cpp` checks the new code (`distro/ui/ImageRuns.h`) on the host, 16 cases, and now runs on every pull request. It uses a stand-in for `BTextView`. `RichTextView.cpp` compiles with the cross compiler. In QEMU: `rich_text_pictures_test` passes with the real view (a draft, an older draft, copy and paste), and a draft with a picture was saved, opened again and sent, with the picture in the mail. That copy and paste lost the picture too comes from reading the code.
+
+## 2026-12-23 - Sendan: "Insert image" works in a new message
+
+**Problem.** The picture button in the format bar was always gray in a new message. `BFormatBar` starts with that button off, and the program has to turn it on. Sendan did that only after Undo took back a message that was being sent. The entry of week 50 describes the button as working; that was wrong.
+
+**What changed.** The compose window turns the button on when it opens.
+
+**Tested.** `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: the button works in a new message, and the picture is put at the caret. **Not tested:** after Undo.
+
+## 2026-12-23 - Sendan: a draft opens in Sendan from Tracker
+
+**Problem.** A draft saved in Sendan and opened in Tracker opened in Haiku's Mail, which shows a picture in the text as "[red.png]". Sendan made itself the program for mail and `mailto:` links, but not for drafts (`text/x-vnd.Be-MailDraft`).
+
+**What changed.** Sendan takes drafts too, by the same rule: only when Haiku Mail, or no program, is chosen for them. Installs that already have Sendan get it the next time Sendan starts. They take only the new type, so mail that someone gave back to Haiku Mail stays there.
+
+**Limit.** Sendan has to be started once. A draft made in Haiku Mail opens in Sendan too. "Open with" still offers Haiku Mail.
+
+**Tested.** `SendanApp.cpp` compiles with the cross compiler. In QEMU: a saved draft opens in Sendan with `open`, which uses the file type as Tracker does. **Not tested:** an installation where Sendan already ran before this change.
+
+## 2026-12-23 - Mail: the only account is the default account
+
+**Problem.** After someone added their only mail account in Online accounts, Sendan could not send: "The message could not be sent: General system error". Only Haiku Mail ever wrote down a default account. Sendan marked no account under From, and the message had none.
+
+**What changed.**
+
+- `BMailSettings::DefaultOutboundAccount()` (R5's copy in `distro/mail`) gives the chosen account when it exists and can send, and else the first account that can. Sendan, Haiku Mail, `BEmailMessage` and the mail daemon all ask it. The call and its header are the same.
+- An account whose mail is turned off in Online accounts does not count, because the mail daemon does not send for it. It is no longer listed under From.
+- Sendan always marks one account under From, and sends with that one. It looks again on Send when accounts were added or removed while the message was open.
+- Sending, the address for a read receipt and the read receipt itself choose the account in one place, `sendan_outbound_account()`.
+- Online accounts writes the default down when an account is added or removed, also through Revert.
+- Without an account, a read receipt now says "There is no mail account to send from yet", as Send already did.
+
+**Limit.** When the chosen account is removed while a message is open, the message goes out from the default account without a question.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with one mail account and no default chosen: a new message has that account in From, and it is sent. **Not tested:** two accounts, removing the chosen one, and an account with Mail turned off.
+
+## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
+
+**Problem.** When the desktop starts while a second screen is already on, that screen can stay without a wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). `BDeskWindow::Init()` first ran the inherited `Init()`, which shows the wallpaper and the window, and only then made the list of screens. So the first picture went the old Haiku way: on the main screen only, and without the R5 fields. The views of the other screens were made after that and got no picture until a screen or workspace change, or a new setting. With one screen it is wrong too: a picture saved with Fit, Stretch or Span came back as Fill after a restart, and a picture meant for another screen could be used. This is in R5 since the wallpaper on every screen of 2 December.
+
+**What changed.** Tracker shows the wallpaper again once it knows the screens. The syslog now has lines that start with `Tracker: wallpaper:`: one for each change with every screen, its place and the size and fit of its picture, and one with the reason when the setting cannot be read or a picture does not load. The person's own picture is not named.
+
+**Mistake.** The first version of this change only had the log lines, and in QEMU no line came. That was the lead to the bug: the code for every screen was never reached at the start. The QEMU test of 2 December did see both pictures at the start. Probably a screen change came after Tracker there; that was not looked into.
+
+**Limits.** This explains a bare second screen. If it was the main screen on that day, the cause is still open; the logs of that start are no longer there.
+
+**Tested.** `BackgroundImage.cpp` and `DeskWindow.cpp` compile with the cross compiler. `scripts/multiscreen-wallpaper-guest.sh` has a new step that restarts Tracker while both screens are on. In QEMU with two screens: Tracker sets the picture for both after the start, after its own restart, with Span, and with a solid color on the second screen only; this was read from the new log lines. **Not tested:** on hardware.
+
+## 2026-12-23 - Settings: no lighter box behind labels and check boxes
+
+**Problem.** In Add a printer, by hand, the labels "Address:" and "Name:" stood on a box of another color than the panel around them. A text field and a check box set the window's color on themselves when they are made. Each page had to repaint them one by one, and some were forgotten.
+
+**What changed.** The filled box of the Settings pages (`FilledBox`) now gives its controls the box color itself, as the shared card (`BCard`) already does for the controls on it. Buttons, and controls with a color of their own, stay as they are.
+
+- This also fixes the two check boxes under an account on Online accounts.
+- On Users and accounts, the guest check box had a darker box in dark mode. The page set a color that is not the card's color in dark mode. That line is gone, and the card does it.
+
+**Tested.** On the host: the changed files compile with the cross compiler. In QEMU: Address and Name in Add a printer have no lighter box, and neither has the guest check box on Users and accounts, in light, in dark, and after switching to dark with the page already open. **Not tested:** the check boxes on Online accounts.
+
+## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
+
+**Problem.** Vision did not start: `Could not open "Vision" (Missing symbol: general_info)`. Haiku commit a0d718ce1b (5 Nov 2026) hides `general_info` and `_menu_info_ptr_` on every architecture but gcc 2 x86, and the R5 copy of `InterfaceDefs.cpp` took that over. The HaikuPorts package `vision-0.10.6-2` still imports `general_info` from libbe.
+
+**What changed.** libbe exports and fills both on every architecture again, because R5 keeps the ABI for the same architecture.
+
+**Others of the same kind.** None. The new `scripts/check-package-symbols.py` compares what packages import with what the built system libraries export. It reads only, takes about six seconds, and is meant for after each Haiku sync. On 23 December: 46 libraries, 154 packages, 43617 imports, and `general_info` is the only one a system library lost. It also lists 14 imports that nothing in the tree has: 12 from LZ4 in `zstd_bin`, whose package is not in `download/`, and `major` and `minor` in `gawk`, which Haiku's headers do not have either.
+
+**Limits.** Only packages in `download/` are compared, not everything in HaikuPorts. Symbols that a program looks up by name at run time are not seen.
+
+**Tested.** `InterfaceDefs.cpp` compiles with the cross compiler and the object file has both symbols. The script ran on the shared build tree. In QEMU: Vision starts and connects.
+
+## 2026-12-23 - Online accounts: the three account cards are equally high
+
+**Problem.** Under "Add an account" the card Google was lower (64 pixels) than Microsoft and Other account (80). Its second line is short, so it takes one line where the others take two, and the layout centered it in the row.
+
+**What changed.** The cards take the full height of their row. The disk and partition cards of the installer and the disk cards of the recovery app (copying files) stand in rows of two, and get the same.
+
+**Tested.** The three files compile with the cross compiler. In QEMU, light: the three cards on Add an account are equally high. **Not tested:** the disk cards of the installer and of Recovery.
+
+## 2026-12-23 - Software update: says so when a channel is not published
+
+**Problem.** When the update channel has no `channel.json` (the server answers 404), Software update showed "GET /channel.json: Interrupted system call". A request that stops at an HTTP error ends with `B_INTERRUPTED`, and the update service looked at that before it looked at the answer of the server.
+
+**What changed.** The answer of the server comes first. The page now says "There is nothing on this update channel yet. It has not been published."
+
+- Another HTTP error says "The update server answered with an error (HTTP 503)."
+- Without a network it says "The update server cannot be found. Is there a network connection?"
+- A connection that breaks off is named too, with the reason. A missing package or signature is named by its file.
+- The method, the address and the code are in the syslog.
+
+**Limit.** The update service writes these texts, and they are in English, like its other messages.
+
+**Tested.** On the host: `Channel.cpp` compiles with the cross compiler. In QEMU: a channel without anything on it says "There is nothing on this update channel yet. It has not been published." **Not tested:** without a network.
+
+## 2026-12-23 - Settings: gray text can be read in dark mode
+
+**Problem.** On the File types page, "(from the group)" under the icon was dark on dark in dark mode. The color was the panel's own color made darker with `B_DISABLED_LABEL_TINT`. That tint only darkens, so it works on a light panel alone.
+
+**What changed.** Settings has one color for quiet text and one for the label of something that is off (`r5_settings_quiet_text()` and `r5_settings_disabled_text()` in `SettingsFont`). Both lie between the panel and its text. They change along when the theme changes while a page is open.
+
+- The same tint was in more places, and all of them are fixed: the type's name and the Extensions label on File types, the hints and the Date and Time labels on Date and time, the times in the list of time zones, and the hint and the key field on Keyboard shortcuts.
+- In light mode most of these hints were plain black, because darker black is still black. They are now gray, like the hints on the other pages.
+- Haiku's own FileTypes window, and the titles between the items of Tracker's menus, had the fault too.
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU: File types, Date and time, and Keyboard shortcuts can be read in dark mode, and Date and time also after switching to light while it was already open. **Not tested:** titles between menu items in Tracker, and the key field while it records.
+
+## 2026-12-23 - launch_roster log no longer stops launch_daemon
+
+**Problem ([#5840](https://github.com/r5-operating-system/r5os/issues/5840)).** `launch_roster log`, which any signed-in person can type, stopped launch_daemon with a segment violation. The items in the log pointed at jobs, and launch_daemon removes the jobs it will not use. Old Haiku code.
+
+**What changed.** In `distro/rest/src/servers/launch`:
+
+- `Log.cpp` and `Log.h` are now R5 copies. Every log item keeps its own copy of the job's name and the event's text. A full log (10000 items) deletes the item it drops.
+- The log is locked while `launch_roster log` reads it. Other threads add to it when they start jobs.
+- `LaunchDaemon.cpp` removes a job in one place, `_RemoveJob()`. Two more things still pointed at a removed job: its event, which could fire later, and the jobs it required. The second is a crash waiting to happen: a job that requires one job that exists and one that does not was removed, and read again as soon as the first had run.
+
+**Tested.** On the host with AddressSanitizer, the new `scripts/test-launch-log.cpp` runs the real `Log.cpp` with stand-ins for the Haiku classes. The old code reads freed memory there and leaks the dropped items; the new code passes. Both files compile with the cross compiler. In QEMU: `launch_roster log` five times in a row prints the log, a job that requires a missing one is skipped after signing out and in, without a crash report, and no launch_daemon is lost. The changes in `LaunchDaemon.cpp` have no host test.
+
+**Left open.** [#5844](https://github.com/r5-operating-system/r5os/issues/5844) and [#5845](https://github.com/r5-operating-system/r5os/issues/5845).
+
+## 2026-12-23 - BFS: index keys are read safely at any address
+
+**Problem ([#5525](https://github.com/r5-operating-system/r5os/issues/5525)).** The keys in a BFS index are packed. `compareKeys()` read numbers in them, such as a size or a date, as if they were always at a multiple of 8 bytes. That works on AMD64 and ARM64, but C++ does not allow it, and on RISC-V it can be slow or stop the program. Old Haiku code.
+
+**What changed.** `compareKeys()` in `distro/kernel/.../shared/QueryParserUtils.cpp` copies the value first, for all six number types. The order of keys does not change. The matching line in `scripts/quality/ubsan.supp` is gone.
+
+**Tested.** On the host with UBSan: the BFS volume test (indices, queries, `checkfs`) passes without that line. The file compiles with the cross compiler. In QEMU: the system starts, and a query by file size finds the right files. **Not tested:** on RISC-V.
+
+## 2026-12-23 - Settings, Printers: add a printer that saves to a file
+
+**Problem.** Since the Printers program only opens the page in Settings, there was no way to add a printer whose driver writes to a file ([#5245](https://github.com/r5-operating-system/r5os/issues/5245)).
+
+**What changed.** Add a printer, by hand, has a menu Connection: Network address or Save to a file. With Save to a file there is no address, and the driver menu offers every driver but AirPrint, which is for a printer on the network. The printer uses Haiku's transport "Print To File" and is added with the same request as the others. Each print asks where to save the file.
+
+- The card of such a printer says "Ready · File". It said "Status unknown". Details no longer has an empty Address line.
+- A printer on a serial port is left out.
+- The save panel opens in Documents, where "Save as PDF" saves too. It opened in `/boot/home`, where nobody may save. Why it chose that folder is not found: without a folder of its own the panel asks for the person's home.
+- A file that could not be made was treated as Cancel: the panel closed and nothing was said. Now an alert names the file and the reason, with Cancel and Choose another place. The syslog has a line too.
+- When the disk fills up during a print, one alert says so and the half file is removed. The drivers said "Printer not responding".
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU, with an earlier build: a printer added with Save to a file, and a test page saved in Shared. In QEMU: the save panel opens in Documents; saving in `/boot/home` shows the alert with the reason, Choose another place opens the panel again, and the file is then saved. **Not tested:** a full disk.
+
+## 2026-12-23 - app_server: a write into an offscreen bitmap is not missed
+
+**Problem.** A program can draw into an offscreen `BBitmap` with a view and also write its memory itself. When the GPU draws the view, app_server copies the drawing into the memory, and it skips the next upload when the memory still holds what the GPU image holds. It decided that with one hash of the whole bitmap, taken after the copy. If another thread of the program wrote outside the drawing between the check before the copy and that hash, the write counted as part of the drawing. The next drawing then started from the old GPU image ([#5587](https://github.com/r5-operating-system/r5os/issues/5587)). Found by reading the code; nobody reported seeing it.
+
+**What changed.** app_server keeps one hash for each row of the bitmap, in the new `skia/MemoryRows.h`. For each row that a drawing changes, it reads the row once into a copy, checks that copy against the known hash, puts the drawing into the copy and into the memory, and takes the new hash from the copy. It never reads the memory back to find out what is known. A write by the program makes the row differ from its hash, whenever it comes, and the bitmap is uploaded again. A delivery also carries the number of the image it was drawn in, so one that comes late cannot count for a newer image.
+
+**Cost.** Nothing for windows. The two hashes of the whole bitmap at every read point are gone; the rows of the drawing are copied and hashed twice instead. Measured on the build PC for a bitmap of 1920 by 1080: a drawing of 200 by 100 pixels takes 0.15 ms where the two old hashes took 1.2 ms, and a drawing over the whole bitmap takes 2.3 ms, about 1 ms more than before. A bitmap in another colour space than 32 bits is now always uploaded after a read point, because its conversion writes the memory itself.
+
+**Tested.** `scripts/test-memory-rows.cpp`, a host test of the same header, with writes before, during and after a delivery and 3000 random rounds, under the address and undefined behaviour sanitizers. The changed files compile with the cross compiler. In QEMU, with software drawing: Tracker's thumbnails, scrolling in Writan and a WebPositive page look right. **Not tested:** a real GPU, where the `offscreen uploads skipped` counter should still go up.
+
+**Limits.** Only bitmaps drawn on the GPU use this. A program that writes the same pixels as its own drawing at the same moment still gets one or the other, as before.
+
+## 2026-12-23 - Sendan: a picture dropped on the text appears in the text
+
+**Problem.** A picture file dropped on the text of a new message only became an attachment ([#5167](https://github.com/r5-operating-system/r5os/issues/5167)).
+
+**What changed.** The picture goes into the text where it was dropped, and gets a card, like one from the picture button. Several pictures in one drop go in after each other. Other files, a picture that no translator can read, and a picture dropped next to the text are attachments, as before.
+
+**Limits.** While a file is dragged over the text there is no caret that shows where it will land.
+
+**Tested.** On the host: `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: a PNG dropped in the middle of a line is put there and gets one attachment card; a text file dropped on the text, and a PNG dropped on Subject, give only a card. **Known problem, already there before this:** a picture in the text is gone when a saved draft is opened again; its fix comes separately. **Not tested:** several files at once, a scrolled message, and the mail as it is sent.
+
+## 2026-12-23 - Sendan: copy and paste keep highlights and links
+
+**Problem.** Copy, paste and drag in Sendan's text lost the highlight behind the text and the address of a link. The pasted link still looked like one ([#5169](https://github.com/r5-operating-system/r5os/issues/5169)).
+
+**What changed.** `BRichTextView` puts them in R5's own rich text on the clipboard and in a drag (`application/x-vnd.R5-rich-text`), next to the pictures. A drag inside the message, which moves the text, keeps them too. Other programs get plain text with the link's text, as before.
+
+- Pasted text keeps its own highlights and links. In the middle of a highlight or a link it does not take over that one.
+- Drafts and the clipboard now share one piece of code that writes and reads highlights and links.
+
+**Limits.** Undo and Redo are still `BTextView`'s: text that Undo or Redo puts back has no highlight and no link address.
+
+**Tested.** On the host: `RichTextView.cpp` compiles with the cross compiler. In QEMU: copy and paste keeps the highlight and the link, half words pasted into a second message keep both, and StyledEdit gets the plain text. **Not tested:** a link pasted inside a highlight, dragging text, and a picture copied to a second message.
+
+## 2026-12-23 - app_server: a closing window no longer waits for the program switcher, and the other way around
+
+**Problem.** Found while looking for the desktop that stopped after a program was killed ([#4828](https://github.com/r5-operating-system/r5os/issues/4828)). `Desktop::WriteApplicationOrder()`, which the Deskbar's switcher calls, took the list of programs' lock and then waited for the window lock. A window with the focus that closes, or whose program is killed, holds the window lock and then wants the list's lock (`RemoveWindow()`, `SetFocusWindow()`). When both happen at once they wait for each other for ever, and no window can draw. Haiku has the same code.
+
+The same function made room for as many teams as there are programs on the list. A program that quits is taken off that list while its windows are still there, and a program with two windows on top was counted twice, so it could write past the end of that memory.
+
+**What changed.**
+
+- `WriteApplicationOrder()` takes only the window lock, grows its list as needed, and names each program once.
+- `SetFocusWindow()` keeps the window lock until the programs know who is active. Every caller already held it. The order is now always the window lock first.
+- `BroadcastToAllApps()` sends without the list's lock, as `BroadcastToAllWindows()` already did, so a program with a full port cannot hold up the others.
+- The test `app_quit_stress` has a team that asks for the application order all the time, and fails when an answer does not come or names a team twice.
+
+**Limits.** This is not proven to be the cause of #4828. There the Team Monitor still opened, which it could not have done in this deadlock, and a program killed from Terminal usually does not have the focus. The issue stays open.
+
+**Tested.** The changed files and the test compile with the cross compiler. In QEMU: `app_quit_stress` passes with a blocked program (150 of 150 teams in 65 s) and without one (200 of 200 in 16 s), the application order stays right, nothing hangs and app_server keeps running; `window_stress` passes with 4717 windows in 60 s. **Not tested:** the deadlock was found in the code and was not reproduced on an image without this change.
+
+## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
+
+**Problem.** The other five findings of the outside review of the GPU code ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)); the numbers are the review's.
+
+**What changed.**
+
+- 35: the outline of an arc drawn with a gradient reaches half a pen outside its rectangle, and that edge was not put on the screen. Haiku's own `DrawingEngine::DrawArc()` has the same mistake, so `DrawingEngine.cpp` is now in `distro/app_server/drawing/` with that one function changed. In the Skia engine, `FillRegion()` with a colour limited its damage to the clipping an earlier view had left behind.
+- 28: a program could present a shared image again while it still waited in the queue or had not been given back. app_server now refuses that present. Presenting the image that is on the screen again works as before.
+- 27: with `gpu_page_flip`, a program with a direct window wrote the first buffer while the screen showed the second. The first one is shown again before the program starts, and the page flip begins again after it.
+- 25: with `gpu_draw_two_runs`, a wait for all drawing returned while the run before was still on the GPU. A wait also counts itself now before it takes its number; a run in between could mark it done with a window held back.
+- 26: the barrier at the start of a frame covered reading what the frame before wrote, but not writing over it. The missing barriers inside a frame, the other half of this finding, came with #5567.
+
+**Tested.** Every changed file compiles with the cross compiler. In QEMU: scrolling in Terminal, Tracker, Writan and WebPositive leaves no old pixels, the desktop picture is right, GLTeapot and VulkanTeapot turn in their windows, and the three `5633 PASS` lines of `compositor-modes-test` are there. **Not tested:** a thick `StrokeArc()` with a gradient, and a GPU.
+
+**Limits.** 25 and 27 need switches that are off by default, and 26 matters only with two frames in flight, on a real GPU.
+
+## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
+
+**Problem.** After a worktree was removed, `package create` failed with "unable to find system data path" ([#5437](https://github.com/r5-operating-system/r5os/issues/5437)), and the build tools could not find their libraries. `haiku/` in a worktree is a link to the shared tree. jam ran through that link, and puts the path it runs in into the tools: the license folder in `libpackage_build.so`, and the library folder in every tool.
+
+**What changed.** `jam-r5-raw.sh` and `build-image.sh` go to the tree's own path before they start jam (`scripts/haiku-build-dir.sh`). Tools that an earlier build left with another path are removed, so jam links them again.
+
+**The first build after this** makes the build tools again (35 files have a worktree's path now), and with them what jam makes with those tools. After that build the link `R5OS-lead-jx/haiku` can go. A build from a branch without this change still links with its worktree's path; the next build with it repairs that.
+
+**Tested.** In a separate Haiku tree in WSL, `package` and `package_repo` built through a link that was then removed: `package create` fails with both errors. After a build with the change through a second link, also removed: 6 files made again, every path is the tree's own, `package create` works without `LD_LIBRARY_PATH`. A third build through another link makes nothing again. A full image build with `build-locked.sh` passes.
+
+## 2026-12-23 - Build: the package scripts find their libraries without an export
+
+**Problem.** `scripts/pin-mesa-packages.sh` stopped the build with "cannot open shared object file: libroot_build.so" ([#5523](https://github.com/r5-operating-system/r5os/issues/5523), [#5544](https://github.com/r5-operating-system/r5os/issues/5544)). `package_repo` looks for its libraries in the worktree that linked it, and that worktree was gone. Both ways through the script had this, not only the one without the HaikuPorts cache.
+
+**What changed.** `pin-mesa-packages.sh` sets `LD_LIBRARY_PATH` to the tree it works on. So does `install-mesa-packages.sh`, which every build runs last, with `bfs_shell` and `package`. `scripts/ci/fetch-packages.sh` already did.
+
+**Tested.** In a separate Haiku tree in WSL, with the tools linked through a worktree path that was then removed: the old `pin-mesa-packages.sh` stops with this error with and without the cache file, the new one writes both repositories. As the cache file I used a copy of `r5-haikuports.repo`. A full image build with `build-locked.sh` runs both scripts and passes.
+
+## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
+
+**Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
+
+**What changed.** A check box that lies straight on the glass panel is a glass view too (`set_view_glass()`), as the check box in the Wi-Fi window. Check boxes on a card, and the installer without glass, are drawn as before.
+
+**Limits.** #5810 stays open. The empty "Save log" button has no proven cause yet, and how a card shows the keyboard focus is a design choice for the owner.
+
+**Tested.** In QEMU, GPU mode without a GPU (Lavapipe), Try R5: no lighter box behind the text, and the letters stay the same after clicks, Tab and Space. **Not tested:** on a GPU, and with the GPU mode off.
+
+## 2026-12-23 - Archives: names with accents and tar.zst are kept whole
+
+**Problem.** `archive_writer_test` failed for every format but zip ([#5809](https://github.com/r5-operating-system/r5os/issues/5809)). tar, tar.gz, tar.bz2, tar.xz and tar.zst refused a file or folder with a letter outside ASCII in its name. 7z took it, but the name was gone when the archive was opened. A tar.zst lost its end: the last file could not be read, and files after it were missing. Compress in Tracker writes through the same class.
+
+**Causes, both shown on Linux** with a small program that makes the same calls on libarchive 3.8.11, built without iconv as in `distro/libarchive`:
+
+- **Names:** libarchive takes the character set of names from the locale. A program that sets none has the "C" locale, and there libarchive cannot convert these letters.
+- **tar.zst:** libarchive fills its last block with zeros when it writes through callbacks. gzip, bzip2 and xz were not affected. The reader for zstd takes them for a broken frame and drops the last 128 KB in front of them.
+
+**What changed** (`distro/archive/add-ons/libarchive/LibArchiveAddOn.cpp`):
+
+- The calls that convert names run in a UTF-8 locale of that thread only, with `uselocale()`. The locale of the program does not change.
+- A tar is read in the "C" locale, because libarchive then hands over the names as they are. In a UTF-8 locale it would join an "e" and a separate accent into one letter.
+- Nothing is added behind the end of an archive any more, as when libarchive opens the file itself. This holds for every format.
+- 7z refuses a name that is not valid UTF-8. It used to store another name without saying so.
+- `archive_writer_test` also checks a name with a separate accent, an emoji, a link to such a name, and that the program's locale stays the same.
+
+**Limits.** libarchive joins separate accents when it reads a 7z, rar or cab, so such a name comes back with one letter instead of two. A tar.zst that an older R5 made still has the zeros and still misses its end in R5; other programs were not tried on it.
+
+**Tested.** The program on Linux: with the old calls the errors of the issue, with the new ones every name and every byte in tar, tar.gz, tar.zst and 7z. tar.bz2 and tar.xz were not in that program. In QEMU: `archive_writer_test` passes for all seven formats, with the special names. Compress in Tracker as zip and as 7z, on a folder with an accent in a file name: the opened archive has the same files. **Not tested:** Compress in Tracker for the tar formats, and opening rar and cab files.
+
+## 2026-12-23 - Settings: lists show their scroll bar only when it is needed
+
+**Problem.** Every list on a Settings page had a gray scroll bar, also when all its rows fit ([#5661](https://github.com/r5-operating-system/r5os/issues/5661)).
+
+**What changed.** New in libr5ui: `BAppearanceKit::BOverlayScrollView`, a `BScrollView` with the thin floating bar of Aomi (`BOverlayScrollBar`), as the owner chose on 17 Dec. The bar shows while the list scrolls and while the pointer is at its edge. A list that fits has no bar and uses the full width. It takes a `BListView`, a group of rows, and a `BColumnListView`; the lists themselves needed no code. All lists on the Settings pages use it: Accounts, File types (four), Colors, Connections, Data translations, the time zones, Discovery (two), Language and region, Notifications, Printers (jobs, and the printers found), Repositories, Screen saver, Keyboard shortcuts, Software update (two) and Sound (two). `BOverlayScrollBar` got `SetArea()`.
+
+- `ColumnListView.cpp` is now a copy in `distro/desktop`: a hidden scroll bar takes no room there, and the page keys use the bar the rows have.
+- Printers no longer makes its scroll view again when the number of jobs changes. The device table of Media had its own code to hide the bar; it uses the shared view now.
+- With every row in view the mouse wheel over a list scrolls the page.
+- Not changed: the list of pages at the left of Settings (its layout is fixed, and its bar already hides) and the texts under About R5, which have no list.
+
+**Tested.** On the host: every changed file compiles with the cross compiler. In QEMU, light and dark: Language and region, File types, the time zones, Keyboard shortcuts, Sound effects, Screen saver, Software update and Repositories have no bar at rest. In File types the wheel, Page Down, dragging the bar and a click beside it scroll the list; the bar fades and leaves nothing behind, and a row can be chosen after a drag. **Not tested:** Printers with jobs, Colors, Discovery with devices, and the device table of Media.
+
+## 2026-12-23 - app_server: what a frame still uses stays until the frame ends
+
+**Problem.** An outside review of the GPU code gave thirteen findings on app_server ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)). All were read against the code: eleven are right, two are partly right. This entry has the eight about lifetime and locking; the numbers are the review's.
+
+**What changed.**
+
+- 13: when a frame's fence never came, the wait gave up and the frame, slide and scanout buffers were freed anyway, while the GPU could still write to them. They now stay with the device until it goes. A failed allocation also left the number of a destroyed buffer behind, which was destroyed a second time later.
+- 18: a program reading the screen held the screen's lock and waited for the compositor, while a mode change held the compositor and waited for the screen's lock. Neither went on. A screen read now waits for the frames themselves (new lock `fSlotWaitLock`, always the last one taken).
+- 14: in Skia's CPU mode an offscreen bitmap freed its pixels before the surface that points at them.
+- 15: the draw thread changed its list of work without the lock that a closing window reads it under.
+- 17: with `gpu_multi_scanout`, a mode change of the second screen could free its buffer between reading the handle and using it. The handle is now used under the screen's lock, and an old buffer goes only when the display has stopped reading it.
+- 20: leaving a lost device waited 15 seconds on a fence that no frame had used.
+- 29: the switch to the CPU mode asked the display for a picture of 0 by 0 when the page flip had never started, and did it outside the compositor's lock.
+- 40: a restart of the shared device leaked a fence, its scratch lists and an open file.
+
+**Tested.** Every changed file compiles with the cross compiler. New guest script `scripts/compositor-modes-guest.sh` for QEMU: 20 mode changes with a screenshot beside each. In QEMU, without a GPU: 20 mode changes with 20 screenshots, app_server stayed the same team and the syslog has no compositor failure. A second start with `gpu_compositor_fail true` fell back to the CPU mode and kept the desktop. **Not tested:** on a GPU.
+
+**Limits.** QEMU cannot show 17, 18 or 29: the software renderer has no frame in flight that writes the screen. 17 needs `gpu_multi_scanout` and 29 needs `gpu_page_flip`, both off by default. After a fence that never came the buffers are leaked on purpose, once per lost device.
+
+## 2026-12-23 - Tests: three stale host tests run again
+
+**Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
+
+**What changed.** All three are in `HOST_TESTS` now.
+
+- `test-r5-gpu.cpp`: 15 of its text checks were stale, not only the one in the issue, because the program stops at the first. They follow the current code: the job queue (K14), shared buffers (M11), the interrupt ring and the sensor node. New: the GTT limit is asked for again after the memory is made. Gone: the `fsync()` check, because the self-test stopped doing that on 13 November, and three checks on sentences about M4 in the documents.
+- `test-fault-signal.cpp` checks `send_signal_to_thread_forced()`, Haiku's version of the function R5 had.
+- `test-tls-generation.cpp` no longer reads text. It runs the real `elf_tls.cpp` with a few stand-in headers (`scripts/tls-host`), and checks that a new thread keeps its first block, that an unload frees only the block of that library, and that a growing list keeps its blocks.
+
+**Tested.** On the host with AddressSanitizer and UBSan: the whole `scripts` group passes. Twenty faults put in the guarded code one at a time (3 TLS, 3 signal, 14 GPU) are each caught. The checks on `docs/GRAPHICS.md` and `generated/` are skipped on GitHub, where those files are not checked out.
+
+## 2026-12-23 - Tests: the TLS slot table test waits for its readers
+
+**Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.
+
+**What changed.** After its 20,000 loads the writer goes on, one load per millisecond, until the readers have looked something up on both paths. It stops after 30 seconds, and the test then fails as before.
+
+**Tested.** On the host, with the test and four busy loops on one processor: the old test failed 16 of 25 runs, the new one 0 of 25. Also 0 of 100 on one processor without load, 0 of 200 on all, 0 of 15 with AddressSanitizer and UBSan, 0 of 3 with ThreadSanitizer. With readers that never look anything up it fails after 30 seconds.
+
+## 2026-12-23 - The last six servers get an icon
+
+**Problem.** airplay_server, input_agent, osd_server, r5_thumbnailer, sudo_server and r5_vbox_clip had no icon of their own, so Tracker showed the general application icon between the new servers.
+
+**What changed.** They are the same dark server with an object in front: the AirPlay sign, two keys, a volume level, four small pictures, a shield and a clipboard. sudo_server had no resource file; the new `SudoServer.rdef` has only the icon and no signature, so how the service starts does not change. airplay_deskbar and bluetooth_deskbar stay as they are.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 34).
+
+**Tested.** Drawn in Python at 16, 32 and 160 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for all six (the limit is 90 %). `--check` passes. Built, and in QEMU (KVM): the six icons are in `/boot/system/servers` in Tracker. Icon-O-Matic's Check panel is green on every line for all of them, with an outline of 100 %. `sudo` asks for the password and works, the volume bar shows, the Print Screen key opens Screenshot, and a new screenshot gets its thumbnail in Tracker. **Not tested:** the VirtualBox clipboard and a real computer.
+
+## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
+
+**Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
+
+- A monitor says in its EDID how many extra blocks it has. `edid_decode()` read those too, while callers that read over DDC (`intel_extreme`, `radeon_hd`) give it one block of 128 bytes. It read past the buffer, and lengths found there could write past `edid1_info` (RenkuOS `e4d315d6b0`).
+- The check of a mode against the monitor's range worked out the horizontal frequency wrong, `h_total / v_total` times too high, so modes that fit were left out (RenkuOS `9c5ea08390`).
+
+**What changed.** `edid_decode()` decodes the base block only. Only the log used the rest: the lines about extension data blocks are gone from the syslog, the number of blocks stays. The horizontal frequency is the pixel clock over the pixels of a line. Both files are R5 copies in `distro/graphics/src/add-ons/accelerants/common`, copied by `apply-intel-extreme.py`.
+
+**What it means for AMD.** Display Core reads extension modes with its own code (`r5_display_edid_modes()`), which does not change. Without Display Core, the list may have more modes for a monitor that states a range.
+
+**Tested.** On the host with AddressSanitizer, with one block and an EDID that says it has two: Haiku's code reads outside the buffer, R5's does not. Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU. With BIOS the monitor is named and `screenmode -l` gives 88 lines, as many as on an older image; with UEFI the test firmware has no EDID. **Not tested:** no hardware; needs a start with an external monitor on AMD.
 
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 

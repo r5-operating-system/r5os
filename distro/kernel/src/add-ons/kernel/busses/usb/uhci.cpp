@@ -905,7 +905,6 @@ UHCI::SubmitTransfer(Transfer *transfer)
 		return result;
 	}
 
-	queue->AppendTransfer(transferQueue);
 	return B_OK;
 }
 
@@ -1271,7 +1270,6 @@ UHCI::SubmitRequest(Transfer *transfer)
 		return result;
 	}
 
-	queue->AppendTransfer(transferQueue);
 	return B_OK;
 }
 
@@ -1329,6 +1327,18 @@ UHCI::AddPendingTransfer(Transfer *transfer, Queue *queue,
 		fFirstTransfer = data;
 
 	fLastTransfer = data;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Link the queue head under the same lock. In between, a cancel could
+	// mark the transfer, and the finisher then took it out of a queue it was
+	// not in yet and freed it: the queue head linked here afterwards was
+	// freed memory, and once that was used again the controller no longer
+	// reached the transfers behind it (#5885).
+	queue->AppendTransfer(transferQueue);
+	// SPDX-SnippetEnd
+
 	Unlock();
 	return B_OK;
 }
