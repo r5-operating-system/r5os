@@ -90,8 +90,27 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			$(sources)
 			;
 
-		ExtractArchiveToHaikuImage home config settings WebPositive
-			: $(SUBDIR)/bookmarks/WebPositiveBookmarks.zip ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+		# R5's own bookmarks, in place of Haiku's WebPositiveBookmarks.zip:
+		# empty files whose attributes hold the address and the title. The
+		# folder "Bookmark bar" stays empty; Aomi shows it too.
+		ResAttr <webpositive-bookmarks>r5-site
+			: <webpositive-bookmarks>r5-site.rdef ;
+		ResAttr <webpositive-bookmarks>r5-book
+			: <webpositive-bookmarks>r5-book.rdef ;
+		SEARCH on <webpositive-bookmarks>r5-site.rdef
+			<webpositive-bookmarks>r5-book.rdef
+			= [ FDirName $(SUBDIR) bookmarks ] ;
+
+		local bookmarks = home config settings WebPositive Bookmarks ;
+		AddDirectoryToHaikuImage $(bookmarks) Bookmark\ bar ;
+		AddFilesToHaikuImage $(bookmarks)
+			: <webpositive-bookmarks>r5-site : R5\ Operating\ System ;
+		AddFilesToHaikuImage $(bookmarks)
+			: <webpositive-bookmarks>r5-book : R5Book ;
+# SPDX-SnippetEnd
 
 		EnableBuildFeatures webpositive ;
 
