@@ -31,6 +31,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). The QEMU sleep test now has an HD Audio card and checks that it plays after each wake. **Not tested:** that QEMU test has not run yet, and nothing of this has run on a computer.
 
+## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
+
+**Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.
+
+**What changed.** Save as PDF takes the paper from the document (owner, 24 Dec 2026). Every page gets the size of its own section, so a document with upright and landscape pages has both in the PDF. The PDF driver takes one `paper_rect` for each page for that; other programs send one for all pages, which works as before. The print window says "As in the document" next to Paper setup. Printing on paper still follows the printer settings, also when a real printer is chosen in the window of Save as PDF.
+
+**Tested in QEMU:** a document with upright and landscape A4 sections: four pages, each with its own size, and all text in place. Page 3 alone gives one landscape page. The print window says "As in the document". A PDF from StyledEdit still has the paper of the printer settings. **Not tested:** another printer chosen in that window, as the image has only the PDF printer.
+
 ## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
 
 **What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.
