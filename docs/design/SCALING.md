@@ -143,7 +143,7 @@ The scale is only used while Skia draws and the compositor runs (GPU, Lavapipe o
 
 ### The map (`src/servers/app/R5Scale.h`)
 
-`r5_scale_map` goes from logical units to pixels and back. A map belongs to a window or a screen, and its anchor is the left top corner. A rectangle is mapped by its edges, `floor(units * scale + 0.5)`, so rectangles that touch in units touch in pixels. `UnitX()` and `UnitY()` are the exact inverse: every pixel belongs to one unit, and a click on any pixel of a button is in the button. The first and the last pixel of a screen can lie in a unit of a window that is one outside the screen's units; such a unit is drawn too. `scripts/test-r5-scale.cpp` checks this on the host for all seven steps.
+`r5_scale_map` goes from logical units to pixels and back. A map belongs to a window or a screen, and its anchor is the left top corner. A rectangle is mapped by its edges, `floor(units * scale + 0.5)`, so rectangles that touch in units touch in pixels. `UnitX()` and `UnitY()` are the exact inverse: every pixel belongs to one unit of that map. The mouse uses the map of the screen and a window is drawn with its own, so a click can be reported one unit beside the one shown (Known limits). The first and the last pixel of a screen can lie in a unit of a window that is one outside the screen's units; such a unit is drawn too. `scripts/test-r5-scale.cpp` checks this on the host for all seven steps.
 
 A screen has `ceil(pixels / scale)` units, so its last pixels belong to a unit too.
 
@@ -175,6 +175,7 @@ input_server gets the scale and each screen's logical frame with the screens (`b
 
 - A border of one unit can be one pixel on one side of a window and two on the other at 125, 150, 175 and 250 %.
 - Every window has a grid of its own, so a moved window keeps its pixels. Two windows that touch in units can therefore be one pixel apart, or one pixel over each other, at 125 and 175 %; at 150 and 250 % they can only overlap. At 100, 200 and 300 % they always touch. `scripts/test-r5-scale.cpp` counts the cases. This is still to be solved for snapped and tiled windows.
+- The mouse counts on the grid of the screen. At 125, 150, 175 and 250 % the unit a click reports can be the one beside the unit shown there, so a click on the outermost pixel of a button can miss it, and one just beside it can hit. At 100, 200 and 300 % it is always the same unit. app_server could use the grid of the window for its events, but `input_server` turns the place a program gives to `set_mouse_position()` into a pixel on the grid of the screen, and it knows no windows. A program that puts the pointer back after every move, as many games do, would then read a unit more or less each time and keep turning. Both have to change together.
 - A window over two screens can be one pixel off the grid of the second one.
 - A pattern (`B_MIXED_COLORS`, a program's own) stays 8 by 8 pixels of the screen at every scale, so it looks finer when the desktop is larger. Its dots are single pixels. Enlarged by 1.25, 1.5 or 1.75 some would be one pixel and some two, and an even grey would show stripes.
 - With more than one screen, places that Display stores are in the units of that moment. Phase 2 stores them for every scale.

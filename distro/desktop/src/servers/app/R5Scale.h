@@ -146,7 +146,7 @@ struct r5_scale_map {
 	}
 
 	// The logical unit a pixel belongs to: the exact inverse of the edges
-	// above, so a click on the first pixel of a rectangle is in it.
+	// above. A click is only in what is drawn there when both use one map.
 	int32 UnitX(int32 pixel) const
 	{
 		if (IsIdentity())

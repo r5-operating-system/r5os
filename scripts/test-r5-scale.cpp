@@ -193,6 +193,42 @@ test_two_windows(int32 percent)
 }
 
 
+// The mouse counts on the grid of the screen, a window is drawn on its own
+// ("Known limits" in docs/design/SCALING.md): the unit a click reports is the
+// one that is shown there or the one beside it, and always the same one at
+// 100, 200 and 300 %.
+static void
+test_mouse(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	r5_scale_map screen;
+	screen.scale = scale;
+	int32 count = 0;
+	int32 beside = 0;
+	for (int32 left = -20; left < 200; left++) {
+		r5_scale_map window = window_map(scale, left);
+		for (int32 pixel = 0; pixel < 1000; pixel++) {
+			int32 off = screen.UnitX(pixel) - window.UnitX(pixel);
+			CHECK(off >= -1 && off <= 1, "%d %%: pixel %d of a window at %d "
+				"is %d units off", (int)percent, (int)pixel, (int)left,
+				(int)off);
+			CHECK(window.IsFractional() || off == 0, "%d %%: pixel %d of a "
+				"window at %d is not its own unit", (int)percent, (int)pixel,
+				(int)left);
+			count++;
+			beside += off != 0;
+		}
+	}
+	// the case of the second review of #5934
+	if (percent == 125) {
+		CHECK(window_map(scale, 2).UnitX(5) == 3 && screen.UnitX(5) == 4,
+			"125 %%, pixel 5 of a window at 2");
+	}
+	printf("%d %%: %d of %d pixels report the unit beside the one shown\n",
+		(int)percent, (int)beside, (int)count);
+}
+
+
 int
 main()
 {
@@ -205,6 +241,7 @@ main()
 		test_step(kSteps[i], -64, -80);
 		test_screen_edges(kSteps[i]);
 		test_two_windows(kSteps[i]);
+		test_mouse(kSteps[i]);
 	}
 	CHECK(!r5_scale_is_step(0) && !r5_scale_is_step(110)
 		&& !r5_scale_is_step(400), "a scale that is no step");
