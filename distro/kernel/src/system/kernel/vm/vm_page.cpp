@@ -897,6 +897,11 @@ dump_page_long(int argc, char **argv)
 	kprintf("busy_io:         %d\n", page->busy_io);
 	kprintf("accessed:        %d\n", page->accessed);
 	kprintf("modified:        %d\n", page->modified);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	kprintf("write_failed:    %d\n", page->write_failed);
+	// SPDX-SnippetEnd
 #if DEBUG_PAGE_QUEUE
 	kprintf("queue:           %p\n", page->queue);
 #endif
@@ -1577,6 +1582,16 @@ set_page_state(vm_page *page, int pageState)
 
 	VMPageQueue* fromQueue = page_queue_for(page, page->State());
 	VMPageQueue* toQueue = page_queue_for(page, pageState);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (page->write_failed) {
+		// It leaves PAGE_STATE_MODIFIED: it was written, or its cache drops it.
+		page->write_failed = false;
+		((ModifiedPageQueue*)fromQueue)->AddFailedPages(-1);
+	}
+	// SPDX-SnippetEnd
 
 	VMCache* cache = page->Cache();
 	if (cache != NULL && cache->temporary) {

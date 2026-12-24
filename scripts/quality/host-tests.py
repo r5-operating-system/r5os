@@ -112,6 +112,10 @@ HOST_TESTS = [
     ("scripts/test-image-runs.cpp", ["scripts/image-runs-host", "distro/ui"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
+    ("scripts/test-mkdos.cpp", [
+        "scripts/mkdos-host",
+        "distro/kernel/src/add-ons/kernel/file_systems/fat",
+        "haiku/src/add-ons/kernel/file_systems/fat"]),
     ("scripts/test-memory-rows.cpp", [
         "scripts/bt-host",
         "distro/app_server/skia"]),
@@ -124,6 +128,9 @@ HOST_TESTS = [
     ("scripts/test-r5-hang.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-page-write-retry.cpp", [
+        "distro/kernel/headers/private/kernel/vm",
+        "distro/kernel/src/system/kernel/vm"]),
     ("scripts/test-r5-pixels.cpp", []),
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
