@@ -22,6 +22,7 @@
 #include "DeviceOpener.h"
 #include "Inode.h"
 #include "vfs.h"
+#include <vm/PageWriteFailures.h>
 
 // the hook of that name
 #undef close
@@ -59,6 +60,11 @@ static std::set<off_t> sBadSectors;
 static bool sPulled = false;
 static uint64 sBytesWritten = 0;
 static uint32 sBlockSize = 512;
+static bigtime_t sTime = 0;
+static bigtime_t sTimeToFail = 0;
+	// what a write that fails takes
+static bool sOldData = false;
+	// The free clusters hold 'O's, and no file has a whole sector of them.
 
 // The memory of a program. The kernel can only touch it in user_memcpy() (and
 // the disk by DMA): anything else is a fault, as with SMAP.
@@ -97,8 +103,10 @@ disk_io(off_t at, void* buffer, size_t length, bool write)
 		test_panic("I/O outside of the disk");
 	auto bad = sBadSectors.lower_bound(at / 512);
 	if (write && bad != sBadSectors.end()
-		&& *bad < (off_t)(at + length + 511) / 512)
+		&& *bad < (off_t)(at + length + 511) / 512) {
+		sTime += sTimeToFail;
 		return B_IO_ERROR;
+	}
 	if (write) {
 		memcpy(sDisk.data() + at, buffer, length);
 		sBytesWritten += length;
@@ -297,9 +305,14 @@ static fs_volume sVolume;
 static bool sUnmounting = false;
 
 
+static void finish_page_writes();
+
+
 static void
 free_vnode(ino_t id)
 {
+	finish_page_writes();
+		// (the page writer has references to the vnodes)
 	vnode node = sNodes[id];
 	if (!node.removed)
 		node.node.ops->fsync(&sVolume, &node.node, false);
@@ -378,6 +391,11 @@ publish_vnode(fs_volume*, ino_t id, void* node, fs_vnode_ops* ops, int, uint32)
 struct Page {
 	uint8	data[B_PAGE_SIZE];
 	bool	dirty = false;
+	bool	busy = false;
+		// the page writer has it, see sInFlight
+	bool	reading = false;
+		// busy, while another program reads it
+	bool	failed = false;
 };
 
 struct FileCache {
@@ -387,7 +405,19 @@ struct FileCache {
 	std::map<off_t, Page>	pages;
 };
 
+// What the page writer has taken, and not yet handed to the file system.
+struct PageWrite {
+	FileCache*	cache;
+	off_t		index;
+	uint8		data[B_PAGE_SIZE];
+	bool		removed;
+};
+static std::vector<PageWrite> sInFlight;
+static thread_id sThread = 7;
+
 static bool sLowMemory = false;
+static status_t sClearStatus = B_OK;
+	// of the next write of zeros into a file cache
 // The next write to a file stops after this much, as when it is interrupted
 // while it waits for the disk; or it fails there.
 static size_t sStopAfter = SIZE_MAX;
@@ -408,9 +438,58 @@ direct_io(FileCache* cache, off_t pos, const void* buffer, size_t* size,
 }
 
 
+//!	The page writer takes a page, and gets no further for now.
+static void
+start_page_write(FileCache* cache, off_t index)
+{
+	Page& page = cache->pages.at(index);
+	if (!page.dirty || page.busy)
+		test_panic("start_page_write: nothing to write");
+	PageWrite write;
+	write.cache = cache;
+	write.index = index;
+	write.removed = false;
+	memcpy(write.data, page.data, B_PAGE_SIZE);
+	page.dirty = false;
+	page.busy = true;
+	sInFlight.push_back(write);
+}
+
+
+/*!	The page writer goes on, in its own thread. This is also what happens
+	while somebody waits for it.
+*/
+static void
+finish_page_writes()
+{
+	const thread_id caller = sThread;
+	sThread = 8;
+	while (!sInFlight.empty()) {
+		PageWrite write = sInFlight.front();
+		sInFlight.erase(sInFlight.begin());
+		size_t size = B_PAGE_SIZE;
+		status_t status = direct_io(write.cache, write.index * B_PAGE_SIZE,
+			write.data, &size, true);
+		if (write.removed) {
+			check(status == B_OK || status == VM_PAGE_WRITTEN_IN_PART,
+				"a page that is gone is no error");
+			check(size == B_PAGE_SIZE, "and all of it is done");
+			continue;
+		}
+		Page& page = write.cache->pages.at(write.index);
+		page.busy = false;
+		page.dirty = status != B_OK;
+		page.failed = status != B_OK && status != VM_PAGE_WRITTEN_IN_PART;
+	}
+	sThread = caller;
+}
+
+
 static status_t
 get_page(FileCache* cache, off_t index, Page** _page)
 {
+	if (cache->pages.count(index) != 0 && cache->pages[index].busy)
+		finish_page_writes();
 	auto found = cache->pages.find(index);
 	if (found == cache->pages.end()) {
 		Page page;
@@ -434,26 +513,69 @@ get_page(FileCache* cache, off_t index, Page** _page)
 }
 
 
+/*!	As vm_page_write_modified_page_range(): busy pages are left out.
+	\param once Do not go on with pages that were written only in part, as the
+		page writer.
+*/
 static status_t
-write_pages(FileCache* cache, off_t from, off_t to)
+write_pages(FileCache* cache, off_t from, off_t to,
+	PageWriteFailures* failures = NULL, bool once = false)
 {
 	status_t result = B_OK;
 	std::vector<off_t> dirty;
+	PageWriteFailures ownFailures;
+	const bool limited = failures != NULL;
+	if (failures == NULL)
+		failures = &ownFailures;
+	failures->BeginFile();
+	if (failures->ShouldStop())
+		return failures->Error();
 	for (auto& entry : cache->pages) {
-		if (entry.second.dirty && entry.first >= from && entry.first < to
+		if (entry.second.dirty && !entry.second.busy && !entry.second.reading
+			&& !(entry.second.failed && failures->SkipsFailedPages())
+			&& entry.first >= from && entry.first < to
 			&& entry.first * B_PAGE_SIZE < cache->size)
 			dirty.push_back(entry.first);
 	}
 	for (off_t index : dirty) {
-		size_t size = B_PAGE_SIZE;
-		status_t status = direct_io(cache, index * B_PAGE_SIZE,
-			cache->pages[index].data, &size, true);
-		if (status == B_OK)
-			cache->pages[index].dirty = false;
-		else if (result == B_OK)
+		status_t status;
+		const bigtime_t started = sTime;
+		while (true) {
+			size_t size = B_PAGE_SIZE;
+			status = direct_io(cache, index * B_PAGE_SIZE,
+				cache->pages[index].data, &size, true);
+			if (status != VM_PAGE_WRITTEN_IN_PART || once)
+				break;
+			if (limited && !failures->MayGoOn())
+				return B_TIMED_OUT;
+			if (thread_is_interrupted(NULL, B_CAN_INTERRUPT))
+				return B_INTERRUPTED;
+		}
+		if (status == VM_PAGE_WRITTEN_IN_PART)
+			continue;
+		cache->pages[index].dirty = status != B_OK;
+		cache->pages[index].failed = status != B_OK;
+		if (status == B_OK) {
+			failures->Written();
+			continue;
+		}
+		failures->Failed(status, started, sTime);
+		if (result == B_OK)
 			result = status;
+		if (failures->ShouldStop())
+			break;
 	}
 	return result;
+}
+
+
+//!	One run of the page writer over one file.
+static void
+run_page_writer(FileCache* cache)
+{
+	sThread = 8;
+	write_pages(cache, 0, INT64_MAX, NULL, true);
+	sThread = 7;
 }
 
 
@@ -470,6 +592,10 @@ file_cache_create(dev_t, ino_t id, off_t size)
 void
 file_cache_delete(void* cache)
 {
+	for (PageWrite& write : sInFlight) {
+		if (write.cache == cache)
+			test_panic("file_cache_delete: a page is being written");
+	}
 	delete (FileCache*)cache;
 }
 
@@ -479,6 +605,7 @@ file_cache_disable(void* _cache)
 {
 	FileCache* cache = (FileCache*)_cache;
 	if (cache->disabled++ == 0) {
+		finish_page_writes();
 		status_t status = file_cache_sync(cache);
 		if (status != B_OK) {
 			cache->disabled--;
@@ -504,6 +631,10 @@ file_cache_set_size(void* _cache, off_t size)
 	FileCache* cache = (FileCache*)_cache;
 	if (size < cache->size) {
 		off_t pages = (size + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
+		for (PageWrite& write : sInFlight) {
+			if (write.cache == cache && write.index >= pages)
+				write.removed = true;
+		}
 		cache->pages.erase(cache->pages.lower_bound(pages),
 			cache->pages.end());
 		auto last = cache->pages.find(size / B_PAGE_SIZE);
@@ -564,6 +695,11 @@ status_t
 file_cache_write(void* _cache, off_t pos, const void* buffer, size_t* _size)
 {
 	FileCache* cache = (FileCache*)_cache;
+	if (buffer == NULL && sClearStatus != B_OK) {
+		status_t status = sClearStatus;
+		sClearStatus = B_OK;
+		return status;
+	}
 	size_t size = std::min((off_t)*_size, cache->size - pos);
 	bool stop = buffer != NULL && size > sStopAfter;
 	if (stop)
@@ -614,10 +750,92 @@ vfs_get_vnode_cache(struct vnode* vnode, VMCache** _cache, bool)
 }
 
 
-status_t
-vm_page_write_modified_page_range(VMCache* cache, uint32 first, uint32 end)
+VMCache*
+file_cache_vm_cache(void* cache)
 {
-	return write_pages((FileCache*)cache, first, end);
+	return (VMCache*)cache;
+}
+
+
+void
+file_cache_wait_for_removed_pages(void* cache)
+{
+	for (PageWrite& write : sInFlight) {
+		if (write.cache == cache && write.removed) {
+			finish_page_writes();
+			return;
+		}
+	}
+}
+
+
+status_t
+vm_page_write_modified_page_range(VMCache* cache, uint32 first, uint32 end,
+	bool, PageWriteFailures* failures)
+{
+	return write_pages((FileCache*)cache, first, end, failures);
+}
+
+
+status_t
+vm_page_write_back_range(VMCache* _cache, uint32 first, uint32 end,
+	PageWriteFailures* failures)
+{
+	FileCache* cache = (FileCache*)_cache;
+	status_t status = write_pages(cache, first, end, failures);
+	for (auto& entry : cache->pages) {
+		if (status != B_OK || entry.first >= end)
+			break;
+		if (entry.first < first)
+			continue;
+		if (entry.second.busy)
+			finish_page_writes();
+		entry.second.reading = false;
+		if (entry.second.failed && failures != NULL
+			&& failures->SkipsFailedPages())
+			return B_IO_ERROR;
+		status = write_pages(cache, entry.first, entry.first + 1, failures);
+	}
+	return status;
+}
+
+
+bool
+vm_page_has_unwritten_pages(VMCache* cache, uint32 first, uint32 end)
+{
+	for (auto& entry : ((FileCache*)cache)->pages) {
+		if (entry.first >= first && entry.first < end
+			&& (entry.second.dirty || entry.second.busy))
+			return true;
+	}
+	return false;
+}
+
+
+//	#pragma mark - other threads
+
+
+static bool sInterrupted = false;
+// What another thread does as soon as nobody has the WriteLock() of an inode.
+static std::function<void()> sOther;
+
+
+thread_id find_thread(const char*) { return sThread; }
+bigtime_t system_time() { return sTime; }
+bool thread_is_interrupted(Thread*, uint32) { return sInterrupted; }
+
+
+void
+test_unlocked(const char* name)
+{
+	if (!sOther || strcmp(name, "exfat writer") != 0)
+		return;
+	std::function<void()> other = sOther;
+	sOther = NULL;
+	const thread_id caller = sThread;
+	sThread = 9;
+	other();
+	sThread = caller;
 }
 
 
@@ -748,6 +966,47 @@ mount_disk(const char* args = NULL)
 }
 
 
+/*!	The valid length on the disk may only cover what was written: no file may
+	show what was in its clusters before.
+*/
+static void
+check_valid_lengths(const char* when)
+{
+	if (!sOldData || sPulled)
+		return;
+	for (auto& entry : sNodes) {
+		Inode* inode = (Inode*)entry.second.node.private_node;
+		if (!inode->IsFile() || inode->IsDeleted())
+			continue;
+		const off_t valid = inode->CommittedValid();
+		for (off_t pos = 0; pos < valid; pos += 512) {
+			off_t at;
+			if (inode->FindBlock(pos, at) != B_OK) {
+				check(false, "a block of the valid length");
+				break;
+			}
+			const size_t length = std::min((off_t)512, valid - pos);
+			if (std::count(&sDisk[at], &sDisk[at] + length, 'O')
+					!= (ssize_t)length)
+				continue;
+			printf("  fail: %s: the disk says %ld bytes are valid, and at "
+				"%ld is old data\n", when, (long)valid, (long)pos);
+			sFailures++;
+			break;
+		}
+	}
+}
+
+
+static status_t
+sync_volume()
+{
+	status_t status = sVolume.ops->sync(&sVolume);
+	check_valid_lengths("sync()");
+	return status;
+}
+
+
 static status_t
 sync_disk()
 {
@@ -757,7 +1016,7 @@ sync_disk()
 		if (cache != NULL)
 			file_cache_sync(cache);
 	}
-	return sVolume.ops->sync(&sVolume);
+	return sync_volume();
 }
 
 
@@ -784,6 +1043,31 @@ static void
 remount()
 {
 	check(unmount_disk() == B_OK, "unmount");
+	mount_disk();
+}
+
+
+/*!	What a check of the disk does at its end: the driver only reads from a
+	volume that was not unmounted.
+*/
+static void
+mark_clean()
+{
+	sDisk[106] &= ~2;
+}
+
+
+/*!	The block cache writes its blocks after a few seconds. Then the power goes:
+	what is on the disk now is all there is.
+*/
+static void
+cut_power()
+{
+	block_cache_sync(NULL);
+	std::vector<uint8> disk = sDisk;
+	unmount_disk();
+	sDisk = disk;
+	mark_clean();
 	mount_disk();
 }
 
@@ -821,6 +1105,7 @@ public:
 		Node()->ops->free_cookie(&sVolume, Node(), fCookie);
 		put_vnode(&sVolume, fID);
 		fStatus = B_NO_INIT;
+		check_valid_lengths("close()");
 		return status;
 	}
 
@@ -828,6 +1113,7 @@ public:
 	{
 		status_t status = Node()->ops->write(&sVolume, Node(), fCookie, pos,
 			buffer, &size);
+		check_valid_lengths("write()");
 		return status == B_OK ? (ssize_t)size : status;
 	}
 
@@ -861,7 +1147,10 @@ public:
 
 	status_t SetStat(const struct stat& stat, uint32 mask)
 	{
-		return Node()->ops->write_stat(&sVolume, Node(), &stat, mask);
+		status_t status = Node()->ops->write_stat(&sVolume, Node(), &stat,
+			mask);
+		check_valid_lengths("ftruncate()");
+		return status;
 	}
 
 	status_t SetSize(off_t size)
@@ -886,7 +1175,12 @@ public:
 		return SetStat(stat, B_STAT_MODE);
 	}
 
-	status_t Sync() { return Node()->ops->fsync(&sVolume, Node(), false); }
+	status_t Sync()
+	{
+		status_t status = Node()->ops->fsync(&sVolume, Node(), false);
+		check_valid_lengths("fsync()");
+		return status;
+	}
 
 	// Writes through mmap(MAP_SHARED), which the file system does not see.
 	void Map(off_t pos, const std::string& text)
@@ -963,6 +1257,7 @@ dirty_free_space()
 	check(sync_disk() == B_OK, "sync the old data");
 	check(root()->ops->unlink(&sVolume, root(), "old") == B_OK, "unlink");
 	remount();
+	sOldData = true;
 }
 
 
@@ -1355,6 +1650,365 @@ test_name()
 }
 
 
+// The page writer has a page of a file, and gets to write it only after the file
+// was cut and written again.
+static void
+test_page_in_flight_cut()
+{
+	dirty_free_space();
+	const std::string before(8 * B_PAGE_SIZE, 'a');
+	const std::string after(8 * B_PAGE_SIZE, 'b');
+	{
+		File file("again", O_RDWR | O_CREAT);
+		file.Write(0, before);
+		start_page_write(file.Cache(), 2);
+		check(file.SetSize(0) == B_OK, "cut it");
+		check(file.Write(0, after) == (ssize_t)after.size(), "write again");
+		check(file.Sync() == B_OK, "fsync");
+		finish_page_writes();
+		check(file.Close() == B_OK, "close");
+	}
+	{
+		File file("grown", O_RDWR | O_CREAT);
+		file.Write(0, before);
+		start_page_write(file.Cache(), 5);
+		check(file.SetSize(0) == B_OK, "cut it");
+		check(file.SetSize(before.size()) == B_OK, "make it longer again");
+		finish_page_writes();
+		check(file.Close() == B_OK, "close");
+	}
+	{
+		// A write() that fails takes its size back: that cuts the file, too.
+		File file("undone", O_RDWR | O_CREAT);
+		file.Write(0, "start");
+		sStopAfter = 3 * B_PAGE_SIZE;
+		sStopStatus = B_IO_ERROR;
+		check(file.Write(5, before) == B_IO_ERROR, "a write that fails");
+		sStopAfter = SIZE_MAX;
+		sStopStatus = B_OK;
+		check(file.Write(5, after) == (ssize_t)after.size(), "once more");
+	}
+	remount();
+	check(read_file("again") == after, "the new data stays");
+	check(read_file("grown") == std::string(before.size(), '\0'),
+		"and no old data comes back");
+	check(read_file("undone") == "start" + after, "after a failed write");
+}
+
+
+// A write that was on its way when the file was cut has nothing left to do.
+static void
+test_write_past_end()
+{
+	File file("cut", O_RDWR | O_CREAT);
+	file.Write(0, std::string(100, 'c'));
+	std::vector<uint8> data(3 * B_PAGE_SIZE, 'x');
+	for (off_t pos : { 0, B_PAGE_SIZE, 100 * B_PAGE_SIZE }) {
+		iovec vec = { data.data(), data.size() };
+		size_t size = data.size();
+		check(file.Node()->ops->write_pages(&sVolume, file.Node(), NULL, pos,
+			&vec, 1, &size) == B_OK, "it is no error");
+		check(size == data.size(), "all of it is done");
+	}
+}
+
+
+// close(), fsync() and sync() while the page writer, or a program that reads,
+// has a page.
+static void
+test_page_in_flight_commit()
+{
+	dirty_free_space();
+	const std::string data(8 * B_PAGE_SIZE, 'd');
+	for (int round = 0; round < 6; round++) {
+		std::string name = "file" + std::to_string(round);
+		File file(name.c_str(), O_RDWR | O_CREAT);
+		file.Write(0, data);
+		if (round < 3)
+			start_page_write(file.Cache(), 3);
+		else
+			file.Cache()->pages[3].reading = true;
+		status_t status = round % 3 == 0 ? file.Close()
+			: round % 3 == 1 ? file.Sync() : sync_volume();
+		check(status == B_OK, "commit");
+		if (round % 3 == 0) {
+			cut_power();
+			check(read_file(name.c_str()) == data, "after a power cut");
+		}
+	}
+
+	File file("bad", O_RDWR | O_CREAT);
+	file.Write(0, data);
+	sBadSectors.insert(file.Sector(3 * B_PAGE_SIZE));
+	start_page_write(file.Cache(), 3);
+	check(file.Sync() == B_IO_ERROR, "fsync() when that page fails");
+	start_page_write(file.Cache(), 3);
+	check(file.Close() == B_IO_ERROR, "close() when that page fails");
+	File again("bad");
+	start_page_write(again.Cache(), 3);
+	check(sync_volume() == B_IO_ERROR, "sync() when that page fails");
+	check(again.Private()->CommittedValid() == 0, "it is not called good");
+	sBadSectors.clear();
+	check(again.Close() == B_OK, "close() when the disk takes it");
+	remount();
+	check(read_file("bad") == data, "and then it is there");
+}
+
+
+static void
+unlink_root(const char* name)
+{
+	check(root()->ops->unlink(&sVolume, root(), name) == B_OK, "unlink");
+}
+
+
+// write() far behind the end.
+static void
+test_gap_write()
+{
+	dirty_free_space();
+	const off_t far = 20 * kMiB;
+	{
+		// another program deletes it
+		File file("deleted", O_RDWR | O_CREAT);
+		uint64 before = sBytesWritten;
+		sOther = [] { unlink_root("deleted"); };
+		check(file.Write(far, "end") == B_ENTRY_NOT_FOUND,
+			"deleting the file ends the write()");
+		check(sBytesWritten - before < 2 * kMiB, "at once");
+		sOther = NULL;
+	}
+	{
+		File file("signal", O_RDWR | O_CREAT);
+		file.Write(0, "start");
+		uint64 before = sBytesWritten;
+		sInterrupted = true;
+		check(file.Write(far, "end") == B_INTERRUPTED, "a signal ends it");
+		sInterrupted = false;
+		check(sBytesWritten - before < 2 * kMiB, "at once");
+		check(file.GetStat().st_size == 5, "with the size it had");
+		check(file.ReadAll() == "start", "and what was in it");
+	}
+	{
+		// sync() does not wait for the end
+		File file("synced", O_RDWR | O_CREAT);
+		uint64 written = 0;
+		uint64 before = sBytesWritten;
+		sOther = [&] {
+			check(sync_volume() == B_OK, "sync() meanwhile");
+			written = sBytesWritten - before;
+		};
+		check(file.Write(far, "end") == 3, "write() behind the end");
+		check(written > 0 && written < 2 * kMiB, "sync() did not wait");
+		unlink_root("synced");
+	}
+	{
+		// another program uses the file, and this one gets a signal
+		File file("both", O_RDWR | O_CREAT);
+		sOther = [&] {
+			File other("both");
+			check(other.Write(0, "other") == 5, "write meanwhile");
+			sInterrupted = true;
+		};
+		check(file.Write(far, "end") == B_INTERRUPTED, "a signal ends it");
+		sInterrupted = false;
+		check(file.GetStat().st_size == far + 3,
+			"what the other one has seen is not taken back");
+		std::string start(5, '?');
+		check(file.Read(0, &start[0], 5) == 5 && start == "other",
+			"the other data stays");
+		unlink_root("both");
+	}
+	{
+		// another program cuts it
+		File file("cut", O_RDWR | O_CREAT);
+		sOther = [] { check(File("cut").SetSize(0) == B_OK, "cut meanwhile"); };
+		check(file.Write(5 * kMiB, "end") == 3, "write() behind the end");
+		check(file.GetStat().st_size == 5 * (off_t)kMiB + 3, "size after it");
+	}
+	{
+		// a temporary file, deleted before it is used
+		File file("temporary", O_RDWR | O_CREAT);
+		unlink_root("temporary");
+		check(file.Write(5 * kMiB, "end") == 3, "write() to a deleted file");
+		std::string expected(5 * kMiB, '\0');
+		check(file.ReadAll() == expected + "end", "what is in it");
+	}
+	remount();
+	check(read_file("cut") == std::string(5 * kMiB, '\0') + "end",
+		"after a remount");
+	check(read_file("signal") == "start", "the interrupted one");
+}
+
+
+// The same through mmap(): the page writer fills the gap.
+static void
+test_gap_mmap()
+{
+	dirty_free_space();
+	const off_t far = 20 * kMiB;
+	{
+		File file("deleted", O_RDWR | O_CREAT);
+		check(file.SetSize(far + 100) == B_OK, "ftruncate");
+		file.Map(far, "end");
+		uint64 before = sBytesWritten;
+		run_page_writer(file.Cache());
+		check(sBytesWritten - before < 2 * kMiB,
+			"the page writer goes on to other files after a part");
+		check(file.Cache()->pages[far / B_PAGE_SIZE].dirty,
+			"and the page stays modified");
+		check(!file.Cache()->pages[far / B_PAGE_SIZE].failed,
+			"which is no failure");
+		unlink_root("deleted");
+		before = sBytesWritten;
+		check(file.Close() == B_OK, "close() of the deleted file");
+		check(sBytesWritten - before < 2 * kMiB, "nothing more is written");
+	}
+	{
+		File file("kept", O_RDWR | O_CREAT);
+		file.Write(0, "start");
+		check(file.SetSize(far + 3) == B_OK, "ftruncate");
+		file.Map(far, "end");
+		uint64 before = sBytesWritten;
+		check(file.Close() == B_OK, "close() is not msync()");
+		check(sBytesWritten - before < 2 * kMiB, "so it does not wait");
+		File again("kept");
+		check(again.Private()->CommittedValid() >= 5, "what was written is safe");
+		sInterrupted = true;
+		check(again.Sync() == B_INTERRUPTED, "a signal ends fsync()");
+		sInterrupted = false;
+		check(again.Sync() == B_OK, "fsync() goes on to the end");
+	}
+	cut_power();
+	check(read_file("kept") == "start" + std::string(far - 5, '\0') + "end",
+		"after a power cut");
+}
+
+
+// A bad sector in the gap: the data behind it cannot be written, and the rest
+// of the file can.
+static void
+test_gap_bad_sector()
+{
+	dirty_free_space();
+	File file("bad", O_RDWR | O_CREAT);
+	file.Write(0, "start");
+	check(file.SetSize(kMiB) == B_OK, "ftruncate");
+	sBadSectors.insert(file.Sector(300000));
+	file.Map(600000, "end");
+	check(file.Close() == B_IO_ERROR, "close() says so");
+	check(((Volume*)sVolume.private_volume)->IsReadOnly() == false,
+		"the volume stays writable");
+	cut_power();
+	check(read_file("bad").substr(0, 5) == "start", "the start is there");
+	sBadSectors.clear();
+}
+
+
+static void
+test_mmap_close()
+{
+	dirty_free_space();
+	{
+		File file("map", O_RDWR | O_CREAT);
+		check(file.SetSize(100000) == B_OK, "ftruncate");
+		check(sync_disk() == B_OK, "sync");
+		file.Map(50000, "mapped");
+		check(file.Close() == B_OK, "close");
+	}
+	cut_power();
+	check(read_file("map").substr(50000, 6) == "mapped",
+		"written through mmap() only, after a power cut");
+}
+
+
+static void
+test_grow_error()
+{
+	File file("page", O_RDWR | O_CREAT);
+	file.Write(0, "0123456789");
+	sClearStatus = B_IO_ERROR;
+	check(file.SetSize(5000) == B_IO_ERROR, "an ftruncate() that fails");
+	check(file.GetStat().st_size == 10, "leaves the size as it was");
+	check(file.ReadAll() == "0123456789", "and the contents");
+
+	File big("big", O_RDWR | O_CREAT);
+	check(big.SetSize(20 * kMiB - 1) == B_OK, "ftruncate");
+	uint64 before = sBytesWritten;
+	check(big.SetSize(20 * kMiB) == B_OK, "ftruncate by one byte");
+	check(sync_disk() == B_OK, "sync");
+	check(sBytesWritten - before < 256 * 1024, "does not write the file");
+}
+
+
+static void
+test_sync_ends()
+{
+	// Another program makes a file each time that sync() is done with one.
+	std::vector<File*> files;
+	std::function<void()> make = [&] {
+		files.push_back(new File(("new" + std::to_string(files.size())).c_str(),
+			O_RDWR | O_CREAT));
+		files.back()->Write(0, "data");
+		if (files.size() < 60)
+			sOther = make;
+	};
+	File first("first", O_RDWR | O_CREAT);
+	first.Write(0, "data");
+	sOther = make;
+	sync_volume();
+	sOther = NULL;
+	check(files.size() < 20, "sync() does not go on with the new files");
+	check(sync_disk() == B_OK, "sync() after that");
+
+	// The disk refuses everything, and takes its time.
+	for (int i = 0; i < 20; i++) {
+		files.push_back(new File(("slow" + std::to_string(i)).c_str(),
+			O_RDWR | O_CREAT));
+		files.back()->Write(0, "data");
+		sBadSectors.insert(files.back()->Sector(0));
+	}
+	sTimeToFail = 8 * 1000 * 1000;
+	const bigtime_t before = sTime;
+	check(sync_volume() == B_IO_ERROR, "sync() of a disk that fails");
+	check(sTime - before <= 50 * 1000 * 1000, "gives up for all files at once");
+	sBadSectors.clear();
+	check(sync_disk() == B_OK, "sync() when it works again");
+	for (File* file : files)
+		delete file;
+}
+
+
+static bool
+is_marked_dirty()
+{
+	return (sDisk[106] & 2) != 0;
+}
+
+
+static void
+test_forced_unmount()
+{
+	{
+		File file("lost", O_RDWR | O_CREAT);
+		file.Write(0, std::string(20000, 'l'));
+		sBadSectors.insert(file.Sector(8192));
+		check(file.Close() == B_IO_ERROR, "close()");
+	}
+	check(unmount_disk() == B_IO_ERROR, "unmount by force");
+	check(is_marked_dirty(), "the volume is not called clean");
+	sBadSectors.clear();
+	mark_clean();
+	mount_disk();
+	{
+		File file("more", O_RDWR | O_CREAT);
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	check(!is_marked_dirty(), "clean when nothing was lost");
+	mount_disk();
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -1371,6 +2025,16 @@ static const struct {
 	{ "rights", test_rights },
 	{ "times", test_times },
 	{ "name", test_name },
+	{ "page-in-flight-cut", test_page_in_flight_cut },
+	{ "write-past-end", test_write_past_end },
+	{ "page-in-flight-commit", test_page_in_flight_commit },
+	{ "gap-write", test_gap_write },
+	{ "gap-mmap", test_gap_mmap },
+	{ "gap-bad-sector", test_gap_bad_sector },
+	{ "mmap-close", test_mmap_close },
+	{ "grow-error", test_grow_error },
+	{ "sync-ends", test_sync_ends },
+	{ "forced-unmount", test_forced_unmount },
 };
 
 

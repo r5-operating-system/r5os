@@ -118,7 +118,9 @@ enum {
 	B_DEV_NOT_READY,
 	B_DEV_MEDIA_CHANGED,
 	B_DEV_WRITE_ERROR,
-	B_DEV_READ_ERROR
+	B_DEV_READ_ERROR,
+	B_INTERRUPTED,
+	B_TIMED_OUT
 };
 
 enum {
@@ -151,15 +153,26 @@ enum {
 #define B_HOST_TO_LENDIAN_INT64(x) (x)
 
 
-//	#pragma mark - locks. One thread: a wait would be for ever, so it aborts.
+//	#pragma mark - locks
+// There is one real thread. While it waits for the page writer, vfs_test.cpp
+// does the page writer's work, as thread 8. A lock that cannot be had then is
+// a deadlock, and aborts.
 
 
 [[noreturn]] void test_panic(const char* what);
 
-struct mutex { bool held; };
-struct rw_lock { int readers; int writers; };
+thread_id find_thread(const char* name);
+void test_unlocked(const char* name);
+	// the mutex of that name was given back: others can run now
 
-inline void mutex_init(mutex* lock, const char*) { lock->held = false; }
+struct mutex { bool held; const char* name; };
+struct rw_lock { int readers; int writers; thread_id writer; };
+
+inline void mutex_init(mutex* lock, const char* name)
+{
+	lock->held = false;
+	lock->name = name;
+}
 inline void mutex_destroy(mutex* lock) { lock->held = false; }
 inline void mutex_lock(mutex* lock)
 {
@@ -172,6 +185,7 @@ inline void mutex_unlock(mutex* lock)
 	if (!lock->held)
 		test_panic("mutex: not held");
 	lock->held = false;
+	test_unlocked(lock->name);
 }
 
 inline void rw_lock_init(rw_lock* lock, const char*)
@@ -183,7 +197,12 @@ inline void rw_lock_destroy(rw_lock* lock)
 	if (lock->readers != 0 || lock->writers != 0)
 		test_panic("rw_lock: destroyed while held");
 }
-inline void rw_lock_read_lock(rw_lock* lock) { lock->readers++; }
+inline void rw_lock_read_lock(rw_lock* lock)
+{
+	if (lock->writers > 0 && lock->writer != find_thread(NULL))
+		test_panic("rw_lock: another thread has it");
+	lock->readers++;
+}
 inline void rw_lock_read_unlock(rw_lock* lock)
 {
 	if (lock->readers-- == 0)
@@ -193,6 +212,9 @@ inline void rw_lock_write_lock(rw_lock* lock)
 {
 	if (lock->readers > 0 && lock->writers == 0)
 		test_panic("rw_lock: deadlock");
+	if (lock->writers > 0 && lock->writer != find_thread(NULL))
+		test_panic("rw_lock: another thread has it");
+	lock->writer = find_thread(NULL);
 	lock->writers++;
 }
 inline void rw_lock_write_unlock(rw_lock* lock)
@@ -489,8 +511,7 @@ ssize_t utf16le_to_utf8(const uint16* source, size_t units, char* target,
 	size_t targetLength);
 time_t real_time_clock();
 inline int32 get_timezone_offset() { return 0; }
-inline bigtime_t system_time() { return 0; }
-inline thread_id find_thread(const char*) { return 7; }
+bigtime_t system_time();
 
 inline bool io_request_is_write(io_request*) { return false; }
 inline void notify_io_request(io_request*, status_t) {}

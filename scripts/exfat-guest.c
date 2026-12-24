@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +69,9 @@ enum {
 	kMapAt		= 100000,
 	kWriteAt	= 700000,
 	kGapEnd		= 1024 * 1024 + 5,
-	kNoCache	= 200000
+	kNoCache	= 200000,
+	kRaceSize	= 256 * 1024,
+	kRaceRounds	= 60
 };
 
 
@@ -108,6 +111,74 @@ compare(const char* name, size_t size, size_t from, const char* want,
 		close(fd);
 	free(bytes);
 	return result;
+}
+
+
+/* One thread cuts a file and writes it again, another one syncs it all the
+   time: a page that was on its way to the card when the file was cut must not
+   go over what was written after that. Old data is in capitals. */
+
+static volatile int sRaceDone;
+
+
+static void*
+race_sync(void* data)
+{
+	int fd = *(int*)data;
+	long failed = 0;
+	for (int i = 0; !sRaceDone; i++) {
+		if (fsync(fd) != 0)
+			failed++;
+		if (i % 16 == 15)
+			sync();
+	}
+	return (void*)failed;
+}
+
+
+static int
+race(void)
+{
+	char* before = (char*)malloc(kRaceSize);
+	char* after = (char*)malloc(kRaceSize);
+	int fd = open("race.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	int grown = open("racegrown.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	int ok = before != NULL && after != NULL && fd >= 0 && grown >= 0;
+	pthread_t threads[2];
+	int started = 0;
+	if (ok) {
+		for (size_t i = 0; i < kRaceSize; i++) {
+			after[i] = pattern(i);
+			before[i] = (char)(after[i] - 'a' + 'A');
+		}
+		sRaceDone = 0;
+		if (pthread_create(&threads[0], NULL, race_sync, &fd) == 0)
+			started++;
+		if (started == 1
+			&& pthread_create(&threads[1], NULL, race_sync, &grown) == 0)
+			started++;
+		ok = started == 2;
+	}
+	for (int i = 0; ok && i < kRaceRounds; i++) {
+		ok = pwrite(fd, before, kRaceSize, 0) == kRaceSize
+			&& pwrite(grown, before, kRaceSize, 0) == kRaceSize;
+		usleep((i % 7) * 3000);
+		ok = ok && ftruncate(fd, 0) == 0 && ftruncate(grown, 0) == 0
+			&& pwrite(fd, after, kRaceSize, 0) == kRaceSize
+			&& ftruncate(grown, kRaceSize) == 0;
+	}
+	sRaceDone = 1;
+	for (int i = 0; i < started; i++) {
+		void* failed;
+		ok = pthread_join(threads[i], &failed) == 0 && failed == NULL && ok;
+	}
+	if (fd >= 0)
+		ok = close(fd) == 0 && ok;
+	if (grown >= 0)
+		ok = close(grown) == 0 && ok;
+	free(before);
+	free(after);
+	return ok;
 }
 
 
@@ -219,6 +290,8 @@ prepare(void)
 	ok = child > 0 && waitpid(child, &status, 0) == child;
 	errno = WIFEXITED(status) ? WEXITSTATUS(status) : 99;
 	step("rights", ok && status == 0);
+
+	step("race", race());
 	return 0;
 }
 
@@ -243,8 +316,14 @@ verify(void)
 	step("rights-remount", compare("rights.txt", 6, 0, "rights", 6) == 0
 		&& compare("person.txt", 6, 0, "person", 6) == 0);
 
+	step("race-remount", compare("race.bin", kRaceSize, 0, NULL, kRaceSize)
+		== 0);
+	step("race-grown-remount", compare("racegrown.bin", kRaceSize, 0, NULL, 0)
+		== 0);
+
 	const char* const kFiles[] = { "gap.bin", "map.bin", "mapwrite.bin",
-		"nocache.bin", "rights.txt", "person.txt" };
+		"nocache.bin", "rights.txt", "person.txt",
+		"race.bin", "racegrown.bin" };
 	for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); i++)
 		unlink(kFiles[i]);
 	return 0;

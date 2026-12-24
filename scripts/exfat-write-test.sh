@@ -74,7 +74,8 @@ cp "$SRC"/*.cpp "$SRC"/*.h "$WORK/driver/"
 rm "$WORK/driver/exfat_host.cpp"
 cp -r "$STUBS/vfs/." "$WORK/driver/"
 "$CXX" -std=c++17 -g -O1 -fsanitize=address,undefined -D_KERNEL_MODE \
-	-I"$WORK/driver" -o "$WORK/vfs_test" "$WORK"/driver/*.cpp
+	-I"$WORK/driver" -I"$HERE/distro/kernel/headers/private/kernel" \
+	-o "$WORK/vfs_test" "$WORK"/driver/*.cpp
 truncate -s 32M "$WORK/empty.img"
 "$MK" -q -c 4K "$WORK/empty.img"
 "$WORK/vfs_test" "$WORK/empty.img" "$WORK/images"
