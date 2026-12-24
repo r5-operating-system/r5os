@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Disks with 4096-byte sectors: installing, starting and FAT
+
+**Problem.** Found by reading the code (installer audit, finding 5, and two reviews of the first fix).
+
+- `mkdos`, as in Haiku, made FAT with the physical sector size of the disk. Many SATA disks have physical sectors of 4096 bytes and are addressed in sectors of 512. On those a FAT32 partition of 256 MiB counts as too small. The installer had deleted the old partitions by then, so the person was left with an empty disk, and trying again failed the same way.
+- On a disk that is addressed in 4096-byte sectors, the boot loader looked for the partition map at byte 512, so R5 could not start from it.
+- A disk with a file system directly on it, without partitions, kept that file system's block size after it was erased. The new partition map then went to the wrong place, also on an ordinary disk.
+
+**What changed.**
+
+- `mkdos` takes the sector size from the disk's geometry. The first version of this fix used the block size in the partition information, which is still 0 at that moment. A cluster is never more than 32 KiB, the FAT has an entry for every cluster, the data starts on a physical sector, a disk that does not tell its sector size is refused instead of taken for 512, "hidden sectors" is the partition's place instead of its size, and both allocations are checked. Removing FAT clears the boot sector; it cleared the sector after it.
+- The FAT driver counted in blocks of 512 bytes and in sectors in one sum. Good volumes with 4096-byte sectors were mounted read-only, their label was not found, and `fsync()` skipped the last part of the FAT, on every FAT volume. Reading the FAT ahead at mount asked for the wrong sectors on such a volume.
+- `KPartition::UninitializeContents()` gives a disk its own sector size back.
+- The boot loader reads the partition map of a disk with 4096-byte sectors in those. Optical discs stay at 512, because the map on the R5 image counts in 512.
+- Removing a GUID partition map no longer needs 12 KiB of kernel stack.
+- The installer has one check of the sector size, from the geometry, for its disk cards and for every way to install. A disk with other sectors than 512 or 4096 bytes is grey and says "R5 can't start from this kind of disk". The worker refuses it before anything is deleted, without "Try again".
+- The same goes for a disk with 4096-byte sectors when the computer started through BIOS, because only the EFI loader can start from it. `/dev/misc/efi_vars` tells how the computer started: it is now there on every start through EFI, also in Safe mode, where opening it fails with `B_NOT_SUPPORTED`. Before, it was missing in both cases.
+- When an installation stops after the erase began, the text also says that what was on the disk or the partition before is gone, or probably gone when the erase itself failed.
+- "Nothing on it was changed" is only shown when nothing was written: `changed` is set before each commit.
+- The start partition is 300 MiB instead of 256, so after an erase R5's own partition starts at 301 MiB instead of 257, also on an ordinary disk with 512-byte sectors. On a disk with 4096-byte sectors BFS gets blocks of 4096 bytes.
+
+**Limit.** A computer that starts through BIOS cannot start from a disk that is addressed in 4096-byte sectors, so the installer refuses it there. The check looks at this start: a computer that can do both has to start the installer through EFI. FAT32 counts sectors in 32 bits, so on a disk with 512-byte sectors, also with physical sectors of 4096, a FAT32 volume uses the first 2 TiB of a larger partition.
+
+**Tested.** `scripts/test-mkdos.cpp`, a new host test in the quality checks, makes FAT volumes in files for 512/512, 512/4096 and 4096/4096 (addressed/physical), from 299 MiB to 129 GiB, and checks the layout, and that a disk without a known sector size is refused; `fsck.fat` checks them too in the pull request. The rest is compiled by the compile check. In QEMU, started through EFI: installed with Erase disk on a disk with 512-byte sectors on 4096-byte blocks, on an NVMe and a SCSI disk with 4096-byte sectors, and on a 3 TiB disk. Each one starts without the installation medium, and signs in. `fsck.fat`, `sgdisk -v` and `sfdisk --verify` find nothing wrong. On the first three, files written to the EFI partition read back after mounting it again, and `fsck.fat` is still clean. **Not tested:** a disk with 2048-byte sectors, and real hardware.
+
 ## 2026-12-23 - Kernel: a disk that refuses a write is reported, and does not stop the rest
 
 **Problem.** When a disk refused a write, `fsync()` and unmount said that all was well, the log filled with a line for each page and each try, and the installer stayed at the same place ([#5808](https://github.com/r5-operating-system/r5os/issues/5808)).

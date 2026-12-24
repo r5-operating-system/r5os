@@ -110,6 +110,10 @@ HOST_TESTS = [
     ("scripts/test-image-runs.cpp", ["scripts/image-runs-host", "distro/ui"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
+    ("scripts/test-mkdos.cpp", [
+        "scripts/mkdos-host",
+        "distro/kernel/src/add-ons/kernel/file_systems/fat",
+        "haiku/src/add-ons/kernel/file_systems/fat"]),
     ("scripts/test-memory-rows.cpp", [
         "scripts/bt-host",
         "distro/app_server/skia"]),
