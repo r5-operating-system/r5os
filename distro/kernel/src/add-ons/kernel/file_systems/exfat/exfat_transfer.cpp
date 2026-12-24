@@ -49,7 +49,6 @@ exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
 	uint32 bsize = volume->BlockSize();
 	if (bsize == 0 || (bsize & (bsize - 1)) != 0)
 		return B_BAD_VALUE;
-	uint8* bounce = NULL;
 	while (done < todo && vecIndex < count && status == B_OK) {
 		if (vecOff >= vecs[vecIndex].iov_len) {
 			vecIndex++;
@@ -111,13 +110,10 @@ exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
 			piece = avail;
 		if (piece > room)
 			piece = room;
-		if (bounce == NULL) {
-			bounce = (uint8*)malloc(bsize);
-			if (bounce == NULL) {
-				status = B_NO_MEMORY;
-				break;
-			}
-		}
+		// From mount time: a page may have to be written because there is no
+		// memory left. Nothing else is locked while this is held.
+		MutexLocker bounceLocker(volume->BounceLock());
+		uint8* bounce = volume->BounceBuffer();
 		off_t sector = physical - (off_t)skip;
 		if (write)
 			block_cache_discard(volume->BlockCache(), sector / bsize, 1);
@@ -147,7 +143,6 @@ exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
 			vecOff = 0;
 		}
 	}
-	free(bounce);
 	if (status == B_ENTRY_NOT_FOUND && done > 0)
 		status = B_OK;
 	*_numBytes = done;
