@@ -202,6 +202,10 @@ typedef struct {
 	dma_module_info*		dma;
 	dma_device				dmaDevice;
 	bool					dma_translated;
+
+	// 32 entries for the power states, which the controller reads. Kept: on
+	// the wake after a sleep no memory can be allocated.
+	uint64*					power_table;
 	// SPDX-SnippetEnd
 
 	RequestOwnerHashTable	request_owners;
@@ -407,6 +411,17 @@ nvme_disk_unmap_vecs(nvme_disk_driver_info* info,
 /*!	Sets the features a controller forgets when it is reset: at the start and
 	after a sleep. Was part of nvme_disk_init_device() in Haiku.
 */
+//!	Closes the controller, and then frees what it read.
+static void
+nvme_disk_close_controller(nvme_disk_driver_info* info)
+{
+	nvme_ctrlr_close(info->ctrlr);
+	if (info->power_table != NULL)
+		nvme_free(info->power_table);
+	info->power_table = NULL;
+}
+
+
 static status_t
 nvme_disk_configure_features(nvme_disk_driver_info* info)
 {
@@ -435,8 +450,11 @@ nvme_disk_configure_features(nvme_disk_driver_info* info)
 
 			uint32_t tableSize = 32 * sizeof(uint64);
 			// R5: the controller reads the table: DMA memory, not the heap.
-			uint64* table = (uint64*)nvme_mem_alloc_dma(info->dmaDevice,
-				tableSize, 0, NULL);
+			if (info->power_table == NULL) {
+				info->power_table = (uint64*)nvme_mem_alloc_dma(
+					info->dmaDevice, tableSize, 0, NULL);
+			}
+			uint64* table = info->power_table;
 			if (table == NULL)
 				return B_NO_MEMORY;
 			memset(table, 0, tableSize);
@@ -490,8 +508,6 @@ nvme_disk_configure_features(nvme_disk_driver_info* info)
 				TRACE_ERROR("failed to set apst table!\n");
 			else
 				TRACE_ALWAYS("\t=> feature apst table set\n");
-
-			nvme_free(table);
 		}
 	}
 	return B_OK;
@@ -633,7 +649,7 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (nvme_disk_configure_features(info) != B_OK) {
-		nvme_ctrlr_close(info->ctrlr);
+		nvme_disk_close_controller(info);
 		return B_NO_MEMORY;
 	}
 	// SPDX-SnippetEnd
@@ -665,7 +681,7 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	}
 	if (info->qpair_count == 0) {
 		TRACE_ERROR("failed to allocate qpairs!\n");
-		nvme_ctrlr_close(info->ctrlr);
+		nvme_disk_close_controller(info);
 		return B_NO_MEMORY;
 	}
 	if (info->qpair_count != try_qpairs) {
@@ -699,14 +715,14 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	// SPDX-SnippetEnd
 	if (err != 0) {
 		TRACE_ERROR("failed to initialize DMA resource!\n");
-		nvme_ctrlr_close(info->ctrlr);
+		nvme_disk_close_controller(info);
 		return err;
 	}
 
 	info->dma_buffers_sem = create_sem(buffers, "nvme buffers sem");
 	if (info->dma_buffers_sem < 0) {
 		TRACE_ERROR("failed to create DMA buffers semaphore!\n");
-		nvme_ctrlr_close(info->ctrlr);
+		nvme_disk_close_controller(info);
 		return info->dma_buffers_sem;
 	}
 
@@ -743,7 +759,7 @@ nvme_disk_uninit_device(void* _cookie)
 	rw_lock_destroy(&info->rounded_write_lock);
 
 	nvme_ns_close(info->ns);
-	nvme_ctrlr_close(info->ctrlr);
+	nvme_disk_close_controller(info);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -1713,6 +1729,7 @@ nvme_disk_init_driver(device_node* node, void** cookie)
 	info->dma = NULL;
 	info->dmaDevice = NULL;
 	info->dma_translated = false;
+	info->power_table = NULL;
 	// SPDX-SnippetEnd
 
 	*cookie = info;

@@ -34,6 +34,7 @@
 #include <compat/sys/sockio.h>
 
 #include <r5_sleep.h>
+#include <r5_usb.h>
 // SPDX-SnippetEnd
 
 //#define TRACE_DRIVER
@@ -240,6 +241,12 @@ static device_t sSleepRoots[MAX_DEVICES];
 static bool sDownForSleep[MAX_DEVICES];
 static int sMediaForSleep[MAX_DEVICES];
 static bool sHasSleepCheck = false;
+static void* sSleepUSBDevices[MAX_DEVICES];
+	// what usb.cpp attached
+
+// in usb.cpp, which only the drivers of USB cards have
+bool is_usb_device_connected(void* compatDevice, char* name, size_t size)
+	__attribute__((weak));
 
 
 /*!	Puts the interface of one device to sleep and wakes it. It goes down for
@@ -353,18 +360,34 @@ register_sleep_hook(device_t root, device_t device)
 }
 
 
-/*!	A USB device is not in the device tree and has no hook yet. */
+/*!	A USB device is not in the device tree and has no hook yet. The driver stays
+	when its device is pulled out; then there is nothing to keep awake for.
+*/
 static status_t
 usb_sleep_check(void* cookie, char* reason, size_t size)
 {
-	snprintf(reason, size, "the USB driver %s cannot sleep", gDriverName);
-	return B_NOT_SUPPORTED;
+	int32 i;
+	for (i = 0; i < MAX_DEVICES && sSleepUSBDevices[i] != NULL; i++) {
+		char name[R5_USB_NAME_LENGTH];
+		if (!is_usb_device_connected(sSleepUSBDevices[i], name, sizeof(name)))
+			continue;
+		snprintf(reason, size, "the USB device \"%s\" cannot sleep (driver %s)",
+			name, gDriverName);
+		return B_NOT_SUPPORTED;
+	}
+	return B_OK;
 }
 
 
 static void
-register_usb_sleep_check()
+register_usb_sleep_check(void* compatDevice)
 {
+	int32 i;
+	for (i = 0; i < MAX_DEVICES && sSleepUSBDevices[i] != NULL; i++)
+		;
+	if (i == MAX_DEVICES)
+		return;
+	sSleepUSBDevices[i] = compatDevice;
 	if (!sHasSleepCheck)
 		sHasSleepCheck = r5_register_sleep_check(&usb_sleep_check, NULL) == B_OK;
 }
@@ -379,6 +402,7 @@ unregister_sleep_hooks()
 		r5_unregister_sleep_check(&usb_sleep_check, NULL);
 		sHasSleepCheck = false;
 	}
+	memset(sSleepUSBDevices, 0, sizeof(sSleepUSBDevices));
 	for (i = 0; i < MAX_DEVICES && sSleepRoots[i] != NULL; i++) {
 		r5_unregister_sleep_hook(&sleep_hook, sSleepRoots[i]);
 		sSleepRoots[i] = NULL;
@@ -446,7 +470,7 @@ _fbsd_init_drivers()
 			if (sProbedDevices[p].bus == BUS_pci)
 				register_sleep_hook(root, device);
 			else
-				register_usb_sleep_check();
+				register_usb_sleep_check(sProbedDevices[p].compat_device);
 			// SPDX-SnippetEnd
 		} else
 			device_delete_child(NULL, root);

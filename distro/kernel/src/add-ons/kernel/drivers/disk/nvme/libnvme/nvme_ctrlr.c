@@ -148,11 +148,12 @@ static int nvme_ctrlr_set_intel_support_log_pages(struct nvme_ctrlr *ctrlr)
 	struct nvme_intel_log_page_dir *log_page_dir;
 	int ret;
 
-	log_page_dir = nvme_zmalloc(sizeof(struct nvme_intel_log_page_dir), 64);
-	if (!log_page_dir) {
-		nvme_err("Allocate log_page_directory failed\n");
-		return ENOMEM;
-	}
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	log_page_dir = ctrlr->start_buffer;
+	memset(log_page_dir, 0, sizeof(struct nvme_intel_log_page_dir));
+	/* SPDX-SnippetEnd */
 
 	ret = nvme_admin_get_log_page(ctrlr, NVME_INTEL_LOG_PAGE_DIR,
 				      NVME_GLOBAL_NS_TAG,
@@ -163,8 +164,6 @@ static int nvme_ctrlr_set_intel_support_log_pages(struct nvme_ctrlr *ctrlr)
 	else
 		nvme_ctrlr_construct_intel_support_log_page_list(ctrlr,
 								 log_page_dir);
-
-	nvme_free(log_page_dir);
 
 	return ret;
 }
@@ -432,15 +431,12 @@ static int nvme_ctrlr_identify(struct nvme_ctrlr *ctrlr)
 	 * R5: the controller writes the data into DMA memory (nvme_mem.h), not
 	 * into the controller structure on the heap, which has no device
 	 * address when the IOMMU translates the controller. */
-	struct nvme_ctrlr_data *cdata;
+	struct nvme_ctrlr_data *cdata = ctrlr->start_buffer;
 
-	cdata = nvme_zmalloc(sizeof(struct nvme_ctrlr_data), PAGE_SIZE);
-	if (!cdata)
-		return ENOMEM;
+	memset(cdata, 0, sizeof(*cdata));
 	ret = nvme_admin_identify_ctrlr(ctrlr, cdata);
 	if (ret == 0)
 		memcpy(&ctrlr->cdata, cdata, sizeof(ctrlr->cdata));
-	nvme_free(cdata);
 	/* SPDX-SnippetEnd */
 	if (ret != 0) {
 		nvme_notice("Identify controller failed\n");
@@ -597,6 +593,14 @@ static int nvme_ctrlr_construct_namespaces(struct nvme_ctrlr *ctrlr)
 		ns = &ctrlr->ns[i];
 		if (nvme_ns_construct(ctrlr, ns, i + 1) != 0)
 			goto fail;
+		if (!again) {
+			ns->first_nsze = ctrlr->nsdata[i].nsze;
+			ns->first_sector_size = ns->sector_size;
+		}
+	}
+	if (!again) {
+		memcpy(ctrlr->first_sn, ctrlr->cdata.sn, sizeof(ctrlr->first_sn));
+		memcpy(ctrlr->first_mn, ctrlr->cdata.mn, sizeof(ctrlr->first_mn));
 	}
 
 	return 0;
@@ -1087,6 +1091,11 @@ int nvme_ctrlr_suspend(struct nvme_ctrlr *ctrlr)
 	union nvme_csts_register csts;
 
 	pthread_mutex_lock(&ctrlr->lock);
+	if (ctrlr->other_disk) {
+		/* It was shut down when it was found, and not started again. */
+		pthread_mutex_unlock(&ctrlr->lock);
+		return 0;
+	}
 	nvme_ctrlr_shutdown(ctrlr);
 	csts.raw = nvme_reg_mmio_read_4(ctrlr, csts.raw);
 	pthread_mutex_unlock(&ctrlr->lock);
@@ -1095,27 +1104,42 @@ int nvme_ctrlr_suspend(struct nvme_ctrlr *ctrlr)
 }
 
 /*
+ * Whether this is still the disk of the first start.
+ */
+static bool nvme_ctrlr_is_same_disk(struct nvme_ctrlr *ctrlr)
+{
+	unsigned int i;
+
+	if (memcmp(ctrlr->first_sn, ctrlr->cdata.sn, sizeof(ctrlr->first_sn)) != 0
+	    || memcmp(ctrlr->first_mn, ctrlr->cdata.mn,
+		      sizeof(ctrlr->first_mn)) != 0)
+		return false;
+	for (i = 0; i < ctrlr->nr_ns; i++) {
+		if (ctrlr->ns[i].first_nsze != ctrlr->nsdata[i].nsze
+		    || ctrlr->ns[i].first_sector_size
+			!= ctrlr->ns[i].sector_size)
+			return false;
+	}
+	return true;
+}
+
+/*
  * Reinitialize the controller and its active queue pairs after power was
- * restored.
+ * restored. Nothing is allocated here (start_buffer).
  */
 int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr)
 {
-	struct nvme_ctrlr_data *before;
-	uint64_t *sizes;
-	unsigned int i;
 	int ret;
 
-	/* What the disk was, to see that it is not another one now */
-	before = malloc(sizeof(*before));
-	sizes = calloc(ctrlr->nr_ns + 1, 2 * sizeof(*sizes));
-
 	pthread_mutex_lock(&ctrlr->lock);
-	if (before != NULL && sizes != NULL) {
-		memcpy(before, &ctrlr->cdata, sizeof(*before));
-		for (i = 0; i < ctrlr->nr_ns; i++) {
-			sizes[2 * i] = ctrlr->nsdata[i].nsze;
-			sizes[2 * i + 1] = ctrlr->ns[i].sector_size;
-		}
+
+	/*
+	 * Once another disk was here, the requests keep failing, also when the
+	 * first one is back: it does not have what was written meanwhile.
+	 */
+	if (ctrlr->other_disk) {
+		pthread_mutex_unlock(&ctrlr->lock);
+		return -1;
 	}
 
 	/*
@@ -1127,27 +1151,16 @@ int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr)
 	ctrlr->failed = false;
 
 	ret = nvme_ctrlr_reset(ctrlr);
-
-	if (ret == 0 && before != NULL && sizes != NULL) {
-		bool same = memcmp(before->sn, ctrlr->cdata.sn,
-				   sizeof(before->sn)) == 0
-			&& memcmp(before->mn, ctrlr->cdata.mn,
-				  sizeof(before->mn)) == 0;
-		for (i = 0; i < ctrlr->nr_ns; i++) {
-			same = same && sizes[2 * i] == ctrlr->nsdata[i].nsze
-				&& sizes[2 * i + 1] == ctrlr->ns[i].sector_size;
-		}
-		if (!same) {
-			nvme_crit("Another disk than before the sleep\n");
-			nvme_ctrlr_fail(ctrlr);
-			ret = -1;
-		}
+	if (ret == 0 && !nvme_ctrlr_is_same_disk(ctrlr)) {
+		nvme_crit("Another disk than before the sleep\n");
+		ctrlr->other_disk = true;
+		nvme_ctrlr_fail(ctrlr);
+		nvme_ctrlr_shutdown(ctrlr);
+		ret = -1;
 	}
 
 	pthread_mutex_unlock(&ctrlr->lock);
 
-	free(before);
-	free(sizes);
 	return ret;
 }
 /* SPDX-SnippetEnd */
@@ -1232,6 +1245,21 @@ nvme_ctrlr_attach(struct pci_device *pci_dev,
 	/* Set default transfer size */
 	ctrlr->max_xfer_size = NVME_MAX_XFER_SIZE;
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	ctrlr->start_buffer = nvme_zmalloc(nvme_max(
+		sizeof(struct nvme_ctrlr_data),
+		sizeof(struct nvme_intel_log_page_dir)), PAGE_SIZE);
+	if (ctrlr->start_buffer == NULL) {
+		nvme_err("Allocate start buffer failed\n");
+		nvme_ctrlr_unmap_bars(ctrlr);
+		pthread_mutex_destroy(&ctrlr->lock);
+		free(ctrlr);
+		return NULL;
+	}
+	/* SPDX-SnippetEnd */
+
 	/* Create the admin queue pair */
 	ret = nvme_qpair_construct(ctrlr, &ctrlr->adminq, 0,
 				   NVME_ADMIN_ENTRIES, NVME_ADMIN_TRACKERS);
@@ -1279,6 +1307,11 @@ void nvme_ctrlr_detach(struct nvme_ctrlr *ctrlr)
 	}
 
 	nvme_qpair_destroy(&ctrlr->adminq);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	nvme_free(ctrlr->start_buffer);
+	/* SPDX-SnippetEnd */
 
 	nvme_ctrlr_unmap_bars(ctrlr);
 

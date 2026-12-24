@@ -1313,7 +1313,11 @@ XHCI::Suspend()
 		if (device->slot != 0 && device->usb_device != NULL
 			&& device->usb_device->HasInterfaceClass(
 				USB_MASS_STORAGE_DEVICE_CLASS)) {
-			device->serial = _ReadSerial(device->usb_device);
+			status = _ReadSerial(device->usb_device, device->serial);
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+				TRACE_ALWAYS("slot %u: its serial number is not readable: %s\n",
+					device->slot, strerror(status));
+			}
 		}
 	}
 
@@ -1471,36 +1475,40 @@ XHCI::_HasDiskBehindHub()
 }
 
 
-/*!	The serial number of \a device as one number (FNV-1a of its string), or 0
-	when it has none or does not tell.
+/*!	The serial number of \a device as one number (FNV-1a of its string).
+	B_ENTRY_NOT_FOUND when it has none; another error when it has one that
+	cannot be read, which says nothing about what device it is.
 */
-uint64
-XHCI::_ReadSerial(Device* device)
+status_t
+XHCI::_ReadSerial(Device* device, uint64& serial)
 {
-	const uint8 index = device->DeviceDescriptor()->serial_number;
-	if (index == 0)
-		return 0;
+	static const bigtime_t kLimit = 5000000;
+		// no new try after it: a request can take five seconds itself
 
-	// The first string holds the languages the device has.
 	uint8 text[255];
 	size_t length = 0;
-	uint16 language = 0x0409;
-	if (device->GetDescriptor(USB_DESCRIPTOR_STRING, 0, 0, text, sizeof(text),
-			&length) == B_OK && length >= 4) {
-		language = text[2] | (text[3] << 8);
+	const bigtime_t start = system_time();
+	status_t status = B_ERROR;
+	for (int32 tries = 0; tries < 3; tries++) {
+		status = device->GetString(device->DeviceDescriptor()->serial_number,
+			text, sizeof(text), &length);
+		if (status == B_OK || status == B_ENTRY_NOT_FOUND
+			|| system_time() - start >= kLimit) {
+			break;
+		}
+		snooze(50000);
 	}
+	if (status != B_OK)
+		return status;
+	if (length <= 2)
+		return B_ENTRY_NOT_FOUND;
 
-	length = 0;
-	if (device->GetDescriptor(USB_DESCRIPTOR_STRING, index, language, text,
-			sizeof(text), &length) != B_OK || length <= 2) {
-		return 0;
-	}
-	uint64 serial = 0xcbf29ce484222325ULL;
+	serial = 0xcbf29ce484222325ULL;
 	for (size_t i = 0; i < length; i++) {
 		serial ^= text[i];
 		serial *= 0x100000001b3ULL;
 	}
-	return serial;
+	return B_OK;
 }
 
 
@@ -1780,10 +1788,19 @@ XHCI::_ConfigureResetDevice(xhci_device* device, uint32 endpointFlags)
 		|| memcmp(&descriptor, known, sizeof(descriptor)) != 0) {
 		return status != B_OK ? status : B_DEV_NOT_READY;
 	}
-	if (device->serial != 0 && _ReadSerial(usbDevice) != device->serial) {
-		TRACE_ALWAYS("slot %u: a disk with another serial number\n",
-			device->slot);
-		return B_DEV_NOT_READY;
+	if (device->serial != 0) {
+		uint64 serial = 0;
+		status = _ReadSerial(usbDevice, serial);
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+			TRACE_ALWAYS("slot %u: its serial number is not readable\n",
+				device->slot);
+			return status;
+		}
+		if (serial != device->serial) {
+			TRACE_ALWAYS("slot %u: a disk with another serial number\n",
+				device->slot);
+			return B_DEV_NOT_READY;
+		}
 	}
 
 	const usb_configuration_info* configuration = usbDevice->Configuration();

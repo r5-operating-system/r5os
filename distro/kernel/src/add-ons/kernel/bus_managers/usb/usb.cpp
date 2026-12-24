@@ -570,6 +570,28 @@ usb_ioctl(uint32 opcode, void *buffer, size_t bufferSize)
 			return B_OK;
 		}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case R5_USB_IOCTL_ADD_AGAIN:
+		case R5_USB_IOCTL_PRODUCT_NAME: {
+			usb_id id;
+			if (buffer == NULL || bufferSize < sizeof(id))
+				return B_BAD_VALUE;
+			memcpy(&id, buffer, sizeof(id));
+			BReference<Object> object(gUSBStack->GetObject(id), true);
+			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0)
+				return B_BAD_VALUE;
+			Device* device = (Device*)object.Get();
+			if (opcode == R5_USB_IOCTL_PRODUCT_NAME) {
+				device->GetProductName((char*)buffer, bufferSize);
+				return B_OK;
+			}
+			device->AddAgain();
+			gUSBStack->TriggerExplore();
+			return B_OK;
+		}
+// SPDX-SnippetEnd
 	}
 
 	return B_DEV_INVALID_IOCTL;

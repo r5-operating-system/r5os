@@ -56,9 +56,22 @@ The processor part, and most of the driver parts, come from air/OS (MIT, `THIRD_
 - R5 does not sleep when it was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)).
 - The QEMU test did not fail when one of its parts was missing.
 
+**Found by the second review of the drivers.**
+
+- A card reader with an empty slot after the wake held everything up for 15 seconds. Then the whole reader was gone until it was plugged in again, and a built-in one until a restart. It is waited for 1 second now, and the USB stack finds the reader again, with the card that is in it. The volumes in its other slots go and come back too.
+- A live session from a disc could not sleep: the overlay file systems gave an error when the file system below them had nothing to write.
+- Another NVMe disk was refused at the first wake, but not at the second: it was compared with itself. It is compared with the disk of the first start now, and once refused it stays so.
+- The NVMe wake needed new memory while the disks slept, and left the comparison out without a word when there was none. All of it exists before the sleep now. For USB and network drivers, which allocate for each transfer, 4 MB is kept free.
+- A USB disk that could not be read was called another disk. The serial number is tried three times, and the log tells the two apart.
+- A USB network adapter that was pulled out could keep the computer awake.
+- The reason named the driver of a USB device, such as `h2generic`. It names the device too now.
+- A USB floppy drive that does not answer was waited for without a limit. It has 10 seconds now.
+- A SATA disk whose link is up but that stays silent gets one more reset after 5 seconds.
+- The QEMU test could miss a line that was still being written. The same was wrong in `exfat-qemu-test.py` and `godot-g2-drive.py`.
+
 **Limits.** No S0ix, no AMD or Intel parts, no graphics driver of a real computer, no Wi-Fi, no sound. The other limits are in `docs/POWER.md`; what real computers need is [#5940](https://github.com/r5-operating-system/r5os/issues/5940).
 
-**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings, the gate in front of a disk with four users, a program that does not answer. It tests `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_sleep_gate.h`, `r5_rtc.h` and the power service. It runs no driver, and not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The changed files compile with the cross compiler; nothing was linked. `scripts/check-smap.py` passes.
+**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings, the gate in front of a disk with four users, a program that does not answer, what `usb_disk` decides after a wake. It also runs the real `nvme_ctrlr.c` with a controller that is played: another disk is refused at every wake, and a wake asks for no memory. The NVMe code from before the second review fails nine of those checks. The test covers `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_sleep_gate.h`, `r5_rtc.h`, `r5_usb.h`, `usb_disk_wake.h`, `nvme_ctrlr.c` and the power service. It runs no other driver, and not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The compile check of the pull request builds and links the kernel, the drivers, the boot loader and `haiku.hpkg`. `scripts/check-smap.py` passes.
 
 **Not tested:** no image was built with this, so no sleep has run yet, in QEMU or on a computer. The QEMU test is written (`STAB_SLEEP=1` of `scripts/qemu-stability-tests.py`) and has not run either.
 

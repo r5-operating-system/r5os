@@ -18,6 +18,11 @@
 
 #include "usbspec_private.h"
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_usb.h>
+// SPDX-SnippetEnd
 #include <Referenceable.h>
 #include <util/Vector.h>
 
@@ -626,6 +631,20 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		// SPDX-License-Identifier: MIT
 		bool							HasInterfaceClass(
 											uint8 interfaceClass) const;
+
+		// string descriptor \a index, as it is on the bus
+		status_t						GetString(uint8 index, uint8* text,
+											size_t size, size_t* _length);
+		// for a person
+		void							GetProductName(char* name,
+											size_t size);
+
+		// The explore thread takes the device away and finds it again.
+		void							AddAgain()
+											{ atomic_set(&fAddAgain, 1); }
+		bool							IsToAddAgain()
+											{ return atomic_get(&fAddAgain)
+												!= 0; }
 		// SPDX-SnippetEnd
 		status_t						Unconfigure(bool atDeviceLevel);
 
@@ -682,6 +701,11 @@ private:
 		ControlPipe *					fDefaultPipe;
 		void *							fControllerCookie;
 		device_node*					fNode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32							fAddAgain = 0;
+		// SPDX-SnippetEnd
 };
 
 
@@ -721,7 +745,7 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// a disk that is not on a port of this hub, but on one further on
-		bool							HasDiskBelow() const;
+		Device*							DiskBelow() const;
 		// SPDX-SnippetEnd
 
 		status_t						UpdatePortStatus(uint8 index);

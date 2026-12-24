@@ -238,7 +238,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bool				_HasDiskBehindHub();
-			uint64				_ReadSerial(Device* device);
+			status_t			_ReadSerial(Device* device, uint64& serial);
 			void				_RebuildRing(xhci_endpoint* endpoint);
 			void				_WakeEndpoint(xhci_endpoint* endpoint);
 			void				_LosePort(uint32 rootPort);

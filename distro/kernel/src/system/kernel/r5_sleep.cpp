@@ -20,6 +20,7 @@
 	"mark"			the mark on the disk, sync()	60 s	remove it, stay
 													each	awake
 	"devices"		the device manager's lock		5 s		stay awake
+					memory for the way back			10 s	stay awake
 					each driver's hook				20 s	wake those that
 															sleep, stay awake
 	"processor"		see r5_suspend.cpp				1 s		run on
@@ -68,6 +69,8 @@
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
 #include <vfs.h>
+#include <vm/vm_page.h>
+#include <vm/vm_priv.h>
 
 #include <r5_sleep_request.h>
 
@@ -87,6 +90,11 @@ static const bigtime_t kSyncLimit = 60000000;
 static const bigtime_t kUnmarkLimit = 20000000;
 	// The programs wait for this one after a wake.
 static const bigtime_t kCheckLimit = 1000000;
+static const bigtime_t kMemoryLimit = 10000000;
+static const uint32 kWakeMemory = 4 * 1024 * 1024;
+	// Kept free for the drivers while they wake: the USB stack allocates
+	// something for every transfer. Without it they could wait for a disk that
+	// still sleeps, the one that memory is swapped to.
 static const bigtime_t kFreezeLimit = 20000000;
 static const bigtime_t kFreezeInterval = 10000;
 
@@ -115,6 +123,7 @@ struct sleep_request {
 
 	r5_sleep_driver*	drivers;
 	int32				driver_count;
+	bool				memory_kept;
 	bool				slept;
 	bigtime_t			start;
 };
@@ -202,6 +211,35 @@ static status_t
 do_hook(r5_sleep_call* call)
 {
 	return ((r5_sleep_hook)call->first)(call->second, call->resume);
+}
+
+
+static status_t
+do_memory(r5_sleep_call* call)
+{
+	// The pages have no owner in between, only their number counts.
+	vm_page_reservation reservation;
+	if (call->resume)
+		reservation.count = kWakeMemory / B_PAGE_SIZE;
+	else {
+		vm_page_reserve_pages(&reservation, kWakeMemory / B_PAGE_SIZE,
+			VM_PRIORITY_USER);
+		reservation.count = 0;
+	}
+	vm_page_unreserve_pages(&reservation);
+	return B_OK;
+}
+
+
+/*!	Before the first device wakes. It waits for nothing. */
+static void
+release_memory(sleep_request* request)
+{
+	if (!request->memory_kept)
+		return;
+	r5_sleep_call call = { NULL, NULL, true };
+	do_memory(&call);
+	request->memory_kept = false;
 }
 
 
@@ -637,13 +675,22 @@ suspend_devices(void* _request)
 
 	// From here on nothing is allocated any more. A worker for each device to
 	// wake, even when every one before it hangs; one for the hook that stops
-	// this, and one to remove the mark.
-	status = sWorkers.Prepare(sHooks.Count() + request->driver_count + 2);
+	// this, one for the memory and one to remove the mark.
+	status = sWorkers.Prepare(sHooks.Count() + request->driver_count + 3);
 	if (status != B_OK) {
 		snprintf(request->reason, sizeof(request->reason),
 			"no threads for the devices: %s", strerror(status));
 		return status;
 	}
+
+	status = sWorkers.Call(&do_memory, "keeping memory free", NULL, NULL, false,
+		true, kMemoryLimit);
+	if (status != B_OK) {
+		strlcpy(request->reason, "there is not enough free memory",
+			sizeof(request->reason));
+		return status;
+	}
+	request->memory_kept = true;
 
 	// The registered hooks first, newest first: old-style drivers stand on
 	// top of what is in the tree.
@@ -655,6 +702,7 @@ suspend_devices(void* _request)
 		if (status != B_OK) {
 			snprintf(request->reason, sizeof(request->reason),
 				"%s did not go to sleep: %s", hook->name, strerror(status));
+			release_memory(request);
 			resume_hooks();
 			return status;
 		}
@@ -682,6 +730,7 @@ suspend_devices(void* _request)
 	}
 
 	if (status != B_OK) {
+		release_memory(request);
 		resume_drivers(request);
 		resume_hooks();
 	}
@@ -692,6 +741,7 @@ suspend_devices(void* _request)
 static void
 resume_devices(void* _request)
 {
+	release_memory((sleep_request*)_request);
 	resume_drivers((sleep_request*)_request);
 	resume_hooks();
 }

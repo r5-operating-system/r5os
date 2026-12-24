@@ -577,6 +577,39 @@ Device::HasInterfaceClass(uint8 interfaceClass) const
 	}
 	return false;
 }
+
+
+status_t
+Device::GetString(uint8 index, uint8* text, size_t size, size_t* _length)
+{
+	*_length = 0;
+	if (index == 0)
+		return B_ENTRY_NOT_FOUND;
+
+	// String 0 holds the languages the device has.
+	uint16 language = 0x0409;
+	size_t length = 0;
+	if (GetDescriptor(USB_DESCRIPTOR_STRING, 0, 0, text, size, &length) == B_OK
+		&& length >= 4) {
+		language = text[2] | (text[3] << 8);
+	}
+	return GetDescriptor(USB_DESCRIPTOR_STRING, index, language, text, size,
+		_length);
+}
+
+
+void
+Device::GetProductName(char* name, size_t size)
+{
+	uint8 text[255];
+	size_t length;
+	if (GetString(fDeviceDescriptor.product, text, sizeof(text), &length)
+			!= B_OK
+		|| r5_usb_string_to_text(text, length, name, size) == 0) {
+		snprintf(name, size, "%04x:%04x", fDeviceDescriptor.vendor_id,
+			fDeviceDescriptor.product_id);
+	}
+}
 // SPDX-SnippetEnd
 
 

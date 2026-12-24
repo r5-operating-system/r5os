@@ -97,6 +97,7 @@ private:
 		// how long Probe() waits for a disk that is busy
 	bigtime_t				fLinkStart;
 	bool					fAwake;
+	bool					fMessageRetried;
 	// SPDX-SnippetEnd
 	spinlock						fSpinlock;
 	volatile uint32					fCommandsActive;

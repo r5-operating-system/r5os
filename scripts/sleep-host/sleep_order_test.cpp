@@ -6,14 +6,16 @@
 // processor that comes too late, the clock, the gate in front of a disk, and
 // what the programs hear. Start: scripts/test-sleep-order.sh
 //
-// Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h
-// and r5_rtc.h, with stand-ins for the kernel's locks, threads and condition
+// Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
+// r5_rtc.h, r5_usb.h and usb_disk_wake.h, with stand-ins for the kernel's locks, threads and condition
 // variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
-// r5_suspend.cpp and its assembly, the device manager, or any driver: not
-// their suspend and resume hooks, and not the lock with which usb_disk keeps
+// r5_suspend.cpp and its assembly, the device manager, or any driver but one
+// file of NVMe (nvme/nvme_wake_test.c): not their suspend and resume hooks, not
+// how the USB stack adds a device again, and not the lock with which usb_disk keeps
 // its requests waiting. Those need QEMU or a computer.
 
+#include <algorithm>
 #include <atomic>
 #include <stdio.h>
 #include <string>
@@ -24,6 +26,8 @@
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
 #include <r5_sleep_worker.h>
+#include <r5_usb.h>
+#include <usb_disk_wake.h>
 
 #include "power_sleep.h"
 #include "PowerTell.h"
@@ -643,6 +647,112 @@ test_gate()
 }
 
 
+//	#pragma mark - a USB disk after the wake
+
+
+struct unit {
+	std::vector<status_t>	answers;
+		// the last one goes on
+	bigtime_t				each = 1000;
+		// how long an answer takes
+	size_t					asked = 0;
+};
+
+
+/*!	Runs usb_disk_wait_ready() with a clock of its own, for 15 seconds as
+	usb_disk does. \a took is the time on that clock.
+*/
+static status_t
+wait_ready(unit& self, bigtime_t& took)
+{
+	bigtime_t now = 5000;
+	status_t status = usb_disk_wait_ready(
+		[&]() {
+			now += self.each;
+			size_t index = self.asked++;
+			return self.answers[std::min(index, self.answers.size() - 1)];
+		},
+		[&]() { now += 100000; }, [&]() { return now; }, 15000000 + now);
+	took = now - 5000;
+	return status;
+}
+
+
+static void
+test_usb_disk()
+{
+	bigtime_t took;
+	unit ready = { { B_OK } };
+	check(wait_ready(ready, took) == B_OK && ready.asked == 1,
+		"usb: a disk that is ready is asked once");
+	unit slow = { { B_BUSY, B_BUSY, B_BUSY, B_OK } };
+	check(wait_ready(slow, took) == B_OK && slow.asked == 4,
+		"usb: a disk that starts up is waited for");
+	unit empty = { { B_DEV_NO_MEDIA } };
+	check(wait_ready(empty, took) == B_DEV_NO_MEDIA && took < 1200000,
+		"usb: a reader without its card is not waited for");
+	unit late = { { B_DEV_NO_MEDIA, B_DEV_NO_MEDIA, B_OK } };
+	check(wait_ready(late, took) == B_OK,
+		"usb: a reader that first has to look for its card gets a moment");
+	unit gone = { { B_BUSY, B_CANCELED } };
+	check(wait_ready(gone, took) == B_CANCELED && gone.asked == 2,
+		"usb: a disk that is pulled out ends the wait");
+	unit never = { { B_BUSY } };
+	check(wait_ready(never, took) == B_BUSY && took > 14800000
+		&& took < 15200000, "usb: a disk that is never ready has 15 seconds");
+		// (and the pause before the last try)
+	unit mute = { { B_TIMED_OUT }, 10000000 };
+	check(wait_ready(mute, took) == B_TIMED_OUT && mute.asked == 1,
+		"usb: no new try when it can take longer than what is left");
+
+	int reads = 0;
+	auto start = [&](status_t status, uint64 number) {
+		return [&reads, status, number](uint64& hash) {
+			reads++;
+			hash = number;
+			return status;
+		};
+	};
+	check(usb_disk_compare(true, true, 7, start(B_OK, 7)) == B_OK,
+		"usb: the same disk");
+	check(usb_disk_compare(true, true, 7, start(B_OK, 8))
+		== B_DEV_MEDIA_CHANGED, "usb: another start is another disk");
+	check(usb_disk_compare(true, true, 7, start(B_IO_ERROR, 7)) == B_IO_ERROR,
+		"usb: a start that cannot be read is not called another disk");
+	reads = 0;
+	check(usb_disk_compare(false, true, 7, start(B_OK, 7))
+		== B_DEV_MEDIA_CHANGED && reads == 0, "usb: another size");
+	check(usb_disk_compare(true, false, 0, start(B_OK, 8)) == B_OK
+		&& reads == 0, "usb: a start that was not known is not compared");
+
+	std::string log;
+	std::vector<status_t> units = { B_OK, B_DEV_NO_MEDIA, B_OK };
+	auto wakeUnits = [&]() {
+		log.clear();
+		return usb_disk_wake_units((int32)units.size(),
+			[&](int32 i) { log += (char)('0' + i); return units[i]; },
+			[&]() { log += 'r'; }, [&]() { log += 'a'; });
+	};
+	check(wakeUnits() == B_DEV_NO_MEDIA && log == "01ra",
+		"usb: a reader whose card is gone is removed, then added again");
+	units = { B_OK, B_OK };
+	check(wakeUnits() == B_OK && log == "01", "usb: a reader that is the same "
+		"stays");
+
+	const uint8 name[] = { 20, 3, ' ', 0, 'A', 0, '"', 0, '\n', 0, ' ', 0,
+		0xe9, 0, 0xac, 0x20, ' ', 0, 'x' };
+	char text[64];
+	check(r5_usb_string_to_text(name, sizeof(name), text, sizeof(text)) == 7
+		&& strcmp(text, "A \xc3\xa9\xe2\x82\xac") == 0,
+		"usb: a name without quotes, line breaks and outer spaces");
+	check(r5_usb_string_to_text(name, sizeof(name), text, 5) == 4
+		&& strcmp(text, "A \xc3\xa9") == 0,
+		"usb: a name that is too long ends between two letters");
+	check(r5_usb_string_to_text(name, 2, text, sizeof(text)) == 0
+		&& text[0] == '\0', "usb: no name");
+}
+
+
 int
 main()
 {
@@ -654,6 +764,7 @@ main()
 	test_calls();
 	test_tell();
 	test_service();
+	test_usb_disk();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
 	return sFailures == 0 ? 0 : 1;
 }

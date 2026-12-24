@@ -464,10 +464,13 @@ def main():
                     return 1
             try:
                 with open(serial, errors="replace") as handle:
+                    # Each line counts once: one that is still being written
+                    # waits for the next look.
                     lines = [line.strip() for line in handle
-                             if "stab:" in line or "PANIC" in line
-                             or (sleep_test and "sleep: " in line)
-                             or "KERN: debugger" in line]
+                             if line.endswith("\n")
+                             and ("stab:" in line or "PANIC" in line
+                                  or (sleep_test and "sleep: " in line)
+                                  or "KERN: debugger" in line)]
             except OSError:
                 lines = []
             for line in lines[seen:]:

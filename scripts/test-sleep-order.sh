@@ -4,9 +4,13 @@
 #
 # Host test of the parts of a sleep that need no hardware: the order of the
 # steps and the way back, the calls with a limit, a processor that answers late,
-# the clock, the gate in front of a disk, and what the programs hear
-# (docs/POWER.md, section 6). What it does not run is in
-# scripts/sleep-host/sleep_order_test.cpp. Takes about ten seconds.
+# the clock, the gate in front of a disk, what the programs hear, what usb_disk
+# decides after a wake, and the NVMe controller code with a controller that is
+# played (docs/POWER.md, section 6). What it does not run is in
+# scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
+#
+# HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
+# when it is not in haiku/ of this checkout.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mktemp -d)
@@ -21,7 +25,24 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/system/r5_sleep_request.h" \
 	"$root/distro/power/lib/PowerTell.h" \
 	"$root/distro/power/server/power_sleep.h" \
-	"$root/distro/power/server/power_sleep.cpp" "$out/include"
+	"$root/distro/power/server/power_sleep.cpp" \
+	"$root/distro/kernel/headers/private/kernel/r5_usb.h" \
+	"$root/distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h" \
+	"$out/include"
+
+nvme=src/add-ons/kernel/drivers/disk/nvme
+haiku=${HAIKU:-$root/haiku}
+if [ ! -f "$haiku/$nvme/libnvme/nvme_pci.h" ]; then
+	echo "no NVMe driver in $haiku; name the Haiku tree: HAIKU=<folder> $0" >&2
+	exit 1
+fi
+mkdir "$out/nvme"
+cp -r "$haiku/$nvme/libnvme" "$out/nvme/libnvme"
+cp "$root/distro/kernel/$nvme"/libnvme/* "$out/nvme/libnvme"
+cp "$haiku/$nvme/compat/nvme_log.h" "$root"/scripts/sleep-host/nvme/* \
+	"$out/nvme"
+mv "$out/nvme/nvme_pci.h" "$out/nvme/libnvme"
+	# (found there first)
 for sanitizer in address,undefined thread; do
 	g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -g -pthread \
 		-fsanitize=$sanitizer -I"$out/include" -o "$out/test" \
@@ -29,4 +50,11 @@ for sanitizer in address,undefined thread; do
 		"$out/include/power_sleep.cpp"
 	echo "-- $sanitizer"
 	"$out/test"
+	flags="-std=gnu11 -Wall -Wno-unused -Wno-unknown-pragmas -g \
+		-fsanitize=$sanitizer -I$out/nvme -I$out/nvme/libnvme"
+	gcc $flags -Dmalloc=host_malloc -Dcalloc=host_calloc \
+		-c -o "$out/nvme_ctrlr.o" "$out/nvme/libnvme/nvme_ctrlr.c"
+	gcc $flags -o "$out/nvme_test" "$out/nvme/nvme_wake_test.c" \
+		"$out/nvme_ctrlr.o"
+	"$out/nvme_test"
 done

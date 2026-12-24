@@ -69,6 +69,10 @@ static const bigtime_t kSleepBusyLimit = 1000000;
 
 // The link of a disk that sleeps is reset again when it is not up after this.
 static const bigtime_t kLinkLimit = 2000000;
+
+// And once more when it is up but the disk sends no first message. Not more
+// often: a disk that spins up slowly would start over each time.
+static const bigtime_t kMessageLimit = 5000000;
 // SPDX-SnippetEnd
 
 
@@ -100,6 +104,7 @@ AHCIPort::AHCIPort(AHCIController* controller, int index)
 	fBusyLimit = kBusyLimit;
 	fLinkStart = 0;
 	fAwake = true;
+	fMessageRetried = false;
 	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	fRequestSem = create_sem(1, "ahci request");
@@ -305,6 +310,7 @@ AHCIPort::StartWake()
 			// this port slept, another one did not
 
 	fAwake = !fDevicePresent;
+	fMessageRetried = false;
 	if (!fAwake) {
 		Disable();
 		_StartLink();
@@ -321,8 +327,15 @@ AHCIPort::ContinueWake(bigtime_t now)
 
 	if ((fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT) {
 		// Its first message sets the task file, which is 0x7f until then.
-		if ((fRegs->tfd & (ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST)) != 0)
+		if ((fRegs->tfd & (ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST)) != 0) {
+			if (!fMessageRetried && now - fLinkStart > kMessageLimit) {
+				ERROR("port %d: the link is up, but no disk answers. "
+					"Resetting it once more\n", fIndex);
+				fMessageRetried = true;
+				_StartLink();
+			}
 			return false;
+		}
 		fAwake = true;
 		return true;
 	}

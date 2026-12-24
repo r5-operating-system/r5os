@@ -41,6 +41,14 @@
 
 #include "icons.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_usb.h>
+
+#include "usb_disk_wake.h"
+// SPDX-SnippetEnd
+
 
 #define USB_DISK_DEVICE_MODULE_NAME		"drivers/disk/usb_disk/device_v1"
 #define USB_DISK_DRIVER_MODULE_NAME		"drivers/disk/usb_disk/driver_v1"
@@ -356,7 +364,27 @@ receive_csw_interrupt(disk_device* device, interrupt_status_wrapper* status)
 	gUSBModule->queue_interrupt(device->interrupt,
 		device->interruptBuffer, 2, usb_disk_callback_interrupt, device);
 
-	acquire_sem(device->interruptLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With the limit of a data transfer, and unlocked like that one: a drive
+	// that does not answer can be pulled out.
+	mutex_unlock(&device->lock);
+	status_t result = acquire_sem_etc(device->interruptLock, 1,
+		B_RELATIVE_TIMEOUT, 10 * 1000 * 1000);
+	if (result != B_OK) {
+		gUSBModule->cancel_queued_transfers(device->interrupt);
+		while (acquire_sem_etc(device->interruptLock, 1, B_RELATIVE_TIMEOUT, 0)
+				== B_OK) {
+			// each canceled transfer released it
+		}
+	}
+	mutex_lock(&device->lock);
+	if (result != B_OK) {
+		TRACE_ALWAYS("no status from the drive: %s\n", strerror(result));
+		return result;
+	}
+	// SPDX-SnippetEnd
 
 	status->status = device->interruptBuffer[0];
 	status->misc = device->interruptBuffer[1];
@@ -439,7 +467,13 @@ usb_disk_operation_interrupt(device_lun* lun, uint8* operation,
 	if (operation[0] != SCSI_REQUEST_SENSE_6) {
 		interrupt_status_wrapper status;
 		result = receive_csw_interrupt(device, &status);
-		if (result != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (a drive that was silent for ten seconds is not asked again)
+		const bool silent = result == B_TIMED_OUT;
+		// SPDX-SnippetEnd
+		if (result != B_OK && !silent) {
 			// in case of a stall or error clear the stall and try again
 			TRACE("Error receiving interrupt: %s. Retrying...\n",
 				strerror(result));
@@ -2346,7 +2380,8 @@ static const bigtime_t kWakeLimit = 15000000;
 	disk of the same size has something else there.
 */
 static status_t
-usb_disk_read_start(device_lun* lun, uint64& hash)
+usb_disk_read_start(device_lun* lun, uint64& hash,
+	bigtime_t end = B_INFINITE_TIMEOUT)
 {
 	size_t blockCount = max_c(USB_DISK_START_SIZE / lun->block_size, 1);
 	if (blockCount > lun->block_count)
@@ -2365,6 +2400,8 @@ usb_disk_read_start(device_lun* lun, uint64& hash)
 		status = usb_disk_block_read(lun, 0, blockCount, data, &length);
 		if (status == B_OK && length != vec.iov_len)
 			status = B_IO_ERROR;
+		if (system_time() >= end)
+			break;
 	}
 	if (status != B_OK)
 		return status;
@@ -2429,38 +2466,42 @@ usb_disk_wake(device_lun* lun, bigtime_t end)
 		usb_disk_send_diagnostic(lun);
 			// as at the start: until then it stalls the others
 
-	status_t status;
-	while (true) {
-		const bigtime_t start = system_time();
-		status = usb_disk_test_unit_ready(lun);
-		if (status == B_OK) {
-			// (the only answer of a disk that does not know the other command)
-			status = usb_disk_update_capacity(lun, true);
-		}
-		// (another try can take as long as this one)
-		const bigtime_t now = system_time();
-		if (status == B_OK || lun->device->removed || now + now - start >= end)
-			break;
-
-		// (unlocked, so that it can be taken away)
-		mutex_unlock(&lun->device->lock);
-		snooze(100000);
-		mutex_lock(&lun->device->lock);
-	}
+	status_t status = usb_disk_wait_ready(
+		[lun]() -> status_t {
+			status_t answer = usb_disk_test_unit_ready(lun);
+			if (answer == B_OK) {
+				// (the only answer of a disk that does not know the other
+				// command)
+				answer = usb_disk_update_capacity(lun, true);
+			}
+			return lun->device->removed ? B_CANCELED : answer;
+		},
+		[lun]() {
+			// (unlocked, so that it can be taken away)
+			mutex_unlock(&lun->device->lock);
+			snooze(100000);
+			mutex_lock(&lun->device->lock);
+		},
+		&system_time, end);
 	if (status != B_OK) {
 		TRACE_ALWAYS("%s is not ready after the sleep: %s\n", lun->name,
 			strerror(status));
 		return status;
 	}
 
-	uint64 hash = 0;
-	if (lun->block_count != blockCount || lun->block_size != blockSize
-		|| (lun->start_known && (usb_disk_read_start(lun, hash) != B_OK
-			|| hash != lun->start_hash))) {
+	status = usb_disk_compare(
+		lun->block_count == blockCount && lun->block_size == blockSize,
+		lun->start_known, lun->start_hash,
+		[lun, end](uint64& hash) {
+			return usb_disk_read_start(lun, hash, end);
+		});
+	if (status == B_DEV_MEDIA_CHANGED) {
 		TRACE_ALWAYS("%s is another disk than before the sleep\n", lun->name);
-		return B_DEV_MEDIA_CHANGED;
+	} else if (status != B_OK) {
+		TRACE_ALWAYS("the first blocks of %s are not readable after the sleep: "
+			"%s\n", lun->name, strerror(status));
 	}
-	return B_OK;
+	return status;
 }
 
 
@@ -2487,7 +2528,9 @@ usb_disk_suspend(void* _cookie, int32 /*state*/)
 
 /*!	After the wake, when the host controller has set the device up again. A disk
 	that does not come back, or another one in its place, counts as pulled out:
-	nothing more is written to it.
+	nothing more is written to it. The USB stack then finds the device anew, so
+	that a card reader and the card that is in it now work. That goes for the
+	whole device: a volume on another card in the same reader goes with it.
 */
 static status_t
 usb_disk_resume(void* _cookie)
@@ -2497,14 +2540,21 @@ usb_disk_resume(void* _cookie)
 	MutexLocker locker(device->lock);
 
 	const bigtime_t end = system_time() + kWakeLimit;
-	status_t status = B_OK;
-	for (uint8 i = 0; i < device->lun_count && status == B_OK; i++) {
-		status = device->removed ? B_DEV_NOT_READY
-			: usb_disk_wake(device->luns[i], end);
-	}
+	status_t status = usb_disk_wake_units(device->lun_count,
+		[device, end](int32 i) {
+			return device->removed ? B_DEV_NOT_READY
+				: usb_disk_wake(device->luns[i], end);
+		},
+		[device, &locker]() {
+			locker.Unlock();
+			usb_disk_device_removed(device);
+		},
+		[device]() {
+			usb_device id = device->device;
+			gUSBModule->usb_ioctl(R5_USB_IOCTL_ADD_AGAIN, &id, sizeof(id));
+				// (an error: the stack has taken it away already)
+		});
 	locker.Unlock();
-	if (status != B_OK)
-		usb_disk_device_removed(device);
 
 	device->asleep = false;
 	device->awake.NotifyAll();

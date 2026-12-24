@@ -326,6 +326,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
         # R5: a USB disk goes to sleep (docs/POWER.md, section 6)
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.h",
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h",
         # R5: the icon of a USB floppy drive
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
@@ -950,6 +951,9 @@ def install_airos_storage() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     files = (
         "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        # R5: sync() of a volume with nothing to write is no error
+        "src/add-ons/kernel/file_systems/layers/attribute_overlay/attribute_overlay.cpp",
+        "src/add-ons/kernel/file_systems/layers/log_overlay/log_overlay.cpp",
         "headers/private/fs_shell/fssh_api_wrapper.h",
         "src/add-ons/kernel/file_systems/bfs/Inode.h",
         "src/add-ons/kernel/file_systems/bfs/Journal.h",
@@ -1138,6 +1142,7 @@ def install_sleep() -> None:
     for relative in (
         "headers/private/kernel/r5_sleep.h",
         "headers/private/kernel/r5_sleep_gate.h",
+        "headers/private/kernel/r5_usb.h",
         "headers/private/kernel/r5_sleep_order.h",
         "headers/private/kernel/r5_sleep_worker.h",
         "headers/private/kernel/r5_rtc.h",

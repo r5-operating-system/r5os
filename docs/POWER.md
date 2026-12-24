@@ -245,15 +245,18 @@ What each step waits for. No step holds a lock of the kernel while it waits, apa
 | user threads | every user thread to stop | 20 s | lets them all go, stays awake |
 | mark | the mark on the disk, then every volume again | 60 s each | removes it, stays awake |
 | devices | the lock of the device manager | 5 s | stays awake |
+| devices | 4 MB of memory for the way back | 10 s | stays awake |
 | devices | each driver's hook | 20 s each | wakes the devices that sleep, stays awake |
 | park the other processors | an answer from each | 1 s | takes the request back from the one that did not answer, restarts the others, stays awake |
 | wake: devices | each driver's hook | 20 s each | goes on without that device, and logs it |
-| wake: SATA disks | every disk on one controller to spin up | 15 s together | its requests fail |
-| wake: a USB disk | the disk to be ready | 15 s | it counts as pulled out |
+| wake: SATA disks | every disk on one controller to spin up | 15 s together. A link that is up without a word from the disk is reset once more after 5 s | its requests fail |
+| wake: a USB disk | the disk to be ready | 15 s for all slots of a reader together; 1 s when it says that it has no medium | it counts as pulled out, and is then found anew |
 | wake: mark | removing it from the disk | 20 s | the programs go on; the mark goes away when the disk answers |
 | wake: start the other processors | each to run again | 1 s for each of three tries | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
 
 The calls into the drivers and to the disk run in worker threads (`r5_sleep_worker.h`). They all exist before the first device stops, one for each device, so every device gets its call on the way back, also when others hang or memory is short.
+
+**No memory on the way back.** Memory can be swapped to a disk that still sleeps, so a wake must not wait for it. The hooks of AHCI, NVMe and virtio allocate nothing: what they need exists since the driver started. The USB stack allocates something for every transfer, and so can the network drivers. For them the kernel keeps 4 MB free before the first device stops, and lets go of it before the first one wakes. If it cannot get that, the computer stays awake.
 
 From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one.
 
@@ -262,12 +265,14 @@ From parking until the other processors run again, interrupts are off on the fir
 - **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
 - **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
 - **The same disk after the wake.** A disk can be exchanged while the computer sleeps, and what the file system has in memory would then go to the wrong one.
-  - NVMe compares the serial number, the model and the size of each namespace. On a difference every request fails.
-  - A USB disk is compared twice. xHCI compares the device descriptor and the serial number. The disk driver compares the size and the first 4 KiB: the partition table with its identifier, or the start of the file system. On a difference the old disk counts as pulled out.
+  - NVMe compares the serial number, the model and the size of each namespace with those of the first start. On a difference every request fails, and that stays so until the next start of R5, also when the first disk is back.
+  - A USB disk is compared twice. xHCI compares the device descriptor and the serial number. The disk driver compares the size and the first 4 KiB: the partition table with its identifier, or the start of the file system. On a difference the old disk counts as pulled out, so nothing that was kept in memory reaches the new one. The USB stack then finds the device again, and what is in it now works.
+  - A serial number or a first block that cannot be read, in three tries, has the same result: nobody knows what disk it is. The log says "not readable" then, and not "another disk".
+  - A card reader is one device. When the card in one slot was taken out or exchanged, the volumes on the cards in its other slots go too, and appear again.
   - A USB stick without a serial number, and a card in a card reader, have only the size and the first 4 KiB. Two copies of the same image on two such sticks cannot be told apart.
   - AHCI only sees whether a disk of the same kind (disk or optical drive) answers.
 - **The clock** is read from the hardware clock after the wake. The hardware clock itself is not written.
-- **Everything else keeps the computer awake,** with its name in the reason: every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, the other virtio devices, a USB disk behind a hub, and every USB device that is not a disk or an input device, such as Bluetooth, a camera or a network adapter ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+- **Everything else keeps the computer awake,** with its name in the reason (for a USB device the name it gives itself, so that it is clear what to unplug, and its driver): every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, the other virtio devices, a USB disk behind a hub, and every USB device that is not a disk or an input device, such as Bluetooth, a camera or a network adapter ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
 - **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)), whose file system is a program that stops with the others; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
 
 What runs with sleep off, too:
@@ -280,7 +285,10 @@ What runs with sleep off, too:
 - AHCI, NVMe, xHCI and virtio set up their hardware through new functions that the wake uses, too;
 - the reset of a virtio device waits at most 1 second. When it fails that is logged, a device that is starting is not used, and the memory of its queues is not used again;
 - a USB disk looks whether the computer sleeps before each operation;
-- the USB stack registers a sleep check, and so does the driver of a USB network card;
+- the USB stack registers a sleep check, and so does the driver of a USB network card, for as long as such a card is plugged in;
+- the status of a USB floppy drive has a limit of 10 seconds; it had none;
+- an NVMe controller keeps the memory for its start, and does not allocate it at each reset;
+- `sync()` of a layer (`write_overlay`, `attribute_overlay`, `log_overlay`) over a file system that has no such call, as on a live disc, succeeds. It returned an error;
 - after a reset of an NVMe controller its namespaces stay where they were in memory. When that reset fails, requests fail.
 
 Known limits:

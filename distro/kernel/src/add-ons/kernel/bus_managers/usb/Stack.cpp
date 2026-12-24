@@ -358,8 +358,12 @@ Stack::CheckSleep(char* reason, size_t size)
 
 	for (int32 i = 0; i < fBusManagers.Count(); i++) {
 		Hub* rootHub = fBusManagers.ElementAt(i)->GetRootHub();
-		if (rootHub != NULL && rootHub->HasDiskBelow()) {
-			strlcpy(reason, "a disk is connected through a USB hub", size);
+		Device* disk = rootHub != NULL ? rootHub->DiskBelow() : NULL;
+		if (disk != NULL) {
+			char name[R5_USB_NAME_LENGTH];
+			disk->GetProductName(name, sizeof(name));
+			snprintf(reason, size, "the disk \"%s\" is connected through a USB "
+				"hub", name);
 			return B_NOT_SUPPORTED;
 		}
 	}
@@ -374,8 +378,12 @@ Stack::CheckSleep(char* reason, size_t size)
 				sleeps = true;
 		}
 		if (!sleeps) {
-			snprintf(reason, size, "the USB driver %s cannot sleep",
-				driver->driver_name);
+			char name[R5_USB_NAME_LENGTH] = "?";
+			BReference<Object> object(GetObject(driver->cookies->device), true);
+			if (object.IsSet() && (object->Type() & USB_OBJECT_DEVICE) != 0)
+				((Device*)object.Get())->GetProductName(name, sizeof(name));
+			snprintf(reason, size, "the USB device \"%s\" cannot sleep (driver "
+				"%s)", name, driver->driver_name);
 			return B_NOT_SUPPORTED;
 		}
 	}

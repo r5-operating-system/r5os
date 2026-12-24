@@ -333,8 +333,8 @@ Hub::PortOf(const Device* child) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-bool
-Hub::HasDiskBelow() const
+Device*
+Hub::DiskBelow() const
 {
 	for (int32 i = 0; i < USB_MAX_PORT_COUNT; i++) {
 		if (fChildren[i] == NULL || (fChildren[i]->Type() & USB_OBJECT_HUB) == 0)
@@ -344,13 +344,14 @@ Hub::HasDiskBelow() const
 		for (int32 j = 0; j < USB_MAX_PORT_COUNT; j++) {
 			if (hub->fChildren[j] != NULL && hub->fChildren[j]
 					->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
-				return true;
+				return hub->fChildren[j];
 			}
 		}
-		if (hub->HasDiskBelow())
-			return true;
+		Device* disk = hub->DiskBelow();
+		if (disk != NULL)
+			return disk;
 	}
-	return false;
+	return NULL;
 }
 // SPDX-SnippetEnd
 
@@ -618,6 +619,21 @@ Hub::Explore(change_item **changeList)
 					? fChildren[i]->USBID() : 0);
 		}
 #endif
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Its driver no longer knows what this is (usb_disk after a sleep). The
+		// old device goes first. The next pass sees a connected port without a
+		// device and sets it up: by then the controller has given up the old
+		// slot, without which it does not address the new one.
+		if (fChildren[i] != NULL && fChildren[i]->IsToAddAgain()) {
+			TRACE_ALWAYS("port %" B_PRId32 ": adding the device again\n", i);
+			fChildren[i]->Changed(changeList, false);
+			fChildren[i] = NULL;
+			continue;
+		}
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
