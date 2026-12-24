@@ -13,6 +13,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Button.h>
@@ -871,6 +872,8 @@ DeviceCard::SetName(const char* name, bool canRename)
 {
 	fName = name != NULL ? name : "";
 	fCanRename = canRename;
+	// Only the Rename link waits for the lock, not the whole card.
+	r5_admin_mark_locked(this, !canRename, false);
 	Invalidate();
 }
 
@@ -1021,6 +1024,10 @@ DeviceCard::Draw(BRect update)
 void
 DeviceCard::MouseDown(BPoint where)
 {
+	if (!fCanRename && fRename.Contains(where)) {
+		r5_admin_press_locked(this);
+		return;
+	}
 	if (fCanRename && fRename.Contains(where)) {
 		BMessage message(kMsgRename);
 		if (Window() != NULL)

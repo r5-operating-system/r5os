@@ -13,6 +13,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Box.h>
 #include <Button.h>
@@ -270,6 +271,7 @@ public:
 			"Search words, separated by spaces. Keep the English "
 			"words and add words in your language."); }
 	virtual	bool				RequiresAdmin() const { return true; }
+			bool				Unlocked() const;
 
 	virtual	BView*				CreateView(SettingsContext* context,
 									BRect frame);
@@ -509,6 +511,13 @@ DisplayModule::CreateView(SettingsContext* context, BRect frame)
 	fContext = context;
 	fView = new DisplayView(this);
 	return fView;
+}
+
+
+bool
+DisplayModule::Unlocked() const
+{
+	return fContext != NULL && fContext->AdminChangeAllowed();
 }
 
 
@@ -1024,11 +1033,8 @@ DisplayView::_ApplySizes()
 	float u = unit();
 	BFont title = sized_font(u * 12.5f, true);
 	BFont hint = sized_font(u * 11.5f, false);
+	// The background of these two is the card's: they take it by themselves.
 	fArrangeTitle->SetFont(&title);
-	fArrangeTitle->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeTitle->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fArrangeTitle->SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	fArrangeHint->SetFont(&hint);
 	fArrangeHint->SetHighColor(quiet_color(140));
@@ -1381,7 +1387,8 @@ DisplayView::_UpdatePicture()
 		DisplayScreen* shown = screens.ItemAt(selectedIndex);
 		bool isMain = shown->main;
 		fMainCheck->SetValue(isMain ? B_CONTROL_ON : B_CONTROL_OFF);
-		fMainCheck->SetEnabled(!isMain && shown->key.Length() > 0);
+		r5_admin_enable_locked(fMainCheck,
+			!isMain && shown->key.Length() > 0, fModule->Unlocked());
 		if (screens.CountItems() > 1) {
 			if (fMainCheck->IsHidden(fMainCheck))
 				fMainCheck->Show();
@@ -1419,16 +1426,17 @@ DisplayView::_UpdateApply()
 			< 0.15f
 		&& fModule->Selected().allWorkspaces
 			== fModule->Active().allWorkspaces;
-	fApply->SetEnabled(!same && !fConfirming);
+	bool unlocked = fModule->Unlocked();
+	r5_admin_enable_locked(fApply, !same && !fConfirming, unlocked);
 	bool menus = !fConfirming;
 	if (fResolutionField != NULL)
-		fResolutionField->SetEnabled(menus);
+		r5_admin_enable_locked(fResolutionField, menus, unlocked);
 	if (fColorsField != NULL)
-		fColorsField->SetEnabled(menus);
+		r5_admin_enable_locked(fColorsField, menus, unlocked);
 	if (fRefreshField != NULL)
-		fRefreshField->SetEnabled(menus);
+		r5_admin_enable_locked(fRefreshField, menus, unlocked);
 	if (fScopeField != NULL)
-		fScopeField->SetEnabled(menus);
+		r5_admin_enable_locked(fScopeField, menus, unlocked);
 }
 
 

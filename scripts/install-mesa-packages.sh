@@ -51,7 +51,7 @@ if printf '%s\n' "$out" | grep -E -q 'mesa-22|mesa_devel-22|mesa_swpipe-22|mesa-
 fi
 for name in \
 	libglvnd-1.7.0-1-x86_64.hpkg \
-	libdrm-2.4.134-11-x86_64.hpkg \
+	libdrm-2.4.134-12-x86_64.hpkg \
 	mesa-26.3.2-12-x86_64.hpkg \
 	mesa_devel-26.3.2-1-x86_64.hpkg \
 	mesa_lavapipe-26.3.2-12-x86_64.hpkg \
@@ -74,7 +74,7 @@ PKGDIR="$HAIKU/generated.x86_64/download"
 PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 LEAK="$(mktemp -d)"
 for name in \
-	libdrm-2.4.134-11-x86_64.hpkg \
+	libdrm-2.4.134-12-x86_64.hpkg \
 	mesa-26.3.2-12-x86_64.hpkg \
 	mesa_radv-26.3.2-12-x86_64.hpkg \
 	mesa_anv-26.3.2-12-x86_64.hpkg \

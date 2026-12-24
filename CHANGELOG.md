@@ -40,6 +40,169 @@ This is most likely also why the recovery bar did nothing in build w25: the entr
 
 **Not tested:** a real computer.
 
+## 2026-12-24 - Settings: a locked page says so, and a click on it opens the prompt
+
+**Problem.** With the lock closed, most pages that need an administrator were gray and said nothing about it ([#5246](https://github.com/r5-operating-system/r5os/issues/5246)). An administrator starts locked too, so everyone met this. The menus on Display and Connections did not even turn gray: they opened, and the choice was then refused.
+
+**What changed (owner's choice, options A and B).** While something on the open page or tab waits for the lock, "Click the lock to make changes." stands beside the lock. A click on a part that is gray because of the lock opens the administrator prompt. A Yes only unlocks; what was clicked is not done. A part that is gray for another reason does not react.
+
+- `libr5ui` has new calls in `<AdminLock.h>`: `r5_admin_mark_locked()`, `r5_admin_enable_locked()` and three small ones (`docs/LIBR5.md`). The mark is a message filter of the view itself. Settings used to keep a list of pointers to the controls it had grayed; that list is gone.
+- `BSettingsWindow` does the same, so Media has the line and the click as well.
+- `SettingsWindow::_DisableLocked()` only knew `BControl`. A `BMenuField` and a `BSpinner` are not one; both are gray now.
+- The lines of their own on Date and time, Sound, Accounts and Media are gone.
+- Bluetooth no longer tells an administrator that only an administrator can turn it on or off.
+- The tabs of Software update can be used while the lock is closed.
+- Refresh on Discovery stays gray after a search while the lock is closed.
+
+**Mistake, found in QEMU.** On Connections with an automatic address, a click on Address opened the prompt, and after a Yes the field was still gray. `ConnectionsView::_UpdateEnabled()` returned early while the lock was closed, so the window found the fields enabled and marked them. It now says what is usable in both states, and nothing of a card is usable when no card is selected. The same search found three more:
+
+- Display: "Make this my main screen" and Apply were set without looking at the lock, so a mark could stay on a control that was gray for another reason.
+- Discovery: a service that was shown while the lock was closed, and not when it opened, stayed gray when it was chosen again. A service chosen with the lock closed was active for up to two seconds.
+- Bluetooth without a radio showed the line, although the switch has nothing to turn on. The switch is gray there now, with the lock open too.
+
+**Tested.** QEMU, light mode, on the version before these four fixes: Display (No, Yes, a double click, locking again), Date and time, Power, Sound, Information, Printers, Bluetooth, Accounts, Refresh on Discovery, and Home and the category pages without the line. **With the four fixes (lead, 24 Dec 2026, QEMU), light and dark:** on Connections with an automatic address a click on Address does nothing and one on Renegotiate opens the prompt; Discovery, Display and Date and time are gray with the line, and work after a Yes. **Not tested:** Software update, Media, Bluetooth with a radio, and two screens.
+
+**Limits.** The translations of the removed and the new line follow with the next catalog export. The Screen program keeps its own lock bar.
+
+## 2026-12-24 - Graphics: the desktop keeps working after a GPU hang
+
+**Problem.** After one GPU hang the desktop left the GPU for the rest of the session, on AMD and on Intel. After two hangs on Intel app_server crashed and the desktop stopped in the debugger ([#5907](https://github.com/r5-operating-system/r5os/issues/5907)).
+
+**Cause of the crash.** `Painter::Bounds()` computed `width() - 1` on AGG's unsigned width. A window without a buffer has the width 0, so its bounds were 4294967295 wide, every region was inside them, and `DrawingEngine::FillRegion()` wrote through a NULL row.
+
+**Cause of leaving the GPU.**
+
+- AMD: libdrm gives every device of a program the same open file. After a reset the kernel makes no context for that file any more, and app_server keeps its old device, so `vkCreateDevice` failed for the restart every time.
+- Both: one hang is reported by several threads. A report that came after the restart was counted against the new device and used up the next step of the ladder. A drawing run that the ladder itself had stopped was reported as the failure "draw".
+- The compositor also took things along to the new device: the frame it was waiting for, "the GPU is busy", and the buffers of a compare (`gpu_debug`).
+- A restart that ended on Lavapipe did not count as Skia CPU, so a failure there tried Skia CPU once more.
+
+**What changed.**
+
+- A Painter without a buffer has no bounds and fills nothing. A buffer that cannot be used no longer leaves the one before in place, and a clip region set in between is used. `ReadBitmap()` and `CopyRect()` had the same subtraction and now stop when the buffer has no pixels.
+- Each failure names the device it happened on; one of an earlier device is logged and dropped. The rule stays: one restart, then Skia CPU, then Painter.
+- libdrm 2.4.134-12: a new device does not share an open file that a reset lost.
+- The log tells the causes apart: who saw the failure and on which device, why the GPU did not come back, and the result of `vkCreateDevice`.
+
+**Tested.** On the host, with the real `Painter.cpp` (`scripts/test-painter-detached.sh`): the old file fails five of the six cases, one with a segment violation; the new file passes all six. The libdrm host test gets a file of its own after a reset; without the patch it gets the lost one. The changed app_server files compile with the cross compiler. **In QEMU (lead, 24 Dec 2026):** the five forced failures of `scripts/gpu-ladder-guest.sh` all pass: the desktop goes on, on Skia CPU or on Painter, without a crash. **Not tested:** staying on the GPU after a hang, on AMD or Intel; that needs a GPU.
+
+**Limits.** The Intel log does not show whether the new device failed as well after the first hang. If it did, the log now says so (`device 1`).
+
+## 2026-12-24 - Settings, Discovery: FTP, SSH and Telnet are in the list again (#5911)
+
+**Problem.** The list "Shared from this computer" was empty. The log said for each add-on in `add-ons/Network Settings` that `BNetworkSettingsAddOn` could not be found, so none of them was loaded.
+
+**Cause.** In Haiku these add-ons find their classes in the program that loads them, the Network program. Since 25 November the Settings pages are add-ons, and the classes went with the Discovery page. The runtime loader skips add-ons when it looks for a symbol (`find_undefined_symbol_add_on()`), so what is in a page is not there for an add-on that the page loads. A library that only the page links does not help either: `load_add_on()` makes it visible to that page alone.
+
+**What changed.**
+
+- `NetworkSettingsAddOn.cpp`, `ServiceView.cpp`, `ServiceListItem.cpp`, `InterfaceAddressView.cpp` and `IPAddressControl.cpp` are built once, in the new `libr5networksettings.so` (`distro/network/settings`, both images). They are no longer built into the Network program, the Discovery page or (the address field) the Connections page.
+- The add-ons link that library instead of the Network program. All nine Jamfiles are changed, also those of the VPN and dial-up add-ons, which are not in the image.
+- The Discovery page opens the library for every image, so an add-on built for Haiku, which expects the classes in the program, loads too.
+- The texts of these views have a catalog of their own, `distro/catalogs/libs/r5networksettings`. The Dutch, German and French translations are the ones Haiku and the Discovery page had.
+
+**Tested.** The library, the seven add-ons of the image and the two pages were compiled and linked outside the build. With `nm`, every symbol they need is in a library they link. `BNetworkSettings` is only in `libbnetapi.so`, and `BNetworkSettingsAddOn` only in the new library. `apply-networksettings.py` was run twice on a copy of the files it changes. The lead then opened the page in QEMU: the three services are in the list and the button turns them on and off.
+
+**Also fixed: on/off in the list, and Revert.** In that QEMU run the list still said "off" and Revert stayed gray after a service was turned on. The page asked net_server at the moment the settings file changed. net_server reads the file at that same moment, so its answer was still the old one, and it told nobody when it was done. A program can now ask net_server to say so (`kMsgStartWatchingServices` and `kMsgServicesChanged` in `<NetServer.h>`). The list, the button, Revert and "Recently changed" are all worked out again when that notice comes.
+
+A service that does not start now shows "off". Three faults in net_server hid that:
+
+- A program that could not be started still counted as running.
+- When sshd ended by itself, nothing noticed. net_server now waits for the process of such a service and sends the notice when it ends, also for a service that is started with the computer.
+- A service that got only some of its ports was dropped but kept them open, so a second try failed too.
+
+`Services.cpp`, `Services.h` and `NetServer.h` are now copies in `distro/rest`. **Tested:** the changed files compile with the cross compiler. **In QEMU (lead, 24 Dec 2026):** Telnet and SSH show "on" right after Enable, Revert turns both off and is gray again, and SSH is still on after a restart. With a mistake in `sshd_config` it shows "off" after the restart. The address fields on Connections take a manual address, keep it after Apply, and Revert goes back to automatic. **Not tested:** a service that is stopped with `kill`, and the VPN and dial-up add-ons, which are not in the image.
+
+## 2026-12-24 - Settings: the list always scrolls visibly, and gray parts are gray (#5912)
+
+**Problem.** Four small faults, seen in QEMU: a text on Discovery with one word per line, a list at the left that sometimes had no scroll bar, spinner buttons on Display that stayed dark while the lock was closed, and date and time fields that did not look disabled.
+
+**Causes and changes.**
+
+- Discovery: the text about .local names shared a row with two buttons in a box a third of the page wide. It has a line of its own now, above the buttons.
+- The list at the left: `SettingsList` hid and showed its bar itself, in `UpdateScrollBar()`. That was called after a click in the list, a search and a resize, but not when a card on Home, a tag or `--page` opened a page and unfolded its category. The list is now in a `BOverlayScrollView`, as the lists on the pages, and that code is gone. The bar shows while the list scrolls and while the pointer is at its edge.
+- Display: `SpinnerButton::Draw()` works out a paler colour for a disabled button, but uses it only for the arrow styles. The plus and minus were always drawn in the normal text colour. They are gray now when the button is disabled, in every program, also at the end of a spinner's range.
+- Date and time: Haiku's `DateEdit` and `TimeEdit` never looked at `IsEnabled()` when they drew. `DateTimeEdit.cpp` is now a copy in `distro/rest`; a disabled field has the gray text and background of a `BTextControl`, and its arrows are gray too.
+
+**Tested.** The four changed files compile with the cross compiler. In QEMU (the lead), light and dark: the list and its scroll bar, the text on Discovery, the gray plus and minus, the gray date fields, and typing a date.
+
+**Added after that run, both seen in the dark mode:**
+
+- Display: dark strips behind "Arrangement" and the line beside it. The card gives its labels its own color, but the page set them back to the document color each time it was refreshed, for example when the lock opened. Those lines are gone. The labels on the other cards do not do this.
+- Tool tips, in every program: after a change from light to dark the text stayed black. `BTextToolTip` took the color once, when it was made. It now takes it each time the tip is shown, and when the colors change while it is shown. `ToolTip.cpp` is a copy in `distro/desktop` for this.
+
+**In QEMU (lead, 24 Dec 2026):** no strips on Display in the dark mode, with the lock closed and open, and light text in the tooltip of the lock after a change from light to dark.
+
+## 2026-12-24 - Memory given back while a file is read next to it no longer stops the computer
+
+**Problem.** The kernel could panic with "get_memory_map() called on unmapped memory!" when a program freed memory in one thread while another read a file into memory of the same area ([#5916](https://github.com/r5-operating-system/r5os/issues/5916)). Seen once in two installations in QEMU, on 24 December.
+
+**Cause.** When a piece is cut out of the middle of an area, `cut_area()` unmapped everything from the piece to the end of the area, and made the end an area of its own. The callers only wait until the piece itself is not wired. A buffer behind it could be in use by the disk, and had no mapping from then on. Haiku has the same fault. Cutting off the first or the last part of an area unmaps only that part and was right.
+
+An ordinary read does not reach this: the disk writes into the file cache, and the program gets a copy. It takes a read past the cache: a file opened with `O_NOCACHE`, a computer that is low on memory, or a live system, whose write overlay has no file cache.
+
+**What changed.**
+
+- Only the piece is unmapped. The end stays mapped, and its page mappings move to the new area. From RenkuOS `962d652ec4` (pull request 837, merged, by Ian Dumych, MIT).
+- `lock_memory_etc()`, `vm_wire_page()` and `vm_unwire_page()` look up the area again after they had to let go of the address space, because a split can move their wired range to the new area. From the same commit. The move of the wired ranges was in R5 already (8db6fe3f89).
+- Only the page mappings of the end are looked for. RenkuOS walks all mapped pages of the area for every cut. The walk now stops after as many entries as the end has pages; when there are more, those pages are looked up by address.
+- Cutting device memory in the middle no longer asks its cache to reserve memory. That call has no code for a device: a panic in a debug kernel, and undefined behaviour in a normal one. Haiku has the same fault.
+- A debug kernel checks that no wired range crosses the cut, as RenkuOS does.
+- The new area gets the cache type and the memory type of the old one. RenkuOS and Haiku leave both at zero. That did no harm while the end was unmapped. With the end mapped, deleting the second half of a cut frame buffer would look for pages that do not exist, and write-combined memory would not go back to write-back.
+
+**Not chosen: waiting until the end is not wired either.** A thread that waits for a shared mutex keeps its page wired for as long as it waits, so `munmap()` and `free()` could wait forever, also when the thread that must unlock the mutex is the one that frees. A program that keeps reading would hold them up as well; the RenkuOS commit says that was tried and blocked `munmap()` for minutes.
+
+**Limits.**
+
+- The work for one cut depends on the size of the end, not on the size of the area. As before, a piece near the start of a large area is expensive, because the pages of the end move to a new cache. The 4095 cuts of the test take 20 ms in total in QEMU, and took 21 ms before.
+- `unlock_memory_etc()` still looks in the cache for a wired page that is not mapped. `cut_area()` does not need it any more, but it is not shown that nothing else does.
+- On a processor without PAT, the memory type of the end of a cut device area is lost when its first part is deleted.
+- Pages that are being swapped in or out during a split are a fault of their own: [#5917](https://github.com/r5-operating-system/r5os/issues/5917).
+
+**Mistakes in the first version of this fix**, found by two independent reviews before it was merged: it walked all mapped pages for every cut, which could make `free()` very slow in a large heap with many holes, and it relied on cutting device memory while the call above was still there.
+
+**Tested.** `vm.cpp`, `VMArea.cpp` and `user_mutex.cpp` compile with the cross compiler for x86_64, with and without kernel asserts. The function that moves the mappings, taken from `vm.cpp` and run on the host with stand-ins for the page tables, put every mapping in the right list in 20000 random splits. New test `distro/tests/kernel/unmap_read_stress.cpp` with `scripts/unmap-read-guest.sh`: two threads read into the end of a 256 MB block while pieces of 2 MB are cut out of the middle and mapped back, for a private block, one after `fork()` and a shared one, with a check of all contents, and a page cut out of a clone of the frame buffer. With `holes` it cuts 4095 holes of 64 KB from the end to the start of a 512 MB block and prints the time; over 20 seconds is a failure. It compiles for R5, passes on Linux with a stand-in for `OS.h`, and reports wrong contents that were put in on purpose. **In QEMU (lead, 24 Dec 2026):** on an image from before the fix the test hits the same panic right after it starts. With the fix it runs for a minute without a panic and with the right contents: 86 rounds, 10750 cuts and 3777 reads in the private, the forked and the shared block. The 4095 holes take 20 ms in total, against 21 ms before. **Not tested:** cutting device memory, because the QEMU driver has no frame buffer that may be cloned. ARM64 and RISC-V were not compiled.
+
+## 2026-12-23 - Several threads can use setlocale() at the same time
+
+**Problem.** A program with several threads could stop with a double free in `ICUCollateData` ([#5620](https://github.com/r5-operating-system/r5os/issues/5620)). `setlocale()` had no lock at all, down to the ICU add-on of libroot: two threads could both delete the same collator, and a third could still be comparing strings with it. A program does not have to call `setlocale()` for this. libstdc++ switches the locale to "C" and back for every floating-point number it reads from a stream. Haiku has the same fault.
+
+**What changed.**
+
+- One `setlocale()` that changes something runs at a time. Asking for the name does not wait for it, because ICU asks for the name while a locale is being set.
+- The names of all categories change in one step. Before, another thread could read a mix and set that again later.
+- The names of locales and charsets are kept once each and never freed. What `setlocale()` and `nl_langinfo(CODESET)` return stays valid, also after the thread that asked has ended; the iconv library keeps such a pointer.
+- `mbrtowc()`, `strcoll()` and their relatives take no lock. The collator of each locale is made once and kept, so setting the locale again and again no longer makes a new one every time.
+- Several threads can be the first to use one "C" locale from `newlocale()`, for example with `strtod_l()`. Both made a backend for it, and one could use it half made. This was there before #5620 too.
+- `fork()` and `vfork()` wait until no thread is setting the locale or using the time zone, as they already did for the heap. The time zone code of 4d0f4411dd registered a fork hook that only reset its lock, so a child could get half of a change. Those hooks are gone.
+- `freelocale()` frees the converters of all threads. Haiku leaked one for every thread that had used the locale.
+- When memory runs out, asking for the name still works, `duplocale()` fails with `ENOMEM`, a collation that cannot be made leaves the old one in place, and a failed `uselocale()` or `newlocale()` leaves no pointer behind that `freelocale()` frees again.
+
+**Mistakes in the first versions of this fix**, found by two independent reviews before it was merged: the returned names died with their thread, a lock made `mbrtowc()` and `strcoll()` about 25 times slower with eight threads, the locks were reset in the child while the data could be half changed, and the leak above became 28 times larger.
+
+The compile check failed on this change although the system package built: `scripts/ci/compile-plan.py` asked for `ctype_loc_global.o`, a target of libroot's locale Jamfile that links one object into itself and that no build makes. The plan leaves such a target out now; over all 1446 Jamfiles it is the only one.
+
+The functions and their signatures did not change. The changed classes are private to libroot and its ICU add-on, which are always built together.
+
+**Limits.**
+
+- The locale still belongs to the whole program, as POSIX says. While libstdc++ reads a number, another thread can briefly see "C", and two such readings that overlap can leave "C" behind. That is in libstdc++, not in libroot.
+- The results of `localeconv()`, the names of days and months, the tables behind `isalpha()` and `MB_CUR_MAX` are still rewritten in place while another thread may read them. Nothing is freed there, so this gives a wrong character and not a crash.
+- A thread that is killed inside `setlocale()` leaves its lock taken. A signal handler that sets the locale or forks can wait forever when it interrupts one of the calls that take these locks: `setlocale()`, `duplocale()`, `localtime()`, `mktime()`, `tzset()`, and `strcoll()` when it is the thread's first call that needs the locale.
+- `fork()` can wait forever in a program that replaces `malloc()` and takes its locks in the prepare hook of `pthread_atfork()`: the locale locks are taken after those hooks, and another thread can hold one while it waits for that `malloc()`.
+- `fork()` does not wait for other threads that are inside ICU for something else, such as opening a converter, or that are loading the ICU add-on for the first time. A child from that moment can get a half loaded add-on.
+- Not every failure is reported, as in Haiku: `setlocale()` of one category that fails returns the name that is still set and not NULL, and `newlocale()` returns a locale without the categories that failed.
+
+**Tested.** `scripts/test-setlocale-race.sh` runs the real source files on the host with a stand-in for ICU, under ThreadSanitizer and AddressSanitizer: threads that set, ask, compare and copy, 300 children of `fork()` meanwhile, names used after their thread ended, 1000 locales made and freed, one "C" locale that eight threads start to use together, and 41 allocations that fail in turn. All pass. The first version fails every one of these, and Haiku's files fail with the double free. Time per call on the host, with 1 and with 8 threads; ICU's own work is not in it:
+
+| | `mbrtowc()` | `strcoll()` | `strcoll()`, C locale |
+|---|---|---|---|
+| before the fix | 13 / 24 ns | 15 / 26 ns | 12 / 23 ns |
+| first version | 26 / 597 ns | 29 / 927 ns | 21 / 429 ns |
+| now | 13 / 22 ns | 12 / 23 ns | 11 / 21 ns |
+
+All changed files, and the add-on's other files, compile with the cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day), four processors:** `scripts/setlocale-race-guest.sh`, with the real ICU, `fork()` and `vfork()`: 338542 rounds, 0 failures, and no more memory after 300 freed locales. The real `mbrtowc()` takes 32 ns with one thread and 139 ns with eight, `strcoll()` 107 and 464 ns. The first image build stopped at `locks.h`: the Jamfile of the locale folder did not look in the shared headers. **Not tested:** changing the language, and the same times on an older image. The time conversion's part of `fork()` is only a stand-in in the host test.
+
 ## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
 
 **Problem.** A restart while the welcome screen of a new disk was starting stayed at "The application "Deskbar" might be blocked on a modal panel" until somebody clicked ([#5895](https://github.com/r5-operating-system/r5os/issues/5895)). Seen in QEMU every time, with and without the change for #5887.
