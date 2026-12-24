@@ -6,6 +6,7 @@ BFS, FAT, ext2 and NTFS each run in fs_shell, with removed-pages.cpp as the page
 writer: it still has the old pages of a file when the file gets shorter. The
 new data has to be in the file at the end, in every way a file can be cut, and
 the file system may not hold a lock while it waits that writing a page needs.
+The same goes for fsync() and sync(), which write the pages themselves.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ ROOT = QUALITY.parents[1]
 FILE_SYSTEMS = pathlib.Path("src/add-ons/kernel/file_systems")
 
 # The calls of fs_shell that go through removed-pages.cpp.
-WRAPPED_CALLS = """file_cache_set_size file_cache_write
+WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
     acquire_sem_etc release_sem release_sem_etc find_thread
     geteuid check_access_permissions""".split()
@@ -47,6 +48,7 @@ FIRST_ATTRIBUTE = [("first", 0), ("error", 0)]
 TIMES = ("times", 5000)
 LINK = ("link", 4096)
 DENIED = ("denied", 0)
+SYNC = [("fsync", 0), ("sync", 0)]
 
 
 def stage(name: str, folder: pathlib.Path) -> dict[str, str]:
@@ -272,10 +274,13 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
             continue
 
         # ext2 and NTFS leave a file as long as it was made when a write fails.
-        cases = [("-", *cut) for cut in [*CUTS, TIMES, DENIED]]
+        cases = [("-", *cut) for cut in [*CUTS, TIMES, DENIED, *SYNC]]
         if name == "ntfs":
             # Its create() never cuts a file.
             cases.remove(("-", "create", 0))
+        if name == "ext2":
+            # Its unmount panics when a file changed after a sync() (#5943).
+            cases.remove(("-", "sync", 0))
         if name != "fat":
             cases.append(("-", *LINK))
         if name in ("bfs", "fat"):

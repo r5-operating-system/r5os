@@ -53,6 +53,13 @@
 		link	set the size of a symbolic link itself: that has to fail
 		denied	set the size as a person who may only read the file: that has
 			to fail, and the file has to stay as it is
+		fsync	fsync() of the file, while another thread sets its size
+		sync	the same with sync()
+
+	The last two are not about old pages. While the file system writes the pages
+	of the file, the other thread takes the locks to set a size and waits for the
+	next one. Then a page is written, which has to work. Nobody may write the
+	pages of a file with a lock held that one of the two needs.
 */
 
 
@@ -83,7 +90,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <future>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -101,11 +110,15 @@ struct file_cache_ref {
 	fssh_off_t		virtual_size;
 };
 
+// syscalls.h has another parameter, which vfs.cpp does not know.
+fssh_status_t	_kern_fsync(int fd);
+
 }
 
 
 extern "C" fssh_status_t __real_fssh_file_cache_set_size(void* cacheRef,
 	fssh_off_t size);
+extern "C" fssh_status_t __real_fssh_file_cache_sync(void* cacheRef);
 extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
 	fssh_off_t offset, const void* buffer, fssh_size_t* _size);
 
@@ -149,11 +162,19 @@ static std::atomic<bool> sWaiting, sGrewTooEarly;
 static std::promise<void> sPagesWritten;
 static std::shared_future<void> sPagesWrittenFuture;
 static std::string sPath, sAttribute;
+static FSShell::vnode* sSyncNode;
+	// another thread cuts this file as soon as its pages are written
+static int sSyncFD;
+static std::thread sSyncCutter;
+static fssh_status_t sSyncCutterStatus;
 static std::thread sGrower;
 static fssh_status_t sGrowerStatus;
 
 
 // #pragma mark - threads
+
+
+extern "C" fssh_thread_id __wrap_fssh_find_thread(const char* name);
 
 
 static std::mutex&
@@ -196,13 +217,26 @@ __wrap_fssh_acquire_sem_etc(fssh_sem_id id, int32_t count, uint32_t flags,
 	if (flags != 0)
 		return __real_fssh_acquire_sem_etc(id, count, flags, timeout);
 
+	// First come, first served, as in the kernel. The locks for reading and
+	// writing are semaphores here, and in the kernel nobody gets one for
+	// reading either while another thread waits to write.
+	static std::map<fssh_sem_id, std::deque<fssh_thread_id> > sQueues;
+	std::deque<fssh_thread_id>& queue = sQueues[id];
+	const fssh_thread_id thread = __wrap_fssh_find_thread(NULL);
+	queue.push_back(thread);
+	fssh_status_t status = FSSH_B_WOULD_BLOCK;
 	while (true) {
-		fssh_status_t status = __real_fssh_acquire_sem_etc(id, count,
-			FSSH_B_RELATIVE_TIMEOUT, 0);
-		if (status != FSSH_B_WOULD_BLOCK)
-			return status;
+		if (queue.front() == thread) {
+			status = __real_fssh_acquire_sem_etc(id, count,
+				FSSH_B_RELATIVE_TIMEOUT, 0);
+			if (status != FSSH_B_WOULD_BLOCK)
+				break;
+		}
 		sem_released().wait(locker);
 	}
+	queue.pop_front();
+	sem_released().notify_all();
+	return status;
 }
 
 
@@ -412,6 +446,34 @@ __wrap_fssh_file_cache_wait_for_removed_pages(void* cacheRef)
 	sWaiting = false;
 	forget_old_pages();
 	sPagesWritten.set_value();
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_sync(void* cacheRef)
+{
+	if (sSyncNode != NULL && cacheRef != NULL
+		&& ((FSShell::file_cache_ref*)cacheRef)->node == sSyncNode) {
+		FSShell::vnode* node = sSyncNode;
+		sSyncNode = NULL;
+		sSyncCutter = std::thread([] {
+			struct fssh_stat stat;
+			memset(&stat, 0, sizeof(stat));
+			sSyncCutterStatus = FSShell::_kern_write_stat(sSyncFD, NULL, false,
+				&stat, sizeof(stat), FSSH_B_STAT_SIZE);
+		});
+		// time for the other thread to get where it has to wait
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		run_or_stop([node] {
+			std::vector<char> page(kPageSize, 'O');
+			fssh_iovec vec = { page.data(), kPageSize };
+			fssh_size_t bytes = kPageSize;
+			// The file can be empty by now, and then this may fail.
+			FSShell::vfs_write_pages(node, NULL, 0, &vec, 1, &bytes);
+		}, "it writes a file with a lock held that writing a page needs, or "
+			"that a thread needs which cuts the file");
+	}
+	return __real_fssh_file_cache_sync(cacheRef);
 }
 
 
@@ -666,6 +728,32 @@ check_link(fssh_off_t newSize)
 
 
 static fssh_status_t
+check_sync(int fd, const std::string& how)
+{
+	void* node;
+	fssh_status_t status = FSShell::vfs_get_vnode_from_fd(fd, true, &node);
+	if (status != FSSH_B_OK)
+		return status;
+	sSyncFD = fd;
+	sSyncNode = (FSShell::vnode*)node;
+	status = how == "fsync"
+		? FSShell::_kern_fsync(fd) : FSShell::_kern_sync();
+	if (sSyncCutter.joinable()) {
+		run_or_stop([] { sSyncCutter.join(); },
+			"the thread that cuts the file did not end");
+		if (status == FSSH_B_OK)
+			status = sSyncCutterStatus;
+	} else {
+		printf("r5cut: the file was not written\n");
+		status = FSSH_B_ERROR;
+	}
+	sSyncNode = NULL;
+	FSShell::vfs_put_vnode(node);
+	return status != FSSH_B_OK ? status : check_content(fd, 'O', 0, "file");
+}
+
+
+static fssh_status_t
 cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 {
 	sPlaying = true;
@@ -742,6 +830,8 @@ command_cut(int argc, const char* const* argv)
 			status = check_times(fd, newSize);
 		else if (how == "link")
 			status = check_link(newSize);
+		else if (how == "fsync" || how == "sync")
+			status = check_sync(fd, how);
 		else
 			status = cut_and_check(fd, how, newSize);
 	}

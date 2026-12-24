@@ -40,7 +40,8 @@ and UBSan and runs it:
   fs_shell with real threads, and a stand-in for the page writer writes the old
   pages as late as it can, together with a page of another file. The new data
   has to stay, and a wait that hangs ends the test after 10 seconds. It also
-  checks who may set a size. ext2 needs `mkfs.ext4`
+  checks who may set a size, and that `fsync()` and `sync()` end while another
+  thread cuts the file. ext2 needs `mkfs.ext4`
   (e2fsprogs) and is skipped without it.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
