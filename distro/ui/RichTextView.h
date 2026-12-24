@@ -203,7 +203,8 @@ private:
 									BMessage* kept) const;
 			void				_RestoreImages(const BMessage* kept);
 			void				_CheckImages(int32 start, int32 end);
-			bool				_HasImageIn(int32 start, int32 end) const;
+			// Whether the plain text and its runs leave something out.
+			bool				_IsRich(int32 start, int32 end) const;
 			void				_AddClipData(BMessage* clip, int32 start,
 									int32 end) const;
 			status_t			_ReadRichText(const BMessage* clip,

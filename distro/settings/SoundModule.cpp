@@ -70,6 +70,7 @@
 #include <MenuItem.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
+#include <OverlayScrollView.h>
 #include <ParameterWeb.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -842,8 +843,9 @@ SoundView::_MixerTab()
 	fProgramRows = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	fProgramRows->GroupLayout()->SetInsets(B_USE_SMALL_SPACING);
 	fProgramRows->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	BScrollView* scroll = new BScrollView("programs scroll", fProgramRows, 0,
-		false, true, B_FANCY_BORDER);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("programs scroll",
+			fProgramRows);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(u * 190.0f)));
 	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(u * 190.0f)));
 
@@ -890,7 +892,8 @@ SoundView::_SystemSoundsTab()
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(tab)
-		.Add(fEvents)
+		.Add(new BAppearanceKit::BOverlayScrollView("events scroll", fEvents,
+			0, false, true, B_NO_BORDER))
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fEventLabel)
 			.Add(fFileField)

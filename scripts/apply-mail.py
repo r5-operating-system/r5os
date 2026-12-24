@@ -83,6 +83,11 @@ FILES = (
     # IMAP responses: limits for a hostile server (code review S5).
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Response.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Response.h",
+    # IMAP: a moved message keeps its file (COPYUID).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/CopyUID.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/MessageHeader.h",
+    # IMAP: only a message that was stored here can have been deleted here.
+    "src/add-ons/mail_daemon/inbound_protocols/imap/StoredUIDs.h",
 )
 
 
