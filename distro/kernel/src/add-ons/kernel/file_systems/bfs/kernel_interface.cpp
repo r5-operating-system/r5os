@@ -1099,13 +1099,21 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 
 	// The transaction has ended and with it the hold on the inode's lock,
-	// which a write operation must not keep anyway. The size has changed even
-	// if the transaction failed afterwards, so the blocks are zeroed either
-	// way.
-	if (gapEnd > gapStart) {
-		status_t fillStatus = inode->FillGapWithZeros(gapStart, gapEnd);
-		if (status == B_OK)
-			status = fillStatus;
+	// which a write operation must not keep anyway. If it failed, the file has
+	// its old size again, and there is nothing to fill. If the zeros do not all
+	// get there (a signal can stop them), the file gets its old size back:
+	// the new blocks still hold what was there before.
+	if (status == B_OK && gapEnd > gapStart) {
+		status = inode->FillGapWithZeros(gapStart, gapEnd);
+		if (status != B_OK) {
+			Transaction transaction;
+			status_t undoStatus = inode->UndoGrowth(transaction, gapEnd,
+				gapStart);
+			if (undoStatus != B_OK) {
+				FATAL(("Could not take back the size of inode %" B_PRIdINO
+					": %s!\n", inode->ID(), strerror(undoStatus)));
+			}
+		}
 	}
 	gapLocker.Unlock();
 	// SPDX-SnippetEnd
@@ -1233,6 +1241,12 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		// The following call will have to write the inode back, so
 		// we don't have to do that here...
 		status = link->WriteAt(transaction, 0, (const uint8*)path, &length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && length != strlen(path))
+			status = B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	if (status == B_OK)
@@ -1569,6 +1583,13 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		if ((openMode & O_RWMASK) == O_RDONLY)
 			return B_NOT_ALLOWED;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Not while a write grows the file, as in bfs_write_stat(): it would
+		// find its data and its zeros behind the end.
+		WriteLocker gapLocker(inode->GapLock());
+		// SPDX-SnippetEnd
 		Transaction transaction(volume, inode->BlockNumber());
 		inode->WriteLockInTransaction(transaction);
 

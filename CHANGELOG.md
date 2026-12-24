@@ -12,6 +12,32 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
+
+**Problem.** A write into an existing file could cut off data that it never touched ([#5924](https://github.com/r5-operating-system/r5os/issues/5924)). Example: a file of 100 KB and a write of 200 KB at its start, which a signal stops after 10 KB. The file was then 10 KB.
+
+**Cause.** `Inode::WriteAt()` makes the file larger first and writes then. When less was written, it took the size back to where the data stopped, also when that was before the old end. The code came with a port; Haiku's `WriteAt()` does not have it.
+
+**What changed.** The size never goes below what it was before the write. The same block and its neighbours had more of this kind:
+
+- An attribute kept the larger size when its write stopped, with old contents of the disk in the rest. It now gets its size back in the transaction of the caller.
+- A write behind the end of which nothing was written kept the zeros in front of it. The file now stays as it was.
+- `ftruncate()` to a larger size that was stopped left the file at the new size, with old contents of the disk behind the zeros. The file gets its old size back.
+- When the log could not be written while `ftruncate()` made a file larger, the call never returned: the file had its old size again, and the zeros behind the end were tried forever. They are only written now when the size was set, and `FillGapWithZeros()` ends when nothing can be written.
+- Opening a file with `O_TRUNC` waits for a write that is making it larger, as `ftruncate()` did already.
+- A failure to take the size back is logged and reported.
+- A failed write says 0 bytes, not the length that was asked for.
+- When an attribute could not be moved out of the inode, the wrong attribute was removed: the one that needed the space. Moving an attribute and making a long symbolic link also fail now when only a part was written. These three, and the wait of `O_TRUNC`, are from reading; no test reaches them.
+
+**The last page.** `VMCache::Resize()` clears the rest of the last page when a file gets smaller, and a file that grows writes its zeros from the old end on. Nothing had to change there. The host test makes every file larger afterwards and finds zeros.
+
+**Limits.**
+
+- While a write makes a file larger, another program can read the new part before the data is there, as before.
+- FAT has other faults at the same place: [#5926](https://github.com/r5-operating-system/r5os/issues/5926). Two programs that append to one file: [#5927](https://github.com/r5-operating-system/r5os/issues/5927). Both not fixed here.
+
+**Tested.** Host test `scripts/quality/host-tests.py --only bfs` with the new `bfs-short-writes.cpp`: 23 writes into files and 20 into attributes that stop before, at and behind the old end, in the zeros, or with an error. It compares contents and size, also after a new mount and after the file was made larger, and runs `checkfs`. The old code fails it (10000 bytes, not 100000), and hangs in the new test for a full log. `Inode.cpp` and `kernel_interface.cpp` compile with the cross compiler for x86_64. New guest test `distro/tests/kernel/short_write_test.cpp` with `scripts/bfs-short-write-guest.sh`: it compiles for R5, and passes on Linux without the attributes. **Not tested:** nothing ran in R5 yet. ARM64 and RISC-V were not compiled.
+
 ## 2026-12-24 - Settings: a locked page says so, and a click on it opens the prompt
 
 **Problem.** With the lock closed, most pages that need an administrator were gray and said nothing about it ([#5246](https://github.com/r5-operating-system/r5os/issues/5246)). An administrator starts locked too, so everyone met this. The menus on Display and Connections did not even turn gray: they opened, and the choice was then refused.

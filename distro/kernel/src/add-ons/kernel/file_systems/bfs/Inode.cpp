@@ -801,16 +801,28 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 
 		size_t length = item->DataSize();
 		status = attribute->WriteAt(transaction, 0, item->Data(), &length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The small_data item goes below, so all of it must be in the file.
+		if (status == B_OK && length != item->DataSize())
+			status = B_IO_ERROR;
+		// SPDX-SnippetEnd
 
 		ReleaseAttribute(attribute);
 
 		if (status != B_OK) {
 			Vnode vnode(fVolume, Attributes());
 			Inode* attributes;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (the one created above, not the one that needs the space)
 			if (vnode.Get(&attributes) < B_OK
-				|| attributes->Remove(transaction, name) < B_OK) {
+				|| attributes->Remove(transaction, item->Name()) < B_OK) {
 				FATAL(("Could not remove newly created attribute!\n"));
 			}
+			// SPDX-SnippetEnd
 
 			RETURN_ERROR(status);
 		}
@@ -1817,6 +1829,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// A write that grows the file zeroes the gap between the old end and
 	// its position after it has released fLock (the file cache's I/O takes
@@ -1882,7 +1895,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	off_t oldSize = Size();
 	off_t newSize = pos + length;
 	status_t status = B_OK;
-	bool sizeDone = false;
+	bool grown = false;
 
 	if ((uint64)pos + (uint64)length > (uint64)oldSize) {
 		// let's grow the data stream to the size needed
@@ -1899,6 +1912,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			// go into this transaction (we cannot wait until the file
 			// is closed)
 			status = WriteBack(transaction);
+			grown = status == B_OK;
 
 			if (status == B_OK && ownTransaction && transaction.IsStarted()) {
 				// The new size is all this transaction has to do: the data
@@ -1911,7 +1925,8 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 				WriteLockInTransaction(transaction);
 				writeLocker.Unlock();
 				status = transaction.Done();
-				sizeDone = status == B_OK;
+				grown = status == B_OK;
+					// (if not, the caller aborts the transaction)
 			} else
 				writeLocker.Unlock();
 		}
@@ -1928,16 +1943,23 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			status = file_cache_write(FileCache(), pos, buffer, _length);
 	}
 
-	if (sizeDone && (status != B_OK || pos + (off_t)*_length < newSize)) {
-		// The new size is already done, but the data did not get there:
-		// take back what holds none (as the failed transaction would have
-		// done), or reading it would show what the blocks held before.
-		// fGapLock keeps other writers out until here.
-		off_t keepSize = status == B_OK ? pos + *_length : oldSize;
-		Transaction undo(fVolume, BlockNumber());
-		WriteLockInTransaction(undo);
-		if (Size() == newSize && SetFileSize(undo, keepSize) == B_OK)
-			undo.Done();
+	if (grown && (status != B_OK || *_length < length)) {
+		// The file has its new size, but the data did not get there: take
+		// back what holds none, or reading it would show what the blocks held
+		// before. The write can also have stopped before the old end: what
+		// the file had already stays. fGapLock keeps other writers out until
+		// here.
+		off_t keepSize = oldSize;
+		if (status == B_OK && *_length > 0)
+			keepSize = max_c(oldSize, pos + (off_t)*_length);
+
+		status_t undoStatus = UndoGrowth(transaction, newSize, keepSize);
+		if (undoStatus != B_OK) {
+			FATAL(("Could not take back the size of inode %" B_PRIdINO
+				": %s!\n", ID(), strerror(undoStatus)));
+			if (status == B_OK)
+				status = undoStatus;
+		}
 	}
 
 	if (gapLockedExclusively)
@@ -1951,12 +1973,59 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (status != B_OK)
+	if (status != B_OK) {
+		// the file cache leaves the length alone when it fails
+		*_length = 0;
 		RETURN_ERROR(status);
+	}
 	return B_OK;
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes back a size that was set for data (or zeros) that did not all get
+	into the file: \a grownSize is the size that was set, \a size what the file
+	keeps. When the file has another size by now, someone cut it meanwhile, and
+	it is left alone.
+
+	Uses \a transaction if it is started, and one of its own otherwise. The
+	caller must hold fGapLock exclusively, and not fLock.
+*/
+status_t
+Inode::UndoGrowth(Transaction& transaction, off_t grownSize, off_t size)
+{
+	Transaction ownTransaction;
+	const bool useOwn = !transaction.IsStarted();
+	Transaction& undo = useOwn ? ownTransaction : transaction;
+
+	status_t status = undo.Start(fVolume, BlockNumber());
+	if (status != B_OK)
+		return status;
+
+	WriteLockInTransaction(undo);
+	if (Size() == grownSize) {
+		status = SetFileSize(undo, size);
+
+		// bfs_write_stat(), or closing the file elsewhere, may have put the
+		// size in the index already
+		if (status == B_OK && OldSize() == grownSize && InSizeIndex()
+			&& !IsDeleted()) {
+			Index index(fVolume);
+			status = index.UpdateSize(undo, this);
+		}
+	}
+
+	// If this fails, the end of the transaction restores the inode.
+	if (status == B_OK && useOwn)
+		status = undo.Done();
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 /*!	Fills the gap between the old file size and the new file size
@@ -1978,6 +2047,15 @@ Inode::FillGapWithZeros(off_t pos, off_t newSize)
 		status_t status = file_cache_write(FileCache(), pos, NULL, &size);
 		if (status < B_OK)
 			return status;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Nothing is written when the file was cut meanwhile: don't try that
+		// forever.
+		if (size == 0)
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
 
 		pos += size;
 	}

@@ -30,6 +30,9 @@ and UBSan and runs it:
   log, the superblock or one metadata block (`bfs-write-faults.cpp`, put
   between `bfs_shell` and its writes by the linker). The volume must become
   read-only, `sync` must say so, and the next mount must find no damage.
+  Last, writes into files and attributes that stop early, with and without an
+  error (`bfs-short-writes.cpp`, put between BFS and the file cache by the
+  linker): the contents and the size are compared, also after a new mount.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.

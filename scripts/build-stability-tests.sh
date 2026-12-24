@@ -94,6 +94,10 @@
 #                                  others read a file into memory behind
 #                                  it (GitHub #5916,
 #                                  scripts/unmap-read-guest.sh)
+#   short_write_test               a write into an existing file that
+#                                  stops early keeps the end of the file
+#                                  (GitHub #5924; root;
+#                                  scripts/bfs-short-write-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -215,6 +219,8 @@ mkdir -p "$OUT"
 	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/short_write_test" \
+	"$WIN/distro/tests/kernel/short_write_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
