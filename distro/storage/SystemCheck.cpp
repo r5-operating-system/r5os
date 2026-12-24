@@ -1226,8 +1226,18 @@ r5_is_haiku_loader(const char* path)
 {
 	// Moved here from the installer's DiskList.cpp on 14 Dec 2026, so the
 	// update service checks with the same rule.
-	static const char kMark[] = "Haiku Boot Loader";
-	const size_t markLength = sizeof(kMark) - 1;
+	// scripts/check-loader-mark.py reads this list and looks for it in the
+	// loader of every build. A mark stays in the list for good: loaders on
+	// people's disks have it.
+	static const char* const kLoaderMarks[] = {
+		// Logged by main.cpp of the loader, Haiku's and R5's.
+		"Welcome to the Haiku boot loader!",
+		// The title of Haiku's boot menu, and of R5's until Dec 2026.
+		"Haiku Boot Loader",
+	};
+	size_t longestMark = 0;
+	for (size_t i = 0; i < B_COUNT_OF(kLoaderMarks); i++)
+		longestMark = std::max(longestMark, strlen(kLoaderMarks[i]));
 	if (path == NULL)
 		return false;
 	BFile file(path, B_READ_ONLY);
@@ -1247,13 +1257,11 @@ r5_is_haiku_loader(const char* path)
 		if (bytesRead <= 0)
 			break;
 		size_t length = kept + bytesRead;
-		for (size_t i = 0; i + markLength <= length; i++) {
-			if (memcmp(buffer + i, kMark, markLength) == 0) {
-				found = true;
-				break;
-			}
+		for (size_t i = 0; i < B_COUNT_OF(kLoaderMarks) && !found; i++) {
+			found = memmem(buffer, length, kLoaderMarks[i],
+				strlen(kLoaderMarks[i])) != NULL;
 		}
-		kept = std::min(length, markLength - 1);
+		kept = std::min(length, longestMark - 1);
 		memmove(buffer, buffer + length - kept, kept);
 	}
 	delete[] buffer;

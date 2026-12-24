@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Installer and updates: R5 recognises its own boot loader again (#5930)
+
+- **Problem:** `r5_is_haiku_loader()` (`distro/storage/SystemCheck.cpp`) looked for the text `Haiku Boot Loader`, the title of Haiku's boot menu. R5's own boot menu (`text_menu.cpp`, 7 Dec 2026) does not have that title, so R5's loader no longer held the text. By reading the code, not tried on a computer: the update service refuses a new loader ("belongs to another system") on a computer without `EFI/R5`, the Installer counts the EFI partition as one with another system, and it keeps the old R5 loader as `BOOTX64_old.EFI`.
+- **What changed:** the function also accepts `Welcome to the Haiku boot loader!`, which `main.cpp` of the loader logs at the start, in Haiku's loader and in R5's. The old text stays, for loaders that are already on disks. That log line must not be renamed.
+- **New check:** `scripts/check-loader-mark.py` reads the texts from that function and looks for them in the built EFI and BIOS loaders. `jam-r5-raw.sh` runs it after every image build and fails when a loader holds none of them.
+- **Tested:** the function itself, compiled on Linux with a stand-in for `BFile` and AddressSanitizer: both texts at every place around the 64 KiB block border, at the start and at the end, a text that is cut off, other files, an empty and a missing file. The check on made-up loader files: passes with the text, fails without it and without a loader. Not yet on a built loader, in an installation or in an update.
+- **Limits:** only x86_64 loaders are checked, the only ones R5 builds now.
+
 ## 2026-12-24 - exFAT: read-only files copy, Windows folders stay writable (RenkuOS/Source PR 1309, second round)
 
 - **Problem:** RenkuOS's port of R5's exFAT write code got more commits and two more reviews after #5451 (DruSatori, automated, 17 Dec; Coldfirex 19 Dec). Each was checked against R5's driver on `main`:
