@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Tools: the Linux stick records what sleep needs on real computers
+
+- **Problem:** S0ix, its AMD and Intel parts and the graphics chip need a Linux reference before they are written (`docs/HARDWARE-BRINGUP.md`). The recordings of 14 Dec have no registers of the graphics chip and the power controller, not the firmware methods that run, and for the AMD laptop no kernel log after the first "suspend entry".
+- **What changed:** `scripts/hw-trace/capture-laptop.sh`, with the other tools of [#5470](https://github.com/r5-operating-system/r5os/pull/5470), which was not merged. New: a step that loads the graphics driver and the power controller's driver under mmiotrace and records start, display off and on, S0ix, S3 where there is one, and S0ix with a monitor, one file per phase; probes on every firmware method, `_DSM` call, ACPI port, SMN register, PCI write and MSR write during a sleep; sleeps woken by a key, with the charger out and in, without the deepest idle state, and of ten minutes on the battery; idle state counters, the whole PCI configuration space, GPIO, clocks and battery before and after each sleep. The list and the reason for each line: `docs/design/SLEEP-LINUX-CAPTURE.md`.
+- **Privacy:** the serial number in the PCI configuration space, often made from a network address, is not written. Lines about the CS35L41 amplifier are dropped before the first save (clean room).
+- **Tested:** `bash -n`; the PCI part of `laptop-tools.py` on made-up data. The function names and arguments of the probes were compared with the source of Linux 7.3.6, and the kernel options with the configuration of Arch. Not built into a stick, not started on a computer.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
