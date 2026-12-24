@@ -1493,12 +1493,15 @@ DateTimeModule::SetAutomatic(bool automatic)
 			fView->ShowState();
 		return;
 	}
+	if (fSyncThread < 0)
+		fNetwork->Load();
+			// keep what a sync wrote since the page was opened
 	bool wasAutomatic = fNetwork->GetSynchronizeAtBoot();
 	fNetwork->SetSynchronizeAtBoot(automatic);
 	if (_SaveNetwork() == B_OK && automatic && !wasAutomatic) {
 		// Turned on: set the time once at once (lead, 17 Dec 2026), as
-		// Set now does. After that, at every start (#5668 is for while R5
-		// runs).
+		// Set now does. After that the sync of the system does it
+		// (data/launch/r5-time, #5668).
 		SynchronizeNow();
 	}
 }
@@ -1512,6 +1515,7 @@ DateTimeModule::SetServer(const char* server)
 			fView->ShowState();
 		return B_NOT_ALLOWED;
 	}
+	fNetwork->Load();
 	int32 index = _ServerIndex(server);
 	if (index < 0) {
 		fNetwork->AddServer(server);
@@ -1650,6 +1654,11 @@ DateTimeModule::RefreshMachine()
 {
 	fZoneID = current_zone_id();
 	fGMT = hardware_clock_is_gmt();
+	// The time sync that runs while R5 runs (#5668) wrote when it last set the
+	// clock. Every change of the page itself is already in the file. Not while
+	// the page's own NTP thread reads fNetwork.
+	if (fNetwork != NULL && fSyncThread < 0)
+		fNetwork->Load();
 }
 
 
