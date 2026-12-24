@@ -24,6 +24,7 @@
 #include <generic_syscall.h>
 #include <kernel.h>
 #include <kmodule.h>
+#include <r5_sleep.h>
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
 #include <util/Stack.h>
@@ -216,6 +217,12 @@ enum node_flags {
 static device_node *sRootNode;
 static recursive_lock sLock;
 static int32 sNextNodeID = 1;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static uint32 sDriverGeneration;
+	// guarded by sLock
+// SPDX-SnippetEnd
 static const char* sGenericContextPath;
 
 
@@ -1446,6 +1453,12 @@ device_node::InitDriver()
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sDriverGeneration++;
+	// SPDX-SnippetEnd
+
 	Acquire();
 	return B_OK;
 }
@@ -2540,3 +2553,173 @@ device_manager_get_lock()
 {
 	return &sLock;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//	#pragma mark - sleep
+
+
+// ACPI drivers with nothing to put to sleep: they only read values from the
+// firmware or pass its messages on, and the firmware restores itself in _WAK.
+// The PCI controllers there only give access to the configuration space.
+static const char* const kStatelessDrivers[] = {
+	"busses/pci/ecam/driver_v1",
+	"busses/pci/x86/driver_v1",
+	"drivers/power/acpi_ac/driver_v1",
+	"drivers/power/acpi_battery/driver_v1",
+	"drivers/power/acpi_button/driver_v1",
+	"drivers/power/acpi_embedded_controller/driver_v1",
+	"drivers/power/acpi_lid/driver_v1",
+	"drivers/power/acpi_thermal/driver_v1",
+	"drivers/sensor/acpi_als/driver_v1"
+};
+
+// The nodes that stand for a piece of hardware, or a piece of a virtual one
+static const char* const kDeviceNodes[] = {
+	"bus_managers/acpi/driver_v1",
+	"bus_managers/pci/driver_v1",
+	"bus_managers/virtio/device/v1"
+};
+
+
+static bool
+is_in_list(const char* const* list, size_t count, const char* name)
+{
+	for (size_t i = 0; i < count; i++) {
+		if (strcmp(list[i], name) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Whether the driver of \a node, which is initialized, can sleep. Without
+	both hooks it can when it is a layer without hardware of its own: what is
+	below it in the tree answers for the hardware. A driver that sits directly
+	on a device needs the hooks. The lock is held.
+*/
+static bool
+driver_can_sleep(device_node* node)
+{
+	driver_module_info* driver = node->DriverModule();
+	if (driver->suspend != NULL && driver->resume != NULL)
+		return true;
+	if (driver->suspend != NULL || driver->resume != NULL)
+		return false;
+
+	device_node* parent = node->Parent();
+	return parent == NULL
+		|| !is_in_list(kDeviceNodes, B_COUNT_OF(kDeviceNodes),
+			parent->ModuleName())
+		|| is_in_list(kStatelessDrivers, B_COUNT_OF(kStatelessDrivers),
+			node->ModuleName());
+}
+
+
+static device_node*
+find_sleepless_node(device_node* node, int32& hooks)
+{
+	NodeList::ConstIterator iterator = node->Children().GetIterator();
+	while (device_node* child = iterator.Next()) {
+		device_node* found = find_sleepless_node(child, hooks);
+		if (found != NULL)
+			return found;
+	}
+	if (!node->IsInitialized() || node->DriverModule() == NULL)
+		return NULL;
+	if (!driver_can_sleep(node))
+		return node;
+	if (node->DriverModule()->suspend != NULL)
+		hooks++;
+	return NULL;
+}
+
+
+static void
+collect_sleep_drivers(device_node* node, r5_sleep_driver* drivers,
+	int32& count)
+{
+	NodeList::ConstIterator iterator = node->Children().GetIterator();
+	while (device_node* child = iterator.Next())
+		collect_sleep_drivers(child, drivers, count);
+
+	if (!node->IsInitialized() || node->DriverModule() == NULL
+		|| node->DriverModule()->suspend == NULL) {
+		return;
+	}
+	node->InitDriver();
+		// only takes a reference: it is initialized already
+	r5_sleep_driver& driver = drivers[count++];
+	driver.node = node;
+	driver.name = node->ModuleName();
+	driver.module = node->DriverModule();
+	driver.data = node->DriverData();
+}
+
+
+static status_t
+check_sleep_drivers(int32& hooks, char* reason, size_t size)
+{
+	hooks = 0;
+	device_node* node = find_sleepless_node(sRootNode, hooks);
+	if (node == NULL)
+		return B_OK;
+	snprintf(reason, size, "the driver %s cannot sleep", node->ModuleName());
+	return B_NOT_SUPPORTED;
+}
+
+
+status_t
+r5_sleep_check_drivers(char* reason, size_t size)
+{
+	RecursiveLocker _(sLock);
+	int32 hooks;
+	return check_sleep_drivers(hooks, reason, size);
+}
+
+
+status_t
+r5_sleep_collect_drivers(r5_sleep_driver** _drivers, int32* _count,
+	uint32* _generation, char* reason, size_t size)
+{
+	RecursiveLocker _(sLock);
+	int32 hooks;
+	status_t status = check_sleep_drivers(hooks, reason, size);
+	if (status != B_OK)
+		return status;
+
+	r5_sleep_driver* drivers = (r5_sleep_driver*)calloc(hooks + 1,
+		sizeof(r5_sleep_driver));
+	if (drivers == NULL)
+		return B_NO_MEMORY;
+	int32 count = 0;
+	collect_sleep_drivers(sRootNode, drivers, count);
+
+	*_drivers = drivers;
+	*_count = count;
+	*_generation = sDriverGeneration;
+	return B_OK;
+}
+
+
+void
+r5_sleep_release_drivers(r5_sleep_driver* drivers, int32 count)
+{
+	RecursiveLocker _(sLock);
+	for (int32 i = 0; i < count; i++) {
+		if (!drivers[i].stuck)
+			drivers[i].node->UninitDriver();
+	}
+	free(drivers);
+}
+
+
+uint32
+r5_sleep_driver_generation(void)
+{
+	RecursiveLocker _(sLock);
+	return sDriverGeneration;
+}
+// SPDX-SnippetEnd

@@ -1126,6 +1126,44 @@ def install_hotkeys() -> None:
             raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
 
 
+def install_sleep() -> None:
+    """Sleep (docs/POWER.md, section 6): the kernel's part and the devices
+    QEMU has. The S3 core and the PCI, ACPI, NVMe and xHCI parts come from
+    air/OS (airos-works/haiku, jmgasper, MIT); THIRD_PARTY_NOTICES.md,
+    "Sleep from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/kernel/r5_sleep.h",
+        "headers/private/kernel/r5_sleep_order.h",
+        "headers/private/kernel/kdevice_manager.h",
+        "headers/private/kernel/real_time_clock.h",
+        "headers/private/kernel/arch/x86/arch_kernel_args.h",
+        "headers/private/kernel/arch/x86/descriptors.h",
+        "headers/private/kernel/arch/x86/ioapic.h",
+        "headers/private/system/r5_sleep_request.h",
+        "headers/os/drivers/ACPI.h",
+        "src/system/boot/platform/bios_ia32/mmu.cpp",
+        "src/system/kernel/r5_sleep.cpp",
+        "src/system/kernel/real_time_clock.cpp",
+        "src/system/kernel/arch/x86/r5_suspend.cpp",
+        "src/system/kernel/arch/x86/64/r5_suspend.S",
+        "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
+        "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
+        "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "sleep")
+    jam = HAIKU / "src/system/kernel/arch/x86/Jamfile"
+    for anchor, line in (
+        ("\t\tstubs.S\n", "\t\tr5_suspend.cpp\n"),
+        ("\t\tr5_suspend.cpp\n", "\t\tr5_suspend.S\n"),
+    ):
+        insert_once(jam, anchor, anchor + line, line, "sleep jam")
+    insert_once(HAIKU / "src/system/kernel/Jamfile", "\tshutdown.cpp\n",
+        "\tr5_sleep.cpp\n\tshutdown.cpp\n", "\tr5_sleep.cpp\n",
+        "sleep jam")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -1149,6 +1187,7 @@ def main() -> int:
     install_airos_kernel()
     install_renku_driver_fixes()
     install_hotkeys()
+    install_sleep()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0

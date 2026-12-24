@@ -15,6 +15,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_shutdown.h>
+#include <r5_sleep.h>
 #include <stddef.h>
 
 #include <ACPI.h>
@@ -193,6 +194,12 @@ cpu_init_post_modules(kernel_args *args)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	r5_shutdown_log_previous();
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The boot volume is mounted, and the kernel args are still there.
+	r5_sleep_init(args);
 	// SPDX-SnippetEnd
 	return B_OK;
 }
@@ -496,6 +503,24 @@ cpu_sleep_flags()
 
 	atomic_set(&sFlags, flags);
 	return (uint32)flags;
+}
+
+
+/*!	After a sleep: the speed controls forgot the profile. Those in registers
+	are back already (r5_suspend.cpp); a module that goes through the firmware
+	is asked again. The scheduler still has its mode.
+*/
+void
+cpu_resume_power_profile()
+{
+	MutexLocker locker(sPowerProfileLock);
+	int32 profile = atomic_get(&sPowerProfile);
+	cpufreq_module_info_v2* module = cpufreq_v2_module();
+	if (profile < 0 || module == NULL)
+		return;
+	status_t status = module->cpufreq_set_profile(profile);
+	if (status != B_OK)
+		dprintf("sleep: the power profile is not back: %s\n", strerror(status));
 }
 
 
