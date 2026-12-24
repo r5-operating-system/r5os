@@ -41,7 +41,12 @@ Optional, for another round of tests with the same harness:
               6): q35 with only devices that can sleep (AHCI, NVMe, virtio
               and USB disks, e1000e and virtio network cards, xHCI, the
               standard VGA), and sleep turned on in the image. When the guest
-              asks for "sleep reset", the computer is reset while it sleeps.
+              says "sleep power off", QEMU is killed while the computer
+              sleeps, and a new one starts with the same disks and the same
+              OVMF variables. A reset does not do: QEMU keeps the CMOS
+              shutdown byte of a sleep (0xfe) over a reset, and SeaBIOS then
+              takes the way of a wake. The kernel log goes on in the same
+              file.
               Use with STAB_ROOT=scripts/sleep-root.sh,
               STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="".
 """
@@ -221,6 +226,15 @@ class Qmp:
             print("png:", error)
 
 
+def start_qemu(command, qmp_path, errors):
+    # A QEMU that was killed leaves its socket behind.
+    if os.path.exists(qmp_path):
+        os.remove(qmp_path)
+    with open(errors, "a") as handle:
+        return subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                stderr=handle)
+
+
 def main():
     if len(sys.argv) < 4:
         print(__doc__)
@@ -231,7 +245,8 @@ def main():
     image = os.path.join(out, "stab.image")
     serial = os.path.join(out, "serial.log")
     qmp_path = os.path.join(out, "qmp.sock")
-    for name in (serial, qmp_path):
+    qemu_errors = os.path.join(out, "qemu.err")
+    for name in (serial, qmp_path, qemu_errors):
         if os.path.exists(name):
             os.remove(name)
     shutil.copyfile(source, image)
@@ -395,15 +410,16 @@ def main():
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
-    qemu = subprocess.Popen([
+    command = [
         "qemu-system-x86_64", "-name", "R5-stab",
         "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
         "-smp", os.environ.get("STAB_SMP", "4"),
         "-display", "none"] + firmware + drives + devices + [
         "-vga", "std",
-        "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait" % qmp_path],
-        stdout=subprocess.DEVNULL,
-        stderr=open(os.path.join(out, "qemu.err"), "w"))
+        "-chardev", "file,id=serial0,append=on,path=" + serial,
+        "-serial", "chardev:serial0",
+        "-qmp", "unix:%s,server,nowait" % qmp_path]
+    qemu = start_qemu(command, qmp_path, qemu_errors)
     try:
         qmp = Qmp(qmp_path)
         boot = time.time()
@@ -414,7 +430,7 @@ def main():
         next_enter = boot + 30
         seen = 0
         suspended_since = None
-        reset_at = None
+        power_off_by = None
         failures = 0
         done = False
         # The parts of scripts/sleep-root.sh. The host counts them itself: the
@@ -434,13 +450,14 @@ def main():
                     suspended_since = None
                 elif suspended_since is None:
                     suspended_since = time.time()
-                elif reset_at is not None:
-                    print("host: reset while it sleeps")
-                    qmp.call("system_reset")
-                    time.sleep(1)
-                    qmp.call("cont")
-                        # QEMU may stay paused after it
-                    reset_at = None
+                elif power_off_by is not None:
+                    print("host: the power goes while it sleeps")
+                    qemu.kill()
+                    qemu.wait()
+                    qemu = start_qemu(command, qmp_path, qemu_errors)
+                    qmp = Qmp(qmp_path)
+                    power_off_by = None
+                    suspended_since = None
                     # the welcome screen and Sign in once more
                     started = False
                     boot = time.time()
@@ -450,10 +467,10 @@ def main():
                     failures += 1
                     qmp.call("system_wakeup")
                     suspended_since = None
-                if reset_at is not None and time.time() > reset_at:
-                    print("host: FAIL it did not sleep for the reset")
+                if power_off_by is not None and time.time() > power_off_by:
+                    print("host: FAIL it did not sleep, the power stays on")
                     failures += 1
-                    reset_at = None
+                    power_off_by = None
             if not started:
                 if time.time() >= next_enter:
                     qmp.key("ret")
@@ -485,8 +502,8 @@ def main():
                 if "stab: drag " in line:
                     x1, y1, x2, y2 = (int(v) for v in line.split()[-4:])
                     qmp.drag(x1, y1, x2, y2)
-                if line.endswith("stab: sleep reset"):
-                    reset_at = time.time() + 60
+                if line.endswith("stab: sleep power off"):
+                    power_off_by = time.time() + 60
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):

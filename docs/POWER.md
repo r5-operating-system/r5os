@@ -220,17 +220,17 @@ Where power work uses the UEFI runtime services:
   1. Check the setting, the last wake, the firmware and every driver.
   2. Tell the programs (above).
   3. Write everything to disk.
-  4. Stop the user threads.
-  5. Leave the mark of a sleep on the disk, and write that out too.
+  4. Leave the mark of a sleep on the disk, and write that out too.
+  5. Stop the user threads.
   6. Put the devices to sleep in reverse probe order, through the device manager's power hooks (from air/OS) and the hooks that drivers register. The GPU and the display belong here, under the GFX9 rules.
   7. Take the other processors offline.
   8. Stop the timers of the last processor and enter S0ix or S3. Until 24 Dec 2026 this list stopped the timers second. That cannot work: every wait with a limit in steps 3 to 7 needs them.
-- **Wake:** the reverse order.
+- **Wake:** the reverse order. So the programs run again before the mark is removed.
 - **When a step fails,** the steps before it are undone in reverse order, the computer goes on as before, and the reason goes to whoever asked.
 
 ### What is built (S3, round 1, 24 Dec 2026)
 
-The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. In QEMU the computer sleeps and wakes ten times in a row with its disks and networks, apart from the USB disk, whose fix has not run there yet. It has not run on a computer. `CHANGELOG.md` has the state of the tests.
+The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. In QEMU the computer slept and woke 11 times with one processor and 11 times with four, with its disks and networks. The USB disk did not come back. Its fix, and those for a sleep that was refused and a wake that took 20 seconds, have not run there yet. It has not run on a computer. `CHANGELOG.md` has the state of the tests.
 
 - **Turning it on:** the driver settings file `/boot/system/settings/kernel/drivers/sleep` with the line `s3 true`. It is read at every request.
 - **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
@@ -242,8 +242,8 @@ What each step waits for. Every wait for a program, a disk, a driver or a proces
 |---|---|---|---|
 | programs | every watching program | 5 s together | goes on, and logs which program was not ready |
 | disks | every volume that can be written, one after the other | 60 s together | stays awake, and names the volume. The same when one reports an error |
-| user threads | every user thread to stop | 20 s | lets them all go, stays awake |
-| mark | the mark on the disk, then every volume again | 60 s each | removes it, stays awake |
+| mark | the mark on the disk, with everything else for the boot volume | 60 s | removes it, stays awake |
+| user threads | every user thread to stop, and the registrar without the lock of the messages | 20 s | lets them all go, stays awake |
 | devices | the lock of the device manager | 5 s | stays awake |
 | devices | 4 MB of memory for the way back | 10 s | stays awake |
 | devices | each driver's hook | 20 s each | wakes the devices that sleep, stays awake |
@@ -252,11 +252,17 @@ What each step waits for. Every wait for a program, a disk, a driver or a proces
 | wake: devices | each driver's hook | 20 s each | goes on without that device, and logs it |
 | wake: SATA disks | every disk on one controller to spin up | 15 s together. A link that is up without a word from the disk is reset once more after 5 s | its requests fail |
 | wake: a USB disk | the disk to be ready | 15 s for all slots of a reader together; 1 s when it says that it has no medium | it counts as pulled out, and is then found anew |
-| wake: mark | removing it from the disk | 20 s | the programs go on; the mark goes away when the disk answers |
+| wake: mark | removing it from the disk. The programs run already | 5 s | whoever asked for the sleep hears of the wake; the mark goes away when the disk answers, and until then the computer does not sleep again |
 | wake: firmware | its method for a wake (`_WAK`) | none | the computer hangs. When it is switched off, the next start sees the mark |
 | wake: start the other processors | each to reach the kernel, and then to have its registers and its microcode back | 1 s for each of three tries, then 10 s | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
 
 The calls into the drivers and to the disk run in worker threads (`r5_sleep_worker.h`). They all exist before the first device stops, one for each device, so every device gets its call on the way back, also when others hang or memory is short.
+
+**What a stopped program may have.** A user thread stops on its way out of the kernel, where it holds no lock of the kernel, or where it waits for an event. Three things are special:
+
+- The kernel and the registrar share a lock, for the messages about files and devices that the kernel sends to programs (`messaging/MessagingService.cpp`). When the registrar stopped with it, it goes on for 10 ms at a time until it stops without it. Otherwise the kernel's own threads would wait for it until the programs run again.
+- A program that is being loaded goes on until it is loaded. The one that starts it waits for that, and nothing ends that wait.
+- A thread that is killed may end. The end of its program waits for it.
 
 **No memory on the way back.** Memory can be swapped to a disk that still sleeps, so a wake must not wait for it. The hooks of AHCI, NVMe and virtio allocate nothing: what they need exists since the driver started. The USB stack allocates something for every transfer, and so can the network drivers. For them the kernel keeps 4 MB free before the first device stops, and lets go of it before the first one wakes. If it cannot get that, the computer stays awake.
 
@@ -265,7 +271,7 @@ From parking until the other processors run again, interrupts are off on the fir
 - **The way to the PCI configuration comes back first.** The memory window for it (MMCONFIG) is set up by a register of the host bridge, which the firmware has to write again. `r5_early_sleep_hook` is called right after the wake, before ACPI's methods. The x86 PCI controller compares the host bridge's ID through the window with the one before the sleep (`r5_pci_window.h`). When it is right, it writes nothing. When it is not, as with SeaBIOS in QEMU, it writes the lost chipset registers back through the I/O ports 0xcf8 and 0xcfc, from a table with the `q35` computer only. When the window stays away on any computer, the ports are used from then on; they reach the first 256 bytes of each device.
 - **A resume hook does not trust its first read.** Where nothing answers, a read gives 0 or all ones, and a wait for a bit to clear ends at once. So each hook first compares something that it knows: the PCI bus manager the ID and then the addresses it wrote, AHCI its version, xHCI its capability registers, virtio its status bits. It returns an error when that is wrong. The others are woken all the same, the syslog has "sleep: N of the devices did not come back", and the reason in `B_POWER_DID_WAKE` names the first one. Its "status" is still `B_OK`: the computer slept.
 - **No log line under the scheduler's locks.** Taking a processor away moves its interrupts while the big scheduler lock is held. Nothing below that may write to the syslog or release a semaphore: both wake a thread, which needs the lock. The line "msi: vector ... moved" is written by a timer a moment later.
-- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake, and that is written to the disk before the programs go on. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
+- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is written before the programs stop and removed when they run again, so neither a stopped program nor a slow disk is in the way. A power failure in the moment between the two counts as a failed wake, too. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
 - **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the input devices and disks on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
 - **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
 - **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
@@ -311,19 +317,19 @@ Known limits:
   - PCI interrupt links are not set again (`_SRS`);
   - the power resources that `_PRW` names for a wake device are not switched on.
 - `r5sleep --wake 1` wakes after 2 seconds: the hardware clock counts whole seconds. The time counts from the moment the computer goes to sleep.
-- Losing power while asleep looks like a failed wake.
+- Losing power while asleep looks like a failed wake. What programs wrote between the mark and their stop, normally a fraction of a second, is then lost, as with any power failure.
 - A SATA disk that is exchanged for another one during the sleep is not noticed.
 - Swap on a USB disk is not checked ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)). When that disk does not come back, programs whose memory was there stop.
 - A disk that needs more than 15 seconds to spin up counts as gone.
 - The network card gets back the speed that was chosen for it; other settings of a driver are not looked at.
 - PCI Express error reporting and other extended configuration space is not put back.
-- A USB hub and the devices behind it are found anew after the wake. PS/2 mice are published anew.
+- A USB hub and the devices behind it are found anew after the wake. PS/2 mice are published anew, about 1.5 seconds after the wake; `input_server` drops the old one ("Mouse device exiting") and opens the new one.
 - Whether the firmware took xHCI back during S3 is not checked.
 - A program's `B_HOLD_SYSTEM_AWAKE` does not stop a sleep that an administrator asks for. It is for the sleep timer, which does not exist yet.
 
 ### Test in QEMU
 
-`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back (a round is ok when no device stayed away and each disk did so again after the wake), a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a line says FAIL, when the kernel panics, when one of the three parts does not say "ok", or when the test does not end.
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back (a round is ok when no device stayed away and each disk did so again after the wake), a program that needs 20 seconds, and a sleep during which the power goes: the host kills QEMU and starts a new one with the same disks. (A reset is no test of that. QEMU keeps the CMOS shutdown byte of a sleep over a reset, and SeaBIOS then wakes the computer.) Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a line says FAIL, when the kernel panics, when one of the three parts does not say "ok", or when the test does not end.
 
 ### Every x86-64-v2 processor
 

@@ -356,17 +356,18 @@ test_calls()
 	check(workers.Prepare(1) == B_OK, "a worker for the mark");
 	gSpawnFails = 1000;
 	const r5_sleep_step steps[] = {
-		{ "programs", &enter_nothing, &thaw },
 		{ "mark", &enter_nothing, &unmark },
+		{ "programs", &enter_nothing, &thaw },
 		{ "processor", &enter_nothing, NULL }
 	};
 	mark_run run = { &workers, false, 0 };
 	int32 failed;
 	start = system_time();
 	status = r5_sleep_run_steps(steps, 3, &run, NULL, &failed);
-	check(status == B_OK && run.thawed && run.late == 1
+	check(status == B_OK && run.thawed && run.late == 0
+		&& workers.CountLate() == 1
 		&& system_time() - start < 250000,
-		"the mark cannot be removed: the programs go on all the same");
+		"the mark cannot be removed: the programs already run");
 	gSpawnFails = 0;
 	workers.Retire();
 	snooze(600000);

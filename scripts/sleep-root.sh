@@ -7,8 +7,8 @@
 #
 #  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
 #  2. a program that does not get ready: the sleep goes on after 5 s
-#  3. a sleep the computer does not wake from (the host resets it): after the
-#     next start sleep is off, until r5sleep --allow
+#  3. a sleep the computer does not wake from (the host takes its power away):
+#     after the next start sleep is off, until r5sleep --allow
 #
 # Every line for the host starts with "stab:". A line with FAIL is a failure.
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
@@ -26,7 +26,7 @@ while ! ps | grep -q '/Deskbar$\|/Deskbar ' && [ $tries -lt 300 ]; do
 done
 sleep 15
 
-# --- after the reset of part 3
+# --- after the power went in part 3
 if [ -e "$STAGE" ]; then
 	rm -f "$STAGE"
 	out=$(r5sleep --wake 5 2>&1) && bad "slept after a wake that failed"
@@ -108,10 +108,11 @@ disks_work() {
 	[ -z "$broken" ]
 }
 
-# r5sleep succeeds when the computer slept, also when a device stayed away
+# r5sleep succeeds when the computer slept, also when a device stayed away. It
+# then says "slept and woke, but ...".
 all_back() {
 	case "$1" in
-		*"did not come back"*) return 1 ;;
+		*", but "*) return 1 ;;
 	esac
 	return 0
 }
@@ -176,11 +177,11 @@ grep -q "did wake: slept" /tmp/watch.txt || bad "the program heard no did wake"
 kill $watcher 2> /dev/null
 [ $fail = 0 ] && say "sleep part 2 ok, $took s"
 
-# --- a wake that fails: the host resets the computer while it sleeps
+# --- a wake that fails: the host takes the power away while it sleeps
 touch "$STAGE"
 sync
-say "sleep reset"
+say "sleep power off"
 out=$(r5sleep 2>&1)
-bad "came back without a reset: $out"
+bad "came back with the power on: $out"
 rm -f "$STAGE"
 say "done"
