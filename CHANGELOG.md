@@ -29,6 +29,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Mistakes in the first versions of this fix**, found by two independent reviews before it was merged: the returned names died with their thread, a lock made `mbrtowc()` and `strcoll()` about 25 times slower with eight threads, the locks were reset in the child while the data could be half changed, and the leak above became 28 times larger.
 
+The compile check failed on this change although the system package built: `scripts/ci/compile-plan.py` asked for `ctype_loc_global.o`, a target of libroot's locale Jamfile that links one object into itself and that no build makes. The plan leaves such a target out now; over all 1446 Jamfiles it is the only one.
+
 The functions and their signatures did not change. The changed classes are private to libroot and its ICU add-on, which are always built together.
 
 **Limits.**

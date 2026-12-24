@@ -105,7 +105,7 @@ private:
 
 class UnicodeString {
 public:
-	UnicodeString() : fLength(0) {}
+	UnicodeString() : fBuffer(), fLength(0) {}
 	static UnicodeString fromUTF32(const UChar32*, int32_t)
 		{ return UnicodeString(); }
 	void remove() { fLength = 0; }
