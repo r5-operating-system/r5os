@@ -408,6 +408,8 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			void				_R5StoreScreenMode(int32 workspace,
+									Screen* screen, const display_mode& mode);
 			void				_R5RescueWindows();
 			void				_R5PlaceWindowsOnShow(BPoint hiddenOrigin);
 			void				_R5PlaceOnMainScreen(Window* window);

@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
+
+**Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
+
+**Cause.** Apply sets the mode as a trial, which app_server does not store. Keep sets the same mode again, now to be stored. `Desktop::SetScreenMode()` saw that the screen had this mode already and returned before it stored anything.
+
+**What changed.** `SetScreenMode()` stores a mode that is meant to stay, also when the screen or the workspace has it already. Revert on the Display page puts every workspace back to its own mode. It did that only for the workspace on screen, while Keep sets all of them.
+
+**Found** while testing #5948 in QEMU, on images with and without it. **Not tested yet:** the fix is not built.
+
 ## 2026-12-24 - Kernel: sleep and wake (S3), round 1, off by default
 
 **Problem.** R5 cannot sleep ([#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487). This round builds the generic S3 path of `docs/POWER.md`, section 6, and the part that QEMU can prove. Nothing changes for users: it is off, and Settings, the lid and the power button do not offer Sleep.
