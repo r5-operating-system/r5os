@@ -53,7 +53,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The Display page was too high for its window, so it had a scroll bar and Apply was cut off. The rows stand closer now, as in the mockup, and the arrangement is a little lower.
 - With a second screen at the right, the Deskbar jumped to it when the scale went up. The main screen has fewer units then, and the Deskbar lay on what was now the second screen. A window goes back onto its own screen before it gets a new one. By reading, a smaller resolution on the main screen had the same mistake, and tabs stacked in one window on a screen that moved went too far, once for each tab.
 
-**Not tested yet:** these two fixes, and hardware.
+**Tested in QEMU again** (25 Dec 2026, an image of `fd96d44dcf`): the page has no scroll bar at 100 % and 125 %, with one and with two screens. With two screens the Deskbar stays on the main screen when the scale goes up and down, and with a smaller resolution there. Keep, Undo by itself after 12 seconds and Revert work with two screens. Safe mode draws at 100 % with 125 % stored, and the page says so. That run found one more mistake: after a change to 1024x768, Revert did not put 125 % back and said "Invalid Argument", because the scale went back before the resolution. It is tried again after the resolution now, and that works.
+
+**Not tested:** windows on another workspace with two screens, and hardware.
 
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
