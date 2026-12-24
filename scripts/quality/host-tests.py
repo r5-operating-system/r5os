@@ -36,8 +36,10 @@ import json
 import os
 import pathlib
 import re
+import resource
 import select
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -97,9 +99,17 @@ HOST_TESTS = [
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-imap-copyuid.cpp", [
+        "scripts/bt-host",
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
+        ]),
+    ("scripts/test-imap-stored-uids.cpp", [
+        "scripts/bt-host",
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
     ("scripts/test-launch-log.cpp", [
         "scripts/launch-host",
         "distro/rest/src/servers/launch"]),
+    ("scripts/test-image-runs.cpp", ["scripts/image-runs-host", "distro/ui"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
     ("scripts/test-memory-rows.cpp", [
@@ -285,11 +295,11 @@ def warning_flags(r5_code: bool, c: bool) -> list[str]:
     return flags
 
 
-def sanitizer_env(build: pathlib.Path, leaks: str = "lsan.supp") -> dict:
+def sanitizer_env(build: pathlib.Path) -> dict:
     env = dict(os.environ)
     env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
         "strict_string_checks=1:detect_stack_use_after_return=1"
-    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / leaks}:" \
+    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / 'lsan.supp'}:" \
         "print_suppressions=0"
     env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
         "print_stacktrace=1:halt_on_error=1"
@@ -740,7 +750,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     name = "initialize with a write error in the log"
     print(f"== bfs: {name}")
     arm("error", *log)()
-    init_env = sanitizer_env(build, "lsan-initialize.supp")
+    init_env = sanitizer_env(build)
     init_env["R5_WRITE_FAULTS"] = str(faults)
     with open(work / "fault.img", "wb") as file:
         file.truncate(64 * 1024 * 1024)
@@ -758,6 +768,43 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     if process.returncode != 1:
         problems.append(f"exit status {process.returncode}, not 1")
     finish(name, problems, output)
+
+
+def run_bfs_initialize_error(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Making a volume fails when its metadata can't be written. The file size
+    limit refuses every write behind the log, where the root folder goes."""
+    name = "initialize with a write error behind the log"
+    print(f"== bfs: {name}")
+    limit = bfs_log_range(work / "volume.img")[1] + 1
+
+    def refuse_writes() -> None:
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    with open(work / "refused.img", "wb") as image:
+        image.truncate(64 * 1024 * 1024)
+    try:
+        process = subprocess.run([str(binary), "--initialize", "refused.img",
+            "R5 test", "block_size 2048"], cwd=work, env=env,
+            capture_output=True, text=True, timeout=BFS_TIMEOUT,
+            preexec_fn=refuse_writes)
+    except subprocess.TimeoutExpired:
+        result.fail(f"bfs: {name}: timed out after {BFS_TIMEOUT} s",
+            "look for a hang in Volume::Initialize()")
+        return
+    output = process.stdout + process.stderr
+    problems = [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    if "could not write back block" not in output:
+        problems.append("no write was refused")
+    if process.returncode != 1:
+        problems.append(f"exit status {process.returncode}, not 1")
+    if problems:
+        print(output.rstrip())
+        result.fail(f"bfs: {name}: " + "; ".join(problems),
+            "Volume::Initialize() has to report the error of Sync()")
+    else:
+        result.passed.append(f"bfs: {name}")
 
 
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
@@ -781,8 +828,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     try:
         process = subprocess.run([str(binary), "--initialize", "volume.img",
             "R5 test", "block_size 2048"], cwd=work,
-            env=sanitizer_env(build, "lsan-initialize.supp"),
-            capture_output=True, text=True, timeout=BFS_TIMEOUT)
+            env=env, capture_output=True, text=True, timeout=BFS_TIMEOUT)
     except subprocess.TimeoutExpired:
         result.fail(f"bfs: initialize: timed out after {BFS_TIMEOUT} s",
             "look for a hang in BFS's initialization")
@@ -833,6 +879,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
         return
     result.passed.append("bfs: bfs_shell volume test")
     run_bfs_write_faults(binary, build, result)
+    run_bfs_initialize_error(binary, work, env, result)
 
 
 # #pragma mark - installcore
