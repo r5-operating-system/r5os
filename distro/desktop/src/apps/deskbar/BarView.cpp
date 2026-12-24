@@ -827,6 +827,13 @@ TBarView::SizeWindow(BRect screenFrame)
 void
 TBarView::PositionWindow(BRect screenFrame)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// every placement comes through here
+	UpdateScreenEdge();
+// SPDX-SnippetEnd
+
 	float windowWidth;
 	float windowHeight;
 	GetPreferredWindowSize(screenFrame, &windowWidth, &windowHeight);
@@ -874,11 +881,6 @@ TBarView::PositionWindow(BRect screenFrame)
 			tracker.SendMessage(&notify, (BHandler*)NULL, 0);
 		}
 	}
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	UpdateScreenEdge();
 // SPDX-SnippetEnd
 }
 
