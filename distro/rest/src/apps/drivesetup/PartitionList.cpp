@@ -298,9 +298,13 @@ PartitionListRow::PartitionListRow(BPartition* partition)
 
 	BBitmap *icon = new BBitmap(BRect(0, 0, 15, 15), B_RGBA32);
 
-	if (fBoot)
-		BIconUtils::GetVectorIcon(kLeaf, sizeof(kLeaf), icon);
-	else if (fEncrypted)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the start disk has the icon any other disk has, without Haiku's
+	// leaf; the column Parameters says "Boot".
+	// SPDX-SnippetEnd
+	if (fEncrypted)
 		BIconUtils::GetVectorIcon(kEncrypted, sizeof(kEncrypted), icon);
 	else if (fReadOnly)
 		BIconUtils::GetVectorIcon(kReadOnly, sizeof(kReadOnly), icon);
