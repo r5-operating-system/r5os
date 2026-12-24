@@ -115,6 +115,9 @@ public:
 							{ return IsFile() && !IsDeleted()
 								&& (fDataDirty
 									|| (uint64)ValidSize() != fCommittedValid); }
+			// How often a program changed the data or the size. WriteLock().
+			uint32		Changes() const { return fChanges; }
+			void		SetChanged() { fChanges++; }
 			void		ApplyCacheSize(off_t invalidateFrom = -1);
 			void		AdoptStream(uint32 first, uint64 dataLength,
 							uint64 validLength, uint8 flags, uint16 attributes,
@@ -207,6 +210,7 @@ private:
 			bool		fDeleted;
 			bool		fDataDirty;
 			bool		fTimeKept;
+			uint32		fChanges;
 			mutex		fWriterLock;
 			int32		fWriter;
 			int32		fWriteDepth;
