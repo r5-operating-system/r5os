@@ -1290,7 +1290,18 @@ Desktop::Activate()
 		// of the main screen they landed on that screen). That was the
 		// main screen: every window moves to its real place, and hears
 		// B_SCREEN_CHANGED with the frame of its screen.
-		if (fVirtualScreen.CountScreens() > 1
+		// The same goes for one screen that has another mode now: after a
+		// start that was the mode of Sign in, and not the person's own.
+		bool newMode = false;
+		if (Screen* screen = fVirtualScreen.ScreenAt(
+				fVirtualScreen.R5MainIndex())) {
+			display_mode mode;
+			screen->GetMode(mode);
+			newMode = mode.virtual_width != fHiddenMode.virtual_width
+				|| mode.virtual_height != fHiddenMode.virtual_height
+				|| mode.space != fHiddenMode.space;
+		}
+		if (newMode || fVirtualScreen.CountScreens() > 1
 			|| fVirtualScreen.R5Origin() != r5HiddenOrigin)
 			_R5PlaceWindowsOnShow(r5HiddenOrigin);
 		// A window that was shown while the desktop was hidden and is on no
@@ -1551,6 +1562,25 @@ Desktop::GetLastMouseState(BPoint* position, int32* buttons) const
 //	#pragma mark - Screen methods
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Stores \a mode as the one \a screen gets on \a workspace from now on, also
+	after a restart. The caller has the write lock of fWindowLock.
+*/
+void
+Desktop::_R5StoreScreenMode(int32 workspace, Screen* screen,
+	const display_mode& mode)
+{
+	monitor_info info;
+	bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
+	fWorkspaces[workspace].StoredScreenConfiguration().Set(screen->ID(),
+		hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
+	StoreWorkspaceConfiguration(workspace);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 	bool makeDefault)
@@ -1587,13 +1617,26 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 
 	// Check if the mode has actually changed
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A mode that is already there may still have to be stored: Settings tries
+	// one without makeDefault, and Keep sets the same one again with it (#5951).
+// SPDX-SnippetEnd
 	if (workspace == fCurrentWorkspace) {
 		// retrieve from current screen
 		display_mode oldMode;
 		screen->GetMode(oldMode);
 
-		if (!memcmp(&oldMode, &mode, sizeof(display_mode)))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!memcmp(&oldMode, &mode, sizeof(display_mode))) {
+			if (makeDefault)
+				_R5StoreScreenMode(workspace, screen, mode);
 			return B_OK;
+		}
+// SPDX-SnippetEnd
 
 		// Set the new one
 
@@ -1613,9 +1656,16 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 		screen_configuration* configuration
 			= fWorkspaces[workspace].CurrentScreenConfiguration().GetByID(
 				screen->ID());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (configuration != NULL
-			&& !memcmp(&configuration->mode, &mode, sizeof(display_mode)))
+			&& !memcmp(&configuration->mode, &mode, sizeof(display_mode))) {
+			if (makeDefault)
+				_R5StoreScreenMode(workspace, screen, mode);
 			return B_OK;
+		}
+// SPDX-SnippetEnd
 	}
 
 	// Update our configurations
@@ -1629,15 +1679,12 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 	fWorkspaces[workspace].CurrentScreenConfiguration().Set(id,
 		hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
 // SPDX-SnippetEnd
-	if (makeDefault) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		fWorkspaces[workspace].StoredScreenConfiguration().Set(id,
-			hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
+	if (makeDefault)
+		_R5StoreScreenMode(workspace, screen, mode);
 // SPDX-SnippetEnd
-		StoreWorkspaceConfiguration(workspace);
-	}
 
 	_ScreenChanged(screen);
 	if (workspace == fCurrentWorkspace)

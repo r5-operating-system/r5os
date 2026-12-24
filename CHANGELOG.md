@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
+
+**Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
+
+**Cause.** Apply sets the mode as a trial, which app_server does not store. Keep sets the same mode again, now to be stored. `Desktop::SetScreenMode()` saw that the screen had this mode already and returned before it stored anything.
+
+**What changed.** `SetScreenMode()` stores a mode that is meant to stay, also when the screen or the workspace has it already. Revert on the Display page puts every workspace back to its own mode. It did that only for the workspace on screen, while Keep sets all of them.
+
+**Found** while testing #5948 in QEMU, on images with and without it.
+
+**Also fixed.** After a restart the Deskbar stood at the place for the resolution of Sign in, until something on the screen changed. A desktop starts hidden with the mode of Sign in, and with one screen no window heard that the person's own mode came with it. Now they do.
+
+**Tested** in QEMU (24 Dec 2026, one screen): the kept mode stays after an administrator prompt and after a restart. Undo, and no answer for 12 seconds, bring the old mode back. A mode for one workspace only and Revert work. The Deskbar is at the edge right after signing in. **Not tested:** two screens with this change, and hardware.
+
 ## 2026-12-24 - Screen saver: Leaves is gone
 
 **Problem.** The screen saver Leaves lets the leaf of Haiku's logo fall down the screen. R5 does not use Haiku's logo.
