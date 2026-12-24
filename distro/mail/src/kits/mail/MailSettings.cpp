@@ -302,11 +302,36 @@ BMailSettings::SetSendOnlyIfPPPUp(bool yes)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+can_send(BMailAccountSettings* account)
+{
+	return account != NULL && account->HasOutbound()
+		&& account->IsOutboundEnabled();
+}
+
+
+/*!	The account chosen as the default, when it can send. Else the first one
+	that can: a person with one account never chooses a default, and the one
+	that was chosen may be removed or turned off since. 0 when no account is
+	left.
+*/
 int32
 BMailSettings::DefaultOutboundAccount()
 {
-	return fData.FindInt32("DefaultOutboundAccount");
+	int32 chosen = fData.FindInt32("DefaultOutboundAccount");
+	BMailAccounts accounts;
+	if (can_send(accounts.AccountByID(chosen)))
+		return chosen;
+	for (int32 i = 0; i < accounts.CountAccounts(); i++) {
+		if (can_send(accounts.AccountAt(i)))
+			return accounts.AccountAt(i)->AccountID();
+	}
+	return accounts.AccountByID(chosen) != NULL ? chosen : 0;
 }
+// SPDX-SnippetEnd
 
 
 void

@@ -38,6 +38,11 @@
 #include <MenuItem.h>
 #include <MessageRunner.h>
 #include <NodeMonitor.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <OverlayScrollView.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
@@ -570,8 +575,12 @@ ScreenSaverView::ScreenSaverView(ScreenSaverModule* module,
 	fList = new BListView("savers", B_SINGLE_SELECTION_LIST);
 	fList->SetSelectionMessage(new BMessage(kMsgSaverSelected));
 	fList->SetInvocationMessage(new BMessage(kMsgTestButton));
-	fListScroll = new BScrollView("savers scroll", fList, B_WILL_DRAW
-		| B_FRAME_EVENTS, false, true, B_FANCY_BORDER);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fListScroll = new BAppearanceKit::BOverlayScrollView("savers scroll",
+		fList);
+// SPDX-SnippetEnd
 	float listWidth = roundf(u * 200.0f);
 	fListScroll->SetExplicitMinSize(BSize(listWidth, roundf(u * 160.0f)));
 	fListScroll->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNLIMITED));

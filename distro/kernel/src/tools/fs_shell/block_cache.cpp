@@ -37,7 +37,14 @@ using std::nothrow;
 
 // This macro is used for fatal situations that are acceptable in a running
 // system, like out of memory situations - should only panic for debugging.
-#define FATAL(x) fssh_panic x
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// scripts/quality/host-tests.py has its own, to go on after a failed write
+#ifndef FATAL
+#	define FATAL(x) fssh_panic x
+#endif
+// SPDX-SnippetEnd
 
 #undef offsetof
 #define offsetof(struct, member) 0
@@ -1021,6 +1028,11 @@ fssh_cache_sync_transaction(void* _cache, int32_t id)
 	block_cache* cache = (block_cache*)_cache;
 	MutexLocker locker(&cache->lock);
 	fssh_status_t status = FSSH_B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fssh_status_t firstError = FSSH_B_OK;
+	// SPDX-SnippetEnd
 
 	TRACE(("cache_sync_transaction(id %d)\n", id));
 
@@ -1034,12 +1046,21 @@ fssh_cache_sync_transaction(void* _cache, int32_t id)
 
 		if (transaction->id <= id && !transaction->open) {
 			// write back all of their remaining dirty blocks
-			while (transaction->num_blocks > 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Like the kernel, go on with the others when a block cannot be
+			// written, and return the error at the end.
+			status = FSSH_B_OK;
+			while (transaction->num_blocks > 0 && status == FSSH_B_OK) {
 				status = write_cached_block(cache, transaction->blocks.Head(),
 					false);
-				if (status != FSSH_B_OK)
-					return status;
 			}
+			if (status != FSSH_B_OK) {
+				firstError = status;
+				continue;
+			}
+			// SPDX-SnippetEnd
 
 			hash_remove_current(cache->transaction_hash, &iterator);
 			delete_transaction(cache, transaction);
@@ -1052,7 +1073,11 @@ fssh_cache_sync_transaction(void* _cache, int32_t id)
 	wait_for_notifications(cache);
 		// make sure that all pending FSSH_TRANSACTION_WRITTEN notifications
 		// are handled after we return
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1383,8 +1408,19 @@ fssh_status_t
 fssh_cache_add_transaction_listener(void* _cache, int32_t id, int32_t events,
 	fssh_transaction_notification_hook hookFunction, void* data)
 {
-	// TODO: this is currently not used in a critical context in BFS
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	block_cache* cache = (block_cache*)_cache;
+	MutexLocker locker(&cache->lock);
+
+	cache_transaction* transaction = lookup_transaction(cache, id);
+	if (transaction == NULL)
+		return FSSH_B_BAD_VALUE;
+
+	return add_transaction_listener(cache, transaction, events, hookFunction,
+		data);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1392,8 +1428,28 @@ fssh_status_t
 fssh_cache_remove_transaction_listener(void* _cache, int32_t id,
 	fssh_transaction_notification_hook hookFunction, void* data)
 {
-	// TODO: this is currently not used in a critical context in BFS
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	block_cache* cache = (block_cache*)_cache;
+	MutexLocker locker(&cache->lock);
+
+	cache_transaction* transaction = lookup_transaction(cache, id);
+	if (transaction == NULL)
+		return FSSH_B_BAD_VALUE;
+
+	ListenerList::Iterator iterator = transaction->listeners.GetIterator();
+	while (iterator.HasNext()) {
+		cache_listener* listener = iterator.Next();
+		if (listener->data == data && listener->hook == hookFunction) {
+			iterator.Remove();
+			delete_notification(listener);
+			return FSSH_B_OK;
+		}
+	}
+
+	return FSSH_B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
 }
 
 

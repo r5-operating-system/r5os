@@ -39,6 +39,7 @@
 #include <ListView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <R5IconView.h>
 #include <R5Icons.h>
@@ -490,8 +491,8 @@ AccountsView::AccountsView(AccountsModule* module)
 	// Left: the accounts.
 	fList = new BListView("accounts");
 	fList->SetSelectionMessage(new BMessage(kMsgSelect));
-	BScrollView* scroll = new BScrollView("accounts scroll", fList, 0, false,
-		true);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("accounts scroll", fList);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(52) * 3 + 4));
 	fAdd = new BButton("add", B_TRANSLATE("Add account…"),
 		new BMessage(kMsgAdd));
@@ -522,7 +523,6 @@ AccountsView::AccountsView(AccountsModule* module)
 	fGuestSwitch = new BCheckBox("guest switch",
 		B_TRANSLATE("Allow guests to sign in to this computer"),
 		new BMessage(kMsgGuestToggle));
-	fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fGuestHint = new AccountWrapLabel("guest hint",
 		B_TRANSLATE("No password. Everything is deleted at log out."));
 	fGuestHint->SetTextColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
@@ -979,7 +979,6 @@ AccountsView::MessageReceived(BMessage* message)
 				ui_color(B_PANEL_BACKGROUND_COLOR),
 				ui_color(B_PANEL_TEXT_COLOR), 160));
 			fSharedPath->SetHighColor(muted);
-			fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 			BGroupView::MessageReceived(message);
 			break;
 		}
