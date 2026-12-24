@@ -224,6 +224,9 @@ public:
 		// Before the first program is told. Whether every device can sleep
 		// that has a driver the device tree does not know, or is a disk.
 		status_t						CheckSleep(char* reason, size_t size);
+		// at the wake: the devices on \a bus whose driver does not know that
+		// they were reset
+		void							AddDevicesAgain(BusManager* bus);
 		// SPDX-SnippetEnd
 
 private:
@@ -744,9 +747,11 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// a disk that is not on a port of this hub, but on one further on
-		bool							RefuseSleepOfDisks(char* reason,
-											size_t size) const;
+		// After a sleep, when the hub has its address and its configuration
+		// again. Only while exploring is paused.
+		status_t						ResumePorts();
+		status_t						ResumePort(const Device* child,
+											bigtime_t connectUntil);
 		// SPDX-SnippetEnd
 
 		status_t						UpdatePortStatus(uint8 index);
@@ -781,6 +786,12 @@ virtual	status_t						BuildDeviceName(char *string,
 
 private:
 		status_t						_DebouncePort(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		usb_speed						_PortSpeed(uint8 index) const;
+		void							_ClearConnectionChange(uint8 index);
+		// SPDX-SnippetEnd
 
 		InterruptPipe *					fInterruptPipe;
 		uint8							fPortCount;

@@ -15,6 +15,11 @@
 
 #include <algorithm>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 #include <vm/vm.h>
 
 #include "driver.h"
@@ -350,6 +355,15 @@ stream_handle_interrupt(hda_controller* controller, hda_stream* stream,
 
 	release_spinlock(&stream->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (controller->report_playing) {
+		controller->report_playing = false;
+		dprintf("hda: the sound runs again after the sleep\n");
+	}
+	// SPDX-SnippetEnd
+
 	release_sem_etc(controller->buffer_ready_sem, 1, B_DO_NOT_RESCHEDULE);
 
 	return true;
@@ -360,6 +374,14 @@ static int32
 hda_interrupt_handler(hda_controller* controller)
 {
 	int32 handled = B_HANDLED_INTERRUPT;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Other devices can have the same interrupt.
+	if (atomic_get(&controller->power) == HDA_ASLEEP)
+		return B_UNHANDLED_INTERRUPT;
+	// SPDX-SnippetEnd
 
 	// Check if this interrupt is ours
 	uint32 intrStatus = controller->Read32(HDAC_INTR_STATUS);
@@ -650,6 +672,98 @@ hda_dma_delete_area(hda_controller* controller, area_id area,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the controller use the CORB, the RIRB and the position buffer, which
+	exist. After a reset, also the one that a sleep is. (Was part of
+	init_corb_rirb_pos() in Haiku.)
+*/
+static status_t
+start_corb_rirb_pos(hda_controller* controller, uint32 quirks)
+{
+	controller->ReadModifyWrite8(HDAC_CORB_SIZE, HDAC_CORB_SIZE_MASK,
+		controller->corb_length == 256 ? CORB_SIZE_256_ENTRIES
+			: controller->corb_length == 16 ? CORB_SIZE_16_ENTRIES
+			: CORB_SIZE_2_ENTRIES);
+	controller->ReadModifyWrite8(HDAC_RIRB_SIZE, HDAC_RIRB_SIZE_MASK,
+		controller->rirb_length == 256 ? RIRB_SIZE_256_ENTRIES
+			: controller->rirb_length == 16 ? RIRB_SIZE_16_ENTRIES
+			: RIRB_SIZE_2_ENTRIES);
+
+	const phys_addr_t corb = controller->corb_rirb_pos_dma;
+	const phys_addr_t rirb = corb
+		+ ((addr_t)controller->rirb - (addr_t)controller->corb);
+	const phys_addr_t positions = corb
+		+ ((addr_t)controller->stream_positions - (addr_t)controller->corb);
+	controller->Write32(HDAC_CORB_BASE_LOWER, (uint32)corb);
+	controller->Write32(HDAC_RIRB_BASE_LOWER, (uint32)rirb);
+	controller->Write32(HDAC_DMA_POSITION_BASE_LOWER, (uint32)positions);
+	if (controller->is_64_bit) {
+		controller->Write32(HDAC_CORB_BASE_UPPER,
+			(uint32)((uint64)corb >> 32));
+		controller->Write32(HDAC_RIRB_BASE_UPPER,
+			(uint32)((uint64)rirb >> 32));
+		controller->Write32(HDAC_DMA_POSITION_BASE_UPPER,
+			(uint32)((uint64)positions >> 32));
+	}
+
+	controller->ReadModifyWrite16(HDAC_CORB_WRITE_POS,
+		HDAC_CORB_WRITE_POS_MASK, 0);
+
+	// Reset CORB read pointer. Preseve bits marked as RsvdP.
+	// After setting the reset bit, we must wait for the hardware
+	// to acknowledge it, then manually unset it and wait for that
+	// to be acknowledged as well.
+	uint16 corbReadPointer = controller->Read16(HDAC_CORB_READ_POS);
+
+	corbReadPointer |= CORB_READ_POS_RESET;
+	controller->Write16(HDAC_CORB_READ_POS, corbReadPointer);
+	if (!wait_for_bits<16>(controller, HDAC_CORB_READ_POS, CORB_READ_POS_RESET,
+			true)) {
+		dprintf("hda: CORB read pointer reset not acknowledged\n");
+
+		// According to HDA spec v1.0a ch3.3.21, software must read the
+		// bit as 1 to verify that the reset completed, but not all HDA
+		// controllers follow that...
+		if ((quirks & HDA_QUIRK_NO_CORBRP_RESET_ACK) == 0)
+			return B_BUSY;
+	}
+
+	corbReadPointer &= ~CORB_READ_POS_RESET;
+	controller->Write16(HDAC_CORB_READ_POS, corbReadPointer);
+	if (!wait_for_bits<16>(controller, HDAC_CORB_READ_POS, CORB_READ_POS_RESET,
+			false)) {
+		dprintf("hda: CORB read pointer reset failed\n");
+		return B_BUSY;
+	}
+
+	// Reset RIRB write pointer
+	controller->ReadModifyWrite16(HDAC_RIRB_WRITE_POS,
+		RIRB_WRITE_POS_RESET, RIRB_WRITE_POS_RESET);
+
+	// Generate interrupt for every response
+	controller->ReadModifyWrite16(HDAC_RESPONSE_INTR_COUNT,
+		HDAC_RESPONSE_INTR_COUNT_MASK, 1);
+
+	// Setup cached read/write indices
+	controller->rirb_read_pos = 1;
+	controller->corb_write_pos = 0;
+
+	// Gentlemen, start your engines...
+	controller->ReadModifyWrite8(HDAC_CORB_CONTROL,
+		HDAC_CORB_CONTROL_MASK,
+		CORB_CONTROL_RUN | CORB_CONTROL_MEMORY_ERROR_INTR);
+	controller->ReadModifyWrite8(HDAC_RIRB_CONTROL,
+		HDAC_RIRB_CONTROL_MASK,
+		RIRB_CONTROL_DMA_ENABLE | RIRB_CONTROL_OVERRUN_INTR
+		| RIRB_CONTROL_RESPONSE_INTR);
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*! Allocates and initializes the Command Output Ring Buffer (CORB), and
 	Response Input Ring Buffer (RIRB) to the maximum supported size, and also
 	the DMA position buffer.
@@ -750,83 +864,16 @@ init_corb_rirb_pos(hda_controller* controller, uint32 quirks)
 	}
 	controller->corb_rirb_pos_dma = dmaAddress;
 
-	// Program CORB/RIRB for these locations
-	controller->Write32(HDAC_CORB_BASE_LOWER, (uint32)dmaAddress);
-	if (controller->is_64_bit) {
-		controller->Write32(HDAC_CORB_BASE_UPPER,
-			(uint32)((uint64)dmaAddress >> 32));
-	}
-
-	controller->Write32(HDAC_RIRB_BASE_LOWER, (uint32)dmaAddress + rirbOffset);
-	if (controller->is_64_bit) {
-		controller->Write32(HDAC_RIRB_BASE_UPPER,
-			(uint32)(((uint64)dmaAddress + rirbOffset) >> 32));
-	}
-
-	// Program DMA position update
-	controller->Write32(HDAC_DMA_POSITION_BASE_LOWER,
-		(uint32)dmaAddress + posOffset);
-	if (controller->is_64_bit) {
-		controller->Write32(HDAC_DMA_POSITION_BASE_UPPER,
-			(uint32)(((uint64)dmaAddress + posOffset) >> 32));
-	}
 	// SPDX-SnippetEnd
 
 	controller->stream_positions = (uint32*)
 		((uint8*)controller->corb + posOffset);
 
-	controller->ReadModifyWrite16(HDAC_CORB_WRITE_POS,
-		HDAC_CORB_WRITE_POS_MASK, 0);
-
-	// Reset CORB read pointer. Preseve bits marked as RsvdP.
-	// After setting the reset bit, we must wait for the hardware
-	// to acknowledge it, then manually unset it and wait for that
-	// to be acknowledged as well.
-	uint16 corbReadPointer = controller->Read16(HDAC_CORB_READ_POS);
-
-	corbReadPointer |= CORB_READ_POS_RESET;
-	controller->Write16(HDAC_CORB_READ_POS, corbReadPointer);
-	if (!wait_for_bits<16>(controller, HDAC_CORB_READ_POS, CORB_READ_POS_RESET,
-			true)) {
-		dprintf("hda: CORB read pointer reset not acknowledged\n");
-
-		// According to HDA spec v1.0a ch3.3.21, software must read the
-		// bit as 1 to verify that the reset completed, but not all HDA
-		// controllers follow that...
-		if ((quirks & HDA_QUIRK_NO_CORBRP_RESET_ACK) == 0)
-			return B_BUSY;
-	}
-
-	corbReadPointer &= ~CORB_READ_POS_RESET;
-	controller->Write16(HDAC_CORB_READ_POS, corbReadPointer);
-	if (!wait_for_bits<16>(controller, HDAC_CORB_READ_POS, CORB_READ_POS_RESET,
-			false)) {
-		dprintf("hda: CORB read pointer reset failed\n");
-		return B_BUSY;
-	}
-
-	// Reset RIRB write pointer
-	controller->ReadModifyWrite16(HDAC_RIRB_WRITE_POS,
-		RIRB_WRITE_POS_RESET, RIRB_WRITE_POS_RESET);
-
-	// Generate interrupt for every response
-	controller->ReadModifyWrite16(HDAC_RESPONSE_INTR_COUNT,
-		HDAC_RESPONSE_INTR_COUNT_MASK, 1);
-
-	// Setup cached read/write indices
-	controller->rirb_read_pos = 1;
-	controller->corb_write_pos = 0;
-
-	// Gentlemen, start your engines...
-	controller->ReadModifyWrite8(HDAC_CORB_CONTROL,
-		HDAC_CORB_CONTROL_MASK,
-		CORB_CONTROL_RUN | CORB_CONTROL_MEMORY_ERROR_INTR);
-	controller->ReadModifyWrite8(HDAC_RIRB_CONTROL,
-		HDAC_RIRB_CONTROL_MASK,
-		RIRB_CONTROL_DMA_ENABLE | RIRB_CONTROL_OVERRUN_INTR
-		| RIRB_CONTROL_RESPONSE_INTR);
-
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return start_corb_rirb_pos(controller, quirks);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1037,6 +1084,36 @@ hda_stream_reset(hda_stream* stream)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Tells the controller about the buffers of a stream that is stopped. (Was
+	part of hda_stream_setup_buffers() in Haiku.)
+*/
+static void
+program_stream(hda_stream* stream)
+{
+	stream->Write16(HDAC_STREAM_FORMAT, stream->format);
+	stream->Write32(HDAC_STREAM_BUFFERS_BASE_LOWER,
+		(uint32)stream->physical_buffer_descriptors);
+	if (stream->controller->is_64_bit) {
+		stream->Write32(HDAC_STREAM_BUFFERS_BASE_UPPER,
+			(uint32)((uint64)stream->physical_buffer_descriptors >> 32));
+	}
+
+	stream->Write16(HDAC_STREAM_LAST_VALID, stream->num_buffers - 1);
+	// total cyclic buffer size in _bytes_
+	stream->Write32(HDAC_STREAM_BUFFER_SIZE,
+		stream->buffer_size * stream->num_buffers);
+	stream->Write8(HDAC_STREAM_CONTROL2, stream->id << CONTROL2_STREAM_SHIFT);
+
+	stream->controller->Write32(HDAC_DMA_POSITION_BASE_LOWER,
+		stream->controller->Read32(HDAC_DMA_POSITION_BASE_LOWER)
+		| DMA_POSITION_ENABLED);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 	const char* desc)
@@ -1213,24 +1290,12 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 			// we want an interrupt after every buffer
 	}
 
-	// Configure stream registers
-	stream->Write16(HDAC_STREAM_FORMAT, format);
-	stream->Write32(HDAC_STREAM_BUFFERS_BASE_LOWER,
-		(uint32)stream->physical_buffer_descriptors);
-	if (stream->controller->is_64_bit) {
-		stream->Write32(HDAC_STREAM_BUFFERS_BASE_UPPER,
-			(uint32)((uint64)stream->physical_buffer_descriptors >> 32));
-	}
-
-	stream->Write16(HDAC_STREAM_LAST_VALID, fragments - 1);
-	// total cyclic buffer size in _bytes_
-	stream->Write32(HDAC_STREAM_BUFFER_SIZE, stream->buffer_size
-		* stream->num_buffers);
-	stream->Write8(HDAC_STREAM_CONTROL2, stream->id << CONTROL2_STREAM_SHIFT);
-
-	stream->controller->Write32(HDAC_DMA_POSITION_BASE_LOWER,
-		stream->controller->Read32(HDAC_DMA_POSITION_BASE_LOWER)
-		| DMA_POSITION_ENABLED);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	stream->format = format;
+	program_stream(stream);
+	// SPDX-SnippetEnd
 
 	dprintf("hda: stream: %" B_PRIu32 " fifo size: %d num_io_widgets: %"
 		B_PRIu32 "\n", stream->id, stream->Read16(HDAC_STREAM_FIFO_SIZE),
@@ -1277,8 +1342,17 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 //	#pragma mark - public controller functions
 
 
-status_t
-hda_send_verbs(hda_codec* codec, corb_t* verbs, uint32* responses, uint32 count)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The caller holds verb_lock. (Was hda_send_verbs() in Haiku, which had no
+	lock: the thread that watches the jacks and a program that sets the volume
+	could take each other's answers.)
+*/
+static status_t
+send_verbs_locked(hda_codec* codec, corb_t* verbs, uint32* responses,
+	uint32 count)
+// SPDX-SnippetEnd
 {
 	hda_controller* controller = codec->controller;
 	uint32 sent = 0;
@@ -1325,6 +1399,43 @@ hda_send_verbs(hda_codec* codec, corb_t* verbs, uint32* responses, uint32 count)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+hda_send_verbs(hda_codec* codec, corb_t* verbs, uint32* responses, uint32 count)
+{
+	hda_controller* controller = codec->controller;
+	MutexLocker locker(controller->verb_lock);
+	for (uint32 i = 0; i < count; i++)
+		codec->settings.Note(verbs[i]);
+
+	// (what was set is sent at the wake)
+	if (atomic_get(&controller->power) != HDA_AWAKE)
+		return B_DEV_NOT_READY;
+	return send_verbs_locked(codec, verbs, responses, count);
+}
+
+
+/*!	Turns the audio functions of a codec off. That is not one of its settings:
+	it is not off after the wake.
+*/
+static void
+power_off_codec(hda_codec* codec)
+{
+	hda_controller* controller = codec->controller;
+	MutexLocker locker(controller->verb_lock);
+	if (atomic_get(&controller->power) != HDA_AWAKE)
+		return;
+	for (uint32 i = 0; i < codec->num_audio_groups; i++) {
+		corb_t verb = MAKE_VERB(codec->addr,
+			codec->audio_groups[i]->widget.node_id, VID_SET_POWER_STATE, 3);
+		send_verbs_locked(codec, &verb, NULL, 1);
+	}
+}
+// SPDX-SnippetEnd
+
+
 status_t
 hda_verb_write(hda_codec* codec, uint32 nid, uint32 vid, uint16 payload)
 {
@@ -1341,6 +1452,75 @@ hda_verb_read(hda_codec* codec, uint32 nid, uint32 vid, uint32* response)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the controller see what is in the processor's caches. Returns whether
+	it does. (Was part of hda_hw_init() in Haiku.)
+*/
+static bool
+enable_snooping(hda_controller* controller, uint32 quirks)
+{
+	if ((quirks & HDA_QUIRK_SNOOP) == 0)
+		return false;
+
+	switch (controller->pci_info.vendor_id) {
+		case PCI_VENDOR_NVIDIA:
+			return update_pci_register(controller, NVIDIA_HDA_TRANSREG,
+					NVIDIA_HDA_TRANSREG_MASK, NVIDIA_HDA_ENABLE_COHBITS, 1,
+					true)
+				&& update_pci_register(controller, NVIDIA_HDA_ISTRM_COH,
+					~NVIDIA_HDA_ENABLE_COHBIT, NVIDIA_HDA_ENABLE_COHBIT, 1,
+					true)
+				&& update_pci_register(controller, NVIDIA_HDA_OSTRM_COH,
+					~NVIDIA_HDA_ENABLE_COHBIT, NVIDIA_HDA_ENABLE_COHBIT, 1,
+					true);
+
+		case PCI_VENDOR_AMD:
+		case PCI_VENDOR_ATI:
+			return update_pci_register(controller, ATI_HDA_MISC_CNTR2,
+				ATI_HDA_MISC_CNTR2_MASK, ATI_HDA_ENABLE_SNOOP, 1, true);
+
+		case PCI_VENDOR_INTEL:
+			return update_pci_register(controller, INTEL_SCH_HDA_DEVC,
+				~INTEL_SCH_HDA_DEVC_SNOOP, 0, 2, true);
+	}
+	return false;
+}
+
+
+/*!	The last steps after a reset, when the rings run. Returns which codecs
+	there are, a bit for each. (Was part of hda_hw_init() in Haiku.)
+*/
+static uint16
+enable_controller(hda_controller* controller, uint32 quirks)
+{
+	// Don't enable codec state change interrupts. We don't handle
+	// them, as we want to use the STATE_STATUS register to identify
+	// available codecs. We'd have to clear that register in the interrupt
+	// handler to 'ack' the codec change.
+	controller->ReadModifyWrite16(HDAC_WAKE_ENABLE, HDAC_WAKE_ENABLE_MASK, 0);
+
+	// Enable controller interrupts
+	controller->Write32(HDAC_INTR_CONTROL, INTR_CONTROL_GLOBAL_ENABLE
+		| INTR_CONTROL_CONTROLLER_ENABLE);
+
+	// Skylake, enable misc backbone dynamic clock gating after hda reset.
+	if ((quirks & HDA_QUIRK_NOINIT_MISCBDCGE) != 0) {
+		update_pci_register(controller,
+			INTEL_SCH_HDA_CGCTL, ~INTEL_SCH_HDA_CGCTL_MISCBDCGE,
+			INTEL_SCH_HDA_CGCTL_MISCBDCGE, 1);
+	}
+
+	snooze(1000);
+
+	uint16 codecs = controller->Read16(HDAC_STATE_STATUS);
+	controller->Write16(HDAC_STATE_STATUS, codecs);
+	return codecs;
+}
+// SPDX-SnippetEnd
+
+
 /*! Setup hardware for use; detect codecs; etc */
 status_t
 hda_hw_init(hda_controller* controller)
@@ -1351,6 +1531,13 @@ hda_hw_init(hda_controller* controller)
 	status_t status;
 	const pci_info& pciInfo = controller->pci_info;
 	uint32 quirks = get_controller_quirks(pciInfo);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_set(&controller->power, HDA_AWAKE);
+	controller->report_playing = false;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -1456,46 +1643,11 @@ hda_hw_init(hda_controller* controller)
 			1);
 	}
 
-	controller->dma_snooping = false;
-
-	if ((quirks & HDA_QUIRK_SNOOP) != 0) {
-		switch (pciInfo.vendor_id) {
-			case PCI_VENDOR_NVIDIA:
-			{
-				controller->dma_snooping = update_pci_register(controller,
-					NVIDIA_HDA_TRANSREG, NVIDIA_HDA_TRANSREG_MASK,
-					NVIDIA_HDA_ENABLE_COHBITS, 1, true);
-				if (!controller->dma_snooping)
-					break;
-
-				controller->dma_snooping = update_pci_register(controller,
-					NVIDIA_HDA_ISTRM_COH, ~NVIDIA_HDA_ENABLE_COHBIT,
-					NVIDIA_HDA_ENABLE_COHBIT, 1, true);
-				if (!controller->dma_snooping)
-					break;
-
-				controller->dma_snooping = update_pci_register(controller,
-					NVIDIA_HDA_OSTRM_COH, ~NVIDIA_HDA_ENABLE_COHBIT,
-					NVIDIA_HDA_ENABLE_COHBIT, 1, true);
-
-				break;
-			}
-
-			case PCI_VENDOR_AMD:
-			case PCI_VENDOR_ATI:
-			{
-				controller->dma_snooping = update_pci_register(controller,
-					ATI_HDA_MISC_CNTR2, ATI_HDA_MISC_CNTR2_MASK,
-					ATI_HDA_ENABLE_SNOOP, 1, true);
-				break;
-			}
-
-			case PCI_VENDOR_INTEL:
-				controller->dma_snooping = update_pci_register(controller,
-					INTEL_SCH_HDA_DEVC, ~INTEL_SCH_HDA_DEVC_SNOOP, 0, 2, true);
-				break;
-		}
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	controller->dma_snooping = enable_snooping(controller, quirks);
+	// SPDX-SnippetEnd
 
 	dprintf("hda: DMA snooping: %s\n",
 		controller->dma_snooping ? "yes" : "no");
@@ -1538,32 +1690,16 @@ hda_hw_init(hda_controller* controller)
 		goto corb_rirb_failed;
 	}
 
-	// Don't enable codec state change interrupts. We don't handle
-	// them, as we want to use the STATE_STATUS register to identify
-	// available codecs. We'd have to clear that register in the interrupt
-	// handler to 'ack' the codec change.
-	controller->ReadModifyWrite16(HDAC_WAKE_ENABLE, HDAC_WAKE_ENABLE_MASK, 0);
-
-	// Enable controller interrupts
-	controller->Write32(HDAC_INTR_CONTROL, INTR_CONTROL_GLOBAL_ENABLE
-		| INTR_CONTROL_CONTROLLER_ENABLE);
-
-	// Skylake, enable misc backbone dynamic clock gating after hda reset.
-	if ((quirks & HDA_QUIRK_NOINIT_MISCBDCGE) != 0) {
-		update_pci_register(controller,
-			INTEL_SCH_HDA_CGCTL, ~INTEL_SCH_HDA_CGCTL_MISCBDCGE,
-			INTEL_SCH_HDA_CGCTL_MISCBDCGE, 1);
-	}
-
-	snooze(1000);
-
-	stateStatus = controller->Read16(HDAC_STATE_STATUS);
-	if (!stateStatus) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	stateStatus = enable_controller(controller, quirks);
+	if (stateStatus == 0) {
 		dprintf("hda: bad codec status\n");
 		status = ENODEV;
 		goto corb_rirb_failed;
 	}
-	controller->Write16(HDAC_STATE_STATUS, stateStatus);
+	// SPDX-SnippetEnd
 
 	// Create codecs
 	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
@@ -1676,13 +1812,12 @@ hda_hw_stop(hda_controller* controller)
 			hda_stream_stop(controller, controller->streams[index]);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Power off the audio functions
-	for (uint32 index = 0; index < controller->active_codec->num_audio_groups; index++) {
-		hda_audio_group* audioGroup = controller->active_codec->audio_groups[index];
-		corb_t verb = MAKE_VERB(audioGroup->codec->addr, audioGroup->widget.node_id,
-			VID_SET_POWER_STATE, 3);
-		hda_send_verbs(audioGroup->codec, &verb, NULL, 1);
-	}
+	power_off_codec(controller->active_codec);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1740,8 +1875,14 @@ hda_hw_uninit(hda_controller* controller)
 
 	// Now delete all codecs
 	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
-		if (controller->codecs[index] != NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (controller->codecs[index] != NULL) {
 			hda_codec_delete(controller->codecs[index]);
+			controller->codecs[index] = NULL;
+		}
+		// SPDX-SnippetEnd
 	}
 	controller->active_codec = NULL;
 	// SPDX-SnippetBegin
@@ -1751,3 +1892,203 @@ hda_hw_uninit(hda_controller* controller)
 	hda_dma_stop(controller);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//	#pragma mark - sleep
+
+
+/*!	Puts the settings of a codec back after a reset. The caller holds
+	verb_lock.
+*/
+static status_t
+restore_codec(hda_codec* codec)
+{
+	// answers that came too late, before the sleep
+	while (acquire_sem_etc(codec->response_sem, 1, B_RELATIVE_TIMEOUT, 0)
+			== B_OK) {
+	}
+
+	corb_t verb = MAKE_VERB(codec->addr, 0, VID_GET_PARAMETER, PID_VENDOR_ID);
+	uint32 response = 0;
+	status_t status = send_verbs_locked(codec, &verb, &response, 1);
+	if (status != B_OK)
+		return status;
+	if (response != (((uint32)codec->vendor_id << 16) | codec->product_id)) {
+		dprintf("hda: codec %u is %08" B_PRIx32 " after the sleep\n",
+			codec->addr, response);
+		return B_DEV_NOT_READY;
+	}
+
+	const auto send = [codec](uint32 command) {
+		corb_t verb = command;
+		return send_verbs_locked(codec, &verb, NULL, 1);
+	};
+	status = codec->settings.Replay(true, send);
+
+	// Until the parts are on they may not take a setting (Linux waits as long).
+	const bigtime_t end = system_time() + 500000;
+	for (uint32 i = 0; i < codec->num_audio_groups && status == B_OK; i++) {
+		verb = MAKE_VERB(codec->addr, codec->audio_groups[i]->widget.node_id,
+			VID_GET_POWER_STATE, 0);
+		while (true) {
+			status = send_verbs_locked(codec, &verb, &response, 1);
+			// (bits 4 to 7: the state it is in, 0 for on)
+			if (status != B_OK || (response & 0xf0) == 0
+				|| system_time() >= end) {
+				break;
+			}
+			snooze(1000);
+		}
+	}
+	snooze(1000);
+
+	if (status == B_OK)
+		status = codec->settings.Replay(false, send);
+	return status;
+}
+
+
+/*!	After hda_hw_suspend(), or when that did not get to its end. The streams
+	start again with the next buffer_exchange().
+*/
+static status_t
+hda_hw_resume(hda_controller* controller)
+{
+	const pci_info& pciInfo = controller->pci_info;
+	const uint32 quirks = get_controller_quirks(pciInfo);
+	hda_codec* active = controller->active_codec;
+
+	const uint16 capabilities = controller->Read16(HDAC_GLOBAL_CAP);
+	if (GLOBAL_CAP_INPUT_STREAMS(capabilities) != controller->num_input_streams
+		|| GLOBAL_CAP_OUTPUT_STREAMS(capabilities)
+			!= controller->num_output_streams) {
+		dprintf("hda: the controller does not answer after the sleep: %#x\n",
+			capabilities);
+		return B_DEV_NOT_READY;
+	}
+
+	// These registers are not among those that the PCI bus manager puts back.
+	if ((quirks & HDA_QUIRK_NOINIT_MISCBDCGE) != 0) {
+		update_pci_register(controller, INTEL_SCH_HDA_CGCTL,
+			~INTEL_SCH_HDA_CGCTL_MISCBDCGE, 0, 1);
+	}
+	if ((quirks & HDA_QUIRK_NOTCSEL) == 0) {
+		update_pci_register(controller, PCI_HDA_TCSEL, PCI_HDA_TCSEL_MASK, 0,
+			1);
+	}
+	if (!enable_snooping(controller, quirks) && controller->dma_snooping) {
+		// The buffers are in memory that needs it.
+		dprintf("hda: no DMA snooping after the sleep\n");
+		return B_ERROR;
+	}
+
+	status_t status = reset_controller(controller);
+	if (status == B_OK)
+		status = start_corb_rirb_pos(controller, quirks);
+	if (status != B_OK)
+		return status;
+
+	// From here on it can answer.
+	atomic_set(&controller->power, HDA_SWITCHING);
+	const uint16 codecs = enable_controller(controller, quirks);
+
+	{
+		MutexLocker locker(controller->verb_lock);
+		for (uint32 i = 0; i < HDA_MAX_CODECS; i++) {
+			hda_codec* codec = controller->codecs[i];
+			if (codec == NULL)
+				continue;
+			status_t codecStatus = (codecs & (1 << i)) != 0
+				? restore_codec(codec) : B_DEV_NOT_READY;
+			dprintf("hda: codec %" B_PRIu32 ": %" B_PRId32 " settings after "
+				"the sleep: %s\n", i, codec->settings.count,
+				strerror(codecStatus));
+			if (codec == active)
+				status = codecStatus;
+		}
+		if (status != B_OK)
+			return status;
+
+		hda_audio_group* audioGroup = active->audio_groups[0];
+		hda_stream* streams[]
+			= { audioGroup->playback_stream, audioGroup->record_stream };
+		for (hda_stream* stream : streams) {
+			if (stream != NULL && stream->buffer_descriptors_area >= 0)
+				program_stream(stream);
+		}
+		atomic_set(&controller->power, HDA_AWAKE);
+	}
+
+	// Headphones can have been plugged in or out.
+	hda_codec_check_jacks(active);
+	return B_OK;
+}
+
+
+static status_t
+hda_hw_suspend(hda_controller* controller)
+{
+	hda_codec* active = controller->active_codec;
+	for (uint32 i = 0; i < HDA_MAX_CODECS; i++) {
+		if (controller->codecs[i] != NULL
+			&& controller->codecs[i]->settings.incomplete) {
+			dprintf("hda: not every setting is known, not sleeping\n");
+			return B_NO_MEMORY;
+		}
+	}
+
+	hda_stream* playback = active->audio_groups[0]->playback_stream;
+	controller->report_playing = playback != NULL && playback->running;
+	status_t status = hda_group_suspend(active->audio_groups[0]);
+	if (status != B_OK)
+		return status;
+
+	for (uint32 i = 0; i < HDA_MAX_CODECS; i++) {
+		if (controller->codecs[i] != NULL)
+			power_off_codec(controller->codecs[i]);
+	}
+
+	{
+		// (a command that is on its way still finishes)
+		MutexLocker locker(controller->verb_lock);
+		atomic_set(&controller->power, HDA_SWITCHING);
+	}
+	status = reset_controller(controller);
+	controller->Write32(HDAC_INTR_CONTROL, 0);
+	atomic_set(&controller->power, HDA_ASLEEP);
+	return status;
+}
+
+
+/*!	The sleep hook of a controller. One that is not open has no registers and
+	is set up when it is opened. No program is in a call of the driver now,
+	except one that waits in buffer_exchange().
+*/
+status_t
+hda_hw_sleep_hook(void* cookie, bool resume)
+{
+	hda_controller* controller = (hda_controller*)cookie;
+	MutexLocker locker(controller->open_lock);
+	if (controller->regs == NULL || controller->active_codec == NULL)
+		return B_OK;
+
+	status_t status = resume
+		? hda_hw_resume(controller) : hda_hw_suspend(controller);
+	if (!resume && status == B_OK)
+		return B_OK;
+
+	status_t wakeStatus = status;
+	if (!resume) {
+		dprintf("hda: does not go to sleep: %s\n", strerror(status));
+		wakeStatus = atomic_get(&controller->power) == HDA_AWAKE
+			? B_OK : hda_hw_resume(controller);
+	}
+	if (wakeStatus != B_OK)
+		atomic_set(&controller->power, HDA_ASLEEP);
+	hda_group_resume(controller->active_codec->audio_groups[0]);
+	return status;
+}
+// SPDX-SnippetEnd
