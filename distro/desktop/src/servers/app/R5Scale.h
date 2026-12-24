@@ -240,10 +240,6 @@ r5_scale_largest_fit(int32 width, int32 height, int32 percent)
 
 // At 100 % the desktop is made for about this many pixels per inch.
 static const float kR5ScaleDensity = 96.0f;
-// No driver tells which screen is a laptop's own panel, so its size does:
-// a diagonal below 18 inch. It gets one step more (the design, phase 2).
-static const float kR5ScalePanelDiagonal = 18.0f;
-static const int32 kR5ScalePanelSteps = 1;
 // Some televisions give their shape as their size (16 by 9 cm).
 static const float kR5ScaleSmallestDiagonal = 8.0f;
 
@@ -269,10 +265,6 @@ r5_scale_recommended(int32 width, int32 height, float cmWidth, float cmHeight)
 				< fabs(kR5ScaleSteps[best] - wanted))
 			best = i;
 	}
-	if (inches < kR5ScalePanelDiagonal)
-		best += kR5ScalePanelSteps;
-	if (best >= kR5ScaleStepCount)
-		best = kR5ScaleStepCount - 1;
 	return r5_scale_largest_fit(width, height, kR5ScaleSteps[best]);
 }
 

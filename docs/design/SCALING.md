@@ -46,6 +46,7 @@ Programs keep thinking in the same units as today. A window of 400 by 300 stays 
 | More than one screen, before phase 4 | One scale for all of them. Every screen shows the same value and the hint line says "on all screens" |
 | When the recommended scale comes by itself (V8) | After phase 3 and a stick. Until then everyone starts at 100 %, and the menu only marks the recommended step |
 | Which steps a screen offers | Those with room for the smallest Settings window (910 by 560). 1280x800 goes to 125 %, 1920x1080 to 175 % |
+| The recommended step on a laptop | The nearest step, as on every screen. Not one step more: what is closer already looks larger |
 | The sentence in `AGENTS.md` | Approved as written there, with the same meaning in `docs/SETTINGS.md` |
 
 ## The page (Settings › System › Display)
@@ -96,7 +97,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 
 - The `r5_` calls in libr5ui (above), `docs/LIBR5.md` and R5Book (a "Scaling" section under Appearance).
 - Storage: per person and per monitor key (`r5_monitor_key.h`; `screen-<id>` without monitor information). The value is applied at sign-in and on a person switch (Login / `r5-desktop`). It is not a system file and needs no administrator.
-- The recommended scale: from the monitor's physical size (`BScreen::GetMonitorInfo()`, EDID) and the mode. The step nearest to about 96 logical pixels per inch is rounded to the seven steps. A laptop panel gets one step more, because it is viewed from closer. The exact table goes in the brief.
+- The recommended scale: from the monitor's physical size (`BScreen::GetMonitorInfo()`, EDID) and the mode. The step nearest to about 96 logical pixels per inch is rounded to the seven steps. A laptop panel follows the same rule (owner, 24 Dec 2026). The table is in "Phase 2 as built".
 - First start and a new monitor get the recommended step (V8).
 - Which steps Settings offers for a screen: a step that leaves too few units is not offered. 200 % on 1280x800 leaves 640x400 units: the Deskbar menu has too little height, and "All apps" lies over the name in the account strip (seen in QEMU, 24 Dec 2026). The smallest size in units is set in the phase 2 brief.
 - Settings › Display: the Scale row, the tile caption, the lock exception, Revert and Defaults. The `AGENTS.md` and `docs/SETTINGS.md` sentences, after the owner's OK.
@@ -238,7 +239,7 @@ A step fits when the screen has at least 921 by 592 units at that step: the smal
 
 ### The recommended step
 
-`r5_scale_recommended()` takes the pixels and the centimeters of `GetMonitorInfo()`: the step nearest to 96 logical pixels per inch, one step more below 18 inch, and never one that does not fit. No driver says which screen is a laptop's own, so the size decides. Without a size, or below 8 inch (some televisions give their shape as their size), it is 100 %.
+`r5_scale_recommended()` takes the pixels and the centimeters of `GetMonitorInfo()`: the step nearest to 96 logical pixels per inch, and never one that does not fit. Without a size, or below 8 inch (some televisions give their shape as their size), it is 100 %.
 
 | Screen | Recommended |
 |---|---|
@@ -246,10 +247,9 @@ A step fits when the screen has at least 921 by 592 units at that step: the smal
 | 27 inch 2560x1440 | 125 % |
 | 27 inch 3840x2160 | 175 % |
 | 55 inch television 3840x2160 | 100 % |
-| 15.6 inch 1920x1080 | 175 % |
-| 14 inch 1920x1080 | 175 % (200 % has no room) |
-
-The step more for a laptop is still a question to the owner: the design gives "viewed from closer" as the reason, but what is closer already looks larger. It is one constant, `kR5ScalePanelSteps`. Nothing depends on it while the menu only marks the step.
+| 15.6 inch 1920x1080 | 150 % |
+| 14 inch 1920x1080 | 175 % |
+| 10.1 inch 1280x800 | 125 % (150 % has no room) |
 
 ### A change while programs run
 

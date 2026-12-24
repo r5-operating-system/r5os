@@ -29,7 +29,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Icons and other bitmaps are enlarged and not sharp yet (phase 3). The recommended step is only a mark in the menu; it comes by itself after phase 3 and a test on hardware. A scale per screen is phase 4. A window larger than the screen is moved but not made smaller.
 
-**Tested.** `scripts/test-r5-scale.cpp` on the host, with ASan and UBSan: the steps for twelve screen sizes and the recommended step for nine monitors, next to the checks of phase 1. The changed files of app_server, libr5ui and Settings pass a syntax check with the cross compiler. **Not tested yet:** an image, QEMU and hardware. So the look of the page, whether it still fits without a scroll bar, and a change of the scale with open programs are not proven.
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with ASan and UBSan: the steps for twelve screen sizes and the recommended step for eleven monitors, next to the checks of phase 1. The changed files of app_server, libr5ui and Settings pass a syntax check with the cross compiler. **Not tested yet:** an image, QEMU and hardware. So the look of the page, whether it still fits without a scroll bar, and a change of the scale with open programs are not proven.
 
 ## 2026-12-24 - Zoom: a window no longer goes under the Deskbar
 
