@@ -175,6 +175,19 @@ def resolve(token, localVars):
 	return token
 
 
+def merges_into_itself(text, match, target):
+	"""A MergeObject of one source that has the name of that source's object
+	(ctype_loc_global.o in libroot's locale). Its command would link the
+	object into itself. Haiku's build never makes it: other Jamfiles take the
+	object of the source."""
+	if match.group(1) != "MergeObject":
+		return False
+	sources = text[match.end():].split(";", 1)[0].replace(":", " ").split()
+	name = re.sub(r"^<[^>]*>", "", target)
+	return len(sources) == 1 \
+		and os.path.splitext(sources[0])[0] + ".o" == name
+
+
 def jamfile_targets(jamfile):
 	try:
 		with open(jamfile, encoding="utf-8", errors="replace") as f:
@@ -189,7 +202,8 @@ def jamfile_targets(jamfile):
 	targets = []
 	for m in RULE_RE.finditer(text):
 		target = resolve(m.group(2), localVars)
-		if target and target not in targets:
+		if target and target not in targets \
+				and not merges_into_itself(text, m, target):
 			targets.append(target)
 	return targets
 
