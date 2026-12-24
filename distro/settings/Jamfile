@@ -13,7 +13,10 @@ HAIKU_MULTIPLE_LOCALIZED_TARGETS on $(SUBDIR) = 1 ;
 
 # Connections and Discovery use the address field, the link speed and the
 # service add-on classes of the Network program, unchanged
-# (src/preferences/network, src/bin/network/ifconfig).
+# (src/preferences/network, src/bin/network/ifconfig). The field and the
+# classes are in libr5networksettings.so, which the network settings add-ons
+# link too. They cannot be in the Discovery page: the runtime loader does not
+# look in an add-on for the symbols of another add-on (issue #5911).
 UsePublicHeaders [ FDirName add-ons network_settings ] ;
 SubDirHdrs $(HAIKU_TOP) src preferences network ;
 SubDirHdrs $(HAIKU_TOP) src bin network ifconfig ;
@@ -281,22 +284,18 @@ Addon settings_wifi :
 Addon settings_connections :
 	ConnectionsModule.cpp
 	NetworkPage.cpp
-	IPAddressControl.cpp
 	SettingsFont.cpp
 	: <src!bin!network!ifconfig>MediaTypes.o
-		$(r5SettingsLibs) libr5admin.so bnetapi network
+		$(r5SettingsLibs) libr5admin.so libr5networksettings.so bnetapi network
 	;
 
 Addon settings_discovery :
 	DiscoveryModule.cpp
 	HostName.cpp
 	NetworkPage.cpp
-	NetworkSettingsAddOn.cpp
 	RenameWindow.cpp
-	ServiceListItem.cpp
-	ServiceView.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5admin.so bnetapi network
+	: $(r5SettingsLibs) libr5admin.so libr5networksettings.so bnetapi network
 	;
 
 Addon settings_accounts :
@@ -537,7 +536,7 @@ R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
-	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
+	RenameWindow.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
 R5SettingsPageCatalog settings_sound : SoundModule.cpp SoundEventList.cpp
 	SoundFilePanel.cpp PeakView.cpp ;

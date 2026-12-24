@@ -43,6 +43,7 @@
 #include <MessageRunner.h>
 #include <MenuField.h>
 #include <Mime.h>
+#include <OverlayScrollView.h>
 #include <PageHeader.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
@@ -129,15 +130,9 @@ static const SettingsCategory kCategories[] = {
 class SettingsList : public BAppearanceKit::BSidebar {
 public:
 								SettingsList();
-	virtual	void				FrameResized(float width, float height);
 	virtual	void				ScrollTo(BPoint where);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
-			void				UpdateScrollBar();
-
-private:
-			bool				fBarShown;
-			bool				fUpdatingBar;
 };
 
 
@@ -283,18 +278,8 @@ first_navigable(BView* view)
 
 SettingsList::SettingsList()
 	:
-	BAppearanceKit::BSidebar("nav"),
-	fBarShown(true),
-	fUpdatingBar(false)
+	BAppearanceKit::BSidebar("nav")
 {
-}
-
-
-void
-SettingsList::FrameResized(float width, float height)
-{
-	BAppearanceKit::BSidebar::FrameResized(width, height);
-	UpdateScrollBar();
 }
 
 
@@ -333,7 +318,6 @@ SettingsList::MouseDown(BPoint where)
 	if (item->OutlineLevel() == 0 && CountItemsUnder(item, true) > 0) {
 		Select(index);
 		ExpandOnly(item);
-		UpdateScrollBar();
 		BMessage message(kMsgOpenCategory);
 		message.AddString("category", item->Id());
 		Window()->PostMessage(&message);
@@ -342,7 +326,6 @@ SettingsList::MouseDown(BPoint where)
 	if (strcmp(item->Id(), "home") == 0) {
 		Select(index);
 		ExpandOnly(NULL);
-		UpdateScrollBar();
 		Window()->PostMessage(kMsgOpenHome);
 		return;
 	}
@@ -383,44 +366,6 @@ SettingsList::KeyDown(const char* bytes, int32 numBytes)
 		return;
 	}
 	BAppearanceKit::BSidebar::KeyDown(bytes, numBytes);
-}
-
-
-void
-SettingsList::UpdateScrollBar()
-{
-	if (fUpdatingBar)
-		return;
-
-	BScrollBar* bar = ScrollBar(B_VERTICAL);
-	if (bar == NULL)
-		return;
-
-	float min = 0;
-	float max = 0;
-	bar->GetRange(&min, &max);
-	bool need = max > 0;
-	if (need == fBarShown)
-		return;
-
-	fUpdatingBar = true;
-	fBarShown = need;
-	if (need) {
-		bar->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		bar->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		bar->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		if (bar->IsHidden(bar))
-			bar->Show();
-	} else {
-		bar->SetExplicitMinSize(BSize(0, 0));
-		bar->SetExplicitMaxSize(BSize(0, 0));
-		bar->SetExplicitPreferredSize(BSize(0, 0));
-		if (!bar->IsHidden(bar))
-			bar->Hide();
-	}
-	if (Parent() != NULL)
-		Parent()->InvalidateLayout();
-	fUpdatingBar = false;
 }
 
 
@@ -912,8 +857,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fList = new SettingsList();
 	// the frame is ListFrame's (one pixel, as B_PLAIN_BORDER): round with
 	// the R5 Modern controls (external review 1.14)
-	BScrollView* scrollView = new BScrollView("nav-scroll", fList, 0, false,
-		true, B_NO_BORDER);
+	BScrollView* scrollView = new BAppearanceKit::BOverlayScrollView(
+		"nav-scroll", fList, 0, false, true, B_NO_BORDER);
 	scrollView->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
 	BView* scroll = new ListFrame(scrollView);
 
@@ -1063,9 +1008,6 @@ SettingsWindow::MessageReceived(BMessage* message)
 			fQuery = fSearch->Text();
 			fList->SetFilter(fQuery.String());
 			_UpdateTip();
-			SettingsList* list = dynamic_cast<SettingsList*>(fList);
-			if (list != NULL)
-				list->UpdateScrollBar();
 			break;
 		}
 		case kMsgOpenHome:
@@ -1448,9 +1390,6 @@ SettingsWindow::_BuildSidebar()
 	}
 
 	fAdjusting = false;
-	SettingsList* list = dynamic_cast<SettingsList*>(fList);
-	if (list != NULL)
-		list->UpdateScrollBar();
 }
 
 

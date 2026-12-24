@@ -1033,11 +1033,8 @@ DisplayView::_ApplySizes()
 	float u = unit();
 	BFont title = sized_font(u * 12.5f, true);
 	BFont hint = sized_font(u * 11.5f, false);
+	// The background of these two is the card's: they take it by themselves.
 	fArrangeTitle->SetFont(&title);
-	fArrangeTitle->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeTitle->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fArrangeTitle->SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	fArrangeHint->SetFont(&hint);
 	fArrangeHint->SetHighColor(quiet_color(140));

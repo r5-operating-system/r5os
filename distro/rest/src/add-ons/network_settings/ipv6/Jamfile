@@ -1,0 +1,26 @@
+SubDir HAIKU_TOP src add-ons network_settings ipv6 ;
+
+UsePublicHeaders [ FDirName add-ons network_settings ] ;
+UsePrivateHeaders shared ;
+UseHeaders [ FDirName $(HAIKU_TOP) src preferences network ] : false ;
+
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons network_settings ipv4 ] ;
+
+AddResources IPv6Interface : IPv6Interface.rdef ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The classes shared by these add-ons are in a library, not in the Network
+# program (issue #5911, distro/network/settings).
+Addon IPv6Interface :
+	IPv6InterfaceAddOn.cpp
+
+	: be bnetapi shared libr5networksettings.so [ TargetLibsupc++ ]
+		[ TargetLibstdc++ ] localestub
+;
+# SPDX-SnippetEnd
+
+DoCatalogs IPv6Interface : x-vnd.Haiku-IPv6Interface :
+	IPv6InterfaceAddOn.cpp
+;

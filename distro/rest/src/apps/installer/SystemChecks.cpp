@@ -135,7 +135,8 @@ SystemChecks::Apply(DiskList& disks)
 		// Next to Windows, as DiskList::Scan() decides: Windows alone, and
 		// the scan found no other system either (a Windows the scan did not
 		// see makes otherSystem true only here).
-		disk->nextToWindows = onlyWindows && disk->hasWindows
+		disk->nextToWindows = disk->supported && onlyWindows
+			&& disk->hasWindows
 			&& disk->hasESP && (disk->nextToWindows || !disk->otherSystem);
 		if (!disk->otherSystem || !disk->nextToWindows) {
 			// "Choose a partition myself" stays gray on a disk with another
