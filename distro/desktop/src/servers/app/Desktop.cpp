@@ -4850,52 +4850,6 @@ Desktop::_TriggerWindowRedrawing(BRegion& dirtyRegion, BRegion& exposeRegion)
 // SPDX-SnippetEnd
 	}
 }
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-
-
-/*!	Display scaling: a window has a grid of its own, so the first and the
-	last pixel of a screen can lie in a unit of the window that is one
-	outside the screen's units. Those next to \a region. False at 100 %, and
-	for a window that is all on the screen.
-*/
-bool
-Desktop::_R5EdgeUnits(Window* window, const BRegion& region,
-	BRegion& edge) const
-{
-	if (fVirtualScreen.R5Scale() == 1.0f || region.CountRects() == 0)
-		return false;
-	BRegion outside;
-	window->GetFullRegion(&outside);
-	outside.Exclude(&fScreenRegion);
-	if (outside.CountRects() == 0)
-		return false;
-	for (int32 i = 0; i < region.CountRects(); i++) {
-		clipping_rect rect = region.RectAtInt(i);
-		rect.left--;
-		rect.top--;
-		rect.right++;
-		rect.bottom++;
-		edge.Include(rect);
-	}
-	edge.IntersectWith(&outside);
-	return edge.CountRects() > 0;
-}
-
-
-//!	Window::SetClipping(), with the units _R5EdgeUnits() adds.
-void
-Desktop::_R5SetClipping(Window* window, BRegion& available) const
-{
-	BRegion edge;
-	if (_R5EdgeUnits(window, available, edge)) {
-		edge.Include(&available);
-		window->SetClipping(&edge);
-	} else
-		window->SetClipping(&available);
-}
-// SPDX-SnippetEnd
 
 
 void
@@ -5068,6 +5022,48 @@ Desktop::_R5CursorScale() const
 {
 	return r5_cursor_scale(fSettings->DefaultBoldFont().Size() / 12.0f,
 		fUserID) * fVirtualScreen.R5Scale();
+}
+
+
+/*!	Display scaling: a window has a grid of its own, so the first and the
+	last pixel of a screen can lie in a unit of the window that is one
+	outside the screen's units. Those next to \a region. False at 100 %, and
+	for a window that is all on the screen.
+*/
+bool
+Desktop::_R5EdgeUnits(Window* window, const BRegion& region,
+	BRegion& edge) const
+{
+	if (fVirtualScreen.R5Scale() == 1.0f || region.CountRects() == 0)
+		return false;
+	BRegion outside;
+	window->GetFullRegion(&outside);
+	outside.Exclude(&fScreenRegion);
+	if (outside.CountRects() == 0)
+		return false;
+	for (int32 i = 0; i < region.CountRects(); i++) {
+		clipping_rect rect = region.RectAtInt(i);
+		rect.left--;
+		rect.top--;
+		rect.right++;
+		rect.bottom++;
+		edge.Include(rect);
+	}
+	edge.IntersectWith(&outside);
+	return edge.CountRects() > 0;
+}
+
+
+//!	Window::SetClipping(), with the units _R5EdgeUnits() adds.
+void
+Desktop::_R5SetClipping(Window* window, BRegion& available) const
+{
+	BRegion edge;
+	if (_R5EdgeUnits(window, available, edge)) {
+		edge.Include(&available);
+		window->SetClipping(&edge);
+	} else
+		window->SetClipping(&available);
 }
 
 
