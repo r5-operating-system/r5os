@@ -126,13 +126,13 @@ Volume::Volume(fs_volume* volume)
 	fChecksumSeed(0)
 {
 	// SPDX-SnippetEnd
+	mutex_init(&fLock, "ext2 volume");
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fSuperBlockChanged = false;
 	fBlockGroupsChanged = false;
 	// SPDX-SnippetEnd
-	mutex_init(&fLock, "ext2 volume");
 }
 
 

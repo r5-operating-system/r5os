@@ -422,40 +422,25 @@ Inode::Resize(Transaction& transaction, off_t size)
 	// After an error the caller aborts the transaction, and that gives the node
 	// its old contents back. The file cache and the map have to agree with that,
 	// so they only change when nothing can go wrong here any more.
-	TRACE("Inode::Resize(): Writing back inode changes. Size: %" B_PRIdOFF
-		"\n", Size());
 	status = WriteBack(transaction);
 	if (status != B_OK)
 		return status;
 
 	atomic_add(&fSizeChanges, 1);
+	// SPDX-SnippetEnd
+
 	file_cache_set_size(FileCache(), size);
 	file_map_set_size(Map(), size);
+
+	TRACE("Inode::Resize(): Writing back inode changes. Size: %" B_PRIdOFF
+		"\n", Size());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return B_OK;
 	// SPDX-SnippetEnd
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	Takes back the size that Resize() gave the file cache and the map, because the
-	transaction is going to be aborted. This has to come before that: afterwards
-	another file can get the new blocks, and the page writer must not write there.
-	The caller has the transaction and SizeLock(), but not fLock, which writing a
-	page needs.
-*/
-void
-Inode::RestoreCacheSize(off_t size)
-{
-	if (!HasFileCache())
-		return;
-
-	file_cache_set_size(FileCache(), size);
-	file_map_set_size(Map(), size);
-	file_cache_wait_for_removed_pages(FileCache());
-}
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -482,6 +467,28 @@ Inode::WaitForRemovedPages()
 	rw_lock_write_unlock(&fLock);
 	file_cache_wait_for_removed_pages(FileCache());
 	rw_lock_write_lock(&fLock);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes back the size that Resize() gave the file cache and the map, because the
+	transaction is going to be aborted. This has to come before that: afterwards
+	another file can get the new blocks, and the page writer must not write there.
+	The caller has the transaction and SizeLock(), but not fLock, which writing a
+	page needs.
+*/
+void
+Inode::RestoreCacheSize(off_t size)
+{
+	if (!HasFileCache())
+		return;
+
+	file_cache_set_size(FileCache(), size);
+	file_map_set_size(Map(), size);
+	file_cache_wait_for_removed_pages(FileCache());
 }
 // SPDX-SnippetEnd
 
