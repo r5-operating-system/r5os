@@ -12,6 +12,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Names: the system calls itself R5 in more places
+
+**Problem.** A search of the whole tree found places where a person reads "Haiku" as the name of this system: the boot menu, Tracker, the Terminal, the USB stick on another computer, version texts in Get info, and translations.
+
+**What changed.**
+
+- **Programs.** The debug report has a line "R5 revision". Tracker's warning about a system folder says R5, and its automount choice is "All Be File System disks". The boot menu speaks of an R5 CD-ROM and the previous R5 session. BootManager's menu, Joysticks, Terminal, FontDemo, PoorMan, telnet, `fstrim`, `fatfixname`, `checkfs`, `keymap` and `spamdbm` say R5. Mail signs as "Mail (R5)", as Sendan does. Appsolutely's clock message names Appsolutely. Keyboard's first choice is "Alt (default)".
+- **Disks.** DriveSetup proposes the name "R5" for a new Be File System disk. When a start from a CD or stick has to choose between disks, the kernel now prefers one named R5, then one named Haiku (`vfs_boot.cpp`); before, only Haiku had that place.
+- **The USB stick and CD.** The volume name is `r5-2026.1-x86_64`, the EFI partition is "R5 ESP", the page on it is R5's own, and a Mac shows the stick without Haiku's leaf (`scripts/generate-volume-icon.py`). The folder KEYS with Haiku's Secure Boot keys is gone.
+- **Browsers.** WebPositive starts with two bookmarks, the R5 site and the R5Book, and opens on the R5 site. Haiku's bookmarks and its welcome pages are not installed any more. Aomi's start page has no Haiku tile.
+- **DriveSetup.** The start disk no longer has Haiku's leaf, in the list and in the drawing of the disk. It follows the same rule as every other disk: a whole disk shows its own icon, a partition has none, and the pictures for encrypted, read only, shared and virtual stay. The column Parameters still says "Boot". `kLeaf` is gone from `icons.h`.
+- **Printer test page.** It shows the pebble in place of Haiku's leaf, drawn with `r5_pebble_bitmap()` in the dots of the printer, at most 600 per inch.
+- **Get info.** About 50 of Haiku's files start their version text with "Haiku". One rule leaves that word out for all of them when their resources are compiled (`ResComp1` in R5's copy of `BeOSRules`). Copyrights are not touched. The first build of this kept the old texts in the shared tree: jam does not compile a resource file again when only the rule for it changed. `ResComp` now makes every resource depend on `BeOSRules` itself, so a change of that file compiles all resources again, once.
+- **Packages.** The summaries and descriptions of the system's own packages say R5. Vendor, packager and package names stay.
+- **Translations.** Haiku's own catalogs say R5 for these texts too, in all their languages (`scripts/catalogs.py`, `docs/TRANSLATIONS.md`).
+- **New check.** `product-name` in `scripts/check-pr-policy.py` fails a pull request that adds "Haiku" or "BeOS" to a text a person sees under `distro/`. The exceptions are in `scripts/check-product-name-allow.tsv`, each with its reason.
+
+**Stays Haiku** (owner). `uname`, the names of file types, package vendor and packager, user agents, the printer drivers' version texts, credits and copyrights, "Classic (Haiku)" and Haiku's controls on the Theme page, and HaikuDepot. "Welcome to the Haiku boot loader!" stays as well: the installer knows a loader by it.
+
+**Limits.** DriveSetup proposes "R5" for a new partition only: for a whole disk without a partition table it proposes the name of the disk, and that is not new. An installed system keeps its disk name, its bookmarks and a start page a person chose. "All Be File System disks" and "Haiku's own window decorator." are translated in Dutch, German and French; other languages show them in English.
+
+**Tested.** The changed C++ files pass R5's compiler with `-fsyntax-only`, except `fatfixname.cpp`, whose headers need the real build; the C and assembler files were not compiled. The volume name and the version text rule were run with the real `jam` and `rc`, and the bookmark files with `resattr`. The translation step ran twice on Haiku's catalogs: 78 texts the first time, 0 the second. The tests of the policy check pass. The new dependency was tried with the real `jam` and `rc` in a folder of its own: compiled with Haiku's rule, then with R5's (the texts changed), then again (nothing to do); without the dependency the old text stayed. Built and started in QEMU: the boot menu, `Terminal --help`, `pkgman info haiku`, `fstrim`, `keymap`, `checkfs`, WebPositive and Aomi show the new texts. That build had the old version texts described above. A second build (24 Dec 2026) had both fixes: `version -l` over all files in `apps`, `preferences`, `servers`, `bin`, `add-ons` and `demos` finds "Haiku" only in copyrights, DriveSetup shows no leaf, and Settings (Keyboard, Disk mount), Joysticks and PoorMan show the new texts. Not looked at: the window decorator's About, the debugger's report, a mail's header, the BootManager, the translations. `fatfixname` does not start in the image, and did not before this change either (its library is missing). No page printed, and the stick was not looked at on a Mac.
+
 ## 2026-12-24 - ext2, NTFS, FAT, BFS: old data no longer comes back in a file that was emptied and written again
 
 **Problem.** A program empties a file, or makes it shorter, and writes new data to it. The page writer can still have old pages of that file, and nobody waited for it. When it wrote them after the new data, the file had old data on the disk. Found by reading during the exFAT work (#5703); nobody has reported it.

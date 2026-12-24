@@ -97,9 +97,12 @@ public:
 
 		fBFS = BString(partition->ContentType()) == "Be File System";
 
-		if (fBoot)
-			BIconUtils::GetVectorIcon(kLeaf, sizeof(kLeaf), fIcon);
-		else if (fEncrypted)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: the start disk is drawn like any other disk, without Haiku's
+		// leaf (see PartitionListRow).
+		if (fEncrypted)
 			BIconUtils::GetVectorIcon(kEncrypted, sizeof(kEncrypted), fIcon);
 		else if (fReadOnly)
 			BIconUtils::GetVectorIcon(kReadOnly, sizeof(kReadOnly), fIcon);
@@ -111,6 +114,7 @@ public:
 			delete fIcon;
 			fIcon = NULL;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	virtual void MouseDown(BPoint where)

@@ -309,8 +309,8 @@ msgstr "Verr. Num."
 
 #, fuzzy
 msgctxt "Settings: Keyboard"
-msgid "Alt (Haiku)"
-msgstr "Alt (Haiku)"
+msgid "Alt (default)"
+msgstr "Alt (par défaut)"
 
 #, fuzzy
 msgctxt "Modifier keys window"
