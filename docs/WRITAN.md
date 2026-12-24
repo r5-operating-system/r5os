@@ -187,8 +187,11 @@ lacks come from the Noto fonts for their script.
 Print uses the Interface Kit's `BPrintJob`. Save as PDF uses the same job with
 the "Save as PDF" printer (PDF Writer); the job, and so the PDF, is named after
 the document without its extension. A PDF gets the paper size of the document,
-page by page, so a landscape section stays landscape (owner, 24 Dec 2026). On
-paper the size comes from the printer settings. When printing, text is drawn
+page by page, so a landscape section stays landscape (owner, 24 Dec 2026). The
+print window then says "As in the document" next to Paper setup: Writan sends
+the name of the PDF printer as `r5:document_paper` in the job settings. On
+paper the size comes from the printer settings, also when another printer is
+chosen in that window. When printing, text is drawn
 one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character. The watermark is drawn first, behind the text. Its color is mixed

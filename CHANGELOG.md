@@ -16,9 +16,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.
 
-**What changed.** Save as PDF takes the paper from the document (owner, 24 Dec 2026). Every page gets the size of its own section, so a document with upright and landscape pages has both in the PDF. The PDF driver takes one `paper_rect` for each page for that; other programs send one for all pages, which works as before. Printing on paper still follows the printer settings.
+**What changed.** Save as PDF takes the paper from the document (owner, 24 Dec 2026). Every page gets the size of its own section, so a document with upright and landscape pages has both in the PDF. The PDF driver takes one `paper_rect` for each page for that; other programs send one for all pages, which works as before. The print window says "As in the document" next to Paper setup. Printing on paper still follows the printer settings, also when a real printer is chosen in the window of Save as PDF.
 
-**Not tested yet:** not built.
+**Tested in QEMU:** a document with upright and landscape A4 sections: four pages, each with its own size, and all text in place. **Not tested yet:** the text in the print window, a page range, and a PDF from another program.
 
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 

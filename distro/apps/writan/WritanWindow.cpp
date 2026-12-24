@@ -2287,9 +2287,9 @@ WritanWindow::_Print(bool pdf)
 	if (dot > 0)
 		title.Truncate(dot);
 	BPrintJob job(title.String());
+	BString printer;
 	if (pdf) {
 		// The "Save as PDF" printer, whatever printer is the default.
-		BString printer;
 		if (!find_pdf_printer(&printer)) {
 			BAlert* alert = new BAlert(B_TRANSLATE("Save as PDF"),
 				B_TRANSLATE("There is no printer that saves PDF files. Add "
@@ -2303,12 +2303,20 @@ WritanWindow::_Print(bool pdf)
 			? new BMessage(*fPrintSettings) : new BMessage;
 		settings->RemoveName("current_printer");
 		settings->AddString("current_printer", printer);
+		// The print window says so in place of the printer's own paper.
+		settings->SetString("r5:document_paper", printer);
 		job.SetSettings(settings);
 	} else if (fPrintSettings != NULL)
 		job.SetSettings(new BMessage(*fPrintSettings));
 
 	if (job.ConfigJob() != B_OK)
 		return;
+	if (pdf) {
+		// Another printer can be chosen in the window. That prints on paper.
+		BMessage* settings = job.Settings();
+		pdf = printer == settings->GetString("current_printer", "");
+		delete settings;
+	}
 	if (!pdf) {
 		delete fPrintSettings;
 		fPrintSettings = job.Settings();
