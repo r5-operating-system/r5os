@@ -150,6 +150,50 @@ private:
 };
 
 
+/*!	Whether the page writer sleeps before its next run.
+
+	A page that was written only in part (VM_PAGE_WRITTEN_IN_PART) is still
+	modified, and the page writer goes on with it at once. That holds for one
+	round: by then somebody else may have written the page, or its file may be
+	gone, and with an empty queue no run comes that would say so.
+
+	Used by one page writer thread only, no locking.
+*/
+class PageWriterSleep {
+public:
+	PageWriterSleep()
+		:
+		fGoOn(false)
+	{
+	}
+
+	//! A run ended. \a partial: some of its pages were written only in part.
+	void RunEnded(bool partial)
+	{
+		fGoOn = partial;
+	}
+
+	/*!	To be called once at the begin of each round.
+		\param pages The pages in the queue.
+		\param runPages How many are enough for a run.
+		\param failedPages Those in the queue whose last write failed.
+		\param mayTryFailed Whether it is time to try these again.
+		\param isWaitedFor Whether programs wait for the quota.
+	*/
+	bool MaySleep(uint64 pages, uint64 runPages, uint64 failedPages,
+		bool mayTryFailed, bool isWaitedFor)
+	{
+		const bool goOn = fGoOn;
+		fGoOn = false;
+		return !goOn && pages < runPages + failedPages && !mayTryFailed
+			&& !isWaitedFor;
+	}
+
+private:
+	bool	fGoOn;
+};
+
+
 /*!	How long a program that writes has to wait for the page writer: the pages
 	that are modified already must not take longer to write than the quotas.
 */

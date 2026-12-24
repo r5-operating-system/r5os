@@ -12,7 +12,8 @@ serial port. On "exfat: pull" an IDE run is stopped without unmounting.
 A virtio run lets the guest exit and unmount, and stops on
 "exfat: unmount 0". The host then checks that each closed file's valid
 length is backed by bytes on the card. fsck.exfat -n is then run and
-its output is printed.
+its output is printed. A step without an "ok" line fails the test, also when
+the guest printed no "fail".
 
 HAIKU_TREE is the Haiku tree (the gcc and bfs_shell live under it).
 MKFS_EXFAT and FSCK_EXFAT name the host tools; otherwise they are taken
@@ -22,6 +23,7 @@ Usage: scripts/exfat-qemu-test.py IMAGE OUT
 """
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -111,6 +113,23 @@ def check_fsck_output(returncode, stdout, stderr):
     return (True, "fsck clean")
 
 
+def expected_steps():
+    """Every step the guest scripts name. chdir only shows when it fails."""
+    with open(os.path.join(ROOT, "scripts/exfat-guest.c")) as f:
+        steps = re.findall(r'\bstep\("([^"]+)"', f.read())
+    with open(os.path.join(ROOT, "scripts/exfat-guest.sh")) as f:
+        steps += re.findall(r"(?m)^step (\S+) ", f.read())
+    return [name for name in dict.fromkeys(steps) if name != "chdir"]
+
+
+def missing_steps(lines):
+    """The steps that have no "ok" line: a guest that skips one, or stops
+    before it, must not count as clean."""
+    done = {match.group(1) for match in
+            (re.search(r"exfat: (\S+) ok$", line) for line in lines) if match}
+    return [name for name in expected_steps() if name not in done]
+
+
 def main():
     if len(sys.argv) != 3:
         print("usage: exfat-qemu-test.py IMAGE OUT")
@@ -138,7 +157,7 @@ def main():
     print("copy", image_src)
     shutil.copy(image_src, image)
     subprocess.check_call(["dd", "if=/dev/zero", "of=" + card, "bs=1M",
-                           "count=16", "status=none"])
+                           "count=32", "status=none"])
     subprocess.check_call([mkfs, "-c", "32K", card])
     host = os.path.join(out, "exfat_host")
     src = os.path.join(ROOT, "distro/kernel/src/add-ons/kernel/file_systems/"
@@ -282,6 +301,11 @@ def main():
             qemu.kill()
     if failed or not pulled or not unmounted:
         print("FAIL the guest did not finish cleanly")
+        return 1
+    with open(serial, errors="replace") as f:
+        missing = missing_steps([line.strip() for line in f])
+    if missing:
+        print("FAIL no ok line for:", ", ".join(missing))
         return 1
     checked = subprocess.run([host, card, "pull"], capture_output=True,
                              text=True)

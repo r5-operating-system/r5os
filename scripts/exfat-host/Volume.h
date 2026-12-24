@@ -7,6 +7,9 @@
 
 #include "exfat.h"
 
+// exfat_update.cpp
+bool exfat_repair_name(void* name, uint32 units);
+
 // 512-byte sectors, one sector per cluster: every 16 entries of a directory
 // cross a block and a cluster border.
 class Volume {
@@ -30,7 +33,12 @@ public:
 					uint64, uint8, bool)
 				{ return (ino_t)cluster * 1000 + offset; }
 
+	mutex&		BounceLock() { return bounceLock; }
+	uint8*		BounceBuffer() { return bounceBuffer; }
+
 	exfat_super_block superBlock;
+	mutex		bounceLock;
+	uint8		bounceBuffer[512];
 };
 
 #endif

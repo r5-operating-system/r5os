@@ -904,6 +904,7 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 		vm_page* page = cache->LookupPage(offset);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (toModified > 0 || page != NULL) {
 			// We may need to wait for the modified queue to go under quota, or
@@ -919,8 +920,12 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				return partial(status);
 
 			if (toModified > 0) {
+				// (Zeros fill what a file grew by, and a file system takes the
+				// growth back when they stop: a program with a fast timer
+				// would never get there.)
 				locker.Unlock();
-				status = modifiedQueue->WaitIfOverQuota(toModified, 0, B_CAN_INTERRUPT);
+				status = modifiedQueue->WaitIfOverQuota(toModified, 0,
+					useBuffer ? B_CAN_INTERRUPT : B_KILL_CAN_INTERRUPT);
 				locker.Lock();
 				if (status != B_OK)
 					return partial(status);
@@ -1856,6 +1861,30 @@ file_cache_sync(void* _cacheRef)
 
 	return ref->cache->WriteModified();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+VMCache*
+file_cache_vm_cache(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	return ref != NULL ? ref->cache : NULL;
+}
+
+
+extern "C" void
+file_cache_wait_for_removed_pages(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return;
+
+	AutoLocker<VMCache> locker(ref->cache);
+	ref->cache->WaitForRemovedPages();
+}
+// SPDX-SnippetEnd
 
 
 extern "C" status_t
