@@ -883,14 +883,14 @@ ioapic_init(kernel_args* args)
 	// IO-APIC interrupt routing occurs after PCI initialization.
 	sIOAPICPhys = args->arch_args.ioapic_phys;
 
-	// prefer the ioapic over the normal pic
-	dprintf("using io-apics for interrupt routing\n");
-	arch_int_set_interrupt_controller(ioapicController);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	sInUse = true;
 	// SPDX-SnippetEnd
+	// prefer the ioapic over the normal pic
+	dprintf("using io-apics for interrupt routing\n");
+	arch_int_set_interrupt_controller(ioapicController);
 }
 
 
