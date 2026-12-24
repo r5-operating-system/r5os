@@ -367,6 +367,20 @@ ext2_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 
 		bool bufferOverflow = status == B_BUFFER_OVERFLOW;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A program can still get here with a hole, through mmap(). The kernel
+		// would panic.
+		status = B_OK;
+		for (size_t i = 0; i < fileVecCount; i++) {
+			if (fileVecs[i].offset == -1)
+				status = B_NOT_SUPPORTED;
+		}
+		if (status != B_OK)
+			break;
+		// SPDX-SnippetEnd
+
 		size_t bytes = bytesLeft;
 		status = write_file_io_vec_pages(volume->Device(), fileVecs,
 			fileVecCount, vecs, count, &vecIndex, &vecOffset, &bytes);
@@ -1019,6 +1033,164 @@ ext2_link(fs_volume* volume, fs_vnode* dir, const char* name, fs_vnode* node)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns \c B_OK if \a directory holds only "." and "..",
+	\c B_DIRECTORY_NOT_EMPTY if it holds more, and another error if it cannot be
+	read as a whole: a directory that is not known to be empty has to stay.
+	DirectoryIterator steps over unused entries, this looks at every byte.
+*/
+static status_t
+check_directory_empty(Inode* directory)
+{
+	Volume* volume = directory->GetVolume();
+	const uint32 blockSize = volume->BlockSize();
+	const uint32 entriesSize = volume->HasMetaGroupChecksumFeature()
+		? blockSize - sizeof(ext2_dir_entry_tail) : blockSize;
+	const off_t size = directory->Size();
+	if (size <= 0 || size % blockSize != 0)
+		return B_BAD_DATA;
+
+	CachedBlock cached(volume);
+	for (off_t position = 0; position < size; position += blockSize) {
+		fsblock_t blockNumber;
+		status_t status = directory->FindBlock(position, blockNumber);
+		if (status != B_OK)
+			return status;
+		if (blockNumber == 0) {
+			// a hole
+			return B_BAD_DATA;
+		}
+
+		const uint8* block = cached.SetTo(blockNumber);
+		if (block == NULL)
+			return B_IO_ERROR;
+
+		uint32 index = 0;
+		uint32 offset = 0;
+		for (; offset < entriesSize; index++) {
+			const ext2_dir_entry* entry = (const ext2_dir_entry*)&block[offset];
+			const uint32 length = entry->Length();
+			const uint8 nameLength = entry->NameLength();
+			if (length < (uint32)EXT2_DIR_REC_LEN(1) || length % 4 != 0
+				|| length < (uint32)EXT2_DIR_REC_LEN(nameLength)
+				|| length > blockSize - offset) {
+				return B_BAD_DATA;
+			}
+
+			if (position == 0 && index < 2) {
+				if (entry->InodeID() == 0 || nameLength != index + 1
+					|| memcmp(entry->name, "..", nameLength) != 0) {
+					return B_BAD_DATA;
+				}
+			} else if (entry->InodeID() != 0)
+				return nameLength == 0 ? B_BAD_DATA : B_DIRECTORY_NOT_EMPTY;
+
+			offset += length;
+		}
+
+		// The blocks of an index are one unused entry, up to the very end.
+		if ((offset != entriesSize && offset != blockSize)
+			|| (position == 0 && index < 2)) {
+			return B_BAD_DATA;
+		}
+	}
+
+	return B_OK;
+}
+
+
+/*!	Sets the times of a directory whose entries changed, and writes it back. */
+static status_t
+update_directory(Transaction& transaction, Inode* directory)
+{
+	directory->SetTimesOfNow();
+	return directory->WriteBack(transaction);
+}
+
+
+/*!	Takes back the link that the ".." of a former subdirectory was. As on Linux,
+	a directory never gets less than two links this way, and a count of 1
+	("too many to count") stays.
+*/
+static status_t
+remove_subdirectory_link(Transaction& transaction, Inode* directory)
+{
+	if (directory->Node().NumLinks() > 2)
+		directory->Node().SetNumLinks(directory->Node().NumLinks() - 1);
+
+	return update_directory(transaction, directory);
+}
+
+
+/*!	Returns \c B_BAD_VALUE if \a directory is \a movedID, or is somewhere below
+	it. \a movedParentID is the directory \a movedID is in; the search can stop
+	there.
+*/
+static status_t
+check_not_below(Volume* volume, Inode* directory, ino_t movedID,
+	ino_t movedParentID)
+{
+	ino_t id = directory->ID();
+
+	// On a damaged volume the parents may form a loop: compare with an earlier
+	// one, that is replaced after 1, 2, 4, ... steps.
+	ino_t earlierID = id;
+	uint32 steps = 0;
+	uint32 maxSteps = 1;
+
+	while (id != movedID) {
+		if (id == EXT2_ROOT_NODE || id == movedParentID)
+			return B_OK;
+
+		Vnode vnode(volume, id);
+		Inode* inode;
+		status_t status = vnode.Get(&inode);
+		if (status != B_OK)
+			return status;
+
+		DirectoryIterator iterator(inode);
+		status = iterator.InitCheck();
+		if (status == B_OK)
+			status = iterator.FindEntry("..", &id);
+		if (status != B_OK)
+			return status == B_ENTRY_NOT_FOUND ? B_BAD_DATA : status;
+
+		if (id == earlierID)
+			return B_BAD_DATA;
+		if (++steps == maxSteps) {
+			earlierID = id;
+			steps = 0;
+			maxSteps *= 2;
+		}
+	}
+
+	return B_BAD_VALUE;
+}
+
+
+static uint8
+directory_entry_type(Inode* inode)
+{
+	const mode_t mode = inode->Mode();
+	if (S_ISDIR(mode))
+		return EXT2_TYPE_DIRECTORY;
+	if (S_ISLNK(mode))
+		return EXT2_TYPE_SYMLINK;
+	if (S_ISCHR(mode))
+		return EXT2_TYPE_CHAR_DEVICE;
+	if (S_ISBLK(mode))
+		return EXT2_TYPE_BLOCK_DEVICE;
+	if (S_ISFIFO(mode))
+		return EXT2_TYPE_FIFO;
+	if (S_ISSOCK(mode))
+		return EXT2_TYPE_SOCKET;
+	return EXT2_TYPE_FILE;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 {
@@ -1045,6 +1217,11 @@ ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	status = htree.Lookup(name, &directoryIterator);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ObjectDeleter<DirectoryIterator> iteratorDeleter(directoryIterator);
+	// SPDX-SnippetEnd
 
 	ino_t id;
 	status = directoryIterator->FindEntry(name, &id);
@@ -1058,6 +1235,13 @@ ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 		if (status != B_OK)
 			return status;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (inode->IsDirectory())
+			return B_IS_A_DIRECTORY;
+		// SPDX-SnippetEnd
+
 		inode->WriteLockInTransaction(transaction);
 
 		status = inode->Unlink(transaction);
@@ -1067,6 +1251,14 @@ ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 		status = directoryIterator->RemoveEntry(transaction);
 		if (status != B_OK)
 			return status;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = update_directory(transaction, directory);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 	entry_cache_remove(volume->ID(), directory->ID(), name);
 
@@ -1121,34 +1313,41 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 	TRACE("ext2_rename(): found entry to rename\n");
 
-	if (oldDirectory != newDirectory) {
-		TRACE("ext2_rename(): Different parent directories\n");
-		CachedBlock cached(volume);
-
-		ino_t parentID = newDirectory->ID();
-		ino_t oldDirID = oldDirectory->ID();
-
-		do {
-			Vnode vnode(volume, parentID);
-			Inode* parent;
-
-			status = vnode.Get(&parent);
-			if (status != B_OK)
-				return B_IO_ERROR;
-
-			fsblock_t blockNum;
-			status = parent->FindBlock(0, blockNum);
-			if (status != B_OK)
-				return status;
-
-			const HTreeRoot* data = (const HTreeRoot*)cached.SetTo(blockNum);
-			parentID = data->dotdot.InodeID();
-		} while (parentID != oldID && parentID != oldDirID
-			&& parentID != EXT2_ROOT_NODE);
-
-		if (parentID == oldID)
-			return B_BAD_VALUE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// don't move anything into a removed directory
+	bool removed;
+	if (get_vnode_removed(volume->FSVolume(), newDirectory->ID(), &removed)
+			== B_OK && removed) {
+		return B_ENTRY_NOT_FOUND;
 	}
+
+	Vnode vnode(volume, oldID);
+	Inode* inode;
+	status = vnode.Get(&inode);
+	if (status != B_OK)
+		return status;
+
+	// an entry for the directory it is in: the volume is damaged
+	if (inode == oldDirectory)
+		return B_BAD_DATA;
+
+	// Don't move a directory into itself, or into one of its subdirectories.
+	const bool parentChanged = oldDirectory != newDirectory
+		&& inode->IsDirectory();
+	if (parentChanged) {
+		// its ".." changes
+		status = inode->CheckPermissions(W_OK);
+		if (status != B_OK)
+			return status;
+
+		status = check_not_below(volume, newDirectory, oldID,
+			oldDirectory->ID());
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	HTree newHTree(volume, newDirectory);
 	DirectoryIterator* newIterator;
@@ -1161,66 +1360,66 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 	ObjectDeleter<DirectoryIterator> newIteratorDeleter(newIterator);
 
-	Vnode vnode(volume, oldID);
-	Inode* inode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const uint8 fileType = directory_entry_type(inode);
 
-	status = vnode.Get(&inode);
-	if (status != B_OK)
-		return status;
-
-	uint8 fileType;
-
-	// TODO: Support all file types?
-	if (inode->IsDirectory())
-		fileType = EXT2_TYPE_DIRECTORY;
-	else if (inode->IsSymLink())
-		fileType = EXT2_TYPE_SYMLINK;
-	else
-		fileType = EXT2_TYPE_FILE;
+	inode->WriteLockInTransaction(transaction);
 
 	// Add entry in destination directory
 	ino_t existentID;
+	bool replaced = false;
+	bool replacedDirectory = false;
 	status = newIterator->FindEntry(newName, &existentID);
 	if (status == B_OK) {
 		TRACE("ext2_rename(): found existing new entry\n");
-		if (existentID == oldID) {
-			// Remove entry in oldID
-			// return inode->Unlink();
-			return B_BAD_VALUE;
-		}
+		// Two names of the same file: POSIX wants both to stay.
+		if (existentID == oldID)
+			return B_OK;
 
 		Vnode vnodeExistent(volume, existentID);
 		Inode* existent;
-
-		if (vnodeExistent.Get(&existent) != B_OK)
-			return B_NAME_IN_USE;
+		status = vnodeExistent.Get(&existent);
+		if (status != B_OK)
+			return status;
 
 		if (existent->IsDirectory() != inode->IsDirectory()) {
 			return existent->IsDirectory() ? B_IS_A_DIRECTORY
 				: B_NOT_A_DIRECTORY;
 		}
 
-		// TODO: Perhaps we have to revert this in case of error?
+		replaced = true;
+		replacedDirectory = existent->IsDirectory();
+		if (replacedDirectory) {
+			// This is also what keeps oldDirectory and newDirectory from being
+			// replaced (and locked twice): neither of them is empty.
+			status = check_directory_empty(existent);
+			if (status != B_OK)
+				return status;
+		}
+
+		existent->WriteLockInTransaction(transaction);
+
 		status = newIterator->ChangeEntry(transaction, oldID, fileType);
 		if (status != B_OK)
 			return status;
 
 		status = existent->Unlink(transaction);
 		if (status != B_OK)
-			ERROR("Error while unlinking existing destination\n");
-
-		entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// The replaced directory is gone; its ID may be reused (#5539).
-		if (existent->IsDirectory())
-			entry_cache_remove(volume->ID(), existentID, "..");
-		// SPDX-SnippetEnd
-
-		notify_entry_removed(volume->ID(), newDirectory->ID(), newName,
-			existentID);
+			return status;
+		if (replacedDirectory) {
+			// its ".." is gone
+			status = remove_subdirectory_link(transaction, newDirectory);
+			if (status != B_OK)
+				return status;
+		}
 	} else if (status == B_ENTRY_NOT_FOUND) {
+		if (parentChanged && !newDirectory->IsIndexed()
+			&& newDirectory->Node().NumLinks() >= EXT2_INODE_MAX_LINKS) {
+			return EMLINK;
+		}
+
 		newIterator->Restart();
 
 		status = newIterator->AddEntry(transaction, newName, strlen(newName),
@@ -1230,6 +1429,7 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 	} else
 		return status;
+	// SPDX-SnippetEnd
 
 	if (oldDirectory == newDirectory) {
 		status = oldHTree.Lookup(oldName, &oldIterator);
@@ -1247,8 +1447,6 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (status != B_OK)
 		return status;
 
-	inode->WriteLockInTransaction(transaction);
-
 	if (oldDirectory != newDirectory && inode->IsDirectory()) {
 		DirectoryIterator inodeIterator(inode);
 
@@ -1263,39 +1461,54 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// The folder gets a new parent: check the write, and drop the
-		// cached ".." now; the new one is added once nothing can fail
-		// any more (#5539).
+		// The folder gets a new parent, and that parent another link.
 		status = inodeIterator.ChangeEntry(transaction, newDirectory->ID(),
 			(uint8)EXT2_TYPE_DIRECTORY);
 		if (status != B_OK)
 			return status;
-		entry_cache_remove(volume->ID(), oldID, "..");
-		// SPDX-SnippetEnd
-		// Decrement hardlink count on the source folder
-		status = oldDirectory->Unlink(transaction);
+		status = remove_subdirectory_link(transaction, oldDirectory);
 		if (status != B_OK)
-			ERROR("Error while decrementing hardlink count on the source folder\n");
-		// Increment hardlink count on the destination folder
+			return status;
 		newDirectory->IncrementNumLinks(transaction);
 		status = newDirectory->WriteBack(transaction);
 		if (status != B_OK)
-			ERROR("Error while writing back the destination folder inode\n");
+			return status;
+		// SPDX-SnippetEnd
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = update_directory(transaction, oldDirectory);
+	if (status == B_OK && oldDirectory != newDirectory)
+		status = update_directory(transaction, newDirectory);
+	if (status != B_OK)
+		return status;
+	struct timespec now;
+	Inode::_BigtimeToTimespec(real_time_clock_usecs(), &now);
+	inode->SetChangeTime(&now);
+	// SPDX-SnippetEnd
 
 	status = inode->WriteBack(transaction);
 	if (status != B_OK)
 		return status;
 
-	entry_cache_remove(volume->ID(), oldDirectory->ID(), oldName);
-	entry_cache_add(volume->ID(), newDirectory->ID(), newName, oldID);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const bool parentChanged = oldDirectory != newDirectory
-		&& inode->IsDirectory();
-	if (parentChanged)
+	// Only the end of the transaction can fail now. An old entry goes first:
+	// if the new one can't be added (no memory), there is none rather than a
+	// wrong one (#5539).
+	entry_cache_remove(volume->ID(), oldDirectory->ID(), oldName);
+	entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
+	entry_cache_add(volume->ID(), newDirectory->ID(), newName, oldID);
+	// The replaced directory is gone; its ID may be reused (#5539).
+	if (replacedDirectory)
+		entry_cache_remove(volume->ID(), existentID, "..");
+	if (parentChanged) {
+		entry_cache_remove(volume->ID(), oldID, "..");
 		entry_cache_add(volume->ID(), oldID, "..", newDirectory->ID());
+	}
 
 	status = transaction.Done();
 	if (status != B_OK) {
@@ -1307,6 +1520,11 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			entry_cache_remove(volume->ID(), oldID, "..");
 
 		return status;
+	}
+
+	if (replaced) {
+		notify_entry_removed(volume->ID(), newDirectory->ID(), newName,
+			existentID);
 	}
 	// SPDX-SnippetEnd
 
@@ -1621,6 +1839,11 @@ ext2_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	status = htree.Lookup(name, &directoryIterator);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ObjectDeleter<DirectoryIterator> iteratorDeleter(directoryIterator);
+	// SPDX-SnippetEnd
 
 	ino_t id;
 	status = directoryIterator->FindEntry(name, &id);
@@ -1633,15 +1856,29 @@ ext2_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!inode->IsDirectory())
+		return B_NOT_A_DIRECTORY;
+	status = check_directory_empty(inode);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+
 	inode->WriteLockInTransaction(transaction);
 
 	status = inode->Unlink(transaction);
 	if (status != B_OK)
 		return status;
 
-	status = directory->Unlink(transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = remove_subdirectory_link(transaction, directory);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetEnd
 
 	status = directoryIterator->RemoveEntry(transaction);
 	if (status != B_OK)

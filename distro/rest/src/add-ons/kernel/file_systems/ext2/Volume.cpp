@@ -446,7 +446,12 @@ Volume::Unmount()
 	delete fJournalInode;
 
 	TRACE("Volume::Unmount(): Putting root node\n");
-	put_vnode(fFSVolume, RootNode()->ID());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The VFS has already deleted the root node: only its ID may be used.
+	put_vnode(fFSVolume, EXT2_ROOT_NODE);
+	// SPDX-SnippetEnd
 	TRACE("Volume::Unmount(): Deleting the block cache\n");
 	block_cache_delete(fBlockCache, !IsReadOnly());
 	TRACE("Volume::Unmount(): Closing device\n");

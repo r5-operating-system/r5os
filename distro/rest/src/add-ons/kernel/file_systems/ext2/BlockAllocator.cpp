@@ -28,6 +28,20 @@
 #define ERROR(x...) dprintf("\33[34mext2:\33[0m " x)
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// what _GetMetadata() finds: the copies at the start of the group, the two
+// bitmaps and the inode table
+static const int32 kMetadataRanges = 4;
+
+struct block_range {
+	uint32	start;
+	uint32	end;
+};
+// SPDX-SnippetEnd
+
+
 class AllocationBlockGroup : public TransactionListener {
 public:
 						AllocationBlockGroup();
@@ -61,8 +75,14 @@ private:
 			void		_AddFreeRange(uint32 start, uint32 length);
 			void		_LockInTransaction(Transaction& transaction);
 			status_t	_InitGroup(Transaction& transaction);
-			bool		_IsSparse();
-			uint32		_FirstFreeBlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool		_HasSuperBlockCopy();
+			uint32		_NumDescriptorBlocks();
+			void		_GetMetadata(block_range* ranges);
+			void		_FindUninitRanges();
+			// SPDX-SnippetEnd
 			void		_SetBlockBitmapChecksum(BitmapBlock& block);
 			bool		_VerifyBlockBitmapChecksum(BitmapBlock& block);
 
@@ -127,7 +147,12 @@ AllocationBlockGroup::Initialize(Volume* volume, uint32 blockGroup,
 	fVolume = volume;
 	fBlockGroup = blockGroup;
 	fNumBits = numBits;
-	fStart = blockGroup * fVolume->BlocksPerGroup() + fVolume->FirstDataBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStart = (fsblock_t)blockGroup * fVolume->BlocksPerGroup()
+		+ fVolume->FirstDataBlock();
+	// SPDX-SnippetEnd
 
 	status_t status = fVolume->GetBlockGroup(blockGroup, &fGroupDescriptor);
 	if (status != B_OK)
@@ -141,13 +166,11 @@ AllocationBlockGroup::Initialize(Volume* volume, uint32 blockGroup,
 	}
 
 	if (fGroupDescriptor->Flags() & EXT2_BLOCK_GROUP_BLOCK_UNINIT) {
-		fFreeBits = fGroupDescriptor->FreeBlocks(fVolume->Has64bitFeature());
-		fLargestLength = fFreeBits;
-		fLargestStart = _FirstFreeBlock();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// for a transaction that is aborted
+		_FindUninitRanges();
+		// what a failed transaction goes back to
 		fPreviousFreeBits = fFreeBits;
 		fPreviousFirstFree = fFirstFree;
 		fPreviousLargestStart = fLargestStart;
@@ -239,7 +262,13 @@ AllocationBlockGroup::Allocate(Transaction& transaction, fsblock_t _start,
 		return B_BAD_VALUE;
 
 	_LockInTransaction(transaction);
-	_InitGroup(transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _InitGroup(transaction);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	BitmapBlock block(fVolume, fNumBits);
 
@@ -456,13 +485,29 @@ AllocationBlockGroup::_InitGroup(Transaction& transaction)
 
 	TRACE("AllocationBlockGroup::_InitGroup() initing\n");
 
-	BitmapBlock blockBitmap(fVolume, fNumBits);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The last group can be shorter: what is behind it counts as used.
+	const uint32 bitsPerBlock = fVolume->BlockSize() * 8;
+	BitmapBlock blockBitmap(fVolume, bitsPerBlock);
 	if (!blockBitmap.SetToWritable(transaction, fBitmapBlock))
 		return B_ERROR;
 
-	blockBitmap.Mark(0, _FirstFreeBlock(), true);
-	blockBitmap.Unmark(0, fNumBits, true);
-	
+	blockBitmap.Unmark(0, bitsPerBlock, true);
+	if (fNumBits < bitsPerBlock)
+		blockBitmap.Mark(fNumBits, bitsPerBlock - fNumBits, true);
+
+	block_range ranges[kMetadataRanges];
+	_GetMetadata(ranges);
+	for (int32 i = 0; i < kMetadataRanges; i++) {
+		if (ranges[i].start < ranges[i].end) {
+			blockBitmap.Mark(ranges[i].start, ranges[i].end - ranges[i].start,
+				true);
+		}
+	}
+	// SPDX-SnippetEnd
+
 	fGroupDescriptor->SetFlags(flags & ~EXT2_BLOCK_GROUP_BLOCK_UNINIT);
 	_SetBlockBitmapChecksum(blockBitmap);
 	fVolume->WriteBlockGroup(transaction, fBlockGroup);
@@ -487,48 +532,131 @@ AllocationBlockGroup::_InitGroup(Transaction& transaction)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the group starts with a copy of the super block, and of the group
+	descriptors.
+*/
 bool
-AllocationBlockGroup::_IsSparse()
+AllocationBlockGroup::_HasSuperBlockCopy()
 {
-	if (fBlockGroup <= 1)
-		return true;
-	if (fBlockGroup & 0x1)
-		return false;
-
-	uint32 i = fBlockGroup;
-	while (i % 7 == 0)
-		i /= 7;
-	if (i == 1)
+	if (fBlockGroup == 0)
 		return true;
 
-	i = fBlockGroup;
-	while (i % 5 == 0)
-		i /= 5;
-	if (i == 1)
+	const ext2_super_block& superBlock = fVolume->SuperBlock();
+	if ((superBlock.CompatibleFeatures() & EXT2_FEATURE_SPARSESUPER2) != 0) {
+		return fBlockGroup == superBlock.BackupGroup(0)
+			|| fBlockGroup == superBlock.BackupGroup(1);
+	}
+	if ((superBlock.ReadOnlyFeatures()
+			& EXT2_READ_ONLY_FEATURE_SPARSE_SUPER) == 0) {
 		return true;
+	}
 
-	i = fBlockGroup;
-	while (i % 3 == 0)
-		i /= 3;
-	if (i == 1)
-		return true;
-
+	// Only group 1 and the powers of 3, 5 and 7 have one.
+	const uint32 kBases[] = { 3, 5, 7 };
+	for (int32 i = 0; i < 3; i++) {
+		uint32 rest = fBlockGroup;
+		while (rest % kBases[i] == 0)
+			rest /= kBases[i];
+		if (rest == 1)
+			return true;
+	}
 	return false;
 }
 
 
+/*!	The number of blocks with group descriptors at the start of the group, those
+	reserved for more of them included.
+*/
 uint32
-AllocationBlockGroup::_FirstFreeBlock()
+AllocationBlockGroup::_NumDescriptorBlocks()
 {
-	uint32 first = 1;
-	if (_IsSparse())
-		first = 0;
-	else if (!fVolume->HasMetaGroupFeature()) {
-		first += fVolume->SuperBlock().ReservedGDTBlocks();
-		first += fVolume->NumGroups();
+	const ext2_super_block& superBlock = fVolume->SuperBlock();
+	const uint32 perBlock
+		= fVolume->BlockSize() / fVolume->GroupDescriptorSize();
+
+	if (fVolume->HasMetaGroupFeature()) {
+		// The descriptors of "perBlock" groups are in the first of them, with
+		// copies in the second and the last one.
+		if (fBlockGroup / perBlock >= superBlock.FirstMetaBlockGroup()) {
+			const uint32 index = fBlockGroup % perBlock;
+			return index <= 1 || index == perBlock - 1 ? 1 : 0;
+		}
+		return _HasSuperBlockCopy() ? superBlock.FirstMetaBlockGroup() : 0;
 	}
-	return first;
+
+	if (!_HasSuperBlockCopy())
+		return 0;
+	return (fVolume->NumGroups() + perBlock - 1) / perBlock
+		+ superBlock.ReservedGDTBlocks();
 }
+
+
+/*!	Where the file system itself uses blocks of this group, when nothing else
+	does yet. A range can be empty.
+*/
+void
+AllocationBlockGroup::_GetMetadata(block_range* ranges)
+{
+	const bool has64bits = fVolume->Has64bitFeature();
+	const uint32 inodesPerBlock = fVolume->BlockSize() / fVolume->InodeSize();
+	const fsblock_t starts[kMetadataRanges] = { fStart, fBitmapBlock,
+		fGroupDescriptor->InodeBitmap(has64bits),
+		fGroupDescriptor->InodeTable(has64bits) };
+	const uint32 lengths[kMetadataRanges] = {
+		(_HasSuperBlockCopy() ? 1 : 0) + _NumDescriptorBlocks(), 1, 1,
+		(fVolume->InodesPerGroup() + inodesPerBlock - 1) / inodesPerBlock };
+
+	const fsblock_t groupEnd = fStart + fNumBits;
+	for (int32 i = 0; i < kMetadataRanges; i++) {
+		// The bitmaps and the inode table may be in another group.
+		const fsblock_t start = max_c(starts[i], fStart);
+		const fsblock_t end = min_c(starts[i] + lengths[i], groupEnd);
+		ranges[i].start = start < end ? start - fStart : 0;
+		ranges[i].end = start < end ? end - fStart : 0;
+	}
+}
+
+
+/*!	Finds the free blocks of a group that has no bitmap yet. */
+void
+AllocationBlockGroup::_FindUninitRanges()
+{
+	block_range ranges[kMetadataRanges];
+	_GetMetadata(ranges);
+
+	fFreeBits = 0;
+	uint32 position = 0;
+	while (position < fNumBits) {
+		uint32 end = fNumBits;
+		uint32 usedEnd = position;
+		for (int32 i = 0; i < kMetadataRanges; i++) {
+			if (ranges[i].start > position)
+				end = min_c(end, ranges[i].start);
+			else
+				usedEnd = max_c(usedEnd, ranges[i].end);
+		}
+		if (usedEnd > position) {
+			position = usedEnd;
+			continue;
+		}
+		_AddFreeRange(position, end - position);
+		position = end;
+	}
+
+	const uint32 freeBlocks
+		= fGroupDescriptor->FreeBlocks(fVolume->Has64bitFeature());
+	if (fFreeBits != freeBlocks) {
+		ERROR("AllocationBlockGroup(%" B_PRIu32 "): %" B_PRIu32 " free blocks "
+			"in a group without a bitmap, not %" B_PRIu32 ". It is not used.\n",
+			fBlockGroup, freeBlocks, fFreeBits);
+		fFreeBits = freeBlocks;
+		fLargestLength = 0;
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -867,7 +995,11 @@ BlockAllocator::Free(Transaction& transaction, fsblock_t start, uint32 length)
 
 	TRACE("BlockAllocator::Free(): Freeing from group %" B_PRIu32 ": 0-%"
 		B_PRIu64 " \n", group, end % fBlocksPerGroup);
-	return fGroups[group].Free(transaction, 0, (end + 1) % fBlocksPerGroup);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fGroups[group].Free(transaction, 0, end % fBlocksPerGroup + 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -899,9 +1031,14 @@ BlockAllocator::_Initialize(BlockAllocator* allocator)
 	}
 	
 	// Last block group may have less blocks
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t status = groups[numGroups].Initialize(volume, numGroups,
-		allocator->fNumBlocks - allocator->fBlocksPerGroup * numGroups
-		- allocator->fFirstBlock);
+		allocator->fNumBlocks
+			- (fsblock_t)allocator->fBlocksPerGroup * numGroups
+			- allocator->fFirstBlock);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		mutex_unlock(&allocator->fLock);
 		return status;
