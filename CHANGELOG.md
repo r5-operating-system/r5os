@@ -32,7 +32,13 @@ This is most likely also why the recovery bar did nothing in build w25: the entr
 
 **Limits.** A question about a job that waits for an event still waits for that event, as at every start for Sign in until the disks are mounted. When a job that another one requires fails to start, a question about the second one still waits; no program asks for such a job. While the installer writes, Restart and Shut down first ask whether to stop the installation, and after that the shut down window waits for the person.
 
-**Tested.** New host test `scripts/test-launch-job.cpp` with the real `Job.cpp`, with ASan and UBSan; ten of its checks fail with the rule of #5895. The changed files compile with the cross compiler. **Not tested yet:** in R5.
+**Tested.** New host test `scripts/test-launch-job.cpp` with the real `Job.cpp`, with ASan and UBSan; ten of its checks fail with the rule of #5895. The changed files compile with the cross compiler. In QEMU, on images of 24 December with this change:
+
+- Restart and Shut down work on the welcome screen and on "Before you install".
+- A finished installation restarts by itself after 10 seconds. Shut down during that countdown turns the computer off, and it stays off (twice).
+- The installed R5 starts to Sign in and signs in. Restart from the Deskbar and Shut down on Sign in work there.
+
+**Not tested:** a real computer.
 
 ## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
 
