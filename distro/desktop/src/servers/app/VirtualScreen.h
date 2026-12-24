@@ -128,7 +128,10 @@ public:
 			BPoint				R5ToReal(BPoint point) const;
 			BPoint				R5FromReal(BPoint point) const;
 			// \a region, screen by screen; what is on no screen goes.
-			void				R5ToReal(BRegion& region) const;
+			// exact: only the pixels that are the region's on the grid of
+			// the screen, else one more on every side.
+			void				R5ToReal(BRegion& region,
+									bool exact = false) const;
 			// The screens in pixels (GetScreenRegion(), ScreenFrameAt()).
 			void				R5GetRealRegion(BRegion& region) const;
 			BRect				R5RealFrameAt(int32 index) const;

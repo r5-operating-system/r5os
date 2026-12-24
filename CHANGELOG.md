@@ -37,10 +37,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The WSI asked app_server at every present while the sizes differed, and at every question about the surface.
 - The answer the WSI kept was still used after app_server had signalled another size, so a program could make a new swapchain at every present for up to a second, or stay at the old size after a change of the scale. The signal and a new swapchain now ask again, and a swapchain made with an old size says so at its first present.
 - `BDirectWindow`: with only the unit outside the screen in view, a picture that was never filled was drawn.
+- Windows that touch could have one pixel of what lies behind them in between, at 125, 150, 175 and 250 %. The compositor now shows the last pixel of the window there once more (owner's choice). A moved window keeps its pixels, and its border can be one pixel thicker in that place. An overlap of one pixel stays. At 100, 200 and 300 % nothing of this runs.
 
 **Limits.** In `docs/design/SCALING.md`, "Known limits".
 
-**Tested.** `scripts/test-r5-scale.cpp` (new, with ASan and UBSan) checks the map for all seven steps: no gap and no overlap between units, every pixel back to its own unit, the edges of a screen, and 100 % unchanged. It also has windows that hang over the edges of the screen, pairs of windows that touch, and the unit a click reports. The changed files of app_server, input_server and Mesa's WSI pass a syntax check with the cross compiler.
+**Tested.** `scripts/test-r5-scale.cpp` (new, with ASan and UBSan) checks the map for all seven steps: no gap and no overlap between units, every pixel back to its own unit, the edges of a screen, and 100 % unchanged. It also has windows that hang over the edges of the screen, pairs of windows that touch and the spare pixel between them, and the unit a click reports. The changed files of app_server, input_server and Mesa's WSI pass a syntax check with the cross compiler.
 
 **Not tested:** nothing was drawn. No image was built, and there was no run in QEMU or on a computer, no `r5-draw-compare` and no Mesa build.
 

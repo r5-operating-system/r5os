@@ -44,6 +44,7 @@
 #include "AccelerantHWInterface.h"
 #include "GPUCopy.h"
 #include "HWInterface.h"
+#include "R5Scale.h"
 #include "RenderingBuffer.h"
 #include "ServerApp.h"
 #include "ServerWindow.h"
@@ -877,6 +878,7 @@ struct Compositor::Layer {
 		glassAlpha = source.glassAlpha;
 		animatable = source.animatable;
 		round = source.round;
+		seams = source.seams;
 	}
 
 	BReference<Entry>			entry;
@@ -956,6 +958,12 @@ struct Compositor::Layer {
 	// The round outline (WindowOutline.h); the cut corners are already out
 	// of shape.
 	layer_round					round;
+
+	// Display scaling, at a scale that is not whole: the spare edge pixels
+	// (r5_seam in R5Scale.h), not part of shape. grid is only used by the
+	// clipping rebuild that finds them.
+	std::vector<r5_seam>		seams;
+	BRegion						grid;
 };
 
 

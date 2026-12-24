@@ -53,9 +53,73 @@ public:
 	int32 CountRects() const { return (int32)fRects.size(); }
 	clipping_rect RectAt(int32 index) const { return fRects[index]; }
 	clipping_rect RectAtInt(int32 index) const { return fRects[index]; }
-	void Include(const clipping_rect& rect) { fRects.push_back(rect); }
+	void Include(const clipping_rect& rect)
+	{
+		_Exclude(rect);
+		fRects.push_back(rect);
+	}
+
+	void Include(const BRegion* region)
+	{
+		std::vector<clipping_rect> rects(region->fRects);
+		for (const clipping_rect& rect : rects)
+			Include(rect);
+	}
+
+	void Exclude(const BRegion* region)
+	{
+		std::vector<clipping_rect> rects(region->fRects);
+		for (const clipping_rect& rect : rects)
+			_Exclude(rect);
+	}
+
+	void IntersectWith(const BRegion* region)
+	{
+		BRegion outside(*this);
+		outside.Exclude(region);
+		Exclude(&outside);
+	}
+
+	void OffsetBy(int32 x, int32 y)
+	{
+		for (clipping_rect& rect : fRects) {
+			rect.left += x;
+			rect.right += x;
+			rect.top += y;
+			rect.bottom += y;
+		}
+	}
 
 private:
+	void _Exclude(const clipping_rect& cut)
+	{
+		std::vector<clipping_rect> rest;
+		for (clipping_rect rect : fRects) {
+			if (cut.left > rect.right || cut.right < rect.left
+				|| cut.top > rect.bottom || cut.bottom < rect.top) {
+				rest.push_back(rect);
+				continue;
+			}
+			if (rect.top < cut.top) {
+				rest.push_back({ rect.left, rect.top, rect.right,
+					cut.top - 1 });
+				rect.top = cut.top;
+			}
+			if (rect.bottom > cut.bottom) {
+				rest.push_back({ rect.left, cut.bottom + 1, rect.right,
+					rect.bottom });
+				rect.bottom = cut.bottom;
+			}
+			if (rect.left < cut.left)
+				rest.push_back({ rect.left, rect.top, cut.left - 1,
+					rect.bottom });
+			if (rect.right > cut.right)
+				rest.push_back({ cut.right + 1, rect.top, rect.right,
+					rect.bottom });
+		}
+		fRects = rest;
+	}
+
 	std::vector<clipping_rect> fRects;
 };
 

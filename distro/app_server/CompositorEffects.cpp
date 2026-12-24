@@ -572,6 +572,11 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 		for (int32 i = layers.CountItems() - 1; i >= 0; i--) {
 			hidden[i] = over;
 			Layer* upper = layers.ItemAt(i);
+			// Display scaling: shown once more beside it (_RecordSeams())
+			for (size_t j = 0; j < upper->seams.size(); j++) {
+				BRegion source(upper->seams[j].Source());
+				hidden[i].Exclude(&source);
+			}
 			if (!upper->HasPixels() || upper->visible >= 0)
 				continue;
 			BRegion plain(upper->shape);

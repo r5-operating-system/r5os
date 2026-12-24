@@ -1607,6 +1607,169 @@ Compositor::_FindEntry(Window* window) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+same_seams(const std::vector<r5_seam>& a, const std::vector<r5_seam>& b)
+{
+	if (a.size() != b.size())
+		return false;
+	for (size_t i = 0; i < a.size(); i++) {
+		if (a[i].x != b[i].x || a[i].y != b[i].y || !(a[i].area == b[i].area))
+			return false;
+	}
+	return true;
+}
+
+
+/*!	Display scaling: where a window shows its last pixel once more, because
+	it touches another window or the edge of the screen and their grids leave
+	a pixel between them. A window that touches nothing gets none.
+*/
+void
+Compositor::_FindSeams(LayerList& layers) const
+{
+	BRegion screens;
+	fDesktop->VirtualScreen().R5GetRealRegion(screens);
+	static const int8 kWays[8][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 },
+		{ 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+
+	for (int32 i = 0; i < layers.CountItems(); i++) {
+		Layer* layer = layers.ItemAt(i);
+		BRegion missing(layer->grid);
+		missing.Exclude(&layer->shape);
+		if (missing.CountRects() == 0)
+			continue;
+		BRegion source(layer->shape);
+		source.Exclude(&layer->round.area);
+		for (int32 way = 0; way < 8 && missing.CountRects() > 0; way++) {
+			r5_seam seam;
+			seam.x = kWays[way][0];
+			seam.y = kWays[way][1];
+			// the edge of the screen: the next pixel is on none
+			BRegion inside(screens);
+			inside.OffsetBy(-seam.x, -seam.y);
+			BRegion near(source);
+			near.OffsetBy(seam.x, seam.y);
+			BRegion area(missing);
+			area.IntersectWith(&near);
+			area.Exclude(&inside);
+			for (int32 j = 0; j < layers.CountItems(); j++) {
+				Layer* other = layers.ItemAt(j);
+				if (j != i && r5_find_seam(missing, layer->shape, source,
+						other->grid, other->shape, seam))
+					area.Include(&seam.area);
+			}
+			if (area.CountRects() == 0)
+				continue;
+			missing.Exclude(&area);
+			seam.area = area;
+			try {
+				layer->seams.push_back(seam);
+			} catch (...) {
+				return;
+			}
+		}
+	}
+}
+
+
+//!	Adds to \a region the pixels that are composed together with it.
+void
+Compositor::_GrowSeams(BRegion& region, const LayerList& layers) const
+{
+	bool grown = true;
+	for (int32 pass = 0; grown && pass < 4; pass++) {
+		grown = false;
+		for (int32 i = 0; i < layers.CountItems(); i++) {
+			const std::vector<r5_seam>& seams = layers.ItemAt(i)->seams;
+			for (size_t j = 0; j < seams.size(); j++) {
+				BRegion hit(seams[j].Source());
+				hit.IntersectWith(&region);
+				hit.OffsetBy(seams[j].x, seams[j].y);
+				BRegion own(seams[j].area);
+				own.IntersectWith(&region);
+				hit.Include(&own);
+				if (hit.CountRects() == 0)
+					continue;
+				BRegion source(hit);
+				source.OffsetBy(-seams[j].x, -seams[j].y);
+				hit.Include(&source);
+				hit.Exclude(&region);
+				if (hit.CountRects() > 0) {
+					region.Include(&hit);
+					grown = true;
+				}
+			}
+		}
+	}
+}
+
+
+/*!	The spare edge pixels of a window, copied inside the frame after all of
+	the window is in it: its content, its glass and its shared views.
+*/
+void
+Compositor::_RecordSeams(const Layer* layer, const BRegion& damage,
+	uint64 frame, uint32 frameStride)
+{
+	CompositorVulkan* vk = fVulkan;
+	VkMemoryBarrier barrier = {};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
+	bool recorded = false;
+	for (size_t i = 0; i < layer->seams.size(); i++) {
+		const r5_seam& seam = layer->seams[i];
+		BRegion part(seam.area);
+		part.IntersectWith(&damage);
+		for (int32 j = 0; j < part.CountRects(); j++) {
+			if (!recorded) {
+				recorded = true;
+				vk->vkCmdPipelineBarrier(vk->commands,
+					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+						| VK_PIPELINE_STAGE_TRANSFER_BIT,
+					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+						| VK_PIPELINE_STAGE_TRANSFER_BIT,
+					0, 1, &barrier, 0, NULL, 0, NULL);
+				vk->vkCmdBindPipeline(vk->commands,
+					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+				push_compose_buffers(vk, (VkBuffer)frame, (VkBuffer)frame);
+			}
+			clipping_rect r = part.RectAtInt(j);
+			compose_rect rect;
+			memset(&rect, 0, sizeof(rect));
+			rect.sourceStride = frameStride;
+			rect.frameStride = frameStride;
+			rect.frameX = r.left;
+			rect.frameY = r.top;
+			rect.sourceX = r.left - seam.x;
+			rect.sourceY = r.top - seam.y;
+			rect.width = r.right - r.left + 1;
+			rect.height = r.bottom - r.top + 1;
+			vk->vkCmdPushConstants(vk->commands, vk->pipelineLayout,
+				VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(rect), &rect);
+			vk->vkCmdDispatch(vk->commands, (rect.width + 15) / 16,
+				(rect.height + 15) / 16, 1);
+		}
+	}
+	if (recorded) {
+		// the next window writes over it, or reads it for its glass
+		vk->vkCmdPipelineBarrier(vk->commands,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &barrier, 0, NULL, 0, NULL);
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	Called at the end of every clipping rebuild, with all windows locked.
 	Allocates the buffer of a window on its first show and on a resize,
 	moves the Painter view on a move, and damages what changed on screen.
@@ -1672,9 +1835,14 @@ Compositor::ClippingChanged()
 		const r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
 			window->Frame().LeftTop());
 		window_outline rounded;
+		BRegion grid;
 		if (map.IsIdentity())
 			window->GetOutline(&rounded, true);
 		else {
+			if (map.IsFractional()) {
+				grid = full;
+				fDesktop->VirtualScreen().R5ToReal(grid, true);
+			}
 			map.ToReal(full);
 			map.ToReal(outline);
 			window->GetRealOutline(&rounded, map);
@@ -1780,6 +1948,7 @@ Compositor::ClippingChanged()
 		layer->left = bounds.left;
 		layer->top = bounds.top;
 		layer->shape = full;
+		layer->grid = grid;
 		layer->outline = outline;
 		if (!rounded.IsSquare()) {
 			layer_round& round = layer->round;
@@ -1972,6 +2141,9 @@ Compositor::ClippingChanged()
 	}
 	fEntryLock.Unlock();
 
+	if (fScale != floorf(fScale))
+		_FindSeams(*layers);
+
 	// M11 step 3b: where each shared view is now. A view that moved or
 	// changed its shape is damaged where it was and where it is.
 	{
@@ -2020,7 +2192,8 @@ Compositor::ClippingChanged()
 			// the round outline: its corners and its edge line
 			&& before->round.area == after->round.area
 			&& before->round.edgeColor == after->round.edgeColor
-			&& before->round.edgeWidth == after->round.edgeWidth) {
+			&& before->round.edgeWidth == after->round.edgeWidth
+			&& same_seams(before->seams, after->seams)) {
 			// M13 step 4 (review): a step of the outline alone damages
 			// where it was and where it is, not the window
 			if (!(before->outline == after->outline)) {
@@ -2037,6 +2210,8 @@ Compositor::ClippingChanged()
 			area.Include(&layer->shadowArea);
 			// M13 step 4: where the outline was and where it is
 			area.Include(&layer->outline);
+			for (size_t j = 0; j < layer->seams.size(); j++)
+				area.Include(&layer->seams[j].area);
 			bool stays = false;
 			for (int32 j = 0; !stays && j < layers->CountItems(); j++)
 				stays = layers->ItemAt(j)->entry.Get() == layer->entry.Get();
@@ -2862,11 +3037,34 @@ Compositor::_ComposeLoop()
 			continue;
 		}
 
+		// Display scaling: a spare edge pixel is made from the pixel beside
+		// it, so both are composed when one of them is
+		bool seams = false;
+		for (int32 i = 0; i < layers.CountItems(); i++) {
+			Layer* layer = layers.ItemAt(i);
+			for (size_t j = 0; j < layer->seams.size(); j++) {
+				const r5_seam& seam = layer->seams[j];
+				BRegion changed(seam.Source());
+				changed.IntersectWith(&layer->contentDamage);
+				changed.OffsetBy(seam.x, seam.y);
+				layer->contentDamage.Include(&changed);
+				seams = true;
+			}
+		}
+		if (seams) {
+			_GrowSeams(damage, layers);
+			_GrowSeams(generic, layers);
+		}
+
 		// M11 step 4: the shadow masks and the kept blur, and the damage
 		// grown where the blur needs fresh input. Without an effect on
 		// screen nothing of this runs, and the compose is step 2's.
 		if (effects && !_PrepareEffects(damage, layers, generic))
 			effects = false;
+		if (seams) {
+			// where the blur grew it
+			_GrowSeams(damage, layers);
+		}
 
 		// M11 step 3b: shared views. A presented image that is not ready
 		// yet keeps the previous one, and its view comes back next period.
@@ -3523,7 +3721,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		&& !fFrameAnimating && !fFrameSplash;
 	// M13 step 4 (review): nor the outline of a resize on Lavapipe
 	for (int32 i = 0; compare && i < layers.CountItems(); i++) {
-		if (layers.ItemAt(i)->outline.CountRects() > 0)
+		if (layers.ItemAt(i)->outline.CountRects() > 0
+			|| !layers.ItemAt(i)->seams.empty())
 			compare = false;
 	}
 	// start splash: the boot picture's white
@@ -3633,6 +3832,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			}
 		}
 		for (int32 i = layers.CountItems() - 1; i >= -1; i--) {
+			// Display scaling: a spare edge pixel reads the one beside it
+			for (size_t j = 0; i >= 0 && j < layers.ItemAt(i)->seams.size();
+					j++) {
+				BRegion source(layers.ItemAt(i)->seams[j].Source());
+				read.Include(&source);
+			}
 			covered[i + 1] = over;
 			covered[i + 1].Exclude(&read);
 			if (i < 0)
@@ -3759,6 +3964,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 					touch.Include(layer->shadowArea.Frame());
 				if (layer->outline.CountRects() > 0)
 					touch.Include(layer->outline.Frame());
+				for (size_t j = 0; j < layer->seams.size(); j++)
+					touch.Include(layer->seams[j].area.Frame());
 				if (layer->blurRegion.CountRects() > 0) {
 					BRect blur = layer->blurRegion.Frame();
 					blur.InsetBy(-(float)leanReach, -(float)leanReach);
@@ -4037,6 +4244,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				rect.frameStride)) {
 			vk->vkCmdBindPipeline(vk->commands,
 				VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+		}
+		// Display scaling: last, from what this window put in the frame
+		if (layer != NULL && !layer->seams.empty()) {
+			_RecordSeams(layer, damage, (uint64)frameInfo.buffer,
+				rect.frameStride);
 		}
 	}
 

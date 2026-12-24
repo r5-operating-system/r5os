@@ -335,6 +335,13 @@ private:
 									const LayerList& layers,
 									const ShareDrawList& shares,
 									bool effects);
+			// Display scaling: the spare edge pixels (r5_seam)
+			void				_FindSeams(LayerList& layers) const;
+			void				_GrowSeams(BRegion& region,
+									const LayerList& layers) const;
+			void				_RecordSeams(const Layer* layer,
+									const BRegion& damage, uint64 frame,
+									uint32 frameStride);
 			// M11 step 4
 			bool				_PrepareEffects(BRegion& damage,
 									const LayerList& layers,

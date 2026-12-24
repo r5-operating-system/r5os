@@ -804,10 +804,10 @@ VirtualScreen::R5FromReal(BPoint point) const
 
 
 /*!	A unit may end one pixel further on a window's own grid than on the
-	screen's, so every rectangle is taken one pixel wider.
+	screen's, so every rectangle is taken one pixel wider, unless \a exact.
 */
 void
-VirtualScreen::R5ToReal(BRegion& region) const
+VirtualScreen::R5ToReal(BRegion& region, bool exact) const
 {
 	if (fR5Scale == 1.0f)
 		return;
@@ -826,10 +826,12 @@ VirtualScreen::R5ToReal(BRegion& region) const
 		BRegion real;
 		for (int32 j = 0; j < part.CountRects(); j++) {
 			clipping_rect r = map.ToReal(part.RectAtInt(j));
-			r.left--;
-			r.top--;
-			r.right++;
-			r.bottom++;
+			if (!exact) {
+				r.left--;
+				r.top--;
+				r.right++;
+				r.bottom++;
+			}
 			real.Include(r);
 		}
 		BRegion screen(fR5Places[i].real);

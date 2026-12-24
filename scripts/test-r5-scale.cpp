@@ -229,6 +229,83 @@ test_mouse(int32 percent)
 }
 
 
+// The spare edge pixel: two windows with borders (left of and above the
+// anchor too) that touch in units leave no pixel between them, and neither
+// writes over the other.
+static void
+test_seam(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	const int32 kBorder = 5;
+	r5_scale_map screen;
+	screen.scale = scale;
+	int32 before = 0;
+	int32 widest = 0;
+	int32 seams = 0;
+	for (int32 left = 0; left < 60; left++) {
+		for (int32 width = 20; width < 60; width++) {
+			// frames: [left, left + width) and the next one beside its border
+			int32 next = left + width + 2 * kBorder;
+			clipping_rect units[2] = {
+				{ left - kBorder, 0, left + width + kBorder - 1, 9 },
+				{ next - kBorder, 0, next + width + kBorder - 1, 9 }
+			};
+			r5_scale_map maps[2] = { window_map(scale, left),
+				window_map(scale, next) };
+			BRegion grid[2];
+			BRegion shape[2];
+			for (int32 i = 0; i < 2; i++) {
+				// one row high: only the columns count here
+				maps[i].top = maps[i].realTop = 0;
+				grid[i].Include(screen.ToReal(units[i]));
+				shape[i].Include(maps[i].ToReal(units[i]));
+			}
+			int32 gap = shape[1].RectAtInt(0).left
+				- shape[0].RectAtInt(0).right - 1;
+			before += gap > 0;
+			if (gap > widest)
+				widest = gap;
+
+			BRegion all(shape[0]);
+			all.Include(&shape[1]);
+			for (int32 i = 0; i < 2; i++) {
+				r5_seam seam;
+				seam.x = i == 0 ? 1 : -1;
+				seam.y = 0;
+				if (!r5_find_seam(grid[i], shape[i], shape[i], grid[1 - i],
+						shape[1 - i], seam))
+					continue;
+				seams++;
+				CHECK(gap > 0, "%d %%: a spare pixel without a gap, windows "
+					"at %d and %d", (int)percent, (int)left, (int)next);
+				BRegion source(seam.Source());
+				source.Exclude(&shape[i]);
+				CHECK(source.CountRects() == 0, "%d %%: a spare pixel from "
+					"outside the window", (int)percent);
+				BRegion over(seam.area);
+				over.IntersectWith(&all);
+				CHECK(over.CountRects() == 0, "%d %%: a spare pixel over a "
+					"window", (int)percent);
+				all.Include(&seam.area);
+			}
+			// what is left of the row from the first window to the last
+			clipping_rect row = shape[0].RectAtInt(0);
+			row.right = shape[1].RectAtInt(0).right;
+			BRegion left_over;
+			left_over.Include(row);
+			left_over.Exclude(&all);
+			CHECK(left_over.CountRects() == 0, "%d %%: a gap stays between "
+				"windows at %d and %d", (int)percent, (int)left, (int)next);
+		}
+	}
+	CHECK(scale != floorf(scale) || (before == 0 && seams == 0),
+		"%d %%: a whole scale has a spare pixel", (int)percent);
+	printf("%d %%: %d of 2400 pairs with borders had a gap (at most %d "
+		"pixels), none has with the spare pixel\n", (int)percent, (int)before,
+		(int)widest);
+}
+
+
 int
 main()
 {
@@ -242,6 +319,7 @@ main()
 		test_screen_edges(kSteps[i]);
 		test_two_windows(kSteps[i]);
 		test_mouse(kSteps[i]);
+		test_seam(kSteps[i]);
 	}
 	CHECK(!r5_scale_is_step(0) && !r5_scale_is_step(110)
 		&& !r5_scale_is_step(400), "a scale that is no step");
