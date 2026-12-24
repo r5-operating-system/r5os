@@ -28,8 +28,9 @@
 	in the MBR) or a bare BFS volume. The target is a new file of that size,
 	or the partition of a disk from <offset> for <size> bytes (both whole
 	sectors); nothing outside it is read or written (win_disk.cpp). It
-	becomes a BFS volume named "R5" with a block size of 2048, as the
-	installer makes R5's partition (WorkerThread.cpp, kR5BFSParameters).
+	becomes a BFS volume named "R5" with a block size of 2048 (4096 on
+	a disk with sectors of 4096 bytes), as the installer makes
+	R5's partition (PartitionTools.cpp, r5_bfs_parameters()).
 
 	After the copy the target is unmounted and mounted again read-only;
 	the comparison and BFS's own check (bfs_check.cpp) then read what is
@@ -1807,9 +1808,12 @@ main(int argc, const char* const* argv)
 	if (disk)
 		add_file_restriction(target, targetStart, targetStart + targetSize);
 
+	// As the installer (r5_bfs_parameters()): R5 cannot mount a volume with
+	// blocks smaller than the disk's sectors.
 	fssh_status_t error = _kern_initialize_volume("bfs", target,
 		sInstall.recovery ? R5_RECOVERY_VOLUME_NAME : R5_VOLUME_NAME,
-		"block_size 2048");
+		disk && r5_win_disk_sector_size() > 2048
+			? "block_size 4096" : "block_size 2048");
 	if (error != FSSH_B_OK) {
 		fprintf(stderr, "initializing %s failed: %s\n", target,
 			fssh_strerror(error));

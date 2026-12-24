@@ -550,7 +550,9 @@ An ordinary read does not reach this: the disk writes into the file cache, and t
 
 **Also found.** After a resume the `RunOnce` entry was not put back, so a second power cut was forgotten. A loader that was already there could be lost when writing the new one failed.
 
-**Limits.** Not clicked through in a real window. With the lid closed or on some battery settings Windows still goes to sleep. The signed list does not name its release, so an older signed release would still be accepted.
+**With the changes of main (24 Dec).** On a disk with 4096-byte sectors R5's volume gets blocks of 4096, as in the installer since #5792: R5 cannot mount smaller ones there. The EFI partition in the layout header is 300 MiB, as the installer's.
+
+**Limits.** No disk with 4096-byte sectors was tried. Not clicked through in a real window. With the lid closed or on some battery settings Windows still goes to sleep. The signed list does not name its release, so an older signed release would still be accepted.
 
 **Tested.** The workflow `windows setup` on GitHub Actions: another release's files and damaged checksums, `EFI\ubuntu` on the test disk, an undo without a journal twice, a folder left behind, and an undo after the disks swapped numbers. Nothing on a real PC.
 

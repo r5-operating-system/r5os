@@ -655,7 +655,15 @@ jobs:
           # The uninstall without a journal: the two partitions again, R5
           # in Installed apps, then remove finds the pair, C: grows back.
           ./build/r5-room.exe make $env:ROOM_WIN 4096 room2.journal
-          if ($LASTEXITCODE -ne 0) { throw "make (2) failed" }
+          if ($LASTEXITCODE -ne 0) {
+            # Windows logs which file it cannot move (event 259).
+            Get-WinEvent -MaxEvents 3 -FilterHashtable @{
+              LogName = "Application"; Id = 259 } -ErrorAction Continue |
+              Format-List TimeCreated, Message | Out-String -Width 200
+            Get-PartitionSupportedSize -DriveLetter $env:ROOM_WIN |
+              Format-List SizeMin, SizeMax | Out-String
+            throw "make (2) failed"
+          }
           Remove-Item room2.journal
           ./build/r5-state.exe register build/r5-check.exe 10737418240
           if ($LASTEXITCODE -ne 0) { throw "register failed" }
