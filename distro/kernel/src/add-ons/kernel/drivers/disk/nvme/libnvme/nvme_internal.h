@@ -432,6 +432,15 @@ struct nvme_ns {
 
 	int				open_count;
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	/*
+	 * Of the first start: after a sleep another disk can be here.
+	 */
+	uint64_t			first_nsze;
+	uint32_t			first_sector_size;
+	/* SPDX-SnippetEnd */
 };
 
 /*
@@ -577,6 +586,25 @@ struct nvme_ctrlr {
 	 * Identify Controller data.
 	 */
 	struct nvme_ctrlr_data		cdata;
+
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	/*
+	 * What the disk was at the first start, and whether another one was
+	 * there after a sleep. That one is not used until the driver is closed.
+	 */
+	int8_t				first_sn[NVME_SERIAL_NUMBER_CHARACTERS];
+	int8_t				first_mn[NVME_MODEL_NUMBER_CHARACTERS];
+	bool				other_disk;
+
+	/*
+	 * Memory the controller writes its answers into while it starts. It
+	 * exists as long as the controller: on the wake after a sleep none can
+	 * be allocated, the disk that memory is swapped to may be this one.
+	 */
+	void				*start_buffer;
+	/* SPDX-SnippetEnd */
 
 	/*
 	 * Array of Identify Namespace data.

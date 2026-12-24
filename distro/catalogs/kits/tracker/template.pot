@@ -1967,7 +1967,7 @@ msgid "Mount"
 msgstr ""
 
 msgctxt "AutoMounterSettings"
-msgid "All Haiku disks"
+msgid "All Be File System disks"
 msgstr ""
 
 msgctxt "ContainerWindow"

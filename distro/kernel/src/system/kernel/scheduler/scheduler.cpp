@@ -887,8 +887,14 @@ scheduler_set_cpu_enabled(int32 cpuID, bool enabled)
 
 		ThreadEnqueuer enqueuer;
 		core->RemoveCPU(cpu, enqueuer);
-		cpu->Stop();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Before Stop(): assign_cpu() gives no interrupt to a disabled CPU,
+		// so it does not choose this one again.
 		gCPU[cpuID].disabled = true;
+		cpu->Stop();
+		// SPDX-SnippetEnd
 
 		bigSchedulerLocker.Unlock();
 

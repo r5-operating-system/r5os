@@ -11,6 +11,11 @@
 
 
 #include "Utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "exfat_update.h"
+// SPDX-SnippetEnd
 
 
 status_t
@@ -22,6 +27,13 @@ get_volume_name(struct exfat_entry* entry, char* name, size_t length)
 	if (entry->type == EXFAT_ENTRY_TYPE_NOT_IN_USE)
 		strlcpy(name, "", length);
 	else if (entry->type == EXFAT_ENTRY_TYPE_LABEL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (entry->volume_label.length > B_COUNT_OF(entry->volume_label.name))
+			return B_BAD_DATA;
+		exfat_repair_name(&entry->volume_label.name, entry->volume_label.length);
+		// SPDX-SnippetEnd
 		ssize_t utf8Length = utf16le_to_utf8(entry->volume_label.name,
 			entry->volume_label.length, name, length);
 		if (utf8Length < 0)

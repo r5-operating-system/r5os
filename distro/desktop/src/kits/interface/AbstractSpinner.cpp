@@ -458,6 +458,17 @@ SpinnerButton::Draw(BRect updateRect)
 			if (rect.IntegerHeight() % 2 != 0)
 				rect.bottom -= 1;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The arrows get fgTint; the +/- stayed as dark as on a button
+			// that works. The field's text goes gray the same way.
+			if (!fIsEnabled) {
+				SetHighColor(disable_color(ui_color(B_CONTROL_TEXT_COLOR),
+					bgColor));
+			}
+// SPDX-SnippetEnd
+
 			// draw the +/-
 			float halfHeight = floorf(rect.Height() / 2);
 			StrokeLine(BPoint(rect.left, rect.top + halfHeight),

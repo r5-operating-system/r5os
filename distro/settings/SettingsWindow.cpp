@@ -41,7 +41,9 @@
 #include <LocaleRoster.h>
 #include <MessageFilter.h>
 #include <MessageRunner.h>
+#include <MenuField.h>
 #include <Mime.h>
+#include <OverlayScrollView.h>
 #include <PageHeader.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
@@ -53,7 +55,9 @@
 #include <ScrollBar.h>
 #include <StringList.h>
 #include <ScrollView.h>
+#include <SegmentedControl.h>
 #include <Shape.h>
+#include <Spinner.h>
 #include <String.h>
 #include <StringView.h>
 #include <TextControl.h>
@@ -126,15 +130,9 @@ static const SettingsCategory kCategories[] = {
 class SettingsList : public BAppearanceKit::BSidebar {
 public:
 								SettingsList();
-	virtual	void				FrameResized(float width, float height);
 	virtual	void				ScrollTo(BPoint where);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
-			void				UpdateScrollBar();
-
-private:
-			bool				fBarShown;
-			bool				fUpdatingBar;
 };
 
 
@@ -280,18 +278,8 @@ first_navigable(BView* view)
 
 SettingsList::SettingsList()
 	:
-	BAppearanceKit::BSidebar("nav"),
-	fBarShown(true),
-	fUpdatingBar(false)
+	BAppearanceKit::BSidebar("nav")
 {
-}
-
-
-void
-SettingsList::FrameResized(float width, float height)
-{
-	BAppearanceKit::BSidebar::FrameResized(width, height);
-	UpdateScrollBar();
 }
 
 
@@ -330,7 +318,6 @@ SettingsList::MouseDown(BPoint where)
 	if (item->OutlineLevel() == 0 && CountItemsUnder(item, true) > 0) {
 		Select(index);
 		ExpandOnly(item);
-		UpdateScrollBar();
 		BMessage message(kMsgOpenCategory);
 		message.AddString("category", item->Id());
 		Window()->PostMessage(&message);
@@ -339,7 +326,6 @@ SettingsList::MouseDown(BPoint where)
 	if (strcmp(item->Id(), "home") == 0) {
 		Select(index);
 		ExpandOnly(NULL);
-		UpdateScrollBar();
 		Window()->PostMessage(kMsgOpenHome);
 		return;
 	}
@@ -380,44 +366,6 @@ SettingsList::KeyDown(const char* bytes, int32 numBytes)
 		return;
 	}
 	BAppearanceKit::BSidebar::KeyDown(bytes, numBytes);
-}
-
-
-void
-SettingsList::UpdateScrollBar()
-{
-	if (fUpdatingBar)
-		return;
-
-	BScrollBar* bar = ScrollBar(B_VERTICAL);
-	if (bar == NULL)
-		return;
-
-	float min = 0;
-	float max = 0;
-	bar->GetRange(&min, &max);
-	bool need = max > 0;
-	if (need == fBarShown)
-		return;
-
-	fUpdatingBar = true;
-	fBarShown = need;
-	if (need) {
-		bar->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		bar->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		bar->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		if (bar->IsHidden(bar))
-			bar->Show();
-	} else {
-		bar->SetExplicitMinSize(BSize(0, 0));
-		bar->SetExplicitMaxSize(BSize(0, 0));
-		bar->SetExplicitPreferredSize(BSize(0, 0));
-		if (!bar->IsHidden(bar))
-			bar->Hide();
-	}
-	if (Parent() != NULL)
-		Parent()->InvalidateLayout();
-	fUpdatingBar = false;
 }
 
 
@@ -893,6 +841,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLastApplyError(B_OK),
 	fLock(NULL),
 	fLockRunner(NULL),
+	fLockHint(NULL),
 	fLockAdmin(false),
 	fLockOpen(false),
 	fLockButtonHeight(0)
@@ -908,12 +857,19 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fList = new SettingsList();
 	// the frame is ListFrame's (one pixel, as B_PLAIN_BORDER): round with
 	// the R5 Modern controls (external review 1.14)
-	BScrollView* scrollView = new BScrollView("nav-scroll", fList, 0, false,
-		true, B_NO_BORDER);
+	BScrollView* scrollView = new BAppearanceKit::BOverlayScrollView(
+		"nav-scroll", fList, 0, false, true, B_NO_BORDER);
 	scrollView->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
 	BView* scroll = new ListFrame(scrollView);
 
 	fLock = new BButton("lock", NULL, new BMessage(kMsgLockButton));
+	fLockHint = new BStringView("lock hint",
+		B_TRANSLATE("Click the lock to make changes."));
+	fLockHint->SetHighColor(fQuietText);
+	// A long translation does not make the window wider.
+	fLockHint->SetTruncation(B_TRUNCATE_END);
+	fLockHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fLockHint->Hide();
 	fHeader = new BAppearanceKit::BPageHeader("heading");
 
 	fDeck = new BView("deck", 0);
@@ -950,6 +906,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 				.Add(fDeck, 1)
 				.AddGroup(B_HORIZONTAL, u * 6.0f, 0)
 					.Add(fLock)
+					.Add(fLockHint)
 					.AddGlue()
 					.Add(fRevert)
 					.Add(fDefaults)
@@ -1051,9 +1008,6 @@ SettingsWindow::MessageReceived(BMessage* message)
 			fQuery = fSearch->Text();
 			fList->SetFilter(fQuery.String());
 			_UpdateTip();
-			SettingsList* list = dynamic_cast<SettingsList*>(fList);
-			if (list != NULL)
-				list->UpdateScrollBar();
 			break;
 		}
 		case kMsgOpenHome:
@@ -1161,6 +1115,13 @@ SettingsWindow::MessageReceived(BMessage* message)
 				r5_admin_prompt_unlock(BMessenger(this));
 			_ReloadLock(false);
 			break;
+		case kMsgAdminLockPressed:
+			// A click on something that waits for the lock: only the prompt.
+			// What was clicked is not done after a Yes.
+			if (!fLockOpen)
+				r5_admin_prompt_unlock(BMessenger(this));
+			break;
+		case kMsgAdminLockedParts:
 		case kMsgLockTick:
 		case kMsgAdminLockChanged:
 			_ReloadLock(false);
@@ -1429,9 +1390,6 @@ SettingsWindow::_BuildSidebar()
 	}
 
 	fAdjusting = false;
-	SettingsList* list = dynamic_cast<SettingsList*>(fList);
-	if (list != NULL)
-		list->UpdateScrollBar();
 }
 
 
@@ -1665,10 +1623,13 @@ void
 SettingsWindow::_UpdateActions()
 {
 	bool locked = fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen;
-	bool can = fCurrent != NULL && fCurrent->CanSave() && !locked;
-	fRevert->SetEnabled(can && fCurrent->IsModified());
-	fDefaults->SetEnabled(!locked && fCurrent != NULL
-		&& fCurrent->CanApplyDefaults());
+	bool revert = fCurrent != NULL && fCurrent->CanSave()
+		&& fCurrent->IsModified();
+	bool defaults = fCurrent != NULL && fCurrent->CanApplyDefaults();
+	fRevert->SetEnabled(revert && !locked);
+	r5_admin_mark_locked(fRevert, revert && locked);
+	fDefaults->SetEnabled(defaults && !locked);
+	r5_admin_mark_locked(fDefaults, defaults && locked);
 }
 
 
@@ -1691,43 +1652,97 @@ SettingsWindow::_ReloadLock(bool pageChanged)
 	if (changed || pageChanged) {
 		_ApplyPageLock();
 		_UpdateActions();
+	} else if (fCurrent != NULL && fCurrent->RequiresAdmin()) {
+		// A page may have turned a control on since, or shown a part that was
+		// not there when the lock opened or closed (a service on Discovery).
+		if (fLockOpen)
+			_RestoreLockedControls(_PageContent());
+		else
+			_DisableLocked(_PageContent());
 	}
+	_UpdateLockHint();
 }
 
 
 void
 SettingsWindow::_ApplyPageLock()
 {
-	_RestoreLockedControls();
 	BView* content = _PageContent();
+	bool wholePage = fCurrent != NULL && fCurrent->RequiresAdmin();
+	// Another page marks and grays its own parts, in kMsgRefreshPage.
+	if (wholePage)
+		_RestoreLockedControls(content);
 	if (content != NULL) {
 		BMessage refresh(kMsgRefreshPage);
 		content->MessageReceived(&refresh);
 	}
-	if (fCurrent == NULL || fLockOpen || !fCurrent->RequiresAdmin())
-		return;
-	_DisableLocked(content);
+	if (wholePage && !fLockOpen)
+		_DisableLocked(content);
+	_UpdateLockHint();
+}
+
+
+// What the window grays on a page that waits for the lock. A menu field and a
+// spinner are not a BControl.
+static bool
+is_page_control(BView* view)
+{
+	// The tabs of a page change nothing; everyone may look at each tab.
+	if (dynamic_cast<BAppearanceKit::BSegmentedControl*>(view) != NULL
+		|| dynamic_cast<BScrollBar*>(view) != NULL) {
+		return false;
+	}
+	return dynamic_cast<BControl*>(view) != NULL
+		|| dynamic_cast<BMenuField*>(view) != NULL
+		|| dynamic_cast<BSpinner*>(view) != NULL
+		|| dynamic_cast<BAppearanceKit::BScreenArrangement*>(view) != NULL;
+}
+
+
+static bool
+is_page_control_enabled(BView* view)
+{
+	if (BControl* control = dynamic_cast<BControl*>(view))
+		return control->IsEnabled();
+	if (BMenuField* field = dynamic_cast<BMenuField*>(view))
+		return field->IsEnabled();
+	if (BSpinner* spinner = dynamic_cast<BSpinner*>(view))
+		return spinner->IsEnabled();
+	if (BAppearanceKit::BScreenArrangement* screens
+			= dynamic_cast<BAppearanceKit::BScreenArrangement*>(view)) {
+		return screens->IsEnabled();
+	}
+	return false;
+}
+
+
+static void
+enable_page_control(BView* view, bool enabled)
+{
+	if (BControl* control = dynamic_cast<BControl*>(view))
+		control->SetEnabled(enabled);
+	else if (BMenuField* field = dynamic_cast<BMenuField*>(view))
+		field->SetEnabled(enabled);
+	else if (BSpinner* spinner = dynamic_cast<BSpinner*>(view))
+		spinner->SetEnabled(enabled);
+	else if (BAppearanceKit::BScreenArrangement* screens
+			= dynamic_cast<BAppearanceKit::BScreenArrangement*>(view)) {
+		screens->SetEnabled(enabled);
+	}
 }
 
 
 void
-SettingsWindow::_RestoreLockedControls()
+SettingsWindow::_RestoreLockedControls(BView* view)
 {
-	for (int32 i = 0; i < fLockedControls.CountItems(); i++) {
-		BControl* control = static_cast<BControl*>(
-			fLockedControls.ItemAt(i));
-		if (control != NULL)
-			control->SetEnabled(true);
+	if (view == NULL)
+		return;
+	if (r5_admin_is_marked_locked(view)) {
+		r5_admin_mark_locked(view, false);
+		enable_page_control(view, true);
 	}
-	fLockedControls.MakeEmpty();
-	for (int32 i = 0; i < fLockedArrangements.CountItems(); i++) {
-		BAppearanceKit::BScreenArrangement* screens
-			= static_cast<BAppearanceKit::BScreenArrangement*>(
-				fLockedArrangements.ItemAt(i));
-		if (screens != NULL)
-			screens->SetEnabled(true);
-	}
-	fLockedArrangements.MakeEmpty();
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		_RestoreLockedControls(child);
 }
 
 
@@ -1736,22 +1751,30 @@ SettingsWindow::_DisableLocked(BView* view)
 {
 	if (view == NULL)
 		return;
-	BControl* control = dynamic_cast<BControl*>(view);
-	if (control != NULL && dynamic_cast<BScrollBar*>(control) == NULL
-		&& control->IsEnabled() && !fLockedControls.HasItem(control)) {
-		control->SetEnabled(false);
-		fLockedControls.AddItem(control);
+	if (is_page_control(view)) {
+		if (is_page_control_enabled(view)) {
+			enable_page_control(view, false);
+			r5_admin_mark_locked(view, true);
+		}
+		// Its text field or menu bar goes with it.
+		return;
 	}
-	BAppearanceKit::BScreenArrangement* screens
-		= dynamic_cast<BAppearanceKit::BScreenArrangement*>(view);
-	if (screens != NULL && screens->IsEnabled()
-		&& !fLockedArrangements.HasItem(screens)) {
-		screens->SetEnabled(false);
-		fLockedArrangements.AddItem(screens);
-	}
-	int32 count = view->CountChildren();
-	for (int32 i = 0; i < count; i++)
-		_DisableLocked(view->ChildAt(i));
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		_DisableLocked(child);
+}
+
+
+/*!	"Click the lock to make changes." is there only when something shown now
+	waits for the lock.
+*/
+void
+SettingsWindow::_UpdateLockHint()
+{
+	bool show = !fLockOpen && r5_admin_shows_locked(_PageContent());
+	if (show && fLockHint->IsHidden(fLockHint))
+		fLockHint->Show();
+	else if (!show && !fLockHint->IsHidden(fLockHint))
+		fLockHint->Hide();
 }
 
 

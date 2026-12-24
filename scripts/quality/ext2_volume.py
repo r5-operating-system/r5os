@@ -58,8 +58,8 @@ TINY = [f"t{i:02d}" for i in (0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18,
     20, 21, 22)]
 
 # Kernel headers fs_shell stands in for: ext2_host.h has what they declare.
-WRAPPED_HEADERS = """ByteOrder.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
-    debug.h fs_cache.h fs_info.h fs_interface.h fs_volume.h io_requests.h
+WRAPPED_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h
+    SupportDefs.h debug.h file_cache.h fs_cache.h fs_info.h fs_interface.h fs_volume.h io_requests.h
     kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
     util/kernel_cpp.h""".split()
 

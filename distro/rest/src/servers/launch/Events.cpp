@@ -13,6 +13,13 @@
 #include "Events.h"
 
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+
+#include <Application.h>
+// SPDX-SnippetEnd
 
 #include <Entry.h>
 #include <LaunchRoster.h>
@@ -171,6 +178,42 @@ public:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	"interval <seconds>" (issue #5668): triggers again and again, that many
+	seconds apart, for as long as the event is registered. The first time is
+	one interval after the start. It has its own thread, because a
+	BMessageRunner needs the registrar, which launch_daemon starts itself.
+	The thread only sends a message; the event is triggered in the looper,
+	like the other ones.
+*/
+class IntervalEvent : public Event, private BHandler {
+public:
+								IntervalEvent(Event* parent,
+									const BMessage& args);
+	virtual						~IntervalEvent();
+
+	virtual	status_t			Register(EventRegistrator& registrator);
+	virtual	void				Unregister(EventRegistrator& registrator);
+
+	virtual	BString				ToString() const;
+
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			void				_Stop();
+	static	status_t			_IntervalThread(void* data);
+
+private:
+			int32				fSeconds;
+			sem_id				fStopSem;
+			thread_id			fThread;
+			BMessenger			fMessenger;
+};
+// SPDX-SnippetEnd
+
+
 static Event*
 create_event(Event* parent, const char* name, const BMessenger* target,
 	const BMessage& args)
@@ -190,6 +233,12 @@ create_event(Event* parent, const char* name, const BMessenger* target,
 		return new VolumeMountedEvent(parent, args);
 	if (strcmp(name, "network_available") == 0)
 		return new NetworkAvailableEvent(parent, args);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (strcmp(name, "interval") == 0)
+		return new IntervalEvent(parent, args);
+// SPDX-SnippetEnd
 
 	return new ExternalEvent(parent, name, args);
 }
@@ -329,8 +378,17 @@ EventContainer::Register(EventRegistrator& registrator)
 	for (int32 index = 0; index < count; index++) {
 		Event* event = fEvents.ItemAt(index);
 		status_t status = event->Register(registrator);
-		if (status != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// The job is deleted, with its events: the ones that were
+			// registered may not stay with their watchers.
+			while (--index >= 0)
+				fEvents.ItemAt(index)->Unregister(registrator);
 			return status;
+		}
+// SPDX-SnippetEnd
 	}
 
 	fRegistered = true;
@@ -703,6 +761,144 @@ NetworkAvailableEvent::NetworkAvailabilityChanged(bool available)
 	else
 		ResetSticky();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - interval
+
+
+static const uint32 kMsgIntervalPassed = 'ivPs';
+static const int32 kMinInterval = 60;
+	// Seconds. A job that has to run more often is a service.
+
+
+IntervalEvent::IntervalEvent(Event* parent, const BMessage& args)
+	:
+	Event(parent),
+	BHandler("interval event"),
+	fSeconds(atoi(args.GetString("args", "0"))),
+	fStopSem(-1),
+	fThread(-1)
+{
+}
+
+
+IntervalEvent::~IntervalEvent()
+{
+	_Stop();
+}
+
+
+status_t
+IntervalEvent::Register(EventRegistrator& registrator)
+{
+	if (fThread >= 0)
+		return B_OK;
+	if (fSeconds < kMinInterval) {
+		debug_printf("launch_daemon: \"interval\" needs at least %d seconds\n",
+			(int)kMinInterval);
+		return B_BAD_VALUE;
+	}
+
+	if (!be_app->Lock())
+		return B_ERROR;
+	be_app->AddHandler(this);
+	fMessenger = BMessenger(this, be_app);
+	be_app->Unlock();
+
+	status_t status = B_OK;
+	fStopSem = create_sem(0, "interval event stop");
+	if (fStopSem < 0)
+		status = fStopSem;
+	if (status == B_OK) {
+		fThread = spawn_thread(&_IntervalThread, "interval event",
+			B_LOW_PRIORITY, this);
+		status = fThread < 0 ? fThread : resume_thread(fThread);
+	}
+	if (status != B_OK) {
+		if (fThread >= 0) {
+			kill_thread(fThread);
+			fThread = -1;
+		}
+		_Stop();
+	}
+	return status;
+}
+
+
+void
+IntervalEvent::Unregister(EventRegistrator& registrator)
+{
+	_Stop();
+}
+
+
+BString
+IntervalEvent::ToString() const
+{
+	BString string = "interval ";
+	string << fSeconds;
+	return string;
+}
+
+
+void
+IntervalEvent::MessageReceived(BMessage* message)
+{
+	// Any team can write to the looper's port: only the thread's own message
+	// counts (root services audit R2).
+	if (message->what == kMsgIntervalPassed && r5_admin_is_local(message))
+		Trigger(this);
+	else
+		BHandler::MessageReceived(message);
+}
+
+
+void
+IntervalEvent::_Stop()
+{
+	if (fStopSem >= 0) {
+		delete_sem(fStopSem);
+		fStopSem = -1;
+	}
+	if (fThread >= 0) {
+		// It never waits for the looper (see _IntervalThread()).
+		status_t result;
+		wait_for_thread(fThread, &result);
+		fThread = -1;
+	}
+	if (be_app != NULL && be_app->Lock()) {
+		if (Looper() != NULL)
+			be_app->RemoveHandler(this);
+		be_app->Unlock();
+	}
+}
+
+
+/*static*/ status_t
+IntervalEvent::_IntervalThread(void* data)
+{
+	IntervalEvent* self = static_cast<IntervalEvent*>(data);
+	const sem_id stopSem = self->fStopSem;
+	const bigtime_t interval = (bigtime_t)self->fSeconds * 1000000;
+	BMessage message(kMsgIntervalPassed);
+	status_t status = r5_admin_mark_local(&message);
+	if (status != B_OK)
+		return status;
+
+	while (true) {
+		status = acquire_sem_etc(stopSem, 1, B_RELATIVE_TIMEOUT, interval);
+		if (status == B_INTERRUPTED)
+			continue;
+		if (status != B_TIMED_OUT)
+			return B_OK;
+		// No wait when the port is full: the next interval comes anyway.
+		self->fMessenger.SendMessage(&message, (BHandler*)NULL, 0);
+	}
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -

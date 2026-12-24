@@ -161,7 +161,9 @@ and `scripts/quality/host-tests.py` builds and runs those sources.
   `MergeObject` and the other rules in `TARGET_RULES`, with
   `MultiArchDefaultGristFiles`, simple `local` variables and the x86_64
   values of `$(architecture)` and `$(TARGET_ARCH)` resolved. A Jamfile
-  without one sends the search to its parent.
+  without one sends the search to its parent. A `MergeObject` of one source
+  with the name of that source's own object (`ctype_loc_global.o` in libroot)
+  is left out: its command links the object into itself, and no build makes it.
 - The broad set (`haiku.hpkg haiku_loader.hpkg`) is built for: a header under
   `haiku/headers/` (or a `distro/` header copied there), anything under
   `haiku/build/`, `configure`, `Jamrules`, `distro/UserBuildConfig`,

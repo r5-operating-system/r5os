@@ -1,0 +1,74 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-libr5networksettings\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "IntefaceAddressView"
+msgid "Your IP address"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "DHCP"
+msgstr ""
+
+msgctxt "ServiceListItem"
+msgid "on"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "IP address:"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Netmask:"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Apply"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "The method for obtaining an IP address"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Automatic uses router advertisements (SLAAC) and DHCPv6. Test in Terminal: grep -E 'slaac|dad|dhcpv6' /var/log/syslog"
+msgstr ""
+
+msgctxt "ServiceView"
+msgid "Disable"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Mode:"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Your gateway to the internet"
+msgstr ""
+
+msgctxt "ServiceView"
+msgid "Enable"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Static"
+msgstr ""
+
+msgctxt "ServiceListItem"
+msgid "off"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Disabled"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Gateway:"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "Automatic (SLAAC / DHCPv6)"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "The netmask defines your local network"
+msgstr ""

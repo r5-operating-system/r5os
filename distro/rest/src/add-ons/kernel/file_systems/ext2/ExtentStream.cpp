@@ -62,6 +62,14 @@ ExtentStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 	if (!stream->extent_header.IsValid())
 		panic("ExtentStream::FindBlock() invalid header\n");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A hole at the end of a leaf only reaches to where the next leaf starts.
+	fileblock_t logicalEndIndex
+		= (fSize + fVolume->BlockSize() - 1) >> fVolume->BlockShift();
+	// SPDX-SnippetEnd
+
 	CachedBlock cached(fVolume);
 	while (stream->extent_header.Depth() != 0) {
 		TRACE("FindBlock() depth %d\n",
@@ -73,6 +81,14 @@ ExtentStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		}
 		TRACE("FindBlock() getting index %" B_PRId32 " at %" B_PRIu64 "\n",
 			i - 1, stream->extent_index[i - 1].PhysicalBlock());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (i < stream->extent_header.NumEntries()) {
+			logicalEndIndex = min_c(logicalEndIndex,
+				(fileblock_t)stream->extent_index[i].LogicalBlock());
+		}
+		// SPDX-SnippetEnd
 		stream = (ext2_extent_stream *)cached.SetTo(
 			stream->extent_index[i - 1].PhysicalBlock());
 		if (!stream->extent_header.IsValid())
@@ -107,9 +123,6 @@ ExtentStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			}
 		}
 	}
-
-	fileblock_t logicalEndIndex
-		= (fSize + fVolume->BlockSize() - 1) >> fVolume->BlockShift();
 
 	if (extentIndex == 0) {
 		// sparse block at the beginning of the stream
@@ -161,6 +174,25 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 	numBlocks = targetBlocks - fNumBlocks;
 	uint32 allocated = 0;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Linux can have reserved blocks behind the end of the file (fallocate()).
+	// They have no data, and the new extents need their place.
+	// The blocks that held the extents are freed at the end. They are part of
+	// this transaction, so they go into the log, and what the log has must not
+	// be a block that gets the data of this file.
+	Vector<fsblock_t> freeLater;
+	if (fNumBlocks < targetBlocks) {
+		off_t freed = 0;
+		status_t status = _FreeFrom(transaction, fNumBlocks, freed,
+			&freeLater);
+		if (status != B_OK)
+			return status;
+		numBlocks -= freed;
+	}
+	// SPDX-SnippetEnd
+
 	while (fNumBlocks < targetBlocks) {
 		// allocate new blocks
 		uint32 blockGroup = (fAllocatedPos - fFirstBlock)
@@ -170,6 +202,7 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// (an extent can't be longer)
 			status_t status = fVolume->AllocateBlocks(transaction, 1,
 				min_c(targetBlocks - fNumBlocks, EXT2_EXTENT_MAX_LENGTH),
 				blockGroup, fAllocatedPos, allocated);
@@ -210,12 +243,13 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// If there is a hole at the end of the file, it is no neighbor.
-			const bool isNeighbor
-				= last.LogicalBlock() + last.Length() == fNumBlocks;
-			if (isNeighbor
-				&& last.PhysicalBlock() + last.Length() == fAllocatedPos
-				&& (last.Length() + allocated) <= EXT2_EXTENT_MAX_LENGTH) {
+			// After a hole, or after blocks that Linux reserved without writing
+			// them, the new blocks need an extent of their own.
+			const bool extends = !last.IsUnwritten()
+				&& last.LogicalBlock() + last.Length() == fNumBlocks;
+			if (last.PhysicalBlock() + last.Length() == fAllocatedPos
+				&& (last.Length() + allocated) <= EXT2_EXTENT_MAX_LENGTH
+				&& extends) {
 				if (stream != fStream) {
 					stream = (ext2_extent_stream *)cached.SetToWritable(
 						transaction, cached.BlockNumber());
@@ -392,123 +426,146 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		allocated = 0;
 	}
 	
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int32 i = 0; i < freeLater.Count(); i++) {
+		status_t status = fVolume->FreeBlocks(transaction, freeLater[i], 1);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 ExtentStream::Shrink(Transaction& transaction, off_t& numBlocks)
 {
-	TRACE("DataStream::Shrink(): current size: %" B_PRIdOFF ", target size: %"
+	TRACE("ExtentStream::Shrink(): current size: %" B_PRIdOFF ", target size: %"
 		B_PRIdOFF "\n", fNumBlocks, numBlocks);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// Holes have no blocks: the size doesn't say how many there are.
 	const off_t targetBlocks = numBlocks;
 	numBlocks = 0;
-	// SPDX-SnippetEnd
 
-	while (targetBlocks < fNumBlocks) {
-		ext2_extent_stream *stream = fStream;
-		fsblock_t path[stream->extent_header.Depth()];
-	
-		// search for the leaf
-		CachedBlock cached(fVolume);
+	status_t status = _FreeFrom(transaction, targetBlocks, numBlocks);
+	if (status == B_OK)
+		fNumBlocks = targetBlocks;
+	return status;
+}
+
+
+/*!	Frees all blocks from the block \a start of the file on. The file can have
+	holes, also at its end, so only the extents tell where its blocks are.
+
+	\param freed The number of freed blocks, with those that held extents, is
+		added to this.
+	\param freeLater If given, the blocks that held extents are added to this,
+		and the caller has to free them.
+*/
+status_t
+ExtentStream::_FreeFrom(Transaction& transaction, fileblock_t start,
+	off_t& freed, Vector<fsblock_t>* freeLater)
+{
+	static const uint16 kMaxDepth = 5;
+		// the most that Linux makes
+
+	while (true) {
+		ext2_extent_stream* stream = fStream;
+		fsblock_t path[kMaxDepth];
 		int32 level = -1;
-		for (; stream->extent_header.Depth() != 0;) {
-			if (stream->extent_header.NumEntries() == 0)
-				panic("stream->extent_header.NumEntries() == 0\n");
-			int32 lastIndex = stream->extent_header.NumEntries() - 1;
-			TRACE("Shrink() depth %d\n", stream->extent_header.Depth());
-			TRACE("Shrink() getting index %" B_PRId32 " at %" B_PRIu64 "\n",
-				lastIndex, stream->extent_index[lastIndex].PhysicalBlock());
-			path[++level] = stream->extent_index[lastIndex].PhysicalBlock();
-			stream = (ext2_extent_stream *)cached.SetToWritable(transaction, 
+
+		// search for the last leaf
+		CachedBlock cached(fVolume);
+		while (stream->extent_header.Depth() != 0) {
+			const uint16 depth = stream->extent_header.Depth();
+			const int32 last = stream->extent_header.NumEntries() - 1;
+			if (last < 0 || depth > kMaxDepth || level + 1 >= kMaxDepth)
+				return B_BAD_DATA;
+
+			path[++level] = stream->extent_index[last].PhysicalBlock();
+			stream = (ext2_extent_stream*)cached.SetTo(path[level]);
+			if (stream == NULL)
+				return B_IO_ERROR;
+			if (!stream->extent_header.IsValid()
+				|| stream->extent_header.Depth() != depth - 1) {
+				ERROR("_FreeFrom(): bad extents in block %" B_PRIu64 "\n",
+					path[level]);
+				return B_BAD_DATA;
+			}
+		}
+
+		int32 index = stream->extent_header.NumEntries() - 1;
+		if (index < 0)
+			return stream == fStream ? B_OK : B_BAD_DATA;
+
+		const ext2_extent_entry& lastExtent = stream->extent_entries[index];
+		if ((fileblock_t)lastExtent.LogicalBlock() + lastExtent.Length()
+				<= start)
+			return B_OK;
+
+		if (stream != fStream) {
+			stream = (ext2_extent_stream*)cached.SetToWritable(transaction,
 				path[level]);
 			if (stream == NULL)
 				return B_IO_ERROR;
-			if (!stream->extent_header.IsValid())
-				panic("Shrink() invalid header\n");
 		}
-		
-		int32 index = stream->extent_header.NumEntries() - 1;
-		status_t status = B_OK;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (stream == fStream && index < 0) {
-			// nothing left
-			fNumBlocks = targetBlocks;
-			break;
-		}
-		while (index >= 0) {
-			ext2_extent_entry &last = stream->extent_entries[index];
-			const off_t end = (off_t)last.LogicalBlock() + last.Length();
-			if (end <= targetBlocks) {
-				fNumBlocks = targetBlocks;
+
+		for (; index >= 0; index--) {
+			ext2_extent_entry& extent = stream->extent_entries[index];
+			const fileblock_t first = extent.LogicalBlock();
+			const uint32 length = extent.Length();
+			if (first + length <= start)
 				break;
-			}
-			uint16 length = min_c((off_t)last.Length(), end - targetBlocks);
-			fsblock_t block = last.PhysicalBlock() + last.Length() - length;
-			TRACE("Shrink() free block %" B_PRIu64 " length %d\n", block,
-				length); 
-			status = fVolume->FreeBlocks(transaction, block, length);
+
+			const uint32 keep = first < start ? start - first : 0;
+			status_t status = fVolume->FreeBlocks(transaction,
+				extent.PhysicalBlock() + keep, length - keep);
 			if (status != B_OK)
-				break;
-			numBlocks += length;
-			stream->extent_entries[index].SetLength(last.Length() - length);
-			TRACE("Shrink() new length for %" B_PRId32 ": %d\n", index, last.Length());
-			if (last.Length() != 0) {
-				fNumBlocks = targetBlocks;
+				return status;
+
+			freed += length - keep;
+			if (keep > 0) {
+				extent.SetLength(keep, extent.IsUnwritten());
 				break;
 			}
-			index--;
-			TRACE("Shrink() next index: %" B_PRId32 "\n", index);
 		}
-		// SPDX-SnippetEnd
-		TRACE("Shrink() new entry count: %" B_PRId32 "\n", index + 1);
 		stream->extent_header.SetNumEntries(index + 1);
 		fInode->SetExtentChecksum(stream);
-		ASSERT(Check());
-		
-		if (status != B_OK)
-			return status;
 
+		// free the blocks that have no extents any more
 		while (stream != fStream && stream->extent_header.NumEntries() == 0) {
-			TRACE("Shrink() empty leaf at depth %d\n", 
-				stream->extent_header.Depth());
 			level--;
 			if (level >= 0) {
-				stream = (ext2_extent_stream *)cached.SetToWritable(
-					transaction, path[level]);
+				stream = (ext2_extent_stream*)cached.SetToWritable(transaction,
+					path[level]);
 				if (stream == NULL)
 					return B_IO_ERROR;
 			} else
 				stream = fStream;
-			if (!stream->extent_header.IsValid())
-				panic("Shrink() invalid header\n");
-			uint16 index = stream->extent_header.NumEntries() - 1;
-			ext2_extent_index &last = stream->extent_index[index];
-			if (last.PhysicalBlock() != path[level + 1])
-				panic("Shrink() last.PhysicalBlock() != path[level + 1]\n");
-			status = fVolume->FreeBlocks(transaction, last.PhysicalBlock(), 1);
+
+			status_t status = freeLater != NULL
+				? freeLater->PushBack(path[level + 1])
+				: fVolume->FreeBlocks(transaction, path[level + 1], 1);
 			if (status != B_OK)
 				return status;
-			numBlocks++;
-			stream->extent_header.SetNumEntries(index);
+
+			freed++;
+			stream->extent_header.SetNumEntries(
+				stream->extent_header.NumEntries() - 1);
 			fInode->SetExtentChecksum(stream);
-			TRACE("Shrink() new entry count: %d\n", index);
 		}
 		if (stream == fStream && stream->extent_header.NumEntries() == 0)
 			stream->extent_header.SetDepth(0);
 
 		ASSERT(Check());
 	}
-
-	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 void
