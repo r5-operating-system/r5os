@@ -15,6 +15,11 @@
 #endif
 #include <real_time_clock.h>
 #include <real_time_data.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_rtc.h>
+// SPDX-SnippetEnd
 #include <syscalls.h>
 #include <thread.h>
 
@@ -125,6 +130,7 @@ rtc_init(kernel_args *args)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Resynchronizes the real time clock with the hardware clock, e.g. after
 	the system time was stopped while sleeping.
@@ -132,7 +138,15 @@ rtc_init(kernel_args *args)
 void
 rtc_resync_from_hardware(void)
 {
-	rtc_hw_to_system();
+	// Not rtc_hw_to_system(): that is for the start, when the time zone is not
+	// known yet. It adds the offset and writes the hardware clock.
+	bigtime_t offset = r5_rtc_hardware_to_utc(arch_rtc_get_hw_time(), sIsGMT,
+		sTimezoneOffset) - system_time();
+	arch_rtc_set_system_time_offset(sRealTimeData, offset);
+#ifdef _COMPAT_MODE
+	arch_rtc_set_system_time_offset(sRealTimeDataCompat, offset);
+#endif
+	real_time_clock_changed();
 }
 // SPDX-SnippetEnd
 

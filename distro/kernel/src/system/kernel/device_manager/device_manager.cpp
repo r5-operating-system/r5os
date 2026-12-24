@@ -224,8 +224,7 @@ static int32 sNextNodeID = 1;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static uint32 sDriverGeneration;
-	// guarded by sLock
+static int32 sDriverGeneration;
 // SPDX-SnippetEnd
 static const char* sGenericContextPath;
 
@@ -1460,7 +1459,7 @@ device_node::InitDriver()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	sDriverGeneration++;
+	atomic_add(&sDriverGeneration, 1);
 	// SPDX-SnippetEnd
 
 	Acquire();
@@ -2573,12 +2572,13 @@ static const char* const kStatelessDrivers[] = {
 	"busses/pci/x86/driver_v1",
 	"drivers/power/acpi_ac/driver_v1",
 	"drivers/power/acpi_battery/driver_v1",
-	"drivers/power/acpi_button/driver_v1",
 	"drivers/power/acpi_embedded_controller/driver_v1",
 	"drivers/power/acpi_lid/driver_v1",
 	"drivers/power/acpi_thermal/driver_v1",
 	"drivers/sensor/acpi_als/driver_v1"
 };
+
+static const bigtime_t kSleepLockLimit = 5000000;
 
 // The nodes that stand for a piece of hardware, or a piece of a virtual one
 static const char* const kDeviceNodes[] = {
@@ -2663,6 +2663,24 @@ collect_sleep_drivers(device_node* node, r5_sleep_driver* drivers,
 }
 
 
+/*!	Takes sLock, but does not wait for it longer than kSleepLockLimit: whoever
+	has it may itself wait for the sleep, to register a hook.
+*/
+static status_t
+lock_for_sleep(char* reason, size_t size)
+{
+	bigtime_t end = system_time() + kSleepLockLimit;
+	while (recursive_lock_trylock(&sLock) != B_OK) {
+		if (system_time() > end) {
+			strlcpy(reason, "a device is being added or removed", size);
+			return B_BUSY;
+		}
+		snooze(10000);
+	}
+	return B_OK;
+}
+
+
 static status_t
 check_sleep_drivers(int32& hooks, char* reason, size_t size)
 {
@@ -2678,7 +2696,10 @@ check_sleep_drivers(int32& hooks, char* reason, size_t size)
 status_t
 r5_sleep_check_drivers(char* reason, size_t size)
 {
-	RecursiveLocker _(sLock);
+	status_t status = lock_for_sleep(reason, size);
+	if (status != B_OK)
+		return status;
+	RecursiveLocker _(sLock, true);
 	int32 hooks;
 	return check_sleep_drivers(hooks, reason, size);
 }
@@ -2688,9 +2709,12 @@ status_t
 r5_sleep_collect_drivers(r5_sleep_driver** _drivers, int32* _count,
 	uint32* _generation, char* reason, size_t size)
 {
-	RecursiveLocker _(sLock);
+	status_t status = lock_for_sleep(reason, size);
+	if (status != B_OK)
+		return status;
+	RecursiveLocker _(sLock, true);
 	int32 hooks;
-	status_t status = check_sleep_drivers(hooks, reason, size);
+	status = check_sleep_drivers(hooks, reason, size);
 	if (status != B_OK)
 		return status;
 
@@ -2703,7 +2727,7 @@ r5_sleep_collect_drivers(r5_sleep_driver** _drivers, int32* _count,
 
 	*_drivers = drivers;
 	*_count = count;
-	*_generation = sDriverGeneration;
+	*_generation = r5_sleep_driver_generation();
 	return B_OK;
 }
 
@@ -2723,7 +2747,6 @@ r5_sleep_release_drivers(r5_sleep_driver* drivers, int32 count)
 uint32
 r5_sleep_driver_generation(void)
 {
-	RecursiveLocker _(sLock);
-	return sDriverGeneration;
+	return (uint32)atomic_get(&sDriverGeneration);
 }
 // SPDX-SnippetEnd

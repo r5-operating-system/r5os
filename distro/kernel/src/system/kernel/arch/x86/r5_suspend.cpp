@@ -21,9 +21,11 @@
 	holds no lock of the kernel. Until "park" interrupts are on. From there
 	until the other processors run again they are off on this processor, and
 	the others halt with interrupts off, so nothing in between may wait for
-	another processor or take a lock that one of them could hold. They ran
-	their idle thread when they were parked (they were taken from the
-	scheduler before), so they hold none.
+	another processor or take a lock that one of them could hold. They hold
+	none: they were taken from the scheduler before, and they stop in their
+	idle loop (cpu_idle()), not in the interrupt that asks for it. An
+	interrupt could come while one spins for a lock with another one held
+	(acquire_spinlock() handles messages while it waits).
 */
 
 
@@ -45,6 +47,7 @@
 #include <smp.h>
 #include <thread.h>
 #include <timer.h>
+#include <arch/smp.h>
 #include <arch/timer.h>
 #include <arch/x86/apic.h>
 #include <arch/x86/arch_cpu.h>
@@ -93,7 +96,7 @@ static const uint64 kMTRRFixedSupported = 1 << 8;
 
 
 struct x86_suspend_context {
-	// saved and restored by r5_suspend.S
+	// saved and restored by r5_suspend_asm.S
 	uint64	rbx;
 	uint64	rbp;
 	uint64	r12;
@@ -123,6 +126,7 @@ struct x86_suspend_context {
 	uint64	pat;
 	uint64	tsc_aux;
 	uint64	tsc;
+	r5_tsc_move tsc_move;
 	int16	acpi_processor_id;
 
 	uint64	kept[kKeptRegisterCount];
@@ -155,7 +159,9 @@ struct x86_wakeup_args {
 extern "C" void x86_wakeup_trampoline(void);
 extern "C" void x86_wakeup_trampoline_args(void);
 extern "C" void x86_wakeup_trampoline_end(void);
-extern "C" int x86_suspend_save_context(x86_suspend_context* context);
+extern "C" int x86_suspend_save_context(x86_suspend_context* context)
+	__attribute__((returns_twice));
+	// 0 when it saved the context, 1 when the processor comes back
 extern "C" void x86_resume_entry(void);
 extern "C" void x86_suspend_restore_cpu(x86_suspend_context* context);
 
@@ -182,6 +188,12 @@ static const bigtime_t kParkLimit = 1000000;
 static const bigtime_t kRestartLimit = 1000000;
 static const int32 kRestartTries = 3;
 static const bigtime_t kDeliveryLimit = 100000;
+static const bigtime_t kAskInterval = 1000;
+static const uint32 kMinWakeAfter = 2;
+	// The clock counts whole seconds, and an alarm that comes before the
+	// computer sleeps does not wake it.
+
+int32 gSleepParkRequest;
 
 static phys_addr_t sLowPages;
 static x86_suspend_context sContexts[SMP_MAX_CPUS];
@@ -241,6 +253,8 @@ static const uint8 kRTCBinary = 0x04;
 static const uint8 kRTC24Hours = 0x02;
 
 static const uint32 kSecondsPerDay = 24 * 60 * 60;
+
+static uint8 sRTCDayAlarm;
 
 
 static uint8
@@ -309,9 +323,11 @@ rtc_seconds_of_day(uint8 statusB)
 }
 
 
-/*!	Lets the clock wake the computer after \a seconds, less than a day. */
+/*!	Prepares for an alarm of the clock after \a seconds, less than a day.
+	set_rtc_alarm() sets it.
+*/
 static bool
-arm_rtc_alarm(uint32 seconds)
+prepare_rtc_alarm(uint32 seconds)
 {
 	if (seconds == 0 || seconds >= kSecondsPerDay)
 		return false;
@@ -322,12 +338,30 @@ arm_rtc_alarm(uint32 seconds)
 
 	// FADT DAY_ALRM (byte 106), the CMOS index of the day of month alarm; 0
 	// for none
-	uint8 dayAlarm = 0;
+	sRTCDayAlarm = 0;
 	void* table;
 	if (sACPI->get_table("FACP", 0, &table) == B_OK)
-		dayAlarm = *((uint8*)table + 106);
+		sRTCDayAlarm = *((uint8*)table + 106);
 
 	cpu_status state = disable_interrupts();
+	rtc_write(kRTCStatusB, rtc_read(kRTCStatusB) & ~kRTCAlarmEnable);
+	rtc_read(kRTCStatusC);
+		// clears a pending alarm flag
+	restore_interrupts(state);
+	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
+	sACPI->enable_fixed_event(ACPI_EVENT_RTC);
+	return true;
+}
+
+
+/*!	Lets the clock wake the computer \a seconds from now. Called with
+	interrupts off, as the last thing before the computer sleeps, so that the
+	alarm cannot come before.
+*/
+static void
+set_rtc_alarm(uint32 seconds)
+{
+	seconds = max_c(seconds, kMinWakeAfter);
 
 	uint8 statusB = rtc_read(kRTCStatusB);
 	uint32 time = rtc_seconds_of_day(statusB) + seconds;
@@ -353,22 +387,14 @@ arm_rtc_alarm(uint32 seconds)
 	} else
 		hourValue = rtc_encode(hour, statusB);
 
-	rtc_write(kRTCStatusB, statusB & ~kRTCAlarmEnable);
 	rtc_write(kRTCAlarmSecond, rtc_encode(time % 60, statusB));
 	rtc_write(kRTCAlarmMinute, rtc_encode(time / 60 % 60, statusB));
 	rtc_write(kRTCAlarmHour, hourValue);
-	if (dayAlarm != 0)
-		rtc_write(dayAlarm, rtc_encode(day, statusB));
+	if (sRTCDayAlarm != 0)
+		rtc_write(sRTCDayAlarm, rtc_encode(day, statusB));
 	rtc_read(kRTCStatusC);
-		// clears a pending alarm flag
-	restore_interrupts(state);
-
 	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
-	state = disable_interrupts();
 	rtc_write(kRTCStatusB, statusB | kRTCAlarmEnable);
-	restore_interrupts(state);
-	sACPI->enable_fixed_event(ACPI_EVENT_RTC);
-	return true;
 }
 
 
@@ -483,6 +509,7 @@ save_registers(x86_suspend_context* context, int32 cpu)
 	if (sHasTSCAux)
 		context->tsc_aux = x86_read_msr(IA32_MSR_TSC_AUX);
 	context->acpi_processor_id = gCPU[cpu].arch.acpi_processor_id;
+	context->tsc_move.done = false;
 
 	for (size_t i = 0; i < kKeptRegisterCount; i++) {
 		context->kept_valid[i] = x86_read_msr_safe(kKeptRegisters[i],
@@ -492,7 +519,7 @@ save_registers(x86_suspend_context* context, int32 cpu)
 }
 
 
-/*!	Called by r5_suspend.S on a processor that comes back, on its own stack
+/*!	Called by r5_suspend_asm.S on a processor that comes back, on its own stack
 	and page tables, with interrupts off.
 */
 extern "C" void
@@ -510,13 +537,17 @@ x86_suspend_restore_cpu(x86_suspend_context* context)
 			uint64 now = x86_read_msr(IA32_MSR_TSC);
 			sTSCDelta = now < context->tsc ? context->tsc - now : 0;
 		}
+		// A processor that is started a second time comes here twice, and
+		// moves its TSC once.
 		if (sTSCDelta != 0) {
 			if (sHasTSCAdjust) {
 				x86_write_msr(IA32_MSR_TSC_ADJUST,
-					x86_read_msr(IA32_MSR_TSC_ADJUST) + sTSCDelta);
-			} else {
+					r5_tsc_adjust_target(&context->tsc_move,
+						x86_read_msr(IA32_MSR_TSC_ADJUST), sTSCDelta));
+			} else if (!context->tsc_move.done) {
 				x86_write_msr(IA32_MSR_TSC,
 					x86_read_msr(IA32_MSR_TSC) + sTSCDelta);
+				context->tsc_move.done = true;
 			}
 		}
 	}
@@ -608,12 +639,25 @@ prepare_wakeup_trampoline(uint64 cr3, x86_suspend_context* context)
 }
 
 
-/*!	Runs on every other processor, from the message of park_cpus(), with
-	interrupts off.
-*/
 static void
-park_cpu(void* /*cookie*/, int cpu)
+halt_for_good()
 {
+	while (true)
+		asm volatile("cli; hlt");
+}
+
+
+/*!	Called by cpu_idle() while gSleepParkRequest is set, with interrupts off:
+	in the idle thread, outside of any interrupt, without a lock. Returns when
+	the processor goes on with its work.
+*/
+void
+arch_sleep_park(void)
+{
+	int32 cpu = smp_get_current_cpu();
+	if (cpu == 0 || atomic_get(&sParkState[cpu]) != R5_PARK_ASKED)
+		return;
+
 	x86_suspend_context* context = &sContexts[cpu];
 	save_registers(context, cpu);
 
@@ -623,49 +667,54 @@ park_cpu(void* /*cookie*/, int cpu)
 		if (!r5_park_answer(&sParkState[cpu]))
 			return;
 				// too late: the boot processor went on without this sleep
-		while (true)
-			asm volatile("cli; hlt");
+		halt_for_good();
 	}
 
-	// Restarted through the trampoline. The APIC timer is stopped; get it
-	// going again, so the timers that are due run.
-	atomic_set(&sParkState[cpu], R5_PARK_RUNNING);
+	// Restarted through the trampoline
+	if (!r5_park_start_answer(&sParkState[cpu]))
+		halt_for_good();
+			// too late: the boot processor is about to start this one again
+
+	// The APIC timer is stopped; get it going again, so the timers that are
+	// due run.
 	arch_timer_set_hardware_timer(1000);
 }
 
 
-/*!	Parks every other processor. With an error, those that did park are in
-	kParked state and have to be restarted; none is still on its way.
-	Interrupts are off here; the messages do not wait for an answer.
+/*!	Parks every other processor. With an error, those that did park are in the
+	state R5_PARK_PARKED and have to be restarted; none is still on its way.
+	Interrupts are off here.
 */
 static status_t
 park_cpus(int32 cpuCount)
 {
-	if (cpuCount < 2)
-		return B_OK;
-
-	CPUSet others;
-	for (int32 cpu = 1; cpu < cpuCount; cpu++) {
+	for (int32 cpu = 1; cpu < cpuCount; cpu++)
 		atomic_set(&sParkState[cpu], R5_PARK_ASKED);
-		others.SetBit(cpu);
-	}
-	smp_multicast_ici_interrupts_disabled(0, others, SMP_MSG_CALL_FUNCTION,
-		0, 0, 0, (void*)&park_cpu, SMP_MSG_FLAG_ASYNC);
+	atomic_set(&gSleepParkRequest, 1);
 
 	status_t status = B_OK;
 	bigtime_t end = system_time() + kParkLimit;
 	for (int32 cpu = 1; cpu < cpuCount; cpu++) {
+		bigtime_t ask = 0;
 		while (atomic_get(&sParkState[cpu]) == R5_PARK_ASKED) {
-			if (system_time() > end) {
+			bigtime_t now = system_time();
+			if (now > end) {
 				if (r5_park_cancel(&sParkState[cpu])) {
 					INFO("processor %" B_PRId32 " did not stop\n", cpu);
 					status = B_TIMED_OUT;
 				}
 				break;
 			}
+			if (now >= ask) {
+				// The interrupt gets it out of its halt. More than one: the
+				// first can come between its look at the request and the halt.
+				arch_smp_send_ici(cpu);
+				ask = now + kAskInterval;
+			}
 			cpu_pause();
 		}
 	}
+	atomic_set(&gSleepParkRequest, 0);
 	return status;
 }
 
@@ -683,13 +732,16 @@ wait_for_delivery()
 }
 
 
+/*!	Whether \a cpu answered within \a timeout. If not, its start is taken
+	back: it will halt instead of going on.
+*/
 static bool
 wait_until_running(int32 cpu, bigtime_t timeout)
 {
 	bigtime_t end = system_time() + timeout;
 	while (atomic_get(&sParkState[cpu]) != R5_PARK_RUNNING) {
 		if (system_time() > end)
-			return false;
+			return !r5_park_start_cancel(&sParkState[cpu]);
 		cpu_pause();
 	}
 	return true;
@@ -704,8 +756,6 @@ start_cpu(int32 cpu)
 	uint32 apicID = x86_get_cpu_apic_id(cpu);
 
 	for (int32 attempt = 0; attempt < kRestartTries; attempt++) {
-		prepare_wakeup_trampoline(context->cr3, context);
-
 		apic_set_interrupt_command(apicID, APIC_TRIGGER_MODE_LEVEL
 			| APIC_INTR_COMMAND_1_ASSERT | APIC_DELIVERY_MODE_INIT);
 		bool delivered = wait_for_delivery();
@@ -714,6 +764,11 @@ start_cpu(int32 cpu)
 			APIC_TRIGGER_MODE_LEVEL | APIC_DELIVERY_MODE_INIT);
 		delivered &= wait_for_delivery();
 		spin(10000);
+
+		// After the reset: on a second try the processor could still be using
+		// the pages and the state of the first one before it.
+		prepare_wakeup_trampoline(context->cr3, context);
+		atomic_set(&sParkState[cpu], R5_PARK_STARTING);
 
 		for (int32 i = 0; i < 2; i++) {
 			apic_set_interrupt_command(apicID, APIC_DELIVERY_MODE_STARTUP
@@ -735,16 +790,18 @@ start_cpu(int32 cpu)
 }
 
 
-/*!	Restarts every parked processor. The kernel cannot run without one it
-	counts on: each message to all processors would wait for it for ever. So
-	when one stays away after all tries the computer restarts. What was open
-	is on disk, and the next start sees the mark of the failed wake.
+/*!	Restarts the parked processors, or with \a all every other one: after S3
+	they all need it, whatever the memory says about them. The kernel cannot
+	run without one it counts on: each message to all processors would wait for
+	it for ever. So when one stays away after all tries the computer restarts.
+	What was open is on disk, and the next start sees the mark of the failed
+	wake.
 */
 static void
-restart_cpus(int32 cpuCount)
+restart_cpus(int32 cpuCount, bool all)
 {
 	for (int32 cpu = 1; cpu < cpuCount; cpu++) {
-		if (atomic_get(&sParkState[cpu]) != R5_PARK_PARKED)
+		if (!all && atomic_get(&sParkState[cpu]) != R5_PARK_PARKED)
 			continue;
 		if (start_cpu(cpu) != B_OK) {
 			INFO("processor %" B_PRId32 " is lost, restarting the computer\n",
@@ -753,6 +810,9 @@ restart_cpus(int32 cpuCount)
 			panic("sleep: processor %" B_PRId32 " did not come back", cpu);
 		}
 	}
+	for (int32 cpu = 1; cpu < cpuCount; cpu++)
+		arch_smp_send_ici(cpu);
+			// for a message that came while it was parked
 }
 
 
@@ -834,6 +894,17 @@ arch_sleep_check(char* reason, size_t size)
 		return B_NOT_SUPPORTED;
 	}
 
+	if (!ioapic_in_use()) {
+		strlcpy(reason, "the interrupts do not go through an I/O APIC", size);
+		return B_NOT_SUPPORTED;
+			// the old controllers are masked after a wake
+	}
+	if ((x86_read_cr4() & IA32_CR4_LA57) != 0) {
+		strlcpy(reason, "the processor uses five levels of page tables", size);
+		return B_NOT_SUPPORTED;
+			// the way back (r5_suspend_asm.S) builds four
+	}
+
 	acpi_module_info* acpi;
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK) {
 		strlcpy(reason, "there is no ACPI", size);
@@ -891,7 +962,7 @@ arch_sleep_enter(uint32 wakeAfter)
 		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true);
 		armed = true;
 		if (wakeAfter != 0) {
-			alarm = arm_rtc_alarm(wakeAfter);
+			alarm = prepare_rtc_alarm(wakeAfter);
 			if (!alarm)
 				status = B_NOT_SUPPORTED;
 					// or nothing might wake it
@@ -909,6 +980,7 @@ arch_sleep_enter(uint32 wakeAfter)
 	}
 
 	bool slept = false;
+	bool entered = false;
 	if (status == B_OK) {
 		INFO("entering S3 with %" B_PRId32 " processors\n", cpuCount);
 
@@ -920,7 +992,16 @@ arch_sleep_enter(uint32 wakeAfter)
 			ioapic_suspend();
 			prepare_wakeup_trampoline(x86_read_cr3(), context);
 
+			// Each processor wrote its answer after it had emptied its caches.
+			// Take these lines over, so that the wbinvd() below writes them.
+			for (int32 cpu = 1; cpu < cpuCount; cpu++)
+				atomic_set(&sParkState[cpu], R5_PARK_PARKED);
+
+			if (alarm)
+				set_rtc_alarm(wakeAfter);
+
 			sSlept = true;
+			entered = true;
 			context->tsc = x86_read_msr(IA32_MSR_TSC);
 			if (x86_suspend_save_context(context) == 0) {
 				wbinvd();
@@ -939,14 +1020,24 @@ arch_sleep_enter(uint32 wakeAfter)
 			out8(0xff, 0xa1);
 		}
 
-		restart_cpus(cpuCount);
+		restart_cpus(cpuCount, slept);
 		sSlept = false;
 
 		if (slept) {
 			// Now that every processor an interrupt can go to runs again
 			ioapic_resume();
 			enable_sci_after_wake();
+		}
+		if (entered) {
+			// Also when the computer did not go to sleep after all: the
+			// firmware's registers are set for it.
 			sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, true);
+		}
+		if (slept) {
+			// The button that woke the computer is not a press for the power
+			// service. Interrupts are still off, so its handler did not run.
+			sACPI->reset_fixed_event(ACPI_EVENT_POWER_BUTTON);
+			sACPI->reset_fixed_event(ACPI_EVENT_SLEEP_BUTTON);
 			arch_timer_set_hardware_timer(1000);
 		}
 		restore_interrupts(state);

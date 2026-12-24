@@ -17,20 +17,29 @@
 	"disks"			sync()							60 s	stay awake
 	"programs"		every user thread to stop		20 s	let all go, stay
 															awake
-	"mark"			sync(), the mark on the disk	60 s	remove it, stay
-															awake
-	"devices"		each driver's hook				20 s	wake those that
+	"mark"			the mark on the disk, sync()	60 s	remove it, stay
+													each	awake
+	"devices"		the device manager's lock		5 s		stay awake
+					each driver's hook				20 s	wake those that
 															sleep, stay awake
 	"processor"		see r5_suspend.cpp				1 s		run on
 
-	A call that ran out of its time goes on in its own thread. When it is a
-	driver that did fall asleep after all, that thread wakes it again; until
-	it is done, no new sleep starts.
+	and on the way back:
+
+	"devices"		each driver's hook				20 s	go on without it
+	"mark"			removing it from the disk		20 s	go on, the thread
+															removes it later
+
+	A call that ran out of its time goes on in its own thread
+	(r5_sleep_worker.h). When it is a driver that did fall asleep after all,
+	that thread wakes it again; until it is done, no new sleep starts. The
+	threads for all calls exist before the first device stops.
 */
 
 
 #include <r5_sleep.h>
 #include <r5_sleep_order.h>
+#include <r5_sleep_worker.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -43,6 +52,7 @@
 #include <KernelExport.h>
 #include <driver_settings.h>
 
+#include <boot_device.h>
 #include <condition_variable.h>
 #include <cpu.h>
 #include <kdevice_manager.h>
@@ -56,6 +66,7 @@
 #include <thread.h>
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
+#include <vfs.h>
 
 #include <r5_sleep_request.h>
 
@@ -66,10 +77,15 @@
 // Written just before the devices stop and removed after the wake. When it is
 // still there at the next start, the computer did not come back.
 static const char* const kMarkPath = "/boot/system/var/log/r5-sleep-mark";
+static const char* const kBusyReason
+	= "the computer is already going to sleep";
 static const char* const kSettingsName = "sleep";
 	// the driver settings file; "s3 true" turns sleep on
 
 static const bigtime_t kSyncLimit = 60000000;
+static const bigtime_t kUnmarkLimit = 20000000;
+	// The programs wait for this one after a wake.
+static const bigtime_t kCheckLimit = 1000000;
 static const bigtime_t kFreezeLimit = 20000000;
 static const bigtime_t kFreezeInterval = 10000;
 
@@ -102,24 +118,6 @@ struct sleep_request {
 	bigtime_t			start;
 };
 
-// What a watched call does. It frees itself when the last of the two threads
-// lets go of it.
-struct watched_call {
-	status_t			(*function)(watched_call* call);
-	const char*			name;
-	void*				first;
-	void*				second;
-	bool				resume;
-	bool				keep_awake;
-		// a sleep hook: wake the device again when nobody waits any more
-	status_t			status;
-	int32				state;
-	int32				references;
-	sem_id				done;
-};
-
-enum { CALL_RUNS = 0, CALL_DONE = 1, CALL_ABANDONED = 2 };
-
 
 static HookList sHooks;
 static CheckList sChecks;
@@ -128,104 +126,19 @@ static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
 static rw_lock sSleepLock = RW_LOCK_INITIALIZER("r5 sleep");
 	// Write-locked by a sleep, so no hook goes away under it.
 static int32 sBusy;
-static int32 sAbandonedCalls;
+static R5SleepWorkers sWorkers;
+	// only for the thread "r5 sleep"
 static bool sWakeFailed;
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
 
 
-//	#pragma mark - watched calls
-
-
-static void
-release_call(watched_call* call)
-{
-	if (atomic_add(&call->references, -1) == 1) {
-		delete_sem(call->done);
-		free(call);
-	}
-}
+//	#pragma mark - calls with a limit
 
 
 static status_t
-watched_call_thread(void* data)
-{
-	watched_call* call = (watched_call*)data;
-	call->status = call->function(call);
-
-	if (atomic_test_and_set(&call->state, CALL_DONE, CALL_RUNS) == CALL_RUNS) {
-		release_sem(call->done);
-	} else {
-		INFO("%s was late: %s\n", call->name, strerror(call->status));
-		if (call->keep_awake && !call->resume && call->status == B_OK) {
-			call->resume = true;
-			status_t status = call->function(call);
-			INFO("woke %s again: %s\n", call->name, strerror(status));
-		}
-		atomic_add(&sAbandonedCalls, -1);
-	}
-	release_call(call);
-	return B_OK;
-}
-
-
-/*!	Calls \a function in a kernel thread of its own and waits for it, at most
-	\a limit. \a name has to stay valid.
-*/
-static status_t
-call_watched(status_t (*function)(watched_call*), const char* name,
-	void* first, void* second, bool resume, bool keepAwake, bigtime_t limit)
-{
-	watched_call* call = (watched_call*)calloc(1, sizeof(watched_call));
-	if (call == NULL)
-		return B_NO_MEMORY;
-	call->function = function;
-	call->name = name;
-	call->first = first;
-	call->second = second;
-	call->resume = resume;
-	call->keep_awake = keepAwake;
-	call->references = 2;
-	call->done = create_sem(0, "r5 sleep step");
-	if (call->done < 0) {
-		status_t status = call->done;
-		free(call);
-		return status;
-	}
-
-	thread_id thread = spawn_kernel_thread(&watched_call_thread,
-		"r5 sleep step", B_NORMAL_PRIORITY, call);
-	if (thread < 0) {
-		delete_sem(call->done);
-		free(call);
-		return thread;
-	}
-	resume_thread(thread);
-
-	status_t status = acquire_sem_etc(call->done, 1, B_RELATIVE_TIMEOUT,
-		limit);
-	if (status != B_OK) {
-		atomic_add(&sAbandonedCalls, 1);
-		if (atomic_test_and_set(&call->state, CALL_ABANDONED, CALL_RUNS)
-				== CALL_RUNS) {
-			INFO("%s did not finish in %" B_PRId64 " s\n", name,
-				limit / 1000000);
-			release_call(call);
-			return B_TIMED_OUT;
-		}
-		atomic_add(&sAbandonedCalls, -1);
-			// it finished just now after all
-	}
-
-	status = call->status;
-	release_call(call);
-	return status;
-}
-
-
-static status_t
-do_sync(watched_call* /*call*/)
+do_sync(r5_sleep_call* /*call*/)
 {
 	sync();
 	return B_OK;
@@ -233,14 +146,14 @@ do_sync(watched_call* /*call*/)
 
 
 static status_t
-do_hook(watched_call* call)
+do_hook(r5_sleep_call* call)
 {
 	return ((r5_sleep_hook)call->first)(call->second, call->resume);
 }
 
 
 static status_t
-do_driver(watched_call* call)
+do_driver(r5_sleep_call* call)
 {
 	driver_module_info* module = (driver_module_info*)call->first;
 	return call->resume ? module->resume(call->second)
@@ -263,14 +176,31 @@ write_mark(const char* text)
 	status_t status = written < 0 ? written
 		: written < length ? B_IO_ERROR : _kern_fsync(fd, false);
 	_kern_close(fd);
+	if (status != B_OK)
+		_kern_unlink(-1, kMarkPath);
 	return status;
 }
 
 
+/*!	Removes the mark, on the disk, too: when the power fails just after a wake,
+	the next start must not take that for a failed one.
+*/
 static status_t
 remove_mark()
 {
-	return _kern_unlink(-1, kMarkPath);
+	status_t status = _kern_unlink(-1, kMarkPath);
+	if (status == B_ENTRY_NOT_FOUND)
+		return B_OK;
+	if (status != B_OK)
+		return status;
+	return vfs_sync_volume(gBootDevice);
+}
+
+
+static status_t
+do_mark(r5_sleep_call* call)
+{
+	return call->resume ? remove_mark() : write_mark("sleeping\n");
 }
 
 
@@ -289,6 +219,21 @@ sleep_is_on()
 //	#pragma mark - checks
 
 
+/*!	Whether a volume is mounted whose file system is a program (a network
+	share or an archive). Its program stops with all others, and then nothing
+	that touches the volume comes to an end, sync() first of all.
+*/
+static bool
+userland_volume(char* reason, size_t size)
+{
+	if (!vfs_has_volume_of("userlandfs"))
+		return false;
+	strlcpy(reason, "a network share or an archive is mounted; unmount it "
+		"first", size);
+	return true;
+}
+
+
 static status_t
 check_sleep(char* reason, size_t size)
 {
@@ -305,7 +250,7 @@ check_sleep(char* reason, size_t size)
 		strlcpy(reason, "the computer is shutting down", size);
 		return B_SHUTTING_DOWN;
 	}
-	int32 late = atomic_get(&sAbandonedCalls);
+	int32 late = sWorkers.CountLate();
 	if (late > 0) {
 		snprintf(reason, size, "%" B_PRId32 " step(s) of an earlier sleep "
 			"still run", late);
@@ -326,6 +271,15 @@ check_sleep(char* reason, size_t size)
 	r5_sleep_check checks[kMaxChecks];
 	void* cookies[kMaxChecks];
 	int32 count = 0;
+	// Read-locked, so that nobody takes a check away while it runs. A sleep
+	// holds it for writing: then there is nothing to check, and a program that
+	// waited here could not be stopped.
+	if (rw_lock_read_lock_with_timeout(&sSleepLock, B_RELATIVE_TIMEOUT,
+			kCheckLimit) != B_OK) {
+		strlcpy(reason, kBusyReason, size);
+		return B_BUSY;
+	}
+	ReadLocker sleepLocker(sSleepLock, true);
 	{
 		MutexLocker locker(sHookLock);
 		CheckList::Iterator iterator = sChecks.GetIterator();
@@ -343,7 +297,10 @@ check_sleep(char* reason, size_t size)
 		if (status != B_OK)
 			return status;
 	}
+	sleepLocker.Unlock();
 
+	if (userland_volume(reason, size))
+		return B_NOT_SUPPORTED;
 	return r5_sleep_check_drivers(reason, size);
 }
 
@@ -443,7 +400,7 @@ static status_t
 sync_disks(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
-	status_t status = call_watched(&do_sync, "writing the disks", NULL, NULL,
+	status_t status = sWorkers.Call(&do_sync, "writing the disks", NULL, NULL,
 		false, false, kSyncLimit);
 	if (status != B_OK)
 		strlcpy(request->reason, "the disks did not finish writing",
@@ -484,6 +441,12 @@ freeze_programs(void* _request)
 		snooze(kFreezeInterval);
 	}
 	INFO("programs stopped after %" B_PRId32 " passes\n", passes);
+
+	// Again: one can have been mounted since the check. Now no more can.
+	if (userland_volume(request->reason, sizeof(request->reason))) {
+		thaw_threads();
+		return B_BUSY;
+	}
 	return B_OK;
 }
 
@@ -495,33 +458,43 @@ thaw_programs(void* /*request*/)
 }
 
 
+/*!	When the disk does not answer, the programs go on without waiting for it;
+	the mark goes away when it does.
+*/
+static void
+unmark_sleep(void* /*request*/)
+{
+	status_t status = sWorkers.Call(&do_mark, "removing the mark", NULL, NULL,
+		true, false, kUnmarkLimit);
+	if (status != B_OK)
+		INFO("the mark is not removed: %s\n", strerror(status));
+}
+
+
 static status_t
 mark_sleep(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
 
-	status_t status = write_mark("sleeping\n");
+	// for the mark, sync() and the mark's removal
+	status_t status = sWorkers.Prepare(3);
 	if (status == B_OK) {
-		// what the programs wrote until they stopped, and the mark itself
-		status = call_watched(&do_sync, "writing the disks", NULL, NULL,
-			false, false, kSyncLimit);
+		status = sWorkers.Call(&do_mark, "writing the mark", NULL, NULL, false,
+			true, kSyncLimit);
+	}
+	if (status == B_OK) {
+		// what the programs wrote until they stopped
+		status = sWorkers.Call(&do_sync, "writing the disks", NULL, NULL, false,
+			false, kSyncLimit);
+		if (status != B_OK)
+			unmark_sleep(request);
 	}
 	if (status != B_OK) {
-		remove_mark();
 		snprintf(request->reason, sizeof(request->reason),
 			"the mark for the next start was not written: %s",
 			strerror(status));
 	}
 	return status;
-}
-
-
-static void
-unmark_sleep(void* /*request*/)
-{
-	status_t status = remove_mark();
-	if (status != B_OK)
-		INFO("could not remove the mark: %s\n", strerror(status));
 }
 
 
@@ -533,16 +506,14 @@ resume_drivers(sleep_request* request)
 		r5_sleep_driver& driver = request->drivers[i];
 		if (!driver.asleep)
 			continue;
-		status_t status = call_watched(&do_driver, driver.name, driver.module,
+		status_t status = sWorkers.Call(&do_driver, driver.name, driver.module,
 			driver.data, true, false, R5_SLEEP_HOOK_LIMIT);
+			// It has a worker for sure (suspend_devices()), so the hook ran.
 		driver.asleep = false;
 		INFO("woke %s: %s\n", driver.name, strerror(status));
 		if (status == B_TIMED_OUT)
 			driver.stuck = true;
 	}
-	r5_sleep_release_drivers(request->drivers, request->driver_count);
-	request->drivers = NULL;
-	request->driver_count = 0;
 }
 
 
@@ -554,7 +525,7 @@ resume_hooks()
 	while (sleep_hook* hook = iterator.Next()) {
 		if (!hook->asleep)
 			continue;
-		status_t status = call_watched(&do_hook, hook->name,
+		status_t status = sWorkers.Call(&do_hook, hook->name,
 			(void*)hook->hook, hook->cookie, true, false, R5_SLEEP_HOOK_LIMIT);
 		hook->asleep = false;
 		INFO("woke %s: %s\n", hook->name, strerror(status));
@@ -567,12 +538,31 @@ suspend_devices(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
 
+	// The tree is checked again: since the first check a device can have been
+	// plugged in.
+	uint32 generation = 0;
+	status_t status = r5_sleep_collect_drivers(&request->drivers,
+		&request->driver_count, &generation, request->reason,
+		sizeof(request->reason));
+	if (status != B_OK)
+		return status;
+
+	// From here on nothing is allocated any more. A worker for each device to
+	// wake, even when every one before it hangs; one for the hook that stops
+	// this, and one to remove the mark.
+	status = sWorkers.Prepare(sHooks.Count() + request->driver_count + 2);
+	if (status != B_OK) {
+		snprintf(request->reason, sizeof(request->reason),
+			"no threads for the devices: %s", strerror(status));
+		return status;
+	}
+
 	// The registered hooks first, newest first: old-style drivers stand on
 	// top of what is in the tree.
 	HookList::ReverseIterator iterator = sHooks.GetReverseIterator();
 	while (sleep_hook* hook = iterator.Next()) {
-		status_t status = call_watched(&do_hook, hook->name,
-			(void*)hook->hook, hook->cookie, false, true, R5_SLEEP_HOOK_LIMIT);
+		status = sWorkers.Call(&do_hook, hook->name, (void*)hook->hook,
+			hook->cookie, false, true, R5_SLEEP_HOOK_LIMIT);
 		INFO("put %s to sleep: %s\n", hook->name, strerror(status));
 		if (status != B_OK) {
 			snprintf(request->reason, sizeof(request->reason),
@@ -583,15 +573,10 @@ suspend_devices(void* _request)
 		hook->asleep = true;
 	}
 
-	// The tree, children first. It is checked again: since the first check a
-	// device can have been plugged in.
-	uint32 generation = 0;
-	status_t status = r5_sleep_collect_drivers(&request->drivers,
-		&request->driver_count, &generation, request->reason,
-		sizeof(request->reason));
+	// the tree, children first
 	for (int32 i = 0; status == B_OK && i < request->driver_count; i++) {
 		r5_sleep_driver& driver = request->drivers[i];
-		status = call_watched(&do_driver, driver.name, driver.module,
+		status = sWorkers.Call(&do_driver, driver.name, driver.module,
 			driver.data, false, true, R5_SLEEP_HOOK_LIMIT);
 		INFO("put %s to sleep: %s\n", driver.name, strerror(status));
 		if (status == B_OK)
@@ -677,6 +662,7 @@ sleep_thread(void* _request)
 		INFO("everything runs again, +%" B_PRId64 " ms\n",
 			(system_time() - request->start) / 1000);
 	}
+	sWorkers.Retire();
 	return status;
 }
 
@@ -685,7 +671,7 @@ static status_t
 enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 {
 	if (atomic_test_and_set(&sBusy, 1, 0) != 0) {
-		strlcpy(reason, "the computer is already going to sleep", size);
+		strlcpy(reason, kBusyReason, size);
 		return B_BUSY;
 	}
 
@@ -712,6 +698,13 @@ enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 		} else
 			status = thread;
 		rw_lock_write_unlock(&sSleepLock);
+
+		// Only now: this waits for the device manager's lock, and whoever has
+		// that may have waited for sSleepLock to register a hook.
+		if (request->drivers != NULL) {
+			r5_sleep_release_drivers(request->drivers,
+				request->driver_count);
+		}
 
 		strlcpy(reason, request->reason, size);
 		free(request);
@@ -859,11 +852,12 @@ _user_r5_sleep(uint32 operation, uint32 wakeAfter, char* userReason,
 	status_t status;
 	switch (operation) {
 		case R5_SLEEP_CHECK:
-		{
-			ReadLocker locker(sSleepLock);
-			status = check_sleep(reason, sizeof(reason));
+			if (atomic_get(&sBusy) != 0) {
+				strlcpy(reason, kBusyReason, sizeof(reason));
+				status = B_BUSY;
+			} else
+				status = check_sleep(reason, sizeof(reason));
 			break;
-		}
 		case R5_SLEEP_ENTER:
 			status = enter_sleep(wakeAfter, reason, sizeof(reason));
 			break;

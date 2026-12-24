@@ -16,8 +16,8 @@
 	the gate, which waits for the requests that are inside, and its resume hook
 	opens it. Requests that come in between wait.
 
-	It is not one lock that is held during the sleep: every hook runs in a
-	thread of its own, and only the thread that took a lock may release it.
+	It is not one lock that is held during the sleep: the resume hook can
+	run in another thread than the suspend hook, and only the thread that took a lock may release it.
 	Enter() does not nest.
 */
 class R5SleepGate {

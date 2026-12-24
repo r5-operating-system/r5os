@@ -633,6 +633,20 @@ cpu_idle(void)
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifdef __x86_64__
+	// The computer goes to sleep and this processor shall stop. Here it holds
+	// no lock and is in no interrupt.
+	if (atomic_get(&gSleepParkRequest) != 0) {
+		cpu_status parkState = disable_interrupts();
+		arch_sleep_park();
+		restore_interrupts(parkState);
+	}
+#endif
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// MWAIT wake-up via invoke_scheduler does not fire an interrupt, so

@@ -130,6 +130,11 @@ struct ioapic {
 
 static int32 sIOAPICPhys = 0;
 static ioapic* sIOAPICs = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool sInUse = false;
+// SPDX-SnippetEnd
 static int32 sSourceOverrides[ISA_INTERRUPT_COUNT];
 
 
@@ -881,7 +886,24 @@ ioapic_init(kernel_args* args)
 	// prefer the ioapic over the normal pic
 	dprintf("using io-apics for interrupt routing\n");
 	arch_int_set_interrupt_controller(ioapicController);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sInUse = true;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the interrupts go through the I/O APICs, not through the old PIC. */
+bool
+ioapic_in_use()
+{
+	return sInUse;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

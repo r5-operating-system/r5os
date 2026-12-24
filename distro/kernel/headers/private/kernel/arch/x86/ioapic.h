@@ -20,5 +20,10 @@ void ioapic_routing_init();
 void ioapic_suspend();
 void ioapic_resume();
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool ioapic_in_use();
+// SPDX-SnippetEnd
 
 #endif // _KERNEL_ARCH_x86_IOAPIC_H

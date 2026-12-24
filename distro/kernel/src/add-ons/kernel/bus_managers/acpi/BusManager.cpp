@@ -858,6 +858,7 @@ enter_sleep_state(uint8 state)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 status_t
 leave_sleep_state(uint8 state, bool prepare)
@@ -868,8 +869,11 @@ leave_sleep_state(uint8 state, bool prepare)
 
 	if (prepare)
 		status = AcpiLeaveSleepStatePrep(state);
-	else
+	else {
 		status = AcpiLeaveSleepState(state);
+		AcpiSetFirmwareWakingVector(0, 0);
+			// the next start of this computer is not a wake
+	}
 
 	return status == AE_OK ? B_OK : B_ERROR;
 }

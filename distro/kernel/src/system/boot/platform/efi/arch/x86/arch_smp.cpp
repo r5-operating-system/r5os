@@ -284,6 +284,28 @@ static uint64 sTrampolineCode = 0x9000;
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The way back from S3 starts below 640 KB, on one processor, too. The kernel
+	leaves this memory alone (arch_vm.cpp). Called last: what the start itself
+	needs there comes first.
+*/
+static void
+allocate_sleep_pages()
+{
+	efi_physical_addr sleepPages = 0x9ffff;
+	if (kBootServices->AllocatePages(AllocateMaxAddress, EfiLoaderData,
+			R5_SLEEP_LOW_PAGES, &sleepPages) == EFI_SUCCESS
+		&& sleepPages >= 0x1000
+		&& sleepPages + R5_SLEEP_LOW_PAGES * B_PAGE_SIZE <= 0xa0000) {
+		gKernelArgs.arch_args.sleep_low_pages = sleepPages;
+	} else
+		dprintf("smp: no low memory for sleep\n");
+}
+// SPDX-SnippetEnd
+
+
 void
 arch_smp_init_other_cpus(void)
 {
@@ -317,20 +339,11 @@ arch_smp_init_other_cpus(void)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The way back from S3 starts below 640 KB, on one processor, too. The
-	// kernel leaves this memory alone (arch_vm.cpp).
-	efi_physical_addr sleepPages = 0x9ffff;
-	if (kBootServices->AllocatePages(AllocateMaxAddress, EfiLoaderData,
-			R5_SLEEP_LOW_PAGES, &sleepPages) == EFI_SUCCESS
-		&& sleepPages >= 0x1000
-		&& sleepPages + R5_SLEEP_LOW_PAGES * B_PAGE_SIZE <= 0xa0000) {
-		gKernelArgs.arch_args.sleep_low_pages = sleepPages;
-	} else
-		dprintf("smp: no low memory for sleep\n");
-	// SPDX-SnippetEnd
-
-	if (gKernelArgs.num_cpus < 2)
+	if (gKernelArgs.num_cpus < 2) {
+		allocate_sleep_pages();
 		return;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -362,6 +375,12 @@ arch_smp_init_other_cpus(void)
 		gKernelArgs.cpu_kstack[i].start = fix_address((uint64_t)stack);
 		gKernelArgs.cpu_kstack[i].size = size;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	allocate_sleep_pages();
+	// SPDX-SnippetEnd
 }
 
 

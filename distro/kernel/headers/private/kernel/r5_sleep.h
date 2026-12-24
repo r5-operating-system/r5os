@@ -16,7 +16,15 @@
  * hook that returns an error has left its device working; the devices that
  * were already asleep are woken and the computer stays on. User threads are
  * stopped while they run, other kernel threads are not: a hook makes sure
- * itself that no new request reaches its hardware.
+ * itself that no new request reaches its hardware. The
+ * resume hook can run in another thread than the suspend hook, so what is
+ * closed in one and opened in the other is an R5SleepGate (r5_sleep_gate.h),
+ * not a lock.
+ *
+ * The calls that add or remove a hook or a check wait until a sleep that is
+ * under way is over. A caller that holds the device manager's lock, as a
+ * driver does while it is probed, keeps a sleep from starting: the sleep gives
+ * up after five seconds and the computer stays awake.
  */
 #ifndef _KERNEL_R5_SLEEP_H
 #define _KERNEL_R5_SLEEP_H
@@ -73,6 +81,12 @@ status_t arch_sleep_check(char* reason, size_t size);
 status_t arch_sleep_enter(uint32 wakeAfter);
 	// B_OK after a sleep and a wake; an error when the computer never slept.
 	// wakeAfter: seconds until the clock wakes it, 0 for never.
+
+// A processor that is asked to stop does so in its idle loop (cpu_idle()),
+// where it holds no lock and is in no interrupt.
+extern int32 gSleepParkRequest;
+void arch_sleep_park(void);
+	// interrupts are off
 
 #ifdef __cplusplus
 }
