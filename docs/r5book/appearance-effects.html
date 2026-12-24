@@ -29,7 +29,7 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
 			<h1>Functions &amp; effects</h1>
-			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners.</p>
+			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners. The calls for the display scale are here too.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -37,6 +37,7 @@
 			<ul>
 				<li><a href="#functions">Functions</a> &mdash; <code class="inline">r5_screen_draw()</code>, <code class="inline">r5_screen_caption()</code>, <code class="inline">r5_avatar_draw()</code>, and <code class="inline">r5_fill_round_rect()</code>.</li>
 				<li><a href="#window-effects">Window effects</a> &mdash; Desktop shadows, animations, and frosted glass hints.</li>
+				<li><a href="#scaling">Scaling</a> &mdash; How large the desktop is drawn, and how to keep your own bitmaps sharp.</li>
 			</ul>
 		</nav>
 
@@ -234,6 +235,56 @@ BAppearanceKit::set_window_transition(window, BAppearanceKit::B_SLIDE_FROM_RIGHT
 				<strong>See also</strong>
 				<a href="haiku-additions.html#decorator">Decorator hooks</a>
 				<a href="icons-kit.html#tray-symbols">Tray symbols</a>
+			</div>
+		</section>
+
+		<section class="entry" id="scaling">
+			<div class="entry-header"><h2 class="plain">Scaling</h2><span class="kind">&lt;R5UI.h&gt;</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;R5UI.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>First user</th><td>Display</td></tr>
+			</table>
+
+			<p>A person can have the desktop drawn larger, up to 300 %, with Scale on the Display page of Settings. A program does not have to do anything for that. A window of 400 by 300 stays 400 by 300, a font of 12 stays 12, and <code class="inline">BScreen::Frame()</code> gives the screen in the same units. <code class="inline">app_server</code> draws text, lines and shapes at their real size, so they stay sharp.</p>
+			<p>A bitmap is the exception. One of 32 by 32 pixels, shown at 200 %, is enlarged. If your program makes its own bitmaps, ask for the scale, make the bitmap that much larger, and draw it into a rectangle of the size it had before.</p>
+
+<pre class="code"><span class="k">#include</span> &lt;R5UI.h&gt;
+
+<span class="k">void</span>
+MyView::Draw(BRect updateRect)
+{
+	<span class="c">// fPicture was made side * fScale pixels wide and high</span>
+	DrawBitmap(fPicture, fPicture-&gt;Bounds(), BRect(0, 0, fSide - 1, fSide - 1));
+}
+
+
+<span class="k">void</span>
+MyWindow::ScreenChanged(BRect frame, color_space mode)
+{
+	<span class="k">float</span> scale;
+	<span class="k">if</span> (r5_window_scale(<span class="k">this</span>, &amp;scale) == B_OK)
+		fView-&gt;SetScale(scale);		<span class="c">// makes fPicture again</span>
+}</pre>
+
+			<div class="member"><div class="sig">status_t r5_screen_scale(screen_id id, float* scale);
+status_t r5_window_scale(const BWindow* window, float* scale);</div>
+				<p>The scale a screen, or the screen a window is on, is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5
+				or 3.0. In Safe mode it is always 1.0. Call the second one from the window&rsquo;s own thread, or with
+				the window locked. Every window gets <code class="inline">B_SCREEN_CHANGED</code> when the scale changes, with the new
+				one in <code class="inline">float "r5:scale"</code>.</p></div>
+			<div class="member"><div class="sig">status_t r5_screen_recommended_scale(screen_id id, float* scale);
+status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count);
+status_t r5_screen_chosen_scale(screen_id id, float* scale);
+status_t r5_set_screen_scale(screen_id id, float scale);</div>
+				<p>These are for Settings. They give the step R5 recommends, the steps the screen has room for and
+				the step the person chose, and they choose another one. The choice is kept for each person and each
+				monitor, and it needs no administrator. For now one scale holds for all screens, so every screen gives
+				the same answers. Leave the choice to the person: a program should not change it.</p></div>
+
+			<div class="see-also">
+				<a href="appearance-controls.html#BScreenArrangement">BScreenArrangement</a>
+				<a href="icons-kit.html">Icons Kit</a>
 			</div>
 		</section>
 	</main>

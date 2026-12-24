@@ -4592,6 +4592,46 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		// Display scaling: Settings > Display and r5_screen_scale()
+		case AS_R5_GET_SCREEN_SCALE:
+		{
+			int32 id = -1;
+			status_t status = link.Read<int32>(&id);
+			float scale = 1.0f;
+			int32 chosen = 0;
+			int32 recommended = 100;
+			int32 steps[kR5ScaleStepCount];
+			int32 count = 0;
+			if (status == B_OK) {
+				status = fDesktop->R5GetScale(id, scale, chosen, recommended,
+					steps, count);
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<float>(scale);
+				fLink.Attach<int32>(chosen);
+				fLink.Attach<int32>(recommended);
+				fLink.Attach<int32>(count);
+				for (int32 i = 0; i < count; i++)
+					fLink.Attach<int32>(steps[i]);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_SCALE:
+		{
+			int32 id = -1;
+			int32 percent = 0;
+			link.Read<int32>(&id);
+			status_t status = link.Read<int32>(&percent);
+			if (status == B_OK)
+				status = fDesktop->R5SetScale(id, percent);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
 		// #5613: a see-through shared view (R5ServerProtocol.h,
 		// Compositor::ShareAlpha)
 		case AS_R5_SHARE_ALPHA:

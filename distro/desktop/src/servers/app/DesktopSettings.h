@@ -32,6 +32,11 @@ enum {
 	kAppearanceSettings	= 0x04,
 	kMouseSettings		= 0x08,
 	kDraggerSettings	= 0x10,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	kDisplayScaleSettings = 0x20,
+// SPDX-SnippetEnd
 };
 
 

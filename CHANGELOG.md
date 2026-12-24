@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
+
+**What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.
+
+**What changed.**
+
+- Display has a Scale row under Refresh rate: 100, 125, 150, 175, 200, 250 and 300 %, as far as the screen has room for the smallest Settings window. 1280x800 goes to 125 %, 1920x1080 to 175 %. One step is marked "(recommended)". Every tile shows the scale under its name.
+- A choice is used at once, without Apply, and works while the lock is closed. It belongs to the person and the monitor of the main screen, and holds for every screen. Revert puts it back, also with the lock closed. Defaults goes back to 100 %.
+- app_server keeps the choice with the person's other settings. In a mode with too little room it uses the largest step that fits and remembers the choice.
+- Windows that were on the screen are moved back onto it when a larger scale leaves less room. The larger default font for screens above 1920x1080 is only used at 100 %.
+- New calls in `libr5ui.so`: `r5_screen_scale()`, `r5_window_scale()`, `r5_screen_recommended_scale()`, `r5_screen_scale_steps()`, `r5_screen_chosen_scale()`, `r5_set_screen_scale()` and `BScreenArrangement::SetScreenCaption()`. `B_SCREEN_CHANGED` has the scale in `float "r5:scale"`. R5Book has a section about it.
+- A Settings page can have a part that does not wait for the lock (`SettingsPersonalPart`).
+- Display stores the places of the screens in pixels. They were in the units of the moment, which was wrong at another scale than 100 %.
+- The test setting `gpu_scale` of phase 1 is gone.
+
+**Limits.** Icons and other bitmaps are enlarged and not sharp yet (phase 3). The recommended step is only a mark in the menu; it comes by itself after phase 3 and a test on hardware. A scale per screen is phase 4. A window larger than the screen is moved but not made smaller.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with ASan and UBSan: the steps for twelve screen sizes and the recommended step for nine monitors, next to the checks of phase 1. The changed files of app_server, libr5ui and Settings pass a syntax check with the cross compiler. **Not tested yet:** an image, QEMU and hardware. So the look of the page, whether it still fits without a scroll bar, and a change of the scale with open programs are not proven.
+
 ## 2026-12-24 - Kernel: sleep and wake (S3), round 1, off by default
 
 **Problem.** R5 cannot sleep ([#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487). This round builds the generic S3 path of `docs/POWER.md`, section 6, and the part that QEMU can prove. Nothing changes for users: it is off, and Settings, the lid and the power button do not offer Sleep.

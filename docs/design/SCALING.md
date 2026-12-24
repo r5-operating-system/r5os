@@ -5,7 +5,7 @@
 
 R5's own design for display scaling (HiDPI, fractional, per monitor). The owner chose it on 12 Dec 2026, in nine questions (V1 to V9 below). It is not a port of RenkuOS/Source #1228. That draft takes the font-size route, and the research on it is in the git-ignored `generated/RENKU-1228-SCALING.md`. This design follows "Scaling later" in `docs/APP-SERVER-GPU-DRAWING.md` (15 Nov 2026), which kept a scale factor open in Skia and the compositor for this work.
 
-Each phase below gets a brief of its own. Phase 1 is written (24 Dec 2026); how it works is in "Phase 1 as built" at the end. The other phases are design only.
+Each phase below gets a brief of its own. Phases 1 and 2 are written (24 Dec 2026); how they work is in "Phase 1 as built" and "Phase 2 as built" at the end. Phases 3 to 5 are design only.
 
 Mockup: `docs/design/scaling-mockup/display-scale.html`. It shows the Display page with the Scale menu open in two states: frosted glass with a GPU, and the plain theme panel without one.
 
@@ -39,7 +39,18 @@ Programs keep thinking in the same units as today. A window of 400 by 300 stays 
 | V8 | Default | The recommended scale, automatically, on first start and for a monitor not seen before; a screen set before keeps its choice | Both |
 | V9 | After the comparison with Windows and macOS | Keep V1 to V8 | – |
 
+## Decisions for phase 2 (owner, 24 Dec 2026)
+
+| Question | Choice |
+|---|---|
+| More than one screen, before phase 4 | One scale for all of them. Every screen shows the same value and the hint line says "on all screens" |
+| When the recommended scale comes by itself (V8) | After phase 3 and a stick. Until then everyone starts at 100 %, and the menu only marks the recommended step |
+| Which steps a screen offers | Those with room for the smallest Settings window (910 by 560). 1280x800 goes to 125 %, 1920x1080 to 175 % |
+| The sentence in `AGENTS.md` | Approved as written there, with the same meaning in `docs/SETTINGS.md` |
+
 ## The page (Settings › System › Display)
+
+This is the page with a scale per screen (phase 4). What phase 2 has is in "Phase 2 as built".
 
 - In the "Screen N – name" box the rows are Resolution, Refresh rate, **Scale**, Rotation, then Main screen and Apply. Under Scale is one hint line: "Makes text, apps and the desktop larger on this screen. Changes right away."
 - Scale is a `BMenuField` with the seven steps. The step R5 recommends for that screen carries "(recommended)".
@@ -62,7 +73,7 @@ Quiet calls, C functions with the `r5_` prefix, like `find_directory()`:
 
 A window learns about a change through Haiku's existing `B_SCREEN_CHANGED`, which carries an added `float "r5:scale"` field. This change is additive: the existing fields stay. Most programs never need any of this. A program uses it only when it renders its own bitmaps and wants them sharp: render at `size * scale` and draw the bitmap into the logical rectangle, which is 1:1 in real pixels. `r5_draw_bitmap_1to1()` and `BAppearanceKit::BIconView` do that for R5 code.
 
-The final names and message fields are fixed in the phase 2 brief. They are not in libbe, and `BScreen`/`BWindow` do not change.
+Phase 2 added two calls that this list did not have, `r5_screen_scale_steps()` and `r5_screen_chosen_scale()`. The final list is in `docs/LIBR5.md`, "Display scale". They are not in libbe, and `BScreen`/`BWindow` do not change.
 
 ## Phases
 
@@ -138,7 +149,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 
 ### Turning it on
 
-`gpu_scale <percent>` in the driver settings that app_server already reads (`/boot/system/settings/kernel/drivers/radeon_hd`, or the file of the display driver in use): 100, 125, 150, 175, 200, 250 or 300. Without the line, or with another number, it is 100. It is read when app_server starts and holds for every screen. It is a test setting, and phase 2 replaces it.
+Phase 1 had a test setting, `gpu_scale <percent>` in the driver settings. Phase 2 removed it: the line does nothing now. The scale is what the signed-in person chose on Display.
 
 The scale is only used while Skia draws and the compositor runs (GPU, Lavapipe or Skia CPU). Otherwise it is 100 %: Safe mode, `gpu_draw false`, no compositor. When that changes during a session (the desktop goes to Painter, a `BWindowScreen` takes the screen) the desktop changes scale as it does for a new screen mode, and programs get `B_SCREEN_CHANGED`. The syslog line is `app_server: display scale 100% -> 150%, desktop 1280x720`.
 
@@ -199,6 +210,63 @@ The nine that became ok are `clip-picture`, `clip-shape`, their inverses and `cl
 - The mouse counts on the grid of the screen. At 125, 150, 175 and 250 % the unit a click reports can be the one beside the unit shown there, so a click on the outermost pixel of a button can miss it, and one just beside it can hit. At 100, 200 and 300 % it is always the same unit. app_server could use the grid of the window for its events, but `input_server` turns the place a program gives to `set_mouse_position()` into a pixel on the grid of the screen, and it knows no windows. A program that puts the pointer back after every move, as many games do, would then read a unit more or less each time and keep turning. Both have to change together.
 - A window over two screens can be one pixel off the grid of the second one.
 - A pattern (`B_MIXED_COLORS`, a program's own) stays 8 by 8 pixels of the screen at every scale, so it looks finer when the desktop is larger. Its dots are single pixels. Enlarged by 1.25, 1.5 or 1.75 some would be one pixel and some two, and an even grey would show stripes.
-- With more than one screen, places that Display stores are in the units of that moment. Phase 2 stores them for every scale.
 - A pointer larger than the hardware can show is drawn by the software pointer.
 - A drag that is going on while the scale changes keeps its picture.
+
+## Phase 2 as built (24 Dec 2026)
+
+### The choice
+
+- app_server keeps it, in `config/settings/system/app_server/display_scale` of the signed-in person, beside the fonts and colours. There is one desktop for each person, so signing in and switching bring the right scale without help from Login. Sign in itself has no choice and is at 100 %.
+- It is stored in percent for the main screen's monitor key (`r5_screen_key()`), or `screen-<id>` without monitor information. It holds for every screen. Another main screen has its own choice.
+- A mode with too little room for the choice gets the largest step that fits. The choice stays stored and comes back with a larger mode.
+- app_server answers `AS_R5_GET_SCREEN_SCALE` and `AS_R5_SET_SCREEN_SCALE`. The second needs no administrator. A step is only taken when it is one of the seven, fits, and the compositor can scale.
+
+### Which steps
+
+A step fits when the screen has at least 921 by 592 units at that step: the smallest Settings window with its border and tab (`kR5ScaleMinWidth`, `kR5ScaleMinHeight` in `R5Scale.h`).
+
+| Screen | Largest step |
+|---|---|
+| 1024x768 and smaller, 1080x1920 (upright) | 100 % |
+| 1280x800, 1366x768 | 125 % |
+| 1600x900 | 150 % |
+| 1920x1080 | 175 % |
+| 1920x1200, 2560x1440 | 200 % |
+| 2560x1600, 2880x1620 | 250 % |
+| 3840x2160 | 300 % |
+
+### The recommended step
+
+`r5_scale_recommended()` takes the pixels and the centimeters of `GetMonitorInfo()`: the step nearest to 96 logical pixels per inch, one step more below 18 inch, and never one that does not fit. No driver says which screen is a laptop's own, so the size decides. Without a size, or below 8 inch (some televisions give their shape as their size), it is 100 %.
+
+| Screen | Recommended |
+|---|---|
+| 24 inch 1920x1080 | 100 % |
+| 27 inch 2560x1440 | 125 % |
+| 27 inch 3840x2160 | 175 % |
+| 55 inch television 3840x2160 | 100 % |
+| 15.6 inch 1920x1080 | 175 % |
+| 14 inch 1920x1080 | 175 % (200 % has no room) |
+
+The step more for a laptop is still a question to the owner: the design gives "viewed from closer" as the reason, but what is closer already looks larger. It is one constant, `kR5ScalePanelSteps`. Nothing depends on it while the menu only marks the step.
+
+### A change while programs run
+
+- It goes as a new screen mode does: the windows get `B_SCREEN_CHANGED`, now with `float "r5:scale"`.
+- A window that was wholly on its screen is moved back onto it when the larger scale leaves less room, also in its places on other workspaces. It keeps its size, so a window larger than the screen still hangs over the right and the bottom edge.
+- Above 1920x1080 R5 picks a larger default font at 100 %. Scaled, it uses the normal one, and it switches with the scale. Fonts the person chose do not change.
+- While a `BWindowScreen` has the screen the desktop stays at 100 %, and the choice follows when it gives the screen back.
+
+### The page
+
+- Scale is the row under Refresh rate, with one hint line. It works while the lock is closed (`SettingsPersonalPart`, `distro/settings/ModuleAPI.md`).
+- Each tile shows the scale under its name (`BScreenArrangement::SetScreenCaption()`).
+- Defaults forgets the choice. That is 100 % until the recommended step comes by itself.
+- The places of the screens are stored in pixels, so they stay right at every scale.
+
+### Not in phase 2
+
+- The recommended step by itself, for a first start and a new monitor (V8): after phase 3 and a stick.
+- A scale per screen: phase 4.
+- Icons and other pictures of R5's own programs are enlarged and not sharp yet: phase 3.

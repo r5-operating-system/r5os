@@ -107,6 +107,21 @@ card->SetPicture(photo);
 delete photo;
 ```
 
+## Display scale
+
+Added 24 Dec 2026, at the end of `<R5UI.h>` (`docs/design/SCALING.md`, phase 2). app_server draws the desktop larger; programs keep counting in the same units. Most programs need none of these calls. A program that makes its own bitmap for the screen makes it `size * scale` large and draws it into a rectangle of `size`.
+
+| Call | What it does |
+|---|---|
+| `status_t r5_screen_scale(screen_id id, float* scale)` | The scale the screen is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5 or 3.0. 1.0 when the desktop cannot be scaled, as in Safe mode. `B_BAD_VALUE` for a screen that is not there. |
+| `status_t r5_window_scale(const BWindow* window, float* scale)` | The same for the screen the window is on. Call it from the window's thread or with the window locked. |
+| `status_t r5_screen_recommended_scale(screen_id id, float* scale)` | The step R5 recommends, from the main screen's size and mode. 1.0 when the size is not known. |
+| `status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count)` | The steps the person may choose, smallest first. `count` is the room in `scales` and becomes the number there are; 7 is always enough. None when the desktop cannot be scaled now. |
+| `status_t r5_screen_chosen_scale(screen_id id, float* scale)` | What the person chose, 0 without a choice. It can be larger than `r5_screen_scale()` when the mode of the moment has no room for it. |
+| `status_t r5_set_screen_scale(screen_id id, float scale)` | Chooses the scale, stores it for the signed-in person and the main screen's monitor, and shows it at once. 0 forgets the choice. Only Settings calls it. `B_BAD_VALUE` for a scale that is not one of the steps, `B_NOT_SUPPORTED` when the desktop cannot be scaled now. |
+
+One scale holds for every screen, so for now each screen gives the same answers. `screen_id` is there for a scale per screen (phase 4). A window hears of a new scale with `B_SCREEN_CHANGED`, which has it in the added field `float "r5:scale"`.
+
 ## Sharp 1:1 bitmap drawing
 
 Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
@@ -347,6 +362,9 @@ public:
 	// Added 1 Dec 2026 (#4747, Wallpaper)
 	status_t	SetScreenBitmap(int32 id, const BBitmap* bitmap);	// NULL removes
 	BRect		ScreenContentFrame(int32 id) const;
+
+	// Added 24 Dec 2026 (display scaling)
+	void		SetScreenCaption(int32 id, const char* caption);	// NULL or "" removes
 };
 
 }
@@ -362,7 +380,9 @@ Sizes follow `u = be_plain_font->Size() / 13`. The circle is `u*22`, and `u*26` 
 
 `SetScreenBitmap()` (added 1 Dec 2026, #4747) puts a picture inside the screen with that id: drawn over its desktop colour, scaled to the screen's glass with bilinear filtering, under the Deskbar strip and the number. The view keeps a copy; `NULL` removes it. The Wallpaper page shows each screen's wallpaper this way. `ScreenContentFrame()` is where that picture goes, in view coordinates, where the screen rests (also while it is dragged); it is not valid before the view drew the screen. The Wallpaper page uses it to drag a Manual picture. A tile with an empty `name` draws no name; the room under the screens stays.
 
-`Archive()` and `Instantiate()` keep the tiles, the selection, the caption, and whether it can be dragged; not the pictures. The archived class name is `BAppearanceKit::BScreenArrangement`.
+`SetScreenCaption()` (added 24 Dec 2026) puts a second line under the name of the screen with that id, `u*10` in the hint colour. Display shows the scale there. The screens are then drawn a little smaller to make room; without such a line nothing changes. It stays with `SetScreens()`.
+
+`Archive()` and `Instantiate()` keep the tiles, the selection, the caption, and whether it can be dragged; not the pictures or the second lines. The archived class name is `BAppearanceKit::BScreenArrangement`.
 
 ```cpp
 #include <ScreenArrangement.h>

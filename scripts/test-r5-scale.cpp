@@ -306,10 +306,75 @@ test_seam(int32 percent)
 }
 
 
+// Which steps a screen may have, and the one R5 recommends.
+static void
+test_offered()
+{
+	static const struct {
+		int32	width;
+		int32	height;
+		int32	largest;
+	} kScreens[] = {
+		// owner, 24 Dec 2026: these two
+		{ 1280, 800, 125 }, { 1920, 1080, 175 },
+		{ 800, 600, 100 }, { 1024, 768, 100 }, { 1366, 768, 125 },
+		{ 1600, 900, 150 }, { 1920, 1200, 200 }, { 2560, 1440, 200 },
+		{ 2560, 1600, 250 }, { 2880, 1620, 250 }, { 3840, 2160, 300 },
+		{ 1080, 1920, 100 }
+	};
+	for (size_t i = 0; i < sizeof(kScreens) / sizeof(kScreens[0]); i++) {
+		int32 width = kScreens[i].width;
+		int32 height = kScreens[i].height;
+		int32 largest = r5_scale_largest_fit(width, height, 300);
+		CHECK(largest == kScreens[i].largest, "%dx%d goes to %d %%",
+			(int)width, (int)height, (int)largest);
+		// a step that fits makes every smaller one fit
+		for (int32 j = 0; j < kR5ScaleStepCount; j++) {
+			CHECK(r5_scale_fits(width, height, kR5ScaleSteps[j])
+					== (kR5ScaleSteps[j] <= largest),
+				"%dx%d at %d %%", (int)width, (int)height,
+				(int)kR5ScaleSteps[j]);
+			CHECK(r5_scale_largest_fit(width, height, kR5ScaleSteps[j])
+					== (kR5ScaleSteps[j] < largest ? kR5ScaleSteps[j] : largest),
+				"%dx%d wants %d %%", (int)width, (int)height,
+				(int)kR5ScaleSteps[j]);
+		}
+	}
+	CHECK(r5_scale_largest_fit(3840, 2160, 0) == 100, "no choice");
+	CHECK(r5_scale_largest_fit(0, 0, 300) == 100, "no screen");
+
+	static const struct {
+		int32	width;
+		int32	height;
+		float	cmWidth;
+		float	cmHeight;
+		int32	step;
+	} kMonitors[] = {
+		{ 1920, 1080, 53.1f, 29.9f, 100 },	// 24 inch
+		{ 2560, 1440, 59.7f, 33.6f, 125 },	// 27 inch
+		{ 3840, 2160, 59.7f, 33.6f, 175 },	// 27 inch
+		{ 3840, 2160, 121.0f, 68.0f, 100 },	// a television
+		{ 1920, 1080, 34.4f, 19.4f, 175 },	// 15.6 inch laptop
+		{ 1920, 1080, 30.9f, 17.4f, 175 },	// 14 inch laptop: 200 %
+											// has no room
+		{ 1366, 768, 34.4f, 19.4f, 125 },	// 15.6 inch laptop
+		{ 1920, 1080, 16.0f, 9.0f, 100 },	// its shape, not its size
+		{ 1920, 1080, 0.0f, 0.0f, 100 },	// not known
+	};
+	for (size_t i = 0; i < sizeof(kMonitors) / sizeof(kMonitors[0]); i++) {
+		int32 step = r5_scale_recommended(kMonitors[i].width,
+			kMonitors[i].height, kMonitors[i].cmWidth, kMonitors[i].cmHeight);
+		CHECK(step == kMonitors[i].step, "monitor %d: %d %% recommended",
+			(int)i, (int)step);
+	}
+}
+
+
 int
 main()
 {
 	test_identity();
+	test_offered();
 	static const int32 kSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
 	for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
 		CHECK(r5_scale_is_step(kSteps[i]), "%d is no step", (int)kSteps[i]);
