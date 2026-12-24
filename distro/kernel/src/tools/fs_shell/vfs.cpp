@@ -5338,6 +5338,17 @@ _kern_fsync(int fd)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+fssh_status_t
+_kern_fdatasync(int fd)
+{
+	return common_sync(fd, true, true);
+}
+// SPDX-SnippetEnd
+
+
 fssh_status_t
 _kern_lock_node(int fd)
 {

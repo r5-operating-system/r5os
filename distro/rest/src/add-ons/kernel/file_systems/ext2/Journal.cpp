@@ -285,6 +285,12 @@ Journal::Unlock(Transaction* owner, bool success)
 				return status;
 
 			TRACE("Journal::Unlock(): Returned from _TransactionDone\n");
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// before the listeners: they can start a new transaction
+			fFilesystemVolume->TransactionDone(success);
+			// SPDX-SnippetEnd
 			bool separateSubTransactions = fSeparateSubTransactions;
 			fSeparateSubTransactions = true;
 			TRACE("Journal::Unlock(): Notifying listeners for: %p\n", owner);
@@ -609,6 +615,14 @@ Journal::_WriteTransactionToLog()
 		logBlock = _WrapAroundLog(logBlock + 1);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever finds the commit block replays what is before it, so all of that
+	// has to be on the disk first.
+	fJournalVolume->FlushDriveCache();
+	// SPDX-SnippetEnd
+
 	// Transaction will enter the Commit state
 	fsblock_t physicalBlock;
 	status = MapBlock(commitBlockPos, physicalBlock);
@@ -630,6 +644,14 @@ Journal::_WriteTransactionToLog()
 	fLogEnd = _WrapAroundLog(fLogEnd + blockCount);
 
 	status = _SaveSuperBlock();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The blocks can go to their place from here on. The log has to be on the
+	// disk before them, in case the power goes halfway.
+	fJournalVolume->FlushDriveCache();
+	// SPDX-SnippetEnd
 
 	// Transaction will enter Finished state
 	LogEntry *logEntry = new LogEntry(this, fLogEnd, fCurrentCommitID++);
@@ -1222,8 +1244,11 @@ Journal::_FlushLog(bool canWait, bool flushBlocks)
 		status = cache_sync_transaction(fFilesystemBlockCache, INT32_MAX);
 		if (status == B_OK)
 			status = fFilesystemVolume->FlushDevice();
-		if (status == B_OK && fIsStarted)
+		if (status == B_OK && fIsStarted) {
+			// The log may not be empty before the blocks are really there.
+			fFilesystemVolume->FlushDriveCache();
 			status = _MarkLogClean();
+		}
 		// SPDX-SnippetEnd
 	}
 

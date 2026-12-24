@@ -28,6 +28,12 @@ public:
 	status_t		Enlarge(Transaction& transaction, off_t& numBlocks);
 	status_t		Shrink(Transaction& transaction, off_t& numBlocks);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static	off_t	IndirectBlocks(off_t numBlocks, uint32 indirectsPerBlock);
+	// SPDX-SnippetEnd
+
 private:
 	uint32			_BlocksNeeded(off_t end);
 
@@ -91,6 +97,14 @@ private:
 
 	off_t			fNumBlocks;
 	uint32			fRemovedBlocks;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	off_t			fBlocksAllocated;
+	off_t			fBlocksFreed;
+		// what Enlarge() and Shrink() return: a file from Linux can have holes,
+		// so its size does not tell how many blocks it has
+	// SPDX-SnippetEnd
 	off_t			fSize;
 };
 

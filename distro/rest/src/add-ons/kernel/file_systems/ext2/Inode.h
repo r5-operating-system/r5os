@@ -107,6 +107,21 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void		WaitForRemovedPages();
+			void		RestoreCacheSize(off_t size);
+			// SPDX-SnippetEnd
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// for fdatasync(): ext2_fsync()
+			void		Opened() { atomic_add(&fOpenCount, 1); }
+			void		Closed() { atomic_add(&fOpenCount, -1); }
+			bool		IsOpen() { return atomic_get(&fOpenCount) > 0; }
+			int32		SizeChanges() { return atomic_get(&fSizeChanges); }
+			int32		SyncedSizeChanges()
+							{ return atomic_get(&fSyncedSizeChanges); }
+			void		SetSyncedSizeChanges(int32 changes)
+							{ atomic_set(&fSyncedSizeChanges, changes); }
 			// SPDX-SnippetEnd
 
 			ext2_inode&	Node() { return fNode; }
@@ -178,6 +193,13 @@ private:
 				// that the file cache lost are written (SizeLocker). Taken
 				// before the transaction and fLock, and not needed to read or
 				// write a page.
+			int32		fOpenCount;
+				// files and folders that are open now
+			int32		fSizeChanges;
+			int32		fSyncedSizeChanges;
+				// While they differ, the size can be in a transaction that is
+				// only in memory. That is also so at the start: the node can
+				// have been thrown out of memory in between.
 			// SPDX-SnippetEnd
 			::Volume*	fVolume;
 			ino_t		fID;

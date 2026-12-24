@@ -405,11 +405,13 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 		}
 
 		off_t blockOffset = block << volume->BlockShift();
-		uint32 blockLength = volume->BlockSize() * count;
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// (a hole of 4 GB does not fit in 32 bits)
+		off_t blockLength = (off_t)volume->BlockSize() * count;
+
 		// The file map asks from the middle of a block on when the file had
 		// its end there. The answer has to start there as well.
 		const uint32 inBlock = offset & (volume->BlockSize() - 1);
@@ -440,12 +442,16 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 
 		offset += blockLength;
 
-		if (offset >= inode->Size() || size <= blockLength) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (offset >= inode->Size() || (off_t)size <= blockLength) {
 			// We're done!
 			*_count = index;
 			TRACE("ext2_get_file_map for inode %" B_PRIdINO "\n", inode->ID());
 			return B_OK;
 		}
+		// SPDX-SnippetEnd
 
 		size -= blockLength;
 	}
@@ -585,7 +591,9 @@ ext2_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 					found = true;
 					break;
 				}
-				offset += count * volume->BlockSize();
+				// (from the start of the block: that is where the next one is)
+				offset -= offset % volume->BlockSize();
+				offset += (off_t)count * volume->BlockSize();
 			}
 
 			if (status == B_OK && !found) {
@@ -632,12 +640,29 @@ ext2_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 	Inode* inode = (Inode*)_node->private_node;
 
 	status_t status = inode->Sync();
+
+	// With dataOnly this is a program that calls fdatasync(), or free_vnode(),
+	// for every node that it throws out. The second may not cost a write of the
+	// log each time, or wait for the lock of the journal. Only then nobody has
+	// the file open.
+	if (status != B_OK || volume->IsReadOnly()
+		|| (dataOnly && !inode->IsOpen()))
+		return status;
+
 	// The size of the file and where its blocks are can still be in a
-	// transaction that is only in memory (#5943). With dataOnly this is mostly
-	// free_vnode(), for every node that it throws out: that may not cost a
-	// write of the log each time, or wait for the lock of the journal.
-	if (status == B_OK && !dataOnly && !volume->IsReadOnly())
-		status = volume->Sync();
+	// transaction that is only in memory (#5943). fdatasync() needs those, but
+	// not the times. (A size that is set from here on can come too late for this
+	// call, so what counts is the number from before it.)
+	const int32 sizeChanges = inode->SizeChanges();
+	if (dataOnly && sizeChanges == inode->SyncedSizeChanges()
+		&& !inode->IsDirectory()) {
+		volume->FlushDriveCache();
+		return B_OK;
+	}
+
+	status = volume->Sync();
+	if (status == B_OK)
+		inode->SetSyncedSizeChanges(sizeChanges);
 	return status;
 	// SPDX-SnippetEnd
 }
@@ -730,6 +755,7 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	SizeLocker sizeLocker(inode, (mask & B_STAT_SIZE) != 0);
+	const off_t oldSize = inode->Size();
 	// SPDX-SnippetEnd
 	TRACE("ext2_write_stat: Starting transaction\n");
 	Transaction transaction(volume->GetJournal());
@@ -748,17 +774,23 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		TRACE("ext2_write_stat: Old size: %ld, new size: %ld\n",
 			(long)inode->Size(), (long)stat->st_size);
 
-		off_t oldSize = inode->Size();
-
 		status_t status = inode->Resize(transaction, stat->st_size);
 		if (status != B_OK)
 			return status;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if ((mask & B_STAT_SIZE_INSECURE) == 0) {
 			rw_lock_write_unlock(inode->Lock());
-			inode->FillGapWithZeros(oldSize, inode->Size());
+			status = inode->FillGapWithZeros(oldSize, inode->Size());
+			if (status != B_OK)
+				inode->RestoreCacheSize(oldSize);
 			rw_lock_write_lock(inode->Lock());
+			if (status != B_OK)
+				return status;
 		}
+		// SPDX-SnippetEnd
 
 		updateTime = true;
 	}
@@ -814,6 +846,15 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	status_t status = inode->WriteBack(transaction);
 	if (status == B_OK)
 		status = transaction.Done();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK && newSize) {
+		rw_lock_write_unlock(inode->Lock());
+		inode->RestoreCacheSize(oldSize);
+		rw_lock_write_lock(inode->Lock());
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		notify_stat_changed(volume->ID(), -1, inode->ID(), mask);
 
@@ -880,6 +921,11 @@ ext2_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 	*_cookie = cookie;
 	cookieDeleter.Detach();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 
 	if (created)
 		notify_entry_created(volume->ID(), directory->ID(), name, *_vnodeID);
@@ -1316,6 +1362,7 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		const off_t oldSize = inode->Size();
 		inode->SetTimesOfNow();
 		// SPDX-SnippetEnd
 		status_t status = inode->Resize(transaction, 0);
@@ -1323,8 +1370,16 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 			status = inode->WriteBack(transaction);
 		if (status == B_OK)
 			status = transaction.Done();
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			rw_lock_write_unlock(inode->Lock());
+			inode->RestoreCacheSize(oldSize);
+			rw_lock_write_lock(inode->Lock());
 			return status;
+		}
+		// SPDX-SnippetEnd
 
 		if (cookie->last_size != 0) {
 			cookie->last_size = inode->Size();
@@ -1335,6 +1390,11 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	fileCacheEnabler.Detach();
 	cookieDeleter.Detach();
 	*_cookie = cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1375,21 +1435,32 @@ ext2_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 
 	file_cookie* cookie = (file_cookie*)_cookie;
 
-	if ((cookie->open_mode & O_APPEND) != 0)
-		pos = inode->Size();
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	SizeLocker sizeLocker(inode);
+	// (with the lock, or two programs that append get the same place)
+	if ((cookie->open_mode & O_APPEND) != 0)
+		pos = inode->Size();
+	const off_t oldSize = inode->Size();
 	// SPDX-SnippetEnd
 	TRACE("ext2_write(): Creating transaction\n");
 	Transaction transaction;
 
 	status_t status = inode->WriteAt(transaction, pos, (const uint8*)buffer,
 		_length);
-	if (status == B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK) {
 		status = transaction.Done();
+		if (status != B_OK && inode->Size() > oldSize) {
+			rw_lock_write_unlock(inode->Lock());
+			inode->RestoreCacheSize(oldSize);
+			rw_lock_write_lock(inode->Lock());
+		}
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		TRACE("ext2_write(): Finalizing\n");
 		ReadLocker lock(*inode->Lock());
@@ -1430,6 +1501,11 @@ ext2_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	if ((cookie->open_mode & O_NOCACHE) != 0)
 		inode->EnableFileCache();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Closed();
+	// SPDX-SnippetEnd
 	delete cookie;
 	return B_OK;
 }
@@ -1603,6 +1679,11 @@ ext2_open_dir(fs_volume* _volume, fs_vnode* _node, void** _cookie)
 		return B_NO_MEMORY;
 
 	*_cookie = iterator;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1670,6 +1751,11 @@ ext2_close_dir(fs_volume * /*_volume*/, fs_vnode * /*node*/, void * /*_cookie*/)
 static status_t
 ext2_free_dir_cookie(fs_volume *_volume, fs_vnode *_node, void *_cookie)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	((Inode*)_node->private_node)->Closed();
+	// SPDX-SnippetEnd
 	delete (DirectoryIterator*)_cookie;
 	return B_OK;
 }

@@ -144,6 +144,15 @@ AllocationBlockGroup::Initialize(Volume* volume, uint32 blockGroup,
 		fFreeBits = fGroupDescriptor->FreeBlocks(fVolume->Has64bitFeature());
 		fLargestLength = fFreeBits;
 		fLargestStart = _FirstFreeBlock();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// for a transaction that is aborted
+		fPreviousFreeBits = fFreeBits;
+		fPreviousFirstFree = fFirstFree;
+		fPreviousLargestStart = fLargestStart;
+		fPreviousLargestLength = fLargestLength;
+		// SPDX-SnippetEnd
 		TRACE("Group %" B_PRIu32 " is uninit\n", fBlockGroup);
 		return B_OK;
 	}

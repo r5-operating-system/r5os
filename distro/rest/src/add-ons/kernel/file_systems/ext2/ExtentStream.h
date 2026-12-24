@@ -35,6 +35,12 @@ public:
 private:
 	status_t		_Check(ext2_extent_stream *stream, fileblock_t &block);
 	status_t		_CheckBlock(ext2_extent_stream *stream, fsblock_t block);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t		_FreeFrom(Transaction& transaction, fileblock_t start,
+						off_t& freed);
+	// SPDX-SnippetEnd
 
 	Volume*			fVolume;
 	Inode*			fInode;

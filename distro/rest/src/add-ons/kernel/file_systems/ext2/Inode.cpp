@@ -55,6 +55,9 @@ Inode::Inode(Volume* volume, ino_t id)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fSizeLock, "ext2 file size");
+	fOpenCount = 0;
+	fSizeChanges = 1;
+	fSyncedSizeChanges = 0;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
@@ -94,6 +97,9 @@ Inode::Inode(Volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fSizeLock, "ext2 file size");
+	fOpenCount = 0;
+	fSizeChanges = 1;
+	fSyncedSizeChanges = 0;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
@@ -309,51 +315,36 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		oldSize >> 32, oldSize & 0xFFFFFFFF,
 		end >> 32, end & 0xFFFFFFFF);
 
-	if (end > oldSize) {
-		status_t status = Resize(transaction, end);
-		if (status != B_OK) {
-			*_length = 0;
-			WriteLockInTransaction(transaction);
-			return status;
-		}
-
-		status = WriteBack(transaction);
-		if (status != B_OK) {
-			*_length = 0;
-			WriteLockInTransaction(transaction);
-			return status;
-		}
-	}
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (end <= oldSize) {
-		// The new times have to get to the disk as well.
-		status_t status = WriteBack(transaction);
-		if (status != B_OK) {
-			*_length = 0;
-			WriteLockInTransaction(transaction);
-			return status;
-		}
-	}
-	// SPDX-SnippetEnd
+	// (this writes the node back, with the new times)
+	status_t status = end > oldSize ? Resize(transaction, end)
+		: WriteBack(transaction);
+	const bool grown = status == B_OK && end > oldSize;
 
 	writeLocker.Unlock();
 
-	if (oldSize < pos)
-		FillGapWithZeros(oldSize, pos);
+	// Without the zeros, the file would show what the disk held before.
+	if (status == B_OK && oldSize < pos)
+		status = FillGapWithZeros(oldSize, pos);
 
-	if (length == 0) {
-		// Probably just changed the file size with the pos parameter
-		return B_OK;
+	// (length is 0 when only the size changes, with the pos parameter)
+	if (status == B_OK && length != 0) {
+		TRACE("Inode::WriteAt(): Performing write: %p, %" B_PRIdOFF ", %p, %"
+			B_PRIuSIZE "\n", FileCache(), pos, buffer, *_length);
+		status = file_cache_write(FileCache(), pos, buffer, _length);
 	}
 
-	TRACE("Inode::WriteAt(): Performing write: %p, %" B_PRIdOFF ", %p, %"
-		B_PRIuSIZE "\n", FileCache(), pos, buffer, *_length);
-	status_t status = file_cache_write(FileCache(), pos, buffer,
-		_length);
+	if (status != B_OK) {
+		*_length = 0;
+		if (grown)
+			RestoreCacheSize(oldSize);
+	}
 
+	// The node gets its old contents back when the transaction is aborted.
 	WriteLockInTransaction(transaction);
+	// SPDX-SnippetEnd
 
 	TRACE("Inode::WriteAt(): Done\n");
 
@@ -417,10 +408,6 @@ Inode::Resize(Transaction& transaction, off_t size)
 	status_t status;
 	if (size > oldSize) {
 		status = _EnlargeDataStream(transaction, size);
-		if (status != B_OK) {
-			// Restore original size
-			_ShrinkDataStream(transaction, oldSize);
-		}
 	} else
 		status = _ShrinkDataStream(transaction, size);
 
@@ -429,14 +416,46 @@ Inode::Resize(Transaction& transaction, off_t size)
 	if (status != B_OK)
 		return status;
 
-	file_cache_set_size(FileCache(), size);
-	file_map_set_size(Map(), size);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After an error the caller aborts the transaction, and that gives the node
+	// its old contents back. The file cache and the map have to agree with that,
+	// so they only change when nothing can go wrong here any more.
 	TRACE("Inode::Resize(): Writing back inode changes. Size: %" B_PRIdOFF
 		"\n", Size());
+	status = WriteBack(transaction);
+	if (status != B_OK)
+		return status;
 
-	return WriteBack(transaction);
+	atomic_add(&fSizeChanges, 1);
+	file_cache_set_size(FileCache(), size);
+	file_map_set_size(Map(), size);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes back the size that Resize() gave the file cache and the map, because the
+	transaction is going to be aborted. This has to come before that: afterwards
+	another file can get the new blocks, and the page writer must not write there.
+	The caller has the transaction and SizeLock(), but not fLock, which writing a
+	page needs.
+*/
+void
+Inode::RestoreCacheSize(off_t size)
+{
+	if (!HasFileCache())
+		return;
+
+	file_cache_set_size(FileCache(), size);
+	file_map_set_size(Map(), size);
+	file_cache_wait_for_removed_pages(FileCache());
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -984,11 +1003,12 @@ Inode::_ShrinkDataStream(Transaction& transaction, off_t size)
 
 	uint32 blockSize = fVolume->BlockSize();
 	off_t oldSize = Size();
-	off_t lastByte = oldSize == 0 ? 0 : oldSize - 1;
-	off_t minSize = (lastByte / blockSize + 1) * blockSize;
-		// Minimum size that doesn't require freeing blocks
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const off_t oldEnd = (oldSize + blockSize - 1) / blockSize;
 
-	if (size > minSize) {
+	if ((size + blockSize - 1) / blockSize >= oldEnd) {
 		// No need to free more blocks
 		TRACE("Inode::_ShrinkDataStream(): No need to free more blocks\n");
 		TRACE("Inode::_ShrinkDataStream(): Setting size to %" B_PRIdOFF "\n",
@@ -996,6 +1016,7 @@ Inode::_ShrinkDataStream(Transaction& transaction, off_t size)
 		fNode.SetSize(size);
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
 
 	off_t end = size == 0 ? 0 : (size - 1) / fVolume->BlockSize() + 1;
 	if (Flags() & EXT2_INODE_EXTENTS) {
@@ -1051,7 +1072,15 @@ status_t
 Inode::_SetNumBlocks(uint64 numBlocks)
 {
 	if (numBlocks <= 0xffffffff) {
-		fNode.SetNumBlocks(numBlocks);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// With huge files there are more bits, which can still be set.
+		if (fVolume->HugeFiles())
+			fNode.SetNumBlocks64(numBlocks);
+		else
+			fNode.SetNumBlocks(numBlocks);
+		// SPDX-SnippetEnd
 		fNode.ClearFlag(EXT2_INODE_HUGE_FILE);
 		return B_OK;
 	}

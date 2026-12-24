@@ -137,6 +137,11 @@ public:
 									{ return fGroupDescriptorSize; }
 
 			status_t			FlushDevice();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				FlushDriveCache();
+			// SPDX-SnippetEnd
 			status_t			Sync();
 
 	static	status_t			Identify(int fd, ext2_super_block* superBlock);
@@ -155,6 +160,11 @@ private:
 									int32 index);
 			void				_SuperBlockChecksumSeed();
 			bool				_VerifySuperBlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_ReloadBlockGroups();
+			// SPDX-SnippetEnd
 
 private:
 			mutex				fLock;
@@ -185,6 +195,13 @@ private:
 			Inode*				fRootNode;
 
 			uint32				fChecksumSeed;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				fSuperBlockChanged;
+			bool				fBlockGroupsChanged;
+				// by the running transaction, so under the lock of the journal
+			// SPDX-SnippetEnd
 };
 
 
