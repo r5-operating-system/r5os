@@ -33,6 +33,14 @@ Optional, for another round of tests with the same harness:
               system partition (FAT32, 64 MiB, \\EFI\\BOOT\\BOOTX64.EFI) and
               IMAGE as the BFS partition. Needs sgdisk and mtools (mformat,
               mmd, mcopy) in WSL.
+  STAB_SMP    the number of processors instead of 4
+  STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
+              6): q35 with only devices that can sleep (AHCI, NVMe, virtio
+              and USB disks, e1000e and virtio network cards, xHCI, the
+              standard VGA), and sleep turned on in the image. When the guest
+              asks for "sleep reset", the computer is reset while it sleeps.
+              Use with STAB_ROOT=scripts/sleep-root.sh,
+              STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="".
 """
 
 import json
@@ -258,6 +266,9 @@ def main():
         handle.write(os.environ.get(
             "STAB_RADEON", "gpu_draw true;gpu_compositor_lavapipe true")
             .replace(";", "\n") + "\n")
+    sleep_test = os.environ.get("STAB_SLEEP") == "1"
+    if sleep_test:
+        machine = "q35,accel=kvm"
     settings = "myfs/home/users/user/config/settings"
     # bfs_shell's cp does not replace a file, so each target is removed first
     commands = [
@@ -272,6 +283,12 @@ def main():
         "rm myfs/home/users/user/stabtest",
         "cp :%s/stabtest myfs/home/users/user/stabtest" % stage,
         "mkdir myfs/home/users/user/stabtests"]
+    if sleep_test:
+        with open(os.path.join(stage, "sleep"), "w", newline="\n") as handle:
+            handle.write("s3 true\n")
+        commands += [
+            "rm myfs/system/settings/kernel/drivers/sleep",
+            "cp :%s/sleep myfs/system/settings/kernel/drivers/sleep" % stage]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -318,8 +335,8 @@ def main():
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
-    if "Unmounting FS failed" in text or files[-1] not in bfs(
-            image, ["ls myfs/home/users/user/stabtests"]):
+    if "Unmounting FS failed" in text or (files and files[-1] not in bfs(
+            image, ["ls myfs/home/users/user/stabtests"])):
         print(text)
         print("FAIL bfs_shell did not plant the tests")
         return 1
@@ -347,14 +364,33 @@ def main():
             handle.truncate(int(os.environ["STAB_NVME"]) * 1024 * 1024)
         drives += ["-drive", "file=%s,format=raw,if=none,id=nvm0" % nvme,
                    "-device", "nvme,serial=r5nvme0,drive=nvm0"]
+    devices = [
+        "-usb", "-device", "usb-tablet",
+        "-object", "rng-random,id=rng0,filename=/dev/urandom",
+        "-device", "virtio-rng-pci,rng=rng0",
+        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
+    if sleep_test:
+        for name in ("nvme", "virtio", "usb"):
+            with open(os.path.join(out, name + ".img"), "wb") as handle:
+                handle.truncate(64 * 1024 * 1024)
+            drives += ["-drive", "file=%s,format=raw,if=none,id=%s-disk" % (
+                os.path.join(out, name + ".img"), name)]
+        devices = [
+            "-global", "ICH9-LPC.disable_s3=0",
+            "-device", "nvme,serial=r5nvme0,drive=nvme-disk",
+            "-device", "virtio-blk-pci,drive=virtio-disk",
+            "-device", "qemu-xhci,id=xhci",
+            "-device", "usb-tablet,bus=xhci.0",
+            "-device", "usb-storage,bus=xhci.0,drive=usb-disk",
+            "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
+            "-netdev", "user,id=net1,net=10.0.3.0/24",
+            "-device", "virtio-net-pci,netdev=net1"]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-stab",
         "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
-        "-smp", "4", "-display", "none"] + firmware + drives + [
-        "-vga", "std", "-usb", "-device", "usb-tablet",
-        "-object", "rng-random,id=rng0,filename=/dev/urandom",
-        "-device", "virtio-rng-pci,rng=rng0",
-        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
+        "-smp", os.environ.get("STAB_SMP", "4"),
+        "-display", "none"] + firmware + drives + devices + [
+        "-vga", "std",
         "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait" % qmp_path],
         stdout=subprocess.DEVNULL,
         stderr=open(os.path.join(out, "qemu.err"), "w"))
@@ -367,12 +403,38 @@ def main():
         # click positions broke when the welcome screen changed.
         next_enter = boot + 30
         seen = 0
+        suspended_since = None
+        reset_at = None
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
             os.environ.get("STAB_DEADLINE", int(seconds) + 900))
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.5)
+            if sleep_test:
+                state = qmp.call("query-status").get("return", {})
+                if state.get("status") != "suspended":
+                    suspended_since = None
+                elif suspended_since is None:
+                    suspended_since = time.time()
+                elif reset_at is not None:
+                    print("host: reset while it sleeps")
+                    qmp.call("system_reset")
+                    time.sleep(1)
+                    qmp.call("cont")
+                        # QEMU may stay paused after it
+                    reset_at = None
+                    # the welcome screen and Sign in once more
+                    started = False
+                    boot = time.time()
+                    next_enter = boot + 30
+                elif time.time() - suspended_since > 30:
+                    print("host: FAIL the clock did not wake it, waking it")
+                    qmp.call("system_wakeup")
+                    suspended_since = None
+                if reset_at is not None and time.time() > reset_at:
+                    print("host: FAIL it did not sleep for the reset")
+                    reset_at = None
             if not started:
                 if time.time() >= next_enter:
                     qmp.key("ret")
@@ -385,6 +447,7 @@ def main():
                 with open(serial, errors="replace") as handle:
                     lines = [line.strip() for line in handle
                              if "stab:" in line or "PANIC" in line
+                             or (sleep_test and "sleep: " in line)
                              or "KERN: debugger" in line]
             except OSError:
                 lines = []
@@ -396,6 +459,8 @@ def main():
                 if "stab: drag " in line:
                     x1, y1, x2, y2 = (int(v) for v in line.split()[-4:])
                     qmp.drag(x1, y1, x2, y2)
+                if line.endswith("stab: sleep reset"):
+                    reset_at = time.time() + 60
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):
