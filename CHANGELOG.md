@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Kernel: a disk that refuses a write is reported, and does not stop the rest
+
+**Problem.** When a disk refused a write, `fsync()` and unmount said that all was well, the log filled with a line for each page and each try, and the installer stayed at the same place ([#5808](https://github.com/r5-operating-system/r5os/issues/5808)).
+
+**Cause.** Found by reading the code:
+
+- `vm_page_write_modified_page_range()` and its low-memory variant dropped the error and returned `B_OK`. With that, `FlushAndRemoveAllPages()` never ended when a page could not be written.
+- One bad block fails a write of up to 256 pages. The page writer built the same group again each time, so 255 good pages never got to the disk either.
+- Those pages kept counting for the quota of modified pages, and `write()` waits for that quota without a time limit. This explains the installer that did not go on. It is not measured.
+- `fsync()` skipped pages the page writer was writing at that time, so it could return before such a write failed.
+- In low memory the kernel freed files whose pages could not be written, and the data with them.
+
+**What changed.** `docs/KERNEL.md`, "Writes that fail", describes the rules. In short: pages of a failed group are written one by one, a page that still fails is marked and kept, tried again with pauses, logged in one line per 10 s, and no longer counts for the quota. `fsync()`, `msync()` and unmount return the error each time. More than 128 MB of such pages on one disk (1/32 of the memory if that is less) makes `write()` to it fail. In low memory a file with such pages is kept. `fsync()` and `sync()` give up after 16 failures in a row in a file, and `sync()` leaves a disk that took nothing for 30 s, so a shutdown ends. On exFAT a file with a bad page can be made shorter.
+
+**Chosen path.** Haiku's current source has the same faults. RenkuOS (merged pull requests 1774 and 1593) ends the wait with an error when nothing could be written for 5 s, and logs once per 10 s; the log interval is the same here, no code was taken. It does not separate the bad page from the good ones. Linux reports the error once and then marks the page as written; R5 keeps the page, so a second `fsync()` fails too.
+
+**A mistake on the way.** The first version left the group in the queue and tried its pages one by one later. The host test showed that good pages behind more than 32 bad ones then had to wait for a long time, or for ever. Now the group is written one by one at once. Two independent reviews of the second version found more: a bus reset of 1 s made the disk look so slow that `write()` waited for ever with nothing to write; `sync()` on a disk that fails by timeout could take hours; low memory could free a file while its last write was failing; and the page writer went through the whole queue for each 32 pages it tried again. A review after that found that each group of a run of the page writer counted its failures from zero: with 128 groups on a disk that fails each write after 30 s, one run could take an hour, and `fsync()`, `sync()` and unmount wait for it. A run now counts for all its groups together, and that wait ends at the first page that failed. After a forced unmount the log also said that changes were lost for files that had nothing left to write; it checks that now. The host test now has a clock and the quota, and fails for each of the old rules.
+
+**Limits.** Errors of the disk's own write cache (`B_FLUSH_DRIVE_CACHE`) are still not reported by `sync` and `fsync()` on BFS. A forced unmount loses what could not be written. A disk that refuses metadata can still cause a kernel panic on BFS ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)), and `fsync()` on BFS does not write the journal.
+
+**Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the rules and a model of the page writer and of `sync()`, not the kernel code itself. In QEMU, on a disk with one bad sector: writing 900 MB with `fsync` ends with an I/O error in seconds, and a second `fsync` fails too, also with 1 GB of memory. The start disk goes on at normal speed. Unmounting is refused while the file is there and works after it is removed. A single failure is written again and gives no error. A USB disk that was removed during writes, three times, did not stop the computer. The installer stops with "R5 couldn't be installed" when the disk refuses a part of the files. **Not tested:** a disk that fails slowly, exFAT, the `page` command of the debugger, Reset in Recovery, and real hardware.
+
 ## 2026-12-23 - Writan: the watermark is in the PDF and on paper
 
 **Problem.** A watermark showed in the window, but not in a PDF and not on paper ([#5889](https://github.com/r5-operating-system/r5os/issues/5889)).
