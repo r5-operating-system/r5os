@@ -827,6 +827,13 @@ fs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat, uint
 	if ((mask & B_STAT_SIZE) != 0 && node->size != stat->st_size) {
 		if ((node->mode & S_IFDIR) != 0)
 			return B_IS_A_DIRECTORY;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The data of a symbolic link is where it points to.
+		if (!S_ISREG(node->mode))
+			return B_BAD_VALUE;
+		// SPDX-SnippetEnd
 		if (!hasWriteAccess)
 			return B_NOT_ALLOWED;
 
@@ -891,14 +898,27 @@ fs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat, uint
 
 		ni->last_data_change_time = timespec2ntfs(stat->st_mtim);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// ntfs_attr_truncate() leaves the times alone. For truncate() only st_size of
+	// the stat is set.
+	if (updateTime) {
+		const ntfs_time now = ntfs_current_time();
+		if ((mask & B_STAT_MODIFICATION_TIME) == 0)
+			ni->last_data_change_time = now;
+		if ((mask & B_STAT_CHANGE_TIME) == 0)
+			ni->last_mft_change_time = now;
+	}
 
-	if ((mask & B_STAT_CHANGE_TIME) != 0 || updateTime) {
+	if ((mask & B_STAT_CHANGE_TIME) != 0) {
 		// the user or root can do that or any user with write access
 		if (!isOwnerOrRoot && !hasWriteAccess)
 			return B_NOT_ALLOWED;
 
 		ni->last_mft_change_time = timespec2ntfs(stat->st_ctim);
 	}
+	// SPDX-SnippetEnd
 
 	if ((mask & B_STAT_ACCESS_TIME) != 0) {
 		// the user or root can do that or any user with write access
@@ -1031,6 +1051,12 @@ fs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	if ((openMode & O_TRUNC) != 0) {
 		if ((openMode & O_RWMASK) == O_RDONLY)
 			return B_NOT_ALLOWED;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!S_ISREG(node->mode))
+			return B_BAD_VALUE;
+		// SPDX-SnippetEnd
 
 		ntfs_attr* na = ntfs_attr_open(ni, AT_DATA, AT_UNNAMED, 0);
 		if (na == NULL)
@@ -1090,6 +1116,12 @@ fs_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 
 	if ((node->mode & S_IFDIR) != 0)
 		return B_IS_A_DIRECTORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!S_ISREG(node->mode))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	ASSERT((cookie->open_mode & O_WRONLY) != 0 || (cookie->open_mode & O_RDWR) != 0);
 
