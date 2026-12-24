@@ -2068,8 +2068,8 @@ msgid "Mount"
 msgstr "Koppelen"
 
 msgctxt "AutoMounterSettings"
-msgid "All Haiku disks"
-msgstr "Alle Haiku-schijven"
+msgid "All Be File System disks"
+msgstr "Alle Be File System-schijven"
 
 msgctxt "ContainerWindow"
 msgid "Close all"

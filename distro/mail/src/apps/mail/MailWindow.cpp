@@ -2614,9 +2614,13 @@ TMailWindow::Send(bool now)
 			}
 
 			char versionString[255];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			sprintf(versionString,
-				"Mail/Haiku %" B_PRIu32 ".%" B_PRIu32 ".%" B_PRIu32,
+				"Mail (R5) %" B_PRIu32 ".%" B_PRIu32 ".%" B_PRIu32,
 				info.major, info.middle, info.minor);
+// SPDX-SnippetEnd
 			fMail->SetHeaderField("X-Mailer", versionString);
 		}
 
