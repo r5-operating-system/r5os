@@ -36,6 +36,7 @@
 #include <NetworkSettings.h>
 #include <NetworkSettingsAddOn.h>
 #include <ObjectList.h>
+#include <OverlayScrollView.h>
 #include <R5Admin.h>
 #include <R5UI.h>
 #include <Path.h>
@@ -402,8 +403,8 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 		group);
 	fServices = new BListView("services");
 	fServices->SetSelectionMessage(new BMessage(kMsgServiceSelected));
-	BScrollView* servicesScroll = new BScrollView("services scroll",
-		fServices, 0, false, false);
+	BScrollView* servicesScroll
+		= new BAppearanceKit::BOverlayScrollView("services scroll", fServices);
 	// the list on the left, the chosen service's text and button beside it,
 	// as in the Network program
 	servicesScroll->SetExplicitMinSize(BSize(u * 150, u * 170));
@@ -422,8 +423,8 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 	// Find devices
 	BBox* findBox = _Box(B_TRANSLATE("Find devices (Bonjour)"), group);
 	fDevices = new BListView("devices");
-	BScrollView* scroll = new BScrollView("devices scroll", fDevices, 0,
-		false, true);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("devices scroll", fDevices);
 	fRefresh = new BButton("refresh", B_TRANSLATE("Refresh"),
 		new BMessage(kMsgRefresh));
 	fOpenPrinters = new BButton("open printers", B_TRANSLATE("Open Printers"),

@@ -82,6 +82,8 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   rich_text_pictures_test        a picture in a BRichTextView through a
+#                                  draft and through copy and paste
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -202,4 +204,9 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/rich_text_pictures_test" \
+	-I"$WIN/distro/ui" \
+	"$WIN/distro/tests/interface/rich_text_pictures_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5ui.so | head -1)")" \
+	-lbe -lr5ui -Wl,--allow-shlib-undefined
 ls -l "$OUT"

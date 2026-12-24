@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <openssl/bio.h>
@@ -535,8 +536,29 @@ ChannelClient::_Run(const char* method, const char* path, BDataIO* output,
 		error.SetToFormat("%s is larger than expected.", path);
 		return B_FILE_TOO_LARGE;
 	}
+	if (code >= B_HTTP_STATUS_CLASS_CLIENT_ERROR) {
+		// SetStopOnError() ends such a request with B_INTERRUPTED, so the
+		// answer of the server comes first.
+		syslog(LOG_ERR, "update_service: %s %s: HTTP %" B_PRId32, method,
+			urlString.String(), code);
+		if (code == 404) {
+			error.SetToFormat("The update server has no %s.", path + 1);
+			return B_ENTRY_NOT_FOUND;
+		}
+		error.SetToFormat("The update server answered with an error (HTTP %"
+			B_PRId32 ").", code);
+		return B_ERROR;
+	}
 	if (status != B_OK) {
-		error.SetToFormat("%s %s: %s", method, path, strerror(status));
+		syslog(LOG_ERR, "update_service: %s %s: %s", method,
+			urlString.String(), strerror(status));
+		if (status == B_SERVER_NOT_FOUND) {
+			error = "The update server cannot be found. Is there a network "
+				"connection?";
+		} else {
+			error.SetToFormat("The connection to the update server failed: "
+				"%s.", strerror(status));
+		}
 		return status;
 	}
 	if (fPinned && !listener.Pinned()) {
@@ -547,8 +569,9 @@ ChannelClient::_Run(const char* method, const char* path, BDataIO* output,
 		return B_NOT_ALLOWED;
 	}
 	if (code != 200) {
+		// A redirection, which is not followed.
 		error.SetToFormat("%s %s: HTTP %" B_PRId32, method, path, code);
-		return code == 404 ? B_ENTRY_NOT_FOUND : B_ERROR;
+		return B_ERROR;
 	}
 	return B_OK;
 }
@@ -575,6 +598,10 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 	BMallocIO listData;
 	status_t status = client.Get("/channel.json", &listData, kMaxListSize,
 		error);
+	if (status == B_ENTRY_NOT_FOUND) {
+		error = "There is nothing on this update channel yet. It has not "
+			"been published.";
+	}
 	if (status != B_OK)
 		return status;
 
