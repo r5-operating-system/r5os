@@ -10,6 +10,11 @@
 #include <string.h>
 #include <util/AutoLock.h>
 #include <NodeMonitor.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <file_cache.h>
+// SPDX-SnippetEnd
 
 #include "CachedBlock.h"
 #include "CRCTable.h"
@@ -392,6 +397,34 @@ Inode::Resize(Transaction& transaction, off_t size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits until the page writer is done with the pages that Resize() took out of
+	the file cache when it made the file shorter. ext2 has no io() hook, so the
+	page writer writes the pages it has one after the other, and without this it
+	can put an old page on the disk after new data was written at that place.
+
+	The caller has this inode, and no other file, write locked in a transaction
+	(WriteLockInTransaction()), and that transaction is not done yet: a file
+	only gets longer in a transaction, and there is one at a time. The inode's
+	lock is free while this waits, because ext2_write_pages() needs it. Nothing
+	that writes a page needs the journal, and nobody waits for the journal with
+	an inode locked.
+*/
+void
+Inode::WaitForRemovedPages()
+{
+	if (!HasFileCache())
+		return;
+
+	rw_lock_write_unlock(&fLock);
+	file_cache_wait_for_removed_pages(FileCache());
+	rw_lock_write_lock(&fLock);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Inode::InitDirectory(Transaction& transaction, Inode* parent)
 {
@@ -532,6 +565,12 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 				inode->WriteLockInTransaction(transaction);
 
 				status = inode->Resize(transaction, 0);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Also after an error: the pages can be gone already.
+				inode->WaitForRemovedPages();
+				// SPDX-SnippetEnd
 				if (status != B_OK)
 					return status;
 			}

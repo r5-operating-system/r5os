@@ -678,6 +678,13 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		off_t oldSize = inode->Size();
 
 		status_t status = inode->Resize(transaction, stat->st_size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Also after an error: the pages can be gone already.
+		if (stat->st_size < oldSize)
+			inode->WaitForRemovedPages();
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
@@ -1223,6 +1230,12 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		inode->WriteLockInTransaction(transaction);
 
 		status_t status = inode->Resize(transaction, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Also after an error: the pages can be gone already.
+		inode->WaitForRemovedPages();
+		// SPDX-SnippetEnd
 		if (status == B_OK)
 			status = inode->WriteBack(transaction);
 		if (status == B_OK)
