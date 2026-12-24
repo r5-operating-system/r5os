@@ -24,7 +24,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not changed.** Tracker's icon grid asks whether one spot is covered, which is another question. The magnetic screen edge stays at the edge of the screen, as the design says. Windows that open in the middle of the screen (HaikuDepot, DriveSetup, Settings, Appsolutely) stay as they are: `CenterOnScreen()` uses the whole screen.
 
-**Tested.** The changed files compile without errors or warnings (syntax only, with R5's compiler), on `main` with display scaling (#5934). Not run yet. The results in QEMU follow.
+**Tested.** The changed files compile without errors or warnings (syntax only, with R5's compiler), on `main` with display scaling (#5934).
+
+**Mistake, found in the first QEMU run (24 Dec 2026).** `BWindow::Zoom()` still filled the whole screen, while `r5_screen_work_area()` gave the right area. `Zoom()` made a `BScreen` while it was writing its own message. That asks app_server for the screen over the same connection, so it ended the message before the screen's id was in it. The id is now read first. No other place in the tree does this. The fix is not run yet.
 
 ## 2026-12-24 - Graphics: the desktop can be drawn larger, phase 1 (test setting)
 

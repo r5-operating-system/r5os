@@ -1765,7 +1765,16 @@ BWindow::Zoom()
 	float maxZoomHeight = std::min(fMaxZoomHeight, fMaxHeight);
 
 	// 3) the screen rectangle
-	BRect screenFrame = (BScreen(this)).Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The id is read here, before the link below: BScreen(this) asks
+	// app_server for it, over the connection that every AppServerLink of the
+	// program uses, and would end a message that is being written.
+	BScreen screen(this);
+	const int32 screenID = screen.ID().id;
+	BRect screenFrame = screen.Frame();
+// SPDX-SnippetEnd
 	maxZoomWidth = std::min(maxZoomWidth, screenFrame.Width());
 	maxZoomHeight = std::min(maxZoomHeight, screenFrame.Height());
 
@@ -1779,7 +1788,7 @@ BWindow::Zoom()
 	if ((modifiers() & B_SHIFT_KEY) == 0) {
 		BPrivate::AppServerLink link;
 		link.StartMessage(AS_R5_GET_WORK_AREA);
-		link.Attach<int32>(BScreen(this).ID().id);
+		link.Attach<int32>(screenID);
 		int32 code;
 		BRect workArea;
 		if (link.FlushWithReply(code) == B_OK && code == B_OK
