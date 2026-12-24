@@ -79,7 +79,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 - Safe mode (Painter): the factor is always 1.
 - `BWindowScreen` keeps the whole screen in real pixels. `BDirectWindow` gets a factor of 1 and is composed enlarged (V7 filter). Both are checked in the brief.
 - Lavapipe: the same path. The cost of more pixels is measured, not tuned (`docs/APP-SERVER-GPU-DRAWING.md`).
-- The compare set's `--scale <f>` (reserved in M12) checks Skia at 1.25, 1.5 and 2 against Painter under a `BAffineTransform`.
+- The compare set's `--scale <f>` (reserved in M12) checks Skia at 1.25, 1.5 and 2 against Painter under a `BAffineTransform`. It is a list to read, not a pass line ("The compare set at a scale", below).
 
 ### Phase 2: the setting and the calls
 
@@ -87,6 +87,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 - Storage: per person and per monitor key (`r5_monitor_key.h`; `screen-<id>` without monitor information). The value is applied at sign-in and on a person switch (Login / `r5-desktop`). It is not a system file and needs no administrator.
 - The recommended scale: from the monitor's physical size (`BScreen::GetMonitorInfo()`, EDID) and the mode. The step nearest to about 96 logical pixels per inch is rounded to the seven steps. A laptop panel gets one step more, because it is viewed from closer. The exact table goes in the brief.
 - First start and a new monitor get the recommended step (V8).
+- Which steps Settings offers for a screen: a step that leaves too few units is not offered. 200 % on 1280x800 leaves 640x400 units: the Deskbar menu has too little height, and "All apps" lies over the name in the account strip (seen in QEMU, 24 Dec 2026). The smallest size in units is set in the phase 2 brief.
 - Settings › Display: the Scale row, the tile caption, the lock exception, Revert and Defaults. The `AGENTS.md` and `docs/SETTINGS.md` sentences, after the owner's OK.
 
 ### Phase 3: sharp pictures in R5's own code
@@ -170,6 +171,16 @@ input_server gets the scale and each screen's logical frame with the screens (`b
 - **OpenGL views:** drawn at the logical size and enlarged by the compositor (owner, 24 Dec 2026).
 - **`BDirectWindow`:** gets its own memory of the logical size, and app_server draws that into the window up to 60 times a second (owner, 24 Dec 2026). At 100 % it writes to the screen, as before.
 - **`BWindowScreen`:** the desktop goes to 100 % while it has the screen.
+
+### The compare set at a scale
+
+`r5-draw-compare --scale` compares Skia on a scaled screen with Painter under a `BAffineTransform`. Painter does not follow its own rules for whole pixels under a transform, and Skia on a scaled screen does, as at 100 %. So a difference is expected, also at 2. From the code:
+
+- **The outline of a rectangle** (`stroke-rect-pen1`, `stroke-rect-pen3`): under a transform Painter does not add the half unit that puts an odd pen in the middle of a pixel. Its outline lies half a unit more to the left and to the top, one pixel at 2. `StrokePolygon()` with an odd pen has the same shift, but its class allows one pixel.
+- **Clipping** (`clip-region`): a transform does not move the region of `ConstrainClippingRegion()`, the scale of the screen does.
+- **A translucent rectangle** (`mode-alpha-rect`, `alpha-pixel-overlay-rect`, `alpha-constant-overlay-rect`): without a transform Painter uses `blend_line32()`, which can round one step lower than its general blend. The class allows no difference.
+- **Bitmaps made smaller, nearest pixel** (`bitmap-*-x0.7-nearest`): without a transform Painter takes the pixel from the left edge of the target pixel, under a transform from its middle.
+- **At 1.25 and 1.5** bitmaps are also filtered (V7), and edges lie on whole pixels where Painter's are soft.
 
 ### Known limits
 

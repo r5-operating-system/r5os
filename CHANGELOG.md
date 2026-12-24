@@ -24,7 +24,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A Vulkan view has its size in pixels. An OpenGL view is enlarged. A `BDirectWindow` draws into memory of its own that is enlarged. A `BWindowScreen` gets the screen at 100 %. A screen shot has the logical size.
 - Safe mode, `gpu_draw false` and a desktop that falls back to Painter are always at 100 %.
 
-**At 100 %.** A scale of 1 is the identity map, and the drawing, damage and input code return early on it. No bitmap is made larger or smaller and no coordinate is rounded. Two things do run: a Vulkan program asks app_server for the size of its view when it makes a surface or a swapchain, when that size changes, and at most once a second otherwise. Whether the pictures and the speed are really the same is for `r5-draw-compare` on R5 (see Not tested).
+**At 100 %.** A scale of 1 is the identity map, and the drawing, damage and input code return early on it. No bitmap is made larger or smaller and no coordinate is rounded. Two things do run: a Vulkan program asks app_server for the size of its view when it makes a surface or a swapchain, when that size changes, and at most once a second otherwise. The output of `r5-draw-compare` at 100 % is the same, byte for byte, with and without this change (see Tested).
 
 **Found while reading.** `AlphaMaskCache::Clear()` did not reset its count of bytes; it only ran when app_server ended. It now runs when the scale changes, so the count is reset. The 100 % path does not call it.
 
@@ -43,7 +43,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `scripts/test-r5-scale.cpp` (new, with ASan and UBSan) checks the map for all seven steps: no gap and no overlap between units, every pixel back to its own unit, the edges of a screen, and 100 % unchanged. It also has windows that hang over the edges of the screen, pairs of windows that touch and the spare pixel between them, and the unit a click reports. The changed files of app_server, input_server and Mesa's WSI pass a syntax check with the cross compiler.
 
-**Not tested:** nothing was drawn. No image was built, and there was no run in QEMU or on a computer, no `r5-draw-compare` and no Mesa build.
+**Tested in QEMU** (24 Dec 2026, Lavapipe, 1280x800, an image with #5931, this change at `ab101f3c24`, #5937 and Mesa 26.3.2-13):
+
+- 100 %: `r5-draw-compare` prints the same as on the image without this change, 460 of 508 ok in both. With `--time`, the sum over 254 cases, three runs each: without it Skia takes 13.4 to 13.5 ms and Painter 3.9 ms; with it, over two starts, Skia 13.3 to 14.3 ms and Painter 3.8 to 4.0 ms. That is no more than the runs differ among themselves.
+- 125, 150 and 200 %: Sign in, the desktop and Deskbar. Settings at 125 and 150 %, the Deskbar menu with glass at 150 and 200 %. Text and lines are sharp. Icons are enlarged bitmaps until phase 3.
+- 150 %: a window dragged past the left and the top edge leaves no lines behind. VulkanTeapot draws at the pixels of the screen, and WavePebble 3D works.
+- Two screens at 200 % (`qemu-multiscreen.py`): the script ran to the end, and a window over both screens is drawn on both.
+- Seen at 200 % on 1280x800, which is 640x400 units: the Deskbar menu has too little height, and "All apps" lies over the name in the account strip. Noted for phase 2 in `docs/design/SCALING.md`.
+
+**`r5-draw-compare --scale` counts fewer cases as ok than before:** 211 to 192 at 1.25, 259 to 178 at 1.5 and 328 to 286 at 2. It is not a pass line: it compares with Painter under a transform, and Painter then leaves out its own rules for whole pixels, which Skia now follows at every scale. By reading the code; `docs/design/SCALING.md`, "The compare set at a scale", names the cases. Which cases changed has not been checked against the two lists.
+
+**Not tested:** the spare pixel between windows (added after `ab101f3c24`), 175, 250 and 300 %, a real GPU, a real computer.
+
+## 2026-12-24 - Installer and updates: R5 recognises its own boot loader again (#5930)
+
+- **Problem:** `r5_is_haiku_loader()` (`distro/storage/SystemCheck.cpp`) looked for the text `Haiku Boot Loader`, the title of Haiku's boot menu. R5's own boot menu (`text_menu.cpp`, 7 Dec 2026) does not have that title, so R5's loader no longer held the text. By reading the code, not tried on a computer: the update service refuses a new loader ("belongs to another system") on a computer without `EFI/R5`, the Installer counts the EFI partition as one with another system, and it keeps the old R5 loader as `BOOTX64_old.EFI`.
+- **What changed:** the function also accepts `Welcome to the Haiku boot loader!`, which `main.cpp` of the loader logs at the start, in Haiku's loader and in R5's. The old text stays, for loaders that are already on disks. That log line must not be renamed.
+- **New check:** `scripts/check-loader-mark.py` reads the texts from that function and looks for them in the built EFI and BIOS loaders. `jam-r5-raw.sh` runs it after every image build and fails when a loader holds none of them.
+- **Tested:** the function itself, compiled on Linux with a stand-in for `BFile` and AddressSanitizer: both texts at every place around the 64 KiB block border, at the start and at the end, a text that is cut off, other files, an empty and a missing file. The check on made-up loader files: passes with the text, fails without it and without a loader. Then on a real image (24 Dec 2026): the build prints `ok loader mark` for the EFI, BIOS and PXE loaders. In QEMU the Installer put R5 on the partition of an R5 that was already on the disk: it saw no other system, logged `Loader: removed the previous Haiku family loader: No error`, and left only `BOOTX64.EFI` in `EFI/BOOT`. That disk then started through UEFI, to Sign in with the new account. Not tested: the update service.
+- **Limits:** only x86_64 loaders are checked, the only ones R5 builds now.
 
 ## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
 
