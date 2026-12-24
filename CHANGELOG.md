@@ -23,7 +23,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Display: `SpinnerButton::Draw()` works out a paler colour for a disabled button, but uses it only for the arrow styles. The plus and minus were always drawn in the normal text colour. They are gray now when the button is disabled, in every program, also at the end of a spinner's range.
 - Date and time: Haiku's `DateEdit` and `TimeEdit` never looked at `IsEnabled()` when they drew. `DateTimeEdit.cpp` is now a copy in `distro/rest`; a disabled field has the gray text and background of a `BTextControl`, and its arrows are gray too.
 
-**Tested.** The four changed files compile with the cross compiler. No image was built, so none of this was seen on the screen.
+**Tested.** The four changed files compile with the cross compiler. In QEMU (the lead), light and dark: the list and its scroll bar, the text on Discovery, the gray plus and minus, the gray date fields, and typing a date.
+
+**Added after that run, both seen in the dark mode:**
+
+- Display: dark strips behind "Arrangement" and the line beside it. The card gives its labels its own color, but the page set them back to the document color each time it was refreshed, for example when the lock opened. Those lines are gone. The labels on the other cards do not do this.
+- Tool tips, in every program: after a change from light to dark the text stayed black. `BTextToolTip` took the color once, when it was made. It now takes it each time the tip is shown, and when the colors change while it is shown. `ToolTip.cpp` is a copy in `distro/desktop` for this.
+
+**Not tested:** these two compile, but were not in an image yet.
 
 ## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
 
