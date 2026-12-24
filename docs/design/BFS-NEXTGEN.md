@@ -137,7 +137,7 @@ the Be File System* (Morgan Kaufmann, 1999); not re-read for this document.
 
 | Limit | Value | Where |
 |-------|-------|-------|
-| Block size | 1, 2, 4 or 8 KiB. R5's installer uses 2 KiB | `Volume::Initialize()`; `kR5BFSParameters` |
+| Block size | 1, 2, 4 or 8 KiB. R5's installer uses 2 KiB, and 4 KiB on a disk with 4096-byte sectors | `Volume::Initialize()`; `r5_bfs_parameters()` |
 | File name | 255 bytes | `INODE_FILE_NAME_LENGTH 256`, `BPLUSTREE_MAX_KEY_LENGTH 256` |
 | Volume name | 31 bytes | `BFS_DISK_NAME_LENGTH 32` |
 | Indexed value | first 255 bytes of an attribute | `MAX_INDEX_KEY_LENGTH 255` |

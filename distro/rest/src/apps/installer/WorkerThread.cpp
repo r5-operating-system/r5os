@@ -997,7 +997,7 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	bool changed = false;
 	if (mode == R5_INSTALL_ERASE_DISK)
 		err = r5_prepare_whole_disk(deviceID, choices.GetInt64("minimum", 0),
-			bfsID, efiID, recoveryID, changed);
+			bfsID, efiID, recoveryID, changed, fRefusal);
 	else
 		err = r5_prepare_partition(choices, bfsID, efiID, recoveryID, changed,
 			fRefusal);
@@ -1191,7 +1191,7 @@ WorkerThread::_SetUpRecovery(const BPath& srcDirectory,
 			return B_BUSY;
 	}
 	status = r5_initialize_partition(device, "Recovery", recoveryID,
-		kPartitionTypeBFS, R5_RECOVERY_VOLUME_NAME, kR5BFSParameters);
+		kPartitionTypeBFS, R5_RECOVERY_VOLUME_NAME, r5_bfs_parameters(device));
 	if (status != B_OK)
 		return status;
 
@@ -1302,7 +1302,7 @@ WorkerThread::_PerformR5Erase(const BMessage& message)
 
 	// Initializing can write part of the file system before it fails.
 	status = r5_initialize_partition(device, "Erase from recovery", id,
-		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		kPartitionTypeBFS, kR5VolumeName, r5_bfs_parameters(device));
 	if (status != B_OK)
 		return _R5Error(status, R5_STAGE_PREPARE, true);
 

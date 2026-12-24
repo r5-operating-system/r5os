@@ -28,6 +28,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `appearance-themes.html` | `libr5ui.so`: theming for developers, R5 Modern controls, dark mode, live switching, `Themes.h` | `distro/ui/Themes.h`, `docs/design/THEMING.md`, `docs/LOOK.md` |
 | `making-themes.html` | `libr5ui.so`: making a theme, from a theme file to a control look and a decorator | `distro/ui/Themes.h`, `docs/design/THEMING.md`, `docs/LOOK.md` |
 | `midi2-kit.html` | `libmidi2.so`: MIDI 2.0 UMP, Property Exchange, Profiles, discovery | `distro/media/headers/os/midi2`, `docs/MIDI2.md` |
+| `online-kit.html` | `libr5online.so`: `BOnlineAccount`, `BOnlineAccountRoster`, `BSignInRequest`, `r5_online_get_password()`, `r5_online_get_access_token()`, what is in the key store | `distro/online/OnlineAccounts.h`, `docs/LIBR5.md` |
 | `power-kit.html` | `libr5power.so`: `BPowerRoster`, the watch messages, brightness through `BScreen`, no battery, Safe mode | `distro/power/lib/PowerRoster.h`, `docs/LIBR5.md`, `docs/POWER.md` |
 | `security-kit.html` | `libr5security.so`: `BSecureBuffer`, `BRandom`, `BPasswordHash`, `BSealedData`, Ed25519 signatures | `distro/security/R5Security.h`, `docs/LIBR5.md` |
 | `storage-kit.html` | `libr5storage.so`: `r5_find_documents_directory()`, `BSystemCheck`, `r5_is_windows_volume()`, `r5_get_esp_system_folders()`, `r5_is_external_disk()` | `distro/storage/R5Storage.h`, `docs/LIBR5.md` |
@@ -66,7 +67,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 
 ## How to add or update an entry
 
-A change that adds or changes a public call in `libr5admin.so`, `libr5ui.so`, `libr5bt.so`, `libr5game.so`, `libr5icons.so`, `libr5power.so`, `libr5security.so`, `libr5storage.so`, `libr5update.so`, `libmidi2.so`, `libr5wifi.so`, `vulkan_r5.h`, `SettingsModule.h`, or a public Haiku header in `distro/` updates the matching R5Book page in the same change.
+A change that adds or changes a public call in `libr5admin.so`, `libr5ui.so`, `libr5bt.so`, `libr5game.so`, `libr5icons.so`, `libr5online.so`, `libr5power.so`, `libr5security.so`, `libr5storage.so`, `libr5update.so`, `libmidi2.so`, `libr5wifi.so`, `vulkan_r5.h`, `SettingsModule.h`, or a public Haiku header in `distro/` updates the matching R5Book page in the same change.
 
 ### 1. Choose where it goes
 - For an existing kit or guide, add the entry to its page: alphabetically on a kit page, in reading order in a guide. An Appearance Kit (`libr5ui.so`) entry goes in the subpage it belongs to, such as `appearance-cards.html` or `appearance-themes.html`.

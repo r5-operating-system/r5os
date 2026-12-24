@@ -215,10 +215,10 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	memset(&fInfo, 0, sizeof(fInfo));
 	memset(&fMode, 0, sizeof(fMode));
 	memset(&fScanout, 0, sizeof(fScanout));
-	memset(&fRetiredScanout, 0, sizeof(fRetiredScanout));
-	fScanout.area = fRetiredScanout.area = -1;
+	fScanout.area = -1;
 	fScanGeneration = 1;
 	fFlip = NULL;
+	fFlipPending = NULL;
 	fMode.virtual_width = width;
 	fMode.virtual_height = height;
 	fMode.space = B_RGB32;
@@ -264,12 +264,14 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	memset(&fInfo, 0, sizeof(fInfo));
 	memset(&fMode, 0, sizeof(fMode));
 	memset(&fScanout, 0, sizeof(fScanout));
-	memset(&fRetiredScanout, 0, sizeof(fRetiredScanout));
-	fScanout.area = fRetiredScanout.area = -1;
+	fScanout.area = -1;
 	fScanGeneration = 1;
 	fFlip = NULL;
+	fFlipPending = NULL;
 	if (main != NULL) {
 		fFlip = (r5_display_flip_hook)main->R5AccelerantHook(R5_DISPLAY_FLIP);
+		fFlipPending = (r5_display_flip_pending_hook)main->R5AccelerantHook(
+			R5_DISPLAY_FLIP_PENDING);
 		fGetOutput = (r5_get_display_output_hook)main->R5AccelerantHook(
 			R5_GET_DISPLAY_OUTPUT);
 		fSetOutputMode = (r5_set_display_output_mode_hook)
@@ -295,7 +297,7 @@ R5OutputHWInterface::~R5OutputHWInterface()
 	// A3: the head is off; the compositor's imports keep their own
 	// reference until it imports again
 	GPUCopy::FreeScanout(&fScanout);
-	GPUCopy::FreeScanout(&fRetiredScanout);
+	_FreeRetiredScanouts();
 	delete fFront;
 }
 
@@ -310,6 +312,24 @@ R5OutputHWInterface::R5Scanout(GPUCopy::Scanout* scanout,
 		return false;
 	*scanout = fScanout;
 	return true;
+}
+
+
+bool
+R5OutputHWInterface::R5ExportScanout(uint32 generation, uint8 token[16]) const
+{
+	BAutolock infoLocker(fInfoLock);
+	return fActive && fScanGeneration == generation
+		&& GPUCopy::ExportScanout(fScanout, token);
+}
+
+
+void
+R5OutputHWInterface::_FreeRetiredScanouts()
+{
+	for (size_t i = 0; i < fRetiredScanouts.size(); i++)
+		GPUCopy::FreeScanout(&fRetiredScanouts[i]);
+	fRetiredScanouts.clear();
 }
 
 
@@ -510,6 +530,10 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 			_NotifyFrameBufferChanged();
 			return B_OK;
 		}
+		// #5633, 17: before the mode set, which queues its own change: 1
+		// while the display still reads the buffer before the last flip
+		bool landed = fRetiredScanouts.empty() || fFlipPending == NULL
+			|| fFlipPending(fIndex) != 1;
 		r5_display_output_buffer buffer;
 		memset(&buffer, 0, sizeof(buffer));
 		status_t status = fSetOutputMode(fIndex, &mode, &buffer);
@@ -548,8 +572,10 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 			else
 				GPUCopy::FreeScanout(&scan);
 		}
-		GPUCopy::FreeScanout(&fRetiredScanout);
-		fRetiredScanout = fScanout;
+		if (landed)
+			_FreeRetiredScanouts();
+		if (fScanout.handle != 0)
+			fRetiredScanouts.push_back(fScanout);
 		fScanout = scan;
 		fScanGeneration++;
 		delete fRetiredFront;

@@ -49,6 +49,21 @@ All four decisions are the owner's (11 Dec 2026).
 
   These are MIT; each one taken names its origin in the commit message.
 
+  **Looked again on 23 Dec 2026**, at every `intel_extreme`, `agp_gart` and shared accelerant commit since June 2025 in RenkuOS, air/OS (`airos-works/haiku`) and Haiku:
+
+  | Change | R5 |
+  |---|---|
+  | Move the display through `0x701a4` (RenkuOS `d0235114cc`, Haiku `32e15a42c8`) | Taken, for every GPU from Broadwell on |
+  | No overlay on Skylake and later (RenkuOS `ab50d5051b`) | Taken |
+  | Kaby Lake `5926`, `5927` are mobile (RenkuOS pull request 1789) | Not taken yet: still open there, and another GPU |
+  | EDID decoding stays inside its buffers (RenkuOS `e4d315d6b0`), horizontal frequency (`9c5ea08390`) | Its own pull request: the code is shared with `radeon_hd` |
+  | 8-byte GTT entries in the upper half of the BAR (RenkuOS `86edef7549`) | Already in R5 since step I1b |
+  | VBT array bound and entry size, brightness on Haswell and with a period of 0 (Haiku `f60dfc88e6`, `b6999bc490`, `82e9930f38`, `82ca625f57`) | Already in R5 |
+  | Status page pointer typo (Haiku `9f301f8b63`) | Not taken: the page is not used |
+  | HDMI on Haswell, Valleyview, Tiger Lake and Alder Lake; TMDS limits; combo PHY (RenkuOS) | Not taken: other display engines than Gen 9 |
+  | LVDS panel without a readable EDID on Ironlake (RenkuOS `3d9a8713f6`), external monitor brightness over DDC/CI (`c50bed92d4`), more modes on panels of 3000 pixels and wider (`45dc2bd183`) | Not taken: useful, but new behaviour for hardware R5 cannot test now |
+  | `i915_drm` in air/OS (`airos-works/linux-drm`) since 11 Dec: sound and sleep on Tiger Lake | Not taken: GPL-2.0, and not this GPU |
+
 ## How it fits together
 
 ```
@@ -377,6 +392,21 @@ Lavapipe stays the fallback the same way as on AMD: no render node (switches off
 | **I7** The desktop on ANV | The compositor (M11) and Skia drawing (M12) on ANV: the compare set has no FAIL that RADV does not also have (owner, 20 Dec 2026, `docs/design/ANV-DRAW-COMPARE-5628.md`) | X1, 1 to 2 boots |
 | **I8** Default | "From opt-in to default" for `9b41` (`docs/GPU-ARCHITECTURE.md`): one stick (or one update round) with four boots, the M10 shape: checks pass with only `gpu_selftest`; one hang and recovery; two hangs and software; `gpu false` and software. Then the device table marks the family release-supported, and the switches default to on for it | X1, 4 boots |
 
+**The I8 stick (23 Dec 2026).** `plant-m10-stick.sh i8`; the person types only `boot-next` on every start. First the AMD laptop, one start: the draw compare on RADV. Then the Intel laptop, six starts:
+
+| Start | Settings | `check` wants |
+|---|---|---|
+| 1 | every switch by name, `gpu_selftest` | ANV and Zink pixels, power, no hang |
+| 2 | and `gpu_hang_test 1` | one hang, the GT reset, the self-test, the compositor back on ANV, pixels on ANV after it |
+| 3 | and `gpu_hang_test 2` | two hangs, `GT reset for gpu off ok`, the GPU off, llvmpipe and Lavapipe, nothing on the GPU after it |
+| 4 | `gpu false` | no switch, no render node, llvmpipe and Lavapipe |
+| 5 | as 1 with `gpu_debug`, `intel_hotplug_log` | the draw compare against RADV's list; then the load and the HDMI trial |
+| 6 | as 5 with `gpu_lock_split`, `gpu_sync_wake_exact`, `gpu_retire_priority 20` | #5578: the same load, for the comparison with 5 |
+
+What it does not prove: the row stays `R5_GPU_LEVEL_BOOTABLE`, so the switches are on by name. The line `gpu available` and the default itself are only seen once the row is raised.
+
+**HDMI (#5263).** `intel_hotplug_log true` (`intel_display_watch.cpp`, off by default) reads the port state every 2 s and logs changes as `intel_display:`. It sets no mode. It writes one register only when the firmware left it off: the hotplug detection of ports A, B and C, with the value Linux writes.
+
 Other Gen 9 devices (Skylake to Comet Lake) are one table row each, but they stay opt-in until each is tested on its own hardware, as `0x1636` and `0x1638` do on AMD.
 
 ### Phase 2 against the trace (13 Dec 2026)
@@ -537,6 +567,12 @@ Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and
 | The compositor is on ANV | `app_server: gpu compositor on anv (Intel(R) UHD Graphics` |
 | No Lavapipe fallback | none of `gpu compositor on lavapipe`, `gpu draw off:`, `gpu hang ring`, `intel_kernel: (fault 0x|GT reset|restart )` |
 | x1b: the screen through the GPU | `intel_kernel: scanout GGTT 0x… phys 0x…` with a `phys` that is not in stolen memory (not `0x7a800000` to `0x7e800000`), and `scanout through vulkan 1920x1080`; no `scanout refused`, no `no frame buffer in RAM` and no `scanout through vulkan off` |
+
+### The whole path once more, before I8 (23 Dec 2026, not built yet)
+
+The kernel driver, the shared core, the DRM library's Intel front end and the display code were read once more against Linux 6.18 and the trace. Fixed: the engine error interrupt, the engine stop when the GPU goes off, the guilty file after a hang, register reads after the shutdown hook, waits on a buffer another program uses (#5586), and three faults in the display code (a VBT with a bad signature, a VBT with an entry size of 0, a frame buffer freed twice after a mode change without memory). `docs/GRAPHICS.md`, "Hang and off, against Linux 6.18", has the rules.
+
+Left as it is: Linux orders two submits on the same buffer by itself unless the program says `EXEC_OBJECT_ASYNC`; R5 only orders what the program asks for with sync objects. The case where that matters is not found yet. #5649 is not needed for I8.
 
 ### The X1 freeze on stick 2 (16 Dec 2026, not built yet)
 

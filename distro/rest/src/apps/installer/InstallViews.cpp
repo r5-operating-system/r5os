@@ -850,6 +850,13 @@ static void
 install_glass_tree(BView* parent)
 {
 	for (int32 i = 0; BView* view = parent->ChildAt(i); i++) {
+		if (dynamic_cast<BCheckBox*>(view) != NULL) {
+			// Its label lies on the panel, so its background is glass too.
+			// It keeps its view colour, which BCheckBox::Draw() uses for the
+			// box (as the check box of the Wi-Fi window).
+			set_view_glass(view, true);
+			continue;
+		}
 		if (dynamic_cast<BControl*>(view) != NULL
 			|| dynamic_cast<BStatusBar*>(view) != NULL
 			|| (view->Flags() & B_TRANSPARENT_BACKGROUND) != 0) {

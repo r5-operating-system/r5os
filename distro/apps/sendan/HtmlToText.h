@@ -25,12 +25,17 @@
 
 
 #include <String.h>
+#include <StringList.h>
 
 
 // The text of an HTML body (UTF-8): tags left out, a line break where a
 // paragraph, a line or a row ends, entities turned into their characters.
 // Haiku Mail's filter, kept until the message is drawn as HTML.
-BString	sendan_html_to_text(const char* html);
+// With `pictures`, every <img> of a part of the message itself (src="cid:")
+// leaves a SENDAN_PICTURE_MARK in the text and its Content-ID in the list, in
+// the same order; the text has no other mark then.
+#define SENDAN_PICTURE_MARK "\xEF\xBF\xBC"
+BString	sendan_html_to_text(const char* html, BStringList* pictures = NULL);
 
 
 #endif	// SENDAN_HTML_TO_TEXT_H

@@ -304,8 +304,75 @@ FilterHTMLTag(int32 &first, char **t, char *end)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+//! The most pictures one text gets marks for.
+static const int32 kMaxPictures = 256;
+
+
+/*!	The Content-ID that the <img> tag at \a tag names in its first src
+	attribute (RFC 2392: "cid:" and the ID, with %XX), or an empty string.
+*/
+static BString
+picture_id(const char* tag, const char* end)
+{
+	const char* a = tag + 4;
+	while (a < end && *a != '\0' && *a != '>') {
+		if (isspace((unsigned char)*a) || *a == '/') {
+			a++;
+			continue;
+		}
+		const char* name = a;
+		while (a < end && *a != '\0' && *a != '>' && *a != '='
+			&& !isspace((unsigned char)*a)) {
+			a++;
+		}
+		bool source = a - name == 3 && strncasecmp(name, "src", 3) == 0;
+		while (a < end && isspace((unsigned char)*a))
+			a++;
+		if (a >= end || *a != '=')
+			continue;
+		a++;
+		while (a < end && isspace((unsigned char)*a))
+			a++;
+		char quote = 0;
+		if (a < end && (*a == '"' || *a == '\''))
+			quote = *a++;
+		const char* value = a;
+		while (a < end && *a != '\0' && (quote != 0 ? *a != quote
+				: *a != '>' && !isspace((unsigned char)*a))) {
+			a++;
+		}
+		if (!source) {
+			if (quote != 0 && a < end && *a == quote)
+				a++;
+			continue;
+		}
+
+		BString url(value, a - value);
+		url.Trim();
+		if (url.IFindFirst("cid:") != 0)
+			return BString();
+		url.Remove(0, 4);
+		url.ReplaceAll("&amp;", "&");
+		BString id;
+		for (int32 i = 0; i < url.Length(); i++) {
+			char byte = url.ByteAt(i);
+			if (byte == '%' && isxdigit((unsigned char)url.ByteAt(i + 1))
+				&& isxdigit((unsigned char)url.ByteAt(i + 2))) {
+				char hex[3] = { url.ByteAt(i + 1), url.ByteAt(i + 2), 0 };
+				byte = (char)strtol(hex, NULL, 16);
+				i += 2;
+			}
+			if (byte != '\0')
+				id << byte;
+		}
+		return id;
+	}
+	return BString();
+}
+
+
 BString
-sendan_html_to_text(const char* html)
+sendan_html_to_text(const char* html, BStringList* pictures)
 {
 	BString result;
 	if (html == NULL)
@@ -330,6 +397,23 @@ sendan_html_to_text(const char* html)
 		// sequence (the body is UTF-8) went through Unicode2UTF8() as a
 		// Latin-1 letter there. Copy such bytes as they are.
 		uint8 byte = (uint8)*t;
+		if (pictures != NULL
+			&& strncmp(t, SENDAN_PICTURE_MARK, 3) == 0) {
+			// The mark is only for the pictures.
+			t += 2;
+			continue;
+		}
+		if (pictures != NULL && strncasecmp(t, "<img", 4) == 0
+			&& !isalnum((unsigned char)t[4])
+			&& pictures->CountStrings() < kMaxPictures) {
+			BString id = picture_id(t, end);
+			if (!id.IsEmpty() && pictures->Add(id)) {
+				memcpy(a, SENDAN_PICTURE_MARK, 3);
+				a += 3;
+				lineStart = false;
+				newlines = 0;
+			}
+		}
 		if (byte >= 0x80) {
 			*(a++) = (char)byte;
 			lineStart = false;
@@ -363,6 +447,8 @@ sendan_html_to_text(const char* html)
 			lineStart = false;
 			newlines = 0;
 		}
+		if (pictures != NULL && c == 0xfffc)
+			continue;
 		Unicode2UTF8(c, &a);
 	}
 	*a = 0;

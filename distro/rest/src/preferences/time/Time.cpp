@@ -118,14 +118,32 @@ main(int argc, char** argv)
 		Settings settings;
 		const char* errorString = NULL;
 		int32 errorCode = 0;
-		if (update_time(settings, &errorString, &errorCode) == B_OK) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// "--retry" (data/launch/r5-time, issue #5668): when the network just
+		// came back, the address or the name server can be a moment later.
+		status_t status = update_time(settings, &errorString, &errorCode);
+		if (argc > 2 && strcmp(argv[2], "--retry") == 0) {
+			static const uint32 kRetryDelays[] = {5, 15, 40};
+			for (size_t i = 0; status != B_OK && i < B_COUNT_OF(kRetryDelays);
+					i++) {
+				sleep(kRetryDelays[i]);
+				settings.Load();
+				if (!settings.GetSynchronizeAtBoot())
+					break;
+				errorCode = 0;
+				status = update_time(settings, &errorString, &errorCode);
+			}
+		}
+		// The Settings destructor writes the whole file, and this can have
+		// taken a while: start from what the file has now, so that a change
+		// made on the Date and time page meanwhile is not undone.
+		settings.Load();
+		if (status == B_OK) {
 			// The Date and time page shows when (issue #5666); the
 			// Settings destructor saves it.
 			settings.SetLastSynchronized(time(NULL));
-			// SPDX-SnippetEnd
 			printf("Synchronization successful\n");
 		} else if (errorCode != 0) {
 			printf("The following error occurred "
@@ -135,6 +153,7 @@ main(int argc, char** argv)
 			printf("The following error occurred while synchronizing:\n%s\n",
 				errorString);
 		}
+		// SPDX-SnippetEnd
 	} else {
 		setlocale(LC_ALL, "");
 

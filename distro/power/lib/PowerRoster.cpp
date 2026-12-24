@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <new>
+#include <pthread.h>
 #include <string.h>
 #include <unistd.h>
 #include <vector>
@@ -21,6 +22,7 @@
 #include <Messenger.h>
 
 #include <R5Admin.h>
+#include <R5AdminWire.h>
 #include <r5_power_profile.h>
 #include <syscalls.h>
 
@@ -34,8 +36,9 @@ using BPrivate::power_status_battery_info;
 
 static const char* kACDevice = "/dev/power/acpi_ac/0";
 static const bigtime_t kServiceTimeout = 2000000;
-static const bigtime_t kHoldTimeout = 500000;
-	// a hold is taken from a window's thread (MediaPlayer): never wait long
+static const bigtime_t kHoldTimeout = 50000;
+	// a hold is taken from a window's thread (MediaPlayer) or between two
+	// frames (Godot): never wait long
 static const bigtime_t kWatchInterval = 2000000;
 	// how often the watcher reads the batteries and AC, as PowerStatus did
 static const uint32 kMsgWatcherPoll = 'r5pp';
@@ -510,6 +513,85 @@ BPowerRoster::GetHolds(BMessage* holds) const
 }
 
 
+// The service's admin port, kept between the calls: a hold does not ask the
+// registrar and the service for it every time (as BMidiRoster).
+static int32 sAdminPort = -1;
+static int32 sAdminTeam = -1;
+static int32 sNextToken;
+static pthread_once_t sTokenOnce = PTHREAD_ONCE_INIT;
+
+
+static void
+init_hold_tokens()
+{
+	// Not 1: a number from before exec() must not come back.
+	sNextToken = (int32)((system_time() / 1000) & 0x3fffffff) + 1;
+}
+
+
+/*!	The number of the next hold. This team chooses it, so it can release a
+	hold whose reply came too late.
+*/
+static int32
+next_hold_token()
+{
+	pthread_once(&sTokenOnce, &init_hold_tokens);
+	return atomic_add(&sNextToken, 1) & 0x7fffffff;
+}
+
+
+static status_t
+hold_service_port(port_id* _port, team_id* _team)
+{
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	// Not from the service's looper, which may be busy with a display.
+	status_t status = r5_admin_wire_find_port_by_name(service,
+		R5_POWER_ADMIN_PORT_NAME, _port);
+	if (status != B_OK)
+		return status == B_NAME_NOT_FOUND ? B_NO_INIT : status;
+	*_team = service.Team();
+	atomic_set(&sAdminPort, *_port);
+	atomic_set(&sAdminTeam, *_team);
+	return B_OK;
+}
+
+
+/*!	Sends a hold or a release and waits a moment for the answer. Without an
+	answer it is still B_OK (issue #5596): the request is in the service's
+	port, which is read in order, so it is carried out, and a release that
+	is sent later comes after its hold. Any other result means that nothing
+	was sent, or is the service's own.
+*/
+static status_t
+send_hold_request(BMessage* request)
+{
+	port_id port = atomic_get(&sAdminPort);
+	team_id team = atomic_get(&sAdminTeam);
+	bool known = port >= 0;
+	while (true) {
+		if (!known) {
+			status_t status = hold_service_port(&port, &team);
+			if (status != B_OK)
+				return status;
+		}
+		BMessage reply;
+		bool sent;
+		status_t status = r5_admin_wire_call(port, team, request, &reply,
+			kHoldTimeout, NULL, &sent);
+		if (status == B_OK)
+			return reply.GetInt32("status", B_ERROR);
+		if (sent)
+			return B_OK;
+		// The service started again since the last call: look once more.
+		if (!known || status != B_BAD_PORT_ID)
+			return status;
+		known = false;
+	}
+}
+
+
 extern "C" status_t
 r5_power_hold(uint32 flags, const char* reason, int32* _token)
 {
@@ -517,25 +599,15 @@ r5_power_hold(uint32 flags, const char* reason, int32* _token)
 		|| (flags & ~(uint32)(B_HOLD_DISPLAY_ON | B_HOLD_SYSTEM_AWAKE)) != 0)
 		return B_BAD_VALUE;
 	*_token = -1;
-	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
-	if (!service.IsValid())
-		return B_NO_INIT;
+	int32 token = next_hold_token();
 	BMessage request(kMsgPowerHold);
 	request.AddInt32("flags", (int32)flags);
 	request.AddString("reason", reason);
-	BMessage reply;
-	status_t status = r5_admin_send(service, &request, &reply,
-		kHoldTimeout);
-	if (status != B_OK)
-		return status;
-	status = reply.GetInt32("status", B_ERROR);
-	if (status != B_OK)
-		return status;
-	int32 token = reply.GetInt32("token", -1);
-	if (token < 0)
-		return B_ERROR;
-	*_token = token;
-	return B_OK;
+	request.AddInt32("token", token);
+	status_t status = send_hold_request(&request);
+	if (status == B_OK)
+		*_token = token;
+	return status;
 }
 
 
@@ -544,17 +616,9 @@ r5_power_release(int32 token)
 {
 	if (token < 0)
 		return B_BAD_VALUE;
-	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
-	if (!service.IsValid())
-		return B_NO_INIT;
 	BMessage request(kMsgPowerRelease);
 	request.AddInt32("token", token);
-	BMessage reply;
-	status_t status = r5_admin_send(service, &request, &reply,
-		kHoldTimeout);
-	if (status != B_OK)
-		return status;
-	return reply.GetInt32("status", B_ERROR);
+	return send_hold_request(&request);
 }
 
 

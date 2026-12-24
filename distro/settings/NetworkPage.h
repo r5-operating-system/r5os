@@ -27,11 +27,13 @@ rgb_color	network_box_fill();
 BTextView*	network_hint(const char* text);
 
 
-// Display's box: the fill starts at the top border line.
+// Display's box: the fill starts at the top border line. A control in it
+// takes the fill as its background.
 class FilledBox : public BBox {
 public:
 								FilledBox(const char* name);
 
+	virtual	void				AllAttached();
 	virtual	void				Draw(BRect updateRect);
 };
 

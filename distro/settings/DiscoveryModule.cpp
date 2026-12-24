@@ -21,6 +21,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
@@ -33,9 +34,11 @@
 #include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <ListView.h>
+#include <NetServer.h>
 #include <NetworkSettings.h>
 #include <NetworkSettingsAddOn.h>
 #include <ObjectList.h>
+#include <OverlayScrollView.h>
 #include <R5Admin.h>
 #include <R5UI.h>
 #include <Path.h>
@@ -47,6 +50,7 @@
 #include <TextControl.h>
 #include <TextView.h>
 #include <Window.h>
+#include <dlfcn.h>
 #include <driver_settings.h>
 
 #include <r5_mdns.h>
@@ -71,11 +75,6 @@ using BNetworkKit::BNetworkSettings;
 using BNetworkKit::BNetworkSettingsAddOn;
 using BNetworkKit::BNetworkSettingsItem;
 using BNetworkKit::BNetworkSettingsListener;
-
-
-// The add-ons tell the window of the Network program that an item
-// changed. In Settings that is the Discovery page.
-BMessenger gNetworkWindow;
 
 
 static const char* kModuleId = "discovery";
@@ -274,6 +273,7 @@ private:
 			void				_ShowService();
 			void				_Fill(BView* view);
 			void				_SettingsUpdated(uint32 type);
+			void				_WatchServices(uint32 what);
 			void				_Search();
 	static	int32				_SearchThread(void* data);
 
@@ -311,6 +311,7 @@ public:
 										"the English words and add words in your "
 										"language."); }
 	virtual	bool				RequiresAdmin() const { return true; }
+			bool				Unlocked() const;
 	virtual	BView*				CreateView(SettingsContext* context,
 									BRect frame);
 	virtual	status_t			LoadSettings(SettingsContext* context);
@@ -345,6 +346,7 @@ private:
 			BNetworkSettings	fSettings;
 			BObjectList<BNetworkSettingsAddOn> fAddOns;
 			std::vector<BNetworkSettingsItem*> fServices;
+			void*				fAddOnLibrary;
 			bool				fLoaded;
 };
 
@@ -402,8 +404,8 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 		group);
 	fServices = new BListView("services");
 	fServices->SetSelectionMessage(new BMessage(kMsgServiceSelected));
-	BScrollView* servicesScroll = new BScrollView("services scroll",
-		fServices, 0, false, false);
+	BScrollView* servicesScroll
+		= new BAppearanceKit::BOverlayScrollView("services scroll", fServices);
 	// the list on the left, the chosen service's text and button beside it,
 	// as in the Network program
 	servicesScroll->SetExplicitMinSize(BSize(u * 150, u * 170));
@@ -422,18 +424,21 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 	// Find devices
 	BBox* findBox = _Box(B_TRANSLATE("Find devices (Bonjour)"), group);
 	fDevices = new BListView("devices");
-	BScrollView* scroll = new BScrollView("devices scroll", fDevices, 0,
-		false, true);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("devices scroll", fDevices);
 	fRefresh = new BButton("refresh", B_TRANSLATE("Refresh"),
 		new BMessage(kMsgRefresh));
 	fOpenPrinters = new BButton("open printers", B_TRANSLATE("Open Printers"),
 		new BMessage(kMsgOpenPrinters));
 	BLayoutBuilder::Group<>(group)
 		.Add(scroll)
-		.AddGroup(B_HORIZONTAL, u * 10)
-			.Add(network_hint(B_TRANSLATE("Apps can reach a .local name. "
-				"Printers and speakers in this list are also offered by "
-				"Printers and AirPlay.")), 1)
+		// the box is narrow: the hint has the whole width, not what the
+		// buttons leave
+		.Add(network_hint(B_TRANSLATE("Apps can reach a .local name. "
+			"Printers and speakers in this list are also offered by "
+			"Printers and AirPlay.")), 0)
+		.AddGroup(B_HORIZONTAL, u * 10, 0)
+			.AddGlue()
 			.Add(fOpenPrinters, 0)
 			.Add(fRefresh, 0)
 			.End();
@@ -503,6 +508,7 @@ DiscoveryView::AttachedToWindow()
 
 	gNetworkWindow = BMessenger(this);
 	fModule->Settings().StartMonitoring(BMessenger(this));
+	_WatchServices(kMsgStartWatchingServices);
 	for (int32 i = 0; i < fModule->CountServices(); i++)
 		fServices->AddItem(fModule->ServiceAt(i)->ListItem());
 	if (fServices->CountItems() > 0)
@@ -530,6 +536,7 @@ DiscoveryView::AllAttached()
 void
 DiscoveryView::DetachedFromWindow()
 {
+	_WatchServices(kMsgStopWatchingServices);
 	fModule->Settings().StopMonitoring(BMessenger(this));
 	gNetworkWindow = BMessenger();
 	BGroupView::DetachedFromWindow();
@@ -561,6 +568,10 @@ DiscoveryView::_ShowService()
 		fServiceShell->GroupLayout()->AddView(item->View());
 		_Fill(item->View());
 	}
+	// This service's controls still have the state of when they were shown
+	// last; the lock may have opened or closed since.
+	if (Window() != NULL)
+		Window()->PostMessage(kMsgAdminLockedParts);
 }
 
 
@@ -594,6 +605,17 @@ DiscoveryView::_SettingsUpdated(uint32 type)
 }
 
 
+// net_server says when it has started or stopped a service. The settings file
+// changes before that, and net_server's answer is still the old one then.
+void
+DiscoveryView::_WatchServices(uint32 what)
+{
+	BMessage message(what);
+	message.AddMessenger("messenger", BMessenger(this));
+	BMessenger(kNetServerSignature).SendMessage(&message);
+}
+
+
 // Browsing waits for answers, so it runs in its own thread and sends what
 // it finds back to the view.
 void
@@ -601,13 +623,13 @@ DiscoveryView::_Search()
 {
 	if (fSearcher >= 0)
 		return;
-	fRefresh->SetEnabled(false);
+	r5_admin_enable_locked(fRefresh, false, true);
 	BMessenger* target = new BMessenger(this);
 	fSearcher = spawn_thread(_SearchThread, "discovery search",
 		B_NORMAL_PRIORITY, target);
 	if (fSearcher < 0) {
 		delete target;
-		fRefresh->SetEnabled(true);
+		r5_admin_enable_locked(fRefresh, true, fModule->Unlocked());
 		return;
 	}
 	resume_thread(fSearcher);
@@ -708,6 +730,12 @@ DiscoveryView::MessageReceived(BMessage* message)
 			fModule->ServicesChanged();
 			break;
 
+		// The list, the button and Revert ask again together.
+		case kMsgServicesChanged:
+			_SettingsUpdated(BNetworkSettings::kMsgServiceSettingsUpdated);
+			fModule->ServicesChanged();
+			break;
+
 		case kMsgSettingsItemUpdated:
 			fServices->Invalidate();
 			fModule->ServicesChanged();
@@ -728,7 +756,7 @@ DiscoveryView::MessageReceived(BMessage* message)
 				wait_for_thread(fSearcher, &result);
 				fSearcher = -1;
 			}
-			fRefresh->SetEnabled(true);
+			r5_admin_enable_locked(fRefresh, true, fModule->Unlocked());
 			while (fDevices->CountItems() > 0)
 				delete fDevices->RemoveItem((int32)0);
 			const char* name;
@@ -747,6 +775,8 @@ DiscoveryView::MessageReceived(BMessage* message)
 		}
 
 		case kMsgRefreshPage:
+			r5_admin_enable_locked(fRefresh, fSearcher < 0,
+				fModule->Unlocked());
 			Reload();
 			break;
 
@@ -765,6 +795,7 @@ DiscoveryModule::DiscoveryModule()
 	fContext(NULL),
 	fView(NULL),
 	fAddOns(10),
+	fAddOnLibrary(NULL),
 	fLoaded(false)
 {
 }
@@ -780,6 +811,8 @@ DiscoveryModule::~DiscoveryModule()
 		delete addOn;
 		unload_add_on(image);
 	}
+	if (fAddOnLibrary != NULL)
+		dlclose(fAddOnLibrary);
 }
 
 
@@ -791,6 +824,11 @@ DiscoveryModule::_LoadAddOns()
 	if (fLoaded)
 		return;
 	fLoaded = true;
+
+	// R5's add-ons link this library, which this page has loaded already. An
+	// add-on built for Haiku expects its classes in the program instead; it
+	// finds them only when the library is open for every image.
+	fAddOnLibrary = dlopen("libr5networksettings.so", RTLD_LAZY | RTLD_GLOBAL);
 
 	BStringList paths;
 	BPathFinder::FindPaths(B_FIND_PATH_ADD_ONS_DIRECTORY, "Network Settings",
@@ -918,6 +956,13 @@ DiscoveryModule::_Apply(const DiscoverySetup& to)
 		fContext->Log(line.String());
 	}
 	return result;
+}
+
+
+bool
+DiscoveryModule::Unlocked() const
+{
+	return fContext != NULL && fContext->AdminChangeAllowed();
 }
 
 

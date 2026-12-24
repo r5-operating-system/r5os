@@ -39,6 +39,7 @@
 #include <ListView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <R5IconView.h>
 #include <R5Icons.h>
@@ -490,8 +491,8 @@ AccountsView::AccountsView(AccountsModule* module)
 	// Left: the accounts.
 	fList = new BListView("accounts");
 	fList->SetSelectionMessage(new BMessage(kMsgSelect));
-	BScrollView* scroll = new BScrollView("accounts scroll", fList, 0, false,
-		true);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("accounts scroll", fList);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(52) * 3 + 4));
 	fAdd = new BButton("add", B_TRANSLATE("Add account…"),
 		new BMessage(kMsgAdd));
@@ -522,7 +523,6 @@ AccountsView::AccountsView(AccountsModule* module)
 	fGuestSwitch = new BCheckBox("guest switch",
 		B_TRANSLATE("Allow guests to sign in to this computer"),
 		new BMessage(kMsgGuestToggle));
-	fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fGuestHint = new AccountWrapLabel("guest hint",
 		B_TRANSLATE("No password. Everything is deleted at log out."));
 	fGuestHint->SetTextColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
@@ -663,7 +663,7 @@ AccountsView::AccountsView(AccountsModule* module)
 	BCard* info = new BCard("standard info", BAppearanceKit::B_CARD_PANEL);
 	AccountWrapLabel* infoText = new AccountWrapLabel("standard info text",
 		B_TRANSLATE("A standard account sees only its own card (name, email, "
-		"picture, password). Click the lock to make changes."));
+		"picture, password)."));
 	infoText->SetTextColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		ui_color(B_PANEL_TEXT_COLOR), 160));
 	BLayoutBuilder::Group<>((BGroupLayout*)info->GetLayout())
@@ -948,16 +948,20 @@ AccountsView::_SyncEnabled()
 	fPassword->SetEnabled(edit);
 	// Every administrator is equal (home layout, 9 Dec 2026): only the
 	// last enabled administrator stays one.
-	fType->SetEnabled(shown && fManaging
-		&& !(fShown.admin && _LastAdmin(fShown)));
+	r5_admin_enable_locked(fType, shown
+		&& !(fShown.admin && _LastAdmin(fShown)), fManaging);
 
-	fAdd->SetEnabled(fManaging);
-	fGuestSwitch->SetEnabled(fManaging);
-	bool other = shown && fManaging && !self;
+	r5_admin_enable_locked(fAdd, true, fManaging);
+	r5_admin_enable_locked(fGuestSwitch, true, fManaging);
+	// The list of accounts is hidden while the lock is closed; this card
+	// says so and stands for it.
+	r5_admin_mark_locked(FindView("standard info"), !fManaging);
+	bool other = shown && !self;
 	fDisable->SetLabel(shown && fShown.disabled ? B_TRANSLATE("Enable account")
 		: B_TRANSLATE("Disable account"));
-	fDisable->SetEnabled(other && (fShown.disabled || !_LastAdmin(fShown)));
-	fDelete->SetEnabled(other && !_LastAdmin(fShown));
+	r5_admin_enable_locked(fDisable, other
+		&& (fShown.disabled || !_LastAdmin(fShown)), fManaging);
+	r5_admin_enable_locked(fDelete, other && !_LastAdmin(fShown), fManaging);
 }
 
 
@@ -979,7 +983,6 @@ AccountsView::MessageReceived(BMessage* message)
 				ui_color(B_PANEL_BACKGROUND_COLOR),
 				ui_color(B_PANEL_TEXT_COLOR), 160));
 			fSharedPath->SetHighColor(muted);
-			fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 			BGroupView::MessageReceived(message);
 			break;
 		}

@@ -19,7 +19,7 @@ class BMessage;
 */
 status_t	r5_prepare_whole_disk(partition_id deviceID, off_t minimum,
 				partition_id& bfsID, partition_id& efiID,
-				partition_id& recoveryID, bool& changed);
+				partition_id& recoveryID, bool& changed, int32& refusal);
 status_t	r5_prepare_partition(const BMessage& choices, partition_id& bfsID,
 				partition_id& efiID, partition_id& recoveryID, bool& changed,
 				int32& refusal);

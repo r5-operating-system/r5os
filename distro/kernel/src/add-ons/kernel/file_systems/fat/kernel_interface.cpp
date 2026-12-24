@@ -499,6 +499,13 @@ dosfs_identify_partition(int fd, partition_data* partition, void** _cookie)
 		= dummyVolume.pm_bpb.bpbSecPerClust * dummyVolume.pm_BlkPerSec * DEV_BSIZE;
 	dummyVolume.pm_bnshift = ffs(DEV_BSIZE) - 1;
 	dummyVolume.pm_fatblk = dummyVolume.pm_ResSectors * dummyVolume.pm_BlkPerSec;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// In blocks of 512 bytes, as everywhere after the mount: with 4096-byte
+	// sectors the label was looked for in the wrong place.
+	dummyVolume.pm_FATsecs *= dummyVolume.pm_BlkPerSec;
+	// SPDX-SnippetEnd
 	dummyVolume.pm_flags = 0;
 		// in this context we have no information on user encoding preference, so we
 		// will set the volume flags as if the kernel_code_page value is 1
@@ -1498,7 +1505,13 @@ _dosfs_fsync(struct vnode* bsdNode)
 		if (externStatus != B_OK)
 			REPORT_ERROR(externStatus);
 	} else {
-		off_t fatFirstSector = fatVolume->pm_fatblk / fatVolume->pm_BytesPerSec;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// pm_fatblk is in blocks of 512 bytes, the cache in sectors; divided
+		// by the bytes in a sector the last part of the FAT was not written.
+		off_t fatFirstSector = fatVolume->pm_fatblk / fatVolume->pm_BlkPerSec;
+		// SPDX-SnippetEnd
 		size_t fatSectors = (fatVolume->pm_fatsize * fatVolume->pm_FATs)
 			/ fatVolume->pm_BytesPerSec;
 		status_t fatStatus
@@ -3888,8 +3901,14 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 			// the last utilized sector of a FAT contains at least one entry
 		uint64 minDataSectors = (minFatEntries - 2) * SECTORS_PER_CLUSTER(fatVolume);
 			// 2 reserved cluster numbers
-		uint64 minTotalSectors = fatVolume->pm_ResSectors +
-			fatVolume->pm_FATsecs * fatVolume->pm_FATs + minDataSectors;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// All in sectors. With pm_FATsecs, which is in blocks of 512 bytes, a
+		// good volume with 4096-byte sectors was mounted read-only.
+		uint64 minTotalSectors = fatVolume->pm_ResSectors
+			+ (uint64)fatSectors * fatVolume->pm_FATs + minDataSectors;
+		// SPDX-SnippetEnd
 		if (fsSectors < minTotalSectors) {
 			INFORM("possible sector count overflow (%" B_PRIu32 " vs. %" B_PRIu64 "), mounting "
 				"read-only\n", fsSectors, minTotalSectors);
@@ -3931,9 +3950,14 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 	// attempt to read the FAT into memory in advance of fillinusemap, to prevent fillinusemap
 	// from doing a separate disk read for each block
 	if (fatVolume->pm_FATsecs > 4) {
-		size_t fatBlocks = fatVolume->pm_FATsecs;
-		block_cache_prefetch(bsdVolume->mnt_cache, static_cast<off_t>(fatVolume->pm_fatblk),
-			&fatBlocks);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Both are in blocks of 512 bytes, the cache counts in sectors.
+		size_t fatBlocks = fatVolume->pm_FATsecs / fatVolume->pm_BlkPerSec;
+		block_cache_prefetch(bsdVolume->mnt_cache,
+			static_cast<off_t>(fatVolume->pm_fatblk / fatVolume->pm_BlkPerSec), &fatBlocks);
+		// SPDX-SnippetEnd
 	}
 
 	// have the inuse map filled in

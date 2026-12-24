@@ -1,0 +1,74 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-libr5networksettings\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "IntefaceAddressView"
+msgid "Your IP address"
+msgstr "Uw IP-adres"
+
+msgctxt "IntefaceAddressView"
+msgid "DHCP"
+msgstr "DHCP"
+
+msgctxt "ServiceListItem"
+msgid "on"
+msgstr "aan"
+
+msgctxt "IntefaceAddressView"
+msgid "IP address:"
+msgstr "IP-adres:"
+
+msgctxt "IntefaceAddressView"
+msgid "Netmask:"
+msgstr "Netwerkmasker:"
+
+msgctxt "IntefaceAddressView"
+msgid "Apply"
+msgstr "Toepassen"
+
+msgctxt "IntefaceAddressView"
+msgid "The method for obtaining an IP address"
+msgstr "De wijze voor het verkrijgen van een IP-adres"
+
+msgctxt "IntefaceAddressView"
+msgid "Automatic uses router advertisements (SLAAC) and DHCPv6. Test in Terminal: grep -E 'slaac|dad|dhcpv6' /var/log/syslog"
+msgstr ""
+
+msgctxt "ServiceView"
+msgid "Disable"
+msgstr "Uitschakelen"
+
+msgctxt "IntefaceAddressView"
+msgid "Mode:"
+msgstr "Modus:"
+
+msgctxt "IntefaceAddressView"
+msgid "Your gateway to the internet"
+msgstr "Uw gateway naar het internet"
+
+msgctxt "ServiceView"
+msgid "Enable"
+msgstr "Inschakelen"
+
+msgctxt "IntefaceAddressView"
+msgid "Static"
+msgstr "Statisch"
+
+msgctxt "ServiceListItem"
+msgid "off"
+msgstr "uit"
+
+msgctxt "IntefaceAddressView"
+msgid "Disabled"
+msgstr "Uitgeschakeld"
+
+msgctxt "IntefaceAddressView"
+msgid "Gateway:"
+msgstr "Gateway:"
+
+msgctxt "IntefaceAddressView"
+msgid "Automatic (SLAAC / DHCPv6)"
+msgstr ""
+
+msgctxt "IntefaceAddressView"
+msgid "The netmask defines your local network"
+msgstr "Het netwerkmasker bepaalt uw lokale netwerk"

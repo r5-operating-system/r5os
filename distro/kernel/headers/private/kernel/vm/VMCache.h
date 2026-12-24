@@ -168,7 +168,14 @@ public:
 									AsyncIOCallback* callback);
 	virtual	bool				CanWritePage(off_t offset);
 	virtual	ModifiedPageQueue*	ModifiedQueue();
-			status_t			WriteModified();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			WriteModified(
+									class PageWriteFailures* failures = NULL);
+			bool				HasUnwrittenPages();
+			void				GiveUpWriting();
+			// SPDX-SnippetEnd
 
 	virtual	int32				MaxPagesPerWrite() const
 									{ return -1; } // no restriction
@@ -220,6 +227,13 @@ public:
 			uint32				page_count;
 			uint32				temporary : 1;
 			uint32				type : 6;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32				writing_given_up : 1;
+				// Its pages are lost: a write-back is an error if there are
+				// modified ones, and does not try to write them.
+			// SPDX-SnippetEnd
 
 #if DEBUG_CACHE_LIST
 			VMCache*			debug_previous;

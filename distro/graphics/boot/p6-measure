@@ -46,6 +46,37 @@ checks() {
 		"$dir/settings" 2> /dev/null | head -n 1)
 	log=$dir/syslog.txt
 	fail=0
+	# The I8 stick (boot-next i8): start i5 without and i6 with #5578's
+	# three core switches. check judges the start; here only that the
+	# switches were read, and the kernel's 10 s lines for the comparison.
+	case $boot in
+	i5|i6)
+		split=0
+		[ "$boot" = i6 ] && split=1
+		for l in "10 s gpu lock .* split $split\$" \
+				"10 s syncwait wakes .* exact $split\$"; do
+			if grep -aEq -- "intel_extreme: $l" "$log"; then
+				echo "PASS #5578: $l"
+			else
+				echo "FAIL #5578: no '$l'"
+				fail=1
+			fi
+		done
+		if [ "$boot" = i6 ]; then
+			if grep -aEq 'intel_extreme: 10 s retire wakes .* priority 20$' "$log"; then
+				echo "PASS #5578: retire priority 20"
+			else
+				echo "FAIL #5578: no retire priority 20"
+				fail=1
+			fi
+		fi
+		grep -aE 'intel_extreme: 10 s (gpu lock|syncwait wakes|retire wakes) ' \
+			"$log" | tail -n 9 | sed 's/^/INFO /'
+		grep -a 'godot-g5: table | ' "$dir/g5.txt" 2> /dev/null | sed 's/^/INFO /'
+		[ "$fail" = 0 ] && echo "start $boot: PASS" || echo "start $boot: FAIL"
+		return "$fail"
+		;;
+	esac
 	ok() {
 		echo "PASS $1"
 	}
@@ -843,7 +874,7 @@ say "start $start"
 # keeps the log up to about 2 s before.
 syncer=
 case "$start" in
-	x1*)
+	x1*|i[56])
 		sync
 		# x1e3 (#5614 round 5): every 1 s, for the last C-state line
 		every=2

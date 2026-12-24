@@ -28,6 +28,11 @@
 #include <nmmintrin.h>
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <Bitmap.h>
 #include <GradientConic.h>
 #include <GradientDiamond.h>
@@ -582,6 +587,12 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		return true;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5587: a new image
+	ForgetKnown();
+	// SPDX-SnippetEnd
 	// the text settings (step 5b) for text drawn straight into the image
 	SkSurfaceProps props = text_props();
 	sk_sp<SkSurface> surface;
@@ -883,6 +894,7 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	ForgetKnown();
 	// 7 Dec 2026 (Skia CPU): a raster surface on that very memory
 	if (fRaster && bits == fRasterBits)
 		return true;
@@ -902,57 +914,37 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static uint64 bitmap_hash(const uint8* bits, int32 length);
-
-
-/*!	GPU perf round 1, A14: under the lock, before a read point's Finish().
-	The program may have written the memory since the image last matched
-	it; then the upload after the read point stays.
+/*!	#5587: under the lock, when a run takes this target's drawing: the
+	image it belongs to. Two runs can be on their way, so each delivery
+	brings its own.
 */
-void
-SkiaTarget::NoteFinishStart()
+uint32
+SkiaTarget::ImageUploads()
 {
-	fFinishClean = false;
-	fDeliveredValid = false;
-	const uint8* bits;
-	size_t length;
-	if (fKnownValid && MemorySource(&bits, &length) && length <= INT32_MAX)
-		fFinishClean = bitmap_hash(bits, (int32)length) == fKnownHash;
+	BAutolock _(fKnownLock);
+	return fUploads;
 }
 
 
-/*!	From Deliver(), right after the read point's copy into the memory:
-	the hash of the bytes it wrote, so that a write of the program after
-	the copy is never taken for the image (#4684).
-*/
+//!	The image changed otherwise, or a delivery did not come.
 void
-SkiaTarget::NoteDelivered()
+SkiaTarget::ForgetKnown()
 {
-	const uint8* bits;
-	size_t length;
-	fDeliveredValid = false;
-	if (fFinishClean && MemorySource(&bits, &length) && length <= INT32_MAX) {
-		fDeliveredHash = bitmap_hash(bits, (int32)length);
-		fDeliveredValid = true;
-	}
+	BAutolock _(fKnownLock);
+	fKnownRows.Forget();
+	fUploads++;
 }
 
 
 /*!	Under the lock, after a read point. \a delivered: its Finish()
-	copied all that was drawn into the memory, so with a clean start
-	(NoteFinishStart()) the memory is the image now.
+	copied all that was drawn into the memory.
 */
 void
 SkiaTarget::SetUploadPending(bool delivered)
 {
 	fUploadPending = true;
-	fKnownValid = false;
-	if (delivered && fFinishClean && fDeliveredValid) {
-		fKnownHash = fDeliveredHash;
-		fKnownValid = true;
-	}
-	fFinishClean = false;
-	fDeliveredValid = false;
+	if (!delivered)
+		ForgetKnown();
 }
 // SPDX-SnippetEnd
 
@@ -967,24 +959,31 @@ SkiaTarget::UploadIfPending()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// GPU perf round 1, A14: the memory is still what the image holds.
-	// The hash is taken before the upload reads the memory: a write in
+	// The hashes are taken before the upload reads the memory: a write in
 	// between makes the next look upload again, never skip.
 	const uint8* memory;
-	size_t length;
-	bool hashed = MemorySource(&memory, &length) && length <= INT32_MAX;
-	uint64 hash = hashed ? bitmap_hash(memory, (int32)length) : 0;
-	if (hashed && fKnownValid && hash == fKnownHash) {
-		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploadsSkipped);
-		return;
+	size_t rowBytes;
+	int32 rows;
+	std::vector<uint64> hashes;
+	bool hashed = MemorySource(&memory, &rowBytes, &rows)
+		&& MemoryRows::Read(memory, rowBytes, rows, hashes);
+	if (hashed) {
+		BAutolock _(fKnownLock);
+		if (fKnownRows.Matches(hashes)) {
+			SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploadsSkipped);
+			return;
+		}
 	}
-	fKnownValid = false;
 	const uint8* bits;
 	uint32 bytesPerRow;
+	// Upload() forgets what was known
 	if (UploadSource(&bits, &bytesPerRow) && Upload(bits, bytesPerRow)) {
 		// the image holds these bytes now
 		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploads);
-		fKnownValid = hashed;
-		fKnownHash = hash;
+		if (hashed) {
+			BAutolock _(fKnownLock);
+			fKnownRows.Set(hashes);
+		}
 	}
 	// SPDX-SnippetEnd
 }
@@ -1093,58 +1092,6 @@ static const int32 kTextureLargest = 64 * 1024 * 1024;
 static const uint32 kStreamAfter = 3;
 static const uint32 kStreamProbe = 16;
 // SPDX-SnippetEnd
-
-
-/*!	M13 step 1: a fast 64-bit hash of a bitmap's bytes, so a cached texture
-	is checked without a copy of the bitmap and a memcmp against it. A
-	program writes its BBitmap's memory at any time, so every byte counts:
-	four lanes of 8-byte words (multiply and rotate), the tail byte by
-	byte. Not for an attacker: a collision only shows the program's own
-	old picture.
-*/
-static uint64
-bitmap_hash(const uint8* bits, int32 length)
-{
-	// 4-lane nonlinear 64-bit multiply-xor-rotate hash over every byte:
-	// keeps the full-bitmap guarantee (#4684) with 64 bits per lane so
-	// single-lane/column edits cannot hit linear 32-bit CRC collisions.
-	const uint64 kPrime = 0x9e3779b97f4a7c15ull;
-	uint64 l0 = kPrime;
-	uint64 l1 = kPrime * 3;
-	uint64 l2 = kPrime * 5;
-	uint64 l3 = kPrime * 7;
-	int32 words = length / 8;
-	int32 i = 0;
-	for (; i + 4 <= words; i += 4) {
-		uint64 w0, w1, w2, w3;
-		const uint8* p = bits + (size_t)i * 8;
-		memcpy(&w0, p, 8);
-		memcpy(&w1, p + 8, 8);
-		memcpy(&w2, p + 16, 8);
-		memcpy(&w3, p + 24, 8);
-		uint64 h0 = (l0 ^ w0) * kPrime;
-		uint64 h1 = (l1 ^ w1) * kPrime;
-		uint64 h2 = (l2 ^ w2) * kPrime;
-		uint64 h3 = (l3 ^ w3) * kPrime;
-		l0 = (h0 << 31) | (h0 >> 33);
-		l1 = (h1 << 31) | (h1 >> 33);
-		l2 = (h2 << 31) | (h2 >> 33);
-		l3 = (h3 << 31) | (h3 >> 33);
-	}
-	uint64 hash = (uint64)length;
-	hash = (hash ^ l0) * kPrime;
-	hash = (hash ^ l1) * kPrime;
-	hash = (hash ^ l2) * kPrime;
-	hash = (hash ^ l3) * kPrime;
-	for (; i < words; i++) {
-		uint64 word;
-		memcpy(&word, bits + (size_t)i * 8, 8);
-		hash = (hash ^ word) * kPrime;
-	}
-	for (int32 j = words * 8; j < length; j++)
-		hash = (hash ^ bits[j]) * kPrime;
-	return hash ^ (hash >> 29);
-}
 
 
 // SPDX-SnippetBegin

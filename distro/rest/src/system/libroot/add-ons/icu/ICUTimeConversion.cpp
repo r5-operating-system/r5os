@@ -10,7 +10,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
-#include <pthread.h>
 #include <string.h>
 #include <strings.h>
 
@@ -33,23 +32,33 @@ namespace Libroot {
 // Guards the time zone and the calendar of every ICUTimeConversion: TZSet()
 // replaced the zone while other threads made calendars of it.
 static mutex sLock = MUTEX_INITIALIZER("ICU time conversion");
-static pthread_once_t sForkHookOnce = PTHREAD_ONCE_INIT;
+// SPDX-SnippetEnd
 
 
-static void
-reinit_lock_after_fork()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ICUTimeConversion::Fork(int phase)
 {
-	mutex_init(&sLock, "ICU time conversion");
+	switch (phase) {
+		case LOCALE_FORK_LOCK:
+			mutex_lock(&sLock);
+			break;
+		case LOCALE_FORK_UNLOCK:
+			mutex_unlock(&sLock);
+			break;
+		case LOCALE_FORK_REINIT:
+			mutex_init(&sLock, "ICU time conversion");
+			break;
+	}
 }
+// SPDX-SnippetEnd
 
 
-static void
-register_fork_hook()
-{
-	pthread_atfork(NULL, NULL, &reinit_lock_after_fork);
-}
-
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 struct Locker {
 	Locker()	{ mutex_lock(&sLock); }
 	~Locker()	{ mutex_unlock(&sLock); }
@@ -69,8 +78,6 @@ ICUTimeConversion::ICUTimeConversion(const ICUTimeData& timeData)
 	fTimeZoneID[0] = '\0';
 	fLastTimeZoneID[0] = '\0';
 	fLastTZ[0] = '\0';
-
-	pthread_once(&sForkHookOnce, &register_fork_hook);
 }
 // SPDX-SnippetEnd
 

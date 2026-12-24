@@ -10,5 +10,4 @@
 # hide every leak below it, so a line names only the function that makes
 # the allocation.
 #
-# Nothing is suppressed here at the moment. The BFS initialize run has its
-# own file, lsan-initialize.supp.
+# Nothing is suppressed here at the moment.

@@ -63,7 +63,15 @@
 using namespace BPrivate;
 
 
-#ifdef __HAIKU_BEOS_COMPATIBLE
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Haiku hides these two and what fills them on every architecture but gcc 2
+// x86 since a0d718ce1b (5 Nov 2026). R5 exports them everywhere: packages
+// built against Haiku before that import them, and without them the program
+// does not start (Vision: "Missing symbol: general_info").
+// scripts/check-package-symbols.py finds such symbols after a Haiku sync.
+// SPDX-SnippetEnd
 // some other weird struct exported by BeOS, it's not initialized, though
 struct general_ui_info {
 	rgb_color	background_color;
@@ -76,7 +84,6 @@ struct general_ui_info {
 struct general_ui_info general_info;
 
 menu_info *_menu_info_ptr_;
-#endif
 
 extern "C" const char B_NOTIFICATION_SENDER[] = "be:sender";
 
@@ -1508,9 +1515,7 @@ _init_menu_info_()
 	if (link.FlushWithReply(status) == B_OK && status == B_OK)
 		link.Read<menu_info>(&BMenu::sMenuInfo);
 
-#ifdef __HAIKU_BEOS_COMPATIBLE
 	_menu_info_ptr_ = &BMenu::sMenuInfo;
-#endif
 
 	return status;
 }
@@ -1591,13 +1596,11 @@ _init_interface_kit_()
 	if (status != B_OK)
 		return status;
 
-#ifdef __HAIKU_BEOS_COMPATIBLE
 	general_info.background_color = ui_color(B_PANEL_BACKGROUND_COLOR);
 	general_info.mark_color = ui_color(B_CONTROL_MARK_COLOR);
 	general_info.highlight_color = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
 	general_info.window_frame_color = ui_color(B_WINDOW_TAB_COLOR);
 	general_info.color_frame = true;
-#endif
 
 	// TODO: fill the other static members
 

@@ -577,10 +577,15 @@ Controller::SelectSubTitleTrack(int n)
 	const SubTitle* subTitle = NULL;
 	if (fSubTitles != NULL)
 		subTitle = fSubTitles->SubTitleAt(_TimePosition());
-	if (subTitle != NULL)
-		fVideoView->SetSubTitle(subTitle->text.String());
-	else
-		fVideoView->SetSubTitle(NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// No view any more while the window closes (issue #5641).
+	if (fVideoView != NULL) {
+		fVideoView->SetSubTitle(
+			subTitle != NULL ? subTitle->text.String() : NULL);
+	}
+	// SPDX-SnippetEnd
 
 	_NotifySubTitleTrackChanged(n);
 	return B_OK;
@@ -1095,6 +1100,13 @@ Controller::SetVideoView(VideoView *view)
 bool
 Controller::IsOverlayActive()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The info window asks this from its own thread (issue #5641).
+	BAutolock _(this);
+	// SPDX-SnippetEnd
+
 	if (fVideoView)
 		return fVideoView->IsOverlayActive();
 
@@ -1393,10 +1405,14 @@ Controller::NotifyCurrentFrameChanged(int64 frame) const
 
 	if (fSubTitles != NULL) {
 		const SubTitle* subTitle = fSubTitles->SubTitleAt(timePosition);
-		if (subTitle != NULL)
-			fVideoView->SetSubTitle(subTitle->text.String());
-		else
-			fVideoView->SetSubTitle(NULL);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fVideoView != NULL) {
+			fVideoView->SetSubTitle(
+				subTitle != NULL ? subTitle->text.String() : NULL);
+		}
+		// SPDX-SnippetEnd
 	}
 }
 

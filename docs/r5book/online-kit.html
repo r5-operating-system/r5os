@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Online Kit</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="online">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#kits">Kits</a> &rsaquo; Online Kit</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5online.so</span>
+			<h1>The Online Kit</h1>
+			<p>People add their mail account once, on the Online accounts page in Settings. With
+			<code class="inline">libr5online.so</code> every program can use that account: it finds the accounts of the person it
+			runs for, and asks for the password or the token right before it signs in to the server. The
+			program stores no password of its own.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#BOnlineAccount">BOnlineAccount</a> &mdash; One account: provider, address, services and servers.</li>
+				<li><a href="#BOnlineAccountRoster">BOnlineAccountRoster</a> &mdash; The accounts of this person; adding, changing and removing them.</li>
+				<li><a href="#watching">Watching the list</a> &mdash; A message when an account changes in any program.</li>
+				<li><a href="#BSignInRequest">BSignInRequest</a> &mdash; Signing in through the browser.</li>
+				<li><a href="#r5_online_get_password">r5_online_get_password</a> &mdash; The password of an account, right before you sign in.</li>
+				<li><a href="#r5_online_get_access_token">r5_online_get_access_token</a> &mdash; A token for an account that signed in through the browser.</li>
+				<li><a href="#secrets">Where the secrets are</a> &mdash; What is in the settings file and what is in the key store.</li>
+				<li><a href="#settings">Where users see it</a> &mdash; The Online accounts page in Settings.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;OnlineAccounts.h&gt; (the classes in namespace BOnlineKit)</td></tr>
+			<tr><th>Library</th><td>libr5online.so (link be and libr5online.so), in the regular and the minimum image</td></tr>
+			<tr><th>Source</th><td>distro/online (MIT)</td></tr>
+			<tr><th>Used by</th><td>Settings, and the IMAP, POP3 and SMTP add-ons of mail_daemon</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, "Online accounts"</td></tr>
+		</table>
+
+		<div class="note">These are accounts at a provider on the internet. The accounts people sign in to R5
+		with are in <a href="accounts.html">Accounts and sessions</a>.</div>
+
+		<section class="entry" id="BOnlineAccount">
+			<div class="entry-header"><h2>BOnlineAccount</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;OnlineAccounts.h&gt;, namespace BOnlineKit</td></tr>
+				<tr><th>Library</th><td>libr5online.so</td></tr>
+				<tr><th>Derived from</th><td>BArchivable</td></tr>
+				<tr><th>First user</th><td>Settings, Online accounts</td></tr>
+			</table>
+			<p>A <code class="inline">BOnlineAccount</code> describes one account. It is a copy of what the list holds: change it as
+			you like, and nothing is stored until you pass it to
+			<a href="#BOnlineAccountRoster"><code class="inline">UpdateAccount()</code></a>. It never contains a password or a
+			token.</p>
+			<div class="member"><div class="sig">BOnlineAccount();
+BOnlineAccount(const char* provider, const char* address);
+BOnlineAccount(BMessage* archive);
+status_t InitCheck() const;</div>
+				<p>The empty account is the one you hand to the roster to fill in. To make a new account, give
+				the provider and the address. <code class="inline">InitCheck()</code> returns <code class="inline">B_NO_INIT</code> while either of them is
+				missing.</p></div>
+			<div class="member"><div class="sig">const char* ID() const;</div>
+				<p>The roster chooses the id when it adds the account, and the id stays the same when the address
+				or the name changes. Store this one in your own settings to remember which account a person
+				chose. An account that was not added yet has an empty id.</p></div>
+			<div class="member"><div class="sig">const char* Provider() const;
+const char* Address() const;
+const char* DisplayName() const;
+void SetAddress(const char* address);
+void SetDisplayName(const char* name);</div>
+				<p>The provider is <code class="inline">B_ONLINE_PROVIDER_MICROSOFT</code>, <code class="inline">B_ONLINE_PROVIDER_GOOGLE</code> or
+				<code class="inline">B_ONLINE_PROVIDER_OTHER</code>. The display name is the name of the person, and may be
+				empty.</p></div>
+			<div class="member"><div class="sig">online_sign_in SignIn() const;
+bigtime_t SignedInSince() const;</div>
+				<p><code class="inline">SignIn()</code> tells which of the two calls gives you the secret. With
+				<code class="inline">B_ONLINE_SIGN_IN_PASSWORD</code> that is <a href="#r5_online_get_password"><code class="inline">r5_online_get_password()</code></a>,
+				and with <code class="inline">B_ONLINE_SIGN_IN_BROWSER</code> it is
+				<a href="#r5_online_get_access_token"><code class="inline">r5_online_get_access_token()</code></a>. Do not derive it from
+				the provider, because a Gmail account can also sign in with an app password.
+				<code class="inline">SignedInSince()</code> is the time of the last sign-in or new password, in microseconds since
+				1970.</p></div>
+			<div class="member"><div class="sig">bool UsesService(const char* service) const;
+void SetUsesService(const char* service, bool use);
+const BStringList&amp; Services() const;</div>
+				<p>What the person uses the account for. The only service is <code class="inline">B_ONLINE_SERVICE_MAIL</code>. Skip an
+				account that does not use your service: the calls for the password and the token refuse it
+				too.</p></div>
+			<div class="member"><div class="sig">const BMessage&amp; Settings() const;
+void SetSettings(const BMessage&amp; settings);</div>
+				<p>The servers of an account that signs in with a password. The Online accounts page stores the
+				strings <code class="inline">"imap host"</code> and <code class="inline">"smtp host"</code> and the int32s <code class="inline">"imap port"</code> and <code class="inline">"smtp port"</code>. An
+				account that uses POP3 has <code class="inline">"pop3 host"</code> and <code class="inline">"pop3 port"</code> instead of the IMAP ones. This
+				message is written to the settings file as it is, so never put a password in it.</p></div>
+		</section>
+
+		<section class="entry" id="BOnlineAccountRoster">
+			<div class="entry-header"><h2>BOnlineAccountRoster</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;OnlineAccounts.h&gt;, namespace BOnlineKit</td></tr>
+				<tr><th>Library</th><td>libr5online.so</td></tr>
+				<tr><th>Derived from</th><td>none</td></tr>
+				<tr><th>First user</th><td>Settings, Online accounts</td></tr>
+			</table>
+			<p>The roster is the list of online accounts of the person your program runs for. There is one per
+			program, and <code class="inline">Default()</code> returns it. Each call reads the list from disk again, so you always get
+			the present state, also after a change in another program.</p>
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>Finding the accounts a person already has, and
+				following changes while your window is open.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A page of your own for adding accounts. Open
+				<a href="#settings">the one in Settings</a> instead.</p></div>
+			</div>
+			<div class="member"><div class="sig">static BOnlineAccountRoster* Default();
+int32 CountAccounts();
+status_t GetAccountAt(int32 index, BOnlineAccount* account);
+status_t GetAccount(const char* id, BOnlineAccount* account);</div>
+				<p><code class="inline">GetAccountAt()</code> is for going through the list. The list can change between two calls, so
+				remember an account by its id and not by its index. <code class="inline">GetAccount()</code> returns
+				<code class="inline">B_ENTRY_NOT_FOUND</code> when the account was removed.</p></div>
+			<div class="member"><div class="sig">status_t AddAccount(BOnlineAccount* account, const char* password);</div>
+				<p>Adds an account that signs in with a password, and gives <code class="inline">account</code> its id. The password goes to
+				the key store. When it cannot be stored there, the account is not added either. Call
+				<code class="inline">SetUsesService()</code> before you add the account, otherwise no program will use it. An account
+				that signs in through the browser is added by <a href="#BSignInRequest">BSignInRequest</a>.</p></div>
+			<div class="member"><div class="sig">status_t UpdateAccount(const BOnlineAccount&amp; account);
+status_t SetPassword(const char* id, const char* password);</div>
+				<p><code class="inline">UpdateAccount()</code> stores a changed account under the id it already has. <code class="inline">SetPassword()</code>
+				replaces the password, for example after the person changed it at the provider. It returns
+				<code class="inline">B_NOT_SUPPORTED</code> for an account that signs in through the browser.</p></div>
+			<div class="member"><div class="sig">status_t RemoveAccount(const char* id);</div>
+				<p>Removes the account, its password and its tokens from this computer. Mail that was already
+				downloaded stays, and so does the account at the provider. R5 does not tell the provider that the
+				account was removed.</p></div>
+			<p>This shows the address of every account that is used for mail:</p>
+<pre class="code"><span class="k">#include</span> &lt;OnlineAccounts.h&gt;
+
+<span class="k">using namespace</span> BOnlineKit;
+
+BOnlineAccountRoster* roster = BOnlineAccountRoster::Default();
+int32 count = roster-&gt;CountAccounts();
+<span class="k">for</span> (int32 i = 0; i &lt; count; i++) {
+	BOnlineAccount account;
+	<span class="k">if</span> (roster-&gt;GetAccountAt(i, &amp;account) != B_OK
+		|| !account.UsesService(B_ONLINE_SERVICE_MAIL))
+		<span class="k">continue</span>;
+	printf(<span class="s">"%s\n"</span>, account.Address());
+}</pre>
+		</section>
+
+		<section class="entry" id="watching">
+			<div class="entry-header"><h2 class="plain">Watching the list</h2><span class="kind">messages</span></div>
+			<div class="member"><div class="sig">status_t BOnlineAccountRoster::StartWatching(BMessenger target);
+status_t BOnlineAccountRoster::StopWatching(BMessenger target);</div>
+				<p>The target gets a <code class="inline">B_NODE_MONITOR</code> message with the opcode <code class="inline">B_STAT_CHANGED</code> when an account
+				is added, changed or removed, in your program or in another one. The message does not say what
+				changed, so read the list again. Stop watching before the target goes away.</p></div>
+<pre class="code"><span class="k">void</span>
+AccountMenu::AttachedToWindow()
+{
+	BMenuField::AttachedToWindow();
+	BOnlineAccountRoster::Default()-&gt;StartWatching(BMessenger(<span class="k">this</span>));
+	_Reload();
+}
+
+
+<span class="k">void</span>
+AccountMenu::DetachedFromWindow()
+{
+	BOnlineAccountRoster::Default()-&gt;StopWatching(BMessenger(<span class="k">this</span>));
+	BMenuField::DetachedFromWindow();
+}
+
+
+<span class="k">void</span>
+AccountMenu::MessageReceived(BMessage* message)
+{
+	<span class="k">if</span> (message-&gt;what == B_NODE_MONITOR)
+		_Reload();
+	<span class="k">else</span>
+		BMenuField::MessageReceived(message);
+}</pre>
+			<p>Use this call instead of <code class="inline">watch_node()</code> on the settings file. Every change replaces that file with
+			a new one, and a node monitor on the old file would not see it.</p>
+		</section>
+
+		<section class="entry" id="BSignInRequest">
+			<div class="entry-header"><h2>BSignInRequest</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;OnlineAccounts.h&gt;, namespace BOnlineKit</td></tr>
+				<tr><th>Library</th><td>libr5online.so</td></tr>
+				<tr><th>Derived from</th><td>none</td></tr>
+				<tr><th>First user</th><td>Settings, Online accounts</td></tr>
+			</table>
+			<p>A <code class="inline">BSignInRequest</code> opens the sign-in page of Microsoft or Google in the person's own browser and
+			waits for the answer. The person types the password on the provider's page, so your program never
+			sees it. When the sign-in works, the account is in the roster and its tokens are in the key
+			store. You use the class like a <code class="inline">BAlert</code>, but the request does not delete itself.</p>
+			<div class="note"><strong>Limits.</strong> R5 is not registered with Microsoft and Google yet. Until
+			then <code class="inline">InitCheck()</code> returns <code class="inline">B_NOT_SUPPORTED</code> for both, and Settings shows them as "Coming
+			soon". <code class="inline">B_ONLINE_PROVIDER_OTHER</code> has no sign-in page, and gives <code class="inline">B_BAD_VALUE</code>.</div>
+			<div class="member"><div class="sig">BSignInRequest(const char* provider, const char* accountID = NULL);
+~BSignInRequest();
+status_t InitCheck() const;</div>
+				<p>Without an account id, the sign-in adds a new account that is used for mail. With an id, it signs
+				that account in again. You own the request, also after <code class="inline">Go()</code>. Deleting it cancels a sign-in
+				that is still going and waits until its thread has ended, so no message comes after that.</p></div>
+			<div class="member"><div class="sig">status_t Go(BInvoker* invoker);</div>
+				<p>Starts the sign-in and returns at once. Use this one from a window. The invoker's message comes
+				when the sign-in ends, with these fields added:</p>
+				<table class="spec">
+					<tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+					<tr><td><code>"status"</code></td><td>int32</td><td><code class="inline">B_OK</code>, or why it did not work.</td></tr>
+					<tr><td><code>"account id"</code></td><td>string</td><td>The id of the account. Only when the status is <code class="inline">B_OK</code>.</td></tr>
+				</table>
+				<p>The request takes the invoker, whatever <code class="inline">Go()</code> returns. When <code class="inline">Go()</code> itself fails, the
+				invoker is deleted and no message comes. It returns <code class="inline">B_BUSY</code> while an earlier sign-in of this
+				request is still going.</p></div>
+			<div class="member"><div class="sig">status_t Go(BMessage* answer = NULL);</div>
+				<p>Waits until the sign-in ends, and puts the same fields in <code class="inline">answer</code>. That can take ten
+				minutes, so do not call it from a window's thread.</p></div>
+			<div class="member"><div class="sig">void Cancel();</div>
+				<p>Stops waiting for the browser. You can call it from any thread and at any time. A sign-in that
+				already has its answer from the browser is finished first.</p></div>
+			<table class="spec">
+				<tr><th>Status</th><th>When</th></tr>
+				<tr><td><code>B_CANCELED</code></td><td><code class="inline">Cancel()</code> was called, or the person refused on the provider's page.</td></tr>
+				<tr><td><code>B_TIMED_OUT</code></td><td>No answer from the browser within ten minutes, or none from the provider's server within 30 seconds after that.</td></tr>
+				<tr><td><code>B_NOT_ALLOWED</code></td><td>The provider refused. When signing in again, also when the person chose another address than the account's. Nothing is stored then.</td></tr>
+				<tr><td><code>B_ENTRY_NOT_FOUND</code></td><td>The account that signed in again was removed in the meantime.</td></tr>
+			</table>
+<pre class="code">fRequest = <span class="k">new</span> BSignInRequest(B_ONLINE_PROVIDER_GOOGLE);
+status_t status = fRequest-&gt;InitCheck();
+<span class="k">if</span> (status == B_OK)
+	status = fRequest-&gt;Go(<span class="k">new</span> BInvoker(<span class="k">new</span> BMessage(kMsgSignedIn), <span class="k">this</span>));
+<span class="k">if</span> (status != B_OK) {
+	<span class="k">delete</span> fRequest;
+	fRequest = NULL;
+}
+
+<span class="c">// In MessageReceived():</span>
+<span class="k">case</span> kMsgSignedIn:
+	<span class="k">delete</span> fRequest;
+	fRequest = NULL;
+	<span class="k">if</span> (message-&gt;GetInt32(<span class="s">"status"</span>, B_ERROR) == B_OK)
+		_ShowAccount(message-&gt;GetString(<span class="s">"account id"</span>, <span class="s">""</span>));
+	<span class="k">break</span>;</pre>
+			<p>The request uses the OAuth 2.0 authorization code with PKCE (RFC 6749 and RFC 7636). The browser
+			brings the answer to an address on this computer, <code class="inline">127.0.0.1</code>, on a port the system picks
+			(RFC 8252).</p>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="#r5_online_get_access_token">r5_online_get_access_token()</a>
+				<a href="admin-kit.html#BAdminRequest">BAdminRequest</a>
+			</div>
+		</section>
+
+		<section class="entry" id="r5_online_get_password">
+			<div class="entry-header"><h2>r5_online_get_password</h2><span class="kind">function</span></div>
+			<p>Gives the password of an account that signs in with one. Ask for it right before you sign in to the
+			server and wipe it right after, so it is in memory for a short time only.</p>
+			<div class="member"><div class="sig">status_t r5_online_get_password(const char* accountID, const char* service,
+	BString* password);</div>
+				<p><code class="inline">service</code> is what you want to use the account for, such as <code class="inline">B_ONLINE_SERVICE_MAIL</code>. The key
+				store may ask the person whether your program may use its keys. The call waits for that answer,
+				so make it from a thread that may wait.</p></div>
+			<table class="spec">
+				<tr><th>Result</th><th>When</th></tr>
+				<tr><td><code>B_ENTRY_NOT_FOUND</code></td><td>There is no account with this id, or no password for it.</td></tr>
+				<tr><td><code>B_NOT_ALLOWED</code></td><td>The account is not used for this service, or the person did not let your program use the key.</td></tr>
+				<tr><td><code>B_NOT_SUPPORTED</code></td><td>The account signs in through the browser. Ask for a <a href="#r5_online_get_access_token">token</a> instead.</td></tr>
+			</table>
+			<p>Any other error comes from the key store.</p>
+<pre class="code"><span class="k">#include</span> &lt;OnlineAccounts.h&gt;
+<span class="k">#include</span> &lt;R5Security.h&gt;
+
+BString password;
+status_t status = r5_online_get_password(accountID, B_ONLINE_SERVICE_MAIL,
+	&amp;password);
+<span class="k">if</span> (status == B_OK)
+	status = _Login(username, password.String());
+
+int32 length = password.Length();
+<span class="k">if</span> (length &gt; 0) {
+	BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(length),
+		length);
+	password.UnlockBuffer(0);
+}</pre>
+			<p>This example also links <code class="inline">libr5security.so</code>, for
+			<a href="security-kit.html#BSecureBuffer"><code class="inline">BSecureBuffer::WipeMemory()</code></a>. A
+			<code class="inline">BString</code> frees its text without wiping it.</p>
+		</section>
+
+		<section class="entry" id="r5_online_get_access_token">
+			<div class="entry-header"><h2>r5_online_get_access_token</h2><span class="kind">function</span></div>
+			<p>An account that signed in through the browser has no password on this computer. Your program signs in
+			with an access token, which is valid for a limited time. This call returns one that is good for at
+			least another minute, and first gets a new one from the provider when it has to.</p>
+			<div class="member"><div class="sig">status_t r5_online_get_access_token(const char* accountID,
+	const char* service, BString* token);</div>
+				<p>Call it each time you sign in, and do not store the token. The call can go over the network and
+				wait up to 30 seconds for the provider, so never make it from a window's thread. Wipe the token
+				after use, like a password.</p></div>
+			<table class="spec">
+				<tr><th>Result</th><th>When</th></tr>
+				<tr><td><code>B_ENTRY_NOT_FOUND</code></td><td>There is no account with this id.</td></tr>
+				<tr><td><code>B_NOT_ALLOWED</code></td><td>The account is not used for this service, or the person has to sign in again.</td></tr>
+				<tr><td><code>B_NOT_SUPPORTED</code></td><td>The account signs in with a password, or R5 is not registered with the provider.</td></tr>
+				<tr><td><code>B_TIMED_OUT</code></td><td>The provider did not answer in time.</td></tr>
+			</table>
+		</section>
+
+		<section class="entry" id="secrets">
+			<div class="entry-header"><h2 class="plain">Where the secrets are</h2></div>
+			<p>The account list and the secrets are stored apart. A program that only shows accounts never touches
+			a password.</p>
+			<table class="spec">
+				<tr><th>What</th><th>Where</th></tr>
+				<tr><td>Provider, address, name, services, servers</td><td><code>r5-online/accounts</code> in the person's settings folder, a flattened <code class="inline">BMessage</code> that only the owner can read. Do not read it yourself; use the roster.</td></tr>
+				<tr><td>Passwords and tokens</td><td>The key store, in the keyring "Online accounts".</td></tr>
+			</table>
+			<p>The keyring has its own rule about who may use it. The first time your program needs one of these
+			keys, the key store shows the name of the program and asks the person to choose "Disallow", "Allow
+			once" or "Allow always". After "Allow always" it does not ask again for the same kind of access, until
+			the program file changes, for example with an update.</p>
+			<p>The kit wipes its own copies of passwords and tokens from memory. The copy you got is yours to
+			wipe.</p>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="security-kit.html">Security Kit</a>
+				<a href="security.html">Security architecture</a>
+			</div>
+		</section>
+
+		<section class="entry" id="settings">
+			<div class="entry-header"><h2 class="plain">Where users see it</h2></div>
+			<p>Online accounts is a page under Accounts in Settings. People add an account there, choose whether it
+			is used for mail, sign in again and remove it. When your program needs an account and there is none,
+			open that page:</p>
+<pre class="code"><span class="k">#include</span> &lt;R5UI.h&gt;
+
+r5_settings_open_page(<span class="s">"online"</span>);</pre>
+			<p>For a mail account that signs in with a password, the page also makes the account that mail_daemon
+			uses. Those settings name the online account in the string <code class="inline">"online account"</code>, and the IMAP, POP3
+			and SMTP add-ons pass that id to <code class="inline">r5_online_get_password()</code>. The mail settings themselves hold no
+			password.</p>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="settings-modules.html">Settings modules</a>
+				<a href="accounts.html">Accounts and sessions</a>
+			</div>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>

@@ -58,6 +58,9 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
 
+			// The computer is restarting or shutting down.
+	static	bool				ShuttingDown();
+
 private:
 			enum screen {
 				kScreenHow = 0,

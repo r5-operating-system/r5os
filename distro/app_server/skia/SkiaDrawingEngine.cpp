@@ -287,12 +287,14 @@ public:
 		region itself and sets no clipping), and shows each copied
 		rectangle at once, also inside an update. The region it touched
 		is set with SetTouched().
+		#5633, 35: FillRegion() has such a region too, but is shown as
+		every other drawing call is (showNow false).
 	*/
-	Draw(SkiaDrawingEngine* engine, const BRegion& region)
+	Draw(SkiaDrawingEngine* engine, const BRegion& region, bool showNow)
 		:
 		fEngine(engine),
 		fLocked(engine->fTarget->Lock()),
-		fShowNow(true)
+		fShowNow(showNow)
 	{
 		if (fLocked) {
 			engine->fTarget->UploadIfPending();
@@ -1207,7 +1209,7 @@ SkiaDrawingEngine::CopyRegion(BRegion* region, int32 xOffset, int32 yOffset)
 	// not limited by the clipping a view left behind, and each copied
 	// rectangle reported; a raster window reported only that clipping, so
 	// the screen kept the old pixels where a scroll had moved them
-	Draw draw(this, *region);
+	Draw draw(this, *region, true);
 	if (!draw.IsDirty())
 		return;
 	BRegion touched;
@@ -1285,8 +1287,12 @@ SkiaDrawingEngine::DrawArc(BRect r, const float& angle, const float& span,
 		return;
 	}
 	make_rect_valid(r);
-	fSkia->AlignEllipseRect(&r, true);
-	Draw draw(this, fSkia->TransformAndClipRect(r));
+	// #5633, 35: an outline reaches half a pen outside r
+	fSkia->AlignEllipseRect(&r, filled);
+	BRect clipped(r);
+	if (!filled)
+		extend_by_stroke_width(clipped, fSkia->PenSize());
+	Draw draw(this, fSkia->TransformAndClipRect(clipped));
 	if (!draw.IsDirty())
 		return;
 	float xRadius = r.Width() / 2.0;
@@ -1491,8 +1497,10 @@ SkiaDrawingEngine::FillRegion(BRegion& r, const rgb_color& color)
 	BRect frame = r.Frame();
 	if (!fSkia->Bounds().Contains(frame))
 		return;
-	Draw draw(this, frame);
-	if (!fTarget->HasSurface())
+	// #5633, 35: the region is clipped already, as in Haiku's engine; the
+	// clipping a view left behind is another one
+	Draw draw(this, r, false);
+	if (!draw.IsDirty())
 		return;
 	fSkia->FillRegionNoClipping(r, color);
 }

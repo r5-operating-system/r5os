@@ -5,11 +5,6 @@
 
 
 #include <errno.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-#include <pthread.h>
-// SPDX-SnippetEnd
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -76,23 +71,40 @@ static mutex sTimeZoneLock = MUTEX_INITIALIZER("time zone");
 static char sTimeZoneID[B_FILE_NAME_LENGTH] = { "GMT" };
 static int32 sTimeZoneGeneration;
 static bool sTimeZoneKnown;
-static pthread_once_t sTimeZoneForkHookOnce = PTHREAD_ONCE_INIT;
+// SPDX-SnippetEnd
 
 
-static void
-reinit_time_zone_lock_after_fork()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For __locale_before_fork() and its counterparts (issue #5620). No fork hook
+	is registered: ICU can call tzset() while setlocale() has its lock.
+*/
+extern "C" void
+__time_zone_before_fork(void)
+{
+	mutex_lock(&sTimeZoneLock);
+}
+
+
+extern "C" void
+__time_zone_after_fork_parent(void)
+{
+	mutex_unlock(&sTimeZoneLock);
+}
+
+
+extern "C" void
+__time_zone_after_fork_child(void)
 {
 	mutex_init(&sTimeZoneLock, "time zone");
 }
+// SPDX-SnippetEnd
 
 
-static void
-register_time_zone_fork_hook()
-{
-	pthread_atfork(NULL, NULL, &reinit_time_zone_lock_after_fork);
-}
-
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Brings the locale backend's time zone up to date: the system's, unless
 	the TZ environment variable names another. The system's is asked from
 	the kernel only when it has been changed (or when \a force is \c true).
@@ -102,8 +114,6 @@ update_time_zone(bool force)
 {
 	if (GetCurrentLocaleBackend() == NULL && LocaleBackend::LoadBackend() != B_OK)
 		return;
-
-	pthread_once(&sTimeZoneForkHookOnce, &register_time_zone_fork_hook);
 
 	mutex_lock(&sTimeZoneLock);
 

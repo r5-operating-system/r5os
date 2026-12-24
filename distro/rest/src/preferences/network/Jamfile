@@ -8,22 +8,14 @@ UsePrivateHeaders net shared storage ;
 # SPDX-License-Identifier: MIT
 # Network is a launcher that opens the Connections page of Settings (issue
 # #4615, docs/design/SETTINGS-LAUNCHERS.md). Network.rdef (signature and
-# icon) is kept. The network_settings add-ons (src/add-ons/network_settings)
-# link against this program (<nogrist>Network) for the shared views, so
-# those stay in it; the window (Network.cpp, NetworkWindow.cpp,
+# icon) is kept. The classes and views the network_settings add-ons share are
+# in libr5networksettings.so (src/libs/r5networksettings, issue #5911), built
+# from the sources in this folder; the window (Network.cpp, NetworkWindow.cpp,
 # NetworkProfile.cpp, InterfaceListItem.cpp, InterfaceView.cpp and the
 # NetworkStatus menu items) is no longer built.
 Application Network :
 	NetworkLauncher.cpp
-
-	# Common functionality for add-ons
-	NetworkSettingsAddOn.cpp
-	IPAddressControl.cpp
-	InterfaceAddressView.cpp
-	ServiceListItem.cpp
-	ServiceView.cpp
-
-	: be libr5ui.so bnetapi shared [ TargetLibstdc++ ] localestub
+	: be libr5ui.so [ TargetLibstdc++ ] localestub
 	: Network.rdef InterfaceIcons.rdef
 ;
 
@@ -31,9 +23,5 @@ DoCatalogs Network :
 	x-vnd.Haiku-Network
 	:
 	NetworkLauncher.cpp
-	NetworkSettingsAddOn.cpp
-	InterfaceAddressView.cpp
-	ServiceListItem.cpp
-	ServiceView.cpp
 ;
 # SPDX-SnippetEnd

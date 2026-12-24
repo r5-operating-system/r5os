@@ -411,6 +411,14 @@ MainWin::~MainWin()
 	fController->RemoveListener(fControllerObserver);
 	fController->SetPeakListener(NULL);
 	fController->SetVideoTarget(NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The view is deleted below, and the controller still handles what is in
+	// its queue until B_QUIT_REQUESTED: the next file, a subtitle, the play
+	// state (issue #5641).
+	fController->SetVideoView(NULL);
+	// SPDX-SnippetEnd
 	fController->Unlock();
 
 	// give the views a chance to detach from any notifiers

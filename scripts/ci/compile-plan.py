@@ -55,6 +55,10 @@ BROAD_PATHS = (
 	"scripts/generate_images_sans_tm.py",
 )
 
+# Tools for the build computer that the check cannot build: one of them needs
+# FUSE. scripts/quality/host-tests.py builds and runs the same sources.
+HOST_TESTED = ("haiku/src/tools/fs_shell/", "distro/kernel/src/tools/fs_shell/")
+
 # Rules whose first argument is a target that can be named on the jam
 # command line.
 TARGET_RULES = (
@@ -171,6 +175,19 @@ def resolve(token, localVars):
 	return token
 
 
+def merges_into_itself(text, match, target):
+	"""A MergeObject of one source that has the name of that source's object
+	(ctype_loc_global.o in libroot's locale). Its command would link the
+	object into itself. Haiku's build never makes it: other Jamfiles take the
+	object of the source."""
+	if match.group(1) != "MergeObject":
+		return False
+	sources = text[match.end():].split(";", 1)[0].replace(":", " ").split()
+	name = re.sub(r"^<[^>]*>", "", target)
+	return len(sources) == 1 \
+		and os.path.splitext(sources[0])[0] + ".o" == name
+
+
 def jamfile_targets(jamfile):
 	try:
 		with open(jamfile, encoding="utf-8", errors="replace") as f:
@@ -185,7 +202,8 @@ def jamfile_targets(jamfile):
 	targets = []
 	for m in RULE_RE.finditer(text):
 		target = resolve(m.group(2), localVars)
-		if target and target not in targets:
+		if target and target not in targets \
+				and not merges_into_itself(text, m, target):
 			targets.append(target)
 	return targets
 
@@ -213,7 +231,7 @@ def plan(paths, root):
 	broad = []
 	for path in paths:
 		k = kind(path)
-		if k in ("none", "self"):
+		if k in ("none", "self") or path.startswith(HOST_TESTED):
 			continue
 		if k == "broad":
 			broad.append(path + " (build rules or apply step)")
@@ -261,10 +279,10 @@ def main(argv):
 	if len(argv) == 5 and argv[1] == "targets":
 		paths = read_paths(argv[2])
 		result = plan(paths, os.path.abspath(argv[3]))
-		if not result["targets"] and classify(paths) == "selftest":
+		if not result["targets"]:
 			result["targets"] = list(BROAD)
 			for t in BROAD:
-				result["reasons"][t] = ["the compile check itself changed"]
+				result["reasons"][t] = ["nothing else to build for this change"]
 		with open(argv[4], "w", encoding="utf-8") as f:
 			json.dump(result, f, indent=1, sort_keys=True)
 		for t in result["targets"]:

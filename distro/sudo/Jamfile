@@ -17,4 +17,5 @@ Application sudo_server :
 	BootTry.cpp
 	EfiBootEntry.cpp
 	: be libr5admin.so libr5security.so [ TargetLibstdc++ ] $(TARGET_NETWORK_LIBS)
+	: SudoServer.rdef
 	;

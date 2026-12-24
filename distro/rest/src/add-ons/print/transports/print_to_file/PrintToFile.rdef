@@ -1,0 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The transport's catalog is found by this signature. */
+resource app_signature "application/x-vnd.Haiku-PrintToFile";

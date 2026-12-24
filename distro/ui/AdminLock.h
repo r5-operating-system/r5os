@@ -31,6 +31,12 @@ class BStringView;
 
 
 const uint32 kMsgAdminLockChanged = 'r5ac';
+// To the window: someone clicked a part that waits for the lock
+// (r5_admin_mark_locked()). The window opens the prompt, as its lock does.
+const uint32 kMsgAdminLockPressed = 'r5kp';
+// To the window: other parts wait for the lock than before, or other parts
+// are shown (a tab). The window looks again with r5_admin_shows_locked().
+const uint32 kMsgAdminLockedParts = 'r5kn';
 
 
 bool r5_admin_change_allowed();
@@ -42,6 +48,29 @@ status_t r5_admin_query(bool& administrator, bool& unlocked);
 void r5_admin_prompt_unlock(BMessenger target);
 status_t r5_admin_unlock(const char* name, const char* password, BString& error);
 status_t r5_admin_relock();
+// Marks view as a part that would work if the lock were open, or takes that
+// mark away. It does not gray the view: the caller does. Leave the mark off a
+// view that is gray for another reason as well, or opening the lock would
+// not help. A click on a marked view sends its window kMsgAdminLockPressed and
+// nothing else. With clicks false the view keeps its clicks (a list that can
+// still be folded) and calls r5_admin_press_locked() itself.
+void r5_admin_mark_locked(BView* view, bool locked, bool clicks = true);
+bool r5_admin_is_marked_locked(BView* view);
+// True when view or a view in it is marked, and not hidden inside view.
+bool r5_admin_shows_locked(BView* view);
+void r5_admin_press_locked(BView* view);
+
+
+// For a control that waits for the lock. usable: it would work with the lock
+// open. Control is anything with SetEnabled(): a BControl, a BMenuField.
+template<class Control> inline void
+r5_admin_enable_locked(Control* control, bool usable, bool unlocked)
+{
+	control->SetEnabled(usable && unlocked);
+	r5_admin_mark_locked(control, usable && !unlocked);
+}
+
+
 status_t r5_admin_set_clock(unsigned long seconds);
 status_t r5_admin_set_timezone(int32 offset, const char* name);
 status_t r5_admin_set_clock_gmt(bool gmt);

@@ -12,7 +12,9 @@
 	Only a team with effective uid 0 may open the device; on the system
 	that is sudo_server, which carries out r5_efi_add_boot_entry() and
 	r5_efi_set_boot_next() (<R5Admin.h>) for uid 0 only. The device
-	is absent when the EFI runtime module is (BIOS start, safe mode, ...).
+	is absent when the computer started through BIOS. When it started
+	through EFI but the EFI runtime module does not load (safe mode, ...),
+	the device is there and open() gives B_NOT_SUPPORTED.
 
 	Reads: any variable of the global GUID (BootOrder, Boot####, BootNext,
 	BootCurrent, Timeout, ...). Writes: only Boot#### (four upper-case hex

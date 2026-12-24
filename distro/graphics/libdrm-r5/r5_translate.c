@@ -1898,6 +1898,24 @@ r5_drm_fence_gone(int fd)
 }
 
 
+/* The fence block answers for a file that is not lost, without an ioctl;
+ * else the kernel does, for this file only (R5_GPU_CAP_LOST). */
+drm_public int
+r5_drm_file_lost(int fd)
+{
+	r5_gpu_info info;
+	r5_gpu_amd_info amd;
+	int saved = errno;
+	int lost;
+	if (r5_drm_fence_gone(fd) == 0)
+		return 0;
+	lost = r5_info(fd, &info, &amd) == 0
+		&& (info.capabilities & R5_GPU_CAP_LOST) != 0;
+	errno = saved;
+	return lost;
+}
+
+
 /* Which open file fd names now: its fence block and that block's
  * generation, which the kernel changes when a file takes or leaves it.
  * 0 when there is no fence page. One ioctl; for rare calls only. */

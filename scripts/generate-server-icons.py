@@ -24,6 +24,12 @@ in front (owner, 23 Dec 2026, docs/design/ICON-PERSPECTIVE.md, section 34):
 	notification_server a notification with a red mark
 	dns_resolver_server a signpost
 	nfs4_idmapper_server a name card
+	airplay_server      the AirPlay sign of the Deskbar on a purple board
+	input_agent         two keys
+	osd_server          a volume level
+	r5_thumbnailer      four small pictures
+	sudo_server         a shield with a check mark
+	r5_vbox_clip        a clipboard
 
 package_daemon and power_daemon are in scripts/generate-computer-icons.py.
 
@@ -263,6 +269,108 @@ def nfs4_idmapper_server() -> bytes:
 	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
 
 
+def _front(width):
+	"""A point of the front of solids((47, 60), width, …)."""
+	fl = floor.Floor((47, 60))
+	return lambda x, h: fl.p(width - x, 0, h)
+
+
+def _with(thing: bytes, parts) -> bytes:
+	return floor.icon((), [(thing, IDENTITY), (floor.icon(parts), IDENTITY)])
+
+
+def airplay_server() -> bytes:
+	side, corner = 25, 6
+	board = [(x + corner * math.cos(math.radians(start + 18 * i)),
+			y + corner * math.sin(math.radians(start + 18 * i)))
+		for x, y, start in ((side - corner, side - corner, 0), (corner, side - corner, 90),
+			(corner, corner, 180), (side - corner, corner, 270)) for i in range(6)]
+	front = _front(side)
+
+	def glyph(*points):		# R5_GLYPH_AIRPLAY of libr5icons, on its grid of 24
+		return [front(1.4 + 0.93 * x, 1 + 0.93 * (24 - y)) for x, y in points]
+
+	sign = [(tube(glyph((6, 17), (3, 17), (3, 4), (21, 4), (21, 17), (18, 17)), 2.6), solid(WHITE)),
+		(glyph((12, 13.5), (18, 21), (6, 21)), solid(WHITE))]
+	return with_server(_with(solids((47, 60), side, 3.4, [(board, (130, 80, 225))]), sign),
+		(1.084, -5.37, -4.65))
+
+
+def _key(fl, u, v, colour):
+	"""A key cap: the top is smaller than the foot."""
+	size, height, inset = 17, 7, 2.6
+	foot = [fl.p(u + x, v + y, 0) for x, y in ((0, 0), (size, 0), (size, size), (0, size))]
+	far = size - inset
+	top = [fl.p(u + x, v + y, height) for x, y in ((inset, inset), (far, inset), (far, far),
+		(inset, far))]
+	whole = floor.hull(foot + top)
+	return [(floor.grow(whole, LINE + 0.2), floor.BLACK), (whole, solid(_mix(colour, SHADE, 0.28))),
+		([foot[0], foot[1], top[1], top[0]], solid(_mix(colour, SHADE, 0.1))),
+		(top, linear(top, WHITE, colour))]
+
+
+def input_agent() -> bytes:
+	fl = floor.Floor((41, 61))
+	parts = _key(fl, 15, 3, (222, 227, 236)) + _key(fl, -3, 3, (90, 160, 250))
+
+	def letter(*points):		# on the top of the left key
+		return [fl.p(32 - 17 * x, 20 - 17 * y, 7) for x, y in points]
+
+	parts += [(tube(letter((0.26, 0.78), (0.5, 0.24), (0.74, 0.78)), 2.2), floor.BLACK),
+		(tube(letter((0.35, 0.6), (0.65, 0.6)), 1.9), floor.BLACK)]
+	return with_server(floor.icon(parts), (1.08, -5.23, -4.64))
+
+
+def osd_server() -> bytes:
+	parts, at = card(30, 15, 3)
+	speaker = [at(x, y) for x, y in ((0.08, 0.4), (0.17, 0.4), (0.29, 0.16), (0.29, 0.86),
+		(0.17, 0.62), (0.08, 0.62))]
+	parts += [(speaker, solid((40, 46, 60))), _row(at, 0.42, 0.4, 0.92, 0.62, (186, 194, 208)),
+		_row(at, 0.42, 0.4, 0.76, 0.62, (40, 120, 225))]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
+def r5_thumbnailer() -> bytes:
+	parts, at = card(27, 25, 3)
+
+	def photo(*points):
+		return [at(0.1 + 0.36 * x, 0.1 + 0.36 * y) for x, y in points]
+
+	parts += [_row(at, 0.1, 0.1, 0.46, 0.46, (120, 195, 250)),
+		(photo(*ellipse(0.74, 0.26, 0.1, 0.14, 16)), solid((255, 215, 60))),
+		(photo((0, 1), (0, 0.72), (0.34, 0.34), (0.66, 0.72), (0.8, 0.6), (1, 0.8), (1, 1)),
+			solid((60, 170, 90)))]
+	parts += [_row(at, x, y, x + 0.36, y + 0.36, colour) for x, y, colour in (
+		(0.54, 0.1, (250, 150, 40)), (0.1, 0.54, (150, 90, 220)), (0.54, 0.54, (230, 70, 80)))]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
+def sudo_server() -> bytes:
+	blue, front = (60, 130, 235), _front(24)
+	right = [(12, 28), (24, 24), (24, 13), (20, 6), (12, 0)]
+	left = [(4, 6), (0, 13), (0, 24)]
+	mark = [([front(*point) for point in right], solid(_mix(blue, SHADE, 0.14))),
+		(tube([front(6, 14), front(10.6, 9), front(18, 20)], 3.4), solid(WHITE))]
+	return with_server(_with(solids((47, 60), 24, 3.4, [(right + left, blue)]), mark),
+		(1.084, -5.37, -4.65))
+
+
+def r5_vbox_clip() -> bytes:
+	fl, width, height = floor.Floor((49, 62)), 22, 28
+	parts = _box(fl, (0, width, 0, 2.6, 0, height), (176, 120, 70))
+
+	def at(x, y):
+		return fl.p(width * (1 - x), 0, height * (1 - y))
+
+	parts.append(_row(at, 0.1, 0.12, 0.9, 0.93, PAPER))
+	parts += [_row(at, 0.22, y, x, y + 0.075, GREY)
+		for y, x in ((0.32, 0.78), (0.48, 0.66), (0.64, 0.78), (0.78, 0.55))]
+	clip = [at(0.27, -0.05), at(0.73, -0.05), at(0.73, 0.17), at(0.27, 0.17)]
+	parts += [(clip, floor.BLACK), (clip, floor.BLACK, 4),
+		_row(at, 0.32, -0.01, 0.68, 0.13, (186, 194, 208))]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
 # --- writing ----------------------------------------------------------------------
 
 DESKTOP, REST, MEDIA, SMB = (f"distro/{tree}/src/servers/"
@@ -291,6 +399,12 @@ ICONS = (
 		"a signpost"),
 	(nfs4_idmapper_server, ADD_ONS + "file_systems/nfs4/idmapper/nfs4_idmapper_server.rdef",
 		False, "a name card"),
+	(airplay_server, "distro/airplay/AirPlayServer.rdef", False, "the AirPlay sign"),
+	(input_agent, REST + "input/InputAgent.rdef", False, "two keys"),
+	(osd_server, REST + "osd/osd_server.rdef", False, "a volume level"),
+	(r5_thumbnailer, "distro/icons/thumbnailer/Thumbnailer.rdef", False, "four small pictures"),
+	(sudo_server, "distro/sudo/SudoServer.rdef", False, "a shield"),
+	(r5_vbox_clip, "distro/vboxclip/VBoxClip.rdef", False, "a clipboard"),
 )
 
 

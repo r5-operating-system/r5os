@@ -241,6 +241,9 @@ struct CompositorVulkan {
 	VkFence						fences[2];
 	uint32						frameSlot;
 	bool						slotInFlight[2];
+	// #5633, 20: a submit took this slot's fence after its last reset. A
+	// fence without one never signals, and _ExitVulkan() waited 15 s on it.
+	bool						fenceSubmitted[2];
 	VkCommandBuffer				commands;
 	VkFence						fence;
 	CompositorScratch*			scratchPools;
@@ -329,6 +332,9 @@ struct CompositorVulkan {
 	// Fast user switching: true when VkInstance/VkDevice/pipelines/sampler
 	// are owned by the shared app_server device rather than this compositor.
 	bool						shared;
+	// #5907: which device of the reset ladder this is
+	// (SharedCompositorState::generation); a failure is reported with it
+	int32						deviceGeneration;
 };
 
 extern int64 gCompositorTotalWindowBytes;
