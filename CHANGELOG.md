@@ -20,6 +20,37 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** the function itself, compiled on Linux with a stand-in for `BFile` and AddressSanitizer: both texts at every place around the 64 KiB block border, at the start and at the end, a text that is cut off, other files, an empty and a missing file. The check on made-up loader files: passes with the text, fails without it and without a loader. Not yet on a built loader, in an installation or in an update.
 - **Limits:** only x86_64 loaders are checked, the only ones R5 builds now.
 
+## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
+
+**Problem.** A write into an existing file could cut off data that it never touched ([#5924](https://github.com/r5-operating-system/r5os/issues/5924)). Example: a file of 100 KB and a write of 200 KB at its start, which a signal stops after 10 KB. The file was then 10 KB.
+
+**Cause.** `Inode::WriteAt()` makes the file larger first and writes then. When less was written, it took the size back to where the data stopped, also when that was before the old end. The code came with a port; Haiku's `WriteAt()` does not have it.
+
+**What changed.** The size never goes below what it was before the write. The same block and its neighbours had more of this kind:
+
+- An attribute kept the larger size when its write stopped, with old contents of the disk in the rest. It now gets its size back in the transaction of the caller.
+- A write behind the end of which nothing was written kept the zeros in front of it. The file now stays as it was.
+- `ftruncate()` to a larger size that was stopped left the file at the new size, with old contents of the disk behind the zeros. The file gets its old size back.
+- When the log could not be written while `ftruncate()` made a file larger, the call never returned: the file had its old size again, and the zeros behind the end were tried forever. They are only written now when the size was set, and `FillGapWithZeros()` ends when nothing can be written.
+- Opening a file with `O_TRUNC` waits for a write that is making it larger, as `ftruncate()` did already.
+- A failure to take the size back is logged and reported.
+- A failed write says 0 bytes, not the length that was asked for.
+- When an attribute could not be moved out of the inode, the wrong attribute was removed: the one that needed the space. Moving an attribute and making a long symbolic link also fail now when only a part was written.
+- Removing the right attribute showed another fault. That inode was made and removed in a transaction that was then undone, and it stayed in the list of removed inodes after its memory was freed. The next deleted file wrote into that memory. `Inode::TransactionDone()` now clears `INODE_DELETED` for an inode that never came to exist.
+- `checkfs` had the same fault already: a file of a wrong type that it removed stayed in the list. `bfs_remove_vnode()` now takes it out.
+- The size index is updated in a transaction of its own after the size was taken back. Without that, a volume without a size index kept the large size: `Index::UpdateSize()` returns `B_BAD_INDEX` there, and that dropped the whole undo. An index change that fails half way is not written.
+- The zeros that `ftruncate()` or a write behind the end adds are only stopped by a signal that ends the program (`file_cache.cpp`). Otherwise a program with a fast timer that tries again after each signal might never get there.
+
+**The last page.** `VMCache::Resize()` clears the rest of the last page when a file gets smaller, and a file that grows writes its zeros from the old end on. Nothing had to change there. The host test makes every file larger afterwards and finds zeros.
+
+**Limits.**
+
+- While a write makes a file larger, another program can read the new part before the data is there, as before.
+- Not fixed, all in `main` already ([#5929](https://github.com/r5-operating-system/r5os/issues/5929)): a possible deadlock when a mapped file gets smaller, a possible panic in `block_cache_discard()`, index errors that other callers ignore, and a wrong count of free blocks after an aborted transaction, until the next mount.
+- FAT has other faults at the same place: [#5926](https://github.com/r5-operating-system/r5os/issues/5926). Two programs that append to one file: [#5927](https://github.com/r5-operating-system/r5os/issues/5927). Both not fixed here.
+
+**Tested.** Host test `scripts/quality/host-tests.py --only bfs` with the new `bfs-short-writes.cpp`: 23 writes into files and 20 into attributes that stop before, at and behind the old end, in the zeros, or with an error. It compares contents and size, also after a new mount and after the file was made larger, and runs `checkfs`. The old code fails it (10000 bytes, not 100000), and hangs in the new test for a full log. More host tests: an attribute that cannot be moved during a rename, `checkfs` removing a file, and a file that is cut to nothing and written again, with and without a size index. The first version of this change fails all three (the first two with a use of freed memory). `Inode.cpp`, `kernel_interface.cpp` and `file_cache.cpp` compile with the cross compiler for x86_64. New guest test `distro/tests/kernel/short_write_test.cpp` with `scripts/bfs-short-write-guest.sh`: in QEMU the image from before this change fails it (a file of 1 MB is 40 KB after the write, and an attribute is too large), and the new image passes, also after a new mount, with every count of `checkfs` at 0. The first version of this guest test found nothing on either image: it made the memory `PROT_NONE`, and the kernel can read such a page of a program. It now unmaps the memory. **Not tested:** no hardware. No test reaches the wait of `O_TRUNC`, a failure to take the size back, the length of a failed write, a long symbolic link of which a part was written, or an index change that fails half way. The timer in the guest test stopped 0 of 12 writes, so a signal during a write or `ftruncate()` was not really tested. ARM64 and RISC-V were not compiled.
+
 ## 2026-12-24 - exFAT: read-only files copy, Windows folders stay writable (RenkuOS/Source PR 1309, second round)
 
 - **Problem:** RenkuOS's port of R5's exFAT write code got more commits and two more reviews after #5451 (DruSatori, automated, 17 Dec; Coldfirex 19 Dec). Each was checked against R5's driver on `main`:

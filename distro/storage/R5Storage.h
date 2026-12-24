@@ -366,8 +366,9 @@ status_t	r5_find_user_folder(r5_user_folder folder, BPath* path,
 // or R5's: its data hold "Welcome to the Haiku boot loader!", which both
 // log at the start, or "Haiku Boot Loader", the menu title of Haiku's and
 // of older R5 loaders. R5 may replace such a loader on an EFI partition;
-// any other loader belongs to another system and is never replaced. False when the file cannot be read. The Installer and the
-// update service use it. Reads only.
+// any other loader belongs to another system and is never replaced. False
+// when the file cannot be read. The Installer and the update service use
+// it. Reads only.
 bool		r5_is_haiku_loader(const char* path);
 
 

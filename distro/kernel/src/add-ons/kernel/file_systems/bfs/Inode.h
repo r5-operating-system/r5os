@@ -158,6 +158,12 @@ public:
 			status_t			WriteAt(Transaction& transaction, off_t pos,
 									const uint8* buffer, size_t* length);
 			status_t			FillGapWithZeros(off_t oldSize, off_t newSize);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			UndoGrowth(Transaction& transaction,
+									off_t grownSize, off_t size);
+			// SPDX-SnippetEnd
 
 			status_t			SetFileSize(Transaction& transaction,
 									off_t size);
@@ -293,6 +299,7 @@ private:
 				// (across the growth, zeroing the gap and its own data),
 				// shared by all others; bfs_write_stat(): held exclusively
 				// across a change of the size and zeroing the new blocks;
+				// bfs_open(): held exclusively while it cuts the file to 0;
 				// always taken before the transaction and fLock
 			// SPDX-SnippetEnd
 			Volume*				fVolume;

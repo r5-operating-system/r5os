@@ -12,7 +12,8 @@ Three groups (scripts/quality/README.md):
                back, deletes and runs checkfs; every command's status is
                checked. Then the same volume on a disk that refuses writes
                to the log, the superblock or a metadata block
-               (bfs-write-faults.cpp).
+               (bfs-write-faults.cpp), and writes that stop early
+               (bfs-short-writes.cpp).
   installcore  distro/installcore, shared with R5 Setup for Windows: every
                source compiles, and a test in distro/installcore/tests runs.
                Skipped when the folder is not in the tree.
@@ -437,10 +438,11 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    faults = QUALITY / "bfs-write-faults.cpp"
-    jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
-        *flags_for(faults), *fs_includes, str(faults),
-        "-o", str(objects / "bfs-write-faults.o")], tree, str(faults)))
+    for name in ("bfs-write-faults", "bfs-short-writes"):
+        source = QUALITY / f"{name}.cpp"
+        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
+            *flags_for(source), *fs_includes, str(source),
+            "-o", str(objects / f"{name}.o")], tree, str(source)))
     bfs_sources = [tree / "src/add-ons/kernel/file_systems/bfs" / f"{n}.cpp"
         for n in BFS_SOURCES]
     bfs_sources += [tree / "src/add-ons/kernel/file_systems/shared" / f"{n}.cpp"
@@ -470,6 +472,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     binary = build / "bfs" / "bfs_shell"
     link = [cxx, *SANITIZE, *sorted(str(o) for o in objects.glob("*.o")),
         "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
+        "-Wl,--wrap=fssh_file_cache_write",
         "-o", str(binary), "-lpthread"]
     status, output = run_compile(link, tree)
     if status != 0:
@@ -666,6 +669,10 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for name, command, prepare in (
             ("a new folder fails", "mkdir /myfs/t/d{}", None),
             ("a new file fails", "touch /myfs/t/d{}", None),
+            ("a larger size fails", "r5size /myfs/t/d{} 3000 all 0",
+                "touch /myfs/t/d{}"),
+            ("a write to a file fails", "r5write /myfs/t/d{} - n 0 3000 all 0",
+                "touch /myfs/t/d{}"),
             ("removing a file fails", "rm /myfs/t/d{}", "touch /myfs/t/d{}")):
         print(f"== bfs: {name}")
         image = "fault.img"
@@ -687,7 +694,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         # What could not be removed is still there.
         listed = {int(n) for n in re.findall(r"\bd(\d+)$",
             output.split(READ_ONLY)[-1], re.MULTILINE)}
-        if prepare is not None \
+        if command.startswith("rm ") \
                 and listed != set(range(len(done), FAULT_FOLDERS)):
             problems.append(f"{len(listed)} files are left")
         first = statuses.get(command.format(len(done)))
@@ -849,6 +856,300 @@ def run_bfs_initialize_small(binary: pathlib.Path, work: pathlib.Path,
             result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A write that stops early keeps what the file had, and nothing more: no
+    byte of the file is lost, and what the blocks held before is not in it."""
+    hint = "look at the end of Inode::WriteAt() in bfs/Inode.cpp; the files " \
+        "and logs are in generated/quality/bfs/run and start with short-"
+    image = "short.img"
+    shutil.copy2(work / "volume.img", work / image)
+    # The blocks the test gets are full of x.
+    (work / "junk.bin").write_bytes(b"x" * 24 * 1024 * 1024)
+    setup = [("cp :junk.bin /myfs/junk", False), ("sync", False),
+        ("rm /myfs/junk", False), ("sync", False)]
+
+    # (name, old size, position, length, how, bytes until it stops). The
+    # block size is 2048 and a page has 4096 bytes.
+    old = 100_000
+    cases = [
+        ("before the old end", old, 0, 200_000, "short", 10_000),
+        ("before the old end, page", old, 4096, 200_000, "short", 8192),
+        ("one byte before the old end", old, 0, 200_000, "short", old - 1),
+        ("at the old end", old, 0, 200_000, "short", old),
+        ("one byte after the old end", old, 0, 200_000, "short", old + 1),
+        ("after the old end", old, 50_000, 200_000, "short", 90_000),
+        ("nothing written", old, 50_000, 200_000, "short", 0),
+        ("append", old, old, 200_000, "short", 70_000),
+        ("append, nothing written", old, old, 200_000, "short", 0),
+        ("behind the end", old, 150_000, 200_000, "short", 70_000),
+        ("behind the end, nothing written", old, 150_000, 200_000, "short", 0),
+        ("in the gap", old, 150_000, 200_000, "gap", 10_000),
+        ("error before the old end", old, 0, 200_000, "error", 10_000),
+        ("error after the old end", old, 0, 200_000, "error", 150_000),
+        ("error at once", old, 50_000, 200_000, "error", 0),
+        ("error in append", old, old, 200_000, "error", 10_000),
+        ("error behind the end", old, 150_000, 200_000, "error", 10_000),
+        ("new file", 0, 0, 200_000, "short", 10_000),
+        ("new file, error", 0, 0, 200_000, "error", 10_000),
+        ("no growth", old, 10_000, 50_000, "short", 10_000),
+        ("large file", 9_000_000, 1_000_000, 10_000_000, "short", 3_000_000),
+        ("complete", old, 50_000, 200_000, "all", 0),
+        ("complete, behind the end", old, 150_000, 200_000, "all", 0),
+    ]
+    grown = 5000
+
+    def expected(case) -> tuple[bytes, range]:
+        """The contents, and the bytes that may be old or new: a write that
+        failed says nothing about what it had written by then."""
+        _, size, pos, length, how, stop = case
+        data = b"o" * size
+        if how == "all":
+            stop = length
+        if how in ("error", "gap"):
+            last = min(size, pos + stop) if how == "error" else 0
+            return data, range(pos, max(pos, last))
+        if stop == 0:
+            return data, range(0)
+        new = data[:pos] + bytes(max(0, pos - size)) + b"n" * stop
+        return new + data[len(new):], range(0)
+
+    def compare(name: str, path: pathlib.Path, want: bytes, either: range,
+            problems: list[str]) -> None:
+        if not path.is_file():
+            problems.append(f"{name}: cannot be read")
+            return
+        got = path.read_bytes()
+        if len(got) != len(want):
+            problems.append(f"{name}: {len(got)} bytes, not {len(want)}")
+        wrong = [i for i in range(min(len(got), len(want)))
+            if got[i] != want[i] and i not in either]
+        if wrong:
+            problems.append(f"{name}: {len(wrong)} wrong bytes from "
+                f"{wrong[0]} on, {bytes([got[wrong[0]]])!r}")
+
+    for kind in ("file", "attribute"):
+        name = f"writes that stop early, {kind}"
+        print(f"== bfs: {name}")
+        commands = setup if kind == "file" else []
+        checks = []
+        returns = []
+        again = []
+        for index, case in enumerate(cases):
+            label, size, pos, length, how, stop = case
+            if kind == "attribute" and (size > old or size == 0):
+                continue
+            path = f"/myfs/{kind}{index}"
+            attribute = "-" if kind == "file" else "R5:data"
+            commands = commands + [
+                (f"r5write {path} {attribute} o 0 {size} all 0", False),
+                (f"r5write {path} {attribute} n {pos} {length} {how} "
+                    f"{stop}", how in ("error", "gap"))]
+            returns += [size, {"all": length, "short": stop}.get(how, -1)]
+            want, either = expected(case)
+            for step in ("now", "again"):
+                back = f"short-{kind}{index}-{step}.bin"
+                (work / back).unlink(missing_ok=True)
+                read = (f"r5read {path} {attribute} {back}", False)
+                (commands if step == "now" else again).append(read)
+                checks.append((f"{label}, {step}", work / back, want, either))
+            if kind == "file":
+                # A file that grows after that shows zeros.
+                back = f"short-{kind}{index}-grown.bin"
+                (work / back).unlink(missing_ok=True)
+                again += [(f"r5size {path} {len(want) + grown} all 0", False),
+                    (f"r5read {path} - {back}", False)]
+                checks.append((f"{label}, grown", work / back,
+                    want + bytes(grown), either))
+        if kind == "file":
+            # Setting a larger size writes zeros too, and that can stop.
+            commands += [("r5write /myfs/size - o 0 5000 all 0", False),
+                ("r5size /myfs/size 300000 gap 20000", True)]
+            returns.append(5000)
+            for target, step in ((commands, "now"), (again, "again")):
+                back = f"short-size-{step}.bin"
+                (work / back).unlink(missing_ok=True)
+                target.append((f"r5read /myfs/size - {back}", False))
+                checks.append((f"set size, {step}", work / back, b"o" * 5000,
+                    range(0)))
+        commands += [("sync", False), ("checkfs", False), ("quit", False)]
+        again += [("sync", False), ("checkfs", False), ("quit", False)]
+        problems, output = fssh_session(binary, work, env, "short-" + kind,
+            commands, image)
+        more, output2 = fssh_session(binary, work, env,
+            f"short-{kind}-again", again, image)
+        problems += more
+        got = [int(n) for n in re.findall(r"r5write returned (-?\d+)",
+            output)]
+        if [max(n, -1) for n in got] != returns:
+            problems.append(f"the writes returned {got}, not {returns}")
+        for label, path, want, either in checks:
+            compare(label, path, want, either, problems)
+        problems += checkfs_damage(output + output2, 2)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+        else:
+            result.passed.append(f"bfs: {name}")
+    (work / "junk.bin").unlink()
+
+
+def run_bfs_cut_and_stopped(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A file that is cut to nothing and written again gets the size of what
+    was written, on a volume with a size index and on one without."""
+    for kind in ("size index", "no size index"):
+        name = f"cut and stopped early, {kind}"
+        print(f"== bfs: {name}")
+        image = "cut.img"
+        shutil.copy2(work / "volume.img", work / image)
+        problems = []
+        if kind == "no size index":
+            process = subprocess.run([str(binary), "--initialize", image,
+                "R5 test", "noindex true; block_size 2048"], cwd=work, env=env,
+                capture_output=True, text=True, timeout=BFS_TIMEOUT)
+            if process.returncode != 0:
+                problems.append(f"initialize: status {process.returncode}")
+        # (file, how, bytes until it stops, contents). The old size is the size
+        # that the write asks for: it is still the one in the index. The inode
+        # only knows that size after a new mount.
+        cases = [("short", 10_000, b"n" * 10_000), ("error", 10_000, b"")]
+        before = []
+        commands = []
+        again = []
+        checks = []
+        for how, stop, want in cases:
+            path = f"/myfs/{how}"
+            before.append((f"r5write {path} - o 0 100000 all 0", False))
+            commands.append((f"r5write {path} -cut n 0 100000 {how} {stop}",
+                how == "error"))
+            for target, step in ((commands, "now"), (again, "again")):
+                back = work / f"cut-{how}-{step}.bin"
+                back.unlink(missing_ok=True)
+                target.append((f"r5read {path} - {back.name}", False))
+                checks.append((f"{how}, {step}", back, want))
+        end = [("sync", False), ("checkfs", False), ("quit", False)]
+        if kind == "size index":
+            # the index has the new size, and no longer the old one
+            commands += [("query size==10000", False),
+                ("query size==100000", False)]
+        problems += fssh_session(binary, work, env, name + " before",
+            before + end, image)[0]
+        more, output = fssh_session(binary, work, env, name, commands + end,
+            image)
+        more2, output2 = fssh_session(binary, work, env, name + " again",
+            again + end, image)
+        problems += more + more2
+        for label, back, want in checks:
+            got = back.read_bytes() if back.is_file() else b"?"
+            if got != want:
+                problems.append(f"{label}: {len(got)} bytes, not {len(want)}, "
+                    "or other contents")
+        if kind == "size index" and re.findall(r"^\s*/myfs/(\w+)\s*$", output,
+                re.M) != ["short"]:
+            # (a query prints the paths it finds)
+            problems.append("the size index does not have the new sizes")
+        problems += checkfs_damage(output + output2, 2)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at Inode::UndoGrowth() in bfs/Inode.cpp")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
+def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An inode that goes away without its blocks being freed must leave the
+    list of removed inodes: the next deleted file writes into its neighbours
+    in that list."""
+    hint = "look at Inode::TransactionDone() and bfs_remove_vnode(): an " \
+        "inode with INODE_DELETED is in Volume::RemovedInodes()"
+
+    # A longer name needs the space of an attribute, which cannot be written to
+    # a file of its own.
+    name = "an attribute that cannot move"
+    print(f"== bfs: {name}")
+    image = "removed.img"
+    shutil.copy2(work / "volume.img", work / image)
+    long_name = "/myfs/" + "m" * 200
+    contents = {"R5:a": b"a" * 540, "R5:b": b"b" * 540, "R5:c": b"c" * 540,
+        "-": b"o" * 5000}
+    checks = []
+
+    def read(path: str, step: str) -> list:
+        commands = []
+        for attribute, want in contents.items():
+            back = work / f"removed-{step}-{attribute[-1:]}.bin"
+            back.unlink(missing_ok=True)
+            commands.append((f"r5read {path} {attribute} {back.name}", False))
+            checks.append((f"{attribute}, {step}", back, want))
+        return commands
+
+    commands = [(f"r5write /myfs/moved {attribute} {data[:1].decode()} 0 "
+        f"{len(data)} all 0", False) for attribute, data in contents.items()]
+    for how, stop in (("error", 0), ("error", 100), ("short", 100)):
+        commands += [("r5write /myfs/other - o 0 5000 all 0", False),
+            (f"r5rename /myfs/moved {long_name} {how} {stop}", True),
+            ("rm /myfs/other", False)] + read("/myfs/moved", f"{how}{stop}")
+    # (The count of used blocks in memory is only right again after a new mount:
+    # an aborted transaction does not put it back.)
+    problems, _ = fssh_session(binary, work, env, name,
+        commands + [("sync", False), ("quit", False)], image)
+    more, output = fssh_session(binary, work, env, name + " again",
+        [("checkfs", False),
+        (f"r5rename /myfs/moved {long_name} all 0", False)]
+        + read(long_name, "moved")
+        + [("sync", False), ("checkfs", False), ("quit", False)], image)
+    problems += more
+    for label, back, want in checks:
+        if not back.is_file() or back.read_bytes() != want:
+            problems.append(f"{label}: other contents")
+    problems += checkfs_damage(output, 2)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+    else:
+        result.passed.append(f"bfs: {name}")
+
+    # checkfs takes a file of a wrong type out of its folder.
+    name = "checkfs removes a file"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, _ = fssh_session(binary, work, env, name + " before",
+        [("r5write /myfs/wrongtype - o 0 5000 all 0", False),
+        ("r5write /myfs/other - o 0 5000 all 0", False),
+        ("sync", False), ("quit", False)], image)
+    # struct bfs_inode in haiku/src/add-ons/kernel/file_systems/bfs/bfs.h
+    data = bytearray((work / image).read_bytes())
+    # (the log has a copy, which does not matter)
+    inodes = [at for at in range(0, len(data), 2048)
+        if data[at:at + 4] == struct.pack("<I", 0x3bbe0ad9)
+        and b"\x13\0\0\0wrongtype\0" in data[at:at + 2048]]
+    if not inodes:
+        problems.append("did not find the inode to change")
+    for at in inodes:
+        mode = struct.unpack_from("<I", data, at + 20)[0]
+        struct.pack_into("<I", data, at + 20, mode | 0o2000000000)
+            # S_ATTR
+    (work / image).write_bytes(data)
+    more, output = fssh_session(binary, work, env, name,
+        [("checkfs", None), ("rm /myfs/other", False), ("sync", False),
+        ("checkfs", False), ("checkfs", False), ("quit", False)], image)
+    problems += more
+    # (the first run removes the file, the second frees its blocks)
+    problems += checkfs_damage(output.split("nodes checked")[-1], 1)
+    if "is of wrong type" not in output:
+        problems.append("checkfs did not find the wrong type")
+    if "/wrongtype" in output or len(re.findall("has wrong type", output)) > 1:
+        problems.append("the file is still there")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -921,6 +1222,9 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
         return
     result.passed.append("bfs: bfs_shell volume test")
     run_bfs_write_faults(binary, build, result)
+    run_bfs_short_writes(binary, work, env, result)
+    run_bfs_cut_and_stopped(binary, work, env, result)
+    run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 
