@@ -19,8 +19,12 @@
 
 #include <algorithm>
 #include <limits.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <map>
 #include <math.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,8 +41,12 @@
 #include <ObjectList.h>
 #include <ServerMemoryAllocator.h>
 #include <ServerProtocol.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <R5ServerProtocol.h>
 #include <ServerReadOnlyMemory.h>
+// SPDX-SnippetEnd
 #include <locks.h>
 
 #include "ColorConversion.h"

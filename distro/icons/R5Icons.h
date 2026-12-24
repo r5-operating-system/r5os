@@ -348,14 +348,14 @@ status_t r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data,
 
 
 // Added 24 Dec 2026 (display scaling, docs/design/SCALING.md, phase 3).
-//
+
 // On a desktop larger than 100 % a bitmap is enlarged. A sharp picture is the
 // same picture made with more pixels, which app_server draws in the bitmap's
 // place. The bitmap keeps its size, so a layout and DrawBitmap() stay as they
 // are. Every call above that makes a bitmap gives it one, and so does
 // BIconUtils::GetVectorIcon(). These calls are for a picture a program makes
 // itself.
-//
+
 // The sharp picture is shown as long as the bitmap has the pixels it had when
 // it got it. A program that writes into the bitmap afterwards shows what it
 // wrote, enlarged. A copy (new BBitmap(bitmap)) and an archive have none.

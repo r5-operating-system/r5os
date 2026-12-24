@@ -4119,17 +4119,13 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	bool opaqueCopy = space == B_RGB32 && fDrawingMode == B_OP_COPY
 		&& !fTarget->IsOpaque();
 	bool raw = !opaqueCopy && (space == B_RGBA32
-	// SPDX-SnippetEnd
 		|| (space == B_RGB32 && (fDrawingMode == B_OP_COPY
 			|| fDrawingMode == B_OP_ALPHA))
 		|| (space == B_RGB32 && fDrawingMode == B_OP_OVER && !hasScale
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			&& fIdentityTransform && !fHasAlphaMask && !tile));
 	int32 textureSpace = opaqueCopy ? (int32)space | 0x40000000
 		: (int32)space;
-			// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// step 5c: the texture of the same bytes, from an earlier drawing
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

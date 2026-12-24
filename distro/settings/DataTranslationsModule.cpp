@@ -193,7 +193,11 @@ private:
 			BPath				fPath;
 			BBitmap*			fIcon;
 			float				fIconSide;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			float				fIconScale;
+// SPDX-SnippetEnd
 			float				fBaselineOffset;
 };
 
@@ -207,7 +211,6 @@ TranslatorItem::TranslatorItem(translator_id id, const char* name,
 	fPath(path),
 	fIcon(NULL),
 	fIconSide(0.0f),
-	fIconScale(1.0f),
 	fBaselineOffset(0.0f)
 {
 }
@@ -222,14 +225,22 @@ TranslatorItem::~TranslatorItem()
 void
 TranslatorItem::_LoadIcon(float side)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (fIcon != NULL && fabsf(fIconSide - side) < 0.5f
 		&& fIconScale == r5_sharp_scale())
 		return;
+// SPDX-SnippetEnd
 
 	delete fIcon;
 	fIcon = NULL;
 	fIconSide = side;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fIconScale = r5_sharp_scale();
+// SPDX-SnippetEnd
 
 	if (fPath.InitCheck() == B_OK)
 		fIcon = r5_file_icon_bitmap(fPath.Path(), side);
@@ -348,6 +359,9 @@ TranslatorListView::TranslatorListView(const char* name, BHandler* dropTarget)
 void
 TranslatorListView::MessageReceived(BMessage* message)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (message->what == B_SCREEN_CHANGED) {
 		// the items make their icons for the scale of the desktop
 		BFont font;
@@ -356,6 +370,7 @@ TranslatorListView::MessageReceived(BMessage* message)
 			ItemAt(i)->Update(this, &font);
 		Invalidate();
 	}
+// SPDX-SnippetEnd
 	if (message->what == B_SIMPLE_DATA) {
 		fDragHover = false;
 		Invalidate();

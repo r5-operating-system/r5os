@@ -2153,13 +2153,13 @@ BarTeamInfo::BarTeamInfo(const BarTeamInfo &info)
 	teams(new BList(*info.teams)),
 	flags(info.flags),
 	sig(strdup(info.sig)),
-	name(strdup(info.name)),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	icon(r5_bitmap_copy(info.icon))
-// SPDX-SnippetEnd
+	name(strdup(info.name))
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	icon = r5_bitmap_copy(info.icon);
+// SPDX-SnippetEnd
 	_Init();
 }
 
@@ -2206,9 +2206,13 @@ WindowIconCache::WindowIconCache(int32 id, BBitmap* icon)
 
 WindowIconCache::WindowIconCache(const WindowIconCache &cache)
 	:
-	id(cache.id),
-	icon(r5_bitmap_copy(cache.icon))
+	id(cache.id)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	icon = r5_bitmap_copy(cache.icon);
+// SPDX-SnippetEnd
 	_Init();
 }
 

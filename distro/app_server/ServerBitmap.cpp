@@ -24,13 +24,21 @@ next_bitmap_serial()
 // SPDX-SnippetEnd
 
 #include <new>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <pthread.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Bitmap.h>
 #include <PthreadMutexLocker.h>
+// SPDX-SnippetEnd
 
 #include "BitmapManager.h"
 #include "ClientMemoryAllocator.h"

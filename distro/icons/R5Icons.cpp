@@ -1533,7 +1533,6 @@ r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data, size_t size,
 }
 
 
-
 // #pragma mark - sharp pictures
 
 

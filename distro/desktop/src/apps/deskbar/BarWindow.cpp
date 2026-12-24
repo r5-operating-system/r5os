@@ -58,7 +58,11 @@ All rights reserved.
 #include <MenuItem.h>
 #include <MessageFilter.h>
 #include <MessagePrivate.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <R5Icons.h>
+// SPDX-SnippetEnd
 #include <Screen.h>
 
 #include <DeskbarPrivate.h>
