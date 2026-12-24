@@ -5,7 +5,8 @@
  * exFAT updates from the public specification (Microsoft, 2019): allocation
  * bitmap, FAT chains, NoFatChain, directory-entry checksums, name hash,
  * valid data length and the dirty flag. This file does not contain code
- * from Linux fs/exfat, exfatprogs or exfat-fuse.
+ * from Linux fs/exfat, exfatprogs or exfat-fuse. civil_from_days() is
+ * Howard Hinnant's public-domain date algorithm (see there).
  */
 
 #ifdef EXFAT_HOST_TEST
@@ -37,6 +38,7 @@ enum {
 	kTypeUpcase		= EXFAT_ENTRY_TYPE_UPPERCASE,
 	kTypeLabel		= EXFAT_ENTRY_TYPE_LABEL,
 	kNameMax		= 255,
+	kReplacementCharacter	= 0xfffd,
 	kDirMax			= 256 * 1024 * 1024,
 	kBitmapMax		= 32 * 1024 * 1024
 };
@@ -680,7 +682,14 @@ name_equal(const exfat_disk* disk, const uint16* left, const uint16* right,
 }
 
 
-/* Howard Hinnant, public domain (civil_from_days, 2013). */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: Howard Hinnant (public domain)
+// SPDX-License-Identifier: LicenseRef-Public-Domain
+// civil_from_days() is Howard Hinnant's algorithm from "chrono-Compatible
+// Low-Level Date Algorithms"
+// (https://howardhinnant.github.io/date_algorithms.html), which he donated to
+// the public domain. Only the types and the way the result is returned are
+// R5's.
 static void
 civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 {
@@ -698,6 +707,7 @@ civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 	*month = m;
 	*day = d;
 }
+// SPDX-SnippetEnd
 
 
 static void
@@ -1480,6 +1490,33 @@ dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
 }
 
 
+/*!	Other systems allow a name with half a surrogate pair. UTF-8 has no
+	spelling for that, so R5 lists it with the replacement character, and
+	lookup_units() finds it by that name.
+*/
+bool
+exfat_repair_name(void* name, uint32 units)
+{
+	uint8* bytes = (uint8*)name;
+	bool repaired = false;
+	for (uint32 unit = 0; unit < units; unit++) {
+		uint16 code = r16(bytes + unit * 2);
+		if (code < 0xd800 || code > 0xdfff)
+			continue;
+		if (code < 0xdc00 && unit + 1 < units) {
+			uint16 next = r16(bytes + (unit + 1) * 2);
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				unit++;
+				continue;
+			}
+		}
+		w16(bytes + unit * 2, kReplacementCharacter);
+		repaired = true;
+	}
+	return repaired;
+}
+
+
 static status_t
 lookup_units(work* job, const exfat_node* directory, const uint16* name,
 	uint8 units, exfat_node* found)
@@ -1488,6 +1525,12 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 	for (uint8 unit = 0; unit < units; unit++)
 		folded[unit] = exfat_upcase(job->disk, name[unit]);
 	uint16 hash = name_hash(folded, units);
+	// The hash on the disk is that of the name before exfat_repair_name().
+	bool anyHash = false;
+	for (uint8 unit = 0; unit < units; unit++) {
+		if (name[unit] == kReplacementCharacter)
+			anyHash = true;
+	}
 	uint32 capacity = (uint32)(directory->data_length / 32);
 	uint32 index = 0;
 	uint8 primary[32];
@@ -1508,7 +1551,7 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 			if (status != B_OK)
 				return status;
 			if (stream[0] == kTypeStream && stream[3] == units
-				&& r16(stream + 4) == hash) {
+				&& (anyHash || r16(stream + 4) == hash)) {
 				uint8 stackSet[19 * 32];
 				uint8* set = entries <= 19 ? stackSet
 					: (uint8*)malloc(entries * 32);
@@ -1529,10 +1572,15 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 						uint32 copy = units - got;
 						if (copy > 15)
 							copy = 15;
-						for (uint32 unit = 0; unit < copy; unit++)
-							stored[got++] = r16(set + entry * 32 + 2 + unit * 2);
+						memcpy(stored + got, set + entry * 32 + 2, copy * 2);
+						got += copy;
 					}
-					if (got == units && name_equal(job->disk, stored, name, units)) {
+					if (anyHash)
+						exfat_repair_name(stored, got);
+					for (uint32 unit = 0; unit < got; unit++)
+						stored[unit] = r16((uint8*)&stored[unit]);
+					if (got == units
+						&& name_equal(job->disk, stored, name, units)) {
 						status = node_from_set(job->disk, set, index,
 							entryCluster, found);
 						if (set != stackSet)
