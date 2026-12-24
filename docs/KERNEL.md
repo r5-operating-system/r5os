@@ -364,7 +364,7 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
 - **A write-back gives up** (`vm/PageWriteFailures.h`), so that `fsync()`, `sync()` and a shutdown end. It leaves a file after 16 failures in a row. `sync()` and an unmount leave the whole disk when nothing could be written for 30 s. The marked pages of a file come last, so that a known bad part does not stop the others. What was not tried stays modified.
 - **An unmount** that is not forced is refused. A forced unmount goes on, and the data is lost; the log says so. It does not try the pages again that its own sync could not write (`VMCache::GiveUpWriting()`).
 - **Low memory** does not free a file with pages that are modified or being written, and does not try the marked ones.
-- **exFAT** makes a file shorter without writing the part that goes away, so a file with a bad page can be cut or emptied.
+- **exFAT** makes a file shorter without writing the part that goes away, so a file with a bad page can be cut or emptied. A page that cannot be written stops only its own file: `sync()` goes on with the other open files and returns the first error, and the volume stays writable. It becomes read-only when the disk is gone, or when the FAT, the bitmap or a folder cannot be written; from then on `close()`, `fsync()` and `sync()` return an error as long as there are changes that are not on the disk.
 
 **Limits.** This is about the contents of files. Metadata goes through the block cache: a disk that refuses it can still end in a kernel panic on BFS (#5847), and `sync()` has no time limit for it. `fsync()` on BFS writes the pages and not the journal, as before.
 
