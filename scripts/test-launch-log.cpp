@@ -11,6 +11,7 @@
  * reads a removed job.
  */
 
+#include <Job.h>
 #include <Message.h>
 
 #include "../distro/rest/src/servers/launch/Log.cpp"
