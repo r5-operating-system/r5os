@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Design: windows snap to halves and quarters of the screen
+
+**What.** `docs/design/SNAP.md`, with a mockup in `docs/design/snap-mockup/`. It describes dragging a window to an edge or corner, the bar with layouts at the top edge, Windows key + arrows, one rule for the screen without the Deskbar, the drawing with a GPU, without one and in Safe mode, and the box Windows in Settings ([#4878](https://github.com/r5-operating-system/r5os/issues/4878)). The owner made four choices on top of those in the issue.
+
+**Found while reading, not changed.** `BWindow::Zoom()` puts a window under a compact Deskbar at the top right, and under a vertical Deskbar that is always on top. The keys that #3741 asks for, Ctrl+Alt+arrows, already switch workspace. Windows key + arrows is used by Stack & Tile and by text fields; the design says what each of them does afterwards.
+
+**Limits.** A design only: no code, no build, no test. The speed of the glass preview on Lavapipe is not measured.
+
 ## 2026-12-24 - Installer and updates: R5 recognises its own boot loader again (#5930)
 
 - **Problem:** `r5_is_haiku_loader()` (`distro/storage/SystemCheck.cpp`) looked for the text `Haiku Boot Loader`, the title of Haiku's boot menu. R5's own boot menu (`text_menu.cpp`, 7 Dec 2026) does not have that title, so R5's loader no longer held the text. By reading the code, not tried on a computer: the update service refuses a new loader ("belongs to another system") on a computer without `EFI/R5`, the Installer counts the EFI partition as one with another system, and it keeps the old R5 loader as `BOOTX64_old.EFI`.

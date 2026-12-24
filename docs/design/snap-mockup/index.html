@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en"><head><meta charset="utf-8"><title>Mockup - window snapping</title><link rel="stylesheet" href="snap.css"></head><body><script>
+// index.html shows every picture; index.html?s=<name> shows one, for the PNG files.
+const M=2,I=6;                       // free units beside the Deskbar (as Zoom), and the preview's inset
+const A={x:0,y:0,w:1035,h:800};      // the screen minus a vertical Deskbar at the right
+const H={x:0,y:65,w:1280,h:735};     // the screen minus a horizontal Deskbar at the top
+const box=(x,y,w,h,z)=>`left:${x}px;top:${y}px;width:${w}px;height:${h}px;${z?`--z:${z}`:''}`;
+const text='Dear all,<br><br>The garden party is on Saturday. Bring something to eat, and a chair if you have one.<br><br>See you there!';
+const win=(t,x,y,w,h,z)=>`<div class="win" style="${box(x,y,w,h,z)}"><div class="tab"><i class="sq" style="left:10px;top:9px;width:15px;height:15px"></i><b>${t}</b><i class="sq" style="right:15px;top:8px;width:9px;height:9px;opacity:.75"></i><i class="sq" style="right:8px;top:12px;width:12px;height:12px"></i></div><div class="sh"></div><div class="body"><div class="menu"><span>File</span><span>Edit</span><span>Font</span><span>Style</span><span>Document</span></div><div class="text">${text}</div><div class="v"><i></i></div><div class="h">line 1, column 1<i></i></div></div></div>`;
+const barV=`<div class="db v1"><i class="peb" style="left:102px;top:7px"></i><i class="ln" style="top:36px"></i><i class="tray" style="left:6px;top:39px"></i><b style="right:15px;top:44px;font-size:12.5px">5:06 PM</b><i class="ln" style="top:67px"></i><div class="app" style="top:73px"><em class="tk"></em><span>Tracker</span></div><div class="app on" style="top:103px"><em class="se"></em><span>StyledEdit</span></div></div>`;
+const barH=`<div class="db h1"><i class="peb" style="left:21px;top:12px;width:24px;height:24px"></i><i class="ln" style="left:67px;right:auto;width:1px;height:26px;top:11px"></i><div class="app" style="left:76px;width:104px"><em class="tk"></em><span>Tracker</span></div><div class="app on" style="left:184px;width:122px"><em class="se"></em><span>StyledEdit</span></div><i class="tray" style="right:110px;top:11px"></i><i class="ln" style="left:auto;right:96px;width:1px;height:26px;top:11px"></i><b style="right:20px;top:16px;font-size:13px">2:58 PM</b></div>`;
+const area=(a,l,t,w,h,c='')=>`<div class="area ${c}" style="${box(a.x+a.w*l+I,a.y+a.h*t+I,a.w*w-2*I,a.h*h-2*I,20)}"></div>`;
+const lay=(k,on)=>{const c=k=='two'?['tl bl','tr br']:k=='four'?['tl','tr','bl','br']:['tl tr bl br'];return `<div class="lay ${k}">${c.map((x,i)=>`<i class="${x}${i===on?' on':''}"></i>`).join('')}</div>`};
+const BW=338,BH=86;                  // 3 x 96 + 2 x 12 + 2 x 12 + the border
+const bar=(a,p=[],c='')=>`<div class="bar ${c}" style="left:${Math.round(a.x+(a.w-BW)/2)}px;top:${a.y+8}px;width:${BW}px;height:${BH}px">${lay('two',p[0]=='two'?p[1]:-1)}${lay('four',p[0]=='four'?p[1]:-1)}${lay('one',p[0]=='one'?0:-1)}</div>`;
+const hand=(x,y)=>`<i class="hand" style="left:${x-4}px;top:${y-4}px"></i>`;
+const desk=(c,h)=>`<div class="desk ${c}"><i class="icons"${h.includes('db h1')?' style="top:66px"':''}></i>${h}</div>`;
+const back=win('Notes',330,190,520,380,10);
+// the pointer on the third part of a layout: x of the "four" tile, right top part
+const px=a=>Math.round(a.x+(a.w-BW)/2)+13+96+12+74, py=a=>a.y+8+13+17;
+const topScene=(c,a,db,k='')=>desk(c,back+area(a,.5,0,.5,.5,k)+win('Letter',px(a)-120,py(a)-16,480,330,30)+bar(a,['four',1],k)+db+hand(px(a),py(a)));
+const S={
+'left-r5-light':['To the left edge. R5, light, glass',()=>desk('l r5 fx',back+area(A,0,0,.5,1)+win('Letter',-118,250,480,330,30)+barV+hand(1,266))],
+'left-modern-light':['To the left edge. R5 Modern, light, glass',()=>desk('l mo fx',back+area(A,0,0,.5,1)+win('Letter',-118,250,480,330,30)+barV+hand(1,266))],
+'corner-modern-dark':['To a corner. R5 Modern, dark, glass',()=>desk('d mo fx',back+area(A,0,0,.5,.5)+win('Letter',-118,-15,480,330,30)+barV+hand(1,1))],
+'max-modern-light':['Straight up against the top edge: maximize. The bar comes after 0.3 s',()=>desk('l mo fx',back+area(A,0,0,1,1)+win('Letter',400,-15,480,330,30)+barV+hand(520,1))],
+'bar-modern-light':['The bar at the top edge, top right quarter pointed at. R5 Modern, light',()=>topScene('l mo fx',A,barV)],
+'bar-r5-dark':['The same with R5, dark: square',()=>topScene('d r5 fx',A,barV)],
+'bar-below-deskbar':['A Deskbar at the top: the bar is below it',()=>topScene('l mo fx',H,barH)],
+'bar-safe-mode':['Safe mode (Painter): plain and square, also with R5 Modern chosen',()=>topScene('l r5 safe',A,barV)],
+'compare':['Three ways of drawing, one design',()=>{const f=(c,k)=>`<div class="cut">${topScene(c,A,'',k)}</div>`;return `<div class="trio"><div><b>With a GPU</b><span>Glass: the desktop shows through, blurred. Corners of the theme.</span>${f('l mo fx','')}</div><div><b>Without a GPU, if the blur is too slow</b><span>Same shapes and shadow. The bar is opaque, the area see-through.</span>${f('l mo fx','noblur')}</div><div><b>Safe mode</b><span>Always square, no shadow, no animation.</span>${f('l r5 safe','')}</div></div>`}],
+'areas':['The part of the screen that is divided, for each place of the Deskbar',()=>{const m=(n,d,a)=>`<div class="map"><b>${n}</b><div class="scr"><i class="dk" style="${box(...d)}"></i>${[[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>`<i class="q" style="${box(a[0]+x*a[2]/2,a[1]+y*a[3]/2,a[2]/2,a[3]/2)}"></i>`).join('')}</div></div>`;return `<div class="maps">${m('Vertical, right',[230,4,48,40],[0,0,229,173])}${m('Vertical, left',[4,4,48,40],[53,0,229,173])}${m('Top',[4,4,274,10],[0,15,282,158])}${m('Bottom',[4,159,274,10],[0,0,282,158])}${m('Compact, top right',[215,4,63,10],[0,15,282,158])}${m('Compact, bottom left',[4,159,63,10],[0,0,282,158])}${m('Auto-hide',[280,4,2,40],[0,0,282,173])}<div class="map"><b>Two screens</b><div class="scr" style="width:140px;display:inline-block"><i class="q" style="${box(0,0,66,173)}"></i><i class="q" style="${box(66,0,66,173)}"></i></div><div class="scr" style="width:140px;display:inline-block;margin-left:10px"><i class="dk" style="${box(112,4,16,20)}"></i><i class="q" style="${box(0,0,55,173)}"></i><i class="q" style="${box(55,0,55,173)}"></i></div></div></div>`}],
+'settings-r5-light':['Settings, Desktop and Deskbar. R5, light',()=>set('r5-light','l','566px','453px','376px','0px','0px','#d5d9df')],
+'settings-modern-dark':['Settings, Desktop and Deskbar. R5 Modern, dark',()=>set('modern-dark','d','561px','458px','376px','8px','4px','#474d57')]
+};
+// Page coordinates: the Window box of the real page (here called Deskbar) starts at y 146 and ends at 389; without the
+// empty strip at its end it ends at 377. Then Icons and Windows, each 81 high, 21 apart.
+const set=(p,c,x,w,y,rb,rc,line)=>`<div class="set ${c}" style="--x:${x};--w:${w};--y:${y};--rbox:${rb};--rcb:${rc};--boxline:${line}"><img src="img/settings-${p}.png" alt="">${c=='l'?'<span class="large">Large</span>':''}<span class="name">Deskbar</span><div class="new"><div class="bx" style="top:-20px;height:22px;border-top:0;border-radius:0 0 ${rb} ${rb}"></div><div class="bx" style="top:23px;height:81px"><b>Icons</b><span class="cb" style="top:22px">Align icons to grid</span><span class="cb" style="top:46px">Arrange icons automatically</span></div><div class="bx" style="top:125px;height:81px"><b>Windows</b><span class="cb" style="top:22px">Snap windows to screen edges</span><span class="cb" style="top:46px">Show layouts at the top edge</span></div></div></div>`;
+const one=new URLSearchParams(location.search).get('s');
+if(one){document.body.className='one';document.body.innerHTML=S[one][1]()}
+else document.body.innerHTML='<h1>Window snapping</h1><p>docs/design/SNAP.md. Sizes are at 100 % and font size 12, on a screen of 1280 by 800.</p>'+Object.values(S).map(([t,f])=>`<h2>${t}</h2>${f()}`).join('');
+</script></body></html>
