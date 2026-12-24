@@ -579,9 +579,11 @@ BContainerWindow::InitialWindowRect(window_feel feel)
 	// made again when the plain font, and with it the spacing, changed
 	static float sSpacing = 0;
 	const float labelSpacing = be_control_look->DefaultLabelSpacing();
-	if (!sNewWindRect.IsValid() || sSpacing != labelSpacing) {
-		sSpacing = labelSpacing;
+	if (sSpacing != labelSpacing)
+		sNewWindRect = BRect();
+	sSpacing = labelSpacing;
 // SPDX-SnippetEnd
+	if (!sNewWindRect.IsValid()) {
 		// approximately (85, 50, 548, 280) with default spacing
 		sNewWindRect = BRect(labelSpacing * 14, labelSpacing * 8,
 			labelSpacing * 91, labelSpacing * 46);

@@ -183,10 +183,10 @@ TReplicantTray::TReplicantTray(TBarView* barView)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	_InitSizes();
+// SPDX-SnippetEnd
 
 	// Create the time view
 	fTime = new TTimeView(fMinimumTrayWidth, fMaxReplicantHeight + 1, fBarView);
-// SPDX-SnippetEnd
 }
 
 
@@ -206,27 +206,23 @@ TReplicantTray::_InitSizes()
 {
 	fPlainFontSize = be_plain_font->Size();
 	fMinimumTrayWidth = gMinimumTrayWidth;
-	// scale replicants by font size
-	fMaxReplicantHeight
-		= std::max(gMinReplicantHeight, (float)static_cast<TBarApp*>(be_app)->TeamIconSize());
-	// but not bigger than TabHeight which depends on be_bold_font
-	// TODO this should only apply to mini-mode but we set it once here for all
-	fMaxReplicantHeight = std::min(fMaxReplicantHeight, fBarView->TabHeight() - 1);
+	// An item is as tall as the icon of a team, and in the tab of the window
+	// when that is lower. TabHeight() depends on the bold font.
+	const float iconSize = static_cast<TBarApp*>(be_app)->TeamIconSize();
+	fMaxReplicantHeight = std::min(std::max(gMinReplicantHeight, iconSize),
+		fBarView->TabHeight() - 1);
 	// The installer's pill: the Wi-Fi and battery symbols as tall as its
 	// language and keyboard items (mockup n1, about 16), not the 30 of the
 	// Compact layout's team icons (owner, 8 Dec 2026).
-	if (R5Deskbar::InstallerMode())
-		fMaxReplicantHeight = std::min(fMaxReplicantHeight, R5Deskbar::Size(18));
-	// TODO: depends on window size... (so use something like
-	// max(129, height * 3), and restrict the minimum window width for it)
-	// Use bold font because it depends on the window tab height.
-	fMaxReplicantWidth = 129;
-
-	fMinTrayHeight = kGutter + fMaxReplicantHeight + kGutter;
-	if (fBarView != NULL && fBarView->Vertical()
-		&& (fBarView->ExpandoState() || fBarView->FullState())) {
-		fMinimumTrayWidth = gMinimumWindowWidth - kGutter - gDragRegionWidth;
+	if (R5Deskbar::InstallerMode()) {
+		fMaxReplicantHeight = std::min(fMaxReplicantHeight,
+			R5Deskbar::Size(18));
 	}
+	fMinTrayHeight = fMaxReplicantHeight + 2 * kGutter;
+	fMaxReplicantWidth = 129;
+	if (fBarView->Vertical()
+		&& (fBarView->ExpandoState() || fBarView->FullState()))
+		fMinimumTrayWidth = gMinimumWindowWidth - kGutter - gDragRegionWidth;
 }
 
 

@@ -149,15 +149,12 @@ BTitleView::BTitleView(BPoseView* view)
 void
 BTitleView::_FollowPlainFont()
 {
-	float fontSize = std::max(kMinFontSize,
-		floorf(be_plain_font->Size() * 0.75f));
-
-	BFont font(be_plain_font);
-	font.SetSize(fontSize);
-	SetFont(&font);
-
-	fPreferredHeight = std::max(kMinTitleHeight,
-		ceilf(fontSize * kTitleSpacing));
+	const float size
+		= std::max(kMinFontSize, floorf(be_plain_font->Size() * 0.75f));
+	BFont titleFont(be_plain_font);
+	titleFont.SetSize(size);
+	SetFont(&titleFont);
+	fPreferredHeight = std::max(kMinTitleHeight, ceilf(size * kTitleSpacing));
 }
 
 

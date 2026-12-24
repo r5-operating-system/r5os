@@ -466,101 +466,6 @@ TBarApp::SaveSettings()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-//!	The sizes that come from the plain font.
-void
-TBarApp::_InitMetrics()
-{
-	// compute metrics
-	sIconGap = ceilf(be_control_look->DefaultLabelSpacing() / 3.0f);
-
-	gDragRegionWidth = be_control_look->ComposeSpacing(B_USE_HALF_ITEM_SPACING);
-	gDragWidth = ceilf(gDragRegionWidth * 0.6f);
-
-	gMinReplicantHeight = gMinReplicantWidth =
-		be_control_look->ComposeIconSize(B_MINI_ICON).IntegerWidth() + 1;
-
-	// 1 pixel for left gutter
-	// space for replicant tray (6 items)
-	// 6 pixel drag region
-	gMinimumTrayWidth = sIconGap + gMinReplicantWidth
-		+ (kMinimumReplicantCount * sIconGap)
-		+ (kMinimumReplicantCount * gMinReplicantWidth) + kGutter;
-
-	gMinimumWindowWidth = kGutter + gMinimumTrayWidth + gDragRegionWidth;
-	gMaximumWindowWidth = gMinimumWindowWidth * 2;
-}
-
-
-/*!	The switcher (Twitcher) measures its window and takes its icons when it is
-	made. It keeps pointers into the icon cache, so it goes before that does.
-*/
-void
-TBarApp::_QuitSwitcher()
-{
-	BLooper* looper = NULL;
-	BHandler* manager = fSwitcherMessenger.Target(&looper);
-	if (manager == NULL || looper == NULL)
-		return;
-	Unsubscribe(fSwitcherMessenger);
-	fSwitcherMessenger = BMessenger();
-	if (!looper->Lock())
-		return;
-	looper->RemoveHandler(manager);
-	looper->Quit();
-	delete manager;
-}
-
-
-/*!	The system fonts changed, as they do with the scale of the desktop: the
-	Deskbar has to look as it does when it starts with them.
-*/
-void
-TBarApp::_FontsChanged()
-{
-	_QuitSwitcher();
-
-	if (fBarWindow->Lock()) {
-		const float minimumBefore = gMinimumWindowWidth;
-		_InitMetrics();
-		fDefaultSettings.width
-			= std::max(gMinimumWindowWidth, R5Deskbar::Size(228));
-		// ApplyStyle() sets the width of the R5 styles. In Classic the
-		// narrowest bar stays the narrowest, another width stays if it can.
-		if (fSettings.width == minimumBefore)
-			fSettings.width = gMinimumWindowWidth;
-		fSettings.width = std::min(std::max(fSettings.width,
-			gMinimumWindowWidth), gMaximumWindowWidth);
-
-		{
-			BAutolock autolock(sSubscriberLock);
-			for (int32 i = 0; i < sBarTeamInfoList.CountItems(); i++) {
-				BarTeamInfo* barInfo
-					= (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
-				bool cached = false;
-				for (int32 j = 0; j < kIconCacheCount; j++) {
-					if (barInfo->iconCache[j] == barInfo->icon)
-						cached = true;
-					delete barInfo->iconCache[j];
-					barInfo->iconCache[j] = NULL;
-				}
-				if (!cached)
-					delete barInfo->icon;
-				barInfo->icon = NULL;
-			}
-		}
-		ResizeTeamIcons();
-		fBarView->FontsChanged();
-		fBarWindow->Unlock();
-	}
-
-	fSwitcherMessenger = BMessenger(new TSwitchManager());
-}
-// SPDX-SnippetEnd
-
-
 void
 TBarApp::InitSettings()
 {
@@ -771,6 +676,95 @@ TBarApp::InitSettings()
 	fSettings = settings;
 	fClockSettings = clock;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The sizes that come from the plain font.
+void
+TBarApp::_InitMetrics()
+{
+	const BControlLook* look = be_control_look;
+	sIconGap = ceilf(look->DefaultLabelSpacing() / 3.0f);
+	gDragRegionWidth = look->ComposeSpacing(B_USE_HALF_ITEM_SPACING);
+	gDragWidth = ceilf(0.6f * gDragRegionWidth);
+	gMinReplicantWidth = look->ComposeIconSize(B_MINI_ICON).IntegerWidth() + 1;
+	gMinReplicantHeight = gMinReplicantWidth;
+
+	// the gutter at the left, the tray with its items, and the drag region
+	gMinimumTrayWidth = kGutter
+		+ (kMinimumReplicantCount + 1) * (sIconGap + gMinReplicantWidth);
+	gMinimumWindowWidth = kGutter + gMinimumTrayWidth + gDragRegionWidth;
+	gMaximumWindowWidth = 2 * gMinimumWindowWidth;
+}
+
+
+/*!	The switcher (Twitcher) measures its window and takes its icons when it is
+	made. It keeps pointers into the icon cache, so it goes before that does.
+*/
+void
+TBarApp::_QuitSwitcher()
+{
+	BLooper* looper = NULL;
+	BHandler* manager = fSwitcherMessenger.Target(&looper);
+	if (manager == NULL || looper == NULL)
+		return;
+	Unsubscribe(fSwitcherMessenger);
+	fSwitcherMessenger = BMessenger();
+	if (!looper->Lock())
+		return;
+	looper->RemoveHandler(manager);
+	looper->Quit();
+	delete manager;
+}
+
+
+/*!	The system fonts changed, as they do with the scale of the desktop: the
+	Deskbar has to look as it does when it starts with them.
+*/
+void
+TBarApp::_FontsChanged()
+{
+	_QuitSwitcher();
+
+	if (fBarWindow->Lock()) {
+		const float minimumBefore = gMinimumWindowWidth;
+		_InitMetrics();
+		fDefaultSettings.width
+			= std::max(gMinimumWindowWidth, R5Deskbar::Size(228));
+		// ApplyStyle() sets the width of the R5 styles. In Classic the
+		// narrowest bar stays the narrowest, another width stays if it can.
+		if (fSettings.width == minimumBefore)
+			fSettings.width = gMinimumWindowWidth;
+		fSettings.width = std::min(std::max(fSettings.width,
+			gMinimumWindowWidth), gMaximumWindowWidth);
+
+		{
+			BAutolock autolock(sSubscriberLock);
+			for (int32 i = 0; i < sBarTeamInfoList.CountItems(); i++) {
+				BarTeamInfo* barInfo
+					= (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
+				bool cached = false;
+				for (int32 j = 0; j < kIconCacheCount; j++) {
+					if (barInfo->iconCache[j] == barInfo->icon)
+						cached = true;
+					delete barInfo->iconCache[j];
+					barInfo->iconCache[j] = NULL;
+				}
+				if (!cached)
+					delete barInfo->icon;
+				barInfo->icon = NULL;
+			}
+		}
+		ResizeTeamIcons();
+		fBarView->FontsChanged();
+		fBarWindow->Unlock();
+	}
+
+	fSwitcherMessenger = BMessenger(new TSwitchManager());
+}
+// SPDX-SnippetEnd
 
 
 void
