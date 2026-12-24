@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings: the list always scrolls visibly, and gray parts are gray (#5912)
+
+**Problem.** Four small faults, seen in QEMU: a text on Discovery with one word per line, a list at the left that sometimes had no scroll bar, spinner buttons on Display that stayed dark while the lock was closed, and date and time fields that did not look disabled.
+
+**Causes and changes.**
+
+- Discovery: the text about .local names shared a row with two buttons in a box a third of the page wide. It has a line of its own now, above the buttons.
+- The list at the left: `SettingsList` hid and showed its bar itself, in `UpdateScrollBar()`. That was called after a click in the list, a search and a resize, but not when a card on Home, a tag or `--page` opened a page and unfolded its category. The list is now in a `BOverlayScrollView`, as the lists on the pages, and that code is gone. The bar shows while the list scrolls and while the pointer is at its edge.
+- Display: `SpinnerButton::Draw()` works out a paler colour for a disabled button, but uses it only for the arrow styles. The plus and minus were always drawn in the normal text colour. They are gray now when the button is disabled, in every program, also at the end of a spinner's range.
+- Date and time: Haiku's `DateEdit` and `TimeEdit` never looked at `IsEnabled()` when they drew. `DateTimeEdit.cpp` is now a copy in `distro/rest`; a disabled field has the gray text and background of a `BTextControl`, and its arrows are gray too.
+
+**Tested.** The four changed files compile with the cross compiler. No image was built, so none of this was seen on the screen.
+
 ## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
 
 **Problem.** BFS went on when the disk refused a write to its log. The end of the log moved to an entry that was not on the disk, so a crash after that would replay old data. A metadata block that could not be written ended in a kernel panic, "no space in log after sync", as soon as the log was full ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)). Found by reading the code in a review of #5808; not seen on a real disk.
