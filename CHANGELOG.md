@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Recovery, first boot and the installer get the normal environment
+
+**Problem** ([#5538](https://github.com/r5-operating-system/r5os/issues/5538), after #5530). The launch targets `recovery`, `first_boot` and `installer` had no `env` line, so their programs started without `PATH`, `LIBRARY_PATH`, `ADDON_PATH`, the locale and the `XDG_*` folders. The script `r5-vbox-shares`, which Login starts as root, had no `PATH` either.
+
+**What changed.** The three targets read `/system/boot/SetupEnvironment`, as the target `desktop` does. They run as root. For root that script takes root's own home (`/boot/system/var/root`) and never reads a person's `UserSetupEnvironment`, which is what is wanted here. `r5-vbox-shares` now sets a `PATH` with only the system's programs. It does not go through `r5-desktop`: mounting takes root, and `r5-desktop` gives up root.
+
+**Limits.** The values are read once, when the first job of a target starts. After Cancel in the installer, another language on the welcome screen does not change the `LC_*` values of a second start; the language of the windows does not depend on them.
+
+**Tested.** Both scripts pass `sh -n`; the rest was read from the code. **First run in QEMU (lead):** the welcome screen comes up, Install R5 goes to the disk page, and the normal start works. The check of the values itself, `scripts/launch-target-env-root.sh`, proved nothing. It wrote its jobs to `settings/launch`, a folder that a fresh image does not have, and which the launch_daemon of the system reads. The targets belong to the session of uid 0, which reads `settings/user_launch`. It also started a job whose target was not started; launch_daemon skips such a job and still answers that it worked. The script now uses the right folder, turns the programs of the targets off, starts the targets, and shows what launch_daemon says when a job does not run. **Second run in QEMU (lead, one image with the six service fixes of this day):** 18 PASS for the three targets, no FAIL. **Not tested:** the recovery partition itself, and the shared folder in VirtualBox.
+
+**Found, not repaired.** A restart from a launch job very early in the first start left QEMU on the splash; the script now waits a minute. By reading the code, the registrar can wait for itself when a shut down is asked before app_server is up. That is for an issue of its own.
+
 ## 2026-12-23 - Network: reading the route table while it changes no longer crashes
 
 **Problem.** `net_server` stopped in the debugger once at start-up on 3 December ([#4838](https://github.com/r5-operating-system/r5os/issues/4838)), without a backtrace. The start-up code was read for races. One crash could be proven. `BNetworkRoute::GetRoutes()` asks how large the route table is and then reads it. When a route went away in between, the kernel filled only the start of the buffer, and the code took the rubbish after it for routes and followed its pointers. Since #5759 `net_server` asks for the default gateway each time it writes the name servers, which happens while IPv4 and IPv6 are still being set up. Settings, Connections and the Wi-Fi Kit ask it too. Haiku has the same fault.
