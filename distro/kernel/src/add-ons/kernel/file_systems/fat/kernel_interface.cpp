@@ -149,7 +149,11 @@ static status_t iterative_io_get_vecs_hook(void* cookie, io_request* request, of
 static status_t iterative_io_finished_hook(void* cookie, io_request* request, status_t status,
 	bool partialTransfer, size_t bytesTransferred);
 
-static status_t _dosfs_sync(mount* volume, bool data = true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t _dosfs_sync(mount* volume);
+// SPDX-SnippetEnd
 static status_t _dosfs_fsync(vnode* bsdNode);
 static status_t _dosfs_read_vnode(mount* bsdVolume, const ino_t id, vnode** newNode, bool createFileCache = true);
 
@@ -751,8 +755,12 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 		label_from_fat(fatLabel, reinterpret_cast<uchar*>(memoryLabel), fatVolume);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
+	// SPDX-SnippetEnd
 
 	RETURN_ERROR(status);
 }
@@ -766,6 +774,13 @@ dosfs_sync(fs_volume* volume)
 
 	FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// No file is written here: fs_sync() of the VFS has written the pages of all files
+	// before it calls this. Writing a page needs the lock of its node, and whoever has
+	// that lock may be waiting for one of these two.
+	// SPDX-SnippetEnd
 	MutexLocker volumeLocker(bsdVolume->mnt_mtx.haikuMutex);
 	WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
 
@@ -773,11 +788,15 @@ dosfs_sync(fs_volume* volume)
 }
 
 
-/*! If data is true, include regular file data in the sync. Otherwise, only sync directories,
-	the FAT, and, if applicable, the fsinfo sector.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*! Sync directories, the FAT, and, if applicable, the fsinfo sector. The data of regular files
+	is not written here, see dosfs_sync().
 */
 status_t
-_dosfs_sync(struct mount* bsdVolume, bool data)
+_dosfs_sync(struct mount* bsdVolume)
+// SPDX-SnippetEnd
 {
 	status_t status = B_OK;
 	status_t returnStatus = B_OK;
@@ -792,14 +811,6 @@ _dosfs_sync(struct mount* bsdVolume, bool data)
 	if (status != B_OK) {
 		REPORT_ERROR(status);
 		returnStatus = status;
-	}
-
-	if (data == true) {
-		status = sync_all_files(bsdVolume);
-		if (status != B_OK) {
-			REPORT_ERROR(status);
-			returnStatus = status;
-		}
 	}
 
 	return returnStatus;
@@ -1050,8 +1061,12 @@ dosfs_remove_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 		if (find_vnid_in_vcache(bsdVolume, fatNode->de_inode) == B_OK)
 			remove_from_vcache(bsdVolume, fatNode->de_inode);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-			_dosfs_sync(bsdVolume, false);
+			_dosfs_sync(bsdVolume);
+		// SPDX-SnippetEnd
 	}
 
 	free(fatNode);
@@ -1499,15 +1514,23 @@ _dosfs_fsync(struct vnode* bsdNode)
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	denode* fatNode = reinterpret_cast<denode*>(bsdNode->v_data);
 
-	ReadLocker locker(bsdNode->v_vnlock->haikuRW);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The pages are written before the node is locked. dosfs_io() locks it for reading, and
+	// that waits when another thread already waits to write to the node, so it would never
+	// get the lock while this thread holds it for reading.
 	status_t status = B_OK;
 	if (bsdNode->v_cache != NULL) {
 		PRINT("fsync:  file_cache_sync\n");
 		status = file_cache_sync(bsdNode->v_cache);
-	} else {
-		status = sync_clusters(bsdNode);
 	}
+
+	ReadLocker locker(bsdNode->v_vnlock->haikuRW);
+
+	if (bsdNode->v_cache == NULL)
+		status = sync_clusters(bsdNode);
+	// SPDX-SnippetEnd
 
 	// If user chose op sync mode, flush the whole block cache. This will ensure that
 	// the metadata that is external to the direntry (FAT chain for this file and all directory
@@ -1637,7 +1660,11 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 
 	if (status == B_OK && (bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) {
 		// sync the parent directory changes
-		_dosfs_sync(bsdVolume, false);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_dosfs_sync(bsdVolume);
+		// SPDX-SnippetEnd
 	}
 
 	RETURN_ERROR(status);
@@ -2280,10 +2307,14 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 			if (status != B_OK)
 				RETURN_ERROR(status);
 		}
-		locker.Lock();
-
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// before the lock: the page writer can have a page of this file, and needs it
 		if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
 			_dosfs_fsync(bsdNode);
+		locker.Lock();
+		// SPDX-SnippetEnd
 
 		fatNode->de_Attributes |= ATTR_ARCHIVE;
 		fatNode->de_flag |= DE_MODIFIED;
@@ -3173,8 +3204,12 @@ dosfs_rmdir(fs_volume* volume, fs_vnode* parent, const char* name)
 
 	targetLocker.Unlock();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
+	// SPDX-SnippetEnd
 
 	entry_cache_remove(volume->id, fatTarget->de_inode, "..");
 	// SPDX-SnippetBegin
