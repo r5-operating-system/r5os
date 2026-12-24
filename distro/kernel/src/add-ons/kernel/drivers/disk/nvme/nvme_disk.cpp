@@ -681,7 +681,11 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	}
 	if (info->qpair_count == 0) {
 		TRACE_ERROR("failed to allocate qpairs!\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		nvme_disk_close_controller(info);
+		// SPDX-SnippetEnd
 		return B_NO_MEMORY;
 	}
 	if (info->qpair_count != try_qpairs) {
@@ -715,14 +719,22 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	// SPDX-SnippetEnd
 	if (err != 0) {
 		TRACE_ERROR("failed to initialize DMA resource!\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		nvme_disk_close_controller(info);
+		// SPDX-SnippetEnd
 		return err;
 	}
 
 	info->dma_buffers_sem = create_sem(buffers, "nvme buffers sem");
 	if (info->dma_buffers_sem < 0) {
 		TRACE_ERROR("failed to create DMA buffers semaphore!\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		nvme_disk_close_controller(info);
+		// SPDX-SnippetEnd
 		return info->dma_buffers_sem;
 	}
 
@@ -759,10 +771,10 @@ nvme_disk_uninit_device(void* _cookie)
 	rw_lock_destroy(&info->rounded_write_lock);
 
 	nvme_ns_close(info->ns);
-	nvme_disk_close_controller(info);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	nvme_disk_close_controller(info);
 	// R5: the DMA memory is unmapped and freed; now the device goes.
 	nvme_disk_stop_dma(info);
 	// SPDX-SnippetEnd

@@ -470,10 +470,13 @@ usb_disk_operation_interrupt(device_lun* lun, uint8* operation,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// (a drive that was silent for ten seconds is not asked again)
-		const bool silent = result == B_TIMED_OUT;
+		if (result == B_TIMED_OUT) {
+			// a drive that was silent for ten seconds is not asked again
+			usb_disk_reset_recovery(device, _action);
+			return result;
+		}
 		// SPDX-SnippetEnd
-		if (result != B_OK && !silent) {
+		if (result != B_OK) {
 			// in case of a stall or error clear the stall and try again
 			TRACE("Error receiving interrupt: %s. Retrying...\n",
 				strerror(result));
