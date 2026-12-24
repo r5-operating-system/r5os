@@ -12,6 +12,8 @@
 // SPDX-License-Identifier: MIT
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <algorithm>
 // SPDX-SnippetEnd
 
 #include <ByteOrder.h>
@@ -31,7 +33,10 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <E-mail.h>
+#include <FindDirectory.h>
+#include <MailSettings.h>
 #include <NodeInfo.h>
+#include <Volume.h>
 // SPDX-SnippetEnd
 #include <Path.h>
 
@@ -72,6 +77,11 @@ static const uint32 kDetachedTrash = 1;
 // yet; the move is in kMovesAttribute (code review L6, Dec 2026).
 static const uint32 kDetachedMove = 2;
 static const char* kMovesAttribute = "IMAP:moves";
+// The UIDs that messages of this folder got in the server's Trash, so that a
+// restored one is found there again: the UIDVALIDITY of the Trash and the
+// number of entries, then a UID of here and its UID there for each. Big
+// endian, like IMAP:detached.
+static const char* kTrashedAttribute = "IMAP:trashed";
 // SPDX-SnippetEnd
 
 
@@ -157,6 +167,7 @@ IMAPFolder::IMAPFolder(IMAPProtocol& protocol, const BString& mailboxName,
 	fStoredUIDsChanged = false;
 	fStoredUIDsKnown = false;
 	fFolderStateComplete = false;
+	fTrashUIDValidity = 0;
 // SPDX-SnippetEnd
 }
 
@@ -207,6 +218,7 @@ IMAPFolder::Init()
 // SPDX-License-Identifier: MIT
 	_ReadStoredUIDs(node);
 	_ReadDetached(node);
+	_ReadTrashUIDs(node);
 // SPDX-SnippetEnd
 
 	attr_info info;
@@ -301,6 +313,12 @@ IMAPFolder::SetUIDValidity(uint32 uidValidity)
 		fStoredUIDs.Clear();
 		fStoredUIDsKnown = true;
 		_WriteStoredUIDs();
+		if (!fTrashedUIDs.empty()) {
+			fTrashedUIDs.clear();
+			_WriteTrashUIDs();
+		}
+		fCheckTrash.clear();
+		fNodes.clear();
 		fRefMap.clear();
 		fFlagsMap.clear();
 		fPendingFlagsMap.clear();
@@ -430,28 +448,27 @@ IMAPFolder::SyncMessageFlags(uint32 uid, uint32 mailboxFlags)
 		MutexLocker locker(fLock);
 		if (fDetachedUIDs.find(uid) != fDetachedUIDs.end()) {
 			// Moved or trashed here; the move on the server is queued or
-			// done, or the server keeps it.
+			// done, or the server keeps it. Or it is sent now: the person
+			// deleted it while mail_daemon did not run, or it failed before.
+			if (fCheckTrash.erase(uid) > 0)
+				fTrashUIDs.push_back(uid);
 			return;
 		}
 
 		status_t status = _GetMessageEntryRef(uid, ref);
 		if (status == B_ENTRY_NOT_FOUND) {
-			// The message does not exist anymore locally. It was removed
-			// while mail_daemon did not run: it goes to the server's
-			// Trash, like a delete now (owner, 9 Dec 2026). Before, it was
-			// only marked deleted. A file that left the folder while
-			// mail_daemon ran is in fDetachedUIDs, also after a restart.
-			// A message that was never stored here has no file either: it
-			// stays on the server, whatever the reason. And when not all
-			// files could be read, the file may be there.
+			// The message does not exist anymore locally. A file that left
+			// the folder while mail_daemon ran is in fDetachedUIDs, also
+			// after a restart. A message that was never stored here has no
+			// file either: it stays on the server, whatever the reason. And
+			// when not all files could be read, the file may be there.
 			if (!fFolderStateComplete || !fStoredUIDs.Contains(uid))
 				return;
-			// Also without "delete remote when local": turned on later, it
-			// is not for what was deleted before.
-			bool trash = fProtocol.Settings()->DeleteRemoteWhenLocal();
-			_Detach(uid, trash);
-			if (trash)
-				fTrashUIDs.push_back(uid);
+			// One that the person deleted is in fDetachedUIDs too
+			// (_FindMissing(); owner, 24 Dec 2026). Any other one is fetched
+			// again by the next check.
+			if (fStoredUIDs.Remove(uid))
+				fStoredUIDsChanged = true;
 			return;
 		}
 		if (status == B_TIMED_OUT) {
@@ -664,8 +681,11 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	entry_ref storedRef = ref;
+	node_ref nodeRef;
+	file.GetNodeRef(&nodeRef);
+	BMailFilterAction action = fProtocol.MessageStored(*this, ref, file,
+		fetchFlags, attributes);
 // SPDX-SnippetEnd
-	fProtocol.MessageStored(*this, ref, file, fetchFlags, attributes);
 	file.Unset();
 
 // SPDX-SnippetBegin
@@ -681,11 +701,8 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 			ref = storedRef;
 		else if (BEntry(&renamedRef).Exists())
 			ref = renamedRef;
-		else {
-			// A rule of the person deleted it: the next check does what it
-			// does for a message that was deleted here.
+		else
 			ref = entry_ref();
-		}
 		exists = ref.name != NULL;
 	}
 
@@ -698,6 +715,17 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 			locker.Unlock();
 			BEntry(&ref).Remove();
 			ref = entry_ref();
+			return;
+		}
+		if (exists)
+			fNodes[uid] = nodeRef.node;
+		else if (action == B_DELETE_MAIL_ACTION) {
+			// A rule of the person deleted it.
+			_SetDeleted(uid);
+			_WriteDetached();
+		} else {
+			// Moved away before the folder had its name. The next check
+			// fetches it again.
 			return;
 		}
 		if (fStoredUIDs.Add(uid))
@@ -812,48 +840,45 @@ IMAPFolder::DeleteMessage(uint32 uid)
 	again nor acts on it, and returned in \a uid.
 */
 status_t
-IMAPFolder::DetachMessage(const entry_ref& ref, uint32& uid, bool trash)
+IMAPFolder::DetachMessage(const entry_ref& ref, ino_t node, uint32& uid,
+	bool trash)
 {
 	MutexLocker locker(fLock);
-	UIDToRefMap::iterator iterator = fRefMap.begin();
-	for (; iterator != fRefMap.end(); iterator++) {
-		if (iterator->second != ref)
-			continue;
+	UIDToRefMap::iterator found = _FindFile(ref, node);
+	if (found == fRefMap.end())
+		return B_ENTRY_NOT_FOUND;
 
-		uid = iterator->first;
-		fRefMap.erase(iterator);
-		fFlagsMap.erase(uid);
-		_Detach(uid, trash);
-		return B_OK;
-	}
-	return B_ENTRY_NOT_FOUND;
+	uid = found->first;
+	fRefMap.erase(found);
+	fNodes.erase(uid);
+	fFlagsMap.erase(uid);
+	_Detach(uid, trash);
+	return B_OK;
 }
 
 
 status_t
-IMAPFolder::DetachMessageForMove(const entry_ref& ref, uint32& uid,
-	const BString& target, const entry_ref& movedRef)
+IMAPFolder::DetachMessageForMove(const entry_ref& ref, ino_t node,
+	uint32& uid, const BString& target, const entry_ref& movedRef)
 {
 	MutexLocker locker(fLock);
-	UIDToRefMap::iterator iterator = fRefMap.begin();
-	for (; iterator != fRefMap.end(); iterator++) {
-		if (iterator->second != ref)
-			continue;
+	UIDToRefMap::iterator found = _FindFile(ref, node);
+	if (found == fRefMap.end())
+		return B_ENTRY_NOT_FOUND;
 
-		uid = iterator->first;
-		fRefMap.erase(iterator);
-		fFlagsMap.erase(uid);
-		PendingMove move;
-		move.uid = uid;
-		move.target = target;
-		move.movedRef = movedRef;
-		fPendingMoves[uid] = move;
-		_WriteMoves();
-		fDetachedUIDs[uid] = kDetachedMove;
-		_WriteDetached();
-		return B_OK;
-	}
-	return B_ENTRY_NOT_FOUND;
+	uid = found->first;
+	fRefMap.erase(found);
+	fNodes.erase(uid);
+	fFlagsMap.erase(uid);
+	PendingMove move;
+	move.uid = uid;
+	move.target = target;
+	move.movedRef = movedRef;
+	fPendingMoves[uid] = move;
+	_WriteMoves();
+	fDetachedUIDs[uid] = kDetachedMove;
+	_WriteDetached();
+	return B_OK;
 }
 
 
@@ -866,28 +891,61 @@ IMAPFolder::TakeMoveReplays(PendingMoveList& moves)
 }
 
 
-/*!	A removal has no name: detaches every message whose file is gone.
-	mail_daemon's own removals take the UID out first, so they are not
-	found here.
+/*!	Only the file that the node monitor named is looked at. Another file that
+	is not where the folder knows it may have been renamed or moved, and the
+	message about that is still to come. mail_daemon's own removals take the
+	UID out first, so they are not found here.
 */
-void
-IMAPFolder::DetachMissingMessages(IMAP::MessageUIDList& uids, bool trash)
+status_t
+IMAPFolder::FindRemoved(const entry_ref& ref, ino_t node, uint32& uid)
 {
 	MutexLocker locker(fLock);
-	UIDToRefMap::iterator iterator = fRefMap.begin();
-	while (iterator != fRefMap.end()) {
-		UIDToRefMap::iterator current = iterator++;
-		if (BEntry(&current->second).Exists())
-			continue;
+	UIDToRefMap::iterator found = _FindFile(ref, node);
+	if (found == fRefMap.end())
+		return B_ENTRY_NOT_FOUND;
+	uid = found->first;
 
-		uint32 uid = current->first;
-		uids.push_back(uid);
-		fRefMap.erase(current);
-		fFlagsMap.erase(uid);
-		fDetachedUIDs[uid] = trash ? kDetachedTrash : kDetachedKeep;
+	BNode other(&ref);
+	node_ref nodeRef;
+	if (other.InitCheck() != B_OK || other.GetNodeRef(&nodeRef) != B_OK)
+		return B_OK;
+	if (nodeRef.node == node)
+		return B_ENTRY_NOT_FOUND;
+
+	// There is another file with this name.
+	if (IsMessage(ref, uid)) {
+		// A program wrote the message anew, with its attributes.
+		fNodes[uid] = nodeRef.node;
+		return B_ENTRY_NOT_FOUND;
 	}
-	if (!uids.empty())
-		_WriteDetached();
+	if (_ReadUniqueID(other) != 0)
+		return B_OK;
+
+	// Written anew without them. The person deleted nothing: the server keeps
+	// the message, and the next check fetches it.
+	fRefMap.erase(found);
+	fNodes.erase(uid);
+	fFlagsMap.erase(uid);
+	if (fStoredUIDs.Remove(uid))
+		_WriteStoredUIDs();
+	return B_ENTRY_NOT_FOUND;
+}
+
+
+//!	Call with fLock held.
+IMAPFolder::UIDToRefMap::iterator
+IMAPFolder::_FindFile(const entry_ref& ref, ino_t node)
+{
+	UIDToRefMap::iterator iterator = fRefMap.begin();
+	for (; iterator != fRefMap.end(); iterator++) {
+		if (iterator->second != ref)
+			continue;
+		std::map<uint32, ino_t>::const_iterator found
+			= fNodes.find(iterator->first);
+		if (found != fNodes.end() && found->second == node)
+			break;
+	}
+	return iterator;
 }
 
 
@@ -905,20 +963,17 @@ IMAPFolder::IsOwn(const entry_ref& ref)
 
 
 void
-IMAPFolder::MessageRenamed(const entry_ref& from, const entry_ref& to)
+IMAPFolder::MessageRenamed(const entry_ref& from, const entry_ref& to,
+	ino_t node)
 {
 	MutexLocker locker(fLock);
 	for (size_t r = 0; r < fRestored.size(); r++) {
 		if (fRestored[r].ref == from)
 			fRestored[r].ref = to;
 	}
-	UIDToRefMap::iterator iterator = fRefMap.begin();
-	for (; iterator != fRefMap.end(); iterator++) {
-		if (iterator->second == from) {
-			iterator->second = to;
-			return;
-		}
-	}
+	UIDToRefMap::iterator found = _FindFile(from, node);
+	if (found != fRefMap.end())
+		found->second = to;
 }
 
 
@@ -938,6 +993,45 @@ IMAPFolder::MoveDone(uint32 uid)
 
 	found->second = kDetachedKeep;
 	_WriteDetached();
+}
+
+
+/*!	Asked right before the message is moved. A message that was restored in
+	the meantime does not go to the Trash anymore, also not one that was
+	restored before mail_daemon started: the folder is read first.
+*/
+bool
+IMAPFolder::WantsTrash(uint32 uid)
+{
+	_WaitForFolderState();
+
+	MutexLocker locker(fLock);
+	UIDToFlagsMap::const_iterator found = fDetachedUIDs.find(uid);
+	return found != fDetachedUIDs.end() && found->second == kDetachedTrash;
+}
+
+
+void
+IMAPFolder::SetTrashUID(uint32 uid, uint32 uidValidity, uint32 trashUID)
+{
+	MutexLocker locker(fLock);
+	if (fTrashUIDValidity != uidValidity) {
+		// The server's Trash was made again: the UIDs before are gone.
+		fTrashedUIDs.clear();
+		fTrashUIDValidity = uidValidity;
+	}
+	fTrashedUIDs[uid] = trashUID;
+	_WriteTrashUIDs();
+}
+
+
+uint32
+IMAPFolder::TrashUID(uint32 uid, uint32& uidValidity)
+{
+	MutexLocker locker(fLock);
+	uidValidity = fTrashUIDValidity;
+	std::map<uint32, uint32>::const_iterator found = fTrashedUIDs.find(uid);
+	return found != fTrashedUIDs.end() ? found->second : 0;
 }
 
 
@@ -965,9 +1059,8 @@ IMAPFolder::IsMessage(const entry_ref& ref, uint32 uid) const
 		|| _ReadUniqueIDValidity(node) != fUIDValidity)
 		return false;
 
-	BString mailboxName;
-	return node.ReadAttrString(kMailboxNameAttribute, &mailboxName) != B_OK
-		|| mailboxName == fMailboxName;
+	status_t status;
+	return _Origin(node, status) != kNotFromHere && status == B_OK;
 }
 
 
@@ -1026,12 +1119,17 @@ IMAPFolder::AdoptMessage(const entry_ref& ref, uint32 uidValidity,
 			continue;
 		uint32 other = current->first;
 		fRefMap.erase(current);
+		fNodes.erase(other);
 		fFlagsMap.erase(other);
 		_Detach(other, false);
 	}
 
+	node_ref nodeRef;
+	file.GetNodeRef(&nodeRef);
 	fRefMap[uid] = ref;
+	fNodes[uid] = nodeRef.node;
 	fFlagsMap[uid] = flags;
+	fCheckTrash.erase(uid);
 	if (fStoredUIDs.Add(uid))
 		_WriteStoredUIDs();
 	// A check that is under way may have asked the server before the move.
@@ -1044,7 +1142,7 @@ IMAPFolder::AdoptMessage(const entry_ref& ref, uint32 uidValidity,
 
 /*!	Remembers that the message file \a ref came back to this folder. Its UID
 	stays detached, or is from now on: the server moved the message to its
-	Trash, or is about to.
+	Trash. When that did not happen yet, it is called off.
 */
 bool
 IMAPFolder::AddRestored(const entry_ref& ref)
@@ -1057,20 +1155,19 @@ IMAPFolder::AddRestored(const entry_ref& ref)
 	message.ref = ref;
 	message.uid = _ReadUniqueID(node);
 	message.uidValidity = _ReadUniqueIDValidity(node);
-	BString mailboxName;
-	bool named = node.ReadAttrString(kMailboxNameAttribute, &mailboxName)
-		== B_OK;
+	status_t status;
+	Origin origin = _Origin(node, status);
 
 	MutexLocker locker(fLock);
 	if (message.uid == 0 || message.uidValidity != fUIDValidity
-		|| (named && mailboxName != fMailboxName)
+		|| status != B_OK || origin == kNotFromHere
 		|| fRefMap.find(message.uid) != fRefMap.end())
 		return false;
-	if (fDetachedUIDs.find(message.uid) == fDetachedUIDs.end()) {
-		if (!named)
-			return false;
+	UIDToFlagsMap::const_iterator detached = fDetachedUIDs.find(message.uid);
+	if (detached == fDetachedUIDs.end() && origin != kFromHere)
+		return false;
+	if (detached == fDetachedUIDs.end() || detached->second == kDetachedTrash)
 		_Detach(message.uid, false);
-	}
 	_AddRestored(message);
 	return true;
 }
@@ -1198,15 +1295,17 @@ IMAPFolder::StoredFlags(const entry_ref& ref) const
 }
 
 
-/*!	The move to the server's Trash failed: the next check finds the file
-	missing and tries again.
+/*!	The move to the server's Trash failed: the next check that finds the
+	message on the server tries again, also after a restart. That the person
+	deleted it stays known.
 */
 void
 IMAPFolder::MoveFailed(uint32 uid)
 {
 	MutexLocker locker(fLock);
-	if (fDetachedUIDs.erase(uid) > 0)
-		_WriteDetached();
+	UIDToFlagsMap::const_iterator found = fDetachedUIDs.find(uid);
+	if (found != fDetachedUIDs.end() && found->second == kDetachedTrash)
+		fCheckTrash.insert(uid);
 }
 
 
@@ -1233,9 +1332,12 @@ IMAPFolder::RestoreMessage(uint32 uid, const entry_ref& movedRef)
 
 	BNode node(&ref);
 	uint32 flags = _ReadFlags(node);
+	node_ref nodeRef;
+	node.GetNodeRef(&nodeRef);
 
 	MutexLocker locker(fLock);
 	fRefMap[uid] = ref;
+	fNodes[uid] = nodeRef.node;
 	fFlagsMap[uid] = flags;
 	// A check that is under way may have listed it while it was away, and
 	// would remove the file at its end.
@@ -1323,6 +1425,19 @@ IMAPFolder::_ReadFolderState()
 	// Every error is remembered: a file that was not read is not a file that
 	// was deleted.
 	status_t error = B_OK;
+	// Files that do not say for certain that they are from here, with their
+	// node and flags. One that does goes first.
+	struct UncertainFile {
+		RestoredMessage	message;
+		ino_t			node;
+		uint32			flags;
+	};
+	std::vector<UncertainFile> uncertain;
+	bool storedUIDsKnown;
+	{
+		MutexLocker locker(fLock);
+		storedUIDsKnown = fStoredUIDsKnown;
+	}
 	while (true) {
 		status_t status = directory.GetNextEntry(&entry);
 		if (status == B_ENTRY_NOT_FOUND)
@@ -1360,8 +1475,12 @@ IMAPFolder::_ReadFolderState()
 			// TODO: add file to mailbox
 			continue;
 		}
-		if (status == B_OK && !_IsFromHere(node, status))
-			continue;
+		Origin origin = kNotFromHere;
+		if (status == B_OK) {
+			origin = _Origin(node, status);
+			if (status == B_OK && origin == kNotFromHere)
+				continue;
+		}
 		BString uidString;
 		if (status == B_OK) {
 			status = node.ReadAttrString(kUIDAttribute, &uidString);
@@ -1391,23 +1510,19 @@ IMAPFolder::_ReadFolderState()
 		// The server gave the folder new UIDs in the meantime.
 		if (uidValidity != fUIDValidity)
 			continue;
-		if (fStoredUIDs.Add(uid))
-			fStoredUIDsChanged = true;
-
-		if (fDetachedUIDs.find(uid) != fDetachedUIDs.end()) {
-			// The file left this folder, and came back while mail_daemon
-			// did not run. As one of the folder's messages it would be
-			// removed: the server no longer has it here (#5192).
-			RestoredMessage message;
-			message.ref = ref;
-			message.uid = uid;
-			message.uidValidity = uidValidity;
-			_AddRestored(message);
+		RestoredMessage message;
+		message.ref = ref;
+		message.uid = uid;
+		message.uidValidity = uidValidity;
+		if (origin != kFromHere) {
+			UncertainFile file;
+			file.message = message;
+			file.node = stat.st_ino;
+			file.flags = flags;
+			uncertain.push_back(file);
 			continue;
 		}
-
-		fRefMap.insert(std::make_pair(uid, ref));
-		fFlagsMap.insert(std::make_pair(uid, flags));
+		_AddFile(message, stat.st_ino, flags);
 
 //		// TODO: make sure a listener exists at this point!
 //		std::set<uint32>::iterator found = lastUIDs.find(uid);
@@ -1429,6 +1544,27 @@ IMAPFolder::_ReadFolderState()
 //		}
 //
 	}
+
+	for (size_t i = 0; i < uncertain.size(); i++) {
+		const RestoredMessage& message = uncertain[i].message;
+		MutexLocker locker(fLock);
+		// Every file of here gets the name of the folder and the account,
+		// below or when it is stored. One without them that is not in the
+		// list came from another folder or account.
+		if (message.uidValidity != fUIDValidity
+			|| (storedUIDsKnown && !fStoredUIDs.Contains(message.uid))
+			|| fRefMap.find(message.uid) != fRefMap.end())
+			continue;
+		BNode node(&message.ref);
+		int32 account = fProtocol.AccountSettings().AccountID();
+		_WriteMailboxName(node);
+		node.WriteAttr(B_MAIL_ATTR_ACCOUNT_ID, B_INT32_TYPE, 0, &account,
+			sizeof(int32));
+		_AddFile(message, uncertain[i].node, uncertain[i].flags);
+	}
+
+	if (error == B_OK)
+		_FindMissing();
 
 	{
 		// Before kStoredUIDsAttribute there were only these two: the files,
@@ -1455,6 +1591,120 @@ IMAPFolder::_ReadFolderState()
 	fFolderStateInitialized = true;
 	mutex_unlock(&fFolderStateLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	One file of the folder, found when the folder is read. Call with fLock
+	held.
+*/
+void
+IMAPFolder::_AddFile(const RestoredMessage& message, ino_t node, uint32 flags)
+{
+	if (fStoredUIDs.Add(message.uid))
+		fStoredUIDsChanged = true;
+
+	UIDToFlagsMap::const_iterator detached = fDetachedUIDs.find(message.uid);
+	if (detached != fDetachedUIDs.end()) {
+		// The file left this folder, and came back while mail_daemon did not
+		// run. As one of the folder's messages it would be removed: the
+		// server no longer has it here (#5192). A move to the Trash that was
+		// not sent yet is called off.
+		if (detached->second == kDetachedTrash)
+			_Detach(message.uid, false);
+		_AddRestored(message);
+		return;
+	}
+
+	if (fRefMap.insert(std::make_pair(message.uid, message.ref)).second) {
+		fNodes[message.uid] = node;
+		fFlagsMap.insert(std::make_pair(message.uid, flags));
+	}
+}
+
+
+/*!	Looks for the stored messages whose file went away while mail_daemon did
+	not run. The file may have been moved, to any place, so this says nothing
+	about the message. Only a file in R5's own Trash does: its message was
+	deleted. Every other message is fetched again (owner, 24 Dec 2026).
+*/
+void
+IMAPFolder::_FindMissing()
+{
+	std::vector<uint32> missing;
+	uint32 uidValidity;
+	{
+		MutexLocker locker(fLock);
+		uidValidity = fUIDValidity;
+		std::vector<uint32> stored;
+		fStoredUIDs.Get(stored);
+		for (size_t i = 0; i < stored.size(); i++) {
+			if (fRefMap.find(stored[i]) == fRefMap.end()
+				&& fDetachedUIDs.find(stored[i]) == fDetachedUIDs.end())
+				missing.push_back(stored[i]);
+		}
+	}
+	if (missing.empty())
+		return;
+
+	std::set<uint32> trashed;
+	_ReadTrash(uidValidity, trashed);
+
+	MutexLocker locker(fLock);
+	// The server gave the folder new UIDs in the meantime.
+	if (uidValidity != fUIDValidity)
+		return;
+	bool detached = false;
+	for (size_t i = 0; i < missing.size(); i++) {
+		uint32 uid = missing[i];
+		if (fRefMap.find(uid) != fRefMap.end()
+			|| fDetachedUIDs.find(uid) != fDetachedUIDs.end())
+			continue;
+		if (trashed.find(uid) != trashed.end()) {
+			_SetDeleted(uid);
+			detached = true;
+		} else if (fStoredUIDs.Remove(uid))
+			fStoredUIDsChanged = true;
+	}
+	// Known from now on, also when the Trash is emptied before the server is
+	// reached.
+	if (detached)
+		_WriteDetached();
+}
+
+
+/*!	The messages of this folder that are in R5's Trash. Only files that name
+	the folder, the account and the UID count, and only those in the Trash
+	itself, as in IMAPProtocol::_IsTrash(). A file that cannot be read does
+	not count either: its message is fetched again.
+*/
+void
+IMAPFolder::_ReadTrash(uint32 uidValidity, std::set<uint32>& uids) const
+{
+	BVolume volume(fRef.device);
+	BPath path;
+	if (volume.InitCheck() != B_OK
+		|| find_directory(B_TRASH_DIRECTORY, &path, false, &volume) != B_OK)
+		return;
+
+	BDirectory directory(path.Path());
+	BEntry entry;
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		entry_ref ref;
+		BNode node;
+		status_t status;
+		if (entry.GetRef(&ref) != B_OK || node.SetTo(&ref) != B_OK
+			|| !node.IsFile() || !IsOwn(ref)
+			|| _ReadUniqueIDValidity(node) != uidValidity
+			|| _Origin(node, status) != kFromHere)
+			continue;
+		uint32 uid = _ReadUniqueID(node);
+		if (uid != 0)
+			uids.insert(uid);
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t
@@ -1521,6 +1771,7 @@ IMAPFolder::_DeleteLocalMessage(uint32 uid)
 		// The maps are used from the node monitor too.
 		MutexLocker locker(fLock);
 		fRefMap.erase(uid);
+		fNodes.erase(uid);
 		fFlagsMap.erase(uid);
 	}
 // SPDX-SnippetEnd
@@ -1773,23 +2024,40 @@ IMAPFolder::_RemoveBody(BFile& file) const
 /*!	Whether the UID of the message file \a node is one of this mailbox.
 	Many servers give every mailbox the same UIDVALIDITY, so a file from
 	another folder may have the UID of a different message here, and would
-	be removed with it. A file from before the name was stored belongs to
-	the folder it is in, and gets the name. With an error in \a status, the
-	name could not be read.
+	be removed with it. So may a file from the same folder of another
+	account.
+
+	kMaybeFromHere: the file does not name a folder or an account, or the
+	account is gone. It was stored before the name was, or by an account that
+	was removed and added again. With an error in \a status, the file could
+	not be read.
 */
-bool
-IMAPFolder::_IsFromHere(BNode& node, status_t& status) const
+IMAPFolder::Origin
+IMAPFolder::_Origin(BNode& node, status_t& status) const
 {
+	Origin origin = kFromHere;
 	BString mailboxName;
 	status = node.ReadAttrString(kMailboxNameAttribute, &mailboxName);
-	if (status == B_OK)
-		return mailboxName == fMailboxName;
+	if (status == B_ENTRY_NOT_FOUND)
+		origin = kMaybeFromHere;
+	else if (status != B_OK || mailboxName != fMailboxName)
+		return kNotFromHere;
 
-	if (status == B_ENTRY_NOT_FOUND) {
-		_WriteMailboxName(node);
-		status = B_OK;
+	int32 account;
+	ssize_t bytesRead = node.ReadAttr(B_MAIL_ATTR_ACCOUNT_ID, B_INT32_TYPE, 0,
+		&account, sizeof(int32));
+	status = B_OK;
+	if (bytesRead == B_ENTRY_NOT_FOUND)
+		return kMaybeFromHere;
+	if (bytesRead != (ssize_t)sizeof(int32)) {
+		status = bytesRead < 0 ? bytesRead : B_IO_ERROR;
+		return kNotFromHere;
 	}
-	return true;
+	if (account == fProtocol.AccountSettings().AccountID())
+		return origin;
+	BMailAccounts accounts;
+	return accounts.AccountByID(account) != NULL
+		? kNotFromHere : kMaybeFromHere;
 }
 
 
@@ -2007,10 +2275,91 @@ IMAPFolder::_WriteDetached()
 }
 
 
-//!	Call with fLock held.
+void
+IMAPFolder::_ReadTrashUIDs(BNode& node)
+{
+	attr_info info;
+	if (node.GetAttrInfo(kTrashedAttribute, &info) != B_OK
+		|| info.size < (off_t)(2 * sizeof(uint32))
+		|| info.size % (2 * sizeof(uint32)) != 0)
+		return;
+
+	size_t count = info.size / sizeof(uint32);
+	uint32* values = (uint32*)malloc(info.size);
+	if (values == NULL)
+		return;
+	if (node.ReadAttr(kTrashedAttribute, B_RAW_TYPE, 0, values, info.size)
+			== info.size
+		&& B_BENDIAN_TO_HOST_INT32(values[1]) == count / 2 - 1) {
+		MutexLocker locker(fLock);
+		fTrashUIDValidity = B_BENDIAN_TO_HOST_INT32(values[0]);
+		for (size_t i = 2; i < count; i += 2) {
+			fTrashedUIDs[B_BENDIAN_TO_HOST_INT32(values[i])]
+				= B_BENDIAN_TO_HOST_INT32(values[i + 1]);
+		}
+	}
+	free(values);
+}
+
+
+/*!	Call with fLock held. When it cannot be written, a restored message is
+	looked for by its Message-ID.
+*/
+void
+IMAPFolder::_WriteTrashUIDs()
+{
+	BNode node(&fRef);
+	if (node.InitCheck() != B_OK)
+		return;
+	if (fTrashedUIDs.empty()) {
+		node.RemoveAttr(kTrashedAttribute);
+		return;
+	}
+
+	std::vector<uint32> values;
+	values.push_back(B_HOST_TO_BENDIAN_INT32(fTrashUIDValidity));
+	values.push_back(B_HOST_TO_BENDIAN_INT32((uint32)fTrashedUIDs.size()));
+	std::map<uint32, uint32>::const_iterator iterator = fTrashedUIDs.begin();
+	for (; iterator != fTrashedUIDs.end(); iterator++) {
+		values.push_back(B_HOST_TO_BENDIAN_INT32(iterator->first));
+		values.push_back(B_HOST_TO_BENDIAN_INT32(iterator->second));
+	}
+	size_t size = values.size() * sizeof(uint32);
+	ssize_t bytesWritten = node.WriteAttr(kTrashedAttribute, B_RAW_TYPE, 0,
+		&values[0], size);
+	if (bytesWritten != (ssize_t)size) {
+		fprintf(stderr, "IMAP: Could not write the messages of %s in the "
+			"server's Trash: %s\n", fMailboxName.String(),
+			strerror(bytesWritten < 0 ? bytesWritten : B_IO_ERROR));
+	}
+}
+
+
+/*!	The person deleted the message, but not while it was watched. Also without
+	"delete remote when local": turned on later, it is not for what was deleted
+	before. Call with fLock held, and _WriteDetached() after it.
+*/
+void
+IMAPFolder::_SetDeleted(uint32 uid)
+{
+	bool trash = fProtocol.Settings()->DeleteRemoteWhenLocal();
+	fDetachedUIDs[uid] = trash ? kDetachedTrash : kDetachedKeep;
+	if (trash)
+		fCheckTrash.insert(uid);
+}
+
+
+/*!	Call with fLock held. Without \a trash, a move to the server's Trash
+	that was not sent yet is called off.
+*/
 void
 IMAPFolder::_Detach(uint32 uid, bool trash)
 {
+	fCheckTrash.erase(uid);
+	if (!trash) {
+		fTrashUIDs.erase(std::remove(fTrashUIDs.begin(), fTrashUIDs.end(),
+			uid), fTrashUIDs.end());
+	}
 	fDetachedUIDs[uid] = trash ? kDetachedTrash : kDetachedKeep;
 	_WriteDetached();
 }

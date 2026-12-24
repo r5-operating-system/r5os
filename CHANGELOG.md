@@ -12,6 +12,32 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Mail: a message that was only moved is no longer deleted on the server
+
+**Problem ([#5878](https://github.com/r5-operating-system/r5os/issues/5878)).** `mail_daemon` took every message whose file was gone for deleted, and moved it to the Trash on the server. A file is also gone when it was moved to another folder while `mail_daemon` did not run, or when it has a new name that `mail_daemon` was not told about yet. POP3 had the same fault, and a POP3 server removes a message for good.
+
+**Owner's choice (24 Dec 2026).** While the mail service is off, only a message in R5's Trash counts as deleted. Every other missing one is downloaded again. This replaces the choice of 9 December for that case. What happens while the service runs stays as it was.
+
+**What changed for IMAP**, by the cases of the issue:
+
+- **1, moved while the service was off.** For the stored messages without a file, the add-on looks in R5's Trash. Only a file there with the same UID, UIDVALIDITY, folder and account sends the message to the server's Trash. That it was deleted is written down at once, so emptying the Trash after that does not bring it back.
+- **2, the same number in another folder or account.** The folder's name was compared already. The account is now too, because two accounts can both have an Inbox with the same UIDVALIDITY. Files of an account that was removed and added again get the number of the new one.
+- **3, renamed at the wrong moment.** When one file was removed, the add-on looked at all files of the folder, and took one whose rename was still to come for removed as well. Now only the file that the node monitor names is looked at, by its name and its node. A program that saves a message as a new file no longer deletes it.
+- **4, put in the Trash and restored while the service was off.** The add-on keeps the UID that a message got in the server's Trash (`IMAP:trashed`). A restored message is found by it, also without a Message-ID. A move to the Trash that was not sent yet is called off when the message is restored.
+
+**Also changed:**
+
+- Moved to another disk while the service runs is a copy and a removal. When the message is found on another disk, the server keeps it.
+- A move to the server's Trash that failed is remembered as such, also after a restart.
+- A new message whose file is gone right after it came in only counts as deleted when a rule deleted it.
+- **POP3** deletes a message on the server only after it was seen in R5's Trash, and is gone from there and from every disk. When a disk or a file cannot be read, nothing is deleted.
+
+**Limits.** A message removed without the Trash, or whose Trash was emptied, while the service was off comes back. With POP3 also one that was removed without the Trash, or put in it and emptied between two checks, stays on the server; it is not downloaded again. A message moved to another folder while the service was off stays there as a file on this computer, and comes back in its old folder too. One in a folder that was put in the Trash comes back. A disk without attributes, such as FAT, does not show that a message was moved to it. When the server says no new UID and the message has no Message-ID, a restored message is sent again and its old copy stays in the server's Trash.
+
+**Not proven:** why the old copy of case 4 stayed in the server's Trash in QEMU on 23 December. The likely cause is a message without a Message-ID, which could not be found there.
+
+**Tested** on the host. `scripts/test-imap-deleted.cpp` runs the real `IMAPFolder.cpp` on a disk in memory, 62 checks named after the cases, and they fail when a fix is taken out. `scripts/test-pop3-deleted.cpp` has 10 checks. Both run on every pull request. The changed files pass the cross compiler's syntax check. **Not tested:** an image in QEMU, what is sent to the server, and a real mail server.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
