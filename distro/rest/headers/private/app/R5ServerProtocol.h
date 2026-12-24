@@ -53,7 +53,15 @@ enum {
 	// desktop's person (r5_cursor_scale). Program -> app_server, no data,
 	// no reply; ServerApp passes it on to the Desktop, which makes its
 	// cursors again. 'r5Cs' as a number.
-	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373
+	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373,
+	// Display scaling (docs/design/SCALING.md): the size of a view in
+	// pixels, for the images of a Vulkan surface, with a reply. Program ->
+	// app_server: int32 view token, uint32 width, uint32 height (the
+	// view's size as the program has it). Back: uint32 width, uint32
+	// height, the same numbers at a scale of 1. B_BAD_VALUE: no such view.
+	// An older app_server answers B_ERROR: it has no scale. 'r5Vp' as a
+	// number.
+	AS_R5_VIEW_PIXELS = 0x72355670
 };
 
 

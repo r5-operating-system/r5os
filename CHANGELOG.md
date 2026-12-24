@@ -58,6 +58,58 @@ Which lock is held during the wait, and why that is safe, is in `docs/KERNEL.md`
 
 **Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can, in one run with pages of other files. 62 cases: `open()` and `create()` with `O_TRUNC` (3 of the cases, `create()` of a file on BFS, FAT and ext2, cannot happen outside fs_shell), a smaller size, a size set without the right to write or on a symbolic link, the times after that, a write that fails, also with another write at the same time, a larger size while another thread writes to the file or empties it, a disk that refuses metadata (FAT), `fsync()` and `sync()` while another thread sets the size, and BFS attributes. The new code passes all 62. The code from before this change fails 45, most of them with old data in the file. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. For ext2, 24 more cases (`ext2_sync.py`) on ext4, on ext3 without extents and on ext4 without a journal: changes after a `sync()`, `fsync()`, files cut while another thread calls `sync()`, freed extent blocks and the change time, each with an unmount or without one. `e2fsck` has to find nothing, and a new mount has to find every file. The new code passes all 24, the old code fails 23. `scripts/truncate-sync-guest.sh` is a new test for QEMU: three threads cut and fill files on NTFS, FAT, ext4 and BFS while a fourth calls `sync()`. On an earlier state of this change NTFS and BFS passed, FAT hung and ext4 lost files; the fixes for those two have not run in QEMU yet. **Not tested:** the real page writer with these fixes, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.
 
+## 2026-12-24 - Graphics: the desktop can be drawn larger, phase 1 (test setting)
+
+**What this is.** Phase 1 of `docs/design/SCALING.md`: one scale for all screens, drawn sharp by app_server. Programs, windows and `BScreen` keep counting in the same units, so nothing changes for a program. There is no setting yet. `gpu_scale 125`, `150`, `175`, `200`, `250` or `300` in the driver settings turns it on for a test; without it R5 is at 100 %.
+
+**What changed.**
+
+- app_server has a map from logical units to pixels (`R5Scale.h`). A window's buffer has the size of its pixels, Skia draws into it through one matrix, and the compositor puts it on the screen 1:1. Text, lines, layers and masks are made at their real size.
+- Shadows, frosted glass, round corners, pointers, drag pictures and overlays grow with the scale.
+- input_server moves the pointer in pixels. Filters, input methods and programs get logical units.
+- A Vulkan view has its size in pixels. An OpenGL view is enlarged. A `BDirectWindow` draws into memory of its own that is enlarged. A `BWindowScreen` gets the screen at 100 %. A screen shot has the logical size.
+- Safe mode, `gpu_draw false` and a desktop that falls back to Painter are always at 100 %.
+
+**Mesa 26.3.2-13.** `mesa`, `mesa_lavapipe`, `mesa_radv` and `mesa_anv` go from `-12` to `-13`. Mesa's window code asks app_server for the size of a Vulkan view in pixels. With `-12` a program makes its images at the logical size, and they are enlarged on a scaled desktop. The packages are on GitHub Releases, with their hashes in `distro/packages/packages.sha256`.
+
+**At 100 %.** A scale of 1 is the identity map, and the drawing, damage and input code return early on it. No bitmap is made larger or smaller and no coordinate is rounded. Two things do run: a Vulkan program asks app_server for the size of its view when it makes a surface or a swapchain, when that size changes, and at most once a second otherwise. The output of `r5-draw-compare` at 100 % is the same, byte for byte, with and without this change (see Tested).
+
+**Found while reading.** `AlphaMaskCache::Clear()` did not reset its count of bytes; it only ran when app_server ended. It now runs when the scale changes, so the count is reset. The 100 % path does not call it.
+
+**Fixed after the review.**
+
+- The first pixel column or row of the screen was not drawn for a window that hangs over the left or top edge at 125, 150, 175 or 250 %: that pixel can lie in unit -1 of the window's own grid. The last pixels had the same mistake where a window is redrawn from the screen's region.
+- After a switch to Painter, masks and layers were still made for the scale before.
+- A strip of icons drawn cell by cell took colour from the next cell. The filter now stays inside the part that is drawn. At 100 % the old shader is used, unchanged.
+- The thread for `BDirectWindow` left its clipping behind in the drawing engine, and locked all windows 60 times a second. It now does that only when there is something to draw.
+- The WSI asked app_server at every present while the sizes differed, and at every question about the surface.
+- The answer the WSI kept was still used after app_server had signalled another size, so a program could make a new swapchain at every present for up to a second, or stay at the old size after a change of the scale. The signal and a new swapchain now ask again, and a swapchain made with an old size says so at its first present.
+- `BDirectWindow`: with only the unit outside the screen in view, a picture that was never filled was drawn.
+- Windows that touch could have one pixel of what lies behind them in between, at 125, 150, 175 and 250 %. The compositor now shows the last pixel of the window there once more (owner's choice). A moved window keeps its pixels, and its border can be one pixel thicker in that place. An overlap of one pixel stays. At 100, 200 and 300 % nothing of this runs.
+
+**Limits.** In `docs/design/SCALING.md`, "Known limits".
+
+**Tested.** `scripts/test-r5-scale.cpp` (new, with ASan and UBSan) checks the map for all seven steps: no gap and no overlap between units, every pixel back to its own unit, the edges of a screen, and 100 % unchanged. It also has windows that hang over the edges of the screen, pairs of windows that touch and the spare pixel between them, and the unit a click reports. The changed files of app_server, input_server and Mesa's WSI pass a syntax check with the cross compiler.
+
+**Tested in QEMU** (24 Dec 2026, Lavapipe, 1280x800, an image with #5931, this change at `ab101f3c24`, #5937 and Mesa 26.3.2-13):
+
+- 100 %: `r5-draw-compare` prints the same as on the image without this change, 460 of 508 ok in both. With `--time`, the sum over 254 cases, three runs each: without it Skia takes 13.4 to 13.5 ms and Painter 3.9 ms; with it, over two starts, Skia 13.3 to 14.3 ms and Painter 3.8 to 4.0 ms. That is no more than the runs differ among themselves.
+- 125, 150 and 200 %: Sign in, the desktop and Deskbar. Settings at 125 and 150 %, the Deskbar menu with glass at 150 and 200 %. Text and lines are sharp. Icons are enlarged bitmaps until phase 3.
+- 150 %: a window dragged past the left and the top edge leaves no lines behind. VulkanTeapot draws at the pixels of the screen, and WavePebble 3D works.
+- Two screens at 200 % (`qemu-multiscreen.py`): the script ran to the end, and a window over both screens is drawn on both.
+- Seen at 200 % on 1280x800, which is 640x400 units: the Deskbar menu has too little height, and "All apps" lies over the name in the account strip. Noted for phase 2 in `docs/design/SCALING.md`.
+
+**The spare pixel between windows, in QEMU** (24 Dec 2026, Lavapipe, an image with `main`, this change at `65aa6862da`, #5931, #5937, #5935 and Mesa 26.3.2-13; the control is the same branch before `70056f5594`):
+
+- 150 %, two windows that touch in units, content 261 units wide, left at 20 and 22: the control shows one pixel of what lies behind at x = 426 and 429, the places `r5_scale_map` predicts. The new image has no gap there.
+- 150 and 125 %, content 260 units wide, eight positions: no gap. At 150 % the control has none either, as the map predicts, so that part proves nothing by itself. At 125 % there was no control.
+- 150 %, a third window with a glass tab dragged over the touching windows and away again: the seam stays closed in every row, and nothing is left behind.
+- 125 %, a window against the right edge and one against the bottom edge of the screen: drawn up to the last pixel. There was no control.
+
+**`r5-draw-compare --scale` counts fewer cases as ok than before:** 211 to 192 at 1.25, 259 to 178 at 1.5 and 328 to 286 at 2. At 2 both lists were compared: 51 cases went from ok to FAIL and 9 (clipping) from FAIL to ok. None of the 51 is a fault. The set compares with Painter under a transform, which leaves out Painter's own rules for 100 %, and Skia now follows those at every scale. `docs/design/SCALING.md`, "The compare set at a scale", explains each group and how it was checked. The tool now prints that it is not a pass line. The lists at 1.25 and 1.5 were not compared case by case.
+
+**Not tested:** 175, 250 and 300 %, touching windows while one of them opens or closes, a real GPU, a real computer.
+
 ## 2026-12-24 - Design: windows snap to halves and quarters of the screen
 
 **What.** `docs/design/SNAP.md`, with a mockup in `docs/design/snap-mockup/`. It describes dragging a window to an edge or corner, the bar with layouts at the top edge, Windows key + arrows, one rule for the screen without the Deskbar, the drawing with a GPU, without one and in Safe mode, and the box Windows in Settings ([#4878](https://github.com/r5-operating-system/r5os/issues/4878)). The owner made four choices on top of those in the issue.

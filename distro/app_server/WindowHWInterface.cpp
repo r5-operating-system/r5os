@@ -243,7 +243,8 @@ WindowHWInterface::CopyBackToFront(const BRect& frame)
 
 
 void
-WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
+WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top,
+	const r5_scale_map& map)
 {
 	// 7 Dec 2026 (Skia CPU): the back buffer that Painter or a raster
 	// surface may still point into lives until they were moved to the new
@@ -333,6 +334,7 @@ WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
 		fBuffer.SetTo(buffer);
 		fLeft = left;
 		fTop = top;
+		fMap = map;
 		fShowLock.Unlock();
 		fView.SetTo(buffer, left, top);
 		if (fBack.IsSet()) {
