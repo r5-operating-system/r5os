@@ -12,6 +12,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Several threads can use setlocale() at the same time
+
+**Problem.** A program with several threads could stop with a double free in `ICUCollateData` ([#5620](https://github.com/r5-operating-system/r5os/issues/5620)). `setlocale()` had no lock at all, down to the ICU add-on of libroot: two threads could both delete the same collator, and a third could still be comparing strings with it. A program does not have to call `setlocale()` for this. libstdc++ switches the locale to "C" and back for every floating-point number it reads from a stream. Haiku has the same fault.
+
+**What changed.**
+
+- One `setlocale()` that changes something runs at a time. Asking for the name does not wait for it, because ICU asks for the name while a locale is being set.
+- The names of all categories change in one step. Before, another thread could read a mix and set that again later.
+- The names of locales and charsets are kept once each and never freed. What `setlocale()` and `nl_langinfo(CODESET)` return stays valid, also after the thread that asked has ended; the iconv library keeps such a pointer.
+- `mbrtowc()`, `strcoll()` and their relatives take no lock. The collator of each locale is made once and kept, so setting the locale again and again no longer makes a new one every time.
+- Several threads can be the first to use one "C" locale from `newlocale()`, for example with `strtod_l()`. Both made a backend for it, and one could use it half made. This was there before #5620 too.
+- `fork()` and `vfork()` wait until no thread is setting the locale or using the time zone, as they already did for the heap. The time zone code of 4d0f4411dd registered a fork hook that only reset its lock, so a child could get half of a change. Those hooks are gone.
+- `freelocale()` frees the converters of all threads. Haiku leaked one for every thread that had used the locale.
+- When memory runs out, asking for the name still works, `duplocale()` fails with `ENOMEM`, a collation that cannot be made leaves the old one in place, and a failed `uselocale()` or `newlocale()` leaves no pointer behind that `freelocale()` frees again.
+
+**Mistakes in the first versions of this fix**, found by two independent reviews before it was merged: the returned names died with their thread, a lock made `mbrtowc()` and `strcoll()` about 25 times slower with eight threads, the locks were reset in the child while the data could be half changed, and the leak above became 28 times larger.
+
+The compile check failed on this change although the system package built: `scripts/ci/compile-plan.py` asked for `ctype_loc_global.o`, a target of libroot's locale Jamfile that links one object into itself and that no build makes. The plan leaves such a target out now; over all 1446 Jamfiles it is the only one.
+
+The functions and their signatures did not change. The changed classes are private to libroot and its ICU add-on, which are always built together.
+
+**Limits.**
+
+- The locale still belongs to the whole program, as POSIX says. While libstdc++ reads a number, another thread can briefly see "C", and two such readings that overlap can leave "C" behind. That is in libstdc++, not in libroot.
+- The results of `localeconv()`, the names of days and months, the tables behind `isalpha()` and `MB_CUR_MAX` are still rewritten in place while another thread may read them. Nothing is freed there, so this gives a wrong character and not a crash.
+- A thread that is killed inside `setlocale()` leaves its lock taken. A signal handler that sets the locale or forks can wait forever when it interrupts one of the calls that take these locks: `setlocale()`, `duplocale()`, `localtime()`, `mktime()`, `tzset()`, and `strcoll()` when it is the thread's first call that needs the locale.
+- `fork()` can wait forever in a program that replaces `malloc()` and takes its locks in the prepare hook of `pthread_atfork()`: the locale locks are taken after those hooks, and another thread can hold one while it waits for that `malloc()`.
+- `fork()` does not wait for other threads that are inside ICU for something else, such as opening a converter, or that are loading the ICU add-on for the first time. A child from that moment can get a half loaded add-on.
+- Not every failure is reported, as in Haiku: `setlocale()` of one category that fails returns the name that is still set and not NULL, and `newlocale()` returns a locale without the categories that failed.
+
+**Tested.** `scripts/test-setlocale-race.sh` runs the real source files on the host with a stand-in for ICU, under ThreadSanitizer and AddressSanitizer: threads that set, ask, compare and copy, 300 children of `fork()` meanwhile, names used after their thread ended, 1000 locales made and freed, one "C" locale that eight threads start to use together, and 41 allocations that fail in turn. All pass. The first version fails every one of these, and Haiku's files fail with the double free. Time per call on the host, with 1 and with 8 threads; ICU's own work is not in it:
+
+| | `mbrtowc()` | `strcoll()` | `strcoll()`, C locale |
+|---|---|---|---|
+| before the fix | 13 / 24 ns | 15 / 26 ns | 12 / 23 ns |
+| first version | 26 / 597 ns | 29 / 927 ns | 21 / 429 ns |
+| now | 13 / 22 ns | 12 / 23 ns | 11 / 21 ns |
+
+All changed files, and the add-on's other files, compile with the cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day), four processors:** `scripts/setlocale-race-guest.sh`, with the real ICU, `fork()` and `vfork()`: 338542 rounds, 0 failures, and no more memory after 300 freed locales. The real `mbrtowc()` takes 32 ns with one thread and 139 ns with eight, `strcoll()` 107 and 464 ns. The first image build stopped at `locks.h`: the Jamfile of the locale folder did not look in the shared headers. **Not tested:** changing the language, and the same times on an older image. The time conversion's part of `fork()` is only a stand-in in the host test.
+
 ## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
 
 **Problem.** A restart while the welcome screen of a new disk was starting stayed at "The application "Deskbar" might be blocked on a modal panel" until somebody clicked ([#5895](https://github.com/r5-operating-system/r5os/issues/5895)). Seen in QEMU every time, with and without the change for #5887.
