@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Cards: the keyboard focus has its own thin ring
+
+**Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
+
+**What changed.** The owner chose a thin ring on the inside of the card. The border now only says whether the card is chosen. The ring is drawn by one routine in `libr5ui` (`r5ui_draw_card_focus()`), for the choice cards, the action cards, the card strip and the account cards, so it is the same in the installer, Recovery, Settings, Appsolutely and Sign in. It is square in R5 and Classic and round in R5 Modern. In dark mode the ring is lighter, because the default dark blue does not show on a dark card. While a card with a screenshot across its top has the focus, the screenshot is cut off inside the ring.
+
+**Limits.** A click gives a choice card the focus, as before, so the ring also shows after a click. The empty "Save log" button of #5810 still has no proven cause.
+
+**Tested.** Only compiled, by the check on GitHub. **Not tested:** nothing was drawn yet, in QEMU or on a computer.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
