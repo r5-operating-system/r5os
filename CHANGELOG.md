@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings, Discovery: FTP, SSH and Telnet are in the list again (#5911)
+
+**Problem.** The list "Shared from this computer" was empty. The log said for each add-on in `add-ons/Network Settings` that `BNetworkSettingsAddOn` could not be found, so none of them was loaded.
+
+**Cause.** In Haiku these add-ons find their classes in the program that loads them, the Network program. Since 25 November the Settings pages are add-ons, and the classes went with the Discovery page. The runtime loader skips add-ons when it looks for a symbol (`find_undefined_symbol_add_on()`), so what is in a page is not there for an add-on that the page loads. A library that only the page links does not help either: `load_add_on()` makes it visible to that page alone.
+
+**What changed.**
+
+- `NetworkSettingsAddOn.cpp`, `ServiceView.cpp`, `ServiceListItem.cpp`, `InterfaceAddressView.cpp` and `IPAddressControl.cpp` are built once, in the new `libr5networksettings.so` (`distro/network/settings`, both images). They are no longer built into the Network program, the Discovery page or (the address field) the Connections page.
+- The add-ons link that library instead of the Network program. All nine Jamfiles are changed, also those of the VPN and dial-up add-ons, which are not in the image.
+- The Discovery page opens the library for every image, so an add-on built for Haiku, which expects the classes in the program, loads too.
+- The texts of these views have a catalog of their own, `distro/catalogs/libs/r5networksettings`. The Dutch, German and French translations are the ones Haiku and the Discovery page had.
+
+**Tested.** The library, the seven add-ons of the image and the two pages were compiled and linked outside the build. With `nm`, every symbol they need is in a library they link. `BNetworkSettings` is only in `libbnetapi.so`, and `BNetworkSettingsAddOn` only in the new library. `apply-networksettings.py` was run twice on a copy of the files it changes. No image was built and the page was not opened.
+
 ## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
 
 **Problem.** BFS went on when the disk refused a write to its log. The end of the log moved to an entry that was not on the disk, so a crash after that would replay old data. A metadata block that could not be written ended in a kernel panic, "no space in log after sync", as soon as the log was full ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)). Found by reading the code in a review of #5808; not seen on a real disk.

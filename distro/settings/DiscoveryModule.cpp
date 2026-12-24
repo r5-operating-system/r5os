@@ -48,6 +48,7 @@
 #include <TextControl.h>
 #include <TextView.h>
 #include <Window.h>
+#include <dlfcn.h>
 #include <driver_settings.h>
 
 #include <r5_mdns.h>
@@ -72,11 +73,6 @@ using BNetworkKit::BNetworkSettings;
 using BNetworkKit::BNetworkSettingsAddOn;
 using BNetworkKit::BNetworkSettingsItem;
 using BNetworkKit::BNetworkSettingsListener;
-
-
-// The add-ons tell the window of the Network program that an item
-// changed. In Settings that is the Discovery page.
-BMessenger gNetworkWindow;
 
 
 static const char* kModuleId = "discovery";
@@ -346,6 +342,7 @@ private:
 			BNetworkSettings	fSettings;
 			BObjectList<BNetworkSettingsAddOn> fAddOns;
 			std::vector<BNetworkSettingsItem*> fServices;
+			void*				fAddOnLibrary;
 			bool				fLoaded;
 };
 
@@ -766,6 +763,7 @@ DiscoveryModule::DiscoveryModule()
 	fContext(NULL),
 	fView(NULL),
 	fAddOns(10),
+	fAddOnLibrary(NULL),
 	fLoaded(false)
 {
 }
@@ -781,6 +779,8 @@ DiscoveryModule::~DiscoveryModule()
 		delete addOn;
 		unload_add_on(image);
 	}
+	if (fAddOnLibrary != NULL)
+		dlclose(fAddOnLibrary);
 }
 
 
@@ -792,6 +792,11 @@ DiscoveryModule::_LoadAddOns()
 	if (fLoaded)
 		return;
 	fLoaded = true;
+
+	// R5's add-ons link this library, which this page has loaded already. An
+	// add-on built for Haiku expects its classes in the program instead; it
+	// finds them only when the library is open for every image.
+	fAddOnLibrary = dlopen("libr5networksettings.so", RTLD_LAZY | RTLD_GLOBAL);
 
 	BStringList paths;
 	BPathFinder::FindPaths(B_FIND_PATH_ADD_ONS_DIRECTORY, "Network Settings",
