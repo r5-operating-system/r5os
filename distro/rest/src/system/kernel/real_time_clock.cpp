@@ -123,6 +123,20 @@ rtc_init(kernel_args *args)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Resynchronizes the real time clock with the hardware clock, e.g. after
+	the system time was stopped while sleeping.
+*/
+void
+rtc_resync_from_hardware(void)
+{
+	rtc_hw_to_system();
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - public kernel API
 
 

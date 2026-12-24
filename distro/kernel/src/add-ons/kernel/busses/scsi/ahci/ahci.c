@@ -349,6 +349,28 @@ ahci_register_child_devices(void *cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The controller belongs to the SIM, the node below this one, and the SIM
+	puts it to sleep and wakes it (ahci_sim.cpp). There is nothing left to do
+	here; the hooks say that this device can sleep.
+*/
+static status_t
+ahci_suspend(void *cookie, int32 state)
+{
+	return B_OK;
+}
+
+
+static status_t
+ahci_resume(void *cookie)
+{
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static void
 ahci_device_removed(void *cookie)
 {
@@ -356,6 +378,9 @@ ahci_device_removed(void *cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info sAHCIDevice = {
 	{
 		AHCI_DEVICE_MODULE_NAME,
@@ -368,8 +393,11 @@ driver_module_info sAHCIDevice = {
 	ahci_uninit_driver,
 	ahci_register_child_devices,
 	NULL,	// rescan
-	ahci_device_removed
+	ahci_device_removed,
+	ahci_suspend,
+	ahci_resume
 };
+// SPDX-SnippetEnd
 
 
 module_dependency module_dependencies[] = {

@@ -38,6 +38,11 @@ Stack::Stack()
 
 	mutex_init(&fStackLock, "usb stack lock");
 	mutex_init(&fExploreLock, "usb explore lock");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fExplorePaused = 0;
+	// SPDX-SnippetEnd
 	fExploreSem = create_sem(0, "usb explore sem");
 	if (fExploreSem < B_OK) {
 		TRACE_ERROR("failed to create semaphore\n");
@@ -262,6 +267,16 @@ Stack::Explore()
 		dmLocker.Unlock();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fExplorePaused > 0) {
+		// ContinueExplore() starts the next pass
+		mutex_unlock(&fExploreLock);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	int32 semCount = 0;
 	get_sem_count(fExploreSem, &semCount);
 	if (semCount > 0)
@@ -291,6 +306,34 @@ Stack::Explore()
 	mutex_unlock(&fExploreLock);
 	RescanDrivers(rescanList);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Stack::PauseExplore(bigtime_t timeout)
+{
+	status_t status = mutex_lock_with_timeout(&fExploreLock,
+		B_RELATIVE_TIMEOUT, timeout);
+	if (status != B_OK)
+		return status;
+
+	fExplorePaused++;
+	mutex_unlock(&fExploreLock);
+	return B_OK;
+}
+
+
+void
+Stack::ContinueExplore()
+{
+	MutexLocker locker(fExploreLock);
+	if (--fExplorePaused == 0)
+		TriggerExplore();
+}
+// SPDX-SnippetEnd
+
 
 void
 Stack::AddBusManager(BusManager *busManager)

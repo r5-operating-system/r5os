@@ -95,6 +95,10 @@ AHCIPort::~AHCIPort()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Init1() and InitRegisters() were one function in Haiku.
 status_t
 AHCIPort::Init1()
 {
@@ -126,6 +130,17 @@ AHCIPort::Init1()
 	fPRDTable = (prd*)virtAddr;
 	TRACE("PRD table is at %p\n", fPRDTable);
 
+	fPhysicalAddress = physAddr;
+	InitRegisters();
+	return B_OK;
+}
+
+
+/*!	Sets the port up, at the start and after a sleep. */
+void
+AHCIPort::InitRegisters()
+{
+	phys_addr_t physAddr = fPhysicalAddress;
 	fRegs->clb  = LO32(physAddr);
 	fRegs->clbu = HI32(physAddr);
 	physAddr += sizeof(command_list_entry) * COMMAND_LIST_ENTRY_COUNT;
@@ -158,9 +173,98 @@ AHCIPort::Init1()
 	fRegs->cmd |= PORT_CMD_FRE;
 
 	FlushPostedWrites();
+}
 
+
+/*!	Runs a command without data while the port belongs to Suspend(). */
+status_t
+AHCIPort::_SleepCommand(uint8 command, bigtime_t end)
+{
+	sata_request request;
+	request.SetATACommand(command);
+
+	fCommandList->prdtl_flags_cfl = 0;
+	fCommandList->cfl = 5; // 20 bytes, length in DWORDS
+	memcpy((char*)fCommandTable->cfis, request.FIS(), 20);
+	fCommandList->prdtl = 0;
+	fCommandList->prdbc = 0;
+
+	if (wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST,
+			1000000) < B_OK) {
+		return B_BUSY;
+	}
+
+	cpu_status cpu = disable_interrupts();
+	acquire_spinlock(&fSpinlock);
+	fCommandsActive |= 1;
+	fRegs->ci = 1;
+	FlushPostedWrites();
+	release_spinlock(&fSpinlock);
+	restore_interrupts(cpu);
+
+	int tfd = 0;
+	bigtime_t timeout = end - system_time();
+	return WaitForTransfer(&tfd, timeout > 0 ? timeout : 0);
+}
+
+
+/*!	Waits for the running request and keeps the port, see
+	AHCIController::Suspend(). With an error the port works as before.
+*/
+status_t
+AHCIPort::Suspend(bigtime_t end)
+{
+	status_t status = acquire_sem_etc(fRequestSem, 1, B_ABSOLUTE_TIMEOUT, end);
+	if (status != B_OK)
+		return status;
+
+	if (fDevicePresent && !fIsATAPI) {
+		status = _SleepCommand(fUse48BitCommands
+			? ATA_COMMAND_FLUSH_CACHE_EXT : ATA_COMMAND_FLUSH_CACHE, end);
+		if (status != B_OK) {
+			// The disk did not say that everything is on it: do not cut its
+			// power.
+			ERROR("port %d: the disk did not empty its cache: %s\n", fIndex,
+				strerror(status));
+			fPortReset = false;
+			PortReset();
+			FinishTransfer();
+			return status;
+		}
+
+		static const uint8 kStandbyImmediate = 0xe0;
+		if (_SleepCommand(kStandbyImmediate, end) != B_OK) {
+			// only the heads are not parked first
+			ERROR("port %d: the disk did not park\n", fIndex);
+			fPortReset = false;
+		}
+	}
+
+	fRegs->ie = 0;
+	Disable();
+	fRegs->cmd &= ~PORT_CMD_FRE;
+	if (wait_until_clear(&fRegs->cmd, PORT_CMD_FR, 500000) < B_OK)
+		ERROR("port %d: FIS receive still runs\n", fIndex);
+	fRegs->is = fRegs->is;
 	return B_OK;
 }
+
+
+/*!	Starts the disk again and lets the requests go on that waited. */
+void
+AHCIPort::Resume()
+{
+	fCommandsActive = 0;
+	fPortReset = false;
+	fError = false;
+
+	if ((fRegs->cmd & PORT_CMD_FRE) == 0)
+		InitRegisters();
+			// this port slept, another one did not
+	Init2();
+	FinishTransfer();
+}
+// SPDX-SnippetEnd
 
 
 // called with global interrupts enabled

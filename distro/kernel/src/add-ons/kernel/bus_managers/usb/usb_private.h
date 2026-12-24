@@ -208,6 +208,16 @@ public:
 											{ release_sem(fExploreSem); }
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// While the computer sleeps no hub is explored: a host controller
+		// calls the first before it stops, and the second when its devices
+		// are back. The first fails when a pass takes longer than timeout.
+		status_t						PauseExplore(bigtime_t timeout);
+		void							ContinueExplore();
+		// SPDX-SnippetEnd
+
 private:
 static	int32							ExploreThread(void *data);
 
@@ -217,6 +227,11 @@ static	int32							ExploreThread(void *data);
 
 		mutex							fStackLock;
 		mutex							fExploreLock;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32							fExplorePaused;
+		// SPDX-SnippetEnd
 		PhysicalMemoryAllocator *		fAllocator;
 
 		uint32							fObjectIndex;

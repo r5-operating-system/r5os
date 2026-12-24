@@ -105,6 +105,13 @@ typedef struct {
 	status_t (*setup_interrupt)(void* cookie, uint16 queueCount);
 	status_t (*free_interrupt)(void* cookie);
 	void	(*notify_queue)(void* cookie, uint16 queue);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// gives the device its interrupt vectors again after a reset; only needed
+	// by a bus whose devices can sleep
+	status_t (*restore_interrupt)(void* cookie);
+	// SPDX-SnippetEnd
 } virtio_sim_interface;
 
 

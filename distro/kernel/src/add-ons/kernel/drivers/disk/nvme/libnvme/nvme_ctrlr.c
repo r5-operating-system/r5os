@@ -856,14 +856,22 @@ static int nvme_ctrlr_unmap_bars(struct nvme_ctrlr *ctrlr)
  */
 static void nvme_ctrlr_fail(struct nvme_ctrlr *ctrlr)
 {
-	unsigned int i;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT */
+	struct nvme_qpair *qpair;
+	/* SPDX-SnippetEnd */
 
 	ctrlr->failed = true;
 
 	nvme_qpair_fail(&ctrlr->adminq);
-	if (ctrlr->ioq)
-		for (i = 0; i < ctrlr->io_queues; i++)
-			nvme_qpair_fail(&ctrlr->ioq[i]);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT */
+	/* (only the queue pairs in use were constructed) */
+	TAILQ_FOREACH(qpair, &ctrlr->active_io_qpairs, tailq)
+		nvme_qpair_fail(qpair);
+	/* SPDX-SnippetEnd */
 }
 
 /*
@@ -1005,7 +1013,6 @@ static int nvme_ctrlr_init(struct nvme_ctrlr *ctrlr)
 static int nvme_ctrlr_reset(struct nvme_ctrlr *ctrlr)
 {
 	struct nvme_qpair *qpair;
-	unsigned int i;
 
 	if (ctrlr->resetting || ctrlr->failed)
 		/*
@@ -1019,8 +1026,13 @@ static int nvme_ctrlr_reset(struct nvme_ctrlr *ctrlr)
 
 	/* Disable all queues before disabling the controller hardware. */
 	nvme_qpair_disable(&ctrlr->adminq);
-	for (i = 0; i < ctrlr->io_queues; i++)
-		nvme_qpair_disable(&ctrlr->ioq[i]);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT */
+	/* (only the queue pairs in use were constructed) */
+	TAILQ_FOREACH(qpair, &ctrlr->active_io_qpairs, tailq)
+		nvme_qpair_disable(qpair);
+	/* SPDX-SnippetEnd */
 
 	/* Set the state back to INIT to cause a full hardware reset. */
 	nvme_ctrlr_set_state(ctrlr, NVME_CTRLR_STATE_INIT,
@@ -1045,6 +1057,51 @@ out:
 
 	return ctrlr->failed ? -1 : 0;
 }
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 jmgasper
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*
+ * Notify the controller that power will be removed.
+ */
+int nvme_ctrlr_suspend(struct nvme_ctrlr *ctrlr)
+{
+	union nvme_csts_register csts;
+
+	pthread_mutex_lock(&ctrlr->lock);
+	nvme_ctrlr_shutdown(ctrlr);
+	csts.raw = nvme_reg_mmio_read_4(ctrlr, csts.raw);
+	pthread_mutex_unlock(&ctrlr->lock);
+
+	return csts.bits.shst == NVME_SHST_COMPLETE ? 0 : -1;
+}
+
+/*
+ * Reinitialize the controller and its active queue pairs after power was
+ * restored.
+ */
+int nvme_ctrlr_resume(struct nvme_ctrlr *ctrlr)
+{
+	int ret;
+
+	pthread_mutex_lock(&ctrlr->lock);
+
+	/*
+	 * The controller lost power, so commands that were pending while
+	 * suspending may have failed it. Reset would do nothing then, leaving
+	 * the controller dead, so start over.
+	 */
+	ctrlr->resetting = false;
+	ctrlr->failed = false;
+
+	ret = nvme_ctrlr_reset(ctrlr);
+
+	pthread_mutex_unlock(&ctrlr->lock);
+
+	return ret;
+}
+/* SPDX-SnippetEnd */
 
 /*
  * Set a controller options.
