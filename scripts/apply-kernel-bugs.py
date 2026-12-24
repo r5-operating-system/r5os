@@ -115,6 +115,13 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.h",
         "src/add-ons/kernel/busses/pci/x86/kernel_interface.cpp",
         "src/system/kernel/vm/vm_page_writer.cpp",
+        # R5: a page whose write failed is marked, tried again alone, and
+        # does not hold up the others (#5808)
+        "headers/private/kernel/vm/PageWriteFailures.h",
+        "headers/private/kernel/vm/vm_page.h",
+        "headers/private/kernel/vm/vm_types.h",
+        "src/system/kernel/vm/ModifiedPageQueue.h",
+        "src/system/kernel/vm/PageWriteRetry.h",
         # R5: opt-in block_cache size stats (r5_bfs_cache_stats)
         "src/system/kernel/cache/block_cache.cpp",
         # R5: sequential read-ahead and a prefetch size that does not wrap
@@ -311,6 +318,8 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",
         "src/add-ons/kernel/file_systems/bfs/Volume.cpp",
+        # R5: a volume whose log cannot be written becomes read-only (#5847)
+        "src/add-ons/kernel/file_systems/bfs/Volume.h",
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
@@ -345,6 +354,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/device_manager/devfs.cpp",
         "headers/private/kernel/fs/devfs.h",
         "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
+        # R5: a disk that is erased gets its own sector size back
+        "src/system/kernel/disk_device_manager/KPartition.cpp",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
@@ -676,6 +687,9 @@ def install_boot_menu() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     for relative in (
         "headers/private/kernel/boot/platform/generic/text_menu.h",
+        # the sector size of the start disk (installer audit, 23 Dec 2026)
+        "headers/private/kernel/boot/vfs.h",
+        "src/system/boot/loader/partitions.cpp",
         "src/system/boot/loader/menu.cpp",
         # the boot partition choice leaves every partition in gPartitions,
         # so the menu sees the recovery partition
@@ -941,6 +955,8 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
         "src/tools/fs_shell/block_cache.cpp",
+        # R5: removing an entry while walking the table lost others (#5847)
+        "src/tools/fs_shell/hash.cpp",
         "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",

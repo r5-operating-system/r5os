@@ -71,6 +71,11 @@ message: no return address is trusted and no uid is changed.
   print_server before. `CommitJob()` sends `kMessageR5CommitJob` when the
   printer's transport is "Print To File" or the job asks for a preview, and
   does not wait. Otherwise the job goes to print_server directly, as before.
+- **The save panel of "Print To File"** (`print_to_file` in `distro/rest`)
+  opens in the person's Documents (`r5_find_documents_directory()`). When the
+  file cannot be made, an alert names the file and the reason, and the person
+  can choose another place. When writing fails halfway, the rest of the job is
+  dropped, the half file is removed and one alert says why.
 - **The person's job file.** `kMessageR5CommitJob` takes only a plain file
   with one link, owned by the person, directly in the person's own
   `B_USER_CACHE_DIRECTORY/print-spool`, which must be a real folder of
