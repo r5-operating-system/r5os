@@ -210,6 +210,17 @@ public:
 			bigtime_t			TransitionHide() const
 									{ return fTransitionHide; }
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The edge of the screen this window keeps free (WorkArea.h);
+			// written with all windows locked.
+			void				SetReservedEdge(int32 edge, float margin);
+			int32				ReservedEdge() const
+									{ return fReservedEdge; }
+			float				ReservedMargin() const
+									{ return fReservedMargin; }
+// SPDX-SnippetEnd
 
 			void				ScrollViewBy(View* view, int32 dx, int32 dy);
 
@@ -466,6 +477,12 @@ protected:
 			bigtime_t			fTransitionHide;
 			// the outline's regions, built once per shape (WindowOutline.h)
 			window_outline_cache* fOutlineCache;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fReservedEdge;
+			float				fReservedMargin;
 // SPDX-SnippetEnd
 
 			// Our part of the "global" dirty region (what needs to be redrawn).
