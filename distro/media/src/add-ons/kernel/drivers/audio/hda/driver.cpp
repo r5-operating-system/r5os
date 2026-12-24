@@ -107,11 +107,11 @@ init_driver(void)
 			gCards[gNumCards].pci_info = info;
 			gCards[gNumCards].opened = 0;
 			sprintf(path, DEVFS_PATH_FORMAT, gNumCards);
-			gCards[gNumCards].devfs_path = strdup(path);
+			gCards[gNumCards++].devfs_path = strdup(path);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			hda_controller* controller = &gCards[gNumCards++];
+			hda_controller* controller = &gCards[gNumCards - 1];
 			mutex_init(&controller->open_lock, "hda open");
 			mutex_init(&controller->verb_lock, "hda verbs");
 			const r5_sleep_pci_device device
