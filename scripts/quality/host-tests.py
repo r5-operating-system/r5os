@@ -991,6 +991,70 @@ def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
     (work / "junk.bin").unlink()
 
 
+def run_bfs_cut_and_stopped(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A file that is cut to nothing and written again gets the size of what
+    was written, on a volume with a size index and on one without."""
+    for kind in ("size index", "no size index"):
+        name = f"cut and stopped early, {kind}"
+        print(f"== bfs: {name}")
+        image = "cut.img"
+        shutil.copy2(work / "volume.img", work / image)
+        problems = []
+        if kind == "no size index":
+            process = subprocess.run([str(binary), "--initialize", image,
+                "R5 test", "noindex true; block_size 2048"], cwd=work, env=env,
+                capture_output=True, text=True, timeout=BFS_TIMEOUT)
+            if process.returncode != 0:
+                problems.append(f"initialize: status {process.returncode}")
+        # (file, how, bytes until it stops, contents). The old size is the size
+        # that the write asks for: it is still the one in the index. The inode
+        # only knows that size after a new mount.
+        cases = [("short", 10_000, b"n" * 10_000), ("error", 10_000, b"")]
+        before = []
+        commands = []
+        again = []
+        checks = []
+        for how, stop, want in cases:
+            path = f"/myfs/{how}"
+            before.append((f"r5write {path} - o 0 100000 all 0", False))
+            commands.append((f"r5write {path} -cut n 0 100000 {how} {stop}",
+                how == "error"))
+            for target, step in ((commands, "now"), (again, "again")):
+                back = work / f"cut-{how}-{step}.bin"
+                back.unlink(missing_ok=True)
+                target.append((f"r5read {path} - {back.name}", False))
+                checks.append((f"{how}, {step}", back, want))
+        end = [("sync", False), ("checkfs", False), ("quit", False)]
+        if kind == "size index":
+            # the index has the new size, and no longer the old one
+            commands += [("query size==10000", False),
+                ("query size==100000", False)]
+        problems += fssh_session(binary, work, env, name + " before",
+            before + end, image)[0]
+        more, output = fssh_session(binary, work, env, name, commands + end,
+            image)
+        more2, output2 = fssh_session(binary, work, env, name + " again",
+            again + end, image)
+        problems += more + more2
+        for label, back, want in checks:
+            got = back.read_bytes() if back.is_file() else b"?"
+            if got != want:
+                problems.append(f"{label}: {len(got)} bytes, not {len(want)}, "
+                    "or other contents")
+        if kind == "size index" and re.findall(r"^\s*/myfs/(\w+)\s*$", output,
+                re.M) != ["short"]:
+            # (a query prints the paths it finds)
+            problems.append("the size index does not have the new sizes")
+        problems += checkfs_damage(output + output2, 2)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at Inode::UndoGrowth() in bfs/Inode.cpp")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """An inode that goes away without its blocks being freed must leave the
@@ -1156,6 +1220,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     result.passed.append("bfs: bfs_shell volume test")
     run_bfs_write_faults(binary, build, result)
     run_bfs_short_writes(binary, work, env, result)
+    run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)

@@ -1995,6 +1995,11 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 	Uses \a transaction if it is started, and one of its own otherwise. The
 	caller must hold fGapLock exclusively, and not fLock.
+
+	The size index follows in another transaction. It may fail (there may be
+	no such index), and that must not keep the file at the wrong size. A
+	change that got only half way into the index is not written either: the
+	index keeps the size it had, and closing the file tries again.
 */
 status_t
 Inode::UndoGrowth(Transaction& transaction, off_t grownSize, off_t size)
@@ -2008,22 +2013,31 @@ Inode::UndoGrowth(Transaction& transaction, off_t grownSize, off_t size)
 		return status;
 
 	WriteLockInTransaction(undo);
-	if (Size() == grownSize) {
+	if (Size() == grownSize)
 		status = SetFileSize(undo, size);
-
-		// bfs_write_stat(), or closing the file elsewhere, may have put the
-		// size in the index already
-		if (status == B_OK && OldSize() == grownSize && InSizeIndex()
-			&& !IsDeleted()) {
-			Index index(fVolume);
-			status = index.UpdateSize(undo, this);
-		}
-	}
 
 	// If this fails, the end of the transaction restores the inode.
 	if (status == B_OK && useOwn)
 		status = undo.Done();
-	return status;
+
+	// (files don't get here with a transaction, and only they are in the
+	// index)
+	if (status != B_OK || !useOwn || !InSizeIndex())
+		return status;
+
+	Transaction indexTransaction;
+	if (indexTransaction.Start(fVolume, BlockNumber()) != B_OK)
+		return B_OK;
+
+	// bfs_write_stat(), or closing the file elsewhere, may have put the size
+	// that was taken back in the index already
+	WriteLockInTransaction(indexTransaction);
+	if (OldSize() == grownSize && Size() != grownSize && !IsDeleted()) {
+		Index index(fVolume);
+		if (index.UpdateSize(indexTransaction, this) == B_OK)
+			indexTransaction.Done();
+	}
+	return B_OK;
 }
 // SPDX-SnippetEnd
 
