@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings, Discovery: FTP, SSH and Telnet are in the list again (#5911)
+
+**Problem.** The list "Shared from this computer" was empty. The log said for each add-on in `add-ons/Network Settings` that `BNetworkSettingsAddOn` could not be found, so none of them was loaded.
+
+**Cause.** In Haiku these add-ons find their classes in the program that loads them, the Network program. Since 25 November the Settings pages are add-ons, and the classes went with the Discovery page. The runtime loader skips add-ons when it looks for a symbol (`find_undefined_symbol_add_on()`), so what is in a page is not there for an add-on that the page loads. A library that only the page links does not help either: `load_add_on()` makes it visible to that page alone.
+
+**What changed.**
+
+- `NetworkSettingsAddOn.cpp`, `ServiceView.cpp`, `ServiceListItem.cpp`, `InterfaceAddressView.cpp` and `IPAddressControl.cpp` are built once, in the new `libr5networksettings.so` (`distro/network/settings`, both images). They are no longer built into the Network program, the Discovery page or (the address field) the Connections page.
+- The add-ons link that library instead of the Network program. All nine Jamfiles are changed, also those of the VPN and dial-up add-ons, which are not in the image.
+- The Discovery page opens the library for every image, so an add-on built for Haiku, which expects the classes in the program, loads too.
+- The texts of these views have a catalog of their own, `distro/catalogs/libs/r5networksettings`. The Dutch, German and French translations are the ones Haiku and the Discovery page had.
+
+**Tested.** The library, the seven add-ons of the image and the two pages were compiled and linked outside the build. With `nm`, every symbol they need is in a library they link. `BNetworkSettings` is only in `libbnetapi.so`, and `BNetworkSettingsAddOn` only in the new library. `apply-networksettings.py` was run twice on a copy of the files it changes. The lead then opened the page in QEMU: the three services are in the list and the button turns them on and off.
+
+**Also fixed: on/off in the list, and Revert.** In that QEMU run the list still said "off" and Revert stayed gray after a service was turned on. The page asked net_server at the moment the settings file changed. net_server reads the file at that same moment, so its answer was still the old one, and it told nobody when it was done. A program can now ask net_server to say so (`kMsgStartWatchingServices` and `kMsgServicesChanged` in `<NetServer.h>`). The list, the button, Revert and "Recently changed" are all worked out again when that notice comes.
+
+A service that does not start now shows "off". Three faults in net_server hid that:
+
+- A program that could not be started still counted as running.
+- When sshd ended by itself, nothing noticed. net_server now waits for the process of such a service and sends the notice when it ends, also for a service that is started with the computer.
+- A service that got only some of its ports was dropped but kept them open, so a second try failed too.
+
+`Services.cpp`, `Services.h` and `NetServer.h` are now copies in `distro/rest`. **Tested:** the changed files compile with the cross compiler. **In QEMU (lead, 24 Dec 2026):** Telnet and SSH show "on" right after Enable, Revert turns both off and is gray again, and SSH is still on after a restart. With a mistake in `sshd_config` it shows "off" after the restart. The address fields on Connections take a manual address, keep it after Apply, and Revert goes back to automatic. **Not tested:** a service that is stopped with `kill`, and the VPN and dial-up add-ons, which are not in the image.
+
 ## 2026-12-24 - Settings: the list always scrolls visibly, and gray parts are gray (#5912)
 
 **Problem.** Four small faults, seen in QEMU: a text on Discovery with one word per line, a list at the left that sometimes had no scroll bar, spinner buttons on Display that stayed dark while the lock was closed, and date and time fields that did not look disabled.
