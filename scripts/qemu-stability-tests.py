@@ -8,6 +8,8 @@ the programs from scripts/build-stability-tests.sh, the radeon_hd settings
 for Skia on Lavapipe under the compositor (gpu_draw, gpu_compositor_lavapipe)
 and a UserBootscript that runs scripts/stability-guest.sh after Sign in.
 Prints the guest's "stab:" lines and saves the screenshots it asks for.
+Returns 1 when a line says FAIL, the kernel panics or stops in the debugger,
+or the session does not start; the sleep test also when it does not end.
 
 Usage: qemu-stability-tests.py IMAGE OUT TESTS [stress-seconds]
 
@@ -405,6 +407,8 @@ def main():
         seen = 0
         suspended_since = None
         reset_at = None
+        failures = 0
+        done = False
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
@@ -430,10 +434,12 @@ def main():
                     next_enter = boot + 30
                 elif time.time() - suspended_since > 30:
                     print("host: FAIL the clock did not wake it, waking it")
+                    failures += 1
                     qmp.call("system_wakeup")
                     suspended_since = None
                 if reset_at is not None and time.time() > reset_at:
                     print("host: FAIL it did not sleep for the reset")
+                    failures += 1
                     reset_at = None
             if not started:
                 if time.time() >= next_enter:
@@ -454,6 +460,9 @@ def main():
             for line in lines[seen:]:
                 seen += 1
                 print(line)
+                if ("PANIC" in line or "KERN: debugger" in line
+                        or ("stab:" in line and "FAIL" in line)):
+                    failures += 1
                 if "stab: start" in line:
                     started = True
                 if "stab: drag " in line:
@@ -464,8 +473,15 @@ def main():
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):
+                    done = True
                     deadline = time.time()
         print("boot to end %.0f s" % (time.time() - boot))
+        if sleep_test and not done:
+            print("FAIL the test did not end")
+            failures += 1
+        if failures:
+            print("FAILED, %d failure(s)" % failures)
+            return 1
         return 0
     finally:
         qemu.terminate()

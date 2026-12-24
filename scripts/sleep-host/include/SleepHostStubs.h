@@ -18,23 +18,43 @@
 #include <string.h>
 #include <thread>
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 typedef int32_t int32;
+typedef uint64_t uint64;
+typedef int32 sem_id;
 typedef uint32_t uint32;
 typedef int64_t bigtime_t;
 typedef int32 status_t;
 typedef int32 team_id;
 typedef int32 thread_id;
 enum { B_OK = 0, B_ERROR = -1, B_BUSY = -2, B_TIMED_OUT = -3,
-	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_BAD_PORT_ID = -6 };
+	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_BAD_PORT_ID = -6,
+	B_NO_MEMORY = -7, B_BAD_SEM_ID = -8 };
+enum { B_RELATIVE_TIMEOUT = 8 };
 enum { B_NORMAL_PRIORITY = 10 };
 #define B_PRId32 PRId32
+#define B_PRId64 PRId64
 
 static inline int32
 atomic_test_and_set(int32* value, int32 newValue, int32 testAgainst)
 {
 	return __sync_val_compare_and_swap(value, testAgainst, newValue);
+}
+
+static inline int32
+atomic_add(int32* value, int32 add) { return __sync_fetch_and_add(value, add); }
+
+static inline int32
+atomic_get(int32* value) { return __atomic_load_n(value, __ATOMIC_SEQ_CST); }
+
+static inline void
+atomic_set(int32* value, int32 to)
+{
+	__atomic_store_n(value, to, __ATOMIC_SEQ_CST);
 }
 
 static inline bigtime_t
@@ -54,6 +74,8 @@ struct host_thread {
 	status_t	(*function)(void*);
 	void*		data;
 	std::thread	thread;
+	bool		alone = false;
+		// nobody waits for it
 };
 
 extern std::mutex gThreadLock;
@@ -76,13 +98,118 @@ spawn_thread(status_t (*function)(void*), const char*, int32, void* data)
 	return gNextThread;
 }
 
+static inline thread_id
+spawn_kernel_thread(status_t (*function)(void*), const char* name,
+	int32 priority, void* data)
+{
+	thread_id id = spawn_thread(function, name, priority, data);
+	if (id >= 0) {
+		std::lock_guard<std::mutex> lock(gThreadLock);
+		gThreads[id].alone = true;
+	}
+	return id;
+}
+
 static inline status_t
 resume_thread(thread_id id)
 {
 	std::lock_guard<std::mutex> lock(gThreadLock);
 	host_thread& thread = gThreads[id];
 	thread.thread = std::thread(thread.function, thread.data);
+	if (thread.alone) {
+		thread.thread.detach();
+		gThreads.erase(id);
+	}
 	return B_OK;
+}
+
+struct host_sem {
+	std::mutex				lock;
+	std::condition_variable	changed;
+	int32					count = 0;
+	bool					deleted = false;
+};
+
+extern std::mutex gSemLock;
+extern std::map<sem_id, std::shared_ptr<host_sem>> gSems;
+extern sem_id gNextSem;
+
+static inline std::shared_ptr<host_sem>
+host_find_sem(sem_id id)
+{
+	std::lock_guard<std::mutex> lock(gSemLock);
+	auto found = gSems.find(id);
+	return found != gSems.end() ? found->second : nullptr;
+}
+
+static inline sem_id
+create_sem(int32 count, const char*)
+{
+	std::lock_guard<std::mutex> lock(gSemLock);
+	std::shared_ptr<host_sem> sem(new host_sem);
+	sem->count = count;
+	gSems[++gNextSem] = sem;
+	return gNextSem;
+}
+
+static inline status_t
+delete_sem(sem_id id)
+{
+	std::shared_ptr<host_sem> sem = host_find_sem(id);
+	if (sem == nullptr)
+		return B_BAD_SEM_ID;
+	{
+		std::lock_guard<std::mutex> lock(gSemLock);
+		gSems.erase(id);
+	}
+	std::lock_guard<std::mutex> lock(sem->lock);
+	sem->deleted = true;
+	sem->changed.notify_all();
+	return B_OK;
+}
+
+static inline status_t
+release_sem(sem_id id)
+{
+	std::shared_ptr<host_sem> sem = host_find_sem(id);
+	if (sem == nullptr)
+		return B_BAD_SEM_ID;
+	std::lock_guard<std::mutex> lock(sem->lock);
+	sem->count++;
+	sem->changed.notify_all();
+	return B_OK;
+}
+
+static inline status_t
+acquire_sem_etc(sem_id id, int32, uint32, bigtime_t timeout)
+{
+	std::shared_ptr<host_sem> sem = host_find_sem(id);
+	if (sem == nullptr)
+		return B_BAD_SEM_ID;
+	std::unique_lock<std::mutex> lock(sem->lock);
+	if (!sem->changed.wait_for(lock, std::chrono::microseconds(timeout),
+			[&] { return sem->count > 0 || sem->deleted; })) {
+		return B_TIMED_OUT;
+	}
+	if (sem->deleted)
+		return B_BAD_SEM_ID;
+	sem->count--;
+	return B_OK;
+}
+
+static inline status_t
+acquire_sem(sem_id id)
+{
+	return acquire_sem_etc(id, 1, 0, 3600000000LL);
+}
+
+static inline void
+dprintf(const char* format, ...)
+{
+	va_list arguments;
+	va_start(arguments, format);
+	vprintf(format, arguments);
+	va_end(arguments);
 }
 
 static inline status_t kill_thread(thread_id) { return B_OK; }

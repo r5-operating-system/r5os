@@ -226,32 +226,56 @@ Where power work uses the UEFI runtime services:
 
 ### What is built (S3, round 1, 24 Dec 2026)
 
-The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It is compiled and its order is tested on a host. It has not run in QEMU or on a computer; `CHANGELOG.md` has the state of the tests.
+The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. It has not run in QEMU or on a computer; `CHANGELOG.md` has the state of the tests.
 
 - **Turning it on:** the driver settings file `/boot/system/settings/kernel/drivers/sleep` with the line `s3 true`. It is read at every request.
 - **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
-- **Where it is:** the order in `src/system/kernel/r5_sleep.cpp`, the processor in `arch/x86/r5_suspend.cpp` and `arch/x86/64/r5_suspend.S`, the device tree in `device_manager.cpp`, the calls for drivers in `headers/private/kernel/r5_sleep.h`, the programs' part in `distro/power/server/power_sleep.cpp`.
+- **Where it is:** the order in `src/system/kernel/r5_sleep.cpp`, the processor in `arch/x86/r5_suspend.cpp` and `arch/x86/64/r5_suspend_asm.S`, the device tree in `device_manager.cpp`, the calls for drivers in `headers/private/kernel/r5_sleep.h`, the programs' part in `distro/power/server/power_sleep.cpp`.
 
-What each step waits for. No step holds a kernel lock while it waits, and interrupts are on until the processors are parked.
+What each step waits for. No step holds a lock of the kernel while it waits, apart from the one that keeps sleep hooks from being added or removed. Interrupts are on until the processors are parked.
 
 | Step | Waits for | Limit | When the limit is over |
 |---|---|---|---|
 | programs | every watching program | 5 s together | goes on, and logs which program was not ready |
 | disks | `sync()` | 60 s | stays awake |
 | user threads | every user thread to stop | 20 s | lets them all go, stays awake |
-| mark | the mark on the disk | 60 s | removes it, stays awake |
-| devices | each driver's hook, in a thread of its own | 20 s each | wakes the devices that sleep, stays awake |
+| mark | the mark on the disk, then `sync()` | 60 s each | removes it, stays awake |
+| devices | the lock of the device manager | 5 s | stays awake |
+| devices | each driver's hook | 20 s each | wakes the devices that sleep, stays awake |
 | park the other processors | an answer from each | 1 s | takes the request back from the one that did not answer, restarts the others, stays awake |
+| wake: devices | each driver's hook | 20 s each | goes on without that device, and logs it |
+| wake: mark | removing it from the disk | 20 s | the programs go on; the mark goes away when the disk answers |
 | wake: start the other processors | each to run again | 1 s for each of three tries | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
 
-From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A parked processor ran only its idle thread, so it holds no lock.
+The calls into the drivers and to the disk run in worker threads (`r5_sleep_worker.h`). They all exist before the first device stops, one for each device, so every device gets its call on the way back, also when others hang or memory is short.
 
-- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
+From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one.
+
+- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake, and that is written to the disk before the programs go on. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
 - **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the devices on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
+- **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
+- **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
+- **The clock** is read from the hardware clock after the wake. The hardware clock itself is not written.
 - **Everything else keeps the computer awake,** with its name in the reason: every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, a USB disk behind a hub, and the other virtio devices.
+- **So do these:** a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)), whose file system is a program that stops with the others; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
+
+What runs with sleep off, too:
+
+- the boot loader reserves five pages below 640 KB, after everything the start needs there;
+- the kernel keeps a copy of the microcode update it loaded;
+- at the start it reads which registers the processor has (CPUID, the MTRR capabilities) and looks for the mark;
+- the way out of the kernel tests one more thread flag, and the idle loop reads one number;
+- drivers register their hooks; NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;
+- AHCI, NVMe, xHCI and virtio set up their hardware through new functions that the wake uses, too;
+- the reset of a virtio device waits at most 1 second.
 
 Known limits:
 
+- For real hardware ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)), compared with Linux:
+  - the ACPI NVS memory is not saved and put back;
+  - PCI interrupt links are not set again (`_SRS`);
+  - the power resources that `_PRW` names for a wake device are not switched on.
+- `r5sleep --wake 1` wakes after 2 seconds: the hardware clock counts whole seconds. The time counts from the moment the computer goes to sleep.
 - Losing power while asleep looks like a failed wake.
 - A disk that is exchanged for another one during the sleep is not noticed.
 - PCI Express error reporting and other extended configuration space is not put back.
@@ -261,7 +285,7 @@ Known limits:
 
 ### Test in QEMU
 
-`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back, a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`.
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back, a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`. It returns 1 when a round fails or the test does not end.
 
 ### Every x86-64-v2 processor
 

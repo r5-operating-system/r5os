@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: MIT
 #
 # Host test of the parts of a sleep that need no hardware: the order of the
-# steps and the way back, a processor that answers late, and what the programs
-# hear (docs/POWER.md, section 6). Takes about four seconds.
+# steps and the way back, the calls with a limit, a processor that answers late,
+# the clock, and what the programs hear (docs/POWER.md, section 6). Takes about
+# ten seconds.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mktemp -d)
@@ -13,6 +14,8 @@ trap 'rm -rf "$out"' EXIT
 mkdir "$out/include"
 cp "$root"/scripts/sleep-host/include/*.h "$out/include"
 cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_worker.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
 	"$root/distro/kernel/headers/private/system/r5_sleep_request.h" \
 	"$root/distro/power/lib/PowerTell.h" \
 	"$root/distro/power/server/power_sleep.h" \

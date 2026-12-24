@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.**
 
-- The kernel can go to S3 and come back: programs, disks, user threads, a mark on the disk, devices, processors, firmware, and the same way back. A step that fails undoes the steps before it, and the computer goes on. Every wait has a limit; the table is in `docs/POWER.md`.
+- The kernel can go to S3 and come back: programs, disks, user threads, a mark on the disk, devices, processors, firmware, and the same way back. A step that fails undoes the steps before it, and the computer goes on. Every wait has a limit, also the ones on the way back; the table is in `docs/POWER.md`.
 - It is on only with `s3 true` in the driver settings file `sleep`.
 - Before anything stops, every driver is checked. A device whose driver cannot sleep keeps the computer awake, and the reason names it. That is every graphics card but QEMU's, so also Radeon: the GFX9 sequences are not touched.
 - These drivers sleep and wake: PCI, AHCI, NVMe, xHCI, PS/2, the wired cards on the FreeBSD layer, virtio disk and network over PCI, and the framebuffer and VESA drivers on QEMU's card.
@@ -31,9 +31,22 @@ The processor part, and most of the driver parts, come from air/OS (MIT, `THIRD_
 
 **Mistakes made and fixed on the way.** The order in `docs/POWER.md` stopped the timers second. Every wait with a limit after that needs them, so they stop last now. The first NVMe version took a lock in the thread that puts the disk to sleep and released it in the one that wakes it, which panics; `r5_sleep_gate.h` replaced it, and the other drivers were checked for the same mistake.
 
-**Limits.** No S0ix, no AMD or Intel parts, no graphics driver of a real computer, no Wi-Fi, no sound. The other limits are in `docs/POWER.md`.
+**Found by the review, and fixed before the first build.**
 
-**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, a processor that answers too late, a program that does not answer. The changed files compile with the cross compiler; nothing was linked. `scripts/check-smap.py` passes.
+- The kernel did not link: `r5_suspend.cpp` and `r5_suspend.S` both became `r5_suspend.o`. The second is `r5_suspend_asm.S` now.
+- With the hardware clock on local time, every sleep moved the clock by twice the time zone. The clock is now set from the hardware clock minus the zone, and the hardware clock is not written.
+- Writing and removing the mark had no limit, while all programs stood still.
+- On the way back each driver call needed new memory, a semaphore and a thread while the disks slept. When there was none, the device was never woken. The threads now exist before the first device stops.
+- The EFI loader took the memory for sleep before the memory that starts the other processors. A computer with little low memory might not have started. It comes last now.
+- A processor could stop inside an interrupt with a lock held. It stops in the idle loop now. A processor that is started a second time no longer moves its time stamp counter twice, and an answer of the first try is not taken for the second.
+- NVMM left the processor's extension on. S3 forgets it, and an Intel processor that has it on does not restart. It is off during the sleep now.
+- The press of the power button that wakes the computer also counted as a press for the power service.
+- The computer refuses to sleep where the way back cannot work: five-level page tables, no I/O APIC, and a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)).
+- A check during a sleep, or a driver that is being added at that moment, could hold the sleep up.
+
+**Limits.** No S0ix, no AMD or Intel parts, no graphics driver of a real computer, no Wi-Fi, no sound. The other limits are in `docs/POWER.md`; what real computers need is [#5940](https://github.com/r5-operating-system/r5os/issues/5940).
+
+**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings, a program that does not answer. It tests `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_rtc.h` and the power service, not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The changed files compile with the cross compiler; nothing was linked. `scripts/check-smap.py` passes.
 
 **Not tested:** no image was built with this, so no sleep has run yet, in QEMU or on a computer. The QEMU test is written (`STAB_SLEEP=1` of `scripts/qemu-stability-tests.py`) and has not run either.
 

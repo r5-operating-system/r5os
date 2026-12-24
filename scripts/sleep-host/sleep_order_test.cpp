@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: MIT
 //
 // The parts of a sleep that need no hardware (docs/POWER.md, section 6): the
-// order of the steps and the way back, the answer of a processor that comes
-// too late, and what the programs hear. Start: scripts/test-sleep-order.sh
+// order of the steps and the way back, the calls with a limit, the answer of a
+// processor that comes too late, the clock, and what the programs hear. Of the
+// kernel this is r5_sleep_order.h, r5_sleep_worker.h and r5_rtc.h, not
+// r5_sleep.cpp and r5_suspend.cpp themselves. Start: scripts/test-sleep-order.sh
 
 #include <atomic>
 #include <stdio.h>
 #include <string>
 #include <vector>
 
+#include <r5_rtc.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
+#include <r5_sleep_worker.h>
 
 #include "power_sleep.h"
 #include "PowerTell.h"
@@ -21,6 +25,9 @@ std::mutex gThreadLock;
 std::map<thread_id, host_thread> gThreads;
 thread_id gNextThread = 0;
 int32 gSpawnFails = 0;
+std::mutex gSemLock;
+std::map<sem_id, std::shared_ptr<host_sem>> gSems;
+sem_id gNextSem = 0;
 
 static int sFailures = 0;
 
@@ -122,6 +129,213 @@ test_park()
 		ok &= parked != cancelled;
 	}
 	check(ok, "late answer and time-out at the same time");
+}
+
+
+static void
+test_start()
+{
+	int32 state = R5_PARK_STARTING;
+	check(r5_park_start_answer(&state) && state == R5_PARK_RUNNING
+		&& !r5_park_start_cancel(&state) && state == R5_PARK_RUNNING,
+		"a processor starts just before the time is up");
+
+	state = R5_PARK_STARTING;
+	check(r5_park_start_cancel(&state) && !r5_park_start_answer(&state)
+		&& state == R5_PARK_PARKED,
+		"a processor starts too late and halts for the second try");
+	state = R5_PARK_STARTING;
+	check(r5_park_start_answer(&state), "the second try works");
+
+	bool ok = true;
+	for (int i = 0; i < 2000; i++) {
+		int32 race = R5_PARK_STARTING;
+		bool runs = false;
+		std::thread other([&] { runs = r5_park_start_answer(&race); });
+		bool cancelled = r5_park_start_cancel(&race);
+		other.join();
+		ok &= runs != cancelled;
+	}
+	check(ok, "start and time-out at the same time");
+
+	r5_tsc_move move = {};
+	uint64 adjust = r5_tsc_adjust_target(&move, 100, 5000);
+	check(adjust == 5100 && r5_tsc_adjust_target(&move, adjust, 5000) == 5100,
+		"a processor that is started twice moves its TSC once");
+}
+
+
+//	#pragma mark - the clock
+
+
+static void
+test_clock()
+{
+	const struct {
+		const char*	name;
+		bool		isGMT;
+		int32		zone;
+	} cases[] = {
+		{ "GMT, east", true, 7200 }, { "GMT, west", true, -18000 },
+		{ "local time, east", false, 7200 },
+		{ "local time, west", false, -18000 },
+		{ "local time, half an hour", false, 19800 }
+	};
+	for (const auto& test : cases) {
+		const uint64 start = 1798000000;
+		bigtime_t offset = (bigtime_t)test.zone * 1000000;
+		// as rtc_system_to_hw() sets it; the sleep does not write it
+		uint64 hardware = start + (test.isGMT ? 0 : test.zone);
+		bool ok = true;
+		for (int i = 1; i <= 2; i++) {
+			hardware += 3600;
+			ok &= r5_rtc_hardware_to_utc(hardware, test.isGMT, offset)
+				== (bigtime_t)(start + i * 3600) * 1000000;
+		}
+		char name[64];
+		snprintf(name, sizeof(name), "the clock after two sleeps: %s",
+			test.name);
+		check(ok, name);
+	}
+}
+
+
+//	#pragma mark - calls with a limit
+
+
+static std::atomic<int> sCallsDone;
+static std::atomic<int> sUndone;
+
+
+static status_t
+quick_call(r5_sleep_call* call)
+{
+	sCallsDone++;
+	return call->first == NULL ? B_OK : B_BUSY;
+}
+
+
+// does not answer for 300 ms
+static status_t
+hanging_call(r5_sleep_call* call)
+{
+	if (call->resume && call->second == NULL) {
+		sUndone++;
+		return B_OK;
+	}
+	snooze(300000);
+	return B_OK;
+}
+
+
+struct mark_run {
+	R5SleepWorkers*	workers;
+	bool			thawed;
+	int32			late;
+};
+
+
+static status_t
+enter_nothing(void*)
+{
+	return B_OK;
+}
+
+
+static void
+thaw(void* cookie)
+{
+	mark_run* self = (mark_run*)cookie;
+	self->thawed = true;
+	self->late = self->workers->CountLate();
+}
+
+
+static void
+unmark(void* cookie)
+{
+	static int second;
+	((mark_run*)cookie)->workers->Call(&hanging_call, "removing the mark", NULL,
+		&second, true, false, 50000);
+}
+
+
+static void
+test_calls()
+{
+	static R5SleepWorkers workers;
+	int32 threads = gNextThread;
+	check(workers.Prepare(2) == B_OK && gNextThread == threads + 2,
+		"two workers");
+	int something;
+	bool ok = true;
+	sCallsDone = 0;
+	gSpawnFails = 1000;
+		// no thread can be made from here on
+	for (int i = 0; i < 100; i++) {
+		ok &= workers.Call(&quick_call, "a call", NULL, NULL, false, false,
+			5000000) == B_OK;
+		ok &= workers.Call(&quick_call, "a call", &something, NULL, false,
+			false, 5000000) == B_BUSY;
+	}
+	check(ok && sCallsDone == 200, "200 calls with the same two workers");
+
+	// A device that does not go to sleep in time, and then does after all
+	sUndone = 0;
+	bigtime_t start = system_time();
+	status_t status = workers.Call(&hanging_call, "a device", NULL, NULL, false,
+		true, 50000);
+	check(status == B_TIMED_OUT && system_time() - start < 250000
+		&& workers.CountLate() == 1, "a call that hangs is left alone");
+	sCallsDone = 0;
+	check(workers.Call(&quick_call, "a call", NULL, NULL, true, false, 5000000)
+			== B_OK && sCallsDone == 1,
+		"the next one runs, without a new thread");
+	snooze(600000);
+	check(sUndone == 1 && workers.CountLate() == 0,
+		"the device that slept too late is woken again");
+	gSpawnFails = 0;
+
+	// Every device hangs on the way back: each still gets its call.
+	check(workers.Prepare(4) == B_OK, "four workers");
+	gSpawnFails = 1000;
+	ok = true;
+	for (int i = 0; i < 3; i++) {
+		ok &= workers.Call(&hanging_call, "waking a device", NULL, &something,
+			true, false, 20000) == B_TIMED_OUT;
+	}
+	ok &= workers.CountLate() == 3;
+	ok &= workers.Call(&quick_call, "the last", NULL, NULL, true, false, 5000000)
+		== B_OK;
+	check(ok, "three devices hang, the fourth is woken");
+	check(workers.Prepare(2) != B_OK, "no thread: told before a device stops");
+	gSpawnFails = 0;
+	snooze(600000);
+	check(workers.CountLate() == 0, "and all of them end");
+
+	// The disk does not answer when the mark is removed.
+	check(workers.Prepare(1) == B_OK, "a worker for the mark");
+	gSpawnFails = 1000;
+	const r5_sleep_step steps[] = {
+		{ "programs", &enter_nothing, &thaw },
+		{ "mark", &enter_nothing, &unmark },
+		{ "processor", &enter_nothing, NULL }
+	};
+	mark_run run = { &workers, false, 0 };
+	int32 failed;
+	start = system_time();
+	status = r5_sleep_run_steps(steps, 3, &run, NULL, &failed);
+	check(status == B_OK && run.thawed && run.late == 1
+		&& system_time() - start < 250000,
+		"the mark cannot be removed: the programs go on all the same");
+	gSpawnFails = 0;
+	workers.Retire();
+	snooze(600000);
+	{
+		std::lock_guard<std::mutex> lock(gSemLock);
+		ok = gSems.empty();
+	}
+	check(ok && workers.CountLate() == 0, "every worker cleaned up");
 }
 
 
@@ -333,6 +547,9 @@ main()
 {
 	test_order();
 	test_park();
+	test_start();
+	test_clock();
+	test_calls();
 	test_tell();
 	test_service();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
