@@ -919,8 +919,12 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				return partial(status);
 
 			if (toModified > 0) {
+				// (Zeros fill what a file grew by, and a file system takes the
+				// growth back when they stop: a program with a fast timer
+				// would never get there.)
 				locker.Unlock();
-				status = modifiedQueue->WaitIfOverQuota(toModified, 0, B_CAN_INTERRUPT);
+				status = modifiedQueue->WaitIfOverQuota(toModified, 0,
+					useBuffer ? B_CAN_INTERRUPT : B_KILL_CAN_INTERRUPT);
 				locker.Lock();
 				if (status != B_OK)
 					return partial(status);

@@ -275,7 +275,6 @@ run_signals(const std::string& directory)
 	const int kRounds = 12;
 	int stopped = 0;
 	int before = 0;
-	int cut = 0;
 	for (int round = 0; round < kRounds; round++) {
 		int fd = open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644);
 		if (fd < 0 || !write_all(fd, old.data(), old.size())) {
@@ -298,7 +297,8 @@ run_signals(const std::string& directory)
 			before++;
 		check_stream(fd, info, result);
 
-		// Setting a larger size writes zeros, and that can be stopped too.
+		// Setting a larger size writes zeros. Only a signal that ends the
+		// program stops those: with this timer it might never get done.
 		struct stat stat;
 		fstat(fd, &stat);
 		const off_t size = stat.st_size;
@@ -306,11 +306,12 @@ run_signals(const std::string& directory)
 		timer.it_value = timer.it_interval;
 		setitimer(ITIMER_REAL, &timer, NULL);
 		const int status = ftruncate(fd, size + 64 * kMega);
+		const int error = errno;
 		memset(&timer, 0, sizeof(timer));
 		setitimer(ITIMER_REAL, &timer, NULL);
 		fstat(fd, &stat);
 		if (status != 0) {
-			cut++;
+			fail("ftruncate", "errno", error, 0);
 			if (stat.st_size != size)
 				fail("ftruncate stopped", "size", stat.st_size, size);
 		} else if (stat.st_size != size + (off_t)(64 * kMega))
@@ -319,9 +320,8 @@ run_signals(const std::string& directory)
 	}
 	unlink(path.c_str());
 
-	printf("INFO signals: %d of %d writes stopped, %d before the old end; "
-		"%d of %d ftruncate() stopped\n", stopped, kRounds, before, cut,
-		kRounds);
+	printf("INFO signals: %d of %d writes stopped, %d before the old end\n",
+		stopped, kRounds, before);
 	return sFailures == 0 ? 0 : 1;
 }
 
