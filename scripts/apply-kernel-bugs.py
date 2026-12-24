@@ -949,6 +949,9 @@ def install_airos_storage() -> None:
     files = (
         "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
         "headers/private/fs_shell/fssh_api_wrapper.h",
+        # R5: the wait for removed pages, for the host tests
+        "headers/private/fs_shell/fssh_fs_cache.h",
+        "src/tools/fs_shell/file_cache.cpp",
         "src/add-ons/kernel/file_systems/bfs/Inode.h",
         "src/add-ons/kernel/file_systems/bfs/Journal.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
