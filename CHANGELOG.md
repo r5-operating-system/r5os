@@ -91,7 +91,7 @@ The processor part, and most of the driver parts, come from air/OS (MIT, `THIRD_
 
 **Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, calls that hang or cannot get a thread, a mark that cannot be removed, a processor that answers or starts too late, the clock after two sleeps in five time settings and a hardware clock that was reset, a late hook that still uses its device, the gate in front of a disk with four users, a program that does not answer, what `usb_disk` decides after a wake. It also runs the real `nvme_ctrlr.c` with a controller that is played: another disk is refused at every wake, and a wake asks for no memory. The NVMe code from before the second review fails nine of those checks. The test covers `r5_sleep_order.h`, `r5_sleep_worker.h`, `r5_sleep_gate.h`, `r5_sleep_drivers.h`, `r5_rtc.h`, `r5_usb.h`, `usb_disk_wake.h`, `nvme_ctrlr.c` and the power service. It runs no other driver, and not `r5_sleep.cpp` and `r5_suspend.cpp` themselves. The compile check of the pull request builds and links the kernel, the drivers, the boot loader and `haiku.hpkg`. `scripts/check-smap.py` passes.
 
-**Not tested:** no image was built with this, so no sleep has run yet, in QEMU or on a computer. The QEMU test is written (`STAB_SLEEP=1` of `scripts/qemu-stability-tests.py`) and has not run either.
+**Not tested:** no sleep has run yet, in QEMU or on a computer. The first runs of the QEMU test (`STAB_SLEEP=1` of `scripts/qemu-stability-tests.py`) stopped at the check before the sleep.
 
 ## 2026-12-24 - Installer and updates: R5 recognises its own boot loader again (#5930)
 
