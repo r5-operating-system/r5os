@@ -340,8 +340,15 @@ deupdat(struct denode *dep, int waitfor)
 	if (dep->de_refcnt <= 0)
 		return (0);
 	error = readde(dep, &bp, &dirp);
-	if (error)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (error) {
+		// The entry on the disk is still the old one, so try again later.
+		dep->de_flag |= DE_MODIFIED;
 		return (error);
+	}
+	// SPDX-SnippetEnd
 	DE_EXTERNALIZE(&dir, dep);
 	if (bcmp(dirp, &dir, sizeof(dir)) == 0) {
 		if (waitfor == 0 || (bp->b_flags & B_DELWRI) == 0) {
@@ -352,12 +359,18 @@ deupdat(struct denode *dep, int waitfor)
 		*dirp = dir;
 	if ((DETOV(dep)->v_mount->mnt_flag & MNT_NOCLUSTERW) == 0)
 		bp->b_flags |= B_CLUSTEROK;
-	if (waitfor)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (waitfor) {
 		error = bwrite(bp);
-	else if (vm_page_count_severe() || buf_dirty_count_severe())
+		if (error)
+			dep->de_flag |= DE_MODIFIED;
+	} else if (vm_page_count_severe() || buf_dirty_count_severe())
 		bawrite(bp);
 	else
 		bdwrite(bp);
+	// SPDX-SnippetEnd
 	return (error);
 }
 

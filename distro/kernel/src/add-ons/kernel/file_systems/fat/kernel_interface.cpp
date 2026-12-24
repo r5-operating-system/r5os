@@ -2974,13 +2974,20 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		sizeLocker.Unlock();
 	// SPDX-SnippetEnd
 	if (status == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const size_t requested = *length;
 		status = file_cache_write(bsdNode->v_cache, pos, buffer, length);
-		if (status != B_OK) {
-			REPORT_ERROR(status);
-			status = B_OK;
-		}
-		if (*length == 0)
+		if (status == B_OK && *length == 0)
 			status = B_IO_ERROR;
+		// It can also stop early, for a signal or when the memory of the program is not there.
+		// The rest of the new part would show what the disk held.
+		if (status == B_OK && grown && *length < requested) {
+			undo_growth(bsdNode,
+				max_c((off_t)origSize, pos + static_cast<off_t>(*length)));
+		}
+		// SPDX-SnippetEnd
 	}
 	if (status != B_OK) {
 		// complete write failure
@@ -2989,6 +2996,8 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		// SPDX-License-Identifier: MIT
 		if (grown)
 			undo_growth(bsdNode, origSize);
+		// The file cache leaves the length alone when it fails.
+		*length = 0;
 		// SPDX-SnippetEnd
 		RETURN_ERROR(status);
 	}
