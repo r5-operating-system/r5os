@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Settings: Scale can differ for each screen (phase 4 of scaling)
+
+**Problem.** With more than one screen, Scale was the same for all of them. A small sharp screen beside a large one was then either too small or too large.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 4 as built").
+
+- Scale on Display is the scale of the selected screen, with the steps that screen has room for. Each tile shows its own. Revert puts back every screen, Defaults forgets the choice of every screen.
+- A window has the scale of the screen with most of it. While it is dragged it keeps its scale, and it changes when the button is released. It then gets `B_SCREEN_CHANGED`.
+- The part of a window that hangs over a screen with another scale is resized by the compositor, with the shadow, glass and corners of that screen.
+- The pointer comes in on the next screen at the height where a window would, and has its own size on each screen.
+- The places of the screens stay stored in pixels. The first design had them in units, but the file belongs to the computer and the scale to the person.
+- When another screen became the main one, Revert put back the mode of the wrong screen, because the screen numbers had changed. It follows the monitor now.
+- The recommended scale by itself (V8) is prepared as one switch, `kR5ScaleUseRecommended`, and is off.
+
+**Mistake found by the test.** The first version of `r5_scale_edge_offset()` lined up both the tops and the bottoms of two screens. When the higher screen in pixels is the lower one in units, the order of the two turns around: a screen moved down would have jumped up, and its place was not the same after a change to pixels. Only the tops line up then.
+
+**Limits.** The wallpaper on a screen with another scale than the main one is resampled. A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Not built, linked or started yet, so nothing was seen on a screen, and no two screens were tried.
+
 ## 2026-12-24 - Icons are sharp on a larger desktop (phase 3 of scaling)
 
 **Problem.** With Scale above 100 %, icons and the pebble were the pictures for 100 %, enlarged.

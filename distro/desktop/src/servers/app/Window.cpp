@@ -151,6 +151,12 @@ Window::Window(const BRect& frame, const char *name,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	fR5Home = -1;
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	SetReservedEdge(0, 0.0f);
 // SPDX-SnippetEnd
 
@@ -394,8 +400,9 @@ Window::_ClipToBuffer(const BRegion& region, BRegion& clipped)
 	clipped = region;
 	// Painter cannot draw at a negative screen coordinate: it multiplies a
 	// row by an unsigned stride. That part of a window is drawn when it
-	// comes on screen (Desktop::_MoveWindowComposed). firstX and firstY are
-	// the units of the first pixel: 0 at 100 %.
+	// comes on screen (Desktop::_MoveWindowComposed). Scaled, only Skia
+	// draws, which can, and a screen with another scale may show that part
+	// (VirtualScreen::R5PartsFor()).
 	BRegion buffer(BRect(max_c(bounds.left, firstX), max_c(bounds.top, firstY),
 		bounds.right, bounds.bottom));
 	clipped.IntersectWith(&buffer);
@@ -707,8 +714,7 @@ Window::CopyContents(BRegion* region, int32 xOffset, int32 yOffset)
 	// Display scaling: pixels can only be copied over a whole number of
 	// pixels. Else the whole part is drawn again at its new place.
 	if (!IsOffscreenWindow() && newDirty != NULL) {
-		r5_scale_map map;
-		map.scale = fDesktop->VirtualScreen().R5Scale();
+		const r5_scale_map map = R5Map();
 		if (!map.IsWhole(xOffset) || !map.IsWhole(yOffset)) {
 			newDirty->OffsetBy(xOffset, yOffset);
 			newDirty->IntersectWith(&DrawableContentRegion());
@@ -966,6 +972,18 @@ Window::SetReservedEdge(int32 edge, float margin)
 {
 	fReservedEdge = edge;
 	fReservedMargin = margin;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Display scaling: from the window's units to the pixels it is drawn in.
+r5_scale_map
+Window::R5Map() const
+{
+	return fDesktop->VirtualScreen().R5MapFor(fFrame.LeftTop(), fR5Home);
 }
 // SPDX-SnippetEnd
 
@@ -2468,8 +2486,7 @@ Window::_CachedOutline(bool blended)
 			return NULL;
 	}
 	window_outline_cache& cache = *fOutlineCache;
-	bool scaled = blended && fDesktop != NULL
-		&& fDesktop->VirtualScreen().R5Scale() != 1.0f;
+	bool scaled = blended && fDesktop != NULL && R5Map().scale != 1.0f;
 	if (!cache.valid || cache.count != count || cache.blended != blended
 		|| cache.scaled != scaled
 		|| !window_outline_rects_equal(cache.rects, rects, count)) {

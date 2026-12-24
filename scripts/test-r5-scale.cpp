@@ -6,7 +6,9 @@
 // Display scaling: the map from logical units to pixels and back, the real
 // distro/desktop/src/servers/app/R5Scale.h (docs/design/SCALING.md).
 
+#include "R5PointerMove.h"
 #include "R5Scale.h"
+#include "R5ScreenPlaces.h"
 
 #include <stdio.h>
 
@@ -371,12 +373,169 @@ test_offered()
 }
 
 
+static BRect
+unit_frame(const BRect& real, float scale)
+{
+	return BRect(0, 0,
+		r5_scale_logical_size(real.IntegerWidth() + 1, scale) - 1,
+		r5_scale_logical_size(real.IntegerHeight() + 1, scale) - 1);
+}
+
+
+static bool
+overlap(const BRect& a, const BRect& b)
+{
+	return a.left <= b.right && b.left <= a.right && a.top <= b.bottom
+		&& b.top <= a.bottom;
+}
+
+
+/*!	A second screen at every place around the first one, each with a scale of
+	its own: beside it in units too, and back to pixels (the Display page) at
+	the same place.
+*/
+static void
+test_places(int32 percent, int32 otherPercent)
+{
+	const float scale = percent / 100.0f;
+	const float otherScale = otherPercent / 100.0f;
+	const BRect main(0, 0, 1919, 1079);
+	const int32 kWidth = 2560;
+	const int32 kHeight = 1440;
+	const BRect units = unit_frame(main, scale);
+	const BRect otherUnits = unit_frame(BRect(0, 0, kWidth - 1, kHeight - 1),
+		otherScale);
+	const int32 width = otherUnits.IntegerWidth() + 1;
+	const int32 height = otherUnits.IntegerHeight() + 1;
+
+	for (int32 side = 0; side < 4; side++) {
+		bool beside = side < 2;
+		int32 size = beside ? kHeight : kWidth;
+		int32 room = beside ? 1080 : 1920;
+		float last = -100000;
+		for (int32 offset = -size; offset <= room; offset += 7) {
+			BRect real;
+			real.left = side == 0 ? -kWidth : (side == 1 ? 1920 : offset);
+			real.top = side == 2 ? -kHeight : (side == 3 ? 1080 : offset);
+			real.right = real.left + kWidth - 1;
+			real.bottom = real.top + kHeight - 1;
+			int32 shared = 0;
+			BRect place = r5_place_beside(real, width, height, main, units,
+				shared);
+			CHECK(place.IsValid() && !overlap(place, units),
+				"%d/%d %%, side %d, %d: overlap", (int)percent,
+				(int)otherPercent, (int)side, (int)offset);
+			float along = beside ? place.top : place.left;
+			CHECK(along >= last, "%d/%d %%, side %d, %d: moves back",
+				(int)percent, (int)otherPercent, (int)side, (int)offset);
+			last = along;
+			if (shared <= 0)
+				continue;
+			BRect back = r5_place_beside(place, kWidth, kHeight, units, main,
+				shared);
+			CHECK(back.IsValid() && shared > 0,
+				"%d/%d %%, side %d, %d: no longer beside it", (int)percent,
+				(int)otherPercent, (int)side, (int)offset);
+			float wrong = fabsf((beside ? back.top : back.left) - offset);
+			// at most a unit of the larger scale, and one for rounding
+			CHECK(wrong <= max_c(scale, otherScale) * 2 + 1,
+				"%d/%d %%, side %d, %d: %g pixels off", (int)percent,
+				(int)otherPercent, (int)side, (int)offset, wrong);
+			if (percent == otherPercent && percent == 100)
+				CHECK(wrong == 0 && along == offset, "100 %% changed");
+		}
+	}
+
+	// what lines up in pixels lines up in units, and the other way round
+	int32 shared;
+	BRect top = r5_place_beside(BRect(1920, 0, 1920 + kWidth - 1,
+		kHeight - 1), width, height, main, units, shared);
+	CHECK(top.top == 0, "%d/%d %%: the tops", (int)percent,
+		(int)otherPercent);
+	BRect bottom = r5_place_beside(BRect(1920, 1080 - kHeight,
+		1920 + kWidth - 1, 1079), width, height, main, units, shared);
+	// the other screen is the higher one in pixels
+	if (height > units.IntegerHeight() + 1) {
+		CHECK(bottom.bottom == units.bottom, "%d/%d %%: the bottoms",
+			(int)percent, (int)otherPercent);
+	}
+	CHECK(!r5_place_beside(BRect(5000, 0, 5099, 99), 100, 100, main, units,
+		shared).IsValid(), "a place beside nothing");
+}
+
+
+/*!	The pointer over the edge between two screens, at every height and back:
+	it arrives on the other screen where a window would, and never stays
+	behind.
+*/
+static void
+test_pointer(int32 percent, int32 otherPercent)
+{
+	float scales[2] = { percent / 100.0f, otherPercent / 100.0f };
+	BRect frames[2] = { BRect(0, 0, 1919, 1079),
+		BRect(1920, -200, 1920 + 2559, 1239) };
+	BRect logical[2];
+	logical[0] = unit_frame(frames[0], scales[0]);
+	BRect size = unit_frame(frames[1], scales[1]);
+	int32 shared;
+	logical[1] = r5_place_beside(frames[1], size.IntegerWidth() + 1,
+		size.IntegerHeight() + 1, frames[0], logical[0], shared);
+
+	for (int32 y = 0; y < 1080; y++) {
+		BPoint to = r5_move_pointer(frames, logical, scales, 2,
+			BPoint(1919, y), BPoint(1920, y));
+		float before = y / scales[0];
+		if (percent != otherPercent && (before < logical[1].top
+				|| before >= logical[1].bottom + 1)) {
+			// no screen beside this one there, in units
+			CHECK(to.x == 1919 && fabsf(to.y - y) <= scales[0],
+				"%d/%d %%: at %d it goes to %g, %g", (int)percent,
+				(int)otherPercent, (int)y, to.x, to.y);
+			continue;
+		}
+		CHECK(frames[1].Contains(to) && to.x < 1920 + scales[1],
+			"%d/%d %%: right at %d gives %g, %g", (int)percent,
+			(int)otherPercent, (int)y, to.x, to.y);
+		if (percent == otherPercent)
+			CHECK(to.x == 1920 && to.y == y, "the same scale moved it");
+		float after = logical[1].top + (to.y - frames[1].top) / scales[1];
+		CHECK(fabsf(before - after) <= 1.01f, "%d/%d %%: %g units became %g",
+			(int)percent, (int)otherPercent, before, after);
+		BPoint back = r5_move_pointer(frames, logical, scales, 2, to,
+			BPoint(1919, to.y));
+		CHECK(frames[0].Contains(back) && back.x > 1919 - scales[0] - 1
+			&& fabsf(back.y - y) <= max_c(scales[0], scales[1]) + 1,
+			"%d/%d %%: back at %d gives %g, %g", (int)percent,
+			(int)otherPercent, (int)y, back.x, back.y);
+	}
+	// where there is no screen the pointer stays on one
+	for (int32 x = -50; x < 4600; x += 13) {
+		BPoint up = r5_move_pointer(frames, logical, scales, 2,
+			BPoint(960, 0), BPoint(x, -40));
+		if (percent != otherPercent) {
+			CHECK(frames[0].Contains(up) || frames[1].Contains(up),
+				"%d/%d %%: off every screen", (int)percent,
+				(int)otherPercent);
+		}
+	}
+	BPoint inside = r5_move_pointer(frames, logical, scales, 2,
+		BPoint(5, 5), BPoint(700, 300));
+	CHECK(inside.x == 700 && inside.y == 300, "moved on one screen");
+}
+
+
 int
 main()
 {
 	test_identity();
 	test_offered();
 	static const int32 kSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
+	for (int32 step : kSteps) {
+		for (int32 other : kSteps) {
+			test_places(step, other);
+			test_pointer(step, other);
+		}
+	}
 	for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
 		CHECK(r5_scale_is_step(kSteps[i]), "%d is no step", (int)kSteps[i]);
 		test_step(kSteps[i], 0, 0);

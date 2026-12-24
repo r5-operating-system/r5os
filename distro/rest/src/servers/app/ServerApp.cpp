@@ -636,7 +636,7 @@ r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
 	bounds = desktop->VirtualScreen().R5FromClient(bounds);
 
 	// Display scaling: the picture has the logical size (owner, 24 Dec 2026)
-	if (desktop->VirtualScreen().R5Scale() != 1.0f)
+	if (desktop->VirtualScreen().R5IsScaled())
 		return r5_read_scaled_screen(desktop, bitmap, drawCursor, bounds);
 
 	bool success = false;
@@ -4572,8 +4572,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					status = B_BAD_VALUE;
 				} else if (!view->Window()->IsOffscreenWindow()) {
 					// as Compositor::_ShareShape() places the images
-					r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
-						view->Window()->Frame().LeftTop());
+					r5_scale_map map = view->Window()->R5Map();
 					IntPoint origin(view->Bounds().left, view->Bounds().top);
 					view->LocalToScreenTransform().Apply(&origin);
 					BRect real = map.ToReal(BRect(origin.x, origin.y,

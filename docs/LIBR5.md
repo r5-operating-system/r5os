@@ -134,12 +134,12 @@ Added 24 Dec 2026, at the end of `<R5UI.h>` (`docs/design/SCALING.md`, phase 2).
 |---|---|
 | `status_t r5_screen_scale(screen_id id, float* scale)` | The scale the screen is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5 or 3.0. 1.0 when the desktop cannot be scaled, as in Safe mode. `B_BAD_VALUE` for a screen that is not there. |
 | `status_t r5_window_scale(const BWindow* window, float* scale)` | The same for the screen the window is on. Call it from the window's thread or with the window locked. |
-| `status_t r5_screen_recommended_scale(screen_id id, float* scale)` | The step R5 recommends, from the main screen's size and mode. 1.0 when the size is not known. |
+| `status_t r5_screen_recommended_scale(screen_id id, float* scale)` | The step R5 recommends, from the screen's size and mode. 1.0 when the size is not known. |
 | `status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count)` | The steps the person may choose, smallest first. `count` is the room in `scales` and becomes the number there are; 7 is always enough. None when the desktop cannot be scaled now. |
-| `status_t r5_screen_chosen_scale(screen_id id, float* scale)` | What the person chose, 0 without a choice. It can be larger than `r5_screen_scale()` when the mode of the moment has no room for it. |
-| `status_t r5_set_screen_scale(screen_id id, float scale)` | Chooses the scale, stores it for the signed-in person and the main screen's monitor, and shows it at once. 0 forgets the choice. Only Settings calls it. `B_BAD_VALUE` for a scale that is not one of the steps, `B_NOT_SUPPORTED` when the desktop cannot be scaled now. |
+| `status_t r5_screen_chosen_scale(screen_id id, float* scale)` | What the person chose for that screen's monitor, 0 without a choice. It can be larger than `r5_screen_scale()` when the mode of the moment has no room for it. |
+| `status_t r5_set_screen_scale(screen_id id, float scale)` | Chooses the scale of that screen, stores it for the signed-in person and the monitor, and shows it at once. 0 forgets the choice. Only Settings calls it. `B_BAD_VALUE` for a scale that is not one of the steps, `B_NOT_SUPPORTED` when the desktop cannot be scaled now. |
 
-One scale holds for every screen, so for now each screen gives the same answers. `screen_id` is there for a scale per screen (phase 4). A window hears of a new scale with `B_SCREEN_CHANGED`, which has it in the added field `float "r5:scale"`.
+Each screen has a scale of its own (since 25 Dec 2026, phase 4), so ask for the screen you mean: `r5_window_scale()` for the one a window is on. A window is on the screen that holds most of it. It hears of a new scale with `B_SCREEN_CHANGED`, which has it in the added field `float "r5:scale"`, also when the person drags it to a screen with another scale and lets go. While it is dragged it keeps the scale it had.
 
 ## Sharp 1:1 bitmap drawing
 

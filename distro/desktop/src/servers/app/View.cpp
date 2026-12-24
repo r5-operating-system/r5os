@@ -556,8 +556,7 @@ View::_UpdateOverlayView() const
 // SPDX-License-Identifier: MIT
 	// the overlay is put on the screen's pixels (display scaling)
 	if (fWindow != NULL && !fWindow->IsOffscreenWindow()) {
-		destination = fWindow->Desktop()->VirtualScreen().R5MapFor(
-			fWindow->Frame().LeftTop()).ToReal((BRect)destination);
+		destination = fWindow->R5Map().ToReal((BRect)destination);
 	}
 // SPDX-SnippetEnd
 

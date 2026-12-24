@@ -111,7 +111,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 ### Phase 4: a scale per screen
 
 - One factor per screen. A window takes the factor of the screen that holds most of its area. While it is dragged it keeps its factor, and on release it switches and is redrawn. The part of a window that hangs over a screen with another factor is resampled by the compositor (V7 filter).
-- The arrangement of screens (`multi_screen_place`) is in logical units, so screens of different scales line up by their logical edges.
+- The arrangement of screens is shown in logical units, so screens of different scales line up by their logical edges. (The first text said the stored `multi_screen_place` is in units too. It stays in pixels; "Phase 4 as built" says why.)
 - The mouse crossing between screens of different scales: the position is mapped through logical units, so the pointer does not jump.
 
 ### Phase 5: checks and documentation
@@ -135,11 +135,11 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 | libr5ui classes | Sizes from the font | Done (2, 3): scale caption on screen tiles, copies keep the sharp picture |
 | Settings window 1030×610, list 200, card 280 | Fixed numbers in `SettingsWindow.cpp` | Nothing: logical units (3, check only) |
 | Shadow and frosted glass | Pixel sizes in `Compositor.cpp`, `CompositorEffects.cpp` | × factor per screen (1) |
-| Compositor | Composes window buffers 1:1 | Buffers in real pixels, frames in logical units, a window over two scales (1, 4) |
+| Compositor | Composes window buffers 1:1 | Done (1, 4): buffers in real pixels, frames in logical units; a part of a window on a screen with another scale is a layer of its own |
 | Skia GPU and CPU raster | `SetScale()` reserved, always 1 | Use the factor, real-pixel alignment, V7 filter (1) |
 | Lavapipe | Same path | Measure only (1, 5) |
 | Safe mode (Painter) | Cannot scale sharply | Factor fixed at 1 (1) |
-| Multi-monitor | Display Core, monitor key, `GetMonitorInfo()` | Factor per screen, mouse and arrangement in logical units (4) |
+| Multi-monitor | Display Core, monitor key, `GetMonitorInfo()` | Done (4): `VirtualScreen` has a scale and a logical frame per screen, `r5_move_pointer()` in input_server, `R5ScreenPlaces.h` for app_server and Display |
 | Setting | None. `docs/SETTINGS.md` names an unbuilt "Scale" | Display page Scale row, per person and screen, outside the lock (2) |
 
 ## Risks to settle in the briefs
@@ -326,3 +326,42 @@ Servo already counts in the pixels of the screen, with a number for how many of 
 - Photos and other pictures from a file are drawn from the bitmap a program made of them, so at the size it has. Thumbnails in Tracker are sharp up to the size in the store.
 - Enlarged and not sharp yet: the icons of Settings pages in the search of the Deskbar menu (they come from an archive), web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the window that ends the programs at shutdown ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)).
 - A program that is not named above makes its icons again when it is started again, or whenever it did so before.
+
+## Phase 4 as built (25 Dec 2026)
+
+### Which scale a window has
+
+- A window is drawn for its home: the screen with most of it. While a mouse button is down it keeps the home it had. On release it gets its new one, is drawn again at that scale and hears it with `B_SCREEN_CHANGED` (`float "r5:scale"`). A window that a program moves gets its new home at once.
+- Its size in units stays the same, so on a screen with a larger scale it has more pixels.
+- Tracker's desktop window lies on every screen. It is drawn for the main screen, where its icons are.
+- When a screen is unplugged, its windows go back onto the desktop as before and get their new home and scale there. A screen that is not on the desktop does not count for the largest scale.
+
+### Where the screens are
+
+- Every place is worked out in pixels first, as before, and the places in units follow from it: the main screen first, then each screen beside the placed one it shares the longest edge with (`r5_place_beside()`). Screens that touch in pixels touch in units, and tops that line up stay lined up. So do bottoms, except when the higher screen in pixels is the lower one in units; then only the tops do.
+- `multi_screen_place` is stored in pixels, not in units as the first text said. The file belongs to the computer and the scale to the person: in units the screens would stand differently for each person who signs in. The Display page changes the units of its tiles to pixels with the same function.
+- With three or more screens the places in units can overlap where those in pixels do not. The nearest free place is used then.
+
+### The pointer
+
+input_server moves the pointer in pixels. When it leaves a screen it goes to the next one through units (`r5_move_pointer()` in `R5PointerMove.h`): it comes in at the height where a window would. When there is no screen in units at that place, it stays at the edge. The speed in pixels is the same on every screen. Each screen has the pointer at its own size.
+
+### A window over two scales
+
+The program draws a window once, for its home. On another screen with another grid the compositor shows the part that hangs over as a layer of its own: it resamples that part of the window's picture into a buffer in the pixels of that screen (V7's filter), and gives it the same shadow, glass and corners at that screen's scale. Only the changed area is resampled again. When all screens have one scale there are no such parts.
+
+### The page
+
+- Scale, its steps and "(recommended)" are those of the selected screen. The hint is "Makes text, apps and the desktop larger on this screen. Changes right away." With one screen it is the line of phase 2. Each tile shows its own scale.
+- Revert puts back every screen's scale from when the page was opened. It follows the monitor, not the screen number, because the numbers change when another screen becomes the main one. Defaults forgets the choice of every screen.
+
+### The recommended scale by itself (V8)
+
+Prepared, not switched on: `kR5ScaleUseRecommended` in `R5ScreenPlaces.h`. With `true`, app_server uses the recommended step for a monitor without a choice, and Revert and Defaults on Display follow. Someone who chose 100 % keeps it, because that is stored as a choice. Sign in, where nobody chose, then also gets the recommended step.
+
+### Known limits
+
+- The wallpaper on a screen with another scale than the main one is made for the main one and resampled, so it is a little softer there.
+- A `BDirectWindow` uses its own memory on every screen as soon as one screen is scaled.
+- The part of a window that hangs over is softer than the rest, until the window is on that screen.
+- Pictures with a sharp version are made for the largest scale and made smaller on the others (phase 3).
