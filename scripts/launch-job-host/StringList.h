@@ -14,6 +14,14 @@ class BStringList {
 public:
 	bool Add(const BString& string)
 		{ fStrings.push_back(string); return true; }
+	bool HasString(const char* string) const
+	{
+		for (size_t i = 0; i < fStrings.size(); i++) {
+			if (fStrings[i] == string)
+				return true;
+		}
+		return false;
+	}
 	int32 CountStrings() const { return fStrings.size(); }
 	bool IsEmpty() const { return fStrings.empty(); }
 	const BString& StringAt(int32 index) const { return fStrings[index]; }

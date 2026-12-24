@@ -472,18 +472,41 @@ Job::SetLaunching(bool launching)
 /*!	Whether a request for the launch data of this job gets an answer from the
 	job: it has been launched, or it is going to be.
 
-	A service is launched because somebody asks for it. A job is not; when it
-	is not being launched already, only its event can still do that. Whoever
-	asked for the welcome screen after it had quit (#5895), or for Sign in while
-	its target was not started (#5915), waited forever.
+	A service is launched because somebody asks for it. A job is not: it waits
+	for its target, its event or a job it requires. When none of those is still
+	to come, only a person or a program can start it. Whoever asked for the
+	welcome screen after it had quit (#5895), or for Sign in while its target
+	was not started (#5915), waited forever.
+
+	A condition counts from the moment the event has triggered, because it may
+	change until then.
 */
 bool
-Job::WillBeLaunched(ConditionContext& context) const
+Job::WillBeLaunched(const Finder& finder, ConditionContext& context) const
 {
 	if (IsLaunching() || IsLaunched() || IsService())
 		return true;
+	if (fHasEnded)
+		return false;
 
-	return !fHasEnded && Event() != NULL && CheckCondition(context);
+	if (fTarget != NULL && !fTarget->HasLaunched()) {
+		return fTarget->Event() != NULL && (!fTarget->EventHasTriggered()
+			|| fTarget->CheckCondition(context));
+	}
+
+	if (Event() != NULL && (!EventHasTriggered() || CheckCondition(context)))
+		return true;
+
+	// LaunchDaemon::_CanLaunchJobRequirements() leaves its name with the job
+	// it has to wait for.
+	for (int32 index = 0; index < fRequirements.CountStrings(); index++) {
+		const Job* requirement = finder.FindJob(fRequirements.StringAt(index));
+		if (requirement != NULL && requirement->Pending().HasString(Name())
+			&& requirement->WillBeLaunched(finder, context)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 

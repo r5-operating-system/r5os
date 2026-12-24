@@ -98,7 +98,7 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			bool				WillBeLaunched(
+			bool				WillBeLaunched(const Finder& finder,
 									ConditionContext& context) const;
 			void				CancelPendingLaunchData();
 // SPDX-SnippetEnd

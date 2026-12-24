@@ -22,16 +22,17 @@ This is most likely also why the recovery bar did nothing in build w25: the entr
 
 **What changed.**
 
-- launch_daemon only keeps a question about a job when that job is being started, or when its target has started, its conditions are met and it waits for its event. Otherwise it answers at once that the job is not there. This replaces the narrower rule of #5895 for a job that has ended.
-- Who already waits gets that answer too when the job is turned off, or skipped because of its conditions.
+- launch_daemon keeps a question about a job as long as the job is still going to start: it is being started, its event or the event of its target is still to come, or it waits for a job that it requires. Otherwise it answers at once that the job is not there. This replaces the narrower rule of #5895 for a job that has ended.
+- Who already waits gets that answer too when the job is turned off or removed, or when the job or its target is skipped because of its conditions.
+- When a job started, only the first of the jobs that waited for it was started after it. The list was never shortened, as its comment says it should be. No launch file of R5 has such jobs.
 - After an installation, closing the installer's window restarts the computer. Shut down closes that window too, so it would have restarted. It now shuts down.
 - The installer does not open the welcome screen again when it is closed by a restart or a shut down.
 
 **Who else waited.** media_addon_server asks for Sign in when it starts, so on the welcome screen it stood still until Try R5, and in recovery for good. Settings, the host name, the network, repositories, the screen lock and `r5-machine-file` ask in the same way, but only run for a person who is signed in, or as root by hand. An application that is itself such a job, and is started in another way, asks for its own port and waited too. They all get an answer now, without a change of their own.
 
-**Limits.** A question about a job that waits for an event still waits for that event, as at every start for Sign in until the disks are mounted. When a job that another one requires cannot be started, a question about the second one still waits; no program asks for such a job. While the installer writes, Restart and Shut down first ask whether to stop the installation, and after that the shut down window waits for the person.
+**Limits.** A question about a job that waits for an event still waits for that event, as at every start for Sign in until the disks are mounted. When a job that another one requires fails to start, a question about the second one still waits; no program asks for such a job. While the installer writes, Restart and Shut down first ask whether to stop the installation, and after that the shut down window waits for the person.
 
-**Tested.** New host test `scripts/test-launch-job.cpp` with the real `Job.cpp`, with ASan and UBSan; six of its checks fail with the rule of #5895. The changed files compile with the cross compiler. **Not tested yet:** in R5.
+**Tested.** New host test `scripts/test-launch-job.cpp` with the real `Job.cpp`, with ASan and UBSan; ten of its checks fail with the rule of #5895. The changed files compile with the cross compiler. **Not tested yet:** in R5.
 
 ## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
 

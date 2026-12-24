@@ -1091,7 +1091,7 @@ LaunchDaemon::_HandleGetLaunchData(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (reply.what == B_OK && !job->WillBeLaunched(*this))
+	if (reply.what == B_OK && !job->WillBeLaunched(*this, *this))
 		reply.what = B_NO_INIT;
 // SPDX-SnippetEnd
 
@@ -2355,6 +2355,7 @@ LaunchDaemon::_RemoveJob(JobMap::iterator iterator)
 	if (job->Target() != NULL)
 		fJobQueue.RemoveDependency(job->Target(), job);
 
+	job->CancelPendingLaunchData();
 	delete job;
 }
 // SPDX-SnippetEnd
@@ -2372,6 +2373,18 @@ LaunchDaemon::_LaunchJobs(Target* target, bool forceNow)
 {
 	if (!forceNow && target != NULL && (!target->EventHasTriggered()
 		|| !target->CheckCondition(*this))) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (target->EventHasTriggered() && !target->HasLaunched()) {
+			// The event came, but the target is not started.
+			for (JobMap::iterator iterator = fJobs.begin();
+					iterator != fJobs.end(); iterator++) {
+				if (iterator->second->Target() == target)
+					iterator->second->CancelPendingLaunchData();
+			}
+		}
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -2523,6 +2536,11 @@ LaunchDaemon::_LaunchJob(Job* job, uint32 options)
 		if (pending != NULL && _LaunchJob(pending, 0)) {
 			// Remove the job from the pending list once its in the launch
 			// queue, so that is not being launched again next time.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			job->Pending().Remove(index);
+// SPDX-SnippetEnd
 			index--;
 			count--;
 		}
