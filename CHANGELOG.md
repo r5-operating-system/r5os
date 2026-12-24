@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
+
+**Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.
+
+**What changed.** Save as PDF takes the paper from the document (owner, 24 Dec 2026). Every page gets the size of its own section, so a document with upright and landscape pages has both in the PDF. The PDF driver takes one `paper_rect` for each page for that; other programs send one for all pages, which works as before. Printing on paper still follows the printer settings.
+
+**Not tested yet:** not built.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).

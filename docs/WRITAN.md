@@ -186,8 +186,9 @@ lacks come from the Noto fonts for their script.
 
 Print uses the Interface Kit's `BPrintJob`. Save as PDF uses the same job with
 the "Save as PDF" printer (PDF Writer); the job, and so the PDF, is named after
-the document without its extension. The paper size of a printed page comes
-from the printer settings, not from the document. When printing, text is drawn
+the document without its extension. A PDF gets the paper size of the document,
+page by page, so a landscape section stays landscape (owner, 24 Dec 2026). On
+paper the size comes from the printer settings. When printing, text is drawn
 one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character. The watermark is drawn first, behind the text. Its color is mixed
