@@ -2467,6 +2467,12 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 		}
 
 		*_newVnodeID = existingFatNode->de_inode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The caller gets the reference.
+		existingPutter.SetTo(NULL);
+		// SPDX-SnippetEnd
 
 		cookie->fMode = openMode;
 		cookie->fLastSize = existingFatNode->de_FileSize;
@@ -2820,6 +2826,12 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	if ((pos + *length) >= MSDOSFS_FILESIZE_MAX)
 		*length = static_cast<size_t>(MSDOSFS_FILESIZE_MAX - pos);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	u_long grownSize = 0;
+		// the size this write gives the file, if it makes the file larger
+	// SPDX-SnippetEnd
 	// if we write beyond the end of the file, extend it
 	status_t status = B_OK;
 	if (pos + (*length) > fatNode->de_FileSize) {
@@ -2838,6 +2850,11 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		PRINT("setting file size to %lu (%lu clusters)\n", fatNode->de_FileSize,
 			de_clcount(fatVolume, fatNode->de_FileSize));
 		ASSERT(fatNode->de_FileSize == static_cast<unsigned long>(pos) + *length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		grownSize = fatNode->de_FileSize;
+		// SPDX-SnippetEnd
 	}
 
 	locker.Unlock();
@@ -2865,20 +2882,23 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			sizeLocker.Lock();
-			// SPDX-SnippetEnd
 			locker.Lock();
-			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
-			status_t undoStatus = B_FROM_POSIX_ERROR(detrunc(fatNode, origSize, truncFlag, NOCRED));
-			if (undoStatus != 0)
-				REPORT_ERROR(undoStatus);
-			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-			locker.Unlock();
-			file_cache_set_size(bsdNode->v_cache, origSize);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// as in dosfs_wstat
-			file_cache_wait_for_removed_pages(bsdNode->v_cache);
+			// Another write or a change of the size can have come in between. What is in the
+			// file now is not from here then, and must stay.
+			if (grownSize != 0 && fatNode->de_FileSize == grownSize) {
+				rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
+				status_t undoStatus
+					= B_FROM_POSIX_ERROR(detrunc(fatNode, origSize, truncFlag, NOCRED));
+				rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+				if (undoStatus != B_OK)
+					REPORT_ERROR(undoStatus);
+				off_t newSize = fatNode->de_FileSize;
+				locker.Unlock();
+				file_cache_set_size(bsdNode->v_cache, newSize);
+				// as in dosfs_wstat
+				file_cache_wait_for_removed_pages(bsdNode->v_cache);
+			} else
+				locker.Unlock();
 			sizeLocker.Unlock();
 			// SPDX-SnippetEnd
 		}
