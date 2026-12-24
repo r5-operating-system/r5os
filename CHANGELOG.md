@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Date and time: the clock stays right while the computer runs
+
+**Problem.** With "Set the time automatically" on, R5 asked a time server only when the network first came up ([#5668](https://github.com/r5-operating-system/r5os/issues/5668)). A computer that stays on for days drifts.
+
+**What changed.**
+
+- The job `update-time` (`data/launch/r5-time`) now also runs every four hours, and when the network comes back. Its conditions are tested each time, so it does nothing while automatic time is off or there is no network.
+- launch_daemon has a new event for launch files, `interval <seconds>` (at least 60), next to `network_available`. It works in a person's own launch files too. Looked at first: launch_daemon's events (none is timed), `BMessageRunner` (needs the registrar, which starts later), and the power service and Login (neither has to do with the time servers).
+- `network_available` now comes at the start of the system. launch_daemon asked the kernel to report network changes before anything had opened a socket. The kernel can only do that once the network stack is loaded, which the first socket does, so the request failed, and nobody looked at the result. The job for the time sync (#5196) therefore did not run at the start in QEMU, and that was never seen, because its entry says it had not been run. The watcher now opens a socket first, and a failure is in the syslog. Haiku has the same fault.
+- A condition in a block of a launch file keeps all its arguments. launch_daemon made one condition of each argument, so `setting <file> "synchronize at boot"` inside `or { }` became two conditions without a field, and neither could hold for the file that Time writes. The sync only ran while that file did not exist yet, and the first sync makes it. With an empty file the job ran although automatic time was off, because an empty name was found in every text file. Directly after `if` and `not` it was right. Haiku has the same fault; no other launch file in this repository uses `setting`. `file_exists <a> <b>` inside `or { }` now means both files, as it does everywhere else; no launch file here had that either.
+- The `setting` condition frees the text file it read. It lost that memory on every test, and the conditions are now tested much more often.
+- When one event of a job cannot be registered (an `interval` that is too short), the job is dropped. Its other events stayed known to the watchers and pointed to deleted memory; they are taken back now. Two faults on that path are gone too: the three watchers kept a pointer to themselves after they were deleted, and an external event was never found again.
+- `Time --update --retry`, which the job uses, tries again after 5, 15 and 40 seconds. When a cable or Wi-Fi comes back, the address or the name server can be a moment later.
+- `Time --update` no longer writes back the settings it read before it asked the server. A change made on the Date and time page in the meantime would have been undone.
+- The NTP client only accepts an answer from the server it asked, to that question, and from a server that has the time (audit finding N15). Before, any packet on that port could set the clock.
+- A sync by the system sets the clock to the microsecond, as Haiku does. It was rounded to whole seconds, so each sync could have moved the clock by up to half a second.
+- The page shows the latest sync when it is opened again.
+
+**Limits.** The four hours count from the start of the computer. A large jump of the clock is still accepted when the server says so; there is no authentication (NTS).
+
+**Tested.** On the host: `scripts/test-ntp-client.sh`, nine answers from a server in the test, of which only the good one sets the clock. The changed files compile with the cross compiler. **First run in QEMU (lead):** the job never started, neither at the start nor after the network came back, while `Time --update` by hand worked. That is the `network_available` fault above. **Second run in QEMU (lead):** the sync at the start worked, but not the one after the network came back, and with an emptied settings file the clock was set. That is the fault with the arguments above. `scripts/test-launch-conditions.sh` now reads the launch file with launch_daemon's own parser and conditions on the host: 20 cases pass, and eight of them fail with Haiku's two files, in the same way as in QEMU. The test scripts also kept their notes in `/var/tmp`, which R5 does not have, and one check printed PASS and FAIL together because of it. **Third run in QEMU (lead, one image with the six service fixes of this day):** `scripts/clock-sync-guest.sh`, two starts, no FAIL. The sync at the start wrote its time, the clock was right again after the network came back, it was left alone while automatic time was off, and right again with it on. `interval 60` ran 3 times in about 200 seconds. **Not tested:** the four hours themselves, and Wi-Fi.
+
 ## 2026-12-23 - MediaPlayer: closing the window no longer leaves the video view in use
 
 **Problem.** The question in [#5641](https://github.com/r5-operating-system/r5os/issues/5641) was whether `NodeManager` can use the peak listener after its window is gone. Traced: it cannot. `_SetUpAudioNodes()` is only reached through `Controller::SetTo()`, which holds the controller's lock from start to end, and the window clears the pointer under that same lock before it deletes the view.
