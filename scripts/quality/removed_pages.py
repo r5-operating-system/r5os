@@ -20,7 +20,8 @@ FILE_SYSTEMS = pathlib.Path("src/add-ons/kernel/file_systems")
 # The calls of fs_shell that go through removed-pages.cpp.
 WRAPPED_CALLS = """file_cache_set_size file_cache_write
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
-    acquire_sem_etc release_sem release_sem_etc find_thread""".split()
+    acquire_sem_etc release_sem release_sem_etc find_thread
+    geteuid check_access_permissions""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
 FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
@@ -40,7 +41,10 @@ KERNEL_HEADERS = """ByteOrder.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
 
 # (how the file is cut, its size after that): removed-pages.cpp
 CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
-UNDO = ("undo", 4096)
+UNDO = [("undo", 4096), ("behind", 4096)]
+# The first attribute of a file: this locks the file itself in the transaction.
+FIRST_ATTRIBUTE = [("first", 0), ("error", 0)]
+DENIED = ("denied", 0)
 
 
 def stage(name: str, folder: pathlib.Path) -> dict[str, str]:
@@ -263,17 +267,15 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
             continue
 
         # ext2 and NTFS leave a file as long as it was made when a write fails.
-        cases = [("-", *cut) for cut in CUTS]
+        cases = [("-", *cut) for cut in [*CUTS, DENIED]]
         if name == "ntfs":
-            # Its create() never cuts a file, and its write_stat() refuses a new
-            # size to everyone who may write to the file: hasWriteAccess is the
-            # status of fs_access(), and B_OK is 0. Add CUTS when that is fixed.
-            cases = [("-", "open", 0)]
+            # Its create() never cuts a file.
+            cases.remove(("-", "create", 0))
         if name in ("bfs", "fat"):
-            cases.append(("-", *UNDO))
+            cases += [("-", *undo) for undo in UNDO]
         if name == "bfs":
-            cases += [("R5:data", "open", 0), ("R5:data", "create", 0),
-                ("R5:data", *UNDO)]
+            cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
+                *UNDO, *FIRST_ATTRIBUTE]]
         for number, (attribute, how, size) in enumerate(cases):
             what = "attribute" if attribute != "-" else "file"
             label = f"{name}, removed pages: {what}, {how}, {size} bytes left"
@@ -282,10 +284,6 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
                 f"{number}-{what}-{how}-{size}", [
                     (f"r5cut /myfs/f{number} {attribute} {how} {size}", False),
                     ("sync", False), ("quit", False)])
-            if (name, how) == ("fat", "create"):
-                # dosfs_create() gives back its reference to a file that is
-                # there already, so the shell cannot unmount after that.
-                problems = [p for p in problems if p != "exit status 1"]
             said = [line.removeprefix("r5cut: ")
                 for line in output.splitlines() if line.startswith("r5cut: ")]
             if problems or said:

@@ -14,11 +14,16 @@
 	writer:
 
 	- fssh_file_cache_set_size(): when the file gets shorter, the page writer
-	  still has every page behind the new end.
+	  still has every page behind the new end. Another file has to be readable
+	  now, because the real call can wait for a program that reads a mapped file.
 	- fssh_file_cache_wait_for_removed_pages(): the page writer writes them now,
 	  in a thread of its own. If that does not end, the caller holds a lock that
 	  the write needs. Another thread tries to make the file longer, which must
 	  not work before the wait is over.
+
+	The page writer takes pages of several files in one run. So it first writes a
+	page of another file, and when an attribute is cut, a page of the file it
+	belongs to. Nobody may wait with a lock held that one of these needs.
 
 	If nobody waited, the page writer writes the old pages after the new data is
 	in the file, which is the worst moment there is.
@@ -35,7 +40,14 @@
 		open	open(O_TRUNC)
 		create	open(O_CREAT | O_TRUNC)
 		size	set the size
-		undo	a write that grows the file and then fails
+		undo	a write that grows the file and then writes less
+		first	the same, but it is the first write to the attribute, and the
+			file has no other attributes
+		error	as first, but the write ends with an error
+		behind	as undo, but another write makes the file longer before the
+			first one has failed: what that one wrote has to stay
+		denied	set the size as a person who may only read the file: that has
+			to fail, and the file has to stay as it is
 */
 
 
@@ -52,6 +64,7 @@
 #include "fssh_string.h"
 #include "fssh_type_constants.h"
 #include "fssh_uio.h"
+#include "fssh_unistd.h"
 
 #include "fssh.h"
 #include "syscalls.h"
@@ -99,6 +112,8 @@ extern "C" fssh_status_t __real_fssh_acquire_sem_etc(fssh_sem_id id,
 extern "C" fssh_status_t __real_fssh_release_sem_etc(fssh_sem_id id,
 	int32_t count, uint32_t flags);
 extern "C" fssh_thread_id __real_fssh_find_thread(const char* name);
+extern "C" fssh_status_t __real_fssh_check_access_permissions(int accessMode,
+	fssh_mode_t mode, fssh_gid_t nodeGroupID, fssh_uid_t nodeUserID);
 
 
 static const fssh_size_t kPageSize = 4096;
@@ -109,11 +124,21 @@ static bool sPlaying;
 	// between the first write of r5cut and its end
 static thread_local bool sFailWrite;
 	// writes to the file cache write nothing
-static void* sCutCache;
+static fssh_status_t sWriteError;
+	// what they return then
+static bool sOtherWrite;
+	// another thread writes the whole file before they return
+static std::thread sOtherWriter;
+static fssh_uid_t sUser;
+static std::atomic<void*> sCutCache;
 	// the cache whose pages the page writer still has
+static FSShell::vnode* sCutNode;
 static fssh_off_t sOldPages, sOldPagesEnd;
-static std::thread::id sWaiter;
+static std::vector<void*> sOtherNodes;
+	// the page writer has the first page of these as well
 static std::atomic<bool> sWaiting, sGrewTooEarly;
+static std::promise<void> sPagesWritten;
+static std::shared_future<void> sPagesWrittenFuture;
 static std::string sPath, sAttribute;
 static std::thread sGrower;
 static fssh_status_t sGrowerStatus;
@@ -214,15 +239,51 @@ __wrap_fssh_find_thread(const char* name)
 static void
 write_old_pages()
 {
-	std::vector<char> page(kPageSize, 'O');
+	std::vector<char> page(kPageSize, 'X');
+	fssh_iovec otherVec = { page.data(), kPageSize };
+	for (void* node : sOtherNodes) {
+		fssh_size_t bytes = kPageSize;
+		fssh_status_t status = FSShell::vfs_write_pages(node, NULL, 0,
+			&otherVec, 1, &bytes);
+		if (status != FSSH_B_OK)
+			printf("r5cut: a page of another file: %s\n", fssh_strerror(status));
+	}
+
+	page.assign(kPageSize, 'O');
 	for (fssh_off_t offset = sOldPages; offset < sOldPagesEnd;
 			offset += kPageSize) {
 		fssh_iovec vec = { page.data(), kPageSize };
 		fssh_size_t bytes = kPageSize;
 		// Behind the end of the file this can fail, and that is fine.
-		FSShell::vfs_write_pages(((FSShell::file_cache_ref*)sCutCache)->node,
-			NULL, offset, &vec, 1, &bytes);
+		FSShell::vfs_write_pages(sCutNode, NULL, offset, &vec, 1, &bytes);
 	}
+}
+
+
+/*!	Making the cache smaller waits for a page that is being copied from or to
+	the memory of a program. That can be a mapped file, which is read then.
+*/
+static void
+read_other_page()
+{
+	std::vector<char> page(kPageSize);
+	fssh_iovec vec = { page.data(), kPageSize };
+	fssh_size_t bytes = kPageSize;
+	fssh_status_t status = FSShell::vfs_read_pages(sOtherNodes[0], NULL, 0,
+		&vec, 1, &bytes);
+	if (status != FSSH_B_OK)
+		printf("r5cut: reading another file: %s\n", fssh_strerror(status));
+}
+
+
+/*!	The page writer keeps a reference to the node of a page that it writes. */
+static void
+forget_old_pages()
+{
+	if (sCutNode != NULL)
+		FSShell::vfs_put_vnode(sCutNode);
+	sCutNode = NULL;
+	sCutCache = NULL;
 }
 
 
@@ -268,6 +329,16 @@ open_stream(int openMode)
 }
 
 
+/*!	Opens the file or the attribute, and makes the attribute if it is not there
+	(create() of NTFS does not take a file that is there).
+*/
+static int
+open_or_create()
+{
+	return open_stream(FSSH_O_RDWR | (sAttribute != "-" ? FSSH_O_CREAT : 0));
+}
+
+
 static fssh_status_t
 write_stream(int fd, char letter, fssh_off_t pos, fssh_size_t size)
 {
@@ -289,6 +360,10 @@ __wrap_fssh_file_cache_set_size(void* cacheRef, fssh_off_t size)
 			sGrewTooEarly = true;
 		if (size < oldSize && sCutCache == NULL) {
 			sCutCache = cacheRef;
+			sCutNode = ((FSShell::file_cache_ref*)cacheRef)->node;
+			FSShell::vfs_acquire_vnode(sCutNode);
+			run_or_stop(read_other_page, "it makes the file cache smaller with "
+				"a lock held that reading a page needs");
 			sOldPages = (size + kPageSize - 1) / kPageSize * kPageSize;
 			sOldPagesEnd = oldSize;
 		}
@@ -300,24 +375,53 @@ __wrap_fssh_file_cache_set_size(void* cacheRef, fssh_off_t size)
 extern "C" void
 __wrap_fssh_file_cache_wait_for_removed_pages(void* cacheRef)
 {
-	if (!sPlaying || cacheRef != sCutCache || sWaiting
-			|| std::this_thread::get_id() != sWaiter) {
+	if (!sPlaying || cacheRef != sCutCache)
+		return;
+	if (sWaiting) {
+		// The old pages are for everyone who waits.
+		sPagesWrittenFuture.wait();
 		return;
 	}
 
+	sPagesWritten = std::promise<void>();
+	sPagesWrittenFuture = sPagesWritten.get_future().share();
 	sWaiting = true;
-	sGrower = std::thread([] {
-		int fd = open_stream(FSSH_O_WRONLY);
-		sGrowerStatus = fd < 0 ? fd : write_stream(fd, 'N', 0, kFileSize);
-		if (fd >= 0)
-			FSShell::_kern_close(fd);
-	});
+	// (with "behind" there is such a thread already, and another one would write
+	// again what that one lost)
+	if (!sOtherWriter.joinable()) {
+		sGrower = std::thread([] {
+			int fd = open_or_create();
+			sGrowerStatus = fd < 0 ? fd : write_stream(fd, 'N', 0, kFileSize);
+			if (fd >= 0)
+				FSShell::_kern_close(fd);
+		});
+	}
 	// time for the other thread to get where it has to wait
 	std::this_thread::sleep_for(std::chrono::milliseconds(200));
 	run_or_stop(write_old_pages,
 		"it waits with a lock held that writing a page needs");
 	sWaiting = false;
-	sCutCache = NULL;
+	forget_old_pages();
+	sPagesWritten.set_value();
+}
+
+
+extern "C" fssh_uid_t
+__wrap_fssh_geteuid(void)
+{
+	return sUser;
+}
+
+
+/*!	NTFS lets everyone write to every file. For "denied" this says no. */
+extern "C" fssh_status_t
+__wrap_fssh_check_access_permissions(int accessMode, fssh_mode_t mode,
+	fssh_gid_t nodeGroupID, fssh_uid_t nodeUserID)
+{
+	if (sUser != 0 && (accessMode & FSSH_W_OK) != 0)
+		return FSSH_B_NOT_ALLOWED;
+	return __real_fssh_check_access_permissions(accessMode, mode, nodeGroupID,
+		nodeUserID);
 }
 
 
@@ -326,8 +430,20 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 	const void* buffer, fssh_size_t* _size)
 {
 	if (sFailWrite && buffer != NULL) {
+		if (sOtherWrite) {
+			sOtherWrite = false;
+			sOtherWriter = std::thread([] {
+				int fd = open_stream(FSSH_O_WRONLY);
+				if (fd >= 0) {
+					write_stream(fd, 'N', 0, kFileSize);
+					FSShell::_kern_close(fd);
+				}
+			});
+			// It ends in this time, or it waits for the write that fails.
+			std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		}
 		*_size = 0;
-		return FSSH_B_OK;
+		return sWriteError;
 	}
 	// No buffer means zeros. The file cache of the shell does not know that.
 	std::vector<char> zeros;
@@ -343,7 +459,9 @@ static fssh_status_t
 cut(const std::string& how, fssh_off_t newSize)
 {
 	int openMode = FSSH_O_RDWR;
-	if (how == "open")
+	if (how == "first" || how == "error")
+		openMode |= FSSH_O_CREAT;
+	else if (how == "open")
 		openMode |= FSSH_O_TRUNC;
 	else if (how == "create")
 		openMode |= FSSH_O_CREAT | FSSH_O_TRUNC;
@@ -359,12 +477,116 @@ cut(const std::string& how, fssh_off_t newSize)
 		stat.fssh_st_size = newSize;
 		status = FSShell::_kern_write_stat(fd, NULL, false, &stat,
 			sizeof(stat), FSSH_B_STAT_SIZE);
-	} else if (how == "undo") {
+	} else if (how != "open" && how != "create") {
 		sFailWrite = true;
-		write_stream(fd, 'O', newSize, kFileSize - newSize);
+		sWriteError = how == "error" ? FSSH_B_IO_ERROR : FSSH_B_OK;
+		sOtherWrite = how == "behind";
+		// (one page less than the other write)
+		write_stream(fd, 'O', newSize, kFileSize - kPageSize - newSize);
 		sFailWrite = false;
 	}
 	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+/*!	Makes a file with one page of X, and gives it to the page writer. */
+static fssh_status_t
+add_other_file(const std::string& path)
+{
+	int fd = FSShell::_kern_open(-1, path.c_str(), FSSH_O_RDWR | FSSH_O_CREAT,
+		0644);
+	if (fd < 0)
+		return fd;
+	fssh_status_t status = write_stream(fd, 'X', 0, kPageSize);
+	void* node;
+	if (status == FSSH_B_OK)
+		status = FSShell::vfs_get_vnode_from_fd(fd, true, &node);
+	if (status == FSSH_B_OK)
+		sOtherNodes.push_back(node);
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+static fssh_status_t
+check_content(int fd, char letter, fssh_size_t size, const char* what)
+{
+	std::vector<char> data(size + 1);
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), data.size());
+	fssh_size_t wrong = 0;
+	for (fssh_ssize_t i = 0; i < bytes; i++)
+		wrong += data[i] != letter;
+	if (bytes == (fssh_ssize_t)size && wrong == 0)
+		return FSSH_B_OK;
+	printf("r5cut: %lld bytes in the %s, %lld of them wrong\n",
+		(long long)bytes, what, (long long)wrong);
+	return FSSH_B_BAD_DATA;
+}
+
+
+static fssh_status_t
+check_denied()
+{
+	int fd = open_stream(FSSH_O_RDONLY);
+	if (fd < 0)
+		return fd;
+	struct fssh_stat stat;
+	memset(&stat, 0, sizeof(stat));
+	sUser = 1000;
+	fssh_status_t status = FSShell::_kern_write_stat(fd, NULL, false, &stat,
+		sizeof(stat), FSSH_B_STAT_SIZE);
+	sUser = 0;
+	if (status == FSSH_B_OK) {
+		printf("r5cut: a person who may only read the file cut it\n");
+		status = FSSH_B_BAD_DATA;
+	} else
+		status = check_content(fd, 'O', kFileSize, "file");
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+static fssh_status_t
+cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
+{
+	sPlaying = true;
+	sGrewTooEarly = false;
+	fssh_status_t status = cut(how, newSize);
+
+	bool shorter = sCutCache != NULL || sGrower.joinable();
+	if (sOtherWriter.joinable())
+		run_or_stop([] { sOtherWriter.join(); }, "the other write did not end");
+	else if (status == FSSH_B_OK && !shorter) {
+		printf("r5cut: the file did not get shorter\n");
+		status = FSSH_B_ERROR;
+	}
+
+	// (with "error", the attribute is gone)
+	int newFD = -1;
+	if (status == FSSH_B_OK && how != "behind") {
+		newFD = open_or_create();
+		status = newFD < 0 ? newFD : write_stream(newFD, 'N', 0, kFileSize);
+	}
+	if (sGrower.joinable()) {
+		run_or_stop([] { sGrower.join(); }, "the other thread did not end");
+		if (status == FSSH_B_OK)
+			status = sGrowerStatus;
+	}
+	if (sCutCache != NULL) {
+		run_or_stop(write_old_pages, "the old pages could not be written");
+		forget_old_pages();
+	}
+	sPlaying = false;
+
+	if (status == FSSH_B_OK)
+		status = check_content(newFD >= 0 ? newFD : fd, 'N', kFileSize, "file");
+	if (newFD >= 0)
+		FSShell::_kern_close(newFD);
+	if (sGrewTooEarly) {
+		printf("r5cut: the file grew before the wait was over\n");
+		status = FSSH_B_BAD_DATA;
+	}
 	return status;
 }
 
@@ -380,58 +602,34 @@ command_cut(int argc, const char* const* argv)
 	const std::string how = argv[3];
 	const fssh_off_t newSize = atoll(argv[4]);
 
-	int fd = open_stream(FSSH_O_RDWR | FSSH_O_CREAT);
-	if (fd < 0)
-		return fd;
-	fssh_status_t status = write_stream(fd, 'O', 0,
-		how == "undo" ? newSize : (fssh_off_t)kFileSize);
-	if (status != FSSH_B_OK) {
+	const std::string otherPath = sPath + "-other";
+	fssh_status_t status = add_other_file(otherPath);
+	if (status == FSSH_B_OK && sAttribute != "-")
+		status = add_other_file(sPath);
+
+	int fd = -1;
+	if (status == FSSH_B_OK && how != "first" && how != "error") {
+		fd = open_stream(FSSH_O_RDWR | FSSH_O_CREAT);
+		status = fd < 0 ? fd : write_stream(fd, 'O', 0,
+			how == "undo" || how == "behind" ? newSize : (fssh_off_t)kFileSize);
+	}
+	if (status == FSSH_B_OK) {
+		status = how == "denied" ? check_denied()
+			: cut_and_check(fd, how, newSize);
+	}
+	if (fd >= 0)
 		FSShell::_kern_close(fd);
-		return status;
-	}
 
-	sPlaying = true;
-	sCutCache = NULL;
-	sWaiter = std::this_thread::get_id();
-	sGrewTooEarly = false;
-	status = cut(how, newSize);
-
-	const bool waited = sGrower.joinable();
-	if (waited) {
-		run_or_stop([] { sGrower.join(); }, "the other thread did not end");
-		if (status == FSSH_B_OK)
-			status = sGrowerStatus;
-	}
-	const bool late = sCutCache != NULL;
-	if (status == FSSH_B_OK && !waited && !late) {
-		printf("r5cut: the file did not get shorter\n");
-		status = FSSH_B_ERROR;
-	}
-
-	if (status == FSSH_B_OK)
-		status = write_stream(fd, 'N', 0, kFileSize);
-	if (late)
-		run_or_stop(write_old_pages, "the old pages could not be written");
-	sPlaying = false;
-	sCutCache = NULL;
-
-	std::vector<char> data(kFileSize + 1);
-	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), data.size());
-	FSShell::_kern_close(fd);
-	if (status != FSSH_B_OK)
-		return status;
-
-	fssh_size_t old = 0;
-	for (fssh_ssize_t i = 0; i < bytes; i++)
-		old += data[i] != 'N';
-	if (bytes != (fssh_ssize_t)kFileSize || old != 0) {
-		printf("r5cut: %lld bytes in the file, %lld of them old\n",
-			(long long)bytes, (long long)old);
-		status = FSSH_B_BAD_DATA;
-	}
-	if (sGrewTooEarly) {
-		printf("r5cut: the file grew before the wait was over\n");
-		status = FSSH_B_BAD_DATA;
+	for (void* node : sOtherNodes)
+		FSShell::vfs_put_vnode(node);
+	sOtherNodes.clear();
+	for (const std::string& path : { otherPath, sPath }) {
+		if (status != FSSH_B_OK || (path == sPath && sAttribute == "-"))
+			break;
+		fd = FSShell::_kern_open(-1, path.c_str(), FSSH_O_RDONLY, 0);
+		status = fd < 0 ? fd : check_content(fd, 'X', kPageSize, "other file");
+		if (fd >= 0)
+			FSShell::_kern_close(fd);
 	}
 	return status;
 }
