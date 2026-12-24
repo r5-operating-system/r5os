@@ -83,7 +83,7 @@ send_echo(uint16 id, uint16 sequence)
 static bool
 read_answers(int flags, uint16 sequence)
 {
-	uint8 buffer[1500];
+	static uint8 buffer[1500];
 	bigtime_t end = system_time() + 1000000;
 	while (system_time() < end) {
 		ssize_t length = recv(sSocket, buffer, sizeof(buffer), flags);
