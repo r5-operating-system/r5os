@@ -80,6 +80,7 @@ look at the pull request as a whole. Each message carries the rule number.
 | R7 | `review-kernel-stack` | warning | No local array of 512 bytes or more in a function body of kernel code (a path with `/kernel/`, not a header); the kernel stack is small. Struct, class and union members and `fName` members are per-object buffers and pass. A pointer counts 8 bytes, the common types their own size, an unknown type 4. |
 | R8 | `tested-section` | error | The body says how the change was tested. |
 | R9 | `haiku-style`, `indent-tabs` | error | Haiku style on added lines: tabs, 100 columns, spacing. |
+| R9a | `product-name` | error | Text a person sees says R5, not Haiku or BeOS: strings in C, C++ and rdef files and translations under `distro/`. Credits, copyrights, log lines and comparisons pass; the texts that really are about Haiku are in `scripts/check-product-name-allow.tsv`, each with its reason. |
 | R10 | `review-dead-code` | warning | No `#if 0`, commented-out prints or statements. |
 | R11 | format check | warning | haiku-format would not change the line. |
 | R12 | `review-assign-in-condition` | warning | No assignment inside an `if` condition, `if (x = f())` or `if ((x = f()) != B_OK)`. A `while` condition is not checked: `while ((c = getc(f)) != EOF)` is a common idiom that the guidelines only advise against, so the reviewer judges it. |

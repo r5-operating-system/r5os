@@ -249,7 +249,7 @@ msgid "NUM LOCK"
 msgstr ""
 
 msgctxt "Settings: Keyboard"
-msgid "Alt (Haiku)"
+msgid "Alt (default)"
 msgstr ""
 
 msgctxt "Modifier keys window"

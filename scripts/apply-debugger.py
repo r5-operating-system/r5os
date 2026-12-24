@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Show the Debugger team window on the current screen. Copy-only."""
+"""Show the Debugger team window on the current screen, and write "R5
+revision" in a debug report. Copy-only."""
 from __future__ import annotations
 
 import pathlib
@@ -27,6 +28,11 @@ def main() -> int:
     copy(
         "TeamDebugger.cpp",
         HAIKU / "src" / "kits" / "debugger" / "controllers" / "TeamDebugger.cpp",
+    )
+    copy(
+        "DebugReportGenerator.cpp",
+        HAIKU / "src" / "kits" / "debugger" / "controllers"
+        / "DebugReportGenerator.cpp",
     )
     return 0
 

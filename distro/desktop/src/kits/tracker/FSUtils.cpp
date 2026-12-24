@@ -100,7 +100,6 @@ respective holders. All rights reserved.
 
 #include <fs_attr.h>
 #include <fs_info.h>
-#include <sys/utsname.h>
 
 #include <AutoLocker.h>
 #include <libroot/libroot_private.h>
@@ -1119,11 +1118,12 @@ ConfirmChangeIfWellKnownDirectory(const BEntry* entry, DestructiveAction action,
 		// we already warned about moving home this time around
 		return true;
 
-	struct utsname name;
-	if (uname(&name) == -1)
-		warning.ReplaceFirst("%osName", "Haiku");
-	else
-		warning.ReplaceFirst("%osName", name.sysname);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The product name. uname() keeps saying "Haiku", for programs that ask.
+	warning.ReplaceFirst("%osName", "R5");
+// SPDX-SnippetEnd
 
 	BString buttonLabel;
 	if (action == kRename) {

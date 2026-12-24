@@ -11,18 +11,21 @@
 
 #include <math.h>
 
-#include <AffineTransform.h>
 #include <Catalog.h>
 #include <Font.h>
 #include <GradientLinear.h>
-#include <GradientRadial.h>
 #include <GridLayoutBuilder.h>
 #include <GroupLayoutBuilder.h>
 #include <LayoutUtils.h>
 #include <TextView.h>
-#include <Shape.h>
 #include <String.h>
 #include <StringView.h>
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Pebble.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -41,91 +44,81 @@
 #define B_TRANSLATION_CONTEXT "TestPageView"
 
 
-// #pragma mark LeafView
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark PebbleView
 
 
-// path data for the leaf shape
-static const BPoint kLeafBegin(56.24793f, 15.46287f);
-static BPoint kLeafCurves[][3] = {
-	{ BPoint(61.14, 28.89), BPoint(69.78, 38.25), BPoint(83.48, 44.17) },
-	{ BPoint(99.46, 37.52), BPoint(113.27, 29.61), BPoint(134.91, 30.86) },
-	{ BPoint(130.58, 36.53), BPoint(126.74, 42.44), BPoint(123.84, 48.81) },
-	{ BPoint(131.81, 42.22), BPoint(137.53, 38.33), BPoint(144.37, 33.10) },
-	{ BPoint(169.17, 23.55), BPoint(198.90, 15.55), BPoint(232.05, 10.51) },
-	{ BPoint(225.49, 18.37), BPoint(219.31, 28.17), BPoint(217.41, 40.24) },
-	{ BPoint(227.70, 26.60), BPoint(239.97, 14.63), BPoint(251.43, 8.36) },
-	{ BPoint(288.89, 9.12), BPoint(322.73, 14.33), BPoint(346.69, 31.67) },
-	{ BPoint(330.49, 37.85), BPoint(314.36, 44.25), BPoint(299.55, 54.17) },
-	{ BPoint(292.48, 52.54), BPoint(289.31, 49.70), BPoint(285.62, 47.03) },
-	{ BPoint(283.73, 54.61), BPoint(284.46, 57.94), BPoint(285.62, 60.60) },
-	{ BPoint(259.78, 76.14), BPoint(233.24, 90.54), BPoint(202.41, 98.10) },
-	{ BPoint(194.43, 95.36), BPoint(185.96, 92.39), BPoint(179.63, 88.33) },
-	{ BPoint(180.15, 94.75), BPoint(182.73, 99.76), BPoint(185.62, 104.53) },
-	{ BPoint(154.83, 119.46), BPoint(133.21, 118.97), BPoint(125.62, 94.88) },
-	{ BPoint(124.70, 98.79), BPoint(124.11, 103.67), BPoint(124.19, 110.60) },
-	{ BPoint(116.42, 111.81), BPoint(85.82, 99.60), BPoint(83.25, 51.96) },
-	{ BPoint(62.50, 42.57), BPoint(58.12, 33.18), BPoint(50.98, 23.81) } };
-static const int kNumLeafCurves = sizeof(kLeafCurves) / sizeof(kLeafCurves[0]);
-static const float kLeafWidth = 372.f;
-static const float kLeafHeight = 121.f;
+// The R5 pebble, where Haiku's page had its leaf. It takes the height the
+// leaf had: a third of the width, about.
+static const float kPebbleShare = 121.0f / 372.0f;
+
+// The view is measured in points, 72 to an inch.
+static const float kPointsPerInch = 72.0f;
+static const int32 kMaxResolution = 600;
 
 
-class LeafView : public BView {
+class PebbleView : public BView {
 public:
-								LeafView();
+								PebbleView(int32 resolution);
 	virtual	void				Draw(BRect updateRect);
+
+private:
+			int32				fResolution;
 };
 
 
-LeafView::LeafView()
+PebbleView::PebbleView(int32 resolution)
 	:
-	BView("leafview", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE)
+	BView("pebbleview", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
+	fResolution(min_c(resolution, kMaxResolution))
 {
 	SetViewColor(255, 255, 255);
 }
 
 
+/*!	Draws the pebble in the dots of the printer: the bitmap has as many pixels
+	as the pebble gets dots on the paper, so it is sharp there and not scaled.
+	It is put on white first, because not every printer driver knows a
+	see-through edge.
+*/
 void
-LeafView::Draw(BRect updateRect)
+PebbleView::Draw(BRect updateRect)
 {
-	float scale = Bounds().Width() / kLeafWidth;
-	BAffineTransform transform;
-	transform.ScaleBy(scale);
+	float side = floorf(min_c(Bounds().Width() * kPebbleShare,
+		Bounds().Height()));
+	if (side < 1.0f)
+		return;
 
-	// BGradientRadial gradient(BPoint(kLeafWidth * 0.75, kLeafHeight * 1.5),
-	//	kLeafWidth * 2);
-	BGradientLinear gradient(B_ORIGIN,
-		transform.Apply(BPoint(kLeafWidth, kLeafHeight)));
-	rgb_color lightBlue = make_color(6, 169, 255);
-	rgb_color darkBlue = make_color(0, 50, 126);
-	gradient.AddColor(darkBlue, 0.0);
-	gradient.AddColor(lightBlue, 255.0);
+	BBitmap* pebble = r5_pebble_bitmap(side * fResolution / kPointsPerInch);
+	if (pebble == NULL)
+		return;
 
-	// build leaf shape
-	BShape leafShape;
-	leafShape.MoveTo(transform.Apply(kLeafBegin));
-	for (int i = 0; i < kNumLeafCurves; ++i) {
-		BPoint controlPoints[3];
-		for (int j = 0; j < 3; ++j)
-			controlPoints[j] = transform.Apply(kLeafCurves[i][j]);
-		leafShape.BezierTo(controlPoints);
+	uint8* row = (uint8*)pebble->Bits();
+	int32 width = pebble->Bounds().IntegerWidth() + 1;
+	int32 height = pebble->Bounds().IntegerHeight() + 1;
+	for (int32 y = 0; y < height; y++) {
+		uint8* pixel = row;
+		for (int32 x = 0; x < width; x++) {
+			uint8 alpha = pixel[3];
+			for (int32 i = 0; i < 3; i++)
+				pixel[i] = (pixel[i] * alpha + 255 * (255 - alpha)) / 255;
+			pixel[3] = 255;
+			pixel += 4;
+		}
+		row += pebble->BytesPerRow();
 	}
-	leafShape.Close();
 
-	PushState();
-	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(0, 0, 0, 50);
-	for (int i = 2; i >= 0; --i) {
-		SetOrigin(i * 0.1, i * 0.3);
-		SetPenSize(i * 2);
-		StrokeShape(&leafShape);
-	}
-	PopState();
-
-	FillShape(&leafShape, gradient);
+	BRect frame(0, 0, side - 1, side - 1);
+	frame.OffsetTo(floorf((Bounds().Width() - side) / 2), 0);
+	SetDrawingMode(B_OP_COPY);
+	DrawBitmap(pebble, pebble->Bounds(), frame);
+	delete pebble;
 }
 
 
+// SPDX-SnippetEnd
 // #pragma mark -
 
 
@@ -262,6 +255,7 @@ TestPageView::TestPageView(BRect frame, PrinterItem* printer)
 	fDriver = fPrinter->Driver();
 	fTransport = fPrinter->Transport();
 	fTransportAddress = fPrinter->TransportAddress();
+	fResolution = 300;
 // SPDX-SnippetEnd
 }
 // SPDX-SnippetBegin
@@ -271,14 +265,15 @@ TestPageView::TestPageView(BRect frame, PrinterItem* printer)
 
 
 TestPageView::TestPageView(BRect frame, const char* name, const char* driver,
-	const char* transport, const char* transportAddress)
+	const char* transport, const char* transportAddress, int32 resolution)
 	: BView(frame, "testpage", B_FOLLOW_ALL,
 		B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE),
 	fPrinter(NULL),
 	fName(name),
 	fDriver(driver),
 	fTransport(transport),
-	fTransportAddress(transportAddress)
+	fTransportAddress(transportAddress),
+	fResolution(resolution)
 {
 	SetViewColor(255, 255, 255);
 }
@@ -340,11 +335,14 @@ TestPageView::AttachedToWindow()
 		gradients.Add(new ColorGradientView(kColorGradients[i].color), 1, i);
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	SetLayout(new BGroupLayout(B_HORIZONTAL));
 	AddChild(BGroupLayoutBuilder(B_VERTICAL, 0)
 		.Add(BGroupLayoutBuilder(B_HORIZONTAL, 0)
 			.Add(statusView)
-			.Add(new LeafView())
+			.Add(new PebbleView(fResolution))
 		)
 		.Add(BGroupLayoutBuilder(B_HORIZONTAL, 0)
 			.Add(gradients, 0.60)
@@ -353,6 +351,7 @@ TestPageView::AttachedToWindow()
 		.AddGlue()
 		.End()
 	);
+// SPDX-SnippetEnd
 
 	// set layout background color to transparent instead
 	// of default UI panel color
