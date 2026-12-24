@@ -45,6 +45,11 @@
 #include <RecentItems.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <ScrollView.h>
 #include <String.h>
 #include <SupportDefs.h>
@@ -541,17 +546,39 @@ ShowImageWindow::_ResizeWindowToImage()
 	float width = r.Width() + fVScrollBar->PreferredSize().width;
 	float height = r.Height() + 1 + fBar->Frame().Height() + fHScrollBar->PreferredSize().height;
 
-	BRect frame = screen.Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The part of the screen beside the Deskbar, as BWindow::Zoom(), less the
+	// tab. A window that was behind the Deskbar moves out from under it.
+	BScreen windowScreen(this);
+	BRect frame = windowScreen.Frame();
+	r5_screen_work_area(windowScreen.ID(), &frame);
+	BRect decorator = DecoratorFrame();
+	frame.left += Frame().left - decorator.left;
+	frame.top += Frame().top - decorator.top;
+// SPDX-SnippetEnd
 	const float windowBorder = 5;
-	// dimensions so that window does not reach outside of screen
-	float maxWidth = frame.Width() + 1 - windowBorder - Frame().left;
-	float maxHeight = frame.Height() + 1 - windowBorder - Frame().top;
 
 	// We have to check size limits manually, otherwise
 	// menu bar will be too short for small images.
 
 	float minW, maxW, minH, maxH;
 	GetSizeLimits(&minW, &maxW, &minH, &maxH);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPoint leftTop = Frame().LeftTop();
+	leftTop.x = std::max(frame.left,
+		std::min(leftTop.x, frame.right - windowBorder - minW));
+	leftTop.y = std::max(frame.top,
+		std::min(leftTop.y, frame.bottom - windowBorder - minH));
+	if (leftTop != Frame().LeftTop())
+		MoveTo(leftTop);
+	// dimensions so that window does not reach outside of screen
+	float maxWidth = frame.right + 1 - windowBorder - leftTop.x;
+	float maxHeight = frame.bottom + 1 - windowBorder - leftTop.y;
+// SPDX-SnippetEnd
 	if (maxWidth > maxW)
 		maxWidth = maxW;
 	if (maxHeight > maxH)

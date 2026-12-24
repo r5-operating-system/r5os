@@ -32,8 +32,8 @@ status_t				save_game_settings(const char* name,
 							const BMessage& values,
 							const char* const* owned, size_t ownedCount);
 
-// The room for a game window: the screen without a Deskbar across its
-// top or bottom. `maxSize` gets the largest frame size that fits there
+// The room for a game window: the screen without the strip along the
+// Deskbar's edge. `maxSize` gets the largest frame size that fits there
 // with the tab and the border.
 BRect					game_window_room(BWindow* window, BSize& maxSize);
 
