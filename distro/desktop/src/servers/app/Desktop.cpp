@@ -808,6 +808,7 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 	fR5PointerScale(1.0f),
 	fR5TouchState(0),
 	fR5TouchDiameter(0),
+	fR5TouchCircle(true),
 	fR5OtherCursorsScale(0.0f),
 	fR5TellsScreens(false),
 	fShown(false),
@@ -5407,7 +5408,7 @@ Desktop::_R5ShowCursor()
 
 
 void
-Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
+Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere, bool circle)
 {
 	if (!LockAllWindows())
 		return;
@@ -5420,6 +5421,7 @@ Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
 		fR5PointerScale = fVirtualScreen.R5ScaleAt(where);
 		HWInterface()->MoveCursorTo(realWhere.x, realWhere.y);
 	}
+	fR5TouchCircle = circle;
 	atomic_set(&fR5TouchState, state);
 	_R5ShowCursor();
 
@@ -5489,7 +5491,8 @@ Desktop::R5LeaveTouch()
 
 
 /*!	The circle around the finger, for the screen it is on; nothing once the
-	finger is lifted. Its middle is the hot spot.
+	finger is lifted, or when the person does not want it. Its middle is the
+	hot spot.
 */
 ServerCursor*
 Desktop::_R5TouchCursor()
@@ -5500,7 +5503,7 @@ Desktop::_R5TouchCursor()
 	static const float kHeldDiameter = 72;
 	static const float kLine = 2;
 
-	if (fR5TouchState == R5_TOUCH_UP)
+	if (fR5TouchState == R5_TOUCH_UP || !fR5TouchCircle)
 		return fCursorManager.GetCursor(B_CURSOR_ID_NO_CURSOR);
 
 	float diameter = floorf((fR5TouchState == R5_TOUCH_HELD
@@ -6525,6 +6528,9 @@ Desktop::_R5AddScreens(BMessage& update) const
 		if (screen->GetMonitorInfo(monitor) == B_OK)
 			size.Set(monitor.width * 10, monitor.height * 10);
 		update.AddPoint("be:screen_size", size);
+		char key[64];
+		r5_screen_key(screen, key, sizeof(key));
+		update.AddString("be:screen_key", key);
 		if (scaled) {
 			update.AddFloat("be:screen_scale",
 				fVirtualScreen.R5ScaleByID(screen->ID()));

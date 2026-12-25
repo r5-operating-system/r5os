@@ -155,7 +155,10 @@ read_config_folder(const BPath& folder, BMessage& configs, BStringList* names,
 			continue;
 		BPackageKit::BRepositoryConfig config(entry);
 		configs.AddString("name", name);
-		configs.AddData("data", B_RAW_TYPE, data.String(), data.Length());
+		// The files differ in size, so not the default "fixed size" field: it
+		// refuses the second file.
+		configs.AddData("data", B_RAW_TYPE, data.String(), data.Length(),
+			false);
 		configs.AddString("url",
 			config.InitCheck() == B_OK ? config.BaseURL() : BString());
 		if (names != NULL && urls != NULL && config.InitCheck() == B_OK) {
@@ -826,7 +829,10 @@ RepositoriesTab::_AddRepo(const BString& name, const BString& url,
 		RepoRow* row = dynamic_cast<RepoRow*>(fList->RowAt(i));
 		if (row == NULL || row == fR5Row)
 			continue;
-		if (repoUrl == BUrl(row->Url(), true)) {
+		// Two named objects: with a temporary, "==" compares the addresses of
+		// the two strings (operator const char*()).
+		BUrl rowUrl(row->Url(), true);
+		if (repoUrl == rowUrl) {
 			if (name != row->Name())
 				row->SetName(name.String());
 			row->SetEnabled(enabled);
@@ -1061,7 +1067,10 @@ RepositoriesTab::_AddManualRepository(const BString& url)
 		return;
 	for (int32 i = 0; i < fList->CountRows(); i++) {
 		RepoRow* row = dynamic_cast<RepoRow*>(fList->RowAt(i));
-		if (row != NULL && newUrl == BUrl(row->Url(), true)) {
+		if (row == NULL)
+			continue;
+		BUrl rowUrl(row->Url(), true);
+		if (newUrl == rowUrl) {
 			BAlert* alert = new BAlert("duplicate",
 				B_TRANSLATE("This repository address is already in the "
 					"list."),
@@ -1199,7 +1208,7 @@ RepositoriesTab::_Remember(const BString& name, const BString& url,
 	}
 	fKnown.AddString("url", url);
 	fKnown.AddString("name", name);
-	fKnown.AddData("data", B_RAW_TYPE, data, size);
+	fKnown.AddData("data", B_RAW_TYPE, data, size, false);
 }
 
 

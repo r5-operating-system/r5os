@@ -282,12 +282,17 @@ r5_shortcut_modifiers_for_index(uint32 index)
 #define kR5WheelSpeedMax				400
 #define kR5DefaultWheelSpeed			100
 #define kR5DefaultWheelReverse			false
+// The settings of touch screens and their pens (touchscreen_settings.h), from
+// the Touch screen page of Settings: "settings" message. They hold for the
+// person on screen; input_server does not write them.
+#define IS_R5_SET_TOUCHSCREEN_SETTINGS	'Irts'
 // BInputDevice::Control() codes the pointing device add-ons answer. The first
 // fills the message with "be:device_subtype" (int32,
 // input_pointing_device_subtype of Input.h): B_TOUCHPAD_POINTING_DEVICE for a
 // device that answers MS_IS_TOUCHPAD, else B_MOUSE_POINTING_DEVICE. A tablet,
 // a pen and a touch screen say B_TABLET_POINTING_DEVICE; a touch screen adds
-// "be:touch_screen" (bool). Any other device leaves the message empty. The
+// "be:touch_screen" (bool), and one that is part of a display the fields of
+// r5_add_digitizer_fields(). Any other device leaves the message empty. The
 // second tells a mouse that its wheel settings changed; only input_server
 // sends it.
 #define B_R5_GET_POINTING_DEVICE_SUBTYPE	'R5ps'

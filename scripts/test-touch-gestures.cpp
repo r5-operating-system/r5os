@@ -3,8 +3,8 @@
  * Copyright 2026 R5 Operating System Contributors
  *
  * Host test of what fingers on a touch screen become (docs/design/TOUCH.md,
- * 1.2 and 2): the real TouchGestures.cpp, R5TouchReporter and
- * r5_find_touch_screen().
+ * 1.2 and 2): the real TouchGestures.cpp, R5TouchReporter,
+ * r5_find_touch_screen() and touchscreen_settings.h.
  */
 
 
@@ -841,7 +841,7 @@ test_reporter()
 {
 	BInputServerDevice device;
 	R5TouchReporter touch(device);
-	r5_digitizer_info info = { true, true, 344, 194 };
+	r5_digitizer_info info = { true, true, 344, 194, NULL };
 	touch.SetTo(info);
 	touch.Report(NULL, 0, 1);
 	CHECK(device.sent.empty());
@@ -887,31 +887,186 @@ test_screen()
 	const BPoint glass(344, 194);
 	const BRect left(0, 0, 1919, 1079);
 	const BRect right(1920, 0, 4479, 1439);
-	r5_touch_screen_info panel = { left, R5_BUILT_IN_YES, BPoint(340, 190) };
-	r5_touch_screen_info hdmi = { right, R5_BUILT_IN_NO, BPoint(600, 340) };
-	r5_touch_screen_info unknown = { left, R5_BUILT_IN_UNKNOWN, BPoint(0, 0) };
+	r5_touch_screen_info panel = { left, R5_BUILT_IN_YES, BPoint(340, 190), "" };
+	r5_touch_screen_info hdmi = { right, R5_BUILT_IN_NO, BPoint(600, 340), "" };
+	r5_touch_screen_info unknown = { left, R5_BUILT_IN_UNKNOWN, BPoint(0, 0), "" };
 
 	// the panel, whichever screen is the main one and in whatever order
 	r5_touch_screen_info both[2] = { hdmi, panel };
-	CHECK(r5_find_touch_screen(both, 2, right, true, glass) == 1);
-	CHECK(r5_find_touch_screen(both, 2, left, true, BPoint(0, 0)) == 1);
+	CHECK(r5_find_touch_screen(both, 2, right, true, glass, NULL) == 1);
+	CHECK(r5_find_touch_screen(both, 2, left, true, BPoint(0, 0), NULL) == 1);
 	// the panel is off
-	CHECK(r5_find_touch_screen(both, 1, right, true, glass)
+	CHECK(r5_find_touch_screen(both, 1, right, true, glass, NULL)
 		== R5_TOUCH_NO_SCREEN);
 	// a driver that does not say (QEMU, VESA): the only screen
-	CHECK(r5_find_touch_screen(&unknown, 1, left, true, glass) == 0);
+	CHECK(r5_find_touch_screen(&unknown, 1, left, true, glass, NULL) == 0);
 	r5_touch_screen_info mixed[2] = { hdmi, unknown };
-	CHECK(r5_find_touch_screen(mixed, 2, left, true, glass) == 1);
-	CHECK(r5_find_touch_screen(NULL, 0, left, true, glass) == -1);
+	CHECK(r5_find_touch_screen(mixed, 2, left, true, glass, NULL) == 1);
+	CHECK(r5_find_touch_screen(NULL, 0, left, true, glass, NULL) == -1);
 	// a touch monitor on USB: the screen of its size, else the main one
-	CHECK(r5_find_touch_screen(both, 2, left, false, BPoint(598, 336)) == 0);
-	CHECK(r5_find_touch_screen(both, 2, left, false, BPoint(480, 270)) == 1);
-	CHECK(r5_find_touch_screen(both, 2, right, false, BPoint(0, 0)) == 0);
+	CHECK(r5_find_touch_screen(both, 2, left, false, BPoint(598, 336), NULL) == 0);
+	CHECK(r5_find_touch_screen(both, 2, left, false, BPoint(480, 270), NULL) == 1);
+	CHECK(r5_find_touch_screen(both, 2, right, false, BPoint(0, 0), NULL) == 0);
 	// two of the same size: the main one
 	r5_touch_screen_info twins[2] = { hdmi, hdmi };
 	twins[0].frame = left;
-	CHECK(r5_find_touch_screen(twins, 2, right, false, BPoint(600, 340)) == 1);
-	CHECK(r5_find_touch_screen(twins, 2, left, false, BPoint(600, 340)) == 0);
+	CHECK(r5_find_touch_screen(twins, 2, right, false, BPoint(600, 340), NULL) == 1);
+	CHECK(r5_find_touch_screen(twins, 2, left, false, BPoint(600, 340), NULL) == 0);
+
+	// the one that was chosen, also with a picture of another size
+	strcpy(twins[0].key, "AAA-0001-1");
+	strcpy(twins[1].key, "AAA-0001-2");
+	CHECK(r5_find_touch_screen(twins, 2, right, false, BPoint(600, 340),
+		"AAA-0001-1") == 0);
+	CHECK(r5_find_touch_screen(twins, 2, left, false, BPoint(100, 100),
+		"AAA-0001-2") == 1);
+	// it is not connected: as if none was chosen
+	CHECK(r5_find_touch_screen(twins, 2, right, false, BPoint(600, 340),
+		"BBB-0001-1") == 1);
+	CHECK(r5_find_touch_screen(twins, 2, right, false, BPoint(600, 340), "")
+		== 1);
+	// the glass of the computer stays on its panel
+	strcpy(both[0].key, "AAA-0001-1");
+	CHECK(r5_find_touch_screen(both, 2, right, true, glass, "AAA-0001-1")
+		== 1);
+}
+
+
+static void
+add_choice(r5_touchscreen_settings& settings, const char* device, BPoint size,
+	const char* key)
+{
+	r5_touchscreen_choice& choice = settings.choices[settings.choiceCount++];
+	r5_copy_touch_string(choice.device, device, sizeof(choice.device));
+	r5_copy_touch_string(choice.key, key, sizeof(choice.key));
+	r5_copy_touch_string(choice.screen, key, sizeof(choice.screen));
+	choice.size = size;
+}
+
+
+static void
+test_settings()
+{
+	r5_touchscreen_settings settings;
+	const BPoint size(600, 340);
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 1", size) == -1);
+	add_choice(settings, "USB Tablet 1", size, "A");
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 1", size) == 0);
+	// plugged in again, or its pen, which says a little less
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 2", size) == 0);
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 2", BPoint(598, 337))
+		== 0);
+	// another one under the same name
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 1", BPoint(300, 200))
+		== -1);
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 2", BPoint(0, 0)) == -1);
+	CHECK(r5_find_touch_choice(settings, NULL, BPoint(0, 0)) == -1);
+	// two of the same size
+	add_choice(settings, "USB Tablet 2", size, "B");
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 1", size) == 0);
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 2", size) == 1);
+	CHECK(r5_find_touch_choice(settings, "USB Tablet 3", size) == -1);
+	// one that does not say its size goes by its name
+	add_choice(settings, "I2C Tablet 1", BPoint(0, 0), "C");
+	CHECK(r5_find_touch_choice(settings, "I2C Tablet 1", BPoint(0, 0)) == 2);
+
+	// chosen on the page: two of the same size, one after the other
+	r5_touchscreen_settings chosen;
+	const char* const both[] = { "USB Tablet 1", "USB Tablet 2" };
+	r5_set_touch_choice(chosen, both[0], size, "A", "Screen A", both, 2);
+	r5_set_touch_choice(chosen, both[1], size, "B", "Screen B", both, 2);
+	CHECK(chosen.choiceCount == 2);
+	CHECK(r5_find_touch_choice(chosen, both[0], size) == 0
+		&& r5_find_touch_choice(chosen, both[1], size) == 1);
+	// the second one finds its own again, and does not follow the first
+	r5_set_touch_choice(chosen, both[1], size, "", "", both, 2);
+	CHECK(chosen.choiceCount == 2 && chosen.choices[1].key[0] == '\0'
+		&& r5_find_touch_choice(chosen, both[1], size) == 1);
+	// one that has another name now
+	r5_touchscreen_settings again;
+	r5_set_touch_choice(again, both[0], size, "A", "Screen A", both, 1);
+	r5_set_touch_choice(again, both[1], size, "B", "Screen B", both + 1, 1);
+	CHECK(again.choiceCount == 1 && strcmp(again.choices[0].key, "B") == 0);
+	r5_set_touch_choice(again, both[1], size, "", "", both + 1, 1);
+	CHECK(again.choiceCount == 0);
+	// more than there is room for: the oldest goes
+	for (int32 i = 0; i < 10; i++) {
+		char name[] = "Tablet 0";
+		name[7] += i;
+		r5_set_touch_choice(again, name, BPoint(0, 0), "A", "", NULL, 0);
+	}
+	CHECK(again.choiceCount == again.kMaxChoices
+		&& strcmp(again.choices[0].device, "Tablet 2") == 0
+		&& strcmp(again.choices[7].device, "Tablet 9") == 0);
+
+	settings.enabled = false;
+	settings.holdTime = 300;
+	settings.showCircle = false;
+	settings.penIgnoresFingers = false;
+	settings.penButton = B_TERTIARY_MOUSE_BUTTON;
+	BMessage message;
+	r5_write_touchscreen_settings(settings, message);
+	r5_touchscreen_settings back;
+	r5_read_touchscreen_settings(message, back);
+	CHECK(!back.enabled && back.holdTime == 300 && !back.showCircle
+		&& !back.penIgnoresFingers
+		&& back.penButton == B_TERTIARY_MOUSE_BUTTON);
+	CHECK(back.choiceCount == 3);
+	CHECK(strcmp(back.choices[1].device, "USB Tablet 2") == 0
+		&& strcmp(back.choices[1].key, "B") == 0
+		&& strcmp(back.choices[1].screen, "B") == 0
+		&& back.choices[1].size == size);
+
+	// no file
+	r5_read_touchscreen_settings(BMessage(), back);
+	CHECK(back.enabled && back.holdTime == 500 && back.showCircle
+		&& back.penIgnoresFingers
+		&& back.penButton == B_SECONDARY_MOUSE_BUTTON
+		&& back.choiceCount == 0);
+
+	// a file that somebody wrote by hand
+	BMessage strange;
+	strange.AddInt32("hold_time", 1);
+	strange.AddInt32("pen_button", 6);
+	for (int32 i = 0; i < 20; i++) {
+		strange.AddString("screen:device", i == 0 ? ""
+			: "a name that is far too long for the name of a device in R5");
+		strange.AddString("screen:key", "A");
+	}
+	r5_read_touchscreen_settings(strange, back);
+	CHECK(back.holdTime == kMinTouchHoldTime);
+	CHECK(back.penButton == B_SECONDARY_MOUSE_BUTTON);
+	CHECK(back.choiceCount == back.kMaxChoices);
+	CHECK(strlen(back.choices[0].device) == B_OS_NAME_LENGTH - 1);
+	strange.AddInt32("hold_time", 100000);
+	strange.AddInt32("pen_button", 0);
+	r5_read_touchscreen_settings(strange, back);
+	CHECK(back.holdTime == kMaxTouchHoldTime);
+	CHECK(back.penButton == B_SECONDARY_MOUSE_BUTTON);
+}
+
+
+static void
+test_hold_time()
+{
+	Finger f;
+	f.gestures.SetHoldTime(300000);
+	f.Down(100, 100);
+	f.Pass(299000);
+	EXPECT(f, "");
+	f.Pass(2000);
+	EXPECT(f, "held ");
+	f.Up();
+	f.Pass(1000000);
+	EXPECT(f, "move0(100,100) press2*1(100,100) release(100,100) ");
+
+	f.gestures.SetHoldTime(800000);
+	f.Down(100, 100);
+	f.Pass(799000);
+	EXPECT(f, "");
+	f.Pass(2000);
+	EXPECT(f, "held ");
+	f.Up();
 }
 
 
@@ -932,6 +1087,8 @@ main()
 	test_pen_near();
 	test_reporter();
 	test_screen();
+	test_settings();
+	test_hold_time();
 	printf(sFailures == 0 ? "touch gestures: all passed\n"
 		: "touch gestures: %d failed\n", sFailures);
 	return sFailures == 0 ? 0 : 1;
