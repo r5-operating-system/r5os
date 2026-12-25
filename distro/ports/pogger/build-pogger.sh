@@ -241,8 +241,8 @@ description		"Pogger gets the news of websites that have a feed. You can:
 Every article is a file, so Tracker can show and find them as well.
 
 This version is enhanced for R5 Operating System."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2020-2022 Jaidyn Levesque"
 	"2006-2025 Arseny Kapoulkine"
