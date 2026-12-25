@@ -41,7 +41,10 @@ public:
 	};
 	enum column_style {
 		COLUMN_PLAIN	= 0,
-		COLUMN_RATING	= 1
+		COLUMN_RATING	= 1,
+		COLUMN_DOWNLOAD	= 2
+			// the note is what comes with the app, read from the busy
+			// source when it is drawn (StoreCatalog::RequiresNote())
 	};
 
 								AppRowItem(const char* packageName,

@@ -720,9 +720,7 @@ PageScroller::MessageReceived(BMessage* message)
 	// It moves the page scrollbar, as dragging the bar does.
 	if (message->what == B_MOUSE_WHEEL_CHANGED && fBar != NULL
 		&& !fBar->IsHidden()) {
-		float delta = 0;
-		if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
-			ScrollWithMouseWheelDelta(fBar, delta);
+		fBar->MessageReceived(message);
 		return;
 	}
 	BView::MessageReceived(message);

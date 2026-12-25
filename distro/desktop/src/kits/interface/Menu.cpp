@@ -630,6 +630,19 @@ BMenu::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float deltaY = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a finger on a touch screen (BView::MessageReceived())
+			if (message->FindFloat("be:wheel_pixel_delta_y", &deltaY)
+					== B_OK) {
+				BMenuWindow* menuWindow
+					= dynamic_cast<BMenuWindow*>(Window());
+				if (menuWindow != NULL && deltaY != 0)
+					menuWindow->TryScrollBy(deltaY);
+				break;
+			}
+			// SPDX-SnippetEnd
 			message->FindFloat("be:wheel_delta_y", &deltaY);
 			if (deltaY == 0)
 				return;

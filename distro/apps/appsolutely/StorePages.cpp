@@ -567,6 +567,8 @@ DiscoverPage::_FillRails()
 	if (fRails->CountChildren() == 0) {
 		BStringView* empty = new BStringView(NULL, apps.empty()
 			? B_TRANSLATE("Loading apps…") : B_TRANSLATE("Nothing here yet."));
+		// a string view is at most as wide as its text, and so would be the page
+		empty->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		fRails->AddChild(empty);
 	}
 }
@@ -808,7 +810,8 @@ CategoriesPage::SetColumns(int32 columns)
 // The category page's columns (the mockup's .crow: 1fr 110 80 110,
 // pixels at 12 points)
 static const float kCategoryRating = 110;
-static const float kCategorySize = 80;
+static const float kCategorySize = 110;
+	// "+13 packages" under the size
 static const float kCategoryActions = 110;
 
 
@@ -1066,7 +1069,7 @@ CategoryPage::_FillList()
 		} else
 			item->AddColumn(B_TRANSLATE("No ratings"), kCategoryRating);
 		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(app.package)).String(),
-			kCategorySize);
+			kCategorySize, NULL, AppRowItem::COLUMN_DOWNLOAD);
 
 		// Open with "Installed" under it, or Install (.act); gray, as on the
 		// app page, when the app's source cannot install
