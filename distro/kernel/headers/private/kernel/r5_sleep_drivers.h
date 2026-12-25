@@ -38,6 +38,9 @@ static const char* const kR5SleepStatelessDrivers[] = {
 	"bus_managers/pci/legacy_v1",
 	// A USB device behind a hub; its host controller sets it up again.
 	"bus_managers/usb/device/driver_v1",
+	// The same goes for a USB network card of this kind. All that it was told
+	// is which alternate settings to use, and the host controller repeats that.
+	"drivers/network/usb_ecm/driver_v1",
 	// They only give access to the configuration space.
 	"busses/pci/ecam/driver_v1",
 	"busses/pci/x86/driver_v1",

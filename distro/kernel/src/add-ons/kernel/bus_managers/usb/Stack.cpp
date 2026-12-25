@@ -27,6 +27,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_sleep.h>
+#include <usb/USB_massbulk.h>
 // SPDX-SnippetEnd
 
 
@@ -339,21 +340,38 @@ Stack::ContinueExplore()
 }
 
 
-/*!	After a sleep the host controller resets each device on its own ports and
-	gives it back its configuration. That is enough for the drivers in this
-	list, which only wait for reports or act for a program. Any other one would
-	have to set its device up again, and none does yet. A driver in the device
-	tree, like the one for disks, is asked there.
+/*!	After a sleep the host controller resets each device and gives it back
+	its configuration. That is enough for the drivers in this list, which only
+	wait for reports or act for a program.
+*/
+static bool
+driver_survives_reset(const usb_driver_info* driver)
+{
+	static const char* const kDrivers[] = {
+		"usb_hid",
+		"usb_midi",
+		"usb_modeswitch",
+		"usb_raw"
+	};
+	for (size_t i = 0; i < B_COUNT_OF(kDrivers); i++) {
+		if (strcmp(driver->driver_name, kDrivers[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Any other driver that is told about its devices (usb_notify_hooks) has to
+	set its device up again, and only does so for a new one. So it gets the
+	device as a new one, as when it is pulled out and plugged in (see
+	AddDevicesAgain()). That must not happen to a disk, whose volumes are
+	mounted: such a device keeps the computer awake.
+
+	A driver in the device tree, like the one for disks, is asked there.
 */
 status_t
 Stack::CheckSleep(char* reason, size_t size)
 {
-	static const char* const kSleepingDrivers[] = {
-		"usb_hid",
-		"usb_modeswitch",
-		"usb_raw"
-	};
-
 	if (mutex_lock_with_timeout(&fExploreLock, B_RELATIVE_TIMEOUT, 5000000)
 			!= B_OK) {
 		r5_sleep_refuse(reason, size, "a USB device is being added or removed");
@@ -362,35 +380,52 @@ Stack::CheckSleep(char* reason, size_t size)
 	MutexLocker locker(fExploreLock, true);
 
 	status_t result = B_OK;
-	for (int32 i = 0; i < fBusManagers.Count(); i++) {
-		Hub* rootHub = fBusManagers.ElementAt(i)->GetRootHub();
-		if (rootHub != NULL && rootHub->RefuseSleepOfDisks(reason, size))
-			result = B_NOT_SUPPORTED;
-	}
-
 	for (usb_driver_info* driver = fDriverList; driver != NULL;
 			driver = driver->link) {
-		if (driver->cookies == NULL)
-			continue;
-		bool sleeps = false;
-		for (size_t i = 0; i < B_COUNT_OF(kSleepingDrivers); i++) {
-			if (strcmp(driver->driver_name, kSleepingDrivers[i]) == 0)
-				sleeps = true;
-		}
-		if (sleeps)
+		if (driver_survives_reset(driver))
 			continue;
 		for (usb_driver_cookie* cookie = driver->cookies; cookie != NULL;
 				cookie = cookie->link) {
-			char name[R5_USB_NAME_LENGTH] = "?";
 			BReference<Object> object(GetObject(cookie->device), true);
-			if (object.IsSet() && (object->Type() & USB_OBJECT_DEVICE) != 0)
-				((Device*)object.Get())->GetProductName(name, sizeof(name));
-			r5_sleep_refuse(reason, size, "the USB device \"%s\" cannot sleep "
-				"(driver %s)", name, driver->driver_name);
+			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0)
+				continue;
+			Device* device = (Device*)object.Get();
+			if (!device->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS))
+				continue;
+			char name[R5_USB_NAME_LENGTH];
+			device->GetProductName(name, sizeof(name));
+			r5_sleep_refuse(reason, size, "the USB device \"%s\" is a disk "
+				"and something else, which cannot sleep (driver %s)", name,
+				driver->driver_name);
 			result = B_NOT_SUPPORTED;
 		}
 	}
 	return result;
+}
+
+
+void
+Stack::AddDevicesAgain(BusManager* bus)
+{
+	MutexLocker locker(fExploreLock);
+
+	for (usb_driver_info* driver = fDriverList; driver != NULL;
+			driver = driver->link) {
+		if (driver_survives_reset(driver))
+			continue;
+		for (usb_driver_cookie* cookie = driver->cookies; cookie != NULL;
+				cookie = cookie->link) {
+			BReference<Object> object(GetObject(cookie->device), true);
+			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0
+				|| object->GetBusManager() != bus) {
+				continue;
+			}
+			Device* device = (Device*)object.Get();
+			// (CheckSleep() refuses those, but one can be plugged in since)
+			if (!device->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS))
+				device->AddAgain();
+		}
+	}
 }
 // SPDX-SnippetEnd
 

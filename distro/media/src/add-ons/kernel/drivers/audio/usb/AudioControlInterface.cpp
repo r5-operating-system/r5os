@@ -2300,22 +2300,63 @@ AudioControlInterface::SetMix(multi_mix_value_info* Info)
 				continue;
 		}
 
-		size_t actualLength = 0;
-		status_t status = gUSBModule->send_request(fDevice->USBDevice(),
-			USB_REQTYPE_INTERFACE_OUT | USB_REQTYPE_CLASS, USB_AUDIO_SET_CUR,
-			REQ_VALUE(Info->values[i].id), REQ_INDEX(Info->values[i].id),
-			length, &data, &actualLength);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mix_setting setting;
+		setting.id = Info->values[i].id;
+		setting.length = length;
+		setting.data = data;
 
-		if (status != B_OK || actualLength != length) {
-			TRACE(ERR, "Request (%04x:%04x) failed:%#08x; send %d of %d\n",
-				REQ_VALUE(Info->values[i].id), REQ_INDEX(Info->values[i].id),
-				status, actualLength, length);
-			continue;
+		int32 known = 0;
+		while (known < fMixSettings.Count()
+			&& fMixSettings[known].id != setting.id) {
+			known++;
 		}
+		if (known < fMixSettings.Count())
+			fMixSettings[known] = setting;
+		else
+			fMixSettings.PushBack(setting);
 
-		TRACE(MIX, "Value set OK\n");
+		_SendMix(setting);
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	(Was part of SetMix() in Haiku.) */
+status_t
+AudioControlInterface::_SendMix(const mix_setting& setting)
+{
+	int16 data = setting.data;
+	size_t actualLength = 0;
+	status_t status = gUSBModule->send_request(fDevice->USBDevice(),
+		USB_REQTYPE_INTERFACE_OUT | USB_REQTYPE_CLASS, USB_AUDIO_SET_CUR,
+		REQ_VALUE(setting.id), REQ_INDEX(setting.id), setting.length, &data,
+		&actualLength);
+
+	if (status == B_OK && actualLength != setting.length)
+		status = B_IO_ERROR;
+	if (status != B_OK) {
+		TRACE(ERR, "Request (%04x:%04x) failed:%#08x; send %d of %d\n",
+			REQ_VALUE(setting.id), REQ_INDEX(setting.id), status,
+			actualLength, setting.length);
+	} else
+		TRACE(MIX, "Value set OK\n");
+	return status;
+}
+
+
+void
+AudioControlInterface::RestoreMix()
+{
+	for (int32 i = 0; i < fMixSettings.Count(); i++)
+		_SendMix(fMixSettings[i]);
+}
+// SPDX-SnippetEnd
 

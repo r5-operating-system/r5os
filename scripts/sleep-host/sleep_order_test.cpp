@@ -932,7 +932,9 @@ qemu()
 				layer(kUSB, {
 					layer(kUSB),
 					layer(kUSB, {
-						sleeps("drivers/disk/usb_disk/driver_v1") }) })
+						sleeps("drivers/disk/usb_disk/driver_v1") }),
+					layer(kUSB, {
+						layer("drivers/network/usb_ecm/driver_v1") }) })
 			}) }) }),
 		layer(kPCI, { sleeps("busses/scsi/ahci/driver_v1", {
 			sleeps("busses/scsi/ahci/sim/driver_v1", { scsi_disk() }) }) }),
@@ -995,11 +997,11 @@ test_tree_walk()
 
 	tree_node device = computer({}, { virtio(layer("busses/random/virtio_rng/"
 		"driver_v1")), layer(kPCI, { sleeps("usb", { layer(kUSB, {
-			layer("drivers/network/usb_ecm/driver_v1") }) }) }) });
+			layer("drivers/example/usb_new/driver_v1") }) }) }) });
 	tree.refusals.clear();
 	r5_sleep_walk_drivers(tree, &device);
 	check(tree.refusals == "busses/random/virtio_rng/driver_v1\n"
-			"drivers/network/usb_ecm/driver_v1\n",
+			"drivers/example/usb_new/driver_v1\n",
 		"tree: one without hooks on a virtio or a USB device is refused");
 }
 

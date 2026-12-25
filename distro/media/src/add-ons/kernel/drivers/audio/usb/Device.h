@@ -8,6 +8,12 @@
 #define _USB_AUDIO_DEVICE_H_
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <lock.h>
+// SPDX-SnippetEnd
+
 #include "AudioControlInterface.h"
 #include "Stream.h"
 
@@ -54,6 +60,11 @@ public:
 
 private:
 			status_t		_SetupEndpoints();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		_Reattach();
+			// SPDX-SnippetEnd
 			static void		_ReadProductString(usb_device device, uint8 index,
 								char* output, size_t outputMax);
 
@@ -78,6 +89,13 @@ private:
 
 			AudioControlInterface	fAudioControl;
 			Vector<Stream*>	fStreams;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// held while the streams are set up, started or stopped, so that the
+			// device is not taken away meanwhile
+			mutex			fStreamLock;
+			// SPDX-SnippetEnd
 
 // protected:
 			status_t		_MultiGetDescription(multi_description* Description);

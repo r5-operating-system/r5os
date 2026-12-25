@@ -20,6 +20,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <usb/USB_massbulk.h>
+#include <usb/USB_video.h>
 // SPDX-SnippetEnd
 #include <KernelExport.h>
 // SPDX-SnippetBegin
@@ -1304,14 +1305,6 @@ XHCI::Suspend()
 		return status;
 	}
 
-	if (_HasDiskBehindHub()) {
-		// Only a device on a port of the controller itself comes back as
-		// the same device. This disk's volumes would be gone.
-		TRACE_ERROR("a disk is connected through a USB hub, not sleeping\n");
-		fStack->ContinueExplore();
-		return B_NOT_ALLOWED;
-	}
-
 	// To know a disk again after the sleep. One without a serial number has
 	// its size and its first blocks for that (usb_disk).
 	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
@@ -1425,6 +1418,7 @@ XHCI::Resume()
 		return _GiveUpResume(B_TIMED_OUT);
 	}
 
+	_MarkDevicesToAddAgain();
 	status = _ResetResumeDevices();
 
 	// The hub looks at the ports again: at those whose device is lost, and
@@ -1486,26 +1480,6 @@ XHCI::_ResetCommandRing()
 }
 
 
-/*!	A disk that is not on a port of this controller. */
-bool
-XHCI::_HasDiskBehindHub()
-{
-	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
-		xhci_device* device = &fDevices[slot];
-		if (device->slot == 0 || device->usb_device == NULL
-			|| SLOT_0_ROUTE_GET(_ReadContext(
-				&device->input_ctx->slot.dwslot0)) == 0) {
-			continue;
-		}
-		if (device->usb_device->HasInterfaceClass(
-				USB_MASS_STORAGE_DEVICE_CLASS)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-
 /*!	The serial number of \a device as one number (FNV-1a of its string).
 	B_ENTRY_NOT_FOUND when it has none; another error when it has one that
 	cannot be read, which says nothing about what device it is.
@@ -1551,42 +1525,38 @@ XHCI::_LosePort(uint32 rootPort)
 }
 
 
-/*!	After the controller is reset, every device that was attached to a
-	root port gets its old slot back and is reset, addressed and configured
-	again, its queued transfers continuing. Hubs and the devices behind
-	them, and devices that do not come back the same, are enumerated anew:
-	their ports report a connection change to the root hub. An error means
-	that the controller does not carry out commands.
+/*!	Finds the devices that are not set up here, because nobody would tell
+	their driver that they were reset. They are added as new ones.
 */
-status_t
-XHCI::_ResetResumeDevices()
+void
+XHCI::_MarkDevicesToAddAgain()
 {
-	const bigtime_t deadline = system_time() + XHCI_WAKE_CONNECT_TIME;
-	bool used[XHCI_MAX_DEVICES] = {};
-	uint8 rootPort[XHCI_MAX_DEVICES] = {};
+	fStack->AddDevicesAgain(this);
+
+	// A camera has no driver that is told about it: the media server uses it
+	// through usb_raw. The camera forgets which picture was agreed on, and
+	// the server only asks for one when it opens the camera.
 	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
-		xhci_device* device = &fDevices[slot];
-		if (device->slot == 0 || device->input_ctx == NULL)
-			continue;
-		used[slot] = true;
-		uint32 dwslot0 = _ReadContext(&device->input_ctx->slot.dwslot0);
-		uint32 port = SLOT_1_RH_PORT_GET(
-			_ReadContext(&device->input_ctx->slot.dwslot1));
-		rootPort[slot] = port;
-		// below a hub, or a hub: enumerated again
-		if (SLOT_0_ROUTE_GET(dwslot0) != 0 || (dwslot0 & SLOT_0_HUB_BIT) != 0
-			|| device->usb_device == NULL) {
-			rootPort[slot] = 0;
-			_LosePort(port);
+		Device* device = fDevices[slot].slot != 0
+			? fDevices[slot].usb_device : NULL;
+		if (device != NULL && device->HasInterfaceClass(USB_VIDEO_DEVICE_CLASS)
+			&& !device->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
+			device->AddAgain();
 		}
 	}
+}
 
-	// The slots come back in order: the controller hands out the lowest
-	// free one. Those of no device are given back afterwards; those of a
-	// device that fails stay enabled until it is freed.
+
+/*!	Gives every device its old slot back. They come in order: the controller
+	hands out the lowest free one. Those of no device are given back
+	afterwards; those of a device that fails stay enabled until it is freed.
+	Clears \a used for a slot that did not come back.
+*/
+status_t
+XHCI::_EnableOldSlots(bool* used)
+{
 	uint8 fillers[XHCI_MAX_DEVICES];
 	int32 fillerCount = 0;
-	int32 resumed = 0, lost = 0;
 	status_t result = B_OK;
 	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
 		if (!used[slot])
@@ -1604,56 +1574,121 @@ XHCI::_ResetResumeDevices()
 				break;
 			if (!used[got] && fillerCount < XHCI_MAX_DEVICES)
 				fillers[fillerCount++] = got;
-			// (a used slot below this one was set up or failed already)
+			// (a used slot below this one was enabled already)
 		}
-		if (got != slot) {
-			TRACE_ERROR("slot %" B_PRId32 " not given back (%u)\n", slot, got);
-			if (got != 0 && got < XHCI_MAX_DEVICES && !used[got]
-				&& fillerCount < XHCI_MAX_DEVICES) {
-				fillers[fillerCount++] = got;
-			}
-			for (int32 other = slot; other < XHCI_MAX_DEVICES; other++) {
-				if (used[other]) {
-					_LosePort(SLOT_1_RH_PORT_GET(_ReadContext(
-						&fDevices[other].input_ctx->slot.dwslot1)));
-				}
-			}
-			break;
-		}
+		if (got == slot)
+			continue;
 
-		xhci_device* device = &fDevices[slot];
-		uint8 port = rootPort[slot];
-		status_t status = port >= 1 && port <= fPortCount
-			? _ResetResumeDevice(device, port - 1, deadline)
-			: B_DEV_NOT_READY;
-		if (status == B_OK) {
-			resumed++;
-		} else {
-			lost++;
-			uint32 rhPort = SLOT_1_RH_PORT_GET(
-				_ReadContext(&device->input_ctx->slot.dwslot1));
-			_LosePort(rhPort);
-			TRACE_ALWAYS("slot %" B_PRId32 " (root port %" B_PRIu32 "): %s, "
-				"enumerating again\n", slot, rhPort, strerror(status));
+		TRACE_ERROR("slot %" B_PRId32 " not given back (%u)\n", slot, got);
+		if (got != 0 && got < XHCI_MAX_DEVICES && !used[got]
+			&& fillerCount < XHCI_MAX_DEVICES) {
+			fillers[fillerCount++] = got;
 		}
+		for (int32 other = slot; other < XHCI_MAX_DEVICES; other++) {
+			if (used[other]) {
+				used[other] = false;
+				_LosePort(SLOT_1_RH_PORT_GET(_ReadContext(
+					&fDevices[other].input_ctx->slot.dwslot1)));
+			}
+		}
+		break;
 	}
 
 	for (int32 i = 0; i < fillerCount; i++)
 		DisableSlot(fillers[i]);
-
-	TRACE_ALWAYS("after reset: %" B_PRId32 " devices set up again, %" B_PRId32
-		" enumerated anew\n", resumed, lost);
 	return result;
 }
 
 
+/*!	After the controller is reset, every device gets its old slot back and is
+	reset, addressed and configured again, its queued transfers continuing. A
+	hub comes before the devices behind it.
+
+	A device that does not come back the same, or whose driver wants it as a
+	new one, is enumerated anew: one on a port of the controller because that
+	port reports a connection change, one behind a hub because the hub is told
+	to add it again. When a hub does not come back, what is behind it goes with
+	it. An error means that the controller does not carry out commands.
+*/
 status_t
-XHCI::_ResetResumeDevice(xhci_device* device, uint8 port, bigtime_t deadline)
+XHCI::_ResetResumeDevices()
+{
+	const bigtime_t start = system_time();
+	bool used[XHCI_MAX_DEVICES] = {};
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		xhci_device* device = &fDevices[slot];
+		used[slot] = device->slot != 0 && device->input_ctx != NULL;
+		device->awake = false;
+	}
+
+	status_t result = _EnableOldSlots(used);
+
+	int32 resumed = 0, lost = 0;
+	for (uint8 depth = 1; depth <= XHCI_MAX_HUB_DEPTH; depth++) {
+		for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+			xhci_device* device = &fDevices[slot];
+			Device* usbDevice = used[slot] ? device->usb_device : NULL;
+			if (usbDevice == NULL) {
+				if (used[slot] && depth == 1) {
+					_LosePort(SLOT_1_RH_PORT_GET(_ReadContext(
+						&device->input_ctx->slot.dwslot1)));
+				}
+				continue;
+			}
+			if (usbDevice->Depth() != depth)
+				continue;
+
+			Hub* hub = usbDevice->Parent() == fRootHub
+				? NULL : (Hub*)usbDevice->Parent();
+			if (hub != NULL
+				&& !((xhci_device*)hub->ControllerCookie())->awake) {
+				lost++;
+				continue;
+			}
+
+			status_t status;
+			if (usbDevice->IsToAddAgain())
+				status = B_INTERRUPTED;
+			else if (system_time() - start >= XHCI_WAKE_LIMIT)
+				status = B_TIMED_OUT;
+			else
+				status = _ResetResumeDevice(device, hub, start);
+			if (status == B_OK) {
+				device->awake = true;
+				resumed++;
+				continue;
+			}
+
+			lost++;
+			uint32 rootPort = SLOT_1_RH_PORT_GET(
+				_ReadContext(&device->input_ctx->slot.dwslot1));
+			if (hub == NULL)
+				_LosePort(rootPort);
+			else
+				usbDevice->AddAgain();
+			TRACE_ALWAYS("slot %" B_PRId32 " (root port %" B_PRIu32 ", %s): "
+				"%s, enumerating again\n", slot, rootPort,
+				hub == NULL ? "direct" : "behind a hub",
+				status == B_INTERRUPTED ? "its driver wants a new device"
+					: strerror(status));
+		}
+	}
+
+	TRACE_ALWAYS("after reset: %" B_PRId32 " devices set up again, %" B_PRId32
+		" enumerated anew, in %" B_PRIdBIGTIME " ms\n", resumed, lost,
+		(system_time() - start) / 1000);
+	return result;
+}
+
+
+/*!	Resets a port of the controller, for the device that was on it. */
+status_t
+XHCI::_ResetRootPort(uint8 port, bigtime_t connectUntil)
 {
 	// A device that was powered off in the sleep takes a moment to connect
 	// again (Linux waits for the ports to settle, too).
 	uint32 portStatus = ReadOpReg(XHCI_PORTSC(port));
-	while ((portStatus & PS_CCS) == 0 && system_time() < deadline) {
+	while ((portStatus & PS_CCS) == 0 && system_time() < connectUntil) {
 		snooze(50000);
 		portStatus = ReadOpReg(XHCI_PORTSC(port));
 	}
@@ -1679,6 +1714,27 @@ XHCI::_ResetResumeDevice(xhci_device* device, uint8 port, bigtime_t deadline)
 		| PS_WRC | PS_PRC | PS_PLC | PS_CEC);
 	if ((portStatus & PS_PED) == 0 || (portStatus & PS_CCS) == 0)
 		return B_DEV_NOT_READY;
+	return B_OK;
+}
+
+
+/*!	\a hub is NULL for a device on a port of the controller itself. */
+status_t
+XHCI::_ResetResumeDevice(xhci_device* device, Hub* hub, bigtime_t start)
+{
+	const uint32 rootPort = SLOT_1_RH_PORT_GET(
+		_ReadContext(&device->input_ctx->slot.dwslot1));
+	status_t status;
+	if (hub != NULL) {
+		status = hub->ResumePort(device->usb_device,
+			((xhci_device*)hub->ControllerCookie())->ports_powered
+				+ XHCI_WAKE_CONNECT_TIME);
+	} else if (rootPort >= 1 && rootPort <= fPortCount) {
+		status = _ResetRootPort(rootPort - 1, start + XHCI_WAKE_CONNECT_TIME);
+	} else
+		status = B_BAD_VALUE;
+	if (status != B_OK)
+		return status;
 
 	// The rings start over, with the transfers that were queued.
 	uint32 endpointFlags = 0;
@@ -1691,7 +1747,12 @@ XHCI::_ResetResumeDevice(xhci_device* device, uint8 port, bigtime_t deadline)
 			endpointFlags |= 1 << (i + 1);
 	}
 
-	status_t status = _ConfigureResetDevice(device, endpointFlags);
+	status = _ConfigureResetDevice(device, endpointFlags);
+	if (status == B_OK
+		&& (device->usb_device->Type() & USB_OBJECT_HUB) != 0) {
+		status = ((Hub*)device->usb_device)->ResumePorts();
+		device->ports_powered = system_time();
+	}
 	if (status != B_OK) {
 		// The queued transfers are canceled when the hub lets go of the
 		// device.
@@ -1701,8 +1762,9 @@ XHCI::_ResetResumeDevice(xhci_device* device, uint8 port, bigtime_t deadline)
 	for (int32 i = 1; i < XHCI_MAX_ENDPOINTS - 1; i++)
 		_WakeEndpoint(&device->endpoints[i]);
 
-	TRACE_ALWAYS("slot %u (root port %u): set up again after reset, address "
-		"%u\n", device->slot, port + 1, device->address);
+	TRACE_ALWAYS("slot %u (root port %" B_PRIu32 ", depth %u): set up again "
+		"after reset, address %u\n", device->slot, rootPort,
+		device->usb_device->Depth(), device->address);
 	return B_OK;
 }
 
@@ -1774,8 +1836,20 @@ XHCI::_ConfigureResetDevice(xhci_device* device, uint32 endpointFlags)
 	_WriteContext(&device->input_ctx->input.dropFlags, 0);
 	_WriteContext(&device->input_ctx->input.addFlags, 3);
 	uint32 dwslot0 = _ReadContext(&device->input_ctx->slot.dwslot0);
+	const uint32 dwslot1 = _ReadContext(&device->input_ctx->slot.dwslot1);
+	const uint32 dwslot2 = _ReadContext(&device->input_ctx->slot.dwslot2);
+	const bool isHub = (dwslot0 & SLOT_0_HUB_BIT) != 0;
 	_WriteContext(&device->input_ctx->slot.dwslot0,
-		(dwslot0 & ~SLOT_0_NUM_ENTRIES(0x1f)) | SLOT_0_NUM_ENTRIES(1));
+		(dwslot0 & ~(SLOT_0_NUM_ENTRIES(0x1f) | SLOT_0_HUB_BIT))
+			| SLOT_0_NUM_ENTRIES(1));
+	// That it is a hub, with how many ports, comes with Configure Endpoint,
+	// too (xHCI 1.2, 4.6.6 and 6.2.2).
+	_WriteContext(&device->input_ctx->slot.dwslot1,
+		dwslot1 & ~SLOT_1_NUM_PORTS(0xff));
+	if (isHub) {
+		_WriteContext(&device->input_ctx->slot.dwslot2,
+			dwslot2 & ~SLOT_2_TT_TIME(3));
+	}
 	_WriteContext(&device->input_ctx->slot.dwslot3, 0);
 	status_t status = SetAddress(device->input_ctx_addr, false, device->slot);
 	if (status != B_OK) {
@@ -1788,15 +1862,17 @@ XHCI::_ConfigureResetDevice(xhci_device* device, uint32 endpointFlags)
 			snooze(10000);
 			status = SetAddress(device->input_ctx_addr, false, device->slot);
 		}
-		if (status != B_OK)
-			return status;
 	}
+	_WriteContext(&device->input_ctx->slot.dwslot0, dwslot0);
+	_WriteContext(&device->input_ctx->slot.dwslot1, dwslot1);
+	_WriteContext(&device->input_ctx->slot.dwslot2, dwslot2);
+	if (status != B_OK)
+		return status;
 	device->address = SLOT_3_DEVICE_ADDRESS_GET(_ReadContext(
 		&device->device_ctx->slot.dwslot3));
 	snooze(USB_DELAY_SET_ADDRESS);
 
-	if (endpointFlags != 0) {
-		dwslot0 = _ReadContext(&device->input_ctx->slot.dwslot0);
+	if (endpointFlags != 0 || isHub) {
 		_WriteContext(&device->input_ctx->slot.dwslot0,
 			(dwslot0 & ~SLOT_0_NUM_ENTRIES(0x1f))
 				| SLOT_0_NUM_ENTRIES(XHCI_MAX_ENDPOINTS - 1));

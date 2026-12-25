@@ -398,6 +398,24 @@ kill_device(bt_usb_dev* bdev)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Ends a use that device_open() began. The last one frees a device that was
+	pulled out meanwhile.
+*/
+static void
+put_device(bt_usb_dev* bdev)
+{
+	acquire_sem(dev_table_sem);
+	const bool unused = --bdev->open_count == 0 && !bdev->connected;
+	release_sem_etc(dev_table_sem, 1, B_DO_NOT_RESCHEDULE);
+	if (unused)
+		kill_device(bdev);
+}
+// SPDX-SnippetEnd
+
+
 bt_usb_dev*
 fetch_device(bt_usb_dev* dev, hci_id hid)
 {
@@ -678,7 +696,17 @@ device_removed(void* cookie)
 	if (bdev->iso_out_ep != NULL)
 		usb->cancel_queued_transfers(bdev->iso_out_ep->handle);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nobody frees one that is not open.
+	acquire_sem(dev_table_sem);
 	bdev->connected = false;
+	const bool unused = bdev->open_count == 0;
+	release_sem_etc(dev_table_sem, 1, B_DO_NOT_RESCHEDULE);
+	if (unused)
+		kill_device(bdev);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -777,14 +805,21 @@ device_open(const char* name, uint32 flags, void **cookie)
 	hci_id hdev;
 	int i;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	acquire_sem(dev_table_sem);
 	for (i = 0; i < MAX_BT_GENERIC_USB_DEVICES; i++) {
-		if (bt_usb_devices[i] && !strcmp(name, bt_usb_devices[i]->name)) {
+		if (bt_usb_devices[i] && bt_usb_devices[i]->connected
+			&& strcmp(name, bt_usb_devices[i]->name) == 0) {
 			bdev = bt_usb_devices[i];
+			// from here on it is not freed when it is pulled out
+			bdev->open_count++;
 			break;
 		}
 	}
 	release_sem_etc(dev_table_sem, 1, B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetEnd
 
 	if (bdev == NULL) {
 		ERROR("%s: Device not found in the open list!", __func__);
@@ -795,6 +830,11 @@ device_open(const char* name, uint32 flags, void **cookie)
 	// Set RUNNING
 	if (TEST_AND_SET(&bdev->state, RUNNING)) {
 		ERROR("%s: dev already running! - reOpened device!\n", __func__);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		put_device(bdev);
+		// SPDX-SnippetEnd
 		return B_ERROR;
 	}
 
@@ -809,6 +849,7 @@ device_open(const char* name, uint32 flags, void **cookie)
 		ERROR("%s: the radio could not be made ready: %s\n", __func__,
 			strerror(setupStatus));
 		TEST_AND_CLEAR(&bdev->state, RUNNING);
+		put_device(bdev);
 		return setupStatus;
 	}
 	// SPDX-SnippetEnd
@@ -823,6 +864,7 @@ device_open(const char* name, uint32 flags, void **cookie)
 		ERROR("%s: the Realtek radio could not be made ready: %s\n",
 			__func__, strerror(setupStatus));
 		TEST_AND_CLEAR(&bdev->state, RUNNING);
+		put_device(bdev);
 		return setupStatus;
 	}
 	// SPDX-SnippetEnd
@@ -984,8 +1026,11 @@ device_free(void* cookie)
 	status_t err = B_OK;
 	bt_usb_dev* bdev = (bt_usb_dev*)cookie;
 
-	if (!bdev->connected)
-		kill_device(bdev);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	put_device(bdev);
+	// SPDX-SnippetEnd
 
 	return err;
 }

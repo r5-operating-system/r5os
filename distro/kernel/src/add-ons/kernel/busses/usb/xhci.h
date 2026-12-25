@@ -81,9 +81,15 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// How long a device may take to connect again after a sleep, all devices of
-// one controller together.
+// How long a device may take to connect again after a sleep: all devices on
+// the ports of one controller together, and all on the ports of one hub.
 #define XHCI_WAKE_CONNECT_TIME	2000000
+// After this no further device is set up again; what is left is enumerated
+// anew. A request to a device can take 5 s, and the kernel gives the whole
+// driver 20 s (R5_SLEEP_HOOK_LIMIT).
+#define XHCI_WAKE_LIMIT			10000000
+// how far a device can be from the controller: five hubs, and then itself
+#define XHCI_MAX_HUB_DEPTH		6
 // SPDX-SnippetEnd
 
 
@@ -160,6 +166,10 @@ struct xhci_device {
 	// of a disk, before a sleep: its serial number, as a number of its own
 	// (_ReadSerial()); 0 without one
 	uint64 serial;
+	// at the wake: it has its address and configuration again, and since when
+	// the ports of a hub have power
+	bool awake;
+	bigtime_t ports_powered;
 	// SPDX-SnippetEnd
 
 	xhci_endpoint endpoints[XHCI_MAX_ENDPOINTS - 1];
@@ -231,14 +241,17 @@ private:
 			status_t			_ResetResumeDevices();
 			status_t			_GiveUpResume(status_t status);
 			status_t			_ResetResumeDevice(xhci_device* device,
-									uint8 port, bigtime_t deadline);
+									Hub* hub, bigtime_t start);
 			status_t			_ConfigureResetDevice(xhci_device* device,
 									uint32 endpointFlags);
 			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			bool				_HasDiskBehindHub();
+			void				_MarkDevicesToAddAgain();
+			status_t			_EnableOldSlots(bool* used);
+			status_t			_ResetRootPort(uint8 port,
+									bigtime_t connectUntil);
 			status_t			_ReadSerial(Device* device, uint64& serial);
 			void				_RebuildRing(xhci_endpoint* endpoint);
 			void				_WakeEndpoint(xhci_endpoint* endpoint);

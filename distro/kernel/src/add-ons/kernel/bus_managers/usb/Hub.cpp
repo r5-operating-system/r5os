@@ -13,13 +13,6 @@
 #include <stdio.h>
 
 #include <algorithm>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-
-#include <r5_sleep.h>
-#include <usb/USB_massbulk.h>
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -334,34 +327,110 @@ Hub::PortOf(const Device* child) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Names each disk that is connected through a hub below this one as a reason
-	to stay awake. Returns whether there is one.
+/*!	The speed of the device on a port, from the last port status read. (Was
+	part of Explore() in Haiku.)
 */
-bool
-Hub::RefuseSleepOfDisks(char* reason, size_t size) const
+usb_speed
+Hub::_PortSpeed(uint8 index) const
 {
-	bool refused = false;
-	for (int32 i = 0; i < USB_MAX_PORT_COUNT; i++) {
-		if (fChildren[i] == NULL || (fChildren[i]->Type() & USB_OBJECT_HUB) == 0)
-			continue;
+	usb_speed speed;
 
-		const Hub* hub = (const Hub*)fChildren[i];
-		for (int32 j = 0; j < USB_MAX_PORT_COUNT; j++) {
-			Device* disk = hub->fChildren[j];
-			if (disk == NULL
-				|| !disk->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
-				continue;
-			}
-			char name[R5_USB_NAME_LENGTH];
-			disk->GetProductName(name, sizeof(name));
-			r5_sleep_refuse(reason, size, "the disk \"%s\" is connected "
-				"through a USB hub", name);
-			refused = true;
-		}
-		if (hub->RefuseSleepOfDisks(reason, size))
-			refused = true;
+	// PORT_STATUS_LOW_SPEED and PORT_STATUS_SS_POWER are the same, but
+	// PORT_STATUS_POWER will not be set for SS devices, hence this somewhat
+	// convoluted logic.
+	const uint16 status = fPortStatus[index].status;
+	if ((status & PORT_STATUS_POWER) != 0) {
+		if ((status & PORT_STATUS_HIGH_SPEED) != 0)
+			speed = USB_SPEED_HIGHSPEED;
+		else if ((status & PORT_STATUS_LOW_SPEED) != 0)
+			speed = USB_SPEED_LOWSPEED;
+		else
+			speed = USB_SPEED_FULLSPEED;
+	} else {
+		// This must be a SuperSpeed device, which will simply inherit our
+		// speed.
+		speed = Speed();
 	}
-	return refused;
+	return speed > Speed() ? Speed() : speed;
+}
+
+
+void
+Hub::_ClearConnectionChange(uint8 index)
+{
+	DefaultPipe()->SendRequest(USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
+		USB_REQUEST_CLEAR_FEATURE, C_PORT_CONNECTION, index + 1, 0, NULL, 0,
+		NULL);
+}
+
+
+/*!	A hub that was reset has its ports without power. This is what the
+	constructor does with a new one.
+*/
+status_t
+Hub::ResumePorts()
+{
+	if (Speed() >= USB_SPEED_SUPERSPEED && Depth() > 0) {
+		status_t status = DefaultPipe()->SendRequest(
+			USB_REQTYPE_DEVICE_OUT | USB_REQTYPE_CLASS,
+			USB_REQUEST_SET_HUB_DEPTH, Depth() - 1, 0, 0, NULL, 0, NULL);
+		if (status != B_OK)
+			return status;
+	}
+
+	snooze(USB_DELAY_HUB_POWER_UP);
+	for (int32 i = 0; i < fPortCount; i++) {
+		status_t status = DefaultPipe()->SendRequest(
+			USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT, USB_REQUEST_SET_FEATURE,
+			PORT_POWER, i + 1, 0, NULL, 0, NULL);
+		if (status != B_OK)
+			return status;
+	}
+	snooze(fPowerOnToPowerGood * 2000);
+	return B_OK;
+}
+
+
+/*!	Waits until \a child is connected again and resets its port, so that it
+	listens to the address it gets next. That there is a device again says
+	nothing about which one; the caller compares it.
+*/
+status_t
+Hub::ResumePort(const Device* child, bigtime_t connectUntil)
+{
+	uint8 port = PortOf(child);
+	if (port == 0)
+		return B_ENTRY_NOT_FOUND;
+	const uint8 index = port - 1;
+
+	while (true) {
+		status_t status = UpdatePortStatus(index);
+		if (status != B_OK)
+			return status;
+		if ((fPortStatus[index].status & PORT_STATUS_CONNECTION) != 0)
+			break;
+		if (system_time() >= connectUntil)
+			return B_DEV_NOT_READY;
+		snooze(50000);
+	}
+
+	status_t status = _DebouncePort(index);
+	if (status == B_OK)
+		status = ResetPort(index);
+	if (status == B_OK)
+		status = UpdatePortStatus(index);
+	if (status != B_OK)
+		return status;
+	if ((fPortStatus[index].status & PORT_STATUS_CONNECTION) == 0
+		|| (fPortStatus[index].status & PORT_STATUS_ENABLE) == 0
+		|| _PortSpeed(index) != child->Speed()) {
+		return B_DEV_NOT_READY;
+	}
+
+	// A change that is left would make Explore() take the device for a new
+	// one.
+	_ClearConnectionChange(index);
+	return B_OK;
 }
 // SPDX-SnippetEnd
 
@@ -727,26 +796,11 @@ Hub::Explore(change_item **changeList)
 						fChildren[i] = NULL;
 					}
 
-					// Determine the device speed.
-					usb_speed speed;
-
-					// PORT_STATUS_LOW_SPEED and PORT_STATUS_SS_POWER are the
-					// same, but PORT_STATUS_POWER will not be set for SS
-					// devices, hence this somewhat convoluted logic.
-					if ((fPortStatus[i].status & PORT_STATUS_POWER) != 0) {
-						if ((fPortStatus[i].status & PORT_STATUS_HIGH_SPEED) != 0)
-							speed = USB_SPEED_HIGHSPEED;
-						else if ((fPortStatus[i].status & PORT_STATUS_LOW_SPEED) != 0)
-							speed = USB_SPEED_LOWSPEED;
-						else
-							speed = USB_SPEED_FULLSPEED;
-					} else {
-						// This must be a SuperSpeed device, which will
-						// simply inherit our speed.
-						speed = Speed();
-					}
-					if (speed > Speed())
-						speed = Speed();
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					usb_speed speed = _PortSpeed(i);
+					// SPDX-SnippetEnd
 
 					// either let the device inherit our addresses (if we are
 					// already potentially using a transaction translator) or

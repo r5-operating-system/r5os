@@ -39,8 +39,9 @@ Optional, for another round of tests with the same harness:
   STAB_SMP    the number of processors instead of 4
   STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
               6): q35 with only devices that can sleep (AHCI, NVMe, virtio
-              and USB disks, e1000e and virtio network cards, xHCI, the
-              standard VGA), and sleep turned on in the image. When the guest
+              and USB disks, e1000e and virtio network cards, xHCI with
+              two USB hubs that have a disk, a network card, a sound card and
+              a serial port behind them, the standard VGA), and sleep turned on in the image. When the guest
               says "sleep power off", QEMU is killed while the computer
               sleeps, and a new one starts with the same disks and the same
               OVMF variables. A reset does not do: QEMU keeps the CMOS
@@ -419,7 +420,7 @@ def main():
         "-device", "virtio-rng-pci,rng=rng0",
         "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
     if sleep_test:
-        for name in ("nvme", "virtio", "usb"):
+        for name in ("nvme", "virtio", "usb", "usbhub"):
             with open(os.path.join(out, name + ".img"), "wb") as handle:
                 handle.truncate(64 * 1024 * 1024)
             drives += ["-drive", "file=%s,format=raw,if=none,id=%s-disk" % (
@@ -429,8 +430,20 @@ def main():
             "-device", "nvme,serial=r5nvme0,drive=nvme-disk",
             "-device", "virtio-blk-pci,drive=virtio-disk",
             "-device", "qemu-xhci,id=xhci",
-            "-device", "usb-tablet,bus=xhci.0",
-            "-device", "usb-storage,bus=xhci.0,drive=usb-disk",
+            "-device", "usb-tablet,bus=xhci.0,port=1",
+            "-device", "usb-storage,bus=xhci.0,port=2,drive=usb-disk",
+            # a hub in a hub, with a disk that has to stay the same one, and
+            # devices that are found anew after the wake
+            "-device", "usb-hub,bus=xhci.0,port=3",
+            "-device", "usb-hub,bus=xhci.0,port=3.1",
+            "-device", "usb-storage,bus=xhci.0,port=3.1.1,drive=usbhub-disk,"
+            "serial=r5hub0",
+            "-netdev", "user,id=net2,net=10.0.4.0/24",
+            "-device", "usb-net,bus=xhci.0,port=3.2,netdev=net2",
+            "-audiodev", "none,id=audio0",
+            "-device", "usb-audio,bus=xhci.0,port=3.3,audiodev=audio0",
+            "-chardev", "null,id=usbserial0",
+            "-device", "usb-serial,bus=xhci.0,port=3.4,chardev=usbserial0",
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
