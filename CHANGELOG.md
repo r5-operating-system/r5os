@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: four more pictures are sharp
+
+**Problem.** Above 100 % a few pictures were still enlarged ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)): the cards of Patience, the icons of Settings pages in the search of the Deskbar menu, the picture of a game controller, and the icons in the window that ends the programs at shutdown.
+
+**What changed.** They are drawn with the pixels of the screen. How each one works is in `docs/design/SCALING.md`, "The last pictures". The index of Settings pages has a new number, the scale its icons were made for, so it is written again after a change of scale. The registrar links `libr5icons.so` for the shutdown window. At 100 % the pictures are made as before.
+
+**Limits.** Web pages in WebPositive are still enlarged. They are drawn inside the WebKit package, which R5 takes ready made. The pictures of the cards are 240 pixels wide, so a very large card is still enlarged.
+
+**Tested.** The changed files pass the cross compiler's syntax check. Not built and not seen on a screen yet.
+
 ## 2026-12-25 - Labels are round again in every theme
 
 **Problem.** Under the R5 and Classic looks the labels in Appsolutely were square: "Made for R5", "Editor's pick", the tags on the cards, the count on Updates and the small dots. My mistake of 21 Dec 2026: the rule that controls are square there was used for labels too, as it was for the tabs, which were put back the same day. The owner saw it on a laptop.
