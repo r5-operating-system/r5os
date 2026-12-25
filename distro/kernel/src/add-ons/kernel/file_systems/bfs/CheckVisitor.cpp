@@ -200,7 +200,6 @@ CheckVisitor::WriteBackCheckBitmap()
 	size_t size = _BitmapSize();
 	off_t usedBlocks = 0LL;
 
-	// TODO: update the allocation groups used blocks info
 	for (uint32 i = size >> 2; i-- > 0;) {
 		uint32 compare = 1;
 		// Count the number of bits set
@@ -240,31 +239,57 @@ CheckVisitor::WriteBackCheckBitmap()
 		}
 #endif
 
-		GetVolume()->SuperBlock().used_blocks
-			= HOST_ENDIAN_TO_BFS_INT64(usedBlocks);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// The allocator's idea of what is free comes from the old bitmap.
+		// It is made anew also when only a part could be written.
+		status_t status = _WriteCheckBitmap();
+		status_t allocatorStatus = GetVolume()->Allocator().BitmapChanged();
+		if (status == B_OK)
+			status = allocatorStatus;
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
+	}
 
-		size_t blockSize = GetVolume()->BlockSize();
-		off_t numBitmapBlocks = GetVolume()->NumBitmapBlocks();
+	return B_OK;
+}
 
-		for (uint32 i = 0; i < numBitmapBlocks; i += 512) {
-			Transaction transaction(GetVolume(), 1 + i);
 
-			uint32 blocksToWrite = 512;
-			if (blocksToWrite + i > numBitmapBlocks)
-				blocksToWrite = numBitmapBlocks - i;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Writes the check bitmap over the one on the disk, in several
+	transactions. Part of it may have been written when this fails; each
+	part is right by itself.
+*/
+status_t
+CheckVisitor::_WriteCheckBitmap()
+{
+	size_t blockSize = GetVolume()->BlockSize();
+	off_t numBitmapBlocks = GetVolume()->NumBitmapBlocks();
 
-			status_t status = transaction.WriteBlocks(1 + i,
-				(uint8*)fCheckBitmap + i * blockSize, blocksToWrite);
-			if (status < B_OK) {
-				FATAL(("error writing bitmap: %s\n", strerror(status)));
-				return status;
-			}
-			transaction.Done();
+	for (uint32 i = 0; i < numBitmapBlocks; i += 512) {
+		Transaction transaction(GetVolume(), 1 + i);
+
+		uint32 blocksToWrite = 512;
+		if (blocksToWrite + i > numBitmapBlocks)
+			blocksToWrite = numBitmapBlocks - i;
+
+		status_t status = transaction.WriteBlocks(1 + i,
+			(uint8*)fCheckBitmap + i * blockSize, blocksToWrite);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status != B_OK) {
+			FATAL(("error writing bitmap: %s\n", strerror(status)));
+			return status;
 		}
 	}
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t

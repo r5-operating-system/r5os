@@ -828,11 +828,17 @@ def install_bfs_phase0() -> None:
     are already in the lists above."""
     root = pathlib.Path(__file__).resolve().parents[1]
     for relative in (
+        "headers/private/fs_shell/Stack.h",
+        "headers/private/util/Stack.h",
+        "src/add-ons/kernel/file_systems/bfs/BlockAllocator.cpp",
+        "src/add-ons/kernel/file_systems/bfs/BlockAllocator.h",
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.h",
         "src/add-ons/kernel/file_systems/bfs/bfs.h",
         "src/add-ons/kernel/file_systems/bfs/bfs_control.h",
         "src/add-ons/kernel/file_systems/bfs/CheckVisitor.cpp",
         "src/add-ons/kernel/file_systems/bfs/CheckVisitor.h",
+        "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
+        "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
         "src/add-ons/disk_systems/bfs/BFSAddOn.cpp",
         "src/add-ons/disk_systems/bfs/BFSAddOn.h",
         "src/tools/bfs_shell/command_checkfs.cpp",
