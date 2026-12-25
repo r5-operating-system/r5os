@@ -1709,7 +1709,13 @@ BlockAllocator::CheckBlocks(off_t start, off_t length, bool allocated,
 	AllocationBlock cached(fVolume);
 	RecursiveLocker locker(fLock);
 
-	while (groupBlock < fGroups[group].NumBitmapBlocks() && length > 0) {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The length comes first: after the last blocks of the last group, group
+	// is one past the end of fGroups.
+	while (length > 0 && groupBlock < fGroups[group].NumBitmapBlocks()) {
+	// SPDX-SnippetEnd
 		if (cached.SetTo(fGroups[group], groupBlock) != B_OK)
 			RETURN_ERROR(B_IO_ERROR);
 

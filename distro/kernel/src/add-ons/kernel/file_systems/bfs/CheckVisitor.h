@@ -55,6 +55,7 @@ public:
 			// Hides FileSystemVisitor::Next() (not virtual): the ioctl and
 			// StartIndexPass() call it on a CheckVisitor. It hands out a
 			// folder that could not be read as a report of its own.
+			// cppcheck-suppress duplInheritedMember
 			status_t			Next();
 			// SPDX-SnippetEnd
 

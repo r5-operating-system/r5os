@@ -3713,7 +3713,7 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	uint8 r5Bound[BPLUSTREE_MAX_KEY_LENGTH];
 	uint16 r5BoundLength = 0;
 	if (node->NumKeys() > 0) {
-		uint16 length;
+		uint16 length = 0;
 		uint8* bound = node->KeyAt(forward ? node->NumKeys() - 1 : 0, &length);
 		if (length <= BPLUSTREE_MAX_KEY_LENGTH
 			&& bound + length <= (uint8*)node + fTree->fNodeSize) {
@@ -3738,7 +3738,7 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			bool r5OutOfOrder = false;
 			if (r5BoundLength > 0 && node->IsLeaf() && node->NumKeys() > 0) {
-				uint16 length;
+				uint16 length = 0;
 				uint8* first = node->KeyAt(forward ? 0 : node->NumKeys() - 1,
 					&length);
 				if (length > BPLUSTREE_MAX_KEY_LENGTH

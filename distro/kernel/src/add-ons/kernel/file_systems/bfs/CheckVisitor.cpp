@@ -2007,6 +2007,8 @@ CheckVisitor::_CheckIndexMembership(Inode* inode)
 {
 	for (int32 i = 0; i < fIndexChecks.CountItems(); i++) {
 		index_check* check = fIndexChecks.Array()[i];
+		// Only checks that exist are pushed.
+		// NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
 		if (check->attribute || check->broken || !check->idsComplete)
 			continue;
 
