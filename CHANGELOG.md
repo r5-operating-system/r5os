@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - LibreSprite: an R5 version that finds its own data
+
+**Problem.** LibreSprite did not find its skins, menus and palettes in R5. HaikuPorts' package copies them to `/boot/home/config/settings` with an install script. In R5 that is not a person's folder. The cause is in the program: it asks `/proc/self/exe` where it is, and Haiku has no such file.
+
+**What changed.** `distro/ports/libresprite` builds the package `libresprite-1.1~git.r5.1-1`, in place of HaikuPorts' 1.1~git-7. It is LibreSprite with a patch, because it draws its own windows and works well as it is.
+
+- The program asks the system where it is and reads the data beside it. The install script is gone. Settings and a person's own skins, palettes and scripts are in their own settings folder.
+- Copy and paste use the system's clipboard, for text and for pictures with transparency. Before, it was the clipboard of X11. The package no longer needs X11.
+- Opening a file, a folder or a web page no longer goes through a shell. A quote in a file name could run a command.
+- It has its own icon in Tracker and the Deskbar, and is offered in "Open with" for PNG, GIF, JPEG, BMP, PCX and TGA.
+
+**Licences.** LibreSprite's default skin, "Neutral Dark", is under the GPL version 3 and the program under version 2 only. The package leaves that skin out and starts with the classic, light one. One point is open: curl uses OpenSSL. See `docs/LICENSING.md`.
+
+**Limits.** `.ase` files have no file type of their own yet, so a double click does not open them; "Open with" and dropping them on the window do not depend on that. SDL2_image, pixman and tinyxml2 come from HaikuPorts. HaikuPorts drops a version when a newer one is there, and then the list in `libresprite.ref` has to follow.
+
+**Tested.** The package builds in WSL; the script checks the libraries it links and that no fixed home folder or path of the build computer is in it. It has not been started in R5 yet. The package is not published.
+
 ## 2026-12-25 - Red Rocks: play the first Commander Keen episode with your own files
 
 **Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.
