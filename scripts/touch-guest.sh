@@ -307,7 +307,7 @@ if [ $# -ne 4 ]; then
 else
 	finger 950,420 60 up
 	shot trytap
-	say "differs touchpage trytap 720 220 1140 640 150"
+	say "differs touchpage trytap 720 220 1140 640 40"
 	finger 950,420 900 up
 	shot tryhold
 	say "differs trytap tryhold 720 220 1140 640 150"

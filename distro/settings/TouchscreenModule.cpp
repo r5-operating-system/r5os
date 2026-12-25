@@ -516,6 +516,7 @@ TouchscreenView::_MakeFingersBox()
 			.End()
 		.SetColumnWeight(0, 0.0f)
 		.SetColumnWeight(1, 1.0f);
+	grid->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	BGroupView* group = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(group)
@@ -527,6 +528,8 @@ TouchscreenView::_MakeFingersBox()
 
 	BBox* box = new BBox("fingers box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Fingers")));
+	box->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		// as wide as its column, not as its text
 	box->AddChild(group);
 	return box;
 }
@@ -557,14 +560,22 @@ TouchscreenView::_MakePenBox()
 	fPenField = new BMenuField("pen field",
 		B_TRANSLATE("Button on the pen:"), fPenMenu);
 
+	BGridView* grid = new BGridView(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Grid<>(grid)
+		.AddMenuField(fPenField, 0, 0, B_ALIGN_RIGHT)
+		.SetColumnWeight(0, 0.0f)
+		.SetColumnWeight(1, 1.0f);
+	grid->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
 	BGroupView* group = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(group)
 		.SetInsets(B_USE_DEFAULT_SPACING)
 		.Add(fPenNear)
-		.Add(fPenField);
+		.Add(grid);
 
 	BBox* box = new BBox("pen box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Pen")));
+	box->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	box->AddChild(group);
 	return box;
 }
