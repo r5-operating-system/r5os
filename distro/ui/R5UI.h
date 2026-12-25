@@ -176,8 +176,10 @@ void r5_menu_field_set_frame_height(BMenuField* field, float height);
 // `results` gets one "id", "name" and "description" string and one "icon"
 // message per page: the page's own icon as Settings shows it, an archived
 // BBitmap of r5_settings_page_icon_side() pixels, or an empty message
-// when the page has none. When the index is missing, in another language
-// or font size, or older than the newest Settings add-on, the call starts
+// when the page has none. On a scaled desktop that message also holds a
+// message "sharp", the archived sharp picture for r5_bitmap_set_sharp()
+// (R5Icons.h). When the index is missing, in another language, font size
+// or scale, or older than the newest Settings add-on, the call starts
 // settings-index (a background program in /system/bin that loads the
 // Settings add-ons without a window) and answers from the old index
 // (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
