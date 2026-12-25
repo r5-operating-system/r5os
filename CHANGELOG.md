@@ -35,10 +35,15 @@ The window is R5's: `BChromeMenuBar` and `BChromeView` bars that are glass with 
 - The window comes back on the screen when that has become smaller.
 - Sharing a screenshot used the picture after it was freed.
 - Enter in the search field, and the Search button after a change, started the search twice.
+- When the connection went away during the scan of the shared folder, the chat said that the folder was not there. The report of a scan that was stopped is now ignored. That report could also end the next scan halfway.
+- A new person kept a server in the Server field that the server list had just removed. The first server that is left takes its place, until the person chooses one.
+- The File Size column was too narrow for "9999 bytes". File Size and Modification Time now start as wide as their longest text.
+- A download that could not connect had no time limit, because only uploads were checked. After 60 seconds it now stops with "Couldn't connect", and it can be started again or cleared. Starting it again uses the session that the other person has now. A download that waits for a call back from someone behind a firewall still has no limit, because that person may have a queue.
+- "There are 1 transfers in progress" is now right for one.
 
 **Licences.** MUSCLE in BeShare is BSD-3-Clause and zlib has its own licence; HaikuPorts' package names neither. The R5 package has both texts. Report: `docs/LICENSING.md`, "BeShare".
 
-**Tested.** The script builds the package with the cross compiler against the libr5ui of the last build, with a stand-in for `SetVersionNote()`, which that library does not have yet. The program has not run yet, so nothing of it has been seen on a screen. The package is not published and not in the image.
+**Tested.** Used in QEMU with a local server: two people, sharing 85 files, search, four downloads, chat, the settings pages, About, and the themes R5 light and Modern dark. That run found the last five bugs of the list. Their fixes compile and the package builds, but they have not been tried yet. The package is not published and not in the image.
 
 ## 2026-12-25 - Labels are round again in every theme
 

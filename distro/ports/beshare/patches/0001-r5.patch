@@ -2493,10 +2493,10 @@ index 6259741..3ca71dc 100644
  
  #define DEFAULT_LISTEN_PORT 7000
 diff --git a/source/beshare/ShareFileTransfer.cpp b/source/beshare/ShareFileTransfer.cpp
-index c8d4210..822ee49 100644
+index c8d4210..c7e97f6 100644
 --- a/source/beshare/ShareFileTransfer.cpp
 +++ b/source/beshare/ShareFileTransfer.cpp
-@@ -16,7 +16,12 @@
+@@ -16,7 +16,13 @@
  #include "reflector/RateLimitSessionIOPolicy.h"
  #include "besupport/ConvertMessages.h"
  
@@ -2504,13 +2504,14 @@ index c8d4210..822ee49 100644
 +#include <algorithm>
 +#include <math.h>
 +#include <string.h>
++#include <app/MessageRunner.h>
 +#include <interface/InterfaceDefs.h>
 +#include <R5UI.h>
 +#include "ShareUtils.h"
  #include "ChatWindow.h"
  #include "ShareUtils.h"
  #include "md5.h"
-@@ -24,24 +29,20 @@
+@@ -24,24 +30,23 @@
  namespace beshare {
  
  #define MD5_DIGEST_SIZE 16
@@ -2524,6 +2525,9 @@ index c8d4210..822ee49 100644
 +// SPDX-SnippetBegin
 +// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 +// SPDX-License-Identifier: MIT
++// A connection that is not there after this time will not come any more.
++#define CONNECT_TIMEOUT_SECONDS 60
++
 +// A file name from the other side becomes a name in a folder of this
 +// computer, so it must be a name and not a path.
 +static bool IsValidFileName(const String & name)
@@ -2543,7 +2547,7 @@ index c8d4210..822ee49 100644
  
  // Make sure (path) doesn't try to go up any levels.  If it does, make it blank
  static void CheckPath(String & path);
-@@ -187,7 +188,7 @@ public:
+@@ -187,7 +192,7 @@ public:
                 off_t onSuccessOffset = offset;  // save this now, as we might change it below, but need it later
  
                 off_t readLength = 0;
@@ -2552,7 +2556,7 @@ index c8d4210..822ee49 100644
                 {
                    // He's requesting that we only verify the bytes from (offset-readLength) to (offset).
                    // This "partial verify" mode is new for BeShare 2.07, but speeds up verification of
-@@ -223,7 +224,7 @@ ShareFileTransfer(const BDirectory & fileDir, const char * localSessionID, uint6
+@@ -223,7 +228,7 @@ ShareFileTransfer(const BDirectory & fileDir, const char * localSessionID, uint6
     _autoRestart(false),
     _mtt(NULL),
     _uploadSession(false),
@@ -2561,7 +2565,14 @@ index c8d4210..822ee49 100644
     _localSessionID(localSessionID),
     _remoteUserName(str(STR_UNKNOWN)),
     _displayRemoteUserName(str(STR_UNKNOWN)),
-@@ -239,7 +240,6 @@ ShareFileTransfer(const BDirectory & fileDir, const char * localSessionID, uint6
+@@ -234,12 +239,13 @@ ShareFileTransfer(const BDirectory & fileDir, const char * localSessionID, uint6
+    _isConnected(false),
+    _isWaitingOnLocal(true),
+    _isWaitingOnRemote(false),
++   _connectFailed(false),
++   _connectCount(0),
+    _wasConnected(false),
+    _errorOccurred(false),
     _isFinished(false),
     _currentFileIndex(0),
     _origFileSetSize(0),
@@ -2569,7 +2580,53 @@ index c8d4210..822ee49 100644
     _lastTransferTime(system_time()),
     _shutdownFlag(false),
     _beginTransferEnabled(true),
-@@ -794,6 +794,7 @@ DoUploadAux()
+@@ -369,6 +375,7 @@ ShareFileTransfer::
+ InitConnectSession(const char * hostName, uint16 port, uint32 remoteIP, const char * remoteSessionID)
+ {
+    _banEndTime = 0;
++   _connectFailed = false;
+    _isAcceptSession = false;
+    _remoteHostName = hostName;
+    _remotePort = port;
+@@ -398,6 +405,7 @@ ShareFileTransfer ::
+ InitAcceptSession(const char * remoteSessionID)
+ {
+    _banEndTime = 0;
++   _connectFailed = false;
+    _isAccepting = _isAcceptSession = true;
+    _remoteSessionID = remoteSessionID;
+    UpdateRemoteUserName();
+@@ -532,6 +540,21 @@ MessageReceived(BMessage * msg)
+       }
+       break;
+ 
++// SPDX-SnippetBegin
++// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
++// SPDX-License-Identifier: MIT
++      case TRANSFER_COMMAND_CONNECT_TIMEOUT:
++      {
++         int32 count;
++         if ((_isConnecting)&&(msg->FindInt32("count", &count) == B_NO_ERROR)&&(count == _connectCount))
++         {
++            AbortSession(true, true);
++            _connectFailed = true;
++         }
++      }
++      break;
++// SPDX-SnippetEnd
++
+       case TRANSFER_COMMAND_MD5_SEND_READ_DONE:
+       {
+          UpdateTransferTime();  // now the clock starts ticking again...
+@@ -624,6 +647,7 @@ MessageReceived(BMessage * msg)
+                      _currentFile.Unset();  // to free up the file descriptor
+                      _shutdownFlag = true;  // no sense reading any more md5 data if we're no longer connected!
+                      _isFinished = true;
++                     _connectFailed = _isConnecting;
+                      _isConnecting = _isConnected = _isAccepting = _isWaitingOnLocal = _isWaitingOnRemote = false;
+                      if ((_currentFileBytesDone < _currentFileSize)||(_currentFileIndex < _origFileSetSize)) _errorOccurred = true;
+                      else 
+@@ -794,6 +818,7 @@ DoUploadAux()
              {
                 MessageRef header = GetMessageFromPool(TRANSFER_COMMAND_FILE_HEADER);
                 if ((header())&&
@@ -2577,7 +2634,7 @@ index c8d4210..822ee49 100644
                     (_currentFile.GetSize(&_currentFileSize) == B_NO_ERROR) &&
                     (_currentFile.Seek(_currentFileBytesDone, SEEK_SET) == _currentFileBytesDone))
                 {
-@@ -816,9 +817,10 @@ DoUploadAux()
+@@ -816,9 +841,10 @@ DoUploadAux()
                    if ((ni.InitCheck() == B_NO_ERROR)&&(ni.GetType(attrName) == B_NO_ERROR))
                    {
                       header()->AddString("beshare:Kind", attrName);
@@ -2590,7 +2647,7 @@ index c8d4210..822ee49 100644
  
                    while(_currentFile.GetNextAttrName(attrName) == B_NO_ERROR)
                    {
-@@ -829,10 +831,8 @@ DoUploadAux()
+@@ -829,10 +855,8 @@ DoUploadAux()
                          if (_currentFile.ReadAttr(attrName, attrInfo.type, 0L, attrData, attrInfo.size) == attrInfo.size) {
                              if (attrInfo.type == B_MESSAGE_TYPE) {
                                  BMessage bmsg;
@@ -2602,7 +2659,7 @@ index c8d4210..822ee49 100644
                              }
                              else
                                  (void) header()->AddData(attrName, attrInfo.type, attrData, attrInfo.size);
-@@ -844,9 +844,24 @@ DoUploadAux()
+@@ -844,9 +868,24 @@ DoUploadAux()
                    ((ShareWindow*)Looper())->RefreshTransferItem(this);
  
                    _mtt->SendMessageToSessions(header);
@@ -2628,7 +2685,7 @@ index c8d4210..822ee49 100644
           }
           else 
           {
-@@ -935,6 +950,7 @@ MessageReceived(const MessageRef & msgRef)
+@@ -935,6 +974,7 @@ MessageReceived(const MessageRef & msgRef)
           String old(_remoteSessionID);
           if ((_uploadSession == false)                                             &&
               (msg->FindString("beshare:File Name", _currentFileName) == B_NO_ERROR)&&
@@ -2636,7 +2693,7 @@ index c8d4210..822ee49 100644
               (msg->FindInt64("beshare:File Size", &_currentFileSize) == B_NO_ERROR)&&
               (msg->FindString("beshare:FromSession", _remoteSessionID) == B_NO_ERROR)&&
               (_fileSet.Remove(_currentFileName) == B_NO_ERROR))  // note that while downloading we ignore the value of this hashtable entry
-@@ -991,6 +1007,7 @@ MessageReceived(const MessageRef & msgRef)
+@@ -991,6 +1031,7 @@ MessageReceived(const MessageRef & msgRef)
                    ino_t directory;
                    BPoint point;
                 } pinfo;
@@ -2644,7 +2701,7 @@ index c8d4210..822ee49 100644
                 pinfo.hidden = false;
                 node_ref noderef;
                 dlDir.GetNodeRef(&noderef);
-@@ -1011,8 +1028,7 @@ MessageReceived(const MessageRef & msgRef)
+@@ -1011,8 +1052,7 @@ MessageReceived(const MessageRef & msgRef)
                 
                 // Make sure our display, etc, all reflect the generated file name
                 char buf[B_FILE_NAME_LENGTH];
@@ -2654,7 +2711,7 @@ index c8d4210..822ee49 100644
                 (void) existingFileEntry.GetRef(&_currentFileEntry);
  
                 _isWaitingOnRemote = false;  // if we're getting data, we must not be waiting anymore!
-@@ -1029,20 +1045,18 @@ MessageReceived(const MessageRef & msgRef)
+@@ -1029,20 +1069,18 @@ MessageReceived(const MessageRef & msgRef)
                       uint32 attrSize;
                       uint32 c;
                       type_code type;
@@ -2679,7 +2736,7 @@ index c8d4210..822ee49 100644
                      }
                    }
                 }
-@@ -1052,9 +1066,10 @@ MessageReceived(const MessageRef & msgRef)
+@@ -1052,9 +1090,10 @@ MessageReceived(const MessageRef & msgRef)
                 if ((ni.InitCheck() == B_NO_ERROR)&&(msg->FindString("beshare:Kind", &mimeString) == B_NO_ERROR))
                 {
                    ni.SetType(mimeString);
@@ -2692,7 +2749,7 @@ index c8d4210..822ee49 100644
  
                 ((ShareWindow*)Looper())->RefreshTransferItem(this);
  
-@@ -1086,7 +1101,7 @@ MessageReceived(const MessageRef & msgRef)
+@@ -1086,7 +1125,7 @@ MessageReceived(const MessageRef & msgRef)
                    errStr += _currentFileName;
  
                    char temp[256];
@@ -2701,7 +2758,7 @@ index c8d4210..822ee49 100644
                    errStr += temp;
  
                    errStr += " This shouldn't ever happen... looks like something is garbling your incoming TCP stream!?!?";
-@@ -1229,7 +1244,7 @@ GenerateNewFilename(const BDirectory & dir, BEntry & entry, uint32 count) const
+@@ -1229,7 +1268,7 @@ GenerateNewFilename(const BDirectory & dir, BEntry & entry, uint32 count) const
              if (idx >= 0) str = str.Substring(0, idx);
  
              char newSuffix[100];
@@ -2710,7 +2767,7 @@ index c8d4210..822ee49 100644
              str += newSuffix;
           }
           else str += " 2";
-@@ -1271,24 +1286,64 @@ AbortSession(bool error, bool forceNoRestart, bool notifyWindow)
+@@ -1271,24 +1310,64 @@ AbortSession(bool error, bool forceNoRestart, bool notifyWindow)
  }
  
  
@@ -2754,15 +2811,15 @@ index c8d4210..822ee49 100644
 +   float nameHeight = std::max(RowLineHeight(*be_bold_font, NULL), GetFileIconSide());
 +   SetHeight(roundf(7.0f*u)+nameHeight+roundf(5.0f*u)+roundf(6.0f*u)+roundf(4.0f*u)+RowLineHeight(RowDetailFont(), NULL)+roundf(7.0f*u));
 +}
-+
+ 
+-   float totalHeight = ceil(_fontHeight+1.0f);
+-   SetHeight(2.0f*totalHeight+max_c(totalHeight,_bitmap?_bitmap->Bounds().Height():0)+4.0f);
 +String
 +ShareFileTransfer ::
 +GetDisplayFileName() const
 +{
 +   if (_currentFileName.Length() > 0) return _currentFileName;
- 
--   float totalHeight = ceil(_fontHeight+1.0f);
--   SetHeight(2.0f*totalHeight+max_c(totalHeight,_bitmap?_bitmap->Bounds().Height():0)+4.0f);
++
 +   // Get the first name from the set then, if possible
 +   const String * first = _fileSet.GetIterator().GetNextKey();
 +   if (first == NULL) first = _origFileSet.GetIterator().GetNextKey();
@@ -2783,7 +2840,7 @@ index c8d4210..822ee49 100644
  }
  
  void 
-@@ -1298,65 +1353,100 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
+@@ -1298,65 +1377,100 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
     ShareWindow * win = (ShareWindow *) Looper();
     if ((win == NULL)||(itemRect.Width() <= 0)||(itemRect.Height() <= 0)) return; // dunno why this is necessary, but it is...
  
@@ -2938,7 +2995,7 @@ index c8d4210..822ee49 100644
        bool addSizeData = true;
        if (_errorOccurred) 
        {
-@@ -1371,29 +1461,18 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
+@@ -1371,33 +1485,22 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
                 {
                    text += str(STR_UNTIL);
                    time_t tt = _banEndTime/1000000;
@@ -2978,7 +3035,12 @@ index c8d4210..822ee49 100644
                 }
              }
           }
-@@ -1408,8 +1487,6 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
+-         else text = str(STR_AN_ERROR_OCCURRED);
++         else text = str(_connectFailed ? STR_COULDNT_CONNECT : STR_AN_ERROR_OCCURRED);
+       }
+       else
+       {
+@@ -1408,8 +1511,6 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
              if (_md5Loopers.GetNumItems() > 0) text = str(STR_EXAMINING_FILES);
              else
              {
@@ -2987,7 +3049,7 @@ index c8d4210..822ee49 100644
                 bool useCurrent = (_currentFileSize > 0); 
                 text += GetFileSizeDataString(useCurrent ? _currentFileBytesDone : _saveLastFileBytesDone, useCurrent ? _currentFileSize : _saveLastFileSize);
                 addSizeData = false;
-@@ -1434,8 +1511,8 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
+@@ -1434,8 +1535,8 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
                       text += buf;
                       text += str(STR_SEC);
                   
@@ -2998,7 +3060,7 @@ index c8d4210..822ee49 100644
                       text += buf;
                       text += ")";
                    }
-@@ -1465,69 +1542,7 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
+@@ -1465,69 +1566,7 @@ DrawItem(BView * lv, BRect itemRect, bool /*complete*/)
           }
        }
  
@@ -3069,7 +3131,7 @@ index c8d4210..822ee49 100644
  }
  
  String ShareFileTransfer :: GetFileSizeDataString(int64 bd, int64 fs) const
-@@ -1538,7 +1553,7 @@ String ShareFileTransfer :: GetFileSizeDataString(int64 bd, int64 fs) const
+@@ -1538,7 +1577,7 @@ String ShareFileTransfer :: GetFileSizeDataString(int64 bd, int64 fs) const
        GetByteSizeString(bd, doneBuf);
        GetByteSizeString(fs, sizeBuf);
        char buf[80];
@@ -3078,8 +3140,35 @@ index c8d4210..822ee49 100644
        return buf;
     }
     return "";
+@@ -1577,7 +1616,14 @@ BeginTransfer()
+       {
+          if (_mtt)
+          {
+-            if ((_mtt->StartInternalThread() == B_NO_ERROR)&&(_mtt->AddNewConnectSession(_remoteHostName(), _remotePort, GetTransferSessionRef()) == B_NO_ERROR)) _isConnecting = true;
++            if ((_mtt->StartInternalThread() == B_NO_ERROR)&&(_mtt->AddNewConnectSession(_remoteHostName(), _remotePort, GetTransferSessionRef()) == B_NO_ERROR))
++            {
++               _isConnecting = true;
++
++               BMessage timeout(TRANSFER_COMMAND_CONNECT_TIMEOUT);
++               timeout.AddInt32("count", ++_connectCount);
++               (void) BMessageRunner::StartSending(BMessenger(this), &timeout, CONNECT_TIMEOUT_SECONDS*1000000LL, 1);
++            }
+             else ((ShareWindow*)Looper())->LogMessage(LOG_ERROR_MESSAGE, str(STR_ERROR_STARTING_DELAYED_CONNECT));
+          }
+          else ((ShareWindow*)Looper())->LogMessage(LOG_ERROR_MESSAGE, str(STR_ERROR_STARTING_DELAYED_CONNECT_NO_TRANSCEIVER_THREAD));
+@@ -1664,8 +1710,8 @@ RestartSession()
+    _fileSet = _origFileSet;  // store this in case we need to restart
+    _origFileSetSize = _fileSet.GetNumItems();
+    _fileSetIter = _fileSet.GetIterator();  // rewind file set
+-   if (_remoteHostName.Length() > 0) InitConnectSession(_remoteHostName(), _remotePort, _remoteIP, _remoteSessionID());
+-                                else InitAcceptSession(_remoteSessionID());
++   if ((_remoteHostName.Length() > 0)&&(_isAcceptSession == false)) InitConnectSession(_remoteHostName(), _remotePort, _remoteIP, _remoteSessionID());
++   else InitAcceptSession(_remoteSessionID());
+ }
+ 
+ void
 diff --git a/source/beshare/ShareFileTransfer.h b/source/beshare/ShareFileTransfer.h
-index 5828f2b..afa1f2c 100644
+index 5828f2b..69c2ec6 100644
 --- a/source/beshare/ShareFileTransfer.h
 +++ b/source/beshare/ShareFileTransfer.h
 @@ -124,10 +124,14 @@ public:
@@ -3101,7 +3190,14 @@ index 5828f2b..afa1f2c 100644
  
     /* Returns our current set of files to be uploaded or downloaded */
     Hashtable<String, OffsetAndPath> & GetFileSet() {return _fileSet;}
-@@ -231,7 +235,6 @@ public:
+@@ -226,12 +230,12 @@ public:
+       TRANSFER_COMMAND_MD5_SEND_READ_DONE, // sent to us by our MD5Looper when it's done
+       TRANSFER_COMMAND_MD5_RECV_READ_DONE, // sent to us by our MD5Looper when it's done
+       TRANSFER_COMMAND_PEER_ID,            // just communicates the requester's name & sessionID
+-      TRANSFER_COMMAND_REJECTED            // tell wannabe downloader his requested has been denied
++      TRANSFER_COMMAND_REJECTED,           // tell wannabe downloader his requested has been denied
++      TRANSFER_COMMAND_CONNECT_TIMEOUT     // sent to ourself, for when a connection takes too long to be made
+    };
  
  private:
     status_t GenerateNewFilename(const BDirectory & dir, BEntry & getRetEntry, uint32 count) const;
@@ -3109,7 +3205,7 @@ index 5828f2b..afa1f2c 100644
     AbstractReflectSessionRef GetTransferSessionRef();
     String GetFileSizeDataString(int64 bd, int64 fs) const;
  
-@@ -284,9 +287,8 @@ private:
+@@ -284,9 +288,8 @@ private:
  
     bool _uploadSession;
   
@@ -3121,7 +3217,16 @@ index 5828f2b..afa1f2c 100644
  
     String _localSessionID;
     String _remoteSessionID;
-@@ -310,7 +312,6 @@ private:
+@@ -303,6 +306,8 @@ private:
+    bool _isConnected;        // true iff the connection to the peer is established
+    bool _isWaitingOnLocal;   // true iff we've been queued until the local computer has room for us
+    bool _isWaitingOnRemote;  // true iff we've been queued until the remote computer has room for us
++   bool _connectFailed;      // true iff the last connection could not be made
++   int32 _connectCount;      // how often we have begun to connect; says which attempt a timeout is for
+    bool _wasConnected;       // true iff are connected now, or were connected previously
+    bool _errorOccurred;      // true iff something went wrong
+    bool _isFinished;         // true iff we have nothing more to do
+@@ -310,7 +315,6 @@ private:
     int _currentFileIndex;
     int _origFileSetSize;
  
@@ -3271,10 +3376,22 @@ index b99f869..94e9f41 100644
  
  };  // end namespace beshare
 diff --git a/source/beshare/ShareNetClient.cpp b/source/beshare/ShareNetClient.cpp
-index c0100f1..8273886 100644
+index c0100f1..5fda219 100644
 --- a/source/beshare/ShareNetClient.cpp
 +++ b/source/beshare/ShareNetClient.cpp
-@@ -330,7 +330,7 @@ MessageReceived(BMessage * msg)
+@@ -321,6 +321,11 @@ MessageReceived(BMessage * msg)
+    {
+       case NET_CLIENT_SCAN_THREAD_REPORT:
+       {
++         // A scan that was stopped has nothing to tell, and its report must not
++         // end the scan that took its place.
++         int32 scanThread;
++         if ((msg->FindInt32("thread", &scanThread) != B_NO_ERROR)||(scanThread != _scanSharesThreadID)) break;
++
+          BeginScanSharesBatch();
+          _scanSharesThreadID = -1;  // clear it, it's done
+          
+@@ -330,7 +335,7 @@ MessageReceived(BMessage * msg)
              if (success)
              {
                 char buf[100];
@@ -3283,7 +3400,7 @@ index c0100f1..8273886 100644
                 ((ShareWindow*)Looper())->LogMessage(LOG_INFORMATION_MESSAGE, buf);
              }
              else ((ShareWindow*)Looper())->LogMessage(LOG_ERROR_MESSAGE, str(STR_COULDNT_FIND_SHARED_SUBDIRECTORY_FILE_SHARING_DISABLED));
-@@ -654,7 +654,7 @@ MessageReceived(const MessageRef & msgRef)
+@@ -654,7 +659,7 @@ MessageReceived(const MessageRef & msgRef)
           {
              String displayString;
              char temp[512];
@@ -3292,8 +3409,16 @@ index c0100f1..8273886 100644
              displayString = temp;
  
              const char * version;
+@@ -1381,6 +1386,7 @@ void ShareNetClient :: ScanSharesThread(bool checkRemoves, bool checkAdds)
+    }
+ 
+    BMessage report(NET_CLIENT_SCAN_THREAD_REPORT);
++   report.AddInt32("thread", find_thread(NULL));
+    if ((checkRemoves == false)||(checkAdds))
+    {
+       node_ref shareNodeRef;
 diff --git a/source/beshare/ShareStrings.cpp b/source/beshare/ShareStrings.cpp
-index 42eafa8..3aae23d 100644
+index 42eafa8..cf1a680 100644
 --- a/source/beshare/ShareStrings.cpp
 +++ b/source/beshare/ShareStrings.cpp
 @@ -241,7 +241,7 @@ static const char * _englishStrings[NUM_STRINGS] = {
@@ -3305,7 +3430,14 @@ index 42eafa8..3aae23d 100644
     "Sent ping request to: ",
     "Norwegian",
     "Serbian",
-@@ -571,7 +571,7 @@ static const char * _spanishStrings[NUM_STRINGS] = {
+@@ -565,13 +565,13 @@ static const char * _spanishStrings[NUM_STRINGS] = {
+    "Chat",
+    "El modelo /ignore actual es: ",
+    "Deshabilitado",
+-   "Hay una transferencia %i en progreso, ¿estás seguro de que quieres salir?",
++   "Hay %i transferencias en progreso, ¿estás seguro de que quieres salir?",
+    "No salir",
+    "Fecha de Modificación",
     "Esperanto",
     "Sueco",
     "ping otros clientes",
@@ -3323,7 +3455,14 @@ index 42eafa8..3aae23d 100644
     "Ping gesendet an: ",
     "Norwegisch",
     "Serbisch",
-@@ -1231,7 +1231,7 @@ static const char * _dutchStrings[NUM_STRINGS] = {
+@@ -1225,13 +1225,13 @@ static const char * _dutchStrings[NUM_STRINGS] = {
+    "Praat",
+    "Huidige /ignore patroon is:",
+    "Uitgeschakeld",
+-   "Er zijn %i transacties gaande, weet u zeker dat u wilt stoppen?",
++   "Er zijn %i overdrachten gaande, weet u zeker dat u wilt stoppen?",
+    "Niet Stoppen",
+    "Veranderd",
     "Esperanto",
     "Zweeds",
     "ping andere partij",
@@ -3476,7 +3615,7 @@ index 42eafa8..3aae23d 100644
     "Lähetään ping käyttäjälle: ",
     "Norja",
     "Serbia",
-@@ -6705,8 +6705,75 @@ const char * GetLanguageName(int wl, bool native)
+@@ -6705,8 +6705,76 @@ const char * GetLanguageName(int wl, bool native)
     }
  }
  
@@ -3535,6 +3674,7 @@ index 42eafa8..3aae23d 100644
 +   {"Downloads", "Descargas", "Downloads", "Downloads", "Transferências", "Téléchargements", "Download", "Nedladdningar"},  // STR_DOWNLOADS_IN_TOTAL
 +   {"Downloads per person", "Descargas por persona", "Downloads pro Person", "Downloads per persoon", "Transferências por pessoa", "Téléchargements par personne", "Download per persona", "Nedladdningar per person"},  // STR_DOWNLOADS_PER_PERSON
 +   {"BeShare settings", "Ajustes de BeShare", "BeShare-Einstellungen", "BeShare-instellingen", "Definições do BeShare", "Réglages de BeShare", "Impostazioni di BeShare", "BeShare-inställningar"},  // STR_BESHARE_SETTINGS
++   {"There is 1 transfer in progress, are you sure you want to quit?", "Hay 1 transferencia en progreso, ¿estás seguro de que quieres salir?", "Es ist noch 1 Übertragung im Gang. Sind Sie sicher, dass Sie BeShare beenden wollen?", "Er is 1 overdracht gaande, weet u zeker dat u wilt stoppen?", "Existe 1 transferência em progresso, tem certeza de que você quer mesmo sair?", "Il y a 1 transfert en cours, êtes-vous sûr de vouloir quitter ?", "C'è 1 trasferimento in corso, siete sicuri di voler uscire?", "Det finns 1 pågående överföring, är det säkert att du vill avsluta?"},  // STR_ONE_TRANSFER_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT
 +};
 +
 +static const char * GetR5String(int ws, int language)
@@ -3553,10 +3693,10 @@ index 42eafa8..3aae23d 100644
     switch((language < 0) ? _language : language)
     {
 diff --git a/source/beshare/ShareStrings.h b/source/beshare/ShareStrings.h
-index b5c4bb5..c93d012 100644
+index b5c4bb5..fee9388 100644
 --- a/source/beshare/ShareStrings.h
 +++ b/source/beshare/ShareStrings.h
-@@ -371,6 +371,63 @@ enum {
+@@ -371,6 +371,64 @@ enum {
     NUM_STRINGS
  };
  
@@ -3613,6 +3753,7 @@ index b5c4bb5..c93d012 100644
 +   STR_DOWNLOADS_IN_TOTAL,
 +   STR_DOWNLOADS_PER_PERSON,
 +   STR_BESHARE_SETTINGS,
++   STR_ONE_TRANSFER_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT,
 +   NUM_ALL_STRINGS
 +};
 +// SPDX-SnippetEnd
@@ -3749,7 +3890,7 @@ index 6da01f9..49d40f1 100644
  // Returns the given string, with all the labelled URLs substituted out into just their labels
  String SubstituteLabelledURLs(const String & shortName);
 diff --git a/source/beshare/ShareWindow.cpp b/source/beshare/ShareWindow.cpp
-index c686eee..e43e43e 100644
+index c686eee..fbc5472 100644
 --- a/source/beshare/ShareWindow.cpp
 +++ b/source/beshare/ShareWindow.cpp
 @@ -9,36 +9,38 @@
@@ -4173,7 +4314,7 @@ index c686eee..e43e43e 100644
  };
  
  // Any servers in this list will *always* be added to the server menu on startup.
-@@ -394,26 +312,23 @@ static const char * _defaultServers[] =
+@@ -394,26 +312,49 @@ static const char * _defaultServers[] =
  // Any connection that hasn't transferred data in >= 5 minutes will be cut
  #define MORIBUND_TIMEOUT_SECONDS (5*60)
  
@@ -4209,6 +4350,32 @@ index c686eee..e43e43e 100644
 +static float FontUnit() {return be_plain_font->Size()/12.0f;}
 +static float Scaled(float size) {return roundf(size*FontUnit());}
 +
++// Wide enough for the longest texts that a column of sizes or times has, and
++// for its title
++static float GetDefaultColumnWidth(const char * attrName, const char * label)
++{
++   const char * samples[3] = {label, NULL, NULL};
++   if (strcmp(attrName, "beshare:File Size") == 0)
++   {
++      samples[1] = "10240 bytes";
++      samples[2] = "1024.00 GB";
++   }
++   else if (strcmp(attrName, "beshare:Modification Time") == 0) samples[1] = "2000-00-00 00:00:00";
++
++   float width = Scaled(80.0f);
++   for (int i=0; i<3; i++) if (samples[i]) width = max_c(width, ceilf(be_plain_font->StringWidth(samples[i]))+24.0f);
++   return width;
++}
++
++// Earlier versions saved the width that they gave the column of sizes, and
++// that is too narrow for the sizes.
++#define OLD_FILE_SIZE_COLUMN_WIDTH 60.0f
++
++static float GetSavedColumnWidth(const char * attrName, float width)
++{
++   return ((width == OLD_FILE_SIZE_COLUMN_WIDTH)&&(strcmp(attrName, "beshare:File Size") == 0)) ? GetDefaultColumnWidth(attrName, str(STR_FILE_SIZE)) : width;
++}
++
 +static BRect GetDefaultWindowFrame()
 +{
 +   return BRect(WINDOW_START_X, WINDOW_START_Y, WINDOW_START_X+Scaled(WINDOW_START_W), WINDOW_START_Y+Scaled(WINDOW_START_H));
@@ -4217,7 +4384,7 @@ index c686eee..e43e43e 100644
  
  #define SPECIAL_COLUMN_CHAR 0x01
  
-@@ -425,37 +340,37 @@ static const char * _defaultServers[] =
+@@ -425,37 +366,37 @@ static const char * _defaultServers[] =
  
  #define DEFAULT_COLUMN_WIDTH 40.0f
  
@@ -4250,7 +4417,9 @@ index c686eee..e43e43e 100644
  public:
 -   TransferListView(BRect rect, uint32 banCommand) : BListView(rect, NULL, B_MULTIPLE_SELECTION_LIST, B_FOLLOW_ALL_SIDES, B_WILL_DRAW|B_FRAME_EVENTS|B_NAVIGABLE|B_FULL_UPDATE_ON_RESIZE), _banCommand(banCommand)
 +   TransferListView(uint32 banCommand) : BListView("transfers", B_MULTIPLE_SELECTION_LIST, B_WILL_DRAW|B_FRAME_EVENTS|B_NAVIGABLE|B_FULL_UPDATE_ON_RESIZE), _banCommand(banCommand)
-+   {
+    {
+-      SetLowColor(B_TRANSPARENT_32_BIT);   // we'll draw in the background, thanks
+-      SetViewColor(B_TRANSPARENT_32_BIT);  // we'll draw in the background, thanks
 +      // empty
 +   }
 +
@@ -4260,9 +4429,7 @@ index c686eee..e43e43e 100644
 +   ShareFileTransfer * TransferAt(int32 index) const {return dynamic_cast<ShareFileTransfer *>(ItemAt(index));}
 +
 +   virtual bool GetToolTipAt(BPoint point, BToolTip ** retTip)
-    {
--      SetLowColor(B_TRANSPARENT_32_BIT);   // we'll draw in the background, thanks
--      SetViewColor(B_TRANSPARENT_32_BIT);  // we'll draw in the background, thanks
++   {
 +      ShareFileTransfer * xfr = TransferAt(IndexOf(point));
 +      if (xfr == NULL) return false;
 +
@@ -4279,7 +4446,7 @@ index c686eee..e43e43e 100644
  
     virtual void MessageReceived(BMessage * msg)
     {
-@@ -468,36 +383,20 @@ public:
+@@ -468,36 +409,20 @@ public:
        }
     }
  
@@ -4321,7 +4488,7 @@ index c686eee..e43e43e 100644
  
              BMenuItem * moveTop = new BMenuItem(str(STR_MOVE_TO_TOP), NULL);
              popup->AddItem(moveTop);
-@@ -537,8 +436,8 @@ public:
+@@ -537,8 +462,8 @@ public:
                    // For downloaders, 'restart download' means 'reconnect' if we
                    // failed, or 'force start now' if we are waiting for the local
                    // queues to free up.
@@ -4332,7 +4499,7 @@ index c686eee..e43e43e 100644
                 }
              }
  
-@@ -616,9 +515,7 @@ public:
+@@ -616,9 +541,7 @@ public:
                 AddBanItem(banUser, canBans, -1,  str(STR_FOREVER), -1);
              }
  
@@ -4343,7 +4510,16 @@ index c686eee..e43e43e 100644
              BMessage * rMsg = result ? result->Message() : NULL;
              if (rMsg)
              {
-@@ -801,10 +698,10 @@ private:
+@@ -678,7 +601,7 @@ public:
+                   else 
+                   {
+                      if (xfr->IsWaitingOnLocal()) xfr->BeginTransfer();
+-                                             else xfr->RestartSession();
++                                             else win->RestartDownload(xfr);
+                   }
+                }
+                win->DequeueTransferSessions();
+@@ -801,10 +724,10 @@ private:
        char buf[128]; 
        if (transferRate > 0) 
        {
@@ -4356,7 +4532,7 @@ index c686eee..e43e43e 100644
  
        transferRate *= 1024;  // convert into bytes
        BMessage * msg = new BMessage(LIMIT_BANDWIDTH_COMMAND);
-@@ -819,8 +716,8 @@ private:
+@@ -819,8 +742,8 @@ private:
     void AddBanItem(BMenu * addTo, const Hashtable<uint32,bool> & canBans, int count, const char * unit, bigtime_t microsPerUnit) const
     {
        char buf[128];
@@ -4367,7 +4543,7 @@ index c686eee..e43e43e 100644
  
        BMessage * msg = new BMessage(_banCommand);
        HashtableIterator<uint32,bool> iter = canBans.GetIterator();
-@@ -836,17 +733,22 @@ private:
+@@ -836,17 +759,22 @@ private:
     uint32 _banCommand;
  };
  
@@ -4394,7 +4570,7 @@ index c686eee..e43e43e 100644
     _maxSimultaneousUploadSessions(5),
     _maxSimultaneousUploadSessionsPerUser(2),
     _maxSimultaneousDownloadSessions(5),
-@@ -857,9 +759,7 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -857,9 +785,7 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
     _languageSet(false),
     _lastPrivateMessageTarget(""),
     _messageWasSentToPrivateChatWindow(false),
@@ -4405,7 +4581,7 @@ index c686eee..e43e43e 100644
     _firstUserDefinedAttribute(true),
     _enableQuitRequester(true),
     _idle(false),
-@@ -875,18 +775,16 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -875,18 +801,16 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
     _autoReconnectRunner(NULL),
     _maxDownloadRate(0),
     _maxUploadRate(0),
@@ -4428,7 +4604,7 @@ index c686eee..e43e43e 100644
     add_system_beep_event(SYSTEM_SOUND_USER_NAME_MENTIONED);
     add_system_beep_event(SYSTEM_SOUND_PRIVATE_MESSAGE_RECEIVED);
     add_system_beep_event(SYSTEM_SOUND_AUTOCOMPLETE_FAILURE);
-@@ -896,11 +794,6 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -896,11 +820,6 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
     add_system_beep_event(SYSTEM_SOUND_WATCHED_USER_SPEAKS);
     add_system_beep_event(SYSTEM_SOUND_PRIVATE_MESSAGE_WINDOW);
     add_system_beep_event(SYSTEM_SOUND_INACTIVE_CHAT_WINDOW_RECEIVED_TEXT);
@@ -4440,7 +4616,7 @@ index c686eee..e43e43e 100644
  
     _users.SetKeyCompareFunction(CStringCompareFunc);
     _columns.SetKeyCompareFunction(CStringCompareFunc);
-@@ -909,16 +802,6 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -909,16 +828,6 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
  
     BMessenger toMe(this);
  
@@ -4457,7 +4633,7 @@ index c686eee..e43e43e 100644
     (void) settingsMsg.FindInt32("maxdownloadrate", (int32*)&_maxDownloadRate);
     (void) settingsMsg.FindInt32("maxuploadrate",   (int32*)&_maxUploadRate);
  
-@@ -929,8 +812,8 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -929,8 +838,8 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
        int32 temp;
        if (settingsMsg.FindInt32("language", &temp) == B_NO_ERROR)
        {
@@ -4468,7 +4644,7 @@ index c686eee..e43e43e 100644
        }
     }
     SetLanguage(_language);  // always call this!
-@@ -940,17 +823,8 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -940,17 +849,8 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
  
     // Recall saved window position
     BRect pos;
@@ -4487,7 +4663,27 @@ index c686eee..e43e43e 100644
        MoveTo(pos.left, pos.top);
        ResizeTo(pos.Width(), pos.Height());
     }
-@@ -1018,9 +892,9 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -977,15 +877,15 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+       for (int32 i=0; (columnsSubMessage.GetInfo(B_FLOAT_TYPE, i, &name, &type, &count) == B_NO_ERROR); i++)
+       {
+          float width;
+-         if (columnsSubMessage.FindFloat(name, &width) == B_NO_ERROR) _activeAttribs.Put(name, width);
++         if (columnsSubMessage.FindFloat(name, &width) == B_NO_ERROR) _activeAttribs.Put(name, GetSavedColumnWidth(name, width));
+       }
+    }
+    else
+    {
+       // Put default columns here (size, name, owner, ?)
+-      _activeAttribs.Put(FILE_NAME_COLUMN_NAME, 330.0f);
+-      _activeAttribs.Put(FILE_OWNER_COLUMN_NAME, 100.0f);
+-      _activeAttribs.Put("beshare:File Size", 60.0f);
++      _activeAttribs.Put(FILE_NAME_COLUMN_NAME, Scaled(330.0f));
++      _activeAttribs.Put(FILE_OWNER_COLUMN_NAME, Scaled(100.0f));
++      _activeAttribs.Put("beshare:File Size", GetDefaultColumnWidth("beshare:File Size", str(STR_FILE_SIZE)));
+    }
+ 
+    // The directory to download files to
+@@ -1018,9 +918,9 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
     _netClient = new ShareNetClient(_shareDir, (_acceptThread.GetPort() > 0) ? (int32)_acceptThread.GetPort() : -1);
     AddHandler(_netClient);
  
@@ -4499,7 +4695,7 @@ index c686eee..e43e43e 100644
  
     BMenu * fileMenu = new BMenu(str(STR_FILE));
     fileMenu->AddItem(_connectMenuItem = new BMenuItem(str(STR_CONNECT_TO_SERVER), new BMessage(SHAREWINDOW_COMMAND_RECONNECT_TO_SERVER), shortcut(SHORTCUT_CONNECT)));
-@@ -1065,491 +939,95 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -1065,491 +965,101 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
     BMenu * settingsMenu = new BMenu(str(STR_SETTINGS));
     _menuBar->AddItem(settingsMenu);
  
@@ -4552,6 +4748,9 @@ index c686eee..e43e43e 100644
 -         mi->SetMarked((settingsMsg.FindBool(filterSaveName, g, &lu) == B_NO_ERROR) ? lu : ((f != DESTINATION_DISPLAY)||(g != FILTER_TIMESTAMPS)));
 -         filterMenus[f]->AddItem(mi);
 -      }
+-
+-      settingsMenu->AddItem(filterMenus[f]);
+-   }
 +// SPDX-SnippetBegin
 +// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 +// SPDX-License-Identifier: MIT
@@ -4565,9 +4764,6 @@ index c686eee..e43e43e 100644
 +   settingsMenu->AddItem(new BMenuItem(settingsLabel(), new BMessage(SHAREWINDOW_COMMAND_OPEN_SETTINGS), ','));
 +// SPDX-SnippetEnd
  
--      settingsMenu->AddItem(filterMenus[f]);
--   }
--
 -   BMenu * langMenu = new BMenu(str(STR_LANGUAGE));
 -   langMenu->SetRadioMode(true);
 -   settingsMenu->AddItem(langMenu);
@@ -4624,7 +4820,9 @@ index c686eee..e43e43e 100644
 -      autoAwayMenu->SetRadioMode(true);
 -      uint32 awayTimes[] = {0, 2, 5, 10, 15, 20, 30, 60, 120};
 -      for (size_t p=0; p<ARRAYITEMS(awayTimes); p++)
--      {
++      bool isDefault = (_serverMenu->CountItems() > 0)&&(firstName == _defaultServers[0]);
++      if (settingsMsg.FindString("server", &sn) == B_NO_ERROR)
+       {
 -         away = awayTimes[p];
 -         BMessage * amsg = new BMessage(SHAREWINDOW_COMMAND_SET_AUTO_AWAY);
 -         amsg->AddInt32("autoaway", away);
@@ -4634,10 +4832,12 @@ index c686eee..e43e43e 100644
 -         BMenuItem * nextAMenu = new BMenuItem(temp, amsg);
 -         if (away == _idleTimeoutMinutes) nextAMenu->SetMarked(true);
 -         autoAwayMenu->AddItem(nextAMenu);
--      }
++         firstName = sn;
++         isDefault = settingsMsg.GetBool("serverisdefault", false);
+       }
 -      settingsMenu->AddItem(autoAwayMenu);
-+      if (settingsMsg.FindString("server", &sn) == B_NO_ERROR) firstName = sn;
 +      _serverEntry->SetText(firstName);
++      if (isDefault) _defaultServer = firstName;
     }
  
     {
@@ -4663,7 +4863,7 @@ index c686eee..e43e43e 100644
        }
 -      settingsMenu->AddItem(dataCompMenu);
 -   }
--
+ 
 -   const char * onLogin;
 -   for (int ol=0; settingsMsg.FindString("onlogin", ol, &onLogin) == B_NO_ERROR; ol++) _onLoginStrings.AddTail(onLogin);
 -
@@ -4703,7 +4903,7 @@ index c686eee..e43e43e 100644
 -   settingsMenu->AddItem(_autoUpdateServers);
 -
 -   _firewalled = new BMenuItem(str(STR_IM_FIREWALLED), new BMessage(SHAREWINDOW_COMMAND_TOGGLE_FIREWALLED));
- 
+-
 -   settingsMenu->AddItem(_firewalled);
 -
 -   AddChild(_menuBar);                          
@@ -5054,8 +5254,11 @@ index c686eee..e43e43e 100644
     // Restore any downloads that were going on when we last quit, and that might even now be resuscitatable.
     {
        BMessage xfrMsg;
-@@ -1602,7 +1080,7 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -1600,9 +1110,10 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+          cs = cs.Substring(0, slashIdx);
+       }
        _serverEntry->SetText(cs());
++      _defaultServer = "";
     }
  
 -   if ((connectServer)||(_loginOnStartup->IsMarked())) PostMessage(SHAREWINDOW_COMMAND_RECONNECT_TO_SERVER);
@@ -5063,7 +5266,7 @@ index c686eee..e43e43e 100644
  
     UpdatePagingButtons();
  
-@@ -1618,7 +1096,7 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -1618,7 +1129,7 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
     }
  
     // Start a thread to see if there are any new servers around
@@ -5072,7 +5275,7 @@ index c686eee..e43e43e 100644
     {
        g_servertest = 0;
        AbstractReflectSessionRef plainSessionRef(new ThreadWorkerSession());
-@@ -1635,49 +1113,379 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
+@@ -1635,49 +1146,379 @@ ShareWindow :: ShareWindow(uint64 installID, BMessage & settingsMsg, const char
  
     const char * tempFontString;
     if (settingsMsg.FindString("font", &tempFontString) == B_NO_ERROR) SetFont(tempFontString, false);
@@ -5401,15 +5604,18 @@ index c686eee..e43e43e 100644
 +      snprintf(name, sizeof(name), "chatfilter%i", f);
 +      for (int g=0; g<NUM_FILTERS; g++) settingsMsg.AddBool(name, _filters[f][g]);
 +   }
-+}
-+
+ }
+ 
 +/* Call this after a setting has changed.  (command) says who asked for it: the
 + * settings window already shows its own changes.
 + */
-+void
-+ShareWindow ::
+ void
+ ShareWindow ::
+-RestoreSplitPane(const BMessage & settingsMsg, SplitPane * sp, const char * name) const
 +PreferencesChanged(const BMessage * command)
-+{
+ {
+-   BMessage temp;
+-   if (settingsMsg.FindMessage(name, &temp) == B_NO_ERROR) sp->SetState(&temp);
 +   _sharingEnabledItem->SetMarked(_sharingEnabled);
 +   _fullUserQueriesItem->SetMarked(_fullUserQueries);
 +   _fileLoggingItem->SetMarked(_fileLogging);
@@ -5454,18 +5660,13 @@ index c686eee..e43e43e 100644
 +   for (int32 i=0; i<2; i++) state.AddFloat("weight", split->ItemWeight(i));
 +   state.AddBool("sidebyside", (split->Orientation() == B_HORIZONTAL));
 +   settingsMsg.AddMessage(name, &state);
- }
++}
 +// SPDX-SnippetEnd
- 
--void
--ShareWindow ::
--RestoreSplitPane(const BMessage & settingsMsg, SplitPane * sp, const char * name) const
++
 +
 +BMenuItem *
 +ShareWindow :: CreatePresetItem(int32 what, int32 which, bool enabled, bool shiftShortcut) const
- {
--   BMessage temp;
--   if (settingsMsg.FindMessage(name, &temp) == B_NO_ERROR) sp->SetState(&temp);
++{
 +   BMessage * msg = new BMessage(what);
 +   msg->AddInt32("which", which);
 +
@@ -5477,7 +5678,7 @@ index c686eee..e43e43e 100644
  }
  
  void
-@@ -1693,11 +1501,7 @@ AddServerItem(const char * serverName, bool quiet, int index)
+@@ -1693,11 +1534,7 @@ AddServerItem(const char * serverName, bool quiet, int index)
  
     if (quiet == false)
     { 
@@ -5490,10 +5691,14 @@ index c686eee..e43e43e 100644
     }
  }
  
-@@ -1719,26 +1523,17 @@ AddUserStatusItem(const char * us)
-    _userStatusMenu->AddItem(new BMenuItem(us, msg));
- }
-          
+@@ -1715,30 +1552,21 @@ ShareWindow ::
+ AddUserStatusItem(const char * us)
+ {
+    BMessage * msg = new BMessage(SHAREWINDOW_COMMAND_USER_SELECTED_USER_STATUS);
+-   msg->AddString("userstatus", us);
+-   _userStatusMenu->AddItem(new BMenuItem(us, msg));
+-}
+-         
 -void
 -ShareWindow ::
 -SaveSplitPane(BMessage & settingsMsg, const SplitPane * sp, const char * name) const
@@ -5501,8 +5706,11 @@ index c686eee..e43e43e 100644
 -   BMessage state;
 -   sp->GetState(state);
 -   settingsMsg.AddMessage(name, &state);
--}
++   msg->AddString("userstatus", us);
++   _userStatusMenu->AddItem(new BMenuItem(us, msg));
+ }
 -
++         
  ShareWindow :: ~ShareWindow()
  {
 -   if (_colorPicker->Lock()) _colorPicker->Quit();
@@ -5520,7 +5728,7 @@ index c686eee..e43e43e 100644
  
     delete _connectionReaper;
     _connectionReaper = NULL;
-@@ -1761,12 +1556,22 @@ ShareWindow :: ~ShareWindow()
+@@ -1761,12 +1589,22 @@ ShareWindow :: ~ShareWindow()
  
     delete _netClient;
  
@@ -5549,7 +5757,7 @@ index c686eee..e43e43e 100644
  }
  
  void 
-@@ -1812,23 +1617,20 @@ GenerateSettingsMessage(BMessage & settingsMsg)
+@@ -1812,23 +1650,20 @@ GenerateSettingsMessage(BMessage & settingsMsg)
  
     for (uint32 p=0; p<_privateChatInfos.GetNumItems(); p++) settingsMsg.AddMessage("privwindows", &_privateChatInfos[p]);
  
@@ -5577,7 +5785,7 @@ index c686eee..e43e43e 100644
     if (_fileNameQueryEntry->Text()[0]) settingsMsg.AddString("query", _fileNameQueryEntry->Text());
  
     // Save any additional strings....
-@@ -1844,33 +1646,11 @@ GenerateSettingsMessage(BMessage & settingsMsg)
+@@ -1844,33 +1679,12 @@ GenerateSettingsMessage(BMessage & settingsMsg)
     for (int ol=0; ol<olLen; ol++) settingsMsg.AddString("onlogin", _onLoginStrings.GetItemPointer(ol)->Cstr());
  
     settingsMsg.AddString("server", _serverEntry->Text());
@@ -5597,6 +5805,7 @@ index c686eee..e43e43e 100644
 -   settingsMsg.AddBool("firewalled", _netClient->GetFirewalled());
 -   settingsMsg.AddBool("filesharingenabled", _sharingEnabled->IsMarked());
 -   settingsMsg.AddBool("filelogging", _toggleFileLogging->IsMarked());
++   settingsMsg.AddBool("serverisdefault", _defaultServer == _serverEntry->Text());
 +   SavePreferences(settingsMsg);
  
     settingsMsg.AddString("watchpattern", _watchPattern());
@@ -5612,7 +5821,7 @@ index c686eee..e43e43e 100644
     for (int i=0; i<_serverMenu->CountItems();     i++) settingsMsg.AddString("serverlist",    _serverMenu->ItemAt(i)->Label());
     for (int u=0; u<_userNameMenu->CountItems();   u++) settingsMsg.AddString("usernamelist",  _userNameMenu->ItemAt(u)->Label());
     for (int s=0; s<_userStatusMenu->CountItems(); s++) settingsMsg.AddString("userstatuslist", _userStatusMenu->ItemAt(s)->Label());
-@@ -1892,37 +1672,6 @@ GenerateSettingsMessage(BMessage & settingsMsg)
+@@ -1892,37 +1706,6 @@ GenerateSettingsMessage(BMessage & settingsMsg)
     }
     settingsMsg.AddMessage("columns", &columnsSubMessage);
  
@@ -5650,7 +5859,7 @@ index c686eee..e43e43e 100644
     // Save any bans we have in effect
     HashtableIterator<uint32,uint64> banIter= _bans.GetIterator();
     uint32 banIP;
-@@ -1941,11 +1690,6 @@ GenerateSettingsMessage(BMessage & settingsMsg)
+@@ -1941,11 +1724,6 @@ GenerateSettingsMessage(BMessage & settingsMsg)
        settingsMsg.AddString("aliasname", nextKey->Cstr());
        settingsMsg.AddString("aliasvalue", aliasIter.GetNextValue()->Cstr());
     }
@@ -5662,7 +5871,7 @@ index c686eee..e43e43e 100644
  }
  
  
-@@ -1968,6 +1712,7 @@ ClearUsers()
+@@ -1968,6 +1746,7 @@ ClearUsers()
  {
     ClearResults();             // no users means no files available
     _usersView->MakeEmpty();    // for efficiency
@@ -5670,7 +5879,7 @@ index c686eee..e43e43e 100644
     HashtableIterator<const char *, RemoteUserItem *> iter = _users.GetIterator();
     RemoteUserItem * next;
     while(iter.GetNextValue(next) == B_NO_ERROR) delete next;
-@@ -1986,47 +1731,6 @@ static uint32 RemoteUserItemPointerHash(RemoteUserItem * const & ptr)
+@@ -1986,47 +1765,6 @@ static uint32 RemoteUserItemPointerHash(RemoteUserItem * const & ptr)
  }
  #endif
  
@@ -5718,7 +5927,7 @@ index c686eee..e43e43e 100644
  uint64
  ShareWindow ::
  IPBanTimeLeft(uint32 ip)
-@@ -2075,7 +1779,7 @@ void
+@@ -2075,7 +1813,7 @@ void
  ShareWindow ::
  ConnectBackRequestReceived(const char * targetSessionID, uint16 port, const MessageRef & optBase)
  {
@@ -5727,7 +5936,7 @@ index c686eee..e43e43e 100644
     {
        RemoteUserItem * target;
        if ((_users.Get(targetSessionID, target) == B_NO_ERROR)&&(target->GetFirewalled() == false))
-@@ -2123,7 +1827,7 @@ RequestDownloads(const BMessage & filelistMsg, const BDirectory & downloadDir, B
+@@ -2123,7 +1861,7 @@ RequestDownloads(const BMessage & filelistMsg, const BDirectory & downloadDir, B
     RemoteFileItem * item;
     for (int32 i=0; (filelistMsg.FindPointer("item", i, (void **)&item) == B_NO_ERROR); i++)
     {
@@ -5736,7 +5945,7 @@ index c686eee..e43e43e 100644
        {
           RemoteUserItem * owner = item->GetOwner();
           if ((owner->GetHostName()[0])&&((owner->GetPort() > 0)||(owner->GetFirewalled())))
-@@ -2135,7 +1839,7 @@ RequestDownloads(const BMessage & filelistMsg, const BDirectory & downloadDir, B
+@@ -2135,7 +1873,7 @@ RequestDownloads(const BMessage & filelistMsg, const BDirectory & downloadDir, B
                 AddHandler(xfer);
                 newTransferSessions.Put(owner, xfer);
              }
@@ -5745,7 +5954,7 @@ index c686eee..e43e43e 100644
              if (droppoint) droppoint->y += 50;
           }
           else 
-@@ -2225,7 +1929,7 @@ void
+@@ -2225,7 +1963,7 @@ void
  ShareWindow ::
  DequeueTransferSessions()
  {
@@ -5754,7 +5963,7 @@ index c686eee..e43e43e 100644
     {
        // First, make up a list of all current non-aborted uploads
        Hashtable<ShareFileTransfer *, bool> origList;
-@@ -2365,42 +2069,27 @@ void ShareWindow :: SaveAttributesPreset(BMessage & saveMsg)
+@@ -2365,42 +2103,27 @@ void ShareWindow :: SaveAttributesPreset(BMessage & saveMsg)
  
     saveMsg.what = 1;  // signal that we have a valid config
  
@@ -5809,7 +6018,7 @@ index c686eee..e43e43e 100644
        PostMessage(&remMsg);
     }
  
-@@ -2492,10 +2181,8 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2492,10 +2215,8 @@ void ShareWindow :: MessageReceived(BMessage * msg)
              uint32 ip;
              for (int i=0; (msg->FindInt32("ip", i, (int32*) &ip) == B_NO_ERROR); i++)
              {
@@ -5821,7 +6030,7 @@ index c686eee..e43e43e 100644
                 temp += ' ';
                 temp += durstr;
                 LogMessage(LOG_INFORMATION_MESSAGE, temp());
-@@ -2506,14 +2193,16 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2506,14 +2227,16 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        break;
  
        case SHAREWINDOW_COMMAND_TOGGLE_FILE_SHARING_ENABLED:
@@ -5840,7 +6049,7 @@ index c686eee..e43e43e 100644
        }
        break;
  
-@@ -2525,6 +2214,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2525,6 +2248,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
              _compressionLevel = compLevel;
              _netClient->UpdateEncoding();
           }
@@ -5848,7 +6057,7 @@ index c686eee..e43e43e 100644
        }
        break;
  
-@@ -2592,28 +2282,31 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2592,28 +2316,31 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        case SHAREWINDOW_COMMAND_SET_PAGE_SIZE:
        {
           int32 l;
@@ -5885,7 +6094,7 @@ index c686eee..e43e43e 100644
              LogMessage(LOG_INFORMATION_MESSAGE, temp);
           }
           else LogMessage(LOG_ERROR_MESSAGE, str(STR_COULDNT_START_FILE_SHARING_THREAD));
-@@ -2631,9 +2324,58 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2631,9 +2358,58 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           UpdateTitleBar();
        break;
  
@@ -5946,7 +6155,7 @@ index c686eee..e43e43e 100644
  
        case SHAREWINDOW_COMMAND_SAVE_ATTRIBUTE_PRESET:
        {
-@@ -2661,19 +2403,27 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2661,19 +2437,27 @@ void ShareWindow :: MessageReceived(BMessage * msg)
  
        case SHAREWINDOW_COMMAND_RESTORE_SORTING:
        {
@@ -5985,7 +6194,7 @@ index c686eee..e43e43e 100644
        }
        break;
  
-@@ -2710,7 +2460,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2710,7 +2494,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           uint32 idx = _privateChatWindows.GetNumItems();
           const BMessage * archive = (idx < _privateChatInfos.GetNumItems()) ? _privateChatInfos.GetItemPointer(idx) : NULL;
           const BMessage blank;
@@ -5994,7 +6203,7 @@ index c686eee..e43e43e 100644
           pcw->ReadyToRun();
           _privateChatWindows.Put(pcw, target);
           UpdatePrivateWindowUserList(pcw, target);
-@@ -2719,7 +2469,6 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2719,7 +2503,6 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           BMessage qMsg(SHAREWINDOW_COMMAND_CHANGE_FILE_NAME_QUERY);
           qMsg.AddBool("activate", true);
           pcw->SetCommandURLTarget(BMessenger(this), qMsg, BMessage(SHAREWINDOW_COMMAND_OPEN_PRIVATE_CHAT_WINDOW));
@@ -6002,7 +6211,7 @@ index c686eee..e43e43e 100644
           pcw->Show();
        }
        break;       
-@@ -2749,7 +2498,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2749,7 +2532,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           }
  
           // Check for auto-away every minute, too
@@ -6011,7 +6220,7 @@ index c686eee..e43e43e 100644
  
           // If we haven't any server activity recent
           _netClient->CheckServer();
-@@ -2777,11 +2526,11 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2777,11 +2560,11 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           int32 l;
           if (msg->FindInt32("language", &l) == B_NO_ERROR)
           {
@@ -6028,7 +6237,7 @@ index c686eee..e43e43e 100644
           }
        }
        break;
-@@ -2802,7 +2551,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2802,7 +2585,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        {
           String strng = _fileNameQueryEntry->Text();
           int atIndex = strng.IndexOf('@');
@@ -6037,7 +6246,7 @@ index c686eee..e43e43e 100644
                                        else if (atIndex >= 0) strng = strng.Substring(0, atIndex)();  // only the file part, pleez
           strng += '@';
  
-@@ -2810,7 +2559,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2810,7 +2593,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           int32 nextIndex;
           for (int i=0; ((nextIndex = _usersView->CurrentSelection(i)) >= 0); i++) 
           {
@@ -6046,7 +6255,7 @@ index c686eee..e43e43e 100644
              if (i > 0) strng += ',';
              strng += next->GetSessionID(); 
              if ((GetFirewalled() == false)||(next->GetFirewalled() == false)) filesThere = true;
-@@ -2832,27 +2581,32 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2832,27 +2615,32 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        {
           const char * label;
           if ((msg->FindString("label", &label) == B_NO_ERROR)&&(msg->FindInt32("bps", (int32 *) &_uploadBandwidth) == B_NO_ERROR)) _netClient->SetUploadBandwidth(label, _uploadBandwidth);
@@ -6079,7 +6288,7 @@ index c686eee..e43e43e 100644
        break;
  
        case SHAREWINDOW_COMMAND_CLEAR_CHAT_LOG:
-@@ -2860,6 +2614,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2860,6 +2648,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        break;
  
        case SHAREWINDOW_COMMAND_TOGGLE_FIREWALLED:
@@ -6087,7 +6296,7 @@ index c686eee..e43e43e 100644
           _netClient->SetFirewalled(!_netClient->GetFirewalled());
           if (_queryEnabled)  // force query refresh so that only non-firewalled files are visible
           {
-@@ -2868,42 +2623,50 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2868,42 +2657,50 @@ void ShareWindow :: MessageReceived(BMessage * msg)
           }
           for (int i=_usersView->CountItems()-1; i>=0; i--) 
           {
@@ -6147,7 +6356,7 @@ index c686eee..e43e43e 100644
        break;
  
        // Called by our BMessageTransceiverThreads when they have generated new events for us to handle.
-@@ -2949,15 +2712,15 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -2949,15 +2746,15 @@ void ShareWindow :: MessageReceived(BMessage * msg)
                      if (g_servertest == 0)
                      {
                        pmsg()->AddString(PR_NAME_TEXT_LINE,
@@ -6167,7 +6376,7 @@ index c686eee..e43e43e 100644
                        _checkServerListThread.SendMessageToSessions(pmsg);
                      }
                    }
-@@ -3002,7 +2765,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3002,7 +2799,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
                          SocketHolderRef sref(tag, true);
                          int socket = sref()?(sref()->ReleaseSocket()):-1;
                          uint32 remoteIP;
@@ -6176,7 +6385,7 @@ index c686eee..e43e43e 100644
                          {
                             uint64 banTime = IPBanTimeLeft(remoteIP);
                             if (banTime > 0)
-@@ -3053,12 +2816,13 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3053,12 +2850,13 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        case SHAREWINDOW_COMMAND_REMOVE_SESSION:
        {
           ShareFileTransfer * who;
@@ -6191,7 +6400,7 @@ index c686eee..e43e43e 100644
           }
        }
        break;
-@@ -3106,9 +2870,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3106,9 +2904,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        case SHAREWINDOW_COMMAND_BEGIN_DOWNLOADS:
        {
           BMessage filelistMsg;
@@ -6202,7 +6411,7 @@ index c686eee..e43e43e 100644
           RequestDownloads(filelistMsg, _downloadsDir, NULL);
           _resultsView->DeselectAll();
           UpdateDownloadButtonStatus();
-@@ -3139,21 +2901,21 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3139,21 +2935,21 @@ void ShareWindow :: MessageReceived(BMessage * msg)
        break;
  
        case SHAREWINDOW_COMMAND_ABOUT:
@@ -6239,7 +6448,7 @@ index c686eee..e43e43e 100644
        break;
  
        case SHAREWINDOW_COMMAND_RECONNECT_TO_SERVER:
-@@ -3174,8 +2936,9 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3174,8 +2970,9 @@ void ShareWindow :: MessageReceived(BMessage * msg)
                 _fileNameQueryEntry->SetText(q());
              }
  
@@ -6250,7 +6459,15 @@ index c686eee..e43e43e 100644
              {
                 // force the query to be re-sent
                 SetQueryEnabled(false);
-@@ -3202,6 +2965,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3186,6 +2983,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+       break;
+  
+       case SHAREWINDOW_COMMAND_USER_CHANGED_SERVER:  // user entered new server text
++         if (_defaultServer != _serverEntry->Text()) _defaultServer = "";
+          UpdateConnectStatus(false);
+       break;
+ 
+@@ -3202,6 +3000,7 @@ void ShareWindow :: MessageReceived(BMessage * msg)
  
        case SHAREWINDOW_COMMAND_ENABLE_QUERY:
           _fileNameQueryEntry->MakeFocus(false);
@@ -6258,9 +6475,12 @@ index c686eee..e43e43e 100644
           SetQueryEnabled(true);
        break;
  
-@@ -3224,18 +2988,18 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3222,20 +3021,20 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+                if (_columns.Get(attrName, sc) == B_NO_ERROR)
+                {
                    float newWidth;
-                   if (msg->FindFloat("width", &newWidth) == B_NO_ERROR) sc->SetWidth(newWidth);
+-                  if (msg->FindFloat("width", &newWidth) == B_NO_ERROR) sc->SetWidth(newWidth);
++                  if (msg->FindFloat("width", &newWidth) == B_NO_ERROR) sc->SetWidth(GetSavedColumnWidth(sc->GetAttributeName(), newWidth));
  
 -                  bool isVisible = (_resultsView->IndexOfColumn(sc) >= 0);
 +                  bool isVisible = (_resultsView->HasShareColumn(sc));
@@ -6280,7 +6500,7 @@ index c686eee..e43e43e 100644
                    }
                 }
              }
-@@ -3248,27 +3012,10 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3248,27 +3047,10 @@ void ShareWindow :: MessageReceived(BMessage * msg)
                                                             else ResetAutoReconnectState(false);
        break;
  
@@ -6309,7 +6529,7 @@ index c686eee..e43e43e 100644
          RemoteInfo::ShowInfo(filelistMsg);
        }
        break;
-@@ -3279,66 +3026,42 @@ void ShareWindow :: MessageReceived(BMessage * msg)
+@@ -3279,67 +3061,60 @@ void ShareWindow :: MessageReceived(BMessage * msg)
     }
  }
  
@@ -6369,6 +6589,22 @@ index c686eee..e43e43e 100644
 +            else _totalBytesDownloaded += numBytes;
  }
 +// SPDX-SnippetEnd
++
++// SPDX-SnippetBegin
++// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
++// SPDX-License-Identifier: MIT
++// When the server that a new person got from us is gone from the list, the
++// first one that is left takes its place.  A server that the person chose stays.
++void ShareWindow :: UpdateDefaultServer()
++{
++   if ((_defaultServer.Length() == 0)||(_isConnected)||(_defaultServer != _serverEntry->Text())||(_serverMenu->CountItems() == 0)) return;
++   for (int32 i=_serverMenu->CountItems()-1; i>=0; i--) if (_defaultServer.EqualsIgnoreCase(_serverMenu->ItemAt(i)->Label())) return;
++
++   _defaultServer = _serverMenu->ItemAt(0)->Label();
++   _serverEntry->SetText(_defaultServer());
++   UpdateConnectStatus(false);
++}
++// SPDX-SnippetEnd
  
  void ShareWindow :: UpdaterCommandReceived(const char * key, const char * value)
  {
@@ -6398,9 +6634,11 @@ index c686eee..e43e43e 100644
 +      // "version" is not used: it is about the BeShare for Haiku.  R5 gets a new version as a package.
 +           if (strcmp(key, "addserver")    == 0) AddServerItem(value, false, -1);
        else if (strcmp(key, "removeserver") == 0) RemoveServerItem(value, false);
++      UpdateDefaultServer();
     }
  }
-@@ -3415,7 +3138,7 @@ LogMessage(LogMessageType type, const char * text, const char * optSessionID, co
+ 
+@@ -3415,7 +3190,7 @@ LogMessage(LogMessageType type, const char * text, const char * optSessionID, co
  bool
  ShareWindow :: OkayToLog(LogMessageType type, LogDestinationType dest, bool isPrivate) const
  {
@@ -6409,7 +6647,7 @@ index c686eee..e43e43e 100644
         ((dest == DESTINATION_DISPLAY)&&(_messageWasSentToPrivateChatWindow))) return false;
  
     int whichFilter = -1;
-@@ -3431,7 +3154,7 @@ ShareWindow :: OkayToLog(LogMessageType type, LogDestinationType dest, bool isPr
+@@ -3431,7 +3206,7 @@ ShareWindow :: OkayToLog(LogMessageType type, LogDestinationType dest, bool isPr
        default:                           /* avoid compiler warning */           break;
     }
  
@@ -6418,7 +6656,7 @@ index c686eee..e43e43e 100644
  }
  
   
-@@ -3475,6 +3198,7 @@ SetQueryEnabled(bool e, bool putInQueryMenu)
+@@ -3475,6 +3250,7 @@ SetQueryEnabled(bool e, bool putInQueryMenu)
        {
           // If there is an '@' sign, split the string into separate filename and username queries
           String fileExp(_fileNameQueryEntry->Text());
@@ -6426,7 +6664,7 @@ index c686eee..e43e43e 100644
           String userExp;   // default == empty == "*"
  
           fileExp = fileExp.Trim();
-@@ -3548,8 +3272,8 @@ void
+@@ -3548,8 +3324,8 @@ void
  ShareWindow ::
  UpdateQueryEnabledStatus()
  {
@@ -6437,7 +6675,7 @@ index c686eee..e43e43e 100644
  }
  
  void
-@@ -3563,94 +3287,81 @@ UpdateConnectStatus(bool titleToo)
+@@ -3563,94 +3339,81 @@ UpdateConnectStatus(bool titleToo)
     if (sname[0] == '\0') sname = "???";
     _disconnectMenuItem->SetEnabled((c)||(_autoReconnectRunner != NULL));
  
@@ -6485,15 +6723,15 @@ index c686eee..e43e43e 100644
 +   if (_isConnected) 
     {
 -      if ((_isConnecting)&&(_isConnected == false))
--      {
--         title += str(STR_CONNECTING_TO);
--         title += _connectedTo;
--      }
--      else 
 +      connection = FormatString(STR_CONNECTED_TO_PERCENTS, _connectedTo());
 +      const char * sid = _netClient->GetLocalSessionID();
 +      if (sid[0] != '\0')
        {
+-         title += str(STR_CONNECTING_TO);
+-         title += _connectedTo;
+-      }
+-      else 
+-      {
 -         uint32 totalNumFiles = 0, pageBase = 0;
 -         for (int i=_resultsPages.GetNumItems()-1; i>=0; i--) 
 -         {
@@ -6583,16 +6821,20 @@ index c686eee..e43e43e 100644
  
     bool deadTransfersPresent = false;
     for (int i=_transferList->CountItems()-1; i>=0; i--)
-@@ -3682,7 +3393,7 @@ QuitRequested()
+@@ -3681,8 +3444,11 @@ QuitRequested()
+       
        if (numInProgress > 0)
        {
++         // The languages without a text of their own for one get the text with the number.
           char temp[512];
 -         sprintf(temp, str(STR_TRANSFERS_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT), numInProgress);
-+         snprintf(temp, sizeof(temp), str(STR_TRANSFERS_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT), numInProgress);
++         const char * one = str(STR_ONE_TRANSFER_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT);
++         if ((numInProgress == 1)&&((GetLanguage() == LANGUAGE_ENGLISH)||(one != str(STR_ONE_TRANSFER_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT, LANGUAGE_ENGLISH)))) snprintf(temp, sizeof(temp), "%s", one);
++         else snprintf(temp, sizeof(temp), str(STR_TRANSFERS_IN_PROGRESS_ARE_YOU_SURE_YOU_WANT_TO_QUIT), numInProgress);
           if ((new BAlert("BeShare", temp, str(STR_QUIT), str(STR_DONT_QUIT)))->Go()) return false;
        }
        be_app->PostMessage(B_QUIT_REQUESTED);
-@@ -3717,11 +3428,7 @@ RemoveServerItem(const char * serverName, bool quiet)
+@@ -3717,11 +3483,7 @@ RemoveServerItem(const char * serverName, bool quiet)
        {
           if (quiet == false)
           { 
@@ -6605,7 +6847,7 @@ index c686eee..e43e43e 100644
           }
           _serverMenu->RemoveItem(i);
           delete item;
-@@ -3791,8 +3498,8 @@ PutUser(const char * sessionID, const char * userName, const char * hostName, in
+@@ -3791,8 +3553,8 @@ PutUser(const char * sessionID, const char * userName, const char * hostName, in
     {
        user = new RemoteUserItem(this, sessionID);
        _users.Put(user->GetSessionID(), user);
@@ -6616,7 +6858,51 @@ index c686eee..e43e43e 100644
     }
     bool wasReadyForRestart = ((user->GetInstallID() > 0)&&((user->GetPort() > 0)||(user->GetFirewalled())));
     if (userName) user->SetHandle(userName, SubstituteLabelledURLs(userName).Trim()());
-@@ -3899,6 +3606,7 @@ RemoveUser(const char * sessionID)
+@@ -3816,6 +3578,33 @@ PutUser(const char * sessionID, const char * userName, const char * hostName, in
+    }
+ }
+ 
++// SPDX-SnippetBegin
++// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
++// SPDX-License-Identifier: MIT
++// Starts a download again.  When the other side has been away, it is there
++// under another session now, and maybe at another address.
++void
++ShareWindow ::
++RestartDownload(ShareFileTransfer * xfer)
++{
++   if ((xfer->GetRemoteInstallID() > 0)&&(_users.ContainsKey(xfer->GetRemoteSessionID()) == false))
++   {
++      HashtableIterator<const char *, RemoteUserItem *> iter = _users.GetIterator();
++      RemoteUserItem * user;
++      while(iter.GetNextValue(user) == B_NO_ERROR)
++      {
++         if ((user->GetInstallID() == xfer->GetRemoteInstallID())&&((user->GetPort() > 0)||(user->GetFirewalled())))
++         {
++            (void) xfer->SetLocalSessionID(_netClient->GetLocalSessionID());
++            if (SetupNewDownload(user, xfer, xfer->IsAcceptSession()) != B_NO_ERROR) return;
++            break;
++         }
++      }
++   }
++   xfer->RestartSession();
++}
++// SPDX-SnippetEnd
++
+ // Goes through the list of transfers, and any transfers that are non-finished downloads from
+ // the same installID as (user), we'll restart at (user)'s new IP address.
+ void 
+@@ -3830,8 +3619,7 @@ RestartDownloadsFor(const RemoteUserItem * user)
+       if (((nrid > 0)&&(nrid == user->GetInstallID()))&&
+           (next->IsUploadSession() == false)&&
+           (next->IsConnected() == false)&&
+-          (next->IsConnecting() == false)&&
+-          (next->ErrorOccurred())&&
++          ((next->ErrorOccurred())||((next->IsConnecting())&&(_users.ContainsKey(next->GetRemoteSessionID()) == false)))&&  // still trying the address he had before
+           (next->SetLocalSessionID(_netClient->GetLocalSessionID()) == B_NO_ERROR)&&
+           (SetupNewDownload(user, next, next->IsAcceptSession()) == B_NO_ERROR)) next->RestartSession();
+    }
+@@ -3899,6 +3687,7 @@ RemoveUser(const char * sessionID)
        }
     
        _usersView->RemoveItem(user);
@@ -6624,7 +6910,7 @@ index c686eee..e43e43e 100644
        BMessage msg(PrivateChatWindow::PRIVATE_WINDOW_REMOVE_USER);
        msg.AddString("id", user->GetSessionID());
        SendToPrivateChatWindows(msg, NULL);
-@@ -3944,7 +3652,8 @@ void
+@@ -3944,7 +3733,8 @@ void
  ShareWindow ::
  ClearResults()
  {
@@ -6634,7 +6920,7 @@ index c686eee..e43e43e 100644
     for (int i=_resultsPages.GetNumItems()-1; i>=0; i--) delete _resultsPages[i];
     _resultsPages.Clear();
     SwitchToPage(0);
-@@ -4012,9 +3721,10 @@ AddResultsItemList(const BList & list)
+@@ -4012,9 +3802,10 @@ AddResultsItemList(const BList & list)
  {
     if (list.CountItems() > 0)
     {
@@ -6647,7 +6933,7 @@ index c686eee..e43e43e 100644
        EnableUpdates();
     }
  }
-@@ -4025,7 +3735,7 @@ FileTransferDisconnected(ShareFileTransfer * who)
+@@ -4025,7 +3816,7 @@ FileTransferDisconnected(ShareFileTransfer * who)
  {
     // Uploads we just immediately get rid of, downloads
     // stick around till the user removes them.
@@ -6656,7 +6942,7 @@ index c686eee..e43e43e 100644
     {
        // Can't just delete it here because it is calling
        // me!  So I'll send myself a message to do it later
-@@ -4049,21 +3759,14 @@ FileTransferDisconnected(ShareFileTransfer * who)
+@@ -4049,21 +3840,14 @@ FileTransferDisconnected(ShareFileTransfer * who)
  }
  
  
@@ -6680,7 +6966,7 @@ index c686eee..e43e43e 100644
     
     // Formerly, the only bitmap supported was the MIME type icon
     const char * mimeString;
-@@ -4072,7 +3775,7 @@ GetBitmap(const RemoteFileItem * item, int32 /*columnIndex*/) const
+@@ -4072,7 +3856,7 @@ GetBitmap(const RemoteFileItem * item, int32 /*columnIndex*/) const
        ShareMIMEInfo * mi;
        if (_mimeInfos.Get(mimeString, mi) == B_NO_ERROR) bmp = mi->GetIcon();
     }
@@ -6689,7 +6975,7 @@ index c686eee..e43e43e 100644
  }
  
  const BBitmap *
-@@ -4081,7 +3784,7 @@ GetBitmap(const char * mimeString)
+@@ -4081,7 +3865,7 @@ GetBitmap(const char * mimeString)
  {
     ShareMIMEInfo * mi = mimeString ? CacheMIMETypeInfo(mimeString) : NULL;
     const BBitmap * bmp = mi ? mi->GetIcon() : NULL;
@@ -6698,7 +6984,16 @@ index c686eee..e43e43e 100644
  }
  
  ShareMIMEInfo *
-@@ -4196,6 +3899,8 @@ CreateColumn(ShareMIMEInfo * optMimeInfo, const char * attrName, bool remote)
+@@ -4164,7 +3948,7 @@ CreateColumn(ShareMIMEInfo * optMimeInfo, const char * attrName, bool remote)
+          }
+       }
+ 
+-      ShareColumn * column = new ShareColumn(type, attrName, label, 80.0f);
++      ShareColumn * column = new ShareColumn(type, attrName, label, GetDefaultColumnWidth(attrName, label));
+       _columns.Put(column->GetAttributeName(), column);
+ 
+       BMessage * msg = new BMessage(SHAREWINDOW_COMMAND_TOGGLE_COLUMN);
+@@ -4196,6 +3980,8 @@ CreateColumn(ShareMIMEInfo * optMimeInfo, const char * attrName, bool remote)
  void
  ShareWindow :: RemoveFileItem(RemoteFileItem * item)
  {
@@ -6707,7 +7002,7 @@ index c686eee..e43e43e 100644
     int64 s;
     if (item->GetAttributes().FindInt64("beshare:File Size", &s) == B_NO_ERROR) _bytesShown -= s;
  
-@@ -4204,7 +3909,7 @@ ShareWindow :: RemoveFileItem(RemoteFileItem * item)
+@@ -4204,7 +3990,7 @@ ShareWindow :: RemoveFileItem(RemoteFileItem * item)
        Hashtable<RemoteFileItem *, bool> * nextTable = _resultsPages[i];
        if (nextTable->Remove(item) == B_NO_ERROR)
        {
@@ -6716,7 +7011,7 @@ index c686eee..e43e43e 100644
           if (nextTable->GetNumItems() == 0)
           { 
              _resultsPages.RemoveItemAt(i);
-@@ -4226,7 +3931,7 @@ SwitchToPage(int page)
+@@ -4226,7 +4012,7 @@ SwitchToPage(int page)
     if (page < 0) page = 0;
     _currentPage = (uint32) page;
  
@@ -6725,7 +7020,7 @@ index c686eee..e43e43e 100644
  
     if (numPages > 0)
     {
-@@ -4245,7 +3950,9 @@ ShareWindow ::
+@@ -4245,7 +4031,9 @@ ShareWindow ::
  RefreshTransferItem(ShareFileTransfer * item)
  {
     // Gotta call DrawItem() directly, since InvalidateItem() causes flicker
@@ -6736,7 +7031,7 @@ index c686eee..e43e43e 100644
     _transferList->Flush();
  }
  
-@@ -4258,7 +3965,7 @@ RefreshFileItem(RemoteFileItem * item)
+@@ -4258,7 +4046,7 @@ RefreshFileItem(RemoteFileItem * item)
     {
        if (_resultsPages[i]->ContainsKey(item))
        {
@@ -6745,7 +7040,7 @@ index c686eee..e43e43e 100644
           break;
        }
     }
-@@ -4268,8 +3975,7 @@ void
+@@ -4268,8 +4056,7 @@ void
  ShareWindow ::
  RefreshUserItem(RemoteUserItem * item)
  {
@@ -6755,7 +7050,7 @@ index c686eee..e43e43e 100644
  }
  
  void
-@@ -4288,48 +3994,21 @@ RefreshTransfersFor(RemoteUserItem * user)
+@@ -4288,48 +4075,21 @@ RefreshTransfersFor(RemoteUserItem * user)
  }
  
  
@@ -6814,7 +7109,7 @@ index c686eee..e43e43e 100644
  }
  
  // Pattern matching for BGA's tab-completion
-@@ -4602,7 +4281,7 @@ LogRateLimit(const char * preamble, uint32 limit, ChatWindow * optEchoTo)
+@@ -4602,7 +4362,7 @@ LogRateLimit(const char * preamble, uint32 limit, ChatWindow * optEchoTo)
     String iStr(preamble);
     if (limit > 0)
     {
@@ -6823,7 +7118,7 @@ index c686eee..e43e43e 100644
        iStr += buf;
        iStr += str(STR_TOKEN_BYTES_PER_SECOND);
     }
-@@ -4708,11 +4387,6 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
+@@ -4708,14 +4468,13 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
     {
        PostMessage(SHAREWINDOW_COMMAND_DISCONNECT_FROM_SERVER);
     }
@@ -6834,8 +7129,16 @@ index c686eee..e43e43e 100644
 -   }
     else if (lowerText.StartsWith("/connect"))
     {
-       if (text->Length() > 9) _serverEntry->SetText(text->Cstr()+9);
-@@ -4791,7 +4465,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
+-      if (text->Length() > 9) _serverEntry->SetText(text->Cstr()+9);
++      if (text->Length() > 9)
++      {
++         _serverEntry->SetText(text->Cstr()+9);
++         _defaultServer = "";
++      }
+       PostMessage(SHAREWINDOW_COMMAND_RECONNECT_TO_SERVER);
+    }
+    else if (lowerText.StartsWith("/ignore"))
+@@ -4791,7 +4550,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
     }
     else if (lowerText.StartsWith("/onidle"))
     {
@@ -6844,7 +7147,7 @@ index c686eee..e43e43e 100644
  
        String s(str(STR_IDLE_COMMAND_SET_TO)); 
        s += " [";
-@@ -4801,7 +4475,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
+@@ -4801,7 +4560,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
     }
     else if (lowerText.StartsWith("/onlogin "))
     {
@@ -6853,7 +7156,7 @@ index c686eee..e43e43e 100644
        _onLoginStrings.AddTail(ol);
  
        String report(str(STR_ADDED_STARTUP_COMMAND)); 
-@@ -4822,7 +4496,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
+@@ -4822,7 +4581,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
     else if (lowerText.Equals("/unban"))
     {
        char temp[256];
@@ -6862,7 +7165,7 @@ index c686eee..e43e43e 100644
        _bans.Clear();
        LogMessage(LOG_INFORMATION_MESSAGE, temp, NULL, NULL, false, optEchoTo);
     }
-@@ -4915,7 +4589,6 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
+@@ -4915,7 +4674,6 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
        LogHelp("awaymsg",    STR_TOKEN_MESSAGE_STRING,          STR_CHANGE_THE_AUTO_AWAY_MESSAGE, optEchoTo);
        LogHelp("clear",      -1,                                STR_CLEAR_THE_CHAT_LOG,           optEchoTo);
        LogHelp("clearonlogin",  -1,                             STR_CLEAR_STARTUP_COMMANDS,       optEchoTo);
@@ -6870,7 +7173,7 @@ index c686eee..e43e43e 100644
        LogHelp("connect",    STR_TOKEN_SERVER_NAME,             STR_CONNECT_TO_A_SERVER,          optEchoTo);
        LogHelp("disconnect", -1,                                STR_DISCONNECT_FROM_THE_SERVER,   optEchoTo);
        LogHelp("font",       STR_TOKEN_FONT,                    STR_SET_FONT,                     optEchoTo);
-@@ -4954,7 +4627,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
+@@ -4954,7 +4712,7 @@ SendChatText(const String & t, ChatWindow * optEchoTo)
  
        char tbuf1[32]; GetByteSizeString(_totalBytesDownloaded, tbuf1);
        char tbuf2[32]; GetByteSizeString(_totalBytesUploaded,   tbuf2);
@@ -6879,7 +7182,7 @@ index c686eee..e43e43e 100644
        LogMessage(LOG_INFORMATION_MESSAGE, buf, NULL, NULL, false, optEchoTo);
     }
     else if ((lowerText.StartsWith("/me") == false)&&(lowerText.StartsWith("/")&&(!lowerText.StartsWith("//"))))  // double slash means escape the starting slash
-@@ -5071,81 +4744,23 @@ void
+@@ -5071,81 +4829,23 @@ void
  ShareWindow ::
  SetQueryInProgress(bool qp)
  {
@@ -6968,7 +7271,7 @@ index c686eee..e43e43e 100644
  }
  
  void
-@@ -5153,13 +4768,6 @@ ShareWindow :: DispatchMessage(BMessage * msg, BHandler * handler)
+@@ -5153,13 +4853,6 @@ ShareWindow :: DispatchMessage(BMessage * msg, BHandler * handler)
  {
     switch(msg->what)
     {
@@ -6982,7 +7285,7 @@ index c686eee..e43e43e 100644
        case B_KEY_DOWN:
        {
           int8 c;
-@@ -5226,17 +4834,17 @@ ShareWindow :: MakeTimeElapsedString(int64 t) const
+@@ -5226,17 +4919,17 @@ ShareWindow :: MakeTimeElapsedString(int64 t) const
  
     if (weeks > 0)
     {
@@ -7003,7 +7306,7 @@ index c686eee..e43e43e 100644
     s += temp;
  
     return s;
-@@ -5267,7 +4875,7 @@ ShareWindow :: ServerParametersReceived(const Message & params)
+@@ -5267,7 +4960,7 @@ ShareWindow :: ServerParametersReceived(const Message & params)
           float memAvailableMB = ((float)memAvailable)/oneMeg;
           float memUsedMB      = ((float)memUsed)     /oneMeg;
           char temp[256];
@@ -7012,7 +7315,7 @@ index c686eee..e43e43e 100644
           LogStat(STR_SERVER_MEMORY_USAGE, temp);
        }
     }
-@@ -5331,8 +4939,8 @@ ShareWindow :: BeginAutoReconnect()
+@@ -5331,8 +5024,8 @@ ShareWindow :: BeginAutoReconnect()
        // for subsequent tries, we wait a while longer each time
        ResetAutoReconnectState(false);  // make sure no runner is currently going
        uint32 reconnectDelayMinutes = _autoReconnectAttemptCount-1;
@@ -7023,7 +7326,15 @@ index c686eee..e43e43e 100644
        LogMessage(LOG_INFORMATION_MESSAGE, buf);
        _autoReconnectRunner = new BMessageRunner(BMessenger(this), new BMessage(SHAREWINDOW_COMMAND_AUTO_RECONNECT), reconnectDelayMinutes*60*1000000LL);
        UpdateConnectStatus(false);  // so that the disconnect button will become enabled
-@@ -5459,84 +5067,49 @@ void ShareWindow :: SendMessageToServer(const MessageRef & msg)
+@@ -5444,6 +5137,7 @@ void ShareWindow :: SetServer(const char * server)
+ {
+    bool reconnect = ((_isConnected == false)||(strcasecmp(server, _serverEntry->Text())));
+    _serverEntry->SetText(server);
++   _defaultServer = "";
+    if (reconnect) PostMessage(SHAREWINDOW_COMMAND_RECONNECT_TO_SERVER);
+ }
+ 
+@@ -5459,84 +5153,49 @@ void ShareWindow :: SendMessageToServer(const MessageRef & msg)
     _netClient->SendMessageToSessions(msg, true);
  }
  
@@ -7139,7 +7450,7 @@ index c686eee..e43e43e 100644
  
  void ShareWindow :: DoScreenShot(const String & fn, ChatWindow * optEchoTo)
  {
-@@ -5552,9 +5125,9 @@ void ShareWindow :: DoScreenShot(const String & fn, ChatWindow * optEchoTo)
+@@ -5552,9 +5211,9 @@ void ShareWindow :: DoScreenShot(const String & fn, ChatWindow * optEchoTo)
        fileName = "beshare_screenshot-";
        fileName += _netClient->GetLocalUserName();
        fileName += '-';
@@ -7152,7 +7463,7 @@ index c686eee..e43e43e 100644
        fileName += timeBuf;
        fileName.Replace(' ', '_');  // awkward
        fileName.Replace('@', '_');  // illegal
-@@ -5594,7 +5167,10 @@ void ShareWindow :: DoScreenShot(const String & fn, ChatWindow * optEchoTo)
+@@ -5594,7 +5253,10 @@ void ShareWindow :: DoScreenShot(const String & fn, ChatWindow * optEchoTo)
  
  void ShareWindow :: SetSplit(int which, int pos, bool isPercent, char dir)
  {
@@ -7164,7 +7475,7 @@ index c686eee..e43e43e 100644
     switch(which)
     {
        case 0:  sp = _mainSplit;            break;
-@@ -5603,50 +5179,20 @@ void ShareWindow :: SetSplit(int which, int pos, bool isPercent, char dir)
+@@ -5603,50 +5265,20 @@ void ShareWindow :: SetSplit(int which, int pos, bool isPercent, char dir)
     }
     if (sp)
     {
@@ -7225,7 +7536,7 @@ index c686eee..e43e43e 100644
  
  };  // end namespace beshare
 diff --git a/source/beshare/ShareWindow.h b/source/beshare/ShareWindow.h
-index c076d76..0e534ac 100644
+index c076d76..e823248 100644
 --- a/source/beshare/ShareWindow.h
 +++ b/source/beshare/ShareWindow.h
 @@ -5,30 +5,31 @@
@@ -7302,7 +7613,17 @@ index c076d76..0e534ac 100644
     // Updates the usernames for all transfers to/from (user)
     void RefreshTransfersFor(RemoteUserItem * user);
  
-@@ -125,10 +127,9 @@ public:
+@@ -103,6 +105,9 @@ public:
+    // See if any more transfers can be started
+    void DequeueTransferSessions();
+ 
++   /* Starts (xfer), a download, again: with the session that the other side has now */
++   void RestartDownload(ShareFileTransfer * xfer);
++
+    // Returns true iff we're firewalled
+    bool GetFirewalled() const;
+ 
+@@ -125,10 +130,9 @@ public:
     virtual void SendChatText(const String & text, ChatWindow * optEchoTo);
  
     virtual bool ShowMessageTargets() const {return true;}
@@ -7315,7 +7636,7 @@ index c076d76..0e534ac 100644
  
     void SetQueryInProgress(bool qp);
  
-@@ -150,10 +151,10 @@ public:
+@@ -150,10 +154,10 @@ public:
     String MakeTimeElapsedString(int64 t) const;
  
     /* Returns true iff the user wants file sharing to be enabled */
@@ -7328,7 +7649,7 @@ index c076d76..0e534ac 100644
  
     /** Called when our net client recieves a callback-rejected Message */
     void TransferCallbackRejected(const char * from, uint64 timeLeft);
-@@ -164,7 +165,7 @@ public:
+@@ -164,7 +168,7 @@ public:
     uint64 GetInstallID() const {return _installID;}
  
     /** Increases the value of our total-bytes-uploaded or total-bytes-downloaded counter */
@@ -7337,7 +7658,7 @@ index c076d76..0e534ac 100644
  
     /** Called when the server disconnects us.  Will start the auto-reconnect process. */
     void BeginAutoReconnect();
-@@ -256,7 +257,9 @@ public:
+@@ -256,7 +260,9 @@ public:
        SHAREWINDOW_COMMAND_SHOW_COLOR_PICKER,
        SHAREWINDOW_COMMAND_SET_COMPRESSION_LEVEL,
        SHAREWINDOW_COMMAND_TOGGLE_SHORTEST_UPLOADS_FIRST,
@@ -7348,7 +7669,7 @@ index c076d76..0e534ac 100644
     };
  
  protected:
-@@ -268,15 +271,12 @@ private:
+@@ -268,15 +274,12 @@ private:
     uint32 ParseRemoteIP(const char * addr) const;
     void RestartDownloadsFor(const RemoteUserItem * user);
  
@@ -7365,7 +7686,7 @@ index c076d76..0e534ac 100644
  
     void LogStat(int statName, const char * statValue);
  
-@@ -286,8 +286,7 @@ private:
+@@ -286,8 +289,7 @@ private:
     void RefreshFileItem(RemoteFileItem * item);
     void RefreshUserItem(RemoteUserItem * item);
  
@@ -7375,7 +7696,7 @@ index c076d76..0e534ac 100644
  
     void UpdateConnectStatus(bool updateTitleToo);
     void UpdateQueryEnabledStatus();
-@@ -296,10 +295,6 @@ private:
+@@ -296,10 +298,6 @@ private:
     void ClearUsers();   // also clears results, as results are held by users
     void ClearResults();
  
@@ -7386,7 +7707,7 @@ index c076d76..0e534ac 100644
     void CreateColumn(ShareMIMEInfo * optMIMEInfo, const char * columnName, bool remote);
     ShareMIMEInfo * CacheMIMETypeInfo(const char * mimeString);
  
-@@ -319,52 +314,70 @@ private:
+@@ -319,52 +317,70 @@ private:
     bool _isConnected;
     String _connectedTo;
  
@@ -7491,7 +7812,7 @@ index c076d76..0e534ac 100644
  
     Queue<Hashtable<RemoteFileItem *, bool> * > _resultsPages;
     uint32 _currentPage;
-@@ -373,9 +386,14 @@ private:
+@@ -373,9 +389,14 @@ private:
  
     TransferListView * _transferList;
  
@@ -7508,7 +7829,7 @@ index c076d76..0e534ac 100644
  
     Hashtable<const char *, RemoteUserItem *> _users;
  
-@@ -386,12 +404,11 @@ private:
+@@ -386,12 +407,11 @@ private:
  
     Hashtable<ShareMIMEInfo *, bool> _emptyMimeInfos;       /* MIME infos that aren't in the BMenu yet */
  
@@ -7525,7 +7846,7 @@ index c076d76..0e534ac 100644
  
     BList _tempAddList;    // batch up items to be added, for efficiency
  
-@@ -406,22 +423,28 @@ private:
+@@ -406,26 +426,33 @@ private:
  
     BMessageRunner * _connectionReaper;   // Every so often, causes us to check for moribund connections & kill them
  
@@ -7562,7 +7883,12 @@ index c076d76..0e534ac 100644
     void SavePrivateWindowInfo(const BMessage & msg);
  
     void AddServerItem(const char * serverName, bool quiet, int index);
-@@ -449,7 +472,6 @@ private:
+    void RemoveServerItem(const char * serverName, bool quiet);
++   void UpdateDefaultServer();
+    void AddUserNameItem(const char * userName);
+    void AddUserStatusItem(const char * userStatus);
+ 
+@@ -449,7 +476,6 @@ private:
     void SendToPrivateChatWindows(BMessage & msg, const RemoteUserItem * user);
     void SendOutMessageOrPing(const String & text, ChatWindow * optEchoTo, bool isPing);
  
@@ -7570,7 +7896,7 @@ index c076d76..0e534ac 100644
     void SwitchToPage(int page);   // sets the current page
     void AddResultsItemList(const BList & list);
     void MakeAway();
-@@ -469,11 +491,11 @@ private:
+@@ -469,11 +495,11 @@ private:
     void UpdaterCommandReceived(const char * key, const char * value);
     void SetBandwidthLimit(bool upload, const String & lowerText, ChatWindow * optEchoTo);
  
@@ -7585,7 +7911,7 @@ index c076d76..0e534ac 100644
  
     uint32 _pageSize;
  
-@@ -488,14 +510,12 @@ private:
+@@ -488,14 +514,12 @@ private:
     Hashtable<PrivateChatWindow *, String> _privateChatWindows;
     BMessage _attribPresets[10];
     BMenuItem * _restorePresets[10];  // so we can enable them as necessary
@@ -7602,7 +7928,15 @@ index c076d76..0e534ac 100644
     bool _firstUserDefinedAttribute;
     bool _enableQuitRequester;
  
-@@ -526,14 +546,19 @@ private:
+@@ -520,20 +544,27 @@ private:
+    BAcceptSocketsThread _acceptThread;  // used to accept incoming connections from peers
+    BMessageTransceiverThread _checkServerListThread;
+ 
++   String _defaultServer;   // the server that we chose ourself for a new person, or empty if the person chose one
++
+    uint32 _autoReconnectAttemptCount;
+    BMessageRunner * _autoReconnectRunner;
+ 
     uint32 _maxDownloadRate;
     uint32 _maxUploadRate;
  
