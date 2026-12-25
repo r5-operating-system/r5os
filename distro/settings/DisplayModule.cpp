@@ -1229,7 +1229,8 @@ DisplayModule::Settle(bool keep)
 
 DisplayView::DisplayView(DisplayModule* module)
 	:
-	BGroupView(B_VERTICAL, 0),
+	// the name is for hey (scripts/scaling-wallpaper-guest.sh)
+	BGroupView("display", B_VERTICAL, 0),
 	fModule(module),
 	fUpdating(false),
 	fConfirming(false),

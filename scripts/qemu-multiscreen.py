@@ -26,6 +26,8 @@ screen; R5_MS_MAIN gives its size, 1280x800) and "rel DX DY" (relative
 steps of a second USB mouse, to reach a screen beside the main one; the
 pointer speed setting scales them).
 R5_MS_DEADLINE is the time limit in seconds (600).
+R5_MS_TEST is the size of the test screen (1280x720). R5_MS_FILE is a file
+that is put into the image as /boot/home/users/user/mstest-file.
 """
 import json
 import os
@@ -166,7 +168,8 @@ def main():
             # screen left of the main screen at start).
             "radeon_hd": (drivers + "/radeon_hd",
                           "multi_screen true\n"
-                          "multi_screen_test_output 1280x720\n"
+                          "multi_screen_test_output "
+                          + os.environ.get("R5_MS_TEST", "1280x720") + "\n"
                           + "".join(line + "\n" for line in os.environ.get(
                               "R5_MS_EXTRA", "").split("|") if line)),
             "UserBootscript": (boot + "/UserBootscript",
@@ -180,6 +183,11 @@ def main():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
+    if os.environ.get("R5_MS_FILE") and not plain:
+        shutil.copyfile(os.environ["R5_MS_FILE"],
+                        os.path.join(stage, "mstest-file"))
+        commands.append("cp :%s/mstest-file myfs/home/users/user/mstest-file"
+                        % stage)
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)

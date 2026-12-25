@@ -156,6 +156,10 @@ public:
 			struct r5_part {
 				r5_scale_map	map;
 				BRect			real;
+				// the screen in units, and its own grid (map is the one of
+				// a window at anchor)
+				BRect			frame;
+				r5_scale_map	grid;
 			};
 			int32				R5PartsFor(BPoint anchor, int32 home,
 									const BRect& frame, r5_part* parts,

@@ -587,6 +587,7 @@ struct Compositor::Entry : public BReferenceable {
 		transition(false),
 		transitionHide(0),
 		hadPixels(false),
+		partDrawn(false),
 		partUsed(false),
 		partLogged(false)
 	{
@@ -677,6 +678,13 @@ struct Compositor::Entry : public BReferenceable {
 	BRect				partScreen;
 	BReference<WindowBuffer> partBuffer;
 	BRegion				partStale;
+	// partBuffer was drawn for this screen (Compositor::_DrawPart()), not
+	// resampled: which pixels of the screen it has, with which grid, and the
+	// screen in units.
+	bool				partDrawn;
+	clipping_rect		partPixels;
+	r5_scale_map		partGrid;
+	BRect				partFrame;
 	bool				partUsed;
 	bool				partLogged;
 };
@@ -878,6 +886,7 @@ struct Compositor::Layer {
 		partY(0),
 		baseX(0),
 		baseY(0),
+		partDrawn(false),
 		partFresh(false)
 	{
 		imageX = 0;
@@ -919,6 +928,7 @@ struct Compositor::Layer {
 		partY = source.partY;
 		baseX = source.baseX;
 		baseY = source.baseY;
+		partDrawn = source.partDrawn;
 	}
 
 	//! The window's entry, also of a part.
@@ -1065,6 +1075,8 @@ struct Compositor::Layer {
 	int32						partY;
 	int32						baseX;
 	int32						baseY;
+	// the part has its own picture, nothing is resampled (Entry::partDrawn)
+	bool						partDrawn;
 	// in fLayers: no frame has taken this part yet
 	bool						partFresh;
 };

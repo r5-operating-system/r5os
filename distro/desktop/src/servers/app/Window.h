@@ -219,6 +219,9 @@ public:
 			void				SetR5Home(int32 id) { fR5Home = id; }
 			int32				R5Home() const { return fR5Home; }
 			r5_scale_map		R5Map() const;
+			// Of a desktop window: the view that is all there is on the
+			// screen \a frame (R5_VIEW_BITMAP_OWN_SCREEN), or NULL.
+			View*				R5ScreenView(const BRect& frame) const;
 			// The edge of the screen this window keeps free (WorkArea.h);
 			// written with all windows locked.
 			void				SetReservedEdge(int32 edge, float margin);

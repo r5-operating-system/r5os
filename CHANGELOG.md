@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: the wallpaper is sharp on every screen
+
+**Problem.** With two screens at different scales, the wallpaper on the second one was a little soft.
+
+**Cause.** Tracker has one desktop window over all screens, and it is drawn in the pixels of the main screen. The compositor resampled that picture for the other screen.
+
+**What changed.** app_server draws the wallpaper of such a screen from the original picture, in the pixels of that screen. The options that were compared, and why this one was taken, are in `docs/design/SCALING.md`, "The wallpaper on the other screens". Icons, drag and drop, replicants and the desktop window itself did not change. With one screen, or the same scale on every screen, this code does not run.
+
+**Limits.** The rest of a window that hangs over two scales is still resampled. The wallpaper is drawn on the CPU, once for each change; how long that takes was not measured.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture for a screen starts at its first pixel and reaches its last one, at every step. The changed files pass a syntax check with the cross compiler. `scripts/scaling-wallpaper-check.py` was tried on pictures made on the host: it accepts the right one, and refuses a resampled one and one with a window over it. Not built, linked or started yet, so the QEMU test `scripts/scaling-wallpaper-guest.sh` did not run and nothing was seen on a screen.
+
 ## 2026-12-25 - Documents: how a program deals with a larger desktop (phase 5 of scaling)
 
 **What changed.** The R5Book says what a program counts in units and what in pixels, and that it should not multiply its sizes by the scale. The page on Vulkan gave the size of the view as the size in pixels, which is only right at 100 %; it now says to take `currentExtent`. `docs/LOOK.md` says how a decorator and a control look count their lengths. `docs/design/SCALING.md` has the list of checks that are still open.
@@ -56,7 +68,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Mistake found by the test.** The first version of `r5_scale_edge_offset()` lined up both the tops and the bottoms of two screens. When the higher screen in pixels is the lower one in units, the order of the two turns around: a screen moved down would have jumped up, and its place was not the same after a change to pixels. Only the tops line up then.
 
-**Limits.** The wallpaper on a screen with another scale than the main one is resampled. A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
+**Limits.** The wallpaper on a screen with another scale than the main one is resampled (solved on the same day, see "the wallpaper is sharp on every screen"). A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
 
 **Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Not built, linked or started yet, so nothing was seen on a screen, and no two screens were tried.
 

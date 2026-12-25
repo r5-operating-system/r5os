@@ -104,7 +104,14 @@ enum {
 	// glass view) and blends the bitmap over it with B_ALPHA_COMPOSITE,
 	// instead of copying it. The WSI's copy path sets it for a
 	// premultiplied swapchain, after it made the pixels straight.
-	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000
+	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000,
+	// Display scaling: another bit of the same options, for a view that lies
+	// right in a desktop window and covers a whole screen. The program draws
+	// nothing into the view and gives it no children: its colour and this
+	// bitmap are all there is. On a screen with another scale than the main
+	// one, app_server then draws the view in the pixels of that screen
+	// (docs/design/SCALING.md, "The wallpaper on the other screens").
+	R5_VIEW_BITMAP_OWN_SCREEN = 0x20000000
 };
 
 

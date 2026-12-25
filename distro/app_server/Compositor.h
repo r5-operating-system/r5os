@@ -40,6 +40,7 @@ class Desktop;
 class DrawingEngine;
 class HWInterface;
 class RenderingBuffer;
+class ServerBitmap;
 class SkiaGpu;
 struct r5_scale_map;
 class View;
@@ -161,6 +162,10 @@ public:
 	// window has a new colour; the glass effect takes the colours of its
 	// glass views again, for the edges of what is drawn on them.
 			void				GlassTintsChanged(Window* window);
+	// Display scaling, from View::Draw() (window locked): the background of
+	// a desktop window's view changed. On a screen with another scale than
+	// the main one it is drawn again in the pixels of that screen.
+			void				DrawParts(Window* window, View* view);
 
 	// The screen rectangle the window's buffer covers; false without a
 	// buffer. Drawing is limited to it, whatever the window's regions say.
@@ -350,6 +355,8 @@ private:
 			void				_AddParts(Layer* layer, Window* window,
 									const r5_scale_map& map,
 									LayerList& parts);
+			// fEntryLock held
+			WindowBuffer*		_KeepPart(const ServerBitmap* picture);
 			void				_TakePartDamage(BRegion& damage,
 									BRegion& generic);
 			void				_RecordParts(const LayerList& layers);

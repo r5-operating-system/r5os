@@ -16,6 +16,7 @@
 #include "CompositorScanout.h"
 
 #include "GPUNode.h"
+#include "ServerBitmap.h"
 #include "r5_span_avx.h"
 
 
@@ -2048,9 +2049,41 @@ Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
 		uint32 width = shape.bounds.right - shape.bounds.left + 1;
 		uint32 height = shape.bounds.bottom - shape.bounds.top + 1;
 		WindowBuffer* buffer = own->partBuffer.Get();
-		if (buffer == NULL || buffer->Width() != width
-			|| buffer->Height() != height
-			|| buffer->Generation() != fGeneration) {
+		bool fits = buffer != NULL && buffer->Width() == width
+			&& buffer->Height() == height
+			&& buffer->Generation() == fGeneration;
+
+		// The wallpaper there: app_server knows all of it and draws it for
+		// this screen, so it is as sharp as on the main one. DrawParts()
+		// draws it again when it changes.
+		View* view = window->R5ScreenView(found[i].frame);
+		if (view == NULL)
+			own->partDrawn = false;
+		else if (added || (own->partDrawn && !fits)
+			|| own->partGrid != found[i].grid
+			|| memcmp(&own->partPixels, &shape.bounds,
+				sizeof(clipping_rect)) != 0) {
+			// not again at each pass when there was no memory for it
+			bigtime_t start = system_time();
+			BReference<UtilityBitmap> picture(view->R5DrawForScreen(
+				found[i].grid, shape.bounds), true);
+			BReference<WindowBuffer> drawn(_KeepPart(picture), true);
+			own->partDrawn = drawn.IsSet();
+			log_line("wallpaper for a screen at %d %%: %" B_PRIu32 "x%"
+				B_PRIu32 " pixels, %s, %" B_PRId64 " us",
+				(int)(found[i].grid.scale * 100 + 0.5f), width, height,
+				own->partDrawn ? "drawn" : "resampled",
+				system_time() - start);
+			if (own->partDrawn) {
+				own->partBuffer = drawn;
+				fits = true;
+			}
+		}
+		own->partGrid = found[i].grid;
+		own->partFrame = found[i].frame;
+		own->partPixels = shape.bounds;
+
+		if (!fits) {
 			own->partBuffer.SetTo(_AllocateDeviceBuffer(width, height), true);
 			if (!own->partBuffer.IsSet()) {
 				if (!entry->partLogged) {
@@ -2077,6 +2110,7 @@ Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
 		part->partY = found[i].map.realTop;
 		part->baseX = map.realLeft;
 		part->baseY = map.realTop;
+		part->partDrawn = own->partDrawn;
 		part->partFresh = true;
 		if (!parts.AddItem(part))
 			delete part;
@@ -2085,6 +2119,99 @@ Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
 	for (size_t i = entry->parts.size(); i-- > 0;) {
 		if (!entry->parts[i]->partUsed)
 			entry->parts.erase(entry->parts.begin() + i);
+	}
+}
+
+
+/*!	The picture of a part (View::R5DrawForScreen()) in memory the compose
+	reads. NULL without a picture or without window memory: the part is then
+	resampled as any other.
+*/
+WindowBuffer*
+Compositor::_KeepPart(const ServerBitmap* picture)
+{
+	if (picture == NULL)
+		return NULL;
+	WindowBuffer* buffer = _AllocateBuffer(picture->Width(),
+		picture->Height());
+	if (buffer == NULL)
+		return NULL;
+	const uint8* from = picture->Bits();
+	uint8* to = (uint8*)buffer->Bits();
+	for (uint32 y = 0; y < buffer->Height(); y++) {
+		memcpy(to, from, buffer->BytesPerRow());
+		from += picture->BytesPerRow();
+		to += buffer->BytesPerRow();
+	}
+	buffer->MarkShown();
+	return buffer;
+}
+
+
+/*!	From View::Draw(), before the view is drawn for the window's own screen:
+	the damage of that drawing shows the new picture. A frame in flight keeps
+	the buffer it reads.
+*/
+void
+Compositor::DrawParts(Window* window, View* view)
+{
+	if (window == NULL || !fDesktop->VirtualScreen().R5IsScaled())
+		return;
+
+	struct part_picture {
+		BReference<Entry>	part;
+		clipping_rect		pixels;
+		r5_scale_map		grid;
+		BRect				frame;
+	} pictures[::VirtualScreen::kR5MaxPlaces];
+	int32 count = 0;
+	{
+		BAutolock _(fEntryLock);
+		Entry* entry = IsActive() ? _FindEntry(window) : NULL;
+		if (entry == NULL || entry->parts.empty())
+			return;
+		const BRect area = view->R5ScreenFrame();
+		for (size_t i = 0; i < entry->parts.size()
+				&& count < (int32)B_COUNT_OF(pictures); i++) {
+			Entry* part = entry->parts[i].Get();
+			if (!part->partFrame.Intersects(area))
+				continue;
+			pictures[count].part.SetTo(part);
+			pictures[count].pixels = part->partPixels;
+			pictures[count].grid = part->partGrid;
+			pictures[count].frame = part->partFrame;
+			count++;
+		}
+	}
+
+	// The window is locked, so its parts keep their places meanwhile.
+	for (int32 i = 0; i < count; i++) {
+		Entry* part = pictures[i].part.Get();
+		View* shown = window->R5ScreenView(pictures[i].frame);
+		BReference<UtilityBitmap> picture;
+		if (shown != NULL) {
+			picture.SetTo(shown->R5DrawForScreen(pictures[i].grid,
+				pictures[i].pixels), true);
+		}
+
+		BAutolock _(fEntryLock);
+		if (!IsActive())
+			return;
+		BReference<WindowBuffer> drawn(_KeepPart(picture), true);
+		if (!drawn.IsSet() && !part->partDrawn)
+			continue;
+		part->partDrawn = drawn.IsSet();
+		if (part->partDrawn)
+			part->partBuffer = drawn;
+		BAutolock layerLock(fLayerLock);
+		for (int32 j = 0; j < fLayers->CountItems(); j++) {
+			Layer* layer = fLayers->ItemAt(j);
+			if (layer->entry.Get() != part)
+				continue;
+			layer->buffer = part->partBuffer;
+			layer->partDrawn = part->partDrawn;
+			layer->partFresh = true;
+		}
 	}
 }
 
@@ -2145,7 +2272,7 @@ Compositor::_RecordParts(const LayerList& layers)
 		BRegion pixels(layer->PixelRect());
 		stale.IntersectWith(&pixels);
 		layer->entry->partStale.MakeEmpty();
-		if (stale.CountRects() == 0)
+		if (stale.CountRects() == 0 || layer->partDrawn)
 			continue;
 
 		if (!recorded) {

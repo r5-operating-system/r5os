@@ -985,6 +985,21 @@ Window::R5Map() const
 {
 	return fDesktop->VirtualScreen().R5MapFor(fFrame.LeftTop(), fR5Home);
 }
+
+
+View*
+Window::R5ScreenView(const BRect& frame) const
+{
+	if (fFeel != kDesktopWindowFeel || !fTopView.IsSet()
+		|| !((BRect)fFrame).Contains(frame))
+		return NULL;
+	for (View* view = fTopView->FirstChild(); view != NULL;
+			view = view->NextSibling()) {
+		if (view->R5IsForScreen() && view->R5ScreenFrame().Contains(frame))
+			return view;
+	}
+	return NULL;
+}
 // SPDX-SnippetEnd
 
 

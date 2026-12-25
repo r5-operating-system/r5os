@@ -950,6 +950,8 @@ VirtualScreen::R5PartsFor(BPoint anchor, int32 home, const BRect& frame,
 		return 0;
 	parts[0].map = own;
 	parts[0].real = BRect();
+	parts[0].frame = BRect();
+	parts[0].grid = own;
 	int32 count = 1;
 	if (!fR5Scaled)
 		return count;
@@ -964,6 +966,8 @@ VirtualScreen::R5PartsFor(BPoint anchor, int32 home, const BRect& frame,
 			continue;
 		parts[count].map = map;
 		parts[count].real = fR5Places[i].real;
+		parts[count].frame = fR5Places[i].frame;
+		parts[count].grid = fR5Places[i].Map();
 		count++;
 	}
 	return count;

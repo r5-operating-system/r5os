@@ -352,7 +352,7 @@ It opened at 1030 by 610 also where a screen has fewer units, as 960 by 600 for 
 
 - A window is drawn for its home: the screen with most of it. While a mouse button is down it keeps the home it had. On release it gets its new one, is drawn again at that scale and hears it with `B_SCREEN_CHANGED` (`float "r5:scale"`). A window that a program moves gets its new home at once.
 - Its size in units stays the same, so on a screen with a larger scale it has more pixels.
-- Tracker's desktop window lies on every screen. It is drawn for the main screen, where its icons are.
+- Tracker's desktop window lies on every screen. It is drawn for the main screen, where its icons are. The wallpaper of the other screens is drawn for each of them ("The wallpaper on the other screens").
 - When a screen is unplugged, its windows go back onto the desktop as before and get their new home and scale there. A screen that is not on the desktop does not count for the largest scale.
 
 ### Where the screens are
@@ -381,10 +381,48 @@ Prepared, not switched on: `kR5ScaleUseRecommended` in `R5ScreenPlaces.h`. With 
 
 ### Known limits
 
-- The wallpaper on a screen with another scale than the main one is made for the main one and resampled, so it is a little softer there.
 - A `BDirectWindow` uses its own memory on every screen as soon as one screen is scaled.
 - The part of a window that hangs over is softer than the rest, until the window is on that screen.
 - Pictures with a sharp version are made for the largest scale and made smaller on the others (phase 3).
+
+## The wallpaper on the other screens (25 Dec 2026)
+
+The owner decided on 25 Dec 2026 that the wallpaper has to be sharp on a second screen with another scale before a scale per screen goes in.
+
+### How it was
+
+1. Tracker has one desktop window over the rectangle around all screens. The icons, the replicants and the wallpaper of the main screen are in the pose view, which covers the main screen only. Every other screen has a plain view without children (`BackgroundImage::R5SetScreens()`).
+2. Tracker draws nothing in those views. It gives each one a picture with `SetViewBitmap()` and a place from `r5_wallpaper_destination()`, in units. The Wallpaper page uses the same function.
+3. app_server draws that picture and the colour (`View::Draw()`) into the window's picture. That has the pixels of the window's home, the main screen.
+4. For a screen with another scale the compositor resampled this into the pixels of that screen (`_RecordParts()`). The wallpaper was resampled twice there, and the second time made it soft.
+
+With one screen, or one scale for all, step 4 does not happen.
+
+### The options
+
+| | A. A desktop window for each screen | B. One window, its background drawn for each screen | C. One window at the largest scale, made smaller for the others |
+|---|---|---|---|
+| What it touches | Tracker, and app_server where it places, activates and stacks desktop windows | The background of one kind of view in app_server, one bit from Tracker | The home of the desktop window and all it draws |
+| Icons and their places | Stay on the main screen, but Tracker has to know which window has them | No change | Drawn at another scale and made smaller: softer on the main screen |
+| Drag and drop, rubber band | A drop and a click on another screen go to another window. The rubber band stops at the window's edge | No change | No change |
+| Screens that come and go or change their scale | Windows are made and closed; with equal scales one window or several, so two ways to test | The picture is drawn again | Everything is drawn again |
+| Other workspaces | Each window needs its own picture for each workspace | No change | No change |
+| Replicants on the desktop | Stay in the main window | No change | Softer on the main screen |
+| Programs that look for the one desktop window | Find several, and the first need not be the one with the icons | No change | No change |
+| Memory for two screens | A buffer for each screen, none around both | As before: the window, and one buffer for the other screen. A second one for a moment while it is drawn | More: the window at the largest scale |
+| 100 % and equal scales | Unchanged only if the windows are made at unequal scales only | Unchanged, the code does not run | The main screen changes |
+
+B is the smallest and the only one that changes nothing but the sharpness, so it was built.
+
+### As built
+
+- Tracker sets `R5_VIEW_BITMAP_OWN_SCREEN` (`R5ServerProtocol.h`) with the picture of a view that covers another screen. It says that the colour and this picture are all there is in the view. A program without the bit gets what it got before.
+- `Compositor::_AddParts()` asks the desktop window for such a view on that screen (`Window::R5ScreenView()`). `View::R5DrawForScreen()` draws it with the same `View::Draw()`, on the screen's own grid, from the original picture. The compositor shows that and does not resample it.
+- It is drawn again when the picture, the colour, the place or the scale changes (`Compositor::DrawParts()`, from `View::Draw()`), not for each frame. Skia does it on the CPU on every computer, because all windows can be locked at that moment and nothing may wait for the GPU then. The log (`gpu_debug`) has the time.
+- A screen with only a colour has no picture and goes the old way; one colour stays the same colour when it is resampled. The same is true for Sign in, which has its picture on the main screen only.
+- Without memory for the picture the screen is resampled as before.
+
+A picture in the pixels of the screen, with Fill, is then shown pixel for pixel when the scale divides the size of the screen. `scripts/scaling-wallpaper-guest.sh` and `scripts/scaling-wallpaper-check.py` test that in QEMU with two screens.
 
 ## Phase 5: documents, and what is still to check (25 Dec 2026)
 
@@ -397,6 +435,7 @@ These checks need an image or a computer. A result goes into `CHANGELOG.md` when
 | Tracker, Deskbar and its menu, Settings (all pages), Appsolutely, Aomi, Mail, Writan, Terminal, ShowImage, MediaPlayer, the games, the installer, Sign in, an alert | QEMU | 100, 125, 150, 200 and, on a mode of 3840x2160, 300 % |
 | The same picture at 100 % as before phase 1 | QEMU, `r5-draw-compare` | 100 % |
 | Two screens with different scales: drag a window over the edge and let go, snap, the Deskbar, the pointer at every height, unplug and plug in, another main screen, Revert and Defaults | A computer with two screens | 100 with 150, 200 with 100 |
+| The wallpaper of the second screen, pixel for pixel (`scripts/scaling-wallpaper-guest.sh`) | QEMU | 100 with 150 and 125 |
 | Shadow, frosted glass and round corners over the edge of two scales | The same | 100 with 150 |
 | Speed with Lavapipe | QEMU or the second AMD64 machine | 100 and 150 % |
 | The recommended step on a real panel, before V8 is switched on | Both AMD64 machines | the step it says |

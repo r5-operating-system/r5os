@@ -162,6 +162,40 @@ test_screen_edges(int32 percent)
 }
 
 
+// The wallpaper of a second screen (Compositor::_AddParts()): drawn on the
+// screen's own grid it starts at the screen's first pixel and has the last
+// one, wherever the screen is. Of a picture with the pixels of the screen,
+// every pixel then has a pixel of its own when the scale divides the size.
+static void
+test_screen_picture(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	static const int32 kSizes[] = { 1366, 1920, 2560, 1080, 1441 };
+	for (int32 place = -3000; place <= 3000; place += 37) {
+		for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); i++) {
+			int32 units = r5_scale_logical_size(kSizes[i], scale);
+			r5_scale_map grid;
+			grid.scale = scale;
+			grid.left = grid.top = place;
+			grid.realLeft = grid.realTop = place * 2 + 5;
+			clipping_rect view = { place, place, place + units - 1,
+				place + units - 1 };
+			clipping_rect real = grid.ToReal(view);
+			CHECK(real.left == grid.realLeft && real.top == grid.realTop,
+				"%d %%: the picture of a screen at %d starts at %d",
+				(int)percent, (int)place, (int)real.left);
+			int32 width = real.right - real.left + 1;
+			CHECK(width >= kSizes[i] && width - kSizes[i] < scale + 1,
+				"%d %%: a picture of %d pixels for %d", (int)percent,
+				(int)width, (int)kSizes[i]);
+			if (kSizes[i] * 100 % percent == 0)
+				CHECK(width == kSizes[i], "%d %%: %d pixels for %d",
+					(int)percent, (int)width, (int)kSizes[i]);
+		}
+	}
+}
+
+
 // Two windows that touch in units, each on its own grid: they touch in
 // pixels at 100, 200 and 300 %, else they can be one pixel apart or over
 // each other, never more ("Known limits" in docs/design/SCALING.md).
@@ -542,6 +576,7 @@ main()
 		test_step(kSteps[i], 137, 211);
 		test_step(kSteps[i], -64, -80);
 		test_screen_edges(kSteps[i]);
+		test_screen_picture(kSteps[i]);
 		test_two_windows(kSteps[i]);
 		test_mouse(kSteps[i]);
 		test_seam(kSteps[i]);

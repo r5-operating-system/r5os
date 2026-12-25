@@ -35,6 +35,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
+#include "SkiaOffscreen.h"
 // SPDX-SnippetEnd
 #include "drawing_support.h"
 
@@ -1113,6 +1114,19 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 		// add the current clipping
 		redraw->IntersectWith(effectiveClipping);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: a desktop window's view on a screen with another
+		// scale is drawn for that screen as well. First, so the damage of
+		// the drawing below shows it.
+		if (fIsDesktopBackground && redraw->CountRects() > 0
+			&& drawingEngine == fWindow->GetDrawingEngine()
+			&& fWindow->Desktop() != NULL
+			&& fWindow->Desktop()->GetCompositor() != NULL)
+			fWindow->Desktop()->GetCompositor()->DrawParts(fWindow, this);
+// SPDX-SnippetEnd
+
 		Overlay* overlayCookie = _Overlay();
 
 // SPDX-SnippetBegin
@@ -1751,6 +1765,52 @@ View::_DrawStraightAlphaBitmap(DrawingEngine* drawingEngine, BRegion& region)
 	if (Window() != NULL && Window()->ServerWindow() != NULL)
 		Window()->ServerWindow()->ResyncDrawState();
 	return true;
+}
+
+
+bool
+View::R5IsForScreen() const
+{
+	return fVisible && fViewBitmap != NULL && _Overlay() == NULL
+		&& (fBitmapOptions & R5_VIEW_BITMAP_OWN_SCREEN) != 0
+		&& FirstChild() == NULL;
+}
+
+
+BRect
+View::R5ScreenFrame() const
+{
+	IntRect frame = Bounds();
+	LocalToScreenTransform().Apply(&frame);
+	return (BRect)frame;
+}
+
+
+/*!	Skia draws it on the CPU, also when the GPU draws the windows: the caller
+	can hold every window's lock and must not wait for the GPU. It is drawn
+	once for each new picture, not for each frame.
+*/
+UtilityBitmap*
+View::R5DrawForScreen(const r5_scale_map& grid, const clipping_rect& pixels)
+{
+	BReference<UtilityBitmap> bitmap(new(std::nothrow) UtilityBitmap(
+		BRect(0, 0, pixels.right - pixels.left, pixels.bottom - pixels.top),
+		B_RGBA32, 0), true);
+	if (bitmap == NULL || !bitmap->IsValid())
+		return NULL;
+	BitmapHWInterface interface(bitmap);
+	ObjectDeleter<DrawingEngine> engine(skia_screen_engine(&interface, bitmap,
+		IntRect(pixels.left, pixels.top, pixels.right, pixels.bottom), grid));
+	if (!engine.IsSet() || !engine->LockParallelAccess())
+		return NULL;
+
+	BRegion content;
+	fWindow->GetContentRegion(&content);
+	const bool backgroundDirty = fBackgroundDirty;
+	Draw(engine.Get(), &content, &content, false);
+	fBackgroundDirty = backgroundDirty;
+	engine->UnlockParallelAccess();
+	return bitmap.Detach();
 }
 
 

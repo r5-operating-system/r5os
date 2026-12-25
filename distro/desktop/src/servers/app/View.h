@@ -41,6 +41,12 @@ class ServerBitmap;
 class ServerCursor;
 class ServerPicture;
 class BGradient;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class UtilityBitmap;
+struct r5_scale_map;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -249,6 +255,19 @@ public:
 								tints) const;
 			// the colour last reported to the compositor (Draw())
 			bool			GlassTintSent(rgb_color color);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Display scaling: whether the view is only its colour and its
+			// bitmap (R5_VIEW_BITMAP_OWN_SCREEN), where it is on the
+			// desktop in units, and that picture as the pixels \a pixels of
+			// the screen with the grid \a grid (NULL: not possible now).
+			// The window locked.
+			bool			R5IsForScreen() const;
+			BRect			R5ScreenFrame() const;
+			UtilityBitmap*	R5DrawForScreen(const r5_scale_map& grid,
+								const clipping_rect& pixels);
 // SPDX-SnippetEnd
 	inline	bool			IsScreenClippingValid() const
 								{
