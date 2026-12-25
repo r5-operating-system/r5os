@@ -583,6 +583,36 @@ OnlinePage::AttachedToWindow()
 }
 
 
+bool
+OnlinePage::IsBusy() const
+{
+	return fLookup != NULL || fSignIn != NULL
+		|| !fAddCard->IsHidden(fAddCard);
+}
+
+
+void
+OnlinePage::SaveOpened(BMessage* state) const
+{
+	state->AddString("selected", fSelected);
+	if (fHaveRevert)
+		state->AddMessage("opened", &fRevertAccounts);
+}
+
+
+void
+OnlinePage::RestoreOpened(const BMessage& state)
+{
+	BMessage opened;
+	if (state.FindMessage("opened", &opened) == B_OK) {
+		fRevertAccounts = opened;
+		fHaveRevert = true;
+	}
+	fSelected = state.GetString("selected", "");
+	_Reload();
+}
+
+
 void
 OnlinePage::DetachedFromWindow()
 {

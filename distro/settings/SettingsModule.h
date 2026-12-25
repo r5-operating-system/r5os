@@ -82,4 +82,31 @@ public:
 };
 
 
+// Added 25 Dec 2026 (issue #5977). A second base class for a page that works
+// out its sizes when CreateView() makes it. After a change of the font or the
+// scale the window makes such a page again: it deletes the view and calls
+// CreateView(), without LoadSettings(), so what the module read when the page
+// was opened stays. The window finds the class with dynamic_cast, so a page
+// without it needs no new build; it keeps the sizes it was made with.
+class SettingsRemadePage {
+public:
+	virtual						~SettingsRemadePage() {}
+
+	// False while the page is doing something the view belongs to, such as a
+	// search or a sign-in. The window asks again later. It looks at open
+	// windows, open menus and text that is being typed itself.
+	virtual	bool				CanRemakePage(BView* page) const
+									{ (void)page; return true; }
+
+	// For what only the view knows, such as the values for Revert. The window
+	// keeps the tab, "More" and the chosen row itself.
+	virtual	void				SavePageState(BView* page,
+									BMessage* state) const
+									{ (void)page; (void)state; }
+	virtual	void				RestorePageState(BView* page,
+									const BMessage& state)
+									{ (void)page; (void)state; }
+};
+
+
 #endif

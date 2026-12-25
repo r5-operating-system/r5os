@@ -1885,7 +1885,6 @@ Desktop::R5MainScreen(BRect& frame, BRect& real, r5_scale_map& map)
 // SPDX-SnippetEnd
 
 
-
 void
 Desktop::RevertScreenModes(uint32 workspaces)
 {

@@ -36,6 +36,10 @@ public:
 	virtual	void				DetachedFromWindow();
 	virtual	void				MessageReceived(BMessage* message);
 
+			// Added 25 Dec 2026 (issue #5977). A network was chosen and the
+			// answer is still to come; it is lost when the view goes.
+			bool				IsJoining() const;
+
 private:
 			void				_StopController();
 			void				_SetState(const WiFiState& state);

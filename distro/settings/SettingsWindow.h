@@ -66,6 +66,10 @@ private:
 			void				_UpdateLockHint();
 			BView*				_PageContent() const;
 			BView*				_ModuleView(SettingsModule* module);
+			BView*				_MakePage(SettingsModule* module);
+			void				_RemakePage(SettingsModule* module);
+			bool				_IsPageInUse(BView* scroller,
+									BView* page) const;
 			BView*				_CategoryView(const char* categoryId,
 									const char* name);
 			bool				_Matches(SettingsModule* module,

@@ -117,7 +117,8 @@ private:
 };
 
 
-class VirtualMemoryModule : public SettingsModule {
+class VirtualMemoryModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								VirtualMemoryModule();
 	virtual						~VirtualMemoryModule();

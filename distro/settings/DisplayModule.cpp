@@ -1343,8 +1343,10 @@ DisplayView::DisplayView(DisplayModule* module)
 	controls->GridLayout()->AddItem(fScopeField->CreateLabelLayoutItem(), 0, 5);
 	controls->GridLayout()->AddItem(
 		fScopeField->CreateMenuBarLayoutItem(), 1, 5);
+	// Weight 0: the note under Scale has no largest height, and in a large
+	// window the glue is to take the room, not the note.
 	BLayoutBuilder::Group<>(fScreenGroup)
-		.Add(controls)
+		.Add(controls, 0.0f)
 		.AddGroup(B_HORIZONTAL, 0)
 			.Add(fMainCheck)
 			.AddGlue()
@@ -1383,7 +1385,7 @@ DisplayView::DisplayView(DisplayModule* module)
 			.Add(fSpinners)
 			.AddGlue()
 			.End()
-		.Add(fWorkspaceLine)
+		.Add(fWorkspaceLine, 0.0f)
 		.AddGlue();
 	fGrid->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 

@@ -558,7 +558,8 @@ private:
 // #pragma mark - MouseModule
 
 
-class MouseModule : public SettingsModule {
+class MouseModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								MouseModule();
 	virtual						~MouseModule();

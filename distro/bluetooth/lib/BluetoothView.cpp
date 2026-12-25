@@ -728,6 +728,13 @@ BluetoothView::SetRadioSwitchAllowed(bool allowed)
 }
 
 
+bool
+BluetoothView::IsPairing() const
+{
+	return fPairing != 0;
+}
+
+
 void
 BluetoothView::_StopController()
 {

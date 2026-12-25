@@ -310,7 +310,8 @@ private:
 };
 
 
-class WallpaperModule : public SettingsModule {
+class WallpaperModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								WallpaperModule();
 	virtual						~WallpaperModule();

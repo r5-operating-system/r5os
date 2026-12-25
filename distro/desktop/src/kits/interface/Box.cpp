@@ -20,6 +20,11 @@
 
 #include <Box.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <math.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -337,7 +342,13 @@ BBox::FrameResized(float width, float height)
 	// (for removing the previous or drawing the new border)
 	if (fStyle != B_NO_BORDER) {
 		// TODO: this must be made part of the be_control_look stuff!
-		int32 borderSize = fStyle == B_PLAIN_BORDER ? 0 : 2;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A control look may round the corners, by 8 pixels at a font of 12
+		// (R5 Modern). The size of the font covers them at every scale.
+		int32 borderSize = (int32)ceilf(be_plain_font->Size());
+// SPDX-SnippetEnd
 
 		// Horizontal
 		BRect invalid(bounds);

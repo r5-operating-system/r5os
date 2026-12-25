@@ -430,7 +430,8 @@ private:
 };
 
 
-class PowerModule : public SettingsModule {
+class PowerModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								PowerModule();
 

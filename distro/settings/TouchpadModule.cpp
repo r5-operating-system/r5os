@@ -300,7 +300,8 @@ private:
 // #pragma mark - TouchpadModule
 
 
-class TouchpadModule : public SettingsModule {
+class TouchpadModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								TouchpadModule();
 

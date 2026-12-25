@@ -264,6 +264,10 @@ public:
 			// stays usable. On by default.
 			void				SetRadioSwitchAllowed(bool allowed);
 
+			// Added 25 Dec 2026 (issue #5977). A device is being paired; the
+			// answer is lost when the view goes.
+			bool				IsPairing() const;
+
 private:
 			void				_StopController();
 			void				_SetState(const BluetoothState& state);
