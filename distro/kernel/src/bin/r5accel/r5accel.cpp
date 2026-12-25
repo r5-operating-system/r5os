@@ -139,10 +139,8 @@ main(int argc, char** argv)
 			return 2;
 		count = 1;
 	} else {
-		// Looking into the folder makes the system look for sensors.
-		DIR* sensors = opendir("/dev/sensor");
-		if (sensors != NULL)
-			closedir(sensors);
+		// The drivers are already there: the search for input devices, when
+		// the desktop starts, finds them too.
 		DIR* directory = opendir(ACCELEROMETER_DEVICE_DIRECTORY);
 		while (directory != NULL && count < kMaxDevices) {
 			struct dirent* entry = readdir(directory);

@@ -11,6 +11,10 @@
 
 	A driver that does not know the largest force its sensor measures gives 0
 	as accelerometer_info.range.
+
+	The time of a sample is when it was read, not when the sensor measured it:
+	the hub does not say that. Two reads can give the same measurement with
+	another time.
 */
 
 
@@ -23,7 +27,7 @@ enum {
 };
 
 typedef struct r5_accelerometer_raw {
-	bigtime_t	time;			// system_time() when it was read
+	bigtime_t	time;			// system_time() of reading, not measuring
 	int32		x;				// as the sensor gave them: its own unit, and
 	int32		y;				// not turned to the axes of <accelerometer.h>
 	int32		z;

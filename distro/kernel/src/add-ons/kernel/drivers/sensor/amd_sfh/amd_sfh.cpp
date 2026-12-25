@@ -343,8 +343,10 @@ AmdSfhDevice::_MapRegisters()
 	fPCI->set_powerstate(fPCIDevice, PCI_pm_state_d0);
 
 	// No interrupts: the commands tell the hub so too, and nobody would handle
-	// one. Bus mastering is only on while the hub runs.
+	// one. Bus mastering is only on while the hub runs, so it goes off here if
+	// the firmware or an earlier system left it on.
 	uint16 command = fPCI->read_pci_config(fPCIDevice, PCI_command, 2);
+	command &= ~PCI_command_master;
 	command |= PCI_command_memory | PCI_command_int_disable;
 	fPCI->write_pci_config(fPCIDevice, PCI_command, 2, command);
 
@@ -817,15 +819,27 @@ amd_sfh_write(void* /*cookie*/, off_t /*position*/, const void* /*buffer*/,
 }
 
 
+/*!	Whether the caller's buffer can hold \a size. A plain ioctl() gives no
+	length, which is 0 here.
+*/
+static inline bool
+is_length_valid(size_t length, size_t size)
+{
+	return length == 0 || length >= size;
+}
+
+
 static status_t
-amd_sfh_control(void* cookie, uint32 op, void* buffer, size_t /*length*/)
+amd_sfh_control(void* cookie, uint32 op, void* buffer, size_t length)
 {
 	switch (op) {
 		case ACCELEROMETER_GET_INFO:
 		{
+			accelerometer_info info;
+			if (!is_length_valid(length, sizeof(info)))
+				return B_BAD_VALUE;
 			if (!IS_USER_ADDRESS(buffer))
 				return B_BAD_ADDRESS;
-			accelerometer_info info;
 			memset(&info, 0, sizeof(info));
 			info.version = ACCELEROMETER_API_VERSION;
 			info.location = ACCELEROMETER_LOCATION_DISPLAY;
@@ -839,6 +853,10 @@ amd_sfh_control(void* cookie, uint32 op, void* buffer, size_t /*length*/)
 		case ACCELEROMETER_GET_SAMPLE:
 		case R5_ACCELEROMETER_GET_RAW:
 		{
+			const size_t size = op == R5_ACCELEROMETER_GET_RAW
+				? sizeof(r5_accelerometer_raw) : sizeof(accelerometer_sample);
+			if (!is_length_valid(length, size))
+				return B_BAD_VALUE;
 			if (!IS_USER_ADDRESS(buffer))
 				return B_BAD_ADDRESS;
 			r5_accelerometer_raw raw;

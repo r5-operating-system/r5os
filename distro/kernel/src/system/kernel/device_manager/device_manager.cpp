@@ -2134,8 +2134,9 @@ device_node::Probe(const char* devicePath, uint32 updateCycle)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			// The AMD Sensor Fusion Hub (drivers/sensor/amd_sfh) has the
-			// class "signal processing, other". Without this it is only
-			// found when somebody looks for input devices.
+			// class "signal processing, other". The search for input
+			// devices finds it first; this is for a look into /dev/sensor,
+			// which only exists once a driver has published below it.
 			if (!strcmp(devicePath, "sensor")) {
 				matches = type == PCI_data_acquisition
 					&& subType == PCI_data_acquisition_other;
