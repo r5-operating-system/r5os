@@ -256,6 +256,10 @@ The DesignWare I2C controller work and the I2C HID start-up for #5450 (`distro/r
 
 On 16 Dec 2026 the owner had RenkuOS fixes added to the same driver: the P-Unit semaphore of Bay Trail and Cherry Trail (`pch_i2c.cpp`, `pch_i2c_acpi.cpp`), the check for disabled controllers, and the idea of recovering a stuck bus (`pch_i2c_transfer.cpp`). RenkuOS's driver is Haiku's MIT code, not Linux code. Its lines are MIT snippets copyright Akakor; the recovery is written for R5's transfer code. The session that ported them did not open Linux source or #5577.
 
+### Clean room: the AMD Sensor Fusion Hub
+
+The driver for the accelerometer behind the AMD Sensor Fusion Hub (`distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh`, MIT) was written clean room on 25 Dec 2026, after the owner chose that. No public AMD document was found, and the only full implementation is Linux's GPL driver. A reader (Gemini, 25 Dec 2026) read Linux 7.3.6 and a recording of that driver on the reference convertible, and wrote facts only, no code: `docs/specs/AMD-SFH-SPEC.md`, with the Linux files read listed in it. The lead (Jarvis) checked that document. The builder (Claude) did not open Linux source for this device, nor the recording; it used only the facts, Haiku's and R5's own MIT code, and air/OS's MIT files `accelerometer.h` and `kionix_accel.cpp`. Names, structure and comments are R5's own.
+
 ## SPDX, REUSE, and license texts
 
 New R5 files and other files we deliberately cover follow the [REUSE specification](https://reuse.software/).
@@ -352,6 +356,7 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/kernel/src/add-ons/kernel/generic/gpio/`, `distro/kernel/headers/os/drivers/GPIO.h` | MIT | GPIO module for kernel drivers. Copyright 2026 R5OS Contributors |
 | `distro/media/src/add-ons/kernel/drivers/audio/cs35l41/`, `distro/media/src/add-ons/kernel/generic/audio_amp/`, `distro/media/headers/os/drivers/AudioAmp.h` | MIT | CS35L41 driver and the speaker amplifier interface. Copyright 2026 R5OS Contributors. Clean room, see above |
 | `distro/kernel/src/add-ons/kernel/busses/mmc/rtsx/rtsx_5228.*`, `rtsx.h`, `rtsx_haiku.cpp`, `Jamfile` | MIT | Realtek card reader: the RTS5228 part and the Haiku attachment. Copyright 2026 R5OS Contributors. Clean room, see above |
+| `distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh/`, `distro/kernel/src/bin/r5accel/`, `distro/kernel/headers/private/drivers/r5_accelerometer.h` | MIT | The accelerometer behind the AMD Sensor Fusion Hub, and its test tool. Copyright 2026 R5 Operating System Contributors. Clean room, see above. The read and ioctl hooks are an MIT snippet after air/OS's `kionix_accel.cpp` |
 | `distro/kernel/src/system/kernel/device_manager/device_manager.cpp` | MIT, with an MIT snippet | Haiku file (Axel Dörfler). The R5 snippet lets PCI class 0xff devices find `busses/mmc` |
 | `distro/ui/` | MIT | `libr5ui.so` and `<R5UI.h>`. Copyright 2026 R5OS Contributors. Applications link this library, so the C++ is MIT |
 | `distro/vulkan/include/vulkan/vulkan_r5.h` | MIT | Public header for `VK_RFIVE_view_surface`. Copyright 2026 R5OS Contributors. Applications include it |

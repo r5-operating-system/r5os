@@ -1154,6 +1154,44 @@ def install_hotkeys() -> None:
             raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
 
 
+def install_sensors() -> None:
+    """The accelerometer behind the AMD Sensor Fusion Hub (drivers/sensor/
+    amd_sfh, docs/design/TOUCH.md 4.4), its headers, and r5accel, which shows
+    what it measures. The package line of the driver is in
+    distro/desktop/build/jam/packages/Haiku."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    driver = "src/add-ons/kernel/drivers/sensor/amd_sfh"
+    for folder in (driver, "src/bin/r5accel"):
+        (HAIKU / folder).mkdir(exist_ok=True)
+    for relative in (
+        "headers/private/drivers/accelerometer.h",
+        "headers/private/drivers/r5_accelerometer.h",
+        driver + "/Jamfile",
+        driver + "/AmdSfhHub.h",
+        driver + "/amd_sfh.cpp",
+        "src/bin/r5accel/Jamfile",
+        "src/bin/r5accel/r5accel.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "sensors")
+    for path, anchor, line in (
+        (HAIKU / "src/add-ons/kernel/drivers/sensor/Jamfile",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers sensor "
+                "acpi_als ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers sensor "
+                "amd_sfh ;\n"),
+        (HAIKU / "src/bin/Jamfile",
+            "SubInclude HAIKU_TOP src bin writembr ;\n",
+            "SubInclude HAIKU_TOP src bin r5accel ;\n"),
+        (HAIKU / "build/jam/images/definitions/regular",
+            "SYSTEM_BIN += userguide quicktour welcome ;\n",
+            "SYSTEM_BIN += r5accel ;\n"),
+    ):
+        insert_once(path, anchor, anchor + line, line, "sensors")
+        if path.read_text(encoding="utf-8").count(line) != 1:
+            raise SystemExit(f"{path}: {line.strip()} is not there once")
+
+
 def install_sleep() -> None:
     """Sleep (docs/POWER.md, section 6): the kernel's part and the devices
     QEMU has. The S3 core and the PCI, ACPI, NVMe and xHCI parts come from
@@ -1247,6 +1285,7 @@ def main() -> int:
     install_airos_kernel()
     install_renku_driver_fixes()
     install_hotkeys()
+    install_sensors()
     install_sleep()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.

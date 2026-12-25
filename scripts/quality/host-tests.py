@@ -94,6 +94,10 @@ SANITIZE = [
 # arguments to run it with. They run from the repository root, because some
 # read files of the tree.
 HOST_TESTS = [
+    ("scripts/amd-sfh-host/amd_sfh_test.cpp", [
+        "scripts/amd-sfh-host/include",
+        "distro/kernel/headers/private/drivers",
+        "distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh"]),
     ("scripts/check-copy-bands.cpp", ["distro/app_server"]),
     ("scripts/check-pm4-emit.cpp", [
         "scripts",
