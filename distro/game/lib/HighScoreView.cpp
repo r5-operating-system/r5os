@@ -288,6 +288,11 @@ BHighScoreView::Draw(BRect updateRect)
 	// "4x4" keeps its small x.
 	title.ReplaceAll("4X4", "4x4");
 	title.ReplaceAll("5X5", "5x5");
+	// A long title is drawn smaller, not cut off.
+	while (big > 1 && font.StringWidth(title.String()) > width - 2 * big) {
+		big -= 1;
+		font.SetPixelSize(big);
+	}
 	font.DrawString(this, title.String(),
 		BPoint(roundf((width - font.StringWidth(title.String())) / 2), y),
 		titleColor);

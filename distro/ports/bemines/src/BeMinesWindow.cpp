@@ -464,7 +464,7 @@ BeMinesWindow::_Won()
 		BString title;
 		format.Format(title, unlocked.CountStrings());
 		notification.SetTitle(title);
-		notification.SetContent(unlocked.Join("\n"));
+		notification.SetContent(unlocked.Join(", "));
 		notification.Send();
 	}
 
