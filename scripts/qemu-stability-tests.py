@@ -57,7 +57,11 @@ Optional, for another round of tests with the same harness:
               has the driver r5_sleep_test and multicast_ping_test, from
               scripts/build-stability-tests.sh; they go into the image, too.
   STAB_SLEEP_SETTINGS  with STAB_SLEEP: more lines for the settings of the
-              sleep, separated by ";", e.g. "acpi_nvs true"
+              sleep, separated by ";", e.g. "acpi_nvs true". With "s0ix
+              test" the computer uses S0ix instead of S3 for the whole test.
+              QEMU does not offer that, so it gets the made-up firmware
+              device of scripts/sleep-host/lps0.asl (needs iasl), whose calls
+              go to OUT/lps0.txt, and a port to plug a device in
 """
 
 import array
@@ -341,6 +345,28 @@ def is_suspended(qmp):
     return state.get("status") == "suspended"
 
 
+# What the firmware has to hear at each sleep in S0ix and at the wake after it:
+# the letters of scripts/sleep-host/lps0.asl.
+LPS0_ENTER = "dDHFf"
+LPS0_LEAVE = "gGIEe"
+
+
+def check_lps0(path):
+    """The number of failures: every sleep has to make the same calls. The one
+    the power is taken from has no wake."""
+    with open(path) as handle:
+        calls = handle.read()
+    whole = LPS0_ENTER + LPS0_LEAVE
+    count = calls.count(whole)
+    rest = calls.replace(whole, "")
+    print("host: the firmware heard of %d sleeps and wakes, and also \"%s\"" % (
+        count, rest))
+    if count < 10 or rest != LPS0_ENTER:
+        print("host: FAIL the calls of the firmware are not as expected")
+        return 1
+    return 0
+
+
 def start_qemu(command, qmp_path, errors):
     # A QEMU that was killed leaves its socket behind.
     if os.path.exists(qmp_path):
@@ -561,6 +587,22 @@ def main():
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
+    s0ix = sleep_test and any(
+        line.split() == ["s0ix", "test"] for line in
+        os.environ.get("STAB_SLEEP_SETTINGS", "").split(";"))
+    lps0_calls = os.path.join(out, "lps0.txt")
+    if s0ix:
+        table = os.path.join(out, "lps0")
+        if os.path.exists(lps0_calls):
+            os.remove(lps0_calls)
+        subprocess.run(["iasl", "-p", table, os.path.join(
+            ROOT, "scripts", "sleep-host", "lps0.asl")], check=True,
+            stdout=subprocess.DEVNULL)
+        devices += [
+            "-acpitable", "file=%s.aml" % table,
+            "-chardev", "file,id=lps0,append=on,path=" + lps0_calls,
+            "-device", "isa-debugcon,iobase=0xe9,chardev=lps0",
+            "-device", "pcie-root-port,id=hot,chassis=9"]
     command = [
         "qemu-system-x86_64", "-name", "R5-stab",
         "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
@@ -587,7 +629,11 @@ def main():
         sound_check = None
         # The parts of scripts/sleep-root.sh. The host counts them itself: the
         # script starts each part without the failures of the one before.
-        missing = {"stab: sleep part %d ok" % part for part in range(5)}
+        missing = {"stab: sleep part %d ok" % part
+                   for part in range(6 if s0ix else 5)}
+        # In S0ix QEMU runs on: only the kernel log says that it sleeps.
+        resting = False
+        when_asleep = None
         if not sleep_test:
             missing = set()
         # STAB_DEADLINE: seconds from boot for a guest script that runs
@@ -597,7 +643,7 @@ def main():
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.5)
             if sleep_test:
-                if not is_suspended(qmp):
+                if not (resting or is_suspended(qmp)):
                     suspended_since = None
                 elif suspended_since is None:
                     suspended_since = time.time()
@@ -609,14 +655,34 @@ def main():
                     qmp = Qmp(qmp_path)
                     power_off_by = None
                     suspended_since = None
+                    resting = False
                     # the welcome screen and Sign in once more
                     started = False
                     boot = time.time()
                     next_enter = boot + 30
+                elif (when_asleep is not None
+                        and time.time() - suspended_since > 3):
+                    print("host: it sleeps: " + when_asleep)
+                    if when_asleep == "press power":
+                        qmp.call("system_powerdown")
+                    elif when_asleep == "press key":
+                        qmp.key("shift")
+                    else:
+                        qmp.call("input-send-event", events=[
+                            {"type": "rel", "data": {"axis": "x",
+                                                     "value": 5}}])
+                        # ACPI tells the computer about that
+                        reply = qmp.call("device_add", driver="pci-testdev",
+                                         id="plugged", bus="hot")
+                        if "error" in reply:
+                            print("host: FAIL device_add: %s" % reply["error"])
+                            failures += 1
+                    when_asleep = None
                 elif time.time() - suspended_since > 30:
                     print("host: FAIL the clock did not wake it, waking it")
                     failures += 1
-                    qmp.call("system_wakeup")
+                    qmp.call("system_powerdown" if resting
+                             else "system_wakeup")
                     suspended_since = None
                 if power_off_by is not None and time.time() > power_off_by:
                     print("host: FAIL it did not sleep, the power stays on")
@@ -660,6 +726,12 @@ def main():
                         or ("stab:" in line and "FAIL" in line)):
                     failures += 1
                 missing = {part for part in missing if part not in line}
+                if re.search(r"sleep: S0ix: \d+ processors rest", line):
+                    resting = True
+                elif "sleep: S0ix: rested" in line:
+                    resting = False
+                if s0ix and "stab: sleep then " in line:
+                    when_asleep = line.split("stab: sleep then ")[1]
                 if "stab: start" in line:
                     started = True
                 if "stab: drag " in line:
@@ -691,6 +763,8 @@ def main():
         for part in sorted(missing):
             print("FAIL no line \"%s\"" % part)
             failures += 1
+        if s0ix:
+            failures += check_lps0(lps0_calls)
         if failures:
             print("FAILED, %d failure(s)" % failures)
             return 1

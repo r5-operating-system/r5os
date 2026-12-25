@@ -276,7 +276,8 @@ acpi_cstate_idle()
 	int32 cpu = smp_get_current_cpu();
 	acpi_cpuidle_driver_info *pi = sAcpiProcessor[cpu];
 	bigtime_t expected = sIdleTime[cpu].time;
-	while (stateIndex > 0) {
+	// (when the computer rests in S0ix, the past says nothing)
+	while (stateIndex > 0 && !cpu_wants_deepest_idle()) {
 		bigtime_t latency = pi->states[stateIndex].latency;
 		bigtime_t needed = latency * sResidencyFactor;
 		if (sLowLatency && latency > LOW_LATENCY_MAX_EXIT)
