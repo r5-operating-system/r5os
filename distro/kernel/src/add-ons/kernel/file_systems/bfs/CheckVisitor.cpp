@@ -188,6 +188,41 @@ CheckVisitor::StartBitmapPass()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Writes the check bitmap over the one on the disk, in several
+	transactions. Part of it may have been written when this fails; each
+	part is right by itself.
+*/
+status_t
+CheckVisitor::_WriteCheckBitmap()
+{
+	size_t blockSize = GetVolume()->BlockSize();
+	off_t numBitmapBlocks = GetVolume()->NumBitmapBlocks();
+
+	for (uint32 i = 0; i < numBitmapBlocks; i += 512) {
+		Transaction transaction(GetVolume(), 1 + i);
+
+		uint32 blocksToWrite = 512;
+		if (blocksToWrite + i > numBitmapBlocks)
+			blocksToWrite = numBitmapBlocks - i;
+
+		status_t status = transaction.WriteBlocks(1 + i,
+			(uint8*)fCheckBitmap + i * blockSize, blocksToWrite);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status != B_OK) {
+			FATAL(("error writing bitmap: %s\n", strerror(status)));
+			return status;
+		}
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 CheckVisitor::WriteBackCheckBitmap()
 {
@@ -276,41 +311,6 @@ CheckVisitor::WriteBackCheckBitmap()
 
 	return B_OK;
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-/*!	Writes the check bitmap over the one on the disk, in several
-	transactions. Part of it may have been written when this fails; each
-	part is right by itself.
-*/
-status_t
-CheckVisitor::_WriteCheckBitmap()
-{
-	size_t blockSize = GetVolume()->BlockSize();
-	off_t numBitmapBlocks = GetVolume()->NumBitmapBlocks();
-
-	for (uint32 i = 0; i < numBitmapBlocks; i += 512) {
-		Transaction transaction(GetVolume(), 1 + i);
-
-		uint32 blocksToWrite = 512;
-		if (blocksToWrite + i > numBitmapBlocks)
-			blocksToWrite = numBitmapBlocks - i;
-
-		status_t status = transaction.WriteBlocks(1 + i,
-			(uint8*)fCheckBitmap + i * blockSize, blocksToWrite);
-		if (status == B_OK)
-			status = transaction.Done();
-		if (status != B_OK) {
-			FATAL(("error writing bitmap: %s\n", strerror(status)));
-			return status;
-		}
-	}
-
-	return B_OK;
-}
-// SPDX-SnippetEnd
 
 
 status_t
