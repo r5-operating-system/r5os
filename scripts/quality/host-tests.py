@@ -154,7 +154,9 @@ HOST_TESTS = [
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-scale.cpp", [
         "scripts/r5-scale-host",
-        "distro/desktop/src/servers/app"]),
+        "distro/desktop/headers/private/interface",
+        "distro/desktop/src/servers/app",
+        "distro/rest/src/servers/input"]),
     ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",

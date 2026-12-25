@@ -15,6 +15,11 @@
 #include <MessageFilter.h>
 #include <Messenger.h>
 #include <ObjectList.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Referenceable.h>
+// SPDX-SnippetEnd
 
 
 class Desktop;
@@ -122,6 +127,11 @@ class EventDispatcher : public BLocker {
 		void _RemoveTemporaryListeners();
 
 		void _DeliverDragMessage();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		void _R5ShowDragBitmap(float scale);
+// SPDX-SnippetEnd
 
 		void _EventLoop();
 		void _CursorLoop();
@@ -158,6 +168,15 @@ class EventDispatcher : public BLocker {
 		BMessage		fDragMessage;
 		bool			fDraggingMessage;
 		BPoint			fDragOffset;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: the program's picture, and the scale of the
+		// screen the one on the pointer was made for
+		BReference<ServerBitmap>
+						fR5DragBitmap;
+		float			fR5DragScale;
+// SPDX-SnippetEnd
 
 		BLocker			fCursorLock;
 		HWInterface*	fHWInterface;

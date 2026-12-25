@@ -549,6 +549,10 @@ public:
 			BRect				DrawBitmap(const ServerBitmap* bitmap,
 									BRect bitmapRect, BRect viewRect,
 									uint32 options);
+			// the same, with the place in pixels known
+			BRect				R5DrawBitmap(const ServerBitmap* bitmap,
+									BRect bitmapRect, BRect viewRect,
+									const BRect& realRect, uint32 options);
 			BRect				FillRegion(const BRegion* region,
 									const BGradient* gradient);
 			BRect				InvertRect(const BRect& r);
@@ -712,6 +716,8 @@ private:
 			SkiaTarget*			fTarget;
 			r5_scale_map		fMap;
 			bool				fScaled;
+			// the place in pixels, during R5DrawBitmap()
+			const BRect*		fBitmapPlace;
 
 			bool				fSubpixelPrecise;
 			bool				fIdentityTransform;

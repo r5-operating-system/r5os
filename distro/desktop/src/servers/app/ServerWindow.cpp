@@ -4735,7 +4735,7 @@ ServerWindow::ScreenChanged(const BMessage* message)
 			fDesktop->VirtualScreen().R5ToClient(frame));
 		// display scaling: for a program that makes its own bitmaps
 		// (r5_window_scale() in R5UI.h)
-		client.AddFloat("r5:scale", fDesktop->VirtualScreen().R5Scale());
+		client.AddFloat("r5:scale", fWindow->R5Map().scale);
 		SendMessageToClient(&client);
 	} else
 		SendMessageToClient(message);
@@ -4815,7 +4815,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	Compositor* compositor = fDesktop->GetCompositor();
 	RenderingBuffer* directBuffer = fDesktop->HWInterface()->FrontBuffer();
 	BRegion scaledRegion;
-	if (fDesktop->VirtualScreen().R5Scale() != 1.0f) {
+	if (fDesktop->VirtualScreen().R5IsScaled()) {
 		// Display scaling (owner, 24 Dec 2026): the program gets its own
 		// memory in logical units and the compositor goes on.
 		bool starts = (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START;
@@ -4841,7 +4841,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	status_t status = fDirectWindowInfo->SetState(
 		(direct_buffer_state)bufferState, (direct_driver_state)driverState,
 		directBuffer, fWindow->Frame(),
-		fDesktop->VirtualScreen().R5Scale() != 1.0f
+		fDesktop->VirtualScreen().R5IsScaled()
 			? scaledRegion : fWindow->VisibleContentRegion());
 // SPDX-SnippetEnd
 

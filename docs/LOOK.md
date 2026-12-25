@@ -22,7 +22,9 @@ There is no compositor. A shadow is either painted into an extra frame margin an
 ## Rules
 
 - One default look. Do not add a second decorator that apps must opt into.
-- Radius follows UI scale / font size. Do not hardcode a pixel radius that looks right only at one resolution.
+- A radius, a border, a gap and a shadow follow the font size: `u = be_plain_font->Size() / 12`, times the length at 12 points. That is a length in units. app_server multiplies it by the scale of the screen (100 to 300 %, `docs/design/SCALING.md`), also for the shadow, the frosted glass and the round corners the compositor makes. So a decorator or a control look never asks for the scale and never multiplies by it: the length would grow twice.
+- One unit can be one or two pixels at 125, 150, 175 and 250 %. Draw thin lines with `StrokeLine()` or `FillRect()` on whole units; app_server puts them on whole pixels. Do not draw them into a bitmap: that is enlarged.
+- Without a GPU, Lavapipe and the Skia CPU path draw at the same scale. In Safe mode everything is at 100 %, without glass or a shadow; larger text comes from the font size there.
 - Menus, tooltips, and borderless windows stay square until a titled window looks right. They share the decorator and will pick up a sloppy radius if the tab path is not limited to titled looks.
 - Hit testing must match the drawn outline. A round tab that still uses a square click rect misses the corners or steals clicks beside the tab.
 - A shadow margin must not take mouse clicks. Desktop icons under the margin stay clickable.

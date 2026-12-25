@@ -1536,6 +1536,7 @@ SkiaPainter::SkiaPainter()
 // SPDX-License-Identifier: MIT
 	fTarget(NULL),
 	fScaled(false),
+	fBitmapPlace(NULL),
 	fSubpixelPrecise(false),
 	fIdentityTransform(true),
 	fPenSize(1.0f),
@@ -3981,6 +3982,17 @@ is_on_pixel(float edge)
 	// what a float loses in a size of a few thousand pixels
 	return fabsf(edge - roundf(edge)) < 0.001f;
 }
+
+
+BRect
+SkiaPainter::R5DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
+	BRect viewRect, const BRect& realRect, uint32 options)
+{
+	fBitmapPlace = &realRect;
+	BRect touched = DrawBitmap(bitmap, bitmapRect, viewRect, options);
+	fBitmapPlace = NULL;
+	return touched;
+}
 // SPDX-SnippetEnd
 
 
@@ -4075,6 +4087,10 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		// the real size is drawn 1:1
 		SkRect real = _ToReal(destinationRect.left, destinationRect.top,
 			destinationRect.right + 1, destinationRect.bottom + 1);
+		if (fBitmapPlace != NULL) {
+			real = SkRect::MakeLTRB(fBitmapPlace->left, fBitmapPlace->top,
+				fBitmapPlace->right + 1, fBitmapPlace->bottom + 1);
+		}
 		if (tile) {
 			destinationRect.OffsetTo(real.fLeft, real.fTop);
 			scaleX = fMap.scale;

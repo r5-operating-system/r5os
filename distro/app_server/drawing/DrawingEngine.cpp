@@ -647,6 +647,20 @@ DrawingEngine::DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Painter draws at 100 % only: units are pixels there.
+void
+DrawingEngine::R5DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
+	const BRect& viewRect, const BRect& realRect, uint32 options)
+{
+	(void)realRect;
+	DrawBitmap(bitmap, bitmapRect, viewRect, options);
+}
+// SPDX-SnippetEnd
+
+
 void
 DrawingEngine::DrawArc(BRect r, const float& angle, const float& span,
 	bool filled)

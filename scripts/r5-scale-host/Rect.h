@@ -6,14 +6,19 @@
 #define R5_SCALE_HOST_RECT_H
 
 
-// What src/servers/app/R5Scale.h uses of <Rect.h> and <Region.h>, for
+// What src/servers/app/R5Scale.h and R5WallpaperFit.h use of <Rect.h> and <Region.h>, for
 // scripts/test-r5-scale.cpp on the host.
 
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include <algorithm>
 #include <vector>
+
+
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#define max_c(a, b) ((a) > (b) ? (a) : (b))
 
 
 typedef int32_t int32;
@@ -28,8 +33,30 @@ struct clipping_rect {
 };
 
 
+struct BPoint {
+	BPoint(float x, float y)
+		:
+		x(x),
+		y(y)
+	{
+	}
+
+	float	x;
+	float	y;
+};
+
+
 class BRect {
 public:
+	BRect()
+		:
+		left(0),
+		top(0),
+		right(-1),
+		bottom(-1)
+	{
+	}
+
 	BRect(float l, float t, float r, float b)
 		:
 		left(l),
@@ -40,6 +67,20 @@ public:
 	}
 
 	bool IsValid() const { return left <= right && top <= bottom; }
+	bool operator==(const BRect& other) const
+	{
+		return left == other.left && top == other.top && right == other.right
+			&& bottom == other.bottom;
+	}
+	float Width() const { return right - left; }
+	float Height() const { return bottom - top; }
+	int32 IntegerWidth() const { return (int32)(right - left); }
+	int32 IntegerHeight() const { return (int32)(bottom - top); }
+	bool Contains(BPoint point) const
+	{
+		return point.x >= left && point.x <= right && point.y >= top
+			&& point.y <= bottom;
+	}
 
 	float	left;
 	float	top;

@@ -33,6 +33,7 @@
 #include <MessageRunner.h>
 #include <OS.h>
 #include <PopUpMenu.h>
+#include <R5ScreenPlaces.h>
 #include <R5UI.h>
 #include <Screen.h>
 #include <ScreenArrangement.h>
@@ -216,8 +217,11 @@ public:
 			void				ShowChoice(const DisplayChoice& choice,
 									bool hardware);
 			void				CancelConfirm();
-			bool				IsScaleField(BView* view) const
-									{ return view == fScaleField; }
+			// Scale, and the tiles that choose the screen it is for. A tile
+			// that is moved asks for the lock itself (_Placed()).
+			bool				IsPersonal(BView* view) const
+									{ return view == fScaleField
+										|| view == fScreens; }
 
 private:
 			void				_ApplySizes();
@@ -261,7 +265,7 @@ private:
 			BLayoutItem*		fColorsMenuItem;
 			BSpinner*			fColumns;
 			BSpinner*			fRows;
-			BStringView*		fWorkspaceLine;
+			BTextView*			fWorkspaceLine;
 			WorkspaceGrid*		fGrid;
 			BPopUpMenu*			fScopeMenu;
 			BMenuItem*			fAllItem;
@@ -310,11 +314,12 @@ public:
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
 
-	// Scale is the person's own and does not wait for the lock.
+	// Scale is the person's own and does not wait for the lock, and neither
+	// does choosing the screen it is for.
 	virtual	bool				IsPersonalControl(BView* view) const;
 	virtual	bool				IsPersonalModified() const;
 
-			// One scale for every screen (docs/design/SCALING.md): what
+			// The selected screen's (docs/design/SCALING.md): what
 			// app_server uses now.
 			void				ReadScale();
 			float				Scale() const { return fScale; }
@@ -323,6 +328,11 @@ public:
 			const float*		Scales() const { return fScales; }
 			int32				CountScales() const { return fScaleCount; }
 			status_t			SetScale(float scale);
+			// Every place of the tiles in pixels, relative to the main
+			// screen's, as display_screen_store_layout() stores them.
+			static void			PlacesInPixels(const int32* ids,
+									const BRect* frames, int32 count,
+									int32 mainIndex, int32* x, int32* y);
 
 			const DisplayChoice& Selected() const { return fSelected; }
 			const DisplayChoice& Active() const { return fActive; }
@@ -337,6 +347,8 @@ public:
 			// screen goes.
 			int32				ScreenId() const { return fScreenId; }
 			bool				SelectScreen(int32 id);
+			// A screen came, went or became the main one.
+			void				ScreensChanged();
 			status_t			StorePlace(const char* key, int32 x, int32 y);
 			// The places of several monitors relative to the main screen,
 			// and the main screen (mainKey NULL: unchanged).
@@ -353,10 +365,15 @@ private:
 				bool			hasMode;
 				bool			main;
 				BString			key;
+				bool			placed;
+					// there when the page opened: x and y hold
 				int32			x;
 				int32			y;
+				float			scale;
+					// the person's choice, 0 without one
 			};
 			void				_CaptureOpened();
+			void				_CaptureScreen(const DisplayScreen& screen);
 			void				_LoadScreen();
 			bool				_OtherScreenChanged() const;
 			bool				_Match(const DisplayChoice& choice,
@@ -364,6 +381,12 @@ private:
 			status_t			_SetMode(const display_mode& mode,
 									bool all, bool makeDefault);
 			void				_RestoreHardware();
+			status_t			_RestoreScales();
+			// The person's choice, 0 without one; false when that screen
+			// is not there.
+			bool				_ChosenScale(int32 id, float& scale) const;
+			// The scale that choice gives.
+			static float		_ScaleFor(int32 id, float chosen);
 
 			DisplayView*		fView;
 			SettingsContext*	fContext;
@@ -388,7 +411,6 @@ private:
 			int32				fScaleCount;
 			// the person's choice, 0 without one
 			float				fChosenScale;
-			float				fOpenedScale;
 };
 
 
@@ -539,8 +561,7 @@ DisplayModule::DisplayModule()
 	fScale(1.0f),
 	fRecommendedScale(1.0f),
 	fScaleCount(0),
-	fChosenScale(0),
-	fOpenedScale(0)
+	fChosenScale(0)
 {
 	memset(&fPreviousMode, 0, sizeof(fPreviousMode));
 	fOpened.width = 0;
@@ -594,7 +615,6 @@ DisplayModule::LoadSettings(SettingsContext* context)
 	fScreenId = B_MAIN_SCREEN_ID.id;
 	fPlaced = false;
 	ReadScale();
-	fOpenedScale = fChosenScale;
 	BPrivate::get_workspaces_layout(&fOpenedColumns, &fOpenedRows);
 	_CaptureOpened();
 	_LoadScreen();
@@ -612,28 +632,83 @@ DisplayModule::_CaptureOpened()
 	BObjectList<DisplayScreen, true> screens;
 	if (display_screens_get(screens) != B_OK)
 		return;
-	BRect mainFrame = screens.CountItems() > 0
-		? screens.ItemAt(0)->frame : BRect();
-	for (int32 i = 0; i < screens.CountItems() && i < kMaxScreens; i++) {
-		DisplayScreen* screen = screens.ItemAt(i);
-		opened_screen& opened = fOpenedScreens[fOpenedCount++];
-		opened.id = screen->id;
-		opened.main = screen->main;
-		opened.key = screen->key;
+	int32 ids[kMaxScreens];
+	BRect frames[kMaxScreens];
+	int32 xs[kMaxScreens];
+	int32 ys[kMaxScreens];
+	int32 count = min_c(screens.CountItems(), kMaxScreens);
+	for (int32 i = 0; i < count; i++) {
+		ids[i] = screens.ItemAt(i)->id;
+		frames[i] = screens.ItemAt(i)->frame;
+	}
+	PlacesInPixels(ids, frames, count, 0, xs, ys);
+	for (int32 i = 0; i < count; i++) {
+		_CaptureScreen(*screens.ItemAt(i));
 		// in pixels, as they are stored
-		opened.x = (int32)floorf((screen->frame.left - mainFrame.left)
-			* fScale + 0.5f);
-		opened.y = (int32)floorf((screen->frame.top - mainFrame.top)
-			* fScale + 0.5f);
-		screen_id id = { screen->id };
-		BScreen opener(id);
-		opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
-		for (int32 j = 0; opened.hasMode && j < kMaxWorkspaces; j++) {
-			// A workspace without a mode of its own has the screen's.
-			if (opener.GetMode(j, &opened.modes[j]) != B_OK)
-				opened.modes[j] = opened.mode;
+		fOpenedScreens[i].placed = true;
+		fOpenedScreens[i].x = xs[i];
+		fOpenedScreens[i].y = ys[i];
+	}
+}
+
+
+void
+DisplayModule::_CaptureScreen(const DisplayScreen& screen)
+{
+	opened_screen& opened = fOpenedScreens[fOpenedCount++];
+	opened.id = screen.id;
+	opened.main = screen.main;
+	opened.key = screen.key;
+	opened.placed = false;
+	opened.x = 0;
+	opened.y = 0;
+	opened.scale = 0;
+	_ChosenScale(screen.id, opened.scale);
+	screen_id id = { screen.id };
+	BScreen opener(id);
+	opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
+	for (int32 j = 0; opened.hasMode && j < kMaxWorkspaces; j++) {
+		// A workspace without a mode of its own has the screen's.
+		if (opener.GetMode(j, &opened.modes[j]) != B_OK)
+			opened.modes[j] = opened.mode;
+	}
+}
+
+
+/*!	app_server swaps the ids when another screen becomes the main one: what
+	Revert puts back follows the monitor (its key), not the id. A screen that
+	came while the page is open is kept as it came, one that went is left
+	alone until it is back.
+*/
+void
+DisplayModule::ScreensChanged()
+{
+	BObjectList<DisplayScreen, true> screens;
+	if (display_screens_get(screens) != B_OK || screens.CountItems() == 0)
+		return;
+	int32 known = fOpenedCount;
+	bool found[kMaxScreens] = {};
+	int32 ids[kMaxScreens];
+	for (int32 i = 0; i < screens.CountItems(); i++) {
+		const DisplayScreen& screen = *screens.ItemAt(i);
+		int32 match = -1;
+		for (int32 j = 0; j < known && match < 0; j++) {
+			if (!found[j] && fOpenedScreens[j].key == screen.key
+				&& (screen.key.Length() > 0
+					|| fOpenedScreens[j].id == screen.id))
+				match = j;
+		}
+		if (match >= 0) {
+			found[match] = true;
+			ids[match] = screen.id;
+		} else if (fOpenedCount < kMaxScreens) {
+			_CaptureScreen(screen);
+			// Revert's main screen stays the one of the opened page.
+			fOpenedScreens[fOpenedCount - 1].main = false;
 		}
 	}
+	for (int32 j = 0; j < known; j++)
+		fOpenedScreens[j].id = found[j] ? ids[j] : -1;
 }
 
 
@@ -690,11 +765,12 @@ DisplayModule::ReadScale()
 	fScale = 1.0f;
 	fRecommendedScale = 1.0f;
 	fChosenScale = 0;
-	r5_screen_scale(B_MAIN_SCREEN_ID, &fScale);
-	r5_screen_recommended_scale(B_MAIN_SCREEN_ID, &fRecommendedScale);
-	r5_screen_chosen_scale(B_MAIN_SCREEN_ID, &fChosenScale);
+	screen_id id = { fScreenId };
+	r5_screen_scale(id, &fScale);
+	r5_screen_recommended_scale(id, &fRecommendedScale);
+	r5_screen_chosen_scale(id, &fChosenScale);
 	int32 count = kMaxScales;
-	if (r5_screen_scale_steps(B_MAIN_SCREEN_ID, fScales, &count) != B_OK)
+	if (r5_screen_scale_steps(id, fScales, &count) != B_OK)
 		count = 0;
 	fScaleCount = count < kMaxScales ? count : kMaxScales;
 }
@@ -703,7 +779,8 @@ DisplayModule::ReadScale()
 status_t
 DisplayModule::SetScale(float scale)
 {
-	status_t status = r5_set_screen_scale(B_MAIN_SCREEN_ID, scale);
+	screen_id id = { fScreenId };
+	status_t status = r5_set_screen_scale(id, scale);
 	// also when it failed: the menu shows what is there
 	if (fView != NULL)
 		fView->ShowChoice(fSelected, false);
@@ -716,36 +793,169 @@ DisplayModule::SetScale(float scale)
 
 
 bool
+DisplayModule::_ChosenScale(int32 id, float& scale) const
+{
+	screen_id screen = { id };
+	return id >= 0 && r5_screen_chosen_scale(screen, &scale) == B_OK;
+}
+
+
+/*static*/ float
+DisplayModule::_ScaleFor(int32 id, float chosen)
+{
+	if (chosen > 0)
+		return chosen;
+	screen_id screen = { id };
+	float recommended = 1.0f;
+	r5_screen_recommended_scale(screen, &recommended);
+	return r5_scale_without_choice((int32)(recommended * 100.0f + 0.5f))
+		/ 100.0f;
+}
+
+
+//!	Every screen back to the scale from when the page was opened.
+status_t
+DisplayModule::_RestoreScales()
+{
+	status_t status = B_OK;
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		const opened_screen& opened = fOpenedScreens[i];
+		float scale;
+		if (!_ChosenScale(opened.id, scale)
+			|| fabs(scale - opened.scale) <= 0.01f)
+			continue;
+		screen_id id = { opened.id };
+		status_t result = r5_set_screen_scale(id, opened.scale);
+		if (result != B_OK)
+			status = result;
+	}
+	return status;
+}
+
+
+/*!	The tiles are in the units of the desktop and each screen can have a
+	scale of its own. As app_server makes the units from the pixels
+	(VirtualScreen::_R5PlaceLogical()): the main screen first, then each
+	screen beside the placed one it shares the longest edge with.
+*/
+/*static*/ void
+DisplayModule::PlacesInPixels(const int32* ids, const BRect* frames,
+	int32 count, int32 mainIndex, int32* x, int32* y)
+{
+	BRect real[kMaxScreens];
+	int32 widths[kMaxScreens];
+	int32 heights[kMaxScreens];
+	count = min_c(count, kMaxScreens);
+	for (int32 i = 0; i < count; i++) {
+		widths[i] = frames[i].IntegerWidth() + 1;
+		heights[i] = frames[i].IntegerHeight() + 1;
+		screen_id id = { ids[i] };
+		display_mode mode;
+		if (BScreen(id).GetMode(&mode) == B_OK) {
+			widths[i] = mode.virtual_width;
+			heights[i] = mode.virtual_height;
+		}
+		x[i] = 0;
+		y[i] = 0;
+	}
+	if (mainIndex < 0 || mainIndex >= count)
+		return;
+	real[mainIndex].Set(0, 0, widths[mainIndex] - 1, heights[mainIndex] - 1);
+	for (int32 placed = 1; placed < count; placed++) {
+		int32 next = -1;
+		int32 longest = -1;
+		BRect place;
+		for (int32 i = 0; i < count; i++) {
+			if (real[i].IsValid())
+				continue;
+			for (int32 j = 0; j < count; j++) {
+				if (!real[j].IsValid())
+					continue;
+				int32 shared = 0;
+				BRect beside = r5_place_beside(frames[i], widths[i],
+					heights[i], frames[j], real[j], shared);
+				if (beside.IsValid() && shared > longest) {
+					longest = shared;
+					next = i;
+					place = beside;
+				}
+			}
+		}
+		if (next < 0)
+			break;
+		real[next] = place;
+	}
+	for (int32 i = 0; i < count; i++) {
+		// one that touches none: app_server finds the nearest place
+		BPoint place = real[i].IsValid() ? real[i].LeftTop()
+			: frames[i].LeftTop() - frames[mainIndex].LeftTop();
+		x[i] = (int32)place.x;
+		y[i] = (int32)place.y;
+	}
+}
+
+
+bool
 DisplayModule::IsPersonalControl(BView* view) const
 {
-	return fView != NULL && fView->IsScaleField(view);
+	return fView != NULL && fView->IsPersonal(view);
 }
 
 
 bool
 DisplayModule::IsPersonalModified() const
 {
-	// No choice is 100 % too.
-	return fScaleCount > 0
-		&& fabs(max_c(fChosenScale, 1.0f) - max_c(fOpenedScale, 1.0f)) > 0.01f;
+	if (fScaleCount == 0)
+		return false;
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		// The same scale with and without a choice is no change.
+		int32 id = fOpenedScreens[i].id;
+		float scale;
+		if (_ChosenScale(id, scale)
+			&& fabs(_ScaleFor(id, scale)
+				- _ScaleFor(id, fOpenedScreens[i].scale)) > 0.01f)
+			return true;
+	}
+	return false;
 }
 
 
 bool
 DisplayModule::CanApplyDefaults() const
 {
-	return fScaleCount > 0 && fChosenScale > 1.0f;
+	if (fScaleCount == 0)
+		return false;
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		int32 id = fOpenedScreens[i].id;
+		float scale;
+		if (_ChosenScale(id, scale)
+			&& fabs(_ScaleFor(id, scale) - _ScaleFor(id, 0)) > 0.01f)
+			return true;
+	}
+	return false;
 }
 
 
-/*!	Only the scale has a factory setup: no choice of the person's own. The
-	modes and the workspaces stay.
+/*!	Only the scale has a factory setup: on no screen a choice of the person's
+	own. The modes and the workspaces stay.
 */
 status_t
 DisplayModule::ApplyDefaults(SettingsContext* context)
 {
 	(void)context;
-	return SetScale(0);
+	status_t status = B_OK;
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		int32 id = fOpenedScreens[i].id;
+		float scale;
+		if (id == fScreenId || !_ChosenScale(id, scale) || scale == 0)
+			continue;
+		screen_id screen = { id };
+		status_t result = r5_set_screen_scale(screen, 0);
+		if (result != B_OK)
+			status = result;
+	}
+	status_t result = SetScale(0);
+	return result != B_OK ? result : status;
 }
 
 
@@ -759,7 +969,12 @@ DisplayModule::SelectScreen(int32 id)
 	if (!BScreen(screenId).IsValid())
 		return false;
 	fScreenId = id;
+	const bool edited = fSelected != fActive;
 	_LoadScreen();
+	ReadScale();
+	// A choice that was not applied is gone, and Revert with it.
+	if (edited && fContext != NULL)
+		fContext->NotifyChanged(Identifier());
 	return true;
 }
 
@@ -831,8 +1046,13 @@ DisplayModule::RevertSettings(SettingsContext* context)
 		fView->CancelConfirm();
 	Settle(false);
 	status_t scaleStatus = B_OK;
-	if (IsPersonalModified())
-		scaleStatus = SetScale(fOpenedScale);
+	if (IsPersonalModified()) {
+		scaleStatus = _RestoreScales();
+		if (fView != NULL)
+			fView->ShowChoice(fSelected, false);
+		if (fContext != NULL)
+			fContext->NotifyChanged(Identifier());
+	}
 	// The rest waits for the lock.
 	if (!Unlocked())
 		return scaleStatus;
@@ -861,7 +1081,7 @@ DisplayModule::RevertSettings(SettingsContext* context)
 	}
 	// The scale the page opened with may not fit the mode there was until now.
 	if (scaleStatus != B_OK)
-		scaleStatus = SetScale(fOpenedScale);
+		scaleStatus = _RestoreScales();
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
 		// The places and the main screen from when the page was opened.
 		const char* keys[kMaxScreens];
@@ -871,7 +1091,7 @@ DisplayModule::RevertSettings(SettingsContext* context)
 		const char* mainKey = "";
 		for (int32 i = 0; i < fOpenedCount; i++) {
 			const opened_screen& opened = fOpenedScreens[i];
-			if (opened.key.Length() == 0)
+			if (opened.key.Length() == 0 || !opened.placed)
 				continue;
 			if (opened.main) {
 				mainKey = opened.key.String();
@@ -1009,7 +1229,8 @@ DisplayModule::Settle(bool keep)
 
 DisplayView::DisplayView(DisplayModule* module)
 	:
-	BGroupView(B_VERTICAL, 0),
+	// the name is for hey (scripts/scaling-wallpaper-guest.sh)
+	BGroupView("display", B_VERTICAL, 0),
 	fModule(module),
 	fUpdating(false),
 	fConfirming(false),
@@ -1139,7 +1360,8 @@ DisplayView::DisplayView(DisplayModule* module)
 	fColumns->SetRange(1, 32);
 	fRows->SetRange(1, 32);
 	fGrid = new WorkspaceGrid();
-	fWorkspaceLine = new BStringView("workspace line", "");
+	// It wraps, so that it does not make the page wider than its room.
+	fWorkspaceLine = network_hint("");
 	fWorkGroup = new BGroupView(B_VERTICAL, 0);
 	fWorkGroup->SetViewColor(network_box_fill());
 	workBox->AddChild(fWorkGroup);
@@ -1242,8 +1464,9 @@ DisplayView::_ApplySizes()
 	}
 
 	BFont line = sized_font(u * 11.5f, false);
-	fWorkspaceLine->SetFont(&line);
-	fWorkspaceLine->SetHighColor(quiet_color(160));
+	rgb_color lineColor = quiet_color(160);
+	fWorkspaceLine->SetFontAndColor(0, fWorkspaceLine->TextLength(), &line,
+		B_FONT_ALL, &lineColor);
 
 	BMenuBar* bars[] = {
 		fResolutionField->MenuBar(), fRefreshField->MenuBar(),
@@ -1415,9 +1638,7 @@ DisplayView::_FillRefresh()
 }
 
 
-/*!	One scale for every screen: the menu is the same whichever screen is
-	selected.
-*/
+//!	The steps and the scale of the selected screen.
 void
 DisplayView::_FillScale()
 {
@@ -1454,8 +1675,8 @@ DisplayView::_FillScale()
 			? B_TRANSLATE("Safe mode always draws at 100 %.")
 			: B_TRANSLATE("The screen can only be drawn at 100 % now.");
 	} else if (fKeyCount > 1) {
-		hint = B_TRANSLATE("Makes text, apps and the desktop larger on all "
-			"screens. Changes right away.");
+		hint = B_TRANSLATE("Makes text, apps and the desktop larger on this "
+			"screen. Changes right away.");
 	} else {
 		hint = B_TRANSLATE("Makes text, apps and the desktop larger. "
 			"Changes right away.");
@@ -1539,7 +1760,10 @@ DisplayView::_MarkChoice()
 		"other{# workspaces. Changes right away. "
 		"Every screen follows the same workspace.}}"));
 	lineFormat.Format(line, count);
-	fWorkspaceLine->SetText(line.String());
+	if (line != fWorkspaceLine->Text()) {
+		fWorkspaceLine->SetText(line.String());
+		fWorkspaceLine->InvalidateLayout();
+	}
 	fUpdating = false;
 }
 
@@ -1579,10 +1803,14 @@ DisplayView::_UpdatePicture()
 	if (!fKeepTiles)
 		fScreens->SetScreens(tiles, screens.CountItems());
 	delete[] tiles;
-	BString scale;
-	format_scale(fModule->Scale(), scale);
-	for (int32 index = 0; index < screens.CountItems(); index++)
-		fScreens->SetScreenCaption(screens.ItemAt(index)->id, scale.String());
+	for (int32 index = 0; index < screens.CountItems(); index++) {
+		screen_id id = { screens.ItemAt(index)->id };
+		float scale = 1.0f;
+		r5_screen_scale(id, &scale);
+		BString text;
+		format_scale(scale, text);
+		fScreens->SetScreenCaption(id.id, text.String());
+	}
 	int32 selectedIndex = 0;
 	int32 mainIndex = 0;
 	for (int32 index = 0; index < screens.CountItems(); index++) {
@@ -1727,13 +1955,20 @@ DisplayView::_Edited(bool workspaces)
 /*!	Round 10: a screen was dragged. The main screen stays at (0, 0); every
 	further screen is stored relative to it, on any side (left of or above
 	it is negative, as BScreen::Frame() gives it since 1 Dec 2026). When
-	nothing could be stored the tiles go back.
+	nothing could be stored the tiles go back, and while the lock is closed
+	the administrator prompt opens, as for the other parts that wait for it.
 */
 void
 DisplayView::_Placed()
 {
-	if (fModule == NULL || fConfirming)
+	if (fModule == NULL)
 		return;
+	if (fConfirming || !fModule->Unlocked()) {
+		_UpdatePicture();
+		if (!fConfirming)
+			r5_admin_press_locked(fScreens);
+		return;
+	}
 	int32 mainId = -1;
 	int32 count = fScreens->CountScreens();
 	for (int32 i = 0; i < count; i++) {
@@ -1778,34 +2013,40 @@ DisplayView::_MakeMain()
 bool
 DisplayView::_StoreLayout(const char* mainKey, int32 mainId)
 {
-	int32 count = fScreens->CountScreens();
-	BRect mainFrame;
-	for (int32 i = 0; i < count; i++) {
+	int32 ids[kMaxScreens];
+	BRect frames[kMaxScreens];
+	int32 count = 0;
+	int32 mainIndex = -1;
+	for (int32 i = 0; i < fScreens->CountScreens() && count < kMaxScreens;
+			i++) {
 		screen_tile tile;
-		if (fScreens->ScreenAt(i, &tile) && tile.id == mainId)
-			mainFrame = tile.frame;
+		if (!fScreens->ScreenAt(i, &tile))
+			continue;
+		if (tile.id == mainId)
+			mainIndex = count;
+		ids[count] = tile.id;
+		frames[count++] = tile.frame;
 	}
-	if (!mainFrame.IsValid())
+	if (mainIndex < 0 || !frames[mainIndex].IsValid())
 		return false;
 	// The tiles are in the units of the desktop, the places are stored in
 	// pixels: they stay right at every scale.
-	float scale = fModule->Scale();
+	int32 left[kMaxScreens];
+	int32 top[kMaxScreens];
+	DisplayModule::PlacesInPixels(ids, frames, count, mainIndex, left, top);
 	const char* keys[kMaxScreens];
 	int32 xs[kMaxScreens];
 	int32 ys[kMaxScreens];
 	int32 stored = 0;
 	for (int32 i = 0; i < count && stored < kMaxScreens; i++) {
-		screen_tile tile;
-		if (!fScreens->ScreenAt(i, &tile) || tile.id == mainId)
+		if (i == mainIndex)
 			continue;
 		for (int32 k = 0; k < fKeyCount; k++) {
-			if (fKeyIds[k] != tile.id || fKeys[k].Length() == 0)
+			if (fKeyIds[k] != ids[i] || fKeys[k].Length() == 0)
 				continue;
 			keys[stored] = fKeys[k].String();
-			xs[stored] = (int32)floorf((tile.frame.left - mainFrame.left)
-				* scale + 0.5f);
-			ys[stored] = (int32)floorf((tile.frame.top - mainFrame.top)
-				* scale + 0.5f);
+			xs[stored] = left[i];
+			ys[stored] = top[i];
 			stored++;
 		}
 	}
@@ -1841,6 +2082,7 @@ DisplayView::_PollScreens()
 void
 DisplayView::_ScreenListChanged()
 {
+	fModule->ScreensChanged();
 	// The selected screen may be gone; then the main screen is selected.
 	screen_id id = { fModule->ScreenId() };
 	BRect frame = BScreen(id).Frame();

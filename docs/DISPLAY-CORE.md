@@ -299,6 +299,7 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - **The icons stay on the main screen.** The pose view keeps the main screen's frame and coordinates, so the icon places Tracker saves per main-screen frame do not move. Each other screen gets a plain view, a direct child of the top view, that shows its picture with `SetViewBitmap()` (`BackgroundImage::R5SetScreens()`).
 - **The colour:** app_server gives the workspace colour to every desktop-background view of that window (`RedrawBackground()` no longer stops at the first).
 - **Pictures:** a record of `be:bgndimginfo` may name a screen by monitor key; the fit may be Fit, Stretch or Span besides Haiku's four (`<R5Wallpaper.h>`; the Wallpaper page in Settings writes them, `docs/SETTINGS.md`). With Span the picture fills the rectangle around all screens and each screen shows its part; a gap is not shown.
+- **A screen with another scale:** its picture is drawn in the pixels of that screen (`docs/design/SCALING.md`, "The wallpaper on the other screens").
 - **Not covered:** a click or a drop on another screen's desktop goes to that plain view, which does nothing (before, it went to no window). A new folder made with the keyboard while the pointer is on another screen goes to the main screen's free place.
 
 **Screenshot** (owner, 30 Nov):

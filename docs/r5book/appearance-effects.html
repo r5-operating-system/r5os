@@ -165,7 +165,7 @@ MyWindow::MyWindow()
 
 			<div class="member"><div class="sig">status_t set_window_corner_radius(BWindow* window, float radius);</div>
 				<p>Rounds the corners of the program's own window. The radius is in pixels, from 0 (square, the
-				default) up to 64. This is meant for a window without a title tab, such as a panel or a floating
+				default) up to 64, and follows the <a href="#scaling">scale</a> by itself. This is meant for a window without a title tab, such as a panel or a floating
 				bar. A titled window already gets its corners from the decorator the user chose; Default (R5 Modern)
 				rounds every titled window with a radius of 18 at the default font size.</p>
 				<p>The window's frame is still the same rectangle. The corners are only cut out of what the window
@@ -275,20 +275,40 @@ MyWindow::ScreenChanged(BRect frame, color_space mode)
 		fView-&gt;SetScale(scale);		<span class="c">// makes fPicture again</span>
 }</pre>
 
+			<p>Almost everything a program counts is in units, and one unit is one pixel only at 100 %. These are the
+			places where the difference shows:</p>
+			<table class="spec">
+				<tr><th>What</th><th>Counted in</th></tr>
+				<tr><td>Frames of windows and views, fonts, line widths, the pointer, <code class="inline">BScreen::Frame()</code>, <code class="inline">r5_screen_work_area()</code></td><td>Units</td></tr>
+				<tr><td><code class="inline">BScreen::GetMode()</code> and <code class="inline">SetMode()</code></td><td>Pixels. For the room on the desktop, use <code class="inline">Frame()</code>.</td></tr>
+				<tr><td><code class="inline">BScreen::GetBitmap()</code> and <code class="inline">ReadBitmap()</code></td><td>Units. The picture is made smaller to the size of <code class="inline">Frame()</code>.</td></tr>
+				<tr><td>A <code class="inline">BBitmap</code></td><td>One pixel of the bitmap is one unit. It is enlarged, unless it has a sharp picture.</td></tr>
+				<tr><td>The surface of a <a href="vulkan.html#present">Vulkan view</a></td><td>Pixels, so it is sharp.</td></tr>
+				<tr><td>A <code class="inline">BGLView</code> and a <code class="inline">BDirectWindow</code></td><td>Units. The result is enlarged.</td></tr>
+				<tr><td>A <code class="inline">BWindowScreen</code></td><td>Pixels. The desktop goes to 100 % while it has the screen.</td></tr>
+				<tr><td>A pattern, such as <code class="inline">B_MIXED_COLORS</code></td><td>Pixels, at every scale.</td></tr>
+			</table>
+			<p>Do not multiply your own sizes by the scale. <code class="inline">app_server</code> already does that,
+			and they would grow twice. Sizes that follow the font, such as <code class="inline">be_plain_font-&gt;Size() / 12</code>,
+			are fine: someone who chose a larger font as well asked for both. In Safe mode the scale is always 100 %.</p>
+
 			<div class="member"><div class="sig">status_t r5_screen_scale(screen_id id, float* scale);
 status_t r5_window_scale(const BWindow* window, float* scale);</div>
 				<p>The scale a screen, or the screen a window is on, is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5
 				or 3.0. In Safe mode it is always 1.0. Call the second one from the window&rsquo;s own thread, or with
 				the window locked. Every window gets <code class="inline">B_SCREEN_CHANGED</code> when the scale changes, with the new
-				one in <code class="inline">float "r5:scale"</code>.</p></div>
+				one in <code class="inline">float "r5:scale"</code>.</p>
+				<p>Two screens can have different scales. A window has the scale of the screen that holds most of
+				it, and the part that hangs over another screen is resized to fit there. When a person drags your
+				window to the other screen and lets go, it gets <code class="inline">B_SCREEN_CHANGED</code> with the new
+				scale. So ask for the scale of your window, not of the main screen.</p></div>
 			<div class="member"><div class="sig">status_t r5_screen_recommended_scale(screen_id id, float* scale);
 status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count);
 status_t r5_screen_chosen_scale(screen_id id, float* scale);
 status_t r5_set_screen_scale(screen_id id, float scale);</div>
 				<p>These are for Settings. They give the step R5 recommends, the steps the screen has room for and
-				the step the person chose, and they choose another one. The choice is kept for each person and each
-				monitor, and it needs no administrator. For now one scale holds for all screens, so every screen gives
-				the same answers. Leave the choice to the person: a program should not change it.</p></div>
+				the step the person chose, and they choose another one. Each screen has its own. The choice is kept for
+				each person and each monitor, and it needs no administrator. Leave the choice to the person: a program should not change it.</p></div>
 
 			<div class="see-also">
 				<a href="appearance-controls.html#BScreenArrangement">BScreenArrangement</a>

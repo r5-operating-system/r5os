@@ -6,9 +6,15 @@
 // Display scaling: the map from logical units to pixels and back, the real
 // distro/desktop/src/servers/app/R5Scale.h (docs/design/SCALING.md).
 
+#include "R5PointerMove.h"
 #include "R5Scale.h"
+#include "R5ScreenPlaces.h"
+#include "R5WallpaperFit.h"
 
 #include <stdio.h>
+
+
+using namespace BPrivate;
 
 
 static int sFailed = 0;
@@ -157,6 +163,147 @@ test_screen_edges(int32 percent)
 		CHECK(window_map(scale, -2).UnitX(0) == -1, "125 %%, a window at -2");
 	if (percent == 150)
 		CHECK(window_map(scale, -3).UnitX(0) == -1, "150 %%, a window at -3");
+}
+
+
+// The wallpaper of a second screen (Compositor::_AddParts()): drawn on the
+// screen's own grid it starts at the screen's first pixel and has the last
+// one, wherever the screen is. Of a picture with the pixels of the screen,
+// every pixel then has a pixel of its own when the scale divides the size.
+static void
+test_screen_picture(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	static const int32 kSizes[] = { 1366, 1920, 2560, 1080, 1441 };
+	for (int32 place = -3000; place <= 3000; place += 37) {
+		for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); i++) {
+			int32 units = r5_scale_logical_size(kSizes[i], scale);
+			r5_scale_map grid;
+			grid.scale = scale;
+			grid.left = grid.top = place;
+			grid.realLeft = grid.realTop = place * 2 + 5;
+			clipping_rect view = { place, place, place + units - 1,
+				place + units - 1 };
+			clipping_rect real = grid.ToReal(view);
+			CHECK(real.left == grid.realLeft && real.top == grid.realTop,
+				"%d %%: the picture of a screen at %d starts at %d",
+				(int)percent, (int)place, (int)real.left);
+			int32 width = real.right - real.left + 1;
+			CHECK(width >= kSizes[i] && width - kSizes[i] < scale + 1,
+				"%d %%: a picture of %d pixels for %d", (int)percent,
+				(int)width, (int)kSizes[i]);
+			if (kSizes[i] * 100 % percent == 0)
+				CHECK(width == kSizes[i], "%d %%: %d pixels for %d",
+					(int)percent, (int)width, (int)kSizes[i]);
+		}
+	}
+}
+
+
+// The place of a wallpaper on a scaled screen (View::R5PicturePlace()): a
+// picture with the pixels of the screen is shown 1:1, whatever the size and
+// the scale, and one of another size covers the screen or lies in it.
+static void
+test_wallpaper(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	static const struct { int32 width; int32 height; } kScreens[] = {
+		{ 2560, 1440 }, { 1920, 1200 }, { 1366, 768 }, { 3840, 2160 },
+		{ 2880, 1800 }
+	};
+	for (size_t i = 0; i < sizeof(kScreens) / sizeof(kScreens[0]); i++) {
+		const int32 w = kScreens[i].width;
+		const int32 h = kScreens[i].height;
+		const BRect frame(-1707, 40, -1708 + r5_scale_logical_size(w, scale),
+			39 + r5_scale_logical_size(h, scale));
+		const BRect real(-2560, 61, -2561 + w, 60 + h);
+		r5_scale_map grid;
+		grid.scale = scale;
+		grid.left = -1707;
+		grid.top = 40;
+		grid.realLeft = -2560;
+		grid.realTop = 61;
+
+		// Span over this screen alone is the screen
+		CHECK(r5_scale_span(frame, frame, real, grid) == real,
+			"%dx%d at %d %%: the span is not the screen", (int)w, (int)h,
+			(int)percent);
+		static const int32 kFits[] = { R5_WALLPAPER_FILL, R5_WALLPAPER_FIT,
+			R5_WALLPAPER_STRETCH, R5_WALLPAPER_SPAN };
+		for (size_t f = 0; f < sizeof(kFits) / sizeof(kFits[0]); f++) {
+			BRect place = r5_wallpaper_destination(BRect(0, 0, w - 1, h - 1),
+				real, kFits[f], BPoint(0, 0));
+			CHECK(place == real, "%dx%d at %d %%, fit %d: not 1:1 but "
+				"%g,%g %g,%g", (int)w, (int)h, (int)percent, (int)kFits[f],
+				place.left, place.top, place.right, place.bottom);
+
+			// a picture of another shape
+			place = r5_wallpaper_destination(BRect(0, 0, 3999, 2249), real,
+				kFits[f], BPoint(0, 0));
+			bool covers = place.left <= real.left && place.top <= real.top
+				&& place.right >= real.right && place.bottom >= real.bottom;
+			bool inside = place.left >= real.left - 1
+				&& place.top >= real.top - 1 && place.right <= real.right + 1
+				&& place.bottom <= real.bottom + 1;
+			CHECK(kFits[f] == R5_WALLPAPER_FIT ? inside : covers,
+				"%dx%d at %d %%, fit %d: a picture of 4000x2250", (int)w,
+				(int)h, (int)percent, (int)kFits[f]);
+		}
+
+		// the grid of the window (Window::R5Anchor()) and of the screen
+		CHECK(r5_scale_same_grid(grid, grid), "%d %%: not its own grid",
+			(int)percent);
+		r5_scale_map off = grid;
+		off.realLeft++;
+		CHECK(!r5_scale_same_grid(off, grid), "%d %%: a pixel off",
+			(int)percent);
+	}
+}
+
+
+// The administrator prompt (AppServer::R5ReadShownScreen()): Sign in reads
+// strips of 64 rows in the units of its own screen, from the screen of a
+// person with another scale. Together they are that screen, once.
+static void
+test_read_shown(int32 percent)
+{
+	static const struct { int32 width; int32 height; } kSizes[] = {
+		{ 1920, 1200 }, { 2560, 1440 }, { 1366, 768 }, { 1280, 800 }
+	};
+	static const int32 kCount = sizeof(kSizes) / sizeof(kSizes[0]);
+	const float scale = percent / 100.0f;
+	for (int32 i = 0; i < kCount; i++) {
+		for (int32 j = 0; j < kCount; j++) {
+			// the reader's screen, and the shown one right of another
+			const int32 width = r5_scale_logical_size(kSizes[i].width, scale);
+			const int32 height = r5_scale_logical_size(kSizes[i].height,
+				scale);
+			const BRect real(0, 0, kSizes[i].width - 1, kSizes[i].height - 1);
+			const BRect shown(1920, 40, 1919 + kSizes[j].width,
+				39 + kSizes[j].height);
+			r5_scale_map grid;
+			grid.scale = scale;
+			CHECK(r5_scale_onto(BRect(0, 0, width - 1, height - 1), grid, real,
+				shown) == shown, "%d %%, %d on %d: not the whole screen",
+				(int)percent, (int)i, (int)j);
+			float next = shown.top;
+			for (int32 top = 0; top < height; top += 64) {
+				BRect strip = r5_scale_onto(BRect(0, top, width - 1,
+					min_c(top + 64, height) - 1), grid, real, shown);
+				CHECK(strip.IsValid() && strip.top == next
+					&& strip.left == shown.left && strip.right == shown.right,
+					"%d %%, %d on %d: the strip at %d", (int)percent, (int)i,
+					(int)j, (int)top);
+				if (percent == 100 && i == j) {
+					CHECK(strip.top == shown.top + top,
+						"100 %%: the strip at %d moved", (int)top);
+				}
+				next = strip.bottom + 1;
+			}
+			CHECK(next == shown.bottom + 1, "%d %%, %d on %d: ends at %g",
+				(int)percent, (int)i, (int)j, next);
+		}
+	}
 }
 
 
@@ -351,12 +498,16 @@ test_offered()
 		int32	step;
 	} kMonitors[] = {
 		{ 1920, 1080, 53.1f, 29.9f, 100 },	// 24 inch
-		{ 2560, 1440, 59.7f, 33.6f, 125 },	// 27 inch
-		{ 3840, 2160, 59.7f, 33.6f, 175 },	// 27 inch
+		{ 2560, 1440, 59.7f, 33.6f, 100 },	// 27 inch
+		{ 3840, 2160, 59.7f, 33.6f, 125 },	// 27 inch
+		{ 3840, 2160, 69.7f, 39.2f, 125 },	// 31.5 inch
+		{ 1920, 1080, 38.2f, 21.5f, 100 },	// 17.3 inch laptop
 		{ 3840, 2160, 121.0f, 68.0f, 100 },	// a television
-		{ 1920, 1080, 34.4f, 19.4f, 150 },	// 15.6 inch laptop
-		{ 1920, 1080, 30.9f, 17.4f, 175 },	// 14 inch laptop
-		{ 3840, 2160, 29.4f, 16.5f, 300 },	// 13.3 inch laptop
+		{ 1920, 1080, 34.4f, 19.4f, 125 },	// 15.6 inch laptop
+		{ 1920, 1080, 30.9f, 17.4f, 125 },	// 14 inch laptop
+		{ 1920, 1080, 29.4f, 16.5f, 125 },	// 13.3 inch laptop
+		{ 2560, 1600, 30.2f, 18.8f, 175 },	// 14 inch laptop
+		{ 3840, 2160, 29.4f, 16.5f, 250 },	// 13.3 inch laptop
 		{ 1280, 800, 21.7f, 13.6f, 125 },	// 10.1 inch: 150 % has no room
 		{ 1366, 768, 34.4f, 19.4f, 100 },	// 15.6 inch laptop
 		{ 1920, 1080, 16.0f, 9.0f, 100 },	// its shape, not its size
@@ -371,18 +522,178 @@ test_offered()
 }
 
 
+static BRect
+unit_frame(const BRect& real, float scale)
+{
+	return BRect(0, 0,
+		r5_scale_logical_size(real.IntegerWidth() + 1, scale) - 1,
+		r5_scale_logical_size(real.IntegerHeight() + 1, scale) - 1);
+}
+
+
+static bool
+overlap(const BRect& a, const BRect& b)
+{
+	return a.left <= b.right && b.left <= a.right && a.top <= b.bottom
+		&& b.top <= a.bottom;
+}
+
+
+/*!	A second screen at every place around the first one, each with a scale of
+	its own: beside it in units too, and back to pixels (the Display page) at
+	the same place.
+*/
+static void
+test_places(int32 percent, int32 otherPercent)
+{
+	const float scale = percent / 100.0f;
+	const float otherScale = otherPercent / 100.0f;
+	const BRect main(0, 0, 1919, 1079);
+	const int32 kWidth = 2560;
+	const int32 kHeight = 1440;
+	const BRect units = unit_frame(main, scale);
+	const BRect otherUnits = unit_frame(BRect(0, 0, kWidth - 1, kHeight - 1),
+		otherScale);
+	const int32 width = otherUnits.IntegerWidth() + 1;
+	const int32 height = otherUnits.IntegerHeight() + 1;
+
+	for (int32 side = 0; side < 4; side++) {
+		bool beside = side < 2;
+		int32 size = beside ? kHeight : kWidth;
+		int32 room = beside ? 1080 : 1920;
+		float last = -100000;
+		for (int32 offset = -size; offset <= room; offset += 7) {
+			BRect real;
+			real.left = side == 0 ? -kWidth : (side == 1 ? 1920 : offset);
+			real.top = side == 2 ? -kHeight : (side == 3 ? 1080 : offset);
+			real.right = real.left + kWidth - 1;
+			real.bottom = real.top + kHeight - 1;
+			int32 shared = 0;
+			BRect place = r5_place_beside(real, width, height, main, units,
+				shared);
+			CHECK(place.IsValid() && !overlap(place, units),
+				"%d/%d %%, side %d, %d: overlap", (int)percent,
+				(int)otherPercent, (int)side, (int)offset);
+			float along = beside ? place.top : place.left;
+			CHECK(along >= last, "%d/%d %%, side %d, %d: moves back",
+				(int)percent, (int)otherPercent, (int)side, (int)offset);
+			last = along;
+			if (shared <= 0)
+				continue;
+			BRect back = r5_place_beside(place, kWidth, kHeight, units, main,
+				shared);
+			CHECK(back.IsValid() && shared > 0,
+				"%d/%d %%, side %d, %d: no longer beside it", (int)percent,
+				(int)otherPercent, (int)side, (int)offset);
+			float wrong = fabsf((beside ? back.top : back.left) - offset);
+			// at most a unit of the larger scale, and one for rounding
+			CHECK(wrong <= max_c(scale, otherScale) * 2 + 1,
+				"%d/%d %%, side %d, %d: %g pixels off", (int)percent,
+				(int)otherPercent, (int)side, (int)offset, wrong);
+			if (percent == otherPercent && percent == 100)
+				CHECK(wrong == 0 && along == offset, "100 %% changed");
+		}
+	}
+
+	// what lines up in pixels lines up in units, and the other way round
+	int32 shared;
+	BRect top = r5_place_beside(BRect(1920, 0, 1920 + kWidth - 1,
+		kHeight - 1), width, height, main, units, shared);
+	CHECK(top.top == 0, "%d/%d %%: the tops", (int)percent,
+		(int)otherPercent);
+	BRect bottom = r5_place_beside(BRect(1920, 1080 - kHeight,
+		1920 + kWidth - 1, 1079), width, height, main, units, shared);
+	// the other screen is the higher one in pixels
+	if (height > units.IntegerHeight() + 1) {
+		CHECK(bottom.bottom == units.bottom, "%d/%d %%: the bottoms",
+			(int)percent, (int)otherPercent);
+	}
+	CHECK(!r5_place_beside(BRect(5000, 0, 5099, 99), 100, 100, main, units,
+		shared).IsValid(), "a place beside nothing");
+}
+
+
+/*!	The pointer over the edge between two screens, at every height and back:
+	it arrives on the other screen where a window would, and never stays
+	behind.
+*/
+static void
+test_pointer(int32 percent, int32 otherPercent)
+{
+	float scales[2] = { percent / 100.0f, otherPercent / 100.0f };
+	BRect frames[2] = { BRect(0, 0, 1919, 1079),
+		BRect(1920, -200, 1920 + 2559, 1239) };
+	BRect logical[2];
+	logical[0] = unit_frame(frames[0], scales[0]);
+	BRect size = unit_frame(frames[1], scales[1]);
+	int32 shared;
+	logical[1] = r5_place_beside(frames[1], size.IntegerWidth() + 1,
+		size.IntegerHeight() + 1, frames[0], logical[0], shared);
+
+	for (int32 y = 0; y < 1080; y++) {
+		BPoint to = r5_move_pointer(frames, logical, scales, 2,
+			BPoint(1919, y), BPoint(1920, y));
+		float before = y / scales[0];
+		if (percent != otherPercent && (before < logical[1].top
+				|| before >= logical[1].bottom + 1)) {
+			// no screen beside this one there, in units
+			CHECK(to.x == 1919 && fabsf(to.y - y) <= scales[0],
+				"%d/%d %%: at %d it goes to %g, %g", (int)percent,
+				(int)otherPercent, (int)y, to.x, to.y);
+			continue;
+		}
+		CHECK(frames[1].Contains(to) && to.x < 1920 + scales[1],
+			"%d/%d %%: right at %d gives %g, %g", (int)percent,
+			(int)otherPercent, (int)y, to.x, to.y);
+		if (percent == otherPercent)
+			CHECK(to.x == 1920 && to.y == y, "the same scale moved it");
+		float after = logical[1].top + (to.y - frames[1].top) / scales[1];
+		CHECK(fabsf(before - after) <= 1.01f, "%d/%d %%: %g units became %g",
+			(int)percent, (int)otherPercent, before, after);
+		BPoint back = r5_move_pointer(frames, logical, scales, 2, to,
+			BPoint(1919, to.y));
+		CHECK(frames[0].Contains(back) && back.x > 1919 - scales[0] - 1
+			&& fabsf(back.y - y) <= max_c(scales[0], scales[1]) + 1,
+			"%d/%d %%: back at %d gives %g, %g", (int)percent,
+			(int)otherPercent, (int)y, back.x, back.y);
+	}
+	// where there is no screen the pointer stays on one
+	for (int32 x = -50; x < 4600; x += 13) {
+		BPoint up = r5_move_pointer(frames, logical, scales, 2,
+			BPoint(960, 0), BPoint(x, -40));
+		if (percent != otherPercent) {
+			CHECK(frames[0].Contains(up) || frames[1].Contains(up),
+				"%d/%d %%: off every screen", (int)percent,
+				(int)otherPercent);
+		}
+	}
+	BPoint inside = r5_move_pointer(frames, logical, scales, 2,
+		BPoint(5, 5), BPoint(700, 300));
+	CHECK(inside.x == 700 && inside.y == 300, "moved on one screen");
+}
+
+
 int
 main()
 {
 	test_identity();
 	test_offered();
 	static const int32 kSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
+	for (int32 step : kSteps) {
+		for (int32 other : kSteps) {
+			test_places(step, other);
+			test_pointer(step, other);
+		}
+	}
 	for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
 		CHECK(r5_scale_is_step(kSteps[i]), "%d is no step", (int)kSteps[i]);
 		test_step(kSteps[i], 0, 0);
 		test_step(kSteps[i], 137, 211);
 		test_step(kSteps[i], -64, -80);
 		test_screen_edges(kSteps[i]);
+		test_screen_picture(kSteps[i]);
+		test_wallpaper(kSteps[i]);
+		test_read_shown(kSteps[i]);
 		test_two_windows(kSteps[i]);
 		test_mouse(kSteps[i]);
 		test_seam(kSteps[i]);

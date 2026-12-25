@@ -43,8 +43,8 @@ status_t display_screen_set_mode(int32 screenId, const display_mode& mode,
 	bool all, bool makeDefault);
 // Round 10 (docs/DISPLAY-CORE.md): where a further screen goes, the line
 // "multi_screen_place <key> <x> <y>" in the radeon_hd settings that
-// app_server reads. x and y are in pixels (BScreen::Frame() times
-// r5_screen_scale()), relative to the main screen at (0, 0), on
+// app_server reads. x and y are in pixels
+// (DisplayModule::PlacesInPixels()), relative to the main screen at (0, 0), on
 // any side, so negative too (owner, 30 Nov 2026).
 status_t display_screen_store_place(const char* key, int32 x, int32 y);
 // The places of several monitors and, unless mainKey is NULL, the main

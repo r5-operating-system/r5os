@@ -65,6 +65,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <R5ServerProtocol.h>
 #include <R5Wallpaper.h>
 
 #include <new>
@@ -595,7 +596,12 @@ BackgroundImage::_R5ShowOne(BackgroundImageInfo* info, BView* view,
 	if (fit == R5_WALLPAPER_TILE)
 		options |= B_TILE_BITMAP;
 	else if (fit != R5_WALLPAPER_MANUAL && fit != R5_WALLPAPER_CENTER)
-		options |= B_FILTER_BITMAP_BILINEAR;
+		options |= B_FILTER_BITMAP_BILINEAR
+			| ((uint32)fit << R5_VIEW_BITMAP_FIT_SHIFT);
+	// Nothing but the picture is on the other screens, so app_server can draw
+	// it in the pixels of each. The icons are on the main one.
+	if (view != fR5Screens[0].view)
+		options |= R5_VIEW_BITMAP_OWN_SCREEN;
 
 	view->SetViewBitmap(info->fBitmap, bitmapBounds, destination,
 		B_FOLLOW_TOP | B_FOLLOW_LEFT, options);

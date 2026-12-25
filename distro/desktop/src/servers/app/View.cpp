@@ -35,6 +35,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
+#include "SkiaOffscreen.h"
+#include "R5WallpaperFit.h"
 // SPDX-SnippetEnd
 #include "drawing_support.h"
 
@@ -556,8 +558,7 @@ View::_UpdateOverlayView() const
 // SPDX-License-Identifier: MIT
 	// the overlay is put on the screen's pixels (display scaling)
 	if (fWindow != NULL && !fWindow->IsOffscreenWindow()) {
-		destination = fWindow->Desktop()->VirtualScreen().R5MapFor(
-			fWindow->Frame().LeftTop()).ToReal((BRect)destination);
+		destination = fWindow->R5Map().ToReal((BRect)destination);
 	}
 // SPDX-SnippetEnd
 
@@ -1114,7 +1115,48 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 		// add the current clipping
 		redraw->IntersectWith(effectiveClipping);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: a desktop window's view on a screen with another
+		// scale is drawn for that screen as well. First, so the damage of
+		// the drawing below shows it.
+		if (fIsDesktopBackground && redraw->CountRects() > 0
+			&& drawingEngine == fWindow->GetDrawingEngine()
+			&& fWindow->Desktop() != NULL
+			&& fWindow->Desktop()->GetCompositor() != NULL)
+			fWindow->Desktop()->GetCompositor()->DrawParts(fWindow, this);
+// SPDX-SnippetEnd
+
 		Overlay* overlayCookie = _Overlay();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: a wallpaper is fitted to the pixels of its screen.
+		// It draws the whole view; the code below then draws nothing more,
+		// its clipping is empty.
+		BRect place;
+		if (overlayCookie == NULL && redraw->CountRects() > 0
+			&& R5PicturePlace(drawingEngine->R5Map(), place)) {
+			const r5_scale_map map = drawingEngine->R5Map();
+			// the bars of Fit; the other fits cover the screen
+			if (((fBitmapOptions & R5_VIEW_BITMAP_FIT_MASK)
+					>> R5_VIEW_BITMAP_FIT_SHIFT) == BPrivate::R5_WALLPAPER_FIT
+				&& fViewColor != B_TRANSPARENT_COLOR)
+				_FillBackground(drawingEngine, *redraw, NULL);
+			BRect units(map.UnitX((int32)place.left),
+				map.UnitY((int32)place.top), map.UnitX((int32)place.right),
+				map.UnitY((int32)place.bottom));
+			drawingEngine->ConstrainClippingRegion(redraw);
+			drawing_mode oldMode;
+			drawingEngine->SetDrawingMode(B_OP_COPY, oldMode);
+			drawingEngine->R5DrawBitmap(fViewBitmap, fBitmapSource, units,
+				place, fBitmapOptions);
+			drawingEngine->SetDrawingMode(oldMode);
+			redraw->MakeEmpty();
+		}
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1752,6 +1794,69 @@ View::_DrawStraightAlphaBitmap(DrawingEngine* drawingEngine, BRegion& region)
 	if (Window() != NULL && Window()->ServerWindow() != NULL)
 		Window()->ServerWindow()->ResyncDrawState();
 	return true;
+}
+
+
+bool
+View::R5IsForScreen() const
+{
+	return fVisible && fViewBitmap != NULL && _Overlay() == NULL
+		&& (fBitmapOptions & R5_VIEW_BITMAP_OWN_SCREEN) != 0
+		&& FirstChild() == NULL;
+}
+
+
+BRect
+View::R5ScreenFrame() const
+{
+	IntRect frame = Bounds();
+	LocalToScreenTransform().Apply(&frame);
+	return (BRect)frame;
+}
+
+
+bool
+View::R5PicturePlace(const r5_scale_map& map, BRect& place) const
+{
+	int32 fit = (fBitmapOptions & R5_VIEW_BITMAP_FIT_MASK)
+		>> R5_VIEW_BITMAP_FIT_SHIFT;
+	BRect area;
+	if (fViewBitmap == NULL || fit == 0 || map.IsIdentity()
+		|| fWindow->Feel() != kDesktopWindowFeel || fWindow->Desktop() == NULL
+		|| !fWindow->Desktop()->VirtualScreen().R5PictureArea(R5ScreenFrame(),
+			map, fit == BPrivate::R5_WALLPAPER_SPAN, area))
+		return false;
+	place = BPrivate::r5_wallpaper_destination(fBitmapSource, area, fit,
+		BPoint(0, 0));
+	return true;
+}
+
+
+/*!	Skia draws it on the CPU, also when the GPU draws the windows: the caller
+	can hold every window's lock and must not wait for the GPU. It is drawn
+	once for each new picture, not for each frame.
+*/
+UtilityBitmap*
+View::R5DrawForScreen(const r5_scale_map& grid, const clipping_rect& pixels)
+{
+	BReference<UtilityBitmap> bitmap(new(std::nothrow) UtilityBitmap(
+		BRect(0, 0, pixels.right - pixels.left, pixels.bottom - pixels.top),
+		B_RGBA32, 0), true);
+	if (bitmap == NULL || !bitmap->IsValid())
+		return NULL;
+	BitmapHWInterface interface(bitmap);
+	ObjectDeleter<DrawingEngine> engine(skia_screen_engine(&interface, bitmap,
+		IntRect(pixels.left, pixels.top, pixels.right, pixels.bottom), grid));
+	if (!engine.IsSet() || !engine->LockParallelAccess())
+		return NULL;
+
+	BRegion content;
+	fWindow->GetContentRegion(&content);
+	const bool backgroundDirty = fBackgroundDirty;
+	Draw(engine.Get(), &content, &content, false);
+	fBackgroundDirty = backgroundDirty;
+	engine->UnlockParallelAccess();
+	return bitmap.Detach();
 }
 
 
