@@ -26,7 +26,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The boxes for a folded computer, turning the screen and the on-screen keyboard come with those steps. A monitor that does not say what it is cannot be chosen. A touch screen that is plugged in while Settings is open shows the page the next time Settings starts, as with a touchpad. The translations (nl, de, fr) wait for a check in Weblate.
 
-**Tested.** On the host, with sanitizers: `scripts/test-touch-gestures.cpp` now covers the settings (values out of range, the choice of a screen, two touch screens of one size, a missing monitor). The changed files compile with the cross compiler, without warnings. Not built into an image yet. `scripts/touch-guest.sh` has a part for the page. QEMU has no pen and its screens have no monitor key, so the Pen box and the choice of a screen need real hardware.
+**Tested.** On the host, with sanitizers: `scripts/test-touch-gestures.cpp` now covers the settings (values out of range, the choice of a screen, two touch screens of one size, a missing monitor). The changed files compile with the cross compiler, without warnings. In QEMU with a virtual touch screen, `scripts/touch-guest.sh` passes, with its new part for the page, at 100 and 125 %. The page was compared with the approved mockup in light R5 and dark Modern, at 1030 by 610 without a scroll bar; the two columns got the same width there. Turned off without a mouse it asks, and comes back after 12 seconds. QEMU has no pen and its screens have no monitor key, so the Pen box and the choice of a screen need real hardware.
+
+## 2026-12-25 - Doubles, Memory and Sudoku fill their window above 100 %
+
+**Problem.** At a scale of 125 % the boards of Doubles, Memory and Sudoku were drawn at their old size in the left top of the window (seen in QEMU, Lavapipe, build 10122). Since Mesa 26.3.2-13 the images of a Vulkan view have the pixels of the screen, and `GlassBoardView` still gave its scene the size of the view in units. The clicks went by units, so they did not match the picture either. Without Vulkan the board had the right size, but it was an enlarged picture.
+
+**What changed.** One fix in the code the three games share.
+
+- The scenes and their hit tests keep counting in units. `GlassBoardView` turns the finished quads into pixels (`board_scale()` and `scale_quads()` in the new `GlassQuad.h`), corners, shadows, rings and light included.
+- The atlas makes text, icons and the pebble at the pixels of the screen. An upright picture at its own size goes on whole pixels.
+- The scale is read from the size of the swapchain. When that size changes, the next frame is drawn at once, also when nothing moves. The board hears `B_SCREEN_CHANGED`, which also comes when the window goes to a screen with another scale.
+- Without Vulkan the board is drawn into a bitmap with the pixels of the screen and shown 1:1. Patience did that already; both now use `GlassTiles::draw_frame()`.
+- The thin light edge of a tile is as wide as the scale. That is a small change in the fragment shader; at 100 % the sum is the same.
+
+**WavePebble 3D** filled its window, but it read the pointer in units against a picture in pixels, so above 100 % it grabbed a pebble beside the pointer. Its counter also became smaller. Both are fixed in the source; the image gets them with package `wavepebble3d-1.0.0-3`, which is not built yet.
+
+**Not fixed.** vkQuake2 has the same fault, SDL reports the window size in units, and Godot probably has it too. They need new packages ([#6014](https://github.com/r5-operating-system/r5os/issues/6014)).
+
+**Tested.** The host tests of the three games now also run at the seven steps from 100 to 300 %: the scale that is read from the images, the size of every quad, pictures on whole pixels, a click on every card, square and digit, and the icons of a whole Memory board in the atlas. At 100 % the list of quads is the same, byte for byte. The changed files pass a syntax check with the cross compiler. Seen in QEMU with Lavapipe: Doubles at 100 % is as before; Doubles, Memory, Sudoku and Patience fill their window at 125 %, and Doubles, Memory and Sudoku at 200 %, with clicks on the corner cards of Memory and on a square and a digit in Sudoku. A game that is open follows a new scale at once, and Memory follows a resize at 200 %. Not run: without Vulkan above 100 %, two screens with different scales, and a real GPU. Found and not changed: the zoom button makes Memory and Doubles higher than a wide screen, also at 100 % (#6020).
 
 ## 2026-12-25 - Games, Aomi, Sendan and Writan use their translations
 
