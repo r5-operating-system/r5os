@@ -118,6 +118,9 @@ ShareResultsView::AddShareColumn(ShareColumn* column)
 
 	fColumns.AddTail(column);
 	AddColumn(column, field);
+	// RemoveColumn() hides the column before it takes it out, and AddColumn()
+	// leaves it hidden.
+	column->SetVisible(true);
 }
 
 
