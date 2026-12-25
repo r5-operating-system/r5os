@@ -70,6 +70,8 @@ public:
 								TouchGestures();
 
 			void				SetClickSpeed(bigtime_t speed);
+			void				SetHoldTime(bigtime_t time);
+				// after which a finger that rests is press and hold
 
 			// Everything that is on the screen now. "unitsPerMM" is 0 when
 			// the size of the screen is not known. With "canceled" what was
@@ -170,6 +172,7 @@ private:
 			State				fState;
 			int32				fSerial;
 			bigtime_t			fClickSpeed;
+			bigtime_t			fHoldTime;
 
 			TouchContacts		fFingers;
 				// of the last frame

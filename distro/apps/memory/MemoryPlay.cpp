@@ -242,7 +242,8 @@ Layout::Layout()
 	fGap(kGap),
 	fCard(0),
 	fAtlasSize(0),
-	fAtlasPadding(0)
+	fAtlasPadding(0),
+	fAtlasScale(1)
 {
 }
 
@@ -295,10 +296,11 @@ Layout::BoardRadius() const
 
 
 void
-Layout::SetAtlas(int32_t size, int32_t padding)
+Layout::SetAtlas(int32_t size, int32_t padding, float scale)
 {
 	fAtlasSize = size;
 	fAtlasPadding = padding;
+	fAtlasScale = scale > 0 ? scale : 1;
 }
 
 
@@ -310,7 +312,7 @@ Layout::IconSide() const
 		// A large window on a large screen: every icon of the board must
 		// fit in the atlas, or the board could not be drawn whole.
 		side = std::min(side, max_icon_side(fSide * fSide / 2, fAtlasSize,
-			fAtlasPadding));
+			fAtlasPadding) / fAtlasScale);
 	}
 	return std::max(1.0f, side);
 }
