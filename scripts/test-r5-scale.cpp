@@ -261,6 +261,52 @@ test_wallpaper(int32 percent)
 }
 
 
+// The administrator prompt (AppServer::R5ReadShownScreen()): Sign in reads
+// strips of 64 rows in the units of its own screen, from the screen of a
+// person with another scale. Together they are that screen, once.
+static void
+test_read_shown(int32 percent)
+{
+	static const struct { int32 width; int32 height; } kSizes[] = {
+		{ 1920, 1200 }, { 2560, 1440 }, { 1366, 768 }, { 1280, 800 }
+	};
+	static const int32 kCount = sizeof(kSizes) / sizeof(kSizes[0]);
+	const float scale = percent / 100.0f;
+	for (int32 i = 0; i < kCount; i++) {
+		for (int32 j = 0; j < kCount; j++) {
+			// the reader's screen, and the shown one right of another
+			const int32 width = r5_scale_logical_size(kSizes[i].width, scale);
+			const int32 height = r5_scale_logical_size(kSizes[i].height,
+				scale);
+			const BRect real(0, 0, kSizes[i].width - 1, kSizes[i].height - 1);
+			const BRect shown(1920, 40, 1919 + kSizes[j].width,
+				39 + kSizes[j].height);
+			r5_scale_map grid;
+			grid.scale = scale;
+			CHECK(r5_scale_onto(BRect(0, 0, width - 1, height - 1), grid, real,
+				shown) == shown, "%d %%, %d on %d: not the whole screen",
+				(int)percent, (int)i, (int)j);
+			float next = shown.top;
+			for (int32 top = 0; top < height; top += 64) {
+				BRect strip = r5_scale_onto(BRect(0, top, width - 1,
+					min_c(top + 64, height) - 1), grid, real, shown);
+				CHECK(strip.IsValid() && strip.top == next
+					&& strip.left == shown.left && strip.right == shown.right,
+					"%d %%, %d on %d: the strip at %d", (int)percent, (int)i,
+					(int)j, (int)top);
+				if (percent == 100 && i == j) {
+					CHECK(strip.top == shown.top + top,
+						"100 %%: the strip at %d moved", (int)top);
+				}
+				next = strip.bottom + 1;
+			}
+			CHECK(next == shown.bottom + 1, "%d %%, %d on %d: ends at %g",
+				(int)percent, (int)i, (int)j, next);
+		}
+	}
+}
+
+
 // Two windows that touch in units, each on its own grid: they touch in
 // pixels at 100, 200 and 300 %, else they can be one pixel apart or over
 // each other, never more ("Known limits" in docs/design/SCALING.md).
@@ -643,6 +689,7 @@ main()
 		test_screen_edges(kSteps[i]);
 		test_screen_picture(kSteps[i]);
 		test_wallpaper(kSteps[i]);
+		test_read_shown(kSteps[i]);
 		test_two_windows(kSteps[i]);
 		test_mouse(kSteps[i]);
 		test_seam(kSteps[i]);

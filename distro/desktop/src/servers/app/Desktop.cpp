@@ -1849,6 +1849,34 @@ Desktop::GetScreenFrame(int32 workspace, int32 id, BRect& frame)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+Desktop::R5MainScreen(BRect& frame, BRect& real, r5_scale_map& map)
+{
+	AutoReadLocker _(fScreenLock);
+	if (fVirtualScreen.CountScreens() > 0) {
+		frame = fVirtualScreen.R5MainFrame();
+		real = fVirtualScreen.R5RealFrameAt(fVirtualScreen.R5MainIndex());
+	} else {
+		// hidden: what GetScreenFrame() answers
+		screen_configuration* configuration = fWorkspaces[fCurrentWorkspace]
+			.CurrentScreenConfiguration().GetByID(B_MAIN_SCREEN_ID.id);
+		real = configuration != NULL ? configuration->frame
+			: fVirtualScreen.R5RealFrame();
+		frame = fVirtualScreen.R5FromStored(real);
+	}
+	map.scale = fVirtualScreen.R5Scale();
+	map.left = (int32)frame.left;
+	map.top = (int32)frame.top;
+	map.realLeft = (int32)real.left;
+	map.realTop = (int32)real.top;
+}
+// SPDX-SnippetEnd
+
+
+
 void
 Desktop::RevertScreenModes(uint32 workspaces)
 {

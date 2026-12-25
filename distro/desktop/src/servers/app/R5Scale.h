@@ -210,6 +210,33 @@ r5_scale_span(const BRect& all, const BRect& frame, const BRect& real,
 }
 
 
+/*!	The pixels of the screen \a target that belong to \a part, units of a
+	screen with the pixels \a real and the grid \a grid. With as many pixels on
+	both it is the same place; else all of one screen is all of the other.
+	Parts that touch stay together.
+*/
+static inline BRect
+r5_scale_onto(const BRect& part, const r5_scale_map& grid, const BRect& real,
+	const BRect& target)
+{
+	const double width = (double)real.right - real.left + 1;
+	const double height = (double)real.bottom - real.top + 1;
+	const double toX = ((double)target.right - target.left + 1) / width;
+	const double toY = ((double)target.bottom - target.top + 1) / height;
+	// the last unit can reach past the last pixel
+	double left = min_c(max_c(grid.EdgeX(part.left) - real.left, 0), width);
+	double top = min_c(max_c(grid.EdgeY(part.top) - real.top, 0), height);
+	double right = min_c(max_c(grid.EdgeX((double)part.right + 1) - real.left,
+		0), width);
+	double bottom = min_c(max_c(grid.EdgeY((double)part.bottom + 1) - real.top,
+		0), height);
+	return BRect(target.left + floor(left * toX + 0.5),
+		target.top + floor(top * toY + 0.5),
+		target.left + floor(right * toX + 0.5) - 1,
+		target.top + floor(bottom * toY + 0.5) - 1);
+}
+
+
 // Whether everything on a screen is at its own pixels on the grid of another
 // one: its first unit starts at its first pixel.
 static inline bool

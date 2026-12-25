@@ -181,7 +181,7 @@ input_server gets the scale and each screen's logical frame with the screens (`b
 - **Shadow, frosted glass, corners, edge line:** lengths times the scale.
 - **Pointers:** the system's at their real size. A program's pointer and the picture of a drag are enlarged bitmaps.
 - **Scrolling:** copied when the distance is a whole number of pixels, else drawn again.
-- **Screen shots:** `BScreen::GetBitmap()` gives the logical size, scaled down (owner, 24 Dec 2026).
+- **Screen shots:** `BScreen::GetBitmap()` gives the logical size, scaled down (owner, 24 Dec 2026). Sign in reads the desktop behind the administrator prompt from its own hidden desktop, which can have another scale: the place goes through the pixels (`AppServer::R5ReadShownScreen()`, `r5_scale_onto()`).
 - **Vulkan views:** the surface has the size of the view in pixels (`AS_R5_VIEW_PIXELS`), so its images are shown 1:1. A program that makes its images as large as the view it sees gets them enlarged.
 - **OpenGL views:** drawn at the logical size and enlarged by the compositor (owner, 24 Dec 2026).
 - **`BDirectWindow`:** gets its own memory of the logical size, and app_server draws that into the window up to 60 times a second (owner, 24 Dec 2026). At 100 % it writes to the screen, as before.

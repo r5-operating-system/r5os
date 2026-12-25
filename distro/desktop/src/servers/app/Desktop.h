@@ -198,6 +198,15 @@ public:
 									display_mode& mode);
 			status_t			GetScreenFrame(int32 workspace, int32 id,
 									BRect& frame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The main screen as programs of this desktop see it, also while
+			// it is hidden: in units, in pixels, and the map between them.
+			void				R5MainScreen(BRect& frame, BRect& real,
+									r5_scale_map& map);
+// SPDX-SnippetEnd
+
 			void				RevertScreenModes(uint32 workspaces);
 
 			status_t			SetBrightness(int32 id, float brightness);

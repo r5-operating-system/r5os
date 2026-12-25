@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: the desktop is behind the administrator prompt again
+
+**Problem.** With the desktop at 150 % the administrator prompt had a black background instead of the dimmed desktop. The syslog said "Login: administrator prompt: no picture of the screen (Invalid Argument)". The lead session found it in QEMU.
+
+**Cause.** Sign in reads the desktop in strips, in the units of its own hidden desktop, which is at 100 %. `AppServer::R5ReadShownScreen()` took them as units of the person's desktop. 1920x1200 at 150 % has only 800 rows of units, so the strips below that were on no screen and the read failed.
+
+**What changed.** The place that is asked for goes through the pixels: from the reader's units to its pixels, and from there to the main screen that is shown. It works for any two scales, both ways.
+
+**The same mistake without scaling.** Sign in's hidden desktop can also have another resolution than the person's, or another main screen. Then the read failed too, or gave only a part of the desktop. Now the picture is always the whole main screen. By reading the code; it was not seen.
+
+**Searched.** `AS_READ_BITMAP` from Sign in's hidden desktop is the only way to this read, and the prompt is its only user in R5. The cover, the question, the lock screen and Sign in's background take their size from the desktop they are on. The pointer guard sends no place. The fade is app_server's own.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: the strips of four screen sizes, at every step from 100 to 300 %, are together exactly the shown screen, also when it is right of another one. The changed files pass a syntax check with the cross compiler. Not built or started yet. `scripts/qemu-admin-prompt.py` has a step at 125 % now and fails when the prompt has no picture; it did not run.
+
 ## 2026-12-25 - Scale: the wallpaper is sharp on every screen
 
 **Problem.** With two screens at different scales, the wallpaper on the second one was a little soft. On a screen whose size the scale does not divide, such as 2560x1440 at 150 %, it was soft on every screen, the main one too.
