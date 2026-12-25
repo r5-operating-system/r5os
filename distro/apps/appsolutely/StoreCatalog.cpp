@@ -9,11 +9,13 @@
 #include "StoreViews.h"
 
 #include <Bitmap.h>
+#include <Catalog.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Font.h>
 #include <Path.h>
+#include <StringFormat.h>
 #include <StringForSize.h>
 
 #include <package/PackageInfo.h>
@@ -37,6 +39,10 @@
 #include "PackageUtils.h"
 #include "ScreenshotInfo.h"
 #include "ServerSettings.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "StoreCatalog"
 
 
 using namespace BPackageKit;
@@ -411,6 +417,66 @@ StoreCatalog::SetBusy(const BString& name, const BString& label)
 		fBusy.erase(name);
 	else
 		fBusy[name] = label;
+}
+
+
+void
+StoreCatalog::AddPlans(const InstallPlanMap& plans)
+{
+	InstallPlanMap::const_iterator it;
+	for (it = plans.begin(); it != plans.end(); it++)
+		fPlans[it->first] = it->second;
+}
+
+
+/*static*/ PackageInfoRef
+StoreCatalog::PlannedPackage(const StoreApp& app)
+{
+	if (app.installed)
+		return app.update;
+	return app.canInstall ? app.package : PackageInfoRef();
+}
+
+
+const InstallPlan*
+StoreCatalog::Plan(const BString& name) const
+{
+	const StoreApp* app = Find(name);
+	if (app == NULL || !PlannedPackage(*app).IsSet())
+		return NULL;
+	InstallPlanMap::const_iterator found = fPlans.find(name);
+	return found == fPlans.end() ? NULL : &found->second;
+}
+
+
+/*static*/ off_t
+StoreCatalog::PlanSize(Model& model, const InstallPlan& plan)
+{
+	off_t total = 0;
+	for (size_t i = 0; i < plan.packages.size(); i++) {
+		PackageInfoRef package = model.PackageForNameAndDepot(plan.packages[i].name,
+			plan.packages[i].depot);
+		off_t size = package.IsSet() ? PackageUtils::Size(package) : 0;
+		if (size <= 0)
+			return 0;
+		total += size;
+	}
+	return total;
+}
+
+
+BString
+StoreCatalog::RequiresNote(const BString& name) const
+{
+	const StoreApp* app = Find(name);
+	const InstallPlan* plan = Plan(name);
+	BString note;
+	if (app == NULL || app->installed || plan == NULL || plan->packages.empty())
+		return note;
+	static BStringFormat format(B_TRANSLATE(
+		"{0, plural, one{+# package} other{+# packages}}"));
+	format.Format(note, static_cast<int32>(plan->packages.size()));
+	return note;
 }
 
 

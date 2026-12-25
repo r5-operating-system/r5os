@@ -18,12 +18,26 @@ Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md
 | Source of an app | R5 remembers which source an installed package came from (`PackageSource`, CHANGELOG 22 Dec 2026). Updates come from that source; moving to R5 only happens with "Switch to R5" (owner, 22 Dec 2026) |
 | Category page scroll | The header with the category stays in place and only the app table scrolls. The mockup scrolls the whole page; this one difference is kept on purpose (owner, 22 Dec 2026) |
 | Way back from an app | The app page has the category page's back button, at the same place (owner, 25 Dec 2026). It names where it goes and does not scroll away. From a card under "More like this" it goes to the app before, at the same tab and place; Escape does the same |
+| What an app requires | The app's page says before the install which packages come with it: a card "This app requires the following packages" under About, with names and sizes, and a line under Install ("Requires 13 packages, 18 MB"). A category's list has the number under the size ("+13 packages"). They are installed without a question (owner, 25 Dec 2026). See "What an app requires" below |
+| When Appsolutely asks | Only when another installed package goes away, also when the app being uninstalled is required by others. Update all asks at most one question of this kind for all apps together. An older version of a package, or one from another source, is on the page before the install and gets no question. The administrator prompt and the window for real conflicts stay (owner, 25 Dec 2026) |
 
 ## Icon (chosen: G2, owner, 23 Nov 2026)
 
 `docs/design/appsolutely/appsolutely-icon.svg` (sheet `docs/design/appsolutely/icon-variants.png`, middle). The R5 wave pebble large, with HaikuDepot's own box icon (HVIF from `haiku/src/apps/haikudepot/HaikuDepot.rdef`) as a badge at the lower right, the same pattern as the Settings icon (pebble plus the preferences wrench). Under the R5 icon rule (own shadow dropped, one thin outline `#1b1b1b`, one cast shadow), rendered with the icon-rule trial scripts (`generated/icons-r5/trial`, outside git); checked at 128, 64 and 32 px on light and dark. Not drawn in Icon-O-Matic as HVIF yet. Licence: the box is MIT (Haiku); the pebble is R5 artwork, GPL-3.0-or-later, so the combined icon follows that until the owner decides on the artwork licence.
 
 Rejected: F (pebble rising out of the box, looked like a loose ring), G (box badge too small at 32 px), H (pebble sticker unreadable at 32 px), and two versions without the yellow cube (the cardboard went with it).
+
+## What an app requires
+
+Mockup: `docs/design/appsolutely/dependencies-mockup.html` (owner, 25 Dec 2026). The owner's wish: see the window "Package changes" as little as possible. Appsolutely does not have that window any more; the package daemon keeps its own.
+
+- `InstallPlanner` works out what an install or an update does, on a thread of its own at low priority, with the Package Kit's solver and the repository files on the disk. It downloads nothing and changes nothing. It does so after the apps have loaded and after each install, update or removal: first the app on the screen and the updates, then every app that can be installed. A package that is no app gets its plan when its page opens.
+- Cost: reading the packages took 265 ms and building the solver's pool 81 ms in R5 in QEMU (21 Dec 2026, 9941 packages). One plan took 0.2 ms in the middle and 10.6 ms at most on the build computer, over the 9814 packages of HaikuPorts (25 Dec 2026).
+- Of those, 9687 could be solved with the packages of the R5 image as installed: 5063 required nothing else, 4624 did. None removed another package and none went back to an older version.
+- A package counts as removed when it goes and nothing with its name takes its place (`PackageManager::CollectRemovedPackages()`). The planner and the install use the same call. The install checks again after it has refreshed the repositories.
+- Sizes come from the depot server. When one is not known, the total is left out and the number stays.
+- Update all still runs one job per app. Its question comes from the plans of all updates together; a job only asks again when it would remove something that was not in that question.
+- "Install other version…" does not show what that version requires; it asks when something goes away, as every install.
 
 ## Facts and open points
 

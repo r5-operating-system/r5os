@@ -90,6 +90,7 @@ public:
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
+	virtual	void				DoLayout();
 
 private:
 			void				_LayoutText();

@@ -314,6 +314,17 @@ BTextField::FrameResized(float width, float height)
 }
 
 
+/*!	FrameResized() can wait behind other messages. Until then the text view
+	would keep its old width and cover the hint at the right.
+*/
+void
+BTextField::DoLayout()
+{
+	BControl::DoLayout();
+	_LayoutText();
+}
+
+
 void
 BTextField::_LayoutText()
 {

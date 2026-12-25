@@ -9,6 +9,11 @@
 #include <Message.h>
 #include <Referenceable.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <StringList.h>
+// SPDX-SnippetEnd
 
 #include "DeskbarLink.h"
 #include "ScreenshotCoordinate.h"
@@ -72,10 +77,14 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// The source to install from; empty is the store's pick.
 	const	BString&			DepotName() const;
+			// Packages that may go away for it without a question.
+			void				SetApprovedRemovals(const BStringList& names);
+	const	BStringList&		ApprovedRemovals() const;
 	virtual	status_t			Archive(BMessage* into, bool deep = true) const;
 
 private:
 			BString				fDepotName;
+			BStringList			fApprovedRemovals;
 // SPDX-SnippetEnd
 };
 

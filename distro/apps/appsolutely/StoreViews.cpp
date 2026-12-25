@@ -424,11 +424,15 @@ StoreBanner::DetachedFromWindow()
 }
 
 
+/*!	The button moves here and not in FrameResized(): that message can wait
+	behind others, and until then the text would be drawn for the new size
+	and the button stand where it was.
+*/
 void
-StoreBanner::FrameResized(float width, float height)
+StoreBanner::DoLayout()
 {
-	BCard::FrameResized(width, height);
-	_PlaceButton();
+	BCard::DoLayout();
+	_MoveButton();
 }
 
 
@@ -578,10 +582,19 @@ StoreBanner::_PlaceButton()
 	fGetButton->SetMessage(message);
 	if (Window() != NULL)
 		fGetButton->SetTarget(Window());
+	_MoveButton();
+	set_view_shown(fGetButton, true);
+}
 
+
+void
+StoreBanner::_MoveButton()
+{
+	if (fGetButton == NULL || fApps.empty())
+		return;
 	float u = unit();
 	std::vector<BString> lines;
-	float top = _TextTop(app, lines);
+	float top = _TextTop(fApps[fCurrent], lines);
 	BFont kick = store_font(10.5f, true);
 	BFont title = store_font(24, true);
 	BFont plain = store_font(12.5f, false);
@@ -597,7 +610,6 @@ StoreBanner::_PlaceButton()
 	size.width = std::max(size.width, roundf(70 * u));
 	fGetButton->ResizeTo(size.width, size.height);
 	fGetButton->MoveTo(_TextFrame().left, top);
-	set_view_shown(fGetButton, true);
 }
 
 
