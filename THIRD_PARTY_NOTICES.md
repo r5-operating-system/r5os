@@ -622,6 +622,12 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
+### PhotoGrabber
+
+Location: built by `distro/ports/photograbber/build-photograbber.sh` from R5's program beside it. It is a package that a person installs, `photograbber-2.3.4.r5.1-1`, and not part of the image.
+
+PhotoGrabber by Jan-Rixt Van Hoye, copyright 2004-2010, https://github.com/HaikuArchives/PhotoGrabber, commit `7d4ed31194dd2983ea2404f1333373a91cbec27c`. License: MIT. The program is R5's own (MIT) and has no code of PhotoGrabber in it. The icon is the one of Haiku's CodyCam, copyright Haiku, Inc. (MIT).
+
 ### FilWip
 
 Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-2`, and not part of the image.

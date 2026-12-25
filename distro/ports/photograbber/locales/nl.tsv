@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+A phone has to be unlocked, and has to allow it.	Een telefoon moet ontgrendeld zijn en het toestaan.
+About PhotoGrabber…	Over PhotoGrabber…
+Camera	Camera
+Cancel	Annuleren
+Connect a camera	Sluit een camera aan
+Copies the photos of your camera to your Pictures.	Kopieert de foto's van je camera naar je map Pictures.
+Copy	Kopiëren
+Copying %1 of %2	%1 van %2 kopiëren
+Delete	Verwijderen
+Delete from camera	Van camera verwijderen
+Deleting %1 of %2	%1 van %2 verwijderen
+Enhanced for R5 Operating System	Verbeterd voor R5 Operating System
+Go on	Doorgaan
+License	Licentie
+Looking for photos…	Foto's zoeken…
+Memory card	Geheugenkaart
+More	Meer
+No camera	Geen camera
+No photos	Geen foto's
+Not all photos are copied yet. The ones that are copied stay in Pictures.	Nog niet alle foto's zijn gekopieerd. Wat er al is, blijft in Pictures staan.
+OK	OK
+Open the folder with your pictures	De map met je foto's openen
+Or put its memory card in the computer.	Of stop de geheugenkaart in de computer.
+Pictures	Pictures
+Read again	Opnieuw lezen
+Select all	Alles selecteren
+Select nothing	Niets selecteren
+Select what is new	Wat nieuw is selecteren
+Stop	Stop
+Stop copying	Stoppen
+The camera does not answer	De camera antwoordt niet
+The system does not let programs use it. A memory card in a card reader does work.	Het systeem laat programma's er niet bij. Een geheugenkaart in een kaartlezer werkt wel.
+The version for R5	De versie voor R5
+This camera cannot be read	Deze camera kan niet worden gelezen
+This cannot be undone.	Dit kan niet ongedaan worden gemaakt.
+Today	Vandaag
+Turn it off and on, or unlock the phone. Then choose \"Read again\".	Zet hem uit en weer aan, of ontgrendel de telefoon. Kies daarna \"Opnieuw lezen\".
+Without a date	Zonder datum
+already copied	al gekopieerd
+{0, plural,one{1 of them is not copied yet.}other{# of them are not copied yet.}}	{0, plural,one{1 ervan is nog niet gekopieerd.}other{# ervan zijn nog niet gekopieerd.}}
+{0, plural,one{1 photo deleted}other{# photos deleted}}	{0, plural,one{1 foto verwijderd}other{# foto's verwijderd}}
+{0, plural,one{1 photo did not work. It is still on the camera.}other{# photos did not work. They are still on the camera.}}	{0, plural,one{1 foto is niet gelukt. Die staat nog op de camera.}other{# foto's zijn niet gelukt. Die staan nog op de camera.}}
+{0, plural,one{1 photo is in Pictures}other{# photos are in Pictures}}	{0, plural,one{1 foto staat in Pictures}other{# foto's staan in Pictures}}
+{0, plural,one{1 photo}other{# photos}}	{0, plural,one{1 foto}other{# foto's}}
+{0, plural,one{1 selected}other{# selected}}	{0, plural,one{1 geselecteerd}other{# geselecteerd}}
+{0, plural,one{Copy 1 photo}other{Copy # photos}}	{0, plural,one{1 foto kopiëren}other{# foto's kopiëren}}
+{0, plural,one{Delete this photo from the camera?}other{Delete these # photos from the camera?}}	{0, plural,one{Deze foto van de camera verwijderen?}other{Deze # foto's van de camera verwijderen?}}
