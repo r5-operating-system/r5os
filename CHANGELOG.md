@@ -20,6 +20,8 @@ Three faults in shared controls that the tests of the app versions for old progr
 - **BCalendarView** kept today as the selected day when `SetDate()` came before the window was shown. An alarm for tomorrow then opened on today, and a click on the day that looked selected chose another one. Without a window the new day is now stored at once. The same is in Haiku's file.
 - **BToolButton** showed its tool tip over the menu that a press had just opened. After a press there is no tip until the pointer has left the button.
 
+**Tested** in QEMU: the address fields of Pogger and A-Book, an alarm for tomorrow in TakeNotes (the calendar shows tomorrow when it opens again), and its menu button. `BCalendarView` is in the static `libshared.a`: a package outside the image has the fix after its next build. Sendan's "Send later" uses the same calendar and was not opened.
+
 ## 2026-12-25 - BeShare: the list keeps its columns
 
 **Problem.** From the second start on, the list of files had no columns, so a search showed empty rows. The same happened when a column was turned off and on in the Attributes menu. `BColumnListView::RemoveColumn()` hides the column before it takes it out, and `AddColumn()` leaves it hidden. BeShare takes the columns out and puts the saved ones back when it starts.
