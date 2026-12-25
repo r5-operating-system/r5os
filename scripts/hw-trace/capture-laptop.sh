@@ -1191,6 +1191,27 @@ else
 	flush_input
 	save sleep-5
 
+	# e2. Woken by the touchpad. Linux may leave that off, so it is turned on
+	# for this one sleep. A touch screen with the same driver is turned on too;
+	# pm_wakeup_irq says which of them woke it.
+	pads=$(grep -l . /sys/bus/i2c/drivers/i2c_hid*/*/power/wakeup 2>/dev/null)
+	if [ -n "$pads" ]; then
+		grep -H . $pads > "$OUT/sleep/touchpad-wakeup.txt"
+		for p in $pads; do echo enabled > "$p"; done
+		grep -H . $pads >> "$OUT/sleep/touchpad-wakeup.txt"
+		ask "Touchpad test. When it starts the laptop goes to sleep. When the screen is dark, count to 5, then stroke and click the touchpad. If nothing happens, wait: it wakes by itself within 60 seconds."
+		sleep 3
+		cycle 5b-touchpad default 60
+		while read -r p; do
+			echo "${p##*:}" > "${p%:*}"
+		done < <(head -n "$(echo "$pads" | wc -l)" "$OUT/sleep/touchpad-wakeup.txt")
+		flush_input
+		save sleep-5b
+	else
+		echo "no I2C touchpad that can wake the computer" \
+			> "$OUT/sleep/5b-touchpad-skipped.txt"
+	fi
+
 	# f. The charger: the firmware wakes the processor for it, and the
 	# computer has to go on sleeping.
 	ask "Charger test. Connect the charger now. When it starts the laptop goes to sleep. When the screen is dark: take the charger out, count to 5, put it back. Then do nothing: it wakes by itself within 60 seconds."

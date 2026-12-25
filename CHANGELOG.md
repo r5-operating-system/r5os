@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Tools: the Linux recording also wakes the laptop with the touchpad
+
+**Problem.** The Power page has a choice for waking with the mouse or touchpad, which does not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)). The recording of what Linux does (`scripts/hw-trace/capture-laptop.sh`) had sleeps that end with the clock, the lid, the power button, a key and the charger, and none that ends with the touchpad.
+
+**What changed.** After the keyboard test the script turns on waking for every I2C touchpad and touch screen, sleeps, asks the person to stroke the touchpad, and puts the old settings back. It saves the setting before and after, and which interrupt woke the computer. Without such a device it writes a note and goes on. A person is needed for about 2 minutes more (`docs/design/SLEEP-LINUX-CAPTURE.md`).
+
+**Limits.** A mouse on USB and a touchpad on PS/2 are not tested. On a laptop whose touch screen uses I2C and whose touchpad does not, only the touch screen can end this sleep, although the script asks for the touchpad.
+
+**Tested.** `bash -n`, and saving and restoring the settings with stand-in files. Not run on a laptop yet.
+
 ## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
 
 **Problem.** R5 could only sleep when an administrator started `r5sleep`. The Power page has settings for the time, the lid and the power button, and the power service saved them without using them for a sleep.

@@ -28,7 +28,7 @@ The AMD laptop offers no S3. The Intel laptop offers both.
 | 8 | Which processor registers are written on the way down and up | trace of every MSR write, without the timer and the interrupt controller; MSRs before and after | yes | yes |
 | 9 | PCI: power states, L1 substates, wake bits, order | every write to the configuration space; all 4096 bytes before and after | yes | yes |
 | 10 | NVMe: does it stop, or stay on with a power state | trace of its admin commands | yes | yes |
-| 11 | Wake sources and false wakes | interrupts during the sleep, GPE counts, GPIO pins, armed wake interrupts. Sleeps woken by the clock, the lid, the power button and a key, and one during which the charger goes out and in | yes | yes |
+| 11 | Wake sources and false wakes | interrupts during the sleep, GPE counts, GPIO pins, armed wake interrupts. Sleeps woken by the clock, the lid, the power button, a key and the touchpad (`5b-touchpad`; `touchpad-wakeup.txt` has the wake setting of each I2C touchpad and touch screen, first as Linux left it, then turned on for this sleep), and one during which the charger goes out and in | yes | yes |
 | 12 | Clocks: does the TSC go on, what does the hardware clock need | TSC, uptime and time of day before and after; the alarm calls | yes | yes |
 | 13 | Graphics: the whole register sequence of start, display off and on, S0ix, S3, and S0ix with a monitor | mmiotrace of `amdgpu` and `i915` from their start, one file per phase (`gpu/*.mmio.zst`), with the driver's display messages | start, display, S0ix, monitor | the same, and S3 |
 | 14 | Battery use asleep | 10 minutes on the battery (`9-battery`) | yes | yes |
@@ -70,11 +70,11 @@ What needs a person comes first:
 | `touch` | touchpad and touch screen | 2 min | - |
 | `gpu` | waits, stays near: the screen goes dark a few times | 4 min | 4 min |
 | | connects a monitor, takes it out again | 2 min | 2 min |
-| `sleep` | lid, power button, space bar, charger out and in, charger out | 6 min | 6 min |
-| **With a person** | | **21 min** | **13 min** |
+| `sleep` | lid, power button, space bar, touchpad, charger out and in, charger out | 8 min | 8 min |
+| **With a person** | | **23 min** | **15 min** |
 | `sleep` | nothing: sleeps that wake by the clock | 3 min | 4 min |
 | `long` | nothing: the battery test | 11 min | 11 min |
-| **Total** | | **about 35 min** | **about 28 min** |
+| **Total** | | **about 37 min** | **about 30 min** |
 
 The times are the waits in the script added up, with an estimate for the saves. No run has been timed yet.
 
