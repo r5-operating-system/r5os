@@ -39,6 +39,9 @@ public:
 			// to somebody else.
 			void			SetCount(int64 files, int64 folders, int64 bytes,
 								int64 failed);
+			// The disks it is on, "" when that is only the start disk.
+			void			SetDisks(const char* disks) { fDisks = disks; }
+			const BString&	Disks() const { return fDisks; }
 			int64			Files() const { return fFiles; }
 			int64			Folders() const { return fFolders; }
 			int64			Bytes() const { return fBytes; }
@@ -58,6 +61,7 @@ private:
 			BString			fName;
 			BString			fText;
 			BString			fProgram;
+			BString			fDisks;
 			BString			fSize;
 			int64			fFiles;
 			int64			fFolders;

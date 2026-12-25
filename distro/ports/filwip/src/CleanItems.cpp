@@ -20,8 +20,6 @@
 #include <fs_info.h>
 
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -65,12 +63,10 @@ const Item kItems[kItemCount] = {
 	{ "store", kGroupFiles, B_TRANSLATE_MARK("App store cache"),
 		B_TRANSLATE_MARK("Lists and pictures, fetched again when needed"), true,
 		"application/x-vnd.R5-Appsolutely", "Appsolutely" },
-	{ "web cache", kGroupWebPositive, B_TRANSLATE_MARK("Cache"),
-		B_TRANSLATE_MARK("Pages load a little slower the first time"), true,
-		kWebPositive, "WebPositive" },
 	{ "web cookies", kGroupWebPositive,
 		B_TRANSLATE_MARK("Cookies and website data"),
-		B_TRANSLATE_MARK("Signs you out of websites"), false,
+		B_TRANSLATE_MARK("Signs you out, also in other WebKit programs"),
+		false,
 		kWebPositive, "WebPositive" },
 	{ "web history", kGroupWebPositive, B_TRANSLATE_MARK("History"),
 		B_TRANSLATE_MARK("The pages you visited"), false,
@@ -93,75 +89,113 @@ const Item kItems[kItemCount] = {
 };
 
 
-void
-add_target(std::vector<CleanTarget>& targets, directory_which which,
-	const char* leaf, Eraser::Kind kind)
-{
-	BPath path;
-	if (find_directory(which, &path) != B_OK || path.Append(leaf) != B_OK)
-		return;
-	CleanTarget target;
-	target.path = path.Path();
-	target.kind = kind;
-	target.device = -1;
-	targets.push_back(target);
-}
+// The places of one item, and how many could not be asked for.
+class Targets {
+public:
+	Targets(std::vector<CleanTarget>& targets)
+		:
+		fTargets(targets),
+		fMissing(0)
+	{
+	}
+
+	int32 Missing() const { return fMissing; }
+
+	void Add(directory_which which, const char* leaf, Eraser::Kind kind)
+	{
+		BPath path;
+		if (find_directory(which, &path) != B_OK || path.Append(leaf) != B_OK)
+			fMissing++;
+		else {
+			fTargets.push_back({ Eraser::Place(path.Path(), kind), "",
+				false });
+		}
+	}
+
+	void AddSettings(const char* leaf, Eraser::Kind kind = Eraser::kFile)
+	{
+		Add(B_USER_SETTINGS_DIRECTORY, leaf, kind);
+	}
+
+	// An SQLite file and the helpers it can leave beside it.
+	void AddDatabase(const char* leaf)
+	{
+		const char* const kEnds[] = { "", "-journal", "-shm", "-wal" };
+		for (const char* end : kEnds)
+			AddSettings(BString(leaf) << end);
+	}
+
+	void AddTrash();
+
+private:
+	void _AddTrash(const BVolume& volume);
+
+	std::vector<CleanTarget>& fTargets;
+	int32			fMissing;
+};
 
 
 void
-add_settings(std::vector<CleanTarget>& targets, const char* leaf,
-	Eraser::Kind kind = Eraser::kFile)
-{
-	add_target(targets, B_USER_SETTINGS_DIRECTORY, leaf, kind);
-}
-
-
-void
-add_trash(std::vector<CleanTarget>& targets)
+Targets::AddTrash()
 {
 	BVolumeRoster roster;
 	BVolume volume;
 	while (roster.GetNextVolume(&volume) == B_OK) {
-		if (volume.IsReadOnly() || !volume.IsPersistent())
-			continue;
-		// The trash of the start disk is in the person's own folder, that of
-		// another disk below its first folder.
-		BPath path;
-		BPath top;
-		BDirectory root;
-		BEntry entry;
-		status_t status = find_directory(B_TRASH_DIRECTORY, &path, false,
-			&volume);
-		if (status == B_OK && volume.Device() == dev_for_path("/boot"))
-			status = find_directory(B_USER_DIRECTORY, &top);
-		else if (status == B_OK) {
-			status = volume.GetRootDirectory(&root);
-			if (status == B_OK)
-				status = root.GetEntry(&entry);
-			if (status == B_OK)
-				status = entry.GetPath(&top);
-		}
-		if (status != B_OK)
-			continue;
-		CleanTarget target;
-		target.path = path.Path();
-		target.kind = Eraser::kFolder;
-		target.top = top.Path();
-		target.device = volume.Device();
-		// Another person's trash is not on the list. A FAT disk belongs to
-		// one person as a whole.
-		struct stat folder;
-		if (lstat(path.Path(), &folder) != 0
-			|| folder.st_uid != geteuid()) {
-			continue;
-		}
-		// Two volumes never have the same trash, but ask twice for nothing.
-		bool known = false;
-		for (const CleanTarget& other : targets)
-			known = known || other.path == target.path;
-		if (!known)
-			targets.push_back(target);
+		if (!volume.IsReadOnly() && volume.IsPersistent())
+			_AddTrash(volume);
 	}
+}
+
+
+void
+Targets::_AddTrash(const BVolume& volume)
+{
+	BPath path;
+	BVolume asked(volume);
+	status_t status = find_directory(B_TRASH_DIRECTORY, &path, false, &asked);
+	if (status == B_ENTRY_NOT_FOUND)
+		return;
+			// exFAT, NTFS: such a disk has no trash
+
+	// The trash of the start disk is in the person's own folder, that of
+	// another disk below its first folder.
+	const bool isOther = volume.Device() != dev_for_path("/boot");
+	BPath top;
+	BDirectory root;
+	BEntry entry;
+	if (status == B_OK && !isOther)
+		status = find_directory(B_USER_DIRECTORY, &top);
+	else if (status == B_OK) {
+		status = volume.GetRootDirectory(&root);
+		if (status == B_OK)
+			status = root.GetEntry(&entry);
+		if (status == B_OK)
+			status = entry.GetPath(&top);
+	}
+	if (status != B_OK) {
+		fMissing++;
+		return;
+	}
+
+	// The eraser looks whose it is. The first account of every computer has
+	// the same number, so the disk of a friend can pass for the person's own:
+	// the row and the question name the disks.
+	CleanTarget target = { Eraser::Place(path.Path(), Eraser::kFolder), "",
+		isOther };
+	target.place.top = top.Path();
+	target.place.device = volume.Device();
+	char name[B_FILE_NAME_LENGTH] = {};
+	if (volume.GetName(name) != B_OK || name[0] == '\0')
+		strlcpy(name, top.Leaf(), sizeof(name));
+	target.disk = name;
+	// Two disks can have the same name, their folders cannot.
+	for (const CleanTarget& other : fTargets) {
+		if (other.disk == name) {
+			target.disk << " (" << (isOther ? top.Path() : "/boot") << ")";
+			break;
+		}
+	}
+	fTargets.push_back(target);
 }
 
 
@@ -227,10 +261,7 @@ bool
 item_exists(int32 item)
 {
 	const char* folder = NULL;
-	if (item == kItemWebCache) {
-		// WebKit 1.10 keeps no cache on the disk; older ones left this.
-		folder = "WebPositive/Cache";
-	} else if (kItems[item].group == kGroupWebPositive)
+	if (kItems[item].group == kGroupWebPositive)
 		folder = "WebPositive";
 	else if (kItems[item].group == kGroupNetSurf)
 		folder = "NetSurf";
@@ -255,67 +286,62 @@ item_blocked_by(int32 item)
 }
 
 
-void
+int32
 get_item_targets(int32 item, std::vector<CleanTarget>& targets)
 {
+	Targets places(targets);
 	switch (item) {
 		case kItemTrash:
-			add_trash(targets);
+			places.AddTrash();
 			break;
 		case kItemQueries:
-			add_target(targets, B_USER_DIRECTORY, "queries",
+			places.Add(B_USER_DIRECTORY, "queries",
 				Eraser::kFolderFiles);
 			break;
 		case kItemStoreFiles:
-			add_target(targets, B_USER_CACHE_DIRECTORY, "Appsolutely",
+			places.Add(B_USER_CACHE_DIRECTORY, "Appsolutely",
 				Eraser::kFolder);
 			// what HaikuDepot, the store before it, left
-			add_target(targets, B_USER_CACHE_DIRECTORY, "HaikuDepot",
+			places.Add(B_USER_CACHE_DIRECTORY, "HaikuDepot",
 				Eraser::kFolder);
 			break;
-		case kItemWebCache:
-			add_settings(targets, "WebPositive/Cache", Eraser::kFolder);
-			break;
 		case kItemWebCookies:
-			add_settings(targets, "WebPositive/Cookies");
-			// the cookies of WebKit's curl, an SQLite file and its helpers
-			add_settings(targets, "WebPositive/cookie.jar.db");
-			add_settings(targets, "WebPositive/cookie.jar.db-journal");
-			add_settings(targets, "WebPositive/cookie.jar.db-shm");
-			add_settings(targets, "WebPositive/cookie.jar.db-wal");
+			places.AddSettings("WebPositive/Cookies");
+			// the cookies of WebKit's curl, from BrowserApp.cpp
+			places.AddDatabase("WebPositive/cookie.jar.db");
 			// WebKit has its own folder for what websites keep: WebPage.cpp
 			// and WebDatabaseProvider.cpp in haikuwebkit 1.10.0
-			add_settings(targets, "WebKit/LocalStorage", Eraser::kFolder);
-			add_settings(targets, "WebKit/IndexedDB", Eraser::kFolder);
-			// older versions, BWebSettings::SetPersistentStoragePath()
-			add_settings(targets, "WebPositive/Databases", Eraser::kFolder);
+			places.AddSettings("WebKit/LocalStorage", Eraser::kFolder);
+			places.AddSettings("WebKit/IndexedDB", Eraser::kFolder);
 			break;
 		case kItemWebHistory:
-			add_settings(targets, "WebPositive/BrowsingHistory");
+			places.AddSettings("WebPositive/BrowsingHistory");
 			// the small pictures of the pages say which they were
-			add_settings(targets, "WebPositive/WebpageIcons.db");
+			places.AddDatabase("WebPositive/WebpageIcons.db");
 			break;
 		case kItemWebSession:
-			add_settings(targets, "WebPositive/Session");
+			places.AddSettings("WebPositive/Session");
 			break;
 		case kItemNetSurfCookies:
 			// find_resource() in frontends/beos/gui.cpp of NetSurf 3.11
 			// looks in both places
-			add_settings(targets, "NetSurf/Cookies");
-			add_target(targets, B_USER_DIRECTORY, ".netsurf/Cookies",
+			places.AddSettings("NetSurf/Cookies");
+			places.Add(B_USER_DIRECTORY, ".netsurf/Cookies",
 				Eraser::kFile);
 			break;
 		case kItemNetSurfHistory:
-			add_settings(targets, "NetSurf/URLs");
-			add_target(targets, B_USER_DIRECTORY, ".netsurf/URLs",
+			places.AddSettings("NetSurf/URLs");
+			places.Add(B_USER_DIRECTORY, ".netsurf/URLs",
 				Eraser::kFile);
 			break;
 		case kItemTerminalHistory:
-			add_settings(targets, "bash_history");
-			add_settings(targets, "sh_history");
+			// where Haiku's bash 5.3 keeps them, as bash and as sh
+			places.AddSettings("bash_history");
+			places.AddSettings("sh_history");
 			break;
 		case kItemPlaylist:
-			add_settings(targets, "MediaPlayer Current Playlist");
+			places.AddSettings("MediaPlayer Current Playlist");
 			break;
 	}
+	return places.Missing();
 }

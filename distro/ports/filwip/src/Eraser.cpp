@@ -22,6 +22,16 @@
 #include <vector>
 
 
+Eraser::Place::Place(const std::string& path, Kind kind)
+	:
+	path(path),
+	kind(kind),
+	device(-1),
+	counted(false)
+{
+}
+
+
 Eraser::Result::Result()
 	:
 	files(0),
@@ -63,34 +73,20 @@ Eraser::~Eraser()
 
 
 Eraser::Result
-Eraser::Count(const char* path, Kind kind)
+Eraser::Count(Place& place)
 {
 	fErase = false;
-	return _Run(path, kind);
+	place.counted = false;
+	place.found.clear();
+	return _Run(place, &place);
 }
 
 
 Eraser::Result
-Eraser::Erase(const char* path, Kind kind)
+Eraser::Erase(const Place& place)
 {
 	fErase = true;
-	return _Run(path, kind);
-}
-
-
-Eraser::Result
-Eraser::CountBelow(const char* top, const char* path, dev_t device)
-{
-	fErase = false;
-	return _RunBelow(top, path, device);
-}
-
-
-Eraser::Result
-Eraser::EraseBelow(const char* top, const char* path, dev_t device)
-{
-	fErase = true;
-	return _RunBelow(top, path, device);
+	return place.counted ? _Run(place, NULL) : Result();
 }
 
 
@@ -109,9 +105,10 @@ Eraser::Progress(const Result&)
 
 
 Eraser::Result
-Eraser::_Run(const char* path, Kind kind)
+Eraser::_File(const Place& place)
 {
 	Result result;
+	const char* path = place.path.c_str();
 	struct stat info;
 	if (lstat(path, &info) != 0) {
 		// What is not there needs no erasing.
@@ -119,91 +116,91 @@ Eraser::_Run(const char* path, Kind kind)
 			_Fail(result, path, errno);
 		return result;
 	}
-
-	if (kind == kFile) {
-		if (!S_ISREG(info.st_mode) || info.st_uid != fOwner) {
-			_Fail(result, path, EPERM);
-			return result;
-		}
-		if (fStop)
-			return result;
-		if (fErase && unlink(path) != 0) {
-			if (errno != ENOENT)
-				_Fail(result, path, errno);
-			return result;
-		}
-		result.files = 1;
-		result.bytes = info.st_size;
-		Progress(result);
-		return result;
-	}
-
-	const int folder = open(path,
-		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-	if (folder < 0) {
-		_Fail(result, path, errno);
-		return result;
-	}
-	if (fstat(folder, &info) != 0)
-		_Fail(result, path, errno);
-	else if (info.st_uid != fOwner)
+	if (!S_ISREG(info.st_mode) || info.st_uid != fOwner) {
 		_Fail(result, path, EPERM);
-	else {
-		fDevice = info.st_dev;
-		_Folder(folder, path, kind, result);
+		return result;
 	}
-	close(folder);
-	return result;
-}
-
-
-Eraser::Result
-Eraser::_RunBelow(const char* top, const char* path, dev_t device)
-{
-	Result result;
-	const int folder = _OpenBelow(top, path, device);
-	if (folder < 0) {
-		// What is not there needs no erasing.
+	if (fStop)
+		return result;
+	if (fErase && unlink(path) != 0) {
 		if (errno != ENOENT)
 			_Fail(result, path, errno);
 		return result;
 	}
+	result.files = 1;
+	result.bytes = info.st_size;
+	Progress(result);
+	return result;
+}
+
+
+// Counting is the place to write down what is found, NULL to erase.
+Eraser::Result
+Eraser::_Run(const Place& place, Place* counting)
+{
+	if (place.kind == kFile) {
+		const Result result = _File(place);
+		if (counting != NULL)
+			counting->counted = result.files > 0;
+		return result;
+	}
+
+	Result result;
+	const int folder = _Open(place);
+	if (folder < 0) {
+		if (errno != ENOENT)
+			_Fail(result, place.path, errno);
+		return result;
+	}
 	struct stat info;
 	if (fstat(folder, &info) != 0)
-		_Fail(result, path, errno);
+		_Fail(result, place.path, errno);
 	else if (info.st_uid != fOwner)
-		_Fail(result, path, EPERM);
+		_Fail(result, place.path, EPERM);
 	else {
-		fDevice = device;
-		_Folder(folder, path, kFolder, result);
+		if (counting != NULL)
+			counting->counted = true;
+		fDevice = info.st_dev;
+		_Folder(folder, place.path, place, counting, false, result);
 	}
 	close(folder);
 	return result;
 }
 
 
-// Opens path from the folder top on, one name at a time. Whoever made the disk
-// can have put a link at any of them.
+// Opens the folder of a place; below a top one name at a time. Whoever made
+// the disk can have put a link at any of them.
 int
-Eraser::_OpenBelow(const char* top, const char* path, dev_t device) const
+Eraser::_Open(const Place& place) const
 {
-	const size_t length = strlen(top);
-	if (length == 0 || strncmp(path, top, length) != 0
-		|| (top[length - 1] != '/' && path[length] != '/')) {
+	const int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+	const std::string& path = place.path;
+	const std::string& top = place.top;
+	if (top.empty()) {
+		struct stat info;
+		if (lstat(path.c_str(), &info) != 0) {
+			if (errno == ENOTDIR)
+				errno = ENOENT;
+			return -1;
+		}
+		return open(path.c_str(), flags);
+	}
+
+	if (path.compare(0, top.size(), top) != 0 || (top[top.size() - 1] != '/'
+			&& path.size() > top.size() && path[top.size()] != '/')) {
 		errno = EINVAL;
 		return -1;
 	}
 
-	const int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
-	const std::string rest(path + length);
-	int folder = open(top, flags);
+	const std::string rest(path, top.size());
+	int folder = open(top.c_str(), flags);
 	size_t start = 0;
 	while (folder >= 0) {
 		struct stat info;
 		int error = 0;
 		if (fstat(folder, &info) != 0)
 			error = errno;
-		else if (info.st_dev != device)
+		else if (info.st_dev != place.device)
 			error = EPERM;
 		if (error != 0) {
 			close(folder);
@@ -229,8 +226,8 @@ Eraser::_OpenBelow(const char* top, const char* path, dev_t device) const
 
 
 void
-Eraser::_Folder(int folder, const std::string& path, Kind kind,
-	Result& result)
+Eraser::_Folder(int folder, const std::string& path, const Place& place,
+	Place* counting, bool inside, Result& result)
 {
 	// The names first: what a folder lists while files disappear from it
 	// is not defined.
@@ -271,7 +268,14 @@ Eraser::_Folder(int folder, const std::string& path, Kind kind,
 				_Fail(result, full, errno);
 			continue;
 		}
-		if (kind == kFolderFiles) {
+		if (!inside) {
+			const std::pair<std::string, ino_t> entry(name, info.st_ino);
+			if (counting != NULL)
+				counting->found.insert(entry);
+			else if (place.found.count(entry) == 0)
+				continue;
+		}
+		if (place.kind == kFolderFiles) {
 			if (!S_ISREG(info.st_mode))
 				continue;
 			bool accepted = false;
@@ -302,7 +306,7 @@ Eraser::_Folder(int folder, const std::string& path, Kind kind,
 				continue;
 			}
 			const int64_t failed = result.failed;
-			_Folder(inner, full, kind, result);
+			_Folder(inner, full, place, counting, true, result);
 			close(inner);
 			// With something left in it a folder stays, and that is
 			// already in the count of what failed.

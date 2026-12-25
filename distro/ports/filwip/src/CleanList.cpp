@@ -227,6 +227,9 @@ CleanRow::DrawItem(BView* owner, BRect frame, bool)
 		line = fFiles + fFolders > 0
 			? B_TRANSLATE("Part of it cannot be read, or is not yours")
 			: B_TRANSLATE("Cannot be read, or is not yours");
+	} else if (fDisks.Length() > 0) {
+		line = B_TRANSLATE("What you threw away, on %disks%");
+		line.ReplaceFirst("%disks%", fDisks);
 	}
 	small.TruncateString(&line, B_TRUNCATE_END, std::max(0.f, right - left));
 	owner->SetFont(&small);

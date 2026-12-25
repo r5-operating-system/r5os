@@ -35,7 +35,6 @@ Cancel	Annuleren
 Stop	Stop
 {0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{# bestand van %size% wissen?} other{# bestanden wissen, samen %size%?}}
 Your choice	Eigen keuze
-Pages load a little slower the first time	Pagina's laden de eerste keer iets langzamer
 Erase	Wissen
 Name	Naam
 %size% selected	%size% geselecteerd
@@ -43,7 +42,6 @@ Name	Naam
 Save	Bewaren
 The pages you visited	De pagina's die je bezocht
 Select none	Niets selecteren
-Cache	Cache
 Ramshankar (original author)	Ramshankar (oorspronkelijke maker)
 Nothing to erase	Niets te wissen
 Close %program% first	Sluit eerst %program%
@@ -64,3 +62,6 @@ Cannot be read, or is not yours	Niet te lezen of niet van jou
 Empty folders selected	Lege mappen geselecteerd
 {0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{# lege map wissen?} other{# lege mappen wissen?}}
 {0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# map gewist} other{# mappen gewist}}
+Signs you out, also in other WebKit programs	Je wordt uitgelogd, ook in andere WebKit-programma's
+What you threw away, on %disks%	Wat je weggooide, op %disks%
+%item% on %disks%	%item% op %disks%

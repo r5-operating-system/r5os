@@ -372,6 +372,13 @@ FilWipWindow::MessageReceived(BMessage* message)
 					message->GetInt64("folders", 0),
 					message->GetInt64("bytes", 0),
 					message->GetInt64("failed", 0));
+				BString disks;
+				const char* disk;
+				for (int32 i = 0; message->FindString("disk", i, &disk)
+						== B_OK; i++) {
+					disks << (i > 0 ? ", " : "") << disk;
+				}
+				row->SetDisks(disks);
 				fList->InvalidateItem(fList->IndexOf(row));
 			}
 			break;
@@ -743,8 +750,13 @@ FilWipWindow::_AskErase()
 		files += row->Files();
 		folders += row->Folders();
 		bytes += row->Bytes();
-		names << "\n" << item_group(row->Item()) << ": "
-			<< item_name(row->Item());
+		BString name(item_name(row->Item()));
+		if (row->Disks().Length() > 0) {
+			name = B_TRANSLATE("%item% on %disks%");
+			name.ReplaceFirst("%item%", item_name(row->Item()));
+			name.ReplaceFirst("%disks%", row->Disks());
+		}
+		names << "\n" << item_group(row->Item()) << ": " << name;
 	}
 	if (files + folders == 0) {
 		_UpdateFoot();

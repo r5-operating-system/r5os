@@ -10,7 +10,9 @@
 
 
 #include <atomic>
+#include <set>
 #include <string>
+#include <utility>
 
 #include <stdint.h>
 #include <sys/types.h>
@@ -20,6 +22,7 @@
 // - a folder itself always stays, only what is in it goes;
 // - a link is erased as a link, what it points to is not touched;
 // - nothing on another disk, and nothing of another person;
+// - nothing that Count() did not find;
 // - a path that is itself a link is not used at all, and with a top folder
 //   no step below that may be a link either.
 class Eraser {
@@ -31,6 +34,23 @@ public:
 			// all that is in a folder
 		kFolderFiles
 			// the files in a folder that Accept() takes, not its folders
+	};
+
+	// A file or folder to erase. With a top, which is a folder above path,
+	// every step from there has to be a real folder on this device: another
+	// disk can be somebody else's work.
+	struct Place {
+		std::string	path;
+		Kind		kind;
+		std::string	top;
+		dev_t		device;
+
+		bool		counted;
+			// Count() found it
+		std::set<std::pair<std::string, ino_t> > found;
+			// and what was in it, not deeper
+
+					Place(const std::string& path, Kind kind);
 	};
 
 	struct Result {
@@ -51,15 +71,9 @@ public:
 							Eraser(uid_t owner, const std::atomic<bool>& stop);
 	virtual					~Eraser();
 
-	Result					Count(const char* path, Kind kind);
-	Result					Erase(const char* path, Kind kind);
-	// All that is in a folder on a disk that can be somebody else's work:
-	// top is a folder above path, and from there every step has to be a real
-	// folder on this device.
-	Result					CountBelow(const char* top, const char* path,
-								dev_t device);
-	Result					EraseBelow(const char* top, const char* path,
-								dev_t device);
+	Result					Count(Place& place);
+	// What came into the place since Count() stays, and is no failure.
+	Result					Erase(const Place& place);
 
 protected:
 	// For kFolderFiles: whether this file is one of them. The answer is 0, or
@@ -70,13 +84,12 @@ protected:
 	virtual	void			Progress(const Result& result);
 
 private:
-	Result					_Run(const char* path, Kind kind);
-	Result					_RunBelow(const char* top, const char* path,
-								dev_t device);
-	int						_OpenBelow(const char* top, const char* path,
-								dev_t device) const;
+	Result					_File(const Place& place);
+	Result					_Run(const Place& place, Place* counting);
+	int						_Open(const Place& place) const;
 	void					_Folder(int folder, const std::string& path,
-								Kind kind, Result& result);
+								const Place& place, Place* counting,
+								bool inside, Result& result);
 	void					_Fail(Result& result, const std::string& path,
 								int error);
 

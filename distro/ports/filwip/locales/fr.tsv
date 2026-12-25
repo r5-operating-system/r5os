@@ -35,7 +35,6 @@ Cancel	Annuler
 Stop	Arrêter
 {0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{Effacer # fichier, %size% ?} other{Effacer # fichiers, %size% ?}}
 Your choice	Votre choix
-Pages load a little slower the first time	Les pages se chargent un peu moins vite la première fois
 Erase	Effacer
 Name	Nom
 %size% selected	%size% sélectionnés
@@ -43,7 +42,6 @@ Name	Nom
 Save	Enregistrer
 The pages you visited	Les pages que vous avez visitées
 Select none	Ne rien sélectionner
-Cache	Cache
 Ramshankar (original author)	Ramshankar (auteur d'origine)
 Nothing to erase	Rien à effacer
 Close %program% first	Fermez d'abord %program%
@@ -64,3 +62,6 @@ Cannot be read, or is not yours	Illisible ou n'est pas à vous
 Empty folders selected	Dossiers vides sélectionnés
 {0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{Effacer # dossier vide ?} other{Effacer # dossiers vides ?}}
 {0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# dossier effacé} other{# dossiers effacés}}
+Signs you out, also in other WebKit programs	Vous déconnecte, aussi dans d'autres programmes WebKit
+What you threw away, on %disks%	Ce que vous avez jeté, sur %disks%
+%item% on %disks%	%item% sur %disks%

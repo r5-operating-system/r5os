@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <fs_attr.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include "CleanItems.h"
@@ -39,23 +40,31 @@ public:
 	{
 	}
 
-	Result Run(int32 item, bool erase, int64 before)
+	// Asks what the places of an item are, and keeps those with something
+	// in them.
+	Result Count(int32 item, std::vector<CleanTarget>& counted)
 	{
-		fReport = erase;
+		fReport = false;
 		std::vector<CleanTarget> targets;
-		get_item_targets(item, targets);
 		Result result;
-		for (const CleanTarget& target : targets) {
+		result.failed = get_item_targets(item, targets);
+		counted.clear();
+		for (CleanTarget& target : targets) {
+			const Result found = Eraser::Count(target.place);
+			result.Add(found);
+			if (found.files + found.folders > 0)
+				counted.push_back(target);
+		}
+		return result;
+	}
+
+	Result Erase(const std::vector<CleanTarget>& counted, int64 before)
+	{
+		fReport = true;
+		Result result;
+		for (const CleanTarget& target : counted) {
 			fBefore = before + result.files;
-			const char* path = target.path.String();
-			const char* top = target.top.String();
-			if (target.top.Length() > 0) {
-				result.Add(erase ? EraseBelow(top, path, target.device)
-					: CountBelow(top, path, target.device));
-			} else {
-				result.Add(erase ? Erase(path, target.kind)
-					: Count(path, target.kind));
-			}
+			result.Add(Eraser::Erase(target.place));
 		}
 		return result;
 	}
@@ -105,6 +114,12 @@ CleanLooper::CleanLooper(const BMessenger& target)
 	fTarget(target),
 	fStop(false)
 {
+	// The walk keeps one open for each folder in a folder. More would not fit
+	// on this thread's stack: 448 bytes each, of 256 kB.
+	struct rlimit limit;
+	limit.rlim_cur = 448;
+	limit.rlim_max = RLIM_SAVED_MAX;
+	setrlimit(RLIMIT_NOFILE, &limit);
 }
 
 
@@ -148,7 +163,7 @@ CleanLooper::_Count()
 {
 	ItemEraser eraser(fTarget, fStop);
 	for (int32 item = 0; item < kItemCount && !fStop; item++) {
-		const Eraser::Result result = eraser.Run(item, false, 0);
+		const Eraser::Result result = eraser.Count(item, fCounted[item]);
 		if (fStop)
 			break;
 		BMessage message(kMsgCounted);
@@ -157,6 +172,13 @@ CleanLooper::_Count()
 		message.AddInt64("folders", result.folders);
 		message.AddInt64("bytes", result.bytes);
 		message.AddInt64("failed", result.failed);
+		bool isOther = false;
+		for (const CleanTarget& target : fCounted[item])
+			isOther = isOther || target.isOtherDisk;
+		for (const CleanTarget& target : fCounted[item]) {
+			if (isOther)
+				message.AddString("disk", target.disk);
+		}
 		fTarget.SendMessage(&message);
 	}
 	fTarget.SendMessage(kMsgCountDone);
@@ -180,7 +202,7 @@ CleanLooper::_Erase(const BMessage* message)
 			open = program;
 			continue;
 		}
-		total.Add(eraser.Run(item, true, total.files));
+		total.Add(eraser.Erase(fCounted[item], total.files));
 	}
 
 	BMessage done(kMsgErased);

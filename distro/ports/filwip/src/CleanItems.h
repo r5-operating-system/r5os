@@ -19,7 +19,6 @@ enum clean_item {
 	kItemTrash = 0,
 	kItemQueries,
 	kItemStoreFiles,
-	kItemWebCache,
 	kItemWebCookies,
 	kItemWebHistory,
 	kItemWebSession,
@@ -32,12 +31,10 @@ enum clean_item {
 
 
 struct CleanTarget {
-	BString			path;
-	Eraser::Kind	kind;
-	BString			top;
-	dev_t			device;
-		// For a trash: from top on, every step to path is a real folder on
-		// this device. No top for what is in the person's own folder.
+	Eraser::Place	place;
+	BString			disk;
+		// for a trash: the name of its disk
+	bool			isOtherDisk;
 };
 
 
@@ -57,8 +54,9 @@ bool		item_exists(int32 item);
 // write the same files again when it closes.
 BString		item_blocked_by(int32 item);
 
-// Only this person's own places, asked from find_directory() each time.
-void		get_item_targets(int32 item, std::vector<CleanTarget>& targets);
+// The places as they are now, asked from find_directory(). The answer is how
+// many could not be asked for.
+int32		get_item_targets(int32 item, std::vector<CleanTarget>& targets);
 
 
 #endif	// CLEAN_ITEMS_H

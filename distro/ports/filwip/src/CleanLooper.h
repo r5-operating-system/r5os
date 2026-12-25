@@ -13,16 +13,21 @@
 #include <Messenger.h>
 
 #include <atomic>
+#include <vector>
+
+#include "CleanItems.h"
 
 
 enum {
 	kMsgCount = 'fwct',
 	kMsgErase = 'fwer',
-		// "item": int32, one for each
+		// "item": int32, one for each. Only what the last count found goes.
 
 	// to the window
 	kMsgCounted = 'fwcd',
 		// "item": int32, "files", "folders", "bytes", "failed": int64
+		// and "disk": string, for each disk that has some of it, when not all
+		// is on the start disk
 	kMsgCountDone = 'fwco',
 	kMsgProgress = 'fwpr',
 		// "files": int64
@@ -54,6 +59,8 @@ private:
 
 			BMessenger		fTarget;
 			std::atomic<bool> fStop;
+			std::vector<CleanTarget> fCounted[kItemCount];
+				// the places that had something in them
 			BMessage		fReport;
 };
 
