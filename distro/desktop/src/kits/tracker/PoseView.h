@@ -804,6 +804,8 @@ private:
 	void _AlignToGridNow();
 	void _ArrangeSoon();
 	void _ArrangeNow();
+	void _MeasureListRow();
+	void _PlainFontChanged(float before);
 	bool _LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines);
 	void _SyncLabelOverlays(const BPose* only = NULL);
 	void _SelectedPosesInView(std::vector<BPose*>& poses) const;

@@ -1976,6 +1976,16 @@ SoundView::MessageReceived(BMessage* message)
 			_RefreshInputLevel();
 			break;
 
+		case B_SCREEN_CHANGED:
+			// the programs' icons, sharp for the scale the desktop has now
+			_StopWatchingNodes();
+			fModule->ReloadMixer();
+			_WatchNodes();
+			_RefreshVolumes();
+			_RebuildPrograms();
+			BView::MessageReceived(message);
+			break;
+
 		case B_MEDIA_NEW_PARAMETER_VALUE:
 			// A volume changed elsewhere: the Deskbar speaker or Media.
 			_RefreshVolumes();

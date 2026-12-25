@@ -20,6 +20,232 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Privacy:** the serial number in the PCI configuration space, often made from a network address, is not written. Lines about the CS35L41 amplifier are dropped before the first save (clean room). Of the keys pressed while folding only the letter A, which the step asks for, keeps its number.
 - **Tested:** `bash -n`; the recording and the countdown with pipes instead of input devices; the PCI part of `laptop-tools.py` on made-up data. The function names and arguments of the probes were compared with the source of Linux 7.3.6, and the kernel options with the configuration of Arch. Not built into a stick, not started on a computer.
 
+## 2026-12-25 - Power: sleep with a mounted network share or archive (round 2, off by default)
+
+**Problem.** The computer stayed awake while a network share or an archive was mounted ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)). Their file system is a program. When it stopped together with the others, a program that read from it could not be stopped.
+
+**What changed.** The programs of these file systems stop last, when nobody waits for an answer from them. The newest stops first, because an archive can be on a network share. `userlandfs` registers each of them with `r5_register_sleep_file_server()`. The network share connection needed no change: `smbfs` already connects again when the server ended the session, and gives an error when it cannot.
+
+The computer now also stays awake when the virtual memory is on a USB disk, and says so. Until now that was not checked ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)): when such a disk did not come back, the programs whose memory was there stopped. Sleep with R5 itself on a USB disk is still open in that ticket.
+
+**Limits.** Sleep is still off by default. When a server on the network does not answer within 20 seconds, the computer stays awake and names the program.
+
+When programs do not stop within 20 seconds, the syslog now names each thread that still runs, the command line of its program, and what it waits for.
+
+**Tested.** The changed files compile. The sleep test (`scripts/sleep-root.sh`) reads from an archive inside another archive during its ten rounds. **Lead's QEMU runs (builds b45 and b46, one and four processors, UEFI, and SeaBIOS with `acpi_nvs true`, ten rounds each):** the computer slept with both archives mounted, and they were read again after every wake. In one round of b45 with four processors the computer stayed awake, because "the thread dd (4715) did not stop" in 20 seconds. It is one of the programs that keep the disks busy. It did not come back in the 40 rounds of b46. The cause is not known; the new lines in the syslog are for that. Build b48 ran the same 40 rounds, and every program stopped in time. **Not tested:** those new lines, because nothing made them appear. A network share needs a server and was not tried.
+
+## 2026-12-25 - Power: sleep with Wi-Fi cards (round 2, off by default)
+
+**Problem.** Every Wi-Fi card kept the computer awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)): after a sleep its firmware is gone and the network has to be joined again.
+
+**What changed.**
+
+- The sleep hook of the FreeBSD layer now does Wi-Fi cards on PCI, too. The interface goes down, and the hook waits until the stack has left the network and stopped the card. After the wake it goes up again, which loads the firmware. The network is then joined as after any lost connection.
+- `mt7922wifi` has a suspend and a resume method. It uses the memory of its rings again, so the wake allocates nothing for them.
+- The OpenBSD drivers (`iwm`, `iwx`, `wpi`) have no such methods and do not need them. What they did beside starting the card, turning off "PCI retry timeout", is in the layer.
+- A radio that was switched off during the sleep is not counted as a failed wake.
+- The interrupt handler of a network card is not called from the end of its suspend to the start of its resume, Wi-Fi or wired. Its line can be shared, and another device on it may wake while this card has no power, or its memory is still off. In `mt7922wifi` the handler is removed for the whole sleep and set up again last, as at its start, because a read before the registers belong to the driver does not return. Until now its glue code passes no interrupt on (the card is polled), so this fault could not happen yet.
+
+**Limits.** Sleep is still off by default. USB Wi-Fi and the USB network cards of this layer still keep the computer awake. The FreeBSD stack does not say why a card did not start, so for those drivers the syslog has a line and the wake does not count as failed.
+
+**Tested.** The changed files compile. In QEMU (build b48) the wired cards still sleep and wake, ten rounds on four computers. **Not tested:** any Wi-Fi card, with or without sleep. QEMU has none, so it needs a computer.
+
+## 2026-12-25 - Power: sleep with the built-in sound card (HD Audio, round 2, off by default)
+
+**Problem.** The HD Audio driver could not sleep, so nearly every computer stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+
+**What changed.**
+
+- The driver sleeps and wakes. It keeps the last value of every setting that it sends to a codec, and sends them again after the wake, as Linux does. So the volume, the chosen outputs and the format are the same as before. Then it looks whether headphones were plugged in or out.
+- The program that plays waited for a buffer that would never come. It is let go after the wake, and its next call starts the sound again.
+- `driver.cpp` and `device.cpp` of the driver are now in `distro/media`.
+- **The media server goes on after the wake.** A sound card gives the media server its clock: how much it has played, and when. After a sleep HD Audio counts from 0 again, and nothing was played for a few seconds. The media server computed a time that jumped back and a speed of 0 or less, and its output thread stopped in the debugger. From then on the card repeated its last two buffers, and after the next sleep there was no sound at all. `TimeComputer` now sees a count that did not go on, or one that differs more than 100 ms from the clock, and goes on from the time that the programs already had. It works for every sound driver, because the drivers for ice1712, Echo, SoundBlaster Live and AC97 cards start from 0 again, too. `TimeComputer.cpp` and `TimeComputer.h` are now in `distro/media`.
+- **Sound within a moment after the wake.** It was silent for about as long as the programs had stood still: 2 seconds after a normal sleep, more than 18 after a device that was late. The mixer made every buffer of the time that was over, and the sound card takes them no faster than it plays them. Meanwhile the mixer kept its lock while it waited, so what the programs sent came even later. When it is more than 500 ms late, the mixer now goes on with the buffer whose time it is.
+- A program that plays through `BSoundPlayer` goes on where it was. Before, it hurried through what it had missed, so a song jumped ahead. `SoundPlayNode.cpp` is now in `distro/media`. MediaPlayer and games have code of their own for this and still jump ahead ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).
+
+**Mistakes found in the driver.**
+
+- Two threads could send commands to a codec at the same time and take each other's answers: the one that watches the headphone jack and the one that sets the volume. Now one at a time does.
+- After closing a card, its list still named codecs that were gone.
+
+**Limits.** Sleep is still off by default. A computer whose speakers have an amplifier of their own that is in use (`cs35l41`) stays awake: that driver has no sleep. Wi-Fi cards still keep a computer awake.
+
+**Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). **Lead's QEMU runs (build b44, one and four processors):** the card slept and woke without an error in each round, and got its 11 settings back. The test still failed in each round, on "no sound after the wake". That was a mistake in the test. It took for granted that the media server always plays, silence too. The lead read the card's registers: its stream stands still until a program plays something. The test now plays a sound, and listens to what QEMU writes to a file for the card: the sound has to go on after each wake, and one that starts after a sleep without any sound has to be heard. **Build b45, one and four processors,** ran that test. A sound that started after the wake was heard with four processors, and one that was playing went on after the first wake with one processor. Then the media server stopped as described above, in both runs in the second round. The test passed that round all the same: it took the two repeated buffers for a sound. It now fails when the sound only repeats, and when any program enters the debugger. With one processor the first sound took longer than the 10 s that the test waited; it now waits for the card to start. The clock has a host test (`scripts/sleep-host/time_computer_test.cpp`): a count that starts again, a gap, both, and 2000 random runs. The old code fails it with a speed down to -12 and a time that jumps back 14 s, the new code passes. **Build b46 (one and four processors, UEFI, and SeaBIOS with `acpi_nvs true`, ten rounds each):** the sound played after all ten wakes on all four, and no program entered the debugger. With one processor everything passed. On the other three one check failed: no sound for more than 18 seconds after the sleep that a late device stopped. That is the silence described above. A model of the mixer (`scripts/sleep-host/mixer_clock_test.cpp`) gives 22 seconds of silence after a stop of 22 seconds without the change, and less than half a second with it. **A mistake of mine:** a first change to `AudioMixer::LateNoticeReceived()` is taken back, because the sound card never sends the mixer that notice. **Build b48, the same four computers:** every sleep check passed, also the sound after the late device. The recordings with UEFI and SeaBIOS (over five minutes each) have one silence of half a second or more: 1.5 seconds, with UEFI. The other two recordings were not measured. One start in QEMU, after the power went away during sleep, stood still on the boot screen. It did not come back in 335 starts of the same disk, and the cause is not known (#5986). **Not tested:** nothing of this has run on a computer.
+
+## 2026-12-25 - BFS: a large attribute that cannot be written no longer stops the computer
+
+**Problem ([#5970](https://github.com/r5-operating-system/r5os/issues/5970)).** The kernel stopped with "vnode already exists" in a test that writes attributes in a loop, once, in round 48. The dump and the code show how:
+
+- The test writes a new attribute of 1 MB of zeros, and then data from an address that does not exist. That fails, so everything is undone: the attribute never existed, and its block is free again.
+- The page writer was already busy with 53 of the pages, and holds a reference to the vnode for each. So the vnode stayed. The next attribute got the same block. In BFS that is also the number of the vnode, and the kernel panics when a number is in use.
+
+The flags of the old inode in the dump (in use, "don't free space", not deleted) are only set where BFS undoes the creation of an inode.
+
+**A second fault, point 5 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929).** The first attribute of a file locks the file and the new attribute until the transaction ends. When too much data waits for the disk, copying the attribute's data waits for the page writer, without a limit. The page writer can need one of these two locks, and then both wait forever, with the journal of the volume locked. The same goes for a rename that moves a small attribute to a file of its own, also through the file that the rename replaces. This fits an earlier test run that did not end, but there are no stacks of that run, so it is not certain.
+
+The two have different causes. Both show up when BFS copies data in the transaction that makes the attribute.
+
+**What changed.** The volume keeps a list of inodes that were undone and still have a vnode, and no new inode gets such a block. The block can be used again when the last reference is gone. The list of blocks of such an inode is emptied before anyone else can get them. While data is copied, a transaction lets go of the locks that writing pages needs. Found on the way: when the VFS refused a new inode, `Inode::Create()` freed it and still returned it as if all was well. It returns the error now.
+
+**After a review**, more was fixed:
+
+- Another program can open a new file just before its transaction fails. It could then write to it. The first write failed, but left the blocks in the inode, and the second write went to blocks that can belong to another file. Closing the file changed the disk as well. Such an inode now refuses writes, a new size and trimming, and closing it changes nothing.
+- A failed look for an attribute kept a lock of the file.
+- When the VFS cannot make a FIFO, it removes the vnode itself. BFS put it once more, for a folder even twice, which is a panic in a debug kernel.
+- A long symbolic link without memory for its file cache used a NULL pointer ([#5979](https://github.com/r5-operating-system/r5os/issues/5979)).
+- When a file could not be made, `bfs_create()` still put its name in the entry cache, with a number that was never set.
+
+**Not fixed here:** BFS does not take its number of used blocks back when a transaction is aborted, so the free space is wrong until the next mount ([#5983](https://github.com/r5-operating-system/r5os/issues/5983)). The bitmap is right.
+
+**Tested.** On the host with AddressSanitizer and UBSan, BFS runs in fs_shell with a stand-in for the page writer. Six new cases: the first attribute whose data or inode cannot be written, a long symbolic link that fails, a file that the VFS refuses, and the page writer at work during a first attribute and during a rename over another file. With the BFS of `main` all six fail: three with the same panic, one with a crash and two because the page writer cannot go on. Two more cases came after the review: a second user of a file whose transaction fails, and the link without memory. `checkfs` now runs after every case. All 155 checks of the group `bfs` pass now, and all 409 cases of the group `ext2`. With one part of the fix taken back at a time a case fails, with four exceptions. The tests cannot reach the check that keeps an undone inode from reading or writing its old block. The checks in `bfs_write_stat()` and when closing, and the second emptying of the inode, are a second line of defence: the refused writes already stop what they are for. The BFS files compile with the cross compiler.
+
+**Tested in QEMU** (25 Dec 2026, one image with other changes in it): `truncate_sync_test` writes, makes attributes twice and changes times on a fresh BFS volume, over and over. 70 rounds in each of two guests with four processors, and 30 rounds with 1 GB of memory and a disk of 15 MB/s. No panic, no hang and no error in 170 rounds; the panic came in round 48 before. `scripts/truncate-sync-guest.sh` passes on NTFS, FAT, ext4 and BFS. `checkfs` finds no block that is missing or used twice. It says that 600 blocks could be freed, which is the count of #5983. **Not tested:** a real disk, a debug kernel, and whether the write quota was really reached in the slow guest.
+
+## 2026-12-25 - Scale: Settings and Tracker's folder icon take the new size in an open window
+
+**Problem.** Three things kept the size from before in a window that was open while the scale changed between 100 % and 150 % (2560x1600, QEMU, by the lead session). The bottom row of Settings stayed too tall, so the Display page got a scroll bar. The folder icon at the right of Tracker's menu bar hung over the edge. Back at 100 % the screen on the Display page was drawn small, with its name cut off.
+
+**Cause.** Settings worked out the heights of the lock, Revert, Defaults and Search, and the room between them, once, when the window was made. Tracker gives the folder icon its size when it is made. The picture of the screens was placed when the new font arrived, before the view had its new size.
+
+**What changed.**
+
+- Settings sets those sizes again for a new font, and also the room between the cards on Home and the icons on the category pages. Its own fonts follow, so a page that is opened later has the new size too.
+- Tracker makes the folder icon again.
+- `BScreenArrangement` places its screens again when its size changed.
+
+**Limits.** A Settings page other than Display that was opened before the change keeps its heights until Settings is opened again. So does the icon in an open Find window of Tracker.
+
+**Tested in QEMU** (25 Dec 2026), from 200 to 100 % with Settings open on Display. Tracker's folder icon was not looked at again after this fix.
+
+## 2026-12-25 - Settings: the window fits the screen at a large Scale
+
+**Problem.** At 200 % on 1920x1200 the desktop is 960 by 600 units and Settings opened at 1030 by 610, so its right side and the row with the lock were off the screen (QEMU, by the lead session). An open window had the same after a change to 200 %.
+
+**What changed.** The window is no larger than the room beside the Deskbar, and no smaller than 910 by 560. An open window follows a change of the scale and gets its size back afterwards. Where 1030 by 610 fits nothing changes.
+
+**Limits.** At the smallest size the window can lie under the Deskbar, because there is no more room.
+
+**Tested in QEMU** (25 Dec 2026) at 200 % on 1920x1200, and back at 100 %.
+
+## 2026-12-24 - Scale: clicks in Aomi and text sizes after a change
+
+**Problem.** Two faults in the first image of phase 3 (2560x1600, QEMU, by the lead session). At 200 % a click in a web page landed in the wrong place. After 100 % to 200 % with windows open, menu bars and menu fields kept font 18, Tracker's column titles and count line kept their size, and the tray in the Deskbar got an empty strip under it.
+
+**Cause.** Servo takes the place from the event itself, in units of the view, not in pixels. The amounts of the wheel were wrong in the same way. On a screen above 1920x1080 the default font goes from 18 to 12 with the scale; nobody told the menus, and Tracker and the Deskbar kept sizes they had made from the font once. The Deskbar's largest tray item stayed 30 or more high, which made a second row.
+
+**What changed.**
+
+- Aomi gives Servo a copy of the event with the place and the wheel in pixels.
+- app_server changes the default fonts wherever the scale changes, also for another first screen or the GPU mode, and sends `B_MENU_INFO_UPDATED` as well as `B_FONTS_UPDATED`.
+- libbe: menu margins, menus with a system font and menus that were closed follow the fonts.
+- Tracker, its file panel and the Deskbar with its tray and the Twitcher make what they keep again. This also helps after a change on Appearance, Fonts.
+
+**Limits.** An open Info or progress window of Tracker keeps its sizes until it is opened again, and a tray item a program added keeps its size until that program adds it again. Other programs that compute sizes from the font once need a restart, as before. A mode change that stays at 100 % does not change the fonts of running programs, as before.
+
+**Tested in QEMU** (25 Dec 2026): menus, Tracker, the Deskbar and its tray from 100 to 150 % and back on 2560x1600, and clicks, a list and typing in Aomi at 200 %.
+
+## 2026-12-24 - Icons are sharp on a larger desktop (phase 3 of scaling)
+
+**Problem.** With Scale above 100 %, icons and the pebble were the pictures for 100 %, enlarged.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 3 as built").
+
+- A bitmap can have a second picture with more pixels, the sharp picture. app_server draws it in the bitmap's place while the desktop is scaled. The bitmap keeps its size, so programs do not change. This differs from the first design, which made the bitmap itself larger; the document says why.
+- `BIconUtils::GetVectorIcon()` makes the sharp picture, so the icons of Haiku programs have it too. `libr5icons` and `BIcon` carry it along where they copy or change a bitmap.
+- When a program writes into the bitmap, its own pixels are shown. app_server compares all pixels with the copy it took, at every drawing above 100 %. At 100 % nothing is made or compared.
+- After a change of the scale Tracker, the Deskbar and its tray, Settings, Sign in, the lock screen, the administrator question, the installer and `BSettingsWindow` make their icons again. Other programs show resized icons until they make them again.
+- Aomi draws web pages with the pixels of the screen. Servo gets the scale together with the font size.
+- Six calls at the end of `<R5Icons.h>`: `r5_sharp_scale()`, `r5_bitmap_set_sharp()`, `r5_bitmap_sharp()`, `r5_bitmap_copy_sharp()`, `r5_bitmap_copy()` and `r5_bitmap_copy_changed()`. libbe has no new public call.
+
+**Limits.** Still enlarged: page icons in the Deskbar menu's search, web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the shutdown window (#5960). An icon of 32 takes 24 KB at 200 % instead of 4.
+
+**Tested in QEMU** (25 Dec 2026) on 2560x1600. At 100 % a desktop with Tracker, Settings and the Deskbar is the same per pixel as before, apart from dates and meters. At 200 % the icons there are sharp. **Not tested:** the installer at another scale, a restart of app_server while the desktop is scaled, and a real screen. Time and memory were not measured.
+
+## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
+
+**Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.
+
+**Cause.** app_server keeps every desktop window at the top left of the whole desktop, so that Tracker can put a wallpaper on each screen. Sign in's window has that type too, but it kept the size of the main screen, so it began on the left screen.
+
+**What changed.** The window covers all screens, as Tracker's desktop and the installer's backdrop do. The background is on the main screen, the other screens keep the plain desktop colour, and it follows when screens come, go or move.
+
+**Also checked.** The covers of the lock screen and the administrator question are not desktop windows. app_server puts them where they ask, on the main screen, and the frame in `B_SCREEN_CHANGED` is already relative to the main screen. They need no change by reading the code.
+
+**Tested in QEMU** (25 Dec 2026): a main screen of 1920x1200 on the right and one of 2560x1440 on the left, after a restart, and the administrator question there; one screen of 2560x1600. **Not tested:** the main screen above or below the other one, Sign in after a log out, the lock screen, and real screens.
+
+## 2026-12-24 - Mail: a message that was only moved is no longer deleted on the server
+
+**Problem ([#5878](https://github.com/r5-operating-system/r5os/issues/5878)).** `mail_daemon` took every message whose file was gone for deleted, and moved it to the Trash on the server. A file is also gone when it was moved to another folder while `mail_daemon` did not run, or when it has a new name that `mail_daemon` was not told about yet. POP3 had the same fault, and a POP3 server removes a message for good.
+
+**Owner's choice (24 Dec 2026).** While the mail service is off, only a message in R5's Trash counts as deleted. Every other missing one is downloaded again. This replaces the choice of 9 December for that case. What happens while the service runs stays as it was.
+
+**What changed for IMAP**, by the cases of the issue:
+
+- **1, moved while the service was off.** For the stored messages without a file, the add-on looks in R5's Trash. Only a file there with the same UID, UIDVALIDITY, folder and account sends the message to the server's Trash. That it was deleted is written down at once, so emptying the Trash after that does not bring it back.
+- **2, the same number in another folder or account.** The folder's name was compared already. The account is now too, because two accounts can both have an Inbox with the same UIDVALIDITY. Files of an account that was removed and added again get the number of the new one.
+- **3, renamed at the wrong moment.** When one file was removed, the add-on looked at all files of the folder, and took one whose rename was still to come for removed as well. Now only the file that the node monitor names is looked at, by its name and its node. A program that saves a message as a new file no longer deletes it.
+- **4, put in the Trash and restored while the service was off.** The add-on keeps the UID that a message got in the server's Trash (`IMAP:trashed`). A restored message is found by it, also without a Message-ID. A move to the Trash that was not sent yet is called off when the message is restored.
+
+**Also changed:**
+
+- Moved to another disk while the service runs is a copy and a removal. When the message is found on another disk, the server keeps it.
+- A move to the server's Trash that failed is remembered as such, also after a restart.
+- A new message whose file is gone right after it came in only counts as deleted when a rule deleted it.
+- **POP3** deletes a message on the server only after it was seen in R5's Trash, and is gone from there and from every disk. When a disk or a file cannot be read, nothing is deleted.
+
+**Limits.** A message removed without the Trash, or whose Trash was emptied, while the service was off comes back. With POP3 also one that was removed without the Trash, or put in it and emptied between two checks, stays on the server; it is not downloaded again. A message moved to another folder while the service was off stays there as a file on this computer, and comes back in its old folder too. One in a folder that was put in the Trash comes back. A disk without attributes, such as FAT, does not show that a message was moved to it. When the server says no new UID and the message has no Message-ID, a restored message is sent again and its old copy stays in the server's Trash.
+
+**Not proven:** why the old copy of case 4 stayed in the server's Trash in QEMU on 23 December. The likely cause is a message without a Message-ID, which could not be found there.
+
+**Tested** on the host. `scripts/test-imap-deleted.cpp` runs the real `IMAPFolder.cpp` on a disk in memory, 62 checks named after the cases, and they fail when a fix is taken out. `scripts/test-pop3-deleted.cpp` has 10 checks. Both run on every pull request. The changed files pass the cross compiler's syntax check. **Tested in QEMU** (25 Dec 2026), IMAP against `scripts/imap-test-server.py` and POP3 against a small test server: the four cases, a move to another disk, a normal delete, move and restore, and an image with mail from the version before. After each step the server had the messages it should have. **Not tested:** a real mail server, and the same steps in Tracker instead of with `mv`, `trash` and `rm`.
+
+## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
+
+**Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.
+
+**What changed.**
+
+- After a wake the xHCI driver sets up hubs again, and then the devices behind them, hub by hub. A disk behind a hub stays the same disk. Before this, only devices on a port of the computer itself came back.
+- Devices whose driver would have to set them up again are taken away and found again after the wake: Bluetooth, cameras, sound, serial ports and network adapters with the drivers `usb_ncm`, `usb_rndis`, `usb_davicom` and others. Linux does the same for a driver without a function for this. They no longer keep the computer awake. MIDI and ECM network adapters go on without that.
+- A USB device that is a disk and something else in one still keeps the computer awake when the other part has a driver that cannot sleep.
+
+**Mistakes found in the drivers, fixed for a sound card or adapter that is plugged in again, too.**
+
+- `usb_audio`: a second sound card of the same kind was taken for the first one. A card that came back got its streams and controls a second time, and lost its volume. A card that was pulled out while a program used it was never freed. With a gap in the list of cards, a card could not be opened.
+- `usb_davicom`: another adapter was taken for the one that was there when only the maker or only the product was the same.
+- Bluetooth (`h2generic`): a radio that was pulled out while nothing used it was never freed.
+
+**Limits.** Sleep is still off by default. USB network and Wi-Fi adapters with a FreeBSD driver still keep the computer awake. A program that has a serial port open has to open it again after the wake.
+
+**Tested.** The changed files compile without warnings, and the host test `scripts/test-sleep-order.sh` passes. The QEMU sleep test now has two hubs with a disk, a network card, a sound card and a serial port behind them. **Lead's QEMU runs (build b43, six runs of 10 sleeps):** one processor, UEFI, SeaBIOS with `acpi_nvs true`, and three times four processors. The disk behind the hub was written and read back after every wake, and the network card, the sound card and the serial port behind the hubs were back. **Not tested:** nothing of this has run on a computer. Bluetooth and cameras cannot be tested in QEMU. The sound card was there again, but nobody listened to it.
+
+## 2026-12-24 - Kernel: sleep and wake (S3), round 2, what the firmware can lose
+
+**Problem.** The review of round 1 compared S3 with Linux and found three steps missing ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)). QEMU does not need them, some computers do. And no test had a sleep that is stopped halfway.
+
+**What changed.** Sleep stays off by default.
+
+- **ACPI NVS memory.** Both boot loaders note where it is. For firmware from before 2012 the kernel copies it before S3 and puts it back after it. The year is the rule of Linux. Its list of computers that are an exception is not taken over; `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep is for those.
+- **PCI interrupt links** are set again after the wake (`_SRS`), from what was kept at the start.
+- **Power resources** of the lid and the buttons (`_PRW`) are on during the sleep. Resources that the firmware leaves off after a wake are switched on again.
+- **The order around `_WAK`** is that of Linux now: events off, wake devices disarmed, `_WAK`, power resources. Round 1 disarmed them after `_WAK`, and an event could be handled before it.
+- **Test.** A driver for the QEMU test only, `r5_sleep_test`, stops a sleep at four places.
+- **A network card that stopped receiving** (`ipro1000`, `intel22x`). In one of 40 sleeps the e1000e card of QEMU got its address after the wake and then received nothing until the next sleep. When a multicast address is added, the driver turns its interrupts off and on. The receive task turns on the interrupt of its own queue, without the lock, and could do so in between. An interrupt that came right then was never cleared, and the card does not send the next one while it is set. The driver now clears these bits before it turns the interrupts on. This is not a fault of the sleep: it can happen whenever a program joins a multicast group while packets come in, on a computer with more than one processor. After a wake several programs do that at the moment the first packets arrive. `multicast_ping_test` does it 200 times on each card, without a sleep.
+
+**Limits.** The AMD IOMMU driver still has no resume, and five-level page tables are still refused: the computer stays awake and says so.
+
+**Tested.** The changed files compile without a warning, the two boot loaders too. `scripts/test-sleep-order.sh` passes, with new tests for the list of ranges, the year of the firmware and the order of the power resources. **Lead's QEMU runs (build b41, 10 sleeps each):** one processor, four processors, UEFI, and SeaBIOS with `acpi_nvs true`. The disks, USB, the clock and the firmware memory were good in all of them, and 5 PCI interrupt links were set again. They found the network fault above, and a mistake in the test: it compared the counters of `r5_sleep_test` with fixed numbers, while the driver counts from the start. **The network fix, without a sleep** (`multicast_ping_test`, four processors, two runs on the old build b41): the e1000e card did not answer after any of the first 5 multicast changes, where the test stops, and answered again after one more change. On build b43 with the fix it did 200 changes on each card, and every one was answered, in all six runs. **Build b43** (with the USB part of round 2) then did the whole sleep test: one processor, UEFI, and SeaBIOS with `acpi_nvs true` once each, four processors three times, 10 sleeps each. Everything was good except the counters of part 4 in the first four runs. That was a second mistake in the test, two uses of the name `want`; with that fixed, all parts were good in the last two runs. The firmware's memory was copied and put back only in the UEFI run. The syslog of the SeaBIOS run has no line about it, which means that SeaBIOS reported no such memory. **Not tested:** `igb` and `intel22x` have the same fix and were only compiled. `main` has the same network code as b41, but an image of `main` was not tried. Nothing of this has run on a computer.
+
+## 2026-12-24 - Cards: the keyboard focus has its own thin ring
+
+**Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
+
+**What changed.** The owner chose a thin ring on the inside of the card. The border now only says whether the card is chosen. The ring is drawn by one routine in `libr5ui` (`r5ui_draw_card_focus()`), for the choice cards, the action cards, the card strip and the account cards, so it is the same in the installer, Recovery, Settings, Appsolutely and Sign in. It is square in R5 and Classic and round in R5 Modern. In dark mode the ring is lighter, because the default dark blue does not show on a dark card. While a card with a screenshot across its top has the focus, the screenshot is cut off inside the ring.
+
+**Limits.** A click gives a choice card the focus, as before, so the ring also shows after a click. The empty "Save log" button of #5810 still has no proven cause.
+
+**Tested in QEMU** (25 Dec 2026, one image with other changes in it), with Tab, the arrow keys and clicks: Settings > Theme in R5, in R5 Modern and in dark mode, Settings > Wallpaper, Settings > Home, and Appsolutely, where the screenshot stops inside the ring. **Not tested:** "Choose a disk" in the installer itself, which uses the same card as Theme, the account cards in Sign in, Recovery, and a computer.
+
 ## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
 
 **Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:

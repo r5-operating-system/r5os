@@ -26,6 +26,7 @@
 
 #include <Bitmap.h>
 #include <Message.h>
+#include <R5Icons.h>
 
 #include <new>
 
@@ -96,9 +97,7 @@ void
 BIconView::SetIcon(const BBitmap* icon)
 {
 	delete fIcon;
-	fIcon = NULL;
-	if (icon != NULL && icon->IsValid())
-		fIcon = new(std::nothrow) BBitmap(icon);
+	fIcon = r5_bitmap_copy(icon);
 	InvalidateLayout();
 	Invalidate();
 }

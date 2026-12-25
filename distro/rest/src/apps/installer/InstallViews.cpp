@@ -339,8 +339,11 @@ InstallHeader::MessageReceived(BMessage* message)
 {
 	if (message->what == B_COLORS_UPDATED)
 		install_adopt_parent_colors(this);
-	else if (message->what == B_FONTS_UPDATED)
+	else if (message->what == B_FONTS_UPDATED
+		|| message->what == B_SCREEN_CHANGED) {
+		// the pebble is made for the size and the scale of the desktop
 		_UpdateSizes();
+	}
 	BGroupView::MessageReceived(message);
 }
 
@@ -545,15 +548,14 @@ InstallPulse::_UpdatePebble()
 	delete fFaded;
 	fFaded = NULL;
 	fPebble = install_pebble(install_px(132));
-	if (fPebble != NULL) {
-		fFaded = new(std::nothrow) BBitmap(fPebble->Bounds(), 0, B_RGBA32);
-		if (fFaded != NULL && (fFaded->InitCheck() != B_OK
-				|| fFaded->BytesPerRow() != fPebble->BytesPerRow())) {
-			delete fFaded;
-			fFaded = NULL;
-		}
-	}
 	_Fade();
+}
+
+
+static void
+fade_pixel(uint8* pixel, void* alpha)
+{
+	pixel[3] = (uint8)((pixel[3] * *(const uint8*)alpha + 127) / 255);
 }
 
 
@@ -563,17 +565,8 @@ InstallPulse::_UpdatePebble()
 void
 InstallPulse::_Fade()
 {
-	if (fPebble == NULL || fFaded == NULL)
-		return;
-	const uint8* source = (const uint8*)fPebble->Bits();
-	uint8* target = (uint8*)fFaded->Bits();
-	int32 length = fPebble->BitsLength();
-	for (int32 i = 0; i + 3 < length; i += 4) {
-		target[i] = source[i];
-		target[i + 1] = source[i + 1];
-		target[i + 2] = source[i + 2];
-		target[i + 3] = (uint8)((source[i + 3] * fAlpha + 127) / 255);
-	}
+	delete fFaded;
+	fFaded = r5_bitmap_copy_changed(fPebble, fade_pixel, &fAlpha);
 }
 
 
@@ -619,6 +612,11 @@ InstallPulse::MessageReceived(BMessage* message)
 		case B_FONTS_UPDATED:
 			_UpdatePebble();
 			InvalidateLayout();
+			Invalidate();
+			BView::MessageReceived(message);
+			break;
+		case B_SCREEN_CHANGED:
+			_UpdatePebble();
 			Invalidate();
 			BView::MessageReceived(message);
 			break;

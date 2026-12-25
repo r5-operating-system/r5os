@@ -27,6 +27,7 @@
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <Menu.h>
+#include <R5Icons.h>
 
 #include <algorithm>
 #include <math.h>
@@ -39,7 +40,7 @@ TIconColumnMenuItem::TIconColumnMenuItem(const char* label, BMessage* message,
 	float column, const BBitmap* icon)
 	:
 	BMenuItem(label, message),
-	fIcon(icon != NULL ? new BBitmap(icon) : NULL),
+	fIcon(r5_bitmap_copy(icon)),
 	fColumn(column),
 	fHeightDelta(0)
 {
@@ -50,7 +51,7 @@ TIconColumnMenuItem::TIconColumnMenuItem(BMenu* submenu, BMessage* message,
 	float column, const BBitmap* icon)
 	:
 	BMenuItem(submenu, message),
-	fIcon(icon != NULL ? new BBitmap(icon) : NULL),
+	fIcon(r5_bitmap_copy(icon)),
 	fColumn(column),
 	fHeightDelta(0)
 {

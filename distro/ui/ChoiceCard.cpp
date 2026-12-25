@@ -34,6 +34,7 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <StringList.h>
 #include <Window.h>
 
@@ -411,14 +412,7 @@ BChoiceCard::SetPicture(const BBitmap* picture)
 	if (fData == NULL)
 		return;
 	delete fData->picture;
-	fData->picture = NULL;
-	if (picture != NULL && picture->IsValid()) {
-		fData->picture = new(std::nothrow) BBitmap(*picture, (uint32)0);
-		if (fData->picture != NULL && !fData->picture->IsValid()) {
-			delete fData->picture;
-			fData->picture = NULL;
-		}
-	}
+	fData->picture = r5_bitmap_copy(picture);
 	InvalidateLayout();
 	Invalidate();
 }
@@ -756,17 +750,19 @@ BChoiceCard::Draw(BRect updateRect)
 	// The corners outside the round card show the parent, glass too
 	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
 	// The line is a filled ring, so its arcs match the sides.
-	if (enabled && (chosen || focused)) {
+	if (enabled && chosen) {
 		// The mockup's selection: a 1 px border and a 1 px ring.
-		rgb_color ring = chosen ? accent
-			: ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-		r5ui_fill_framed(this, bounds, radius, ring, base, 2);
+		r5ui_fill_framed(this, bounds, radius, accent, base, 2);
 	} else if (fData->dashed) {
 		r5ui_fill_round_rect(this, bounds, radius, base);
 		SetHighColor(border);
 		r5ui_stroke_dashed_round(this, bounds, radius);
 	} else
 		r5ui_fill_framed(this, bounds, radius, border, base);
+	// The keyboard focus has a ring of its own inside the card, so a card
+	// that only has the focus does not look chosen (#5810).
+	if (enabled && focused)
+		r5ui_draw_card_focus(this, bounds, radius, base);
 
 	if (fData->picture != NULL) {
 		// SetPicture(): the picture across the top, scaled to the card's
