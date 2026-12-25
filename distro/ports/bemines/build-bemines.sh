@@ -97,8 +97,10 @@ for name in $SHARED; do
 		tr -d '\r' < "$f" > "$WORK/shared/$(basename "$f")"
 	done
 done
-tr -d '\r' < "$ROOT/distro/apps/doubles/Atlas.h" > "$WORK/shared/Atlas.h"
-	# GlassTiles.cpp reads it
+# GlassTiles reads these two.
+for header in Atlas GlassQuad; do
+	tr -d '\r' < "$ROOT/distro/apps/doubles/$header.h" > "$WORK/shared/$header.h"
+done
 # Copies of the public headers, so that no path of this computer is in the
 # program.
 cp "$ROOT"/distro/ui/*.h "$ROOT"/distro/icons/*.h "$ROOT"/distro/game/lib/*.h "$WORK/r5/"
