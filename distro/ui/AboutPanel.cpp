@@ -90,13 +90,12 @@ public:
 	AboutHeader(const char* appName, const char* signature)
 		:
 		BCard("about-header", B_CARD_DOCUMENT, B_VERTICAL),
+		fSignature(signature),
 		fIcon(NULL),
 		fDescription(NULL)
 	{
-		float side = be_plain_font->Size() * 4.0f;
-		BBitmap* bitmap = r5_mime_icon_bitmap(signature, side);
-		fIcon = new BIconView("about-icon", bitmap);
-		delete bitmap;
+		fIcon = new BIconView("about-icon");
+		_SetIcon();
 
 		BString name(appName);
 		BString first(name);
@@ -168,10 +167,21 @@ public:
 		if (message->what == B_FONTS_UPDATED
 			|| message->what == B_COLORS_UPDATED)
 			_Apply();
+		else if (message->what == B_SCREEN_CHANGED)
+			_SetIcon();
 		BCard::MessageReceived(message);
 	}
 
 private:
+	//! Made for the scale of the desktop, again when that changes.
+	void _SetIcon()
+	{
+		BBitmap* bitmap = r5_mime_icon_bitmap(fSignature.String(),
+			be_plain_font->Size() * 4.0f);
+		fIcon->SetIcon(bitmap);
+		delete bitmap;
+	}
+
 	void _Apply()
 	{
 		float size = be_plain_font->Size();
@@ -190,6 +200,7 @@ private:
 		fDescription->SetHighColor(text);
 	}
 
+	BString			fSignature;
 	BIconView*		fIcon;
 	BStringView*	fFirst;
 	BStringView*	fSecond;

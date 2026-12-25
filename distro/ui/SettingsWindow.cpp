@@ -542,6 +542,31 @@ BSettingsWindow::Defaults()
 
 
 void
+BSettingsWindow::ScreenChanged(BRect frame, color_space space)
+{
+	BWindow::ScreenChanged(frame, space);
+	if (fData == NULL)
+		return;
+	for (size_t i = 0; i < fData->pages.size(); i++) {
+		const char* id = fData->pages[i].id.String();
+		BSidebarItem* item = fData->list->ItemForId(id);
+		if (item != NULL) {
+			BBitmap* icon = PageIcon(id, floorf(unit() * 24));
+			item->SetIcon(icon);
+			delete icon;
+		}
+		if ((int32)i == fData->current) {
+			BBitmap* icon = PageIcon(id, floorf(unit() * 48));
+			fData->header->SetIcon(icon);
+			delete icon;
+		}
+	}
+	fData->list->Invalidate();
+	r5_button_set_lock(fData->lock, !fData->unlocked, fData->lockHeight);
+}
+
+
+void
 BSettingsWindow::PageSelected(const char* id)
 {
 }
