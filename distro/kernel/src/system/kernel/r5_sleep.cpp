@@ -426,6 +426,26 @@ sleep_state(bool* _test)
 }
 
 
+/*!	A setting of its own while sleep is new: with it the time without use, the
+	lid and the power button can put the computer to sleep, and Settings offers
+	Sleep. Without it only an administrator's program does.
+*/
+bool
+r5_sleep_is_automatic(void)
+{
+	bool test;
+	if (sleep_state(&test) == R5_SLEEP_STATE_NONE)
+		return false;
+	void* settings = load_driver_settings(kSettingsName);
+	if (settings == NULL)
+		return false;
+	bool automatic = get_driver_boolean_parameter(settings, "automatic", false,
+		true);
+	unload_driver_settings(settings);
+	return automatic;
+}
+
+
 //	#pragma mark - checks
 
 

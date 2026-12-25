@@ -68,6 +68,10 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "DiskQueue.h"
+
+#include <new>
+
+#include <PowerRoster.h>
 // SPDX-SnippetEnd
 
 
@@ -277,6 +281,7 @@ BStatusWindow::BStatusWindow()
 	if (scale < 1.0f)
 		scale = 1.0f;
 	ResizeTo(ceilf(Frame().Width() * scale), Frame().Height());
+	fAwakeHold = NULL;
 // SPDX-SnippetEnd
 	fMouseDownFilter = new BStatusMouseFilter();
 	AddCommonFilter(fMouseDownFilter);
@@ -293,6 +298,11 @@ BStatusWindow::BStatusWindow()
 
 BStatusWindow::~BStatusWindow()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete fAwakeHold;
+	// SPDX-SnippetEnd
 }
 
 
@@ -322,6 +332,11 @@ BStatusWindow::CreateStatusItem(thread_id thread, StatusWindowState type)
 	// the BStatusView will resize itself if needed in its constructor
 	ChildAt(0)->AddChild(view);
 	fViewList.AddItem(view);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	UpdateAwakeHold();
+	// SPDX-SnippetEnd
 
 	ResizeTo(Bounds().Width(), view->Frame().bottom);
 
@@ -408,6 +423,11 @@ BStatusWindow::RemoveStatusItem(thread_id thread)
 		// (in pixel count).
 		float height = winner->Bounds().Height() + 1;
 		fViewList.RemoveItem(winner);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		UpdateAwakeHold();
+		// SPDX-SnippetEnd
 		winner->RemoveSelf();
 		delete winner;
 
@@ -508,6 +528,35 @@ BStatusWindow::IsPaused(thread_id thread)
 	}
 
 	return false;
+}
+
+
+/*!	A job that is paused waits for the person: the computer may sleep then.
+	Called with the window locked.
+*/
+void
+BStatusWindow::UpdateAwakeHold()
+{
+	bool working = false;
+	for (int32 index = fViewList.CountItems() - 1; index >= 0; index--) {
+		if (!fViewList.ItemAt(index)->IsPaused())
+			working = true;
+	}
+	if (working == (fAwakeHold != NULL))
+		return;
+	if (!working) {
+		delete fAwakeHold;
+		fAwakeHold = NULL;
+		return;
+	}
+	if (!BPowerRoster().CanSleep())
+		return;
+	fAwakeHold = new(std::nothrow) BPowerKit::BPowerHold(B_HOLD_SYSTEM_AWAKE,
+		B_TRANSLATE("Working on files"));
+	if (fAwakeHold != NULL && fAwakeHold->InitCheck() != B_OK) {
+		delete fAwakeHold;
+		fAwakeHold = NULL;
+	}
 }
 // SPDX-SnippetEnd
 
@@ -1046,6 +1095,12 @@ BStatusView::MessageReceived(BMessage* message)
 				// let 'er rip
 				resume_thread(Thread());
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (BStatusWindow* window = dynamic_cast<BStatusWindow*>(Window()))
+				window->UpdateAwakeHold();
+			// SPDX-SnippetEnd
 			break;
 
 		case kStopButton:

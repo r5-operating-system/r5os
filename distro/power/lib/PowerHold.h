@@ -21,9 +21,10 @@
 // screen still locks.
 enum power_hold_flags {
 	B_HOLD_DISPLAY_ON			= 0x01,
-		// no screen saver and no display off
+		// no screen saver and no display off, and so no sleep without use
 	B_HOLD_SYSTEM_AWAKE			= 0x02
-		// no sleep; takes effect once sleep works (docs/POWER.md, step 4)
+		// the computer does not go to sleep because nobody uses it. A person
+		// who closes the lid or asks for a sleep still gets it
 };
 
 

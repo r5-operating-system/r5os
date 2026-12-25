@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#define B_INFINITE_TIMEOUT INT64_MAX
+
 typedef int32_t int32;
 typedef uint64_t uint64;
 #define B_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
