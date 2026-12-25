@@ -96,6 +96,8 @@ void r5_sleep_note_wake(uint32 source);
 bool r5_sleep_ignores(uint32 source);
 	// The computer rests in S0ix, and this source is turned off. A key that
 	// is pressed then does not count, also not after the wake.
+uint32 r5_sleep_allowed_sources(void);
+	// what may wake the computer in this sleep, R5_WAKE_*
 void r5_sleep_add_wake_source(uint32 source);
 	// This computer has a device whose driver reports the source with
 	// r5_sleep_note_wake(). It stays known until the next start.
@@ -135,19 +137,19 @@ dev_t r5_swap_volume(int32 index);
 // The processor's part, in arch/<cpu>/r5_suspend.cpp
 status_t arch_sleep_init(struct kernel_args* args);
 status_t arch_sleep_check(char* reason, size_t size);
-status_t arch_sleep_enter(uint32 wakeAfter, uint32 wakeSources);
+status_t arch_sleep_enter(uint32 wakeAfter);
 	// B_OK after a sleep and a wake; an error when the computer never slept.
-	// wakeAfter: seconds until the clock wakes it, 0 for never. wakeSources:
-	// what else may wake it, R5_WAKE_*.
+	// wakeAfter: seconds until the clock wakes it, 0 for never.
 uint32 arch_sleep_wake_sources(void);
 	// which R5_WAKE_CHOICES the firmware can let wake the computer from S3
 
 // The same for S0ix, where the processors only rest (r5_s2idle.cpp). test: also
 // on a computer that was not made for it.
 status_t arch_sleep_idle_check(bool test, char* reason, size_t size);
-status_t arch_sleep_idle_enter(uint32 wakeAfter, uint32 wakeSources);
+status_t arch_sleep_idle_enter(uint32 wakeAfter);
 void arch_sleep_note_wake(uint32 source);
-bool arch_sleep_ignores(uint32 source);
+bool arch_sleep_is_idle(void);
+	// it rests in S0ix, and the reports of the drivers count
 
 // Set while the computer rests in S0ix: each processor then stops its timer in
 // cpu_idle() and takes its deepest idle state.

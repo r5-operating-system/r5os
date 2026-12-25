@@ -148,7 +148,6 @@ typedef DoublyLinkedList<sleep_file_server> FileServerList;
 
 struct sleep_request {
 	uint32				wake_after;
-	uint32				wake_sources;
 	r5_sleep_state		state;
 	thread_id			caller;
 	char				reason[R5_SLEEP_REASON_LENGTH];
@@ -178,6 +177,8 @@ static rw_lock sSleepLock = RW_LOCK_INITIALIZER("r5 sleep");
 static int32 sBusy;
 static int32 sWakeSources;
 	// R5_WAKE_* that a driver of this computer reports
+static int32 sAllowedSources;
+	// R5_WAKE_* that may wake the computer in this sleep
 static R5SleepWorkers sWorkers;
 	// only for the thread "r5 sleep"
 static bool sWakeFailed;
@@ -1204,8 +1205,8 @@ sleep_processor(void* _request)
 	sleep_request* request = (sleep_request*)_request;
 #ifdef __x86_64__
 	status_t status = request->state == R5_SLEEP_STATE_S0IX
-		? arch_sleep_idle_enter(request->wake_after, request->wake_sources)
-		: arch_sleep_enter(request->wake_after, request->wake_sources);
+		? arch_sleep_idle_enter(request->wake_after)
+		: arch_sleep_enter(request->wake_after);
 #else
 	status_t status = B_NOT_SUPPORTED;
 #endif
@@ -1285,7 +1286,7 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 	}
 	if (status == B_OK) {
 		request->wake_after = wakeAfter;
-		request->wake_sources = r5_allowed_wake_sources(wakeSources);
+		atomic_set(&sAllowedSources, r5_allowed_wake_sources(wakeSources));
 		INFO("may wake the computer: the buttons, the clock%s%s%s\n",
 			(wakeSources & R5_WAKE_LID) != 0 ? ", the lid" : "",
 			(wakeSources & R5_WAKE_KEYBOARD) != 0 ? ", the keyboard" : "",
@@ -1484,7 +1485,9 @@ void
 r5_sleep_note_wake(uint32 source)
 {
 #ifdef __x86_64__
-	arch_sleep_note_wake(source);
+	source &= r5_sleep_allowed_sources();
+	if (source != 0)
+		arch_sleep_note_wake(source);
 #endif
 }
 
@@ -1493,10 +1496,18 @@ bool
 r5_sleep_ignores(uint32 source)
 {
 #ifdef __x86_64__
-	return arch_sleep_ignores(source);
+	return arch_sleep_is_idle()
+		&& (source & r5_sleep_allowed_sources()) == 0;
 #else
 	return false;
 #endif
+}
+
+
+uint32
+r5_sleep_allowed_sources(void)
+{
+	return atomic_get(&sAllowedSources);
 }
 
 
