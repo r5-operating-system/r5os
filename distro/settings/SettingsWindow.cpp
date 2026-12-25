@@ -2238,6 +2238,13 @@ add_index_page(BMessage& index, SettingsModule* module,
 	BMessage archive;
 	if (icon != NULL && icon->Archive(&archive) != B_OK)
 		archive.MakeEmpty();
+	// An archive has no sharp picture (R5Icons.h), so it goes along beside it.
+	const BBitmap* sharp = r5_bitmap_sharp(icon);
+	BMessage sharpArchive;
+	if (!archive.IsEmpty() && sharp != NULL
+		&& sharp->Archive(&sharpArchive) == B_OK) {
+		archive.AddMessage("sharp", &sharpArchive);
+	}
 	delete icon;
 	index.AddMessage("icon", &archive);
 }
@@ -2260,6 +2267,7 @@ write_settings_index(SettingsManager* manager)
 	index.AddString("language", language);
 	index.AddInt64("newest", newest_settings_addon());
 	index.AddFloat("icon side", r5_settings_page_icon_side());
+	index.AddFloat("icon scale", r5_sharp_scale());
 
 	// The category names from Settings' own catalog by its name, as
 	// settings-index, a program of its own, has no catalog of this file.

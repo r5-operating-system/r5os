@@ -307,11 +307,17 @@ struct acpi_module_info {
 	 * enable_wake_devices() and that the firmware left off. */
 	status_t	(*leave_sleep_state)(uint8 state, bool prepare);
 
-	/* Arms (or disarms) the lid and the power and sleep buttons that can
-	 * wake the system from \a state (their _PRW): their power resources,
-	 * _DSW/_PSW, and their wake GPEs. Returns how many were armed. As in
-	 * Linux, disarm them before the second leave_sleep_state(). */
-	int32		(*enable_wake_devices)(uint8 state, bool enable);
+	/* Arms (or disarms) the devices that can wake the system from \a state
+	 * (their _PRW): their power resources, _DSW/_PSW, and their wake GPEs.
+	 * \a sources says which: R5_WAKE_* of <r5_sleep_request.h>. The others
+	 * are told not to wake it. Returns how many were armed. As in Linux,
+	 * disarm them before the second leave_sleep_state(). */
+	int32		(*enable_wake_devices)(uint8 state, bool enable,
+					uint32 sources);
+
+	/* Which R5_WAKE_* can wake the system from \a state. Not during a
+	 * sleep. */
+	uint32		(*get_wake_sources)(uint8 state);
 	// SPDX-SnippetEnd
 };
 

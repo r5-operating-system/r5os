@@ -175,6 +175,8 @@ private:
 			void				_ScheduleFrame(bigtime_t now);
 			void				_DrawTable(BView* view, bigtime_t now);
 			void				_DrawPlaces(BView* view);
+			BRect				_OnPixels(BPoint corner, float width,
+									float height) const;
 			void				_DrawCard(BView* view, int32 card,
 									BPoint topLeft, bool faceUp,
 									float scaleX, float scale, float angle,

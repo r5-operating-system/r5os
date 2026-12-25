@@ -50,9 +50,13 @@ enum {
 	R5_POWER_F_SLEEP_WORKS			= 1u << 3,
 		// the offered state passed its test on R5 (docs/POWER.md,
 		// section 6); not set before step 4
-	R5_POWER_F_WAKE_FAILED			= 1u << 4
+	R5_POWER_F_WAKE_FAILED			= 1u << 4,
 		// the computer did not wake up the last time: it does not sleep
 		// until an administrator turns sleep on again
+	R5_POWER_F_WAKE_LID				= 1u << 5,
+	R5_POWER_F_WAKE_KEYBOARD		= 1u << 6,
+	R5_POWER_F_WAKE_POINTER			= 1u << 7
+		// R5 can let this wake the computer, and can leave it out
 };
 
 typedef struct r5_power_info {
