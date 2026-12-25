@@ -274,7 +274,94 @@ struct BMenu::LayoutData {
 	uint32	lastResizingMode;
 
 	bool	usesMenuFont;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the size of be_plain_font the item margins were made for
+	float	r5PlainSize;
+// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The item margins a menu starts with (BMenu::_InitData()), a menu bar
+	(BMenuBar::_InitData()) and the bar of a menu field (_BMCMenuBar_::_Init());
+	the latter has room for its arrow on the right as well. All three come from
+	the size of the plain font.
+*/
+static BRect
+r5_default_margins(int32 kind, float size, float spacing)
+{
+	if (kind == 0) {
+		return BRect(ceilf(spacing * 2.3f), ceilf(spacing / 3.0f),
+			ceilf((spacing / 3.0f) * 10.0f), 0.0f);
+	}
+	float side = size * 2.0f / 3.0f;
+	float edge = size / 6.0f;
+	if (kind == 1)
+		return BRect(side, edge, side, edge);
+	return BRect(spacing, edge + 1, spacing, edge - 1);
+}
+
+
+bool
+BPrivate::MenuPrivate::R5UsesMenuFont() const
+{
+	return fMenu->fLayoutData->usesMenuFont;
+}
+
+
+/*!	Takes the menu font, or the plain font when the program gave the menu that
+	one, and the margins that belong to it. For a menu in a window when the
+	fonts change, and for every menu when it opens: one that was closed heard
+	nothing. Margins and fonts the program chose stay.
+*/
+void
+BPrivate::MenuPrivate::R5FollowFonts()
+{
+	BMenu::LayoutData* data = fMenu->fLayoutData;
+	const float before = data->r5PlainSize;
+	const float size = be_plain_font->Size();
+	data->r5PlainSize = size;
+
+	BFont font;
+	fMenu->GetFont(&font);
+	BFont wanted(font);
+	if (data->usesMenuFont) {
+		wanted.SetFamilyAndStyle(BMenu::sMenuInfo.f_family,
+			BMenu::sMenuInfo.f_style);
+		wanted.SetSize(BMenu::sMenuInfo.font_size);
+	} else if (font.Size() == before
+		&& font.FamilyAndStyle() == be_plain_font->FamilyAndStyle())
+		wanted.SetSize(size);
+	bool changed = wanted != font;
+	if (changed)
+		fMenu->BView::SetFont(&wanted, B_FONT_FAMILY_AND_STYLE | B_FONT_SIZE);
+
+	if (before != size) {
+		// HaikuControlLook::DefaultLabelSpacing() at the size before
+		const float oldSpacing = ceilf(before / 2.0f);
+		const float spacing = be_control_look->DefaultLabelSpacing();
+		BRect& pad = fMenu->fPad;
+		for (int32 kind = 0; kind < 3; kind++) {
+			BRect old = r5_default_margins(kind, before, oldSpacing);
+			// the room for the arrow of a menu field
+			float arrow = kind == 2 ? pad.right - old.right : 0;
+			old.right += arrow;
+			if (pad != old)
+				continue;
+			pad = r5_default_margins(kind, size, spacing);
+			pad.right += arrow;
+			changed = true;
+			break;
+		}
+	}
+	if (changed)
+		fMenu->InvalidateLayout();
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - BMenu
@@ -459,6 +546,12 @@ BMenu::AttachedToWindow()
 	if (Superitem() == NULL)
 		_Install(Window());
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPrivate::MenuPrivate(this).R5FollowFonts();
+// SPDX-SnippetEnd
+
 	if (dynamic_cast<BMenuWindow*>(Window()) == NULL) {
 		// If we're not in a MenuWindow, and we aren't in layouts mode,
 		// then we should not update our font automatically.
@@ -537,6 +630,19 @@ BMenu::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float deltaY = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a finger on a touch screen (BView::MessageReceived())
+			if (message->FindFloat("be:wheel_pixel_delta_y", &deltaY)
+					== B_OK) {
+				BMenuWindow* menuWindow
+					= dynamic_cast<BMenuWindow*>(Window());
+				if (menuWindow != NULL && deltaY != 0)
+					menuWindow->TryScrollBy(deltaY);
+				break;
+			}
+			// SPDX-SnippetEnd
 			message->FindFloat("be:wheel_delta_y", &deltaY);
 			if (deltaY == 0)
 				return;
@@ -1685,6 +1791,11 @@ BMenu::_InitData(BMessage* archive)
 	fLayoutData = new LayoutData;
 	fLayoutData->lastResizingMode = ResizingMode();
 	fLayoutData->usesMenuFont = true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fLayoutData->r5PlainSize = be_plain_font->Size();
+// SPDX-SnippetEnd
 
 	SetLowUIColor(B_MENU_BACKGROUND_COLOR);
 	SetViewColor(B_TRANSPARENT_COLOR);

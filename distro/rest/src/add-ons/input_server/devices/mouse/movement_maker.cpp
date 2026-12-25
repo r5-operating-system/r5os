@@ -335,6 +335,12 @@ MovementMaker::_ComputeAcceleration(int8 accel_factor)
 TouchpadMovement::TouchpadMovement()
 	:
 	click_speed(0),
+	pinch_phase(B_WHEEL_PHASE_NONE),
+	pinch_scale(1),
+	fPinchSpan(0),
+	fPinchX(0),
+	fPinchY(0),
+	fPinchState(PINCH_UNDECIDED),
 	fMovementStarted(false),
 	fScrollingStarted(false),
 	fScrollPhaseActive(false),
@@ -380,6 +386,11 @@ TouchpadMovement::EventToMovement(const touchpad_movement* _event, mouse_movemen
 	scroll->phase = B_WHEEL_PHASE_NONE;
 	precise_x = 0;
 	precise_y = 0;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pinch_phase = B_WHEEL_PHASE_NONE;
 	// SPDX-SnippetEnd
 
 	TRACE("TM_EVENT: b:0x%" B_PRIx8 " nf:%" B_PRId8 " f:0x%" B_PRIx8
@@ -442,6 +453,17 @@ TouchpadMovement::EventToMovement(const touchpad_movement* _event, mouse_movemen
 	}
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fingers != 2) {
+		if (fPinchState == PINCH_STARTED)
+			pinch_phase = B_WHEEL_PHASE_ENDED;
+		fPinchState = PINCH_UNDECIDED;
+		fPinchSpan = 0;
+	}
+	// SPDX-SnippetEnd
+
 	if ((movement->timestamp - fTapTime) > fTapTimeOUT) {
 		if (fTapStarted)
 			TRACE("TouchpadMovement: tap gesture timed out\n");
@@ -475,8 +497,15 @@ TouchpadMovement::EventToMovement(const touchpad_movement* _event, mouse_movemen
 			|| two_or_more_fingers(event))
 		&& (event->xPosition != 0 || event->yPosition != 0)) {
 		// The touch pad is in touch with at least one finger
-		if (!_CheckScrollingToMovement(event, movement))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (_CheckPinch(event)) {
+			movement->buttons = event->buttons;
+			_UpdateButtons(movement);
+		} else if (!_CheckScrollingToMovement(event, movement))
 			_MoveToMovement(event, movement);
+		// SPDX-SnippetEnd
 	} else
 		_NoTouchToMovement(event, movement);
 
@@ -508,6 +537,68 @@ TouchpadMovement::EventToMovement(const touchpad_movement* _event, mouse_movemen
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Two fingers that move apart or together, on a touchpad that tells how far
+	apart they are. Returns true when it is that, and nothing scrolls. Which of
+	the two it is, is decided once and stays until a finger is lifted.
+*/
+bool
+TouchpadMovement::_CheckPinch(const touchpad_movement* event)
+{
+	if (fFingers != 2 || (event->fingerSpanX == 0 && event->fingerSpanY == 0))
+		return fPinchState == PINCH_STARTED;
+
+	float span = hypotf(event->fingerSpanX, event->fingerSpanY);
+	if (fPinchState == PINCH_STARTED) {
+		if (span / fPinchSpan != pinch_scale) {
+			pinch_scale = span / fPinchSpan;
+			pinch_phase = B_WHEEL_PHASE_CHANGED;
+		}
+		return true;
+	}
+	if (fPinchState == PINCH_IS_SCROLL)
+		return false;
+	if (event->buttons != 0) {
+		// a click or a drag with two fingers
+		fPinchState = PINCH_IS_SCROLL;
+		return false;
+	}
+	if (fPinchSpan == 0) {
+		fPinchSpan = span;
+		fPinchX = event->xPosition;
+		fPinchY = event->yPosition;
+		return false;
+	}
+
+	// some 4 mm on a touchpad of 10 cm
+	float enough = max_c((fSpecs.areaEndX - fSpecs.areaStartX) / 25.0f, 1.0f);
+	float spread = fabsf(span - fPinchSpan);
+	float shift = hypotf((float)event->xPosition - (float)fPinchX,
+		(float)event->yPosition - (float)fPinchY);
+	// With one finger still, the position moves half as much as the distance
+	// (their middle) or as much (the finger that moves), by driver.
+	bool pinches = spread >= shift * 0.75f;
+	if (pinches && spread > enough) {
+		fPinchState = PINCH_STARTED;
+		// from here on, so that the picture does not jump
+		fPinchSpan = span;
+		pinch_scale = 1;
+		pinch_phase = B_WHEEL_PHASE_BEGAN;
+		fScrollingStarted = false;
+		fTapStarted = false;
+		return true;
+	}
+	if (!pinches && shift > enough)
+		fPinchState = PINCH_IS_SCROLL;
+
+	// The page holds still while it may become a pinch.
+	return pinches && spread > enough / 4;
+}
+// SPDX-SnippetEnd
 
 
 bool

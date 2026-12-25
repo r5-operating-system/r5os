@@ -29,7 +29,7 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
 			<h1>Functions &amp; effects</h1>
-			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners.</p>
+			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners. The calls for the display scale are here too.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -37,6 +37,7 @@
 			<ul>
 				<li><a href="#functions">Functions</a> &mdash; <code class="inline">r5_screen_draw()</code>, <code class="inline">r5_screen_caption()</code>, <code class="inline">r5_avatar_draw()</code>, and <code class="inline">r5_fill_round_rect()</code>.</li>
 				<li><a href="#window-effects">Window effects</a> &mdash; Desktop shadows, animations, and frosted glass hints.</li>
+				<li><a href="#scaling">Scaling</a> &mdash; How large the desktop is drawn, and how to keep your own bitmaps sharp.</li>
 			</ul>
 		</nav>
 
@@ -72,6 +73,14 @@ float r5_avatar_icon_side(float circleSide);</div>
 				highlighted plate is in the light accent color, and otherwise both plate and picture are gray. Give it
 				a bitmap of <code class="inline">r5_avatar_icon_side()</code> pixels and it is drawn pixel for pixel;
 				any other size is filtered. With no icon you get a plain person outline.</p></div>
+			<div class="member"><div class="sig">status_t r5_screen_work_area(screen_id id, BRect* _area);</div>
+				<p>Gives the part of a screen that is not the Deskbar's: the screen without the whole strip along the
+				edge where the Deskbar is. <code class="inline">BWindow::Zoom()</code> fills the same area. A Deskbar
+				that hides or raises itself keeps no strip, and a screen without the Deskbar is given whole. The tab and
+				border of a window go around its <code class="inline">Frame()</code>, so leave room for them. Ask again each time you need it, because
+				the Deskbar can move or grow.</p>
+				<p>A rectangle that you pass to <code class="inline">Zoom(BPoint, float, float)</code> yourself is used as
+				it is, also when it lies under the Deskbar.</p></div>
 			<div class="member"><div class="sig">void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);</div>
 				<p>Draws <code class="inline">bitmap</code> at its exact pixel size, never scaled, centred inside
 				<code class="inline">frame</code> on a whole pixel. It uses <code class="inline">B_OP_ALPHA</code>
@@ -156,7 +165,7 @@ MyWindow::MyWindow()
 
 			<div class="member"><div class="sig">status_t set_window_corner_radius(BWindow* window, float radius);</div>
 				<p>Rounds the corners of the program's own window. The radius is in pixels, from 0 (square, the
-				default) up to 64. This is meant for a window without a title tab, such as a panel or a floating
+				default) up to 64, and follows the <a href="#scaling">scale</a> by itself. This is meant for a window without a title tab, such as a panel or a floating
 				bar. A titled window already gets its corners from the decorator the user chose; Default (R5 Modern)
 				rounds every titled window with a radius of 18 at the default font size.</p>
 				<p>The window's frame is still the same rectangle. The corners are only cut out of what the window
@@ -234,6 +243,76 @@ BAppearanceKit::set_window_transition(window, BAppearanceKit::B_SLIDE_FROM_RIGHT
 				<strong>See also</strong>
 				<a href="haiku-additions.html#decorator">Decorator hooks</a>
 				<a href="icons-kit.html#tray-symbols">Tray symbols</a>
+			</div>
+		</section>
+
+		<section class="entry" id="scaling">
+			<div class="entry-header"><h2 class="plain">Scaling</h2><span class="kind">&lt;R5UI.h&gt;</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;R5UI.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>First user</th><td>Display</td></tr>
+			</table>
+
+			<p>A person can have the desktop drawn larger, up to 300 %, with Scale on the Display page of Settings. A program does not have to do anything for that. A window of 400 by 300 stays 400 by 300, a font of 12 stays 12, and <code class="inline">BScreen::Frame()</code> gives the screen in the same units. <code class="inline">app_server</code> draws text, lines and shapes at their real size, so they stay sharp.</p>
+			<p>Icons stay sharp too, as long as you make them again after a change (<a href="icons-kit.html#sharp-pictures">Sharp pictures</a>). Any other bitmap is the exception. One of 32 by 32 pixels, shown at 200 %, is enlarged. If your program makes its own bitmaps, ask for the scale, make the bitmap that much larger, and draw it into a rectangle of the size it had before.</p>
+
+<pre class="code"><span class="k">#include</span> &lt;R5UI.h&gt;
+
+<span class="k">void</span>
+MyView::Draw(BRect updateRect)
+{
+	<span class="c">// fPicture was made side * fScale pixels wide and high</span>
+	DrawBitmap(fPicture, fPicture-&gt;Bounds(), BRect(0, 0, fSide - 1, fSide - 1));
+}
+
+
+<span class="k">void</span>
+MyWindow::ScreenChanged(BRect frame, color_space mode)
+{
+	<span class="k">float</span> scale;
+	<span class="k">if</span> (r5_window_scale(<span class="k">this</span>, &amp;scale) == B_OK)
+		fView-&gt;SetScale(scale);		<span class="c">// makes fPicture again</span>
+}</pre>
+
+			<p>Almost everything a program counts is in units, and one unit is one pixel only at 100 %. These are the
+			places where the difference shows:</p>
+			<table class="spec">
+				<tr><th>What</th><th>Counted in</th></tr>
+				<tr><td>Frames of windows and views, fonts, line widths, the pointer, <code class="inline">BScreen::Frame()</code>, <code class="inline">r5_screen_work_area()</code></td><td>Units</td></tr>
+				<tr><td><code class="inline">BScreen::GetMode()</code> and <code class="inline">SetMode()</code></td><td>Pixels. For the room on the desktop, use <code class="inline">Frame()</code>.</td></tr>
+				<tr><td><code class="inline">BScreen::GetBitmap()</code> and <code class="inline">ReadBitmap()</code></td><td>Units. The picture is made smaller to the size of <code class="inline">Frame()</code>.</td></tr>
+				<tr><td>A <code class="inline">BBitmap</code></td><td>One pixel of the bitmap is one unit. It is enlarged, unless it has a sharp picture.</td></tr>
+				<tr><td>The surface of a <a href="vulkan.html#present">Vulkan view</a></td><td>Pixels, so it is sharp.</td></tr>
+				<tr><td>A <code class="inline">BGLView</code> and a <code class="inline">BDirectWindow</code></td><td>Units. The result is enlarged.</td></tr>
+				<tr><td>A <code class="inline">BWindowScreen</code></td><td>Pixels. The desktop goes to 100 % while it has the screen.</td></tr>
+				<tr><td>A pattern, such as <code class="inline">B_MIXED_COLORS</code></td><td>Pixels, at every scale.</td></tr>
+			</table>
+			<p>Do not multiply your own sizes by the scale. <code class="inline">app_server</code> already does that,
+			and they would grow twice. Sizes that follow the font, such as <code class="inline">be_plain_font-&gt;Size() / 12</code>,
+			are fine: someone who chose a larger font as well asked for both. In Safe mode the scale is always 100 %.</p>
+
+			<div class="member"><div class="sig">status_t r5_screen_scale(screen_id id, float* scale);
+status_t r5_window_scale(const BWindow* window, float* scale);</div>
+				<p>The scale a screen, or the screen a window is on, is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5
+				or 3.0. In Safe mode it is always 1.0. Call the second one from the window&rsquo;s own thread, or with
+				the window locked. Every window gets <code class="inline">B_SCREEN_CHANGED</code> when the scale changes, with the new
+				one in <code class="inline">float "r5:scale"</code>.</p>
+				<p>Two screens can have different scales. A window has the scale of the screen that holds most of
+				it, and the part that hangs over another screen is resized to fit there. When a person drags your
+				window to the other screen and lets go, it gets <code class="inline">B_SCREEN_CHANGED</code> with the new
+				scale. So ask for the scale of your window, not of the main screen.</p></div>
+			<div class="member"><div class="sig">status_t r5_screen_recommended_scale(screen_id id, float* scale);
+status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count);
+status_t r5_screen_chosen_scale(screen_id id, float* scale);
+status_t r5_set_screen_scale(screen_id id, float scale);</div>
+				<p>These are for Settings. They give the step R5 recommends, the steps the screen has room for and
+				the step the person chose, and they choose another one. Each screen has its own. The choice is kept for
+				each person and each monitor, and it needs no administrator. Leave the choice to the person: a program should not change it.</p></div>
+
+			<div class="see-also">
+				<a href="appearance-controls.html#BScreenArrangement">BScreenArrangement</a>
+				<a href="icons-kit.html">Icons Kit</a>
 			</div>
 		</section>
 	</main>

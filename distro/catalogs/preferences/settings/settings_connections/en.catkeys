@@ -51,7 +51,7 @@ Connected to “%name%”	Settings: Connections		Connected to “%name%”
 You can use up to %text% DNS servers.	Settings: Connections		You can use up to %text% DNS servers.
 The router can't have the same address as this computer.	Settings: Connections		The router can't have the same address as this computer.
 Netmask:	Settings: Connections		Netmask:
-Wired connections, addresses, and DNS	Settings: Connections		Wired connections, addresses, and DNS
+Ethernet, IP addresses and DNS	Settings: Connections		Ethernet, IP addresses and DNS
 Manual	Settings: Connections		Manual
 “%text%” is not a netmask.	Settings: Connections		“%text%” is not a netmask.
 Type the netmask.	Settings: Connections		Type the netmask.

@@ -13,6 +13,7 @@
 
 #include "PrintersPage.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Button.h>
@@ -29,6 +30,7 @@
 #include <Messenger.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5Admin.h>
@@ -50,6 +52,7 @@
 
 #include <pr_server.h>
 #include <Jobs.h>
+#include <PrintAddOnServerProtocol.h>
 #include <R5PrintServer.h>
 
 #include "Globals.h"
@@ -152,9 +155,10 @@ printer_name_ok(const char* name)
 static void
 set_hidden(BView* view, bool hidden)
 {
-	if (hidden && !view->IsHidden())
+	// IsHidden(view): the view's own state, also while the page is hidden.
+	if (hidden && !view->IsHidden(view))
 		view->Hide();
-	else if (!hidden && view->IsHidden())
+	else if (!hidden && view->IsHidden(view))
 		view->Show();
 }
 
@@ -220,6 +224,13 @@ PrinterInfo::IsPdf() const
 }
 
 
+bool
+PrinterInfo::IsToFile() const
+{
+	return transport == R5_PRINT_TO_FILE_TRANSPORT;
+}
+
+
 int32
 PrinterInfo::StatusLevel() const
 {
@@ -229,6 +240,8 @@ PrinterInfo::StatusLevel() const
 		return 2;
 	if (paused)
 		return 1;
+	if (IsToFile())
+		return 0;
 	if (transport != "IPP" || !checked)
 		return 3;
 	if (has_reason(reasons, "media-empty") || has_reason(reasons, "media-needed")
@@ -251,7 +264,7 @@ PrinterInfo::StatusText() const
 		return B_TRANSLATE("Certificate changed");
 	if (paused)
 		return B_TRANSLATE("Paused");
-	if (IsPdf())
+	if (IsPdf() || IsToFile())
 		return B_TRANSLATE("Ready");
 	if (transport != "IPP" || !checked)
 		return B_TRANSLATE("Status unknown");
@@ -278,6 +291,8 @@ PrinterInfo::Connection() const
 {
 	if (transport == "USB Port")
 		return B_TRANSLATE("USB");
+	if (IsToFile())
+		return B_TRANSLATE("File");
 	if (transport == "IPP" || transport == "LPR"
 		|| transport == "HP JetDirect") {
 		return B_TRANSLATE("Network");
@@ -317,6 +332,17 @@ PrinterInfo::Model() const
 //	#pragma mark - PrintersPage
 
 
+static BBitmap*
+default_star()
+{
+	// as high as the capitals of the printer's name, beside it
+	font_height nameHeight;
+	r5_settings_bold_font()->GetHeight(&nameHeight);
+	return r5_vector_icon_bitmap(kDefaultStarIcon, sizeof(kDefaultStarIcon),
+		roundf(nameHeight.ascent * 1.1f));
+}
+
+
 PrintersPage::PrintersPage(SettingsContext* context)
 	:
 	BGroupView("printers page", B_VERTICAL, 0),
@@ -339,11 +365,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fName->SetFont(r5_settings_bold_font());
 	// "Default" beside the name, after HaikuDepot's blue star: the same
 	// star as on the card's picture.
-	font_height nameHeight;
-	r5_settings_bold_font()->GetHeight(&nameHeight);
-	// As high as the capitals of the name, beside it.
-	BBitmap* star = r5_vector_icon_bitmap(kDefaultStarIcon,
-		sizeof(kDefaultStarIcon), roundf(nameHeight.ascent * 1.1f));
+	BBitmap* star = default_star();
 	BAppearanceKit::BIconView* starIcon
 		= new BAppearanceKit::BIconView("default star", star);
 	delete star;
@@ -386,8 +408,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		.Add(fTrust);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
-	fJobsHolder = new BGroupView("jobs holder", B_VERTICAL, 0);
-	set_list_scroll_bar(fJobsHolder, fJobs, false);
+	fJobsScroll = new BAppearanceKit::BOverlayScrollView("jobs scroll", fJobs);
 	fTestPage = new BButton("test page", B_TRANSLATE("Print test page"),
 		new BMessage(kMsgTestPage));
 	fRename = new BButton("rename", B_TRANSLATE("Rename…"),
@@ -422,7 +443,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 				.AddGlue()
 				.Add(fCancelAll)
 				.End()
-			.Add(fJobsHolder)
+			.Add(fJobsScroll)
 			.End()
 		.AddGroup(B_HORIZONTAL, unit * 6)
 			.Add(fTestPage)
@@ -500,7 +521,6 @@ PrintersPage::AttachedToWindow()
 		onFill[i]->SetLowColor(fill);
 	}
 	fJobs->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	fJobsHolder->SetViewColor(fill);
 }
 
 
@@ -534,6 +554,28 @@ PrintersPage::AllAttached()
 	fWatchRunner = new BMessageRunner(self, &tick, 30000000);
 	MessageReceived(&tick);
 	_SyncLock();
+}
+
+
+void
+PrintersPage::SaveOpened(BMessage* state) const
+{
+	state->AddString("selected", fSelectedName);
+	if (fHaveRevert)
+		state->AddMessage("opened", &fRevertChoice);
+}
+
+
+void
+PrintersPage::RestoreOpened(const BMessage& state)
+{
+	BMessage opened;
+	if (state.FindMessage("opened", &opened) == B_OK) {
+		fRevertChoice = opened;
+		fHaveRevert = true;
+	}
+	fSelectedName = state.GetString("selected", "");
+	_Reload();
 }
 
 
@@ -869,13 +911,12 @@ PrintersPage::JobsChanged()
 		+ 8;
 		// JobItem::Update()
 	// Two jobs show at once, so the page fits without a scrollbar of its
-	// own; with more, the list gets its scrollbar (a third job was hidden
-	// when the list could shrink below its rows).
+	// own; more jobs scroll (a third job was hidden when the list could
+	// shrink below its rows).
 	float listHeight = ceilf(rowHeight * 2) + 4;
-	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
-	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 2);
+	fJobsScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
 	fCancelAll->SetEnabled(fJobs->CountItems() > 0);
 }
 
@@ -910,12 +951,15 @@ PrintersPage::_SyncLock()
 	bool admin = _Admin();
 	PrinterInfo* info = _Selected();
 	fCards->SetEndActionEnabled(admin);
-	fRename->SetEnabled(admin && info != NULL);
-	fDriver->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fRemove->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fPause->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fTrust->SetEnabled(admin && info != NULL
-		&& info->newCertificate.Length() > 0);
+	// Only "Add printer" in the strip: a printer can still be chosen.
+	r5_admin_mark_locked(fCards, !admin, false);
+	r5_admin_enable_locked(fRename, info != NULL, admin);
+	bool device = info != NULL && !info->IsPdf();
+	r5_admin_enable_locked(fDriver, device, admin);
+	r5_admin_enable_locked(fRemove, device, admin);
+	r5_admin_enable_locked(fPause, device, admin);
+	r5_admin_enable_locked(fTrust, info != NULL
+		&& info->newCertificate.Length() > 0, admin);
 }
 
 
@@ -941,7 +985,7 @@ PrintersPage::_SetMyDefault(const char* mode, const char* printer)
 		? fContext->WriteSettings(R5_PRINTERS_SETTINGS_ID, fChoice)
 		: B_NO_INIT;
 	if (status != B_OK)
-		_Error(B_TRANSLATE("The default printer could not be set."), status);
+		_Error(B_TRANSLATE("Couldn't set the default printer."), status);
 	_Reload();
 }
 
@@ -977,9 +1021,11 @@ PrintersPage::_Details()
 		<< B_TRANSLATE("Model:") << " " << info->Model() << "\n"
 		<< B_TRANSLATE("Driver:") << " " << info->driver << "\n";
 	if (info->transport.Length() > 0) {
-		text << B_TRANSLATE("Connection:") << " " << info->transport << "\n"
-			<< B_TRANSLATE("Address:") << " " << info->address << "\n";
+		text << B_TRANSLATE("Connection:") << " " << (info->IsToFile()
+			? info->Connection() : info->transport) << "\n";
 	}
+	if (info->address.Length() > 0)
+		text << B_TRANSLATE("Address:") << " " << info->address << "\n";
 	BString location = info->ipp.GetString("printer-location", "");
 	if (location.Length() > 0)
 		text << B_TRANSLATE("Location:") << " " << location << "\n";
@@ -1136,7 +1182,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				_Error(B_TRANSLATE("There is already a printer with that "
 					"name."), status);
 			} else if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be renamed."), status);
+				_Error(B_TRANSLATE("Couldn't rename the printer."), status);
 			else
 				fSelectedName = name;
 			_Reload();
@@ -1166,7 +1212,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("name", message->GetString("name", ""));
 			status_t status = _Send(request);
 			if (status != B_OK) {
-				_Error(B_TRANSLATE("The new certificate could not be trusted."),
+				_Error(B_TRANSLATE("Couldn't trust the new certificate."),
 					status);
 			}
 			_Reload();
@@ -1181,7 +1227,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("name", message->GetString("name", ""));
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be removed."), status);
+				_Error(B_TRANSLATE("Couldn't remove the printer."), status);
 			_Reload();
 			return;
 		}
@@ -1199,7 +1245,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				_Error(B_TRANSLATE("Only the person who printed it, or an "
 					"administrator, can cancel this job."), status);
 			} else if (status != B_OK) {
-				_Error(B_TRANSLATE("The print job could not be cancelled."),
+				_Error(B_TRANSLATE("Couldn't cancel the print job."),
 					status);
 			}
 			return;
@@ -1212,7 +1258,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				fJobs->ItemAt(message->GetInt32("index", -1)));
 			status_t status = fJobs->RestartJob(item);
 			if (status != B_OK) {
-				_Error(B_TRANSLATE("The print job could not be restarted."),
+				_Error(B_TRANSLATE("Couldn't restart the print job."),
 					status);
 			}
 			return;
@@ -1227,7 +1273,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("printer", info->name);
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The print jobs could not be cancelled."),
+				_Error(B_TRANSLATE("Couldn't cancel the print jobs."),
 					status);
 			return;
 		}
@@ -1242,8 +1288,8 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddBool("paused", !info->paused);
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be paused or "
-					"resumed."), status);
+				_Error(B_TRANSLATE("Couldn't pause or resume the "
+					"printer."), status);
 			_Reload();
 			return;
 		}
@@ -1290,6 +1336,23 @@ PrintersPage::MessageReceived(BMessage* message)
 		case kMsgReload:
 			_Reload();
 			return;
+
+		case B_SCREEN_CHANGED:
+		{
+			// the pictures, sharp for the scale the desktop has now
+			int32 selected = fCards->CurrentSelection();
+			_FillCards();
+			fCards->Select(selected);
+			BAppearanceKit::BIconView* star
+				= dynamic_cast<BAppearanceKit::BIconView*>(
+					FindView("default star"));
+			if (star != NULL) {
+				BBitmap* icon = default_star();
+				star->SetIcon(icon);
+				delete icon;
+			}
+			break;
+		}
 	}
 	BGroupView::MessageReceived(message);
 }

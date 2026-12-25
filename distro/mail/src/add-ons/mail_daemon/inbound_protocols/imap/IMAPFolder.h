@@ -12,6 +12,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <map>
+#include <set>
 #include <vector>
 // SPDX-SnippetEnd
 
@@ -25,6 +26,11 @@
 #include <locks.h>
 
 #include "Commands.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "StoredUIDs.h"
+// SPDX-SnippetEnd
 
 
 class BFile;
@@ -70,7 +76,18 @@ public:
 			void				SetListener(FolderListener* listener);
 			void				SetUIDValidity(uint32 uidValidity);
 
-			uint32				LastUID() const { return fLastUID; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			uint32				UIDValidity() const { return fUIDValidity; }
+			// The message was never stored here, so it is to be fetched.
+			bool				NeedsMessage(uint32 uid);
+			// The message is not on the server (anymore): the file, if it
+			// still has \a uid, is not one of the server's from now on.
+	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
+			// Keeps on disk what MessageStored() added.
+			void				WriteStoredUIDs();
+// SPDX-SnippetEnd
 
 			status_t			GetMessageEntryRef(uint32 uid, entry_ref& ref);
 			status_t			GetMessageUID(const entry_ref& ref,
@@ -118,13 +135,16 @@ public:
 			// it goes to the server's Trash. Kept on disk, so a restart
 			// neither trashes a message that left the account nor loses a
 			// pending move to the Trash.
-			status_t			DetachMessage(const entry_ref& ref, uint32& uid,
-									bool trash);
+			// \a ref is where it was, \a node its node: another message may
+			// have the name by now.
+			status_t			DetachMessage(const entry_ref& ref, ino_t node,
+									uint32& uid, bool trash);
 			// A message file went to another folder of the account: as
 			// DetachMessage(), and the move is kept on disk, so it is sent
 			// again after a restart (code review L6).
 			status_t			DetachMessageForMove(const entry_ref& ref,
-									uint32& uid, const BString& target,
+									ino_t node, uint32& uid,
+									const BString& target,
 									const entry_ref& movedRef);
 	struct PendingMove {
 		uint32		uid;
@@ -134,12 +154,57 @@ public:
 	typedef std::vector<PendingMove> PendingMoveList;
 			// The moves that were kept from before the last quit, once.
 			void				TakeMoveReplays(PendingMoveList& moves);
-			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
-									bool trash);
+			// The file \a node with the name \a ref was removed: B_OK, and
+			// its message in \a uid, when it is one of this folder's.
+			status_t			FindRemoved(const entry_ref& ref, ino_t node,
+									uint32& uid);
 			void				MoveDone(uint32 uid);
+			// The message still has to go to the server's Trash.
+			bool				WantsTrash(uint32 uid);
+			// The UID that a message got in the server's Trash, 0 when it is
+			// not known.
+			void				SetTrashUID(uint32 uid, uint32 uidValidity,
+									uint32 trashUID);
+			uint32				TrashUID(uint32 uid, uint32& uidValidity);
+
+			// The message file \a ref came to this folder, and its message
+			// is \a uid here on the server: it is this folder's now, and
+			// not fetched again. False when it has to be fetched.
+			bool				AdoptMessage(const entry_ref& ref,
+									uint32 uidValidity, uint32 uid,
+									bool partial = false);
+			// \a ref is the file of this folder's message \a uid, wherever
+			// it is now, and it is the person's own.
+			bool				IsMessage(const entry_ref& ref,
+									uint32 uid) const;
+
+			// A message file that came back to this folder, from the Trash
+			// or from outside the account. Its UID is one the folder no
+			// longer acts on, so nothing here removes the file, until
+			// AdoptMessage() gives it a UID the server has.
+	struct RestoredMessage {
+		entry_ref	ref;
+		uint32		uid;
+		uint32		uidValidity;
+	};
+			// False when the file is not one of this folder's messages.
+			bool				AddRestored(const entry_ref& ref);
+			bool				HasRestored();
+			bool				TakeRestored(RestoredMessage& message);
+			void				ReturnRestored(
+									const RestoredMessage& message);
+			bool				HasFile(uint32 uid);
+			// The message file \a ref as it is sent, with CRLF line ends;
+			// \a data is freed with free(). B_ENTRY_NOT_FOUND when the file
+			// does not have all of the message.
+	static	status_t			ReadMessage(const entry_ref& ref, char*& data,
+									size_t& size);
+			// Empty when it has none.
+	static	BString				MessageID(const entry_ref& ref);
+			uint32				StoredFlags(const entry_ref& ref) const;
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
-									const entry_ref& to);
+									const entry_ref& to, ino_t node);
 			void				RestoreMessage(uint32 uid,
 									const entry_ref& movedRef);
 
@@ -192,9 +257,29 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+	enum Origin {
+		kNotFromHere,
+		kMaybeFromHere,
+		kFromHere
+	};
+			Origin				_Origin(BNode& node, status_t& status) const;
+			void				_AddFile(const RestoredMessage& message,
+									ino_t node, uint32 flags);
+			void				_FindMissing();
+			void				_ReadTrash(uint32 uidValidity,
+									std::set<uint32>& uids) const;
+			void				_ReadTrashUIDs(BNode& node);
+			void				_WriteTrashUIDs();
+			void				_AddRestored(const RestoredMessage& message);
+			status_t			_RemoveBody(BFile& file) const;
+			status_t			_WriteMailboxName(BNode& node) const;
+
+			void				_ReadStoredUIDs(BNode& node);
+			void				_WriteStoredUIDs();
 			void				_ReadDetached(BNode& node);
 			void				_WriteDetached();
 			void				_Detach(uint32 uid, bool trash);
+			void				_SetDeleted(uint32 uid);
 // SPDX-SnippetEnd
 
 private:
@@ -216,14 +301,36 @@ private:
 			BString				fMailboxName;
 			ino_t				fNodeID;
 			uint32				fUIDValidity;
-			uint32				fLastUID;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// What was ever stored here, also when its file is gone by now.
+			StoredUIDs			fStoredUIDs;
+			bool				fStoredUIDsChanged;
+			// There was a list on disk, or it was made from all files.
+			bool				fStoredUIDsKnown;
+			// All files were read. If not, a file that is missing in
+			// fRefMap says nothing.
+			bool				fFolderStateComplete;
+// SPDX-SnippetEnd
 			FolderListener*		fListener;
 			mutex				fLock;
 			mutex				fFolderStateLock;
 			thread_id			fReadFolderStateThread;
 			bool				fFolderStateInitialized;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fFolderStateRequested;
+// SPDX-SnippetEnd
 			bool				fQuitFolderState;
 			UIDToRefMap			fRefMap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The node of each file in fRefMap.
+			std::map<uint32, ino_t> fNodes;
+// SPDX-SnippetEnd
 			UIDToFlagsMap		fFlagsMap;
 			UIDSet				fSynchronizedUIDsSet;
 			UIDToFlagsMap		fPendingFlagsMap;
@@ -235,14 +342,23 @@ private:
 			// DetachMessage().
 			UIDToFlagsMap		fDetachedUIDs;
 			IMAP::MessageUIDList fTrashUIDs;
+			// Those of fDetachedUIDs that go to the server's Trash when a
+			// check finds that the server still has them.
+			std::set<uint32>	fCheckTrash;
+			// See TrashUID().
+			std::map<uint32, uint32> fTrashedUIDs;
+			uint32				fTrashUIDValidity;
 			UIDFlagsList		fFlagUpdates;
 			// The moves to another folder not done on the server yet, and
 			// those read at the start that still have to be sent.
 			std::map<uint32, PendingMove> fPendingMoves;
 			PendingMoveList		fMoveReplays;
+			std::vector<RestoredMessage> fRestored;
 
 			void				_ReadMoves(BNode& node);
 			void				_WriteMoves();
+			UIDToRefMap::iterator _FindFile(const entry_ref& ref,
+									ino_t node);
 // SPDX-SnippetEnd
 };
 

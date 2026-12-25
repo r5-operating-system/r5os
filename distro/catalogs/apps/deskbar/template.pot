@@ -13,32 +13,56 @@ msgctxt "DeskbarMenu"
 msgid "Show desktop"
 msgstr ""
 
+msgctxt "SleepItems"
+msgid "The graphics card cannot sleep."
+msgstr ""
+
 msgctxt "InstallerItems"
 msgid "DriveSetup"
-msgstr ""
-
-msgctxt "DeskbarMenu"
-msgid "Recent documents"
-msgstr ""
-
-msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
-msgid "Applications"
 msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "%appname% preferences"
 msgstr ""
 
-msgctxt "PreferencesWindow"
-msgid "Recent documents:"
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "Power"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr ""
+
+msgctxt "TimeView"
+msgid "Date and time…"
 msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Always on top"
 msgstr ""
 
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr ""
+
 msgctxt "InstallerItems"
 msgid "Restart"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The processor did not go to sleep."
 msgstr ""
 
 msgctxt "DeskbarMenu"
@@ -46,15 +70,23 @@ msgid "About Haiku"
 msgstr ""
 
 msgctxt "PreferencesWindow"
-msgid "Icon size"
+msgid "Small"
 msgstr ""
 
-msgctxt "PreferencesWindow"
-msgid "Small"
+msgctxt "SleepItems"
+msgid "A network share or an archive is still busy."
 msgstr ""
 
 msgctxt "TimeView"
 msgid "Show calendar…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Power"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Back"
 msgstr ""
 
 msgctxt "InstallerItems"
@@ -70,15 +102,35 @@ msgid "Settings"
 msgstr ""
 
 msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr ""
+
+msgctxt "DeskbarMenu"
 msgid "About R5"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "Sleep is off"
 msgstr ""
 
 msgctxt "WindowMenu"
 msgid "Quit application"
 msgstr ""
 
+msgctxt "SleepItems"
+msgid "A device is being added or removed."
+msgstr ""
+
 msgctxt "System name"
 msgid "Deskbar"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" did not finish writing."
 msgstr ""
 
 msgctxt "PreferencesWindow"
@@ -90,19 +142,59 @@ msgid "Show application expander"
 msgstr ""
 
 msgctxt "DeskbarMenu"
-msgid "Shared folder"
+msgid "Search apps and settings"
 msgstr ""
 
-msgctxt "PreferencesWindow"
-msgid "Recent applications:"
+msgctxt "SleepItems"
+msgid "There is not enough free memory."
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings."
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "\"%name%\" cannot sleep."
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Preferences"
 msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Recent folders:"
 msgstr ""
 
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "A program did not stop in time."
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr ""
+
 msgctxt "WindowMenu"
 msgid "Hide all"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "R5 was started from a USB disk."
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The driver %name% cannot sleep."
 msgstr ""
 
 msgctxt "PreferencesWindow"
@@ -113,12 +205,20 @@ msgctxt "DeskbarMenu"
 msgid "Shut down…"
 msgstr ""
 
+msgctxt "SleepItems"
+msgid "A device in this computer has no driver that can sleep."
+msgstr ""
+
 msgctxt "DeskbarMenu"
 msgid "Restart"
 msgstr ""
 
 msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
 msgid "Desktop applets"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The computer stays awake"
 msgstr ""
 
 msgctxt "PreferencesWindow"
@@ -153,12 +253,20 @@ msgctxt "DeskbarMenu"
 msgid "Log out Guest and delete files…"
 msgstr ""
 
+msgctxt "SleepItems"
+msgid "A virtual machine is open."
+msgstr ""
+
 msgctxt "DeskbarMenu"
-msgid "Mount"
+msgid "Home"
 msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Auto-raise"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
 msgstr ""
 
 msgctxt "DeskbarMenu"
@@ -167,6 +275,10 @@ msgstr ""
 
 msgctxt "DeskbarMenu"
 msgid "Find…"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" could not be written."
 msgstr ""
 
 msgctxt "PreferencesWindow"
@@ -198,6 +310,10 @@ msgid "About this system"
 msgstr ""
 
 msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr ""
+
+msgctxt "DeskbarMenu"
 msgid "Show replicants handle"
 msgstr ""
 
@@ -206,23 +322,35 @@ msgid "Hide application names"
 msgstr ""
 
 msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr ""
+
+msgctxt "DeskbarMenu"
 msgid "Shut down"
 msgstr ""
 
 msgctxt "DeskbarMenu"
-msgid "Suspend"
+msgid "All apps"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "The virtual memory is on the disk \"%name%\"."
 msgstr ""
 
 msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
 msgid "Demos"
 msgstr ""
 
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr ""
+
 msgctxt "DeskbarMenu"
 msgid "%appname% preferences…"
 msgstr ""
 
-msgctxt "PreferencesWindow"
-msgid "Expand new applications"
+msgctxt "SleepItems"
+msgid "The driver %name% did not go to sleep."
 msgstr ""
 
 msgctxt "DeskbarMenu"
@@ -237,6 +365,10 @@ msgctxt "DeskbarMenu"
 msgid "Recent folders"
 msgstr ""
 
+msgctxt "SleepItems"
+msgid "The IOMMU is on and cannot sleep yet."
+msgstr ""
+
 msgctxt "PreferencesWindow"
 msgid "Sort applications by name"
 msgstr ""
@@ -249,10 +381,10 @@ msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
 msgid "Preferences"
 msgstr ""
 
-msgctxt "TimeView"
-msgid "Time preferences…"
-msgstr ""
-
 msgctxt "DeskbarMenu"
 msgid "Lock screen"
+msgstr ""
+
+msgctxt "SleepItems"
+msgid "Sleep"
 msgstr ""

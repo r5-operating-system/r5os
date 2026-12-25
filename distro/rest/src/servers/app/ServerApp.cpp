@@ -98,6 +98,11 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 #include <PrivateScreen.h>
 #include <RosterPrivate.h>
 #include <ServerProtocol.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5ServerProtocol.h>
+// SPDX-SnippetEnd
 #include <WindowPrivate.h>
 
 #include "AppFontManager.h"
@@ -119,6 +124,11 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 #include "InputManager.h"
 #include "OffscreenServerWindow.h"
 #include "Screen.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5ScaleBits.h"
+// SPDX-SnippetEnd
 #include "ServerBitmap.h"
 #include "ServerConfig.h"
 #include "ServerCursor.h"
@@ -136,6 +146,7 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 #include "View.h"
 #include "WindowEffectLevels.h"
 #include "WindowOutline.h"
+#include "WorkArea.h"
 
 
 /*!	M11 step 4: one line when the user changes a window effect, in both
@@ -165,6 +176,35 @@ log_window_effects(uint32 before, uint32 after, int32 strengthBefore,
 		fprintf(stderr, "app_server: effect strength %s\n", name);
 		syslog(LOG_INFO, "app_server: effect strength %s\n", name);
 	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5613: the shared view \a viewToken of this team starts or stops being
+	see-through (View::SetSeeThrough()). A view with B_TRANSPARENT_COLOR is
+	drawn again, so the window's pixels under it get the colour it lies over.
+*/
+static void
+set_view_see_through(Desktop* desktop, BPrivate::BTokenSpace& viewTokens,
+	int32 viewToken, bool seeThrough)
+{
+	if (!desktop->LockAllWindows())
+		return;
+	View* view = NULL;
+	if (viewTokens.GetToken(viewToken, B_HANDLER_TOKEN, (void**)&view) == B_OK
+		&& view != NULL && view->Window() != NULL
+		&& view->IsSeeThrough() != seeThrough) {
+		view->SetSeeThrough(seeThrough);
+		if (view->ViewColor() == B_TRANSPARENT_COLOR) {
+			BRegion area;
+			area.Set((clipping_rect)view->Bounds());
+			view->Window()->InvalidateView(view, area);
+		}
+	}
+	desktop->UnlockAllWindows();
 }
 // SPDX-SnippetEnd
 
@@ -517,14 +557,115 @@ ServerApp::Workspaces() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-// AS_READ_BITMAP for one desktop; moved here from ServerApp::_DispatchMessage
-// so Sign in can read the shown desktop (AppServer::R5ReadShownScreen()).
-// The area is in client coordinates (main screen at (0, 0)).
+static const int32 kR5MaxShotScreens = 16;
+
+
+/*!	Pixels of the screens (\a real, in desktop coordinates) as width by height
+	at \a to in \a bitmap. The caller has exclusive access.
+*/
+static bool
+r5_read_pixels(Desktop* desktop, ServerBitmap* bitmap, bool drawCursor,
+	BRect real, BPoint to, int32 width, int32 height)
+{
+	::HWInterface* interface = desktop->HWInterface();
+	if (interface->R5CountOutputs() > 0) {
+		RenderingBuffer* back = interface->BackBuffer();
+		return back != NULL && r5_import_scaled(bitmap, back, real, to, width,
+			height) == B_OK;
+	}
+	RenderingBuffer* front = interface->FrontBuffer();
+	if (front == NULL)
+		return false;
+	BRect part = real & BRect(0, 0, front->Width() - 1, front->Height() - 1);
+	if (!part.IsValid())
+		return true;
+	// as many pixels as units: nothing to scale
+	if (to == B_ORIGIN && part.IntegerWidth() + 1 == width
+		&& part.IntegerHeight() + 1 == height) {
+		return desktop->GetDrawingEngine()->ReadBitmap(bitmap, drawCursor,
+			part) == B_OK;
+	}
+	BReference<UtilityBitmap> pixels(new(std::nothrow) UtilityBitmap(
+		part.OffsetToCopy(B_ORIGIN), B_RGB32, 0), true);
+	BReference<UtilityBitmap> scaled;
+	if (pixels.IsSet() && pixels->IsValid()
+		&& desktop->GetDrawingEngine()->ReadBitmap(pixels.Get(), drawCursor,
+			part) == B_OK)
+		scaled.SetTo(r5_scaled_bitmap(pixels.Get(), width, height), true);
+	return scaled.IsSet() && bitmap->ImportBits(scaled->Bits(),
+		scaled->BitsLength(), scaled->BytesPerRow(), scaled->ColorSpace(),
+		B_ORIGIN, to, width, height) == B_OK;
+}
+
+
 bool
+r5_read_desktop_pixels(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect real, int32 width, int32 height)
+{
+	if (desktop->HWInterface() == NULL || bitmap->Bits() == NULL)
+		return false;
+	memset(bitmap->Bits(), 0, bitmap->BitsLength());
+	if (!desktop->GetDrawingEngine()->LockExclusiveAccess())
+		return false;
+	bool success = r5_read_pixels(desktop, bitmap, drawCursor, real, B_ORIGIN,
+		width, height);
+	desktop->GetDrawingEngine()->UnlockExclusiveAccess();
+	return success;
+}
+
+
+/*!	r5_read_desktop_screen() with display scaling: each screen's pixels, made
+	as small as the logical units of bounds (desktop coordinates).
+*/
+static bool
+r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect bounds)
+{
+	if (desktop->HWInterface() == NULL || bitmap->Bits() == NULL)
+		return false;
+	BRect logical[kR5MaxShotScreens];
+	BRect real[kR5MaxShotScreens];
+	int32 count = 0;
+	{
+		AutoReadLocker _(desktop->ScreenLocker());
+		const VirtualScreen& screens = desktop->VirtualScreen();
+		for (int32 i = 0; i < screens.CountScreens()
+				&& count < kR5MaxShotScreens; i++) {
+			BRect part = screens.ScreenFrameAt(i) & bounds;
+			if (!part.IsValid())
+				continue;
+			logical[count] = part;
+			real[count++] = screens.R5MapFor(part.LeftTop()).ToReal(part);
+		}
+	}
+	memset(bitmap->Bits(), 0, bitmap->BitsLength());
+
+	if (!desktop->GetDrawingEngine()->LockExclusiveAccess())
+		return false;
+	bool success = count > 0;
+	for (int32 i = 0; i < count; i++) {
+		success = r5_read_pixels(desktop, bitmap, drawCursor, real[i],
+			logical[i].LeftTop() - bounds.LeftTop(),
+			logical[i].IntegerWidth() + 1, logical[i].IntegerHeight() + 1)
+			&& success;
+	}
+	desktop->GetDrawingEngine()->UnlockExclusiveAccess();
+	return success;
+}
+
+
+// AS_READ_BITMAP for one desktop; moved here from ServerApp::_DispatchMessage
+// (Sign in reads the shown desktop with AppServer::R5ReadShownScreen()).
+// The area is in client coordinates (main screen at (0, 0)).
+static bool
 r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
 	bool drawCursor, BRect bounds)
 {
 	bounds = desktop->VirtualScreen().R5FromClient(bounds);
+
+	// Display scaling: the picture has the logical size (owner, 24 Dec 2026)
+	if (desktop->VirtualScreen().R5IsScaled())
+		return r5_read_scaled_screen(desktop, bitmap, drawCursor, bounds);
 
 	bool success = false;
 	// More than one screen (docs/DISPLAY-CORE.md): the front buffer is the
@@ -1534,6 +1675,33 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			ServerCursorReference cursorRef = fDesktop->Cursor();
 			ServerCursor* cursor = cursorRef.Get();
 			if (cursor != NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Display scaling: the system's own pointers have the size
+				// of the pixels; a program gets the logical size, as in a
+				// screen shot. Its own pointer is the one it made.
+				float scale = fDesktop->VirtualScreen().R5Scale();
+				if (scale != 1.0f && cursor->OwningTeam() < 0) {
+					BReference<UtilityBitmap> scaled(r5_scaled_bitmap(cursor,
+						max_c((int32)(cursor->Width() / scale + 0.5f), 1),
+						max_c((int32)(cursor->Height() / scale + 0.5f), 1)),
+						true);
+					if (scaled.IsSet()) {
+						BPoint spot = cursor->GetHotSpot();
+						fLink.StartMessage(B_OK);
+						fLink.Attach<uint32>(scaled->BitsLength());
+						fLink.Attach<uint32>(scaled->Width());
+						fLink.Attach<uint32>(scaled->Height());
+						fLink.Attach<color_space>(scaled->ColorSpace());
+						fLink.Attach<BPoint>(BPoint(floorf(spot.x / scale),
+							floorf(spot.y / scale)));
+						fLink.Attach(scaled->Bits(), scaled->BitsLength());
+						fLink.Flush();
+						break;
+					}
+				}
+// SPDX-SnippetEnd
 				uint32 size = cursor->BitsLength();
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(size);
@@ -2055,6 +2223,24 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_CURSOR_SCALE_CHANGED:
+		{
+			// The Mouse page wrote the pointer size of this desktop's
+			// person (#5670): the Desktop makes its cursors again, once
+			// for a row of changes (a slider dragged).
+			DelayedMessage delayed(AS_R5_CURSOR_SCALE_CHANGED,
+				DM_LONG_DELAY);
+			delayed.AddTarget(fDesktop->MessagePort());
+			delayed.SetMerge(DM_MERGE_CANCEL);
+			delayed.Attach<bool>(true);
+			delayed.Flush();
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case AS_GET_SYSTEM_DEFAULT_FONT:
 		{
 			// input:
@@ -3922,8 +4108,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// (only programs of uid 0 are on that desktop).
 			if (bitmap != NULL && fDesktop->UserID() == 0
 				&& !fDesktop->IsShown()) {
-				success = AppServer::R5ReadShownScreen(bitmap, drawCursor,
-					bounds);
+				success = AppServer::R5ReadShownScreen(fDesktop, bitmap,
+					drawCursor, bounds);
 			} else if (bitmap != NULL) {
 				success = r5_read_desktop_screen(fDesktop, bitmap, drawCursor,
 					bounds);
@@ -4111,6 +4297,21 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		// pictures come as AS_CREATE_PICTURE data; they are not kept.
 		case AS_R5_DRAW_COMPARE:
 		{
+			Compositor* compositor = fDesktop->GetCompositor();
+			const char* refused = NULL;
+			if (compositor == NULL || !compositor->DebugEnabled())
+				refused = "gpu_debug off";
+			else if (compositor->Skia() == NULL)
+				refused = "gpu_draw off";
+			else if (!compositor->IsActive())
+				refused = "cpu mode";
+			if (refused != NULL) {
+				fLink.StartMessage(B_NOT_ALLOWED);
+				fLink.AttachString(refused);
+				fLink.Flush();
+				break;
+			}
+
 			draw_compare_request request;
 			int32 repeat = 1;
 			link.Read<int32>(&request.width);
@@ -4129,24 +4330,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK)
 				status = draw_compare_import(link, scaled);
 
-			Compositor* compositor = fDesktop->GetCompositor();
-			const char* refused = NULL;
-			if (compositor == NULL || !compositor->DebugEnabled())
-				refused = "gpu_debug off";
-			else if (compositor->Skia() == NULL)
-				refused = "gpu_draw off";
-			else if (!compositor->IsActive())
-				refused = "cpu mode";
 			draw_compare_result result;
 			memset(&result, 0, sizeof(result));
-			if (status == B_OK && refused == NULL) {
+			if (status == B_OK) {
 				status = draw_compare(compositor->Skia(), request,
 					picture.Get(), scaled.Get(), repeat, result);
 			}
-			if (refused != NULL) {
-				fLink.StartMessage(B_NOT_ALLOWED);
-				fLink.AttachString(refused);
-			} else if (status != B_OK) {
+			if (status != B_OK) {
 				fLink.StartMessage(status);
 				fLink.AttachString(result.gpuFailed ? "gpu failed"
 					: strerror(status));
@@ -4270,6 +4460,9 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			Compositor* compositor = fDesktop->GetCompositor();
 			if (status == B_OK && compositor != NULL)
 				compositor->ShareEnd(fClientTeam, viewToken, shareId);
+			// #5613: the view is no longer see-through
+			if (status == B_OK)
+				set_view_see_through(fDesktop, fViewTokens, viewToken, false);
 			fLink.StartMessage(B_OK);
 			fLink.Flush();
 			break;
@@ -4335,6 +4528,188 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = compositor != NULL
 					? compositor->ShareStatus(fClientTeam, viewToken, shareId)
 					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5548: the share's wake and changed semaphores
+		// (R5ServerProtocol.h, Compositor::ShareWake)
+		case AS_R5_SHARE_WAKE:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			sem_id wake = -1;
+			sem_id changed = -1;
+			link.Read<int32>(&viewToken);
+			link.Read<int32>(&shareId);
+			link.Read<sem_id>(&wake);
+			status_t status = link.Read<sem_id>(&changed);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareWake(fClientTeam, viewToken, shareId,
+						wake, changed)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// GPU performance round 1, M1: a FIFO share queues its presents
+		// (R5ServerProtocol.h, Compositor::ShareFifo)
+		case AS_R5_SHARE_FIFO:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareFifo(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// Display scaling: the pixels a view covers (R5ServerProtocol.h)
+		case AS_R5_VIEW_PIXELS:
+		{
+			int32 viewToken = -1;
+			uint32 width = 0;
+			uint32 height = 0;
+			link.Read<int32>(&viewToken);
+			link.Read<uint32>(&width);
+			status_t status = link.Read<uint32>(&height);
+			if (status == B_OK && (width == 0 || height == 0
+					|| width > INT16_MAX || height > INT16_MAX))
+				status = B_BAD_VALUE;
+			if (status == B_OK && !fDesktop->LockSingleWindow())
+				status = B_ERROR;
+			if (status == B_OK) {
+				View* view = NULL;
+				if (fViewTokens.GetToken(viewToken, B_HANDLER_TOKEN,
+						(void**)&view) != B_OK || view == NULL
+					|| view->Window() == NULL) {
+					status = B_BAD_VALUE;
+				} else if (!view->Window()->IsOffscreenWindow()) {
+					// as Compositor::_ShareShape() places the images
+					r5_scale_map map = view->Window()->R5Map();
+					IntPoint origin(view->Bounds().left, view->Bounds().top);
+					view->LocalToScreenTransform().Apply(&origin);
+					BRect real = map.ToReal(BRect(origin.x, origin.y,
+						origin.x + (float)width - 1,
+						origin.y + (float)height - 1));
+					width = (uint32)real.IntegerWidth() + 1;
+					height = (uint32)real.IntegerHeight() + 1;
+				}
+				fDesktop->UnlockSingleWindow();
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<uint32>(width);
+				fLink.Attach<uint32>(height);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		// Display scaling: Settings > Display and r5_screen_scale()
+		case AS_R5_GET_SCREEN_SCALE:
+		{
+			int32 id = -1;
+			status_t status = link.Read<int32>(&id);
+			float scale = 1.0f;
+			int32 chosen = 0;
+			int32 recommended = 100;
+			int32 steps[kR5ScaleStepCount];
+			int32 count = 0;
+			if (status == B_OK) {
+				status = fDesktop->R5GetScale(id, scale, chosen, recommended,
+					steps, count);
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<float>(scale);
+				fLink.Attach<int32>(chosen);
+				fLink.Attach<int32>(recommended);
+				fLink.Attach<int32>(count);
+				for (int32 i = 0; i < count; i++)
+					fLink.Attach<int32>(steps[i]);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_SCALE:
+		{
+			int32 id = -1;
+			int32 percent = 0;
+			link.Read<int32>(&id);
+			status_t status = link.Read<int32>(&percent);
+			if (status == B_OK)
+				status = fDesktop->R5SetScale(id, percent);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SHARP_BITMAP:
+		{
+			int32 token = -1;
+			int32 sharpToken = -1;
+			link.Read<int32>(&token);
+			status_t status = link.Read<int32>(&sharpToken);
+			if (status == B_OK) {
+				BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+				BReference<ServerBitmap> sharp(GetBitmap(sharpToken), true);
+				if (!bitmap.IsSet() || (sharpToken >= 0 && !sharp.IsSet()))
+					status = B_BAD_VALUE;
+				else
+					status = bitmap->SetSharp(sharp);
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_CHECK_SHARP_BITMAP:
+		{
+			int32 token = -1;
+			status_t status = link.Read<int32>(&token);
+			if (status == B_OK) {
+				BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+				if (!bitmap.IsSet() || !bitmap->Sharp().IsSet())
+					status = B_ENTRY_NOT_FOUND;
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// #5613: a see-through shared view (R5ServerProtocol.h,
+		// Compositor::ShareAlpha)
+		case AS_R5_SHARE_ALPHA:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareAlpha(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			// the window's pixels under the view are its colour, or its
+			// parent's (View::IsSeeThrough())
+			if (status == B_OK)
+				set_view_see_through(fDesktop, fViewTokens, viewToken, true);
 			fLink.StartMessage(status);
 			fLink.Flush();
 			break;
@@ -4523,7 +4898,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					Compositor* compositor = fDesktop->GetCompositor();
 					if (compositor != NULL && compositor->IsActive()) {
 						compositor->ClippingChanged();
-						compositor->Damage(BRegion(reach));
+						compositor->DamageLogical(BRegion(reach));
 					}
 				}
 				fDesktop->UnlockAllWindows();
@@ -4574,7 +4949,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 						// the largest step's shadow reaches less than this
 						reach.InsetBy(-64, -64);
 						compositor->ClippingChanged();
-						compositor->Damage(BRegion(reach));
+						compositor->DamageLogical(BRegion(reach));
 					}
 				}
 				fDesktop->UnlockAllWindows();
@@ -4620,7 +4995,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					Compositor* compositor = fDesktop->GetCompositor();
 					if (compositor != NULL && compositor->IsActive()) {
 						compositor->ClippingChanged();
-						compositor->Damage(dirty);
+						compositor->DamageLogical(dirty);
 					}
 				}
 				fDesktop->UnlockAllWindows();
@@ -4686,6 +5061,42 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fDesktop->UnlockAllWindows();
 			}
 			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The work area (WorkArea.h, R5ServerProtocol.h)
+		case AS_R5_RESERVE_SCREEN_EDGE:
+		{
+			int32 token = -1;
+			int32 edge = R5_EDGE_NONE;
+			float margin = 0.0f;
+			link.Read<int32>(&token);
+			link.Read<int32>(&edge);
+			if (link.Read<float>(&margin) == B_OK)
+				r5_reserve_screen_edge(fDesktop, this, token, edge, margin);
+			break;
+		}
+
+		case AS_R5_GET_WORK_AREA:
+		{
+			int32 id = 0;
+			BRect area;
+			status_t status = link.Read<int32>(&id);
+			if (status == B_OK) {
+				// client ids and coordinates, as AS_GET_SCREEN_FRAME
+				status = r5_get_work_area(fDesktop,
+					fDesktop->VirtualScreen().R5ClientScreenID(id), area);
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<BRect>(
+					fDesktop->VirtualScreen().R5ToClient(area));
+			}
 			fLink.Flush();
 			break;
 		}

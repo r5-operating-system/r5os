@@ -18,6 +18,11 @@
 #include <lock.h>
 
 #include "../ecam/ECAMPCIController.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_pci_window.h"
+// SPDX-SnippetEnd
 
 
 #define CHECK_RET(err) {status_t _err = (err); if (_err < B_OK) return _err;}
@@ -112,7 +117,18 @@ public:
 
 class X86PCIControllerMethPcie: public X86PCIControllerMeth1 {
 public:
-	virtual ~X86PCIControllerMethPcie() = default;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	X86PCIControllerMethPcie() : fWindow(*this) {}
+	virtual ~X86PCIControllerMethPcie();
+
+	// for R5PCIWindow
+	uint32 ReadWindow(uint8 device, uint8 function, uint16 offset, uint8 size);
+	uint32 ReadPorts(uint8 device, uint8 function, uint16 offset, uint8 size);
+	void WritePorts(uint8 device, uint8 function, uint16 offset, uint8 size,
+		uint32 value);
+	// SPDX-SnippetEnd
 
 	status_t InitDriverInt(device_node* node) final;
 
@@ -131,6 +147,17 @@ public:
 private:
 	ECAMPCIControllerACPI fECAMPCIController;
 	Vector<pci_resource_range> fResourceRanges;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static status_t _SleepHook(void* cookie, bool resume,
+		const char** message);
+
+	R5PCIWindow<X86PCIControllerMethPcie> fWindow;
+	bool fHasSleepHook = false;
+	bool fPortsOnly = false;
+		// The window did not come back from a sleep.
+	// SPDX-SnippetEnd
 };
 
 

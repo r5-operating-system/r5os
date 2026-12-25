@@ -13,7 +13,10 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
 
+#include "GPUNode.h"
+#include "ServerBitmap.h"
 #include "r5_span_avx.h"
 
 
@@ -44,6 +47,8 @@ struct settings {
 	bool	fail;
 	bool	forceTimeout;
 	bool	debug;
+	// #5548: gpu_debug_share
+	bool	debugShare;
 	// M11 step 3b, decision 4: the frame is the back buffer and one
 	// vkCmdCopyBuffer puts it on the scanout. M13 (stick 65): on by
 	// default on a release-supported GPU, otherwise opt-in.
@@ -80,6 +85,13 @@ struct settings {
 	// gpu_lavapipe_window_budget, in MB (0: the budgets as before)
 	int		lavapipeContextBudget;
 	int		lavapipeWindowBudget;
+	// GPU perf round 1, I1: gpu_share_wait_us <0..4000>, off (0) by default
+	int		shareWaitUs;
+	// GPU perf round 1, A6 gpu_rect_compose, A10 gpu_lean_barriers, A9
+	// gpu_draw_two_runs (all off by default)
+	bool	rectCompose;
+	bool	leanBarriers;
+	bool	drawTwoRuns;
 };
 
 
@@ -99,8 +111,8 @@ settings_int(void* handle, const char* key, int32* _value)
 }
 
 
-/*!	Read the way GPUCopy reads gpu_app_server: the radeon_hd settings of
-	the account app_server runs as.
+/*!	Read the way GPUCopy reads gpu_app_server: the settings of the render
+	node's driver (radeon_hd, intel_extreme; I7, #5335).
 */
 static void
 load_settings(settings& out)
@@ -123,10 +135,11 @@ load_settings(settings& out)
 	// same directory (/boot/system/settings/kernel/drivers since the home
 	// layout of 9 Dec 2026). A value is a whole word: "gpu_draw
 	// false_extra" is not "false".
-	void* handle = load_driver_settings("radeon_hd");
+	const char* driver = GPUNode::Driver();
+	void* handle = load_driver_settings(driver);
 	if (handle == NULL) {
-		fprintf(stderr, "app_server: radeon_hd settings none\n");
-		syslog(LOG_INFO, "app_server: radeon_hd settings none\n");
+		fprintf(stderr, "app_server: %s settings none\n", driver);
+		syslog(LOG_INFO, "app_server: %s settings none\n", driver);
 		return;
 	}
 	out.want = get_driver_boolean_parameter(handle, "gpu_compositor",
@@ -139,6 +152,8 @@ load_settings(settings& out)
 		"gpu_compositor_timeout", false, false);
 	out.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
 		false);
+	out.debugShare = get_driver_boolean_parameter(handle, "gpu_debug_share",
+		false, true);
 	// M13 step 3: a test switch for the occlusion culling
 	out.noCull = !get_driver_boolean_parameter(handle, "gpu_compositor_cull",
 		true, true);
@@ -182,14 +197,25 @@ load_settings(settings& out)
 	if (settings_int(handle, "gpu_lavapipe_window_budget", &value)
 		&& value >= 4 && value <= 1024)
 		out.lavapipeWindowBudget = value;
+	if (settings_int(handle, "gpu_share_wait_us", &value)
+		&& value >= 0 && value <= 4000)
+		out.shareWaitUs = value;
+	out.rectCompose = get_driver_boolean_parameter(handle,
+		"gpu_rect_compose", false, true);
+	out.leanBarriers = get_driver_boolean_parameter(handle,
+		"gpu_lean_barriers", false, true);
+	out.drawTwoRuns = get_driver_boolean_parameter(handle,
+		"gpu_draw_two_runs", false, true);
 	unload_driver_settings(handle);
 	// load_driver_settings() reads the computer's file (home layout,
 	// 9 Dec 2026); the log names it, or says that there is none.
-	const char* path = "/boot/system/settings/kernel/drivers/radeon_hd";
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), "/boot/system/settings/kernel/drivers/%s",
+		driver);
 	if (access(path, F_OK) != 0)
-		path = "(none)";
-	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
-	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
+		strlcpy(path, "(none)", sizeof(path));
+	fprintf(stderr, "app_server: %s settings %s\n", driver, path);
+	syslog(LOG_INFO, "app_server: %s settings %s\n", driver, path);
 }
 
 
@@ -207,11 +233,15 @@ team_cpu_time()
 
 /*!	Whether the GPU passed its checks at boot (R5_GPU_CAP_AVAILABLE) and
 	is not lost now. The bit decides RADV or Lavapipe, not the settings.
+	I7: on a GPU that renders but is not release-supported (Intel), a named
+	"gpu_compositor true" in its driver's settings is the development
+	override, as gpu_present and gpu_opengl are for the window system and
+	OpenGL (docs/GPU-ARCHITECTURE.md).
 */
 static bool
 gpu_available(uint64* _gttBytes, const char** _reason)
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(GPUNode::Path(), O_RDWR);
 	if (fd < 0) {
 		*_reason = "no render node";
 		return false;
@@ -226,7 +256,15 @@ gpu_available(uint64* _gttBytes, const char** _reason)
 		*_reason = "no gpu info";
 		return false;
 	}
-	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0) {
+	/* K14: the share marks and fence waits use the scheduler numbers of
+	 * interface 2. */
+	if (info.api_major != R5_GPU_API_MAJOR) {
+		*_reason = "gpu interface version";
+		return false;
+	}
+	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0
+		&& ((info.capabilities & R5_GPU_CAP_RENDER) == 0
+			|| !GPUNode::NamedTrue("gpu_compositor"))) {
 		*_reason = "gpu not available";
 		return false;
 	}
@@ -338,22 +376,27 @@ Compositor::TotalWindowBytes()
 Compositor::_SharedSkiaWake(void* cookie)
 {
 	(void)cookie;
+	// GPU perf round 1, C1: a draw run starts the frame; no
+	// B_DO_NOT_RESCHEDULE (the caller holds no lock the run takes)
 	if (sShared.drawSem >= 0)
-		release_sem_etc(sShared.drawSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(sShared.drawSem);
 }
 
 
 /*static*/ status_t
 Compositor::_SharedDrawThread(void* data)
 {
-	(void)data;
-	_SharedDrawLoop();
+	_SharedDrawLoop((int32)(addr_t)data);
 	return B_OK;
 }
 
 
+/*!	generation: the device this thread draws on. The ladder waits for the
+	thread before it makes the next one, but a compositor may take the
+	report only after its move.
+*/
 /*static*/ void
-Compositor::_SharedDrawLoop()
+Compositor::_SharedDrawLoop(int32 generation)
 {
 	while (!sShared.drawQuit) {
 		status_t status = acquire_sem_etc(sShared.drawSem, 1,
@@ -365,12 +408,22 @@ Compositor::_SharedDrawLoop()
 			break;
 		const char* reason = NULL;
 		if (!sShared.skia->RunWork(&reason)) {
-			const char* text = reason != NULL ? reason : "draw";
+			// #5907: a run that ended without a reason was stopped by an
+			// Abandon() from outside (the ladder, or a desktop that turned
+			// the GPU off), which tells the compositors itself. Reported as
+			// a failure ("draw"), it counted against the next device.
+			if (reason == NULL) {
+				log_line("gpu draw stopped (device %" B_PRId32 ")",
+					generation);
+				break;
+			}
 			sShared.skia->Abandon();
 			sShared.drawQuit = true;
 			BAutolock _(sSharedLock);
-			for (int32 i = 0; i < sShared.compositors.CountItems(); i++)
-				sShared.compositors.ItemAt(i)->_NotifySharedDrawFailure(text);
+			for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
+				sShared.compositors.ItemAt(i)->_NotifySharedDrawFailure(
+					reason, generation);
+			}
 			break;
 		}
 	}
@@ -378,13 +431,73 @@ Compositor::_SharedDrawLoop()
 
 
 void
-Compositor::_NotifySharedDrawFailure(const char* reason)
+Compositor::_NotifySharedDrawFailure(const char* reason, int32 generation)
 {
-	fDrawFailure = true;
-	if (fFailure == NULL)
-		fFailure = reason;
+	_ReportFailure(reason, generation, true);
 	if (fWakeSem >= 0)
 		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+//!	#5907: the ladder made the next device; the compose thread moves to it.
+void
+Compositor::_NotifyDeviceMoved()
+{
+	atomic_set(&fDeviceMoved, 1);
+	if (fWakeSem >= 0)
+		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*!	#5907: any thread; the compose loop takes it. generation is the device
+	the failure happened on. One of a device this compositor has left says
+	nothing about the one it is on now (24 Dec 2026: one hang counted
+	twice and used up the ladder); one line in the log, and that is all.
+	Of two failures of one device the first is the cause; one of a newer
+	device replaces it.
+*/
+void
+Compositor::_ReportFailure(const char* reason, int32 generation, bool draw)
+{
+	int32 current;
+	{
+		BAutolock _(fFailureLock);
+		current = fSharedGeneration;
+		if (generation >= current) {
+			if (fFailure == NULL || generation > fFailureGeneration) {
+				fFailure = reason;
+				fFailureGeneration = generation;
+				fDrawFailure = draw;
+			}
+			return;
+		}
+	}
+	log_line("failure of an earlier device ignored: %s (device %" B_PRId32
+		", now %" B_PRId32 ")", reason, generation, current);
+}
+
+
+/*!	The compose thread. The failure to handle and its device, or NULL; one
+	that was reported just before this compositor moved is dropped here.
+*/
+const char*
+Compositor::_TakeFailure(int32& _generation)
+{
+	const char* reason;
+	int32 current;
+	{
+		BAutolock _(fFailureLock);
+		reason = fFailure;
+		_generation = fFailureGeneration;
+		current = fSharedGeneration;
+		fFailure = NULL;
+	}
+	if (reason != NULL && _generation < current) {
+		log_line("failure of an earlier device ignored: %s (device %"
+			B_PRId32 ", now %" B_PRId32 ")", reason, _generation, current);
+		return NULL;
+	}
+	return reason;
 }
 
 
@@ -405,6 +518,7 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 		return false;
 	}
 	holder->fDebug = sShared.options.debug;
+	sShared.onLavapipe = false;
 
 	const char* reason = NULL;
 	uint64 gttBytes = 0;
@@ -424,10 +538,13 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 				get_system_info(&info);
 				sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
 			}
-			log_line("gpu compositor on radv (%s)",
+			log_line("gpu compositor on %s (%s)", GPUNode::VulkanName(),
 				holder->fVulkan->deviceName);
-			sShared.fenceFd = open("/dev/gpu/radeon_hd/0",
-				O_RDWR | O_CLOEXEC);
+			// #5633, 40: a restart keeps the open file. The compositors
+			// that did not move yet still wait through it, and opening it
+			// again lost the old number.
+			if (sShared.fenceFd < 0)
+				sShared.fenceFd = open(GPUNode::Path(), O_RDWR | O_CLOEXEC);
 		} else {
 			reason = radvReason;
 			radv = false;
@@ -441,6 +558,10 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 			return false;
 		}
 		sShared.onLavapipe = true;
+		// #5907: a restart that ends here is the ladder's Skia CPU, also
+		// when the GPU itself came back but Vulkan did not start on it
+		if (sShared.generation > 0)
+			sShared.cpuOnly = true;
 		system_info info;
 		get_system_info(&info);
 		sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
@@ -456,15 +577,24 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 		vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
 		vk->timestamps = VK_NULL_HANDLE;
 	}
-	if (vk->fence != VK_NULL_HANDLE) {
-		vk->vkDestroyFence(vk->device, vk->fence, NULL);
-		vk->fence = VK_NULL_HANDLE;
+	// #5633, 40: both fences and the scratch, not only the first fence
+	for (int i = 0; i < 2; i++) {
+		if (vk->fences[i] != VK_NULL_HANDLE)
+			vk->vkDestroyFence(vk->device, vk->fences[i], NULL);
+		vk->fences[i] = VK_NULL_HANDLE;
+		vk->fenceSubmitted[i] = false;
 	}
+	vk->fence = VK_NULL_HANDLE;
+	delete vk->scratchPools;
+	vk->scratchPools = NULL;
 	if (vk->commandPool != VK_NULL_HANDLE) {
 		vk->vkDestroyCommandPool(vk->device, vk->commandPool, NULL);
 		vk->commandPool = VK_NULL_HANDLE;
 	}
+	vk->commandBuffers[0] = VK_NULL_HANDLE;
+	vk->commandBuffers[1] = VK_NULL_HANDLE;
 	vk->commands = VK_NULL_HANDLE;
+	vk->deviceGeneration = sShared.generation;
 	sShared.device = vk;
 
 	SkiaDrawingEngine::SetDebug(sShared.options.debug);
@@ -513,6 +643,7 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 		if (samples != 4)
 			log_line("lavapipe msaa %d (setting)", samples);
 		SkiaGpu::SetDebug(sShared.options.debug);
+		SkiaGpu::SetTwoRuns(sShared.options.drawTwoRuns);
 		// gpu_draw_fail fails the first device's first run, and with
 		// gpu_draw_fail_restart the restarted one's as well (test switches)
 		bool drawFail = sShared.generation == 0 ? sShared.options.drawFail
@@ -527,7 +658,8 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 			sShared.drawSem = create_sem(0, "skia draw wake");
 			if (sShared.drawSem >= 0) {
 				sShared.drawThread = spawn_thread(_SharedDrawThread,
-					"skia draw", B_DISPLAY_PRIORITY, NULL);
+					"skia draw", B_DISPLAY_PRIORITY,
+					(void*)(addr_t)sShared.generation);
 				if (sShared.drawThread >= 0)
 					resume_thread(sShared.drawThread);
 			}
@@ -588,6 +720,30 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 
 		if (sShared.options.noCull)
 			log_line("compose culling off (setting)");
+		// #5629 / #5649: P6 switches stay off on Intel (screen corruption and
+		// slower on X1) even if set in intel_extreme settings.
+		if (GPUNode::IsIntel()) {
+			sShared.options.scanout = false;
+			if (sShared.options.rectCompose || sShared.options.leanBarriers
+				|| sShared.options.drawTwoRuns
+				|| sShared.options.shareWaitUs != 0) {
+				sShared.options.rectCompose = false;
+				sShared.options.leanBarriers = false;
+				sShared.options.drawTwoRuns = false;
+				sShared.options.shareWaitUs = 0;
+				log_line("P6 switches ignored on Intel (screen corruption,"
+					" slower; see #5649)");
+			}
+		}
+		// GPU perf round 1: the A/B switches of this round, in one line
+		log_line("perf round 1 rect_compose %d lean_barriers %d"
+			" draw_two_runs %d share_wait_us %d",
+			sShared.options.rectCompose ? 1 : 0,
+			sShared.options.leanBarriers ? 1 : 0,
+			sShared.options.drawTwoRuns ? 1 : 0, sShared.options.shareWaitUs);
+		// A7, A4 and A11: their "(setting)" lines at start
+		compositor_read_effect_switches();
+		SkiaGpu::SpareImages();
 		// M13 step 3: llvmpipe reads these when the driver starts; RADV does
 		// not look at them. Set once per process before Vulkan loads.
 		if (sShared.options.lavapipeThreads > 0) {
@@ -620,7 +776,9 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noZeroCopy)
 			log_line("zero-copy setting off");
 
-		if (!_BootSharedDevice(desktop, screen, true))
+		// the ladder's end holds for the session, also after every desktop
+		// was gone for a moment
+		if (!_BootSharedDevice(desktop, screen, !sShared.cpuOnly))
 			return NULL;
 	}
 
@@ -653,10 +811,14 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 	sShared.refCount++;
 	compositor->fHidden = startHidden;
 	compositor->fDebug = sShared.options.debug;
+	compositor->fDebugShare = sShared.options.debugShare;
 	compositor->fForceFail = sShared.options.fail;
 	compositor->fForceTimeout = sShared.options.forceTimeout;
 	compositor->fLavapipeMsaa = sShared.options.lavapipeMsaa;
 	compositor->fNoCull = sShared.options.noCull;
+	compositor->fShareWaitUs = sShared.options.shareWaitUs;
+	compositor->fRectCompose = sShared.options.rectCompose;
+	compositor->fLeanBarriers = sShared.options.leanBarriers;
 	compositor->fWantScanout = sShared.options.scanout;
 	compositor->fZeroCopyOff = sShared.options.noZeroCopy ? 1 : 0;
 	compositor->fOnLavapipe = sShared.onLavapipe;
@@ -751,7 +913,7 @@ Compositor::SetHidden(bool hidden, HWInterface* screen)
 				BAutolock _(fDamageLock);
 				fWakePending = false;
 			}
-			BRect frame = fDesktop->VirtualScreen().Frame();
+			BRect frame = fDesktop->VirtualScreen().R5RealFrame();
 			Damage(BRegion(frame));
 		}
 	}
@@ -838,10 +1000,11 @@ Compositor::_SkiaWake(void* cookie)
 	// SkiaGpu wakes once per RunWork(); fWakePending is the damage's flag
 	// and may stay set while the loop runs without damage
 	Compositor* compositor = (Compositor*)cookie;
+	// GPU perf round 1, C1: as _SharedSkiaWake()
 	if (compositor->fDrawThread >= 0)
-		release_sem_etc(compositor->fDrawSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(compositor->fDrawSem);
 	else
-		release_sem_etc(compositor->fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(compositor->fWakeSem);
 }
 
 
@@ -871,10 +1034,12 @@ Compositor::_DrawLoop()
 			break;
 		const char* reason = NULL;
 		if (!fSkia->RunWork(&reason)) {
-			fDrawFailure = true;
-			if (fFailure == NULL)
-				fFailure = reason != NULL ? reason : "draw";
-			release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			// #5907: without a reason it was stopped, as in
+			// _SharedDrawLoop()
+			if (reason != NULL) {
+				_ReportFailure(reason, fSharedGeneration, true);
+				release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			}
 			break;
 		}
 	}
@@ -916,6 +1081,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fPendingSite("sync"),
 	fWantScanout(false),
 	fScanoutLogged(false),
+	fScanExtra(NULL),
 	fFrontByVulkan(false),
 	fAsyncInFlight(0),
 	fPresentCount(0),
@@ -929,6 +1095,19 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fShareCounter(0),
 	fFenceFd(-1),
 	fShareRetiring(false),
+	fShareRetireNow(0),
+	fShareRetireWaited(0),
+	fShareRetireCompose(0),
+	fShareRetireMax(0),
+	fDebugShare(false),
+	fShareReportStart(0),
+	fRetireSem(-1),
+	fRetireThread(-1),
+	fShareNotReady(0),
+	fPacedRetrace(0),
+	fPacedClock(0),
+	fShareSampleCount(0),
+	fShareAsyncCount(0),
 	fLayerLock("compositor layers"),
 	fLayers(NULL),
 	fBackground(0xff000000),
@@ -964,6 +1143,8 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fEffects(kWindowEffectShadow | kWindowEffectFrostedGlass
 		| kWindowEffectAnimations),
 	fStrength(kWindowEffectsBalanced),
+	fScale(1.0f),
+	fChosenScale(1.0f),
 	fDarkGlass(0),
 	fEffectsLogged(false),
 	fAnimLock("compositor animations"),
@@ -1003,6 +1184,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fSplashStart(0),
 	fSplashChanged(0),
 	fFrameSplash(false),
+	fDesktopShown(false),
 	fSplashTextLeft(0),
 	fSplashPebbleLeft(0),
 	fSplashLogoTop(0),
@@ -1047,6 +1229,15 @@ Compositor::~Compositor()
 		status_t result;
 		wait_for_thread(fThread, &result);
 	}
+	// #5548: before the device and the fence file go
+	if (fRetireThread >= 0) {
+		fQuit = true;
+		release_sem(fRetireSem);
+		status_t result;
+		wait_for_thread(fRetireThread, &result);
+	}
+	if (fRetireSem >= 0)
+		delete_sem(fRetireSem);
 	if (!fSharedDevice) {
 		_StopDrawThread();
 		if (fDrawSem >= 0)
@@ -1054,6 +1245,10 @@ Compositor::~Compositor()
 	}
 	if (fWakeSem >= 0)
 		delete_sem(fWakeSem);
+	// GPU perf round 1, C2: the compose thread has ended (waited for above)
+	for (size_t i = 0; i < fShareDrawPool.size(); i++)
+		delete fShareDrawPool[i];
+	fShareDrawPool.clear();
 	delete fLayers;
 	delete fFrameGhosts;
 	fGhosts.MakeEmpty();
@@ -1061,6 +1256,14 @@ Compositor::~Compositor()
 	fOutlineMask.Unset();
 	_EndSplash();
 	_ExitVulkan();
+	// GPU performance round 1, A2 and A3: its imports went with the device;
+	// a second buffer the display still read then goes now, or stays (one
+	// line) when the display does not let go of it
+	if (!_FlipFreeParked(100000))
+		log_line("page flip: the second buffer is kept, the screen still"
+			" reads it");
+	delete fScanExtra;
+	fScanExtra = NULL;
 	free(fScratch);
 	if (!fSharedDevice && fFenceFd >= 0)
 		close(fFenceFd);
@@ -1129,6 +1332,7 @@ Compositor::~Compositor()
 					vk->vkDestroyImage(vk->device, vk->blankImage, NULL);
 				if (vk->blankMemory != VK_NULL_HANDLE)
 					vk->vkFreeMemory(vk->device, vk->blankMemory, NULL);
+				compositor_destroy_blank_storage(vk);
 				if (vk->sampler != VK_NULL_HANDLE)
 					vk->vkDestroySampler(vk->device, vk->sampler, NULL);
 				if (vk->pipeline != VK_NULL_HANDLE)
@@ -1173,6 +1377,8 @@ Compositor::_Init()
 	_UpdatePeriod();
 	fActive = true;
 	fReportStart = system_time();
+	// #5548: the first report has the shared-view lines too
+	fShareReportStart = fReportStart;
 	// M11 review: a mode change waits for the frame in the compose slot
 	AccelerantHWInterface* accelerant
 		= dynamic_cast<AccelerantHWInterface*>(fScreen);
@@ -1192,6 +1398,17 @@ Compositor::_Init()
 		return fThread;
 	}
 	resume_thread(fThread);
+	// #5548, fix 3: without it the compose loop still gives overtaken
+	// images back, once per refresh, as before
+	fRetireSem = create_sem(0, "compositor retire");
+	if (fRetireSem >= 0) {
+		fRetireThread = spawn_thread(_RetireThread, "compositor retire",
+			B_URGENT_DISPLAY_PRIORITY, this);
+		if (fRetireThread >= 0)
+			resume_thread(fRetireThread);
+		else
+			log_line("no retire thread: overtaken images go back per frame");
+	}
 	return B_OK;
 }
 
@@ -1329,7 +1546,7 @@ Compositor::RemoveWindow(Window* window)
 	// M11 review: a hidden view has no damage; wake the frame that
 	// gives its images back and frees its imports
 	if (ended)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 	Entry* entry = _FindEntry(window);
 	if (entry == NULL)
 		return;
@@ -1340,13 +1557,14 @@ Compositor::RemoveWindow(Window* window)
 	// M11 step 5: it cannot hold direct access any more
 	if (fDirectWindows.RemoveItem(window) && fDirectWindows.IsEmpty()) {
 		fModePending = true;
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 	}
 }
 
 
 bool
-Compositor::BufferBounds(Window* window, clipping_rect* _bounds)
+Compositor::BufferBounds(Window* window, clipping_rect* _bounds,
+	int32* _firstX, int32* _firstY)
 {
 	BAutolock _(fEntryLock);
 	Entry* entry = _FindEntry(window);
@@ -1357,6 +1575,18 @@ Compositor::BufferBounds(Window* window, clipping_rect* _bounds)
 	_bounds->top = entry->iface->Top();
 	_bounds->right = _bounds->left + (int32)buffer->Width() - 1;
 	_bounds->bottom = _bounds->top + (int32)buffer->Height() - 1;
+	// the caller clips a logical region with it
+	const r5_scale_map map = entry->iface->Map();
+	*_bounds = map.FromReal(*_bounds);
+	// Painter cannot draw left of or above the desktop's first pixel. With a
+	// scale only Skia draws, and a screen with another scale may show it.
+	if (fDesktop->VirtualScreen().R5IsScaled()) {
+		*_firstX = _bounds->left;
+		*_firstY = _bounds->top;
+	} else {
+		*_firstX = map.UnitX(0);
+		*_firstY = map.UnitY(0);
+	}
 	return true;
 }
 
@@ -1371,6 +1601,771 @@ Compositor::_FindEntry(Window* window) const
 	}
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+same_seams(const std::vector<r5_seam>& a, const std::vector<r5_seam>& b)
+{
+	if (a.size() != b.size())
+		return false;
+	for (size_t i = 0; i < a.size(); i++) {
+		if (a[i].x != b[i].x || a[i].y != b[i].y || !(a[i].area == b[i].area))
+			return false;
+	}
+	return true;
+}
+
+
+/*!	Display scaling: where a window shows its last pixel once more, because
+	it touches another window or the edge of the screen and their grids leave
+	a pixel between them. A window that touches nothing gets none.
+*/
+void
+Compositor::_FindSeams(LayerList& layers) const
+{
+	BRegion screens;
+	fDesktop->VirtualScreen().R5GetRealRegion(screens);
+	static const int8 kWays[8][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 },
+		{ 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+
+	for (int32 i = 0; i < layers.CountItems(); i++) {
+		Layer* layer = layers.ItemAt(i);
+		BRegion missing(layer->grid);
+		missing.Exclude(&layer->shape);
+		if (missing.CountRects() == 0)
+			continue;
+		BRegion source(layer->shape);
+		source.Exclude(&layer->round.area);
+		for (int32 way = 0; way < 8 && missing.CountRects() > 0; way++) {
+			r5_seam seam;
+			seam.x = kWays[way][0];
+			seam.y = kWays[way][1];
+			// the edge of the screen: the next pixel is on none
+			BRegion inside(layer->clipped ? layer->clip : screens);
+			inside.OffsetBy(-seam.x, -seam.y);
+			BRegion near(source);
+			near.OffsetBy(seam.x, seam.y);
+			BRegion area(missing);
+			area.IntersectWith(&near);
+			area.Exclude(&inside);
+			for (int32 j = 0; j < layers.CountItems(); j++) {
+				Layer* other = layers.ItemAt(j);
+				if (j != i && r5_find_seam(missing, layer->shape, source,
+						other->grid, other->shape, seam))
+					area.Include(&seam.area);
+			}
+			if (area.CountRects() == 0)
+				continue;
+			missing.Exclude(&area);
+			seam.area = area;
+			try {
+				layer->seams.push_back(seam);
+			} catch (...) {
+				return;
+			}
+		}
+	}
+}
+
+
+//!	Adds to \a region the pixels that are composed together with it.
+void
+Compositor::_GrowSeams(BRegion& region, const LayerList& layers) const
+{
+	bool grown = true;
+	for (int32 pass = 0; grown && pass < 4; pass++) {
+		grown = false;
+		for (int32 i = 0; i < layers.CountItems(); i++) {
+			const std::vector<r5_seam>& seams = layers.ItemAt(i)->seams;
+			for (size_t j = 0; j < seams.size(); j++) {
+				BRegion hit(seams[j].Source());
+				hit.IntersectWith(&region);
+				hit.OffsetBy(seams[j].x, seams[j].y);
+				BRegion own(seams[j].area);
+				own.IntersectWith(&region);
+				hit.Include(&own);
+				if (hit.CountRects() == 0)
+					continue;
+				BRegion source(hit);
+				source.OffsetBy(-seams[j].x, -seams[j].y);
+				hit.Include(&source);
+				hit.Exclude(&region);
+				if (hit.CountRects() > 0) {
+					region.Include(&hit);
+					grown = true;
+				}
+			}
+		}
+	}
+}
+
+
+/*!	The spare edge pixels of a window, copied inside the frame after all of
+	the window is in it: its content, its glass and its shared views.
+*/
+void
+Compositor::_RecordSeams(const Layer* layer, const BRegion& damage,
+	uint64 frame, uint32 frameStride)
+{
+	CompositorVulkan* vk = fVulkan;
+	VkMemoryBarrier barrier = {};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
+	bool recorded = false;
+	for (size_t i = 0; i < layer->seams.size(); i++) {
+		const r5_seam& seam = layer->seams[i];
+		BRegion part(seam.area);
+		part.IntersectWith(&damage);
+		for (int32 j = 0; j < part.CountRects(); j++) {
+			if (!recorded) {
+				recorded = true;
+				vk->vkCmdPipelineBarrier(vk->commands,
+					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+						| VK_PIPELINE_STAGE_TRANSFER_BIT,
+					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+						| VK_PIPELINE_STAGE_TRANSFER_BIT,
+					0, 1, &barrier, 0, NULL, 0, NULL);
+				vk->vkCmdBindPipeline(vk->commands,
+					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+				push_compose_buffers(vk, (VkBuffer)frame, (VkBuffer)frame);
+			}
+			clipping_rect r = part.RectAtInt(j);
+			compose_rect rect;
+			memset(&rect, 0, sizeof(rect));
+			rect.sourceStride = frameStride;
+			rect.frameStride = frameStride;
+			rect.frameX = r.left;
+			rect.frameY = r.top;
+			rect.sourceX = r.left - seam.x;
+			rect.sourceY = r.top - seam.y;
+			rect.width = r.right - r.left + 1;
+			rect.height = r.bottom - r.top + 1;
+			vk->vkCmdPushConstants(vk->commands, vk->pipelineLayout,
+				VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(rect), &rect);
+			vk->vkCmdDispatch(vk->commands, (rect.width + 15) / 16,
+				(rect.height + 15) / 16, 1);
+		}
+	}
+	if (recorded) {
+		// the next window writes over it, or reads it for its glass
+		vk->vkCmdPipelineBarrier(vk->commands,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &barrier, 0, NULL, 0, NULL);
+	}
+}
+
+
+/*!	Display scaling: what a window looks like on one screen's grid, in
+	pixels.
+*/
+struct Compositor::WindowShape {
+	BRegion			full;
+	BRegion			outline;
+	// the pixels its units have on the grid of the screen (r5_seam)
+	BRegion			grid;
+	window_outline	rounded;
+	clipping_rect	bounds;
+};
+
+
+//!	With all windows locked. False for a window without pixels.
+bool
+Compositor::_ShapeOf(Window* window, const r5_scale_map& map,
+	WindowShape& shape)
+{
+	BRegion& full = shape.full;
+	window->GetFullRegion(&full);
+	// M13 step 4 (owner, 17 Nov 2026): the outline of a resize on
+	// Lavapipe is not the window's: its buffer and shape stay the
+	// window's own, so nothing is reallocated or redrawn while the
+	// outline moves; _RecordOutline() draws it over the window
+	BRegion& outline = shape.outline;
+	::Decorator* outlined = window->Decorator();
+	if (outlined != NULL && outlined->IsOutlineResizing()) {
+		outlined->GetOutlineRegion(&outline);
+		outlined->GetFootprintWithoutOutline(&full);
+		full.Include(window->Frame());
+	}
+	// The round outline: the cut corners are not the window's (the
+	// full region above has them out already, the outline's has not);
+	// the arc's pixels are blended over what lies behind.
+	// Display scaling: from here on everything is in pixels of the
+	// screen. The identity map leaves it all as it is.
+	window_outline& rounded = shape.rounded;
+	BRegion& grid = shape.grid;
+	if (map.IsIdentity())
+		window->GetOutline(&rounded, true);
+	else {
+		if (map.IsFractional()) {
+			grid = full;
+			fDesktop->VirtualScreen().R5ToReal(grid, true);
+		}
+		map.ToReal(full);
+		map.ToReal(outline);
+		window->GetRealOutline(&rounded, map);
+	}
+	if (!rounded.IsSquare())
+		full.Exclude(&rounded.cut);
+	if (!full.Frame().IsValid())
+		return false;
+	shape.bounds = full.FrameInt();
+	return true;
+}
+
+
+/*!	With all windows locked: where \a window is on the screen with the grid
+	\a map, its round outline, its shadow and its glass.
+*/
+void
+Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
+	const WindowShape& shape)
+{
+	Entry* entry = layer->entry.Get();
+	const BRegion& full = shape.full;
+	const window_outline& rounded = shape.rounded;
+	const clipping_rect& bounds = shape.bounds;
+	layer->scale = map.scale;
+	layer->left = bounds.left;
+	layer->top = bounds.top;
+	layer->shape = full;
+	layer->grid = shape.grid;
+	layer->outline = shape.outline;
+	if (!rounded.IsSquare()) {
+		layer_round& round = layer->round;
+		round.edge = rounded.edge;
+		round.edge.IntersectWith(&full);
+		round.area = rounded.area;
+		round.area.IntersectWith(&full);
+		round.cornerCount = rounded.cornerCount;
+		memcpy(round.corners, rounded.corners,
+			sizeof(window_corner) * rounded.cornerCount);
+		// the decorator's own edge line, carried round the arc; none
+		// for a window without one (review: no colour guessed from
+		// the window's pixels)
+		// (Deskbar styles: else the program's own line,
+		// set_window_edge_line())
+		rgb_color edgeColor;
+		float edgeWidth = 0;
+		if (window->GetEdgeLine(&edgeColor, &edgeWidth)
+			&& edgeWidth > 0) {
+			round.edgeColor = (uint32)edgeColor.blue
+				| ((uint32)edgeColor.green << 8)
+				| ((uint32)edgeColor.red << 16)
+				| ((uint32)edgeColor.alpha << 24);
+			round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
+		}
+	}
+	// what hides the windows below: the shape without the arc
+	BRegion solid(full);
+	solid.Exclude(&layer->round.edge);
+
+	// M11 step 4: the shadow and the glass of this window, from its
+	// decorator's hooks (decision 10) and the glass views.
+	uint32 effects = fEffects;
+	int32 strength = fStrength;
+	::Decorator* decorator = window->Decorator();
+	bool menu = window->Feel() == kMenuWindowFeel;
+	// Deskbar styles (set_window_shadow()): 1 the full shadow whatever
+	// the focus, 2 the same without the offset; also for a window
+	// without a decorator
+	int32 shadowKind = window->ShadowKind();
+	if ((effects & kWindowEffectShadow) != 0
+		&& (decorator != NULL || menu || shadowKind != 0)) {
+		layer->shadowSmall = shadowKind == 0
+			&& (!window->IsFocus() || menu);
+		layer->shadowFlat = shadowKind == 2;
+		window_shadow_geometry shadow = window_shadow_for(strength,
+			layer->shadowSmall, map.scale);
+		if (layer->shadowFlat)
+			shadow.offset = 0;
+		int32 extentLeft;
+		int32 extentTop;
+		int32 extentRight;
+		int32 extentBottom;
+		// A round window gets the full soft shadow of the step, not a
+		// decorator's short one (review: Haiku's bordered look cut a
+		// 15 px blur at 1 to 2 px, a hard edge round the arc). The
+		// blur of its round shape fades out round by itself.
+		if (decorator != NULL && rounded.IsSquare() && shadowKind == 0) {
+			BRect extent;
+			decorator->GetShadowExtent(&extent);
+			extentLeft = (int32)extent.left;
+			extentTop = (int32)extent.top;
+			extentRight = (int32)extent.right;
+			extentBottom = (int32)extent.bottom;
+		} else {
+			window_shadow_extent(strength, &extentLeft, &extentTop,
+				&extentRight, &extentBottom);
+			if (layer->shadowFlat) {
+				extentTop = shadow.reach;
+				extentBottom = shadow.reach;
+			}
+		}
+		// the decorator's extent and the step's are logical
+		if (!map.IsIdentity()) {
+			extentLeft = (int32)ceilf(extentLeft * map.scale);
+			extentTop = (int32)ceilf(extentTop * map.scale);
+			extentRight = (int32)ceilf(extentRight * map.scale);
+			extentBottom = (int32)ceilf(extentBottom * map.scale);
+		}
+		clipping_rect area;
+		area.left = max_c(bounds.left - shadow.reach,
+			bounds.left - extentLeft);
+		area.top = max_c(bounds.top - shadow.reach + shadow.offset,
+			bounds.top - extentTop);
+		area.right = min_c(bounds.right + shadow.reach,
+			bounds.right + extentRight);
+		area.bottom = min_c(bounds.bottom + shadow.reach + shadow.offset,
+			bounds.bottom + extentBottom);
+		if (area.left <= area.right && area.top <= area.bottom) {
+			layer->shadowArea.Set(area);
+			// under the arc too: its pixels are blended over the shadow
+			layer->shadowArea.Exclude(&solid);
+		}
+		layer->shadow = layer->shadowArea.CountRects() > 0;
+	}
+	if ((effects & kWindowEffectFrostedGlass) != 0) {
+		if (decorator != NULL) {
+			decorator->GetGlassRegion(&layer->glassFixed);
+			map.ToReal(layer->glassFixed);
+			layer->glassFixed.IntersectWith(&full);
+		}
+		// 9 Dec 2026: the colours of its glass views, where they are now
+		_UpdateGlassTints(entry, window, map);
+		// A window with a glass view uses the alpha of its content;
+		// only glass views are filled with alpha 0 (View::Draw).
+		// 14 Dec 2026 (performance audit P2): only where its glass
+		// views are, their children included (View::AddGlassTints(),
+		// the areas _UpdateGlassTints() just took), not the whole
+		// content: the rest of the window is drawn with alpha 255 and
+		// got the blur for nothing. A glass view that moves or
+		// resizes comes through here again (ClippingChanged(), as the
+		// comment in View::Draw() says).
+		if (entry->hasGlassViews) {
+			BRegion content;
+			window->GetContentRegion(&content);
+			map.ToReal(content);
+			{
+				BAutolock _(fTintLock);
+				for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
+					layer->glassAlpha.Include(
+						&entry->glassTints.ItemAt(i)->region);
+			}
+			layer->glassAlpha.IntersectWith(&content);
+			layer->glassAlpha.IntersectWith(&full);
+			layer->glassAlpha.Exclude(&layer->glassFixed);
+		}
+	}
+}
+
+
+/*!	Display scaling, a scale per screen: \a window is drawn once, for its
+	home screen (Desktop::_R5SetHome()). On every other screen it reaches whose
+	grid is another one, it gets a layer of its own in \a parts: the same
+	picture resampled for that screen (_RecordParts()), with the shadow, the
+	corners and the glass made there. Its own layer shows on the rest. With
+	all windows and fEntryLock locked.
+*/
+void
+Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
+	LayerList& parts)
+{
+	Entry* entry = layer->entry.Get();
+	const ::VirtualScreen& screens = fDesktop->VirtualScreen();
+	::VirtualScreen::r5_part found[::VirtualScreen::kR5MaxPlaces + 1];
+	int32 count = 0;
+	if (screens.R5IsScaled()) {
+		BRegion full;
+		window->GetFullRegion(&full);
+		// with its shadow, and one unit more: a window that ends at the edge
+		// of its screen has its last pixel there (_FindSeams())
+		window_shadow_geometry shadow = window_shadow_for(fStrength, false);
+		int32 reach = 1 + (layer->shadow ? shadow.reach + shadow.offset : 0);
+		BRect frame = full.Frame();
+		frame.InsetBy(-reach, -reach);
+		count = screens.R5PartsFor(window->R5Anchor(), window->R5Home(), frame,
+			found, B_COUNT_OF(found), window->Feel() == kDesktopWindowFeel);
+	}
+	if (count < 2) {
+		entry->parts.clear();
+		return;
+	}
+
+	BRegion rest;
+	screens.R5GetRealRegion(rest);
+	for (size_t i = 0; i < entry->parts.size(); i++)
+		entry->parts[i]->partUsed = false;
+	for (int32 i = 1; i < count; i++) {
+		BRegion screen(found[i].real);
+		rest.Exclude(&screen);
+		// a desktop window begins and ends with the screen's own pixels
+		const r5_scale_map& place = window->Feel() == kDesktopWindowFeel
+			? found[i].grid : found[i].map;
+		WindowShape shape;
+		if (!_ShapeOf(window, place, shape))
+			continue;
+
+		BReference<Entry> own;
+		for (size_t j = 0; j < entry->parts.size(); j++) {
+			if (entry->parts[j]->partScreen == found[i].real)
+				own = entry->parts[j];
+		}
+		bool added = !own.IsSet();
+		if (added)
+			own.SetTo(new(std::nothrow) Entry(NULL, NULL), true);
+		Layer* part = new(std::nothrow) Layer;
+		if (!own.IsSet() || part == NULL) {
+			delete part;
+			continue;
+		}
+		own->partScreen = found[i].real;
+		own->hasGlassViews = entry->hasGlassViews;
+		part->entry = own;
+		part->base.SetTo(entry);
+		_FillLayer(part, window, place, shape);
+		part->ClipTo(screen);
+		if (part->shape.CountRects() == 0 && !part->shadow
+			&& part->outline.CountRects() == 0) {
+			delete part;
+			continue;
+		}
+
+		// Tracker's desktop window lies on every screen: only this one's
+		// piece of it. Any other window whole: its size does not change while
+		// it is moved.
+		if (window->Feel() == kDesktopWindowFeel) {
+			clipping_rect piece = part->shape.FrameInt();
+			part->left = piece.left;
+			part->top = piece.top;
+			shape.bounds = piece;
+		}
+		uint32 width = shape.bounds.right - shape.bounds.left + 1;
+		uint32 height = shape.bounds.bottom - shape.bounds.top + 1;
+		WindowBuffer* buffer = own->partBuffer.Get();
+		bool fits = buffer != NULL && buffer->Width() == width
+			&& buffer->Height() == height
+			&& buffer->Generation() == fGeneration;
+
+		// The wallpaper there: app_server knows all of it and draws it for
+		// this screen, so it is as sharp as on the main one. DrawParts()
+		// draws it again when it changes.
+		View* view = window->R5ScreenView(found[i].frame);
+		if (view == NULL)
+			own->partDrawn = false;
+		else if (added || (own->partDrawn && !fits)
+			|| own->partGrid != found[i].grid
+			|| memcmp(&own->partPixels, &shape.bounds,
+				sizeof(clipping_rect)) != 0) {
+			// not again at each pass when there was no memory for it
+			bigtime_t start = system_time();
+			BReference<UtilityBitmap> picture(view->R5DrawForScreen(
+				found[i].grid, shape.bounds), true);
+			BReference<WindowBuffer> drawn(_KeepPart(picture), true);
+			own->partDrawn = drawn.IsSet();
+			log_line("wallpaper for a screen at %d %%: %" B_PRIu32 "x%"
+				B_PRIu32 " pixels, %s, %" B_PRId64 " us",
+				(int)(found[i].grid.scale * 100 + 0.5f), width, height,
+				own->partDrawn ? "drawn" : "resampled",
+				system_time() - start);
+			if (own->partDrawn) {
+				own->partBuffer = drawn;
+				fits = true;
+			}
+		}
+		own->partGrid = found[i].grid;
+		own->partFrame = found[i].frame;
+		own->partPixels = shape.bounds;
+
+		if (!fits) {
+			own->partBuffer.SetTo(_AllocateDeviceBuffer(width, height), true);
+			if (!own->partBuffer.IsSet()) {
+				if (!entry->partLogged) {
+					entry->partLogged = true;
+					log_line("window not shown on a screen with another "
+						"scale: window memory");
+				}
+				delete part;
+				continue;
+			}
+		}
+		if (added) {
+			try {
+				entry->parts.push_back(own);
+			} catch (...) {
+				delete part;
+				continue;
+			}
+		}
+		own->partUsed = true;
+		part->buffer = own->partBuffer;
+		part->partRatio = found[i].map.scale / map.scale;
+		part->partX = found[i].map.realLeft;
+		part->partY = found[i].map.realTop;
+		part->baseX = map.realLeft;
+		part->baseY = map.realTop;
+		part->partDrawn = own->partDrawn;
+		part->partFresh = true;
+		if (!parts.AddItem(part))
+			delete part;
+	}
+	layer->ClipTo(rest);
+	for (size_t i = entry->parts.size(); i-- > 0;) {
+		if (!entry->parts[i]->partUsed)
+			entry->parts.erase(entry->parts.begin() + i);
+	}
+}
+
+
+/*!	The picture of a part (View::R5DrawForScreen()) in memory the compose
+	reads. NULL without a picture or without window memory: the part is then
+	resampled as any other.
+*/
+WindowBuffer*
+Compositor::_KeepPart(const ServerBitmap* picture)
+{
+	if (picture == NULL)
+		return NULL;
+	WindowBuffer* buffer = _AllocateBuffer(picture->Width(),
+		picture->Height());
+	if (buffer == NULL)
+		return NULL;
+	const uint8* from = picture->Bits();
+	uint8* to = (uint8*)buffer->Bits();
+	for (uint32 y = 0; y < buffer->Height(); y++) {
+		memcpy(to, from, buffer->BytesPerRow());
+		from += picture->BytesPerRow();
+		to += buffer->BytesPerRow();
+	}
+	buffer->MarkShown();
+	return buffer;
+}
+
+
+/*!	From View::Draw(), before the view is drawn for the window's own screen:
+	the damage of that drawing shows the new picture. A frame in flight keeps
+	the buffer it reads.
+*/
+void
+Compositor::DrawParts(Window* window, View* view)
+{
+	if (window == NULL || !fDesktop->VirtualScreen().R5IsScaled())
+		return;
+
+	struct part_picture {
+		BReference<Entry>	part;
+		clipping_rect		pixels;
+		r5_scale_map		grid;
+		BRect				frame;
+	} pictures[::VirtualScreen::kR5MaxPlaces];
+	int32 count = 0;
+	{
+		BAutolock _(fEntryLock);
+		Entry* entry = IsActive() ? _FindEntry(window) : NULL;
+		if (entry == NULL || entry->parts.empty())
+			return;
+		const BRect area = view->R5ScreenFrame();
+		for (size_t i = 0; i < entry->parts.size()
+				&& count < (int32)B_COUNT_OF(pictures); i++) {
+			Entry* part = entry->parts[i].Get();
+			if (!part->partFrame.Intersects(area))
+				continue;
+			pictures[count].part.SetTo(part);
+			pictures[count].pixels = part->partPixels;
+			pictures[count].grid = part->partGrid;
+			pictures[count].frame = part->partFrame;
+			count++;
+		}
+	}
+
+	// The window is locked, so its parts keep their places meanwhile.
+	for (int32 i = 0; i < count; i++) {
+		Entry* part = pictures[i].part.Get();
+		View* shown = window->R5ScreenView(pictures[i].frame);
+		BReference<UtilityBitmap> picture;
+		if (shown != NULL) {
+			picture.SetTo(shown->R5DrawForScreen(pictures[i].grid,
+				pictures[i].pixels), true);
+		}
+
+		BAutolock _(fEntryLock);
+		if (!IsActive())
+			return;
+		BReference<WindowBuffer> drawn(_KeepPart(picture), true);
+		if (!drawn.IsSet() && !part->partDrawn)
+			continue;
+		part->partDrawn = drawn.IsSet();
+		if (part->partDrawn)
+			part->partBuffer = drawn;
+		BAutolock layerLock(fLayerLock);
+		for (int32 j = 0; j < fLayers->CountItems(); j++) {
+			Layer* layer = fLayers->ItemAt(j);
+			if (layer->entry.Get() != part)
+				continue;
+			layer->buffer = part->partBuffer;
+			layer->partDrawn = part->partDrawn;
+			layer->partFresh = true;
+		}
+	}
+}
+
+
+/*!	Compose thread: what changed in a window that lies on a screen with
+	another scale changed there too. The rest of its damage (\a generic: a
+	shared view) is only composed again.
+*/
+void
+Compositor::_TakePartDamage(BRegion& damage, BRegion& generic)
+{
+	BAutolock entryLock(fEntryLock);
+	BAutolock _(fLayerLock);
+	const Layer* own = NULL;
+	for (int32 i = 0; i < fLayers->CountItems(); i++) {
+		const Layer* layer = fLayers->ItemAt(i);
+		if (!layer->base.IsSet()) {
+			own = layer;
+			continue;
+		}
+		if (own == NULL || own->entry.Get() != layer->base.Get())
+			continue;
+		BRegion changed = layer->FromBase(own->entry->takenDamage);
+		layer->entry->partStale.Include(&changed);
+		changed.IntersectWith(&layer->shape);
+		layer->entry->takenDamage = changed;
+		damage.Include(&changed);
+
+		BRegion views(generic);
+		views.IntersectWith(&own->Whole());
+		views = layer->FromBase(views);
+		views.IntersectWith(&layer->shape);
+		damage.Include(&views);
+		generic.Include(&views);
+	}
+}
+
+
+/*!	In _Compose(), before the layers: the pictures of the windows for the
+	screens with another scale, where they changed (mode 8 of effects.comp).
+*/
+void
+Compositor::_RecordParts(const LayerList& layers)
+{
+	CompositorVulkan* vk = fVulkan;
+	const Layer* own = NULL;
+	bool recorded = false;
+	for (int32 i = 0; i < layers.CountItems(); i++) {
+		const Layer* layer = layers.ItemAt(i);
+		if (!layer->base.IsSet()) {
+			own = layer;
+			continue;
+		}
+		if (own == NULL || own->entry.Get() != layer->base.Get()
+			|| !own->HasPixels() || !layer->buffer.IsSet())
+			continue;
+		BRegion stale(layer->entry->partStale);
+		BRegion pixels(layer->PixelRect());
+		stale.IntersectWith(&pixels);
+		layer->entry->partStale.MakeEmpty();
+		if (stale.CountRects() == 0 || layer->partDrawn)
+			continue;
+
+		if (!recorded) {
+			recorded = true;
+			vk->vkCmdBindPipeline(vk->commands,
+				VK_PIPELINE_BIND_POINT_COMPUTE, vk->effectsPipeline);
+		}
+		bool fromImage = own->image.IsSet();
+		VkBuffer target = (VkBuffer)layer->buffer->VulkanBuffer();
+		push_effect_buffers(vk, fromImage
+				? target : (VkBuffer)own->buffer->VulkanBuffer(),
+			target, target,
+			fromImage ? (VkImageView)own->image->View() : VK_NULL_HANDLE);
+		effect_rect effect;
+		memset(&effect, 0, sizeof(effect));
+		effect.mode = kEffectOver | kEffectEnlarge
+			| (fromImage ? kEffectFromImage : 0);
+		effect.amount = kEffectKeepAlpha;
+		effect.offset = layer->partRatio;
+		effect.targetStride = layer->buffer->Width();
+		BRect source = own->PixelRect();
+		effect.sourceStride = own->buffer->Width();
+		effect.sourceWidth = source.IntegerWidth() + 1;
+		effect.sourceHeight = source.IntegerHeight() + 1;
+		// the window's corner in the source; past its edge the last pixel
+		effect.shape[12] = layer->baseX - own->SourceLeft();
+		effect.shape[13] = layer->baseY - own->SourceTop();
+		for (int32 j = 0; j < stale.CountRects(); j++) {
+			clipping_rect r = stale.RectAtInt(j);
+			effect.width = r.right - r.left + 1;
+			effect.height = r.bottom - r.top + 1;
+			effect.targetX = r.left - layer->left;
+			effect.targetY = r.top - layer->top;
+			// signed: the tab lies above the window's corner
+			effect.sourceX = (uint32)(r.left - layer->partX);
+			effect.sourceY = (uint32)(r.top - layer->partY);
+			dispatch_effect(vk, effect);
+		}
+	}
+	if (!recorded)
+		return;
+	VkMemoryBarrier barrier = {};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+		| VK_ACCESS_TRANSFER_READ_BIT;
+	vk->vkCmdPipelineBarrier(vk->commands,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &barrier, 0, NULL, 0, NULL);
+}
+
+
+/*!	A shared view as \a layer shows it, NULL when it is of another window.
+	On a part it is enlarged or reduced from the program's own image.
+*/
+/*static*/ Compositor::ShareDraw*
+Compositor::_ShareOn(const Layer* layer, ShareDraw* draw, ShareDraw& mapped)
+{
+	if (draw->window == NULL || draw->window != layer->Owner()->window)
+		return NULL;
+	if (!layer->base.IsSet())
+		return draw;
+
+	const float ratio = layer->partRatio;
+	mapped = *draw;
+	mapped.scale = draw->scale * ratio;
+	mapped.left = layer->partX
+		+ (int32)floorf((draw->left - layer->baseX) * ratio + 0.5f);
+	mapped.top = layer->partY
+		+ (int32)floorf((draw->top - layer->baseY) * ratio + 0.5f);
+	mapped.shownWidth = (uint32)floorf(draw->width * mapped.scale + 0.5f);
+	mapped.shownHeight = (uint32)floorf(draw->height * mapped.scale + 0.5f);
+	mapped.shape.MakeEmpty();
+	for (int32 i = 0; i < draw->shape.CountRects(); i++) {
+		clipping_rect r = draw->shape.RectAtInt(i);
+		r.left = layer->partX
+			+ (int32)floorf((r.left - layer->baseX) * ratio + 0.5f);
+		r.top = layer->partY
+			+ (int32)floorf((r.top - layer->baseY) * ratio + 0.5f);
+		r.right = layer->partX
+			+ (int32)floorf((r.right + 1 - layer->baseX) * ratio + 0.5f) - 1;
+		r.bottom = layer->partY
+			+ (int32)floorf((r.bottom + 1 - layer->baseY) * ratio + 0.5f) - 1;
+		mapped.shape.Include(r);
+	}
+	ShareDraw* shown = &mapped;
+	return shown;
+}
+// SPDX-SnippetEnd
 
 
 /*!	Called at the end of every clipping rebuild, with all windows locked.
@@ -1417,29 +2412,11 @@ Compositor::ClippingChanged()
 		if (entry == NULL)
 			continue;
 
-		BRegion full;
-		window->GetFullRegion(&full);
-		// M13 step 4 (owner, 17 Nov 2026): the outline of a resize on
-		// Lavapipe is not the window's: its buffer and shape stay the
-		// window's own, so nothing is reallocated or redrawn while the
-		// outline moves; _RecordOutline() draws it over the window
-		BRegion outline;
-		::Decorator* outlined = window->Decorator();
-		if (outlined != NULL && outlined->IsOutlineResizing()) {
-			outlined->GetOutlineRegion(&outline);
-			outlined->GetFootprintWithoutOutline(&full);
-			full.Include(window->Frame());
-		}
-		// The round outline: the cut corners are not the window's (the
-		// full region above has them out already, the outline's has not);
-		// the arc's pixels are blended over what lies behind.
-		window_outline rounded;
-		window->GetOutline(&rounded, true);
-		if (!rounded.IsSquare())
-			full.Exclude(&rounded.cut);
-		if (!full.Frame().IsValid())
+		const r5_scale_map map = window->R5Map();
+		WindowShape shape;
+		if (!_ShapeOf(window, map, shape))
 			continue;
-		clipping_rect bounds = full.FrameInt();
+		const clipping_rect bounds = shape.bounds;
 		uint32 width = bounds.right - bounds.left + 1;
 		uint32 height = bounds.bottom - bounds.top + 1;
 
@@ -1515,15 +2492,17 @@ Compositor::ClippingChanged()
 				}
 				// M11 review: its new parts got no redraw while it was
 				// off screen; _ShowWindow redraws only what is visible.
-				if (!wasOnScreen)
+				// Display scaling: another scale draws everything again.
+				if (!wasOnScreen || iface->Map().scale != map.scale)
 					fresh.AddItem(window);
 			} else {
 				fresh.AddItem(window);
 			}
-			iface->SetBuffer(newBuffer, bounds.left, bounds.top);
+			iface->SetBuffer(newBuffer, bounds.left, bounds.top, map);
 			newBuffer->ReleaseReference();
-		} else if (iface->Left() != bounds.left || iface->Top() != bounds.top)
-			iface->SetBuffer(buffer, bounds.left, bounds.top);
+		} else if (iface->Left() != bounds.left || iface->Top() != bounds.top
+			|| iface->Map() != map)
+			iface->SetBuffer(buffer, bounds.left, bounds.top, map);
 
 		entry->lastShown = system_time();
 		Layer* layer = new(std::nothrow) Layer;
@@ -1531,134 +2510,17 @@ Compositor::ClippingChanged()
 			continue;
 		layer->entry.SetTo(entry);
 		layer->buffer.SetTo(iface->Buffer());
-		layer->left = bounds.left;
-		layer->top = bounds.top;
-		layer->shape = full;
-		layer->outline = outline;
-		if (!rounded.IsSquare()) {
-			layer_round& round = layer->round;
-			round.edge = rounded.edge;
-			round.edge.IntersectWith(&full);
-			round.area = rounded.area;
-			round.area.IntersectWith(&full);
-			round.cornerCount = rounded.cornerCount;
-			memcpy(round.corners, rounded.corners,
-				sizeof(window_corner) * rounded.cornerCount);
-			// the decorator's own edge line, carried round the arc; none
-			// for a window without one (review: no colour guessed from
-			// the window's pixels)
-			// (Deskbar styles: else the program's own line,
-			// set_window_edge_line())
-			rgb_color edgeColor;
-			float edgeWidth = 0;
-			if (window->GetEdgeLine(&edgeColor, &edgeWidth)
-				&& edgeWidth > 0) {
-				round.edgeColor = (uint32)edgeColor.blue
-					| ((uint32)edgeColor.green << 8)
-					| ((uint32)edgeColor.red << 16)
-					| ((uint32)edgeColor.alpha << 24);
-				round.edgeWidth = (int32)ceilf(edgeWidth);
-			}
-		}
-		// what hides the windows below: the shape without the arc
-		BRegion solid(full);
-		solid.Exclude(&layer->round.edge);
-
-		// M11 step 4: the shadow and the glass of this window, from its
-		// decorator's hooks (decision 10) and the glass views.
-		uint32 effects = fEffects;
-		int32 strength = fStrength;
-		::Decorator* decorator = window->Decorator();
-		bool menu = window->Feel() == kMenuWindowFeel;
-		// Deskbar styles (set_window_shadow()): 1 the full shadow whatever
-		// the focus, 2 the same without the offset; also for a window
-		// without a decorator
-		int32 shadowKind = window->ShadowKind();
-		if ((effects & kWindowEffectShadow) != 0
-			&& (decorator != NULL || menu || shadowKind != 0)) {
-			layer->shadowSmall = shadowKind == 0
-				&& (!window->IsFocus() || menu);
-			layer->shadowFlat = shadowKind == 2;
-			window_shadow_geometry shadow = window_shadow_for(strength,
-				layer->shadowSmall);
-			if (layer->shadowFlat)
-				shadow.offset = 0;
-			int32 extentLeft;
-			int32 extentTop;
-			int32 extentRight;
-			int32 extentBottom;
-			// A round window gets the full soft shadow of the step, not a
-			// decorator's short one (review: Haiku's bordered look cut a
-			// 15 px blur at 1 to 2 px, a hard edge round the arc). The
-			// blur of its round shape fades out round by itself.
-			if (decorator != NULL && rounded.IsSquare() && shadowKind == 0) {
-				BRect extent;
-				decorator->GetShadowExtent(&extent);
-				extentLeft = (int32)extent.left;
-				extentTop = (int32)extent.top;
-				extentRight = (int32)extent.right;
-				extentBottom = (int32)extent.bottom;
-			} else {
-				window_shadow_extent(strength, &extentLeft, &extentTop,
-					&extentRight, &extentBottom);
-				if (layer->shadowFlat) {
-					extentTop = shadow.reach;
-					extentBottom = shadow.reach;
-				}
-			}
-			clipping_rect area;
-			area.left = max_c(bounds.left - shadow.reach,
-				bounds.left - extentLeft);
-			area.top = max_c(bounds.top - shadow.reach + shadow.offset,
-				bounds.top - extentTop);
-			area.right = min_c(bounds.right + shadow.reach,
-				bounds.right + extentRight);
-			area.bottom = min_c(bounds.bottom + shadow.reach + shadow.offset,
-				bounds.bottom + extentBottom);
-			if (area.left <= area.right && area.top <= area.bottom) {
-				layer->shadowArea.Set(area);
-				// under the arc too: its pixels are blended over the shadow
-				layer->shadowArea.Exclude(&solid);
-			}
-			layer->shadow = layer->shadowArea.CountRects() > 0;
-		}
-		if ((effects & kWindowEffectFrostedGlass) != 0) {
-			if (decorator != NULL) {
-				decorator->GetGlassRegion(&layer->glassFixed);
-				layer->glassFixed.IntersectWith(&full);
-			}
-			// 9 Dec 2026: the colours of its glass views, where they are now
-			_UpdateGlassTints(entry, window);
-			// A window with a glass view uses the alpha of its content;
-			// only glass views are filled with alpha 0 (View::Draw).
-			// 14 Dec 2026 (performance audit P2): only where its glass
-			// views are, their children included (View::AddGlassTints(),
-			// the areas _UpdateGlassTints() just took), not the whole
-			// content: the rest of the window is drawn with alpha 255 and
-			// got the blur for nothing. A glass view that moves or
-			// resizes comes through here again (ClippingChanged(), as the
-			// comment in View::Draw() says).
-			if (entry->hasGlassViews) {
-				BRegion content;
-				window->GetContentRegion(&content);
-				{
-					BAutolock _(fTintLock);
-					for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
-						layer->glassAlpha.Include(
-							&entry->glassTints.ItemAt(i)->region);
-				}
-				layer->glassAlpha.IntersectWith(&content);
-				layer->glassAlpha.IntersectWith(&full);
-				layer->glassAlpha.Exclude(&layer->glassFixed);
-			}
-		}
+		_FillLayer(layer, window, map, shape);
+		LayerList parts(4);
+		_AddParts(layer, window, map, parts);
 
 		// M11 step 4b: a window that shows for the first time opens.
 		// Notifications (29 Nov 2026): a window with its own transition
 		// (set_window_transition()), also without a decorator, opens on
 		// every show: it was not on screen in the last pass.
 		bool transition = window->HasTransition();
-		layer->animatable = (transition || (decorator != NULL && !menu))
+		layer->animatable = (transition || (window->Decorator() != NULL
+				&& window->Feel() != kMenuWindowFeel))
 			&& !window->ServerWindow()->IsDirectlyAccessing();
 		bool opens = transition
 			? !wasOnScreen && window->TransitionShow() > 0 : firstBuffer;
@@ -1679,7 +2541,8 @@ Compositor::ClippingChanged()
 			entry->animShiftX = 0;
 			entry->animShiftY = 0;
 			if (transition) {
-				int32 distance = (int32)roundf(window->TransitionDistance());
+				int32 distance = (int32)roundf(window->TransitionDistance()
+					* map.scale);
 				switch (window->TransitionEdge()) {
 					case 1:
 						// from the left
@@ -1701,20 +2564,39 @@ Compositor::ClippingChanged()
 						break;
 				}
 			}
-			entry->animArea = layer->shape;
-			entry->animArea.Include(&layer->shadowArea);
-		} else if (!firstBuffer) {
+			entry->animArea.MakeEmpty();
+		}
+		{
 			// A window that grows or moves while it opens (a layout after
 			// its first show): the last frame must cover where it is now.
 			BAutolock _(fAnimLock);
-			if (entry->animOpen) {
-				entry->animArea.Include(&layer->shape);
-				entry->animArea.Include(&layer->shadowArea);
+			for (int32 i = -1; entry->animOpen && i < parts.CountItems();
+					i++) {
+				Layer* shown = i < 0 ? layer : parts.ItemAt(i);
+				entry->animArea.Include(&shown->shape);
+				entry->animArea.Include(&shown->shadowArea);
 			}
 		}
 		layers->AddItem(layer);
+		while (Layer* part = parts.RemoveItemAt(0)) {
+			part->animatable = layer->animatable;
+			if (!layers->AddItem(part))
+				delete part;
+		}
+	}
+	// a window that is not on screen keeps no picture for another scale
+	for (int32 i = 0; i < fEntries.CountItems(); i++) {
+		Entry* entry = fEntries.ItemAt(i);
+		if (entry->lastShown < fClipPassTime)
+			entry->parts.clear();
 	}
 	fEntryLock.Unlock();
+
+	bool grids = false;
+	for (int32 i = 0; !grids && i < layers->CountItems(); i++)
+		grids = layers->ItemAt(i)->grid.CountRects() > 0;
+	if (grids)
+		_FindSeams(*layers);
 
 	// M11 step 3b: where each shared view is now. A view that moved or
 	// changed its shape is damaged where it was and where it is.
@@ -1764,7 +2646,11 @@ Compositor::ClippingChanged()
 			// the round outline: its corners and its edge line
 			&& before->round.area == after->round.area
 			&& before->round.edgeColor == after->round.edgeColor
-			&& before->round.edgeWidth == after->round.edgeWidth) {
+			&& before->round.edgeWidth == after->round.edgeWidth
+			&& same_seams(before->seams, after->seams)
+			&& before->scale == after->scale
+			&& before->clipped == after->clipped
+			&& before->clip == after->clip) {
 			// M13 step 4 (review): a step of the outline alone damages
 			// where it was and where it is, not the window
 			if (!(before->outline == after->outline)) {
@@ -1781,32 +2667,37 @@ Compositor::ClippingChanged()
 			area.Include(&layer->shadowArea);
 			// M13 step 4: where the outline was and where it is
 			area.Include(&layer->outline);
+			for (size_t j = 0; j < layer->seams.size(); j++)
+				area.Include(&layer->seams[j].area);
 			bool stays = false;
 			for (int32 j = 0; !stays && j < layers->CountItems(); j++)
-				stays = layers->ItemAt(j)->entry.Get() == layer->entry.Get();
+				stays = layers->ItemAt(j)->Owner() == layer->Owner();
 			// M11 step 4b: a window that closed (not one that went to
 			// Deskbar or to another workspace) fades and shrinks away
-			Window* gone = layer->entry->window;
+			Window* gone = layer->Owner()->window;
 			// 14 Dec 2026 (performance audit P23): none while hidden or
 			// paused; nothing composes them then and they kept their
 			// window buffers until the desktop came back
 			if (side == 0 && !stays && animations && !switched
 				&& !fHidden && !fPaused
 				&& layer->animatable && layer->buffer.IsSet()
-				&& (!layer->entry->transition
-					|| layer->entry->transitionHide > 0)
+				&& (!layer->Owner()->transition
+					|| layer->Owner()->transitionHide > 0)
 				&& (gone == NULL
 					|| (gone->IsHidden() && !gone->IsMinimized()))) {
 				Ghost* ghost = new(std::nothrow) Ghost;
 				if (ghost != NULL) {
 					BAutolock _(fAnimLock);
-					Entry* entry = layer->entry.Get();
-					ghost->entry = layer->entry;
+					Entry* entry = layer->Owner();
+					ghost->entry.SetTo(entry);
 					ghost->buffer = layer->buffer;
 					ghost->left = layer->left;
 					ghost->top = layer->top;
 					ghost->shape = layer->shape;
 					ghost->round = layer->round;
+					ghost->clipped = layer->clipped;
+					ghost->clip = layer->clip;
+					ghost->whole = layer->whole;
 					ghost->area = area;
 					ghost->start = system_time();
 					// set_window_transition(): its own length, no shrink
@@ -1821,14 +2712,23 @@ Compositor::ClippingChanged()
 								/ entry->animLength);
 						entry->animOpen = false;
 					}
+					// a part closes as its window's own layer, before it
+					for (int32 j = 0; layer->base.IsSet()
+							&& j < fGhosts.CountItems(); j++) {
+						Ghost* own = fGhosts.ItemAt(j);
+						if (own->entry.Get() == entry) {
+							ghost->start = own->start;
+							ghost->from = own->from;
+						}
+					}
 					ghost->visible = ghost->from;
 					ghost->frames = 0;
 					if (!fGhosts.AddItem(ghost))
 						delete ghost;
 				}
 			}
-			WindowDamage* item = stays ? new(std::nothrow) WindowDamage
-				: NULL;
+			WindowDamage* item = stays && !layer->base.IsSet()
+				? new(std::nothrow) WindowDamage : NULL;
 			if (item != NULL) {
 				item->iface = layer->entry->iface;
 				item->region = area;
@@ -1888,22 +2788,93 @@ Compositor::Damage(const BRegion& region, WindowHWInterface* source)
 {
 	if (!IsActive() || region.CountRects() == 0)
 		return;
-	BAutolock _(fDamageLock);
-	fDamage.Include(&region);
-	// M13 step 0: the mouse move this damage answers, if it is recent.
-	// Use a 50 ms window so an idle mouse move is not attributed to an
-	// unrelated 250 ms cursor blink.
-	int64 input = atomic_get_and_set64(&sInputWhen, 0);
-	if (input != 0 && fFrameInput == 0 && system_time() - input < 50000)
-		fFrameInput = input;
-	// M11 step 4: who changed it, for the kept blur of the glass
-	if (source != NULL)
-		source->ContentDamage().Include(&region);
-	else
-		fGenericDamage.Include(&region);
-	if (!fWakePending) {
-		fWakePending = true;
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	// GPU perf round 1, C1: the wake that starts a frame reschedules, so
+	// the compose thread (B_URGENT_DISPLAY_PRIORITY) runs at once instead
+	// of at the caller's next reschedule; it is released after the damage
+	// lock, which that thread takes first
+	bool wake = false;
+	{
+		BAutolock _(fDamageLock);
+		fDamage.Include(&region);
+		// M13 step 0: the mouse move this damage answers, if it is recent.
+		// Use a 50 ms window so an idle mouse move is not attributed to an
+		// unrelated 250 ms cursor blink.
+		int64 input = atomic_get_and_set64(&sInputWhen, 0);
+		if (input != 0 && fFrameInput == 0 && system_time() - input < 50000)
+			fFrameInput = input;
+		// M11 step 4: who changed it, for the kept blur of the glass
+		if (source != NULL)
+			source->ContentDamage().Include(&region);
+		else
+			fGenericDamage.Include(&region);
+		if (!fWakePending) {
+			fWakePending = true;
+			wake = true;
+		}
+	}
+	if (wake)
+		release_sem(fWakeSem);
+}
+
+
+void
+Compositor::DamageLogical(const BRegion& region)
+{
+	if (fScale == 1.0f) {
+		Damage(region);
+		return;
+	}
+	BRegion real(region);
+	fDesktop->VirtualScreen().R5ToReal(real);
+	Damage(real);
+}
+
+
+/*!	Display scaling: the window effects' lengths follow the scale. A mask or
+	a blur kept from the scale before is made again (_EnsureShadowMask(),
+	_PrepareEffects()).
+*/
+void
+Compositor::SetScale(float scale)
+{
+	fScale = scale;
+}
+
+
+float
+Compositor::WantedScale() const
+{
+	return fPaused ? 1.0f : ResumeScale();
+}
+
+
+float
+Compositor::ResumeScale() const
+{
+	return CanScale() ? fChosenScale : 1.0f;
+}
+
+
+bool
+Compositor::CanScale() const
+{
+	return fActive && fSkia != NULL && !fSkia->IsShutDown();
+}
+
+
+/*!	The scale the person chose, with all windows locked. A pause for a
+	BDirectWindow ends when the desktop is scaled (it has its own memory
+	then), so the compose thread looks at it again.
+*/
+void
+Compositor::SetChosenScale(float scale)
+{
+	if (scale == fChosenScale)
+		return;
+	fChosenScale = scale;
+	if (fPaused) {
+		fModePending = true;
+		release_sem(fWakeSem);
 	}
 }
 
@@ -2012,7 +2983,7 @@ Compositor::GlassTintsChanged(Window* window)
 	BAutolock _(fEntryLock);
 	Entry* entry = _FindEntry(window);
 	if (entry != NULL)
-		_UpdateGlassTints(entry, window);
+		_UpdateGlassTints(entry, window, entry->iface->Map());
 }
 
 
@@ -2023,7 +2994,8 @@ Compositor::GlassTintsChanged(Window* window)
 	glass its alpha-0 neighbours show, so the edges get no fringe.
 */
 void
-Compositor::_UpdateGlassTints(Entry* entry, Window* window)
+Compositor::_UpdateGlassTints(Entry* entry, Window* window,
+	const r5_scale_map& map)
 {
 	BObjectList<view_glass_tint, true> views(4);
 	if (entry->hasGlassViews && window->TopView() != NULL)
@@ -2035,6 +3007,7 @@ Compositor::_UpdateGlassTints(Entry* entry, Window* window)
 		if (tint == NULL)
 			continue;
 		tint->region = view->region;
+		map.ToReal(tint->region);
 		tint->word = (uint32)view->color.blue
 			| ((uint32)view->color.green << 8)
 			| ((uint32)view->color.red << 16) | 0xff000000u;
@@ -2109,17 +3082,44 @@ Compositor::_ComposeLoop()
 		}
 	};
 
+	// GPU perf round 1, C2: the frame's list keeps its array from frame to
+	// frame (LayerReturn empties it at the end of each pass)
+	LayerList layers(20);
+	// and the shared-view draws go back to fShareDrawPool, emptied
+	struct ShareReturn {
+		ShareDrawList& list;
+		std::vector<ShareDraw*>& pool;
+		~ShareReturn()
+		{
+			while (!list.IsEmpty()) {
+				ShareDraw* draw = list.RemoveItemAt(list.CountItems() - 1);
+				draw->share = NULL;
+				draw->window = NULL;
+				draw->shape.MakeEmpty();
+				try {
+					pool.push_back(draw);
+				} catch (...) {
+					delete draw;
+				}
+			}
+		}
+	};
+	ShareDrawList shares(4);
+
 	while (true) {
 		// A compose that failed, outside the compose slot: the switch to
 		// the CPU mode and the restart take the window lock (step 5).
-		if (fFailure != NULL) {
-			const char* failure = fFailure;
-			fFailure = NULL;
+		// #5907: or the next device, made by another desktop's compositor.
+		int32 failed = -1;
+		const char* failure = _TakeFailure(failed);
+		bool moved = atomic_get_and_set(&fDeviceMoved, 0) != 0
+			&& fSharedDevice && fSkia != NULL;
+		if (failure != NULL || moved) {
 			// one restart after a successful reset (RADV only). M12: not
 			// while Skia draws; its images went with the device, so the
 			// GPU drawing goes off (decision 8; step 6 brings the ladder).
-			if (!fOnLavapipe && !fRestarted && fSkia == NULL
-				&& strcmp(failure, "device lost") == 0
+			if (failure != NULL && !fOnLavapipe && !fRestarted
+				&& fSkia == NULL && strcmp(failure, "device lost") == 0
 				&& _RestartAfterReset()) {
 				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
 					(float)fFrameHeight - 1)));
@@ -2134,13 +3134,25 @@ Compositor::_ComposeLoop()
 			// review of #4939, finding 4: when only this desktop's move
 			// onto the new device failed, that device stays for the others
 			bool ownFailure = false;
+			// Boot i7c (14 Dec 2026): the reason that starts the ladder;
+			// the restart lines alone did not say it
+			// #5907: with who saw it (the drawing or the compose) and on
+			// which device; one hang gives several of these
+			if (failure != NULL && fSharedDevice && fSkia != NULL) {
+				log_line("gpu draw failed: %s (%s, device %" B_PRId32 ")",
+					failure, fDrawFailure ? "draw" : "compose", failed);
+			}
 			if (fSharedDevice && fSkia != NULL
-				&& strcmp(failure, "window memory") != 0
-				&& _ClimbLadder(failure, &ownFailure)) {
+				&& (failure == NULL
+					|| strcmp(failure, "window memory") != 0)
+				&& _ClimbLadder(failure != NULL ? failed : -1,
+					&ownFailure)) {
 				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
 					(float)fFrameHeight - 1)));
 				continue;
 			}
+			if (failure == NULL)
+				failure = "shared device lost";
 			_TurnOff(ownFailure ? "restart of this desktop" : failure,
 				ownFailure);
 			return;
@@ -2149,7 +3161,8 @@ Compositor::_ComposeLoop()
 		// An overtaken image goes back once the GPU is done with it; until
 		// then the thread looks again every refresh period, also without
 		// damage (a hidden window).
-		bigtime_t wait = fDebug ? kReportInterval : B_INFINITE_TIMEOUT;
+		bigtime_t wait = fDebug || fDebugShare
+			? kReportInterval : B_INFINITE_TIMEOUT;
 		// M11 step 4b: an animation composes every refresh period
 		if (fShareRetiring || fAnimationsRunning || fSplashHolding
 			|| fPendingFence) {
@@ -2170,8 +3183,12 @@ Compositor::_ComposeLoop()
 			return;
 		if (fDebug)
 			_Report();
-		else
+		else {
+			// #5548: the shared-view lines with the async scanout on
+			if (fDebugShare)
+				_ReportShare(system_time());
 			_ReadZeroCopySwitch();
+		}
 
 		// app_server ends: no switch, the desktop is going away
 		if (fQuit)
@@ -2186,11 +3203,13 @@ Compositor::_ComposeLoop()
 		// before the compose. A failure turns the GPU drawing off.
 		bool hasDrawThread = fSharedDevice
 			? (sShared.drawThread >= 0) : (fDrawThread >= 0);
-		if (!hasDrawThread && fSkia != NULL && !fSkia->IsShutDown()) {
+		if (!hasDrawThread && fSkia != NULL && !fSkia->IsShutDown()
+			&& !fSkia->Abandoned()) {
 			const char* drawReason = NULL;
-			if (!fSkia->RunWork(&drawReason)) {
-				fDrawFailure = true;
-				fFailure = drawReason != NULL ? drawReason : "draw";
+			// #5907: without a reason the ladder stopped it; the notice of
+			// the next device follows
+			if (!fSkia->RunWork(&drawReason) && drawReason != NULL) {
+				_ReportFailure(drawReason, fSharedGeneration, true);
 				continue;
 			}
 		}
@@ -2265,6 +3284,13 @@ Compositor::_ComposeLoop()
 			BAutolock _(fDamageLock);
 			damageWaiting = fWakePending;
 		}
+		// #5633, 18: a screen read gave up on a frame
+		if (atomic_get(&fDrainWanted) != 0) {
+			BAutolock composeSlot(fComposeSlot);
+			_DrainComposeSlots();
+			if (fFailure != NULL)
+				continue;
+		}
 		if (status == B_TIMED_OUT && !animating && !settling
 			&& !fSplashHolding && !damageWaiting)
 			continue;
@@ -2291,8 +3317,18 @@ Compositor::_ComposeLoop()
 			if (gridSlot <= fGridSlot)
 				gridSlot = fGridSlot + 1;
 			bigtime_t next = fGridEpoch + gridSlot * fGridPeriod;
-			if (now < next && !_WaitRetrace(next))
-				snooze_until(next, B_SYSTEM_TIMEBASE);
+			// #5548, gpu_debug: which of the two paced the frame. An
+			// overtaken image no longer waits for this (the retire thread).
+			if (now < next) {
+				if (_WaitRetrace(next))
+					fPacedRetrace++;
+				else {
+					fPacedClock++;
+					// GPU perf round 1, I1: a little before, for the wait
+					// on a shared view that is nearly done (_ShareFrame)
+					snooze_until(next - fShareWaitUs, B_SYSTEM_TIMEBASE);
+				}
+			}
 		}
 
 		// One frame, in the compose slot: a pause waits for it to end.
@@ -2329,6 +3365,8 @@ Compositor::_ComposeLoop()
 				entry->iface->ContentDamage().MakeEmpty();
 			}
 		}
+		if (fScale != 1.0f)
+			_TakePartDamage(damage, generic);
 
 		// the frame follows the screen size (a mode change)
 		RenderingBuffer* back = fScreen->BackBuffer();
@@ -2336,8 +3374,12 @@ Compositor::_ComposeLoop()
 			continue;
 		if (back->Width() != fFrameWidth || back->Height() != fFrameHeight) {
 			_DrainComposeSlots();
+			// #5633, 13: a drain that failed set the reason; the top of
+			// the loop restarts the device with it
+			if (fFailure != NULL)
+				continue;
 			if (!_EnsureFrame(back->Width(), back->Height())) {
-				fFailure = "window memory";
+				_ReportFailure("window memory", fVulkan->deviceGeneration);
 				continue;
 			}
 			log_line("frame follows the screen %" B_PRIu32 "x%" B_PRIu32
@@ -2350,9 +3392,15 @@ Compositor::_ComposeLoop()
 		// back buffer or scanout.
 		if (fVulkan->scanGeneration != GPUCopy::Generation())
 			_DrainComposeSlots();
+		if (fFailure != NULL)
+			continue;
 		if (_ScanoutPrepare(back))
 			damage.Set(BRect(0, 0, (float)fFrameWidth - 1,
 				(float)fFrameHeight - 1));
+		// #5633, 13: the drain in there failed; nothing is composed on a
+		// device that is about to go
+		if (fFailure != NULL)
+			continue;
 		BRegion screen(BRect(0, 0, (float)fFrameWidth - 1,
 			(float)fFrameHeight - 1));
 		// Start splash: the windows draw unseen; each frame redraws the
@@ -2377,7 +3425,6 @@ Compositor::_ComposeLoop()
 			continue;
 		}
 
-		LayerList layers(20);
 		LayerReturn layersReturn = { layers, layerPool };
 		{
 			BAutolock _(fLayerLock);
@@ -2387,6 +3434,13 @@ Compositor::_ComposeLoop()
 				if (copy == NULL)
 					continue;
 				copy->CopySnapshotFrom(*source);
+				// Display scaling: a part that is new, or whose window
+				// moved, is made whole
+				if (source->base.IsSet() && source->partFresh
+					&& source->buffer.IsSet()) {
+					source->partFresh = false;
+					source->entry->partStale.Set(source->PixelRect());
+				}
 				// M13 step 2: the image this frame samples, kept until its
 				// fence even when the window shows a newer one meanwhile
 				if (copy->buffer.IsSet()) {
@@ -2395,6 +3449,19 @@ Compositor::_ComposeLoop()
 				}
 				if (!layers.AddItem(copy))
 					delete copy;
+			}
+		}
+		// Display scaling: a part shows once its window has pixels; the next
+		// _Compose() makes them (_RecordParts())
+		for (int32 i = 1; i < layers.CountItems(); i++) {
+			Layer* part = layers.ItemAt(i);
+			for (int32 j = i - 1; part->base.IsSet() && j >= 0; j--) {
+				Layer* own = layers.ItemAt(j);
+				if (own->entry.Get() != part->base.Get())
+					continue;
+				if (own->HasPixels() && part->buffer.IsSet())
+					part->buffer->MarkShown();
+				break;
 			}
 		}
 		bool effects = false;
@@ -2408,9 +3475,12 @@ Compositor::_ComposeLoop()
 				if (entry->iface != NULL && entry->iface->Buffer() == NULL
 					&& (entry->mask.IsSet() || entry->glass.IsSet())) {
 					entry->mask.Unset();
+					entry->maskSpare.Unset();
 					entry->glass.Unset();
 					entry->glassValid = false;
 				}
+				if (entry->iface != NULL && entry->iface->Buffer() == NULL)
+					entry->parts.clear();
 			}
 			for (int32 i = 0; i < layers.CountItems(); i++) {
 				Layer* layer = layers.ItemAt(i);
@@ -2428,7 +3498,7 @@ Compositor::_ComposeLoop()
 				bool opening;
 				{
 					BAutolock animLock(fAnimLock);
-					opening = layer->entry->animOpen;
+					opening = layer->Owner()->animOpen;
 				}
 				if (hasPixels != layer->entry->hadPixels) {
 					layer->entry->hadPixels = hasPixels;
@@ -2482,15 +3552,38 @@ Compositor::_ComposeLoop()
 			continue;
 		}
 
+		// Display scaling: a spare edge pixel is made from the pixel beside
+		// it, so both are composed when one of them is
+		bool seams = false;
+		for (int32 i = 0; i < layers.CountItems(); i++) {
+			Layer* layer = layers.ItemAt(i);
+			for (size_t j = 0; j < layer->seams.size(); j++) {
+				const r5_seam& seam = layer->seams[j];
+				BRegion changed(seam.Source());
+				changed.IntersectWith(&layer->contentDamage);
+				changed.OffsetBy(seam.x, seam.y);
+				layer->contentDamage.Include(&changed);
+				seams = true;
+			}
+		}
+		if (seams) {
+			_GrowSeams(damage, layers);
+			_GrowSeams(generic, layers);
+		}
+
 		// M11 step 4: the shadow masks and the kept blur, and the damage
 		// grown where the blur needs fresh input. Without an effect on
 		// screen nothing of this runs, and the compose is step 2's.
 		if (effects && !_PrepareEffects(damage, layers, generic))
 			effects = false;
+		if (seams) {
+			// where the blur grew it
+			_GrowSeams(damage, layers);
+		}
 
 		// M11 step 3b: shared views. A presented image that is not ready
 		// yet keeps the previous one, and its view comes back next period.
-		ShareDrawList shares(4);
+		ShareReturn sharesReturn = { shares, fShareDrawPool };
 		BRegion retry;
 		_ShareFrame(shares, retry);
 
@@ -2510,6 +3603,19 @@ Compositor::_ComposeLoop()
 		}
 		// M13 step 0: this frame is on the screen
 		bigtime_t shown = system_time();
+		// X1 boot i7d (14 Dec 2026): the first frame with the windows,
+		// after the start splash or without one. A GPU's first start
+		// warms up only from here on (skia_warm_up()).
+		if (!fDesktopShown) {
+			fDesktopShown = true;
+			if (fSplashStart != 0) {
+				log_line("first desktop frame %" B_PRId64
+					" ms after the start splash began",
+					(shown - fSplashStart) / 1000);
+			} else
+				log_line("first desktop frame (no start splash)");
+			SkiaGpu::SetDesktopShown();
+		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)
 				/ sizeof(fFrameSamples[0])))
@@ -2544,6 +3650,65 @@ Compositor::_WaitRetrace(bigtime_t next)
 }
 
 
+/*!	#5548: the shared-view lines, every kReportInterval (its own clock,
+	fShareReportStart, started with fReportStart in _Init(), so the first
+	report has them too), from _Report() (gpu_debug) or alone
+	(gpu_debug_share, which keeps the async scanout:
+	gpu_debug's timestamps and CPU compare wait for every frame). Overtaken
+	images given back by the retire thread on its first look ("at once"),
+	by it after the kernel's fence wait ("after wait", with the longest),
+	or by this thread once per refresh ("by compose"); the presents whose
+	mark had not passed at their frame, per second; what paced the frames;
+	the compose time of frames with a shared view, and how many of them
+	were not waited for (async). Compose thread.
+*/
+void
+Compositor::_ReportShare(bigtime_t now)
+{
+	if (fShareReportStart == 0)
+		fShareReportStart = now;
+	if (now - fShareReportStart < kReportInterval)
+		return;
+	{
+		BAutolock _(fShareLock);
+		bigtime_t seconds = max_c((now - fShareReportStart) / 1000000, 1);
+		log_line("shared overtaken back at once %" B_PRId64 " after wait %"
+			B_PRId64 " (max %" B_PRId64 " us) by compose %" B_PRId64
+			", not ready at a frame %" B_PRId64 " per s", fShareRetireNow,
+			fShareRetireWaited, fShareRetireMax, fShareRetireCompose,
+			fShareNotReady / seconds);
+		if (fShareWaitUs > 0) {
+			log_line("share wait landed %" B_PRId64 " missed %" B_PRId64
+				" max %" B_PRId64 " us of %" B_PRId64, fShareWaitLanded,
+				fShareWaitMissed, fShareWaitMax, fShareWaitUs);
+		}
+		fShareWaitLanded = 0;
+		fShareWaitMissed = 0;
+		fShareWaitMax = 0;
+		fShareRetireNow = 0;
+		fShareRetireWaited = 0;
+		fShareRetireCompose = 0;
+		fShareRetireMax = 0;
+		fShareNotReady = 0;
+	}
+	log_line("compose paced by retrace %" B_PRId64 " clock %" B_PRId64,
+		fPacedRetrace, fPacedClock);
+	fPacedRetrace = 0;
+	fPacedClock = 0;
+	if (fShareSampleCount > 0) {
+		sort_samples(fShareSamples, fShareSampleCount);
+		log_line("compose with shared views median %" B_PRId64 " us p95 %"
+			B_PRId64 " us frames %" B_PRId32 " async %" B_PRId32,
+			fShareSamples[fShareSampleCount / 2],
+			fShareSamples[fShareSampleCount * 95 / 100], fShareSampleCount,
+			fShareAsyncCount);
+		fShareSampleCount = 0;
+		fShareAsyncCount = 0;
+	}
+	fShareReportStart = now;
+}
+
+
 /*static*/ void
 Compositor::NoteInput()
 {
@@ -2566,6 +3731,18 @@ static int64 sComposeDispatches = 0;
 static int64 sComposeRegions = 0;
 static int64 sComposeCopied = 0;
 static int64 sComposeFrames = 0;
+// GPU perf round 1: the scanout copy's regions and compose.comp rectangles
+// (A6), and the layer barriers recorded and left out (A10)
+static int64 sScanRegions = 0;
+static int64 sScanRects = 0;
+static int64 sLayerBarriers = 0;
+static int64 sLayerBarriersSkipped = 0;
+// A10: barriers inside one layer (between its overlapping shared views,
+// and before the resize outline), counted apart from the layer barriers
+static int64 sInLayerBarriers = 0;
+// A12: frames left in flight, and of those the animation frames
+static int64 sAsyncFrames = 0;
+static int64 sAsyncAnimationFrames = 0;
 
 
 /*!	Compose thread, outside the compose slot. The fence is polled without
@@ -2585,6 +3762,7 @@ Compositor::_PollPendingFence()
 	bigtime_t pendingStart;
 	const char* pendingSite;
 	bool forceTimeout;
+	int32 generation;
 	{
 		BAutolock composeSlot(fComposeSlot);
 		vk = fVulkan;
@@ -2596,6 +3774,7 @@ Compositor::_PollPendingFence()
 		pendingStart = fPendingStart;
 		pendingSite = fPendingSite;
 		forceTimeout = fForceTimeoutActive;
+		generation = vk->deviceGeneration;
 	}
 	VkFence fence = vk->fences[slot];
 	VkResult result;
@@ -2614,9 +3793,11 @@ Compositor::_PollPendingFence()
 		}
 		_FreeComposeSlot(vk, slot);
 		_UpdateAsyncInFlight(vk);
+		// GPU performance round 1, A2: a late frame's flip
+		_FlipAfterFence();
 		if (fPendingNeedPresent) {
 			if (!fPaused && !fHidden) {
-				_TakeStamps();
+				_TakeStamps(slot);
 				_Present(fPendingDamage);
 			} else {
 				// 6 Dec 2026 (audit A1-3): not shown during the pause; it
@@ -2641,7 +3822,7 @@ Compositor::_PollPendingFence()
 			fPendingNeedPresent = false;
 			fPendingDamage.MakeEmpty();
 		}
-		fFailure = "device lost";
+		_ReportFailure("device lost", generation);
 		return false;
 	}
 	fPendingSkipped++;
@@ -2687,7 +3868,7 @@ Compositor::_PollPendingFence()
 			fPendingDamage.MakeEmpty();
 		}
 		fForceTimeoutActive = false;
-		fFailure = "fence timeout";
+		_ReportFailure("fence timeout", generation);
 		return false;
 	}
 	return false;
@@ -2750,7 +3931,12 @@ Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
 {
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slot %u freed outside the compose slot", slot);
-	vk->slotInFlight[slot] = false;
+	_SetSlotInFlight(vk, slot, false);
+	// GPU perf round 1, A12: the fence passed, so the timestamps are there
+	if (vk == fVulkan)
+		_TakeStamps(slot);
+	// #5548, fix 5: the shared images this slot's frame read
+	_ShareSlotDone(slot);
 	// 6 Dec 2026 (audit 1.6): the compare copies of a frame that went late
 	_FreeCompareCopies(fSlotCopies[slot]);
 	if (vk->scratchPools == NULL)
@@ -2776,7 +3962,9 @@ Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
 void
 Compositor::_KeepComposeSlot(CompositorVulkan* vk, uint32 slot)
 {
-	vk->slotInFlight[slot] = false;
+	_SetSlotInFlight(vk, slot, false);
+	// #5548, fix 5: the shared images it read stay held
+	_ShareSlotKept(slot);
 	fKeptCopies.insert(fKeptCopies.end(), fSlotCopies[slot].begin(),
 		fSlotCopies[slot].end());
 	fSlotCopies[slot].clear();
@@ -2836,7 +4024,7 @@ void
 Compositor::_HoldFrame(CompositorVulkan* vk, uint32 slot,
 	const LayerList& layers, std::vector<uint64>& signals)
 {
-	vk->slotInFlight[slot] = true;
+	_SetSlotInFlight(vk, slot, true);
 	CompositorScratch* pools = vk->scratchPools;
 	if (pools == NULL)
 		return;
@@ -2859,12 +4047,22 @@ Compositor::_HoldFrame(CompositorVulkan* vk, uint32 slot,
 	}
 	if (fOutlineMask.IsSet())
 		pools->slotBuffers[slot].push_back(fOutlineMask);
+	// GPU perf round 1, A12: the closing windows this frame draws; the
+	// next animation frame lets go of fFrameGhosts
+	for (int32 i = 0; fFrameGhosts != NULL && i < fFrameGhosts->CountItems();
+			i++) {
+		Layer* ghost = fFrameGhosts->ItemAt(i);
+		if (ghost->buffer.IsSet())
+			pools->slotBuffers[slot].push_back(ghost->buffer);
+		if (ghost->image.IsSet())
+			pools->slotImages[slot].push_back(ghost->image);
+	}
 }
 
 
 /*!	Waits for both slots and frees them. In the compose slot: SetHidden(),
-	_DrainForRead(), and the compose thread (6 Dec 2026, also in its paused
-	or hidden pass). The wait under the slot is bounded by the GPU alone:
+	SetMode() (_DrainForRead()), and the compose thread (6 Dec 2026, also in
+	its paused or hidden pass). The wait under the slot is bounded by the GPU alone:
 	the frames wait only on Skia runs already submitted.
 */
 void
@@ -2874,9 +4072,12 @@ Compositor::_DrainComposeSlots()
 		return;
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slots drained outside the compose slot");
+	atomic_set(&fDrainWanted, 0);
+	bool allDone = true;
 	for (uint32 i = 0; i < 2; i++) {
 		const char* failure = NULL;
 		if (!_WaitComposeSlot(i, &failure) && failure != NULL) {
+			allDone = false;
 			if (strcmp(failure, "fence timeout") == 0) {
 				atomic_set(&fGpuBusy, 1);
 				SkiaGpu::KeepImageMemory();
@@ -2884,12 +4085,17 @@ Compositor::_DrainComposeSlots()
 			// 6 Dec 2026 (audit A1-6): the compose thread turns the GPU
 			// mode off, as after its own failed wait; before, a drain on
 			// another thread left it composing with a busy GPU
-			if (fFailure == NULL)
-				fFailure = failure;
+			_ReportFailure(failure, fVulkan->deviceGeneration);
 			if (fWakeSem >= 0)
 				release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
 		}
 	}
+	// GPU performance round 1, A2: a frame that was waited for here is in
+	// its buffer; show it. One that failed is not shown (the GPU mode ends).
+	if (allDone)
+		_FlipAfterFence();
+	else if (fScanExtra != NULL)
+		_FlipDropQueued();
 	// A late frame that was never put on the screen is composed again,
 	// not dropped: nothing else damages its area (2 Dec 2026).
 	BRegion unshown;
@@ -2916,9 +4122,64 @@ Compositor::_DrainForRead(void* cookie)
 		|| find_thread(NULL) == self->fThread) {
 		return;
 	}
-	BAutolock _(self->fComposeSlot);
-	if (atomic_get(&self->fAsyncInFlight) != 0)
+	if (self->fComposeSlot.IsLocked()) {
+		// SetMode(), which took the slot first (SetModeGuard())
 		self->_DrainComposeSlots();
+		return;
+	}
+	self->_WaitSlotsForRead();
+}
+
+
+/*!	#5633, 18: the caller holds the screen's lock, and SetMode() and
+	_Compose() take that lock with fComposeSlot held. So a screen read must
+	not wait for the slot: it waits for the fences of the frames on the GPU,
+	and changes nothing. fSlotWaitLock keeps those fences alive and in use
+	meanwhile; whoever holds it takes no other lock. A wait that fails is
+	left to the compose thread, which drains the slots itself and turns the
+	GPU mode off.
+*/
+void
+Compositor::_WaitSlotsForRead()
+{
+	bigtime_t started = system_time();
+	while (true) {
+		{
+			BAutolock _(fSlotWaitLock);
+			CompositorVulkan* vk = fVulkan;
+			if (vk == NULL || atomic_get(&fAsyncInFlight) == 0)
+				return;
+			VkFence fences[2];
+			uint32 count = 0;
+			for (uint32 i = 0; i < 2; i++) {
+				if (vk->slotInFlight[i])
+					fences[count++] = vk->fences[i];
+			}
+			if (count == 0)
+				return;
+			VkResult result = vk->vkWaitForFences(vk->device, count, fences,
+				VK_TRUE, kFenceSlice * 1000);
+			if (result == VK_SUCCESS)
+				return;
+			if (result != VK_TIMEOUT
+				|| system_time() - started >= kFenceLimit)
+				break;
+		}
+		// the compose thread may want fSlotWaitLock for a slot of its own
+		snooze(100);
+	}
+	atomic_set(&fDrainWanted, 1);
+	if (fWakeSem >= 0)
+		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+//!	A slot's fence is on the GPU, or done with (see _WaitSlotsForRead()).
+void
+Compositor::_SetSlotInFlight(CompositorVulkan* vk, uint32 slot, bool inFlight)
+{
+	BAutolock _(fSlotWaitLock);
+	vk->slotInFlight[slot] = inFlight;
 }
 
 
@@ -2965,7 +4226,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// 6 Dec 2026 (audit A1-6): kept, with the lost device
 			_KeepComposeSlot(vk, vk->frameSlot);
 			_UpdateAsyncInFlight(vk);
-			fFailure = "device lost";
+			_ReportFailure("device lost", vk->deviceGeneration);
 			return false;
 		}
 	}
@@ -2975,7 +4236,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		&& !fFrameAnimating && !fFrameSplash;
 	// M13 step 4 (review): nor the outline of a resize on Lavapipe
 	for (int32 i = 0; compare && i < layers.CountItems(); i++) {
-		if (layers.ItemAt(i)->outline.CountRects() > 0)
+		if (layers.ItemAt(i)->outline.CountRects() > 0
+			|| !layers.ItemAt(i)->seams.empty() || layers.ItemAt(i)->clipped)
 			compare = false;
 	}
 	// start splash: the boot picture's white
@@ -3008,14 +4270,21 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	fromBefore.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	fromBefore.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	// #5633, 26: and this frame's writes come after those of the frame
+	// before, which may still be on the GPU and writes the same back buffer
+	// and scanout
 	fromBefore.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
-		| VK_ACCESS_TRANSFER_READ_BIT;
+		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
 	vk->vkCmdPipelineBarrier(vk->commands,
 		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
 			| VK_PIPELINE_STAGE_TRANSFER_BIT,
 		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 1, &fromBefore, 0, NULL, 0, NULL);
+	// Display scaling: windows on a screen with another scale than theirs
+	if (fScale != 1.0f)
+		_RecordParts(layers);
 	vk->vkCmdBindPipeline(vk->commands, VK_PIPELINE_BIND_POINT_COMPUTE,
 		vk->pipeline);
 
@@ -3039,8 +4308,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// M13 step 2, gpu_debug: a timestamp after each pass
 	fStampCount = 0;
 	if (vk->timestamps != VK_NULL_HANDLE) {
-		vk->vkCmdResetQueryPool(vk->commands, vk->timestamps, 0,
-			kPassStamps);
+		// GPU perf round 1, A12: this slot's range; the slot's last frame
+		// gave its timestamps when its fence passed (_FreeComposeSlot)
+		vk->vkCmdResetQueryPool(vk->commands, vk->timestamps,
+			vk->frameSlot * kPassStamps, kPassStamps);
 		_Stamp(kPassCopy);
 	}
 
@@ -3069,7 +4340,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	if (!slide && !fNoCull) {
 		BRegion over;
 		BRegion read;
-		int32 reach = window_glass_for(fStrength).reach;
+		int32 reach = window_glass_for(fStrength, fScale).reach;
 		for (int32 i = 0; fFrameGhosts != NULL
 				&& i < fFrameGhosts->CountItems(); i++) {
 			Layer* ghost = fFrameGhosts->ItemAt(i);
@@ -3079,6 +4350,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			}
 		}
 		for (int32 i = layers.CountItems() - 1; i >= -1; i--) {
+			// Display scaling: a spare edge pixel reads the one beside it
+			for (size_t j = 0; i >= 0 && j < layers.ItemAt(i)->seams.size();
+					j++) {
+				BRegion source(layers.ItemAt(i)->seams[j].Source());
+				read.Include(&source);
+			}
 			covered[i + 1] = over;
 			covered[i + 1].Exclude(&read);
 			if (i < 0)
@@ -3106,6 +4383,40 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		}
 	}
 
+	// GPU perf round 1, A10 (gpu_lean_barriers): what the layers wrote or
+	// read since the last barrier, as the frames of their areas; a layer
+	// that touches it gets one barrier for compute and transfer first, and
+	// the barrier after every layer is left out. Off: as before.
+	BRegion leanPending;
+	VkMemoryBarrier leanFull = {};
+	leanFull.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	leanFull.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
+	leanFull.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
+	auto leanBarrier = [&]() {
+		vk->vkCmdPipelineBarrier(vk->commands,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &leanFull, 0, NULL, 0, NULL);
+		leanPending.MakeEmpty();
+		sLayerBarriers++;
+	};
+	// A10: a barrier inside one layer; what is pending stays pending
+	auto innerBarrier = [&]() {
+		vk->vkCmdPipelineBarrier(vk->commands,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &leanFull, 0, NULL, 0, NULL);
+		sInLayerBarriers++;
+	};
+	int32 leanReach = window_glass_for(fStrength, fScale).reach;
+
 	for (int32 layerIndex = -1; layerIndex < layers.CountItems();
 			layerIndex++) {
 		Layer* layer = layerIndex >= 0 ? layers.ItemAt(layerIndex) : NULL;
@@ -3119,6 +4430,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		// the arc of a round corner, blended after the plain part
 		BRegion edgePart;
 		if (layer != NULL && layer->visible >= 0 && layer->HasPixels()) {
+			// A10: the animation reads and writes wherever it reaches; what
+			// the layers below wrote is done first, and after it as before
+			if (fLeanBarriers && leanPending.CountRects() > 0)
+				leanBarrier();
 			// M11 step 4b: opening, scaled and faded, without its effects
 			_RecordWindowAnimation(layer, damage, (uint64)frameInfo.buffer,
 				rect.frameStride);
@@ -3126,6 +4441,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0, NULL,
 				0, NULL);
+			sLayerBarriers++;
 			vk->vkCmdBindPipeline(vk->commands,
 				VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
 			continue;
@@ -3151,6 +4467,42 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				continue;
 			}
 		}
+		if (fLeanBarriers) {
+			// A10: every pixel this layer writes or reads of the frame
+			// lies in these frames: its shape and pixels (the copy, the
+			// glass, the corners, its shared views), the shadow, the
+			// outline, and the blur with its reach
+			BRegion touch;
+			if (layer == NULL)
+				touch.Include(damage.Frame());
+			else {
+				touch.Include(layer->shape.Frame());
+				touch.Include(layer->PixelRect());
+				if (layer->shadow && layer->shadowArea.CountRects() > 0)
+					touch.Include(layer->shadowArea.Frame());
+				if (layer->outline.CountRects() > 0)
+					touch.Include(layer->outline.Frame());
+				for (size_t j = 0; j < layer->seams.size(); j++)
+					touch.Include(layer->seams[j].area.Frame());
+				if (layer->blurRegion.CountRects() > 0) {
+					BRect blur = layer->blurRegion.Frame();
+					blur.InsetBy(-(float)leanReach, -(float)leanReach);
+					touch.Include(blur);
+				}
+			}
+			BRegion overlap(leanPending);
+			overlap.IntersectWith(&touch);
+			if (overlap.CountRects() > 0)
+				leanBarrier();
+			else
+				sLayerBarriersSkipped++;
+			leanPending.Include(&touch);
+		}
+		// A10: the copy's own barriers go when nothing else of this layer
+		// reads or writes its pixels before the next barrier (no blur or
+		// shadow before it, no outline over it)
+		bool leanCopy = fLeanBarriers && !withEffects && layer != NULL
+			&& layer->outline.CountRects() == 0;
 		if (withEffects) {
 			// The blur reads what lies below, before this window's own
 			// shadow darkens it; then the shadow; then the window.
@@ -3204,12 +4556,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// review 17 Nov 2026: without memory for the list the shader
 			// below copies the part
 			copied = _RecordImageCopy(layer, part, frameInfo.buffer,
-				rect.frameStride);
+				rect.frameStride, leanCopy);
 		} else if (layer != NULL && part.CountRects() > 0) {
 			// M13 step 3: a Painter window's plain part too, row by row
 			// from its buffer (vkCmdCopyBuffer), the same words
 			copied = _RecordBufferCopy(layer, part, frameInfo.buffer,
-				rect.frameStride);
+				rect.frameStride, leanCopy);
 		}
 		// 5625U stick, 17 Nov 2026: part stays as it is; the window's
 		// shared views below are drawn inside it (part was emptied after
@@ -3249,14 +4601,19 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// double-blending.
 			BRegion windowCorners(edgePart);
 			for (int32 s = 0; s < shares.CountItems(); s++) {
-				ShareDraw* draw = shares.ItemAt(s);
-				if (draw->window == NULL
-					|| draw->window != layer->entry->window)
+				ShareDraw mapped;
+				ShareDraw* draw = _ShareOn(layer, shares.ItemAt(s), mapped);
+				if (draw == NULL)
+					continue;
+				// #5613: a see-through view goes over the window's own
+				// corner, so that corner is composed first (without glass
+				// the view's clear pixels showed the desktop)
+				if (draw->premultiplied)
 					continue;
 				BRegion shareArea(draw->shape);
 				BRegion shareImage(BRect((float)draw->left, (float)draw->top,
-					(float)draw->left + draw->width - 1,
-					(float)draw->top + draw->height - 1));
+					(float)draw->left + draw->shownWidth - 1,
+					(float)draw->top + draw->shownHeight - 1));
 				shareArea.IntersectWith(&shareImage);
 				windowCorners.Exclude(&shareArea);
 			}
@@ -3272,32 +4629,81 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			part.Include(&edgePart);
 		}
 		// the next layer writes over this one
-		vk->vkCmdPipelineBarrier(vk->commands,
-			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0, NULL,
-			0, NULL);
+		if (!fLeanBarriers) {
+			vk->vkCmdPipelineBarrier(vk->commands,
+				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0, NULL,
+				0, NULL);
+			sLayerBarriers++;
+		} else {
+			// A10: only its own shared views write over this layer's
+			// pixels (the copy may have been a transfer)
+			bool viewsOver = false;
+			for (int32 s = 0; layer != NULL && s < shares.CountItems(); s++) {
+				ShareDraw* draw = shares.ItemAt(s);
+				if (draw->window != NULL
+					&& draw->window == layer->Owner()->window) {
+					viewsOver = true;
+					break;
+				}
+			}
+			if (viewsOver) {
+				BRegion kept(leanPending);
+				leanBarrier();
+				leanPending = kept;
+			} else
+				sLayerBarriersSkipped++;
+		}
+
+		// A10: what this layer's shared views wrote, so a view that
+		// overlaps an earlier one (and the outline below) waits for it, as
+		// the barrier after each view does without the switch
+		BRegion sharesWritten;
 
 		// M11 step 3b: the window's shared views, over its own pixels and
 		// under the next window.
 		for (int32 s = 0; layer != NULL && s < shares.CountItems(); s++) {
-			ShareDraw* draw = shares.ItemAt(s);
-			if (draw->window == NULL || draw->window != layer->entry->window)
+			ShareDraw mapped;
+			ShareDraw* draw = _ShareOn(layer, shares.ItemAt(s), mapped);
+			if (draw == NULL)
 				continue;
 			BRegion view(part);
 			view.IntersectWith(&draw->shape);
 			BRegion image(BRect((float)draw->left, (float)draw->top,
-				(float)draw->left + draw->width - 1,
-				(float)draw->top + draw->height - 1));
+				(float)draw->left + draw->shownWidth - 1,
+				(float)draw->top + draw->shownHeight - 1));
 			view.IntersectWith(&image);
 			if (view.CountRects() == 0)
 				continue;
+			bool viewWaited = false;
+			if (fLeanBarriers && sharesWritten.Intersects(view.Frame())) {
+				BRegion overlap(sharesWritten);
+				overlap.IntersectWith(&view);
+				if (overlap.CountRects() > 0) {
+					// #5613's see-through view also reads what is below it
+					innerBarrier();
+					viewWaited = true;
+					sharesWritten.MakeEmpty();
+				}
+			}
+			if (fLeanBarriers)
+				sharesWritten.Include(&view);
 			BRegion shareCorners;
 			if (layer->round.IsRound()) {
 				shareCorners = view;
 				shareCorners.IntersectWith(&layer->round.area);
 				view.Exclude(&shareCorners);
 			}
-			if (view.CountRects() > 0) {
+			if (view.CountRects() > 0
+				&& (draw->premultiplied || draw->scale != 1.0f)) {
+				// #5613: a see-through view (AS_R5_SHARE_ALPHA) over the
+				// window's pixels and glass composed below; display
+				// scaling: also a view that is enlarged
+				_RecordShareOver(draw, view, (uint64)frameInfo.buffer,
+					rect.frameStride);
+				vk->vkCmdBindPipeline(vk->commands,
+					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+			} else if (view.CountRects() > 0) {
 				push_compose_buffers(vk, draw->buffer, frameInfo.buffer);
 				rect.fill = 0;
 				rect.sourceStride = draw->pitch / 4;
@@ -3323,21 +4729,52 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				vk->vkCmdBindPipeline(vk->commands,
 					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
 			}
-			vk->vkCmdPipelineBarrier(vk->commands,
-				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0, NULL,
-				0, NULL);
+			// A10: its pixels are in the layer's shape, in leanPending; a
+			// view that waited above is counted as an in-layer barrier
+			if (fLeanBarriers) {
+				if (!viewWaited)
+					sLayerBarriersSkipped++;
+			} else {
+				vk->vkCmdPipelineBarrier(vk->commands,
+					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0,
+					NULL, 0, NULL);
+				sLayerBarriers++;
+			}
 		}
 
 		// M13 step 4: the outline of a resize on Lavapipe, over the window
 		// and its shared views, under the next window
+		// A10: it reads and writes pixels this layer's own compute writes
+		// may have written (copy, glass, corners, shadow, shared views),
+		// with no barrier since when the layer has no shared view
+		if (fLeanBarriers && layer != NULL
+			&& layer->outline.CountRects() > 0) {
+			BRect outline = layer->outline.Frame();
+			bool wrote = sharesWritten.Intersects(outline)
+				|| layer->shape.Intersects(outline)
+				|| layer->PixelRect().Intersects(outline)
+				|| (layer->shadow && layer->shadowArea.Intersects(outline));
+			if (wrote)
+				innerBarrier();
+		}
 		if (layer != NULL && layer->outline.CountRects() > 0
 			&& _RecordOutline(layer, damage, (uint64)frameInfo.buffer,
 				rect.frameStride)) {
 			vk->vkCmdBindPipeline(vk->commands,
 				VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
 		}
+		// Display scaling: last, from what this window put in the frame
+		if (layer != NULL && !layer->seams.empty()) {
+			_RecordSeams(layer, damage, (uint64)frameInfo.buffer,
+				rect.frameStride);
+		}
 	}
+
+	// A10: what the layers wrote is done before the closing windows, the
+	// slide and the scanout copy read it
+	if (fLeanBarriers && leanPending.CountRects() > 0)
+		leanBarrier();
 
 	// M11 step 4b: windows that closed, over the others, then the slide
 	for (int32 i = 0; fFrameGhosts != NULL && i < fFrameGhosts->CountItems();
@@ -3368,9 +4805,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	bool hasSoftwareCursor = false;
 	if (vk->scanActive) {
 		// Only take exclusive screen access when a software cursor is active:
-		// a hardware cursor (5625U/RADV) updates CRTC registers independently
+		// a hardware cursor updates the display's cursor registers on its own
 		// and never touches vk->back or vk->scanout, so leaving exclusive
 		// unlocked lets the cursor keep moving smoothly during GPU rendering.
+		// radeon_hd has one only with "hardware_cursor true" (#5609); without
+		// it every AMD screen has a software cursor.
 		clipping_rect cursor;
 		hasSoftwareCursor = static_cast<AccelerantHWInterface*>(fScreen)
 			->SoftwareCursorFrame(&cursor);
@@ -3390,15 +4829,42 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		BRegion copy(damage);
 		if (hasSoftwareCursor)
 			copy.Exclude(cursor);
+		// GPU performance round 1, A2 (gpu_page_flip): the copy writes the
+		// buffer that is not shown and shows it after the fence; a software
+		// cursor draws into the boot frame buffer, so it ends the flip.
+		int32 flipTarget = _FlipTarget(vk, copy,
+			hasSoftwareCursor ? "software cursor" : NULL);
+		VkBuffer copyTarget = (VkBuffer)_FlipBuffer(vk, flipTarget);
+		// GPU perf round 1, A6: with gpu_rect_compose a rectangle that is
+		// not whole rows goes through compose.comp (one dispatch instead of
+		// one copy region per row); whole rows stay one copy. Lavapipe has
+		// no scanout, so this is a GPU only. With A2 it writes the flip
+		// target, which is imported for the shader too (scanStorage).
+		bool rectCompose = fRectCompose && vk->scanStorage && !fOnLavapipe;
+		// The compose and the copies before it may both have written the
+		// back buffer (A10 leaves the transfer writes without their own
+		// barrier); the scanout is read by the copy and the shader
 		VkMemoryBarrier toCopy = {};
 		toCopy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-		toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-		toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT
+			| VK_ACCESS_TRANSFER_WRITE_BIT;
+		toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT
+			| (rectCompose ? VK_ACCESS_SHADER_READ_BIT : 0);
 		vk->vkCmdPipelineBarrier(vk->commands,
-			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-			VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &toCopy, 0, NULL, 0, NULL);
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT
+				| (rectCompose ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0),
+			0, 1, &toCopy, 0, NULL, 0, NULL);
 		std::vector<VkBufferCopy>& regions = vk->scratchPools->bufferCopies;
 		regions.clear();
+		bool rectsPushed = false;
+		// GPU performance round 1, A3 (gpu_multi_scanout): each screen's
+		// part into its own buffer
+		if (_MultiScanActive()) {
+			_MultiScanRecord(vk, copy);
+			copy.MakeEmpty();
+		}
 		for (int32 i = 0; i < copy.CountRects(); i++) {
 			clipping_rect r = copy.RectAtInt(i);
 			uint32 widthBytes = (uint32)(r.right - r.left + 1) * 4;
@@ -3413,6 +4879,32 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				regions.push_back(c);
 				continue;
 			}
+			if (rectCompose && r.bottom > r.top) {
+				if (!rectsPushed) {
+					vk->vkCmdBindPipeline(vk->commands,
+						VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+					push_compose_buffers(vk, vk->back, copyTarget);
+					rectsPushed = true;
+				}
+				compose_rect scanRect;
+				memset(&scanRect, 0, sizeof(scanRect));
+				scanRect.sourceX = r.left;
+				scanRect.sourceY = r.top;
+				scanRect.sourceStride = vk->backPitch / 4;
+				scanRect.frameX = r.left;
+				scanRect.frameY = r.top;
+				scanRect.frameStride = vk->scanPitch / 4;
+				scanRect.width = r.right - r.left + 1;
+				scanRect.height = r.bottom - r.top + 1;
+				vk->vkCmdPushConstants(vk->commands, vk->pipelineLayout,
+					VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(scanRect),
+					&scanRect);
+				vk->vkCmdDispatch(vk->commands, (scanRect.width + 15) / 16,
+					(scanRect.height + 15) / 16, 1);
+				sComposeDispatches++;
+				sScanRects++;
+				continue;
+			}
 			for (int32 y = r.top; y <= r.bottom; y++) {
 				VkBufferCopy c = {};
 				c.srcOffset = (uint64)y * vk->backPitch + (uint64)r.left * 4;
@@ -3422,9 +4914,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			}
 		}
 		if (!regions.empty()) {
-			vk->vkCmdCopyBuffer(vk->commands, vk->back, vk->scanout,
+			vk->vkCmdCopyBuffer(vk->commands, vk->back, copyTarget,
 				(uint32)regions.size(), regions.data());
 		}
+		sScanRegions += (int64)regions.size();
 		fFrontByVulkan = true;
 	} else
 		fFrontByVulkan = false;
@@ -3454,13 +4947,19 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	submit.commandBufferCount = 1;
 	submit.pCommandBuffers = &vk->commands;
 	vk->vkResetFences(vk->device, 1, &vk->fence);
+	vk->fenceSubmitted[vk->frameSlot] = false;
 	bigtime_t started = system_time();
 	// M13 step 2 (replaces SyncToCpu::kYes): the frame waits on the GPU for
 	// every Skia run submitted before it. Taken under the queue lock, so
 	// no run's submit lands between taking the semaphores and this one.
-	std::vector<uint64> signals;
-	std::vector<VkSemaphore> waits;
-	std::vector<VkPipelineStageFlags> waitStages;
+	// GPU perf round 1, C2: the scratch's vectors, empty at this point
+	std::vector<uint64>& signals = vk->scratchPools->signals;
+	std::vector<VkSemaphore>& waits = vk->scratchPools->waits;
+	std::vector<VkPipelineStageFlags>& waitStages
+		= vk->scratchPools->waitStages;
+	signals.clear();
+	waits.clear();
+	waitStages.clear();
 	SkiaGpu::LockQueue();
 	if (fSkia != NULL && !fSkia->IsShutDown())
 		fSkia->TakeSignals(signals);
@@ -3476,6 +4975,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	SkiaGpu::UnlockQueue();
 	// 6 Dec 2026 (audit 1.18, A1-6): the GPU runs this frame from here on
 	bool submitted = result == VK_SUCCESS;
+	vk->fenceSubmitted[vk->frameSlot] = submitted;
 	bool forced = fForceFail;
 	if (forced) {
 		// gpu_compositor_fail: the first submit counts as failed
@@ -3484,21 +4984,33 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	}
 
 	// On hardware direct scanout with a hardware cursor (!exclusive, !compare,
-	// !fOnLavapipe, !fDebug timestamps), keep this compose slot in flight
-	// (2 frames in flight) and hold its signals/buffers/images until the slot
-	// is reused on the next-but-one frame.
+	// !fOnLavapipe), keep this compose slot in flight (2 frames in flight)
+	// and hold its signals/buffers/images until the slot is reused on the
+	// next-but-one frame. GPU perf round 1, A12: an animation frame too
+	// (_HoldFrame() holds the closing windows, the slide buffers wait for
+	// both slots before a new size), and with gpu_debug's timestamps (one
+	// query range per slot). A2: a flip waits for its frame's fence.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
-		&& !compare && !fOnLavapipe && vk->timestamps == VK_NULL_HANDLE
-		&& !fFrameAnimating && shares.CountItems() == 0;
+		&& !compare && !fOnLavapipe && !_FlipActive();
 	if (asyncScanout) {
+		sAsyncFrames++;
+		if (fFrameAnimating)
+			sAsyncAnimationFrames++;
 		uint32 slot = vk->frameSlot;
 		// 6 Dec 2026 (audit 1.8): with the shadow masks, the glass caches
 		// and the outline mask the frame reads
 		_HoldFrame(vk, slot, layers, signals);
+		// #5548, fix 5: and the shared images it reads, until its fence
+		_ShareMarkSlot(shares, slot);
 		atomic_set(&fAsyncInFlight, 1);
 		bigtime_t took = system_time() - started;
 		if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 			fSamples[fSampleCount++] = took;
+		if (shares.CountItems() > 0 && fShareSampleCount
+				< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0]))) {
+			fShareSamples[fShareSampleCount++] = took;
+			fShareAsyncCount++;
+		}
 		sComposeFrames++;
 		return true;
 	}
@@ -3535,6 +5047,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// audit 1.8: the effect buffers too
 			size_t signalCount = signals.size();
 			_HoldFrame(vk, slot, layers, signals);
+			_ShareMarkSlot(shares, slot);
 			// audit 1.3: a screen read waits for a frame that writes the
 			// screen's memory, the late one too
 			if (fFrontByVulkan)
@@ -3585,6 +5098,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				_FreeCompareCopies(fSlotCopies[slot]);
 				fSlotCopies[slot].swap(copies);
 				_HoldFrame(vk, slot, layers, signals);
+				_ShareMarkSlot(shares, slot);
 				_KeepComposeSlot(vk, slot);
 				if (forced) {
 					atomic_set(&fGpuBusy, 1);
@@ -3600,16 +5114,21 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		}
 		// handled by _ComposeLoop() once the compose slot is free: the
 		// restart after a reset, or the CPU mode (step 5)
-		fFailure = failure;
+		_ReportFailure(failure, vk->deviceGeneration);
 		return false;
 	}
 
+	// GPU performance round 1, A2: the frame is in its buffer; show it
+	_FlipAfterFence();
 	bigtime_t took = system_time() - started;
 	if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 		fSamples[fSampleCount++] = took;
+	if (shares.CountItems() > 0 && fShareSampleCount
+			< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0])))
+		fShareSamples[fShareSampleCount++] = took;
 	if (!signals.empty())
 		fSkia->ReturnSignals(signals);
-	_TakeStamps();
+	_TakeStamps(vk->frameSlot);
 	sComposeFrames++;
 
 	if (compare) {
@@ -3710,7 +5229,7 @@ Compositor::_FreeCompareCopies(CompareCopies& copies)
 */
 bool
 Compositor::_RecordImageCopy(const Layer* layer, const BRegion& region,
-	VkBuffer_T* frame, uint32 frameStride)
+	VkBuffer_T* frame, uint32 frameStride, bool lean)
 {
 	CompositorVulkan* vk = fVulkan;
 	SkiaImage* image = layer->image.Get();
@@ -3751,9 +5270,12 @@ Compositor::_RecordImageCopy(const Layer* layer, const BRegion& region,
 	toCopy.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 	toCopy.subresourceRange.levelCount = 1;
 	toCopy.subresourceRange.layerCount = 1;
+	// GPU perf round 1, A10: lean, the layer's barrier ordered the frame;
+	// the image's layout changes stay
 	vk->vkCmdPipelineBarrier(vk->commands,
 		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, NULL, 1, &toCopy);
+		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, lean ? 0 : 1, &before, 0, NULL, 1,
+		&toCopy);
 	vk->vkCmdCopyImageToBuffer(vk->commands, (VkImage)image->Image(),
 		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, frame, count, copies.data());
 	sComposeRegions += count;
@@ -3775,7 +5297,7 @@ Compositor::_RecordImageCopy(const Layer* layer, const BRegion& region,
 	toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	vk->vkCmdPipelineBarrier(vk->commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
 		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-		0, 1, &after, 0, NULL, 1, &toRead);
+		0, lean ? 0 : 1, &after, 0, NULL, 1, &toRead);
 	return true;
 }
 
@@ -3786,12 +5308,25 @@ Compositor::_RecordImageCopy(const Layer* layer, const BRegion& region,
 */
 bool
 Compositor::_RecordBufferCopy(const Layer* layer, const BRegion& region,
-	VkBuffer_T* frame, uint32 frameStride)
+	VkBuffer_T* frame, uint32 frameStride, bool lean)
 {
 	CompositorVulkan* vk = fVulkan;
 	std::vector<VkBufferCopy>& copies = vk->scratchPools->bufferCopies;
 	copies.clear();
 	uint32 sourceStride = layer->buffer->Width();
+	// GPU perf round 1, A6: with gpu_rect_compose on a GPU, a rectangle of
+	// more than one row that is not whole rows goes to compose.comp (one
+	// dispatch, false here) instead of one copy region per row
+	if (fRectCompose && !fOnLavapipe) {
+		for (int32 i = 0; i < region.CountRects(); i++) {
+			clipping_rect r = region.RectAtInt(i);
+			uint32 width = (uint32)(r.right - r.left + 1);
+			if (r.bottom > r.top && !(sourceStride == frameStride
+					&& r.left == layer->left && r.left == 0
+					&& width == sourceStride))
+				return false;
+		}
+	}
 	for (int32 i = 0; i < region.CountRects(); i++) {
 		clipping_rect r = region.RectAtInt(i);
 		uint32 sourceX = r.left - layer->left;
@@ -3823,9 +5358,13 @@ Compositor::_RecordBufferCopy(const Layer* layer, const BRegion& region,
 	before.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT
 		| VK_ACCESS_TRANSFER_WRITE_BIT;
 	before.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	vk->vkCmdPipelineBarrier(vk->commands,
-		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, NULL, 0, NULL);
+	// GPU perf round 1, A10: lean, the layer's barrier ordered the frame
+	if (!lean) {
+		vk->vkCmdPipelineBarrier(vk->commands,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, NULL, 0, NULL);
+	}
 	if (!copies.empty()) {
 		vk->vkCmdCopyBuffer(vk->commands,
 			(VkBuffer)layer->buffer->VulkanBuffer(), frame,
@@ -3840,9 +5379,12 @@ Compositor::_RecordBufferCopy(const Layer* layer, const BRegion& region,
 	after.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
 		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT
 		| VK_ACCESS_TRANSFER_WRITE_BIT;
-	vk->vkCmdPipelineBarrier(vk->commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
-		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-		0, 1, &after, 0, NULL, 0, NULL);
+	if (!lean) {
+		vk->vkCmdPipelineBarrier(vk->commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &after, 0, NULL, 0, NULL);
+	}
 	return true;
 }
 
@@ -3856,27 +5398,37 @@ Compositor::_Stamp(int32 pass)
 	if (vk->timestamps == VK_NULL_HANDLE || fStampCount >= kPassStamps)
 		return;
 	vk->vkCmdWriteTimestamp(vk->commands,
-		VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vk->timestamps, fStampCount);
+		VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vk->timestamps,
+		vk->frameSlot * kPassStamps + fStampCount);
 	fStampPass[fStampCount++] = pass;
+	// GPU perf round 1, A12: kept with the slot until its fence
+	uint32 slot = vk->frameSlot & 1;
+	fSlotStampCount[slot] = fStampCount;
+	fSlotStampPass[slot][fStampCount - 1] = pass;
 }
 
 
 //!	After the fence: the frame's timestamps into the per-pass sums.
+//!	GPU perf round 1, A12: those of \a slot's frame, once.
 void
-Compositor::_TakeStamps()
+Compositor::_TakeStamps(uint32 slot)
 {
 	CompositorVulkan* vk = fVulkan;
-	if (vk->timestamps == VK_NULL_HANDLE || fStampCount < 2)
+	slot &= 1;
+	int32 count = fSlotStampCount[slot];
+	fSlotStampCount[slot] = 0;
+	if (vk == NULL || vk->timestamps == VK_NULL_HANDLE || count < 2)
 		return;
 	uint64 values[kPassStamps];
-	if (vk->vkGetQueryPoolResults(vk->device, vk->timestamps, 0, fStampCount,
-			sizeof(values), values, sizeof(uint64), VK_QUERY_RESULT_64_BIT)
-			!= VK_SUCCESS)
+	if (vk->vkGetQueryPoolResults(vk->device, vk->timestamps,
+			slot * kPassStamps, count, sizeof(values), values,
+			sizeof(uint64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
 		return;
-	for (int32 i = 1; i < fStampCount; i++) {
+	const int32* passes = fSlotStampPass[slot];
+	for (int32 i = 1; i < count; i++) {
 		if (values[i] < values[i - 1])
 			continue;
-		fPassTime[fStampPass[i]] += (bigtime_t)((values[i] - values[i - 1])
+		fPassTime[passes[i]] += (bigtime_t)((values[i] - values[i - 1])
 			* (double)vk->timestampPeriod / 1000.0);
 	}
 	fPassFrames++;
@@ -4037,8 +5589,10 @@ Compositor::_RestartAfterReset()
 	bigtime_t until = system_time() + kFenceLimit;
 	const char* reason = NULL;
 	while (!gpu_available(NULL, &reason)) {
-		if (system_time() >= until)
+		if (system_time() >= until) {
+			log_line("the gpu did not come back: %s", reason);
 			return false;
+		}
 		snooze(500000);
 	}
 
@@ -4054,7 +5608,7 @@ Compositor::_RestartAfterReset()
 		if (entry->window != NULL
 			&& entry->window->GetDrawingEngine() != NULL)
 			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
-		entry->iface->SetBuffer(NULL, 0, 0);
+		entry->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 	}
 	fEntryLock.Unlock();
 	{
@@ -4063,6 +5617,12 @@ Compositor::_RestartAfterReset()
 	}
 
 	_DropEffects();
+	{
+		// #5907: what else the lost device reported meanwhile. The own
+		// device has no generation of the ladder.
+		BAutolock _(fFailureLock);
+		fFailure = NULL;
+	}
 	const char* initReason = NULL;
 	RenderingBuffer* back = fScreen->BackBuffer();
 	bool ok = back != NULL && _InitVulkan(true, &initReason) == B_OK
@@ -4082,6 +5642,10 @@ Compositor::_RestartAfterReset()
 					fPaused ? (HWInterface*)fScreen : entry->iface);
 		}
 		fEntryLock.Unlock();
+		// Display scaling: a scale that fell to 100 % while Skia was away
+		// comes back, and one that has no Skia now goes.
+		if (WantedScale() != fScale)
+			fDesktop->CompositorTurnedOff();
 		log_line("gpu compositor restarted after reset");
 	}
 	fDesktop->UnlockAllWindows();
@@ -4094,19 +5658,23 @@ Compositor::_RestartAfterReset()
 	The first compositor that gets here after a failure makes the new
 	device; the others only move onto it. False: the ladder is at its end
 	(or this compositor could not move), and the caller goes to Painter.
+	#5907: failedGeneration is the device that failed, -1 for the notice
+	that another compositor made the next one. Only a failure of the device
+	that is current makes a new one.
 */
 bool
-Compositor::_ClimbLadder(const char* failure, bool* _ownFailure)
+Compositor::_ClimbLadder(int32 failedGeneration, bool* _ownFailure)
 {
 	{
 		BAutolock rebuild(sRebuildLock);
 		sSharedLock.Lock();
-		bool same = sShared.generation == fSharedGeneration;
+		int32 current = sShared.generation;
 		sSharedLock.Unlock();
-		if (same) {
-			// another compositor's move told this one; nothing new
-			if (strcmp(failure, "shared device moved") == 0)
+		if (failedGeneration != current) {
+			// this compositor followed already, with a failure of its own
+			if (current == fSharedGeneration)
 				return true;
+		} else {
 			const char* reason = NULL;
 			if (!_RebuildShared(fDesktop, fScreen, this, &reason)) {
 				log_line("gpu draw restart failed: %s", reason != NULL
@@ -4160,6 +5728,7 @@ Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
 		const char* reason = NULL;
 		while (!gpu_available(NULL, &reason)) {
 			if (system_time() >= until) {
+				log_line("the gpu did not come back: %s", reason);
 				radv = false;
 				break;
 			}
@@ -4193,14 +5762,15 @@ Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
 		for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
 			Compositor* other = sShared.compositors.ItemAt(i);
 			if (other != caller)
-				other->_NotifySharedDrawFailure("shared device lost");
+				other->_NotifySharedDrawFailure("shared device lost",
+					sShared.generation);
 		}
 		return false;
 	}
 	for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
 		Compositor* other = sShared.compositors.ItemAt(i);
 		if (other != caller)
-			other->_NotifySharedDrawFailure("shared device moved");
+			other->_NotifyDeviceMoved();
 	}
 	return true;
 }
@@ -4246,7 +5816,7 @@ Compositor::_MoveToShared(bool* _ownFailure)
 		if (entry->window != NULL
 			&& entry->window->GetDrawingEngine() != NULL)
 			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
-		entry->iface->SetBuffer(NULL, 0, 0);
+		entry->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 	}
 	fEntryLock.Unlock();
 	_ReturnSharedImages();
@@ -4267,8 +5837,19 @@ Compositor::_MoveToShared(bool* _ownFailure)
 	}
 	fOnLavapipe = lavapipe;
 	fBudget = budget;
-	fSharedGeneration = generation;
-	ok = ok && back != NULL && _EnsureFrame(back->Width(), back->Height());
+	{
+		// #5907: from here a report of the device before is an old one
+		BAutolock _(fFailureLock);
+		fSharedGeneration = generation;
+	}
+	// Boot i7c: a screen without a back buffer at this moment is not a
+	// failure; the compose loop makes the frame when the buffer is there
+	// ("frame follows the screen"), as it does at the start. Only a frame
+	// that cannot be made is.
+	if (ok && back != NULL && !_EnsureFrame(back->Width(), back->Height())) {
+		ok = false;
+		initReason = "frame memory";
+	}
 	if (ok) {
 		fEntryLock.Lock();
 		for (int32 i = 0; i < fEntries.CountItems(); i++) {
@@ -4291,9 +5872,13 @@ Compositor::_MoveToShared(bool* _ownFailure)
 					fPaused ? (HWInterface*)fScreen : entry->iface);
 		}
 		fEntryLock.Unlock();
-		log_line("gpu draw restarted on %s", lavapipe
+		// Display scaling: a scale that fell to 100 % while Skia was away
+		// comes back, and one that has no Skia now goes.
+		if (WantedScale() != fScale)
+			fDesktop->CompositorTurnedOff();
+		log_line("gpu draw restarted on %s%s", lavapipe
 			? (SkiaDrawingEngine::Raster() ? "skia cpu" : "lavapipe")
-			: "radv");
+			: "the same gpu", back == NULL ? " (frame at the next compose)" : "");
 	} else {
 		log_line("gpu draw restart of this desktop failed: %s",
 			initReason != NULL ? initReason : "frame");
@@ -4329,6 +5914,9 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 	fActive = false;
 	fPaused = false;
 	fEntryLock.Unlock();
+	// GPU performance round 1, A2: the CPU draws into the boot frame
+	// buffer, so the display shows it again before any window draws
+	_FlipCpuOff();
 	_DropEffects();
 	fEntryLock.Lock();
 	for (int32 i = 0; i < fEntries.CountItems(); i++) {
@@ -4336,7 +5924,7 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 		if (entry->window != NULL
 			&& entry->window->GetDrawingEngine() != NULL)
 			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
-		entry->iface->SetBuffer(NULL, 0, 0);
+		entry->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 	}
 	fEntryLock.Unlock();
 	{
@@ -4385,7 +5973,8 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 				for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
 					Compositor* other = sShared.compositors.ItemAt(i);
 					if (other != this)
-						other->_NotifySharedDrawFailure("shared device");
+						other->_NotifySharedDrawFailure("shared device",
+							sShared.generation);
 				}
 			}
 			// audit 1.10: in the compose slot, and the slots' signals still
@@ -4503,7 +6092,25 @@ Compositor::_Report()
 			sComposeDispatches / sComposeFrames,
 			sComposeRegions / sComposeFrames, sComposeCopied / sComposeFrames,
 			sComposeFrames);
+		// GPU perf round 1 (A6, A10)
+		log_line("compose scanout regions %" B_PRId64 " rects %" B_PRId64
+			" layer barriers %" B_PRId64 " skipped %" B_PRId64
+			" per frame (rect %d lean %d) in layer %" B_PRId64,
+			sScanRegions / sComposeFrames, sScanRects / sComposeFrames,
+			sLayerBarriers / sComposeFrames,
+			sLayerBarriersSkipped / sComposeFrames, fRectCompose ? 1 : 0,
+			fLeanBarriers ? 1 : 0, sInLayerBarriers / sComposeFrames);
+		log_line("compose async frames %" B_PRId64 " animating %" B_PRId64
+			" of %" B_PRId64, sAsyncFrames, sAsyncAnimationFrames,
+			sComposeFrames);
 	}
+	sAsyncFrames = 0;
+	sAsyncAnimationFrames = 0;
+	sScanRegions = 0;
+	sScanRects = 0;
+	sLayerBarriers = 0;
+	sLayerBarriersSkipped = 0;
+	sInLayerBarriers = 0;
 	sComposeDispatches = 0;
 	sComposeRegions = 0;
 	sComposeCopied = 0;
@@ -4533,6 +6140,14 @@ Compositor::_Report()
 			" direct %" B_PRId64 " upload %" B_PRId64,
 			p[SkiaGpu::kCountComposite], p[SkiaGpu::kCountCoverage],
 			p[SkiaGpu::kCountDirect], p[SkiaGpu::kCountUpload]);
+		// GPU perf round 1: A5 snapshots, A9 overlapped runs, A14 the
+		// offscreen uploads after a read point (done and left out)
+		log_line("draw snapshots glass %" B_PRId64 " opaque %" B_PRId64
+			" runs overlapped %" B_PRId64 " offscreen uploads %" B_PRId64
+			" skipped %" B_PRId64, p[SkiaGpu::kCountSnapshotGlass],
+			p[SkiaGpu::kCountSnapshotOpaque], p[SkiaGpu::kCountRunsOverlapped],
+			p[SkiaGpu::kCountOffscreenUploads],
+			p[SkiaGpu::kCountOffscreenUploadsSkipped]);
 		log_line("draw profile snap_parts targets %" B_PRId64
 			" pipelines %" B_PRId64 " (%" B_PRId64 " us cpu)"
 			" compute %" B_PRId64 " (%" B_PRId64 " us)"
@@ -4575,6 +6190,11 @@ Compositor::_Report()
 			p[SkiaGpu::kCountRecorderBytes] / runs >> 20,
 			p[SkiaGpu::kCountScratchBytes] / runs >> 20,
 			p[SkiaGpu::kCountContextBytes] / runs >> 20);
+		// GPU perf round 1, A11: window images per 10 s; with
+		// gpu_draw_spare_image a resize from the left takes the spare
+		log_line("draw images new %" B_PRId64 " in place %" B_PRId64
+			" spare %" B_PRId64, p[SkiaGpu::kCountImagesNew],
+			p[SkiaGpu::kCountImagesInPlace], p[SkiaGpu::kCountImagesSpare]);
 	} else {
 		bigtime_t drawMedian = 0;
 		int32 drawCount = 0;
@@ -4628,6 +6248,7 @@ Compositor::_Report()
 	log_line("window memory %" B_PRIu64 " MB, of which back buffers %"
 		B_PRIu64 " MB", fWindowBytes / (1024 * 1024),
 		(uint64)atomic_get64((int64*)&fBackBytes) / (1024 * 1024));
+	_ReportShare(now);
 
 	fSampleCount = 0;
 	fCpuAtReport = cpu;

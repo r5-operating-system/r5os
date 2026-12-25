@@ -24,10 +24,13 @@
 #define R5_OUTPUT_HW_INTERFACE_H
 
 
+#include "GPUCopy.h"
 #include "HWInterface.h"
 
 #include <r5_display_outputs.h>
 #include <Locker.h>
+
+#include <vector>
 
 
 class AccelerantBuffer;
@@ -81,13 +84,27 @@ public:
 									uint32 index);
 	virtual	bool				R5IsConnected() const;
 	virtual	void				R5MonitorKey(char* key, size_t size) const;
+	virtual	int32				R5BuiltIn() const;
+	// #5609: for the hardware pointer's place on this screen
+	virtual	int32				R5HeadIndex() const
+									{ return fHardware ? (int32)fIndex : -1; }
 			bool				IsHardware() const { return fHardware; }
+	// GPU performance round 1, A3 (gpu_multi_scanout): the GPU buffer this
+	// head shows and app_server draws into, and a number that changes with
+	// it. False when the head shows the accelerant's own buffer.
+			bool				R5Scanout(GPUCopy::Scanout* scanout,
+									uint32* generation) const;
+	// #5633, 17: a token of that buffer, while it is still the one of
+	// generation.
+			bool				R5ExportScanout(uint32 generation,
+									uint8 token[16]) const;
 
 private:
 	static	status_t			_DumpThread(void* data);
 			void				_Dump();
 	static	status_t			_PollThread(void* data);
 			void				_Poll();
+			void				_FreeRetiredScanouts();
 			bool				_ReadInfo();
 			bool				_IsListed(const display_mode& mode) const;
 
@@ -114,6 +131,15 @@ private:
 				// round 11: the front before the last mode change, freed one
 				// change later (the main interface may still hold it until
 				// VirtualScreen::UpdateFrame() runs)
+			// A3: the GPU buffer under fHardwareFront (handle 0: the
+			// accelerant's own buffer), and the ones before it. #5633, 17:
+			// those go one mode change later, and only once the display
+			// reads the buffer that took their place.
+			GPUCopy::Scanout	fScanout;
+			std::vector<GPUCopy::Scanout> fRetiredScanouts;
+			uint32				fScanGeneration;
+			r5_display_flip_hook fFlip;
+			r5_display_flip_pending_hook fFlipPending;
 			bool				fActive;
 			thread_id			fPollThread;
 };

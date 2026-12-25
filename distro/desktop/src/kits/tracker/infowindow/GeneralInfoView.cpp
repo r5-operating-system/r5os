@@ -188,26 +188,6 @@ GeneralInfoView::GeneralInfoView(Model* model)
 	fCurrentLinkColorWhich(B_LINK_TEXT_COLOR),
 	fCurrentPathColorWhich(fCurrentLinkColorWhich)
 {
-	const char* fieldNames[] = {
-		B_TRANSLATE("Description:"),
-		B_TRANSLATE("Location:"),
-		B_TRANSLATE("Opens with:"),
-		B_TRANSLATE("Capacity:"),
-		B_TRANSLATE("Size:"),
-		B_TRANSLATE("Created:"),
-		B_TRANSLATE("Modified:"),
-		B_TRANSLATE("Kind:"),
-		B_TRANSLATE("Link to:"),
-		B_TRANSLATE("Version:"),
-		B_TRANSLATE("Filesystem:"),
-		NULL
-	};
-
-	if (sDrawMargin == 0.0f) {
-		sDrawMargin = be_control_look->DefaultLabelSpacing() / 2.0f;
-		sBorderMargin = sDrawMargin * 5.0f;
-	}
-
 	SetFlags(Flags() | B_WILL_DRAW | B_PULSE_NEEDED | B_FRAME_EVENTS);
 	SetName(B_TRANSLATE("Information"));
 	// Set view color to standard background grey
@@ -216,28 +196,6 @@ GeneralInfoView::GeneralInfoView(Model* model)
 	fFreeBytes = -1;
 	fSizeString = "";
 	fSizeRect.Set(0, 0, 0, 0);
-
-	// Find offset for attributes, might be overiden below if there
-	// is a prefered handle menu displayed
-	BFont currentFont;
-	GetFont(&currentFont);
-	currentFont.SetSize(currentFont.Size() - 2);
-
-	// The widest string depends on the locale.
-	float width = 0;
-	for (int i = 0; fieldNames[i] != 0; i++)
-		width = std::max(width, StringWidth(fieldNames[i]));
-	fDivider = width + sBorderMargin + 1;
-
-	// Keep some free space for the stuff we print ourselves
-	float lineHeight = CurrentFontHeight();
-	int lineCount = 7;
-	if (model->IsSymLink())
-		lineCount += 1; // Add space for "Link to" line
-	if (model->IsExecutable())
-		lineCount += 2; // Add space for "Version" and "Description" lines
-	GroupLayout()->SetInsets(sBorderMargin, lineHeight * lineCount,
-		B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING);
 
 	// Add a preferred handler pop-up menu if this item
 	// is a file...This goes in place of the Link To:
@@ -249,12 +207,6 @@ GeneralInfoView::GeneralInfoView(Model* model)
 		// But don't add the menu if the file is executable
 		if (!fModel->IsExecutable()) {
 			fPreferredAppMenu = new BMenuField("", "", new BPopUpMenu(""));
-			currentFont.SetSize(currentFont.Size() + 2);
-			fDivider = currentFont.StringWidth(B_TRANSLATE("Opens with:"))
-				+ 5;
-			fPreferredAppMenu->SetDivider(fDivider);
-			fDivider += (sBorderMargin - 2);
-			fPreferredAppMenu->SetFont(&currentFont);
 			fPreferredAppMenu->SetHighUIColor(B_PANEL_TEXT_COLOR);
 			fPreferredAppMenu->SetLabel(B_TRANSLATE("Opens with:"));
 
@@ -306,6 +258,12 @@ GeneralInfoView::GeneralInfoView(Model* model)
 			AddChild(fPreferredAppMenu);
 		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	_ApplySizes();
+// SPDX-SnippetEnd
 }
 
 
@@ -320,6 +278,61 @@ GeneralInfoView::~GeneralInfoView()
 	if (fDescWindow->Lock())
 		fDescWindow->Quit();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The sizes that go with the font: when the view is made, and when the font
+	changes.
+*/
+void
+GeneralInfoView::_ApplySizes()
+{
+	const char* fieldNames[] = {
+		B_TRANSLATE("Description:"),
+		B_TRANSLATE("Location:"),
+		B_TRANSLATE("Opens with:"),
+		B_TRANSLATE("Capacity:"),
+		B_TRANSLATE("Size:"),
+		B_TRANSLATE("Created:"),
+		B_TRANSLATE("Modified:"),
+		B_TRANSLATE("Kind:"),
+		B_TRANSLATE("Link to:"),
+		B_TRANSLATE("Version:"),
+		B_TRANSLATE("Filesystem:"),
+		NULL
+	};
+
+	sDrawMargin = be_control_look->DefaultLabelSpacing() / 2.0f;
+	sBorderMargin = sDrawMargin * 5.0f;
+
+	// Find offset for attributes, might be overiden below if there
+	// is a prefered handle menu displayed
+	// The widest string depends on the locale.
+	float width = 0;
+	for (int i = 0; fieldNames[i] != 0; i++)
+		width = std::max(width, StringWidth(fieldNames[i]));
+	fDivider = width + sBorderMargin + 1;
+
+	// Keep some free space for the stuff we print ourselves
+	float lineHeight = CurrentFontHeight();
+	int lineCount = 7;
+	if (fModel->IsSymLink())
+		lineCount += 1; // Add space for "Link to" line
+	if (fModel->IsExecutable())
+		lineCount += 2; // Add space for "Version" and "Description" lines
+	GroupLayout()->SetInsets(sBorderMargin, lineHeight * lineCount,
+		B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING);
+
+	if (fPreferredAppMenu != NULL) {
+		fDivider = be_plain_font->StringWidth(B_TRANSLATE("Opens with:")) + 5;
+		fPreferredAppMenu->SetDivider(fDivider);
+		fDivider += (sBorderMargin - 2);
+		fPreferredAppMenu->SetFont(be_plain_font);
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -865,6 +878,18 @@ GeneralInfoView::MessageReceived(BMessage* message)
 			OpenLinkTarget();
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_ApplySizes();
+			// the dates are cut off to the room beside the names
+			FrameResized(Bounds().Width(), Bounds().Height());
+			Invalidate();
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 		default:
 			_inherited::MessageReceived(message);
 			break;

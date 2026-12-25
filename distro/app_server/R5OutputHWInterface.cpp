@@ -32,7 +32,11 @@
 
 
 // The computer's driver settings (home layout, 9 Dec 2026); app_server is
-// uid 0, and root's own settings are not these.
+// uid 0, and root's own settings are not these. The multi_screen keys stay
+// in radeon_hd's file, not the render node's driver: the extra screens are
+// the radeon_hd accelerant's (Display Core), the only R5 display outputs
+// so far. Where they go once a second vendor drives screens:
+// docs/GPU-ARCHITECTURE.md, "Finding the render node".
 static const char* kSettingsFile
 	= "/boot/system/settings/kernel/drivers/radeon_hd";
 static const uint32 kMinSize = 320;
@@ -210,6 +214,11 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 {
 	memset(&fInfo, 0, sizeof(fInfo));
 	memset(&fMode, 0, sizeof(fMode));
+	memset(&fScanout, 0, sizeof(fScanout));
+	fScanout.area = -1;
+	fScanGeneration = 1;
+	fFlip = NULL;
+	fFlipPending = NULL;
 	fMode.virtual_width = width;
 	fMode.virtual_height = height;
 	fMode.space = B_RGB32;
@@ -254,7 +263,15 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 {
 	memset(&fInfo, 0, sizeof(fInfo));
 	memset(&fMode, 0, sizeof(fMode));
+	memset(&fScanout, 0, sizeof(fScanout));
+	fScanout.area = -1;
+	fScanGeneration = 1;
+	fFlip = NULL;
+	fFlipPending = NULL;
 	if (main != NULL) {
+		fFlip = (r5_display_flip_hook)main->R5AccelerantHook(R5_DISPLAY_FLIP);
+		fFlipPending = (r5_display_flip_pending_hook)main->R5AccelerantHook(
+			R5_DISPLAY_FLIP_PENDING);
 		fGetOutput = (r5_get_display_output_hook)main->R5AccelerantHook(
 			R5_GET_DISPLAY_OUTPUT);
 		fSetOutputMode = (r5_set_display_output_mode_hook)
@@ -277,7 +294,42 @@ R5OutputHWInterface::~R5OutputHWInterface()
 		fOutputOff(fIndex);
 	delete fHardwareFront;
 	delete fRetiredFront;
+	// A3: the head is off; the compositor's imports keep their own
+	// reference until it imports again
+	GPUCopy::FreeScanout(&fScanout);
+	_FreeRetiredScanouts();
 	delete fFront;
+}
+
+
+bool
+R5OutputHWInterface::R5Scanout(GPUCopy::Scanout* scanout,
+	uint32* generation) const
+{
+	BAutolock infoLocker(fInfoLock);
+	*generation = fScanGeneration;
+	if (!fActive || fScanout.handle == 0)
+		return false;
+	*scanout = fScanout;
+	return true;
+}
+
+
+bool
+R5OutputHWInterface::R5ExportScanout(uint32 generation, uint8 token[16]) const
+{
+	BAutolock infoLocker(fInfoLock);
+	return fActive && fScanGeneration == generation
+		&& GPUCopy::ExportScanout(fScanout, token);
+}
+
+
+void
+R5OutputHWInterface::_FreeRetiredScanouts()
+{
+	for (size_t i = 0; i < fRetiredScanouts.size(); i++)
+		GPUCopy::FreeScanout(&fRetiredScanouts[i]);
+	fRetiredScanouts.clear();
 }
 
 
@@ -341,6 +393,16 @@ R5OutputHWInterface::R5MonitorKey(char* key, size_t size) const
 		r5_monitor_key(&info, key, size);
 	else
 		key[0] = 0;
+}
+
+
+int32
+R5OutputHWInterface::R5BuiltIn() const
+{
+	if (!fHardware)
+		return -1;
+	// "eDP-1": the panel, when it is not the main screen of the accelerant
+	return strncmp(fName, "eDP", 3) == 0 ? 1 : 0;
 }
 
 
@@ -478,6 +540,10 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 			_NotifyFrameBufferChanged();
 			return B_OK;
 		}
+		// #5633, 17: before the mode set, which queues its own change: 1
+		// while the display still reads the buffer before the last flip
+		bool landed = fRetiredScanouts.empty() || fFlipPending == NULL
+			|| fFlipPending(fIndex) != 1;
 		r5_display_output_buffer buffer;
 		memset(&buffer, 0, sizeof(buffer));
 		status_t status = fSetOutputMode(fIndex, &mode, &buffer);
@@ -494,6 +560,34 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		memset(&config, 0, sizeof(config));
 		config.frame_buffer = buffer.bits;
 		config.bytes_per_row = buffer.bytesPerRow;
+		// GPU performance round 1, A3 (gpu_multi_scanout, off by default):
+		// the head shows a GPU buffer of app_server's (R5_GPU_SCANOUT_BO,
+		// R5_GPU_SCANOUT_NEW) instead of the accelerant's, so the compositor
+		// copies
+		// into it on the GPU. Its CPU mapping is this screen's front, so the
+		// software cursor and a CPU copy land on what is shown.
+		GPUCopy::Scanout scan;
+		memset(&scan, 0, sizeof(scan));
+		scan.area = -1;
+		if (GPUCopy::MultiScanoutWanted() && fFlip != NULL
+			&& GPUCopy::NewScanout(buffer.width, buffer.height,
+				buffer.bytesPerRow, true, &scan)) {
+			status_t flipped = fFlip(fIndex, scan.displayOffset, buffer.width,
+				buffer.height, buffer.bytesPerRow);
+			syslog(LOG_INFO, "app_server: screen %s: gpu scanout buffer "
+				"+0x%" B_PRIx64 ": %s\n", fName, scan.displayOffset,
+				strerror(flipped));
+			if (flipped == B_OK)
+				config.frame_buffer = scan.bits;
+			else
+				GPUCopy::FreeScanout(&scan);
+		}
+		if (landed)
+			_FreeRetiredScanouts();
+		if (fScanout.handle != 0)
+			fRetiredScanouts.push_back(fScanout);
+		fScanout = scan;
+		fScanGeneration++;
 		delete fRetiredFront;
 		fRetiredFront = fHardwareFront;
 		fHardwareFront = new(std::nothrow) AccelerantBuffer(fMode, config);

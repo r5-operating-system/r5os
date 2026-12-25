@@ -310,7 +310,8 @@ private:
 };
 
 
-class WallpaperModule : public SettingsModule {
+class WallpaperModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								WallpaperModule();
 	virtual						~WallpaperModule();
@@ -320,7 +321,7 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE_COMMENT("Set the background of your desktop",
+		{ return B_TRANSLATE_COMMENT("Desktop background",
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("background wallpaper image color "
@@ -1650,27 +1651,27 @@ WallpaperView::Apply()
 
 	// With a picture: Fit and Browse…; with Solid color: the dots.
 	if (solid && desktop) {
-		if (!fPictureRow->IsHidden())
+		if (!fPictureRow->IsHidden(fPictureRow))
 			fPictureRow->Hide();
-		if (fColorRow->IsHidden())
+		if (fColorRow->IsHidden(fColorRow))
 			fColorRow->Show();
 	} else {
-		if (fPictureRow->IsHidden())
+		if (fPictureRow->IsHidden(fPictureRow))
 			fPictureRow->Show();
-		if (!fColorRow->IsHidden())
+		if (!fColorRow->IsHidden(fColorRow))
 			fColorRow->Hide();
 	}
 	fFitField->SetEnabled(!solid);
 	bool bars = desktop && (fit == R5_WALLPAPER_FIT
 		|| fit == R5_WALLPAPER_CENTER);
-	if (bars && fSwatch->IsHidden())
+	if (bars && fSwatch->IsHidden(fSwatch))
 		fSwatch->Show();
-	else if (!bars && !fSwatch->IsHidden())
+	else if (!bars && !fSwatch->IsHidden(fSwatch))
 		fSwatch->Hide();
 	bool manual = !solid && fit == R5_WALLPAPER_MANUAL;
-	if (manual && fManualHint->IsHidden())
+	if (manual && fManualHint->IsHidden(fManualHint))
 		fManualHint->Show();
-	else if (!manual && !fManualHint->IsHidden())
+	else if (!manual && !fManualHint->IsHidden(fManualHint))
 		fManualHint->Hide();
 
 	rgb_color color = fModule->Color();
@@ -1681,9 +1682,9 @@ WallpaperView::Apply()
 
 	fSame->SetValue(fModule->Target() < 0 ? B_CONTROL_ON : B_CONTROL_OFF);
 	fSame->SetEnabled(several && !span);
-	if (!several && !fSame->IsHidden())
+	if (!several && !fSame->IsHidden(fSame))
 		fSame->Hide();
-	else if (several && fSame->IsHidden())
+	else if (several && fSame->IsHidden(fSame))
 		fSame->Show();
 	fOutline->SetValue(fModule->Outline() ? B_CONTROL_ON : B_CONTROL_OFF);
 
@@ -1937,7 +1938,7 @@ WallpaperView::MessageReceived(BMessage* message)
 			status_t status = B_OK;
 			if (message->FindInt32("error", &status) == B_OK
 				&& status != B_OK) {
-				BString text(B_TRANSLATE("Could not open that folder.\n"
+				BString text(B_TRANSLATE("Couldn't open that folder.\n"
 					"%error%"));
 				text.ReplaceFirst("%error%", strerror(status));
 				BAlert* alert = new BAlert(B_TRANSLATE("Settings"),

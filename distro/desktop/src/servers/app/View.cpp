@@ -35,6 +35,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
+#include "SkiaOffscreen.h"
+#include "R5WallpaperFit.h"
 // SPDX-SnippetEnd
 #include "drawing_support.h"
 
@@ -43,6 +45,11 @@
 #include <PortLink.h>
 #include <View.h> // for resize modes
 #include <WindowPrivate.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5ServerProtocol.h>
+// SPDX-SnippetEnd
 
 #include <GradientLinear.h>
 #include <GradientRadial.h>
@@ -546,6 +553,14 @@ View::_UpdateOverlayView() const
 
 	IntRect destination = fBitmapDestination;
 	LocalToScreenTransform().Apply(&destination);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the overlay is put on the screen's pixels (display scaling)
+	if (fWindow != NULL && !fWindow->IsOffscreenWindow()) {
+		destination = fWindow->R5Map().ToReal((BRect)destination);
+	}
+// SPDX-SnippetEnd
 
 	overlay->Configure(fBitmapSource, destination);
 }
@@ -1064,6 +1079,24 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5613: a see-through zero-copy view with B_TRANSPARENT_COLOR: the
+	// compositor lays it over what is here, so here is the colour of the
+	// nearest parent that has one, as on the copy path
+	if (fViewBitmap == NULL && fViewColor == B_TRANSPARENT_COLOR
+		&& IsSeeThrough()) {
+		BRegion* under = fWindow->GetRegion(
+			_ScreenClipping(windowContentClipping));
+		if (under != NULL) {
+			under->IntersectWith(effectiveClipping);
+			_FillBackground(drawingEngine, *under, NULL);
+			fWindow->RecycleRegion(under);
+		}
+	}
+// SPDX-SnippetEnd
+
 	if (fViewBitmap != NULL || fViewColor != B_TRANSPARENT_COLOR) {
 		// we can only draw within our own area
 		BRegion* redraw;
@@ -1082,7 +1115,62 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 		// add the current clipping
 		redraw->IntersectWith(effectiveClipping);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: a desktop window's view on a screen with another
+		// scale is drawn for that screen as well. First, so the damage of
+		// the drawing below shows it.
+		if (fIsDesktopBackground && redraw->CountRects() > 0
+			&& drawingEngine == fWindow->GetDrawingEngine()
+			&& fWindow->Desktop() != NULL
+			&& fWindow->Desktop()->GetCompositor() != NULL)
+			fWindow->Desktop()->GetCompositor()->DrawParts(fWindow, this);
+// SPDX-SnippetEnd
+
 		Overlay* overlayCookie = _Overlay();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: a wallpaper is fitted to the pixels of its screen.
+		// It draws the whole view; the code below then draws nothing more,
+		// its clipping is empty.
+		BRect place;
+		if (overlayCookie == NULL && redraw->CountRects() > 0
+			&& R5PicturePlace(drawingEngine->R5Map(), place)) {
+			const r5_scale_map map = drawingEngine->R5Map();
+			// the bars of Fit; the other fits cover the screen
+			if (((fBitmapOptions & R5_VIEW_BITMAP_FIT_MASK)
+					>> R5_VIEW_BITMAP_FIT_SHIFT) == BPrivate::R5_WALLPAPER_FIT
+				&& fViewColor != B_TRANSPARENT_COLOR)
+				_FillBackground(drawingEngine, *redraw, NULL);
+			BRect units(map.UnitX((int32)place.left),
+				map.UnitY((int32)place.top), map.UnitX((int32)place.right),
+				map.UnitY((int32)place.bottom));
+			drawingEngine->ConstrainClippingRegion(redraw);
+			drawing_mode oldMode;
+			drawingEngine->SetDrawingMode(B_OP_COPY, oldMode);
+			drawingEngine->R5DrawBitmap(fViewBitmap, fBitmapSource, units,
+				place, fBitmapOptions);
+			drawingEngine->SetDrawingMode(oldMode);
+			redraw->MakeEmpty();
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5613: a view bitmap with straight alpha (the WSI's copy path of a
+		// see-through swapchain) lies over the view colour, or over the
+		// colour of the nearest parent that has one. It draws the whole
+		// view here; the code below then draws nothing more, its clipping
+		// is empty. Without any colour it is copied as before.
+		if (fViewBitmap != NULL && overlayCookie == NULL
+			&& (fBitmapOptions & R5_VIEW_BITMAP_STRAIGHT_ALPHA) != 0
+			&& _DrawStraightAlphaBitmap(drawingEngine, *redraw))
+			redraw->MakeEmpty();
+// SPDX-SnippetEnd
 
 		if (fViewBitmap != NULL && overlayCookie == NULL) {
 			// draw view bitmap
@@ -1191,30 +1279,9 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			// M11 step 4: a glass view keeps its colour in the pixel and
-			// says "glass" with alpha 0; Painter's B_ALPHA_COMPOSITE modes
-			// draw over it with correct alpha, every other mode opaque.
-			rgb_color fill = overlayCookie != NULL
-				? overlayCookie->Color() : fViewColor;
-			bool glassFill = false;
-			if (fGlass && overlayCookie == NULL && fWindow != NULL
-				&& fWindow->Desktop() != NULL
-				&& fWindow->Desktop()->GetCompositor() != NULL
-				&& fWindow->Desktop()->GetCompositor()->GlassActive()) {
-				fill.alpha = 0;
-				glassFill = true;
-			}
-			drawingEngine->FillRegion(*redraw, fill);
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			// 9 Dec 2026: a glass view with a new colour; the compositor
-			// takes the colours of the window's glass views again
-			// (AddGlassTints()). A move or a resize goes through
-			// Compositor::ClippingChanged().
-			if (glassFill && GlassTintSent(fViewColor))
-				fWindow->Desktop()->GetCompositor()->GlassTintsChanged(fWindow);
+			// M11 step 4: the view colour, alpha 0 on a glass view
+			// (_FillBackground(), #5613)
+			_FillBackground(drawingEngine, *redraw, overlayCookie);
 // SPDX-SnippetEnd
 
 		}
@@ -1619,6 +1686,180 @@ View::AddGlassRegion(BRegion* region,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	The background of Draw(): \a region filled with the view colour (or the
+	overlay's colour key). M11 step 4: a glass view keeps its colour in the
+	pixel and says "glass" with alpha 0; Painter's B_ALPHA_COMPOSITE modes
+	draw over it with correct alpha, every other mode opaque. 9 Dec 2026: a
+	glass view with a new colour; the compositor takes the colours of the
+	window's glass views again (AddGlassTints()). A move or a resize goes
+	through Compositor::ClippingChanged(). #5613: moved here from Draw(),
+	so _DrawStraightAlphaBitmap() fills the same way. A see-through view
+	with B_TRANSPARENT_COLOR fills the colour of _BackgroundColor().
+*/
+void
+View::_FillBackground(DrawingEngine* drawingEngine, BRegion& region,
+	::Overlay* overlayCookie)
+{
+	rgb_color fill = fViewColor;
+	if (overlayCookie != NULL)
+		fill = overlayCookie->Color();
+	else
+		_BackgroundColor(&fill);
+	rgb_color tint = fill;
+	bool glassFill = false;
+	if (fGlass && overlayCookie == NULL && fWindow != NULL
+		&& fWindow->Desktop() != NULL
+		&& fWindow->Desktop()->GetCompositor() != NULL
+		&& fWindow->Desktop()->GetCompositor()->GlassActive()) {
+		fill.alpha = 0;
+		glassFill = true;
+	}
+	drawingEngine->FillRegion(region, fill);
+	if (glassFill && GlassTintSent(tint))
+		fWindow->Desktop()->GetCompositor()->GlassTintsChanged(fWindow);
+}
+
+
+/*!	#5613: whether this view is a see-through view: a shared view whose
+	program asked for AS_R5_SHARE_ALPHA, or a view bitmap with straight
+	alpha (R5_VIEW_BITMAP_STRAIGHT_ALPHA).
+*/
+bool
+View::IsSeeThrough() const
+{
+	return fSeeThrough || (fViewBitmap != NULL
+		&& (fBitmapOptions & R5_VIEW_BITMAP_STRAIGHT_ALPHA) != 0);
+}
+
+
+/*!	#5613: the colour this view's background is filled with: its view
+	colour, or for a see-through view with B_TRANSPARENT_COLOR the colour of
+	the nearest parent that has one. False when there is none (a
+	transparent view that is not see-through, or no parent with a colour).
+*/
+bool
+View::_BackgroundColor(rgb_color* color) const
+{
+	if (fViewColor != B_TRANSPARENT_COLOR) {
+		*color = fViewColor;
+		return true;
+	}
+	if (!IsSeeThrough())
+		return false;
+	for (const View* parent = fParent; parent != NULL;
+			parent = parent->fParent) {
+		if (parent->fViewColor != B_TRANSPARENT_COLOR) {
+			*color = parent->fViewColor;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	#5613: the view bitmap of R5_VIEW_BITMAP_STRAIGHT_ALPHA (a B_RGBA32
+	bitmap with straight alpha, R5ServerProtocol.h) over the view colour in
+	\a region: the colour first, as _FillBackground() fills it (alpha 0 on a
+	glass view), then the bitmap with B_ALPHA_COMPOSITE, which keeps the
+	alpha on a transparent target. On a glass view the compositor shows
+	the result over the glass, as it shows a glass view's own drawing; on
+	any other view, and in the CPU mode, it lies over the view colour.
+	Without tiling, as the WSI sets it. With B_TRANSPARENT_COLOR the colour
+	is the nearest parent's (_BackgroundColor()); false, and nothing drawn,
+	when there is no colour at all.
+*/
+bool
+View::_DrawStraightAlphaBitmap(DrawingEngine* drawingEngine, BRegion& region)
+{
+	rgb_color color;
+	if (!_BackgroundColor(&color))
+		return false;
+	_FillBackground(drawingEngine, region, NULL);
+
+	BRect rect = fBitmapDestination;
+	PenToScreenTransform().Apply(&rect);
+	align_rect_to_pixels(&rect);
+	if (!rect.IsValid())
+		return true;
+
+	drawingEngine->ConstrainClippingRegion(&region);
+	drawing_mode oldMode;
+	drawingEngine->SetDrawingMode(B_OP_ALPHA, oldMode);
+	drawingEngine->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	drawingEngine->DrawBitmap(fViewBitmap, fBitmapSource, rect,
+		fBitmapOptions & ~(uint32)R5_VIEW_BITMAP_STRAIGHT_ALPHA);
+	drawingEngine->SetDrawingMode(oldMode);
+	// the blending mode set here is not what the engine had: put back the
+	// draw state the ServerWindow expects, as Window::_DrawBorder() does
+	if (Window() != NULL && Window()->ServerWindow() != NULL)
+		Window()->ServerWindow()->ResyncDrawState();
+	return true;
+}
+
+
+bool
+View::R5IsForScreen() const
+{
+	return fVisible && fViewBitmap != NULL && _Overlay() == NULL
+		&& (fBitmapOptions & R5_VIEW_BITMAP_OWN_SCREEN) != 0
+		&& FirstChild() == NULL;
+}
+
+
+BRect
+View::R5ScreenFrame() const
+{
+	IntRect frame = Bounds();
+	LocalToScreenTransform().Apply(&frame);
+	return (BRect)frame;
+}
+
+
+bool
+View::R5PicturePlace(const r5_scale_map& map, BRect& place) const
+{
+	int32 fit = (fBitmapOptions & R5_VIEW_BITMAP_FIT_MASK)
+		>> R5_VIEW_BITMAP_FIT_SHIFT;
+	BRect area;
+	if (fViewBitmap == NULL || fit == 0 || map.IsIdentity()
+		|| fWindow->Feel() != kDesktopWindowFeel || fWindow->Desktop() == NULL
+		|| !fWindow->Desktop()->VirtualScreen().R5PictureArea(R5ScreenFrame(),
+			map, fit == BPrivate::R5_WALLPAPER_SPAN, area))
+		return false;
+	place = BPrivate::r5_wallpaper_destination(fBitmapSource, area, fit,
+		BPoint(0, 0));
+	return true;
+}
+
+
+/*!	Skia draws it on the CPU, also when the GPU draws the windows: the caller
+	can hold every window's lock and must not wait for the GPU. It is drawn
+	once for each new picture, not for each frame.
+*/
+UtilityBitmap*
+View::R5DrawForScreen(const r5_scale_map& grid, const clipping_rect& pixels)
+{
+	BReference<UtilityBitmap> bitmap(new(std::nothrow) UtilityBitmap(
+		BRect(0, 0, pixels.right - pixels.left, pixels.bottom - pixels.top),
+		B_RGBA32, 0), true);
+	if (bitmap == NULL || !bitmap->IsValid())
+		return NULL;
+	BitmapHWInterface interface(bitmap);
+	ObjectDeleter<DrawingEngine> engine(skia_screen_engine(&interface, bitmap,
+		IntRect(pixels.left, pixels.top, pixels.right, pixels.bottom), grid));
+	if (!engine.IsSet() || !engine->LockParallelAccess())
+		return NULL;
+
+	BRegion content;
+	fWindow->GetContentRegion(&content);
+	const bool backgroundDirty = fBackgroundDirty;
+	Draw(engine.Get(), &content, &content, false);
+	fBackgroundDirty = backgroundDirty;
+	engine->UnlockParallelAccess();
+	return bitmap.Detach();
+}
+
+
 /*!	9 Dec 2026: the screen area and the colour of every visible glass view
 	of this subtree that fills its background with alpha 0 (Draw()), in
 	drawing order: a parent before its children, so a later entry is on
@@ -1634,15 +1875,16 @@ View::AddGlassTints(BObjectList<view_glass_tint, true>& tints) const
 	if (!fVisible)
 		return;
 	// as Draw(): an overlay keeps its colour key, a transparent view fills
-	// nothing
-	if (fGlass && _Overlay() == NULL && fViewColor != B_TRANSPARENT_COLOR) {
+	// nothing (#5613: a see-through one fills its parent's colour)
+	rgb_color color;
+	if (fGlass && _Overlay() == NULL && _BackgroundColor(&color)) {
 		IntRect bounds = Bounds();
 		ConvertToVisibleInTopView(&bounds);
 		if (bounds.IsValid()) {
 			view_glass_tint* tint = new(std::nothrow) view_glass_tint;
 			if (tint != NULL) {
 				tint->region.Set((clipping_rect)bounds);
-				tint->color = fViewColor;
+				tint->color = color;
 				if (!tints.AddItem(tint))
 					delete tint;
 			}

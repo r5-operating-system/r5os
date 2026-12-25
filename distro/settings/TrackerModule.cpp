@@ -304,7 +304,8 @@ private:
 };
 
 
-class TrackerModule : public SettingsModule {
+class TrackerModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								TrackerModule();
 	virtual						~TrackerModule();
@@ -315,7 +316,7 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Choose how files and folders are shown"); }
+		{ return B_TRANSLATE("Files, folders and file name extensions"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("tracker files folders extensions "
 			"file name extension hidden dotfiles thumbnails navigator "

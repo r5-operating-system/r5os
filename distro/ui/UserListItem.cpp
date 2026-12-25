@@ -31,6 +31,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <String.h>
 #include <View.h>
 
@@ -77,11 +78,17 @@ struct BUserListItem::Data {
 	BString		displayName;
 	BString		role;
 	BBitmap*	avatar;
+	BBitmap*	picture;
+	BBitmap*	round;
+	float		roundScale;
 	bool		signedIn;
 
 	Data()
 		:
 		avatar(NULL),
+		picture(NULL),
+		round(NULL),
+		roundScale(1),
 		signedIn(false)
 	{
 	}
@@ -89,6 +96,24 @@ struct BUserListItem::Data {
 	~Data()
 	{
 		delete avatar;
+		delete picture;
+		delete round;
+	}
+
+	//! The photo cut for \a circle, cut again only when its size or the scale of the
+	//! desktop changes.
+	const BBitmap* Round(BRect circle)
+	{
+		if (picture == NULL)
+			return NULL;
+		if (round == NULL || roundScale != r5_sharp_scale()
+			|| round->Bounds().IntegerWidth() != circle.IntegerWidth()) {
+			delete round;
+			roundScale = r5_sharp_scale();
+			round = r5_account_picture_round(picture,
+				circle.IntegerWidth() + 1);
+		}
+		return round;
 	}
 };
 
@@ -111,8 +136,7 @@ BUserListItem::BUserListItem(const char* login, const char* displayName,
 		? displayName : fData->login.String();
 	fData->role = role != NULL ? role : "";
 
-	if (avatar != NULL)
-		fData->avatar = new(std::nothrow) BBitmap(avatar);
+	fData->avatar = r5_bitmap_copy(avatar);
 }
 
 
@@ -236,8 +260,7 @@ BUserListItem::SetAvatar(const BBitmap* avatar)
 	if (fData == NULL)
 		return;
 	delete fData->avatar;
-	fData->avatar = avatar != NULL
-		? new(std::nothrow) BBitmap(avatar) : NULL;
+	fData->avatar = r5_bitmap_copy(avatar);
 }
 
 
@@ -245,6 +268,19 @@ bool
 BUserListItem::IsSignedIn() const
 {
 	return fData != NULL && fData->signedIn;
+}
+
+
+void
+BUserListItem::SetPicture(const BBitmap* picture)
+{
+	if (fData == NULL)
+		return;
+	delete fData->picture;
+	delete fData->round;
+	fData->round = NULL;
+	fData->picture = picture != NULL && picture->IsValid()
+		? new(std::nothrow) BBitmap(picture) : NULL;
 }
 
 
@@ -298,8 +334,8 @@ BUserListItem::DrawItem(BView* owner, BRect itemRect, bool complete)
 	BRect avatarRect(itemRect.left + padding, avatarTop,
 		itemRect.left + padding + avatarSize, avatarTop + avatarSize);
 
-	r5_avatar_draw(owner, avatarRect, fData->avatar,
-		fData->role.ICompare("Administrator") == 0);
+	r5_account_picture_draw(owner, avatarRect, fData->Round(avatarRect),
+		fData->avatar, fData->role.ICompare("Administrator") == 0);
 
 	float textLeft = avatarRect.right + 10.0f * u;
 	float rightLimit = itemRect.right - padding;

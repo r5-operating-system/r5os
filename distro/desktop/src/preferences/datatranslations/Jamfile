@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# DataTranslations is a launcher that opens the Data translations page of
+# Settings (issue #5651, docs/design/SETTINGS-LAUNCHERS.md), keeping drop
+# handling to install a translator file before opening the page. This Jamfile
+# replaces Haiku's; DataTranslations.rdef there (signature and icon) is kept.
+# Haiku's window and settings sources stay in the tree and are not built.
+
+SubDir HAIKU_TOP src preferences datatranslations ;
+
+UsePrivateHeaders shared ;
+
+Application DataTranslations :
+	DataTranslations.cpp
+	: be translation libr5storage.so libr5ui.so [ TargetLibstdc++ ] localestub
+		shared
+	: DataTranslations.rdef
+	;
+
+DoCatalogs DataTranslations :
+	x-vnd.Haiku-DataTranslations
+	:
+	DataTranslations.cpp
+	;

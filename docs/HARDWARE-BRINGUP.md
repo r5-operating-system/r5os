@@ -43,6 +43,17 @@ For the AMD IOMMU (#4719) the start cannot be traced (the driver is built into t
 
 For USB on Thunderbolt 3 ports (#5261) `scripts/hw-trace/capture-usb-tb.sh` saves the xHCI registers and every PORTSC from debugfs, the ACPI tables, and the Thunderbolt state, then rebinds the Thunderbolt xHCI with the stick attached (the controller reset that R5 does at boot) with the xHCI debug messages on and an mmiotrace. Boot the live system with `copytoram`, because its own stick is on that controller.
 
+For the processor handshake and HWP on the X1 Carbon Gen 8 (#5614), `scripts/hw-trace/capture-x1-power.sh` saves the ACPI tables (`acpidump` when the live system has it, the raw tables from `/sys/firmware/acpi/tables` always), the `_OSC` and `_PDC` lines of dmesg, the CPU flags that make Linux's capability word, the `intel_pstate` state, and the MSRs `0xce`, `0x19b`, `0x19c`, `0x1a0`, `0x1a2`, `0x1aa`, `0x1b0` to `0x1b2`, `0x1fc` and `0x770` to `0x777` of every CPU: idle, every 10 s under a load of one busy loop per CPU (`LOAD_SECONDS`, default 120), and idle again. It uses `rdmsr` when msr-tools is installed and `/dev/cpu/N/msr` otherwise, and writes nothing to the hardware. Linux logs the processor `_OSC` only at debug level, so add to the kernel line:
+
+```
+dyndbg="file drivers/acpi/acpi_processor.c +p; file drivers/acpi/processor_pdc.c +p; file drivers/acpi/bus.c +p" log_buf_len=16M modprobe.blacklist=iwlwifi,btusb,e1000e,r8152,cdc_ether
+mount -L R5TRACE /mnt && bash /mnt/capture-x1-power.sh
+```
+
+The blacklist keeps Wi-Fi, Bluetooth and Ethernet off. The script still takes MAC addresses, IPv6 addresses and lines that name an SSID out of every dmesg copy, and leaves the MSDM table (the Windows product key) and SLIC out of the ACPI tables. The load loops stop when the script ends, also on Ctrl+C. The output is in `out-x1-power/` on the stick. Compare it with R5's `R5 ACPI:`, `R5 HWP` and `R5 thermal:` lines (`docs/POWER.md`, "ACPI processor handshake").
+
+For the laptop groups of the air/OS work (sleep, Intel laptops, touchpads, audio, Bluetooth LE) one stick runs every capture with one command on either laptop: `scripts/hw-trace/make-laptop-stick.sh` builds it, `capture-laptop.sh` runs as `laptop.sh`, and `read-laptop-capture.py` turns the result into one reference file per group. The plan and what each step records: `docs/design/AIROS-HW-CAPTURE.md`. The same stick records what the sleep of R5 needs, with the registers of the graphics chip and the power controller: `docs/design/SLEEP-LINUX-CAPTURE.md`.
+
 ## Decode
 
 The headers come from the Linux tag the trace was made with, for example v6.12:

@@ -63,7 +63,20 @@ public:
 			void				SetRevertEnabled(bool enabled);
 			void				SetDefaultsEnabled(bool enabled);
 
+			// The administrator lock at the left of Revert and Defaults, as
+			// in Settings (hidden by default). A click opens the prompt or
+			// locks again. When the lock opens or closes, the window gets
+			// kMsgAdminLockChanged (<AdminLock.h>); a MessageReceived() of a
+			// subclass passes it on to this class first, then reads
+			// IsUnlocked(). A part marked with r5_admin_mark_locked() opens
+			// the prompt when it is clicked, and while one is shown the row
+			// says "Click the lock to make changes.".
+			void				SetLockShown(bool shown);
+			bool				IsUnlocked() const;
+
 	virtual	void				MessageReceived(BMessage* message);
+			// asks PageIcon() again, for another scale of the desktop
+	virtual	void				ScreenChanged(BRect frame, color_space space);
 
 	// Hooks.
 	virtual	void				Revert();
@@ -78,6 +91,8 @@ private:
 			struct Data;
 
 			void				_ShowPage(int32 index);
+			void				_ReloadLock(bool notify);
+			void				_UpdateLockHint();
 
 	virtual	void				_ReservedSettingsWindow1();
 	virtual	void				_ReservedSettingsWindow2();

@@ -191,7 +191,12 @@
 SYMBOL(isr_array):
 	// Exceptions (0-19) and reserved interrupts (20-31).
 	DEFINE_ISR(0)
-	DEFINE_ISR(1)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	.align 16
+	jmp		debug_exception_entry
+	// SPDX-SnippetEnd
 	DEFINE_ISR(2)
 	DEFINE_ISR(3)
 	DEFINE_ISR(4)
@@ -229,6 +234,176 @@ SYMBOL(isr_array):
 		DEFINE_ISR(.Lintr)
 		.Lintr = .Lintr+1
 	.endr
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-License-Identifier: MIT
+// The debug exception (1) starts on a stack of its own (IST 2), because it can
+// arrive before the stack pointer is a kernel stack. Loading SS (mov or pop)
+// holds a debug exception, such as a data watchpoint hit, until after the next
+// instruction, so "mov (watched), %ss; syscall" delivers it at the first
+// instruction of the syscall entry, with the user's RSP and GS. Without a
+// stack of its own, the CPU would push the frame on the user's stack and the
+// handler would run with the user's GS: a double fault, from any program.
+//
+// That stack is per CPU, and the handler can block, so leave it at once:
+//  - From userland, continue on the thread's kernel stack, where the frame
+//    would have gone without an IST stack.
+//  - At the first instruction of a syscall entry, nothing can be handled yet:
+//    drop the exception and return there.
+//  - In any other kernel code, continue on the interrupted stack.
+STATIC_FUNCTION(debug_exception_entry):
+	ASM_CLAC
+	push	%rax
+	push	%rcx
+	// The hardware frame is at 16(%rsp): RIP, CS, RFLAGS, RSP, SS.
+
+	testl	$3, 24(%rsp)
+	jnz		.Ldebug_from_user
+
+	movq	16(%rsp), %rax
+	leaq	x86_64_syscall_entry(%rip), %rcx
+	cmpq	%rcx, %rax
+	je		.Ldebug_at_syscall_entry
+#ifdef _COMPAT_MODE
+	leaq	x86_64_syscall32_entry(%rip), %rcx
+	cmpq	%rcx, %rax
+	je		.Ldebug_at_syscall_entry
+	leaq	x86_64_sysenter32_entry(%rip), %rcx
+	cmpq	%rcx, %rax
+	je		.Ldebug_at_syscall_entry
+#endif
+
+	// Kernel code: continue on the interrupted stack.
+	movq	40(%rsp), %rax
+	jmp		.Ldebug_switch_stack
+
+.Ldebug_from_user:
+	swapgs
+	lfence
+	movq	%gs:ARCH_THREAD_syscall_rsp, %rax
+	swapgs
+
+.Ldebug_switch_stack:
+	// Copy the hardware frame to the new stack, 16-byte aligned as the CPU
+	// does, restore RAX and RCX, and go on like any other interrupt.
+	andq	$~15, %rax
+	subq	$40, %rax
+	movq	16(%rsp), %rcx
+	movq	%rcx, 0(%rax)
+	movq	24(%rsp), %rcx
+	movq	%rcx, 8(%rax)
+	movq	32(%rsp), %rcx
+	movq	%rcx, 16(%rax)
+	movq	40(%rsp), %rcx
+	movq	%rcx, 24(%rax)
+	movq	48(%rsp), %rcx
+	movq	%rcx, 32(%rax)
+	movq	8(%rsp), %rcx
+	movq	%rcx, -8(%rax)
+	movq	(%rsp), %rcx
+	leaq	-8(%rax), %rsp
+	pop		%rax
+	push	$0
+	push	$1
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	testl	$3, 24(%rsp)
+	jnz		intr_bottom_user
+	jmp		debug_kernel_bottom
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+
+.Ldebug_at_syscall_entry:
+	// SYSENTER keeps TF, so a single step would trap again at the next
+	// instruction (SYSCALL clears it through IA32_MSR_FMASK).
+	andq	$~X86_EFLAGS_TRAP, 32(%rsp)
+	// Clear the status of the exception we drop.
+	movq	$0xffff0ff0, %rax
+	movq	%rax, %dr6
+	pop		%rcx
+	pop		%rax
+	iretq
+FUNCTION_END(debug_exception_entry)
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Kernel-mode #DB handler with paranoid GS handling (after Linux
+// arch/x86/entry/entry_64.S paranoid_entry/paranoid_exit). A held #DB from
+// "mov (watched), %ss; int3" fires at the first instruction of isr_array[3]
+// with kernel CS on tss.sp0 but with the user GS base still active. Read
+// IA32_MSR_GS_BASE: if bit 63 is 0 (non-kernel address), swapgs into kernel
+// GS for the handler and swapgs back before iretq.
+STATIC_FUNCTION(debug_kernel_bottom):
+	PUSH_IFRAME_BOTTOM(IFRAME_TYPE_OTHER)
+	cld
+
+	// Frame pointer is the iframe.
+	movq	%rsp, %rbp
+
+	// Set the RF (resume flag) in RFLAGS.
+	orq		$X86_EFLAGS_RESUME, IFRAME_flags(%rbp)
+
+	// Paranoid GS entry: %ebx = 1 means GS was already kernel; 0 means we
+	// swapped and must swapgs back on exit. %rbx is callee-saved and saved
+	// in the iframe above.
+	movl	$1, %ebx
+	movl	$IA32_MSR_GS_BASE, %ecx
+	rdmsr
+	testl	%edx, %edx
+	js		1f
+	swapgs
+	xorl	%ebx, %ebx
+1:
+	lfence
+
+	andq	$~63, %rsp
+	movq	(gFPUSaveLength), %rcx
+	subq	%rcx, %rsp
+	cmpq	$576, %rcx
+	jb		2f
+	leaq	512(%rsp), %rdi
+	movq	$8, %rcx
+	xorl	%eax, %eax
+	rep stosq
+2:
+	movl	(gXsaveMask), %eax
+	movl	(gXsaveMask+4), %edx
+	movq	%rsp, %rdi
+	CODEPATCH_START
+	fxsaveq	(%rdi)
+	CODEPATCH_END(ALTCODEPATCH_TAG_XSAVE)
+
+	// Call the #DB handler.
+	movq	%rbp, %rdi
+	movq	IFRAME_vector(%rbp), %rax
+	call	*gInterruptHandlerTable(, %rax, 8)
+
+	movl	(gXsaveMask), %eax
+	movl	(gXsaveMask+4), %edx
+	movq	%rsp, %rdi
+	CODEPATCH_START
+	fxrstorq	(%rdi)
+	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
+	movq	%rbp, %rsp
+
+	// Paranoid GS exit: restore user GS if we swapped on entry.
+	testl	%ebx, %ebx
+	jnz		3f
+	swapgs
+3:
+	RESTORE_IFRAME()
+	iretq
+FUNCTION_END(debug_kernel_bottom)
+// SPDX-SnippetEnd
 
 
 // Common interrupt handling code.
@@ -346,10 +521,14 @@ STATIC_FUNCTION(intr_bottom_user):
 
 	// If there are no signals pending or we're not debugging, we can avoid
 	// most of the work here, just need to update the kernel time.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_DEBUGGER_INSTALLED | THREAD_FLAGS_SIGNALS_PENDING \
 			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_BREAKPOINTS_DEFINED \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lkernel_exit_work
 
 	cli
@@ -380,9 +559,13 @@ STATIC_FUNCTION(intr_bottom_user):
 	// Slow path for return to userland.
 
 	// Do we need to handle signals?
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_SIGNALS_PENDING | THREAD_FLAGS_DEBUG_THREAD \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lkernel_exit_handle_signals
 	cli
 	call	thread_at_kernel_exit_no_signals
@@ -530,10 +713,15 @@ FUNCTION(x86_64_syscall_entry):
 	cmpxchgl	%edx, THREAD_flags(%r12)
 	jnz		1b
 2:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_DEBUGGER_INSTALLED | THREAD_FLAGS_SIGNALS_PENDING \
 			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_BREAKPOINTS_DEFINED \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_RESTART_SYSCALL) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP \
+			| THREAD_FLAGS_RESTART_SYSCALL) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lpost_syscall_work
 
 	cli
@@ -600,9 +788,13 @@ FUNCTION(x86_64_syscall_entry):
 	addq	$48, %rsp
 1:
 	// Do we need to handle signals?
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_SIGNALS_PENDING | THREAD_FLAGS_DEBUG_THREAD \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lpost_syscall_handle_signals
 	cli
 	call	thread_at_kernel_exit_no_signals
@@ -699,10 +891,14 @@ FUNCTION(x86_return_to_userland):
 
 	// Perform kernel exit work.
 	movq	%gs:0, %r12
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_DEBUGGER_INSTALLED | THREAD_FLAGS_SIGNALS_PENDING \
 			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_BREAKPOINTS_DEFINED \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Luserland_return_work
 
 	UPDATE_THREAD_KERNEL_TIME()
@@ -722,9 +918,13 @@ FUNCTION(x86_return_to_userland):
 	// Slow path for return to userland.
 
 	// Do we need to handle signals?
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_SIGNALS_PENDING | THREAD_FLAGS_DEBUG_THREAD \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Luserland_return_handle_signals
 	cli
 	call	thread_at_kernel_exit_no_signals

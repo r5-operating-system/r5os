@@ -77,6 +77,11 @@
 // "saver_flags" int32, "saver_blank_time" int64, "saver_blank_corner" and
 // "saver_never_corner" int32.
 #define IS_R5_START_SCREEN_SAVER		'Irss'
+// From the power service (uid 0, admin port): the accounts that hold the
+// screen on, an int32 "uid" for each (none: nobody holds). The screen saver
+// filter waits while the person on screen is one of them
+// (docs/design/KEEP-SCREEN-ON.md).
+#define IS_R5_SET_SCREEN_SAVER_HOLD		'Irsh'
 // Sent to the input agent of the person on screen when a key event matches
 // one of their shortcuts: the event, plus "be:r5_shortcut" int32 (the index),
 // "be:r5_serial" int32, and the pointer as "be:r5_where" and
@@ -117,6 +122,13 @@
 #define kMaxRealEvents					64
 #define kRealEventMaxAge				3000000LL
 #define IS_R5_CHECK_INPUT_EVENT			'Irce'
+// From a program of the person on screen: "record" bool. While it records a
+// key combination (the Keyboard shortcuts page of Settings), no shortcut
+// runs, so that it can also be given one that is already in use (#5659). It
+// ends with "record" false, when the program ends, when someone else comes on
+// screen, or after kRecordKeysTimeout microseconds.
+#define IS_R5_RECORD_KEYS				'Irrk'
+#define kRecordKeysTimeout				60000000LL
 
 #ifdef __cplusplus
 #include <InterfaceDefs.h>
@@ -252,6 +264,39 @@ r5_shortcut_modifiers_for_index(uint32 index)
 	return modifiers;
 }
 #endif
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The wheel of one mouse (#5670, the Mouse page of Settings): how far one
+// step scrolls and which way. "mouse_name" string as for IS_GET_MOUSE_SPEED
+// (none: every running mouse for a change, the first one for a question),
+// "r5:wheel_speed" int32 in percent (kR5WheelSpeedMin to kR5WheelSpeedMax,
+// 100 is Haiku's one step) and "r5:wheel_reverse" bool (natural scrolling:
+// the content follows the wheel). Kept per mouse in Mouse_settings next to
+// Haiku's values; a file without them gives the defaults. A touchpad has
+// its own (touchpad_settings) and ignores these.
+#define IS_R5_GET_MOUSE_WHEEL			'Irgw'
+#define IS_R5_SET_MOUSE_WHEEL			'Irsw'
+#define kR5WheelSpeedMin				25
+#define kR5WheelSpeedMax				400
+#define kR5DefaultWheelSpeed			100
+#define kR5DefaultWheelReverse			false
+// The settings of touch screens and their pens (touchscreen_settings.h), from
+// the Touch screen page of Settings: "settings" message. They hold for the
+// person on screen; input_server does not write them.
+#define IS_R5_SET_TOUCHSCREEN_SETTINGS	'Irts'
+// BInputDevice::Control() codes the pointing device add-ons answer. The first
+// fills the message with "be:device_subtype" (int32,
+// input_pointing_device_subtype of Input.h): B_TOUCHPAD_POINTING_DEVICE for a
+// device that answers MS_IS_TOUCHPAD, else B_MOUSE_POINTING_DEVICE. A tablet,
+// a pen and a touch screen say B_TABLET_POINTING_DEVICE; a touch screen adds
+// "be:touch_screen" (bool), and one that is part of a display the fields of
+// r5_add_digitizer_fields(). Any other device leaves the message empty. The
+// second tells a mouse that its wheel settings changed; only input_server
+// sends it.
+#define B_R5_GET_POINTING_DEVICE_SUBTYPE	'R5ps'
+#define B_R5_MOUSE_WHEEL_CHANGED			'R5mw'
 // SPDX-SnippetEnd
 #define SYSTEM_SHUTTING_DOWN			'SSDn'
 

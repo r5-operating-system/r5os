@@ -8,6 +8,8 @@
 
 #include "SkiaOffscreen.h"
 
+#include "GPUNode.h"
+
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -113,6 +115,11 @@ public:
 
 	virtual ~MemoryTarget()
 	{
+		// #5633, 14: a raster surface wraps the bitmap's or fShadow's
+		// memory, which goes with this object, before ~SkiaTarget()
+		// releases it (as ~WindowTarget())
+		if (IsRaster())
+			ReleaseSurface();
 		delete fConvert;
 		delete fShadow;
 	}
@@ -148,6 +155,22 @@ public:
 		return true;
 	}
 
+	// GPU perf round 1, A14: the program's own bytes, as it writes them
+	// #5587: not a bitmap in another colour space. Its conversion writes
+	// the memory itself, so the rows' hashes cannot follow it; it is
+	// uploaded after every read point.
+	virtual bool MemorySource(const uint8** _bits, size_t* _bytesPerRow,
+		int32* _rows)
+	{
+		if (fBitmap.Get() == NULL || fBitmap->Bits() == NULL
+			|| fConvert != NULL)
+			return false;
+		*_bits = fBitmap->Bits();
+		*_bytesPerRow = fBitmap->BytesPerRow();
+		*_rows = fBitmap->Height();
+		return true;
+	}
+
 	ServerBitmap* Bitmap() const { return fBitmap.Get(); }
 
 	// 7 Dec 2026 (Skia CPU): raster draws into the bitmap's memory, or
@@ -172,7 +195,11 @@ public:
 			fShadow->BytesPerRow());
 	}
 
-	virtual void* PrepareDelivery() { return this; }
+	virtual void* PrepareDelivery()
+	{
+		// #5587: no pointer, only the number of the image
+		return (void*)(addr_t)ImageUploads();
+	}
 
 	virtual void Deliver(void* cookie, const BRegion& damage,
 		const clipping_rect& frame, const uint8* bits, uint32 bytesPerRow)
@@ -196,18 +223,39 @@ public:
 		}
 		uint8* to = bitmap->Bits();
 		uint32 toRow = bitmap->BytesPerRow();
-		for (int32 i = 0; i < copy.CountRects(); i++) {
-			clipping_rect r = copy.RectAtInt(i);
-			for (int32 y = r.top; y <= r.bottom; y++) {
-				memcpy(to + (y - Top()) * toRow + (r.left - Left()) * 4,
-					bits + (y - frame.top) * bytesPerRow
-						+ (r.left - frame.left) * 4,
-					(r.right - r.left + 1) * 4);
+		// #5587: a write of the program beside the drawing is noticed,
+		// whenever it comes (MemoryRows.h)
+		BAutolock _(fKnownLock);
+		if ((uint32)(addr_t)cookie != fUploads)
+			fKnownRows.Forget();
+		std::vector<size_t> pieces;
+		int32 count = copy.CountRects();
+		for (int32 i = 0; i < count;) {
+			// the rectangles of a BRegion with the same rows follow each
+			// other; those rows are written, and looked at, once
+			clipping_rect band = copy.RectAtInt(i);
+			pieces.clear();
+			for (; i < count; i++) {
+				clipping_rect r = copy.RectAtInt(i);
+				if (r.top != band.top || r.bottom != band.bottom)
+					break;
+				pieces.push_back((size_t)(r.left - Left()) * 4);
+				pieces.push_back((size_t)(r.right - r.left + 1) * 4);
+			}
+			for (int32 y = band.top; y <= band.bottom; y++) {
+				fKnownRows.WriteRow(to + (y - Top()) * toRow, toRow, y - Top(),
+					pieces, bits + (y - frame.top) * bytesPerRow
+						+ (band.left - frame.left) * 4,
+					(size_t)(band.left - Left()) * 4);
 			}
 		}
 	}
 
-	virtual void DeliveryFailed(void* cookie) {}
+	virtual void DeliveryFailed(void* cookie)
+	{
+		// the image has a drawing the memory did not get
+		ForgetKnown();
+	}
 
 private:
 	BReference<ServerBitmap>	fBitmap;
@@ -222,7 +270,8 @@ private:
 static void
 warm_up_settle()
 {
-	void* settings = load_driver_settings("radeon_hd");
+	// I7 (#5335): the settings of the render node's driver
+	void* settings = load_driver_settings(GPUNode::Driver());
 	if (settings == NULL)
 		return;
 	bool settle = get_driver_boolean_parameter(settings, "gpu_draw_settle",
@@ -286,7 +335,30 @@ skia_warm_up()
 	// parts so any window draw waits for one part at most. Measure the Mesa
 	// disk shader cache before and after warm-up. RADV is unchanged.
 	SkiaGpu* gpu = SkiaGpu::Current();
-	bool inParts = gpu != NULL && gpu->OnCpu();
+	bool onCpu = gpu != NULL && gpu->OnCpu();
+	// X1 boot i7 (14 Dec 2026): a GPU other than AMD without a pipeline
+	// cache on disk (SkiaGpu::ColdStart()) warms up in parts too, so a
+	// window draw waits for one part at most (its compiles run on the draw
+	// thread, or on the executor's threads
+	// with gpu_draw_parallel_compile)
+	bool inParts = onCpu || (gpu != NULL && gpu->ColdStart());
+	// X1 boot i7d (14 Dec 2026): on such a first start the warm-up begins
+	// after the first desktop frame, so the welcome screen and Sign in
+	// compile their own pipelines first and the splash does not wait for
+	// it (on ANV it held the splash 28.9 s). Lavapipe keeps warming up
+	// under the splash. At most kDesktopWait; then it starts anyway.
+	if (!onCpu && gpu != NULL && gpu->ColdStart()) {
+		const bigtime_t kDesktopWait = 60000000;
+		bigtime_t waitStart = system_time();
+		while (!SkiaGpu::DesktopShown() && !gpu->IsShutDown()
+			&& system_time() - waitStart < kDesktopWait) {
+			snooze(50000);
+		}
+		syslog(LOG_INFO, "app_server: gpu draw warm up starts after %s, "
+			"%" B_PRId64 " ms\n", SkiaGpu::DesktopShown()
+				? "the first desktop frame" : "the wait for it",
+			(system_time() - waitStart) / 1000);
+	}
 	char mesaCacheDir[B_PATH_NAME_LENGTH];
 	mesaCacheDir[0] = '\0';
 	int32 cacheFilesBefore = 0;
@@ -294,7 +366,7 @@ skia_warm_up()
 	// Walking the shader-cache directory is a census for the log. It is not
 	// part of drawing. Do it only when Skia debugging is on, so a large
 	// cache does not delay the first frame.
-	if (inParts && SkiaGpu::Debug()) {
+	if (onCpu && SkiaGpu::Debug()) {
 		if (find_directory(B_SYSTEM_CACHE_DIRECTORY, -1, false, mesaCacheDir,
 				sizeof(mesaCacheDir)) == B_OK) {
 			strlcat(mesaCacheDir, "/app_server/mesa", sizeof(mesaCacheDir));
@@ -345,7 +417,7 @@ skia_warm_up()
 	// kPartTimeout (30 s); within each part, PipelineExecutor compiles the
 	// pipelines in parallel across CPU cores. RADV keeps the original 2-pass
 	// loop unchanged.
-	int passLimit = inParts ? 1 : 2;
+	int passLimit = onCpu ? 1 : 2;
 	for (int pass = 0; pass < passLimit; pass++) {
 		// pass 0: an opaque image (Skia's own blending), 1: not opaque
 		static_cast<SkiaDrawingEngine*>(engine.Get())->SetOpaque(pass == 0);
@@ -355,7 +427,7 @@ skia_warm_up()
 			engine->SetDrawingMode(kModes[m]);
 			engine->SetBlendingMode(B_PIXEL_ALPHA,
 				m == 3 ? B_ALPHA_COMPOSITE : B_ALPHA_OVERLAY);
-			if (inParts && m == 0) {
+			if (onCpu && m == 0) {
 				// Warm up opaque alpha=255 setColor paths used by desktop UI
 				engine->SetHighColor((rgb_color){ 20, 40, 60, 255 });
 				engine->FillRect(BRect(2, 2, 30, 30));
@@ -373,6 +445,11 @@ skia_warm_up()
 			engine->DrawPolygon(points, 3, BRect(2, 2, 60, 60), true, true);
 			engine->DrawString("Aa", 2, BPoint(4, 40));
 			engine->FillRect(BRect(0, 0, 63, 63), gradient);
+			// GPU perf round 1, A13: a gradient in an antialiased shape is
+			// another pipeline than in a rectangle (decorator tabs, buttons,
+			// the Deskbar); every gradient type is the same shader
+			engine->DrawEllipse(BRect(3, 3, 40, 30), true, gradient);
+			engine->DrawRoundRect(BRect(4, 4, 50, 40), 6, 6, true, gradient);
 			if (image != NULL) {
 				engine->DrawBitmap(image, image->Bounds(), BRect(8, 8, 15, 15));
 				engine->DrawBitmap(image, image->Bounds(), BRect(8, 8, 31, 31),
@@ -428,14 +505,17 @@ skia_warm_up()
 			" %" B_PRId64 ")\n", parts, longestPart / 1000,
 			partMs[0], partMs[1], partMs[2], partMs[3],
 			partMs[4], partMs[5], partMs[6], partMs[7]);
-		fprintf(stderr, "app_server: lavapipe mesa cache before %" B_PRId32
-			" files (%" B_PRIu64 " KB) after %" B_PRId32 " files (%" B_PRIu64
-			" KB)\n", cacheFilesBefore, cacheBytesBefore / 1024,
-			cacheFilesAfter, cacheBytesAfter / 1024);
-		syslog(LOG_INFO, "app_server: lavapipe mesa cache before %" B_PRId32
-			" files (%" B_PRIu64 " KB) after %" B_PRId32 " files (%" B_PRIu64
-			" KB)\n", cacheFilesBefore, cacheBytesBefore / 1024,
-			cacheFilesAfter, cacheBytesAfter / 1024);
+		if (onCpu) {
+			fprintf(stderr, "app_server: lavapipe mesa cache before %" B_PRId32
+				" files (%" B_PRIu64 " KB) after %" B_PRId32 " files (%"
+				B_PRIu64 " KB)\n", cacheFilesBefore, cacheBytesBefore / 1024,
+				cacheFilesAfter, cacheBytesAfter / 1024);
+			syslog(LOG_INFO, "app_server: lavapipe mesa cache before %"
+				B_PRId32 " files (%" B_PRIu64 " KB) after %" B_PRId32
+				" files (%" B_PRIu64 " KB)\n", cacheFilesBefore,
+				cacheBytesBefore / 1024, cacheFilesAfter,
+				cacheBytesAfter / 1024);
+		}
 		if (SkiaGpu::Debug()) {
 			int64 profAfter[SkiaGpu::kProfileCount];
 			SkiaGpu::PeekProfile(profAfter);
@@ -481,9 +561,9 @@ skia_gpu_drawing()
 }
 
 
-DrawingEngine*
-skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
-	const IntRect& origin, bool track)
+static SkiaDrawingEngine*
+make_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
+	const IntRect& origin, bool track, bool onCpu)
 {
 	SkiaGpu* gpu = SkiaGpu::Current();
 	if (gpu == NULL || gpu->IsShutDown() || bitmap == NULL
@@ -500,7 +580,7 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 	// 7 Dec 2026 (audit 1.15): so does a bitmap in a converted colour
 	// space on the GPU, whose pixels are its converted memory: a window
 	// that draws it reads that memory without waiting for a GPU run.
-	bool raster = (gpu->OnCpu() && SkiaDrawingEngine::Raster())
+	bool raster = onCpu || (gpu->OnCpu() && SkiaDrawingEngine::Raster())
 		|| !SkiaGpu::ImageFits(bitmap->Width(), bitmap->Height())
 		|| converted_space(bitmap->ColorSpace());
 	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap,
@@ -539,6 +619,37 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 }
 
 
+DrawingEngine*
+skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
+	const IntRect& origin, bool track)
+{
+	return make_offscreen_engine(lockInterface, bitmap, origin, track, false);
+}
+
+
+DrawingEngine*
+skia_screen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
+	const IntRect& origin, const r5_scale_map& map)
+{
+	SkiaDrawingEngine* engine = make_offscreen_engine(lockInterface, bitmap,
+		origin, false, true);
+	if (engine != NULL) {
+		engine->SetOpaque(true);
+		engine->SetMap(map);
+	}
+	return engine;
+}
+
+
+void
+skia_offscreen_set_map(DrawingEngine* _engine, const r5_scale_map& map)
+{
+	SkiaDrawingEngine* engine = dynamic_cast<SkiaDrawingEngine*>(_engine);
+	if (engine != NULL)
+		engine->SetMap(map);
+}
+
+
 void
 skia_offscreen_untrack(const ServerBitmap* bitmap)
 {
@@ -568,10 +679,10 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 		return;
 	// 7 Dec 2026 (Skia CPU): a converted bitmap gets its pixels, and the
 	// next drawing starts from its memory
-	found->second->Finish();
 	SkiaTarget* target = found->second->Target();
+	status_t status = found->second->Finish();
 	if (target->Lock()) {
-		target->SetUploadPending();
+		target->SetUploadPending(status == B_OK);
 		target->Unlock();
 	}
 }
@@ -669,10 +780,11 @@ skia_offscreen_finish(DrawingEngine* _engine)
 		return B_OK;
 	// what was drawn is copied out (each drawing call added its damage);
 	// afterwards the next drawing starts from the memory again (point 2)
-	status_t status = engine->Finish();
 	SkiaTarget* target = engine->Target();
+	// GPU perf round 1, A14: unless the memory is still the image then
+	status_t status = engine->Finish();
 	if (status == B_OK && target->Lock()) {
-		target->SetUploadPending();
+		target->SetUploadPending(true);
 		target->Unlock();
 	}
 	return status;

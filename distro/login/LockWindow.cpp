@@ -60,6 +60,7 @@ private:
 			void			_SetFeedback(const char* text, bool error);
 			void			_ApplyColors();
 			void			_ApplyGlyphs();
+			void			_RenewIcons();
 
 			BStringView*	fTitleView;
 			AvatarView*		fAvatar;
@@ -156,6 +157,10 @@ LockView::LockView(const char* name)
 	fAvatarIcon = person_icon(r5_avatar_icon_side(px_side(44)));
 	fAvatar = new AvatarView((const BBitmap**)&fAvatarIcon, px_side(44));
 	fAvatar->SetHighlighted(fAdmin);
+	// the account's own photo (libr5ui, #5695)
+	BBitmap* picture = r5_account_picture(login, 0);
+	fAvatar->SetPicture(picture);
+	delete picture;
 	fNameView = make_label("name", display.String(),
 		font_px(be_bold_font, 15), document);
 	BString role;
@@ -313,6 +318,10 @@ LockView::MessageReceived(BMessage* message)
 			_ApplyGlyphs();
 			BView::MessageReceived(message);
 			break;
+		case B_SCREEN_CHANGED:
+			_RenewIcons();
+			BView::MessageReceived(message);
+			break;
 		default:
 			BView::MessageReceived(message);
 			break;
@@ -401,6 +410,17 @@ LockView::_ApplyGlyphs()
 	r5_button_set_glyph(fLogoutButton, R5_GLYPH_LOG_OUT);
 	r5_button_set_glyph(fRebootButton, R5_GLYPH_RESTART);
 	r5_button_set_glyph(fHaltButton, R5_GLYPH_POWER);
+}
+
+
+void
+LockView::_RenewIcons()
+{
+	delete fAvatarIcon;
+	fAvatarIcon = person_icon(r5_avatar_icon_side(px_side(44)));
+	fAvatar->Invalidate();
+	renew_logo(FindView("logo"));
+	_ApplyGlyphs();
 }
 
 

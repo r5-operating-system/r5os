@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+	<rect x="0" y="0" width="32" height="32" fill="#00ff00"/>
+	<circle cx="16" cy="16" r="8" fill="#ffffff"/>
+</svg>

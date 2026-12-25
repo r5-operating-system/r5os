@@ -25,6 +25,11 @@
 #include <LayoutBuilder.h>
 #include <Locale.h>
 #include <Messenger.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <OverlayScrollView.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <SpaceLayoutItem.h>
 
@@ -62,7 +67,12 @@ ColorsView::ColorsView(const char* name)
 	// Set up list of color attributes
 	fAttrList = new BColorListView("AttributeList");
 
-	fScrollView = new BScrollView("ScrollView", fAttrList, 0, false, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fScrollView = new BAppearanceKit::BOverlayScrollView("ScrollView",
+		fAttrList);
+// SPDX-SnippetEnd
 	fScrollView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
 	_CreateItems();

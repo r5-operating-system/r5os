@@ -11,6 +11,11 @@
 
 #ifndef USERLAND_HID
 #include <condition_variable.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <KernelExport.h>
+// SPDX-SnippetEnd
 #endif
 
 #define HID_REPORT_TYPE_INPUT		0x01
@@ -69,12 +74,30 @@ public:
 #ifndef USERLAND_HID
 		status_t				WaitForReport(bigtime_t timeout);
 		void					DoneProcessing();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Keeps reports that come in while nobody waits, the newest
+		// "count" of them. For a device where a report that is lost does
+		// harm: the one that says the finger was lifted, or a part of a
+		// frame that takes several reports.
+		status_t				KeepReports(uint32 count);
+		void					ForgetReports();
+		// SPDX-SnippetEnd
 #endif
 
 		void					PrintToStream();
 
 private:
 		void					_SignExtend(uint32 &minimum, uint32 &maximum);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef USERLAND_HID
+		void					_KeepReport(const uint8* report);
+		bool					_TakeReport();
+#endif
+// SPDX-SnippetEnd
 
 		HIDParser *				fParser;
 
@@ -92,6 +115,16 @@ private:
 
 #ifndef USERLAND_HID
 		ConditionVariable		fConditionVariable;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		spinlock				fKeptLock;
+		uint8 *					fKept;
+			// fKeptSize reports, then the one that is being read
+		uint32					fKeptSize;
+		uint32					fKeptFirst;
+		uint32					fKeptCount;
+		// SPDX-SnippetEnd
 #endif
 };
 

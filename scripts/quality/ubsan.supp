@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Known undefined behaviour in old code, read by scripts/quality/host-tests.py.
+# Each line names the issue that tracks the fix. A new report is never added
+# here to make a check pass: fix it.

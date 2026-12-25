@@ -58,7 +58,8 @@ if sed 's/\r$//' "$WIN/distro/WHATSNEW" \
 	touch "$HAIKU/src/apps/aboutsystem/AboutSystem.rdef"
 fi
 
-cd "$HAIKU/generated.x86_64"
+. "$WIN/scripts/haiku-build-dir.sh"
+r5_enter_haiku_build_dir "$HAIKU" || exit 1
 # One job per core; R5_JAM_JOBS overrides it (for example 1 to read an error).
 jobs="${R5_JAM_JOBS:-$(nproc)}"
 profile="@r5-raw"
@@ -97,10 +98,20 @@ jam -q -j"$jobs" -sHAIKU_REVISION="$rev" "$profile" "${extra[@]}"
 jam_exit=$?
 echo jam_exit=$jam_exit
 if [[ "$jam_exit" -eq 0 ]]; then
-	if ! "$WIN/scripts/install-mesa-packages.sh"; then
+	# The image this jam made: the profile names it. A jam with an extra
+	# target builds no image, so there is nothing to check.
+	if [[ ${#extra[@]} -ne 0 ]]; then
+		echo "mesa check skipped: jam target ${extra[*]}, no image built"
+	elif ! "$WIN/scripts/install-mesa-packages.sh" "$profile"; then
 		echo mesa_exit=1
 		exit 1
 	fi
 	echo mesa_exit=0
+	# R5 must know its own loader (#5930).
+	if [[ ${#extra[@]} -eq 0 ]] \
+			&& ! python3 "$WIN/scripts/check-loader-mark.py"; then
+		echo loader_mark_exit=1
+		exit 1
+	fi
 fi
 exit "$jam_exit"

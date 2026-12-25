@@ -21,6 +21,11 @@
 #include <ServerProtocolStructs.h>
 
 #include "HWInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5Scale.h"
+// SPDX-SnippetEnd
 
 
 class BPoint;
@@ -107,6 +112,15 @@ public:
 	virtual	void			DrawBitmap(ServerBitmap* bitmap,
 								const BRect& bitmapRect, const BRect& viewRect,
 								uint32 options = 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: the same for a bitmap whose place is known in pixels
+	// (realRect); viewRect is every unit that has one of them.
+	virtual	void			R5DrawBitmap(ServerBitmap* bitmap,
+								const BRect& bitmapRect, const BRect& viewRect,
+								const BRect& realRect, uint32 options);
+// SPDX-SnippetEnd
 	// drawing primitives
 	virtual	void			DrawArc(BRect r, const float& angle,
 								const float& span, bool filled);
@@ -209,6 +223,15 @@ public:
 			void			SetRendererOffset(int32 offsetX, int32 offsetY);
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: from the units of the drawing calls to pixels.
+	// Painter draws at 100 % only. The last virtual function, so the ones
+	// above keep their places.
+	virtual	r5_scale_map	R5Map() const { return r5_scale_map(); }
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 // M12 (docs/APP-SERVER-GPU-DRAWING.md, part 4): SkiaDrawingEngine draws
@@ -216,6 +239,11 @@ public:
 // (Painter) while it is bound to the screen. It needs to know which.
 protected:
 			HWInterface*	GraphicsCard() const { return fGraphicsCard; }
+	// 5625U stick 69 (16 Dec 2026): Painter::AttachToBuffer() keeps the
+	// buffer it had when the new one has no pixels (a window that Skia
+	// draws); this attaches Painter to the drawing buffer, or lets go of
+	// the old one, under one lock (defined in SkiaDrawingEngine.cpp)
+			void			AttachPainter();
 // SPDX-SnippetEnd
 
 private:

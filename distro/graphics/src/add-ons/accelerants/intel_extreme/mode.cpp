@@ -127,12 +127,46 @@ sanitize_display_mode(display_mode& mode)
 // #pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the plane takes its start as x and y in the register at 0x1a4.
+	Haswell and Broadwell have DSPOFFSET there (Linux 6.18 i9xx_plane.c,
+	i9xx_plane_update_arm()); every plane from Skylake on has PLANE_OFFSET
+	there and nothing at 0x184 (skl_universal_plane.c, skl_plane_update_arm(),
+	icl_plane_update_noarm()).
+*/
+static bool
+plane_has_offset_register()
+{
+	const DeviceType& type = gInfo->shared_info->device_type;
+	return type.InGroup(INTEL_GROUP_HAS) || type.InGroup(INTEL_GROUP_BDW)
+		|| type.InFamily(INTEL_FAMILY_LAKE);
+}
+// SPDX-SnippetEnd
+
+
 static void
 set_frame_buffer_registers(uint32 offset)
 {
 	intel_shared_info &sharedInfo = *gInfo->shared_info;
 	display_mode &mode = sharedInfo.current_mode;
 	uint32 bytes_per_pixel = (sharedInfo.bits_per_pixel + 7) / 8;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (plane_has_offset_register()) {
+		write32(INTEL_DISPLAY_A_OFFSET_HAS + offset,
+			((uint32)mode.v_display_start << 16)
+				| (uint32)mode.h_display_start);
+		// the write to the surface register makes both take effect
+		write32(INTEL_DISPLAY_A_SURFACE + offset,
+			sharedInfo.frame_buffer_offset);
+		read32(INTEL_DISPLAY_A_SURFACE + offset);
+		return;
+	}
+// SPDX-SnippetEnd
 
 	if (sharedInfo.device_type.InGroup(INTEL_GROUP_96x)
 		|| sharedInfo.device_type.InGroup(INTEL_GROUP_G4x)
@@ -368,6 +402,13 @@ intel_set_display_mode(display_mode* mode)
 	// free old and allocate new frame buffer in graphics memory
 
 	intel_free_memory(sharedInfo.frame_buffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// gone: if both allocations below fail, the next mode change must not free
+	// this address again, which may be someone else's by then
+	sharedInfo.frame_buffer = 0;
+// SPDX-SnippetEnd
 
 	addr_t base;
 	if (intel_allocate_memory(bytesPerRow * target.virtual_height, 0,
@@ -525,12 +566,82 @@ intel_set_display_mode(display_mode* mode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The plane the firmware (EFI GOP) left on, before the first mode set:
+	a linear 32-bit plane on a generation 9 to 12 display engine, as
+	Linux's skl_get_initial_plane_config() reads it (PLANE_CTL, PLANE_SURF,
+	PLANE_STRIDE, PLANE_SIZE, PLANE_OFFSET). Its surface is in stolen
+	memory, which intel_gart leaves as the firmware mapped it, and nothing
+	is allocated there before the first mode set. app_server copies the
+	boot splash from it (AccelerantHWInterface::_CopyBootPicture()); before
+	this, the mode was all zero and the X1 never had a start splash.
+	False when no such plane is on, or a mode was set.
+*/
+static bool
+boot_plane(display_mode* _mode, uint32* _offset, uint32* _bytesPerRow)
+{
+	intel_shared_info& sharedInfo = *gInfo->shared_info;
+	int generation = sharedInfo.device_type.Generation();
+	if (sharedInfo.current_mode.virtual_width != 0
+		|| generation < 9 || generation > 12)
+		return false;
+	uint32 formatMask = generation >= 11 ? (0x1fU << 23) : (0xfU << 24);
+	for (uint32 pipe = 0; pipe < 3; pipe++) {
+		uint32 offset = pipe * INTEL_DISPLAY_OFFSET;
+		uint32 control = read32(INTEL_DISPLAY_A_CONTROL + offset);
+		// enabled; XRGB 8888 (format 4); BGRX order (bit 20 clear);
+		// linear (bits 12:10 clear)
+		if ((control & DISPLAY_CONTROL_ENABLED) == 0
+			|| (control & formatMask) != (0x4U << 24)
+			|| (control & (1U << 20)) != 0
+			|| (control & (0x7U << 10)) != 0)
+			continue;
+		uint32 surface = read32(INTEL_DISPLAY_A_SURFACE + offset) & ~0xfffU;
+		uint32 bytesPerRow
+			= (read32(INTEL_DISPLAY_A_BYTES_PER_ROW + offset) & 0xfff) * 64;
+		uint32 size = read32(INTEL_DISPLAY_A_IMAGE_SIZE + offset);
+		uint32 width = (size & 0xffff) + 1;
+		uint32 height = ((size >> 16) & 0xffff) + 1;
+		if (read32(INTEL_DISPLAY_A_OFFSET_HAS + offset) != 0
+			|| width > 8192 || height > 8192 || bytesPerRow < width * 4
+			|| (uint64)surface + (uint64)bytesPerRow * height
+				> sharedInfo.graphics_memory_size)
+			continue;
+		display_mode mode;
+		memset(&mode, 0, sizeof(mode));
+		mode.timing.h_display = width;
+		mode.timing.v_display = height;
+		mode.space = B_RGB32;
+		mode.virtual_width = width;
+		mode.virtual_height = height;
+		if (_mode != NULL)
+			*_mode = mode;
+		if (_offset != NULL)
+			*_offset = surface;
+		if (_bytesPerRow != NULL)
+			*_bytesPerRow = bytesPerRow;
+		return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 intel_get_display_mode(display_mode* _currentMode)
 {
 	CALLED();
 
 	*_currentMode = gInfo->shared_info->current_mode;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// before the first mode set: the firmware's plane, as radeon_hd
+	// answers with the firmware's mode
+	boot_plane(_currentMode, NULL, NULL);
+// SPDX-SnippetEnd
 
 	// This seems unreliable. We should always know the current_mode
 	//retrieve_current_mode(*_currentMode, INTEL_DISPLAY_A_PLL);
@@ -755,6 +866,18 @@ intel_get_frame_buffer_config(frame_buffer_config* config)
 	config->frame_buffer_dma
 		= (uint8*)gInfo->shared_info->physical_graphics_memory + offset;
 	config->bytes_per_row = gInfo->shared_info->bytes_per_row;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32 bootOffset;
+	uint32 bootBytesPerRow;
+	if (boot_plane(NULL, &bootOffset, &bootBytesPerRow)) {
+		config->frame_buffer = gInfo->shared_info->graphics_memory + bootOffset;
+		config->frame_buffer_dma
+			= (uint8*)gInfo->shared_info->physical_graphics_memory + bootOffset;
+		config->bytes_per_row = bootBytesPerRow;
+	}
+// SPDX-SnippetEnd
 
 	return B_OK;
 }

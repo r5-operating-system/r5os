@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 1991-2000 Be Incorporated
+// SPDX-FileCopyrightText: Haiku, Inc.
+// SPDX-License-Identifier: LicenseRef-OpenTracker
+//
+// application/octet-stream, as Tracker installs it, with R_FileIcon.
+// Written by scripts/generate-tracker-type-files.py; do not edit by hand.
+
+resource(0, "BEOS:TYPE") #'MIMS' "application/x-vnd.Be-meta-mime";
+
+resource(1, "META:TYPE") "application/octet-stream";
+
+resource(2, "META:S:DESC") #'MSDC' "Generic file";
+
+resource(3, "META:L:DESC") #'MLDC' "Generic document file.";
+
+resource(4, "META:PREF_APP") #'MSIG' "application/x-vnd.Be-TRAK";
+
+resource(5, "META:ICON") #'VICN' array {
+	$"6E6369660402000603399E0F3D9C0ABF82B23B84A94B88504870C900A5B1FFBC"
+	$"EAF1FFFFB3B8FF0501020106023E49240000000000003CAAAA4940004A3000FF"
+	$"C0D5FF7C896EFF040192040606AE0BB40BBF4D33C3AFB75DC173BDEFC607C13E"
+	$"C804CA28BD82C118B920C51BBB40BF07B8083AB6BC0605AE02B57D3EB9B9C3EF"
+	$"B7BB44BBB751BD75C936CA8EC1B1402F0A093B593D5BBFCDC93E455BC516C5F1"
+	$"60465B435D4544510A045A425E3F5A3D5740050A03020203000A010101100117"
+	$"8400040A020101000A0101001001178400040A00010000"
+};

@@ -1536,8 +1536,12 @@ add_boot_volume_menu()
 	menu->AddSeparatorItem();
 
 	menu->AddItem(item = new(nothrow) MenuItem("Rescan volumes"));
-	item->SetHelpText("Please insert a Haiku CD-ROM or attach a USB disk - "
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	item->SetHelpText("Please insert an R5 CD-ROM or attach a USB disk - "
 		"depending on your system, you can then boot from there.");
+	// SPDX-SnippetEnd
 	item->SetType(MENU_ITEM_NO_CHOICE);
 	if (count == 0)
 		item->Select(true);
@@ -1771,8 +1775,12 @@ add_debug_menu()
 		item->SetType(MENU_ITEM_MARKABLE);
 		item->SetMarked(gKernelArgs.previous_debug_size);
 		item->SetTarget(&debug_menu_toggle_previous_debug_syslog);
-		item->SetHelpText("Saves the syslog from the previous Haiku session to "
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		item->SetHelpText("Saves the syslog from the previous R5 session to "
 			"/var/log/previous_syslog when booting.");
+		// SPDX-SnippetEnd
 	}
 
 	bool currentLogItemVisible = platform_debug_get_log_buffer(NULL) != NULL;
@@ -1794,13 +1802,21 @@ add_debug_menu()
 			= new(nothrow) MenuItem("Display syslog from previous session"));
 		item->SetTarget(&debug_menu_display_previous_syslog);
 		item->SetType(MENU_ITEM_NO_CHOICE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		item->SetHelpText(
-			"Displays the syslog from the previous Haiku session.");
+			"Displays the syslog from the previous R5 session.");
+		// SPDX-SnippetEnd
 
 		menu->AddItem(item = new(nothrow) MenuItem(
 			"Save syslog from previous session", add_save_debug_syslog_menu()));
-		item->SetHelpText("Saves the syslog from the previous Haiku session to "
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		item->SetHelpText("Saves the syslog from the previous R5 session to "
 			"disk. Currently only FAT32 volumes are supported.");
+		// SPDX-SnippetEnd
 	}
 
 	menu->AddSeparatorItem();

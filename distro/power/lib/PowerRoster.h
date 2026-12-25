@@ -12,10 +12,13 @@
 
 
 #include <Messenger.h>
+#include <PowerHold.h>
+#include <R5Chassis.h>
 #include <SupportDefs.h>
 
 
 class BMessage;
+class BString;
 
 
 // The one message a watching program gets. Its int32 "change" says what
@@ -32,8 +35,29 @@ enum power_change {
 	B_POWER_SETTINGS_CHANGED	= 4,
 		// the machine's power settings were changed
 	B_POWER_WILL_SLEEP			= 5,
-	B_POWER_DID_WAKE			= 6
-		// reserved for sleep (docs/POWER.md, step 4); not sent yet
+		// sent since 24 Dec 2026: the computer goes to sleep. Save what must
+		// not be lost and close connections before MessageReceived()
+		// returns. It waits for all programs together at most 5 seconds,
+		// and a program cannot refuse. To go on after MessageReceived(),
+		// keep the message with DetachCurrentMessage() and delete it when
+		// you are done
+	B_POWER_DID_WAKE			= 6,
+		// follows every B_POWER_WILL_SLEEP: int32 "status", B_OK after a
+		// sleep; otherwise the computer stayed awake, string "reason".
+		// After a sleep "reason" is only there when a device did not come
+		// back, and names it
+	B_POWER_HOLDS_CHANGED		= 7,
+		// added 15 Dec 2026: a program took or dropped a hold
+		// (BPowerKit::BPowerHold); read GetHolds() again
+	B_POWER_SLEEP_REFUSED		= 8,
+		// added 25 Dec 2026, for the programs of the person on screen, when
+		// that person is there to read it: the computer should have gone to
+		// sleep and stayed awake. string "reason", in English. Deskbar shows
+		// it as a notification
+	B_POWER_SLEEP_OFF			= 9
+		// added 25 Dec 2026, once for each person on screen: the computer did
+		// not wake up the last time, so sleep is off until AllowSleep().
+		// Deskbar shows this one, too
 };
 
 enum power_profile {
@@ -79,6 +103,15 @@ struct power_battery_info {
 };
 
 
+// Added 25 Dec 2026, for BPowerRoster::WakeSources()
+enum power_wake_source {
+	B_POWER_WAKE_LID		= 1 << 0,
+	B_POWER_WAKE_KEYBOARD	= 1 << 1,
+	B_POWER_WAKE_POINTER	= 1 << 2
+		// a mouse, a touchpad or a pointing stick
+};
+
+
 class BPowerRoster {
 public:
 								BPowerRoster();
@@ -97,9 +130,9 @@ public:
 				// profile menus are gray
 			bool				CanSleep(
 									power_sleep_state* state = NULL) const;
-				// true when sleep works on this computer; "state" is the
-				// state the firmware offers. False before docs/POWER.md
-				// step 4
+				// true when this computer goes to sleep by itself and with
+				// the lid and the power button; "state" is the state the
+				// firmware offers
 
 	// The machine's power settings, from the power service. Reading needs
 	// no rights. Changing them is an admin request (libr5admin.so): the
@@ -112,6 +145,35 @@ public:
 	static	status_t			StartWatching(BMessenger target);
 	static	status_t			StopWatching(BMessenger target);
 
+	// Added 15 Dec 2026 (docs/design/KEEP-SCREEN-ON.md). The holds that
+	// keep the screen on or the computer awake, of the caller's own
+	// account (uid 0: every account), one BMessage "hold" each: string
+	// "name" (the program), string "reason", int32 "flags"
+	// (power_hold_flags), int32 "team", int32 "uid". B_NO_INIT without
+	// the power service.
+			status_t			GetHolds(BMessage* holds) const;
+
+	// Added 24 Dec 2026 (docs/POWER.md, section 6). An admin request, like
+	// SetSettings(). Since 25 Dec 2026 the person on screen may also ask for
+	// a sleep without "wakeAfter", when CanSleep() is true.
+	// Sleep() returns before the computer sleeps: B_OK when it is under
+	// way, and the watchers get B_POWER_DID_WAKE when it is over. Any
+	// other result: it stays awake, and "reason" says why, in English.
+	// "wakeAfter" is in seconds, 0 for never.
+			status_t			Sleep(uint32 wakeAfter = 0,
+									BString* reason = NULL);
+			status_t			AllowSleep();
+				// after a wake that failed, sleep is off until this; the
+				// watchers get B_POWER_SETTINGS_CHANGED
+
+	// Added 25 Dec 2026. Needs no rights.
+			bool				WakeFailed() const;
+				// true from a start after a wake that failed until
+				// AllowSleep()
+			uint32				WakeSources() const;
+				// power_wake_source flags: what this computer can let
+				// wake it, and leave out
+
 private:
 								BPowerRoster(const BPowerRoster&);
 			BPowerRoster&		operator=(const BPowerRoster&);
@@ -119,6 +181,44 @@ private:
 			void*				fData;
 			uint32				_reserved[8];
 };
+
+
+namespace BPowerKit {
+
+/*!	A hold (docs/design/KEEP-SCREEN-ON.md, added 15 Dec 2026), kept as long
+	as the object lives, like a BAutolock. Dropped by the destructor, or by
+	the power service when the team quits or crashes. The flags and the C
+	calls under it are in <PowerHold.h>.
+*/
+class BPowerHold {
+public:
+								BPowerHold(uint32 flags, const char* reason);
+									// reason: one short line the person
+									// sees on the Power page
+	virtual						~BPowerHold();
+
+			status_t			InitCheck() const;
+									// B_OK; B_NO_INIT without the power
+									// service (Safe mode); B_BAD_VALUE;
+									// B_BUSY over a limit
+			uint32				Flags() const;
+
+private:
+								BPowerHold(const BPowerHold&);
+			BPowerHold&			operator=(const BPowerHold&);
+
+	virtual	void				_ReservedPowerHold1();
+	virtual	void				_ReservedPowerHold2();
+	virtual	void				_ReservedPowerHold3();
+	virtual	void				_ReservedPowerHold4();
+
+			int32				fToken;
+			uint32				fFlags;
+			status_t			fStatus;
+			uint32				_reserved[4];
+};
+
+}	// namespace BPowerKit
 
 
 #endif	// _R5_POWER_ROSTER_H

@@ -20,14 +20,15 @@
 #define B_TRANSLATION_CONTEXT "Settings: Wi-Fi"
 
 
-class WiFiModule : public SettingsModule {
+class WiFiModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 	virtual	const char*			Identifier() const { return "wifi"; }
 	virtual	const char*			Name() const
 									{ return B_TRANSLATE("Wi-Fi"); }
 	virtual	const char*			Category() const { return "network"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Connect to wireless networks"); }
+									{ return B_TRANSLATE("Wireless networks"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("wifi wireless wlan ssid "
 										"password network",
@@ -42,6 +43,12 @@ public:
 									(void)context;
 									(void)frame;
 									return new WiFiView(true);
+								}
+	virtual	bool				CanRemakePage(BView* page) const
+								{
+									WiFiView* view
+										= dynamic_cast<WiFiView*>(page);
+									return view == NULL || !view->IsJoining();
 								}
 	virtual	status_t			LoadSettings(SettingsContext* context)
 									{ (void)context; return B_OK; }

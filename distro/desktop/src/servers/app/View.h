@@ -41,6 +41,12 @@ class ServerBitmap;
 class ServerCursor;
 class ServerPicture;
 class BGradient;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class UtilityBitmap;
+struct r5_scale_map;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -233,12 +239,39 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// #5613: a see-through shared view (AS_R5_SHARE_ALPHA) lies over
+			// its view colour, or with B_TRANSPARENT_COLOR over the colour
+			// of the nearest parent that has one (_BackgroundColor())
+			void			SetSeeThrough(bool seeThrough)
+								{ fSeeThrough = seeThrough; }
+			bool			IsSeeThrough() const;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			// 9 Dec 2026: the screen area and the colour of every visible
 			// glass view of this subtree, parents before children
 			void			AddGlassTints(BObjectList<view_glass_tint, true>&
 								tints) const;
 			// the colour last reported to the compositor (Draw())
 			bool			GlassTintSent(rgb_color color);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Display scaling: whether the view is only its colour and its
+			// bitmap (R5_VIEW_BITMAP_OWN_SCREEN), where it is on the
+			// desktop in units, and that picture as the pixels \a pixels of
+			// the screen with the grid \a grid (NULL: not possible now).
+			// The window locked.
+			bool			R5IsForScreen() const;
+			BRect			R5ScreenFrame() const;
+			// The pixels the picture covers on a scaled screen, when it has
+			// a fit (R5_VIEW_BITMAP_FIT_MASK).
+			bool			R5PicturePlace(const r5_scale_map& map,
+								BRect& place) const;
+			UtilityBitmap*	R5DrawForScreen(const r5_scale_map& grid,
+								const clipping_rect& pixels);
 // SPDX-SnippetEnd
 	inline	bool			IsScreenClippingValid() const
 								{
@@ -267,6 +300,18 @@ protected:
 								bool deep);
 			Overlay*		_Overlay() const;
 			void			_UpdateOverlayView() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #5613: the background of Draw(), and a view bitmap with
+			// straight alpha over it (R5_VIEW_BITMAP_STRAIGHT_ALPHA)
+			void			_FillBackground(DrawingEngine* drawingEngine,
+								BRegion& region, ::Overlay* overlayCookie);
+			bool			_DrawStraightAlphaBitmap(
+								DrawingEngine* drawingEngine,
+								BRegion& region);
+			bool			_BackgroundColor(rgb_color* color) const;
+// SPDX-SnippetEnd
 
 			BString			fName;
 			int32			fToken;
@@ -329,6 +374,12 @@ protected:
 			// 9 Dec 2026: the colour Draw() last reported (GlassTintSent())
 			rgb_color		fGlassTintSent;
 			bool			fGlassTintKnown;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #5613: SetSeeThrough()
+			bool			fSeeThrough = false;
 // SPDX-SnippetEnd
 };
 

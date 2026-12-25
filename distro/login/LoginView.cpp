@@ -845,6 +845,10 @@ LoginView::MessageReceived(BMessage* message)
 			_ApplyGlyphs();
 			BView::MessageReceived(message);
 			break;
+		case B_SCREEN_CHANGED:
+			_RenewIcons();
+			BView::MessageReceived(message);
+			break;
 		default:
 			BView::MessageReceived(message);
 			break;
@@ -955,6 +959,11 @@ LoginView::_FillUsers()
 				accounts[i].login.String(), accounts[i].displayName.String(),
 				accounts[i].role.String(), fCardAvatar, message);
 			card->SetSignedIn(is_user_signed_in(accounts[i].login.String()));
+			// the account's own photo (libr5ui, #5695), read once per list
+			BBitmap* picture = r5_account_picture(
+				accounts[i].login.String(), 0);
+			card->SetPicture(picture);
+			delete picture;
 			card->SetTarget(this);
 			grid->AddView(card, (int32)(i % 2), (int32)(i / 2));
 		}
@@ -975,6 +984,10 @@ LoginView::_FillUsers()
 				accounts[i].displayName.String(), accounts[i].role.String(),
 				fListAvatar);
 			item->SetSignedIn(is_user_signed_in(accounts[i].login.String()));
+			BBitmap* picture = r5_account_picture(
+				accounts[i].login.String(), 0);
+			item->SetPicture(picture);
+			delete picture;
 			fUserList->AddItem(item);
 		}
 		fUserList->Select(0);
@@ -1025,6 +1038,9 @@ LoginView::_ShowSelected(const char* login, const char* displayName,
 	roleText.SetToFormat("@%s \xc2\xb7 %s", login, shown_role(effectiveRole));
 	fBannerRole->SetText(roleText.String());
 	fBannerAvatar->SetHighlighted(admin);
+	BBitmap* picture = r5_account_picture(login, 0);
+	fBannerAvatar->SetPicture(picture);
+	delete picture;
 
 	fActiveName->SetText(display);
 	BString badge;
@@ -1250,6 +1266,34 @@ LoginView::_ApplyGlyphs()
 	delete clock;
 	r5_button_set_glyph(fRebootButton, R5_GLYPH_RESTART);
 	r5_button_set_glyph(fHaltButton, R5_GLYPH_POWER);
+}
+
+
+void
+LoginView::_RenewIcons()
+{
+	delete fCardAvatar;
+	delete fListAvatar;
+	delete fBannerIcon;
+	fCardAvatar = person_icon(r5_avatar_icon_side(px_side(38)));
+	fListAvatar = person_icon(r5_avatar_icon_side(px_side(32)));
+	fBannerIcon = person_icon(r5_avatar_icon_side(px_side(44)));
+	fBannerAvatar->Invalidate();
+	for (int32 i = 0; i < fUserCardsGrid->CountChildren(); i++) {
+		BUserCard* card = dynamic_cast<BUserCard*>(
+			fUserCardsGrid->ChildAt(i));
+		if (card != NULL)
+			card->SetAvatar(fCardAvatar);
+	}
+	for (int32 i = 0; i < fUserList->CountItems(); i++) {
+		BUserListItem* item = dynamic_cast<BUserListItem*>(
+			fUserList->ItemAt(i));
+		if (item != NULL)
+			item->SetAvatar(fListAvatar);
+	}
+	fUserList->Invalidate();
+	renew_logo(FindView("logo"));
+	_ApplyGlyphs();
 }
 
 

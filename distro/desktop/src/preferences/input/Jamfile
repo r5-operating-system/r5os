@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Input is a launcher that opens the Mouse page of Settings (issue #5674,
+# docs/design/SETTINGS-LAUNCHERS.md): its mouse and touchpad parts are the
+# Mouse and Touchpad pages (#5670), its key repeat is on the Keyboard page.
+# This Jamfile replaces Haiku's; Input.rdef there (signature and icon) is
+# kept. The pages build Input's MouseSettings and KeyboardSettings
+# (distro/settings/Jamfile); the window sources stay in the tree and are not
+# built.
+
+SubDir HAIKU_TOP src preferences input ;
+
+Application Input :
+	InputLauncher.cpp
+	: be libr5ui.so [ TargetLibstdc++ ] localestub
+	: Input.rdef
+	;
+
+DoCatalogs Input :
+	x-vnd.Haiku-Input
+	:
+	InputLauncher.cpp
+	;

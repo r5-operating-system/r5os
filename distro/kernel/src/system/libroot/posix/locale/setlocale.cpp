@@ -23,6 +23,11 @@
 using BPrivate::Libroot::gGlobalLocaleBackend;
 using BPrivate::Libroot::GetLocalesFromEnvironment;
 using BPrivate::Libroot::LocaleBackend;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+using BPrivate::Libroot::SetLocaleLocker;
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -106,7 +111,8 @@ setlocale(int category, const char* locale)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	char compositeBuffer[512];
+	char compositeBuffer[1024];
+		// longer than the longest name of all categories
 	if (*locale == '\0')
 		GetLocalesFromEnvironment(category, locales);
 	else if (category == LC_ALL && strchr(locale, '=') != NULL) {
@@ -134,16 +140,13 @@ setlocale(int category, const char* locale)
 	}
 
 	if (gGlobalLocaleBackend != NULL) {
-		for (int lc = 0; lc <= LC_LAST; lc++) {
-			if (locales[lc] != NULL) {
-				locale = gGlobalLocaleBackend->SetLocale(lc, locales[lc]);
-				if (lc == LC_ALL) {
-					// skip the rest, LC_ALL overrides
-					return const_cast<char*>(locale);
-				}
-			}
-		}
-		return const_cast<char*>(gGlobalLocaleBackend->SetLocale(category, NULL));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		SetLocaleLocker locker;
+		return const_cast<char*>(
+			gGlobalLocaleBackend->SetLocales(category, locales));
+		// SPDX-SnippetEnd
 	}
 
 	return const_cast<char*>("POSIX");

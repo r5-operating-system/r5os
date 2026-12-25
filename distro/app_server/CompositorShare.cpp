@@ -7,6 +7,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
 
 
 //	#pragma mark - direct access (M11 step 5, decision 9)
@@ -34,6 +35,17 @@ Compositor::DirectAccessStarting()
 		// frame in the compositor's memory is not shown in the pause.
 		if (_FrameWritesScreen())
 			_DrainComposeSlots();
+		// #5633, 27 (gpu_page_flip): the program writes the boot frame
+		// buffer, so the display shows that one again. The imports go; the
+		// first frame after the pause makes them, and the second buffer,
+		// again.
+		if (_FlipActive()) {
+			if (atomic_get(&fGpuBusy) != 0)
+				_ScanExtraForget("direct window");
+			else
+				_ScanoutFree(fVulkan);
+			fScanExtra->flip.failedGeneration = 0;
+		}
 	}
 	_RebindEngines(false);
 	{
@@ -45,7 +57,7 @@ Compositor::DirectAccessStarting()
 
 	fPauseRedraw = true;
 	fModePending = true;
-	release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	release_sem(fWakeSem);
 }
 
 
@@ -66,7 +78,7 @@ Compositor::DirectAccessChanged(Window* window, bool accessing)
 	if (fDirectWindows.RemoveItem(window) && fDirectWindows.IsEmpty()
 		&& fPaused) {
 		fModePending = true;
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 	}
 }
 
@@ -85,6 +97,13 @@ Compositor::DirectScreenChanged(bool locked)
 		// set before the pause, so a resume the pause schedules sees it
 		atomic_add(&fDirectScreenWanted, 1);
 		DirectAccessStarting();
+		// Display scaling: the program draws in the screen's pixels and
+		// asks for its size as soon as it has the lock, so the desktop goes
+		// to 100 % now and not from the compose thread.
+		if (fScale != 1.0f) {
+			fPauseRedraw = false;
+			fDesktop->CompositorTurnedOff();
+		}
 		fDesktop->UnlockAllWindows();
 		return;
 	}
@@ -103,7 +122,7 @@ Compositor::DirectScreenChanged(bool locked)
 	if (wanted > 1 || !fActive)
 		return;
 	fModePending = true;
-	release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	release_sem(fWakeSem);
 }
 
 
@@ -124,7 +143,9 @@ Compositor::_ApplyMode()
 		return;
 	fModePending = false;
 	fEntryLock.Lock();
-	bool direct = !fDirectWindows.IsEmpty()
+	// Display scaling: a BDirectWindow has its own memory then, and does not
+	// keep the compositor paused once a BWindowScreen has gone.
+	bool direct = (!fDirectWindows.IsEmpty() && ResumeScale() == 1.0f)
 		|| atomic_get(&fDirectScreenWanted) > 0;
 	fEntryLock.Unlock();
 	if (fActive && fPaused && !direct) {
@@ -192,22 +213,18 @@ Compositor::_ReturnSharedImages()
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		Share* share = fShares.ItemAt(i);
 		share->broken = true;
-		if (share->ended) {
-			// M11 review: app_server ended it, the program still waits
-			if (share->giveBack)
-				_ShareGiveBack(share);
-			continue;
+		// M11 review: app_server ended it, the program still waits.
+		// #5548: an image a slot still reads goes back to its program too
+		// (it will not be shown again), but its slot bits stay: the device
+		// may still be live (_TurnOff("window memory"), a ladder step
+		// after a failed draw) with a frame in flight that reads it, and
+		// _ShareRetire() frees the buffer only once that slot is done.
+		if (!share->ended || share->giveBack)
+			_ShareGiveBack(share, true);
+		else {
+			for (uint32 n = 0; n < share->count; n++)
+				share->images[n].draining = false;
 		}
-		for (uint32 n = 0; n < share->count; n++) {
-			Share::Image& image = share->images[n];
-			if ((int32)n == share->current || (int32)n == share->pending
-				|| image.retiring) {
-				image.retiring = false;
-				release_sem_etc(image.sem, 1, B_DO_NOT_RESCHEDULE);
-			}
-		}
-		share->current = -1;
-		share->pending = -1;
 	}
 }
 
@@ -280,6 +297,67 @@ Compositor::_ShareShape(Share* share)
 	view->LocalToScreenTransform().Apply(&origin);
 	share->left = origin.x;
 	share->top = origin.y;
+	// #5548: the program learns a new size from changedSem
+	share->viewWidth = (uint32)max_c(bounds.Width() + 1, 1);
+	share->viewHeight = (uint32)max_c(bounds.Height() + 1, 1);
+	// Display scaling: the view in pixels. Images of the view's size in
+	// pixels are shown 1:1, images of its logical size enlarged.
+	const r5_scale_map map = window->R5Map();
+	share->scale = map.scale;
+	if (map.IsIdentity()) {
+		// images of the view's size: at another scale the program is told
+		// that the size changed
+		if (share->count > 0)
+			share->sizeKnown = true;
+	} else {
+		clipping_rect logical;
+		logical.left = origin.x;
+		logical.top = origin.y;
+		logical.right = origin.x + (int32)share->viewWidth - 1;
+		logical.bottom = origin.y + (int32)share->viewHeight - 1;
+		clipping_rect real = map.ToReal(logical);
+		uint32 realWidth = (uint32)(real.right - real.left + 1);
+		uint32 realHeight = (uint32)(real.bottom - real.top + 1);
+		map.ToReal(share->shape);
+		share->left = real.left;
+		share->top = real.top;
+		if (!share->sizeKnown && share->count > 0) {
+			// a window that resizes just now matches neither: the nearer
+			int32 toLogical = abs((int32)share->images[0].width
+				- (int32)share->viewWidth);
+			int32 toReal = abs((int32)share->images[0].width
+				- (int32)realWidth);
+			share->logical = toLogical < toReal;
+			share->sizeKnown = true;
+		}
+		if (!share->logical) {
+			share->viewWidth = realWidth;
+			share->viewHeight = realHeight;
+		}
+	}
+	_ShareSizeSignal(share);
+}
+
+
+/*!	#5548, fix 4: releases the program's changed semaphore once when the
+	view's size stops matching the images, so the WSI answers
+	VK_SUBOPTIMAL_KHR without locking the window on every present. Again
+	only after the size changed once more. fShareLock held.
+*/
+void
+Compositor::_ShareSizeSignal(Share* share)
+{
+	if (share->changedSem < 0 || share->ended || share->count == 0
+		|| share->viewWidth == 0)
+		return;
+	if (share->viewWidth == share->signalledWidth
+		&& share->viewHeight == share->signalledHeight)
+		return;
+	share->signalledWidth = share->viewWidth;
+	share->signalledHeight = share->viewHeight;
+	if (share->viewWidth != share->images[0].width
+		|| share->viewHeight != share->images[0].height)
+		release_sem_etc(share->changedSem, 1, B_DO_NOT_RESCHEDULE);
 }
 
 
@@ -307,23 +385,167 @@ Compositor::_ShareFree(Share* share)
 
 /*!	M11 review: gives every image app_server holds of this share back to
 	the program (current, pending, overtaken), as _ReturnSharedImages does
-	for all. Compose thread at the start of a frame, with fShareLock: the
-	frame before waited for its fence, so no GPU work reads them.
+	for all. Compose thread at the start of a frame, with fShareLock.
+	#5548, fix 5: a frame that was not waited for may still read the
+	current image; it stays (draining) until that slot's fence, unless
+	now (_ReturnSharedImages(): it goes back to the program, which is
+	refused its next present, and keeps its slot bits, so the buffer is
+	not freed under a frame in flight).
 */
 void
-Compositor::_ShareGiveBack(Share* share)
+Compositor::_ShareGiveBack(Share* share, bool now)
 {
 	share->giveBack = false;
 	for (uint32 n = 0; n < share->count; n++) {
 		Share::Image& image = share->images[n];
-		if ((int32)n == share->current || (int32)n == share->pending
-			|| image.retiring) {
-			image.retiring = false;
-			release_sem_etc(image.sem, 1, B_DO_NOT_RESCHEDULE);
+		if (!_ShareHeld(share, n))
+			continue;
+		image.retiring = false;
+		if (image.slotReads != 0 && !now) {
+			image.draining = true;
+			continue;
 		}
+		image.draining = false;
+		_ShareGive(share, n);
 	}
 	share->current = -1;
 	share->pending = -1;
+	share->queuedCount = 0;
+}
+
+
+/*!	#5548: whether app_server holds this image (current, pending,
+	overtaken, or left current while a slot still reads it).
+*/
+bool
+Compositor::_ShareHeld(Share* share, uint32 index)
+{
+	const Share::Image& image = share->images[index];
+	return (int32)index == share->current || (int32)index == share->pending
+		|| image.retiring || image.draining || _ShareQueued(share, index);
+}
+
+
+//!	GPU performance round 1, M1: whether this image waits in the FIFO queue.
+bool
+Compositor::_ShareQueued(Share* share, uint32 index)
+{
+	for (uint32 i = 0; i < share->queuedCount; i++) {
+		if (share->queued[i] == (int32)index)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	#5548: gives one image back to the program: its own semaphore, then
+	the share's wake semaphore, in that order, so a program woken by the
+	second finds the first released. fShareLock held.
+*/
+void
+Compositor::_ShareGive(Share* share, uint32 index)
+{
+	release_sem_etc(share->images[index].sem, 1, B_DO_NOT_RESCHEDULE);
+	if (share->wakeSem >= 0)
+		release_sem_etc(share->wakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*!	#5548, fix 5: the frame of this compose slot reads these images and is
+	not waited for (the async scanout): they stay until its fence. In the
+	compose slot; the shares cannot go meanwhile.
+*/
+void
+Compositor::_ShareMarkSlot(const ShareDrawList& shares, uint32 slot)
+{
+	if (shares.CountItems() == 0)
+		return;
+	BAutolock _(fShareLock);
+	for (int32 i = 0; i < shares.CountItems(); i++) {
+		ShareDraw* draw = shares.ItemAt(i);
+		draw->share->images[draw->index].slotReads |= (uint8)(1u << slot);
+	}
+}
+
+
+/*!	#5548, fix 5: this compose slot's fence never came
+	(_KeepComposeSlot()); the slot is used again, but what its frame read
+	stays held until the device goes.
+*/
+void
+Compositor::_ShareSlotKept(uint32 slot)
+{
+	BAutolock _(fShareLock);
+	uint8 bit = (uint8)(1u << slot);
+	for (int32 i = 0; i < fShares.CountItems(); i++) {
+		Share* share = fShares.ItemAt(i);
+		for (uint32 n = 0; n < share->count; n++) {
+			Share::Image& image = share->images[n];
+			if ((image.slotReads & bit) != 0)
+				image.slotReads = (uint8)((image.slotReads & ~bit) | 4u);
+		}
+	}
+}
+
+
+/*!	#5548, fix 5: this compose slot's fence has signalled
+	(_FreeComposeSlot()). An image that left current while the slot read it
+	goes back now; an ended share whose images no slot reads any more is
+	freed by the compose thread, which is woken for it.
+*/
+void
+Compositor::_ShareSlotDone(uint32 slot)
+{
+	BAutolock _(fShareLock);
+	uint8 bit = (uint8)(1u << slot);
+	bool freeable = false;
+	for (int32 i = 0; i < fShares.CountItems(); i++) {
+		Share* share = fShares.ItemAt(i);
+		bool reads = false;
+		for (uint32 n = 0; n < share->count; n++) {
+			Share::Image& image = share->images[n];
+			if ((image.slotReads & bit) != 0) {
+				image.slotReads &= (uint8)~bit;
+				// ShareEnd cleared draining: those semaphores may be gone
+				if (image.slotReads == 0 && image.draining) {
+					image.draining = false;
+					_ShareGive(share, n);
+				}
+			}
+			if (image.slotReads != 0)
+				reads = true;
+		}
+		if (share->ended && !reads)
+			freeable = true;
+	}
+	if (freeable && fWakeSem >= 0)
+		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*!	#5548, review of fix 5: a compose slot whose fence has signalled but
+	that no one waited for yet (async scanout waits only when the slot is
+	used again, two frames on). The shared images it read are done with
+	now; without this, app_server held current, draining and pending at
+	once, all three images of a swapchain. The rest of the slot (Skia
+	signals, buffers, compare copies) stays for _FreeComposeSlot(); a
+	second _ShareSlotDone() there finds no bits. In the compose slot
+	(fVulkan stays): the compose thread before it swaps images, and the
+	retire thread.
+*/
+void
+Compositor::_ShareSlotsPoll()
+{
+	CompositorVulkan* vk = fVulkan;
+	if (vk == NULL)
+		return;
+	for (uint32 slot = 0; slot < 2; slot++) {
+		if (!vk->slotInFlight[slot])
+			continue;
+		if (vk->vkWaitForFences(vk->device, 1, &vk->fences[slot], VK_TRUE, 0)
+				== VK_SUCCESS)
+			_ShareSlotDone(slot);
+	}
 }
 
 
@@ -337,6 +559,23 @@ Compositor::_ShareRetire()
 			continue;
 		if (share->giveBack)
 			_ShareGiveBack(share);
+		// #5548, fix 5: a frame that was not waited for still reads its
+		// buffers; it goes once that slot is done (_ShareSlotDone). Only
+		// on the device that made them: _ShareFree() frees memory only
+		// there. A device that went without its slots being freed or kept
+		// (_ExitVulkan() while the GPU is busy, or with an abandoned Skia
+		// before a ladder step) leaves its bits set; its buffers stay with
+		// that device, so the share goes now, and a new device's slots 0
+		// and 1, which may clear those bits, free nothing of it.
+		bool reads = false;
+		if (fVulkan != NULL && share->generation == fGeneration) {
+			for (uint32 n = 0; n < share->count; n++) {
+				if (share->images[n].slotReads != 0)
+					reads = true;
+			}
+		}
+		if (reads)
+			continue;
 		_ShareFree(share);
 		fShares.RemoveItemAt(i);
 		delete share;
@@ -346,10 +585,13 @@ Compositor::_ShareRetire()
 
 /*!	Whether the ring has passed an image's present mark (from
 	r5_drm_mark_get). FENCE_WAIT with timeout 0: the compose never waits
-	for a program.
+	for a program. GPU perf round 1, I1: with _budget (gpu_share_wait_us),
+	a mark that has not passed is waited for at most what is left of the
+	frame's budget, which the wait uses up; fShareLock is held, so a
+	present of that view waits as long.
 */
 bool
-Compositor::_ShareReady(uint64 sequence)
+Compositor::_ShareReady(uint64 sequence, bigtime_t* _budget)
 {
 	// 0: no submit was ever marked on this image (a new buffer, or a mark
 	// set before the file's first submit). It is not shown; the WSI marks
@@ -359,25 +601,50 @@ Compositor::_ShareReady(uint64 sequence)
 	r5_gpu_fence wait;
 	memset(&wait, 0, sizeof(wait));
 	wait.size = sizeof(wait);
-	wait.version = 1;
+	wait.version = R5_GPU_SEQUENCE_VERSION;
 	wait.sequence = sequence;
 	wait.timeout_us = 0;
-	return fFenceFd >= 0
-		&& ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) == 0;
+	if (fFenceFd < 0)
+		return false;
+	if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) == 0)
+		return true;
+	if (_budget == NULL || *_budget <= 0)
+		return false;
+	bigtime_t started = system_time();
+	wait.timeout_us = (uint64)*_budget;
+	bool landed = ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait))
+		== 0;
+	bigtime_t waited = system_time() - started;
+	*_budget -= waited;
+	if (landed)
+		fShareWaitLanded++;
+	else
+		fShareWaitMissed++;
+	if (waited > fShareWaitMax)
+		fShareWaitMax = waited;
+	return landed;
 }
 
 
 /*!	Gives back each overtaken image whose present mark the ring has
 	passed: until then the copy into it may still run (review, M11 step
-	3b). Compose thread; sets fShareRetiring while one still waits.
+	3b). Sets fShareRetiring while one still waits, and _next to the
+	lowest mark still waited for (0 for none). The compose thread, or
+	(#5548) the retire thread holding the compose slot, which keeps
+	fVulkan from going meanwhile; by says who, for the gpu_debug counts
+	(kRetireByCompose, kRetireAtOnce, kRetireAfterWait).
 */
 void
-Compositor::_ShareRetireDone()
+Compositor::_ShareRetireDone(int32 by, uint64* _next)
 {
+	if (_next != NULL)
+		*_next = 0;
 	if (!fShareRetiring)
 		return;
 	BAutolock _(fShareLock);
 	bool waiting = false;
+	uint64 next = 0;
+	bigtime_t now = system_time();
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		Share* share = fShares.ItemAt(i);
 		for (uint32 n = 0; n < share->count; n++) {
@@ -396,18 +663,80 @@ Compositor::_ShareRetireDone()
 				// not end (broken, a restart, a failed mark read).
 				image.retiring = false;
 				if (share->giveBack || !share->ended)
-					release_sem_etc(image.sem, 1, B_DO_NOT_RESCHEDULE);
+					_ShareGive(share, n);
 				continue;
 			}
 			if (!_ShareReady(sequence)) {
 				waiting = true;
+				if (next == 0 || sequence < next)
+					next = sequence;
 				continue;
 			}
 			image.retiring = false;
-			release_sem_etc(image.sem, 1, B_DO_NOT_RESCHEDULE);
+			_ShareGive(share, n);
+			// gpu_debug (#5548): who gave it back
+			if (by == kRetireAtOnce)
+				fShareRetireNow++;
+			else if (by == kRetireByCompose)
+				fShareRetireCompose++;
+			else {
+				fShareRetireWaited++;
+				if (now - image.retiringSince > fShareRetireMax)
+					fShareRetireMax = now - image.retiringSince;
+			}
 		}
 	}
 	fShareRetiring = waiting;
+	if (_next != NULL)
+		*_next = next;
+}
+
+
+/*static*/ status_t
+Compositor::_RetireThread(void* data)
+{
+	static_cast<Compositor*>(data)->_RetireLoop();
+	return B_OK;
+}
+
+
+/*!	#5548, fix 3: woken by every SharePresent() that overtook an image.
+	Takes the compose slot (it keeps fVulkan; this thread may wait for it,
+	a present may not), gives back what is ready, then waits in the kernel
+	(FENCE_WAIT, the ring's interrupt) for the lowest mark still waited
+	for and gives the image back as soon as it passed, not at the compose
+	thread's next refresh. One wait of at most kShareRetireSlice: a wait
+	that times out or fails (a lost context, a reset; the kernel logs a
+	timed-out wait) leaves the rest to the compose thread's look once per
+	refresh, as before.
+*/
+void
+Compositor::_RetireLoop()
+{
+	while (!fQuit) {
+		if (acquire_sem(fRetireSem) != B_OK)
+			return;
+		int32 by = kRetireAtOnce;
+		while (!fQuit && fShareRetiring) {
+			uint64 next = 0;
+			{
+				BAutolock slot(fComposeSlot);
+				_ShareSlotsPoll();
+				_ShareRetireDone(by, &next);
+			}
+			if (next == 0 || fFenceFd < 0 || by == kRetireAfterWait)
+				break;
+			r5_gpu_fence wait;
+			memset(&wait, 0, sizeof(wait));
+			wait.size = sizeof(wait);
+			wait.version = R5_GPU_SEQUENCE_VERSION;
+			wait.sequence = next;
+			wait.timeout_us = kShareRetireSlice;
+			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
+				break;
+			by = kRetireAfterWait;
+		}
+	}
 }
 
 
@@ -419,8 +748,14 @@ Compositor::_ShareRetireDone()
 void
 Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 {
+	// #5548, review of fix 5: a slot that is done gives its images back
+	// before the swap below, so the old current goes back now and not one
+	// frame later (app_server would hold all three images)
+	_ShareSlotsPoll();
 	BAutolock _(fShareLock);
 	_ShareRetire();
+	// GPU perf round 1, I1: what this frame may still wait, all views
+	bigtime_t budget = fShareWaitUs;
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		Share* share = fShares.ItemAt(i);
 		if (share->broken || share->generation != fGeneration)
@@ -438,23 +773,46 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 				_ShareGiveBack(share);
 				continue;
 			}
-			if (_ShareReady(sequence)) {
+			if (_ShareReady(sequence, &budget)) {
 				int32 old = share->current;
 				share->current = share->pending;
 				share->pending = -1;
-				// the last frame that read it is done (its fence)
-				if (old >= 0)
-					release_sem_etc(share->images[old].sem, 1,
-						B_DO_NOT_RESCHEDULE);
-			} else
+				// M1: the next queued present waits for the next frame,
+				// so a FIFO program sees one image per refresh.
+				if (share->queuedCount > 0) {
+					share->pending = share->queued[0];
+					share->queuedCount--;
+					for (uint32 q = 0; q < share->queuedCount; q++)
+						share->queued[q] = share->queued[q + 1];
+					retry.Include(&share->shape);
+				}
+				// the last frame that read it is done (its fence); #5548,
+				// fix 5: unless that frame was not waited for
+				if (old >= 0) {
+					if (share->images[old].slotReads != 0)
+						share->images[old].draining = true;
+					else
+						_ShareGive(share, old);
+				}
+			} else {
 				retry.Include(&share->shape);
+				fShareNotReady++;
+			}
 		}
 		if (share->current < 0 || share->shape.CountRects() == 0)
 			continue;
 		Share::Image& image = share->images[share->current];
-		ShareDraw* draw = new(std::nothrow) ShareDraw;
+		// GPU perf round 1, C2: from the pool the frame gives them back to
+		ShareDraw* draw = NULL;
+		if (!fShareDrawPool.empty()) {
+			draw = fShareDrawPool.back();
+			fShareDrawPool.pop_back();
+		} else
+			draw = new(std::nothrow) ShareDraw;
 		if (draw == NULL)
 			continue;
+		draw->share = share;
+		draw->index = (uint32)share->current;
 		draw->window = share->window;
 		draw->buffer = image.buffer;
 		draw->width = image.width;
@@ -463,6 +821,15 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 		draw->shape = share->shape;
 		draw->left = share->left;
 		draw->top = share->top;
+		draw->premultiplied = share->premultiplied;
+		draw->scale = share->logical ? share->scale : 1.0f;
+		draw->shownWidth = image.width;
+		draw->shownHeight = image.height;
+		if (draw->scale != 1.0f) {
+			draw->shownWidth = (uint32)floorf(image.width * draw->scale + 0.5f);
+			draw->shownHeight
+				= (uint32)floorf(image.height * draw->scale + 0.5f);
+		}
 		if (!draws.AddItem(draw))
 			delete draw;
 	}
@@ -534,9 +901,21 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 	share->generation = fGeneration;
 	share->current = -1;
 	share->pending = -1;
+	share->fifo = false;
+	share->premultiplied = false;
+	share->queuedCount = 0;
 	share->ended = false;
 	share->broken = false;
 	share->giveBack = false;
+	share->wakeSem = -1;
+	share->changedSem = -1;
+	share->viewWidth = 0;
+	share->viewHeight = 0;
+	share->signalledWidth = 0;
+	share->signalledHeight = 0;
+	share->sizeKnown = false;
+	share->logical = false;
+	share->scale = 1.0f;
 	share->left = 0;
 	share->top = 0;
 
@@ -633,7 +1012,7 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 			}
 		}
 		if (endedOld)
-			release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			release_sem(fWakeSem);
 		share->id = ++fShareCounter;
 		if (!fShares.AddItem(share)) {
 			_ShareFree(share);
@@ -705,6 +1084,43 @@ Compositor::ShareAsync(team_id team, int32 viewToken, int32 shareId,
 }
 
 
+/*!	GPU performance round 1, M1: AS_R5_SHARE_FIFO. From now on a present
+	while an image is pending is queued (SharePresent) and shown one per
+	frame (_ShareFrame), so a FIFO swapchain needs no retrace wait in the
+	program. Set once; it cannot be turned off.
+*/
+status_t
+Compositor::ShareFifo(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	share->fifo = true;
+	return B_OK;
+}
+
+
+/*!	#5613: AS_R5_SHARE_ALPHA. The images of this share are premultiplied
+	(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR): from now on the compose
+	draws them over the window's own pixels and glass below (kEffectOver)
+	instead of copying them. Set once, before the first present; it cannot
+	be turned off. A share without it stays opaque, as before.
+*/
+status_t
+Compositor::ShareAlpha(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	share->premultiplied = true;
+	return B_OK;
+}
+
+
 //!	AS_R5_SHARE_STATUS: what a present would get now.
 status_t
 Compositor::ShareStatus(team_id team, int32 viewToken, int32 shareId)
@@ -733,8 +1149,10 @@ Compositor::ShareRefused(team_id team, int32 viewToken, int32 shareId,
 			&& !(share->ended && !share->giveBack)
 			&& (int32)index != share->current
 			&& (int32)index != share->pending
-			&& !share->images[index].retiring)
-			release_sem_etc(share->images[index].sem, 1, B_DO_NOT_RESCHEDULE);
+			&& !share->images[index].retiring
+			&& !share->images[index].draining
+			&& !_ShareQueued(share, index))
+			_ShareGive(share, index);
 	}
 	// After the image: the program looks once it sees this one.
 	if (share_refused_sem_ok(refused, team))
@@ -742,36 +1160,87 @@ Compositor::ShareRefused(team_id team, int32 viewToken, int32 shareId,
 }
 
 
-/*!	A present: the image becomes pending. An image that was pending and
-	was never shown goes back to the program at once. The compose shows
-	the new one once its mark has passed.
+/*!	#5548, AS_R5_SHARE_WAKE: from now on the share's wake semaphore is
+	released after every image semaphore (_ShareGive()), and its changed
+	semaphore when the view's size stops matching the images (-1: none,
+	as Zink sends). Each must be the team's, as the image semaphores are
+	(ShareImages). Set once.
+*/
+status_t
+Compositor::ShareWake(team_id team, int32 viewToken, int32 shareId,
+	sem_id wake, sem_id changed)
+{
+	if (!share_refused_sem_ok(wake, team)
+		|| (changed >= 0 && !share_refused_sem_ok(changed, team)))
+		return B_NOT_ALLOWED;
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	if (share->wakeSem >= 0)
+		return B_NOT_ALLOWED;
+	share->wakeSem = wake;
+	share->changedSem = changed;
+	// a size that already differs
+	_ShareSizeSignal(share);
+	return B_OK;
+}
+
+
+/*!	A present: the image becomes pending. The compose shows it once its
+	mark has passed. An image that was pending is overtaken and never
+	shown, but the copy into it may still run: it goes back once its mark
+	has passed (_ShareRetireDone). #5548: the retire thread looks at once,
+	so without v-sync a program gets it back now and not at the next
+	refresh, and if its copy still runs, as soon as the kernel says its
+	mark passed. A present never waits for the compose slot (a frame).
 */
 status_t
 Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 	uint32 index)
 {
 	BRegion damage;
+	bool overtook = false;
 	{
 		BAutolock _(fShareLock);
 		Share* share = _ShareFind(team, viewToken, shareId);
 		status_t status = _ShareCheck(share, index);
 		if (status != B_OK)
 			return status;
-		if ((int32)index != share->current && (int32)index != share->pending) {
-			// The overtaken image is never shown, but the copy into it
-			// may still run: it goes back once its mark has passed
-			// (_ShareRetireDone), not at once.
+		bool shown = (int32)index == share->current
+			|| (int32)index == share->pending;
+		// #5633, 28: an image that waits in the queue or was not given back
+		// yet is not the program's to present. It became pending as well,
+		// and went back twice.
+		if (!shown && _ShareHeld(share, index))
+			return B_BAD_VALUE;
+		if (share->fifo && share->pending >= 0 && !shown
+			&& share->queuedCount < share->count) {
+			// M1: FIFO, nothing is overtaken
+			share->queued[share->queuedCount++] = (int32)index;
+		} else if (!shown) {
 			if (share->pending >= 0) {
-				share->images[share->pending].retiring = true;
+				Share::Image& old = share->images[share->pending];
+				old.retiring = true;
+				old.retiringSince = system_time();
 				fShareRetiring = true;
+				overtook = true;
 			}
 			share->pending = index;
 		}
 		damage = share->shape;
 	}
 	Damage(damage);
-	if (fShareRetiring)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	// #5548 review: no try-lock of the compose slot here (a BLocker that
+	// is busy keeps the benaphore count raised); the retire thread takes
+	// it. Without that thread, the compose thread looks once per refresh.
+	if (overtook && fShareRetiring) {
+		if (fRetireThread >= 0)
+			release_sem(fRetireSem);
+		else
+			release_sem(fWakeSem);
+	}
 	return B_OK;
 }
 
@@ -799,7 +1268,7 @@ Compositor::ShareWindowGone(Window* window)
 		}
 	}
 	if (ended)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 }
 
 
@@ -851,12 +1320,16 @@ Compositor::ShareEnd(team_id team, int32 viewToken, int32 shareId)
 				share->ended = true;
 				// its semaphores may be gone: release none of them
 				share->giveBack = false;
+				// #5548: not those a slot still reads either; their
+				// buffers stay until that slot is done (_ShareRetire)
+				for (uint32 n = 0; n < share->count; n++)
+					share->images[n].draining = false;
 				damage = share->shape;
 			}
 		}
 	}
 	Damage(damage);
 	// M11 review: a hidden view has no damage; the frame frees the imports
-	release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	release_sem(fWakeSem);
 }
 

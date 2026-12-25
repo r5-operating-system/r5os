@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "r5_share.h"
+
 typedef struct r5_gpu_backend_ops {
 	void*		(*device)(void);
 	int			(*read_reg)(void* info, uint32_t offset, uint32_t* value);
@@ -167,7 +169,46 @@ typedef struct r5_gpu_backend_ops {
 	 * and may add a firmware figure to an engine the core listed. Called
 	 * without the GPU lock. Null: the core's numbers only. */
 	int			(*read_activity)(void* info, void* activity);
+	/* Intel boot i7 (14 Dec 2026): the vendor's buffer limits, filled
+	 * over the defaults (AMD's, r5_share_limits_default) once in
+	 * r5_gpu_init(). Null, or limits r5_share_limits_ok() refuses, keep
+	 * the defaults. */
+	void		(*buffer_limits)(r5_share_limits* limits);
+	/* X1 boot i7d (14 Dec 2026): a client is about to sleep on GPU work
+	 * that is not done, as Linux i915's waitboost (i915_fence_wait() ->
+	 * i915_request_wait_timeout(I915_WAIT_PRIORITY) -> intel_rps_boost()).
+	 * Returns non-zero if the wait was counted and must be paired with
+	 * wait_boost_end(), 0 otherwise. With the GPU lock. Null: no boost. */
+	int			(*wait_boost)(void);
+	/* GPU performance round 1, K10: on (1) before a run of vm_map calls,
+	 * off (0) after it; calls nest. Between them the vendor may leave out
+	 * its per-page fence and write it once at the last off, which comes
+	 * before the GPU lock is released. Null: vm_map fences each page. */
+	void		(*vm_map_batch)(int on);
+	/* GPU performance round 1, K11: 1 when the GPU reads command buffers
+	 * through the CPU cache (a shared LLC), so the core leaves out the
+	 * clflush of each indirect buffer before the doorbell, as i915 does
+	 * for a cache-coherent object (i915_gem_object_set_cache_coherency(),
+	 * i915_gem_clflush_object()). Null or 0: every buffer is flushed. */
+	int			(*batches_coherent)(void);
+	/* #5614 review: paired with wait_boost() when a counted client wait ends
+	 * (Linux's intel_rps_dec_waiters()), so the vendor keeps a live waiter
+	 * count and blocks DOWN while any client is waiting on submitted work.
+	 * Called only when wait_boost() returned non-zero. With the GPU lock.
+	 * Null: no waiter count. */
+	void		(*wait_boost_end)(void);
+	/* Intel audit (Dec 2026): what the engine itself says about a hang.
+	 * R5_GPU_HANG_FATAL: it stopped on an error that only a reset clears,
+	 * so the watchdog does not wait for its limit. R5_GPU_HANG_PASID:
+	 * *pasid is the file whose work the engine holds (0: the kernel's
+	 * own); that file is the guilty one, not the owner of the oldest job.
+	 * Only for a vendor whose contexts finish out of order. With the GPU
+	 * lock. Null: the watchdog's limit and the oldest job decide. */
+	uint32_t	(*hang_state)(uint32_t* pasid);
 } r5_gpu_backend_ops;
+
+#define R5_GPU_HANG_FATAL	1u
+#define R5_GPU_HANG_PASID	2u
 
 extern r5_gpu_backend_ops gR5GpuOps;
 

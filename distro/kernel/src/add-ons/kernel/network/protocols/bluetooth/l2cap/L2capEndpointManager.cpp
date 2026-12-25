@@ -182,35 +182,52 @@ L2capEndpointManager::Disconnected(HciConnection* connection)
 			if (iter.Next()->fConnection == connection)
 				total++;
 		}
-		if (total == 0)
-			return;
-		endpoints = (L2capEndpoint**)malloc(total * sizeof(L2capEndpoint*));
-		auto collect = fChannelEndpoints.GetIterator();
-		while (collect.HasNext()) {
-			L2capEndpoint* endpoint = collect.Next();
-			if (endpoint->fConnection != connection)
-				continue;
-			if (endpoints == NULL) {
-				// No memory: at least mark it, as before.
-				endpoint->fConnection = NULL;
-				endpoint->fState = L2capEndpoint::CLOSED;
-				continue;
+		if (total > 0) {
+			endpoints = (L2capEndpoint**)malloc(total * sizeof(L2capEndpoint*));
+			auto collect = fChannelEndpoints.GetIterator();
+			while (collect.HasNext()) {
+				L2capEndpoint* endpoint = collect.Next();
+				if (endpoint->fConnection != connection)
+					continue;
+				if (endpoints == NULL) {
+					// No memory: at least mark it, as before.
+					endpoint->fConnection = NULL;
+					endpoint->fState = L2capEndpoint::CLOSED;
+					continue;
+				}
+				gSocketModule->acquire_socket(endpoint->socket);
+				endpoints[count++] = endpoint;
 			}
-			gSocketModule->acquire_socket(endpoint->socket);
-			endpoints[count++] = endpoint;
 		}
 	}
 
 	for (int32 i = 0; i < count; i++) {
 		L2capEndpoint* endpoint = endpoints[i];
 		endpoint->_HandleLinkLost();
-	// SPDX-SnippetEnd
 		gSocketModule->notify(endpoint->socket, B_SELECT_ERROR, ENOTCONN);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		gSocketModule->release_socket(endpoint->socket);
 	}
 	free(endpoints);
-		// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Release socket references held by outstanding command identifiers
+	// (e.g. an incoming child's Configuration Request) before RemoveConnection()
+	// deletes the HciConnection.
+	while (true) {
+		L2capEndpoint* owner = NULL;
+		{
+			MutexLocker _(&connection->fLock);
+			auto iter = connection->fInUseIdents.Begin();
+			if (iter == connection->fInUseIdents.End())
+				break;
+			owner = static_cast<L2capEndpoint*>(iter->Value());
+			connection->fInUseIdents.Remove(iter->Key());
+		}
+		if (owner != NULL)
+			gSocketModule->release_socket(owner->socket);
+	}
+	// SPDX-SnippetEnd
 }

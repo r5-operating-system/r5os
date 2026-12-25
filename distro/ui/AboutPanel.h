@@ -54,6 +54,14 @@ public:
 
 	virtual	void				Show();
 
+			// Added 25 Dec 2026. The words after the version, in place of
+			// "Part of R5 Operating System": a program someone else made,
+			// such as BeShare, says "Enhanced for R5 Operating System".
+			// version: for a version the resource cannot hold ("3.04.r5.1");
+			// NULL takes the one from the resource.
+			void				SetVersionNote(const char* note,
+									const char* version = NULL);
+
 private:
 			struct Data;
 

@@ -263,9 +263,10 @@ msgid "Netmask:"
 msgstr "Netmasker:"
 
 #, fuzzy
+#| msgid "Wired connections, addresses, and DNS"
 msgctxt "Settings: Connections"
-msgid "Wired connections, addresses, and DNS"
-msgstr "Bekabelde verbindingen, adressen en DNS"
+msgid "Ethernet, IP addresses and DNS"
+msgstr "Ethernet, IP-adressen en DNS"
 
 #, fuzzy
 msgctxt "Settings: Connections"

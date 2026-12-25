@@ -98,6 +98,11 @@
 #else // !FS_SHELL
 #include <AutoDeleter.h>
 #include <arch_vm.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <file_cache.h>
+// SPDX-SnippetEnd
 #include <kernel.h>
 #include <syscalls.h>
 #include <util/AutoLock.h>
@@ -144,7 +149,11 @@ static status_t iterative_io_get_vecs_hook(void* cookie, io_request* request, of
 static status_t iterative_io_finished_hook(void* cookie, io_request* request, status_t status,
 	bool partialTransfer, size_t bytesTransferred);
 
-static status_t _dosfs_sync(mount* volume, bool data = true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t _dosfs_sync(mount* volume);
+// SPDX-SnippetEnd
 static status_t _dosfs_fsync(vnode* bsdNode);
 static status_t _dosfs_read_vnode(mount* bsdVolume, const ino_t id, vnode** newNode, bool createFileCache = true);
 
@@ -499,6 +508,13 @@ dosfs_identify_partition(int fd, partition_data* partition, void** _cookie)
 		= dummyVolume.pm_bpb.bpbSecPerClust * dummyVolume.pm_BlkPerSec * DEV_BSIZE;
 	dummyVolume.pm_bnshift = ffs(DEV_BSIZE) - 1;
 	dummyVolume.pm_fatblk = dummyVolume.pm_ResSectors * dummyVolume.pm_BlkPerSec;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// In blocks of 512 bytes, as everywhere after the mount: with 4096-byte
+	// sectors the label was looked for in the wrong place.
+	dummyVolume.pm_FATsecs *= dummyVolume.pm_BlkPerSec;
+	// SPDX-SnippetEnd
 	dummyVolume.pm_flags = 0;
 		// in this context we have no information on user encoding preference, so we
 		// will set the volume flags as if the kernel_code_page value is 1
@@ -739,8 +755,12 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 		label_from_fat(fatLabel, reinterpret_cast<uchar*>(memoryLabel), fatVolume);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
+	// SPDX-SnippetEnd
 
 	RETURN_ERROR(status);
 }
@@ -754,6 +774,13 @@ dosfs_sync(fs_volume* volume)
 
 	FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// No file is written here: fs_sync() of the VFS has written the pages of all files
+	// before it calls this. Writing a page needs the lock of its node, and whoever has
+	// that lock may be waiting for one of these two.
+	// SPDX-SnippetEnd
 	MutexLocker volumeLocker(bsdVolume->mnt_mtx.haikuMutex);
 	WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
 
@@ -761,11 +788,15 @@ dosfs_sync(fs_volume* volume)
 }
 
 
-/*! If data is true, include regular file data in the sync. Otherwise, only sync directories,
-	the FAT, and, if applicable, the fsinfo sector.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*! Sync directories, the FAT, and, if applicable, the fsinfo sector. The data of regular files
+	is not written here, see dosfs_sync().
 */
 status_t
-_dosfs_sync(struct mount* bsdVolume, bool data)
+_dosfs_sync(struct mount* bsdVolume)
+// SPDX-SnippetEnd
 {
 	status_t status = B_OK;
 	status_t returnStatus = B_OK;
@@ -780,14 +811,6 @@ _dosfs_sync(struct mount* bsdVolume, bool data)
 	if (status != B_OK) {
 		REPORT_ERROR(status);
 		returnStatus = status;
-	}
-
-	if (data == true) {
-		status = sync_all_files(bsdVolume);
-		if (status != B_OK) {
-			REPORT_ERROR(status);
-			returnStatus = status;
-		}
 	}
 
 	return returnStatus;
@@ -985,6 +1008,11 @@ dosfs_release_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 	free(fatNode);
 
 	rw_lock_destroy(&bsdNode->v_vnlock->haikuRW);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&bsdNode->v_size_lock);
+	// SPDX-SnippetEnd
 
 	free(bsdNode);
 
@@ -1033,14 +1061,23 @@ dosfs_remove_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 		if (find_vnid_in_vcache(bsdVolume, fatNode->de_inode) == B_OK)
 			remove_from_vcache(bsdVolume, fatNode->de_inode);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-			_dosfs_sync(bsdVolume, false);
+			_dosfs_sync(bsdVolume);
+		// SPDX-SnippetEnd
 	}
 
 	free(fatNode);
 
 	locker.Detach();
 	rw_lock_destroy(&bsdNode->v_vnlock->haikuRW);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&bsdNode->v_size_lock);
+	// SPDX-SnippetEnd
 
 	free(bsdNode);
 
@@ -1477,15 +1514,23 @@ _dosfs_fsync(struct vnode* bsdNode)
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	denode* fatNode = reinterpret_cast<denode*>(bsdNode->v_data);
 
-	ReadLocker locker(bsdNode->v_vnlock->haikuRW);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The pages are written before the node is locked. dosfs_io() locks it for reading, and
+	// that waits when another thread already waits to write to the node, so it would never
+	// get the lock while this thread holds it for reading.
 	status_t status = B_OK;
 	if (bsdNode->v_cache != NULL) {
 		PRINT("fsync:  file_cache_sync\n");
 		status = file_cache_sync(bsdNode->v_cache);
-	} else {
-		status = sync_clusters(bsdNode);
 	}
+
+	ReadLocker locker(bsdNode->v_vnlock->haikuRW);
+
+	if (bsdNode->v_cache == NULL)
+		status = sync_clusters(bsdNode);
+	// SPDX-SnippetEnd
 
 	// If user chose op sync mode, flush the whole block cache. This will ensure that
 	// the metadata that is external to the direntry (FAT chain for this file and all directory
@@ -1498,7 +1543,13 @@ _dosfs_fsync(struct vnode* bsdNode)
 		if (externStatus != B_OK)
 			REPORT_ERROR(externStatus);
 	} else {
-		off_t fatFirstSector = fatVolume->pm_fatblk / fatVolume->pm_BytesPerSec;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// pm_fatblk is in blocks of 512 bytes, the cache in sectors; divided
+		// by the bytes in a sector the last part of the FAT was not written.
+		off_t fatFirstSector = fatVolume->pm_fatblk / fatVolume->pm_BlkPerSec;
+		// SPDX-SnippetEnd
 		size_t fatSectors = (fatVolume->pm_fatsize * fatVolume->pm_FATs)
 			/ fatVolume->pm_BytesPerSec;
 		status_t fatStatus
@@ -1609,7 +1660,11 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 
 	if (status == B_OK && (bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) {
 		// sync the parent directory changes
-		_dosfs_sync(bsdVolume, false);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_dosfs_sync(bsdVolume);
+		// SPDX-SnippetEnd
 	}
 
 	RETURN_ERROR(status);
@@ -2146,6 +2201,62 @@ dosfs_rstat(fs_volume* volume, fs_vnode* vnode, struct stat* stat)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the file cache the size that the file has now, after detrunc or deextend, also
+	when that failed: both can return an error with the new size in place.
+	The caller holds v_size_lock, and not the lock of the node: this waits for pages, and
+	dosfs_io needs that lock for them. If the file got shorter, the page writer can still have
+	pages the cache just lost, and call dosfs_io for them later. The file must not grow before
+	that, or they end up on top of new data.
+*/
+static status_t
+update_cache_size(struct vnode* bsdNode, off_t previousSize)
+{
+	const off_t size = reinterpret_cast<denode*>(bsdNode->v_data)->de_FileSize;
+	status_t status = file_cache_set_size(bsdNode->v_cache, size);
+	if (size < previousSize)
+		file_cache_wait_for_removed_pages(bsdNode->v_cache);
+	return status;
+}
+
+
+/*!	Takes back a larger size, because what belongs there could not be written. The new part
+	would show what the disk held before.
+	The caller holds v_size_lock, and not the lock of the node.
+*/
+static void
+undo_growth(struct vnode* bsdNode, off_t previousSize)
+{
+	mount* bsdVolume = bsdNode->v_mount;
+	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
+	denode* fatNode = reinterpret_cast<denode*>(bsdNode->v_data);
+	int truncFlag = (bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0 ? IO_SYNC : 0;
+
+	WriteLocker locker(bsdNode->v_vnlock->haikuRW);
+	const off_t grownSize = fatNode->de_FileSize;
+	if (grownSize <= previousSize)
+		return;
+
+	// v_resizing as in dosfs_wstat: without it, detrunc reads and writes the end of the last
+	// cluster in the file cache. That fails when the cluster is not all in the file, and it
+	// can wait for a page that waits for this node. The end needs no zeros here: whoever makes
+	// the file longer writes them.
+	bsdNode->v_resizing = true;
+	rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
+	status_t status = B_FROM_POSIX_ERROR(detrunc(fatNode, previousSize, truncFlag, NOCRED));
+	rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+	bsdNode->v_resizing = false;
+	if (status != B_OK)
+		REPORT_ERROR(status);
+	locker.Unlock();
+
+	update_cache_size(bsdNode, grownSize);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 statMask)
 {
@@ -2156,6 +2267,13 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 
 	FUNCTION_START("inode %" B_PRIu64 ", @ %p\n", fatNode->de_inode, bsdNode);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker sizeLocker;
+	if ((statMask & B_STAT_SIZE) != 0)
+		sizeLocker.SetTo(bsdNode->v_size_lock, false);
+	// SPDX-SnippetEnd
 	WriteLocker locker(bsdNode->v_vnlock->haikuRW);
 
 	bool hasWriteAccess = _dosfs_access(bsdVolume, bsdNode, W_OK) == B_OK;
@@ -2222,24 +2340,46 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 		status = B_FROM_POSIX_ERROR(detrunc(fatNode, stat->st_size, 0, NOCRED));
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
 		bsdNode->v_resizing = false;
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// The size can be the new one all the same.
+			locker.Unlock();
+			undo_growth(bsdNode, previousSize);
+			update_cache_size(bsdNode, previousSize);
 			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 
 		PRINT("dosfs_wstat: inode %" B_PRIu64 ", @ %p size change from %" B_PRIdOFF " to %" B_PRIu64
 			"\n", fatNode->de_inode, bsdNode, previousSize, stat->st_size);
 
 		locker.Unlock();
 			// avoid deadlock with dosfs_io
-		file_cache_set_size(bsdNode->v_cache, fatNode->de_FileSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		update_cache_size(bsdNode, previousSize);
+		// The lock is held until the zeros are there. Otherwise they could end up on top of
+		// what another program writes to the new part.
 		if (shrinking == false && (statMask & B_STAT_SIZE_INSECURE) == 0) {
 			status = fill_gap_with_zeros(bsdNode, previousSize, fatNode->de_FileSize);
-			if (status != B_OK)
+			if (status != B_OK) {
+				undo_growth(bsdNode, previousSize);
 				RETURN_ERROR(status);
+			}
 		}
-		locker.Lock();
-
+		sizeLocker.Unlock();
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// before the lock: the page writer can have a page of this file, and needs it
 		if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
 			_dosfs_fsync(bsdNode);
+		locker.Lock();
+		// SPDX-SnippetEnd
 
 		fatNode->de_Attributes |= ATTR_ARCHIVE;
 		fatNode->de_flag |= DE_MODIFIED;
@@ -2376,8 +2516,16 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 		status = assign_inode_and_get(bsdVolume, cluster, offset, &existingBsdNode);
 		if (status != B_OK)
 			RETURN_ERROR(status);
-		WriteLocker existingLocker(existingBsdNode->v_vnlock->haikuRW);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The putter comes first: both locks are in the node.
 		NodePutter existingPutter(existingBsdNode);
+		MutexLocker sizeLocker;
+		if ((openMode & O_TRUNC) != 0)
+			sizeLocker.SetTo(existingBsdNode->v_size_lock, false);
+		WriteLocker existingLocker(existingBsdNode->v_vnlock->haikuRW);
+		// SPDX-SnippetEnd
 		denode* existingFatNode = reinterpret_cast<denode*>(existingBsdNode->v_data);
 
 		if ((openMode & O_EXCL) != 0)
@@ -2388,15 +2536,26 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 			status = _dosfs_access(bsdVolume, existingBsdNode, open_mode_to_access(openMode));
 			if (status != B_OK)
 				RETURN_ERROR(status);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const off_t previousSize = existingFatNode->de_FileSize;
+			// SPDX-SnippetEnd
 			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 			status = B_FROM_POSIX_ERROR(detrunc(existingFatNode, 0, 0, NOCRED));
 			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-			if (status != B_OK)
-				RETURN_ERROR(status);
 
 			existingLocker.Unlock();
 				// avoid deadlock that can happen when reducing cache size
-			file_cache_set_size(existingBsdNode->v_cache, 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The lock of the directory is still held, but no page is written for a directory.
+			update_cache_size(existingBsdNode, previousSize);
+			sizeLocker.Unlock();
+			if (status != B_OK)
+				RETURN_ERROR(status);
+			// SPDX-SnippetEnd
 
 			if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
 				_dosfs_fsync(existingBsdNode);
@@ -2407,6 +2566,12 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 		}
 
 		*_newVnodeID = existingFatNode->de_inode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The caller gets the reference.
+		existingPutter.SetTo(NULL);
+		// SPDX-SnippetEnd
 
 		cookie->fMode = openMode;
 		cookie->fLastSize = existingFatNode->de_FileSize;
@@ -2549,6 +2714,13 @@ dosfs_open(fs_volume* volume, fs_vnode* vnode, int openMode, void** _cookie)
 		return B_BAD_VALUE;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker sizeLocker;
+	if ((openMode & O_TRUNC) != 0)
+		sizeLocker.SetTo(bsdNode->v_size_lock, false);
+	// SPDX-SnippetEnd
 	ReadLocker readLocker;
 	WriteLocker writeLocker;
 	if ((openMode & O_TRUNC) != 0)
@@ -2583,11 +2755,16 @@ dosfs_open(fs_volume* volume, fs_vnode* vnode, int openMode, void** _cookie)
 		rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		status = B_FROM_POSIX_ERROR(detrunc(fatNode, 0, 0, NOCRED));
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-		if (status != B_OK)
-			RETURN_ERROR(status);
 
 		writeLocker.Unlock();
-		status = file_cache_set_size(bsdNode->v_cache, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t cacheStatus = update_cache_size(bsdNode, cookie->fLastSize);
+		if (status == B_OK)
+			status = cacheStatus;
+		sizeLocker.Unlock();
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			RETURN_ERROR(status);
 
@@ -2716,6 +2893,11 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	if ((fatCookie->fMode & O_RWMASK) == O_RDONLY)
 		RETURN_ERROR(B_NOT_ALLOWED);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker sizeLocker(bsdNode->v_size_lock);
+	// SPDX-SnippetEnd
 	WriteLocker locker(bsdNode->v_vnlock->haikuRW);
 
 	FUNCTION_START("%" B_PRIuSIZE " bytes at %" B_PRIdOFF " from buffer at %p (vnode id %" B_PRIu64
@@ -2741,6 +2923,11 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	if ((pos + *length) >= MSDOSFS_FILESIZE_MAX)
 		*length = static_cast<size_t>(MSDOSFS_FILESIZE_MAX - pos);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool grown = false;
+	// SPDX-SnippetEnd
 	// if we write beyond the end of the file, extend it
 	status_t status = B_OK;
 	if (pos + (*length) > fatNode->de_FileSize) {
@@ -2753,48 +2940,87 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
 		bsdNode->v_resizing = false;
 		// if there is not enough free space to extend as requested, we return here
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// deextend can fail with the new size in place
+			locker.Unlock();
+			undo_growth(bsdNode, origSize);
 			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 
 		PRINT("setting file size to %lu (%lu clusters)\n", fatNode->de_FileSize,
 			de_clcount(fatVolume, fatNode->de_FileSize));
 		ASSERT(fatNode->de_FileSize == static_cast<unsigned long>(pos) + *length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		grown = true;
+		// SPDX-SnippetEnd
 	}
 
 	locker.Unlock();
 	status = file_cache_set_size(bsdNode->v_cache, fatNode->de_FileSize);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A write that makes the file larger keeps the lock, as in BFS, until its data and the
+	// zeros before it are there, or until the file has its old size again. Every write takes
+	// the lock first, so nobody else can write to the new part or change the size before
+	// that. dosfs_io and the other page hooks do not need this lock.
+	if (!grown)
+		sizeLocker.Unlock();
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const size_t requested = *length;
 		status = file_cache_write(bsdNode->v_cache, pos, buffer, length);
-		if (status != B_OK) {
-			REPORT_ERROR(status);
-			status = B_OK;
-		}
-		if (*length == 0)
+		if (status == B_OK && *length == 0)
 			status = B_IO_ERROR;
+		// It can also stop early, for a signal or when the memory of the program is not there.
+		// The rest of the new part would show what the disk held.
+		if (status == B_OK && grown && *length < requested) {
+			undo_growth(bsdNode,
+				max_c((off_t)origSize, pos + static_cast<off_t>(*length)));
+		}
+		// SPDX-SnippetEnd
 	}
 	if (status != B_OK) {
 		// complete write failure
-		if (origSize < fatNode->de_FileSize) {
-			// return file to its previous size
-			int truncFlag = ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) ? IO_SYNC : 0;
-			locker.Lock();
-			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
-			status_t undoStatus = B_FROM_POSIX_ERROR(detrunc(fatNode, origSize, truncFlag, NOCRED));
-			if (undoStatus != 0)
-				REPORT_ERROR(undoStatus);
-			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-			locker.Unlock();
-			file_cache_set_size(bsdNode->v_cache, origSize);
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (grown)
+			undo_growth(bsdNode, origSize);
+		// The file cache leaves the length alone when it fails.
+		*length = 0;
+		// SPDX-SnippetEnd
 		RETURN_ERROR(status);
 	}
 
 	// do the zeroing that is disabled in deextend
 	if (static_cast<u_long>(pos) > origSize) {
 		status = fill_gap_with_zeros(bsdNode, origSize, pos);
-		if (status != B_OK)
-			REPORT_ERROR(status);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// As in BFS: without the zeros, the file would show what the disk held there.
+			undo_growth(bsdNode, origSize);
+			*length = 0;
+			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sizeLocker.Unlock();
+	// SPDX-SnippetEnd
 
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) {
 		status = _dosfs_fsync(bsdNode);
@@ -3056,8 +3282,12 @@ dosfs_rmdir(fs_volume* volume, fs_vnode* parent, const char* name)
 
 	targetLocker.Unlock();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
+	// SPDX-SnippetEnd
 
 	entry_cache_remove(volume->id, fatTarget->de_inode, "..");
 	// SPDX-SnippetBegin
@@ -3888,8 +4118,14 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 			// the last utilized sector of a FAT contains at least one entry
 		uint64 minDataSectors = (minFatEntries - 2) * SECTORS_PER_CLUSTER(fatVolume);
 			// 2 reserved cluster numbers
-		uint64 minTotalSectors = fatVolume->pm_ResSectors +
-			fatVolume->pm_FATsecs * fatVolume->pm_FATs + minDataSectors;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// All in sectors. With pm_FATsecs, which is in blocks of 512 bytes, a
+		// good volume with 4096-byte sectors was mounted read-only.
+		uint64 minTotalSectors = fatVolume->pm_ResSectors
+			+ (uint64)fatSectors * fatVolume->pm_FATs + minDataSectors;
+		// SPDX-SnippetEnd
 		if (fsSectors < minTotalSectors) {
 			INFORM("possible sector count overflow (%" B_PRIu32 " vs. %" B_PRIu64 "), mounting "
 				"read-only\n", fsSectors, minTotalSectors);
@@ -3931,9 +4167,14 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 	// attempt to read the FAT into memory in advance of fillinusemap, to prevent fillinusemap
 	// from doing a separate disk read for each block
 	if (fatVolume->pm_FATsecs > 4) {
-		size_t fatBlocks = fatVolume->pm_FATsecs;
-		block_cache_prefetch(bsdVolume->mnt_cache, static_cast<off_t>(fatVolume->pm_fatblk),
-			&fatBlocks);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Both are in blocks of 512 bytes, the cache counts in sectors.
+		size_t fatBlocks = fatVolume->pm_FATsecs / fatVolume->pm_BlkPerSec;
+		block_cache_prefetch(bsdVolume->mnt_cache,
+			static_cast<off_t>(fatVolume->pm_fatblk / fatVolume->pm_BlkPerSec), &fatBlocks);
+		// SPDX-SnippetEnd
 	}
 
 	// have the inuse map filled in

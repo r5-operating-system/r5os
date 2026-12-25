@@ -164,16 +164,35 @@ ntp_update_time(const char* hostname, const char** errorString,
 		return B_ERROR;
 	}
 
-	message.transmit_timestamp.SetTo(real_time_clock_usecs());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only an answer to this question counts (audit N15, and issue #5668:
+	// the question is asked again every few hours). The socket is connected,
+	// so the kernel drops what another address sends, and the transmit
+	// timestamp is a random number that the server sends back
+	// (RFC 5905 allows it: only the client reads it).
+	ufixed64 question;
+	if (getentropy(&question, sizeof(question)) != 0) {
+		*errorString = B_TRANSLATE("Sending request failed");
+		*errorCode = errno;
+		close(connection);
+		return B_ERROR;
+	}
+	message.transmit_timestamp = question;
 
+	bigtime_t clientTransmitTime = 0;
 	while (resolver.GetNextAddress(&cookie, address) == B_OK) {
-		if (sendto(connection, reinterpret_cast<char*>(&message),
-				sizeof(ntp_data), 0, &address.SockAddr(),
-				address.Length()) != -1) {
+		if (connect(connection, &address.SockAddr(), address.Length()) != 0)
+			continue;
+		clientTransmitTime = real_time_clock_usecs();
+		if (send(connection, reinterpret_cast<char*>(&message),
+				sizeof(ntp_data), 0) == (ssize_t)sizeof(ntp_data)) {
 			success = true;
 			break;
 		}
 	}
+// SPDX-SnippetEnd
 
 	if (!success) {
 		*errorString = B_TRANSLATE("Sending request failed");
@@ -206,16 +225,35 @@ ntp_update_time(const char* hostname, const char** errorString,
 
 	message.transmit_timestamp.SetTo(0);
 
-	socklen_t addressSize = address.Length();
-	if (recvfrom(connection, reinterpret_cast<char*>(&message), sizeof(ntp_data), 0,
-			&address.SockAddr(), &addressSize) < (ssize_t)sizeof(ntp_data)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (recv(connection, reinterpret_cast<char*>(&message), sizeof(ntp_data), 0)
+			< (ssize_t)sizeof(ntp_data)) {
 		*errorString = B_TRANSLATE("Message receiving failed");
 		*errorCode = errno;
 		close(connection);
 		return B_ERROR;
 	}
+// SPDX-SnippetEnd
 
 	close(connection);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Not an answer of a server, not to this question, or of a server that
+	// does not have the time itself. Stratum 0 also is how a server says that
+	// it is asked too often.
+	if (message.mode != MODE_SERVER
+		|| message.originate_timestamp.integer != question.integer
+		|| message.originate_timestamp.fraction != question.fraction
+		|| message.stratum == 0 || message.stratum > 15
+		|| message.leap_indicator == LEAP_CLOCK_NOT_IN_SYNC) {
+		*errorString = B_TRANSLATE("Received invalid time");
+		return B_BAD_VALUE;
+	}
+// SPDX-SnippetEnd
 
 	if (message.transmit_timestamp.Integer() == 0) {
 		*errorString = B_TRANSLATE("Received invalid time");
@@ -224,7 +262,6 @@ ntp_update_time(const char* hostname, const char** errorString,
 
 	bigtime_t serverReceiveTime = message.receive_timestamp.Usecs();
 	bigtime_t serverTransmitTime = message.transmit_timestamp.Usecs();
-	bigtime_t clientTransmitTime = message.originate_timestamp.Usecs();
 
 	// offset computation from https://www.ntp.org/reflib/time/#5-on-wire-protocol-implications
 	bigtime_t offset = ((serverReceiveTime - clientTransmitTime)
@@ -233,15 +270,16 @@ ntp_update_time(const char* hostname, const char** errorString,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// Whole seconds, rounded, from Haiku's offset computation.
-	time_t now = (real_time_clock_usecs() + offset + 500000) / 1000000;
-	// The time sync at boot runs as uid 0 (data/launch/r5-time, issue
-	// #5196), maybe before Sign in runs: it sets the clock itself. A
-	// person's Time asks Sign in.
+	// The time sync runs as uid 0 (data/launch/r5-time, issue #5196), maybe
+	// before Sign in runs: it sets the clock itself, to the microsecond as
+	// Haiku does, so that the clock does not jump up to half a second at
+	// every sync. A person's Time asks Sign in, which takes whole seconds
+	// (rounded).
+	bigtime_t now = real_time_clock_usecs() + offset;
 	if (geteuid() == 0)
-		set_real_time_clock(now);
+		set_real_time_clock_usecs(now);
 	else
-		r5_admin_set_clock(now);
+		r5_admin_set_clock((time_t)((now + 500000) / 1000000));
 // SPDX-SnippetEnd
 	return B_OK;
 }

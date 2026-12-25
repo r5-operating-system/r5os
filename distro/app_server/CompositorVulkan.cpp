@@ -8,6 +8,8 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
+#include "GPUNode.h"
 
 #include "compositor_shaders.h"
 #include "r5_span_avx.h"
@@ -20,6 +22,7 @@ status_t
 Compositor::_InitVulkan(bool radv, const char** _reason)
 {
 	_ExitVulkan();
+	_ForgetOldDevice();
 
 	CompositorVulkan* vk = new(std::nothrow) CompositorVulkan;
 	if (vk == NULL) {
@@ -125,7 +128,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkPhysicalDevice devices[8];
 	if (vk->vkEnumeratePhysicalDevices(vk->instance, &count, devices)
 			< VK_SUCCESS || count == 0) {
-		*_reason = "no vulkan device";
+		*_reason = "no vulkan physical device";
 		return B_ERROR;
 	}
 	vk->physical = VK_NULL_HANDLE;
@@ -152,6 +155,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkExtensionProperties* extensions
 		= new(std::nothrow) VkExtensionProperties[extensionCount + 1];
 	bool pushDescriptor = false;
+	bool creationFeedback = false;
 	bool memoryFd = false;
 	bool dmaBuf = false;
 	std::vector<VkExtensionProperties> available;
@@ -165,6 +169,9 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 			if (strcmp(extensions[i].extensionName,
 					VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) == 0)
 				memoryFd = true;
+			if (strcmp(extensions[i].extensionName,
+					VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME) == 0)
+				creationFeedback = true;
 			if (strcmp(extensions[i].extensionName,
 					VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) == 0)
 				dmaBuf = true;
@@ -237,6 +244,15 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	queueInfo.pQueuePriorities = &priority;
 	std::vector<const char*> deviceExtensions;
 	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+	// X1 boot i7d (14 Dec 2026): the driver's own time per pipeline and
+	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp). GPU perf
+	// round 1, A13: only with gpu_debug, on every GPU.
+	if (creationFeedback && !fDebug)
+		creationFeedback = false;
+	if (creationFeedback) {
+		deviceExtensions.push_back(
+			VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
+	}
 	if (vk->canImport) {
 		deviceExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
 		deviceExtensions.push_back(
@@ -275,13 +291,16 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	vk->extensionCount = deviceInfo.enabledExtensionCount;
 	for (uint32 i = 0; i < vk->extensionCount; i++)
 		vk->extensions[i] = enabled[i];
-	if (vk->vkCreateDevice(vk->physical, &deviceInfo, NULL, &vk->device)
-			!= VK_SUCCESS) {
-		*_reason = "no vulkan device";
+	VkResult created = vk->vkCreateDevice(vk->physical, &deviceInfo, NULL,
+		&vk->device);
+	if (created != VK_SUCCESS) {
+		log_line("vkCreateDevice on %s: %d", vk->deviceName, (int)created);
+		*_reason = "vulkan device not created";
 		return B_ERROR;
 	}
 	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
 		vk->extensionCount, features2 != NULL ? "on" : "off");
+	SkiaGpu::SetCreationFeedback(creationFeedback);
 
 #define VK_LOAD_DEVICE(name) \
 	vk->name = (PFN_##name)vk->vkGetDeviceProcAddr(vk->device, #name); \
@@ -373,17 +392,19 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 		*_reason = "effects shader";
 		return B_ERROR;
 	}
-	// M13 step 2: and the window's image
-	VkDescriptorSetLayoutBinding effectBindings[4] = {};
-	for (int i = 0; i < 4; i++) {
+	// M13 step 2: and the window's image. GPU perf round 1, A4: and the
+	// blur level a pass writes (a storage image)
+	VkDescriptorSetLayoutBinding effectBindings[5] = {};
+	for (int i = 0; i < 5; i++) {
 		effectBindings[i].binding = i;
 		effectBindings[i].descriptorType = i < 3
 			? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-			: VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			: i == 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+			: VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 		effectBindings[i].descriptorCount = 1;
 		effectBindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	}
-	setInfo.bindingCount = 4;
+	setInfo.bindingCount = 5;
 	setInfo.pBindings = effectBindings;
 	range.size = sizeof(effect_rect);
 	layoutInfo.pSetLayouts = &vk->effectsSetLayout;
@@ -432,6 +453,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	vk->frameSlot = 0;
 	vk->slotInFlight[0] = false;
 	vk->slotInFlight[1] = false;
+	vk->fenceSubmitted[0] = false;
+	vk->fenceSubmitted[1] = false;
 	vk->commands = vk->commandBuffers[0];
 	vk->fence = vk->fences[0];
 	vk->scratchPools = new(std::nothrow) CompositorScratch;
@@ -449,6 +472,7 @@ status_t
 Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 {
 	_ExitVulkan();
+	_ForgetOldDevice();
 
 	CompositorVulkan* vk = new(std::nothrow) CompositorVulkan;
 	if (vk == NULL) {
@@ -467,6 +491,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->frameSlot = 0;
 	vk->slotInFlight[0] = false;
 	vk->slotInFlight[1] = false;
+	vk->fenceSubmitted[0] = false;
+	vk->fenceSubmitted[1] = false;
 	vk->commands = VK_NULL_HANDLE;
 	vk->fence = VK_NULL_HANDLE;
 	vk->scratchPools = NULL;
@@ -477,6 +503,15 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->scratch = VK_NULL_HANDLE;
 	vk->scratchMemory = VK_NULL_HANDLE;
 	vk->scratchBytes = 0;
+	// GPU perf round 1, A4: the levels are this compositor's own
+	for (int32 i = 0; i < kLevelImages; i++) {
+		vk->levelImages[i] = VK_NULL_HANDLE;
+		vk->levelMemory[i] = VK_NULL_HANDLE;
+		vk->levelViews[i] = VK_NULL_HANDLE;
+	}
+	vk->levelFrameWidth = 0;
+	vk->levelFrameHeight = 0;
+	vk->levelFresh = false;
 	vk->slideOld = VK_NULL_HANDLE;
 	vk->slideOldMemory = VK_NULL_HANDLE;
 	vk->slideNew = VK_NULL_HANDLE;
@@ -491,6 +526,7 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->scanout = VK_NULL_HANDLE;
 	vk->scanoutMemory = VK_NULL_HANDLE;
 	vk->scanPitch = 0;
+	vk->scanStorage = false;
 
 	// 6 Dec 2026 (audit 1.7): as in _InitVulkan()
 	fBufferFreeLock.Lock();
@@ -534,7 +570,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 		VkQueryPoolCreateInfo queryInfo = {};
 		queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
 		queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-		queryInfo.queryCount = kPassStamps;
+		// GPU perf round 1, A12: one range per compose slot
+		queryInfo.queryCount = 2 * kPassStamps;
 		if (vk->vkCreateQueryPool(vk->device, &queryInfo, NULL,
 				&vk->timestamps) != VK_SUCCESS)
 			vk->timestamps = VK_NULL_HANDLE;
@@ -619,14 +656,22 @@ Compositor::_InitImages(const char** _reason)
 		*_reason = "blank image";
 		return false;
 	}
+	// GPU perf round 1, A4: the storage image of binding 4 when a pass
+	// writes no blur level
+	if (!compositor_create_level_image(vk, 1, 1, &vk->blankStorage,
+			&vk->blankStorageMemory, &vk->blankStorageView)) {
+		*_reason = "blank storage image";
+		return false;
+	}
 
 	if (fDebug && vk->timestampPeriod > 0) {
 		// M13 step 2: the compose time per pass (gpu_debug only); without
-		// it the frame has no timestamps
+		// it the frame has no timestamps. GPU perf round 1, A12: one range
+		// per compose slot
 		VkQueryPoolCreateInfo queryInfo = {};
 		queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
 		queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-		queryInfo.queryCount = kPassStamps;
+		queryInfo.queryCount = 2 * kPassStamps;
 		if (vk->vkCreateQueryPool(vk->device, &queryInfo, NULL,
 				&vk->timestamps) != VK_SUCCESS)
 			vk->timestamps = VK_NULL_HANDLE;
@@ -648,6 +693,7 @@ Compositor::_InitImages(const char** _reason)
 	vk->vkCmdPipelineBarrier(vk->commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1,
 		&toRead);
+	compositor_level_images_to_general(vk, &vk->blankStorage, 1);
 	vk->vkEndCommandBuffer(vk->commands);
 	VkSubmitInfo submit = {};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -657,6 +703,7 @@ Compositor::_InitImages(const char** _reason)
 	SkiaGpu::LockQueue();
 	VkResult result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
 	SkiaGpu::UnlockQueue();
+	vk->fenceSubmitted[vk->frameSlot] = result == VK_SUCCESS;
 	if (result != VK_SUCCESS
 		|| vk->vkWaitForFences(vk->device, 1, &vk->fence, VK_TRUE,
 			kFenceLimit * 1000) != VK_SUCCESS) {
@@ -664,6 +711,32 @@ Compositor::_InitImages(const char** _reason)
 		return false;
 	}
 	return true;
+}
+
+
+/*!	#5907: what this compositor still remembers of the device _ExitVulkan()
+	just let go of. A fence of that device was polled on the next one, where
+	it was never submitted, and counted as its "fence timeout" 15 s later;
+	fGpuBusy kept every buffer of the next device and made each later
+	failure one of the whole device. The objects stay with the old device.
+*/
+void
+Compositor::_ForgetOldDevice()
+{
+	BAutolock composeSlot(fComposeSlot);
+	fPendingFence = false;
+	fPendingNeedPresent = false;
+	fPendingDamage.MakeEmpty();
+	fPendingSkipped = 0;
+	fForceTimeoutActive = false;
+	for (int i = 0; i < 2; i++)
+		fSlotCopies[i].clear();
+	fKeptCopies.clear();
+	atomic_set(&fDrainWanted, 0);
+	// under the lock of _FreeBuffer(); fVulkan is NULL here, so a buffer of
+	// the old device is not freed through the next one
+	BAutolock bufferFree(fBufferFreeLock);
+	atomic_set(&fGpuBusy, 0);
 }
 
 
@@ -680,6 +753,8 @@ Compositor::_ExitVulkan()
 		BAutolock composeSlot(fComposeSlot);
 		// audit 1.7: a _FreeBuffer() on another thread is done with it
 		BAutolock bufferFree(fBufferFreeLock);
+		// #5633, 18: and a screen read that waits on its fences
+		BAutolock slotWait(fSlotWaitLock);
 		fVulkan = NULL;
 		atomic_set(&fAsyncInFlight, 0);
 	}
@@ -687,6 +762,8 @@ Compositor::_ExitVulkan()
 	// app_server, freeing would hand the GPU's memory to someone else.
 	if (atomic_get(&fGpuBusy) != 0) {
 		_ReturnSharedImages();
+		// GPU performance round 1: the second buffers stay with the device
+		_ScanExtraForget("compositor device kept");
 		log_line("compositor device kept: the gpu is still busy");
 		return;
 	}
@@ -699,6 +776,7 @@ Compositor::_ExitVulkan()
 		if (!vk->shared) {
 			_StopDrawThread();
 			fSkia->DestroyContext();
+			_ScanExtraForget("compositor device left");
 			if (!fOnLavapipe)
 				log_line("left radv");
 		} else {
@@ -707,10 +785,13 @@ Compositor::_ExitVulkan()
 			// objects on it go once its frames ended; frames that do not
 			// end in kFenceLimit keep them with the device.
 			bool idle = vk->device != VK_NULL_HANDLE;
+			VkResult waited = VK_SUCCESS;
 			for (int i = 0; i < 2 && idle; i++) {
-				if (vk->fences[i] != VK_NULL_HANDLE
-					&& vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
-						VK_TRUE, kFenceLimit * 1000) != VK_SUCCESS)
+				if (vk->fences[i] == VK_NULL_HANDLE || !vk->fenceSubmitted[i])
+					continue;
+				waited = vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
+					VK_TRUE, kFenceLimit * 1000);
+				if (waited != VK_SUCCESS)
 					idle = false;
 			}
 			if (idle) {
@@ -727,8 +808,15 @@ Compositor::_ExitVulkan()
 					fVulkan = NULL;
 				}
 				_DestroyOwnObjects(vk);
-			} else
+			} else if (waited == VK_TIMEOUT) {
+				_ScanExtraForget("compositor objects kept");
 				log_line("compositor objects kept: the gpu is still busy");
+			} else {
+				_ScanExtraForget("compositor objects kept");
+				// Boot i7c: a lost device answers at once; "busy" was wrong
+				log_line("compositor objects kept: fence wait %d (device"
+					" left)", (int)waited);
+			}
 		}
 		// the window buffers and images the slots hold go back (their
 		// memory stays with the abandoned device: fVulkan is NULL)
@@ -802,6 +890,7 @@ Compositor::_ExitVulkan()
 			vk->vkDestroyImage(vk->device, vk->blankImage, NULL);
 		if (vk->blankMemory != VK_NULL_HANDLE)
 			vk->vkFreeMemory(vk->device, vk->blankMemory, NULL);
+		compositor_destroy_blank_storage(vk);
 		if (vk->sampler != VK_NULL_HANDLE)
 			vk->vkDestroySampler(vk->device, vk->sampler, NULL);
 		if (vk->pipeline != VK_NULL_HANDLE)
@@ -855,6 +944,8 @@ Compositor::_DestroyOwnObjects(CompositorVulkan* vk)
 		vk->vkFreeMemory(vk->device, vk->slideNewMemory, NULL);
 	if (vk->timestamps != VK_NULL_HANDLE)
 		vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
+	// GPU perf round 1, A4
+	compositor_destroy_level_images(vk);
 	for (int i = 0; i < 2; i++) {
 		if (vk->fences[i] != VK_NULL_HANDLE)
 			vk->vkDestroyFence(vk->device, vk->fences[i], NULL);
@@ -876,10 +967,166 @@ Compositor::_DestroyOwnObjects(CompositorVulkan* vk)
 }
 
 
+/*!	GPU perf round 1, A4: an image a pass writes as storage and the next
+	reads through the sampler (R8G8B8A8_UNORM, the words' byte order), in
+	device-local memory when the device has it. Left in UNDEFINED; see
+	compositor_level_images_to_general().
+*/
+bool
+compositor_create_level_image(CompositorVulkan* vk, uint32 width,
+	uint32 height, VkImage* _image, VkDeviceMemory* _memory,
+	VkImageView* _view)
+{
+	*_image = VK_NULL_HANDLE;
+	*_memory = VK_NULL_HANDLE;
+	*_view = VK_NULL_HANDLE;
+	VkImageCreateInfo imageInfo = {};
+	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+	imageInfo.imageType = VK_IMAGE_TYPE_2D;
+	imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+	imageInfo.extent.width = width;
+	imageInfo.extent.height = height;
+	imageInfo.extent.depth = 1;
+	imageInfo.mipLevels = 1;
+	imageInfo.arrayLayers = 1;
+	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	if (vk->vkCreateImage(vk->device, &imageInfo, NULL, _image)
+			!= VK_SUCCESS) {
+		*_image = VK_NULL_HANDLE;
+		return false;
+	}
+	VkMemoryRequirements requirements;
+	vk->vkGetImageMemoryRequirements(vk->device, *_image, &requirements);
+	VkPhysicalDeviceMemoryProperties memory;
+	vk->vkGetPhysicalDeviceMemoryProperties(vk->physical, &memory);
+	bool bound = false;
+	// device-local first, then any type the image takes
+	for (int pass = 0; pass < 2 && !bound; pass++) {
+		for (uint32 i = 0; i < memory.memoryTypeCount && !bound; i++) {
+			if ((requirements.memoryTypeBits & (1u << i)) == 0)
+				continue;
+			if (pass == 0 && (memory.memoryTypes[i].propertyFlags
+					& VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0)
+				continue;
+			VkMemoryAllocateInfo allocateInfo = {};
+			allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+			allocateInfo.allocationSize = requirements.size;
+			allocateInfo.memoryTypeIndex = i;
+			if (vk->vkAllocateMemory(vk->device, &allocateInfo, NULL,
+					_memory) != VK_SUCCESS)
+				continue;
+			bound = vk->vkBindImageMemory(vk->device, *_image, *_memory, 0)
+				== VK_SUCCESS;
+			if (!bound) {
+				vk->vkFreeMemory(vk->device, *_memory, NULL);
+				*_memory = VK_NULL_HANDLE;
+			}
+		}
+	}
+	VkImageViewCreateInfo viewInfo = {};
+	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	viewInfo.image = *_image;
+	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	viewInfo.format = imageInfo.format;
+	viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	viewInfo.subresourceRange.levelCount = 1;
+	viewInfo.subresourceRange.layerCount = 1;
+	if (!bound || vk->vkCreateImageView(vk->device, &viewInfo, NULL, _view)
+			!= VK_SUCCESS) {
+		*_view = VK_NULL_HANDLE;
+		if (*_memory != VK_NULL_HANDLE)
+			vk->vkFreeMemory(vk->device, *_memory, NULL);
+		vk->vkDestroyImage(vk->device, *_image, NULL);
+		*_image = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
+		return false;
+	}
+	return true;
+}
+
+
+/*!	GPU perf round 1, A4: records the move of \a count new level images
+	from UNDEFINED to GENERAL, where they stay (storage writes and sampled
+	reads both take GENERAL).
+*/
+void
+compositor_level_images_to_general(CompositorVulkan* vk,
+	const VkImage* images, int32 count)
+{
+	VkImageMemoryBarrier barriers[kLevelImages] = {};
+	int32 used = 0;
+	for (int32 i = 0; i < count && used < kLevelImages; i++) {
+		if (images[i] == VK_NULL_HANDLE)
+			continue;
+		VkImageMemoryBarrier& barrier = barriers[used++];
+		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+			| VK_ACCESS_SHADER_WRITE_BIT;
+		barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.image = images[i];
+		barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		barrier.subresourceRange.levelCount = 1;
+		barrier.subresourceRange.layerCount = 1;
+	}
+	if (used == 0)
+		return;
+	vk->vkCmdPipelineBarrier(vk->commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, used,
+		barriers);
+}
+
+
+//!	GPU perf round 1, A4: this compositor's level images; its frames ended.
+void
+compositor_destroy_level_images(CompositorVulkan* vk)
+{
+	for (int32 i = 0; i < kLevelImages; i++) {
+		if (vk->levelViews[i] != VK_NULL_HANDLE)
+			vk->vkDestroyImageView(vk->device, vk->levelViews[i], NULL);
+		if (vk->levelImages[i] != VK_NULL_HANDLE)
+			vk->vkDestroyImage(vk->device, vk->levelImages[i], NULL);
+		if (vk->levelMemory[i] != VK_NULL_HANDLE)
+			vk->vkFreeMemory(vk->device, vk->levelMemory[i], NULL);
+		vk->levelViews[i] = VK_NULL_HANDLE;
+		vk->levelImages[i] = VK_NULL_HANDLE;
+		vk->levelMemory[i] = VK_NULL_HANDLE;
+	}
+	vk->levelFrameWidth = 0;
+	vk->levelFrameHeight = 0;
+	vk->levelFresh = false;
+}
+
+
+//!	GPU perf round 1, A4: the device's blank storage image.
+void
+compositor_destroy_blank_storage(CompositorVulkan* vk)
+{
+	if (vk->blankStorageView != VK_NULL_HANDLE)
+		vk->vkDestroyImageView(vk->device, vk->blankStorageView, NULL);
+	if (vk->blankStorage != VK_NULL_HANDLE)
+		vk->vkDestroyImage(vk->device, vk->blankStorage, NULL);
+	if (vk->blankStorageMemory != VK_NULL_HANDLE)
+		vk->vkFreeMemory(vk->device, vk->blankStorageMemory, NULL);
+	vk->blankStorageView = VK_NULL_HANDLE;
+	vk->blankStorage = VK_NULL_HANDLE;
+	vk->blankStorageMemory = VK_NULL_HANDLE;
+}
+
+
 bool
 compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 	VkBuffer* _buffer, VkDeviceMemory* _memory, void** _bits)
 {
+	// #5633, 13: a failure leaves no handle of a destroyed object behind
+	*_buffer = VK_NULL_HANDLE;
+	*_memory = VK_NULL_HANDLE;
 	VkBufferCreateInfo bufferInfo = {};
 	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	bufferInfo.size = bytes;
@@ -889,8 +1136,10 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vk->vkCreateBuffer(vk->device, &bufferInfo, NULL, _buffer)
-			!= VK_SUCCESS)
+			!= VK_SUCCESS) {
+		*_buffer = VK_NULL_HANDLE;
 		return false;
+	}
 
 	VkMemoryRequirements requirements;
 	vk->vkGetBufferMemoryRequirements(vk->device, *_buffer, &requirements);
@@ -902,6 +1151,8 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 		|| vk->vkAllocateMemory(vk->device, &allocateInfo, NULL, _memory)
 			!= VK_SUCCESS) {
 		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
+		*_buffer = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
 		return false;
 	}
 	if (vk->vkBindBufferMemory(vk->device, *_buffer, *_memory, 0)
@@ -910,6 +1161,8 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 			!= VK_SUCCESS) {
 		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
 		vk->vkFreeMemory(vk->device, *_memory, NULL);
+		*_buffer = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
 		return false;
 	}
 	return true;
@@ -1132,6 +1385,36 @@ Compositor::ReturnBackBytes(uint64 bytes)
 }
 
 
+/*!	GPU perf round 1, A4 (gpu_glass_images): a buffer of \a pixels words
+	only the GPU reads and writes (a window's kept blur), in the GPU's own
+	memory when it has room (compositor_allocate_device_buffer()). It has
+	no bits; it counts in the window memory as the others.
+*/
+WindowBuffer*
+Compositor::_AllocateDeviceBuffer(uint32 width, uint32 height)
+{
+	if (fVulkan == NULL || width == 0 || height == 0)
+		return NULL;
+	uint64 bytes = (uint64)width * height * 4;
+	if ((uint64)atomic_get64(&gCompositorTotalWindowBytes) + bytes > fBudget)
+		return NULL;
+	VkBuffer buffer;
+	VkDeviceMemory memory;
+	if (!compositor_allocate_device_buffer(fVulkan, bytes, &buffer, &memory))
+		return NULL;
+	WindowBuffer* windowBuffer = new(std::nothrow) WindowBuffer(this, NULL,
+		width, height, (uint64)buffer, (uint64)memory, fGeneration);
+	if (windowBuffer == NULL) {
+		fVulkan->vkDestroyBuffer(fVulkan->device, buffer, NULL);
+		fVulkan->vkFreeMemory(fVulkan->device, memory, NULL);
+		return NULL;
+	}
+	atomic_add64((int64*)&fWindowBytes, bytes);
+	atomic_add64(&gCompositorTotalWindowBytes, bytes);
+	return windowBuffer;
+}
+
+
 void
 Compositor::_FreeBuffer(WindowBuffer* buffer, uint64 vulkanBuffer,
 	uint64 vulkanMemory)
@@ -1184,7 +1467,7 @@ Compositor::_AllocateOrMakeRoom(uint32 width, uint32 height,
 		}
 		if (oldest == NULL)
 			return NULL;
-		oldest->iface->SetBuffer(NULL, 0, 0);
+		oldest->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 		if (SkiaDrawingEngine* skia = dynamic_cast<SkiaDrawingEngine*>(
 				oldest->window->GetDrawingEngine()))
 			skia->ReleaseBuffer();
@@ -1196,7 +1479,7 @@ Compositor::_AllocateOrMakeRoom(uint32 width, uint32 height,
 			BAutolock layerLock(fLayerLock);
 			for (int32 i = 0; i < fLayers->CountItems(); i++) {
 				Layer* layer = fLayers->ItemAt(i);
-				if (layer->entry.Get() == oldest)
+				if (layer->Owner() == oldest)
 					layer->buffer.Unset();
 			}
 		}
@@ -1229,10 +1512,16 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 		return true;
 
 	if (vk->frame != VK_NULL_HANDLE) {
+		// #5633, 13: the drain before this may have ended with a fence that
+		// never came; the GPU then still uses the frame, and it stays with
+		// the device (_ExitVulkan())
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->frame, NULL);
 		vk->vkFreeMemory(vk->device, vk->frameMemory, NULL);
 		vk->frame = VK_NULL_HANDLE;
 		vk->frameMemory = VK_NULL_HANDLE;
+		vk->frameBits = NULL;
 	}
 	free(fScratch);
 	fScratch = NULL;
@@ -1241,8 +1530,13 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 
 	void* bits;
 	if (!compositor_allocate_host_buffer(vk, (uint64)width * height * 4, &vk->frame,
-			&vk->frameMemory, &bits))
+			&vk->frameMemory, &bits)) {
+		// Boot i7c: the log said only "frame"
+		log_line("frame %" B_PRIu32 "x%" B_PRIu32 " not made: no host memory"
+			" of type %" B_PRIu32 " on this device", width, height,
+			vk->memoryType);
 		return false;
+	}
 	vk->frameBits = (uint32*)bits;
 	fFrameWidth = width;
 	fFrameHeight = height;
@@ -1258,10 +1552,27 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 //	#pragma mark - scanout (M11 step 3b, decision 4)
 
 
-//!	Frees the imports of the back buffer and the scanout. GPU idle.
+/*!	Frees the imports of the back buffer and the scanout, after the frames
+	that use them ended. #5633, 13: when the drain gave up on one of them
+	(fGpuBusy) the GPU may still write there. The imports are then forgotten
+	and stay with the device, as _ExitVulkan() leaves its objects.
+*/
 void
 Compositor::_ScanoutFree(CompositorVulkan* vk)
 {
+	if (atomic_get(&fGpuBusy) != 0) {
+		_ScanExtraForget("the gpu is still busy");
+		vk->back = VK_NULL_HANDLE;
+		vk->backMemory = VK_NULL_HANDLE;
+		vk->scanout = VK_NULL_HANDLE;
+		vk->scanoutMemory = VK_NULL_HANDLE;
+		vk->scanActive = false;
+		vk->scanStorage = false;
+		return;
+	}
+	// GPU performance round 1: the second buffer (the boot frame buffer is
+	// shown again first) and the further screens' buffers
+	_ScanExtraFree(vk);
 	if (vk->back != VK_NULL_HANDLE)
 		vk->vkDestroyBuffer(vk->device, vk->back, NULL);
 	if (vk->backMemory != VK_NULL_HANDLE)
@@ -1275,6 +1586,7 @@ Compositor::_ScanoutFree(CompositorVulkan* vk)
 	vk->scanout = VK_NULL_HANDLE;
 	vk->scanoutMemory = VK_NULL_HANDLE;
 	vk->scanActive = false;
+	vk->scanStorage = false;
 }
 
 
@@ -1358,6 +1670,10 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	// buffer is the whole desktop in memory and HWInterface copies it to
 	// every screen; the direct scanout covers one screen only.
 	if (fScreen != NULL && fScreen->R5CountOutputs() > 0) {
+		// GPU performance round 1, A3 (gpu_multi_scanout): a scanout
+		// buffer per screen, the copy clipped to each
+		if (GPUCopy::MultiScanoutWanted())
+			return _MultiScanPrepare(back);
 		if (vk != NULL && vk->scanActive) {
 			// 6 Dec 2026 (audit 3.2): a frame in flight still copies to
 			// them (the compose slot is held here)
@@ -1372,6 +1688,12 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	if (!fWantScanout || fOnLavapipe || vk == NULL || !vk->canImport
 		|| back == NULL)
 		return false;
+	// A3: back to one screen; the desktop imports go
+	if (_MultiScanActive()) {
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
+		_ScanoutFree(vk);
+	}
 	uint32 current = GPUCopy::Generation();
 	if (vk->scanActive && vk->scanGeneration == current)
 		return false;
@@ -1386,6 +1708,9 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	uint8 backToken[16];
 	uint8 scanToken[16];
 	uint32 scanPitch = 0;
+	// GPU perf round 1, A6: gpu_rect_compose writes narrow rectangles of
+	// the scanout with compose.comp, on a GPU (Lavapipe has no scanout)
+	bool rectCompose = fRectCompose;
 	uint32 generation = 0;
 	const char* reason = NULL;
 	if (!GPUCopy::ExportForCompositor(back, backToken, scanToken, &scanPitch,
@@ -1398,8 +1723,9 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 				| VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, &vk->back,
 			&vk->backMemory)
 		|| !import_own(vk, scanToken, (uint64)scanPitch * back->Height(),
-			VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &vk->scanout,
-			&vk->scanoutMemory))
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT
+				| (rectCompose ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0), true,
+			&vk->scanout, &vk->scanoutMemory))
 		reason = "import";
 	if (reason != NULL) {
 		_ScanoutFree(vk);
@@ -1412,12 +1738,37 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	}
 	vk->backPitch = back->BytesPerRow();
 	vk->scanPitch = scanPitch;
+	vk->scanStorage = rectCompose && (scanPitch & 3u) == 0;
 	vk->scanGeneration = generation;
 	vk->scanActive = true;
 	log_line("scanout through vulkan %" B_PRIu32 "x%" B_PRIu32
 		" back pitch %" B_PRIu32 " scanout pitch %" B_PRIu32,
 		back->Width(), back->Height(), vk->backPitch, vk->scanPitch);
+	// GPU performance round 1, A2 (gpu_page_flip): the second buffer
+	_FlipStart(vk, back);
 	return true;
+}
+
+
+bool
+compositor_scan_import(CompositorVulkan* vk, const uint8 token[16],
+	uint64 bytes, VkBuffer* buffer, VkDeviceMemory* memory)
+{
+	// GPU perf round 1, A6: the compose shader writes this buffer too when
+	// the scanout is a storage buffer (a page flip's second buffer)
+	return import_own(vk, token, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT
+		| (vk->scanStorage ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0), true,
+		buffer, memory);
+}
+
+
+bool
+compositor_back_import(CompositorVulkan* vk, const uint8 token[16],
+	uint64 bytes, VkBuffer* buffer, VkDeviceMemory* memory)
+{
+	return import_own(vk, token, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		false, buffer, memory);
 }
 
 

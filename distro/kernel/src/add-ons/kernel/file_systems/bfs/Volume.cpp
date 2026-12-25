@@ -178,11 +178,22 @@ Volume::Volume(fs_volume* volume)
 {
 	mutex_init(&fLock, "bfs volume");
 	mutex_init(&fQueryLock, "bfs queries");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fAbortedInodesLock, "bfs aborted inodes");
+	fAbortedInodes = NULL;
+	// SPDX-SnippetEnd
 }
 
 
 Volume::~Volume()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fAbortedInodesLock);
+	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
 }
@@ -488,6 +499,11 @@ Volume::CreateVolumeID(Transaction& transaction)
 		size_t length = sizeof(id);
 		id = ((uint64_t)rand() << 32) | rand();
 		attr.Write(transaction, cookie, 0, (uint8_t *)&id, &length, NULL);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		delete cookie;
+		// SPDX-SnippetEnd
 	}
 	return status;
 }
@@ -521,6 +537,54 @@ Volume::RemovedInodes()
 	fJournal->AssertLocked();
 	return fRemovedInodes;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Adds an inode whose transaction was aborted after it was created. On the disk
+	it does not exist, and its block is free, but others can still have its vnode:
+	the page writer keeps a reference for each page that it is writing. The number
+	of the vnode is the block, so no other inode can be made there before the
+	vnode is gone. InodeAllocator::New() asks IsAbortedInode() for that.
+
+	This list has a lock of its own, because bfs_remove_vnode() has to remove the
+	inode without waiting for the journal: new_vnode() waits for a vnode that is
+	being removed, with the journal locked.
+*/
+void
+Volume::AddAbortedInode(Inode* inode)
+{
+	MutexLocker _(fAbortedInodesLock);
+	inode->NextAborted() = fAbortedInodes;
+	fAbortedInodes = inode;
+}
+
+
+void
+Volume::RemoveAbortedInode(Inode* inode)
+{
+	MutexLocker _(fAbortedInodesLock);
+	Inode** link = &fAbortedInodes;
+	while (*link != NULL && *link != inode)
+		link = &(*link)->NextAborted();
+	if (*link != NULL)
+		*link = inode->NextAborted();
+}
+
+
+bool
+Volume::IsAbortedInode(ino_t id)
+{
+	MutexLocker _(fAbortedInodesLock);
+	for (Inode* inode = fAbortedInodes; inode != NULL;
+			inode = inode->NextAborted()) {
+		if (inode->ID() == id)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -730,6 +794,54 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	if ((fBlockCache = opener.InitCache(NumBlocks(), fBlockSize)) == NULL)
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This volume is never mounted, so neither Unmount() nor the VFS deletes
+	// its journal and nodes. That has to happen after the transaction has
+	// ended, and before the opener deletes the block cache: the thread of the
+	// journal uses both the cache and this volume.
+	struct Cleanup {
+		Cleanup(Volume* volume)
+			:
+			fVolume(volume),
+			fIndexCount(0)
+		{
+		}
+
+		~Cleanup()
+		{
+			Run();
+		}
+
+		void AddIndex(Inode* node)
+		{
+			ASSERT(fIndexCount < (int32)(sizeof(fIndexNodes)
+				/ sizeof(fIndexNodes[0])));
+			fIndexNodes[fIndexCount++] = node;
+		}
+
+		void Run()
+		{
+			while (fIndexCount > 0)
+				delete fIndexNodes[--fIndexCount];
+
+			delete fVolume->fIndicesNode;
+			fVolume->fIndicesNode = NULL;
+			delete fVolume->fRootNode;
+			fVolume->fRootNode = NULL;
+
+			delete fVolume->fJournal;
+			fVolume->fJournal = NULL;
+		}
+
+	private:
+		Volume*	fVolume;
+		Inode*	fIndexNodes[4];
+		int32	fIndexCount;
+	} cleanup(this);
+	// SPDX-SnippetEnd
+
 	fJournal = new(std::nothrow) Journal(this);
 	if (fJournal == NULL || fJournal->InitCheck() < B_OK)
 		RETURN_ERROR(B_ERROR);
@@ -749,6 +861,9 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 
 	fSuperBlock.root_dir = ToBlockRun(id);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((flags & VOLUME_NO_INDICES) == 0) {
 		// The indices root directory will be created automatically
 		// when the standard indices are created (or any other).
@@ -756,19 +871,24 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 		status = index.Create(transaction, "name", B_STRING_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 
 		status = index.Create(transaction, "BEOS:APP_SIG", B_STRING_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 
 		status = index.Create(transaction, "last_modified", B_INT64_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 
 		status = index.Create(transaction, "size", B_INT64_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 	}
+	// SPDX-SnippetEnd
 
 	status = CreateVolumeID(transaction);
 	if (status < B_OK)
@@ -786,7 +906,20 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	if (status < B_OK)
 		return status;
 
-	Sync();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only when this worked are the transactions above in the log and on the
+	// disk. After an error everything goes in this order: the cleanup deletes
+	// the nodes and then the journal, which aborts what is not in the log and
+	// takes back its listeners. Then the opener deletes the cache. It writes
+	// nothing, as this disk already refused it.
+	status = Sync();
+	if (status != B_OK)
+		return status;
+	cleanup.Run();
+	// SPDX-SnippetEnd
+
 	opener.RemoveCache(true);
 	return B_OK;
 }

@@ -1039,6 +1039,14 @@ Registrar::_HandleShutDown(BMessage *request)
 			error = B_NO_MEMORY;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (error != B_OK) {
+		syslog(LOG_INFO, "registrar: shut down request refused: %s\n",
+			strerror(error));
+	}
+// SPDX-SnippetEnd
 	if (needsReply)
 		ShutdownProcess::SendReply(request, error);
 }

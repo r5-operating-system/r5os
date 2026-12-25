@@ -280,8 +280,9 @@ msgid "Light"
 msgstr "Licht"
 
 #, fuzzy
+#| msgid "The theme could not be saved: %error%"
 msgctxt "Settings: Theme"
-msgid "The theme could not be saved: %error%"
+msgid "Couldn't save the theme: %error%"
 msgstr "Het thema kon niet worden opgeslagen: %error%"
 
 #, fuzzy

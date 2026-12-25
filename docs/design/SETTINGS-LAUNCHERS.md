@@ -60,13 +60,23 @@ What a launcher still needs:
 | VirtualMemory | `application/x-vnd.Haiku-VirtualMemory` | `virtualmemory` | Fully covered → launcher | Launcher (10 Dec 2026) |
 | Appearance | `application/x-vnd.Haiku-Appearance` | `fonts` (or `look`) | Fully covered → launcher | Launcher, opens `fonts` (10 Dec 2026) |
 | Backgrounds | `application/x-vnd.Haiku-Backgrounds` | `wallpaper` | Fully covered → launcher | Launcher (10 Dec 2026) |
+| DataTranslations | `application/x-vnd.Haiku-DataTranslations` | `datatranslations` | Fully covered → launcher (keeps drop install) | Launcher (17 Dec 2026, #5651) |
+| Time | `application/x-vnd.Haiku-Time` | `datetime` | Covered except the server list's Remove (lead) → launcher; keeps `Time --update` for the time sync at boot | Launcher (17 Dec 2026, #5666) |
+| Locale | `application/x-vnd.Haiku-Locale` | `language` | Fully covered → launcher | Launcher (17 Dec 2026, #5655) |
+| ScreenSaver | `application/x-vnd.Haiku-ScreenSaver` | `screensaver` | Fully covered → launcher (Turn off screen is on Power; no screen saver password) | Launcher (17 Dec 2026, #5662) |
+| Shortcuts | `application/x-vnd.Haiku-Shortcuts` | `shortcuts` | Covered except key sets (owner left them out) → launcher | Launcher (17 Dec 2026, #5658) |
 | Bluetooth (R5) | `application/x-vnd.Haiku-BluetoothPrefs` | `bluetooth` | Fully covered → launcher (regular image only) | Launcher (10 Dec 2026) |
 | WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher | Launcher (10 Dec 2026) |
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
 | Network | `application/x-vnd.Haiku-Network` | `connections` | Covered since the counters and Renegotiate (10 Dec 2026) | Launcher (10 Dec 2026) |
 | Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
-| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026), except adding a Print To File or serial printer (#5245) | Launcher (10 Dec 2026, regular image only) |
-| Sounds, Keymap, Input | see below | `sound`, `keyboard`, `mouse` | Not yet: the page is only an "Open" button | Open |
+| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026) and #5245 (Save to a file, 23 Dec 2026), except adding a serial printer (left out) | Launcher (10 Dec 2026, regular image only) |
+| Input | `application/x-vnd.Haiku-Input` | `mouse` (also `touchpad`, `keyboard`) | Mouse and touchpad covered (17 Dec 2026, #5670), key repeat on Keyboard (18 Dec 2026, #5674) → launcher | Launcher, opens `mouse` (18 Dec 2026, #5674) |
+| Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` | Covered except the font menu for the key labels and "Open…" of a keymap file elsewhere (owner left them out) → launcher | Launcher (18 Dec 2026, #5674) |
+| FileTypes | `application/x-vnd.Haiku-FileTypes` | `filetypes` | Main window and Application types window covered (tabs File types and Apps) except "Same as…", File > Open… and the list settings (owner left them out); the windows for one file and one application stay → launcher for both windows | Launcher, keeps its file and application windows (18 Dec 2026, #5677) |
+| Tracker | `application/x-vnd.Haiku-TrackerPreferences` | `tracker` | Covered since 13 Dec 2026 (tabs Windows, Desktop, Volume icons, Disk mount, Network shares); the program only opens the page | Launcher (13 Dec 2026); out of the Deskbar Preferences menu since 18 Dec 2026 |
+| Repositories | `application/x-vnd.Haiku-Repositories` | `softwareupdate`, tab `repositories` | Covered by the Repositories tab of Software update (19 Dec 2026, #5702); Haiku's program took no arguments or drops | Launcher (19 Dec 2026, #5702; regular image only) |
+| Sounds | see below | `sound` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
 Information (About, `application/x-vnd.Haiku-About`; About R5 stays its own
@@ -286,10 +296,10 @@ the card is on and IPv4 is Automatic. net_server restarts only the family a
 request names (DHCP for IPv4); before, a request for IPv4 also started SLAAC
 and DHCPv6, even on a card whose IPv6 was manual or Off (#5240). The Wi-Fi view's Advanced… opens the page
 directly; NetworkStatus still launches the program by signature and lands
-on the page. The program still links `NetworkSettingsAddOn`,
-`IPAddressControl`, `InterfaceAddressView`, `ServiceListItem` and
-`ServiceView`, because the network_settings add-ons link against it
-(`<nogrist>Network`). The window (`NetworkWindow.cpp` and the rest) and
+on the page. `NetworkSettingsAddOn`, `IPAddressControl`,
+`InterfaceAddressView`, `ServiceListItem` and `ServiceView`, which the
+network_settings add-ons need, were in the program until 24 Dec 2026 and are
+now in `libr5networksettings.so` (#5911). The window (`NetworkWindow.cpp` and the rest) and
 its lock-bar patch in `apply-users.py` are gone.
 
 ### Users and Accounts → `accounts`
@@ -318,7 +328,8 @@ button.
 |---|---|
 | Printer list, status | yes (cards, with ink and status) |
 | Add a printer: found on the network or USB, or a network address by hand | yes |
-| Add a Print To File or Serial Port printer (Haiku's transport menu) | no (#5245) |
+| Add a Print To File printer (Haiku's transport menu) | yes, "Save to a file" by hand (#5245) |
+| Add a Serial Port printer (Haiku's transport menu) | no (left out) |
 | Remove, make default | yes (default per account) |
 | Print test page | yes |
 | Print jobs: cancel, restart | yes, plus Cancel all and Pause |
@@ -336,21 +347,63 @@ the R5 copies of those files, the lock-bar patch in `apply-users.py` and the
 AirPrint patch of `AddPrinterDialog.cpp` in `apply-zeroconf.py` are gone.
 `JobListView` and `TestPageView` stay in that folder: the page builds them.
 
-### Sounds, Keymap, Input: not yet
+### Keymap → `keyboard`, Input → `mouse`
 
-| Program | Signature | Page id |
-|---|---|---|
-| Sounds | `application/x-vnd.Haiku-Sounds` | `sound` |
-| Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` |
-| Input (mouse, keyboard repeat, touchpad) | `application/x-vnd.Haiku-Input` | `mouse` |
+Done (18 Dec 2026, #5674): the Keyboard page has Keymap's keymap menu with
+"Save as…", its keyboard drawing and drawing menu, the shortcut key switch,
+the modifier keys and the dead keys, and Input's key repeat. Not on the page:
+Keymap's font menu for the key labels and "Open…" of a keymap file outside
+the two keymap folders. Keymap (`KeymapLauncher.cpp`) opens `keyboard`, Input
+(`InputLauncher.cpp`) opens `mouse`; Input's mouse and touchpad parts are
+the Mouse and Touchpad pages since 17 Dec 2026 (#5670). Both launchers are
+in `distro/desktop/src/preferences` and are in `R5_SETTINGS_LAUNCHERS`. Their
+window sources are not built; the pages build Keymap's `Keymap.cpp`,
+`KeyboardLayout.cpp`, `KeyboardLayoutView.cpp` and `StatusMenuField.cpp`,
+and Input's `MouseSettings.cpp` and `KeyboardSettings.cpp`. R5's copies of
+Input's `InputMouse.cpp` and `SettingsView.*` (the pointer size slider) are
+gone: the Mouse page has the pointer size. Keymap's catalog keeps all its
+texts, because the page reads the names of the keymaps and drawings from it.
 
-These pages are `LegacyPages.cpp`: a line of text and an "Open" button that
-starts the program. They have none of the program's settings. A launcher here
-would loop (program opens Settings, Settings opens the program). Each needs a
-real page first. Media (`application/x-vnd.Haiku-Media`) has no page.
+### FileTypes → `filetypes`
+
+Done (18 Dec 2026, #5677): the File types page has two tabs. "File
+types" has FileTypes' type list with a search, the icon, name,
+description, extensions and preferred application of a type, and under
+More the recognition rule, the extra attributes, "New file type…" and
+"Delete file type". "Apps" has FileTypes' Application types window: the
+apps, their information, Edit…, Open, Show in Tracker and "Remove
+missing apps"; Edit… opens FileTypes' Application type window inside
+Settings (owner, 18 Dec 2026: no separate FileTypes program in the
+Deskbar). Not on the page: "Same as…", File > Open… (Tracker's "File
+type…" does that) and the Settings menu (the icons are always shown, the
+rule is under More).
+FileTypes stays a program, because Tracker opens its windows for one file
+and for one application (the "File type…" add-on, `FileTypes <file>`).
+R5's `FileTypes.cpp` (`distro/rest/src/preferences/filetypes`) opens the
+page in place of its main window (`r5_settings_open_page("filetypes")`;
+`-type <type>` as `--page filetypes --type <type>`, `-apps` as
+`--page filetypes --tab apps`), and quits when no window of its own is
+open. It is in `R5_SETTINGS_LAUNCHERS`.
+
+### Sounds → `sound`
+
+Done (18 Dec 2026, #5679): the Sound page has Sounds' event list with the
+sound menu, Play and "Other…" on its Sound effects tab, next to Output,
+Input and App volume. Sounds (`SoundsLauncher.cpp`, signature
+`application/x-vnd.Haiku-Sounds`) opens `sound` with `--tab effects`
+and is in `R5_SETTINGS_LAUNCHERS`. Its window sources are not built; the
+page builds its `SoundFilePanel.cpp` and a copy of its event list
+(`distro/settings/SoundEventList.cpp`). `LegacyPages.cpp` is gone: Sounds
+was its last row.
+
+Media (`application/x-vnd.Haiku-Media`) is not a launcher. It stays a full
+program for what the page does not have, and moved from Preferences to
+Applications (`/boot/system/apps`, Deskbar > Applications). The page's
+"Media…" button and the Deskbar speaker's "Media…" start it by signature.
 
 ## Programs without any page
 
-DataTranslations, E-mail, FileTypes, Locale, Media, Repositories,
-ScreenSaver, Shortcuts, Time, Tracker preferences: no Settings page, so they
-stay as they are. Out of scope for this step.
+E-mail, Media (an application since #5679): no Settings page,
+so they stay as they are. Out of scope for this step. Repositories became a launcher on 19 Dec 2026 (#5702). Tracker preferences has had
+the page `tracker` since 13 Dec 2026 and FileTypes the page `filetypes`
+since #5677; both are launchers in `R5_SETTINGS_LAUNCHERS`.

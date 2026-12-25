@@ -51,21 +51,26 @@ Under the grid:
 
 - "When the lid is closed": Sleep, Turn off the display, Do nothing. Hidden without a lid.
 - "When the power button is pressed": Sleep, Shut down, Ask, Do nothing.
-- "Keep working with an external display": when the lid closes and an external display is connected, the lid action is skipped.
+- "Stay awake when an external display is connected": when the lid closes and an external display is connected, the lid action is skipped. Only on a computer with a lid, like the lid menu.
 - Until sleep works on this computer, the choice "Sleep" is gray in both menus. A note under the box says "Sleep is not available on this computer yet. Until it is, "Sleep" is gray in these menus."
 
 ### Performance (right, top)
 
 - **Profile:** Power saver, Balanced, Performance, separately on battery and plugged in. Without a battery there is one menu.
-- One line under the menus explains the chosen profile.
-- When the processor offers no way to change its speed (section 4, last column), the menus are gray with "This processor does not let R5 change its speed."
+- One line under the menus explains the profile in use: "Balanced: full speed when needed, less power when idle.", "Power saver: uses less power, programs may run slower." or "Performance: full speed, uses more power." (texts of the owner, 25 Dec 2026, like the check boxes for sleep and wake).
+- When the processor offers no way to change its speed (section 4, last column), the menus are gray with "R5 can't change the speed of this processor."
 - **Brightness:** a slider. Hidden when no brightness path exists (section 5).
 - **"Dim the display on battery":** a checkbox, also hidden without a brightness path.
 
+### After a wake that failed
+
+A line at the bottom of the Sleep box, "Sleep is off: the last wake failed.", with the button "Turn on again" behind the lock (owner, 25 Dec 2026). It is only there in that case. Revert and Defaults leave it alone, because it is no setting.
+
 ### Wake (right, under Performance)
 
-- Checkboxes "Wake when the lid is opened", "Wake with the keyboard" and "Wake with the mouse or touchpad". Each one is shown only when the machine can wake that way.
-- A line says how this computer sleeps: "Modern Standby (S0ix)", "Suspend to RAM (S3)", or "This computer cannot sleep".
+- Checkboxes "Wake when the lid is opened", "Allow the keyboard to wake this computer" and "Allow the mouse or touchpad to wake this computer". Each one is shown only when the machine can wake that way: the kernel says so (`BPowerRoster::WakeSources()`, "What may wake it" in section 6).
+- "Require password after sleep" (owner, 25 Dec 2026), on by default. It is only there when sleep works.
+- A line says how this computer sleeps: "Sleep type: S0ix (Modern Standby)", "Sleep type: S3 (suspend to RAM)", or "This computer cannot sleep".
 - The whole box is gray until sleep works.
 
 ### Lock, Revert, Defaults
@@ -115,7 +120,8 @@ Nothing like it exists today: reading the battery is private to PowerStatus. The
   - `IsOnAC()`;
   - `Profile()`;
   - `CanSleep()`: the sleep state, and whether sleep works on this computer;
-  - `StartWatching(BMessenger)` and `StopWatching()`.
+  - `StartWatching(BMessenger)` and `StopWatching()`;
+  - since 15 Dec 2026, `BPowerKit::BPowerHold`: a program keeps the screen on or the computer awake while it runs, and the Power page shows "Kept on by:" (`docs/design/KEEP-SCREEN-ON.md`). The sleep timer of step 4 must skip while a `B_HOLD_SYSTEM_AWAKE` hold of the person on screen exists.
 - **Changes reach programs as `BMessage`s.** A watching program gets one message code (named as in `R5Bluetooth.h`) with a field that says what changed: the battery, AC, the profile, "will sleep" or "did wake". A program never polls.
 - **Who uses it.** PowerStatus and its Deskbar replicant read through the library. PowerStatus's private driver interface moves into the library instead of being written again. The Settings page and the service use it too.
 - **Setting the profile.** The library sets the profile through the service, as an admin request; it does not call the kernel directly. Reading needs no rights.
@@ -148,6 +154,29 @@ The values come from the processor's own capability registers or ACPI tables, ne
 | None of the above | — | — | — | the menus are gray |
 
 The constants for EPP are the ones the vendor's documentation names, as `amd_pstates` and `intel_pstates` already use them. Each profile write logs one line per CPU, as `R5 CPPC:` does today.
+
+### ACPI processor handshake
+
+Before any cpufreq or cpuidle module is loaded, the kernel tells the firmware what it handles itself (issue #5614). `r5_acpi_processor_handshake()` (`distro/kernel/x86/r5_acpi_processor.cpp`) runs once from `arch_cpu_init_post_modules()`, in the order of Linux's `acpi_bus_init()`:
+
+1. The platform `_OSC` of `\_SB` (UUID `0811B06E-4A27-44F9-8D60-3CBBC22E7B48`): a query, then the request with the acknowledged bits. R5 asks for the `_CPC` bits it uses: CPC (0x20), CPC v2 (0x40) and the flexible address space for the CPC registers (0x4000).
+2. The processor `_OSC` (Intel UUID `4077A616-290C-47BE-9EBD-D87058713953`) of every processor that is present (its ACPI id mapped to a CPU through its `_MAT`, then the MADT, as Linux's `acpi_get_cpuid()`; not through the I/O APIC code, which a safe-mode start can turn off), with the capability word of Linux's `arch_acpi_set_proc_cap_bits()`. Bit 12 (0x1000) is set when the CPU has HWP: Linux calls it collaborative processor performance control, FreeBSD native handling of CPPC notifications. Without it, the SMM code of some ThinkPads handles those notifications itself and hangs once HWP is on.
+3. When one processor `_OSC` fails, every processor gets `_PDC` with the same word (Intel and Centaur only).
+
+On AMD the processor word has no HWP bit and no EST bits, as in Linux, and no `_PDC` is sent. The `_CPC` path of `amd_pstates` (`amd_cppc_acpi.cpp`, processors without the CPPC MSR) uses what step 1 granted, as Linux's `acpi_cppc_processor_probe()`: without CPPC v2 it reads `_CPC` only on the Zen 2 and early Zen 3 models that Linux's `cpc_supported_by_cpu()` names, and a register in system memory also needs the flexible address space bit (`r5_acpi_platform_control()`). The CPPC MSR path does not depend on `_OSC`.
+
+When a CPU's processor took neither `_OSC` nor `_PDC`, or no processor was found, one `R5 ACPI: processor _OSC and _PDC: cpu N was not told` line says so, and `intel_pstates` leaves HWP off if the firmware left it off (`intel_pstates: HWP not enabled: the ACPI processor handshake did not reach every processor`); the legacy P-states are used, as with `r5_intel_no_hwp`.
+
+The syslog has one `R5 ACPI: platform _OSC:` line and one `R5 ACPI: processor` line per processor, with the bits sent and the bits returned. `x86_acpi_cstates` no longer evaluates `_OSC` or `_PDC` itself; `r5_acpi_processor_result()` tells a module what happened.
+
+### Intel HWP
+
+`intel_pstates` enables HWP once per CPU at load, in Linux's order (notification interrupt off, `IA32_PM_ENABLE` on, `IA32_HWP_STATUS` cleared). A profile or scheduler mode change writes only `IA32_HWP_REQUEST`, from the CPU's own capabilities, with package control and the bits 59 to 63 cleared. When `IA32_MISC_ENABLE` says the turbo is off, the maximum stays at the guaranteed level. Kernel settings (`/boot/system/settings/kernel/drivers/kernel`):
+
+- `r5_intel_no_hwp true`: HWP stays off when the firmware left it off, and the P-state path is used (Linux `intel_pstate=no_hwp`). It has no effect when the firmware already enabled HWP.
+- `r5_thermal_stats true`: every 10 s, one `R5 thermal: package` line and one `R5 thermal: cpu` line per CPU with `IA32_THERM_STATUS`, `IA32_PACKAGE_THERM_STATUS`, `IA32_HWP_STATUS` and the current `IA32_HWP_REQUEST`.
+
+The thermal LVT stays masked, as Linux leaves it without a thermal interrupt handler; when the firmware routes it to SMI, every CPU gets the boot CPU's value back. The processor's own throttling (TM1 in `IA32_MISC_ENABLE`) is turned on when it is off, as Linux does (`apic.cpp`, `apic_thermal_per_cpu_init()`). One `R5 thermal: LVT` line at start shows the firmware's value and what R5 left.
 
 ## 5. Where each value comes from
 
@@ -185,17 +214,213 @@ Where power work uses the UEFI runtime services:
 
 - **Programs are told first, the BeOS way.**
   - Before anything stops, the power service sends "will sleep" to every program that watches through `BPowerRoster` (section 3), as the registrar asks programs before a shutdown. Media, network and Bluetooth servers use it to finish what they are doing.
-  - The service waits for their replies for a bounded time, set when step 4 is designed and written here. A program that does not answer does not stop the sleep.
-  - After the wake, every watching program gets "did wake".
+  - The service waits 5 seconds for all programs together, and then sleeps anyway. A program cannot refuse (owner, 24 Dec 2026).
+  - After the wake, every watching program gets "did wake", also when the computer stayed awake after all.
+- **Drivers are checked before anything stops** (owner, 24 Dec 2026). When a device has no driver that can sleep and wake it, the computer stays awake and the reason names it. That includes every graphics card whose driver has no resume path. The check asks three places:
+  - the device tree: every driver in it, and every PCI device that is switched on;
+  - the USB stack: whether a device that would have to be added again is also a disk;
+  - the network cards of the FreeBSD layer that are connected through USB.
+  The same checks run again when the programs are stopped, because a device can have been plugged in meanwhile. What a check cannot know is whether a device does as it is told: a disk that cannot write its cache, or a controller that does not stop, is found in step 6. The devices that sleep already are then woken, and the computer stays awake.
 - **Order to sleep:**
-  1. Tell the programs (above).
-  2. Stop the timers.
-  3. Freeze user threads.
-  4. Suspend devices in reverse probe order through the device-manager power hooks (from air/OS).
-  5. Bring the GPU and display down under the GFX9 rules.
-  6. Take the other CPUs offline.
-  7. Enter S0ix or S3.
-- **Wake:** the reverse order.
+  1. Check the setting, the last wake, the firmware and every driver.
+  2. Tell the programs (above).
+  3. Write everything to disk.
+  4. Leave the mark of a sleep on the disk, and write that out too.
+  5. Stop the user threads.
+  6. Put the devices to sleep in reverse probe order, through the device manager's power hooks (from air/OS) and the hooks that drivers register. The GPU and the display belong here, under the GFX9 rules.
+  7. Take the other processors offline.
+  8. Stop the timers of the last processor and enter S0ix or S3. Until 24 Dec 2026 this list stopped the timers second. That cannot work: every wait with a limit in steps 3 to 7 needs them.
+- **Wake:** the reverse order. So the programs run again before the mark is removed.
+- **When a step fails,** the steps before it are undone in reverse order, the computer goes on as before, and the reason goes to whoever asked.
+
+### What is built (S3, round 1, 24 Dec 2026)
+
+The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. In QEMU the computer slept and woke 12 times with one processor and 12 times with four, and through UEFI (OVMF) with four. Its disks, the USB disk too, and its networks came back every time. The first test with one processor failed because it woke the computer with a key; it does not do that any more, and passes. In the UEFI run the registrar was once stopped with the lock of the messages, which had made an earlier wake take 20 seconds; it was let go, and that sleep and wake were normal. It has not run on a computer. `CHANGELOG.md` has the state of the tests.
+
+- **Turning it on:** the driver settings file `/boot/system/settings/kernel/drivers/sleep` with the line `s3 true`. It is read at every request.
+- **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
+- **Where it is:** the order in `src/system/kernel/r5_sleep.cpp`, the processor in `arch/x86/r5_suspend.cpp` and `arch/x86/64/r5_suspend_asm.S`, the device tree in `device_manager.cpp`, the calls for drivers in `headers/private/kernel/r5_sleep.h`, the programs' part in `distro/power/server/power_sleep.cpp`.
+
+What each step waits for. Every wait for a program, a disk, a driver or a processor has a limit. The firmware's own methods have none. No step holds a lock of the kernel while it waits, apart from the one that keeps sleep hooks from being added or removed. Interrupts are on until the processors are parked.
+
+| Step | Waits for | Limit | When the limit is over |
+|---|---|---|---|
+| programs | every watching program | 5 s together | goes on, and logs which program was not ready |
+| disks | every volume that can be written, one after the other | 60 s together | stays awake, and names the volume. The same when one reports an error |
+| mark | the mark on the disk, with everything else for the boot volume | 60 s | removes it, stays awake |
+| user threads | every user thread to stop, and the registrar without the lock of the messages | 20 s | lets them all go, stays awake |
+| devices | the lock of the device manager | 5 s | stays awake |
+| devices | 4 MB of memory for the way back | 10 s | stays awake |
+| devices | each driver's hook | 20 s each | wakes the devices that sleep, stays awake |
+| firmware | its methods for a sleep (`_PTS`), and after the last step the hardware's own sign that it woke (ACPICA, `hwsleep.c`) | none | the computer hangs. When it is switched off, the next start sees the mark |
+| park the other processors | an answer from each | 1 s together, tried twice | takes the request back from the one that did not answer, restarts the others, tries once more, then stays awake |
+| wake: devices | each driver's hook | 20 s each | goes on without that device, and logs it |
+| wake: SATA disks | every disk on one controller to spin up | 15 s together. A link that is up without a word from the disk is reset once more after 5 s | its requests fail |
+| wake: a USB disk | the disk to be ready | 15 s for all slots of a reader together; 1 s when it says that it has no medium | it counts as pulled out, and is then found anew |
+| wake: mark | removing it from the disk. The programs run already | 5 s | whoever asked for the sleep hears of the wake; the mark goes away when the disk answers, and until then the computer does not sleep again |
+| wake: firmware | its method for a wake (`_WAK`) | none | the computer hangs. When it is switched off, the next start sees the mark |
+| wake: start the other processors | each to reach the kernel, and then to have its registers and its microcode back | 1 s for each of three tries, then 10 s | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
+
+The calls into the drivers and to the disk run in worker threads (`r5_sleep_worker.h`). They all exist before the first device stops, one for each device, so every device gets its call on the way back, also when others hang or memory is short.
+
+**What a stopped program may have.** A user thread stops on its way out of the kernel, where it holds no lock of the kernel, or where it waits for an event. Four things are special:
+
+- The kernel and the registrar share a lock, for the messages about files and devices that the kernel sends to programs (`messaging/MessagingService.cpp`). When the registrar stopped with it, it goes on for 10 ms at a time until it stops without it. Otherwise the kernel's own threads would wait for it until the programs run again. That also happens while other programs still run: one that starts or ends has a message for the registrar, and waits for that lock where nothing ends the wait.
+- A program that is being loaded goes on until it is loaded. The one that starts it waits for that, and nothing ends that wait.
+- A mounted network share or archive is a file system that is a program (`userlandfs`). It stops after all other programs, and only when nobody waits for an answer from it ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)). The one that was started last stops first, because an archive can be on a share. The kernel part of `userlandfs` tells the sleep which programs these are (`r5_register_sleep_file_server()`), and whether somebody waits. All of this is within the 20 s for the programs. When a server on the network does not answer in that time, the computer stays awake. After the wake `smbfs` makes a new connection when the old one is gone, and opens the files again; without a network the program gets an error.
+- A thread that is killed may end. The end of its program waits for it.
+
+**No memory on the way back.** Memory can be swapped to a disk that still sleeps, so a wake must not wait for it. The hooks of AHCI, NVMe and virtio allocate nothing: what they need exists since the driver started. The USB stack allocates something for every transfer, and so can the network drivers. For them the kernel keeps 4 MB free before the first device stops, and lets go of it before the first one wakes. If it cannot get that, the computer stays awake.
+
+From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one. The first processor handles messages, too, while it waits for the others to stop. A processor that is started again claims its start before it takes a lock, and is not reset after that.
+
+- **The way to the PCI configuration comes back first.** The memory window for it (MMCONFIG) is set up by a register of the host bridge, which the firmware has to write again. `r5_early_sleep_hook` is called right after the wake, before ACPI's methods. The x86 PCI controller compares the host bridge's ID through the window with the one before the sleep (`r5_pci_window.h`). When it is right, it writes nothing. When it is not, as with SeaBIOS in QEMU, it writes the lost chipset registers back through the I/O ports 0xcf8 and 0xcfc, from a table with the `q35` computer only. When the window stays away on any computer, the ports are used from then on; they reach the first 256 bytes of each device.
+- **A resume hook does not trust its first read.** Where nothing answers, a read gives 0 or all ones, and a wait for a bit to clear ends at once. So each hook first compares something that it knows: the PCI bus manager the ID and then the addresses it wrote, AHCI its version, xHCI its capability registers, virtio its status bits. It returns an error when that is wrong. The others are woken all the same, the syslog has "sleep: N of the devices did not come back", and the reason in `B_POWER_DID_WAKE` names the first one. Its "status" is still `B_OK`: the computer slept.
+- **No log line under the scheduler's locks.** Taking a processor away moves its interrupts while the big scheduler lock is held. Nothing below that may write to the syslog or release a semaphore: both wake a thread, which needs the lock. The line "msi: vector ... moved" is written by a timer a moment later.
+- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is written before the programs stop and removed when they run again, so neither a stopped program nor a slow disk is in the way. A power failure in the moment between the two counts as a failed wake, too. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
+- **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with USB hubs and the devices of round 2 below, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, Wi-Fi cards on PCI, HD Audio, the accelerometer of the AMD Sensor Fusion Hub (not seen on a computer yet), virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
+- **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
+- **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
+- **The same disk after the wake.** A disk can be exchanged while the computer sleeps, and what the file system has in memory would then go to the wrong one.
+  - NVMe compares the serial number, the model and the size of each namespace with those of the first start. On a difference every request fails, and that stays so until the next start of R5, also when the first disk is back.
+  - A USB disk is compared twice. xHCI compares the device descriptor and the serial number, as long as its string descriptor says it is ([#5947](https://github.com/r5-operating-system/r5os/issues/5947)). The disk driver compares the size and the first 4 KiB: the partition table with its identifier, or the start of the file system. On a difference the old disk counts as pulled out, so nothing that was kept in memory reaches the new one. The USB stack then finds the device again, and what is in it now works.
+  - A serial number or a first block that cannot be read, in three tries, has the same result: nobody knows what disk it is. The log says "not readable" then, and not "another disk".
+  - A card reader is one device. When the card in one slot was taken out or exchanged, the volumes on the cards in its other slots go too, and appear again.
+  - A USB stick without a serial number, and a card in a card reader, have only the size and the first 4 KiB. Two copies of the same image on two such sticks cannot be told apart.
+  - AHCI only sees whether a disk of the same kind (disk or optical drive) answers.
+- **The clock** is read from the hardware clock after the wake. When it says a time before the sleep, because it was reset or its battery is empty, the old time stays. The syslog has a line at each wake, "sleep: clock: ...", with both times, the one that was taken, and `system_time()` before and after the sleep. The time of the hardware clock is not written. `r5sleep --wake` does write its alarm registers.
+- **Everything else keeps the computer awake,** with its name in the reason (for a USB device the name it gives itself, so that it is clear what to unplug, and its driver): every other graphics card, IDE, other USB controllers, the other virtio devices, USB network and Wi-Fi adapters with a driver of the FreeBSD layer ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)), and a USB device that is a disk and something else in one, when the driver of the other part cannot sleep.
+- **Which driver needs hooks** (`r5_sleep_drivers.h`): one that sits directly on a device of ACPI, PCI, USB or virtio. A layer above another driver does not, and neither do the drivers in the list there, which have nothing to put to sleep. On a normal computer these refuse for now: the card readers (`sdhci`, `rtsx`), the I2C controller of a touchpad (`pch_i2c`), the older USB controllers, IDE, the random number generator of AMD (`ccp_rng`), `pch_thermal`, and the keys of a laptop (`wmi`, `acpi_thinkpad`): their drivers tell the firmware at the start which keys to report, and not again after a sleep.
+- **HD Audio** (round 2, [#5942](https://github.com/r5-operating-system/r5os/issues/5942)). A codec forgets everything in a sleep. The driver keeps the last value of every setting it sent (`r5_hda_settings.h`), and sends them again after the wake: first the power of each part, then the rest. Linux does it in the same way. After that it looks at the jacks, because headphones can have been plugged in or out. The program that plays goes on by itself. A speaker amplifier of its own (`cs35l41`) has no sleep yet; a computer with one that is in use stays awake. Before each reset the driver stops the two command rings and clears what they still report. The controller of QEMU keeps the count of unhandled answers over a reset, and over S3, and then reads no command any more (`r5_hda_commands.h`).
+- **Wi-Fi cards on PCI** (round 2, [#5942](https://github.com/r5-operating-system/r5os/issues/5942)). The interface goes down before the sleep and up after it. The card then gets its firmware again, from the disk, which is awake by then, and the network is joined as after any lost connection. This works in the same way for every card, with three differences. The FreeBSD drivers have a suspend and a resume method, which are called. The OpenBSD drivers (`iwm`, `iwx`, `wpi`) need nothing else. `mt7922wifi` got both methods: before the sleep it stops its rings and hands the registers back, as Linux does, and after it the card starts from its reset. Linux keeps the firmware when the card kept its power; R5 does not try that. When the radio was switched off meanwhile, that is not a failed wake. USB Wi-Fi keeps the computer awake. From the end of the suspend to the start of the resume the layer does not call the interrupt handler of a network card, Wi-Fi or wired: another device on the same line may wake first.
+- **USB devices after the wake** (round 2, [#5942](https://github.com/r5-operating-system/r5os/issues/5942)). The controller was reset, so every device gets its address and its configuration again: a hub first, then what is behind it. After that there are two kinds:
+  - Disks, keyboards, mice, MIDI devices, ECM network adapters and devices that a program uses itself go on where they were. A program that had one open does not notice the sleep. That works behind hubs, too.
+  - The driver of any other device would have to set it up again, and drivers only do that for a new one. So the device is taken away and found again, as if somebody pulled it out and plugged it in: Bluetooth (which gets its firmware again), cameras, sound, serial ports, and the other network adapters. A sound card plays on by itself, with the volume it had. A program that had a serial port open has to open it again, and the port can have another number.
+  - A device that is not there within 2 seconds, or is another one, counts as pulled out. After 10 seconds for one controller, what is left is found anew, too.
+- **The syslog names all of them** after one try, a line "sleep: cannot sleep: ..." for each driver and device. The person sees the first.
+- **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; virtual memory (swap) on a USB disk, because the programs whose memory is there would stop; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
+
+**What the firmware can lose** (round 2, [#5940](https://github.com/r5-operating-system/r5os/issues/5940)). Compared with Linux 7.3:
+
+- **The ACPI NVS memory.** The boot loader notes where it is, from the memory map of UEFI or of the BIOS (`boot/r5_acpi_nvs.h`). For firmware from before 2012, the kernel copies it after `_PTS` and puts it back before `_WAK`. Newer firmware is left alone, as in Linux: ACPI does not ask for this in S3, and on some computers it does harm. The year is in the firmware's release date (SMBIOS). Linux also has a list of computers that are an exception in one way or the other. R5 has no such list: the line `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep takes the place of the year. When the copy is needed and the boot loader gave no complete list, the computer stays awake.
+- **PCI interrupt links.** What `_SRS` set at the start is kept, and set again after the wake, before `_WAK`. The link itself is not asked: after S3 its `_CRS` can be empty.
+- **Power resources.** The ones that `_PRW` names for the lid and the buttons are switched on before `_DSW`, in the order the firmware gives, and off again after the wake. When one does not come on, or cannot stay on in S3, that device does not wake the computer, and the syslog says so. After `_WAK`, a resource that was on before the sleep and is off now is switched on. R5 does not count who uses a resource, so it never switches one off that it did not switch on.
+- **The events of the lid and the buttons stay on** (round 3). The call that prepared them for the wake (`AcpiSetupGpeForWake()`) also took away the reference that keeps an event with a firmware method on while the computer runs, and never gave it back. After the first sleep the lid or a button of a laptop could then have been silent. R5 now calls `AcpiMarkGpeForWake()`, which changes nothing else. QEMU has no such event, so this did not show there.
+- **What may wake it** ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), 25 Dec 2026). The three check boxes under Wake go with every sleep: the power service gives them to `_kern_r5_sleep()` as `R5_WAKE_LID`, `R5_WAKE_KEYBOARD` and `R5_WAKE_POINTER`. The buttons and the clock cannot be turned off.
+  - **S3:** only the devices that may wake the computer are prepared for it. The others get `_DSW` (or `_PSW`) with 0, because the firmware can have them on by itself; Linux does that for every device when it finds it. A keyboard or mouse on PS/2 is found by its ID (`PNP03xx`, `PNP0Fxx`, also as `_CID`) and has to be present (`_STA`).
+  - **S0ix:** the drivers go on, and a report of a source that is off does not end the sleep. A key that is pressed then is not typed after the wake, for a computer in a bag.
+  - **What the computer has:** in S0ix a lid, keyboard or pointer whose driver runs; in S3 one with a `_PRW` for that state. A keyboard that the firmware lets wake the computer without saying so in `_PRW` still does, and the page has no line for it.
+  - **Not yet:** USB, and touchpads and touch screens on I2C.
+- **Wake events.** All events (GPEs) are off from the wake until `_WAK`, so the one that woke the computer is not handled before that. The wake devices are disarmed before `_WAK`; in round 1 that came after it.
+
+What runs with sleep off, too:
+
+- the boot loader notes the ranges of the ACPI NVS memory, and the kernel keeps what the PCI interrupt links were set to;
+- the boot loader reserves five pages below 640 KB, after everything the start needs there;
+- the kernel keeps a copy of the microcode update it loaded;
+- at the start it reads which registers the processor has (CPUID, the MTRR capabilities) and looks for the mark;
+- the way out of the kernel tests one more thread flag, and the idle loop reads one number;
+- the syslog line about an MSI interrupt that moved to another processor comes from a timer, and an interrupt that cannot move no longer stops a processor from being turned off;
+- each interrupt of a network card looks whether that card sleeps;
+- drivers register their hooks, and one that goes away waits for a hook that ran out of its time;
+- the PCI bus manager notes that an old-style driver wrote the command register of a device. A driver of the device manager uses the PCI module of its parent node, never the old module, or it is noted, too;
+- NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;
+- AHCI, NVMe, xHCI and virtio set up their hardware through new functions that the wake uses, too;
+- the reset of a virtio device waits at most 1 second. When it fails that is logged, a device that is starting is not used, and the memory of its queues is not used again;
+- a USB disk looks whether the computer sleeps before each operation;
+- HD Audio keeps a list of the settings of its codecs, and only one thread at a time talks to them;
+- a USB sound card or Davicom network adapter that is plugged in again is only taken for the one that was there when that one is gone; a sound card gets its volume back, and is not used while it is away;
+- a USB Bluetooth radio that is pulled out frees its memory, also when nothing used it;
+- the USB stack registers a sleep check, and so does the driver of a USB network card, for as long as such a card is plugged in;
+- the status of a USB floppy drive has a limit of 10 seconds; it had none;
+- an NVMe controller keeps the memory for its start, and does not allocate it at each reset;
+- `sync()` of a layer (`write_overlay`, `attribute_overlay`, `log_overlay`) over a file system that has no such call, as on a live disc, succeeds. It returned an error;
+- after a reset of an NVMe controller its namespaces stay where they were in memory. When that reset fails, requests fail.
+
+Known limits:
+
+- With the AMD IOMMU on (`iommu true`) the computer stays awake: its driver has no resume.
+- The firmware's methods for a sleep and a wake have no limit. One that hangs, hangs the computer.
+- A driver whose hook never returns cannot be unloaded any more: what the hook uses would be freed.
+- `r5sleep --wake 1` wakes after 2 seconds: the hardware clock counts whole seconds. The time counts from the moment the computer goes to sleep.
+- Losing power while asleep looks like a failed wake. What programs wrote between the mark and their stop, normally a fraction of a second, is then lost, as with any power failure.
+- A SATA disk that is exchanged for another one during the sleep is not noticed.
+- A disk that needs more than 15 seconds to spin up counts as gone.
+- The network card gets back the speed that was chosen for it; other settings of a driver are not looked at.
+- PCI Express error reporting and other extended configuration space is not put back.
+- PS/2 mice are published anew, about 1.5 seconds after the wake; `input_server` drops the old one ("Mouse device exiting") and opens the new one.
+- Whether the firmware took xHCI back during S3 is not checked.
+- A program's `B_HOLD_SYSTEM_AWAKE` does not stop a sleep that an administrator asks for. It is for the sleep timer, which does not exist yet.
+
+### Suspend to idle (S0ix, round 3, 25 Dec 2026)
+
+The part of S0ix that every computer shares, and what the firmware of a computer with an Intel processor is told. **Off by default**, like S3. It compiles, and its rules are tested on a host. It works in QEMU, with 1 and 4 processors, with BIOS and UEFI (25 Dec 2026). It has not run on a computer yet. The AMD part, the lowest power states of PCI devices and disks, and the counters that show which state was reached are not built: they wait for what Linux does on the same computers.
+
+- **Turning it on:** the line `s0ix true` in the same settings file as `s3 true`. The firmware has to offer it (the FADT flag and the LPS0 device). With both lines S0ix comes first; with only `s3 true` nothing changes. On a computer with an AMD processor the kernel says that S0ix is not built for it yet. `s0ix test` skips both checks and is only for the test in QEMU.
+- **The order** is that of S3 up to the last step: programs, disks, the mark, devices. There S0ix does something else (`arch/x86/r5_s2idle.cpp`, based on air/OS's `arch_s2idle.cpp`). Memory, processors and interrupt controllers keep their power, so nothing is saved and no processor is stopped or started again.
+- **The processors** rest in their own idle threads. `cpu_idle()` stops the timer of its processor while `gSleepIdle` is set, and `cpu_wants_deepest_idle()` tells `x86_acpi_cstates` and `x86_cstates` to take their deepest state. That is the one place for it, next to `cpu_deep_idle_blocked()`, which still comes first. The scheduler is not changed: a kernel thread that has something to do runs, and then its processor rests again. With no timer, a kernel thread that waits for a time waits until the next event.
+- **What the firmware is told.** The `_DSM` of the LPS0 device has a set of functions for the UUID of Intel and one for that of Microsoft. R5 asks both which functions they have, and calls only those. The order is the one that Linux 7.3 used on a computer with an Intel processor (`r5_sleep_idle.h`): display off, standby entry, low power entry, and at the wake low power exit, standby exit, display on. On that computer both sets are there and each does a part of the work, so both are called. A call that fails is in the syslog and does not stop the sleep.
+- **What wakes it:** the power button, the sleep button, opening the lid, pressing a key on a PS/2 keyboard, and the alarm of the clock. The drivers report it with `r5_sleep_note_wake()`. The clock comes through its own interrupt (IRQ 8) or through ACPI, whichever the chipset uses. A mouse, touchpad or pointing stick on PS/2 wakes it when the Power page says so. Letting go of a key does not count, and neither does a lid that was open all the time.
+- **Anything else goes back to sleep.** An interrupt of ACPI, such as one about the battery, lets the timers run for a second, so that the threads of ACPI and the firmware's methods can handle it. Then the processors rest again.
+- **USB keyboards and mice** do not wake it yet: that needs the wake signals of PCI, which come with the power states of the devices.
+- **`system_time()` goes on** during S0ix. In S3 it stands still. To set the clock of every processor back would also set back times that the scheduler had just taken. The wall clock is compared with the hardware clock after the wake, as after S3.
+- **The syslog** has one line after every wake: how long it rested, what woke it, how often something else came by, and whether a driver kept the processors out of their deep states. Which state the computer reached is not in it until the counters are built.
+
+### When it sleeps by itself (round 5, 25 Dec 2026)
+
+Off by default: the line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`. With it `BPowerRoster::CanSleep()` is true, the values of section 7 count, and the Power page no longer shows Sleep in gray. The power service reads the file for the lid and the buttons when it starts, so restart after a change.
+
+- **The decision** is in `distro/power/server/sleep_decision.h`. It asks no device and calls no service, so the host test plays whole days with it.
+- **Time without use.** `idle_time()` of app_server, as for the display. The time starts again after a wake, after a sleep that was refused, when the plug goes in or out, and when the last hold ends.
+- **What holds it back.** A `BPowerKit::BPowerHold` for the computer of any program that runs, also behind the lock and also of somebody else who is still signed in (owner, 25 Dec 2026): a copy goes on when its owner locks the screen. A hold for the display (a film) counts only for the person on screen. R5 takes these itself, and only while sleep works:
+  - the mixer, while something is heard: louder than -60 dB, and up to a minute after that. A program that only keeps its sound open does not count;
+  - Tracker, while it copies, moves or deletes. A job that is paused does not count;
+  - the Package Kit, during the downloads and the installation. Software Update, Appsolutely and `pkgman` all go through it.
+- **The lid.** Closing it does what the Power page says, whatever holds the time back. With an external display and "Stay awake when an external display is connected" on, nothing happens until that display is pulled out. Then the lid does what the page says, also "Turn off the display". When an external display is connected while the lid keeps the display off, the display goes on again. A computer that starts with its lid closed stays on. When it wakes with the lid closed and nobody touches it for 30 seconds, it sleeps again: something woke it in a bag. When the sleep is refused, the display goes off, as without sleep.
+- **The power button** does what the Power page says. A sleep button (the moon) always means sleep. A press in the first 2 seconds after a wake does not count.
+- **A change of mind.** The programs have 5 seconds to get ready. When somebody touches the computer in that time, or opens the lid again, it stays awake; the programs hear `B_POWER_DID_WAKE` with `B_CANCELED`. A sleep that somebody asked for goes on.
+- **After a wake** the service reads the lid once more, and turns the display on when the timer had turned it off before the sleep.
+- **`acpi_lid`** asked the firmware nothing at the start and said "closed", so the first time that the lid closed after a start did nothing. It asks now, and again after a sleep.
+- **Not built:** a keyboard's own sleep key does nothing, and a login over the network does not keep the computer awake.
+- **What stays as it is** (owner, 25 Dec 2026): what somebody saved on the Power page before sleep worked, also "Turn off the display" for the lid. CPU Info gets no row about the last sleep.
+
+### What the person sees of it (25 Dec 2026)
+
+All of it only when `CanSleep()` is true, except what comes after a wake that failed.
+
+- **Deskbar menu.** "Sleep" stands under Restart, for everyone. The power service takes `BPowerRoster::Sleep()` without a time to wake from the person on screen; everything else about sleep stays an administrator's request.
+- **A sleep that is refused** always gives a notification, "The computer stays awake", with the reason. The power service runs as root and has no language of its own, so it sends `B_POWER_SLEEP_REFUSED` to the programs of the person on screen, and Deskbar shows it (`SleepItems.cpp`). Deskbar knows the kernel's English sentences (`SleepReason.h`) and says them in the person's language; one it does not know is shown as it is. The icon is that of the Power page, without the wrench, which is only for Settings. It stays as long as the person chose in Notifications.
+- **Not every few minutes.** The time without use can be refused over and over while nobody is there. The notification waits until somebody uses the computer again, and then there is one, with the last reason. For the lid it waits until the lid is open. A sleep that somebody asked for is answered at once. On Sign in and behind the lock it waits until somebody has signed in. When the computer did sleep in the meantime, nothing is said. A change of mind (somebody touched the computer in time) is no refusal.
+- **The password.** Right before the kernel is asked, the power service lets Login lock the screen, so the desktop is not on screen after the wake. It waits at most 2 seconds. When the lock screen does not come, the computer sleeps anyway, the syslog says so, and it is asked again after the wake. A sleep that a device stops after that leaves the screen locked. The guest account has no password and is not locked. A screen saver that would ask for the password itself is ended, so nobody types it twice.
+- **After a wake that failed** each person gets one notification after signing in, "Sleep is off". A click on it opens the Power page with "Turn on again" (section 2). The kernel reports the state in `R5_POWER_F_WAKE_FAILED`, `BPowerRoster::WakeFailed()`.
+
+### What to click in QEMU
+
+The host test has the rules. What is on screen needs a person. Run `scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `STAB_SLEEP_SETTINGS="automatic true"` and `STAB_ROOT=scripts/sleep-click-root.sh`, or start QEMU with the copy of the image that it planted, with a display. The files under `/tmp` are made in a Terminal; `sleep-click-root.sh` does what they ask.
+
+| Do | See |
+|---|---|
+| Open the Deskbar menu | "Sleep" under Restart, in each Deskbar style |
+| Open Settings, Power, at 1030 by 610 | No scrollbar and no text that is cut. "Require password after sleep" is in the Wake box, gray until the lock is open. With S3 the lines for the keyboard and the mouse are not there: the firmware of QEMU does not say that they can wake the computer. The harness turned it off; turn it on |
+| Choose Sleep, then wake QEMU (`system_wakeup`) | The lock screen, never the desktop. The password opens the same desktop |
+| Turn the check box off, choose Sleep, wake | The desktop, without a password |
+| Let the screen saver with its own password come on, press the power button (set to Sleep), wake | The password is asked once |
+| `touch /tmp/refuse`, choose Sleep | At once a notification "The computer stays awake", "The test driver refuses." The screen is not locked |
+| Leave it alone for the time on the Power page (at least 5 minutes) twice over, then move the mouse | One notification, within 5 seconds |
+| `touch /tmp/allow`, choose Sleep, wake | It sleeps, and there is no notification |
+| Run `powerhold awake 1200` in a Terminal, lock the screen, wait for longer than the time | It stays awake. The syslog says that a program keeps it awake |
+| The same, but switch to another person instead | It stays awake |
+| `touch /tmp/failed`, wait 2 seconds, restart, sign in | One notification "Sleep is off". A click opens the Power page |
+| Look at the Power page | "Sleep is off: the last wake failed." and "Turn on again", gray until the lock is open. The page still fits |
+| Choose Sleep in the menu panel with the mouse, and leave the mouse alone | No tooltip before the sleep, nor after a refusal |
+| Choose Sleep in the Deskbar menu | A notification that says the computer did not wake up the last time |
+| Open the lock, click "Turn on again" | The line goes away, and Sleep works again |
+| Start once without `automatic true` | No Sleep in the menu, no password check box, and the page as it was |
+
+### Test in QEMU
+
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep, among them two USB hubs with a disk, a network card, a sound card and a serial port, and HD Audio. QEMU writes what HD Audio plays to a file, and the host listens there: the file grows only while the sound card's stream runs, and what is in it must not be silence, nor the same fraction of a second over and over (then the media server has stopped and the card repeats its last buffers). On a desktop where nothing has played the stream stands still. So the test sleeps once like that and starts a sound after the wake (it waits up to 60 seconds for the card to start), and that sound then plays during everything up to the end of the stopped sleeps. The driver also has to say in the syslog that it went on after each wake. The media server plays on HD Audio when nobody chose another card; of the sound card on USB the test only looks whether it is back. First `multicast_ping_test` adds and removes multicast addresses on both network cards while packets come in, which the network programs also do after every wake. After that sleep without a sound come ten sleeps with a wake by the clock while every disk is written and read back, and a file is read from an archive inside another mounted archive (a round is ok when no device stayed away and each disk and the archive did so again after the wake; the networks, and the sound card and the serial port on USB, have to be back, too), a program that needs 20 seconds, and a sleep during which the power goes, and four that are stopped. The power: the host kills QEMU and starts a new one with the same disks. (A reset is no test of that. QEMU keeps the CMOS shutdown byte of a sleep over a reset, and SeaBIOS then wakes the computer.) The host presses Enter until somebody has signed in, but not while the computer sleeps: every key wakes it. For the four that are stopped the harness puts the driver `r5_sleep_test` in its copy of the image (`distro/tests/kernel`, built by `scripts/build-stability-tests.sh`; no image has it). It refuses in the check, lets its hook fail, fails as the last driver of the tree when all the others sleep, and needs longer than its limit. Each time the computer has to stay awake, name the driver, leave no mark, and go on with its disks, the archive, its networks and the sound. A normal sleep has to work after that. Run it with `STAB_SMP=1` and `STAB_SMP=4`. With `STAB_SLEEP_SETTINGS="s0ix test"` every sleep in it is S0ix. QEMU has no firmware for that, so it gets a made-up LPS0 device (`scripts/sleep-host/lps0.asl`, built with `iasl`) that writes down each call, and the host compares them. A sixth part then lets the host press the power button and a key, which have to wake the computer, and move the mouse and plug in a device, which must not. With `STAB_SLEEP_SETTINGS="acpi_nvs true"` and OVMF it copies the NVS memory, which it otherwise does not: the firmware of QEMU is from after 2011. In all these tests `password_after_sleep` is off: behind the lock screen the test programs are no longer those of the person on screen. It returns 1 when a line says FAIL, when the kernel panics, when a program enters the debugger, when one of the parts does not say "ok", or when the test does not end.
+
 ### Every x86-64-v2 processor
 
 Sleep is written for every AMD64 computer that meets the x86-64-v2 baseline, AMD and Intel, of any generation. The 5625U is the first test machine, not the target.
@@ -206,7 +431,7 @@ Sleep is written for every AMD64 computer that meets the x86-64-v2 baseline, AMD
   - neither means "This computer cannot sleep".
 - **S0ix: one generic path for every vendor.** air/OS's `arch_s2idle` is the basis, made generic:
   - the LPS0 `_DSM` with the Microsoft UUID, plus the AMD or Intel UUID when the firmware offers it. R5 calls every function the `_DSM` reports: display off and on, and sleep entry and exit, in the order the ACPI and Microsoft documents give;
-  - the deepest idle state that `x86_acpi_cstates` or `x86_cstates` already chose;
+  - the deepest idle state that `x86_acpi_cstates` or `x86_cstates` has;
   - the wake through the SCI.
   - In air/OS a table of root-device IDs gates the whole path. In R5 nothing gates it: every processor runs the generic path, and the vendor part below is added on top.
 - **The vendor parts, built in the same step (owner, 22 Nov 2026: complete, not later).** They are not left for later. Each one is used on every processor that has the hardware for it, found from CPUID, PCI and ACPI. Only a processor without that hardware runs the generic path alone.
@@ -235,7 +460,7 @@ Sleep is written for every AMD64 computer that meets the x86-64-v2 baseline, AMD
   - S0ix on the 5625U (AMD) and the X1 Carbon (Intel).
 
   The kernel reports this through the profile call's information block. Until then the page grays Sleep and Wake (section 2).
-- **A failed wake turns sleep off on that computer.** The next start sees it in the shutdown trail that R5 already keeps. Sleep is then off on that computer until an administrator turns it on again, and the page says why.
+- **A failed wake turns sleep off on that computer.** The next start sees the mark that the sleep left on the disk. Sleep is then off on that computer until an administrator turns it on again, and the page says why.
 - **Pass rules:**
   - **QEMU.** The generic S3 path sleeps and wakes, with no panic, on every boot of the smoke test.
   - **5625U (AMD S0ix) and X1 Carbon (Intel).** On each: close and open the lid five times, with no panic. The desktop, Wi-Fi, Bluetooth, USB and sound come back each time. The battery drain over one hour is recorded in `CHANGELOG.md`.
@@ -253,7 +478,7 @@ Other defaults:
 
 - **When the lid is closed:** Sleep. While sleep does not work: Turn off the display.
 - **When the power button is pressed:** Sleep. While sleep does not work: Ask.
-- **Keep working with an external display:** on.
+- **Stay awake when an external display is connected:** on.
 - **Dim the display on battery:** on.
 - **Wake:** lid on, keyboard on, mouse or touchpad off.
 
@@ -264,6 +489,10 @@ Other defaults:
    - Built 22 Nov 2026 (build 10067). The owner moved two parts of step 3 into it: PowerStatus and its Deskbar item read the battery through `libr5power.so`, and the brightness slider (`BScreen::SetBrightness()`) is on the page. Dimming on battery, the `_BCM` fallback, thermal and the low-battery notification stay in step 3. A processor with only ACPI `_PSS` gets gray profile menus until `_PSS` is built. The state of the tests is in `CHANGELOG.md`.
 3. Battery, thermal, the low-battery notification and brightness (`BScreen` first) on the 5625U. PowerStatus and its Deskbar replicant move to `BPowerRoster`.
 4. Sleep and wake for every x86-64-v2 computer (its own round, the owner's go first): the generic S0ix and S3 paths and the AMD and Intel vendor parts together, tested in QEMU (S3), on the 5625U (AMD) and on the X1 Carbon (Intel).
+   - Round 5, first part, 25 Dec 2026: the time without use, the lid, the buttons and what holds a sleep back (section 6, "When it sleeps by itself"), off by default. Nothing in Settings or the Deskbar changed.
+   - Round 3, first part, 25 Dec 2026: the generic path of S0ix, the firmware calls of Intel and Microsoft, and what wakes it (section 6, "Suspend to idle"). The AMD part, the power states of devices, the counters and the last sleep in CPU Info are not built.
+   - Round 2, in parts, 24 and 25 Dec 2026: what the firmware can lose in S3, and a test of a sleep that is stopped; USB hubs and every kind of USB device behind them; HD Audio; Wi-Fi cards on PCI; mounted network shares and archives, and a check for swap on a USB disk.
+   - Round 1, 24 Dec 2026: the generic S3 path, off by default (section 6, "What is built"). S0ix, the vendor parts, the GPU's resume, the Wi-Fi and sound drivers, and Sleep in Settings were not built then.
 5. ARM64 and RISC-V, in their own trees, when those targets boot.
 
 ### R5Book and the other documentation

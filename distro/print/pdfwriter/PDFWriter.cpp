@@ -113,6 +113,17 @@ PDFWriter::PrintPage(int32	pageNumber, int32 pageCount)
 
 	paperRect = JobMsg()->FindRect("paper_rect");
 	printRect = JobMsg()->FindRect("printable_rect");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A job can have a paper for each page (Writan, "Save as PDF"). With one
+	// for all pages, that one stays: a Find that fails empties its result.
+	if (JobMsg()->HasRect("paper_rect", pageNumber - 1)
+		&& JobMsg()->HasRect("printable_rect", pageNumber - 1)) {
+		JobMsg()->FindRect("paper_rect", pageNumber - 1, &paperRect);
+		JobMsg()->FindRect("printable_rect", pageNumber - 1, &printRect);
+	}
+// SPDX-SnippetEnd
 	if (B_OK != JobMsg()->FindInt32("orientation", &orientation)) orientation = 0;
 	if (orientation == 1) {
 		printRect.Set(printRect.top, printRect.left,
@@ -2054,8 +2065,11 @@ PDFWriter::StrokeShape(BShape *shape)
 	if (!MakesPDF())
 		return;
 	BeginTransparency();
-	DrawShape iterator(this, true);
-	iterator.Iterate(shape);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShapeAtPen(shape, true);
+	// SPDX-SnippetEnd
 	EndTransparency();
 }
 
@@ -2067,10 +2081,36 @@ PDFWriter::FillShape(BShape *shape)
 	SetColor();
 	if (!MakesPDF()) return;
 	BeginTransparency();
-	DrawShape iterator(this, false);
-	iterator.Iterate(shape);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShapeAtPen(shape, false);
+	// SPDX-SnippetEnd
 	EndTransparency();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Draws a shape where the screen draws it: its points count from the pen
+	location, and both are scaled (app_server, ServerWindow.cpp,
+	AS_FILL_SHAPE).
+*/
+void
+PDFWriter::DrawShapeAtPen(BShape* shape, bool stroke)
+{
+	const BPoint pen(fState->penX, fState->penY);
+	PushInternalState();
+	SetOrigin(pen);
+	{
+		// The shape is painted when the iterator goes.
+		DrawShape iterator(this, stroke);
+		iterator.Iterate(shape);
+	}
+	PopInternalState();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -2424,7 +2464,13 @@ void
 PDFWriter::SetFontRotate(float rotation)
 {
 	REPORT(kDebug, fPage, "SetFontRotate rotation=%f", rotation);
-	fState->beFont.SetRotation(RAD2DEGREE(rotation));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// app_server records the rotation in degrees (ServerPicture.cpp,
+	// WriteFontState()), as BFont has it.
+	fState->beFont.SetRotation(rotation);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2448,7 +2494,14 @@ void
 PDFWriter::SetFontShear(float shear)
 {
 	REPORT(kDebug, fPage, "SetFontShear shear=%f", shear);
-	fState->beFont.SetShear(shear);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// app_server records the shear in radians from upright
+	// (ServerPicture.cpp, WriteFontState()); BFont has degrees, and upright
+	// is 90. Without this an upright font became one that leans 45 degrees.
+	fState->beFont.SetShear(RAD2DEGREE(shear) + 90);
+	// SPDX-SnippetEnd
 }
 
 

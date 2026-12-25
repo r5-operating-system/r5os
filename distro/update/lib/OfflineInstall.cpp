@@ -37,6 +37,7 @@
 
 #include <package/PackageInfo.h>
 
+#include <package/PackageSource.h>
 #include <SHA256.h>
 
 
@@ -191,7 +192,14 @@ read_active_files(const BString& packagesDir, const BString& adminDir,
 			return B_IO_ERROR;
 		hadList = true;
 
-		oldList.Split("\n", true, files);
+		// Disks installed before 24 Dec 2026 name every package twice, as
+		// package_daemon wrote the list at the first boot.
+		BStringList lines;
+		oldList.Split("\n", true, lines);
+		for (int32 i = 0; i < lines.CountStrings(); i++) {
+			if (!files.HasString(lines.StringAt(i)))
+				files.Add(lines.StringAt(i));
+		}
 		return B_OK;
 	}
 	if (errno != ENOENT)
@@ -294,9 +302,16 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 	for (int32 i = 0; i < activeFiles.CountStrings(); i++) {
 		BPath path(packagesDir.String(), activeFiles.StringAt(i).String());
 		BPackageInfo info;
-		if (info.ReadFromPackageFile(path.Path()) != B_OK)
-			activeNames.Add("");
-		else
+		if (info.ReadFromPackageFile(path.Path()) != B_OK) {
+			// Damaged or gone, which is why a person restores R5: the file
+			// name says which package it was ("name-version-..."; a package
+			// name has no "-").
+			BString name(activeFiles.StringAt(i));
+			int32 dash = name.FindFirst('-');
+			if (dash > 0)
+				name.Truncate(dash);
+			activeNames.Add(name);
+		} else
 			activeNames.Add(info.Name());
 	}
 
@@ -314,6 +329,13 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 		if (index < 0)
 			continue;
 				// the target does not have it
+
+		// The same package twice in the caller's list is installed once.
+		bool planned = false;
+		for (int32 j = 0; !planned && j < plan.CountItems(); j++)
+			planned = plan.ItemAt(j)->name == info.Name();
+		if (planned)
+			continue;
 
 		OfflinePackage* package = new(std::nothrow) OfflinePackage;
 		if (package == NULL || !plan.AddItem(package)) {
@@ -389,6 +411,8 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 			remove_new_files(plan, i, packagesDir);
 			return status;
 		}
+		// an update of R5's own; without the mark it is only not known
+		BPackageKit::BPrivate::PackageSource::SetToR5(target.Path());
 	}
 
 	// 2. The state folder with the old list, named as package_daemon names

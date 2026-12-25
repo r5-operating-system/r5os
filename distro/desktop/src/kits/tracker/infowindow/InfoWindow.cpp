@@ -486,11 +486,53 @@ BInfoWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			// The header and the first tab follow by themselves.
+			_RemakeTabs();
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 		default:
 			_inherited::MessageReceived(message);
 			break;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Permissions and Attributes work out their sizes when they are made, so they
+	are made again. An owner or group that is being typed stays as it is.
+*/
+void
+BInfoWindow::_RemakeTabs()
+{
+	BTabView* tabView = dynamic_cast<BTabView*>(FindView("tabs"));
+	if (tabView == NULL || tabView->CountTabs() != 3
+		|| dynamic_cast<BTextView*>(CurrentFocus()) != NULL) {
+		return;
+	}
+
+	BModelOpener modelOpener(TargetModel());
+	if (TargetModel()->InitCheck() != B_OK || TargetModel()->Node() == NULL)
+		return;
+
+	int32 selection = tabView->Selection();
+	delete tabView->RemoveTab(2);
+	delete tabView->RemoveTab(1);
+
+	fPermissionsView = new FilePermissionsView(fGeneralInfoView->Bounds(),
+		fModel);
+	tabView->AddTab(fPermissionsView);
+	tabView->AddTab(new AttributesView(TargetModel()));
+	tabView->Select(selection);
+}
+// SPDX-SnippetEnd
 
 
 void

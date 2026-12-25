@@ -2,18 +2,21 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_accounts\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:42+0000\nLast-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/preferencessettingssettings_accounts/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
+#| msgid "The guest setting could not be changed."
 msgctxt "Settings: Users and Accounts"
-msgid "The guest setting could not be changed."
+msgid "Couldn't change the guest setting."
 msgstr "De gastinstelling kon niet worden gewijzigd."
 
 #, fuzzy
+#| msgid "Users and Accounts"
 msgctxt "Settings: Users and Accounts"
-msgid "Users and Accounts"
+msgid "Users and accounts"
 msgstr "Gebruikers en accounts"
 
 #, fuzzy
+#| msgid "The picture could not be removed."
 msgctxt "Settings: Users and Accounts"
-msgid "The picture could not be removed."
+msgid "Couldn't remove the picture."
 msgstr "De afbeelding kon niet worden verwijderd."
 
 #, fuzzy
@@ -27,19 +30,22 @@ msgid "No password. Everything is deleted at log out."
 msgstr "Geen wachtwoord. Alles wordt bij het afmelden gewist."
 
 #, fuzzy
+#| msgid "The picture could not be saved."
 msgctxt "Settings: Users and Accounts"
-msgid "The picture could not be saved."
+msgid "Couldn't save the picture."
 msgstr "De afbeelding kon niet worden opgeslagen."
 
 #, fuzzy
+#| msgid "The account could not be deleted."
 msgctxt "Settings: Users and Accounts"
-msgid "The account could not be deleted."
+msgid "Couldn't delete the account."
 msgstr "Het account kon niet worden verwijderd."
 
 #, fuzzy
+#| msgid "People on this computer."
 msgctxt "Settings: Users and Accounts"
-msgid "People on this computer."
-msgstr "Mensen op deze computer."
+msgid "People who use this computer"
+msgstr "Mensen die deze computer gebruiken"
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -72,8 +78,9 @@ msgid "Choose picture…"
 msgstr "Afbeelding kiezen…"
 
 #, fuzzy
+#| msgid "The email address could not be saved."
 msgctxt "Settings: Users and Accounts"
-msgid "The email address could not be saved."
+msgid "Couldn't save the email address."
 msgstr "Het e-mailadres kon niet worden opgeslagen."
 
 #, fuzzy
@@ -87,8 +94,9 @@ msgid "Remove picture"
 msgstr "Afbeelding verwijderen"
 
 #, fuzzy
+#| msgid "Tracker could not open the Shared folder."
 msgctxt "Settings: Users and Accounts"
-msgid "Tracker could not open the Shared folder."
+msgid "Couldn't open the Shared folder in Tracker."
 msgstr "Tracker kon de map Gedeeld niet openen."
 
 #, fuzzy
@@ -117,9 +125,10 @@ msgid "Changes are saved as you make them. The last administrator cannot become 
 msgstr "Wijzigingen worden meteen opgeslagen. De laatste beheerder kan geen standaardaccount worden."
 
 #, fuzzy
+#| msgid "A standard account sees only its own card (name, email, picture, password). The account list, account types and the guest wait for an administrator's unlock."
 msgctxt "Settings: Users and Accounts"
-msgid "A standard account sees only its own card (name, email, picture, password). The account list, account types and the guest wait for an administrator's unlock."
-msgstr "Een standaardaccount ziet alleen de eigen kaart (naam, e-mail, afbeelding, wachtwoord). De accountlijst, de accounttypen en de gast wachten tot een beheerder ontgrendelt."
+msgid "A standard account sees only its own card (name, email, picture, password). Click the lock to make changes."
+msgstr "Een standaardaccount ziet alleen de eigen kaart (naam, e-mail, afbeelding, wachtwoord). Klik op het slot om wijzigingen aan te brengen."
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
@@ -212,13 +221,15 @@ msgid "Not everything could be put back:"
 msgstr "Niet alles kon worden teruggezet:"
 
 #, fuzzy
+#| msgid "Accounts could not be read: %error%"
 msgctxt "Settings: Users and Accounts"
-msgid "Accounts could not be read: %error%"
+msgid "Couldn't read the accounts: %error%"
 msgstr "Accounts konden niet worden gelezen: %error%"
 
 #, fuzzy
+#| msgid "That picture could not be used."
 msgctxt "Settings: Account dialogs"
-msgid "That picture could not be used."
+msgid "Couldn't use that picture."
 msgstr "Die afbeelding kon niet worden gebruikt."
 
 #, fuzzy
@@ -278,8 +289,9 @@ msgid "Shared folder"
 msgstr "Map Gedeeld"
 
 #, fuzzy
+#| msgid "The account could not be added."
 msgctxt "Settings: Account dialogs"
-msgid "The account could not be added."
+msgid "Couldn't add the account."
 msgstr "Het account kon niet worden toegevoegd."
 
 #, fuzzy
@@ -333,8 +345,9 @@ msgid "Admin"
 msgstr "Beheerder"
 
 #, fuzzy
+#| msgid "The name could not be saved."
 msgctxt "Settings: Users and Accounts"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr "De naam kon niet worden opgeslagen."
 
 #, fuzzy
@@ -378,13 +391,15 @@ msgid "That username is already in use."
 msgstr "Die gebruikersnaam is al in gebruik."
 
 #, fuzzy
+#| msgid "Users and Accounts"
 msgctxt "Settings: Account dialogs"
-msgid "Users and Accounts"
+msgid "Users and accounts"
 msgstr "Gebruikers en accounts"
 
 #, fuzzy
+#| msgid "The account could not be changed."
 msgctxt "Settings: Users and Accounts"
-msgid "The account could not be changed."
+msgid "Couldn't change the account."
 msgstr "Het account kon niet worden gewijzigd."
 
 #, fuzzy
@@ -403,18 +418,21 @@ msgid "Keep files"
 msgstr "Bestanden bewaren"
 
 #, fuzzy
+#| msgid "The account type could not be changed."
 msgctxt "Settings: Users and Accounts"
-msgid "The account type could not be changed."
+msgid "Couldn't change the account type."
 msgstr "Het accounttype kon niet worden gewijzigd."
 
 #, fuzzy
+#| msgid "The Shared folder could not be found."
 msgctxt "Settings: Users and Accounts"
-msgid "The Shared folder could not be found."
+msgid "Couldn't find the Shared folder."
 msgstr "De map Gedeeld is niet gevonden."
 
 #, fuzzy
+#| msgid "The password could not be changed."
 msgctxt "Settings: Account dialogs"
-msgid "The password could not be changed."
+msgid "Couldn't change the password."
 msgstr "Het wachtwoord kon niet worden gewijzigd."
 
 #, fuzzy

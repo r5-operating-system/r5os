@@ -160,6 +160,29 @@ Settings::GetSynchronizeAtBoot() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+Settings::SetLastSynchronized(time_t when)
+{
+	if (fMessage.ReplaceInt64("last synchronized", (int64)when) != B_OK)
+		fMessage.AddInt64("last synchronized", (int64)when);
+}
+
+
+bool
+Settings::GetLastSynchronized(time_t& when) const
+{
+	int64 value;
+	if (fMessage.FindInt64("last synchronized", &value) != B_OK)
+		return false;
+	when = (time_t)value;
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 void
 Settings::ResetServersToDefaults()
 {

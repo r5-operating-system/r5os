@@ -230,6 +230,19 @@ mail_accounts_changed(int32 id)
 }
 
 
+/*!	Writes down which account sends by default, after one was added or
+	removed: the one chosen before, or else the first that can send
+	(BMailSettings::DefaultOutboundAccount()).
+*/
+static void
+update_default_mail_account()
+{
+	BMailSettings settings;
+	settings.SetDefaultOutboundAccount(settings.DefaultOutboundAccount());
+	settings.Save();
+}
+
+
 static void
 wipe_text(BString& text)
 {
@@ -412,11 +425,13 @@ OnlinePage::_BuildAdd()
 	BAppearanceKit::BChoiceCard* cards[] = { fMicrosoft, fGoogle, fOther };
 	const char* providers[] = { B_ONLINE_PROVIDER_MICROSOFT,
 		B_ONLINE_PROVIDER_GOOGLE, NULL };
-	float side = roundf(be_plain_font->Size() / 13.0f * 32.0f);
-	BBitmap* icon = r5_mime_icon_bitmap(kMailPrefsSignature, side);
+	_SetProviderIcons();
 	BGroupView* choices = new BGroupView("choices", B_HORIZONTAL, unit * 8);
 	for (int32 i = 0; i < 3; i++) {
-		cards[i]->SetIcon(icon);
+		// As high as the row: a card with less text is as high as the one
+		// with the most, and not centered beside it.
+		cards[i]->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+			B_ALIGN_USE_FULL_HEIGHT));
 		if (providers[i] != NULL) {
 			BSignInRequest probe(providers[i]);
 			if (probe.InitCheck() == B_NOT_SUPPORTED) {
@@ -426,7 +441,6 @@ OnlinePage::_BuildAdd()
 		}
 		choices->GroupLayout()->AddView(cards[i], 1.0f);
 	}
-	delete icon;
 	fChoices = choices;
 
 	fNote = new BAppearanceKit::BNote("");
@@ -504,7 +518,7 @@ OnlinePage::_BuildAdd()
 	BGroupView* card = new BGroupView("online add", B_VERTICAL, unit * 8);
 	BLayoutBuilder::Group<>(card)
 		.Add(fAddTitle)
-		.Add(fChoices)
+		.Add(fChoices, 0.0f)
 		.Add(fNote)
 		.Add(fPasswordForm)
 		.Add(fServerForm)
@@ -569,6 +583,36 @@ OnlinePage::AttachedToWindow()
 }
 
 
+bool
+OnlinePage::IsBusy() const
+{
+	return fLookup != NULL || fSignIn != NULL
+		|| !fAddCard->IsHidden(fAddCard);
+}
+
+
+void
+OnlinePage::SaveOpened(BMessage* state) const
+{
+	state->AddString("selected", fSelected);
+	if (fHaveRevert)
+		state->AddMessage("opened", &fRevertAccounts);
+}
+
+
+void
+OnlinePage::RestoreOpened(const BMessage& state)
+{
+	BMessage opened;
+	if (state.FindMessage("opened", &opened) == B_OK) {
+		fRevertAccounts = opened;
+		fHaveRevert = true;
+	}
+	fSelected = state.GetString("selected", "");
+	_Reload();
+}
+
+
 void
 OnlinePage::DetachedFromWindow()
 {
@@ -578,6 +622,18 @@ OnlinePage::DetachedFromWindow()
 
 
 // #pragma mark - the list
+
+
+void
+OnlinePage::_SetProviderIcons()
+{
+	float side = roundf(be_plain_font->Size() / 13.0f * 32.0f);
+	BBitmap* icon = r5_mime_icon_bitmap(kMailPrefsSignature, side);
+	fMicrosoft->SetIcon(icon);
+	fGoogle->SetIcon(icon);
+	fOther->SetIcon(icon);
+	delete icon;
+}
 
 
 void
@@ -644,11 +700,11 @@ OnlinePage::_ShowSelected()
 	bool have = !fSelected.IsEmpty() && BOnlineAccountRoster::Default()
 		->GetAccount(fSelected.String(), &account) == B_OK;
 	if (!have) {
-		if (!fDetails->IsHidden())
+		if (!fDetails->IsHidden(fDetails))
 			fDetails->Hide();
 		return;
 	}
-	if (fDetails->IsHidden())
+	if (fDetails->IsHidden(fDetails))
 		fDetails->Show();
 
 	bool usesMail = account.UsesService(B_ONLINE_SERVICE_MAIL);
@@ -705,7 +761,7 @@ OnlinePage::_ShowAdd(const char* againID)
 	fAddress->SetText("");
 	fPassword->SetText("");
 	fGuessed = false;
-	if (!fServerForm->IsHidden())
+	if (!fServerForm->IsHidden(fServerForm))
 		fServerForm->Hide();
 	if (!fAgainID.IsEmpty()) {
 		BOnlineAccount account;
@@ -739,22 +795,22 @@ OnlinePage::_UpdateAdd()
 
 	fAddTitle->SetText(again ? B_TRANSLATE("Sign in again")
 		: B_TRANSLATE("Add an account"));
-	if (again == !fChoices->IsHidden()) {
+	if (again == !fChoices->IsHidden(fChoices)) {
 		if (again)
 			fChoices->Hide();
 		else
 			fChoices->Show();
 	}
-	if (browser == !fPasswordForm->IsHidden()) {
+	if (browser == !fPasswordForm->IsHidden(fPasswordForm)) {
 		if (browser)
 			fPasswordForm->Hide();
 		else
 			fPasswordForm->Show();
 	}
-	if (browser && !fServerForm->IsHidden())
+	if (browser && !fServerForm->IsHidden(fServerForm))
 		fServerForm->Hide();
 	fAddress->SetEnabled(!again);
-	if (again == !fServerButton->IsHidden()) {
+	if (again == !fServerButton->IsHidden(fServerButton)) {
 		if (again)
 			fServerButton->Hide();
 		else
@@ -841,7 +897,7 @@ OnlinePage::_StartAdd()
 		return;
 	}
 
-	if (!fServerForm->IsHidden() && fInHost->Text()[0] != '\0'
+	if (!fServerForm->IsHidden(fServerForm) && fInHost->Text()[0] != '\0'
 		&& fOutHost->Text()[0] != '\0') {
 		// The servers typed by hand.
 		BMessage servers(kMsgServersFound);
@@ -884,7 +940,7 @@ OnlinePage::_StartAdd()
 		_EndLookup();
 		fLookupAddress.Truncate(0);
 		_SetBusy(NULL);
-		_Error(B_TRANSLATE("The servers could not be looked up."), status);
+		_Error(B_TRANSLATE("Couldn't look up the servers."), status);
 	}
 }
 
@@ -917,7 +973,7 @@ OnlinePage::_ServersFound(BMessage* servers)
 		fLookupAddress.Truncate(0);
 		_SetBusy(NULL);
 		// Let the person type them.
-		if (fServerForm->IsHidden())
+		if (fServerForm->IsHidden(fServerForm))
 			fServerForm->Show();
 		_Error(B_TRANSLATE("The servers of this address were not found. "
 			"Type them under Server settings."), status);
@@ -944,7 +1000,7 @@ OnlinePage::_ShowGuessedServers(const BMessage& servers)
 	mark_security(fOutSecurity, servers.GetInt32("smtp security",
 		kSecuritySSL));
 	fUsername->SetText(servers.GetString("username", ""));
-	if (fServerForm->IsHidden())
+	if (fServerForm->IsHidden(fServerForm))
 		fServerForm->Show();
 	fGuessed = true;
 	_UpdateAdd();
@@ -989,7 +1045,7 @@ OnlinePage::_AddPasswordAccount(const BMessage& servers)
 	wipe_text(password);
 	if (status != B_OK) {
 		_SetBusy(NULL);
-		_Error(B_TRANSLATE("The account could not be added."), status);
+		_Error(B_TRANSLATE("Couldn't add the account."), status);
 		return;
 	}
 
@@ -1030,13 +1086,14 @@ OnlinePage::_AddPasswordAccount(const BMessage& servers)
 	if (status != B_OK) {
 		roster->RemoveAccount(account.ID());
 		_SetBusy(NULL);
-		_Error(B_TRANSLATE("The mail account could not be saved."), status);
+		_Error(B_TRANSLATE("Couldn't save the mail account."), status);
 		return;
 	}
 
 	settings.AddInt32(kMailAccountField, mail.AccountID());
 	account.SetSettings(settings);
 	roster->UpdateAccount(account);
+	update_default_mail_account();
 	mail_accounts_changed(mail.AccountID());
 
 	fSelected = account.ID();
@@ -1053,7 +1110,7 @@ OnlinePage::_SavePasswordAgain()
 		fAgainID.String(), password.String());
 	wipe_text(password);
 	if (status != B_OK) {
-		_Error(B_TRANSLATE("The password could not be saved."), status);
+		_Error(B_TRANSLATE("Couldn't save the password."), status);
 		return;
 	}
 
@@ -1085,7 +1142,7 @@ OnlinePage::_StartBrowserSignIn(const char* provider, const char* accountID)
 	if (status != B_OK) {
 		delete fSignIn;
 		fSignIn = NULL;
-		_Error(B_TRANSLATE("The sign-in could not start."), status);
+		_Error(B_TRANSLATE("Couldn't start the sign-in."), status);
 		return;
 	}
 	if (accountID != NULL)
@@ -1131,7 +1188,7 @@ OnlinePage::_SetUsesMail(bool use)
 	account.SetUsesService(B_ONLINE_SERVICE_MAIL, use);
 	status_t status = roster->UpdateAccount(account);
 	if (status != B_OK) {
-		_Error(B_TRANSLATE("The account could not be changed."), status);
+		_Error(B_TRANSLATE("Couldn't change the account."), status);
 		return;
 	}
 
@@ -1162,7 +1219,7 @@ OnlinePage::_SetNotification(bool notify)
 	set_notifier(mail->InboundSettings(), notify);
 	status_t status = mail->Save();
 	if (status != B_OK) {
-		_Error(B_TRANSLATE("The account could not be changed."), status);
+		_Error(B_TRANSLATE("Couldn't change the account."), status);
 		return;
 	}
 	mail_accounts_changed(mail->AccountID());
@@ -1199,12 +1256,13 @@ OnlinePage::_Remove(bool confirmed)
 		mailID = mail->AccountID();
 		// Only the account file; the mail folders stay.
 		mail->Delete();
+		update_default_mail_account();
 	}
 	status_t status = roster->RemoveAccount(account.ID());
 	if (mailID >= 0)
 		mail_accounts_changed(mailID);
 	if (status != B_OK)
-		_Error(B_TRANSLATE("The account could not be removed."), status);
+		_Error(B_TRANSLATE("Couldn't remove the account."), status);
 	fSelected.Truncate(0);
 	_Reload();
 }
@@ -1249,6 +1307,7 @@ OnlinePage::Revert()
 			if (mail != NULL) {
 				mailID = mail->AccountID();
 				mail->Delete();
+				update_default_mail_account();
 			}
 			roster->RemoveAccount(id);
 			if (mailID >= 0)
@@ -1293,6 +1352,13 @@ void
 OnlinePage::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case B_SCREEN_CHANGED:
+			// the icons, sharp for the scale the desktop has now
+			_SetProviderIcons();
+			if (fDeck->VisibleIndex() == fDeck->IndexOfView(fListCard))
+				_Reload();
+			break;
+
 		case B_NODE_MONITOR:
 			// The list changed, here or in another program.
 			if (fDeck->VisibleIndex() == fDeck->IndexOfView(fListCard))
@@ -1348,7 +1414,7 @@ OnlinePage::MessageReceived(BMessage* message)
 			return;
 
 		case kMsgServerSettings:
-			if (fServerForm->IsHidden())
+			if (fServerForm->IsHidden(fServerForm))
 				fServerForm->Show();
 			else
 				fServerForm->Hide();

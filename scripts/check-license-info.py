@@ -72,6 +72,11 @@ SECTIONS = {
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
         "Haiku"],
+    "Kernel inter-processor message fix from RenkuOS": ["RenkuOS", "Haiku"],
+    "exFAT driver": ["RenkuOS", "Date algorithms", "Haiku"],
+    "Area split fix from RenkuOS": ["RenkuOS", "Haiku"],
+    "NVMM fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Network stack fixes from open RenkuOS pull requests": ["RenkuOS", "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "PCI bridges the firmware left without bus numbers": [
         "air/OS", "Haiku", "R5 Operating System"],
@@ -95,6 +100,8 @@ SECTIONS = {
     "Intel display driver (intel_extreme)": ["RenkuOS", "Haiku"],
     "Profiler timer": ["haiku-pi", "Haiku"],
     "Page writer runs and cached read copy, from air/OS": ["air/OS", "Haiku"],
+    "Sleep and wake from air/OS": ["air/OS", "Haiku", "R5 Operating System"],
+    "Accelerometer interface from air/OS": ["air/OS", "Haiku"],
     "Time conversion, from air/OS": ["air/OS", "Haiku"],
     "Locks and polling, from air/OS": ["air/OS", "Haiku"],
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
@@ -112,9 +119,13 @@ SECTIONS = {
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],
     "Wi-Fi, Bluetooth and the Wi-Fi Kit": ["air/OS", "Haiku"],
     "Network fixes from air/OS": ["air/OS", "Haiku"],
+    "Intel Wi-Fi fixes from air/OS and RenkuOS": ["air/OS", "RenkuOS", "Haiku"],
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
+    "Touch screens from air/OS, Renku Mobile and RenkuOS": ["air/OS",
+        "RenkuOS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
+    "Patience card faces": ["Patience card faces"],
     "Device Manager": ["Hardware ID lists", "Haiku"],
     "Power service": ["air/OS", "Haiku"],
     "Skia (in app_server)": ["Skia"],
@@ -161,6 +172,15 @@ EXCLUDED = {
         "scripts/check-pm4.py; not compiled into the image.",
     "Shader compiler (build tool)": "glslangValidator runs on the build "
         "host; only SPIR-V from R5's own MIT shaders is in the image.",
+    "Godot Engine (editor and export templates)": "not on the image; the "
+        "godot and godot_templates packages carry Godot's LICENSE.txt and "
+        "COPYRIGHT.txt themselves.",
+    "FilWip": "not on the image, and its licence does not allow that; the "
+        "filwip package carries the licence itself.",
+    "BeMines": "not on the image; the bemines package carries the licences "
+        "of BeMines and of its sounds itself.",
+    "BeShare": "not on the image; the beshare package carries the licences "
+        "of BeShare, MUSCLE and zlib itself.",
 }
 
 

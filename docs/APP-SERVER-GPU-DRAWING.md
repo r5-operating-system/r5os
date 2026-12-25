@@ -568,6 +568,18 @@ Written down so the next step and the review read the code with the same picture
 
 **Done (19 Nov 2026):** that default is in. `gpu_draw` is true unless the line says `gpu_draw false`. Safe mode does not create the compositor, so Painter draws. RADV where the GPU passed its checks, Lavapipe otherwise. Not yet booted on the 5625U with the default.
 
+**Changed (owner, 6 Dec 2026; built in #4939, merged 7 Dec 2026):** without a supported GPU, windows and offscreen bitmaps no longer draw with Skia on Lavapipe. They draw with Skia's CPU raster backend (the same `SkiaPainter`, on a raster surface over the window's memory, blending in `SkiaRasterBlend.cpp`), and Lavapipe only composes. RADV does not change, and Painter still draws only in Safe mode. A GPU failure in a session restarts the drawing on Skia CPU (`gpu draw restarted on skia cpu`). `gpu_draw_raster false` in the radeon_hd settings keeps the Lavapipe drawing; it is a test switch, not a user setting.
+
+**Which device failed (24 Dec 2026, #5907).** One GPU reset is reported by several threads, some of them after the restart. Every failure now names its device, counted from 0 (`SharedCompositorState::generation`):
+
+- Only a failure of the current device takes the next step of the ladder. One of an earlier device is dropped with `failure of an earlier device ignored: <reason> (device <n>, now <m>)`.
+- A drawing run that the ladder itself stopped is not a failure (`gpu draw stopped (device <n>)`; it was reported as `draw`).
+- Another desktop's restart is a notice, not a failure. Before, the log said `gpu draw failed: shared device moved`.
+- A restart that ends on Lavapipe is Skia CPU, also when the GPU came back but Vulkan did not start on it.
+- After a move the compositor forgets the frame it was still waiting for on the old device, and that the old GPU was busy.
+
+The line is `gpu draw failed: <reason> (<draw|compose>, device <n>)`. When the GPU does not come back the log says why (`the gpu did not come back: <reason>`), and a refused device gives `vkCreateDevice on <name>: <VkResult>`. `scripts/gpu-ladder-guest.sh` forces the ladder in QEMU, without a GPU.
+
 **M12 now includes optimisation, with one gate:** on the 5625U (RADV), **no draw class is slower with Skia than with Painter**. A draw class is a class of part 5 (E, A1, A2, T, B1, B2, G), measured per operation with `r5-draw-compare --time` (median of 100, GPU against CPU) and in the scenario of decision 9 (`draw median` against `draw cpu median`). Lavapipe numbers are recorded, not gated (decision 9). Anything beyond the gate, such as 60 frames per second while dragging, scrolling or resizing, stays M13. The copy of the window images into the window buffers may move into M12 if the profile shows it is the cause of a class being slower; otherwise it stays M13 (Q4).
 
 **Order of work for the gate:** first profile which classes and which parts of the path cause the 43 ms scenario median on Lavapipe (and the same on the 5625U once it can run), report the top causes to the owner, and only then fix.

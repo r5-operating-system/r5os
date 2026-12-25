@@ -15,19 +15,32 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_shutdown.h>
+#include <r5_sleep.h>
 #include <stddef.h>
 
 #include <ACPI.h>
 #include <kernel.h>
 #include <lock.h>
 #include <r5_power_profile.h>
+#include <r5_sleep_request.h>
 // SPDX-SnippetEnd
 #include <arch/cpu.h>
 #include <arch/system_info.h>
 
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+#include <KernelExport.h>
+// SPDX-SnippetEnd
+
 #include <cpufreq.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <drivers/smbios.h>
+// SPDX-SnippetEnd
 #include <cpuidle.h>
 
 #include <boot/kernel_args.h>
@@ -51,6 +64,11 @@ static cpu_topology_node sCPUTopology;
 
 static cpufreq_module_info* sCPUPerformanceModule;
 static cpuidle_module_info* sCPUIdleModule;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+static int32 sDeepIdleBlocks;
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -177,6 +195,12 @@ cpu_init_post_modules(kernel_args *args)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	r5_shutdown_log_previous();
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The boot volume is mounted, and the kernel args are still there.
+	r5_sleep_init(args);
 	// SPDX-SnippetEnd
 	return B_OK;
 }
@@ -438,7 +462,7 @@ cpu_set_power_profile(int32 profile)
 	RAM an _S3_ object. Read once; the ACPI module is loaded only for this
 	and put again.
 */
-static uint32
+uint32
 cpu_sleep_flags()
 {
 	static int32 sFlags = -1;
@@ -480,6 +504,24 @@ cpu_sleep_flags()
 
 	atomic_set(&sFlags, flags);
 	return (uint32)flags;
+}
+
+
+/*!	After a sleep: the speed controls forgot the profile. Those in registers
+	are back already (r5_suspend.cpp); a module that goes through the firmware
+	is asked again. The scheduler still has its mode.
+*/
+void
+cpu_resume_power_profile()
+{
+	MutexLocker locker(sPowerProfileLock);
+	int32 profile = atomic_get(&sPowerProfile);
+	cpufreq_module_info_v2* module = cpufreq_v2_module();
+	if (profile < 0 || module == NULL)
+		return;
+	status_t status = module->cpufreq_set_profile(profile);
+	if (status != B_OK)
+		dprintf("sleep: the power profile is not back: %s\n", strerror(status));
 }
 
 
@@ -525,9 +567,43 @@ _user_r5_get_power_info(r5_power_info* userInfo, size_t size)
 		info.method = R5_POWER_METHOD_NONE;
 
 	info.flags |= cpu_sleep_flags();
-		// R5_POWER_F_SLEEP_WORKS stays off until step 4
+	if (r5_sleep_is_automatic())
+		info.flags |= R5_POWER_F_SLEEP_WORKS;
+	if (r5_sleep_wake_failed())
+		info.flags |= R5_POWER_F_WAKE_FAILED;
+	uint32 wakeSources = r5_sleep_wake_sources();
+	if ((wakeSources & R5_WAKE_LID) != 0)
+		info.flags |= R5_POWER_F_WAKE_LID;
+	if ((wakeSources & R5_WAKE_KEYBOARD) != 0)
+		info.flags |= R5_POWER_F_WAKE_KEYBOARD;
+	if ((wakeSources & R5_WAKE_POINTER) != 0)
+		info.flags |= R5_POWER_F_WAKE_POINTER;
 
 	return user_memcpy(userInfo, &info, info.size);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+_user_r5_get_chassis_type(void)
+{
+	// The System Enclosure's type from the smbios module (x86 only), read
+	// once; 0 is "the firmware does not say". No user memory is touched.
+	static int32 sChassisType = -1;
+	int32 type = atomic_get(&sChassisType);
+	if (type < 0) {
+		type = 0;
+		smbios_module_info* smbios;
+		if (get_module(SMBIOS_MODULE_NAME, (module_info**)&smbios) == B_OK) {
+			type = smbios->chassis_type();
+			put_module(SMBIOS_MODULE_NAME);
+		}
+		atomic_set(&sChassisType, type);
+	}
+	return type != 0 ? type : B_NOT_SUPPORTED;
 }
 // SPDX-SnippetEnd
 
@@ -558,10 +634,38 @@ cpu_idle(void)
 		panic("cpu_idle() called with interrupts disabled.");
 #endif
 
-	if (sCPUIdleModule != NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifdef __x86_64__
+	// The computer rests in S0ix: only an interrupt of a device ends this.
+	if (cpu_wants_deepest_idle())
+		arch_sleep_stop_timer();
+#endif
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (sCPUIdleModule != NULL && !cpu_deep_idle_blocked())
 		sCPUIdleModule->cpuidle_idle();
 	else
 		arch_cpu_idle();
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifdef __x86_64__
+	// The computer goes to sleep and this processor shall stop. Here it holds
+	// no lock and is in no interrupt.
+	if (atomic_get(&gSleepParkRequest) != 0) {
+		cpu_status parkState = disable_interrupts();
+		arch_sleep_park();
+		restore_interrupts(parkState);
+	}
+#endif
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -578,6 +682,82 @@ cpu_idle(void)
 	restore_interrupts(state);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+static void
+wake_up_cpu(void* /*cookie*/, int /*cpu*/)
+{
+	// Nothing to do: receiving the call is what takes the CPU out of its
+	// idle state, or out of the preparation for it.
+}
+
+
+/*!	Keeps all CPUs out of the C-states that the cpuidle module offers, and
+	only allows the shallow arch_cpu_idle() (HLT), until
+	cpu_unblock_deep_idle() is called. Calls nest. Called from a thread with
+	interrupts enabled and no spinlock held: it waits for every CPU.
+
+	Needed on Intel Bay Trail and Cherry Trail: the P-Unit talks to the PMIC
+	over a shared I2C bus to enter C6 or C7. While a driver holds the P-Unit
+	semaphore of that bus, a CPU entering such a state hangs the SoC.
+
+	The check in cpu_idle() runs with interrupts enabled, so it only saves
+	work. A CPU can pass it, take the interrupt of call_all_cpus_sync() and
+	still enter a deep state; the cpuidle module therefore has to call
+	cpu_deep_idle_blocked() again where nothing can interrupt it any more,
+	right before it enters the state.
+
+	Returns when every CPU has left any state it was in.
+*/
+void
+cpu_block_deep_idle(void)
+{
+	atomic_add(&sDeepIdleBlocks, 1);
+	call_all_cpus_sync(&wake_up_cpu, NULL);
+}
+
+
+void
+cpu_unblock_deep_idle(void)
+{
+	atomic_add(&sDeepIdleBlocks, -1);
+}
+
+
+/*!	For the cpuidle modules: whether they must stay out of deep C-states.
+	The count is incremented before cpu_block_deep_idle() interrupts the
+	CPUs, so a module that calls this with interrupts disabled, or after it
+	has made sure that an interrupt takes it out of its preparation, sees
+	every block that cpu_block_deep_idle() waits for.
+*/
+bool
+cpu_deep_idle_blocked(void)
+{
+	return atomic_get(&sDeepIdleBlocks) != 0;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the cpuidle modules: whether the computer rests in S0ix. A processor
+	then goes straight to its deepest state: how long it was idle lately says
+	nothing about how long it will be now. cpu_deep_idle_blocked() comes first.
+*/
+bool
+cpu_wants_deepest_idle(void)
+{
+#ifdef __x86_64__
+	return atomic_get(&gSleepIdle) != 0;
+#else
+	return false;
+#endif
+}
+// SPDX-SnippetEnd
 
 
 void

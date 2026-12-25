@@ -26,11 +26,13 @@
  * intel_extreme, so the core needs neither driver's header. */
 #include <benaphore.h>
 
-/* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots"):
- * starting values. The last R5_SHARE_RESERVE slots are only for
- * app_server (r5_share_slot_check). */
-static const uint32 kMaxBo = R5_SHARE_MAX_BO;
-static const uint32 kMaxClientBo = R5_SHARE_MAX_FILE_BO;
+/* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots").
+ * Intel boot i7 (14 Dec 2026): the limits come from the vendor driver
+ * (r5_gpu_backend_ops.buffer_limits, r5_share_limits); without one they
+ * are AMD's, R5_SHARE_MAX_BO and R5_SHARE_MAX_FILE_BO. sMaxBo is the
+ * number of slots in sBo and sBacking, set by r5_gpu_init(); 0 before. */
+extern uint32 sMaxBo;
+extern r5_share_limits sBufferLimits;
 static const uint32 kMaxSync = 128;
 static const uint32 kMaxRange = 8;
 static const uint32 kMaxJob = 64;
@@ -43,8 +45,6 @@ static const uint32 kMaxPrt = 32;
  * two. Root (app_server, Sign in) has no limit. */
 static const uint32 kMaxTeamFiles = 16;
 static const uint32 kMaxUserFiles = 64;
-// The same as R5_SHARE_MAX_IMAGE_BYTES (r5_share.h), app_server's cap.
-static const uint64 kMaxBoBytes = R5_SHARE_MAX_IMAGE_BYTES;
 static const uint64 kRoomWaitUs = 100000;
 /* The same 15 s as the RADV compose fence (Compositor.cpp kFenceLimit).
  * A shorter wait here made vkQueueSubmit fail and turned GPU drawing off
@@ -101,6 +101,10 @@ struct r5_file_tree {
 };
 
 
+/* Shared buffers one job names (R5_GPU_BO_FENCE). */
+static const uint32 kMaxJobUses = 32;
+
+
 /* M11 step 3b: the memory of a buffer, apart from the handle. refs is
  * each live slot (also a parked one, which is how GPU work in flight is
  * counted) and each pending export. Only the last reference frees the
@@ -118,6 +122,9 @@ struct gpu_backing {
 	bool			borrowed;
 	/* BO_PRESENT_MARK: the exporter's lastSequence at its last present. */
 	uint64			readySequence;
+	/* BO_EXPORT: the exporter's lastSequence then. Its jobs before the
+	 * export did not name the buffer with BO_FENCE (#5586). */
+	uint64			exportSequence;
 	/* GPU sensors design (13 Dec 2026): the file that made this buffer
 	 * with BO_CREATE, for GET_CLIENTS. NULL for the framebuffer, and once
 	 * that file is closed. */
@@ -142,12 +149,39 @@ struct gpu_bo {
 
 struct gpu_job {
 	bool			live;
+	/* The ring number, from the vendor at the ring write; 0 until then.
+	 * Only the kernel sees it. */
 	uint64			sequence;
 	bigtime_t		submitted;
 	uint32			count;
 	gpu_sync*		syncs[kMaxList];
 	uint64			points[kMaxList];
 	gpu_client*		owner;
+	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the scheduler number that
+	 * CS_SUBMIT returned. Every number a program sees is one of these. */
+	uint64			sched;
+	/* On the ring (sequence is set). A live job that is not written waits
+	 * in its file's queue. */
+	bool			written;
+	/* When it was queued, and when it first found the ring full. */
+	bigtime_t		queued;
+	bigtime_t		roomSince;
+	/* What the ring write needs, copied in at CS_SUBMIT. */
+	uint32			ibCount;
+	r5_gpu_ib		ibs[kMaxList];
+	uint32			waitCount;
+	r5_gpu_cs_sync	waits[kMaxList];
+	/* A binary wait: the point the syncobj must reach, from CS_SUBMIT
+	 * time (its submitted then, or one past its point when it had no
+	 * fence), so this job's own signals do not count. */
+	uint64			waitAt[kMaxList];
+	/* BO_FENCE SET (#5586): the shared buffers this job uses, as indices
+	 * into sBacking. With more than fit, usesAny: every buffer counts. A
+	 * slot is not reused while the job lives: its buffer is parked until
+	 * the file's last job is done. */
+	uint32			useCount;
+	bool			usesAny;
+	uint32			uses[kMaxJobUses];
 };
 
 
@@ -177,7 +211,8 @@ static const uint32 kMaxIbCache = 32;
 
 struct gpu_client {
 	void*			info;
-	uint32			handles[kMaxClientBo];
+	/* sBufferLimits.max_file_bo entries, allocated at open. */
+	uint32*			handles;
 	uint32			handleCount;
 	/* Kernel audit K2: BO_CREATE drops the GPU lock while it clears VRAM.
 	 * A handle it will add is counted here until then, so a second
@@ -187,7 +222,10 @@ struct gpu_client {
 	team_id			team;
 	uid_t			uid;
 	int32			contexts;
+	/* K14: the scheduler number of this file's last submit. */
 	uint64			lastSequence;
+	/* K14: a submit with struct version 1 was refused and logged. */
+	bool			oldVersionLogged;
 	/* Linux amdgpu_ctx.preamble_presented, for this client's one context. */
 	int32			preamblePresented;
 	/* Handed out at CTX create. 0 means there is no live context. */
@@ -232,8 +270,14 @@ extern int sSubmitLogOn;
 extern int sTraceOn;
 extern int sRenderOn;
 extern int sDeferred;
-extern gpu_bo sBo[kMaxBo];
-extern gpu_backing sBacking[kMaxBo];
+/* GPU performance round 1, P3 (docs/design/GPU-PERF-ROUND-1.md). Read by
+ * r5_gpu_core_settings(), which each vendor calls with its settings file
+ * (NULL: none). gpu_retire_priority (K5): the retire thread's priority,
+ * B_NORMAL_PRIORITY unless the file names one. */
+extern int sRetirePriority;
+void r5_gpu_core_settings(void* settings);
+extern gpu_bo* sBo;
+extern gpu_backing* sBacking;
 extern gpu_job sJobs[kMaxJob];
 extern uint64 sHighestSequence;
 extern uint64 sLastIbVa;
@@ -283,6 +327,15 @@ bool gpu_render_enabled();
 bool gpu_selftest_enabled();
 void gpu_lock();
 void gpu_unlock();
+// For a shutdown hook: the lock only when it is free, tried every 10 ms
+// until timeout. It never waits on the semaphore, so giving up leaves the
+// benaphore as it was. Release with gpu_unlock().
+bool gpu_try_lock(bigtime_t timeout);
+void gpu_wait_reset();
+void gpu_detach_clients();
+bool gpu_wait_reset_timeout(bigtime_t timeout);
+void gpu_hang_trigger(const char* why);
+void gpu_engine_stopped();
 void gpu_lost(void* info, const char* why);
 status_t gpu_refuse(const char* op, const char* why, status_t status,
 	uint32 handle, uint32 domain, uint64 bytes, uint64 va, uint64 offset,

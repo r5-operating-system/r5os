@@ -78,6 +78,11 @@ All rights reserved.
 #include <Debug.h>
 #include <Screen.h>
 #include <Volume.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <VolumeRoster.h>
+// SPDX-SnippetEnd
 
 #include <fs_info.h>
 #include <string.h>
@@ -87,6 +92,11 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "r5_drive_icon.h"
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_nvme_drive_icon.h"
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -379,6 +389,12 @@ IconCache::IconCache()
 	:
 	fInitHighlightTable(true)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fScale = r5_sharp_scale();
+// SPDX-SnippetEnd
+
 	InitHighlightTable();
 
 	sMiniIconSize = be_control_look->ComposeIconSize(B_MINI_ICON);
@@ -623,6 +639,43 @@ IconCache::GetIconFromFileTypes(ModelNodeLazyOpener* modelOpener,
 	return entry;
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A local volume on an NVMe drive shows the NVMe drive icon (docs/ICONS.md,
+// "The NVMe drive icon"). Tracker draws its own copy of the driver's icon:
+// disk nodes are 0600 root (docs/MULTIUSER.md), so BVolume::GetIcon(), which
+// opens the device, fails for the session's account. Every other drive keeps
+// R5's drive icon: their drivers still carry Haiku's older pictures.
+static bool
+local_volume_device_icon(const BVolume& volume, const fs_info& info,
+	BBitmap* bitmap)
+{
+	static const char kNVMePrefix[] = "/dev/disk/nvme/";
+	if (volume.IsShared()
+		|| strncmp(info.device_name, kNVMePrefix, sizeof(kNVMePrefix) - 1) != 0)
+		return false;
+
+	return BIconUtils::GetVectorIcon(kR5NVMeDriveIcon, kR5NVMeDriveIconSize,
+		bitmap) == B_OK;
+}
+
+
+// The same for the boot disk, which Tracker also draws as a well-known
+// entry (B_BOOT_DISK).
+static bool
+boot_volume_device_icon(BBitmap* bitmap)
+{
+	BVolume volume;
+	fs_info info;
+	if (BVolumeRoster().GetBootVolume(&volume) != B_OK
+		|| fs_stat_dev(volume.Device(), &info) != B_OK)
+		return false;
+
+	return local_volume_device_icon(volume, info, bitmap);
+}
+// SPDX-SnippetEnd
+
 IconCacheEntry*
 IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 	AutoLock<SimpleIconCache>* sharedCacheLocker,
@@ -659,6 +712,11 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 		BVolume volume(model->NodeRef()->device);
 
 		fs_info volumeInfo;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		volumeInfo.device_name[0] = '\0';
+// SPDX-SnippetEnd
 		bool optical = false;
 		if (fs_stat_dev(volume.Device(), &volumeInfo) == B_OK) {
 			optical = strcmp(volumeInfo.fsh_name, "iso9660") == 0
@@ -672,7 +730,8 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			// The legacy volume and share icons are the beige cabinet.
-			if (BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
+			if (!local_volume_device_icon(volume, volumeInfo, bitmap)
+				&& BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
 					!= B_OK) {
 				GetTrackerResources()->GetIconResource(
 					volume.IsShared() ? R_ShareIcon : R_HardDiskIcon,
@@ -799,9 +858,9 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-				// R_HardDiskIcon is the beige cabinet, and R_BootVolumeIcon
-				// carries the ladybug of the nightly builds. The boot disk is
-				// the drive without the ladybug; Pose draws the R5 mark on it.
+				// The boot disk looks like any other drive, without a mark
+				// (owner, 20 and 23 Dec 2026). R_BootVolumeIcon only says
+				// which entry this is; its picture is not shown.
 				resourceId = R_BootVolumeIcon;
 // SPDX-SnippetEnd
 				break;
@@ -880,6 +939,10 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 				r5Icon = R5_ICON_MUSIC_FOLDER;
 				break;
 
+			case R5_SHARED_DIRECTORY:
+				r5Icon = R5_ICON_SHARED_FOLDER;
+				break;
+
 // SPDX-SnippetEnd
 			default:
 				return NULL;
@@ -896,10 +959,12 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 			: NULL;
 		if (r5Bitmap != NULL) {
 			bitmap->ImportBits(r5Bitmap);
+			r5_bitmap_copy_sharp(r5Bitmap, bitmap);
 			delete r5Bitmap;
 		} else if (resourceId != R_BootVolumeIcon
-			|| BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
-				!= B_OK) {
+			|| (!boot_volume_device_icon(bitmap)
+				&& BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
+					!= B_OK)) {
 			GetTrackerResources()->GetIconResource(resourceId,
 				icon_size_for(size), bitmap);
 		}
@@ -1299,6 +1364,11 @@ IconCache::Draw(Model* model, BView* view, BPoint where, IconDrawMode mode,
 	// the following does not actually lock the caches, we are using the
 	// lockLater mode; we will decide which of the two to lock down depending
 	// on where we get the icon from
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1328,6 +1398,11 @@ IconCache::SyncDraw(Model* model, BView* view, BPoint where,
 	void (*blitFunc)(BView*, BPoint, BBitmap*, void*),
 	void* passThruState)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1349,6 +1424,11 @@ void
 IconCache::Preload(Model* model, IconDrawMode mode, BSize size,
 	bool permanent)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1360,6 +1440,11 @@ IconCache::Preload(Model* model, IconDrawMode mode, BSize size,
 status_t
 IconCache::Preload(const char* fileType, IconDrawMode mode, BSize size)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache);
 	LazyBitmapAllocator lazyBitmap(size);
 
@@ -1467,11 +1552,53 @@ IconCache::IconChanged(const char* mimeType, const char* appSignature)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+IconCache::CheckScale()
+{
+	if (r5_sharp_scale() == fScale
+		&& be_control_look->ComposeIconSize(B_MINI_ICON) == sMiniIconSize)
+		return;
+
+	// The entries stay, without bitmaps: the same as an entry that has only
+	// the other size, which every lookup already handles. The order of the
+	// locks is that of IconChanged().
+	AutoLock<SimpleIconCache> sharedLock(&fSharedCache);
+	AutoLock<SimpleIconCache> nodeLock(&fNodeCache);
+	float scale = r5_sharp_scale();
+	// the size of the icons in a list comes from that of the plain font
+	BSize miniSize = be_control_look->ComposeIconSize(B_MINI_ICON);
+	if (scale == fScale && miniSize == sMiniIconSize)
+		return;
+	fScale = scale;
+	sMiniIconSize = miniSize;
+	fSharedCache.DeleteIcons();
+	fNodeCache.DeleteIcons();
+}
+// SPDX-SnippetEnd
+
+
 BBitmap*
 IconCache::MakeSelectedIcon(const BBitmap* normal, BSize size,
 	LazyBitmapAllocator* lazyBitmap)
 {
-	return MakeTransformedIcon(normal, size, fHighlightTable, lazyBitmap);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BBitmap* selected = MakeTransformedIcon(normal, size, fHighlightTable,
+		lazyBitmap);
+	const BBitmap* sharp = selected != NULL ? r5_bitmap_sharp(normal) : NULL;
+	if (sharp != NULL) {
+		BRect bounds(sharp->Bounds());
+		LazyBitmapAllocator sharpBitmap(bounds.Size(), sharp->ColorSpace());
+		if (MakeTransformedIcon(sharp, bounds.Size(), fHighlightTable,
+				&sharpBitmap) != NULL)
+			r5_bitmap_set_sharp(selected, sharpBitmap.Adopt());
+	}
+	return selected;
+// SPDX-SnippetEnd
 }
 
 
@@ -1584,6 +1711,11 @@ bool
 IconCache::IconHitTest(BPoint where, const Model* model, IconDrawMode mode,
 	BSize size)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1627,6 +1759,26 @@ IconCacheEntry::RetireIcons(BObjectList<BBitmap, true>* retiredBitmapList)
 			delete retiredBitmapList->RemoveItemAt(0);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+IconCacheEntry::DeleteIcons()
+{
+	if (fAliasTo != NULL)
+		return;
+	delete fLargeIcon;
+	delete fHighlightedLargeIcon;
+	delete fMiniIcon;
+	delete fHighlightedMiniIcon;
+	fLargeIcon = NULL;
+	fHighlightedLargeIcon = NULL;
+	fMiniIcon = NULL;
+	fHighlightedMiniIcon = NULL;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - SharedIconCache
@@ -1710,6 +1862,19 @@ SharedIconCache::RemoveAliasesTo(SharedCacheEntry* alias)
 			fHashTable.RemoveUnchecked(entry);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SharedIconCache::DeleteIcons()
+{
+	EntryHashTable::Iterator it = fHashTable.GetIterator();
+	while (it.HasNext())
+		it.Next()->DeleteIcons();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1998,6 +2163,19 @@ NodeIconCache::RemoveAliasesTo(SharedCacheEntry* alias)
 			fHashTable.RemoveUnchecked(entry);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+NodeIconCache::DeleteIcons()
+{
+	EntryHashTable::Iterator it = fHashTable.GetIterator();
+	while (it.HasNext())
+		it.Next()->DeleteIcons();
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - SimpleIconCache

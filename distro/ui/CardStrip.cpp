@@ -25,6 +25,8 @@
 
 #include "CardStrip.h"
 
+#include "AdminLock.h"
+
 #include "CardDrawing.h"
 #include "ChoiceCard.h"
 #include "R5ModernStyle.h"
@@ -674,7 +676,14 @@ BCardStrip::MessageReceived(BMessage* message)
 			message->FindFloat("be:wheel_delta_x", &dx);
 			message->FindFloat("be:wheel_delta_y", &dy);
 			float delta = dx != 0 ? dx : dy;
-			if (delta != 0 && _MaxScroll() > 0)
+			// A finger on a touch screen says how far it moved: along the
+			// cards, or the page around them scrolls.
+			float distance = 0;
+			if (message->FindFloat("be:wheel_pixel_delta_x", &distance) == B_OK
+				&& distance != 0 && _MaxScroll() > 0)
+				_ScrollTo(fScroll + distance);
+			else if (delta != 0 && _MaxScroll() > 0
+				&& !message->HasFloat("be:wheel_pixel_delta_x"))
 				_ScrollTo(fScroll + delta * (_CardWidth() + _Gap()) / 2);
 			else
 				BView::MessageReceived(message);
@@ -719,8 +728,13 @@ BCardStrip::MouseDown(BPoint where)
 			return;
 		}
 	}
-	if (_HasEndCard() && fData->endEnabled
-		&& _CardFrame(_Count()).Contains(where)) {
+	if (_HasEndCard() && _CardFrame(_Count()).Contains(where)) {
+		if (!fData->endEnabled) {
+			// Only the end card waits for the lock, not the whole strip.
+			if (r5_admin_is_marked_locked(this))
+				r5_admin_press_locked(this);
+			return;
+		}
 		BMessage copy(*fData->endMessage);
 		Invoke(&copy);
 	}

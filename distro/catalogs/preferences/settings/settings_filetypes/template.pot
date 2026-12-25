@@ -1,0 +1,642 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_filetypes\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Attribute column alignment in Tracker
+msgctxt "Attribute Window"
+msgid "Left"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Float"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Final"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "{0, plural, =0{No missing apps found.} one{Removed # missing app.} other{Removed # missing apps.}}"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "This file type already exists"
+msgstr ""
+
+#. Default column width in Tracker for this attribute.
+msgctxt "Attribute Window"
+msgid "Width:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Image"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Delete \"%name%\"?\n\nYou can undo this with Revert until you close Settings."
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "This recognition rule isn't valid:\n\n"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "More"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Could not change attributes"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Add…"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Attribute name:"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Long description:"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Move down"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "The application \"%s\" does not support this file type.\nAre you sure you want to set it anyway?"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Gamma"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Attribute"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Multiple launch"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: File types"
+msgid "file types mime extension open with preferred application icon recognition rule attributes filetypes"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Edit…"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Signature:"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Exclusive launch"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Integer 64 bit"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Type List Window"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Don't save"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Remove missing apps"
+msgstr ""
+
+#. Attribute column alignment in Tracker
+msgctxt "Attribute Window"
+msgid "Center"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Removing missing apps"
+msgstr ""
+
+msgctxt "Extension Window"
+msgid "Done"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Development"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Save"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Abort"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "%1 application type"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Icon"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Other app…"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Apps"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Duration"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Version:"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Internal name:"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Integer 8 bit"
+msgstr ""
+
+msgctxt "Extension Window"
+msgid "Extension:"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Time"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "None"
+msgstr ""
+
+msgctxt "FileTypes"
+msgid "File types"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Add new group"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "File"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Progress"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Done"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Text"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Version:"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Description:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Move up"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Name:"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Rating"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "duration"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "File could not be opened"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Font"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Args only"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Message"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Cancel"
+msgstr ""
+
+#. Attribute column alignment in Tracker
+msgctxt "Attribute Window"
+msgid "Right"
+msgstr ""
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+msgctxt "Settings: File types"
+msgid "Icons, extensions and apps for each file type"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Save changes before closing?"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Background app"
+msgstr ""
+
+#. If Tracker allows to edit this attribute.
+msgctxt "Attribute Window"
+msgid "Editable"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Couldn't delete this file type."
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Recognition rule:"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Application type"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Visible"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Recognition rule, Tracker columns, and adding or deleting file types"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "New file type…"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "rating"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Could not install file type"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Couldn't open this app's file types."
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Golden master"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Description:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Drop an icon here to change it"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Checkbox"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "FileTypes request"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Video"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Search file types"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Columns in Tracker:"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Single launch"
+msgstr ""
+
+msgctxt "FileTypes Window"
+msgid "no icon"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Default"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "3D model"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Multipart"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "String"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Add type"
+msgstr ""
+
+msgctxt "Icon View"
+msgid "Remove icon"
+msgstr ""
+
+msgctxt "Extension Window"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Boolean"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Alignment:"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Signature:"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Development"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Golden master"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Delete the group \"%name%\" and all its file types?\n\nThis can't be undone, not even with Revert."
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Couldn't change the app for this file type."
+msgstr ""
+
+msgctxt "FileTypes Window"
+msgid "(from the group)"
+msgstr ""
+
+msgctxt "Extension Window"
+msgid "Add"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "checkbox"
+msgstr ""
+
+msgctxt "Extension Window"
+msgid "Could not change file extensions"
+msgstr ""
+
+msgctxt "Type List Window"
+msgid "Choose type"
+msgstr ""
+
+msgctxt "Icon View"
+msgid "Add icon…"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Save into resource file…"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Special:"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Type:"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "Could not retrieve application signature"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Beta"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Add group"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Gamma"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Supported types"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Integer 32 bit"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Beta"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Application flags"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "Could not retrieve preferred application of this file"
+msgstr ""
+
+msgctxt "FileTypes"
+msgid "OK"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Open with:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Delete"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Group name:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "File types"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Extensions:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Not installed (%signature%)"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Add"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Final"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Version info"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Short description:"
+msgstr ""
+
+msgctxt "Preferred App Menu"
+msgid "Set preferred application"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "New file type"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Choose the app that opens %type%"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Save request"
+msgstr ""
+
+#. Tracker offers different display modes for attributes.
+msgctxt "Attribute Window"
+msgid "Display as:"
+msgstr ""
+
+msgctxt "Type List Window"
+msgid "Done"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Show in Tracker"
+msgstr ""
+
+msgctxt "New File Type Window"
+msgid "Group:"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Alpha"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Close"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Delete file type"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Audio"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Integer 16 bit"
+msgstr ""
+
+msgctxt "Extension Window"
+msgid "Extension"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Folder:"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Language"
+msgstr ""
+
+msgctxt "Icon View"
+msgid "Edit icon…"
+msgstr ""
+
+msgctxt "Attribute Window"
+msgid "Internal name:"
+msgstr ""
+
+msgctxt "Application Types Window"
+msgid "Open"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Add…"
+msgstr ""
+
+msgctxt "Attribute ListView"
+msgid "Double"
+msgstr ""
+
+msgctxt "Application Type Window"
+msgid "Alpha"
+msgstr ""
+
+msgctxt "Settings: File types"
+msgid "Application"
+msgstr ""
+
+msgctxt "FileTypes Window"
+msgid "(from the app)"
+msgstr ""

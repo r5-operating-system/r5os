@@ -26,6 +26,8 @@
 
 #include "CardDrawing.h"
 #include "R5ModernStyle.h"
+#include "R5UI.h"
+#include "Themes.h"
 
 #include <ControlLook.h>
 #include <Font.h>
@@ -50,15 +52,6 @@ static float
 unit()
 {
 	return be_plain_font->Size() / 12.0f;
-}
-
-
-static rgb_color
-accent_label_color(rgb_color fill)
-{
-	// White on a dark fill, black on a light one.
-	int32 luma = (fill.red * 299 + fill.green * 587 + fill.blue * 114) / 1000;
-	return luma > 170 ? make_color(20, 20, 20) : make_color(255, 255, 255);
 }
 
 
@@ -124,9 +117,10 @@ BAccentButton::Draw(BRect updateRect)
 	(void)updateRect;
 	BRect bounds = _FaceFrame();
 	float u = unit();
-	// Round in R5 Modern; square in the R5 and Classic looks, as the
-	// other buttons and the cards there.
-	float radius = r5ui_modern_controls() ? 4.0f * u : 0.0f;
+	// Round in R5 Modern, 7 at 12 points as R5 Modern's own buttons
+	// (theme_corner_radius(B_THEME_CORNER_CONTROL)); square in the R5 and
+	// Classic looks, as the other buttons and the cards there.
+	float radius = theme_corner_radius(B_THEME_CORNER_CONTROL);
 
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
@@ -179,7 +173,7 @@ BAccentButton::Draw(BRect updateRect)
 		floorf(bounds.top + (bounds.Height() - height.ascent
 			- height.descent) / 2 + height.ascent + 0.5f));
 
-	rgb_color text = accent_label_color(accent);
+	rgb_color text = r5_label_color_on(accent);
 	if (!IsEnabled())
 		text = mix_color(text, fill, 140);
 	SetHighColor(text);

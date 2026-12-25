@@ -234,6 +234,13 @@ AboutHeaderCard::_PebbleRect() const
 }
 
 
+static void
+fade_pixel(uint8* pixel, void* alpha)
+{
+	pixel[3] = (uint8)((pixel[3] * *(const uint8*)alpha + 127) / 255);
+}
+
+
 void
 AboutHeaderCard::_DrawPebble(BRect rect)
 {
@@ -266,23 +273,10 @@ AboutHeaderCard::_DrawPebble(BRect rect)
 
 	const BBitmap* bitmap = fPebble;
 	if (alpha < 255) {
-		if (fFaded == NULL || fFaded->Bounds() != fPebble->Bounds()) {
-			delete fFaded;
-			fFaded = new(std::nothrow) BBitmap(fPebble->Bounds(), 0, B_RGBA32);
-		}
-		if (fFaded != NULL && fFaded->InitCheck() == B_OK
-			&& fFaded->BitsLength() == fPebble->BitsLength()) {
-			const uint8* source = (const uint8*)fPebble->Bits();
-			uint8* target = (uint8*)fFaded->Bits();
-			int32 length = fPebble->BitsLength();
-			for (int32 i = 0; i + 3 < length; i += 4) {
-				target[i] = source[i];
-				target[i + 1] = source[i + 1];
-				target[i + 2] = source[i + 2];
-				target[i + 3] = (uint8)((source[i + 3] * alpha + 127) / 255);
-			}
+		delete fFaded;
+		fFaded = r5_bitmap_copy_changed(fPebble, fade_pixel, &alpha);
+		if (fFaded != NULL)
 			bitmap = fFaded;
-		}
 	}
 
 	BRect bounds = bitmap->Bounds();
@@ -352,7 +346,8 @@ AboutHeaderCard::MessageReceived(BMessage* message)
 		Invalidate(_PebbleRect());
 		return;
 	}
-	if (message->what == B_FONTS_UPDATED || message->what == B_COLORS_UPDATED) {
+	if (message->what == B_FONTS_UPDATED || message->what == B_COLORS_UPDATED
+		|| message->what == B_SCREEN_CHANGED) {
 		delete fPebble;
 		fPebble = NULL;
 		InvalidateLayout();
@@ -568,6 +563,7 @@ AboutOverviewView::MessageReceived(BMessage* message)
 			break;
 		}
 		case B_FONTS_UPDATED:
+		case B_SCREEN_CHANGED:
 			_ReloadIcons();
 			BView::MessageReceived(message);
 			break;
@@ -584,7 +580,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("About R5"); }
 	virtual	const char*			Category() const { return "about"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Version and build of this system"); }
+		{ return B_TRANSLATE("Version and build"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
 			"about r5 version build kernel operating system github",

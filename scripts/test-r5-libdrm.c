@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 int ac_drm_replay(int fd);
@@ -43,6 +44,7 @@ static uint64_t gBoOffset;
 static uint64_t gMapBytes;
 static uint32_t gIbCount;
 static uint32_t gWaitCount;
+static uint64_t gLastFenceWaitTimeoutUs;
 static uint32_t gSignalCount;
 static uint64_t gIbVa;
 static uint32_t gIbDwords;
@@ -61,6 +63,8 @@ static int gDeferRetire;
 static int gJobAgeUs;
 static int gWatch;
 static int gLost;
+/* GET_INFO says lost for this file alone (#5907). */
+static int gLostFd = -1;
 /* GET_INFO also sets R5_GPU_CAP_GUILTY (this file's job hung). */
 static int gGuilty;
 static uint64_t gPageVa;
@@ -277,7 +281,6 @@ host_cover(int old_api, size_t bytes, unsigned pieces)
 int
 r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 {
-	(void)fd;
 	gCalls++;
 	if (bytes == 0) {
 		gShort++;
@@ -293,12 +296,12 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		memset(amd, 0, sizeof(*amd));
 		info->size = (uint32_t)sizeof(*info);
 		info->version = 1;
-		info->api_major = 1;
+		info->api_major = R5_GPU_API_MAJOR;
 		info->api_minor = 0;
 		info->vendor = 0x1002;
 		info->device = 0x15e7;
 		info->capabilities = R5_GPU_CAP_RENDER;
-		if (gLost)
+		if (gLost || (gLostFd >= 0 && fd == gLostFd))
 			info->capabilities |= R5_GPU_CAP_LOST;
 		if (gGuilty)
 			info->capabilities |= R5_GPU_CAP_GUILTY;
@@ -634,6 +637,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		if (bytes < sizeof(r5_gpu_fence))
 			return host_err(EINVAL);
 		r5_gpu_fence *fence = buf;
+		gLastFenceWaitTimeoutUs = fence->timeout_us;
 		if (gLost)
 			return host_err(ECANCELED);
 		if (gJob.live && fence->sequence == gJob.sequence)
@@ -2137,9 +2141,40 @@ radv_replay(int fd)
 	wait.in.ctx_id = 1;
 	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
 	CHECK(wait.out.status == 0);
+	memset(&wait, 0, sizeof(wait));
 	wait.in.handle = sequence + 10;
+	wait.in.timeout = 1ull;
+	wait.in.ip_type = AMDGPU_HW_IP_GFX;
+	wait.in.ctx_id = 1;
+	gLastFenceWaitTimeoutUs = 12345ull;
 	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
 	CHECK(wait.out.status == 1);
+	CHECK(gLastFenceWaitTimeoutUs == 0);
+
+	memset(&wait, 0, sizeof(wait));
+	wait.in.handle = sequence + 10;
+	wait.in.timeout = AMDGPU_TIMEOUT_INFINITE;
+	wait.in.ip_type = AMDGPU_HW_IP_GFX;
+	wait.in.ctx_id = 1;
+	gLastFenceWaitTimeoutUs = 0;
+	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
+	CHECK(wait.out.status == 1);
+	CHECK(gLastFenceWaitTimeoutUs == UINT64_MAX);
+
+	{
+		struct timespec now;
+		CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+		uint64_t nowNs = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+		memset(&wait, 0, sizeof(wait));
+		wait.in.handle = sequence + 10;
+		wait.in.timeout = nowNs + 500000000ull;
+		wait.in.ip_type = AMDGPU_HW_IP_GFX;
+		wait.in.ctx_id = 1;
+		gLastFenceWaitTimeoutUs = 0;
+		CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
+		CHECK(wait.out.status == 1);
+		CHECK(gLastFenceWaitTimeoutUs >= 200000ull && gLastFenceWaitTimeoutUs <= 600000ull);
+	}
 
 	ib.ip_type = AMDGPU_HW_IP_COMPUTE;
 	chunks[0].chunk_data = (uint64_t)(uintptr_t)&ib;
@@ -2152,8 +2187,15 @@ radv_replay(int fd)
 		struct drm_syncobj_handle moved;
 		memset(&moved, 0, sizeof(moved));
 		moved.handle = handles[0];
+		/* Step I3d: an opaque syncobj fd, as drm_syncobj_handle_to_fd() of
+		 * Linux; an unknown handle is EINVAL there too. */
+		CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &moved) == 0);
+		CHECK(moved.fd >= 0);
+		close(moved.fd);
+		moved.handle = 900;
+		moved.fd = -1;
 		CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &moved) != 0);
-		CHECK(errno == ENOSYS);
+		CHECK(errno == EINVAL);
 		/* M11 step 3b: PRIME is translated; handle 0 is refused. */
 		struct drm_prime_handle prime;
 		memset(&prime, 0, sizeof(prime));
@@ -2306,6 +2348,29 @@ main(void)
 	CHECK(major == 3);
 	CHECK(dev != NULL);
 	CHECK(gReadOffset == 0x063eu);
+
+	/* #5907: a second device shares the first one's open file, as on Linux,
+	 * until a GPU reset lost that file. Then it gets a file of its own, and
+	 * the devices after it share that one. */
+	{
+		int again = open("/dev/null", O_RDWR);
+		amdgpu_device_handle second = NULL;
+		amdgpu_device_handle third = NULL;
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &second) == 0);
+		CHECK(second == dev);
+		CHECK(amdgpu_device_deinitialize(second) == 0);
+		second = NULL;
+		gLostFd = amdgpu_device_get_fd(dev);
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &second) == 0);
+		CHECK(second != NULL && second != dev);
+		CHECK(amdgpu_device_get_fd(second) != gLostFd);
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &third) == 0);
+		CHECK(third == second);
+		CHECK(amdgpu_device_deinitialize(third) == 0);
+		CHECK(amdgpu_device_deinitialize(second) == 0);
+		gLostFd = -1;
+		close(again);
+	}
 
 	uint32_t working = 0;
 	ret = amdgpu_query_info(dev, AMDGPU_INFO_ACCEL_WORKING, sizeof(working),

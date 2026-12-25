@@ -50,6 +50,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	AdminLock.cpp
 	DriverSettings.cpp
 	WindowEffects.cpp
+	ScreenScale.cpp
 	TiltLevel.cpp
 	AxisBar.cpp
 	CardStripItem.cpp
@@ -66,6 +67,9 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	ChromeView.cpp
 	RichTextView.cpp
 	FormatBar.cpp
+	OverlayScrollBar.cpp
+	OverlayScrollView.cpp
+	FirstStartWindow.cpp
 	: be libr5icons.so libr5admin.so libr5security.so libr5spell.so
 	libr5doc.so localestub
 	[ TargetLibstdc++ ]

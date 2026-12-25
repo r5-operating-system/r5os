@@ -61,7 +61,24 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 1. Compute the target size as a whole number first (`roundf(u * N)`).
 2. Render the `B_RGBA32` bitmap at that exact size with `r5_vector_icon_bitmap()` / `r5_mime_icon_bitmap()` / `r5_icon_bitmap()`.
 3. Draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (`<R5UI.h>`) or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))` with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY` — never pass a destination `BRect` of another size (a Haiku `BRect` of width `W` covers `W + 1` pixels).
-4. Re-render the bitmap on `B_FONTS_UPDATED` rather than scaling the previous bitmap.
+4. Re-render the bitmap on `B_FONTS_UPDATED`, and on `B_SCREEN_CHANGED` for another scale of the desktop, rather than scaling the previous bitmap.
+
+The size stays the size in the program's own units. On a larger desktop (Scale in Settings, Display) the bitmap has a sharp picture beside it, so do not multiply `side` by the scale.
+
+## Sharp pictures
+
+Added 24 Dec 2026, at the end of `<R5Icons.h>` (`docs/design/SCALING.md`, "Phase 3 as built"). A sharp picture is the same picture with more pixels. It belongs to a bitmap, and app_server draws it in the bitmap's place while the desktop is larger than 100 %. Every call here that makes an icon or a glyph gives the bitmap one, `r5_pebble_bitmap()` and `BIconUtils::GetVectorIcon()` too. Most programs need none of these calls.
+
+| Call | What it does |
+|---|---|
+| `float r5_sharp_scale()` | How much larger a sharp picture is made: the largest scale of the screens in use. 1 at 100 % and without app_server. It reads shared memory, so it can be asked for every icon. A cache of icons keeps it beside the size. |
+| `status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp)` | Gives a picture you drew yourself its sharp one, after both were drawn. The same colour space, `floorf(width * r5_sharp_scale())` wide, the height likewise, and neither with `B_BITMAP_ACCEPTS_VIEWS`. It takes `sharp` over, also when it fails. `NULL` takes the sharp picture away. |
+| `const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap)` | The sharp picture, or `NULL` when there is none or the bitmap was changed since. It belongs to the bitmap. |
+| `status_t r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to)` | Gives `to` a copy of the sharp picture of `from`. The pixels of both must be the same, else `B_BAD_VALUE`. For after an `ImportBits()`, and for a bitmap that has to stay where it is because other threads draw it. |
+| `BBitmap* r5_bitmap_copy(const BBitmap* bitmap)` | A copy with its sharp picture. `new BBitmap(bitmap)` copies without it. |
+| `BBitmap* r5_bitmap_copy_changed(const BBitmap* bitmap, void (*change)(uint8* pixel, void* data), void* data)` | A copy with every pixel changed, also in the sharp picture: a grey or a faded icon. `B_RGBA32` only. |
+
+A program may still write into the bitmap. app_server compares the pixels at each drawing and shows what the program wrote, enlarged.
 
 ## Predefined icons
 
@@ -80,6 +97,7 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 | `R5_ICON_PICTURES_FOLDER` | 11 | The Pictures folder. Added 10 Dec 2026 |
 | `R5_ICON_VIDEOS_FOLDER` | 12 | The Videos folder. Added 10 Dec 2026 |
 | `R5_ICON_MUSIC_FOLDER` | 13 | The Music folder. Added 10 Dec 2026 |
+| `R5_ICON_SHARED_FOLDER` | 14 | The Shared folder, for everyone on this computer. Added 23 Dec 2026, see "Standard folder icons" |
 
 The numbers are part of the contract. Do not change a number that already shipped. A new predefined icon is added at the end of `enum r5_icon`, with the next number, the unmodified picture, and a row in this table.
 
@@ -187,6 +205,13 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_LINK` | 49 | Two links of a chain on the diagonal (the link button of Sendan's formatting bar, 9 Dec 2026) |
 | `R5_GLYPH_PAPERCLIP` | 50 | An upright paperclip (a message with an attachment in Sendan's list, 9 Dec 2026) |
 | `R5_GLYPH_FLAG` | 51 | A pole with a notched pennant (a flagged message in Sendan's list, 9 Dec 2026) |
+| `R5_GLYPH_GRID` | 52 | A square of 3 x 3 cells (the board size in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_TROPHY` | 53 | A cup with two handles on a stem and a foot (the high scores in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_MORE` | 54 | Three dots in a row (more, such as About, in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_PENCIL` | 55 | A pencil on the slant, point at the lower left (notes in Sudoku, 15 Dec 2026) |
+| `R5_GLYPH_LIGHT_BULB` | 56 | A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026) |
+| `R5_GLYPH_CARD` | 57 | An upright playing card with a diamond pip (the moves in Patience, 16 Dec 2026) |
+| `R5_GLYPH_PEOPLE` | 58 | Two people, one in front of the other (Switch user in the Deskbar menu, 18 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
@@ -293,16 +318,174 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 - `r5_pebble_bitmap()` rounds the side to whole pixels and renders the vector at exactly that size, so the pebble is sharp at every size (16, 32, 55, 132 pixels). Draw it 1:1 at a whole-pixel point (`r5_draw_bitmap_1to1()`, `BIconView`); never scale the bitmap and never cut its edge off.
 - Its only movement is a fade: out and in again, like a loading screen (the start splash, the installer while it copies), or in once (About R5). It does not grow, shrink or turn.
 - The boot loader cannot draw a vector. The start picture `r5-os-splash.png` and `.bgr` (58 pixels) is rendered by the same generator from the same shape, and app_server's splash copies those pixels from the screen, so the boot picture and the splash have exactly the same size.
-- The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`; the Settings program icon (`Settings.rdef`) is the same bytes with the wrench, written by `scripts/join-settings-icon.py`.
+- The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`. The Settings program icon is no longer the pebble (owner, 19 Dec 2026; see "The Settings application icon").
 - `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
-- Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble, byte for byte, with one small 3D hint: a soft light at the bottom, a second shape on the pebble's own two paths. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
+- Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble in perspective (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 16, "W3"): leaning back on Haiku's floor axes, with a rim, the black line and its shadow, like R5's other program icons. Every shape is the pebble's own two paths with its own style (the face), the same gradient darker (the rim), black with a stroke (the line) or the shadow colour; only shape matrices place them, so no coordinate is drawn by hand. Before 20 Dec 2026 it was the flat pebble with a soft light at the bottom. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
+- Exception (owner, 23 Dec 2026): Tracker's icons of the system folder and the boot disk show the pebble of the WavePebble 3D icon, smaller; see "The system folder, Downloads and the boot disk". `pebble-one-source` checks that they hold the pebble's style and paths.
 - No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
 
+## The icon view
+
+R5's program, document, folder and device icons are drawn as Haiku draws them (Haiku Icon Guidelines; `docs/design/ICON-PERSPECTIVE.md`). Line glyphs, tray symbols, level icons and badges are flat and are not covered. The pebble keeps its own rule ("The pebble"). Lengths are units of HVIF's 64 grid.
+
+1. **View.** Seen from above and to the left of the object's front corner. Edges on the floor from that corner: to the left 1 unit up per 2 units (26.57°), to the right 1 unit up per 1 unit (45°). Vertical edges are exactly vertical. Other edges may lean up to 8° more for perspective, the same way within one icon. A sheet lying on the floor uses the same two axes, either way round.
+2. **Light.** From the upper left. Faces towards the viewer are lighter at the top, top faces lighter on the left, right-hand faces are the darkest.
+3. **Shadow.** The object's shape cast on the floor, straight to the right. One black shape at 35 to 50 % (R5's own icons: alpha 104, 41 %), not cut off at the edge of the grid.
+4. **Outline.** Black around the whole object, 2 units wide, 1 px at 32. Inner lines only where parts overlap.
+5. **Color.** No color with one channel full and the others empty. Light ends pastel, shade still saturated.
+6. **Size.** Drawn for 32 px, looked at in 16 and 64 px too. The longest side is 56 to 64 units and the object stands on a floor at 60 to 64.
+7. **Gloss.** Only on curved glass or metal.
+
+Icon-O-Matic measures this while you draw: Settings › Check shows the panel. A warning is advice; it never stops a save. These are its numbers, at the top of `distro/rest/src/apps/icon-o-matic/IconCheck.cpp`; change both together.
+
+| Row | Measured | Warns |
+|---|---|---|
+| Outline | The dark share of the object's edge at 32 px | Under 90 % |
+| Shadow direction | How far the dark see-through shapes reach past the solid ones | No shadow, or more than 1 unit further left than right |
+| Shadow strength | The highest alpha of those shapes | Under 30 % or over 60 % |
+| Pure colors | The share of the picture at 64 px in such a color | Over 2 % |
+| Floor axes | The share of the straight slanted edges of 4 units or longer within 4° of an axis | Under 5 % |
+| Size | The longest side of the solid part at 64 px | Under 56 |
+
+All 29 Haiku icons of the design document pass. Of the 21 icons in `icons/`, nine are smaller than 56 and Login's outline warns too (the line round its padlock is thin at 32 px: 71 % in the Python measurement, 56 % as R5 draws it). The direction of the light, the height of the floor and gloss are not measured: numbers do not judge them reliably.
+
+## The NVMe drive icon
+
+An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
+
+Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nvme/` (and for the boot disk when it is one) from its own copy, `distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h`, which the same generator writes: disk nodes are `0600` root (`docs/MULTIUSER.md`), so Tracker, running as the session's account, cannot open the device to ask the driver (`BVolume::GetIcon()`). Other drives keep R5's drive icon. DriveSetup started by an account cannot ask the driver either and shows its default picture.
+
+## The flat screen and Personalization
+
+The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
+
+The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
+
+The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`). It gets **no** wrench on the page, the card and the list row, like Online accounts.
+
+`scripts/generate-screen-icons.py` writes them with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
+
+
+## The old CRT monitors
+
+Six programs drew Haiku's CRT monitor. Since 20 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 19) they show the flat screen with their own picture on the glass: Terminal `>_` and lines of text on a dark screen; ActivityMonitor, ProcessController and Pulse one icon, a green trace over a grid on a dark screen; ScreenSaver stars and Zz on a dark screen; Screenshot (the program and the `screenshot` command) white crop corners on the blue screen. `scripts/generate-crt-icons.py` writes them with `build_screen()` of `scripts/generate-screen-icons.py` into copies of the programs' Haiku rdefs (`distro/rest/src/apps/terminal`, `activitymonitor`, `pulse`, `distro/rest/src/preferences/screensaver`, `distro/desktop/src/apps/processcontroller`, `screenshot`), the icon in an MIT snippet, and into the `App_Pulse` resource of Media's `MediaPageIcons.rdef` (the equalizer page). `--check` fails when one differs. Do not edit the bytes by hand.
+
+## tv, SoundRecorder, ShowImage, SerialConnect and MediaConverter
+
+Five programs showed objects of BeOS's time. Since 20 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 20): tv is a wide 16:9 television on two feet with a landscape; SoundRecorder a handheld digital recorder with a grille, a small screen with a sound wave and a red button; ShowImage two photos lying on the floor, the top one with a landscape; SerialConnect a USB-C plug with its cable; MediaConverter a blue film tile and an orange sound tile with an arrow between them. `scripts/generate-old-icons.py` writes them with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (an SPDX header naming Haiku, Inc., the icon in an MIT snippet); `--check` fails when one differs. Do not edit the bytes by hand.
+
+## CPU Info, Quick Preview and Godot
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU Info and Quick Preview had no icon of their own: CPU Info is a processor with a metal lid lying on the floor, and its window shows that icon in place of ActivityMonitor's; Quick Preview is a standing window with a yellow tab and a landscape. `scripts/generate-info-icons.py` writes both; `--check` fails when one differs. The mount_server's NVMe board on Haiku's drive lasted until 23 Dec 2026 and is now only part of Disks; see "The servers and daemons".
+
+Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
+
+## Installer, CodyCam, Network, RemoteDesktop, DriveSetup, Disks and NetworkStatus
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Installer is Haiku's box with a USB stick in place of the CD; CodyCam a webcam on a foot; Network Haiku's globe with a router; RemoteDesktop one desktop on a screen and on a laptop; DriveSetup Haiku's drive with a pie chart. The box, the globe and the drive are Haiku's own shapes. The globe of Network and the drive of Disks are drawn smaller than Haiku's, so their black line is made wider again (`GLOBE_LINE` and `DRIVE_LINE`, 23 Dec 2026). `scripts/generate-modern-icons.py` writes them into copies of the programs' Haiku rdefs under `distro/rest/src/`, and the Installer's also into the "Install R5" card of the welcome screen (`firstbootprompt/BootPrompt.rdef`); `--check` fails when one differs. Settings and Device Manager show the Network and DriveSetup icons by signature, so they change too.
+
+The picture a Mac shows for the R5 USB stick is `distro/rest/data/artwork/VolumeIcon.icns` (owner, 24 Dec 2026): Haiku's USB stick from the usb_disk driver, without Haiku's leaf and without an R5 logo. `scripts/generate-volume-icon.py` draws it from `icons.h`; `--check` fails when it differs.
+
+The same script writes two more (section 24). Disks on the desktop is Haiku's drive with an NVMe board and a USB stick: `R_RootIcon` in R5's copy of `TrackerIcons.rdef` (`distro/desktop/src/kits/tracker/`), which keeps Haiku's Open Tracker header; the icon itself is an MIT snippet. `scripts/generate-tracker-type-files.py` copies that icon into the type file `application/x-vnd.be-root`, so run it after a change to Disks. NetworkStatus is a network plug with Haiku's status light, as program icon and as the picture of each of its five states in the Deskbar (`NetworkStatusIcons.rdef`): no cable without a device, a broken cable without a connection. The Deskbar shows those pictures in its classic style; the modern style draws symbols.
+
+Since 22 Dec 2026 the script also writes BootManager and CharacterMap (section 27). BootManager is a disk with a power button in place of the boot; CharacterMap is four blocks with Å, ¥, é and & in place of the treasure map. The letters are from Manrope Bold; the ¥, the ring and the accent are drawn in the script.
+
+## Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row, and Wi-Fi and Bluetooth are the sign on a blue board, two of a kind. The first three had the icon of Pairs, the MIDI server and MediaPlayer, which keep it. `scripts/generate-program-icons.py` writes them into the programs' rdefs, and the Bluetooth icon also into the bluetooth_server's; `--check` fails when one differs. The Settings pages show the Wi-Fi and Bluetooth icons by signature. The Deskbar's Wi-Fi and Bluetooth items have icons of their own and stay.
+
+## Notifications, printers and print servers
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 28): Notifications and the notification server are two notifications with a red mark; a printer is a page that comes out of a slot; the print_server and the print_addon_server are a server of three layers with that page. `scripts/generate-print-icons.py` writes them; `--check` fails when one differs. The printer is the icon of Printers, of the printer drivers, of a printer in Tracker (`R_PrinterIcon`, `R_GenericPrinterIcon`) and of Sendan's Print button. PDFWriter has it with the red PDF label of its old icon. The check mark on the active printer and the two buttons of the print setup window are Haiku's.
+
+## The Sounds icon
+
+A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 29), in place of Haiku's hand bell. `scripts/generate-sounds-icon.py` writes it into a copy of Haiku's `Sounds.rdef` under `distro/rest/src/`; `--check` compares. The Sound page of Settings shows it by the program's signature.
+
+## Backgrounds, video, power, memory, Input, Device Manager and Time
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 33): Backgrounds is a painted landscape with Haiku's brush; a video file is a clapperboard, which is also the badge of the Videos folder; power_daemon is the server of the print_server with a bolt; VirtualMemory is a memory module; Input is a keyboard with Haiku's mouse; Device Manager is a mainboard; Time is a calendar with a clock. Media, Devices and Clock keep the pictures that Input, Device Manager and Time had too. `scripts/generate-computer-icons.py` writes them; `--check` fails when one differs. After a change to the clapperboard, `scripts/generate-user-folder-icons.py` must run too. The pages Wallpaper, Mouse, Virtual memory and Date and time of Settings show these icons by signature. Haiku's brush and mouse are drawn smaller, so their black line is made wider again.
+
+## The servers and daemons
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a server or daemon is one dark server with an object of its own in front, as print_server and power_daemon already were:
+
+| Program | Object |
+|---|---|
+| app_server | Haiku's three blocks |
+| input_server | Haiku's mouse |
+| launch_daemon | A green start sign |
+| mail_daemon | An envelope, also in the notification of new mail |
+| media_server | A note |
+| media_addon_server | A puzzle piece |
+| midi_server | Piano keys |
+| mount_server | A USB stick |
+| net_server | Haiku's globe |
+| package_daemon | The cardboard box of a package |
+| registrar | A list with check marks |
+| syslog_daemon | A page of the log |
+| debug_server | A ladybug; the crash window keeps Haiku's own ladybug |
+| bluetooth_server | The board of the Bluetooth program; the Deskbar symbol is not changed |
+| keystore_server | Haiku's padlock, also in the window that asks for access to a key |
+| notification_server | A notification with a red mark |
+| dns_resolver_server | A signpost |
+| nfs4_idmapper_server | A name card |
+| airplay_server | The AirPlay sign of the Deskbar on a purple board |
+| input_agent | Two keys |
+| osd_server | A volume level; its icons on the screen are not changed |
+| r5_thumbnailer | Four small pictures |
+| sudo_server | A blue shield with a check mark |
+| r5_vbox_clip | A clipboard |
+
+airplay_deskbar and bluetooth_deskbar have no icon of their own (owner): they only put a symbol in the Deskbar and stop.
+
+`scripts/generate-server-icons.py` writes them, and `scripts/generate-computer-icons.py` writes package_daemon and power_daemon; `--check` fails when one differs. Bluetooth and Notifications in Settings keep the icon without the server. A new server gets this server with its own object.
+
+The icon of a USB floppy drive is a dark drive with a blue disk in it, in place of a floppy disk with the USB sign. It is `kFloppyIcon` in R5's copy of `icons.h` of the usb_disk driver. Tracker's `R_FloppyIcon`, which no program uses, is the same picture. `scripts/generate-computer-icons.py` writes both.
+
+## The Patience and Doubles program icons
+
+Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
+
+## The Red Rocks program icon
+
+A small rocket between two red rocks, with the black line and a shadow on the floor to the right. It is R5's own drawing: nothing in it comes from the game that Red Rocks plays (`docs/design/RED-ROCKS.md`). `scripts/generate-redrocks-icon.py` writes it with the helpers in `scripts/floor_icon.py`; `--check` compares. Do not edit the bytes by hand.
+
+## The Login program icon
+
+Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), scaled and placed, with its black line widened so that it is as wide as the card's (owner, 22 Dec 2026). `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
+
+## The Shortcuts and Keymap icons
+
+Haiku's own icons with the black line of the others (owner, 22 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 25). Haiku draws the line round Keymap's keys 3 units wide in place of 4, and in Shortcuts the line round the pressed keys blue. In R5 the pressed keys themselves are blue, without Haiku's leaf. `scripts/generate-key-icons.py` writes both into the copies in `distro/rest/src/preferences/`, and `--check` fails when one differs. Settings shows both icons by the program's signature.
+
+## The Tracker and Deskbar icons
+
+Haiku's own icons with R5's windows (owner, 22 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 26). The brown dog with a window and the desk with windows and cubes come from BeOS, so the dog, the desk, the cubes and the yellow tabs stay. The windows have R5's thin edge in place of thick gray frames, and the dog has light in its eyes. `scripts/generate-desktop-icons.py` writes them into copies of four rdef files in `distro/rest/src/`: both programs and the preferences programs of both. `--check` fails when one differs.
+
+## The Aomi program icon
+
+Aomi's program icon is Haiku's WebPositive icon in Aomi's colours (owner, 20 Dec 2026): the surfer, all white, on a globe of lagoon water without land, a blue board and a spray of lagoon water in place of the fire. WebPositive stays installed, so Aomi does not use its icon unchanged. `scripts/generate-aomi-icon.py` reads WebPositive's HVIF from the Haiku tree and changes only colour bytes and leaves out the land shape; it writes `Aomi.rdef` and `distro/artwork/aomi-icon.hvif`, and `--check` fails when either differs. Do not edit the bytes by hand. `distro/artwork/aomi-icon.svg` is the earlier icon (the pebble shape with a ring), kept as a record; nothing reads it. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 11.
+
 ## The Settings application icon
 
-The Settings application icon is the R5 wave pebble (`distro/artwork/r5-symbol.hvif`), with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. It has no wrench. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
+
+The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble. The wrench on a page icon is still drawn by Settings when the page is shown.
+
+## The Writan program icon
+
+Writan's program icon is a thick writing pad of white sheets on Haiku's floor axes with a blue fountain pen raised from it at 45 degrees, like StyledEdit's pencil (owner, 20 Dec 2026): light from the upper left, the black Haiku outline round the pad and round the pen, and a shadow on the floor straight to the right. `scripts/generate-writan-icon.py` writes it into `Writan.rdef` and `distro/artwork/writan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 10 (pull request #5710). There is no SVG of this icon: `distro/artwork/writan-icon.svg` is the earlier tile, kept as a record and as the base of Sendan's icon (`docs/WRITAN.md`, "Icons").
+
+## The Sendan program icon
+
+Sendan's program icon is an open envelope lying on Haiku's floor axes (owner, 20 Dec 2026): the front a V from the two back corners, with a thin line of 1.2 units along the opening, a letter with lines sticking out above the V, the flap open behind it as a triangle, and no stamp. The black Haiku outline goes round each part and one shadow falls on the floor straight to the right. `scripts/generate-sendan-icon.py` writes it into `Sendan.rdef` and `distro/artwork/sendan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 18. `distro/artwork/sendan-icon.svg` is the earlier tile (`docs/design/MAIL.md`, decision 25), kept for the mail mockups.
+
+## The icon set in icons/
+
+The program icons above (Settings to Sendan, without the pebble) and the two Appsolutely icons are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT). `scripts/export-icons.py` copies them from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again. After a change to one of these icons, run it. The Appsolutely files in `icons/hvif/` are their own source until Appsolutely is built.
 
 ## Standard folder icons
 
@@ -312,15 +495,44 @@ Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, 
 |---|---|---|
 | Documents | The R5 document sheet without a label | Haiku's PDF document icon without its flag, as under "Document icons" |
 | Pictures | A picture on two slides | Haiku's `File_Image_3` artwork |
-| Videos | A video tape | Haiku's `File_Video` artwork |
-| Downloads | The floppy with the green arrow | Tracker's own `R_DownloadDirIcon`, unchanged |
+| Videos | A clapperboard (until 23 Dec 2026 a video tape) | Drawn by R5, the icon of a video file; see "Backgrounds, video, power, memory, Input, Device Manager and Time" |
+| Downloads | A green arrow (until 23 Dec 2026 a floppy with that arrow) | Drawn by R5 in Tracker's `R_DownloadDirIcon`; see the next section |
 | Music | A note on two sheets | Haiku's `File_Audio` artwork |
+| Shared (`R5_SHARED_FOLDER_PATH`, since 23 Dec 2026) | Two people, orange and blue | Drawn by R5, after the person on Haiku's People folder |
 
 - The folder is the first eight shapes of Tracker's `R_HomeDirIcon`, the same folder as Home, Downloads and Mail.
-- The badge is the whole Haiku icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
+- The badge of Documents, Pictures, Videos and Music is a whole icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
 - The icons are generated, not drawn: `scripts/generate-user-folder-icons.py` writes `distro/icons/user_folder_icons.inc` (`--check` compares). The `File_*` artwork is in `distro/icons/haiku-file-icons/`, unmodified HVIF exports from the haiku-icons collection (commit `e67ecc1ac7`), the same source as the locks.
-- Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_MUSIC_FOLDER`. Tracker does that for those four folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
-- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). Do not put a license header on that file.
+- Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_SHARED_FOLDER`. Tracker does that for those five folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
+- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). The clapperboard and the two people are R5's, MIT. Do not put a license header on that file.
+- The Shared link on the Desktop shows the icon of the folder it points to, as every link in Tracker does.
+
+## The system folder, Downloads and the boot disk
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 30) these Tracker icons no longer show Haiku's leaf, a floppy disk or a ladybug:
+
+| Icon | Picture |
+|---|---|
+| `R_BeosFolderIcon`, the system folder | Haiku's folder with R5's pebble in perspective |
+| `R_DownloadDirIcon`, Downloads | Haiku's folder with a green arrow |
+| `R_BootVolumeIcon`, a spare picture that is not shown | Haiku's drive with that pebble |
+| `kR5NVMeBootIcon` in `r5_nvme_boot_icon.h`, a spare picture that is not shown | R5's NVMe board with that pebble |
+
+- `scripts/generate-tracker-folder-icons.py` writes them; `--check` compares. Run it again after a change to the pebble, to WavePebble 3D's icon or to the NVMe drive icon.
+- The pebble is the one of WavePebble 3D's icon: the same paths and colours, smaller, with a wider line and without its shadow. In these icons it is MIT (owner, 23 Dec 2026), because nearly every program loads `libtracker.so`. The pebble itself stays GPL-3.0-or-later.
+- The boot disk shows the same icon as any other drive, without a mark (owner, 20 and 23 Dec 2026). The two pictures with the pebble were only made so that no picture in Tracker has Haiku's logo. Do not show them unless the owner asks.
+
+## Icons of file types
+
+The icon of a file type belongs in the system's file type database (`distro/mime_db`, or Haiku's `src/data/mime_db`). An account keeps only an icon that was changed there, so it shows a new icon of the system at once (`docs/design/MIME-OWN-CHANGES.md`). Four types have the icon of `TrackerIcons.rdef`: files without a type (`R_FileIcon`), Disks (`R_RootIcon`), printers (`R_GenericPrinterIcon`) and print jobs (`R_SpoolFileIcon`). `scripts/generate-tracker-type-files.py` writes their files; run it after a change to one of those icons (`--check` compares).
+
+## Software packages
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 31): a software package (`application/x-scode-upkg`) is a narrow cardboard box closed with tape, and an `.hpkg` (`application/x-vnd.haiku-package`) has the three blocks of Haiku's application icon in front of it. `scripts/generate-package-icons.py` writes both into `distro/mime_db`; `--check` compares.
+
+## Archives
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 32): an archive is Haiku's folder with the back in a color of its own, a light front, and the letters of the format on the front, because Tracker opens an archive as a folder. Twelve types have it: ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, LZ, LHA, XAR and CAB. LZ, LHA and XAR have it to match, although they still open in Expander. `scripts/generate-archive-icons.py` writes them into `distro/mime_db`; `--check` compares. The Archives page of Settings shows the ZIP icon. A new archive type gets a line in `FORMATS` of that script.
 
 ## Document icons
 

@@ -35,6 +35,7 @@
 
 #include <package/ActivationTransaction.h>
 #include <package/DaemonClient.h>
+#include <package/PackageSource.h>
 #include <RemoveEngine.h>
 #include <RosterPrivate.h>
 #include <SHA256.h>
@@ -309,6 +310,8 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 				BRemoveEngine::Entry(transactionPath.Path()));
 			return status;
 		}
+		// an update of R5's own; without the mark it is only not known
+		BPackageKit::BPrivate::PackageSource::SetToR5(target.Path());
 
 		if (!transaction.AddPackageToActivate(newFile)
 			|| !transaction.AddPackageToDeactivate(installedFile)) {
@@ -716,6 +719,9 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 	for (int32 i = 0; i < files.CountStrings(); i++) {
 		const BString& file = files.StringAt(i);
 		if (file.FindFirst('/') >= 0)
+			continue;
+		// A list written before 24 Dec 2026 names every package twice.
+		if (files.IndexOf(file) < i)
 			continue;
 
 		// The loader finds an old state's package in its own folder, then

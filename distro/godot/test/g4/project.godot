@@ -1,0 +1,26 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; Step G4 test project (docs/design/GODOT.md). run-g4.sh runs it.
+
+config_version=5
+
+[application]
+
+config/name="R5 Godot G4 controller test"
+run/flush_stdout_on_print=true
+run/flush_stdout_on_print.debug=true
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[input_devices]
+
+; The test window must keep getting the controller while the Terminal that
+; started it has the focus.
+joypads/ignore_joypad_on_unfocused_application=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

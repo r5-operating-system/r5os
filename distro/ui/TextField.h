@@ -65,6 +65,10 @@ public:
 			const char*			RightHint() const;
 
 			void				SetModificationMessage(BMessage* message);
+			// Haiku's BControl icon (BButton's call): drawn 1:1 at the left
+			// inside the frame, the text after it, as a search field's
+			// magnifier. NULL takes it away. Added 21 Dec 2026.
+	virtual	status_t			SetIcon(const BBitmap* icon, uint32 flags = 0);
 			void				SetCompact(bool compact);
 			bool				IsCompact() const;
 
@@ -86,6 +90,7 @@ public:
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
+	virtual	void				DoLayout();
 
 private:
 			void				_LayoutText();

@@ -20,6 +20,45 @@ $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+# R5's own package source, for the apps Appsolutely lists from R5. Its name
+# and identifier are the ones in the store's data, in PackageSource.cpp and
+# in the package-sources list below, and the priority is the one the store
+# gives this source (ServerSettings.cpp). It holds only apps a person
+# installs, never a package of the system.
+echo "R5: adding R5's own package source to the image"
+r5SourceFile="$(mktemp)"
+cat > "$r5SourceFile" << 'EOF'
+cfgversion=2
+
+# the url where the repository data can be accessed.
+baseurl=https://apps.r5os.org/appsolutely-packages/x86_64
+
+# an identifier for the repository that is consistent across mirrors
+identifier=tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64
+
+priority=1
+EOF
+chmod 644 "$r5SourceFile"
+$cp "${sPrefix}$r5SourceFile" "${tPrefix}system/settings/package-repositories/R5"
+rm -f "$r5SourceFile"
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The image's own repository files, kept read-only for Settings > Software
+# update > Repositories, whose Defaults writes them back (#5702). The
+# folder in system/settings is the computer's and changes; this copy does
+# not.
+echo "R5: keeping the image's repository files for Defaults"
+$mkdir -p "${tPrefix}system/non-packaged/data/r5"
+$cp -r "${tPrefix}system/settings/package-repositories" \
+	"${tPrefix}system/non-packaged/data/r5/package-repositories"
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 # Home layout (owner, 9 Dec 2026): /boot/home is a system folder owned by
 # root, and every person, the administrator too, lives in
 # /boot/home/users/<name>. Haiku's image definitions put the home skeleton
@@ -131,3 +170,48 @@ if [ -n "${fsShellCommand:-}" ]; then
 	$fsShellCommand chmod 700 "${tPrefix}system/var/root"
 	$fsShellCommand chmod 600 "${tPrefix}system/settings/etc/shadow"
 fi
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Which source each package of the image came from (PackageSource.h), so an
+# update never swaps R5's own coreutils or Mesa for HaikuPorts'. A package
+# installed later has this on its own file. One line each: file, source
+# name, source identifier. R5's identifier is the one of its repository in
+# the store's data, also in PackageSource.cpp; HaikuPorts' is that of its
+# repository file. The packages Haiku's script adds as dependencies after
+# this one are asked for here too.
+echo "R5: writing the sources of the packages"
+r5Files="$sourceDir/build/scripts/r5_package_files"
+r5SourceId="tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64"
+r5PortsId="$(sed -n 's/^identifier //p' "$sourceDir/src/data/repository_infos/haikuports" \
+	| sed 's/%HAIKU_PACKAGING_ARCH%/x86_64/')"
+if [ ! -s "$r5Files" ] || [ -z "$r5PortsId" ]; then
+	echo "R5: the list of R5's packages or HaikuPorts' identifier is missing" >&2
+	exit 1
+fi
+r5Dependencies=
+if [ -n "$resolvePackageDependencies" ]; then
+	r5Dependencies="$($getPackageDependencies $repositories -- $systemPackages)"
+fi
+r5Sources="$(mktemp)"
+for r5Package in $systemPackages $r5Dependencies; do
+	r5File="$(basename "$r5Package")"
+	if grep -qxF "$r5File" "$r5Files"; then
+		printf '%s\tR5\t%s\n' "$r5File" "$r5SourceId"
+	else
+		case "$r5Package" in
+			http*|"$downloadDir"/*)
+				printf '%s\tHaikuPorts\t%s\n' "$r5File" "$r5PortsId" ;;
+			*)
+				# built with the system
+				printf '%s\tR5\t%s\n' "$r5File" "$r5SourceId" ;;
+		esac
+	fi
+done > "$r5Sources"
+echo "R5: $(wc -l < "$r5Sources") packages, $(grep -c "$r5SourceId" "$r5Sources") from R5"
+chmod 644 "$r5Sources"
+$mkdir -p "${tPrefix}system/non-packaged/data/r5"
+$cp "${sPrefix}$r5Sources" "${tPrefix}system/non-packaged/data/r5/package-sources"
+rm -f "$r5Sources"
+# SPDX-SnippetEnd

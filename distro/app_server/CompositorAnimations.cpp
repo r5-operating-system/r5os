@@ -56,8 +56,9 @@ Compositor::WindowDrawn()
 	// makes it wait for that drawing too
 	if (atomic_get_and_set(&fSplashAsked, 1) != 0)
 		atomic_set(&fSplashRenew, 1);
+	// GPU perf round 1, C1: a wake that starts a frame reschedules
 	if (fWakeSem >= 0)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 }
 
 
@@ -96,7 +97,8 @@ Compositor::_CaptureSplash(const char** _reason)
 	} else {
 		if (front->Bits() == NULL || (front->ColorSpace() != B_RGB32
 				&& front->ColorSpace() != B_RGBA32)) {
-			*_reason = "no boot picture";
+			// X1 boot i7b: the three reasons apart
+			*_reason = "no boot picture (none taken, screen not readable)";
 			return false;
 		}
 		bits = (const uint8*)front->Bits();
@@ -137,7 +139,9 @@ Compositor::_CaptureSplash(const char** _reason)
 		|| splash_pixel(bits, bytesPerRow, 0, sourceHeight - 1) != 0xffffff
 		|| splash_pixel(bits, bytesPerRow, sourceWidth - 1,
 			sourceHeight - 1) != 0xffffff) {
-		*_reason = "no boot picture";
+		*_reason = boot != NULL
+			? "no boot picture (taken, corners not white)"
+			: "no boot picture (screen now, corners not white)";
 		return false;
 	}
 	int32 dark = 0;
@@ -151,7 +155,9 @@ Compositor::_CaptureSplash(const char** _reason)
 		}
 	}
 	if (dark < 100) {
-		*_reason = "no boot picture";
+		*_reason = boot != NULL
+			? "no boot picture (taken, no logo text)"
+			: "no boot picture (screen now, no logo text)";
 		return false;
 	}
 
@@ -277,8 +283,11 @@ Compositor::_SplashDone(const LayerList& layers, bigtime_t now,
 		return true;
 	}
 	// On Lavapipe, keep the pulsing splash up while Skia precompiles its
-	// common shaders so the first screen does not draw half-built. RADV is
-	// unchanged.
+	// common shaders so the first screen does not draw half-built. X1 boot
+	// i7d (14 Dec 2026): not on a GPU's first start without a pipeline
+	// cache any more. There the warm-up held the splash for 28.9 s (boot
+	// i7, ANV); now it waits for the first desktop frame instead
+	// (skia_warm_up()), so the windows' own pipelines compile first.
 	if (fOnLavapipe && fSkia != NULL && !fSkia->IsShutDown()
 		&& !fSkia->WarmUpDone()) {
 		return false;
@@ -392,7 +401,7 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 		BAutolock _(fAnimLock);
 		for (int32 i = 0; i < layers.CountItems(); i++) {
 			Layer* layer = layers.ItemAt(i);
-			Entry* entry = layer->entry.Get();
+			Entry* entry = layer->Owner();
 			layer->visible = -1;
 			if (!entry->animOpen)
 				continue;
@@ -401,11 +410,12 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 				+ (1.0f - entry->animFrom) * ease_out(t);
 			// set_window_transition(): a slide, not a scale
 			layer->animScale = entry->animSlide ? 1.0f : kOpenAnimationScale;
-			layer->shiftX = (int32)roundf(entry->animShiftX
+			layer->shiftX = (int32)roundf(entry->animShiftX * layer->partRatio
 				* (1.0f - ease_out(t)));
-			layer->shiftY = (int32)roundf(entry->animShiftY
+			layer->shiftY = (int32)roundf(entry->animShiftY * layer->partRatio
 				* (1.0f - ease_out(t)));
-			entry->animFrames++;
+			if (!layer->base.IsSet())
+				entry->animFrames++;
 			fFrameAnimating = true;
 		}
 		for (int32 i = 0; ghosts != NULL && i < fGhosts.CountItems(); i++) {
@@ -422,6 +432,9 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 			layer->top = ghost->top;
 			layer->shape = ghost->shape;
 			layer->round = ghost->round;
+			layer->clipped = ghost->clipped;
+			layer->clip = ghost->clip;
+			layer->whole = ghost->whole;
 			layer->visible = ghost->visible;
 			layer->animScale = ghost->slide ? 1.0f : kOpenAnimationScale;
 			if (layer->buffer.IsSet()) {
@@ -468,8 +481,10 @@ Compositor::_RecordWindowAnimation(const Layer* layer,
 		? layer->image->Height() : layer->buffer->Height();
 	int32 left = layer->SourceLeft();
 	int32 top = layer->SourceTop();
-	const BRegion& shape = layer->shape;
+	const BRegion& shape = layer->Whole();
 	BRegion part(damage);
+	if (layer->clipped)
+		part.IntersectWith(&layer->clip);
 	BRegion bounds(BRect((float)left, (float)top,
 		(float)left + width - 1, (float)top + height - 1));
 	part.IntersectWith(&bounds);
@@ -552,13 +567,21 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 	if (vk->slideOld != VK_NULL_HANDLE && vk->slideBytes == bytes)
 		return true;
 	if (vk->slideOld != VK_NULL_HANDLE) {
-		// between two composes the GPU is idle
+		// GPU perf round 1, A12: an animation frame may still be in flight
+		// (the async scanout); in the compose slot, as _Compose()
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
+		// #5633, 13: a frame that never ended still uses them
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->vkDestroyBuffer(vk->device, vk->slideNew, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideNewMemory, NULL);
 		vk->slideOld = VK_NULL_HANDLE;
+		vk->slideOldMemory = VK_NULL_HANDLE;
 		vk->slideNew = VK_NULL_HANDLE;
+		vk->slideNewMemory = VK_NULL_HANDLE;
 		vk->slideBytes = 0;
 	}
 	// audit P7: only the GPU reads and writes the two slide frames
@@ -570,6 +593,7 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->slideOld = VK_NULL_HANDLE;
+		vk->slideOldMemory = VK_NULL_HANDLE;
 		return false;
 	}
 	vk->slideBytes = bytes;

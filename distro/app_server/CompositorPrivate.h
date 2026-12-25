@@ -44,6 +44,7 @@
 #include "AccelerantHWInterface.h"
 #include "GPUCopy.h"
 #include "HWInterface.h"
+#include "R5Scale.h"
 #include "RenderingBuffer.h"
 #include "ServerApp.h"
 #include "ServerWindow.h"
@@ -76,6 +77,18 @@ static const bigtime_t kFenceLimit = 15000000;
 static const uint64 kFenceGraceNs = 5000000000ULL;
 static const uint64 kFenceStepNs = 100000000ULL;
 static const bigtime_t kReportInterval = 10000000;
+// #5548: the retire thread waits in the kernel for an overtaken image's
+// mark in slices this long (a timeout logs a GPU dump, so it is long: a
+// copy behind a frame of over a second is a hang, not a game).
+static const uint64 kShareRetireSlice = 1000000;
+// #5548: who gave an overtaken image back (gpu_debug counts):
+// the retire thread on its first look, the retire thread after the
+// kernel's fence wait, or the compose thread on its per-refresh look.
+enum {
+	kRetireByCompose = 0,
+	kRetireAtOnce = 1,
+	kRetireAfterWait = 2
+};
 // M13 step 0: a frame within this time of the one before counts as motion
 // (dragging, scrolling, resizing), and damage within this time of a mouse
 // move counts as its answer.
@@ -197,7 +210,16 @@ struct CompositorScratch {
 	// 14 Dec 2026 (performance audit P25): _RecordGlass()'s copy of a
 	// window's glass views (struct glass_tint, above)
 	std::vector<glass_tint>					tints;
+	// GPU perf round 1, C2: the submit's Skia semaphores and their wait
+	// stages, kept from frame to frame (compose thread, in the slot)
+	std::vector<uint64>						signals;
+	std::vector<VkSemaphore>				waits;
+	std::vector<VkPipelineStageFlags>		waitStages;
 };
+
+
+// GPU perf round 1, A4: down levels 1 to 4, up levels 1 to 3
+static const int32 kLevelImages = 8;
 
 
 struct CompositorVulkan {
@@ -220,6 +242,9 @@ struct CompositorVulkan {
 	VkFence						fences[2];
 	uint32						frameSlot;
 	bool						slotInFlight[2];
+	// #5633, 20: a submit took this slot's fence after its last reset. A
+	// fence without one never signals, and _ExitVulkan() waited 15 s on it.
+	bool						fenceSubmitted[2];
 	VkCommandBuffer				commands;
 	VkFence						fence;
 	CompositorScratch*			scratchPools;
@@ -247,6 +272,22 @@ struct CompositorVulkan {
 	VkBuffer					scratch;
 	VkDeviceMemory				scratchMemory;
 	uint64						scratchBytes;
+	// GPU perf round 1, A4 (gpu_glass_images): the levels as images
+	// (R8G8B8A8_UNORM, GENERAL layout), read through the sampler: down 1
+	// to 4 (index k - 1), then up 1 to 3 (index 3 + k), each the size of
+	// the frame's level k with two pixels to spare. levelFresh: made since
+	// the last blur, still to be moved to GENERAL. Own objects, as scratch.
+	VkImage						levelImages[kLevelImages];
+	VkDeviceMemory				levelMemory[kLevelImages];
+	VkImageView					levelViews[kLevelImages];
+	uint32						levelFrameWidth;
+	uint32						levelFrameHeight;
+	bool						levelFresh;
+	// A4: a 1x1 storage image for binding 4 when a pass writes no level;
+	// the device's, as blankImage
+	VkImage						blankStorage;
+	VkDeviceMemory				blankStorageMemory;
+	VkImageView					blankStorageView;
 
 	// M11 step 4b: the workspace slide, the old picture and the new one
 	VkBuffer					slideOld;
@@ -286,9 +327,15 @@ struct CompositorVulkan {
 	VkBuffer					scanout;
 	VkDeviceMemory				scanoutMemory;
 	uint32						scanPitch;
+	// GPU perf round 1, A6 (gpu_rect_compose): the scanout was imported
+	// as a storage buffer too, so compose.comp writes narrow rectangles
+	bool						scanStorage;
 	// Fast user switching: true when VkInstance/VkDevice/pipelines/sampler
 	// are owned by the shared app_server device rather than this compositor.
 	bool						shared;
+	// #5907: which device of the reset ladder this is
+	// (SharedCompositorState::generation); a failure is reported with it
+	int32						deviceGeneration;
 };
 
 extern int64 gCompositorTotalWindowBytes;
@@ -322,11 +369,27 @@ enum {
 	kEffectGlass = 3,
 	kEffectWindow = 4,
 	kEffectSlide = 5,
-	kEffectCorner = 6
+	kEffectCorner = 6,
+	// GPU perf round 1, A7 (gpu_shadow_analytic): the shadow of up to
+	// four rectangles computed in the shader (shape[0..3], screen
+	// coordinates, auxStride of them; offset: the box width 2r + 1)
+	kEffectShadowAnalytic = 7,
+	// #5613: a see-through shared view (AS_R5_SHARE_ALPHA), premultiplied,
+	// over what is composed below
+	kEffectOver = 8
 };
 
 static const uint32 kEffectFixedGlass = 0x100;
 static const uint32 kEffectDarkGlass = 0x200;
+// #5613: in a corner (kEffectCorner), the shared view's pixel is
+// premultiplied and lies over what is below before the coverage
+static const uint32 kEffectPremultiplied = 0x400;
+// Display scaling, with kEffectEnlarge in kEffectOver: the shared view's
+// pixel replaces what is below
+static const uint32 kEffectOpaque = 0x800;
+// Display scaling, the same mode: the pixel with its alpha, for a window's
+// picture at another scale (_RecordParts())
+static const uint32 kEffectKeepAlpha = 0x1000;
 
 
 struct compose_rect {
@@ -345,6 +408,13 @@ struct compose_rect {
 static const uint32 kComposeFromImage = 2;
 // M13 step 2: effects.comp reads the window from its image
 static const uint32 kEffectFromImage = 0x10;
+// GPU perf round 1, A4: modes 1 and 2 read their source level through the
+// sampler (binding 3), and write their target level to binding 4
+static const uint32 kEffectLevelSource = 0x20;
+static const uint32 kEffectLevelTarget = 0x40;
+// Display scaling: modes 6 and 8 read a shared view that was drawn at its
+// logical size, enlarged by effect.offset (R5Scale.h)
+static const uint32 kEffectEnlarge = 0x80;
 
 
 //!	Pushes the two buffers of compose.comp and the image (M13 step 2; the
@@ -383,10 +453,13 @@ push_compose_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer frame,
 
 
 //!	Pushes the three buffers of effects.comp, and the image (M13 step 2;
-//!	the blank one when \a image is VK_NULL_HANDLE).
+//!	the blank one when \a image is VK_NULL_HANDLE). GPU perf round 1, A4:
+//!	and the storage image of binding 4 (the blank one when \a level is
+//!	VK_NULL_HANDLE); \a levelSource: \a image is a blur level (GENERAL).
 static inline void
 push_effect_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer target,
-	VkBuffer aux, VkImageView image = VK_NULL_HANDLE)
+	VkBuffer aux, VkImageView image = VK_NULL_HANDLE,
+	VkImageView level = VK_NULL_HANDLE, bool levelSource = false)
 {
 	VkDescriptorBufferInfo infos[3] = {};
 	infos[0].buffer = source;
@@ -395,9 +468,14 @@ push_effect_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer target,
 	VkDescriptorImageInfo imageInfo = {};
 	imageInfo.sampler = vk->sampler;
 	imageInfo.imageView = image != VK_NULL_HANDLE ? image : vk->blankView;
-	imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	VkWriteDescriptorSet writes[4] = {};
-	for (int i = 0; i < 4; i++) {
+	imageInfo.imageLayout = levelSource ? VK_IMAGE_LAYOUT_GENERAL
+		: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	VkDescriptorImageInfo storageInfo = {};
+	storageInfo.imageView = level != VK_NULL_HANDLE ? level
+		: vk->blankStorageView;
+	storageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	VkWriteDescriptorSet writes[5] = {};
+	for (int i = 0; i < 5; i++) {
 		writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		writes[i].dstBinding = i;
 		writes[i].descriptorCount = 1;
@@ -405,14 +483,17 @@ push_effect_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer target,
 			infos[i].range = VK_WHOLE_SIZE;
 			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			writes[i].pBufferInfo = &infos[i];
-		} else {
+		} else if (i == 3) {
 			writes[i].descriptorType
 				= VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			writes[i].pImageInfo = &imageInfo;
+		} else {
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			writes[i].pImageInfo = &storageInfo;
 		}
 	}
 	vk->vkCmdPushDescriptorSetKHR(vk->commands,
-		VK_PIPELINE_BIND_POINT_COMPUTE, vk->effectsPipelineLayout, 0, 4,
+		VK_PIPELINE_BIND_POINT_COMPUTE, vk->effectsPipelineLayout, 0, 5,
 		writes);
 }
 
@@ -491,6 +572,7 @@ struct Compositor::Entry : public BReferenceable {
 		glassLeft(0),
 		glassTop(0),
 		glassStrength(0),
+		glassScale(1.0f),
 		glassBelow(0),
 		glassValid(false),
 		glassTints(4),
@@ -504,7 +586,10 @@ struct Compositor::Entry : public BReferenceable {
 		animSlide(false),
 		transition(false),
 		transitionHide(0),
-		hadPixels(false)
+		hadPixels(false),
+		partDrawn(false),
+		partUsed(false),
+		partLogged(false)
 	{
 	}
 
@@ -540,6 +625,9 @@ struct Compositor::Entry : public BReferenceable {
 	// when maskShape last changed
 	bool				maskStretched;
 	bigtime_t			maskChanged;
+	// GPU perf round 1, A7: the mask before a stretch, written by the
+	// next one when no frame in flight holds it any more
+	BReference<WindowBuffer> maskSpare;
 
 	// The kept blur behind the glass: one full-size pixel per glass pixel,
 	// the rectangles of glassShape one after another.
@@ -548,6 +636,7 @@ struct Compositor::Entry : public BReferenceable {
 	int32				glassLeft;
 	int32				glassTop;
 	int32				glassStrength;
+	float				glassScale;		// display scaling
 	uint32				glassBelow;		// which windows lay below
 	bool				glassValid;
 	// 9 Dec 2026, under fTintLock: the area (screen) and colour of each of
@@ -578,6 +667,26 @@ struct Compositor::Entry : public BReferenceable {
 	// drawing damages only its own pixels (22 Nov 2026).
 	bool				hadPixels;
 	BRegion				animArea;
+
+	// Display scaling, a scale per screen: the window on each screen with
+	// another grid than its own (Compositor::_AddParts()), entries without
+	// a window and an interface. Under fEntryLock.
+	std::vector<BReference<Entry> > parts;
+	// Of such a part: its screen in pixels, the window's pixels resampled
+	// for it, and which of them are still to be made (screen coordinates,
+	// the compose thread's).
+	BRect				partScreen;
+	BReference<WindowBuffer> partBuffer;
+	BRegion				partStale;
+	// partBuffer was drawn for this screen (Compositor::_DrawPart()), not
+	// resampled: which pixels of the screen it has, with which grid, and the
+	// screen in units.
+	bool				partDrawn;
+	clipping_rect		partPixels;
+	r5_scale_map		partGrid;
+	BRect				partFrame;
+	bool				partUsed;
+	bool				partLogged;
 };
 
 
@@ -629,15 +738,21 @@ struct Compositor::Ghost {
 	// set_window_transition(): its length, and a fade without the shrink
 	bigtime_t					length;
 	bool						slide;
+	// Display scaling: Layer::clip
+	bool						clipped;
+	BRegion						clip;
+	BRegion						whole;
 };
 
 
 /*!	M11 step 3b: the images of one Vulkan view's swapchain, imported from
 	the program. current is the image the compose samples, pending the one
 	presented last and not shown yet. Every other image is the program's;
-	its semaphore was released when it left current or pending. The
-	compose waits for its fence every frame, so an image that left current
-	at the start of a frame is read by no GPU work.
+	its semaphore was released when it left current or pending. #5548: a
+	frame that is not waited for (the async scanout) marks the images it
+	reads (Image::slotReads); one that leaves current while marked stays
+	(draining) until that slot's fence, so no GPU work reads an image the
+	program has.
 */
 struct Compositor::Share {
 	struct Image {
@@ -651,6 +766,17 @@ struct Compositor::Share {
 		// overtaken while pending; back to the program once its mark has
 		// passed (_ShareRetireDone)
 		bool			retiring;
+		// #5548: when it was overtaken
+		bigtime_t		retiringSince;
+		// #5548, fix 5: the compose slots (bit 0, bit 1) whose frame reads
+		// this image and was not waited for (the async scanout). Cleared
+		// by _ShareSlotDone() when the slot's fence has signalled. Bit 2:
+		// a frame whose fence never came (_ShareSlotKept()); only the
+		// device going clears it (_ReturnSharedImages()).
+		uint8			slotReads;
+		// Left current while a slot still read it: app_server still holds
+		// it and gives it back once slotReads is 0.
+		bool			draining;
 	};
 
 	Window*				window;
@@ -662,6 +788,16 @@ struct Compositor::Share {
 	Image				images[kMaxShareImages];
 	int32				current;
 	int32				pending;
+	// GPU performance round 1, M1 (AS_R5_SHARE_FIFO): presents that came
+	// while an image was pending, oldest first. Each becomes pending in
+	// turn, one per compose frame; app_server holds them.
+	bool				fifo;
+	// #5613: AS_R5_SHARE_ALPHA (R5ServerProtocol.h). The images are
+	// premultiplied and drawn over the window's pixels and glass below
+	// (kEffectOver) instead of copied over them.
+	bool				premultiplied;
+	int32				queued[kMaxShareImages];
+	uint32				queuedCount;
 	// No more semaphores released, no more presents taken; freed by the
 	// compose thread at the start of its next frame.
 	bool				ended;
@@ -672,6 +808,26 @@ struct Compositor::Share {
 	// swapchain of the view), not by the program: the images app_server
 	// holds go back when it is freed, or an acquire may wait for good.
 	bool				giveBack;
+	// #5548: AS_R5_SHARE_WAKE (R5ServerProtocol.h). wakeSem is released
+	// after every image semaphore of this share (_ShareGive()), so the
+	// program waits for whichever image comes back first; changedSem
+	// when the view's size stops matching the images (_ShareSizeSignal()),
+	// so the program needs no window lock per present. -1 when the
+	// program sent none.
+	sem_id				wakeSem;
+	sem_id				changedSem;
+	// The view's size from the last _ShareShape() (0: not known yet), and
+	// the size changedSem was last checked against.
+	uint32				viewWidth;
+	uint32				viewHeight;
+	uint32				signalledWidth;
+	uint32				signalledHeight;
+	// Display scaling: whether the images have the view's logical size (an
+	// OpenGL program, or a Vulkan one that did not ask for the size) and
+	// are enlarged by scale. Decided once: a swapchain keeps its size.
+	bool				sizeKnown;
+	bool				logical;
+	float				scale;
 	// From the last clipping rebuild: the view's part of the screen and
 	// the screen position of the image's pixel (0, 0).
 	BRegion				shape;
@@ -682,6 +838,11 @@ struct Compositor::Share {
 
 //!	One shared image in one frame, copied under fShareLock.
 struct Compositor::ShareDraw {
+	// #5548, fix 5: the image this draw reads, so a frame that is not
+	// waited for marks it (Image::slotReads). Valid during the frame:
+	// shares are freed only by the compose thread, between frames.
+	Share*				share;
+	uint32				index;
 	Window*				window;
 	VkBuffer			buffer;
 	uint32				width;
@@ -690,6 +851,13 @@ struct Compositor::ShareDraw {
 	BRegion				shape;
 	int32				left;
 	int32				top;
+	// #5613: Share::premultiplied when the frame was made
+	bool				premultiplied;
+	// Display scaling: 1, or how much the image is enlarged, and the
+	// pixels it covers then
+	float				scale;
+	uint32				shownWidth;
+	uint32				shownHeight;
 };
 
 
@@ -704,12 +872,22 @@ struct Compositor::Layer {
 		shadow(false),
 		shadowSmall(false),
 		shadowFlat(false),
+		shadowAnalytic(false),
 		belowHash(0),
 		animatable(false),
 		visible(-1),
 		animScale(1.0f),
 		shiftX(0),
-		shiftY(0)
+		shiftY(0),
+		scale(1.0f),
+		clipped(false),
+		partRatio(1.0f),
+		partX(0),
+		partY(0),
+		baseX(0),
+		baseY(0),
+		partDrawn(false),
+		partFresh(false)
 	{
 		imageX = 0;
 		imageY = 0;
@@ -732,12 +910,67 @@ struct Compositor::Layer {
 		shadow = source.shadow;
 		shadowSmall = source.shadowSmall;
 		shadowFlat = source.shadowFlat;
+		shadowAnalytic = source.shadowAnalytic;
 		shadowArea = source.shadowArea;
 		outline = source.outline;
 		glassFixed = source.glassFixed;
 		glassAlpha = source.glassAlpha;
 		animatable = source.animatable;
 		round = source.round;
+		seams = source.seams;
+		scale = source.scale;
+		clipped = source.clipped;
+		clip = source.clip;
+		whole = source.whole;
+		base = source.base;
+		partRatio = source.partRatio;
+		partX = source.partX;
+		partY = source.partY;
+		baseX = source.baseX;
+		baseY = source.baseY;
+		partDrawn = source.partDrawn;
+	}
+
+	//! The window's entry, also of a part.
+	Entry* Owner() const { return base.IsSet() ? base.Get() : entry.Get(); }
+
+	//! The footprint of all of the window, for its shadow and animation.
+	const BRegion& Whole() const { return clipped ? whole : shape; }
+
+	//! Display scaling: only \a area of the screen shows this layer.
+	void ClipTo(const BRegion& area)
+	{
+		whole = shape;
+		clipped = true;
+		clip = area;
+		shape.IntersectWith(&clip);
+		shadowArea.IntersectWith(&clip);
+		shadow = shadow && shadowArea.CountRects() > 0;
+		outline.IntersectWith(&clip);
+		glassFixed.IntersectWith(&clip);
+		glassAlpha.IntersectWith(&clip);
+		round.edge.IntersectWith(&clip);
+		round.area.IntersectWith(&clip);
+		grid.IntersectWith(&clip);
+	}
+
+	//! Every pixel of a part that \a region of the window's own layer
+	//! touches, one more on each side for the filter.
+	BRegion FromBase(const BRegion& region) const
+	{
+		BRegion result;
+		for (int32 i = 0; i < region.CountRects(); i++) {
+			clipping_rect r = region.RectAtInt(i);
+			r.left = partX + (int32)floorf((r.left - baseX - 1) * partRatio)
+				- 1;
+			r.top = partY + (int32)floorf((r.top - baseY - 1) * partRatio) - 1;
+			r.right = partX + (int32)ceilf((r.right - baseX + 2) * partRatio)
+				+ 1;
+			r.bottom = partY + (int32)ceilf((r.bottom - baseY + 2) * partRatio)
+				+ 1;
+			result.Include(r);
+		}
+		return result;
 	}
 
 	BReference<Entry>			entry;
@@ -787,6 +1020,9 @@ struct Compositor::Layer {
 	// Deskbar styles: set_window_shadow() kind 2, the shadow without its
 	// offset, for a window against a screen edge
 	bool						shadowFlat;
+	// GPU perf round 1, A7: the shadow is computed in the shader; the
+	// window has no mask
+	bool						shadowAnalytic;
 	BRegion						shadowArea;
 	// M13 step 4: the outline of a resize on Lavapipe (screen coordinates),
 	// drawn over the window by _RecordOutline(); not part of shape
@@ -814,6 +1050,35 @@ struct Compositor::Layer {
 	// The round outline (WindowOutline.h); the cut corners are already out
 	// of shape.
 	layer_round					round;
+
+	// Display scaling, at a scale that is not whole: the spare edge pixels
+	// (r5_seam in R5Scale.h), not part of shape. grid is only used by the
+	// clipping rebuild that finds them.
+	std::vector<r5_seam>		seams;
+	BRegion						grid;
+
+	// Display scaling, a scale per screen (_AddParts()): the pixels per
+	// unit, and where the layer shows when the window lies on screens with
+	// different grids. shape and the regions above are inside clip then;
+	// whole is the footprint before.
+	float						scale;
+	bool						clipped;
+	BRegion						clip;
+	BRegion						whole;
+	// A part: the window's own entry, whose layer is before this one in the
+	// list; one pixel of that layer is partRatio pixels here, and the
+	// window's left top corner is at (baseX, baseY) there, at (partX,
+	// partY) here.
+	BReference<Entry>			base;
+	float						partRatio;
+	int32						partX;
+	int32						partY;
+	int32						baseX;
+	int32						baseY;
+	// the part has its own picture, nothing is resampled (Entry::partDrawn)
+	bool						partDrawn;
+	// in fLayers: no frame has taken this part yet
+	bool						partFresh;
 };
 
 
@@ -858,6 +1123,16 @@ bool	compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 			VkBuffer* _buffer, VkDeviceMemory* _memory, void** _bits);
 // 14 Dec 2026 (performance audit P7): the scratch and slide buffers,
 // in the GPU's own memory where it has some; never mapped.
+// GPU perf round 1, A4: the blur levels as images (CompositorVulkan.cpp)
+bool	compositor_create_level_image(CompositorVulkan* vk, uint32 width,
+			uint32 height, VkImage* _image, VkDeviceMemory* _memory,
+			VkImageView* _view);
+void	compositor_level_images_to_general(CompositorVulkan* vk,
+			const VkImage* images, int32 count);
+void	compositor_destroy_level_images(CompositorVulkan* vk);
+void	compositor_destroy_blank_storage(CompositorVulkan* vk);
+// GPU perf round 1: the A7 and A4 switches, read at start
+void	compositor_read_effect_switches();
 bool	compositor_allocate_device_buffer(CompositorVulkan* vk, uint64 bytes,
 			VkBuffer* _buffer, VkDeviceMemory* _memory);
 

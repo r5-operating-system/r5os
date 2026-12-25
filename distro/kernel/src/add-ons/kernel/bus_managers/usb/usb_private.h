@@ -18,6 +18,11 @@
 
 #include "usbspec_private.h"
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_usb.h>
+// SPDX-SnippetEnd
 #include <Referenceable.h>
 #include <util/Vector.h>
 
@@ -208,6 +213,22 @@ public:
 											{ release_sem(fExploreSem); }
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// While the computer sleeps no hub is explored: a host controller
+		// calls the first before it stops, and the second when its devices
+		// are back. The first fails when a pass takes longer than timeout.
+		status_t						PauseExplore(bigtime_t timeout);
+		void							ContinueExplore();
+		// Before the first program is told. Whether every device can sleep
+		// that has a driver the device tree does not know, or is a disk.
+		status_t						CheckSleep(char* reason, size_t size);
+		// at the wake: the devices on \a bus whose driver does not know that
+		// they were reset
+		void							AddDevicesAgain(BusManager* bus);
+		// SPDX-SnippetEnd
+
 private:
 static	int32							ExploreThread(void *data);
 
@@ -217,6 +238,11 @@ static	int32							ExploreThread(void *data);
 
 		mutex							fStackLock;
 		mutex							fExploreLock;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32							fExplorePaused;
+		// SPDX-SnippetEnd
 		PhysicalMemoryAllocator *		fAllocator;
 
 		uint32							fObjectIndex;
@@ -603,6 +629,26 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 											const usb_configuration_info *
 												configuration);
 		status_t						SetConfigurationAt(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool							HasInterfaceClass(
+											uint8 interfaceClass) const;
+
+		// string descriptor \a index, as it is on the bus
+		status_t						GetString(uint8 index, uint8* text,
+											size_t size, size_t* _length);
+		// for a person
+		void							GetProductName(char* name,
+											size_t size);
+
+		// The explore thread takes the device away and finds it again.
+		void							AddAgain()
+											{ atomic_set(&fAddAgain, 1); }
+		bool							IsToAddAgain()
+											{ return atomic_get(&fAddAgain)
+												!= 0; }
+		// SPDX-SnippetEnd
 		status_t						Unconfigure(bool atDeviceLevel);
 
 		status_t						SetAltInterface(
@@ -658,6 +704,11 @@ private:
 		ControlPipe *					fDefaultPipe;
 		void *							fControllerCookie;
 		device_node*					fNode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32							fAddAgain = 0;
+		// SPDX-SnippetEnd
 };
 
 
@@ -693,6 +744,16 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 											{ return fEnumeratingPort; }
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// After a sleep, when the hub has its address and its configuration
+		// again. Only while exploring is paused.
+		status_t						ResumePorts();
+		status_t						ResumePort(const Device* child,
+											bigtime_t connectUntil);
+		// SPDX-SnippetEnd
+
 		status_t						UpdatePortStatus(uint8 index);
 		status_t						ResetPort(uint8 index);
 		// SPDX-SnippetBegin
@@ -725,6 +786,12 @@ virtual	status_t						BuildDeviceName(char *string,
 
 private:
 		status_t						_DebouncePort(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		usb_speed						_PortSpeed(uint8 index) const;
+		void							_ClearConnectionChange(uint8 index);
+		// SPDX-SnippetEnd
 
 		InterruptPipe *					fInterruptPipe;
 		uint8							fPortCount;

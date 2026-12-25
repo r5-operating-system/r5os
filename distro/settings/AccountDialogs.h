@@ -42,8 +42,8 @@ status_t		account_ask_login(BMessage& request, BMessage& reply,
 					BString& error);
 void			account_wipe(BString& text);
 
-// The picture of an account, as Login stores it ("picture" in the profile).
-BBitmap*		account_picture_from_blob(const void* data, ssize_t size);
+// The picture of an account, as Login stores it ("picture" in the profile),
+// is r5_account_picture_from_data() of libr5ui (R5UI.h).
 status_t		account_add_picture_blob(const BBitmap* picture,
 					BMessage& message);
 // A file the translators can read, cut to a square and scaled to the size

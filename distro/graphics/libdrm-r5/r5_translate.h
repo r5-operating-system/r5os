@@ -44,6 +44,10 @@ int r5_drm_token_to_fd(int device_fd, const uint8_t token[16],
 /* libdrm's amdgpu_bo_import (fifth R5 patch): the size of an imported fd
  * from BO_IMPORT, instead of lseek. -1 when the fd was not imported. */
 int64_t r5_drm_import_bytes(int fd);
+/* libdrm's amdgpu_device_initialize (sixth R5 patch, #5907): 1 when the
+ * open file behind fd was lost to a GPU reset. The kernel makes no context
+ * for such a file any more, so a new VkDevice must not share it. Else 0. */
+int r5_drm_file_lost(int fd);
 /* app_server: BO_PRESENT_MARK GET on the device fd and handle of that
  * import. Fails once GEM_CLOSE closed that handle, and for an id that
  * never imported. */
@@ -52,5 +56,12 @@ int r5_drm_mark_get(uint32_t id, uint64_t *sequence);
  * program's width, height and pitch against. Fails once GEM_CLOSE closed
  * that handle, and for an id that never imported. */
 int r5_drm_import_size(uint32_t id, uint64_t *bytes);
+
+/* The render node programs use, for every vendor: "/dev/gpu/<driver>/0"
+ * and the driver's name (driver may be NULL), by the rule of r5_gpu_node.h
+ * (radeon_hd first, then the first other driver with a node 0). 0, or
+ * ENOENT without a GPU, or EINVAL. */
+int r5_drm_render_node(char *path, size_t path_size, char *driver,
+	size_t driver_size);
 
 #endif

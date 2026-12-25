@@ -1,0 +1,158 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_touchscreen\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Settings: Touch screen"
+msgid "Tap, press and hold, scroll or pinch here"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Press and hold"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Double tap"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Tap"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Button on the pen"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Pen"
+msgstr ""
+
+#. What a finger did: it was held down and then moved
+msgctxt "Settings: Touch screen"
+msgid "Drag"
+msgstr ""
+
+#. What a finger did
+msgctxt "Settings: Touch screen"
+msgid "Scroll"
+msgstr ""
+
+#. What two fingers did: they moved together or apart
+msgctxt "Settings: Touch screen"
+msgid "Pinch"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Touch screen"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "No touch screen found."
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Try it"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Use the touch screen"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Touch screen:"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Screen:"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Press and hold:"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Show a circle where you touch"
+msgstr ""
+
+#. How long to press and hold: the short end of a slider
+msgctxt "Settings: Touch screen"
+msgid "Short"
+msgstr ""
+
+#. How long to press and hold: the long end of a slider
+msgctxt "Settings: Touch screen"
+msgid "Long"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Fingers"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Ignore fingers while the pen is near"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Right-click"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Middle click"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Back"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Forward"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Button on the pen:"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Built-in touch screen"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Touch screen %number%"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Built-in screen"
+msgstr ""
+
+#. The screen of a touch screen: R5 finds it by its size
+msgctxt "Settings: Touch screen"
+msgid "Automatic"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "%screen% (not connected)"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Do you wish to keep the touch screen off?\nThere is no mouse or touchpad to turn it on again. It works again after 12 seconds."
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Undo"
+msgstr ""
+
+msgctxt "Settings: Touch screen"
+msgid "Keep off"
+msgstr ""
+
+#. Fixed text (owner, 25 Dec 2026): translate the meaning, keep it short
+msgctxt "Settings: Touch screen"
+msgid "Fingers, pen and on-screen keyboard"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Touch screen"
+msgid "touch screen touchscreen finger tap press hold circle pen stylus pinch tablet"
+msgstr ""
+
+msgctxt "Settings: Display screens"
+msgid "Screen"
+msgstr ""

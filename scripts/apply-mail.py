@@ -77,12 +77,21 @@ FILES = (
     "src/preferences/mail/ProviderInfo/yahoo.de.rdef",
     # Haiku Mail's drafts are 0600 in a 0700 folder (code review).
     "src/apps/mail/MailWindow.cpp",
+    # Zoom() beside the Deskbar: links libr5ui.so.
+    "src/apps/mail/Jamfile",
     # Sendan's send later: mail_daemon waits for MAIL:send_at.
     "src/servers/mail/MailDaemonApplication.cpp",
     "src/servers/mail/MailDaemonApplication.h",
     # IMAP responses: limits for a hostile server (code review S5).
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Response.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Response.h",
+    # IMAP: a moved message keeps its file (COPYUID).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/CopyUID.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/MessageHeader.h",
+    # IMAP: only a message that was stored here can have been deleted here.
+    "src/add-ons/mail_daemon/inbound_protocols/imap/StoredUIDs.h",
+    # POP3: only a message that was in the Trash can have been deleted.
+    "src/add-ons/mail_daemon/inbound_protocols/pop3/DeletedMessages.h",
 )
 
 
