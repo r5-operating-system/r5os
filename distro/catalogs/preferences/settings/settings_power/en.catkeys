@@ -1,24 +1,29 @@
-1	english	x-vnd.R5OS-settings_power	1998963457
+1	english	x-vnd.R5OS-settings_power	233064937
 battery power sleep performance profile brightness lid display energy cpu	Settings: Power	Search words, separated by spaces. Keep the English words and add words in your language.	battery power sleep performance profile brightness lid display energy cpu
 Profile	Settings: Power		Profile
 Turn off the display after	Settings: Power		Turn off the display after
 Wake with the mouse or touchpad	Settings: Power		Wake with the mouse or touchpad
+Sleep is off: the last wake failed.	Settings: Power		Sleep is off: the last wake failed.
 Charging	Settings: Power		Charging
 \"Sleep\" is gray in these menus.	Settings: Power	Second of two lines, one sentence with the line before	\"Sleep\" is gray in these menus.
 Put the computer to sleep after	Settings: Power		Put the computer to sleep after
 This computer sleeps with Modern Standby (S0ix).	Settings: Power		This computer sleeps with Modern Standby (S0ix).
 This processor does not let R5 change its speed.	Settings: Power		This processor does not let R5 change its speed.
 Sleep	Settings: Power		Sleep
+Turn on again	Settings: Power		Turn on again
 Sleep is not available on this computer yet. Until it is,	Settings: Power	First of two lines, one sentence: the second line is '\"Sleep\" is gray in these menus.'	Sleep is not available on this computer yet. Until it is,
 full in about %time%	Settings: Power		full in about %time%
 Balanced: fast when you work, slower when the computer waits. Power saver keeps the processor below its boost. Performance always allows the boost.	Settings: Power		Balanced: fast when you work, slower when the computer waits. Power saver keeps the processor below its boost. Performance always allows the boost.
+Kept awake by: %apps%	Settings: Power	The computer does not sleep for these apps	Kept awake by: %apps%
 Performance: the processor always allows its boost and leans toward speed. Power saver keeps it below its boost.	Settings: Power		Performance: the processor always allows its boost and leans toward speed. Power saver keeps it below its boost.
 Performance	Settings: Power		Performance
 Keep working with an external display	Settings: Power		Keep working with an external display
+Kept on by: %apps%	Settings: Power	The display stays on for these apps; %apps% is a list like 'MediaPlayer (Playing a video)'	Kept on by: %apps%
 Wake when the lid is opened	Settings: Power		Wake when the lid is opened
 On battery	Settings: Power		On battery
 Shut down	Settings: Power		Shut down
 This computer cannot sleep.	Settings: Power		This computer cannot sleep.
+Ask for the password after sleep	Settings: Power		Ask for the password after sleep
 Brightness	Settings: Power		Brightness
 about %time% left	Settings: Power		about %time% left
 Turn off the display	Settings: Power		Turn off the display

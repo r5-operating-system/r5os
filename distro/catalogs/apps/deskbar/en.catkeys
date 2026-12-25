@@ -1,34 +1,58 @@
-1	english	x-vnd.Be-TSKB	3393452379
+1	english	x-vnd.Be-TSKB	2071404165
 Menu	PreferencesWindow		Menu
 Location	PreferencesWindow		Location
 Show desktop	DeskbarMenu		Show desktop
+The graphics card cannot sleep.	SleepItems		The graphics card cannot sleep.
 DriveSetup	InstallerItems		DriveSetup
-Recent documents	DeskbarMenu		Recent documents
-Applications	B_USER_DESKBAR_DIRECTORY/Applications		Applications
 %appname% preferences	PreferencesWindow		%appname% preferences
-Recent documents:	PreferencesWindow		Recent documents:
+Applications	B_USER_DESKBAR_DIRECTORY/Applications		Applications
+Power	SleepItems		Power
+Recent documents	DeskbarMenu		Recent documents
+Date and time…	TimeView		Date and time…
 Always on top	PreferencesWindow		Always on top
+Recent documents:	PreferencesWindow		Recent documents:
+Apps	DeskbarMenu		Apps
 Restart	InstallerItems		Restart
-About Haiku	DeskbarMenu		About Haiku
 Icon size	PreferencesWindow		Icon size
+The processor did not go to sleep.	SleepItems		The processor did not go to sleep.
+About Haiku	DeskbarMenu		About Haiku
 Small	PreferencesWindow		Small
+A network share or an archive is still busy.	SleepItems		A network share or an archive is still busy.
 Show calendar…	TimeView		Show calendar…
+Back	DeskbarMenu		Back
 Shut down	InstallerItems		Shut down
 No windows	WindowMenu		No windows
 Settings	DeskbarMenu		Settings
+No results	DeskbarMenu		No results
 About R5	DeskbarMenu		About R5
+Pin to menu	DeskbarMenu		Pin to menu
+Sleep is off	SleepItems		Sleep is off
 Quit application	WindowMenu		Quit application
+A device is being added or removed.	SleepItems		A device is being added or removed.
 Deskbar	System name		Deskbar
+The disk \"%name%\" did not finish writing.	SleepItems		The disk \"%name%\" did not finish writing.
 Applications	PreferencesWindow		Applications
 Show application expander	PreferencesWindow		Show application expander
-Shared folder	DeskbarMenu		Shared folder
-Recent applications:	PreferencesWindow		Recent applications:
+Search apps and settings	DeskbarMenu		Search apps and settings
+There is not enough free memory.	SleepItems		There is not enough free memory.
+The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings.	SleepItems		The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings.
+\"%name%\" cannot sleep.	SleepItems		\"%name%\" cannot sleep.
+Preferences	DeskbarMenu		Preferences
 Recent folders:	PreferencesWindow		Recent folders:
+Recent applications:	PreferencesWindow		Recent applications:
+Games	B_USER_DESKBAR_DIRECTORY/Games		Games
+A program did not stop in time.	SleepItems		A program did not stop in time.
+Shared folder	DeskbarMenu		Shared folder
+Enter	DeskbarMenu		Enter
 Hide all	WindowMenu		Hide all
+R5 was started from a USB disk.	SleepItems		R5 was started from a USB disk.
+The driver %name% cannot sleep.	SleepItems		The driver %name% cannot sleep.
 Window	PreferencesWindow		Window
 Shut down…	DeskbarMenu		Shut down…
+A device in this computer has no driver that can sleep.	SleepItems		A device in this computer has no driver that can sleep.
 Restart	DeskbarMenu		Restart
 Desktop applets	B_USER_DESKBAR_DIRECTORY/Desktop applets		Desktop applets
+The computer stays awake	SleepItems		The computer stays awake
 Auto-hide	PreferencesWindow		Auto-hide
 Show all	WindowMenu		Show all
 Edit in Tracker…	PreferencesWindow		Edit in Tracker…
@@ -37,10 +61,13 @@ Hide clock	TimeView		Hide clock
 Large	PreferencesWindow		Large
 <Deskbar folder is empty>	DeskbarMenu		<Deskbar folder is empty>
 Log out Guest and delete files…	DeskbarMenu		Log out Guest and delete files…
-Mount	DeskbarMenu		Mount
+A virtual machine is open.	SleepItems		A virtual machine is open.
+Home	DeskbarMenu		Home
 Auto-raise	PreferencesWindow		Auto-raise
+Mount	DeskbarMenu		Mount
 Switch user…	DeskbarMenu		Switch user…
 Find…	DeskbarMenu		Find…
+The disk \"%name%\" could not be written.	SleepItems		The disk \"%name%\" could not be written.
 Defaults	PreferencesWindow		Defaults
 Show clock	Tray		Show clock
 Try R5 without installing	InstallerItems		Try R5 without installing
@@ -48,29 +75,23 @@ Terminal	InstallerItems		Terminal
 Log out	DeskbarMenu		Log out
 Close all	WindowMenu		Close all
 About this system	DeskbarMenu		About this system
+Recent	DeskbarMenu		Recent
 Show replicants handle	DeskbarMenu		Show replicants handle
 Hide application names	PreferencesWindow		Hide application names
+Unpin from menu	DeskbarMenu		Unpin from menu
 Shut down	DeskbarMenu		Shut down
-Suspend	DeskbarMenu		Suspend
+All apps	DeskbarMenu		All apps
+The virtual memory is on the disk \"%name%\".	SleepItems		The virtual memory is on the disk \"%name%\".
 Demos	B_USER_DESKBAR_DIRECTORY/Demos		Demos
-%appname% preferences…	DeskbarMenu		%appname% preferences…
 Expand new applications	PreferencesWindow		Expand new applications
+%appname% preferences…	DeskbarMenu		%appname% preferences…
+The driver %name% did not go to sleep.	SleepItems		The driver %name% did not go to sleep.
 (empty)	DeskbarMenu		(empty)
 Recent applications	DeskbarMenu		Recent applications
 Recent folders	DeskbarMenu		Recent folders
+The IOMMU is on and cannot sleep yet.	SleepItems		The IOMMU is on and cannot sleep yet.
 Sort applications by name	PreferencesWindow		Sort applications by name
 Revert	PreferencesWindow		Revert
 Preferences	B_USER_DESKBAR_DIRECTORY/Preferences		Preferences
-Time preferences…	TimeView		Time preferences…
 Lock screen	DeskbarMenu		Lock screen
-Games	B_USER_DESKBAR_DIRECTORY/Games		Games
-Search apps and settings	DeskbarMenu		Search apps and settings
-Recent	DeskbarMenu		Recent
-All apps	DeskbarMenu		All apps
-Back	DeskbarMenu		Back
-Apps	DeskbarMenu		Apps
-No results	DeskbarMenu		No results
-Pin to menu	DeskbarMenu		Pin to menu
-Unpin from menu	DeskbarMenu		Unpin from menu
-Home	DeskbarMenu		Home
-Enter	DeskbarMenu		Enter
+Sleep	SleepItems		Sleep

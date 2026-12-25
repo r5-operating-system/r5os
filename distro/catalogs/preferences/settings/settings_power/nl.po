@@ -1,25 +1,11 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.R5OS-settings_power\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:43+0000\n"
-"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
-"preferencessettingssettings_power/nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_power\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:43+0000\nLast-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/preferencessettingssettings_power/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "battery power sleep performance profile brightness lid display energy cpu"
-msgstr ""
-"battery power sleep performance profile brightness lid display energy cpu "
-"accu batterij stroom slaapstand prestaties profiel helderheid deksel "
-"beeldscherm energie"
+msgstr "battery power sleep performance profile brightness lid display energy cpu accu batterij stroom slaapstand prestaties profiel helderheid deksel beeldscherm energie"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -35,6 +21,11 @@ msgstr "Beeldscherm uitzetten na"
 msgctxt "Settings: Power"
 msgid "Wake with the mouse or touchpad"
 msgstr "Wekken met de muis of het touchpad"
+
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Sleep is off: the last wake failed."
+msgstr "Slaapstand is uit: het laatste ontwaken mislukte."
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -67,6 +58,11 @@ msgctxt "Settings: Power"
 msgid "Sleep"
 msgstr "Slaapstand"
 
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Turn on again"
+msgstr "Weer aanzetten"
+
 #. First of two lines, one sentence: the second line is '"Sleep" is gray in these menus.'
 #, fuzzy
 msgctxt "Settings: Power"
@@ -81,17 +77,18 @@ msgstr "vol over ongeveer %time%"
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Balanced: fast when you work, slower when the computer waits. Power saver keeps the processor below its boost. Performance always allows the boost."
-msgstr ""
-"Gebalanceerd: snel als je werkt, langzamer als de computer wacht. "
-"Energiebesparing houdt de processor onder de boost. Prestaties staat de "
-"boost altijd toe."
+msgstr "Gebalanceerd: snel als je werkt, langzamer als de computer wacht. Energiebesparing houdt de processor onder de boost. Prestaties staat de boost altijd toe."
+
+#. The computer does not sleep for these apps
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Kept awake by: %apps%"
+msgstr "Wakker gehouden door: %apps%"
 
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Performance: the processor always allows its boost and leans toward speed. Power saver keeps it below its boost."
-msgstr ""
-"Prestaties: de processor staat de boost altijd toe en kiest voor snelheid. "
-"Energiebesparing houdt hem onder de boost."
+msgstr "Prestaties: de processor staat de boost altijd toe en kiest voor snelheid. Energiebesparing houdt hem onder de boost."
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -102,6 +99,12 @@ msgstr "Prestaties"
 msgctxt "Settings: Power"
 msgid "Keep working with an external display"
 msgstr "Doorwerken met een extern beeldscherm"
+
+#. The display stays on for these apps; %apps% is a list like 'MediaPlayer (Playing a video)'
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Kept on by: %apps%"
+msgstr "Aan gehouden door: %apps%"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -122,6 +125,11 @@ msgstr "Afsluiten"
 msgctxt "Settings: Power"
 msgid "This computer cannot sleep."
 msgstr "Deze computer kan niet slapen."
+
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Ask for the password after sleep"
+msgstr "Wachtwoord vragen na de slaapstand"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -231,9 +239,7 @@ msgstr "1 uur"
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Power saver: the processor stays below its boost and leans toward saving energy. Balanced and Performance allow the boost."
-msgstr ""
-"Energiebesparing: de processor blijft onder de boost en kiest voor "
-"energiebesparing. Gebalanceerd en Prestaties staan de boost toe."
+msgstr "Energiebesparing: de processor blijft onder de boost en kiest voor energiebesparing. Gebalanceerd en Prestaties staan de boost toe."
 
 #, fuzzy
 msgctxt "Settings: Power"

@@ -446,6 +446,13 @@ r5_sleep_is_automatic(void)
 }
 
 
+bool
+r5_sleep_wake_failed(void)
+{
+	return sWakeFailed;
+}
+
+
 //	#pragma mark - checks
 
 

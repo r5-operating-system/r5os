@@ -73,6 +73,7 @@
 #include "DeskbarMenu.h"
 #include "DeskbarStyle.h"
 #include "DeskbarUtils.h"
+#include "SleepItems.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -1638,6 +1639,7 @@ TMenuPanelView::_PowerMenu(BPoint where)
 		new BMessage(kShutdownSystem)));
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Restart"),
 		new BMessage(kRebootSystem)));
+	AddSleepItem(menu);
 	BMenuItem* chosen = menu->Go(where, false, true);
 	if (chosen != NULL && chosen->Message() != NULL) {
 		be_app->PostMessage(chosen->Message());

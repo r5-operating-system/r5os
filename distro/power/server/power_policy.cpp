@@ -37,6 +37,7 @@
 
 #include <File.h>
 #include <InterfaceDefs.h>
+#include <List.h>
 #include <PowerRoster.h>
 #include <Roster.h>
 #include <String.h>
@@ -66,11 +67,19 @@ static BPowerRoster* sRoster = NULL;
 
 #include <InputServerTypes.h>
 #include <R5Admin.h>
+#include <ScreenSaverSettings.h>
 
 static const char* const kInputServerSignature
 	= "application/x-vnd.Be-input_server";
 static const bigtime_t kInputServerTimeout = 500000;
 	// the tick waits at most this long for input_server
+
+// "Ask for the password after sleep": Login's lock screen
+static const char* const kLoginSignature = "application/x-vnd.Haiku-Login";
+static const uint32 kLoginLockAction = 'lokc';
+	// kLockAction of LoginApp.h, as Deskbar and screen_blanker send it
+static const bigtime_t kLockTimeout = 2000000;
+	// the sleep waits at most this long for the lock screen
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -111,7 +120,7 @@ static const char* const kSleepFields[] = { R5_POWER_SLEEP_BATTERY,
 	R5_POWER_SLEEP_AC, NULL };
 static const char* const kBoolFields[] = { R5_POWER_EXTERNAL_AWAKE,
 	R5_POWER_DIM_ON_BATTERY, R5_POWER_WAKE_LID, R5_POWER_WAKE_KEYBOARD,
-	R5_POWER_WAKE_MOUSE, NULL };
+	R5_POWER_WAKE_MOUSE, R5_POWER_PASSWORD, NULL };
 // SPDX-SnippetEnd
 
 
@@ -130,7 +139,8 @@ PowerPolicy::PowerPolicy(BServer* server)
 	fDisplayOffByLid(false),
 	fLastHeld(0),
 	fInputServerFailed(false),
-	fSleep(NULL)
+	fSleep(NULL),
+	fLockAfterWake(false)
 // SPDX-SnippetEnd
 {
 	LoadSettings();
@@ -634,6 +644,7 @@ PowerPolicy::Tick()
 		_SetDisplay(true);
 
 	_SleepTick(idle);
+	_TellPerson(idle);
 }
 
 
@@ -691,11 +702,19 @@ PowerPolicy::_SleepTick(bigtime_t idle)
 }
 
 
-/*!	Not with fLock held. An error: the computer stays awake, and the syslog has
-	the reason (PowerSleep::Start()).
-*/
 status_t
 PowerPolicy::_Sleep(sleep_cause cause)
+{
+	BString reason;
+	return _Sleep(cause, 0, reason);
+}
+
+
+/*!	Not with fLock held. An error: the computer stays awake, and "reason", the
+	syslog (PowerSleep::Start()) and a notification say why.
+*/
+status_t
+PowerPolicy::_Sleep(sleep_cause cause, uint32 wakeAfter, BString& reason)
 {
 	if (fSleep == NULL)
 		return B_NO_INIT;
@@ -707,14 +726,97 @@ PowerPolicy::_Sleep(sleep_cause cause)
 		BAutolock _(fLock);
 		fDecision.Started(system_time());
 	}
-	BString reason;
-	status_t status = fSleep->Start(cause, 0, reason);
+	status_t status = fSleep->Start(cause, wakeAfter, reason);
 	if (status != B_OK && !fSleep->IsBusy()) {
 		// Nothing is under way, so DidWake() does not come.
-		BAutolock _(fLock);
-		fDecision.Ended(system_time(), false, _LidAction());
+		{
+			BAutolock _(fLock);
+			fDecision.Ended(system_time(), false, _LidAction());
+		}
+		_NoteRefusal(cause, status, reason.String());
 	}
 	return status;
+}
+
+
+/*!	The person hears why the computer stayed awake, whatever the cause of the
+	sleep was (owner, 25 Dec 2026). Not with fLock held.
+*/
+void
+PowerPolicy::_NoteRefusal(sleep_cause cause, status_t status,
+	const char* reason)
+{
+	// Somebody touched the computer or opened the lid, or it shuts down:
+	// nobody waits for the sleep any more.
+	if (status == B_CANCELED || status == B_SHUTTING_DOWN || !_SleepWorks())
+		return;
+	{
+		BAutolock _(fLock);
+		fNotice.Refused(cause, system_time());
+		fNoticeReason = reason;
+	}
+	if (cause == kSleepAsked)
+		_TellPerson(0);
+			// the others wait for the next tick, and for somebody to come
+}
+
+
+/*!	What the person on screen has to know: that the computer stayed awake, and
+	that sleep is off after a wake that failed. Their own Deskbar shows it, in
+	their language; on Sign in and behind the lock it waits. Not with fLock held.
+*/
+void
+PowerPolicy::_TellPerson(bigtime_t idle)
+{
+	bool wakeFailed = sRoster != NULL && sRoster->WakeFailed();
+	{
+		BAutolock _(fLock);
+		if (!wakeFailed && !fNotice.IsPending())
+			return;
+	}
+	uid_t uid;
+	if (!_AccountOnScreen(uid))
+		return;
+
+	BAutolock _(fLock);
+	if (wakeFailed && fToldSleepOff.count(uid) == 0) {
+		BMessage message(kMsgPowerChanged);
+		message.AddInt32("change", B_POWER_SLEEP_OFF);
+		if (_SendToAccount(uid, message) > 0)
+			fToldSleepOff.insert(uid);
+	}
+	if (fNotice.IsDue(system_time(), idle, fDecision.LidClosed())) {
+		BMessage message(kMsgPowerChanged);
+		message.AddInt32("change", B_POWER_SLEEP_REFUSED);
+		message.AddString("reason", fNoticeReason);
+		if (_SendToAccount(uid, message) > 0)
+			fNotice.Clear();
+	}
+}
+
+
+bool
+PowerPolicy::MayAskForSleep(uid_t uid)
+{
+	uid_t shown;
+	return _SleepWorks() && _AccountOnScreen(shown) && shown == uid;
+}
+
+
+status_t
+PowerPolicy::RequestSleep(uint32 wakeAfter, BString& reason)
+{
+	return _Sleep(kSleepAsked, wakeAfter, reason);
+}
+
+
+void
+PowerPolicy::SleepAllowed()
+{
+	BAutolock _(fLock);
+	fToldSleepOff.clear();
+	_Broadcast(B_POWER_SETTINGS_CHANGED);
+		// the Power page takes its line away
 }
 
 
@@ -725,20 +827,21 @@ PowerPolicy::SetSleep(PowerSleep* sleep)
 }
 
 
-/*!	Whether something keeps the computer awake: a hold of the person on screen,
-	or one of the system. A service of the system works for whoever is there,
-	so its hold also counts on Sign in and behind the lock: an update, or sound
-	that plays (the mixer runs in media_addon_server). A hold that keeps the
-	screen on keeps the computer awake, too: a film.
+/*!	Whether something keeps the computer awake. B_HOLD_SYSTEM_AWAKE counts for
+	every account, also on Sign in and behind the lock (owner, 25 Dec 2026): a
+	copy of somebody who locked the screen or switched to another person goes on,
+	and so do an update and sound that plays (the mixer runs in
+	media_addon_server). A hold is gone with its program, so with a log out, too.
+	A hold that keeps the screen on, a film, counts while that person is on
+	screen.
 */
 bool
 PowerPolicy::_SleepHeld()
 {
-	if (fHolds.Holds(0, B_HOLD_SYSTEM_AWAKE))
+	if (!fHolds.Accounts(B_HOLD_SYSTEM_AWAKE).empty())
 		return true;
 	uid_t uid;
-	return _AccountOnScreen(uid)
-		&& fHolds.Holds(uid, B_HOLD_SYSTEM_AWAKE | B_HOLD_DISPLAY_ON);
+	return _AccountOnScreen(uid) && fHolds.Holds(uid, B_HOLD_DISPLAY_ON);
 }
 
 
@@ -922,20 +1025,39 @@ PowerPolicy::_BroadcastHolds(uid_t uid)
 {
 	BMessage message(kMsgPowerChanged);
 	message.AddInt32("change", B_POWER_HOLDS_CHANGED);
+	_SendToAccount(uid, message);
+	if (uid != 0)
+		_SendToAccount(0, message);
+}
+
+
+/*!	Only to the watchers of account "uid". Returns how many got it. Called with
+	fLock held. A watcher that is gone is dropped.
+*/
+int32
+PowerPolicy::_SendToAccount(uid_t uid, const BMessage& _message)
+{
+	BMessage message(_message);
+	int32 count = 0;
 	for (size_t i = 0; i < fWatchers.size();) {
 		team_info info;
 		if (get_team_info(fWatchers[i].Team(), &info) != B_OK) {
 			fWatchers.erase(fWatchers.begin() + i);
 			continue;
 		}
-		if ((info.uid == uid || info.uid == 0)
-			&& fWatchers[i].SendMessage(&message, (BHandler*)NULL, 100000)
-				== B_BAD_PORT_ID) {
-			fWatchers.erase(fWatchers.begin() + i);
-			continue;
+		if (info.uid == uid) {
+			status_t status = fWatchers[i].SendMessage(&message,
+				(BHandler*)NULL, 100000);
+			if (status == B_BAD_PORT_ID) {
+				fWatchers.erase(fWatchers.begin() + i);
+				continue;
+			}
+			if (status == B_OK)
+				count++;
 		}
 		i++;
 	}
+	return count;
 }
 
 
@@ -985,11 +1107,90 @@ PowerPolicy::SleepStillWanted(sleep_cause cause)
 }
 
 
+/*!	On the sleep's thread. The lock screen comes before the sleep, so that the
+	desktop is not on screen after the wake, not even for a moment.
+*/
+void
+PowerPolicy::AboutToSleep()
+{
+	bool ask;
+	{
+		BAutolock _(fLock);
+		ask = fSettings.GetBool(R5_POWER_PASSWORD, true);
+	}
+	bool locked = !ask || _LockScreen();
+	BAutolock _(fLock);
+	fLockAfterWake = !locked;
+}
+
+
+/*!	Asks Login for its lock screen and waits until it is there. True when it is,
+	and when there is nobody to lock out: on Sign in, and for the guest account,
+	which has no password. Not with fLock held.
+*/
+bool
+PowerPolicy::_LockScreen()
+{
+	uid_t uid;
+	if (!_AccountOnScreen(uid) || r5_admin_is_system_guest(uid))
+		return true;
+
+	const bigtime_t end = system_time() + kLockTimeout;
+	BMessage request(kLoginLockAction);
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kLoginSignature), &request,
+		&reply, kLockTimeout);
+	if (status == B_OK)
+		status = reply.GetInt32("error", B_ERROR);
+	// Login answers first and then locks. It clears the account on screen when
+	// app_server shows the other desktop.
+	uid_t shown;
+	while (status == B_OK && _AccountOnScreen(shown)) {
+		if (system_time() >= end)
+			status = B_TIMED_OUT;
+		else
+			snooze(20000);
+	}
+	if (status != B_OK) {
+		syslog(LOG_ERR, "power_daemon: the screen is not locked for the "
+			"sleep: %s\n", strerror(status));
+		return false;
+	}
+
+	// A screen saver that locks asks Login once more when it ends, so after the
+	// password the person would have to type it again. Told that the computer
+	// shuts down, it ends without that.
+	BList teams;
+	be_roster->GetAppList(SCREEN_BLANKER_SIG, &teams);
+	for (int32 i = 0; i < teams.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		team_info info;
+		if (get_team_info(team, &info) != B_OK || info.uid != uid)
+			continue;
+		BMessage quit(B_QUIT_REQUESTED);
+		quit.AddBool("_shutdown_", true);
+		BMessenger(NULL, team).SendMessage(&quit, (BHandler*)NULL, 100000);
+	}
+	return true;
+}
+
+
 void
 PowerPolicy::DidWake(const BMessage& message, sleep_cause cause)
 {
-	bool slept = message.GetInt32("status", B_ERROR) == B_OK;
+	status_t status = message.GetInt32("status", B_ERROR);
+	bool slept = status == B_OK;
 	bool lidClosed;
+	bool lockNow;
+	{
+		BAutolock _(fLock);
+		lockNow = slept && fLockAfterWake;
+		fLockAfterWake = false;
+		if (slept)
+			fNotice.Clear();
+	}
+	if (lockNow)
+		_LockScreen();
 	{
 		BAutolock _(fLock);
 		fDecision.Ended(system_time(), slept, _LidAction());
@@ -1000,6 +1201,8 @@ PowerPolicy::DidWake(const BMessage& message, sleep_cause cause)
 	}
 	if (slept)
 		_ReadLid();
+	else
+		_NoteRefusal(cause, status, message.GetString("reason", ""));
 	{
 		BAutolock _(fLock);
 		lidClosed = fDecision.LidClosed();

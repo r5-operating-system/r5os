@@ -19,6 +19,7 @@
 
 #include <AdminLock.h>
 #include <Box.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <Entry.h>
@@ -47,6 +48,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <syslog.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -55,6 +57,7 @@
 
 static const uint32 kMsgEdited = 'pwEd';
 static const uint32 kMsgBrightness = 'pwBr';
+static const uint32 kMsgTurnSleepOn = 'pwOn';
 static const char* kLidDevice = "/dev/power/acpi_lid/0";
 static const char* kDot = " \xc2\xb7 ";
 
@@ -88,7 +91,7 @@ same_settings(const BMessage& a, const BMessage& b)
 		R5_POWER_BUTTON_ACTION, NULL };
 	static const char* const kBools[] = { R5_POWER_EXTERNAL_AWAKE,
 		R5_POWER_DIM_ON_BATTERY, R5_POWER_WAKE_LID, R5_POWER_WAKE_KEYBOARD,
-		R5_POWER_WAKE_MOUSE, NULL };
+		R5_POWER_WAKE_MOUSE, R5_POWER_PASSWORD, NULL };
 	for (int32 i = 0; kNumbers[i] != NULL; i++) {
 		if (a.GetInt32(kNumbers[i], -1) != b.GetInt32(kNumbers[i], -1))
 			return false;
@@ -344,6 +347,7 @@ private:
 			void				_UpdateBattery();
 			void				_UpdateProfileText();
 			void				_UpdateHolds();
+			void				_UpdateWakeFailed();
 			void				_SyncEnabled();
 			void				_Edited();
 
@@ -383,6 +387,9 @@ private:
 			BStringView*		fSleepNote2;
 			BStringView*		fKeptOn;
 			BStringView*		fKeptAwake;
+			BGroupView*			fWakeFailed;
+			BStringView*		fWakeFailedText;
+			BButton*			fTurnOn;
 
 			BBox*				fPerformanceBox;
 			BStringView*		fProfileColumnBattery;
@@ -399,6 +406,7 @@ private:
 			BCheckBox*			fWakeLid;
 			BCheckBox*			fWakeKeyboard;
 			BCheckBox*			fWakeMouse;
+			BCheckBox*			fPassword;
 			BStringView*		fSleepsWith;
 };
 
@@ -555,6 +563,21 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fKeptAwake->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 	fKeptOn->Hide();
 	fKeptAwake->Hide();
+	// Only after a wake that failed: then the computer stays awake until an
+	// administrator says otherwise (docs/POWER.md, section 6).
+	fWakeFailedText = new BStringView("wake failed",
+		B_TRANSLATE("Sleep is off: the last wake failed."));
+	fWakeFailedText->SetTruncation(B_TRUNCATE_END);
+	fWakeFailedText->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fTurnOn = new BButton("turn on", B_TRANSLATE("Turn on again"),
+		new BMessage(kMsgTurnSleepOn));
+	fWakeFailed = new BGroupView("wake failed group", B_HORIZONTAL,
+		B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(fWakeFailed)
+		.Add(fWakeFailedText)
+		.AddGlue()
+		.Add(fTurnOn);
+	fWakeFailed->Hide();
 
 	BGroupView* sleep = new BGroupView(B_VERTICAL, B_USE_HALF_ITEM_SPACING);
 	BGridLayout* grid;
@@ -579,7 +602,8 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		.Add(fSleepNote1)
 		.Add(fSleepNote2)
 		.Add(fKeptOn)
-		.Add(fKeptAwake);
+		.Add(fKeptAwake)
+		.Add(fWakeFailed);
 	fSleepBox->AddChild(sleep);
 
 	// Performance
@@ -643,6 +667,9 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fWakeMouse = new BCheckBox("wake mouse",
 		B_TRANSLATE("Wake with the mouse or touchpad"),
 		new BMessage(kMsgEdited));
+	fPassword = new BCheckBox("password",
+		B_TRANSLATE("Ask for the password after sleep"),
+		new BMessage(kMsgEdited));
 	const char* sleeps = B_TRANSLATE("This computer cannot sleep.");
 	if (sleepState == B_POWER_SLEEP_S0IX)
 		sleeps = B_TRANSLATE("This computer sleeps with Modern Standby "
@@ -657,6 +684,7 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		.Add(fWakeLid)
 		.Add(fWakeKeyboard)
 		.Add(fWakeMouse)
+		.Add(fPassword)
 		.Add(fSleepsWith);
 	fWakeBox->AddChild(wake);
 
@@ -698,7 +726,8 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	if (fSleepWorks) {
 		fSleepNote1->Hide();
 		fSleepNote2->Hide();
-	}
+	} else
+		fPassword->Hide();
 	if (fCanChangeProfile)
 		fNoSpeed->Hide();
 	if (!fHasBrightness)
@@ -747,6 +776,8 @@ PowerView::AttachedToWindow()
 	fWakeLid->SetTarget(this);
 	fWakeKeyboard->SetTarget(this);
 	fWakeMouse->SetTarget(this);
+	fPassword->SetTarget(this);
+	fTurnOn->SetTarget(this);
 	fBrightness->SetTarget(this);
 	fProfileText->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
@@ -754,6 +785,7 @@ PowerView::AttachedToWindow()
 	BPowerRoster::StartWatching(BMessenger(this));
 	_SyncEnabled();
 	_UpdateHolds();
+	_UpdateWakeFailed();
 }
 
 
@@ -784,6 +816,8 @@ PowerView::ShowSettings(const BMessage& settings)
 	fWakeKeyboard->SetValue(settings.GetBool(R5_POWER_WAKE_KEYBOARD, true)
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fWakeMouse->SetValue(settings.GetBool(R5_POWER_WAKE_MOUSE, false)
+		? B_CONTROL_ON : B_CONTROL_OFF);
+	fPassword->SetValue(settings.GetBool(R5_POWER_PASSWORD, true)
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fUpdating = false;
 	_UpdateProfileText();
@@ -920,6 +954,8 @@ PowerView::_SyncEnabled()
 	r5_admin_enable_locked(fWakeLid, sleep, allowed);
 	r5_admin_enable_locked(fWakeKeyboard, sleep, allowed);
 	r5_admin_enable_locked(fWakeMouse, sleep, allowed);
+	r5_admin_enable_locked(fPassword, sleep, allowed);
+	r5_admin_enable_locked(fTurnOn, service, allowed);
 	set_label_enabled(fWakeTitle, fSleepWorks);
 }
 
@@ -955,6 +991,8 @@ PowerView::_Edited()
 		fWakeKeyboard->Value() == B_CONTROL_ON);
 	settings.ReplaceBool(R5_POWER_WAKE_MOUSE,
 		fWakeMouse->Value() == B_CONTROL_ON);
+	settings.ReplaceBool(R5_POWER_PASSWORD,
+		fPassword->Value() == B_CONTROL_ON);
 	_UpdateProfileText();
 	fModule->UserEdited(settings);
 }
@@ -1014,6 +1052,20 @@ PowerView::_UpdateHolds()
 }
 
 
+/*!	"Turn on again" is no setting: Revert and Defaults leave it alone. */
+void
+PowerView::_UpdateWakeFailed()
+{
+	bool failed = fRoster.WakeFailed();
+	if (failed == !fWakeFailed->IsHidden(fWakeFailed))
+		return;
+	if (failed)
+		fWakeFailed->Show();
+	else
+		fWakeFailed->Hide();
+}
+
+
 void
 PowerView::MessageReceived(BMessage* message)
 {
@@ -1025,6 +1077,18 @@ PowerView::MessageReceived(BMessage* message)
 		case kMsgEdited:
 			_Edited();
 			break;
+
+		case kMsgTurnSleepOn:
+		{
+			// The service checks the sender again.
+			status_t status = fRoster.AllowSleep();
+			if (status != B_OK) {
+				syslog(LOG_ERR, "Settings: sleep is not on again: %s\n",
+					strerror(status));
+			}
+			_UpdateWakeFailed();
+			break;
+		}
 
 		case kMsgBrightness:
 			if (!fUpdating && fModule != NULL)
@@ -1043,6 +1107,7 @@ PowerView::MessageReceived(BMessage* message)
 				case B_POWER_SETTINGS_CHANGED:
 					if (fModule != NULL)
 						fModule->SettingsChangedElsewhere();
+					_UpdateWakeFailed();
 					break;
 				case B_POWER_HOLDS_CHANGED:
 					_UpdateHolds();

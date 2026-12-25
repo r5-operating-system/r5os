@@ -116,6 +116,8 @@
 				<tr><td><code>B_POWER_WILL_SLEEP</code></td><td>&mdash;</td><td>The computer goes to sleep. See <a href="#sleep">Before a sleep</a>.</td></tr>
 				<tr><td><code>B_POWER_DID_WAKE</code></td><td>int32 "status", string "reason"</td><td>Follows every <code>B_POWER_WILL_SLEEP</code>. "status" is <code>B_OK</code> after a sleep. Otherwise the computer stayed awake, and "reason" says why.</td></tr>
 				<tr><td><code>B_POWER_HOLDS_CHANGED</code></td><td>&mdash;</td><td>A program took or dropped a <a href="#hold">hold</a>. Read <code>GetHolds()</code> again.</td></tr>
+				<tr><td><code>B_POWER_SLEEP_REFUSED</code></td><td>string "reason"</td><td>The computer should have gone to sleep and stayed awake. Sent when the person is there to read it. Deskbar shows it.</td></tr>
+				<tr><td><code>B_POWER_SLEEP_OFF</code></td><td>&mdash;</td><td>The computer did not wake up the last time, so sleep is off. Deskbar shows it once to each person.</td></tr>
 			</table>
 		</section>
 
@@ -136,7 +138,7 @@
 			break;
 	}
 	break;</code></pre>
-			<div class="member"><div class="sig">status_t Sleep(uint32 wakeAfter = 0, BString* reason = NULL);<br>status_t AllowSleep();</div>
+			<div class="member"><div class="sig">status_t Sleep(uint32 wakeAfter = 0, BString* reason = NULL);<br>status_t AllowSleep();<br>bool WakeFailed() const;</div>
 				<p>Sleep is still a test in R5. It is off, Settings does not offer it, and
 				<code class="inline">CanSleep()</code> returns false. An administrator can turn it on in the driver
 				settings file "sleep" with the line <code class="inline">s3 true</code>, or
@@ -145,9 +147,13 @@
 				computer to sleep. It returns before the computer sleeps, and
 				<code class="inline">B_POWER_DID_WAKE</code> tells how it ended. When something cannot sleep,
 				such as a graphics card, the computer stays awake and "reason" names it. With
-				<code class="inline">wakeAfter</code> the clock wakes the computer after that many seconds.</p>
+				<code class="inline">wakeAfter</code> the clock wakes the computer after that many seconds.
+				When <code class="inline">CanSleep()</code> is true, the person on screen may call
+				<code class="inline">Sleep()</code> without <code class="inline">wakeAfter</code>, and needs no
+				administrator for it.</p>
 				<p>If the computer does not come back from a sleep, sleep is off from the next start until an
-				administrator calls <code class="inline">AllowSleep()</code>. The command
+				administrator calls <code class="inline">AllowSleep()</code>. Until then
+				<code class="inline">WakeFailed()</code> is true. The command
 				<code class="inline">r5sleep</code> makes both calls from a Terminal, and
 				<code class="inline">r5sleep --watch</code> prints what programs hear.</p></div>
 		</section>

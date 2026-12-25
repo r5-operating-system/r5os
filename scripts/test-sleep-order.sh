@@ -41,6 +41,7 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/power/server/power_sleep.h" \
 	"$root/distro/power/server/power_sleep.cpp" \
 	"$root/distro/power/server/sleep_decision.h" \
+	"$root/distro/desktop/src/apps/deskbar/SleepReason.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_usb.h" \
 	"$root/distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h" \
 	"$out/include"

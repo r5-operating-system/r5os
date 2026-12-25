@@ -13,49 +13,81 @@ msgctxt "DeskbarMenu"
 msgid "Show desktop"
 msgstr ""
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The graphics card cannot sleep."
+msgstr "La carte graphique ne peut pas être mise en veille."
+
 msgctxt "InstallerItems"
 msgid "DriveSetup"
 msgstr ""
-
-msgctxt "DeskbarMenu"
-msgid "Recent documents"
-msgstr "Documents récents"
-
-msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
-msgid "Applications"
-msgstr "Applications"
 
 msgctxt "PreferencesWindow"
 msgid "%appname% preferences"
 msgstr "Préférences de %appname%"
 
-msgctxt "PreferencesWindow"
-msgid "Recent documents:"
-msgstr "Documents récents :"
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr "Applications"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Power"
+msgstr "Alimentation"
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr "Documents récents"
+
+msgctxt "TimeView"
+msgid "Date and time…"
+msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Always on top"
 msgstr "Toujours au dessus"
 
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr "Documents récents :"
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr "Applications"
+
 msgctxt "InstallerItems"
 msgid "Restart"
 msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr "Taille des icônes"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The processor did not go to sleep."
+msgstr "Le processeur ne s'est pas mis en veille."
 
 msgctxt "DeskbarMenu"
 msgid "About Haiku"
 msgstr "À propos de R5"
 
 msgctxt "PreferencesWindow"
-msgid "Icon size"
-msgstr "Taille des icônes"
-
-msgctxt "PreferencesWindow"
 msgid "Small"
 msgstr "Petite"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A network share or an archive is still busy."
+msgstr "Un partage réseau ou une archive est encore occupé."
 
 msgctxt "TimeView"
 msgid "Show calendar…"
 msgstr "Montrer le calendrier…"
+
+msgctxt "DeskbarMenu"
+msgid "Back"
+msgstr "Retour"
 
 msgctxt "InstallerItems"
 msgid "Shut down"
@@ -70,16 +102,39 @@ msgid "Settings"
 msgstr ""
 
 msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr "Aucun résultat"
+
+msgctxt "DeskbarMenu"
 msgid "About R5"
 msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr "Épingler au menu"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Sleep is off"
+msgstr "La veille est désactivée"
 
 msgctxt "WindowMenu"
 msgid "Quit application"
 msgstr "Quitter l’application"
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A device is being added or removed."
+msgstr "Un périphérique est en cours d'ajout ou de retrait."
+
 msgctxt "System name"
 msgid "Deskbar"
 msgstr ""
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" did not finish writing."
+msgstr "Le disque \"%name%\" n'a pas fini d'écrire."
 
 msgctxt "PreferencesWindow"
 msgid "Applications"
@@ -90,33 +145,82 @@ msgid "Show application expander"
 msgstr "Montrer le dérouleur d’application"
 
 msgctxt "DeskbarMenu"
-msgid "Shared folder"
-msgstr ""
+msgid "Search apps and settings"
+msgstr "Rechercher des applications et réglages"
 
-msgctxt "PreferencesWindow"
-msgid "Recent applications:"
-msgstr "Applications récentes :"
+#, fuzzy
+msgctxt "SleepItems"
+msgid "There is not enough free memory."
+msgstr "Il n'y a pas assez de mémoire libre."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings."
+msgstr "L'ordinateur ne s'est pas réveillé la dernière fois. Un administrateur peut réactiver la veille sur la page Alimentation des Paramètres."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "\"%name%\" cannot sleep."
+msgstr "\"%name%\" ne peut pas être mis en veille."
+
+msgctxt "DeskbarMenu"
+msgid "Preferences"
+msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Recent folders:"
 msgstr "Dossiers récents :"
 
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr "Applications récentes :"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr "Jeux"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A program did not stop in time."
+msgstr "Un programme ne s'est pas arrêté à temps."
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr "Entrée"
+
 msgctxt "WindowMenu"
 msgid "Hide all"
 msgstr "Tout cacher"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "R5 was started from a USB disk."
+msgstr "R5 a été démarré depuis un disque USB."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The driver %name% cannot sleep."
+msgstr "Le pilote %name% ne peut pas être mis en veille."
 
 msgctxt "PreferencesWindow"
 msgid "Window"
 msgstr "Fenêtre"
 
 #, fuzzy
-#| msgid "Shutdown…"
 msgctxt "DeskbarMenu"
 msgid "Shut down…"
 msgstr "Arrêter…"
 
 #, fuzzy
-#| msgid "Restart system"
+msgctxt "SleepItems"
+msgid "A device in this computer has no driver that can sleep."
+msgstr "Un périphérique de cet ordinateur n'a pas de pilote capable de se mettre en veille."
+
+#, fuzzy
 msgctxt "DeskbarMenu"
 msgid "Restart"
 msgstr "Redémarrer l’ordinateur"
@@ -124,6 +228,11 @@ msgstr "Redémarrer l’ordinateur"
 msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
 msgid "Desktop applets"
 msgstr "Gadgets"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The computer stays awake"
+msgstr "L'ordinateur reste éveillé"
 
 msgctxt "PreferencesWindow"
 msgid "Auto-hide"
@@ -157,13 +266,22 @@ msgctxt "DeskbarMenu"
 msgid "Log out Guest and delete files…"
 msgstr ""
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A virtual machine is open."
+msgstr "Une machine virtuelle est ouverte."
+
 msgctxt "DeskbarMenu"
-msgid "Mount"
-msgstr "Monter"
+msgid "Home"
+msgstr "Dossier personnel"
 
 msgctxt "PreferencesWindow"
 msgid "Auto-raise"
 msgstr "Rehausser automatiquement"
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
+msgstr "Monter"
 
 msgctxt "DeskbarMenu"
 msgid "Switch user…"
@@ -172,6 +290,11 @@ msgstr ""
 msgctxt "DeskbarMenu"
 msgid "Find…"
 msgstr "Rechercher…"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" could not be written."
+msgstr "Impossible d'écrire sur le disque \"%name%\"."
 
 msgctxt "PreferencesWindow"
 msgid "Defaults"
@@ -201,8 +324,11 @@ msgctxt "DeskbarMenu"
 msgid "About this system"
 msgstr "À propos de ce système"
 
+msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr "Récents"
+
 #, fuzzy
-#| msgid "Show replicants"
 msgctxt "DeskbarMenu"
 msgid "Show replicants handle"
 msgstr "Afficher les réplicants"
@@ -212,24 +338,38 @@ msgid "Hide application names"
 msgstr "Cacher le nom des applications"
 
 msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr "Détacher du menu"
+
+msgctxt "DeskbarMenu"
 msgid "Shut down"
 msgstr ""
 
 msgctxt "DeskbarMenu"
-msgid "Suspend"
-msgstr "Mettre en veille"
+msgid "All apps"
+msgstr "Toutes les applications"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The virtual memory is on the disk \"%name%\"."
+msgstr "La mémoire virtuelle se trouve sur le disque \"%name%\"."
 
 msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
 msgid "Demos"
 msgstr "Démos"
 
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr "Développer les nouvelles applications"
+
 msgctxt "DeskbarMenu"
 msgid "%appname% preferences…"
 msgstr "Préférences de %appname%…"
 
-msgctxt "PreferencesWindow"
-msgid "Expand new applications"
-msgstr "Développer les nouvelles applications"
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The driver %name% did not go to sleep."
+msgstr "Le pilote %name% ne s'est pas mis en veille."
 
 msgctxt "DeskbarMenu"
 msgid "(empty)"
@@ -243,6 +383,11 @@ msgctxt "DeskbarMenu"
 msgid "Recent folders"
 msgstr "Dossiers récents"
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The IOMMU is on and cannot sleep yet."
+msgstr "L'IOMMU est activée et ne peut pas encore être mise en veille."
+
 msgctxt "PreferencesWindow"
 msgid "Sort applications by name"
 msgstr "Trier les applications par nom"
@@ -255,54 +400,11 @@ msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
 msgid "Preferences"
 msgstr "Préférences"
 
-msgctxt "TimeView"
-msgid "Time preferences…"
-msgstr "Préférences de l’heure…"
-
 msgctxt "DeskbarMenu"
 msgid "Lock screen"
 msgstr ""
 
-msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
-msgid "Games"
-msgstr "Jeux"
-
-msgctxt "DeskbarMenu"
-msgid "Search apps and settings"
-msgstr "Rechercher des applications et réglages"
-
-msgctxt "DeskbarMenu"
-msgid "Recent"
-msgstr "Récents"
-
-msgctxt "DeskbarMenu"
-msgid "All apps"
-msgstr "Toutes les applications"
-
-msgctxt "DeskbarMenu"
-msgid "Back"
-msgstr "Retour"
-
-msgctxt "DeskbarMenu"
-msgid "Apps"
-msgstr "Applications"
-
-msgctxt "DeskbarMenu"
-msgid "No results"
-msgstr "Aucun résultat"
-
-msgctxt "DeskbarMenu"
-msgid "Pin to menu"
-msgstr "Épingler au menu"
-
-msgctxt "DeskbarMenu"
-msgid "Unpin from menu"
-msgstr "Détacher du menu"
-
-msgctxt "DeskbarMenu"
-msgid "Home"
-msgstr "Dossier personnel"
-
-msgctxt "DeskbarMenu"
-msgid "Enter"
-msgstr "Entrée"
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Sleep"
+msgstr "Veille"

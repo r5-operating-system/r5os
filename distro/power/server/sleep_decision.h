@@ -268,4 +268,56 @@ private:
 };
 
 
+/*!	When the person hears that the computer stayed awake (owner, 25 Dec 2026:
+	always). A notification is on screen for a few seconds, so it waits until
+	somebody is there. That also keeps the time without use, which can be
+	refused every few minutes, to one notification: the last one, when somebody
+	uses the computer again.
+*/
+class SleepNotice {
+public:
+	SleepNotice()
+		:
+		fSince(0),
+		fCause(kSleepAsked),
+		fPending(false)
+	{
+	}
+
+	void Refused(sleep_cause cause, bigtime_t now)
+	{
+		fSince = now;
+		fCause = cause;
+		fPending = true;
+	}
+
+	//!	It was told, or the computer did sleep after all.
+	void Clear()
+	{
+		fPending = false;
+	}
+
+	bool IsPending() const
+	{
+		return fPending;
+	}
+
+	/*!	"idle": since the last input. Whoever asked for the sleep is there; an
+		open lid, or input after the refusal, says so for the other causes.
+	*/
+	bool IsDue(bigtime_t now, bigtime_t idle, bool lidClosed) const
+	{
+		if (!fPending)
+			return false;
+		return fCause == kSleepAsked || (fCause == kSleepLid && !lidClosed)
+			|| now - idle > fSince;
+	}
+
+private:
+	bigtime_t	fSince;
+	sleep_cause	fCause;
+	bool		fPending;
+};
+
+
 #endif	// _SLEEP_DECISION_H
