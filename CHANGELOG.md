@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Mr. Peeps: a card for everyone you know
+
+**Problem.** Mr. Peeps! 1.2 (HaikuPorts' `mrpeeps-1.2-4`) uses the fixed folder `/boot/home/people`. In R5 that folder belongs to the system, so nobody could be saved. Its settings and its Trash had fixed folders too.
+
+**What changed.** `distro/ports/mrpeeps` builds the package `mrpeeps-1.2.r5.1-1`. The program is written again for R5, not patched.
+
+The window has the layout the owner chose: groups at the left, people in the middle, and a card at the right with only what is filled in. Edit shows all fields. There is a search field, a picture for each person, and saving as vCard. The files are those of Haiku's People and Sendan, in `people` in your own home. Dutch, German and French are included.
+
+**Faults of 1.2 that are gone.**
+
+- An e-mail or web address went into a shell command as it was. An address in a file that somebody sent you could run a program. Addresses now go to the mail program or the browser as data, and only `http`, `https` and plain mail addresses do.
+- It started `/boot/beos/apps/BeMail` and `NetPositive`, which do not exist.
+- A mobile number of Haiku's People was not shown, because the two programs use another name for it.
+- Phone numbers and dates were changed to the American way of writing.
+
+**Limits.** Reading a vCard is not there. Tracker has no columns for the fields that only Mr. Peeps knows, such as the birthday. A picture of more than 512 pixels is made smaller.
+
+**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. The program has not been started in R5 yet. The package is not published.
+
 ## 2026-12-25 - The source of R5's apps is called "R5 apps"
 
 **Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
