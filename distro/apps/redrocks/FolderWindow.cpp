@@ -96,8 +96,8 @@ FolderWindow::FolderWindow()
 {
 	BActionCard* card = AddCard("choose",
 		B_TRANSLATE("Choose the folder with your game files"),
-		B_TRANSLATE("Or drop the folder on this window. The files stay where "
-			"they are."), "application/x-vnd.Be-directory",
+		B_TRANSLATE("It has KEEN1.EXE and the files that end in .CK1. You can "
+			"also drop it on this window."), "application/x-vnd.Be-directory",
 		new BMessage(kMsgChoose));
 	AddShortcut('O', B_COMMAND_KEY, new BMessage(kMsgChoose));
 	card->MakeFocus(true);

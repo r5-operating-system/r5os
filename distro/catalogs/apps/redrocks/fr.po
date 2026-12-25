@@ -14,6 +14,10 @@ msgctxt "RedRocksWindow"
 msgid "HIGH SCORES"
 msgstr "MEILLEURS SCORES"
 
+msgctxt "FolderWindow"
+msgid "It has KEEN1.EXE and the files that end in .CK1. You can also drop it on this window."
+msgstr "Il contient KEEN1.EXE et les fichiers en .CK1. Vous pouvez aussi le déposer sur cette fenêtre."
+
 msgctxt "RedRocksWindow"
 msgid "You found all the parts, and the ship can fly home."
 msgstr "Vous avez trouvé toutes les pièces et le vaisseau peut rentrer."
@@ -135,10 +139,6 @@ msgstr "Joue le premier épisode de Commander Keen avec vos propres fichiers."
 msgctxt "RedRocksWindow"
 msgid "Open game"
 msgstr "Ouvrir une partie"
-
-msgctxt "FolderWindow"
-msgid "Or drop the folder on this window. The files stay where they are."
-msgstr "Ou déposez le dossier sur cette fenêtre. Les fichiers restent où ils sont."
 
 msgctxt "RedRocksWindow"
 msgid "Game over"

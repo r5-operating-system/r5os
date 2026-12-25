@@ -25,9 +25,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The code is new but not clean room. `docs/LICENSING.md` says what was read before.
 - The settings, controller, high scores and About window are the shared pieces of Doubles. Dutch, German and French are included.
 
+- Fixed after the first build: the title of a card showed the game's picture behind it, because a transparent card is drawn over the picture and a label paints no background; the text of a card had a darker band on the dark theme; and the window opened too low, so the picture came out at its own small size.
+
 **Limits.** Walking, ice, the pogo stick and all creatures use guessed speeds, so it feels close and not the same. A short press does not make a lower jump. The story, the help pages and the pictures of the ending are not there. Only the first episode works, in one version.
 
-**Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On the owner's own files, on the host only: all levels, pictures and sounds load, and the title, the map and seven levels look right. The program's sources pass a syntax check with the AMD64 cross compiler. **Not tested:** the window on R5. It is not built into an image yet, so the first window, sound, full screen, Scale and the controller have not been seen.
+**Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On the owner's own files, on the host only: all levels, pictures and sounds load, and the title, the map and seven levels look right. The program's sources pass a syntax check with the AMD64 cross compiler. The lead built the first version and played it on R5 in QEMU, light and dark: the first window, the map, level 1, pause, full screen, saving and opening. That run used a program file made from an unpacked copy, so the unpacker has read a real KEEN1.EXE on the host only. **Not tested:** the three fixes on R5, a finished level, shooting, sound, Scale, R5 Modern and the controller.
 
 ## 2026-12-25 - Appsolutely: an app's page says what it requires, and installing asks less
 

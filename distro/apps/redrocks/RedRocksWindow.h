@@ -87,6 +87,7 @@ private:
 			// RedRocksWindow.cpp
 			void				_BuildLayout();
 			void				_PlaceWindow();
+			void				_MakeRoomForPicture();
 			void				_SaveSettings();
 
 			// WindowMenu.cpp
@@ -149,6 +150,8 @@ private:
 				// the game is over and not on the title yet
 			bool				fWon;
 			bool				fListed;
+			bool				fPlaced;
+				// a size was saved, or the first one is set
 			bool				fFullScreen;
 			BRect				fFrame;
 				// before the full screen

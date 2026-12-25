@@ -23,9 +23,10 @@ No file of the game, and nothing made from one, goes into git, an issue, a pull 
 
 ## The windows
 
-- **First start.** The card opens the file panel for folders. The folder, or one of its files, can also be dropped on the window. Red Rocks then names the files that are missing or damaged, or says that this is another version. The same window comes when the folder is gone, and from "Choose other game files…" in the menu. A game in progress is saved first.
+- **First start.** The card says that the folder has KEEN1.EXE and the .CK1 files, and opens the file panel for folders. The folder, or one of its files, can also be dropped on the window. Red Rocks then names the files that are missing or damaged, or says that this is another version. The same window comes when the folder is gone, and from "Choose other game files…" in the menu. A game in progress is saved first.
 - **The game.** The score, lives, shots, ship parts and keys are in a row over the picture. Under it are the glyph buttons of Doubles: New game, High scores and More. More has Pause, Full screen, Save game and Open game (five places), Sound, Choose other game files… and About.
 - **The picture** is 320 x 200 and is drawn a whole number of times as large, in the pixels of the screen, so it is sharp at every Scale (`SCALING.md`). The rest of the room is black.
+- **The size.** The first time the window opens with room for the picture at twice its size, when the screen has that room. After that it keeps the size the person gave it.
 - **The cards.** At the start, in a pause, when a statue speaks, at the ship and at the end of a game, the game stands still and a card (`BCard`) lies over the picture.
 - **Pause** also comes by itself when another window is used or the menu is opened.
 - **High scores** are the list of the Game Kit (`BHighScoreList`, `BHighScoreView`), with the number of levels done as the second column.

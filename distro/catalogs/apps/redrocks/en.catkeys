@@ -1,7 +1,8 @@
-1	english	x-vnd.R5-RedRocks	73066510
+1	english	x-vnd.R5-RedRocks	506012577
 Save game	RedRocksWindow		Save game
 Open this game? The game in progress ends. Games you saved stay.	RedRocksWindow		Open this game? The game in progress ends. Games you saved stay.
 HIGH SCORES	RedRocksWindow	In capitals A to Z only	HIGH SCORES
+It has KEEN1.EXE and the files that end in .CK1. You can also drop it on this window.	FolderWindow		It has KEEN1.EXE and the files that end in .CK1. You can also drop it on this window.
 You found all the parts, and the ship can fly home.	RedRocksWindow		You found all the parts, and the ship can fly home.
 %slot%: empty	RedRocksWindow		%slot%: empty
 Score: %score%. Levels done: %levels%.	RedRocksWindow		Score: %score%. Levels done: %levels%.
@@ -32,7 +33,6 @@ More: pause, full screen, saved games, sound, game files	RedRocksWindow		More: p
 Score %score%    Lives %lives%    Shots %shots%    Ship parts %parts% of %all%	StatusView	The row over the game; four spaces between the parts	Score %score%    Lives %lives%    Shots %shots%    Ship parts %parts% of %all%
 Plays the first Commander Keen episode with your own files.	FolderWindow		Plays the first Commander Keen episode with your own files.
 Open game	RedRocksWindow		Open game
-Or drop the folder on this window. The files stay where they are.	FolderWindow		Or drop the folder on this window. The files stay where they are.
 Game over	RedRocksWindow		Game over
 Cancel	RedRocksWindow		Cancel
 New game	RedRocksWindow		New game

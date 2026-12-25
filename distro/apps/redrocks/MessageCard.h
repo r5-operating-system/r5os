@@ -34,10 +34,11 @@ public:
 			// In the middle of `room`, or low in it.
 			void				PlaceIn(BRect room, bool low);
 
+	virtual	void				AllAttached();
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
-			void				_SetColors();
+			void				_SetTextColors();
 
 			BStringView*		fTitle;
 			BTextView*			fText;

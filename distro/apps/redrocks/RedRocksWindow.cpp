@@ -60,6 +60,7 @@ RedRocksWindow::RedRocksWindow(GameData* data)
 	fEnded(false),
 	fWon(false),
 	fListed(false),
+	fPlaced(false),
 	fFullScreen(false),
 	fFinished(false)
 {
@@ -164,6 +165,7 @@ RedRocksWindow::_PlaceWindow()
 		MoveTo(fSaves.windowFrame.LeftTop());
 		ResizeTo(fSaves.windowFrame.Width(), fSaves.windowFrame.Height());
 		keep_game_window_on_screen(this);
+		fPlaced = true;
 		return;
 	}
 	// The first time: the picture twice its size, in the middle of the room
@@ -173,6 +175,30 @@ RedRocksWindow::_PlaceWindow()
 	BRect room = game_window_room(this, maxSize);
 	ResizeTo(std::min(Frame().Width(), maxSize.width),
 		std::min(Frame().Height(), maxSize.height));
+	CenterIn(room);
+}
+
+
+void
+RedRocksWindow::_MakeRoomForPicture()
+{
+	// The first time the picture has to be shown twice its size. What the
+	// layout really gave it counts, not what it was asked for.
+	if (fPlaced)
+		return;
+	fPlaced = true;
+	Layout(true);
+	const float moreWidth = Canvas::kWidth * 2 - 1 - fView->Bounds().Width();
+	const float moreHeight = Canvas::kHeight * 2 - 1
+		- fView->Bounds().Height();
+	if (moreWidth <= 0 && moreHeight <= 0)
+		return;
+	BSize maxSize;
+	BRect room = game_window_room(this, maxSize);
+	ResizeTo(std::min(Frame().Width() + std::max(moreWidth, 0.0f),
+			maxSize.width),
+		std::min(Frame().Height() + std::max(moreHeight, 0.0f),
+			maxSize.height));
 	CenterIn(room);
 }
 
@@ -188,6 +214,7 @@ RedRocksWindow::Show()
 			fButtonRow, fButtons[0], fButtons[1], fButtons[2] };
 		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
 			BAppearanceKit::set_view_glass(glass[i], true);
+		_MakeRoomForPicture();
 		Unlock();
 	}
 	fController.Open(BMessenger(this), kMsgPoll);

@@ -33,6 +33,11 @@ MessageCard::MessageCard()
 	BFont font(be_bold_font);
 	font.SetSize(ceilf(be_plain_font->Size() * 1.25f));
 	fTitle->SetFont(&font);
+	fTitle->SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
+	// The card is transparent for its corners, so the game's picture is
+	// drawn under all of it, and a label paints no background of its own.
+	// With this the card paints its face under the label too.
+	fTitle->SetFlags(fTitle->Flags() | B_TRANSPARENT_BACKGROUND);
 
 	fText = new BTextView("text");
 	fText->MakeEditable(false);
@@ -53,7 +58,6 @@ MessageCard::MessageCard()
 			.Add(fSecond)
 			.Add(fFirst)
 			.End();
-	_SetColors();
 }
 
 
@@ -74,7 +78,6 @@ MessageCard::SetTo(const char* title, const char* text, const char* first,
 		fSecond->Hide();
 	else if (second != NULL && fSecond->IsHidden(fSecond))
 		fSecond->Show();
-	_SetColors();
 	fText->InvalidateLayout();
 }
 
@@ -100,22 +103,30 @@ MessageCard::PlaceIn(BRect room, bool low)
 
 
 void
-MessageCard::MessageReceived(BMessage* message)
+MessageCard::AllAttached()
 {
-	if (message->what == B_COLORS_UPDATED)
-		_SetColors();
-	BCard::MessageReceived(message);
+	BCard::AllAttached();
+	_SetTextColors();
 }
 
 
 void
-MessageCard::_SetColors()
+MessageCard::MessageReceived(BMessage* message)
 {
-	fTitle->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fTitle->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fTitle->SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
-	fText->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fText->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+	BCard::MessageReceived(message);
+	if (message->what == B_COLORS_UPDATED)
+		_SetTextColors();
+}
+
+
+void
+MessageCard::_SetTextColors()
+{
+	// BCard gives its labels its own face, but leaves a text view alone. The
+	// face is a colour of its own on a dark theme (BCard has it by now).
+	fText->SetViewColor(ViewColor());
+	fText->SetLowColor(ViewColor());
 	rgb_color color = ui_color(B_DOCUMENT_TEXT_COLOR);
 	fText->SetFontAndColor(be_plain_font, B_FONT_ALL, &color);
+	fText->Invalidate();
 }
