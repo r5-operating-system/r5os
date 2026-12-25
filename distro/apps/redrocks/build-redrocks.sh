@@ -20,7 +20,7 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 
 # The version in RedRocks.rdef, which About shows.
 VER=1.0.0
-REV=1
+REV=2
 # The first R5 build whose libr5ui has BFirstStartWindow.
 HAIKU_REQUIRES='haiku >= r1~beta6_r5_10123'
 
@@ -151,8 +151,8 @@ description		"Red Rocks is a platform game for people who already have the first
 It has the map, all sixteen levels, sound, five saved games, high scores and full screen, and plays with the keyboard or a game controller.
 
 The files of the game are not in this package: you need your own copy. The program is new and made for R5 Operating System. Some speeds are guessed, so it feels close to the original and not the same. Commander Keen belongs to its owners, who have nothing to do with Red Rocks."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2026 R5 Operating System Contributors"
 }
