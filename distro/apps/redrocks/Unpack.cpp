@@ -91,7 +91,7 @@ public:
 
 	uint8_t First(uint32_t code) const
 	{
-		while (code >= kFirstFree)
+		while (code >= kFirstFree && code < kCodeCount)
 			code = fPrevious[code];
 		return (uint8_t)code;
 	}
@@ -100,7 +100,7 @@ public:
 	{
 		size_t end = bytes.size() + fLength[code];
 		bytes.resize(end);
-		while (code >= kFirstFree) {
+		while (code >= kFirstFree && code < kCodeCount) {
 			bytes[--end] = fLast[code];
 			code = fPrevious[code];
 		}

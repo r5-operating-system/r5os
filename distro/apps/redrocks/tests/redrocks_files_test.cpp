@@ -161,10 +161,10 @@ static void
 test_folder()
 {
 	char folder[] = "/tmp/redrocks-test-XXXXXX";
-	if (mkdtemp(folder) == NULL) {
-		CHECK(!"mkdtemp");
+	bool haveFolder = mkdtemp(folder) != NULL;
+	CHECK(haveFolder);
+	if (!haveFolder)
 		return;
-	}
 	std::string root = std::string(folder) + "/";
 	std::unique_ptr<GameData> data(new GameData());
 

@@ -126,7 +126,7 @@ RedRocksApp::AboutRequested()
 		"owners, who have nothing to do\n"
 		"with Red Rocks."));
 	about->AddInfo(B_TRANSLATE("Copyright"),
-		"2026 R5 Operating System\nContributors");
+		"2026 R5 Operating System Contributors");
 	about->AddInfo(B_TRANSLATE("License"), "MIT");
 	about->Show();
 }
