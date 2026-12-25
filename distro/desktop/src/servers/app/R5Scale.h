@@ -298,14 +298,16 @@ r5_scale_largest_fit(int32 width, int32 height, int32 percent)
 }
 
 
-// At 100 % the desktop is made for about this many pixels per inch.
-static const float kR5ScaleDensity = 96.0f;
+// The recommendation aims at this many logical pixels per inch (owner, 25 Dec
+// 2026: 125 % is enough on a 14 inch screen of 1920x1080). From 120.5 to 125.5
+// that is so from 13.3 to 15.6 inch; 123 is in the middle.
+static const float kR5ScaleRecommendedDensity = 123.0f;
 // Some televisions give their shape as their size (16 by 9 cm).
 static const float kR5ScaleSmallestDiagonal = 8.0f;
 
 
 /*!	The recommended step for a screen of that many pixels and centimeters
-	(monitor_info): nearest to 96 logical pixels per inch. 100 when the size
+	(monitor_info): nearest to kR5ScaleRecommendedDensity. 100 when the size
 	is not known.
 */
 static inline int32
@@ -318,7 +320,7 @@ r5_scale_recommended(int32 width, int32 height, float cmWidth, float cmHeight)
 	if (inches < kR5ScaleSmallestDiagonal)
 		return 100;
 	double wanted = sqrt((double)width * width + (double)height * height)
-		/ inches / kR5ScaleDensity * 100;
+		/ inches / kR5ScaleRecommendedDensity * 100;
 	int32 best = 0;
 	for (int32 i = 1; i < kR5ScaleStepCount; i++) {
 		if (fabs(kR5ScaleSteps[i] - wanted)

@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: a smaller recommended step
+
+**Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.
+
+**What changed.** The recommended step is the one nearest to 123 logical pixels per inch, and no longer to 96. It is still one rule for all screens. 1920x1080 on 13.3, 14 or 15.6 inch gets 125 %, on 17.3 and 24 inch 100 %. 27 inch gets 100 % with 2560x1440 and 125 % with 3840x2160. The table is in `docs/design/SCALING.md`, "The recommended step".
+
+It is only the mark in the menu. Everyone still starts at 100 %, and a chosen scale does not change.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with fifteen monitors. Not built yet.
+
 ## 2026-12-25 - Scale: the desktop is behind the administrator prompt again
 
 **Problem.** With the desktop at 150 % the administrator prompt had a black background instead of the dimmed desktop. The syslog said "Login: administrator prompt: no picture of the screen (Invalid Argument)". The lead session found it in QEMU.
