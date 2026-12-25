@@ -7,9 +7,9 @@
 # the clock, the gate in front of a disk, what the programs hear, which
 # drivers of the device tree can sleep, the way to the PCI configuration, what
 # usb_disk decides after a wake, what HD Audio sends its codecs again, the
-# firmware's memory and the power resources of the wake devices, and the NVMe
-# controller code with a controller that is played, and the clock of the sound
-# cards (docs/POWER.md, section 6). What it does not run is in
+# firmware's memory and the power resources of the wake devices, the NVMe
+# controller code with a controller that is played, the clock of the sound
+# cards, and the mixer after a stop (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
 # HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
@@ -71,6 +71,7 @@ for folder in drivers/disk/nvme busses/scsi/ahci busses/virtio busses/usb \
 done
 
 multi_audio=distro/media/src/add-ons/media/media-add-ons/multi_audio
+mixer=distro/media/src/add-ons/media/media-add-ons/mixer
 for sanitizer in address,undefined thread; do
 	g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -g -pthread \
 		-fsanitize=$sanitizer -I"$out/include" -o "$out/test" \
@@ -90,4 +91,8 @@ for sanitizer in address,undefined thread; do
 		"$root/scripts/sleep-host/time_computer_test.cpp" \
 		"$root/$multi_audio/TimeComputer.cpp"
 	"$out/time_test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-I"$root/$mixer" -o "$out/mixer_test" \
+		"$root/scripts/sleep-host/mixer_clock_test.cpp"
+	"$out/mixer_test"
 done

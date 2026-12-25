@@ -18,6 +18,8 @@ FILES = (
     "src/kits/media/Controllable.cpp",
     "src/kits/media/BufferProducer.cpp",
     "src/kits/media/BufferConsumer.cpp",
+    # R5: the sound goes on where it was after a sleep (#5942)
+    "src/kits/media/SoundPlayNode.cpp",
     "headers/private/media/R5MediaSender.h",
     # R5: a person's own VST plug-ins in the list (issue #5157)
     "headers/private/media/R5VSTPlugins.h",
@@ -49,6 +51,7 @@ FILES = (
     "src/add-ons/media/media-add-ons/mixer/Interpolate.h",
     "src/add-ons/media/media-add-ons/mixer/MixerCore.cpp",
     "src/add-ons/media/media-add-ons/mixer/MixerCore.h",
+    "src/add-ons/media/media-add-ons/mixer/MixerClock.h",
     "src/add-ons/media/media-add-ons/mixer/MixerInput.cpp",
     "src/add-ons/media/media-add-ons/mixer/MixerInput.h",
     "src/add-ons/media/media-add-ons/mixer/MixerSettings.cpp",
