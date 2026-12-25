@@ -197,6 +197,14 @@ AddNewDriversToPackage power :
 	acpi_thinkpad@x86,x86_64
 	;
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The accelerometer of laptops with an AMD Sensor Fusion Hub
+AddNewDriversToPackage sensor :
+	amd_sfh@x86_64
+	;
+# SPDX-SnippetEnd
 AddNewDriversToPackage audio hmulti :
 	cs35l41@x86_64
 #	virtio_sound

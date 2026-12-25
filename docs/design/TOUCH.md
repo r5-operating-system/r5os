@@ -255,6 +255,28 @@ input_server ignores the built-in keyboard and touchpad; this needs to know whic
 
 **Options for who keeps the state.** (a) A new server. (b) `power_daemon`, which already watches the lid. **Recommendation: b,** because it has the lid, the chassis type and the settings already.
 
+### 4.4 What is built: the accelerometer
+
+Since 25 Dec 2026 R5 has a driver for the accelerometer behind the AMD Sensor Fusion Hub, PCI `1022:15e4` (`amd_sfh`, option a of 4.2). It has not run on a real computer yet. The facts it is written from are in `docs/specs/AMD-SFH-SPEC.md`.
+
+- **For programs:** `/dev/sensor/accelerometer/<n>` with air/OS's `accelerometer.h`. `r5_accelerometer.h` adds the raw numbers of the sensor and `r5_accelerometer_down()`, which says which edge of the screen is down.
+- **`r5accel`** in the Terminal shows what is measured, `r5accel --watch` twice a second.
+- **It runs only while a program has it open.** The first open starts it, the last close stops it. A sleep stops it too, and the next read after the wake starts it again.
+- **What waits:** an open at most 1 second for the hub, normally 2 ms; the first read at most until 1 second after the start, normally 200 ms. Both end when the program gets a signal. The last close, a sleep and a shutdown wait at most 250 ms, normally 1 ms. After a start that failed, the next one is tried after 10 seconds; until then an open returns the same error at once.
+- **The memory the hub writes to** is one page, always the same one. It is not freed while the hub may still write to it. After every stop the hub loses its access to memory (PCI bus mastering).
+- **1 g is taken as 9,807.** The facts leave 9,807 and 10,000. At rest the values were 9 after a division by 1000, never 10, which fits 9,807 better. `r5accel` prints the raw numbers and their length, so one start of the computer settles it. The difference is 2 %, too little to matter for turning.
+- **Not used:** the gyroscope and the operating-mode sensor, which do not answer for ten seconds. Chromebooks and the HP ProBook x360 435 G7 are not supported; the last one needs interrupts. The older protocol (V1) is in the driver from the facts alone. It never says that it stopped, so there the page is kept for good.
+
+**What turning by itself (#5815, #5818) needs from it.** A program that keeps the device open while turning is allowed, reads it about five times a second, and asks `r5_accelerometer_down()`. It turns after about half a second of the same edge, and keeps the last one for "unknown" and for a flat screen. It closes the device when turning is locked or not allowed, so that the hub stops.
+
+**What one accelerometer can and cannot say about folding (#5816).** It is behind the screen, and says how the screen is held.
+
+- Top edge down fits a tent. It is also a laptop that somebody holds upside down.
+- Left or right edge down is nearly always somebody who holds it as a tablet.
+- A laptop and a stand look the same, and so do a tablet on a table and a laptop that is opened flat (180 degrees).
+
+So it can never be the reason to turn the keyboard off. The folded state needs another source.
+
 ## 5. On-screen keyboard
 
 ### 5.1 One keyboard
