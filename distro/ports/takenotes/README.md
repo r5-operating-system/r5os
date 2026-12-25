@@ -37,4 +37,4 @@ The item in the Deskbar looks every 10 seconds. When the time has come it starts
 
 ## Indexes
 
-Tracker can only search for a tag when the disk has an index for it, and only root can make one. The package has a post-install script that makes `TAKENOTES:tagone`, `tagtwo` and `tagthree` on the start disk. A note that already had tags before the package was installed is not in the index until its tags are written again.
+Tracker can only search for a tag when the disk has an index for it, and only root can make one. The package has a post-install script that makes `TAKENOTES:tagone`, `tagtwo` and `tagthree` on the start disk (`mkindex -d /boot`). A note that already had tags before the package was installed is not in the index until its tags are written again.

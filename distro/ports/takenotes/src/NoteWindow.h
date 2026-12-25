@@ -75,6 +75,9 @@ private:
 			void				_FileMoved(const BMessage& message);
 			void				_MovedTo(const char* path);
 			bool				_IsOurFile() const;
+			void				_TakeOverMarks();
+			void				_ReadKnownMarks();
+			status_t			_WriteMarks();
 			void				_SaveAs(BMessage* message);
 			void				_ShowSavePanel();
 			void				_MoveToTrash();
@@ -104,6 +107,8 @@ private:
 				// first line until somebody gives it another one
 			bool				fFollows;
 			NoteMarks			fMarks;
+			NoteMarks			fKnownMarks;
+				// what the file had when this window last read or wrote it
 			int64				fRang;
 			bool				fChanged;
 			status_t			fSaveError;

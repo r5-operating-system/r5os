@@ -73,6 +73,7 @@ public:
 
 private:
 			BAppearanceKit::BTextField* fTags[3];
+			BString				fShown[3];
 };
 
 

@@ -203,6 +203,8 @@ TagsWindow::TagsWindow(BWindow* note, const BString* tags)
 	for (int32 i = 0; i < kTagCount; i++) {
 		fTags[i] = new BTextField("tag");
 		fTags[i]->SetText(tags[i]);
+		fShown[i] = tags[i];
+		fShown[i].Trim();
 		BString number;
 		number << i + 1;
 		BString placeholder(B_TRANSLATE("Tag %number%"));
@@ -232,11 +234,15 @@ TagsWindow::MessageReceived(BMessage* message)
 	for (int32 i = 0; i < kTagCount; i++) {
 		BString tag(fTags[i]->Text());
 		tag.Trim();
+		// Only what was changed here. Tracker can have changed the others.
+		if (tag == fShown[i])
+			continue;
 		if ((size_t)tag.Length() > kLongestTag) {
 			warn(B_TRANSLATE("This tag is too long."));
 			fTags[i]->MakeFocus(true);
 			return;
 		}
+		tags.AddInt32("index", i);
 		tags.AddString("tag", tag);
 	}
 	Tell(tags);

@@ -34,11 +34,13 @@ Old notes open, and old settings are taken over. A note gets the new file format
 
 **Shared code.** The calendar with the time of Sendan's "Send later" is now a view of its own, `distro/apps/sendan/DateTimeView`, and TakeNotes uses it. Nothing should look different in Sendan.
 
-**The package has a post-install script**, the first one in `distro/ports`. It makes three disk indexes for the tags with `mkindex`, because Tracker cannot search for a tag without one and only root can make it.
+**The package has a post-install script**, the first one in `distro/ports`. It makes three disk indexes for the tags with `mkindex`, because Tracker cannot search for a tag without one and only root can make it. The script names the start disk (`-d /boot`): without that, `mkindex` takes the disk of the folder it is started in.
+
+**A tag changed in Tracker while the note is open** is taken over, and so is the alarm when another program changes it. A tag that was changed in the note and is not saved yet wins. The note compares the file with what it last read or wrote, also just before it saves, so its own writes are not seen as a change.
 
 **Limits.** Alarms need the item in the Deskbar; setting one puts it there, and removing it warns. A tag from before the package was installed is found only after the tags are set again.
 
-**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses and the old settings file, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. The program has not been started in R5 yet. The package is not published.
+**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses, the old settings file and which side of a changed tag wins, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. The program has not been started in R5 yet. The package is not published.
 
 ## 2026-12-25 - Appsolutely: real data for R5's own apps
 

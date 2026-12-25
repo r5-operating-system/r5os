@@ -102,7 +102,7 @@ read_old_archive(const BMessage& archive, NoteData* data)
 }
 
 
-static void
+void
 read_marks(BNode& node, NoteMarks* marks)
 {
 	for (int32 i = 0; i < kTagCount; i++) {

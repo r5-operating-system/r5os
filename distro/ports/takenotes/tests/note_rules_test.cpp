@@ -106,6 +106,18 @@ main()
 	check(links("/a:application/b:/a:application/b:"), "/a|application/b;",
 		"twice the same");
 
+	// A tag: what the note has, what it knows of the file, what the file has.
+	const auto taken = [](std::string mine, std::string known,
+			const std::string& found) {
+		const bool changed = take_over(mine, known, found);
+		return mine + "|" + known + (changed ? "|new" : "|same");
+	};
+	check(taken("a", "a", "b"), "b|b|new", "changed in Tracker");
+	check(taken("a", "a", ""), "||new", "removed in Tracker");
+	check(taken("b", "b", "b"), "b|b|same", "our own write");
+	check(taken("mine", "a", "a"), "mine|a|same", "not saved yet");
+	check(taken("mine", "a", "b"), "mine|b|same", "changed on both sides");
+
 	if (sFailed > 0)
 		return 1;
 	printf("note_rules_test: ok\n");

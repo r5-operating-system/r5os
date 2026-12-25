@@ -173,9 +173,10 @@ done
 # Tracker searches for the tags with an index, and only root can make one.
 cat > "$STAGE/boot/post-install/takenotes_indexes.sh" <<'SCRIPT'
 #!/bin/sh
-# An index that is there already stays as it is.
+# An index that is there already stays as it is. The disk is named, because
+# mkindex otherwise takes the one of the folder this script is started in.
 for tag in tagone tagtwo tagthree; do
-	mkindex -t string "TAKENOTES:$tag" 2>/dev/null
+	mkindex -d /boot -t string "TAKENOTES:$tag" 2>/dev/null
 done
 exit 0
 SCRIPT
@@ -206,8 +207,8 @@ description		"With TakeNotes you can:
 - Set an alarm
 
 This version is enhanced for R5 Operating System."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2009 Ilio Catallo, Stefano Celentano, Eleonora Ciceri"
 	"2026 R5 Operating System Contributors"

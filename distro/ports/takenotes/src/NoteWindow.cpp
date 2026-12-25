@@ -211,6 +211,7 @@ NoteWindow::NoteWindow(const char* path, BPoint offset, status_t* _status)
 		status = read_note(path, &data, &fMarks);
 		if (status == B_OK) {
 			fHasFile = true;
+			fKnownMarks = fMarks;
 			fText->SetNote(data);
 			_Watch();
 		}
@@ -374,7 +375,10 @@ NoteWindow::MessageReceived(BMessage* message)
 			_MoveToTrash();
 			break;
 		case B_NODE_MONITOR:
-			_FileMoved(*message);
+			if (message->GetInt32("opcode", 0) == B_ATTR_CHANGED)
+				_TakeOverMarks();
+			else
+				_FileMoved(*message);
 			break;
 
 		case kMsgPaperDot:
@@ -445,24 +449,32 @@ NoteWindow::MessageReceived(BMessage* message)
 			_SetAlarm(message->GetInt64("alarm", 0));
 			break;
 		case kMsgRang:
+			_TakeOverMarks();
 			fRang = message->GetInt64("alarm", 0);
 			if (fMarks.alarm <= fRang) {
 				fMarks.alarm = 0;
 				// The window was just made, and put the alarm back.
 				NoteIndex::Default().SetAlarm(fPath, BPath(fPath).Leaf(), 0);
-				if (_IsOurFile()) {
-					BNode node(fPath);
-					write_marks(node, fMarks);
-				}
+				_WriteMarks();
 			}
 			_UpdateLabels();
 			break;
 		case kMsgSetTags:
-			for (int32 i = 0; i < kTagCount; i++)
-				fMarks.tags[i] = message->GetString("tag", i, "");
-			_UpdateLabels();
-			_Changed();
+		{
+			_TakeOverMarks();
+			int32 tag;
+			int32 changed = 0;
+			while (message->FindInt32("index", changed, &tag) == B_OK) {
+				if (tag >= 0 && tag < kTagCount)
+					fMarks.tags[tag] = message->GetString("tag", changed, "");
+				changed++;
+			}
+			if (changed > 0) {
+				_UpdateLabels();
+				_Changed();
+			}
 			break;
+		}
 		case kMsgSetLink:
 			if (fText->SetLink(message->GetString("address", "")) != B_OK) {
 				_Warn(B_TRANSLATE("First select the words that have to "
@@ -539,10 +551,10 @@ NoteWindow::QuitRequested()
 				}
 				return false;
 			}
-		} else if (fHasFile && fMarks.frame != Frame() && _IsOurFile()) {
+		} else if (fHasFile && fMarks.frame != Frame()) {
+			_TakeOverMarks();
 			fMarks.frame = Frame();
-			BNode node(fPath);
-			write_marks(node, fMarks);
+			_WriteMarks();
 		}
 	}
 	if (fHasFile && !fDiscard)
@@ -670,6 +682,7 @@ NoteWindow::_Save()
 	data.color = fText->Paper();
 	status_t status = fText->GetContent(&data.content);
 	const bool hadFile = _IsOurFile();
+	_TakeOverMarks();
 	if (status == B_OK) {
 		BString wanted;
 		if (fFollows)
@@ -682,6 +695,7 @@ NoteWindow::_Save()
 	if (status == B_OK) {
 		fHasFile = true;
 		fChanged = false;
+		_ReadKnownMarks();
 		_Watch();
 	} else if (!hadFile && _IsOurFile()) {
 		// the empty file that kept the name
@@ -778,7 +792,69 @@ NoteWindow::_Watch()
 {
 	stop_watching(this);
 	if (BNode(fPath).GetNodeRef(&fNode) == B_OK)
-		watch_node(&fNode, B_WATCH_NAME, this);
+		watch_node(&fNode, B_WATCH_NAME | B_WATCH_ATTR, this);
+}
+
+
+/*!	Tracker can change the tags of an open note, and another program its
+	alarm. Called when that happens, and before each write, because the
+	message about a change can still be on its way. It writes nothing, and
+	finds no difference after this window's own writes.
+*/
+void
+NoteWindow::_TakeOverMarks()
+{
+	if (!_IsOurFile())
+		return;
+	BNode node(fPath);
+	if (node.InitCheck() != B_OK)
+		return;
+	NoteMarks found;
+	read_marks(node, &found);
+	bool changed = false;
+	for (int32 i = 0; i < kTagCount; i++) {
+		changed = take_over(fMarks.tags[i], fKnownMarks.tags[i],
+			found.tags[i]) || changed;
+	}
+	if (take_over(fMarks.alarm, fKnownMarks.alarm, found.alarm)) {
+		changed = true;
+		// The Deskbar item rings from the index, not from the file.
+		status_t status = NoteIndex::Default().SetAlarm(fPath,
+			BPath(fPath).Leaf(), fMarks.alarm);
+		if (status == B_OK && fMarks.alarm != 0)
+			status = put_in_deskbar();
+		if (status != B_OK && fMarks.alarm != 0) {
+			_Warn(B_TRANSLATE("This alarm will not ring: TakeNotes cannot "
+				"use the Deskbar or its settings."), status);
+		}
+	}
+	if (changed)
+		_UpdateLabels();
+}
+
+
+/*!	After a write. Reads the file again, because a disk without attributes
+	keeps none of it, and that is not a change by somebody else.
+*/
+void
+NoteWindow::_ReadKnownMarks()
+{
+	fKnownMarks = NoteMarks();
+	BNode node(fPath);
+	if (node.InitCheck() == B_OK)
+		read_marks(node, &fKnownMarks);
+}
+
+
+status_t
+NoteWindow::_WriteMarks()
+{
+	if (!_IsOurFile())
+		return B_ENTRY_NOT_FOUND;
+	BNode node(fPath);
+	const status_t status = write_marks(node, fMarks);
+	_ReadKnownMarks();
+	return status;
 }
 
 
@@ -871,6 +947,7 @@ NoteWindow::_SaveAs(BMessage* message)
 	NoteData data;
 	data.color = fText->Paper();
 	status_t status = fText->GetContent(&data.content);
+	_TakeOverMarks();
 	NoteMarks marks(fMarks);
 	marks.frame = Frame();
 	if (status == B_OK && fPath != path.Path()) {
@@ -892,6 +969,7 @@ NoteWindow::_SaveAs(BMessage* message)
 	fHasFile = true;
 	fFollows = false;
 	fMarks = marks;
+	_ReadKnownMarks();
 	fChanged = false;
 	fSaveError = B_OK;
 	if (fMarks.alarm != 0) {
@@ -955,6 +1033,7 @@ NoteWindow::MakeReplicant(BMessage* archive)
 void
 NoteWindow::_SetAlarm(int64 alarm)
 {
+	_TakeOverMarks();
 	fMarks.alarm = alarm;
 	fRang = 0;
 	fChanged = true;

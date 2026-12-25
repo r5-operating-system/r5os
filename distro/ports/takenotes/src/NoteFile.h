@@ -48,6 +48,7 @@ status_t	read_note(const char* path, NoteData* data, NoteMarks* marks);
 // Replaces the file in one step, and keeps the attributes it had.
 status_t	write_note(const char* path, const NoteData& data,
 				const NoteMarks& marks);
+void		read_marks(BNode& node, NoteMarks* marks);
 status_t	write_marks(BNode& node, const NoteMarks& marks);
 
 // "Notes" in the person's Documents.

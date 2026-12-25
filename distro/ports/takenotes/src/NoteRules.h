@@ -42,5 +42,24 @@ typedef std::pair<std::string, std::string> NoteLink;
 	// path, signature
 std::vector<NoteLink> read_old_links(const char* data, size_t size);
 
+// For a tag or an alarm that Tracker or another program can change while the
+// note is open. "known" is what the file had when this window last read or
+// wrote it, "found" is what it has now. Takes over a change from outside,
+// unless "mine" has a change that is not saved yet. Returns whether "mine"
+// is another value now.
+template<typename Value>
+bool
+take_over(Value& mine, Value& known, const Value& found)
+{
+	if (found == known)
+		return false;
+	const bool unsaved = mine != known;
+	known = found;
+	if (unsaved)
+		return false;
+	mine = found;
+	return true;
+}
+
 
 #endif	// NOTE_RULES_H
