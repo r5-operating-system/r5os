@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - pkgman search works again for a normal account
+
+**Problem.** `pkgman search godot` stopped with "failed to add home packages repository". Every home still has an empty `config/packages` folder, but since 9 Dec no package file system is mounted there. The package manager found the folder and gave up when it could not read the packages in it.
+
+**What changed.** `BPackageManager::Init()` skips the home packages when they cannot be read, and goes on with those of the system. `_NextSpecificInstallationLocation()` already did the same.
+
+**Tested.** In QEMU at a Terminal of the signed-in account: the image without this change fails as above, the next image with it lists Godot. The empty folder stays in the homes; it does no harm now.
+
 ## 2026-12-25 - BeMines: an R5 version, with the look of R5's games
 
 **Problem.** BeMines 1.2.1 keeps its settings in the fixed file `/boot/home/config/settings/BeMines`. In R5 that folder belongs to the system, so nobody's best times or level were kept. The owner chose R5 versions for apps like this; BeMines is the second after BeShare.
