@@ -369,6 +369,7 @@ The program draws a window once, for its home. On another screen with another gr
 ### The page
 
 - Scale, its steps and "(recommended)" are those of the selected screen. The hint is "Makes text, apps and the desktop larger on this screen. Changes right away." With one screen it is the line of phase 2. Each tile shows its own scale.
+- A tile can be chosen while the lock is closed, so a standard account reaches the scale of every screen. Moving a tile still waits for the lock.
 - Revert puts back every screen's scale from when the page was opened. It follows the monitor, not the screen number, because the numbers change when another screen becomes the main one. Defaults forgets the choice of every screen.
 
 ### The recommended scale by itself (V8)
