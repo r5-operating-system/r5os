@@ -12,6 +12,11 @@
 
 #include <kernel.h>
 #include <usb/USB_audio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
 #include "Driver.h"
 #include "Settings.h"
@@ -41,6 +46,11 @@ Device::Device(usb_device device)
 	fAudioControl(this),
 	fBuffersReadySem(-1)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fStreamLock, DRIVER_NAME "_streams");
+	// SPDX-SnippetEnd
 	fProductName[0] = '\0';
 	const usb_device_descriptor* deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
@@ -84,6 +94,11 @@ Device::~Device()
 
 	if (fBuffersReadySem > B_OK)
 		delete_sem(fBuffersReadySem);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fStreamLock);
+	// SPDX-SnippetEnd
 }
 
 
@@ -114,8 +129,15 @@ Device::Close()
 		return B_OK;
 	}
 
-	for (int i = 0; i < fStreams.Count(); i++)
-		fStreams[i]->Stop();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	{
+		MutexLocker locker(fStreamLock);
+		for (int i = 0; i < fStreams.Count(); i++)
+			fStreams[i]->Stop();
+	}
+	// SPDX-SnippetEnd
 
 	fOpen = false;
 
@@ -527,6 +549,11 @@ Device::Control(uint32 op, void* buffer, size_t length)
 void
 Device::Removed()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fStreamLock);
+	// SPDX-SnippetEnd
 	fRemoved = true;
 
 	for (int i = 0; i < fStreams.Count(); i++)
@@ -544,6 +571,14 @@ Device::SetupDevice(bool deviceReplugged)
 status_t
 Device::CompareAndReattach(usb_device device)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A second device of the same kind is not the one that is there already.
+	if (!fRemoved)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	const usb_device_descriptor* deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
 
@@ -560,13 +595,19 @@ Device::CompareAndReattach(usb_device device)
 	// this is the same device that was replugged - clear the removed state,
 	// re- setup the endpoints and transfers and open the device if it was
 	// previously opened
-	fDevice = device;
-	fRemoved = false;
-	status_t result = _SetupEndpoints();
-	if (result != B_OK) {
-		fRemoved = true;
-		return result;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t result;
+	{
+		MutexLocker locker(fStreamLock);
+		fDevice = device;
+		result = _Reattach();
+		if (result != B_OK)
+			return result;
+		fRemoved = false;
 	}
+	// SPDX-SnippetEnd
 
 	// we need to setup hardware on device replug
 	result = SetupDevice(true);
@@ -815,6 +856,11 @@ Device::_MultiSetGlobalFormat(multi_format_info* Format)
 	TRACE(API, "input_latency:%lld\n",  Format->input_latency);
 	TRACE(API, "timecode_kind:%#08x\n", Format->timecode_kind);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fStreamLock);
+	// SPDX-SnippetEnd
 	// uint32 offset = 0;
 	for (int i = 0; i < fStreams.Count() && status == B_OK; i++)
 		status = fStreams[i]->SetGlobalFormat(Format);
@@ -897,12 +943,24 @@ Device::_MultiBufferExchange(multi_buffer_info* multiInfo)
 		return B_BAD_ADDRESS;
 	}
 
-	_ArmStreams();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	{
+		MutexLocker locker(fStreamLock);
+		// It was pulled out. The caller tries again, and plays on when it is
+		// plugged in again, or when it is back after a sleep.
+		if (fRemoved)
+			return B_DEV_NOT_READY;
 
-	for (int i = 0; i < fStreams.Count(); i++) {
-		if (!fStreams[i]->IsRunning())
-			fStreams[i]->Start();
+		_ArmStreams();
+
+		for (int i = 0; i < fStreams.Count(); i++) {
+			if (!fStreams[i]->IsRunning())
+				fStreams[i]->Start();
+		}
 	}
+	// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -983,6 +1041,11 @@ Device::_ArmStreams()
 status_t
 Device::_MultiBufferForceStop()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fStreamLock);
+	// SPDX-SnippetEnd
 	for (int i = 0; i < fStreams.Count(); i++)
 		fStreams[i]->Stop();
 	return B_OK;
@@ -999,6 +1062,11 @@ Device::_MultiGetMix(multi_mix_value_info* Info)
 status_t
 Device::_MultiSetMix(multi_mix_value_info* Info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fStreamLock);
+	// SPDX-SnippetEnd
 	return fAudioControl.SetMix(Info);
 }
 
@@ -1101,6 +1169,45 @@ Device::_SetupEndpoints()
 
 	return B_NO_INIT;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The same device is there again, after it was plugged in again or after a
+	sleep. The streams and controls keep what they know of it, and the program
+	that plays keeps its buffers; the device itself forgot everything. The
+	caller holds fStreamLock.
+*/
+status_t
+Device::_Reattach()
+{
+	const usb_configuration_info* config
+		= gUSBModule->get_nth_configuration(fDevice, 0);
+	if (config == NULL)
+		return B_ERROR;
+
+	status_t status = gUSBModule->set_configuration(fDevice, config);
+	if (status != B_OK)
+		return status;
+
+	for (int i = 0; i < fStreams.Count(); i++) {
+		status = fStreams[i]->OnSetConfiguration(fDevice, config);
+		if (status != B_OK)
+			return status;
+	}
+
+	// (_ArmStreams() does this for UAC 2.0, before it starts the streams)
+	if (fAudioControl.SpecReleaseNumber() < 0x0200) {
+		for (int i = 0; i < fStreams.Count(); i++)
+			fStreams[i]->RestoreClock();
+	}
+
+	fAudioControl.RestoreMix();
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
 
 
 status_t
