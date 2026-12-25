@@ -41,12 +41,12 @@ int32		r5ui_wrap_text(const char* text, const BFont& font, float width,
 				BString* lines, int32 maxLines);
 
 //!	A tag (the "Not available yet" pill of BChoiceCard, the tags of
-//	BActionCard): \a frame filled with \a fill, round when \a round, and
+//	BActionCard): \a frame filled with \a fill, round in every theme, and
 //	\a label in \a font, \a textColor, \a padLeft from the left, centered
 //	in height. The view's font, drawing mode and low color are put back.
 void		r5ui_draw_tag(BView* view, BRect frame, const char* label,
 				const BFont& font, float padLeft, rgb_color fill,
-				rgb_color textColor, bool round);
+				rgb_color textColor);
 
 
 //!	A 1 pixel line round \a frame in the view's high color: 4 on and 3 off

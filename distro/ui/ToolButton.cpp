@@ -378,10 +378,10 @@ BToolButton::Draw(BRect updateRect)
 		pillFrame.right = pillFrame.left + pill.width - 1;
 		pillFrame.bottom = pillFrame.top + pill.height - 1;
 		// red with white figures, on a chosen button too (the store's
-		// mockup); a pill under R5 Modern, square under R5
+		// mockup); a pill in every theme
 		rgb_color countColor = ui_color(B_FAILURE_COLOR);
 		SetHighColor(countColor);
-		float pillRadius = modern ? floorf(pill.height / 2) : 0.0f;
+		float pillRadius = floorf(pill.height / 2);
 		FillRoundRect(pillFrame, pillRadius, pillRadius);
 		BFont font;
 		GetFont(&font);
