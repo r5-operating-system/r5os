@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: the choices under Wake work ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), off by default like sleep itself)
+
+**Problem.** The Power page has three check boxes under Wake: the lid, the keyboard, and the mouse or touchpad. The power service saved them, and the kernel never heard of them. The lid and a PS/2 keyboard always woke the computer from S0ix, and a mouse never did.
+
+**What changed.**
+
+- The power service gives the three choices with every sleep, in a new parameter of the private call `_kern_r5_sleep()`. The power button, the sleep button and the clock always wake the computer.
+- S0ix: the kernel ignores what a source that is off reports. A key that is pressed then is not typed after the wake either. A mouse, touchpad or pointing stick on PS/2 now reports itself.
+- S3: the lid, the keyboard and the mouse are prepared for the wake only when they may do it, and are told not to otherwise. A PS/2 keyboard or mouse was never prepared before.
+- The page shows a check box only when the computer has that source and R5 can turn it off. `BPowerRoster::WakeSources()` says which (`docs/LIBR5.md`). So on a computer without any, the Wake box has only the kind of sleep and the password.
+- In the driver interface of ACPI, `enable_wake_devices()` has one more parameter, and `get_wake_sources()` is new at the end.
+
+**Limits.** USB, and touchpads and touch screens on I2C, do not wake the computer yet: the first needs the wake signals of PCI, and there is no driver support for a sleep of the second. From S3, some firmware lets the keyboard wake the computer without telling the system; R5 cannot turn that off and shows no line for it.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes, with new tests for what may wake the computer, which devices the IDs stand for, and what the power service gives the kernel. The changed files of the kernel, the ACPI and PS/2 bus managers, the lid driver, the power service, the Power Kit and the Power page compile for AMD64. Not run in QEMU or on a computer.
+
 ## 2026-12-25 - Scale: a smaller recommended step
 
 **Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.

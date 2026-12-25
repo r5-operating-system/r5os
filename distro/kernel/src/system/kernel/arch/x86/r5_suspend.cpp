@@ -69,6 +69,7 @@
 #include <boot/r5_acpi_nvs.h>
 #include <boot_item.h>
 #include <lock.h>
+#include <r5_power_profile.h>
 #include <r5_sleep_idle.h>
 #include <util/AutoLock.h>
 
@@ -230,6 +231,8 @@ static uint32 sVariableMTRRs;
 static bool sHasFixedMTRRs;
 
 static acpi_module_info* sACPI;
+static uint32 sWakeSources;
+	// what the firmware can let wake the computer from S3
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1066,7 +1069,23 @@ arch_sleep_init(struct kernel_args* args)
 		sVariableMTRRs = capabilities & 0xff;
 		sHasFixedMTRRs = (capabilities & kMTRRFixedSupported) != 0;
 	}
+
+	// Once, before the first sleep: the methods for it do not change.
+	acpi_module_info* acpi;
+	if ((cpu_sleep_flags() & R5_POWER_F_S3) != 0
+		&& get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) == B_OK) {
+		sWakeSources = acpi->get_wake_sources(ACPI_POWER_STATE_SLEEP_S3)
+			& R5_WAKE_CHOICES;
+		put_module(B_ACPI_MODULE_NAME);
+	}
 	return B_OK;
+}
+
+
+uint32
+arch_sleep_wake_sources(void)
+{
+	return sWakeSources;
 }
 
 
@@ -1118,7 +1137,7 @@ arch_sleep_check(char* reason, size_t size)
 
 
 status_t
-arch_sleep_enter(uint32 wakeAfter)
+arch_sleep_enter(uint32 wakeAfter, uint32 wakeSources)
 {
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&sACPI) != B_OK)
 		return B_NOT_SUPPORTED;
@@ -1154,8 +1173,10 @@ arch_sleep_enter(uint32 wakeAfter)
 	bool prepared = false;
 	bool alarm = false;
 	if (status == B_OK) {
-		// what may wake the computer: the lid and the buttons
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true);
+		// what may wake the computer: the buttons, and what the Power page
+		// says of the lid, the keyboard and the mouse
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true,
+			wakeSources);
 		armed = true;
 		if (wakeAfter != 0) {
 			alarm = prepare_rtc_alarm(wakeAfter);
@@ -1282,7 +1303,7 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (slept)
 		r5_restore_irq_links(sACPI);
 	if (armed)
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false);
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false, 0);
 	// SPDX-SnippetEnd
 	if (prepared)
 		sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, false);

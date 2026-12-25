@@ -68,7 +68,7 @@ A line at the bottom of the Sleep box, "Sleep is off: the last wake failed.", wi
 
 ### Wake (right, under Performance)
 
-- Checkboxes "Wake when the lid is opened", "Allow the keyboard to wake this computer" and "Allow the mouse or touchpad to wake this computer". Each one is shown only when the machine can wake that way.
+- Checkboxes "Wake when the lid is opened", "Allow the keyboard to wake this computer" and "Allow the mouse or touchpad to wake this computer". Each one is shown only when the machine can wake that way: the kernel says so (`BPowerRoster::WakeSources()`, "What may wake it" in section 6).
 - "Require password after sleep" (owner, 25 Dec 2026), on by default. It is only there when sleep works.
 - A line says how this computer sleeps: "Sleep type: S0ix (Modern Standby)", "Sleep type: S3 (suspend to RAM)", or "This computer cannot sleep".
 - The whole box is gray until sleep works.
@@ -306,6 +306,11 @@ From parking until the other processors run again, interrupts are off on the fir
 - **PCI interrupt links.** What `_SRS` set at the start is kept, and set again after the wake, before `_WAK`. The link itself is not asked: after S3 its `_CRS` can be empty.
 - **Power resources.** The ones that `_PRW` names for the lid and the buttons are switched on before `_DSW`, in the order the firmware gives, and off again after the wake. When one does not come on, or cannot stay on in S3, that device does not wake the computer, and the syslog says so. After `_WAK`, a resource that was on before the sleep and is off now is switched on. R5 does not count who uses a resource, so it never switches one off that it did not switch on.
 - **The events of the lid and the buttons stay on** (round 3). The call that prepared them for the wake (`AcpiSetupGpeForWake()`) also took away the reference that keeps an event with a firmware method on while the computer runs, and never gave it back. After the first sleep the lid or a button of a laptop could then have been silent. R5 now calls `AcpiMarkGpeForWake()`, which changes nothing else. QEMU has no such event, so this did not show there.
+- **What may wake it** ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), 25 Dec 2026). The three check boxes under Wake go with every sleep: the power service gives them to `_kern_r5_sleep()` as `R5_WAKE_LID`, `R5_WAKE_KEYBOARD` and `R5_WAKE_POINTER`. The buttons and the clock cannot be turned off.
+  - **S3:** only the devices that may wake the computer are prepared for it. The others get `_DSW` (or `_PSW`) with 0, because the firmware can have them on by itself; Linux does that for every device when it finds it. A keyboard or mouse on PS/2 is found by its ID (`PNP03xx`, `PNP0Fxx`, also as `_CID`) and has to be present (`_STA`).
+  - **S0ix:** the drivers go on, and a report of a source that is off does not end the sleep. A key that is pressed then is not typed after the wake, for a computer in a bag.
+  - **What the computer has:** in S0ix a lid, keyboard or pointer whose driver runs; in S3 one with a `_PRW` for that state. A keyboard that the firmware lets wake the computer without saying so in `_PRW` still does, and the page has no line for it.
+  - **Not yet:** USB, and touchpads and touch screens on I2C.
 - **Wake events.** All events (GPEs) are off from the wake until `_WAK`, so the one that woke the computer is not handled before that. The wake devices are disarmed before `_WAK`; in round 1 that came after it.
 
 What runs with sleep off, too:
@@ -355,7 +360,7 @@ The part of S0ix that every computer shares, and what the firmware of a computer
 - **The order** is that of S3 up to the last step: programs, disks, the mark, devices. There S0ix does something else (`arch/x86/r5_s2idle.cpp`, based on air/OS's `arch_s2idle.cpp`). Memory, processors and interrupt controllers keep their power, so nothing is saved and no processor is stopped or started again.
 - **The processors** rest in their own idle threads. `cpu_idle()` stops the timer of its processor while `gSleepIdle` is set, and `cpu_wants_deepest_idle()` tells `x86_acpi_cstates` and `x86_cstates` to take their deepest state. That is the one place for it, next to `cpu_deep_idle_blocked()`, which still comes first. The scheduler is not changed: a kernel thread that has something to do runs, and then its processor rests again. With no timer, a kernel thread that waits for a time waits until the next event.
 - **What the firmware is told.** The `_DSM` of the LPS0 device has a set of functions for the UUID of Intel and one for that of Microsoft. R5 asks both which functions they have, and calls only those. The order is the one that Linux 7.3 used on a computer with an Intel processor (`r5_sleep_idle.h`): display off, standby entry, low power entry, and at the wake low power exit, standby exit, display on. On that computer both sets are there and each does a part of the work, so both are called. A call that fails is in the syslog and does not stop the sleep.
-- **What wakes it:** the power button, the sleep button, opening the lid, pressing a key on a PS/2 keyboard, and the alarm of the clock. The drivers report it with `r5_sleep_note_wake()`. The clock comes through its own interrupt (IRQ 8) or through ACPI, whichever the chipset uses. Letting go of a key does not count, and neither does a lid that was open all the time.
+- **What wakes it:** the power button, the sleep button, opening the lid, pressing a key on a PS/2 keyboard, and the alarm of the clock. The drivers report it with `r5_sleep_note_wake()`. The clock comes through its own interrupt (IRQ 8) or through ACPI, whichever the chipset uses. A mouse, touchpad or pointing stick on PS/2 wakes it when the Power page says so. Letting go of a key does not count, and neither does a lid that was open all the time.
 - **Anything else goes back to sleep.** An interrupt of ACPI, such as one about the battery, lets the timers run for a second, so that the threads of ACPI and the firmware's methods can handle it. Then the processors rest again.
 - **USB keyboards and mice** do not wake it yet: that needs the wake signals of PCI, which come with the power states of the devices.
 - **`system_time()` goes on** during S0ix. In S3 it stands still. To set the clock of every processor back would also set back times that the scheduler had just taken. The wall clock is compared with the hardware clock after the wake, as after S3.
@@ -376,7 +381,7 @@ Off by default: the line `automatic true` in the settings file of the sleep, nex
 - **A change of mind.** The programs have 5 seconds to get ready. When somebody touches the computer in that time, or opens the lid again, it stays awake; the programs hear `B_POWER_DID_WAKE` with `B_CANCELED`. A sleep that somebody asked for goes on.
 - **After a wake** the service reads the lid once more, and turns the display on when the timer had turned it off before the sleep.
 - **`acpi_lid`** asked the firmware nothing at the start and said "closed", so the first time that the lid closed after a start did nothing. It asks now, and again after a sleep.
-- **Not built:** the choices under Wake do not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)), a keyboard's own sleep key does nothing, and a login over the network does not keep the computer awake.
+- **Not built:** a keyboard's own sleep key does nothing, and a login over the network does not keep the computer awake.
 - **What stays as it is** (owner, 25 Dec 2026): what somebody saved on the Power page before sleep worked, also "Turn off the display" for the lid. CPU Info gets no row about the last sleep.
 
 ### What the person sees of it (25 Dec 2026)
@@ -396,7 +401,7 @@ The host test has the rules. What is on screen needs a person. Run `scripts/qemu
 | Do | See |
 |---|---|
 | Open the Deskbar menu | "Sleep" under Restart, in each Deskbar style |
-| Open Settings, Power, at 1030 by 610 | No scrollbar and no text that is cut. "Require password after sleep" is under the mouse line, gray until the lock is open. The harness turned it off; turn it on |
+| Open Settings, Power, at 1030 by 610 | No scrollbar and no text that is cut. "Require password after sleep" is in the Wake box, gray until the lock is open. With S3 the lines for the keyboard and the mouse are not there: the firmware of QEMU does not say that they can wake the computer. The harness turned it off; turn it on |
 | Choose Sleep, then wake QEMU (`system_wakeup`) | The lock screen, never the desktop. The password opens the same desktop |
 | Turn the check box off, choose Sleep, wake | The desktop, without a password |
 | Let the screen saver with its own password come on, press the power button (set to Sleep), wake | The password is asked once |

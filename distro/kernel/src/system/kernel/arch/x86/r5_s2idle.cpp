@@ -91,6 +91,8 @@ static int32 sListening;
 static int32 sEventPending;
 	// the semaphore is released once until the thread has seen it
 static int32 sReported;
+static int32 sAllowed;
+	// what may wake the computer in this sleep
 
 
 //	#pragma mark - events
@@ -112,8 +114,19 @@ arch_sleep_note_wake(uint32 source)
 {
 	if (atomic_get(&sListening) == 0)
 		return;
+	source &= atomic_get(&sAllowed);
+	if (source == 0)
+		return;
 	atomic_or(&sReported, source);
 	note_event();
+}
+
+
+bool
+arch_sleep_ignores(uint32 source)
+{
+	return atomic_get(&sListening) != 0
+		&& (source & atomic_get(&sAllowed)) == 0;
 }
 
 
@@ -324,7 +337,7 @@ arch_sleep_idle_check(bool test, char* reason, size_t size)
 
 
 status_t
-arch_sleep_idle_enter(uint32 wakeAfter)
+arch_sleep_idle_enter(uint32 wakeAfter, uint32 wakeSources)
 {
 	acpi_module_info* acpi;
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
@@ -348,6 +361,7 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 
 	atomic_set(&sListening, 0);
 	atomic_set(&sReported, 0);
+	atomic_set(&sAllowed, wakeSources);
 	atomic_set(&sEventPending, 0);
 	sEventSem = create_sem(0, "r5 sleep event");
 	status_t status = sEventSem >= 0 ? B_OK : sEventSem;
@@ -384,7 +398,7 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 
 	bool slept = false;
 	if (status == B_OK) {
-		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, true);
+		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, true, wakeSources);
 		r5_lps0_run(device, device.masks, kR5LPS0Enter);
 		bool blocked = cpu_deep_idle_blocked();
 		INFO("S0ix: %" B_PRId32 " processors rest\n", smp_get_num_cpus());
@@ -407,7 +421,7 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		slept = true;
 
 		r5_lps0_run(device, device.masks, kR5LPS0Leave);
-		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, false);
+		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, false, 0);
 
 		char text[256];
 		r5_format_idle_sleep(text, sizeof(text), rested, reasons, others,
