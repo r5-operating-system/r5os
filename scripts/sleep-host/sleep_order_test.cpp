@@ -8,11 +8,11 @@
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
 // r5_sleep_drivers.h, r5_pci_window.h, r5_rtc.h, r5_usb.h, usb_disk_wake.h,
-// r5_acpi_nvs.h and r5_wake_power.h,
+// r5_acpi_nvs.h, r5_wake_power.h and r5_sleep_idle.h,
 // with stand-ins for the kernel's
 // locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
-// r5_suspend.cpp and its assembly, the device manager, or any driver but one
+// r5_suspend.cpp and its assembly, r5_s2idle.cpp, the device manager, or any driver but one
 // file of NVMe (nvme/nvme_wake_test.c): not their suspend and resume hooks, not
 // how the USB stack adds a device again, and not the lock with which usb_disk keeps
 // its requests waiting. Those need QEMU or a computer.
@@ -25,10 +25,12 @@
 #include <vector>
 
 #include <r5_acpi_nvs.h>
+#include <r5_hda_settings.h>
 #include <r5_pci_window.h>
 #include <r5_rtc.h>
 #include <r5_sleep_drivers.h>
 #include <r5_sleep_gate.h>
+#include <r5_sleep_idle.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
 #include <r5_sleep_worker.h>
@@ -502,8 +504,14 @@ public:
 		watchers = programs;
 	}
 
-	virtual void DidWake(const BMessage& message)
+	virtual bool SleepStillWanted(sleep_cause cause)
 	{
+		return cause != kSleepUnused || !touched;
+	}
+
+	virtual void DidWake(const BMessage& message, sleep_cause cause)
+	{
+		lastCause = cause;
 		note("wake ");
 		std::lock_guard<std::mutex> lock(fLock);
 		last = message;
@@ -521,6 +529,8 @@ public:
 	std::vector<BMessenger> programs;
 	BMessage last;
 	int wakes = 0;
+	bool touched = false;
+	sleep_cause lastCause = kSleepAsked;
 
 private:
 	std::mutex fLock;
@@ -549,39 +559,314 @@ test_service()
 		BString reason;
 
 		sCheckStatus = B_NOT_ALLOWED;
-		check(sleep.Start(0, reason) == B_NOT_ALLOWED
+		check(sleep.Start(kSleepAsked, 0, reason) == B_NOT_ALLOWED
 			&& strcmp(reason.String(), "no driver") == 0
 			&& sCalls == "check " && listener.wakes == 0,
 			"cannot sleep: no program hears of it, and the reason");
 
 		sCalls = "";
 		sCheckStatus = B_OK;
-		check(sleep.Start(7, reason) == B_OK && listener.WaitForWake(1)
+		check(sleep.Start(kSleepAsked, 7, reason) == B_OK && listener.WaitForWake(1)
 			&& sCalls == "check told enter wake " && sWakeAfter == 7
 			&& listener.last.GetInt32("status", 1) == B_OK,
 			"a sleep: check, programs, sleep, wake");
 
 		sCalls = "";
 		sEnterStatus = B_BUSY;
-		check(sleep.Start(0, reason) == B_OK && listener.WaitForWake(2)
+		check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(2)
 			&& sCalls == "check told enter wake "
 			&& listener.last.GetInt32("status", 1) == B_BUSY
 			&& listener.last.strings["reason"] == "a disk is busy",
 			"a sleep that fails: the programs hear that it is over");
 
+		sCalls = "";
 		sEnterStatus = B_OK;
+		listener.touched = true;
+		check(sleep.Start(kSleepUnused, 0, reason) == B_OK
+			&& listener.WaitForWake(3) && sCalls == "check told wake "
+			&& listener.last.GetInt32("status", 1) == B_CANCELED
+			&& listener.lastCause == kSleepUnused,
+			"somebody touches the computer while the programs get ready: it "
+			"stays awake, and the programs hear so");
+
 		listener.programs.push_back(BMessenger(41, &silent));
 		bigtime_t start = system_time();
-		status_t first = sleep.Start(0, reason);
-		status_t second = sleep.Start(0, reason);
+		status_t first = sleep.Start(kSleepAsked, 0, reason);
+		status_t second = sleep.Start(kSleepAsked, 0, reason);
 		check(first == B_OK && second == B_BUSY,
 			"a second request while the first is under way");
-		check(listener.WaitForWake(3)
+		check(listener.WaitForWake(4)
 			&& system_time() - start < 600000,
 			"a program that does not answer does not stop it");
 		check(sleep.Allow() == B_OK, "allowed again");
 	}
 	snooze(900000);
+}
+
+
+//	#pragma mark - when it sleeps by itself
+
+
+/*!	A computer that asks SleepDecision every 5 seconds, as the service does. */
+struct Day {
+	SleepDecision	decision;
+	sleep_facts		facts = {};
+	bigtime_t		input = 0;
+	int				sleeps = 0;
+	int				off = 0;
+	int				on = 0;
+	sleep_cause		cause = kSleepAsked;
+
+	Day()
+	{
+		facts.sleepWorks = true;
+		facts.minutes = 15;
+		facts.lid = kLidSleep;
+	}
+
+	void Take(sleep_step step)
+	{
+		if (step == kStepSleep)
+			sleeps++;
+		else if (step == kStepDisplayOff) {
+			off++;
+			decision.LidTurnedOff();
+		} else if (step == kStepDisplayOn)
+			on++;
+	}
+
+	// Stops at the first sleep.
+	void Run(int seconds)
+	{
+		int before = sleeps;
+		for (int i = 0; i < seconds && sleeps == before; i += 5) {
+			facts.now += 5000000;
+			facts.idle = facts.now - input;
+			Take(decision.Tick(facts, &cause));
+		}
+	}
+
+	void Touch() { input = facts.now; }
+
+	void CloseLid() { Take(decision.CloseLid(facts)); }
+
+	void SleepAndWake(int seconds, bool slept = true)
+	{
+		decision.Started(facts.now);
+		facts.now += (bigtime_t)seconds * 1000000;
+		decision.Ended(facts.now, slept, facts.lid);
+	}
+};
+
+
+static void
+test_decision()
+{
+	{
+		Day day;
+		day.Run(895);
+		check(day.sleeps == 0, "not used for 14:55: awake");
+		day.Run(5);
+		check(day.sleeps == 1 && day.cause == kSleepUnused,
+			"not used for 15 minutes: sleep");
+		day.SleepAndWake(8 * 3600);
+		day.Run(895);
+		check(day.sleeps == 1, "after a wake the time starts again");
+		day.Run(5);
+		check(day.sleeps == 2, "woken and nobody there: sleep again");
+		day.SleepAndWake(1, false);
+		day.Run(895);
+		check(day.sleeps == 2, "a driver refused: not asked every 5 seconds");
+		day.Run(5);
+		check(day.sleeps == 3, "but after 15 minutes again");
+	}
+	{
+		Day day;
+		day.facts.minutes = 0;
+		day.Run(86400);
+		check(day.sleeps == 0, "Never");
+		day.facts.minutes = 15;
+		day.facts.sleepWorks = false;
+		day.Run(86400);
+		day.CloseLid();
+		check(day.sleeps == 0 && day.off == 1,
+			"sleep does not work: awake, and the lid turns the display off");
+	}
+	{
+		Day day;
+		day.facts.held = true;
+		day.Run(7200);
+		check(day.sleeps == 0 && day.decision.HeldBack(day.facts)
+			&& !day.decision.HeldBack(day.facts),
+			"a copy of two hours: awake, said once");
+		day.facts.held = false;
+		day.Run(895);
+		check(day.sleeps == 0, "the time starts at the end of the copy");
+		day.Run(5);
+		check(day.sleeps == 1, "and then it sleeps");
+	}
+	{
+		Day day;
+		day.facts.minutes = 30;
+		day.Run(1200);
+		day.decision.Used(day.facts.now);
+		day.facts.minutes = 15;
+		day.Run(895);
+		check(day.sleeps == 0, "unplugged after 20 minutes: 15 more");
+		day.Run(5);
+		check(day.sleeps == 1, "and then it sleeps");
+	}
+	{
+		Day day;
+		day.Run(900);
+		bigtime_t start = day.facts.now;
+		day.decision.Started(start);
+		check(day.decision.StillWanted(kSleepUnused, start + 3000000,
+				903000000)
+			&& !day.decision.StillWanted(kSleepUnused, start + 3000000,
+				1000000),
+			"a key while the programs get ready stops it");
+		check(day.decision.StillWanted(kSleepAsked, start + 3000000, 0),
+			"but not when somebody asked for it");
+		sleep_cause cause;
+		check(day.decision.Tick(day.facts, &cause) == kStepNone
+			&& !day.decision.IsPress(start + 3000000),
+			"nothing new while it is under way");
+	}
+	{
+		Day day;
+		day.Touch();
+		day.facts.held = true;
+		day.CloseLid();
+		check(day.sleeps == 1, "the lid sleeps, also while something plays");
+		day.decision.Started(day.facts.now);
+		check(day.decision.StillWanted(kSleepLid, day.facts.now, 0),
+			"the lid is still closed");
+		day.decision.OpenLid();
+		check(!day.decision.StillWanted(kSleepLid, day.facts.now, 0),
+			"the lid opened again at once: awake");
+	}
+	{
+		Day day;
+		day.CloseLid();
+		day.SleepAndWake(3600);
+		check(!day.decision.IsPress(day.facts.now + 500000)
+			&& day.decision.IsPress(day.facts.now + 2500000),
+			"the press that woke it is no press");
+		day.Run(25);
+		check(day.sleeps == 1, "woken with the lid closed: awake at first");
+		day.Run(5);
+		check(day.sleeps == 2 && day.cause == kSleepLid,
+			"after 30 seconds it sleeps again");
+		day.SleepAndWake(3600);
+		day.Run(10);
+		day.Touch();
+		day.Run(600);
+		check(day.sleeps == 2, "but not when somebody types");
+	}
+	{
+		Day day;
+		day.CloseLid();
+		day.SleepAndWake(3600);
+		day.decision.OpenLid();
+		day.Run(600);
+		check(day.sleeps == 1, "woken by the lid: awake");
+	}
+	{
+		Day day;
+		day.facts.externalDisplay = true;
+		day.CloseLid();
+		for (int i = 0; i < 100; i++) {
+			day.Run(60);
+			day.Touch();
+		}
+		check(day.sleeps == 0 && day.decision.NeedsDisplays(),
+			"the lid closed with an external display: awake");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.sleeps == 1 && day.cause == kSleepLid,
+			"the display pulled out: sleep");
+	}
+	{
+		Day day;
+		day.facts.externalDisplay = true;
+		day.facts.lid = kLidDisplayOff;
+		day.CloseLid();
+		day.Run(600);
+		check(day.off == 0, "the lid only turns the display off: not with an "
+			"external display");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.sleeps == 0 && day.off == 1,
+			"the display pulled out: the display goes off");
+		day.Run(60);
+		check(day.off == 1 && day.on == 0, "once");
+		day.facts.externalDisplay = true;
+		day.Run(60);
+		check(day.on == 1 && day.off == 1,
+			"connected again: the display goes on, once");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.off == 2, "and off again without it");
+		day.facts.sleepWorks = false;
+		day.facts.externalDisplay = true;
+		day.Run(5);
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.on == 2 && day.off == 3, "the same when sleep does not work");
+		day.off = 0;
+		day.facts.sleepWorks = true;
+		day.facts.lid = kLidNothing;
+		day.Touch();
+		day.decision.OpenLid();
+		day.CloseLid();
+		day.Run(600);
+		check(day.sleeps == 0 && day.off == 0, "Do nothing");
+	}
+	{
+		Day day;
+		day.decision.SetLid(true);
+		day.Run(600);
+		check(day.sleeps == 0 && day.off == 0,
+			"started with the lid closed: awake");
+	}
+	for (int slept = 0; slept < 2; slept++) {
+		Day day;
+		day.facts.lid = kLidDisplayOff;
+		day.decision.Started(day.facts.now);
+		day.CloseLid();
+		day.Run(5);
+		check(day.off == 0, "the lid closed while a sleep is prepared: waits");
+		day.facts.now += 1000000;
+		day.decision.Ended(day.facts.now, slept != 0, day.facts.lid);
+		day.Run(5);
+		check(day.off == 1 && day.sleeps == 0, slept != 0
+			? "after the wake the display goes off"
+			: "that sleep was refused: the display goes off");
+	}
+	{
+		Day day;
+		day.decision.Started(day.facts.now);
+		day.CloseLid();
+		day.decision.Ended(day.facts.now, false, day.facts.lid);
+		day.Run(5);
+		check(day.sleeps == 1 && day.cause == kSleepLid,
+			"the same with a lid that sleeps: asked again for the lid");
+	}
+	{
+		Day day;
+		day.facts.externalDisplay = true;
+		day.CloseLid();
+		day.Run(900);
+		day.SleepAndWake(3600);
+		day.Touch();
+		day.Run(60);
+		check(day.sleeps == 1, "woken with an external display: awake");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.sleeps == 2 && day.cause == kSleepLid,
+			"pulled out after that wake: sleep");
+	}
 }
 
 
@@ -959,7 +1244,7 @@ test_tree_walk()
 			layer("drivers/power/acpi_embedded_controller/driver_v1") }),
 		layer(kACPI, { layer("drivers/power/acpi_battery/driver_v1") }),
 		layer(kACPI, { layer("drivers/power/acpi_ac/driver_v1") }),
-		layer(kACPI, { layer("drivers/power/acpi_lid/driver_v1") }),
+		layer(kACPI, { sleeps("drivers/power/acpi_lid/driver_v1") }),
 		layer(kACPI, { layer("drivers/power/acpi_thermal/driver_v1") }),
 		layer(kACPI, { layer("drivers/sensor/acpi_als/driver_v1") }),
 		layer(kACPI, { layer(kACPI, {
@@ -984,7 +1269,7 @@ test_tree_walk()
 			"busses/mmc/sdhci/driver_v1\n"
 			"busses/usb/ehci/pci/driver_v1\n",
 		"tree: a laptop names each driver that cannot sleep, once");
-	check(hooks == 2, "tree: and goes on counting after the first");
+	check(hooks == 3, "tree: and goes on counting after the first");
 
 	tree_node half = computer({}, {
 		layer(kPCI, { { "one", true, false, true, {} } }),
@@ -1156,6 +1441,90 @@ test_pci_window()
 }
 
 
+static void
+test_hda_settings()
+{
+	hda_settings settings = {};
+	std::vector<uint32> sent;
+	const auto send = [&sent](uint32 verb) {
+		sent.push_back(verb);
+		return (status_t)B_OK;
+	};
+	const uint32 node = 0x02100000;
+		// codec 0, widget 0x21
+
+	settings.Note(node | VID_GET_PARAMETER | 9);
+	settings.Note(node | VID_GET_AMPLIFIER_GAIN_MUTE | 0x8000);
+	settings.Note(node | VID_GET_PINSENSE);
+	settings.Note(node | VID_SET_PINSENSE);
+	settings.Note(node | VID_FUNCTION_RESET);
+	check(settings.count == 0, "hda: what sets nothing is not kept");
+
+	settings.Note(node | VID_SET_PIN_WIDGET_CONTROL | 0x40);
+	settings.Note(node | VID_SET_POWER_STATE | 0);
+	settings.Note(node | VID_SET_CONVERTER_FORMAT | 0x4011);
+	settings.Note(node | VID_SET_PIN_WIDGET_CONTROL | 0xc0);
+	settings.Note((node + 0x100000) | VID_SET_PIN_WIDGET_CONTROL | 0x20);
+	settings.Replay(true, send);
+	check(sent == std::vector<uint32>{ node | VID_SET_POWER_STATE },
+		"hda: the power comes first, by itself");
+	sent.clear();
+	settings.Replay(false, send);
+	check(sent == std::vector<uint32>{ node | VID_SET_PIN_WIDGET_CONTROL | 0xc0,
+			node | VID_SET_CONVERTER_FORMAT | 0x4011,
+			(node + 0x100000) | VID_SET_PIN_WIDGET_CONTROL | 0x20 },
+		"hda: then the last value of each setting of each widget");
+
+	// left and right together, and then only the left one, of input 3
+	settings.Free();
+	sent.clear();
+	const uint32 amp = node | VID_SET_AMPLIFIER_GAIN_MUTE;
+	settings.Note(amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL
+		| AMP_SET_RIGHT_CHANNEL | 0x300 | 0x12);
+	settings.Note(amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x300 | 0x80);
+	settings.Note(amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x400 | 0x05);
+	settings.Note(amp | AMP_SET_OUTPUT | AMP_SET_LEFT_CHANNEL | 0x07);
+	settings.Replay(false, send);
+	check(sent == std::vector<uint32>{
+			amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x380,
+			amp | AMP_SET_INPUT | AMP_SET_RIGHT_CHANNEL | 0x312,
+			amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x405,
+			amp | AMP_SET_OUTPUT | AMP_SET_LEFT_CHANNEL | 0x07 },
+		"hda: the volume of each channel, input and output is kept");
+
+	settings.Free();
+	sent.clear();
+	settings.Note(node | VID_SET_COEFFICIENT_INDEX | 7);
+	settings.Note(node | VID_SET_PROCESSING_COEFFICIENT | 0x830);
+	settings.Note(node | VID_SET_COEFFICIENT_INDEX | 8);
+	settings.Note(node | VID_SET_PROCESSING_COEFFICIENT | 0x111);
+	settings.Replay(false, send);
+	const std::vector<uint32> coefficients{
+		node | VID_SET_COEFFICIENT_INDEX | 7,
+		node | VID_SET_PROCESSING_COEFFICIENT | 0x830,
+		node | VID_SET_COEFFICIENT_INDEX | 8,
+		node | VID_SET_PROCESSING_COEFFICIENT | 0x111 };
+	check(sent.size() >= 4
+			&& std::equal(coefficients.begin(), coefficients.end(),
+				sent.end() - 4),
+		"hda: a coefficient goes to its own number");
+
+	// more than fit at first, and an error ends it
+	settings.Free();
+	for (uint32 i = 0; i < 200; i++) {
+		settings.Note((i % 100 + 1) << 20 | (i < 100
+			? VID_SET_UNSOLRESP : VID_SET_CONNECTION_SELECT) | 1);
+	}
+	int32 calls = 0;
+	status_t status = settings.Replay(false, [&calls](uint32) {
+		return ++calls == 150 ? (status_t)B_ERROR : (status_t)B_OK;
+	});
+	check(settings.count == 200 && calls == 150 && status == B_ERROR
+		&& !settings.incomplete, "hda: a codec that stops answering ends it");
+	settings.Free();
+}
+
+
 //	#pragma mark - the firmware's memory and power
 
 
@@ -1306,6 +1675,81 @@ test_wake_power()
 }
 
 
+//	#pragma mark - suspend to idle
+
+
+struct played_firmware {
+	std::string	log;
+
+	// the letters of scripts/sleep-host/lps0.asl
+	void Call(const r5_lps0_call& call)
+	{
+		log += (char)((call.interface == R5_LPS0_INTEL ? 'a' : 'A')
+			+ call.function);
+	}
+};
+
+
+static void
+test_idle_sleep()
+{
+	check(r5_choose_sleep_state(false, false, false, true)
+			== R5_SLEEP_STATE_NONE,
+		"idle: no setting, no sleep, whatever the firmware offers");
+	check(r5_choose_sleep_state(true, false, false, true)
+			== R5_SLEEP_STATE_S3,
+		"idle: the setting of S3 does not turn S0ix on");
+	check(r5_choose_sleep_state(true, true, false, true)
+				== R5_SLEEP_STATE_S0IX
+			&& r5_choose_sleep_state(false, true, false, true)
+				== R5_SLEEP_STATE_S0IX,
+		"idle: S0ix when it is on and the firmware offers it");
+	check(r5_choose_sleep_state(true, true, false, false)
+				== R5_SLEEP_STATE_S3
+			&& r5_choose_sleep_state(false, false, true, false)
+				== R5_SLEEP_STATE_S0IX,
+		"idle: without the firmware S3, and S0ix only for the test");
+
+	const uint8 intel[] = { 0x7f };
+	const uint8 microsoft[] = { 0xf9, 0x01 };
+	const uint8 none[] = { 0xf8, 0x01 };
+	uint32 masks[R5_LPS0_INTERFACE_COUNT] = {
+		r5_lps0_functions(intel, sizeof(intel)),
+		r5_lps0_functions(microsoft, sizeof(microsoft)) };
+	check(masks[0] == 0x7f && masks[1] == 0x1f9
+			&& r5_lps0_functions(none, sizeof(none)) == 0
+			&& r5_lps0_functions(NULL, 0) == 0,
+		"idle: the functions the firmware reports");
+
+	played_firmware firmware;
+	check(r5_lps0_run(firmware, masks, kR5LPS0Enter) == 5
+			&& firmware.log == "dDHFf",
+		"idle: the calls on the way in, in the order of Linux");
+	firmware.log = "";
+	check(r5_lps0_run(firmware, masks, kR5LPS0Leave) == 5
+			&& firmware.log == "gGIEe",
+		"idle: the calls on the way out");
+	firmware.log = "";
+	masks[1] = 0x19;
+	r5_lps0_run(firmware, masks, kR5LPS0Enter);
+	masks[0] = 0;
+	r5_lps0_run(firmware, masks, kR5LPS0Leave);
+	check(firmware.log == "dDfE", "idle: only functions that are there");
+
+	check(strcmp(r5_wake_name(R5_WAKE_CLOCK), "the clock") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_CLOCK | R5_WAKE_LID), "the lid") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD), "the keyboard") == 0,
+		"idle: what woke it");
+	char text[256];
+	r5_format_idle_sleep(text, sizeof(text), 5012345, R5_WAKE_POWER_BUTTON, 2,
+		false);
+	check(strcmp(text, "S0ix: rested 5012 ms, woken by the power button, back "
+			"to sleep after 2 other events, processors free to use their "
+			"deepest state") == 0,
+		"idle: the line in the syslog");
+}
+
+
 int
 main()
 {
@@ -1317,11 +1761,14 @@ main()
 	test_calls();
 	test_tell();
 	test_service();
+	test_decision();
 	test_usb_disk();
 	test_tree_walk();
 	test_pci_window();
+	test_hda_settings();
 	test_acpi_nvs();
 	test_wake_power();
+	test_idle_sleep();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
 	return sFailures == 0 ? 0 : 1;
 }

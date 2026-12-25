@@ -7,7 +7,7 @@ fs_shell around it, as bfs_shell is built. Each case starts from a fresh volume
 that mke2fs made, runs a few system calls and checks their status, and then
 Linux's own tools judge the volume: e2fsck may not find anything wrong, and
 debugfs reads the files back. Some cases first change the volume the way another
-kernel or a fault would leave it.
+kernel or a fault would leave it. Others let a call of the kernel fail.
 """
 from __future__ import annotations
 
@@ -35,6 +35,10 @@ VOLUMES = {
     "ext4-small-blocks": ["-t", "ext4", "-b", "1024", "-O", "^orphan_file"],
     "ext4-no-index": ["-t", "ext4", "-b", "1024",
         "-O", "^dir_index,^orphan_file"],
+    # As mke2fs makes them, with an empty orphan file.
+    "ext4-2k-blocks": ["-t", "ext4", "-b", "2048"],
+    # The descriptor of a block group has 32 bytes, and not 64.
+    "ext4-32-bit": ["-t", "ext4", "-b", "1024", "-O", "^orphan_file,^64bit"],
 }
 # Only the cases for them run on these.
 LARGE_VOLUMES = {
@@ -48,7 +52,12 @@ LARGE_VOLUMES = {
     "ext4-groups": ["-t", "ext4", "-b", "1024", "-O",
         "^orphan_file,^resize_inode,sparse_super2"],
 }
+# What the disk held before, and the options that make mke2fs leave it there. It
+# still writes the inodes: those that it leaves out are cleared by Linux later.
+DISK_HELD = b"Z"
+KEEP_DISK = "nodiscard,lazy_itable_init=0"
 SIZES = {"ext4-long": "512M", "ext4-backups": "80M", "ext4-groups": "128M"}
+EXTENTS = ["ext4-no-checksums", "ext4", "ext4-small-blocks", "ext4-2k-blocks"]
 INDEXED_SMALL_BLOCKS = ["ext2", "ext3", "ext4-no-checksums",
     "ext4-small-blocks"]
 # The hash of a name depends on this. With it, the names in SAME_HASH all have
@@ -87,12 +96,24 @@ SPARSE = {
     "hole-far-end": ([0], 90 << 20),
     # Too many extents for one block, and a hole after each of them.
     "hole-comb": (list(range(0, 400 * 8192, 8192)), 400 * 8192),
+    # Enough extents for a binary search, and none at the start.
+    "hole-comb-late": (list(range(8 * 8192, 28 * 8192, 8192)), 30 * 8192),
 }
 PART = LARGE[:1024] + "\0" * 1024 + LARGE[2048:8192]
 # The same number of blocks as append_in_turn writes. 336 extents are the most
 # with one level of blocks that list them, 7056 with two (blocks of 1 KB).
 def numbered(count: int) -> str:
     return "".join(f"{i:01023d}\n" for i in range(count))
+
+
+# How the blocks that list the extents of a file can be damaged. In the root, in
+# the node itself:
+ROOT_FAULTS = ("root-magic", "root-entries", "root-max", "root-empty",
+    "root-depth", "index-outside")
+# In the last block of extents, with a checksum that is right:
+LEAF_FAULTS = ("leaf-magic", "leaf-entries", "leaf-max", "leaf-loop")
+# The extents lead to blocks that the volume does not have:
+OUTSIDE_FAULTS = ("leaf-outside", "leaf-end")
 
 
 ANY_ERROR = -1
@@ -170,6 +191,13 @@ CASES = {
     "symlink": ([("rename link p2/link", 0)],
         {},
         ["link"]),
+    # Linux allows a target of 4095 characters, R5 a path of 1023. One that is
+    # longer may not lead to the file that its first part names.
+    "link-long": ([("write /myfs/fits 0 1", 0),
+        ("write /myfs/one-more 0 1", errno.ENAMETOOLONG),
+        ("write /myfs/cut 0 1", errno.ENAMETOOLONG)],
+        {"f": "W", "g": "g"},
+        []),
     "big-move": ([("rename big p2/big", 0)],
         {"p2/big/a_rather_long_file_name_0399": ""},
         ["big"]),
@@ -431,14 +459,206 @@ CASES = {
             ("rename src bigempty", ANY_ERROR)],
         {"bigempty": None, "src/f1": "f1"},
         []) for fault in ("zero-length", "too-long", "no-name", "hole")},
+    # From 60 characters on, the target has a block of its own. "present" has
+    # the length of a target here. e2fsck wants zeros behind it.
+    "symlinks": ([(f"{call} /myfs/s{length} {length}", 0)
+            for call in ("symlink", "readlink")
+            for length in (1, 59, 60, 61, 1000, 1023)]
+        + [("symlink /myfs/s60 5", errno.EEXIST), REMOUNT]
+        + [(f"readlink /myfs/s{length} {length}", 0)
+            for length in (1, 59, 60, 61, 1000, 1023)]
+        + [("unlink s59", 0), ("unlink s60", 0),
+            ("symlink /myfs/n 61", 0), ("rename s61 p2/s61", 0),
+            ("unlink s1023", 0), REMOUNT,
+            ("readlink /myfs/n 61", 0), ("readlink /myfs/p2/s61 61", 0)],
+        {"s1": 1, "s1000": 1000, "n": 61, "p2/s61": 61},
+        ["s59", "s60", "s1023", "s61"]),
+    # Behind the end of a file, its last block gets zeros.
+    "last-block": ([("create /myfs/n", 0), ("write /myfs/n 0 100", 0),
+            ("create /myfs/longer", 0), ("write /myfs/longer 0 100", 0),
+            ("write /myfs/longer 5000 100", 0),
+            ("create /myfs/large", 0), ("write /myfs/large 0 200001", 0),
+            ("create /myfs/first", 0), ("write /myfs/first 0 100", 0),
+            ("page /myfs/first", 0),
+            ("create /myfs/later", 0), ("write /myfs/later 0 9000", 0),
+            ("page /myfs/later", 0)],
+        {"n": "W" * 100, "longer": "W" * 100 + "\0" * 4900 + "W" * 100,
+            "large": "W" * 200001, "first": "W" * 100, "later": "W" * 9000},
+        []),
+    "create-disk-full": ([("symlink /myfs/n 60", errno.ENOSPC),
+        ("symlink /myfs/n 1000", errno.ENOSPC),
+        ("mkdir /myfs/n", errno.ENOSPC),
+        ("symlink /myfs/m 59", 0),
+        ("create /myfs/o", 0),
+        ("unlink g", 0),
+        ("symlink /myfs/n 60", 0)],
+        {"m": 59, "n": 60, "o": ""},
+        ["g"]),
+    "create-fails": ([("fail file_cache_create", 0),
+        ("create /myfs/n", ANY_ERROR),
+        ("symlink /myfs/l 60", 0),
+        ("symlink /myfs/m 59", 0),
+        ("fail file_cache_disable", 0),
+        ("create /myfs/n x", ANY_ERROR),
+        ("create /myfs/n x", ANY_ERROR),
+        ("fail nothing", 0),
+        ("create /myfs/o", 0),
+        ("mkdir /myfs/n", 0),
+        ("symlink /myfs/n/p 60", 0)],
+        {"l": 60, "m": 59, "o": "", "n/p": 60},
+        []),
+    # (After an abort the block cache of the shell still writes the block of the
+    # folder, unlike the kernel's. So no file may get that one here.)
+    "create-commit-fails": ([("symlink /myfs/p 60", 0),
+        ("fail Transaction::Done", 0),
+        ("create /myfs/n", errno.EIO),
+        ("mkdir /myfs/n", errno.EIO),
+        ("symlink /myfs/n 59", errno.EIO),
+        ("symlink /myfs/n 60", errno.EIO),
+        ("symlink /myfs/n 1000", errno.EIO),
+        ("fail nothing", 0),
+        ("symlink /myfs/n 59", 0),
+        ("create /myfs/m", 0),
+        ("mkdir /myfs/o", 0)],
+        {"n": 59, "m": "", "o": None, "p": 60},
+        []),
+    # The disk says that the folder the shell is in has a free inode.
+    "create-in-use": ([("cd /myfs/p1", 0),
+        ("mkdir /myfs/n", ANY_ERROR),
+        ("create /myfs/n", ANY_ERROR),
+        ("symlink /myfs/n 60", ANY_ERROR),
+        ("symlink /myfs/n 5", ANY_ERROR)],
+        {"p1/d1": None},
+        ["n"]),
+    # The same for a file that nobody has open.
+    "create-in-use-closed": ([("mkdir /myfs/n", ANY_ERROR),
+        ("create /myfs/n", ANY_ERROR),
+        ("symlink /myfs/n 60", ANY_ERROR),
+        ("symlink /myfs/n 5", ANY_ERROR)],
+        {"p1/d1": None},
+        ["n"]),
+    # Nodes that were never used do not have to be empty.
+    "create-never-used": ([(f"create /myfs/n{i}", 0) for i in range(4)],
+        {f"n{i}": "" for i in range(4)},
+        []),
+    # (it has no file cache to turn off)
+    "folder-uncached": ([("open_uncached /myfs/p1", 0)],
+        {"p1/d1": None},
+        []),
+    # "block" has a target that is the number of a block in use.
+    "link-changed": ([(f"symlink /myfs/s{length} {length}", 0)
+            for length in (5, 59, 60, 1000)]
+        + [(f"change_link {how} /myfs/{link}", ANY_ERROR)
+            for link in ("block", "s5", "s59", "s60", "s1000")
+            for how in ("open", "create", "write", "size", "ext2-open",
+                "ext2-write")]
+        + [(f"readlink /myfs/s{length} {length}", 0)
+            for length in (5, 59, 60, 1000)],
+        {"s5": 5, "s59": 59, "s60": 60, "s1000": 1000},
+        []),
+    "link-too-long": ([("symlink /myfs/n 1023", 0),
+        ("symlink /myfs/m 1024", errno.ENAMETOOLONG)],
+        {"n": 1023},
+        ["m"]),
+    "inode-reused": ([("create /myfs/n0", 0),
+        ("mkdir /myfs/n1", 0),
+        ("symlink /myfs/n2 5", 0),
+        ("symlink /myfs/n3 60", 0)],
+        {"n0": "", "n1": None, "n2": 5, "n3": 60},
+        ["f", "g", "h1"]),
+    # Its bitmap has no free inode, but the group says so. The next group had
+    # none in use.
+    "inode-next-group": ([("create /myfs/n0", 0),
+        ("mkdir /myfs/n1", 0),
+        ("mkdir /myfs/n1/n2", 0),
+        ("symlink /myfs/n3 60", 0),
+        REMOUNT,
+        ("create /myfs/n1/n4", 0),
+        ("rmdir n1/n2", 0)],
+        {"n0": "", "n1/n4": "", "n3": 60},
+        ["n1/n2"]),
+    # The same, and the group says that none of its nodes was ever used, but
+    # also that this goes for 0 nodes. Linux only looks at the first.
+    "inode-next-group-count": ([("create /myfs/n0", 0),
+        ("mkdir /myfs/n1", 0),
+        REMOUNT,
+        ("create /myfs/n1/n2", 0)],
+        {"n0": "", "n1/n2": ""},
+        []),
+    "inode-free-uninit": ([("unlink f", 0)],
+        {},
+        []),
+    **{f"extents-{fault}": ([("cp /myfs/hole-comb :@case@/copy", ANY_ERROR),
+            ("truncate /myfs/hole-comb 40000", ANY_ERROR),
+            ("truncate /myfs/hole-comb 0", ANY_ERROR)]
+        + ([] if fault in OUTSIDE_FAULTS
+            else [("write /myfs/hole-comb 3276800 4096", ANY_ERROR)]),
+        {"hole-comb": None, "f": "f"},
+        []) for fault in (*ROOT_FAULTS, *LEAF_FAULTS, "leaf-checksum",
+            *OUTSIDE_FAULTS)},
+    # Only the last extent is bad: what comes before can be read. The file map
+    # asks for eight pieces at a time, and these are the holes just before it.
+    **{f"extents-{fault}-start": ([
+            (f"zeros /myfs/hole-comb {(400 - i) * 8192 - 4096} 4096", 0)
+                for i in (3, 2, 1)],
+        {},
+        []) for fault in OUTSIDE_FAULTS},
+    "folder-root-magic": ([("list /myfs/full", 0),
+        ("list /myfs/few", ANY_ERROR),
+        ("create /myfs/few/n", ANY_ERROR),
+        ("create /myfs/n", 0)],
+        {"n": ""},
+        []),
+    # Attributes that do not fit in the node have a block of their own, and on
+    # Linux several files can share it. e2fsck counts them.
+    "attributes-block": ([("unlink f", 0),
+        ("rmdir empty", 0),
+        ("unlink g", 0)],
+        {"a/f": "af"},
+        ["f", "empty", "g"]),
+    # Blocks that cannot belong to a file.
+    "block-outside": ([("cp /myfs/f :@case@/copy", ANY_ERROR),
+        ("truncate /myfs/f 0", ANY_ERROR)],
+        {},
+        []),
+    **{f"free-{fault}": ([("truncate /myfs/f 0", ANY_ERROR)],
+        {},
+        []) for fault in ("low", "far", "uninit")},
+    # The driver does not trust the group, and so writes nothing at all.
+    "group-checksum": ([("create /myfs/new", errno.EROFS)],
+        {},
+        ["new"]),
+    # A hole of 2^32 blocks.
+    "hole-most": ([("zeros /myfs/huge 0 65536", 0)],
+        {},
+        []),
 }
-ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
+# The files of last-block that are written as whole pages.
+PAGED = ("first", "later")
+ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
+        "ext4-2k-blocks", "ext4-32-bit"],
+    "link-too-long": [volume for volume, options in VOLUMES.items()
+        if "1024" in options],
+    "index-full": INDEXED_SMALL_BLOCKS,
+    "link-long": ["ext4"],
     "holes-page": [*INDEXED_SMALL_BLOCKS, "ext4-no-index"],
     "long-extent": ["ext4-long"],
     "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"],
     "extents-many": ["ext4-no-checksums", "ext4-small-blocks"],
     "extents-most": ["ext4-backups"], "groups-free": ["ext4-groups"],
-    "unwritten": ["ext4-no-checksums", "ext4", "ext4-small-blocks"]}
+    "unwritten": EXTENTS,
+    "inode-next-group": INDEXED_SMALL_BLOCKS,
+    "inode-next-group-count": ["ext4-small-blocks", "ext4-32-bit"],
+    "inode-free-uninit": ["ext4-no-checksums", "ext4-small-blocks"],
+    **{f"extents-{fault}": EXTENTS
+        for fault in (*ROOT_FAULTS, *LEAF_FAULTS, *OUTSIDE_FAULTS)},
+    **{f"extents-{fault}-start": EXTENTS for fault in OUTSIDE_FAULTS},
+    "folder-root-magic": EXTENTS,
+    "extents-leaf-checksum": ["ext4", "ext4-small-blocks"],
+    "free-far": ["ext4-no-checksums", "ext4-small-blocks"],
+    "free-uninit": ["ext4-backups"],
+    "group-checksum": ["ext4-small-blocks", "ext4-32-bit"],
+    "hole-most": ["ext4-no-checksums", "ext4-small-blocks"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before
 # e2fsck looks: that repairs the damage, and nothing else.
@@ -460,6 +680,7 @@ REPAIR = {
     "parent-loop": ["unlink a/b/c/..", "link a/b a/b/c/.."],
     "link-limit": ["set_inode_field p2 links_count 3"],
     "link-many": ["set_inode_field p1 links_count 2"],
+    "hole-most": ["rm huge"],
 }
 
 
@@ -495,8 +716,8 @@ def crc32c(checksum: int, data: bytes) -> int:
     return checksum
 
 
-class Folder:
-    """The blocks of a folder, to change them behind the file system's back."""
+class Node:
+    """A file or a folder, to change it behind the file system's back."""
 
     def __init__(self, image: pathlib.Path, path: str):
         self.image = image
@@ -505,16 +726,52 @@ class Folder:
             file.seek(1024)
             superblock = file.read(1024)
         self.block_size = 1024 << struct.unpack_from("<I", superblock, 24)[0]
+        self.block_count = struct.unpack_from("<I", superblock, 4)[0]
+        self.first_block = struct.unpack_from("<I", superblock, 20)[0]
+        self.per_group = struct.unpack_from("<I", superblock, 40)[0]
         self.checksums = struct.unpack_from("<I", superblock, 100)[0] & 0x400
         stat = debugfs(image, [f"stat {path}"])
+        self.stat = stat
 
         def field(pattern: str) -> int:
             return int(re.search(pattern, stat)[1], 0)
+        self.inode = field(r"Inode: (\d+)")
         self.seed = crc32c(0xffffffff, superblock[104:120])
-        self.seed = crc32c(self.seed, struct.pack("<II",
-            field(r"Inode: (\d+)"), field(r"Generation: (\d+)")))
-        self.indexed = field(r"Flags: (0x[0-9a-f]+)") & 0x1000
-        self.count = field(r"Size: (\d+)") // self.block_size
+        self.seed = crc32c(self.seed, struct.pack("<II", self.inode,
+            field(r"Generation: (\d+)")))
+        self.flags = field(r"Flags: (0x[0-9a-f]+)")
+        self.size = field(r"Size: (\d+)")
+
+    def read_block(self, number: int) -> bytearray:
+        with open(self.image, "rb") as file:
+            file.seek(number * self.block_size)
+            return bytearray(file.read(self.block_size))
+
+    def write_block(self, number: int, data: bytes) -> None:
+        with open(self.image, "r+b") as file:
+            file.seek(number * self.block_size)
+            file.write(data)
+
+    def stream(self) -> list[int]:
+        """The 15 numbers that tell where the blocks are."""
+        place = re.search(r"at block (\d+), offset (0x[0-9a-f]+)",
+            debugfs(self.image, [f"imap {self.path}"]))
+        return list(struct.unpack_from("<15I",
+            self.read_block(int(place[1])), int(place[2], 0) + 40))
+
+    def set_stream(self, numbers: list[int]) -> None:
+        names = [*range(12), "IND", "DIND", "TIND"]
+        debugfs(self.image, [f"set_inode_field {self.path} block[{i}] {number}"
+            for i, number in zip(names, numbers)], write=True)
+
+
+class Folder(Node):
+    """The blocks of a folder."""
+
+    def __init__(self, image: pathlib.Path, path: str):
+        super().__init__(image, path)
+        self.indexed = self.flags & 0x1000
+        self.count = self.size // self.block_size
         # where the entries end
         self.end = self.block_size - (12 if self.checksums else 0)
         output = debugfs(image, [f"bmap {path} {i}" for i in range(self.count)])
@@ -523,17 +780,13 @@ class Folder:
         assert len(self.numbers) == self.count
 
     def read(self, index: int) -> bytearray:
-        with open(self.image, "rb") as file:
-            file.seek(self.numbers[index] * self.block_size)
-            return bytearray(file.read(self.block_size))
+        return self.read_block(self.numbers[index])
 
     def write(self, index: int, data: bytearray) -> None:
         if self.checksums:
             struct.pack_into("<I", data, self.block_size - 4,
                 crc32c(self.seed, data[:self.end]))
-        with open(self.image, "r+b") as file:
-            file.seek(self.numbers[index] * self.block_size)
-            file.write(data)
+        self.write_block(self.numbers[index], data)
 
 
 def first_name(data: bytearray, offset: int = 0) -> str:
@@ -712,8 +965,352 @@ def add_unwritten(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
+# What takes the damage back that the next functions do.
+UNDO = {}
+# The block that the target of "block" is the number of.
+LINK_BLOCKS = {}
+
+
+def put_in_use(image: pathlib.Path) -> tuple[dict, list]:
+    inode = Node(image, "p1").inode
+    debugfs(image, [f"freei <{inode}>"], write=True)
+    # (it complains when the driver has used the number after all)
+    UNDO[image] = lambda: debugfs(image, [f"seti <{inode}>"], write=True,
+        may_fail=True)
+    return {}, []
+
+
+def fill_never_used(image: pathlib.Path, index: int = 0) -> tuple[dict, list]:
+    """Linux leaves what the disk held in the nodes of a new volume, and only
+    keeps count of how many at the end of a group were never used."""
+    stats = debugfs(image, ["stats"])
+    group = re.split(r"\n Group +\d+:", stats)[index + 1]
+    unused = int(re.search(r"(\d+) unused inodes", group)[1])
+    table = int(re.search(r"inode table at (\d+)", group)[1])
+    with open(image, "r+b") as file:
+        file.seek(1024)
+        super_block = file.read(1024)
+        block_size = 1024 << struct.unpack_from("<I", super_block, 24)[0]
+        per_group = struct.unpack_from("<I", super_block, 40)[0]
+        size = struct.unpack_from("<H", super_block, 88)[0]
+        assert 0 < unused <= per_group
+        file.seek(table * block_size + (per_group - unused) * size)
+        file.write(DISK_HELD * (unused * size))
+    return {}, []
+
+
+def leave_attributes(image: pathlib.Path) -> tuple[dict, list]:
+    names = ("f", "g", "h2", "a/f", "link", "fifo")
+    debugfs(image, [f"ea_set {name} user.old{i} left"
+        for i, name in enumerate(names)], write=True)
+    debugfs(image, ["rm h1"] + [f"rm {name}" for name in names], write=True)
+    return {}, []
+
+
+def check_attributes(image: pathlib.Path) -> list[str]:
+    return [f"n{i} has the attributes of an old file" for i in range(4)
+        if "user.old" in debugfs(image, [f"ea_list n{i}"], may_fail=True)]
+
+
+def add_attributes(image: pathlib.Path) -> tuple[dict, list]:
+    """f and empty have a block of attributes, g and a/f share one."""
+    debugfs(image, [f"ea_set {name} user.large {name * (600 // len(name))}"
+        for name in ("f", "empty", "g")], write=True)
+    node = Node(image, "g")
+    block = int(re.search(r"File ACL: (\d+)", node.stat)[1])
+    assert block != 0
+    sectors = re.search(r"Blockcount: (\d+)", Node(image, "a/f").stat)[1]
+    debugfs(image, [f"set_inode_field a/f file_acl {block}",
+        "set_inode_field a/f blocks "
+            f"{int(sectors) + node.block_size // 512}"], write=True)
+    data = node.read_block(block)
+    # magic number, count, blocks, hash, checksum
+    struct.pack_into("<I", data, 4, 2)
+    if node.checksums:
+        struct.pack_into("<I", data, 16, 0)
+        with open(image, "rb") as file:
+            file.seek(1024 + 104)
+            seed = crc32c(0xffffffff, file.read(16))
+        struct.pack_into("<I", data, 16,
+            crc32c(crc32c(seed, struct.pack("<Q", block)), data))
+    node.write_block(block, data)
+    check = subprocess.run(["e2fsck", "-fn", str(image)], capture_output=True,
+        text=True, timeout=TIMEOUT)
+    assert check.returncode == 0, check.stdout
+    return {}, []
+
+
+def check_shared_attributes(image: pathlib.Path) -> list[str]:
+    output = debugfs(image, ["ea_get a/f user.large"], may_fail=True)
+    return [] if "ggggg" in output else ["a/f lost its attributes"]
+
+
+def spoil_group(image: pathlib.Path) -> tuple[dict, list]:
+    """By hand: debugfs does not repair a group that it does not trust."""
+    with open(image, "rb") as file:
+        superblock = file.read(2048)[1024:]
+    first, shift = struct.unpack_from("<II", superblock, 20)
+    has_64_bit = struct.unpack_from("<I", superblock, 96)[0] & 0x80
+    size = struct.unpack_from("<H", superblock, 254)[0] if has_64_bit else 32
+    # of group 1
+    position = (first + 1) * (1024 << shift) + size + 30
+
+    def flip() -> None:
+        with open(image, "r+b") as file:
+            file.seek(position)
+            old = file.read(2)
+            file.seek(position)
+            file.write(bytes(255 - byte for byte in old))
+    flip()
+    UNDO[image] = flip
+    return {}, []
+
+
+def damage_folder(image: pathlib.Path) -> tuple[dict, list]:
+    node = Node(image, "few")
+    old = node.stream()
+    node.set_stream([old[0] ^ 1, *old[1:]])
+    UNDO[image] = lambda: node.set_stream(old)
+    return {}, []
+
+
+def use_all_of_group(image: pathlib.Path) -> tuple[dict, list]:
+    with open(image, "rb") as file:
+        file.seek(1024 + 40)
+        per_group = struct.unpack("<I", file.read(4))[0]
+    output = debugfs(image, [f"testi <{i}>" for i in range(1, per_group + 1)])
+    free = re.findall(r"Inode (\d+) is not in use", output)
+    assert free
+    debugfs(image, [f"seti <{i}>" for i in free], write=True)
+    UNDO[image] = lambda: debugfs(image, [f"freei <{i}>" for i in free],
+        write=True)
+    return {}, []
+
+
+def use_all_and_forget_count(image: pathlib.Path) -> tuple[dict, list]:
+    fill_never_used(image, 1)
+    more = use_all_of_group(image)
+    debugfs(image, ["set_block_group 1 itable_unused 0",
+        "set_block_group 1 checksum calc"], write=True)
+    group = re.split(r"\n Group +\d+:", debugfs(image, ["stats"]))[2]
+    assert " 0 unused inodes" in group and "Inode not init" in group, group
+    return more
+
+
+def link_to_block(image: pathlib.Path) -> tuple[dict, list]:
+    numbers = [n for n in range(0x101, 0x800) if n & 0xff not in (0, ord("/"))]
+    output = debugfs(image, [f"testb {n}" for n in numbers])
+    block = int(re.search(r"Block (\d+) marked in use", output)[1])
+    debugfs(image, ["symlink block ab",
+        f"set_inode_field block block[0] {block}"], write=True)
+    LINK_BLOCKS[image] = block
+    return {}, []
+
+
+def check_link_to_block(image: pathlib.Path) -> list[str]:
+    block = LINK_BLOCKS.pop(image)
+    node = Node(image, "block")
+    problems = [] if node.size == 2 and node.stream()[0] == block \
+        else ["the link has another target"]
+    if "not in use" in debugfs(image, [f"testb {block}"]):
+        problems.append(f"block {block} is free")
+    return problems
+
+
+def check_padding(image: pathlib.Path) -> list[str]:
+    """The bits behind the last inode of a group count as used. (debugfs repairs
+    them when it writes, and e2fsck does not mind.)"""
+    problems = []
+    node = Node(image, "/")
+    with open(image, "rb") as file:
+        file.seek(1024 + 40)
+        per_group = struct.unpack("<I", file.read(4))[0]
+    groups = re.split(r"\n Group +\d+:", debugfs(image, ["stats"]))[1:]
+    assert len(groups) > 1
+    for i, group in enumerate(groups):
+        block = int(re.search(r"inode bitmap at (\d+)", group)[1])
+        if "Inode not init" not in group \
+                and set(node.read_block(block)[per_group // 8:]) != {0xff}:
+            problems.append(f"the inode bitmap of group {i} has no padding")
+    return problems
+
+
+def check_last_blocks(image: pathlib.Path, files: pathlib.Path,
+        paged: tuple = ()) -> list[str]:
+    """Behind the end of a file, its last block has nothing that the disk held
+    before. The files of paged were written as whole pages, with a P there."""
+    problems = []
+    with open(image, "rb") as file:
+        file.seek(1024 + 24)
+        block_size = 1024 << struct.unpack("<I", file.read(4))[0]
+        found = {}
+        for path in files.rglob("*"):
+            size = path.lstat().st_size
+            if (path.is_symlink() and size >= 60 or not path.is_symlink()
+                    and path.is_file()) and size % block_size != 0:
+                found[path.relative_to(files).as_posix()] = size
+        if not found:
+            return []
+        output = debugfs(image, [f'bmap "/{path}" {size // block_size}'
+            for path, size in found.items()], may_fail=True)
+        blocks = [int(line) for line in output.splitlines() if line.isdigit()]
+        if len(blocks) != len(found):
+            return ["debugfs does not find the last block of every file"]
+        for (path, size), block in zip(found.items(), blocks):
+            if block == 0:
+                continue
+            file.seek(block * block_size + size % block_size)
+            rest = file.read(block_size - size % block_size)
+            if path in paged:
+                if set(rest) != set(b"P"):
+                    problems.append(f"{path}: a page stops at the end of the "
+                        "file, not of the block")
+            elif DISK_HELD in rest:
+                problems.append(f"{path} has old data behind its end")
+    return problems[:5]
+
+
+def unused_group(image: pathlib.Path) -> tuple[dict, list]:
+    node = Node(image, "f")
+    assert node.first_block == 1
+    flags = struct.unpack_from("<H", node.read_block(2), 18)[0]
+    assert not flags & 1
+
+    def set_flags(flags: int) -> list[str]:
+        return [f"set_block_group 0 flags {flags}",
+            "set_block_group 0 checksum calc"]
+    debugfs(image, set_flags(flags | 1), write=True)
+    UNDO[image] = lambda: debugfs(image, [*set_flags(flags),
+        f"set_inode_field <{node.inode}> links_count 1",
+        f"link <{node.inode}> f"], write=True, may_fail=True)
+    return {}, []
+
+
+def damage_extents(image: pathlib.Path, fault: str) -> tuple[dict, list]:
+    add_sparse(image)
+    node = Node(image, "hole-comb")
+    root = node.stream()
+    # The header and every entry have 12 bytes. It starts with the magic number,
+    # the number of entries, the most there can be, and the levels below.
+    last = (root[0] >> 16) * 3
+    if fault in ROOT_FAULTS:
+        new = list(root)
+        if fault == "root-magic":
+            new[0] ^= 1
+        elif fault == "root-entries":
+            new[0] = 5 << 16 | 0xf30a
+        elif fault == "root-max":
+            new[0] = 0x200 << 16 | 0xf30a
+            new[1] = root[1] & 0xffff0000 | 0x200
+        elif fault == "root-empty":
+            new[0] = 0xf30a
+        elif fault == "root-depth":
+            new[1] = 9 << 16 | 4
+        else:
+            new[last + 1] = 0x7fffffff
+        node.set_stream(new)
+        UNDO[image] = lambda: node.set_stream(root)
+        return {}, []
+
+    # down to the last block with extents
+    number = root[last + 1]
+    for _ in range((root[1] >> 16) - 1):
+        data = node.read_block(number)
+        last = struct.unpack_from("<H", data, 2)[0] * 12
+        number = struct.unpack_from("<I", data, last + 4)[0]
+    old = bytes(node.read_block(number))
+    magic, entries, most, depth = struct.unpack_from("<4H", old)
+    assert magic == 0xf30a and depth == 0 and 0 < entries < most
+    data = bytearray(old)
+    if fault == "leaf-magic":
+        data[0] ^= 1
+    elif fault == "leaf-entries":
+        struct.pack_into("<H", data, 2, most + 1)
+    elif fault == "leaf-max":
+        struct.pack_into("<HH", data, 2, 0x7000, 0x7000)
+    elif fault == "leaf-loop":
+        struct.pack_into("<4H", data, 0, magic, 1, most, 1)
+        struct.pack_into("<IIHH", data, 12, 0, number, 0, 0)
+    elif fault == "leaf-outside":
+        struct.pack_into("<I", data, entries * 12 + 8, node.block_count)
+    elif fault == "leaf-end":
+        struct.pack_into("<H", data, entries * 12 + 4, 2)
+        struct.pack_into("<I", data, entries * 12 + 8, node.block_count - 1)
+    end = 12 + most * 12
+    if node.checksums:
+        struct.pack_into("<I", data, end, crc32c(node.seed, data[:end])
+            ^ (fault == "leaf-checksum"))
+    node.write_block(number, data)
+    UNDO[image] = lambda: node.write_block(number, old)
+    return {}, []
+
+
+def move_first_block(image: pathlib.Path, fault: str) -> tuple[dict, list]:
+    """The first block of f, which has only one, gets another number."""
+    node = Node(image, "f")
+    old = node.stream()
+    new = list(old)
+    place = 0
+    if node.flags & 0x80000:
+        assert old[:2] == [1 << 16 | 0xf30a, 4]
+        place = 5
+    requests = []
+    if fault == "outside":
+        # The disk goes on behind the volume, so nothing else stops a read there.
+        new[place] = node.block_count + 1
+        with open(image, "ab") as file:
+            file.write(b"behind the volume".ljust(65536, b"."))
+    elif fault == "low":
+        new[place] = node.first_block
+    elif fault == "far":
+        # The last block is in use, and nobody has those behind it.
+        new[place] = node.block_count - 1
+        new[4] = 5000
+        last = node.block_count - 1
+        assert "not in use" in debugfs(image, [f"testb {last}"])
+        stats = debugfs(image, ["stats"])
+        group, free = re.findall(r"Group +(\d+):.*?(\d+) free blocks", stats,
+            re.S)[-1]
+        total = re.search(r"Free blocks: +(\d+)", stats)[1]
+
+        def count(less: int) -> list[str]:
+            return [f"set_super_value free_blocks_count {int(total) - less}",
+                f"set_block_group {group} free_blocks_count {int(free) - less}",
+                f"set_block_group {group} checksum calc"]
+        requests = [f"freeb {last}", *count(0)]
+        debugfs(image, [f"setb {last}", *count(1)], write=True)
+    else:
+        forget_bitmaps(image)
+        new[place] = BACKUPS[0] + 1000
+    node.set_stream(new)
+
+    def undo() -> None:
+        node.set_stream(old)
+        if requests:
+            debugfs(image, requests, write=True)
+    UNDO[image] = undo
+    return {}, []
+
+
+def add_most(image: pathlib.Path) -> tuple[dict, list]:
+    add_huge(image)
+    debugfs(image, [f"set_inode_field huge size {1 << 42}"], write=True)
+    return {}, []
+
+
 # Each returns more files that must be there and names that must be gone.
+def add_long_links(image: pathlib.Path) -> tuple[dict, list]:
+    targets = {"fits": "./" * 511 + "f", "one-more": "./" * 511 + "/g",
+        "cut": "./" * 511 + "g" + "x" * 3000}
+    assert [len(target) for target in targets.values()] == [1023, 1024, 4023]
+    debugfs(image, [f"symlink {name} {target}"
+        for name, target in targets.items()], write=True)
+    return {}, []
+
+
 PREPARE = {
+    "group-checksum": spoil_group,
+    "link-long": add_long_links,
     "dead-first": lambda image: remove_first_entries(image, False),
     "dead-first-no-name": lambda image: remove_first_entries(image, True),
     "first-split": lambda image: first_of_few(image, True),
@@ -728,6 +1325,26 @@ PREPARE = {
     "holes-page": add_parts,
     "unwritten": add_unwritten,
     "hole-huge": add_huge,
+    "hole-most": add_most,
+    "create-disk-full": fill,
+    "create-in-use": put_in_use,
+    "create-in-use-closed": put_in_use,
+    "create-never-used": fill_never_used,
+    "inode-reused": leave_attributes,
+    "inode-next-group": use_all_of_group,
+    "inode-next-group-count": use_all_and_forget_count,
+    "link-changed": link_to_block,
+    "inode-free-uninit": unused_group,
+    **{f"extents-{fault}": functools.partial(damage_extents, fault=fault)
+        for fault in (*ROOT_FAULTS, *LEAF_FAULTS, "leaf-checksum",
+            *OUTSIDE_FAULTS)},
+    **{f"extents-{fault}-start": functools.partial(damage_extents, fault=fault)
+        for fault in OUTSIDE_FAULTS},
+    "folder-root-magic": damage_folder,
+    "attributes-block": add_attributes,
+    "block-outside": functools.partial(move_first_block, fault="outside"),
+    **{f"free-{fault}": functools.partial(move_first_block, fault=fault)
+        for fault in ("low", "far", "uninit")},
     "hollow": lambda image: hollow_out(image, None),
     **{f"hollow-{fault}": functools.partial(hollow_out, fault=fault)
         for fault in ("zero-length", "too-long", "no-name", "hole")},
@@ -742,6 +1359,12 @@ def check_times(image: pathlib.Path) -> list[str]:
             for field in ("mtime", "ctime")
             if re.search(rf"^ *{field}: .* 2020$", stat, re.MULTILINE)]
     return problems
+
+
+def link_target(length: int) -> str:
+    """The target that the command "symlink" gives."""
+    return "".join("/" if i % 10 == 6 else chr(ord("a") + i % 23)
+        for i in range(length))
 
 
 def check_copies(folder: pathlib.Path, contents: dict[str, bytes]) -> list[str]:
@@ -788,7 +1411,10 @@ def make_files(base: pathlib.Path) -> None:
 
 def make_volume(work: pathlib.Path, volume: str) -> None:
     image = work / f"{volume}.img"
-    options = f"hash_seed={HASH_SEED}"
+    # Not zeros, to see when something shows what the disk held. (The large
+    # volumes have only their start like that: they are copied a lot.)
+    image.write_bytes(DISK_HELD * (24 * 1024 * 1024))
+    options = f"hash_seed={HASH_SEED},{KEEP_DISK}"
     if "sparse_super2" in "".join(LARGE_VOLUMES.get(volume, [])):
         options += ",num_backup_sb=0"
     subprocess.run(["mke2fs", "-q", "-F", *(VOLUMES | LARGE_VOLUMES)[volume],
@@ -839,7 +1465,9 @@ def session(binary: pathlib.Path, image: pathlib.Path, log_path: pathlib.Path,
                 reply += byte
             status = int(reply)
             seen.add(abs(status))
-            if status == expected or (expected == ANY_ERROR and status != 0) \
+            # A volume that could only be mounted read-only tests nothing.
+            if status == expected or (expected == ANY_ERROR
+                    and status not in (0, errno.EROFS, -errno.EROFS)) \
                 or (isinstance(expected, tuple) and status in expected):
                 continue
             problems.append(f"'{command}': {os.strerror(abs(status))}")
@@ -904,6 +1532,16 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
             {file: sparse_content(file) for file in SPARSE})
     if name == "uninit":
         problems += check_backups(image)
+    if name == "inode-reused":
+        problems += check_attributes(image)
+    if name == "link-changed":
+        problems += check_link_to_block(image)
+    if name == "inode-next-group":
+        problems += check_padding(image)
+    if name == "attributes-block":
+        problems += check_shared_attributes(image)
+    if image in UNDO:
+        UNDO.pop(image)()
     if name in REPAIR:
         debugfs(image, REPAIR[name], write=True, may_fail=True)
     check = subprocess.run(["e2fsck", "-fn", str(image)], capture_output=True,
@@ -916,9 +1554,16 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
 
     subprocess.run(["debugfs", "-R", f"rdump / {files}", str(image)],
         capture_output=True, timeout=TIMEOUT)
+    # (the files of these cases have a damaged map)
+    if not name.startswith(("hollow", "extents-")):
+        problems += check_last_blocks(image, files,
+            PAGED if name == "last-block" else ())
     for path, content in present.items():
-        if not (files / path).exists():
+        if not os.path.lexists(files / path):
             problems.append(f"{path} is lost")
+        elif isinstance(content, int):
+            if os.readlink(files / path) != link_target(content):
+                problems.append(f"{path} has another target")
         elif content is not None and (files / path).read_text() != content:
             problems.append(f"{path} has other content")
     problems += [f"{path} is still there" for path in gone

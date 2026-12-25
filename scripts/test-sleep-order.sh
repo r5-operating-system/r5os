@@ -6,9 +6,13 @@
 # steps and the way back, the calls with a limit, a processor that answers late,
 # the clock, the gate in front of a disk, what the programs hear, which
 # drivers of the device tree can sleep, the way to the PCI configuration, what
-# usb_disk decides after a wake, the firmware's memory and the power resources
-# of the wake devices, and the NVMe controller code with a controller
-# that is played (docs/POWER.md, section 6). What it does not run is in
+# usb_disk decides after a wake, what HD Audio sends its codecs again, the
+# firmware's memory and the power resources of the wake devices, what the
+# firmware hears of S0ix and in which order, the NVMe
+# controller code with a controller that is played, the clock of the sound
+# cards, the mixer after a stop, the commands of HD Audio at a reset, and when
+# the computer goes to sleep by itself (docs/POWER.md, section 6). What it does
+# not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
 # HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
@@ -24,14 +28,19 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_worker.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_drivers.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_idle.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
 	"$root/distro/kernel/headers/private/kernel/boot/r5_acpi_nvs.h" \
 	"$root/distro/kernel/src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h" \
 	"$root/distro/kernel/headers/private/system/r5_sleep_request.h" \
 	"$root/distro/kernel/src/add-ons/kernel/busses/pci/x86/r5_pci_window.h" \
+	"$root/distro/media/src/add-ons/kernel/drivers/audio/hda/hda_codec_defs.h" \
+	"$root/distro/media/src/add-ons/kernel/drivers/audio/hda/r5_hda_settings.h" \
+	"$root/distro/media/src/add-ons/kernel/drivers/audio/hda/r5_hda_commands.h" \
 	"$root/distro/power/lib/PowerTell.h" \
 	"$root/distro/power/server/power_sleep.h" \
 	"$root/distro/power/server/power_sleep.cpp" \
+	"$root/distro/power/server/sleep_decision.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_usb.h" \
 	"$root/distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h" \
 	"$out/include"
@@ -42,6 +51,8 @@ if [ ! -f "$haiku/$nvme/libnvme/nvme_pci.h" ]; then
 	echo "no NVMe driver in $haiku; name the Haiku tree: HAIKU=<folder> $0" >&2
 	exit 1
 fi
+cp "$haiku/src/add-ons/kernel/drivers/audio/hda/hda_controller_defs.h" \
+	"$out/include"
 mkdir "$out/nvme"
 cp -r "$haiku/$nvme/libnvme" "$out/nvme/libnvme"
 cp "$root/distro/kernel/$nvme"/libnvme/* "$out/nvme/libnvme"
@@ -67,6 +78,8 @@ for folder in drivers/disk/nvme busses/scsi/ahci busses/virtio busses/usb \
 	echo "PASS $folder leaves the old PCI module alone"
 done
 
+multi_audio=distro/media/src/add-ons/media/media-add-ons/multi_audio
+mixer=distro/media/src/add-ons/media/media-add-ons/mixer
 for sanitizer in address,undefined thread; do
 	g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -g -pthread \
 		-fsanitize=$sanitizer -I"$out/include" -o "$out/test" \
@@ -81,4 +94,16 @@ for sanitizer in address,undefined thread; do
 	gcc $flags -o "$out/nvme_test" "$out/nvme/nvme_wake_test.c" \
 		"$out/nvme_ctrlr.o"
 	"$out/nvme_test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-I"$root/$multi_audio" -o "$out/time_test" \
+		"$root/scripts/sleep-host/time_computer_test.cpp" \
+		"$root/$multi_audio/TimeComputer.cpp"
+	"$out/time_test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-I"$root/$mixer" -o "$out/mixer_test" \
+		"$root/scripts/sleep-host/mixer_clock_test.cpp"
+	"$out/mixer_test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-o "$out/hda_test" "$root/scripts/sleep-host/hda_commands_test.cpp"
+	"$out/hda_test"
 done

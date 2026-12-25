@@ -979,6 +979,10 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
         "src/tools/fs_shell/block_cache.cpp",
+        # R5: the target of a symlink that does not fit
+        "src/tools/fs_shell/command_cp.cpp",
+        "src/tools/fs_shell/fssh.cpp",
+        "src/tools/fs_shell/fuse.cpp",
         # R5: removing an entry while walking the table lost others (#5847)
         "src/tools/fs_shell/hash.cpp",
         "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
@@ -1160,11 +1164,13 @@ def install_sleep() -> None:
         "headers/private/kernel/r5_sleep.h",
         "headers/private/kernel/r5_sleep_drivers.h",
         "headers/private/kernel/r5_sleep_gate.h",
+        "headers/private/kernel/r5_sleep_idle.h",
         "headers/private/kernel/r5_usb.h",
         "headers/private/kernel/r5_sleep_order.h",
         "headers/private/kernel/r5_sleep_worker.h",
         "headers/private/kernel/r5_rtc.h",
         "src/add-ons/kernel/drivers/power/acpi_button/acpi_button.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp",
         "headers/private/kernel/kdevice_manager.h",
         "headers/private/kernel/real_time_clock.h",
         "headers/private/kernel/arch/x86/arch_kernel_args.h",
@@ -1196,6 +1202,8 @@ def install_sleep() -> None:
         "src/add-ons/kernel/busses/scsi/ahci/ahci_sim.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci_module.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci_root.cpp",
+        "src/system/kernel/arch/x86/r5_rtc_alarm.h",
+        "src/system/kernel/arch/x86/r5_s2idle.cpp",
         "src/system/kernel/arch/x86/r5_suspend.cpp",
         "src/system/kernel/arch/x86/64/r5_suspend_asm.S",
         "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
@@ -1208,6 +1216,7 @@ def install_sleep() -> None:
     for anchor, line in (
         ("\t\tstubs.S\n", "\t\tr5_suspend.cpp\n"),
         ("\t\tr5_suspend.cpp\n", "\t\tr5_suspend_asm.S\n"),
+        ("\t\tr5_suspend_asm.S\n", "\t\tr5_s2idle.cpp\n"),
     ):
         insert_once(jam, anchor, anchor + line, line, "sleep jam")
     insert_once(HAIKU / "src/system/kernel/Jamfile", "\tshutdown.cpp\n",

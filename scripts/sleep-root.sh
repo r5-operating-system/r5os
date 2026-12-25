@@ -7,17 +7,27 @@
 #
 #  0. multicast addresses added and removed while packets come in: the network
 #     cards go on receiving (the network programs do that after every wake)
-#  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
+#  1. a sleep with no sound playing; a sound that starts after it has to be
+#     heard. Then ten times: sleep, and wake by the clock after 5 s, with every
+#     disk busy, that sound playing, and a file read from an archive that is in
+#     another archive: both are mounted, and their file systems are programs;
 #     then four sleeps that the driver r5_sleep_test stops, each at another
 #     step: the computer stays awake, says why, and everything works (part 4)
 #  2. a program that does not get ready: the sleep goes on after 5 s
 #  3. a sleep the computer does not wake from (the host takes its power away):
 #     after the next start sleep is off, until r5sleep --allow
+#  5. only with "s0ix test" in the settings of the sleep
+#     (STAB_SLEEP_SETTINGS): all sleeps are then S0ix. The host presses the
+#     power button and a key, which wake the computer, and then moves the mouse
+#     and plugs in a device, which do not: the clock wakes it after those
 #
 # Every line for the host starts with "stab:". A line with FAIL is a failure.
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 STAGE=/boot/system/var/log/sleep-test-stage
 ROUNDS=10
+SETTINGS=/boot/system/settings/kernel/drivers/sleep
+S0IX=
+grep -q '^s0ix test' $SETTINGS && S0IX=1
 
 fail=0
 bad() { say "sleep FAIL $*"; fail=1; }
@@ -94,11 +104,40 @@ load() {
 	say "sleep load $name: $n times written and read back"
 }
 
+# Mounts an archive as the mount server does, but with a file system program of
+# its own: mount_archive FILE FOLDER NAME
+mount_archive() {
+	mkdir -p "$2"
+	mount -t userlandfs -ro -p "archivefs:$3 $(id -u user) $(id -g user) \
+$(stat -c '%d %i' "$1") $1" "$2" 2>&1
+}
+
+# Reads the first pattern from the inner archive, like load()
+load_archive() {
+	n=0
+	why=
+	while [ ! -e /tmp/stop ] && [ -z "$why" ]; do
+		if [ "$(sha256sum < /tmp/inner/pattern0 2> /tmp/load-archive.txt)" \
+				!= "$(cat /tmp/sum0)" ]; then
+			why="reads something else: $(tail -1 /tmp/load-archive.txt)"
+		else
+			n=$((n + 1))
+			echo $n > /tmp/load-archive.new
+			mv /tmp/load-archive.new /tmp/load-archive.count
+		fi
+	done
+	if [ -n "$why" ]; then
+		say "sleep FAIL archive $why"
+		touch /tmp/load-archive.failed /tmp/load-failed
+	fi
+	say "sleep load archive: $n times read"
+}
+
 # Whether each disk is written and read back again. The time that runs now may
 # have begun before the sleep, so it has to be the second one from here.
 disks_work() {
 	broken=
-	for name in nvme virtio usb usb2 boot; do
+	for name in nvme virtio usb usb2 boot archive; do
 		want=$(($(cat /tmp/load-$name.count 2> /dev/null || echo 0) + 2))
 		waited=0
 		while [ ! -e /tmp/load-$name.failed ] && [ $waited -lt 60 ] \
@@ -121,6 +160,62 @@ all_back() {
 		*", but "*) return 1 ;;
 	esac
 	return 0
+}
+
+# How often HD Audio finished a buffer after a wake. The driver only says so when
+# a sound was playing as the sleep began: on a desktop where nothing has played,
+# its stream stands still. The media server plays on this card: it takes the one
+# named "HD Audio" when nobody chose another, not the sound card on USB.
+sound_wakes() {
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep -c "hda: the sound runs again after the sleep"
+}
+
+stream_starts() {
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep -c "hda_stream_start()"
+}
+
+# The host listens to what the card plays, for 5 s after this line.
+sound_plays() {
+	say "sound plays $1"
+	sleep 7
+}
+
+# The first sound: with one processor it took more than 10 s to start. The host
+# listens for 20 s.
+sound_starts() {
+	waited=0
+	while [ "$(stream_starts)" -le "$2" ]; do
+		if [ $waited -ge 60 ]; then
+			bad "the sound card did not start for the sound $1"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	say "sound starts $1"
+	sleep 22
+}
+
+no_sound() {
+	say "no sound $1"
+	sleep 7
+}
+
+# $1: which round, $2: what sound_wakes() said before it
+sound_works() {
+	waited=0
+	while [ "$(sound_wakes)" -le "$2" ]; do
+		if [ $waited -ge 30 ]; then
+			bad "$1: the sound did not go on after the wake"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	say "sleep $1 sound ok"
+	sound_plays "$1"
 }
 
 # The other devices behind the hub are added again after a wake, as if they were
@@ -192,8 +287,31 @@ load usb "$USB" &
 load usb2 "$USB2" &
 load boot /boot/system/var/log/sleep-test-file &
 
+# The outer one is mounted first, so it has to stop last.
+archives=/boot/system/var/log/sleep-test-archives
+rm -rf $archives
+mkdir -p $archives
+tar -C /tmp -cf $archives/inner.tar pattern0 \
+	&& tar -C $archives -cf $archives/outer.tar inner.tar \
+	&& chown -R user $archives || bad "the archives were not made"
+out=$(mount_archive $archives/outer.tar /tmp/outer sleep1) \
+	|| bad "the outer archive: $out"
+out=$(mount_archive /tmp/outer/inner.tar /tmp/inner sleep2) \
+	|| bad "the inner archive: $out"
+load_archive &
+
+# Nothing has played since the start. The sound starts after the wake.
+no_sound "before the first sleep"
+out=$(r5sleep --wake 5 2>&1) || bad "with no sound playing: $out"
+all_back "$out" || bad "with no sound playing: $out"
+no_sound "after a sleep without"
+starts=$(stream_starts)
+touch /tmp/sound-go	# scripts/sleep-guest.sh plays it
+sound_starts "that started after the wake" "$starts"
+
 round=1
 while [ $round -le $ROUNDS ]; do
+	sounds=$(sound_wakes)
 	before=$(date +%s)
 	if out=$(r5sleep --wake 5 2>&1); then
 		took=$(($(date +%s) - before))
@@ -213,6 +331,7 @@ while [ $round -le $ROUNDS ]; do
 	sleep 3
 	networks_work "round $round"
 	usb_devices_work "round $round"
+	sound_works "round $round" "$sounds"
 	[ $round = 1 ] && say "shot sleep-1"
 	round=$((round + 1))
 done
@@ -241,6 +360,7 @@ stopped_sleep() {
 	[ -e /boot/system/var/log/r5-sleep-mark ] && bad "$1: the mark is there"
 	disks_work || bad "$1: not written and read back after it:$broken"
 	networks_work "$1"
+	sound_plays "after $1"
 	say "sleep $1 stopped after $took s: $out"
 }
 
@@ -258,11 +378,13 @@ if [ -e "$TEST" ]; then
 	stopped_sleep late "r5_sleep_test/tree_v1 did not go to sleep"
 	# It falls asleep after its limit and is then woken; no sleep before that.
 	sleep 5
+	sounds=$(sound_wakes)
 	out=$(r5sleep --wake 5 2>&1) || bad "no sleep after the stopped ones: $out"
 	all_back "$out" || bad "after the stopped ones: $out"
 	disks_work || bad "after the stopped ones, not written and read back:$broken"
 	networks_work "after the stopped ones"
 	usb_devices_work "after the stopped ones"
+	sound_works "after the stopped ones" "$sounds"
 	# hook: asleep for tree and late and the last one; tree: for the last two
 	counts=$(cat "$TEST")
 	[ "$counts" = "$expected" ] \
@@ -270,10 +392,67 @@ if [ -e "$TEST" ]; then
 else
 	bad "the driver r5_sleep_test is not there"
 fi
-touch /tmp/stop
+touch /tmp/stop /tmp/sound-stop
 wait
+
+# A program that asks about a volume (fs_stat_dev()) holds its root folder until
+# the file system answers, and Tracker asks about all of them when one is
+# unmounted. So "busy" is tried again. What a sleep left behind does not go away.
+unmount_soon() {
+	tries=0
+	while ! out=$(unmount "$1" 2>&1); do
+		tries=$((tries + 1))
+		if [ $tries -ge 20 ]; then
+			bad "$1 was not unmounted in 10 s: $out"
+			return
+		fi
+		sleep 0.5
+	done
+	[ $tries -gt 0 ] && say "sleep $1 was busy, unmounted after $tries more"
+}
+unmount_soon /tmp/inner
+unmount_soon /tmp/outer
 [ -e /tmp/load-failed ] && fail=1
 [ $fail = 0 ] && say "sleep part 4 ok"
+
+# --- what wakes a computer that is still on
+# The last line that the kernel wrote after a wake from S0ix.
+last_wake() {
+	sleep 3		# until the syslog has it
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep "sleep: S0ix: rested" | tail -1
+}
+
+# $1: what the host does once it sleeps, $2: seconds until the clock wakes it,
+# $3: what has to have woken it, $4 and $5: the time it may take
+idle_wake() {
+	say "sleep then $1"
+	before=$(date +%s)
+	out=$(r5sleep --wake "$2" 2>&1) || bad "$1: $out"
+	took=$(($(date +%s) - before))
+	all_back "$out" || bad "$1: $out"
+	line=$(last_wake)
+	case "$line" in
+		*"woken by the $3,"*) ;;
+		*) bad "$1: not woken by the $3: $line" ;;
+	esac
+	if [ $took -lt "$4" ] || [ $took -gt "$5" ]; then
+		bad "$1: slept $took s"
+	fi
+	say "sleep $1 done after $took s"
+}
+
+if [ -n "$S0IX" ]; then
+	fail=0
+	idle_wake "press power" 28 "power button" 1 24
+	idle_wake "press key" 28 "keyboard" 1 24
+	idle_wake "other events" 15 "clock" 14 40
+	case "$line" in
+		*"after 0 other events"*) bad "no other event came by: $line" ;;
+	esac
+	networks_work "after the wakes"
+	[ $fail = 0 ] && say "sleep part 5 ok"
+fi
 
 # --- a program that needs 20 s
 fail=0

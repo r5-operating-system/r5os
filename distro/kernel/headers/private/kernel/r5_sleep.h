@@ -70,11 +70,28 @@ bool r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function);
 
 status_t r5_register_sleep_check(r5_sleep_check check, void* cookie);
 status_t r5_unregister_sleep_check(r5_sleep_check check, void* cookie);
+
+// Whether a thread waits for an answer of a file server
+typedef bool (*r5_sleep_server_busy)(void* cookie);
+
+status_t r5_register_sleep_file_server(team_id team,
+			r5_sleep_server_busy busy, void* cookie);
+	// A program that is a file system (userlandfs). It stops after all other
+	// programs, the one that was registered last first, and only when nobody
+	// waits for it. busy is called with a lock held: it does not wait and
+	// calls nothing here.
+void r5_unregister_sleep_file_server(void* cookie);
+
 void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
 			__attribute__ ((format (__printf__, 3, 4)));
 	// Writes a line to the syslog, and to reason when nothing is in it yet: the
 	// person sees the first one, the syslog has them all. The text is English
 	// and has no final period.
+
+void r5_sleep_note_wake(uint32 source);
+	// What wakes the computer from S0ix: R5_WAKE_* of r5_sleep_idle.h. A driver
+	// calls it for each press, also from its interrupt handler; it does nothing
+	// while the computer does not sleep like that.
 
 typedef status_t (*r5_early_sleep_hook)(void* cookie, bool resume,
 			const char** message);
@@ -86,14 +103,21 @@ void r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie);
 	// writes no log. message: a constant text that the kernel logs later.
 
 // Private to the kernel
+uint32 cpu_sleep_flags(void);
+	// R5_POWER_F_S0IX and R5_POWER_F_S3: what the firmware offers
 status_t r5_call_early_sleep_hook(bool resume, const char** message);
 status_t r5_sleep_init(struct kernel_args* args);
 	// after the boot volume is mounted; sees whether the last wake failed
+bool r5_sleep_is_automatic(void);
+	// The settings let the computer sleep, and the power service may start it
+	// by itself: R5_POWER_F_SLEEP_WORKS.
 void r5_sleep_trap_thread(void);
 	// a user thread on its way out of the kernel waits here
 team_id r5_messaging_held_by(void);
 	// The kernel shares a lock with the registrar, for the messages it sends to
 	// programs. The registrar's team while somebody has it, otherwise -1.
+dev_t r5_swap_volume(int32 index);
+	// the volume that the swap file with this number is on, -1 after the last
 
 // The processor's part, in arch/<cpu>/r5_suspend.cpp
 status_t arch_sleep_init(struct kernel_args* args);
@@ -101,6 +125,17 @@ status_t arch_sleep_check(char* reason, size_t size);
 status_t arch_sleep_enter(uint32 wakeAfter);
 	// B_OK after a sleep and a wake; an error when the computer never slept.
 	// wakeAfter: seconds until the clock wakes it, 0 for never.
+
+// The same for S0ix, where the processors only rest (r5_s2idle.cpp). test: also
+// on a computer that was not made for it.
+status_t arch_sleep_idle_check(bool test, char* reason, size_t size);
+status_t arch_sleep_idle_enter(uint32 wakeAfter);
+void arch_sleep_note_wake(uint32 source);
+
+// Set while the computer rests in S0ix: each processor then stops its timer in
+// cpu_idle() and takes its deepest idle state.
+extern int32 gSleepIdle;
+void arch_sleep_stop_timer(void);
 
 // A processor that is asked to stop does so in its idle loop (cpu_idle()),
 // where it holds no lock and is in no interrupt.

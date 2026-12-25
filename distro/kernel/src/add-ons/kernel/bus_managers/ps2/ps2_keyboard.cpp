@@ -19,6 +19,12 @@
 #include <debug.h>
 #include <debugger_keymaps.h>
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+#include <r5_sleep_idle.h>
+// SPDX-SnippetEnd
 #include <ATKeymap.h>
 #include <util/AutoLock.h>
 
@@ -199,6 +205,14 @@ keyboard_handle_int(ps2_dev *dev)
 		scancode &= 0x7f;
 	} else
 		keyInfo.is_keydown = true;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (not when a key is let go: that can be the one that asked for the sleep)
+	if (keyInfo.is_keydown)
+		r5_sleep_note_wake(R5_WAKE_KEYBOARD);
+	// SPDX-SnippetEnd
 
 	//	TRACE("scancode: %x\n", scancode);
 

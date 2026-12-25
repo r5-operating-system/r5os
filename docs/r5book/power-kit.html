@@ -139,7 +139,8 @@
 			<div class="member"><div class="sig">status_t Sleep(uint32 wakeAfter = 0, BString* reason = NULL);<br>status_t AllowSleep();</div>
 				<p>Sleep is still a test in R5. It is off, Settings does not offer it, and
 				<code class="inline">CanSleep()</code> returns false. An administrator can turn it on in the driver
-				settings file "sleep" with the line <code class="inline">s3 true</code>. Then
+				settings file "sleep" with the line <code class="inline">s3 true</code>, or
+				<code class="inline">s0ix true</code> for a computer that sleeps while it stays on. Then
 				<code class="inline">Sleep()</code>, an <a href="admin-kit.html">admin request</a>, puts the
 				computer to sleep. It returns before the computer sleeps, and
 				<code class="inline">B_POWER_DID_WAKE</code> tells how it ended. When something cannot sleep,
@@ -237,7 +238,7 @@ private:
 				<tr><td>The screen is locked, or Sign in is shown</td><td>Nothing: the display goes off on its normal timer.</td></tr>
 				<tr><td>Another person is on screen (fast user switching)</td><td>Nothing until the holder is back on screen.</td></tr>
 				<tr><td>The person locks the screen by hand</td><td>The lock works as always.</td></tr>
-				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>Kept, and shown on the Power page; it takes effect when R5 can sleep.</td></tr>
+				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>The computer does not go to sleep because nobody uses it. Closing the lid or asking for a sleep still works.</td></tr>
 			</table>
 <pre><code>#include &lt;PowerRoster.h&gt;
 

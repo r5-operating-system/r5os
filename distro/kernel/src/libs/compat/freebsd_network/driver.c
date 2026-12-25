@@ -240,6 +240,7 @@ _fbsd_init_hardware()
 static device_t sSleepRoots[MAX_DEVICES];
 static bool sDownForSleep[MAX_DEVICES];
 static int sMediaForSleep[MAX_DEVICES];
+static bool sRanBeforeSleep[MAX_DEVICES];
 static bool sHasSleepCheck = false;
 static void* sSleepUSBDevices[MAX_DEVICES];
 	// what usb.cpp attached
@@ -248,14 +249,30 @@ static void* sSleepUSBDevices[MAX_DEVICES];
 bool is_usb_device_connected(void* compatDevice, char* name, size_t size)
 	__attribute__((weak));
 
+// in ieee80211_haiku.cpp, which only the Wi-Fi drivers have: after the interface
+// \a cookie went down for a sleep, or before it goes up again
+status_t wlan_sleep(void* cookie, bool resume) __attribute__((weak));
+
+// in bus.cpp
+void bus_hold_interrupts(device_t root, bool hold);
+
 
 /*!	Puts the interface of one device to sleep and wakes it. It goes down for
 	the sleep, which stops the hardware, and is set up again after it. The
-	driver's suspend method is not called: it arms wake on LAN, which wakes
-	the computer again right away, and the device loses its power anyway.
+	suspend method of a wired card is not called: it arms wake on LAN, which
+	wakes the computer again right away, and the device loses its power anyway.
+	That of a Wi-Fi card is, as in FreeBSD. The drivers from OpenBSD have none:
+	there, too, their interface goes down and up.
+
+	Going up loads the firmware of a Wi-Fi card again, from the disk, which is
+	awake by then. The network is joined again as after any lost connection: by
+	the supplicant, or by the OpenBSD stack, which still has the key.
 
 	Locks: Giant for the interface's own calls, as in compat_open(). Like in
-	FreeBSD, the resume method is called without it. Interrupts stay on. The
+	FreeBSD, the resume method is called without it. Interrupts stay on, but
+	from the end of the suspend method to the start of the resume method the
+	interrupt handlers of the driver are not called: another device on the same
+	line may wake first, when this one does not answer yet. The
 	stack may still send meanwhile; an interface that is down drops that.
 */
 static status_t
@@ -264,6 +281,7 @@ sleep_hook(void* cookie, bool resume)
 	device_t root = (device_t)cookie;
 	device_t child = NULL;
 	status_t status = B_OK;
+	const bool wireless = HAIKU_DRIVER_REQUIRES(FBSD_WLAN_FEATURE);
 	pci_info* info;
 	uint32 id, command;
 	int32 i;
@@ -276,13 +294,14 @@ sleep_hook(void* cookie, bool resume)
 				continue;
 
 			sDownForSleep[i] = false;
+			sRanBeforeSleep[i] = (ifp->if_drv_flags & IFF_DRV_RUNNING) != 0;
 			if (ifp->if_ioctl == NULL || (ifp->if_flags & IFF_UP) == 0)
 				continue;
 
 			IFF_LOCKGIANT(ifp);
 			sMediaForSleep[i] = IFM_MAKEWORD(IFM_ETHER, IFM_AUTO, 0, 0);
 			memset(&media, 0, sizeof(media));
-			if (ifp->if_ioctl(ifp, SIOCGIFMEDIA, (caddr_t)&media) == 0
+			if (!wireless && ifp->if_ioctl(ifp, SIOCGIFMEDIA, (caddr_t)&media) == 0
 				&& media.ifm_current != 0) {
 				sMediaForSleep[i] = media.ifm_current;
 			}
@@ -291,6 +310,32 @@ sleep_hook(void* cookie, bool resume)
 			IFF_UNLOCKGIANT(ifp);
 			sDownForSleep[i] = true;
 		}
+		if (!wireless) {
+			bus_hold_interrupts(root, true);
+			return B_OK;
+		}
+
+		for (i = 0; i < gDeviceCount; i++) {
+			if (gDevices[i] != NULL && gDevices[i]->root_device == root
+				&& wlan_sleep != NULL) {
+				wlan_sleep(gDevices[i], false);
+			}
+		}
+		while ((child = list_get_next_item(&root->children, child)) != NULL) {
+			int error;
+			if (!device_is_attached(child)
+				|| child->methods.device_suspend == NULL) {
+				continue;
+			}
+			error = child->methods.device_suspend(child);
+			if (error != 0) {
+				dprintf("%s: %s does not go to sleep: %d\n", gDriverName,
+					device_get_nameunit(child), error);
+				sleep_hook(cookie, true);
+				return B_ERROR;
+			}
+		}
+		bus_hold_interrupts(root, true);
 		return B_OK;
 	}
 
@@ -307,11 +352,14 @@ sleep_hook(void* cookie, bool resume)
 			"command %#x\n", gDriverName, (unsigned)id, (unsigned)command);
 		return B_DEV_NOT_READY;
 	}
+	bus_hold_interrupts(root, false);
 
 	while ((child = list_get_next_item(&root->children, child)) != NULL) {
 		int error;
-		if (!device_is_attached(child))
+		if (!device_is_attached(child)
+			|| child->methods.device_resume == NULL) {
 			continue;
+		}
 		error = child->methods.device_resume(child);
 		if (error != 0) {
 			dprintf("%s: %s does not resume: %d\n", gDriverName,
@@ -325,24 +373,33 @@ sleep_hook(void* cookie, bool resume)
 	// was down is stopped, as the resume method may have started it.
 	for (i = 0; i < gDeviceCount; i++) {
 		struct ifnet* ifp = gDevices[i];
+		int error;
 		if (ifp == NULL || ifp->root_device != root || ifp->if_ioctl == NULL)
 			continue;
+
+		if (wireless && wlan_sleep != NULL)
+			wlan_sleep(ifp, true);
 
 		IFF_LOCKGIANT(ifp);
 		if (sDownForSleep[i]) {
 			struct ifreq request;
 			memset(&request, 0, sizeof(request));
 			request.ifr_media = sMediaForSleep[i];
-			ifp->if_ioctl(ifp, SIOCSIFMEDIA, (caddr_t)&request);
+			if (!wireless)
+				ifp->if_ioctl(ifp, SIOCSIFMEDIA, (caddr_t)&request);
 			ifp->if_flags |= IFF_UP;
 			sDownForSleep[i] = false;
 		}
-		ifp->if_ioctl(ifp, SIOCSIFFLAGS, NULL);
+		error = ifp->if_ioctl(ifp, SIOCSIFFLAGS, NULL);
 		if ((ifp->if_flags & IFF_UP) != 0
-			&& (ifp->if_drv_flags & IFF_DRV_RUNNING) == 0) {
-			dprintf("%s: the interface does not start after the sleep\n",
-				gDriverName);
-			if (status == B_OK)
+			&& (ifp->if_drv_flags & IFF_DRV_RUNNING) == 0
+			&& (!wireless || sRanBeforeSleep[i])) {
+			dprintf("%s: the interface does not start after the sleep: %d\n",
+				gDriverName, error);
+			// The switch that turns the radio off can have been used: that is
+			// EPERM, and the FreeBSD stack does not say why. The card itself
+			// did answer.
+			if (status == B_OK && (!wireless || (error != 0 && error != EPERM)))
 				status = B_ERROR;
 		}
 		IFF_UNLOCKGIANT(ifp);
@@ -353,8 +410,7 @@ sleep_hook(void* cookie, bool resume)
 
 /*!	Registers a sleep hook for a PCI device that can come back from a sleep.
 	Without a hook the computer stays awake and names the driver: a driver
-	without a resume method, and Wi-Fi, whose network would have to be joined
-	again.
+	without a resume method, except those from OpenBSD (sleep_hook()).
 */
 static void
 register_sleep_hook(device_t root, device_t device)
@@ -363,9 +419,9 @@ register_sleep_hook(device_t root, device_t device)
 	r5_sleep_pci_device pciDevice;
 	int32 i;
 
-	if (HAIKU_DRIVER_REQUIRES(FBSD_WLAN_FEATURE)
-		|| device->methods.device_suspend == NULL
-		|| device->methods.device_resume == NULL) {
+	if (HAIKU_DRIVER_REQUIRES(OBSD_WLAN) != OBSD_WLAN
+		&& (device->methods.device_suspend == NULL
+			|| device->methods.device_resume == NULL)) {
 		return;
 	}
 	for (i = 0; i < MAX_DEVICES && sSleepRoots[i] != NULL; i++)

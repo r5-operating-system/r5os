@@ -5,27 +5,30 @@
 
 
 /*!	Sleep and wake (docs/POWER.md, section 6): the order, and the way back
-	when a step fails. The processor's part is arch/x86/r5_suspend.cpp, the
-	device tree's part is in device_manager.cpp.
+	when a step fails. The processor's part is arch/x86/r5_suspend.cpp for
+	S3 and arch/x86/r5_s2idle.cpp for S0ix, the device tree's part is in
+	device_manager.cpp.
 
 	A sleep runs in the kernel thread "r5 sleep". The thread that asked waits
 	for it and is the only user thread that is not stopped. No step holds a
 	lock of the kernel while it waits, interrupts are on until the processors
 	are parked. Each wait for a program, a disk, a driver or a processor has a
-	limit; the firmware's own methods (_PTS, _WAK) have none:
+	limit; the firmware's own methods (_PTS, _WAK, _DSM) have none:
 
 	step			waits for						limit	when it is over
 	"disks"			sync()							60 s	stay awake
 	"mark"			the mark on the disk			60 s	remove it, stay
 															awake
-	"programs"		every user thread to stop		20 s	let all go, stay
-															awake
+	"programs"		every user thread to stop,		20 s	let all go, stay
+					those of file systems last				awake
 	"devices"		the device manager's lock		5 s		stay awake
 					memory for the way back			10 s	stay awake
 					each driver's hook				20 s	wake those that
 															sleep, stay awake
-	"processor"		see r5_suspend.cpp				1 s,	run on
+	"processor"		S3: see r5_suspend.cpp			1 s,	run on
 													twice
+					S0ix: see r5_s2idle.cpp, the	none
+					firmware's calls (_DSM)
 
 	and on the way back:
 
@@ -45,6 +48,7 @@
 
 
 #include <r5_sleep.h>
+#include <r5_sleep_idle.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_worker.h>
 
@@ -76,10 +80,12 @@
 #include <util/atomic.h>
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
+#include <util/ThreadAutoLock.h>
 #include <vfs.h>
 #include <vm/vm_page.h>
 #include <vm/vm_priv.h>
 
+#include <r5_power_profile.h>
 #include <r5_sleep_request.h>
 
 
@@ -92,7 +98,8 @@ static const char* const kMarkPath = "/boot/system/var/log/r5-sleep-mark";
 static const char* const kBusyReason
 	= "the computer is already going to sleep";
 static const char* const kSettingsName = "sleep";
-	// the driver settings file; "s3 true" turns sleep on
+	// The driver settings file. "s3 true" turns S3 on, "s0ix true" turns S0ix
+	// on where the firmware offers it. "s0ix test" uses it everywhere.
 
 static const bigtime_t kSyncLimit = 60000000;
 static const bigtime_t kUnmarkLimit = 5000000;
@@ -105,6 +112,8 @@ static const uint32 kWakeMemory = 4 * 1024 * 1024;
 	// still sleeps, the one that memory is swapped to.
 static const bigtime_t kFreezeLimit = 20000000;
 static const bigtime_t kFreezeInterval = 10000;
+static const int32 kMessagingPasses = 5;
+	// So long a thread may still run before the registrar is let go for it.
 
 
 struct sleep_hook : DoublyLinkedListLinkImpl<sleep_hook> {
@@ -126,8 +135,20 @@ struct sleep_check : DoublyLinkedListLinkImpl<sleep_check> {
 typedef DoublyLinkedList<sleep_hook> HookList;
 typedef DoublyLinkedList<sleep_check> CheckList;
 
+// A program that is a file system, such as that of a network share
+struct sleep_file_server : DoublyLinkedListLinkImpl<sleep_file_server> {
+	team_id					team;
+	r5_sleep_server_busy	busy;
+	void*					cookie;
+	bool					stop;
+		// It stops with the others now.
+};
+
+typedef DoublyLinkedList<sleep_file_server> FileServerList;
+
 struct sleep_request {
 	uint32				wake_after;
+	r5_sleep_state		state;
 	thread_id			caller;
 	char				reason[R5_SLEEP_REASON_LENGTH];
 
@@ -145,6 +166,8 @@ struct sleep_request {
 
 static HookList sHooks;
 static CheckList sChecks;
+static FileServerList sFileServers;
+	// the newest first
 static r5_early_sleep_hook sEarlyHook;
 static void* sEarlyHookCookie;
 static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
@@ -159,7 +182,7 @@ static bool sWakeFailed;
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
 static team_id sLetGoTeam = -1;
-	// may run for a moment, see free_messaging()
+	// may run for a moment, see free_messaging() and wait_for_file_server()
 
 static char sSyncVolume[B_FILE_NAME_LENGTH];
 	// The volume that do_sync() is writing, then the one it could not write.
@@ -330,7 +353,7 @@ do_driver(r5_sleep_call* call)
 	driver_module_info* module = (driver_module_info*)call->first;
 	return call->resume ? module->resume(call->second)
 		: module->suspend(call->second, 3);
-			// ACPI S3
+			// ACPI S3, for S0ix too: the device can lose its power there
 }
 
 
@@ -381,50 +404,79 @@ do_mark(r5_sleep_call* call)
 }
 
 
-static bool
-sleep_is_on()
+/*!	Which sleep state this computer uses. NONE: sleep is off. \a _test: S0ix
+	even when the firmware or the processor is not made for it.
+*/
+static r5_sleep_state
+sleep_state(bool* _test)
 {
+	*_test = false;
+	void* settings = load_driver_settings(kSettingsName);
+	if (settings == NULL)
+		return R5_SLEEP_STATE_NONE;
+	bool s3 = get_driver_boolean_parameter(settings, "s3", false, true);
+	const char* value = get_driver_parameter(settings, "s0ix", NULL, NULL);
+	bool test = value != NULL && strcmp(value, "test") == 0;
+	bool s0ix = !test
+		&& get_driver_boolean_parameter(settings, "s0ix", false, true);
+	unload_driver_settings(settings);
+	*_test = test;
+	return r5_choose_sleep_state(s3, s0ix, test,
+		(cpu_sleep_flags() & R5_POWER_F_S0IX) != 0);
+}
+
+
+/*!	A setting of its own while sleep is new: with it the time without use, the
+	lid and the power button can put the computer to sleep, and Settings offers
+	Sleep. Without it only an administrator's program does.
+*/
+bool
+r5_sleep_is_automatic(void)
+{
+	bool test;
+	if (sleep_state(&test) == R5_SLEEP_STATE_NONE)
+		return false;
 	void* settings = load_driver_settings(kSettingsName);
 	if (settings == NULL)
 		return false;
-	bool on = get_driver_boolean_parameter(settings, "s3", false, true);
+	bool automatic = get_driver_boolean_parameter(settings, "automatic", false,
+		true);
 	unload_driver_settings(settings);
-	return on;
+	return automatic;
 }
 
 
 //	#pragma mark - checks
 
 
-/*!	Whether a volume is mounted whose file system is a program (a network
-	share or an archive). Its program stops with all others, and then nothing
-	that touches the volume comes to an end, sync() first of all.
+/*!	Whether R5 or its swap file is on a disk that can be gone after the sleep,
+	or in a file system that stops before it. Then nothing is left to say so or
+	to write to, or programs lose their memory.
 */
 static bool
-userland_volume(char* reason, size_t size)
-{
-	if (!vfs_has_volume_of("userlandfs"))
-		return false;
-	r5_sleep_refuse(reason, size, "a network share or an archive is mounted; "
-		"unmount it first");
-	return true;
-}
-
-
-/*!	Whether R5 runs from a USB disk. When that does not come back after the
-	sleep, nothing is left to say so or to write to.
-*/
-static bool
-runs_from_usb(char* reason, size_t size)
+needs_usb_disk(char* reason, size_t size)
 {
 	static const char* const kUSBDisks = "/dev/disk/usb/";
+	bool found = false;
 	fs_info info;
-	if (fs_stat_dev(gBootDevice, &info) != B_OK
-		|| strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) != 0) {
-		return false;
+	if (fs_stat_dev(gBootDevice, &info) == B_OK
+		&& strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) == 0) {
+		r5_sleep_refuse(reason, size, "R5 was started from a USB disk");
+		found = true;
 	}
-	r5_sleep_refuse(reason, size, "R5 was started from a USB disk");
-	return true;
+
+	dev_t device;
+	for (int32 i = 0; (device = r5_swap_volume(i)) >= 0; i++) {
+		if (fs_stat_dev(device, &info) != B_OK)
+			continue;
+		if (strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) == 0
+			|| strcmp(info.fsh_name, "userlandfs") == 0) {
+			r5_sleep_refuse(reason, size, "the virtual memory is on the disk "
+				"\"%s\"", info.volume_name);
+			found = true;
+		}
+	}
+	return found;
 }
 
 
@@ -472,10 +524,12 @@ run_checks(char* reason, size_t size)
 	syslog has all of them after one try. \a reason is the first.
 */
 static status_t
-check_sleep(char* reason, size_t size)
+check_sleep(r5_sleep_state* _state, char* reason, size_t size)
 {
 	reason[0] = '\0';
-	if (!sleep_is_on()) {
+	bool test;
+	*_state = sleep_state(&test);
+	if (*_state == R5_SLEEP_STATE_NONE) {
 		strlcpy(reason, "sleep is off in the settings", size);
 		return B_NOT_ALLOWED;
 	}
@@ -497,7 +551,9 @@ check_sleep(char* reason, size_t size)
 
 #ifdef __x86_64__
 	char text[R5_SLEEP_REASON_LENGTH] = "";
-	status_t result = arch_sleep_check(text, sizeof(text));
+	status_t result = *_state == R5_SLEEP_STATE_S0IX
+		? arch_sleep_idle_check(test, text, sizeof(text))
+		: arch_sleep_check(text, sizeof(text));
 	if (result != B_OK)
 		r5_sleep_refuse(reason, size, "%s", text);
 #else
@@ -506,7 +562,7 @@ check_sleep(char* reason, size_t size)
 	return B_NOT_SUPPORTED;
 #endif
 
-	if (runs_from_usb(reason, size))
+	if (needs_usb_disk(reason, size))
 		result = B_NOT_SUPPORTED;
 
 	// Read-locked, so that nobody takes a check away while it runs. A sleep
@@ -523,8 +579,6 @@ check_sleep(char* reason, size_t size)
 		result = status;
 	sleepLocker.Unlock();
 
-	if (userland_volume(reason, size) && result == B_OK)
-		result = B_NOT_SUPPORTED;
 	status = r5_sleep_check_drivers(reason, size);
 	return result != B_OK ? result : status;
 }
@@ -564,17 +618,34 @@ is_frozen(Thread* thread)
 }
 
 
+/*!	Whether \a team is a file server whose turn to stop has not come. The
+	caller has sHookLock.
+*/
+static bool
+is_serving_files(team_id team)
+{
+	FileServerList::Iterator iterator = sFileServers.GetIterator();
+	while (sleep_file_server* server = iterator.Next()) {
+		if (server->team == team && !server->stop)
+			return true;
+	}
+	return false;
+}
+
+
 /*!	One pass over all user threads. Returns how many still run, and one of
-	them in \a name.
+	them in \a name. The file servers whose turn has not come do not count.
 */
 static int32
 freeze_pass(thread_id except, char* name, size_t size)
 {
+	MutexLocker locker(sHookLock);
 	int32 running = 0;
 	Team* kernelTeam = team_get_kernel_team();
 	ThreadListIterator iterator;
 	while (Thread* thread = iterator.Next()) {
-		if (thread->team != kernelTeam && thread->id != except) {
+		if (thread->team != kernelTeam && thread->id != except
+			&& !is_serving_files(thread->team->id)) {
 			atomic_or(&thread->flags, THREAD_FLAGS_TRAP_FOR_SLEEP);
 			if (!is_frozen(thread) && running++ == 0)
 				snprintf(name, size, "%s (%" B_PRId32 ")", thread->name,
@@ -583,6 +654,102 @@ freeze_pass(thread_id except, char* name, size_t size)
 		thread->ReleaseReference();
 	}
 	return running;
+}
+
+
+/*!	Writes to the syslog what \a thread does. \a command is the command line of
+	its program. Returns the semaphore it waits for, otherwise -1.
+*/
+static sem_id
+report_thread(Thread* thread, const char* command)
+{
+	InterruptsSpinLocker locker(thread->scheduler_lock);
+	const int32 state = thread->state;
+	const uint32 type = thread->wait.type;
+	const void* object = thread->wait.object;
+	char what[64] = "";
+	sem_id sem = -1;
+	// (what it waits for is there for as long as it waits)
+	const char* name = NULL;
+	if (state == B_THREAD_WAITING && object != NULL) {
+		if (type == THREAD_BLOCK_TYPE_MUTEX)
+			name = ((mutex*)object)->name;
+		else if (type == THREAD_BLOCK_TYPE_RW_LOCK)
+			name = ((rw_lock*)object)->name;
+		else if (type == THREAD_BLOCK_TYPE_CONDITION_VARIABLE)
+			name = ((ConditionVariable*)object)->ObjectType();
+		else if (type == THREAD_BLOCK_TYPE_SEMAPHORE)
+			sem = (sem_id)(addr_t)object;
+		else if (type == THREAD_BLOCK_TYPE_OTHER)
+			name = (const char*)object;
+	}
+	if (name != NULL)
+		strlcpy(what, name, sizeof(what));
+	locker.Unlock();
+
+	sem_info info;
+	if (sem >= 0 && get_sem_info(sem, &info) == B_OK) {
+		INFO("still runs: %s (%" B_PRId32 ") of \"%s\", state %" B_PRId32
+			", waits for semaphore %" B_PRId32 " \"%s\" of team %" B_PRId32
+			", last taken by %" B_PRId32 "\n", thread->name, thread->id,
+			command, state, sem, info.name, info.team, info.latest_holder);
+	} else {
+		INFO("still runs: %s (%" B_PRId32 ") of \"%s\", state %" B_PRId32
+			", waits for %" B_PRIu32 " %p \"%s\"\n", thread->name, thread->id,
+			command, state, type, object, what);
+	}
+	return sem;
+}
+
+
+/*!	The programs did not stop in time: writes to the syslog which threads still
+	run, with the command line of their program and what they wait for. When one
+	waits for the end of another thread, that one gets a line too: it belongs to
+	the kernel by then.
+*/
+static void
+report_running(thread_id except)
+{
+	const int32 kMaxSems = 8;
+	sem_id sems[kMaxSems];
+	int32 semCount = 0;
+	Team* kernelTeam = team_get_kernel_team();
+	{
+		ThreadListIterator iterator;
+		while (Thread* thread = iterator.Next()) {
+			char command[64] = "";
+			if (thread->id != except && !is_frozen(thread)) {
+				// (its team is there as long as the thread does not leave it)
+				ThreadLocker threadLocker(thread);
+				if (thread->team != kernelTeam)
+					strlcpy(command, thread->team->Args(), sizeof(command));
+			}
+			if (command[0] != '\0') {
+				sem_id sem = report_thread(thread, command);
+				if (sem >= 0 && semCount < kMaxSems)
+					sems[semCount++] = sem;
+			}
+			thread->ReleaseReference();
+		}
+	}
+
+	ThreadListIterator iterator;
+	while (Thread* thread = iterator.Next()) {
+		bool awaited = false;
+		if (thread->team == kernelTeam) {
+			for (int32 i = 0; i < semCount; i++)
+				awaited |= thread->exit.sem == sems[i];
+		}
+		if (awaited)
+			report_thread(thread, "a program that ends");
+		thread->ReleaseReference();
+	}
+
+	team_id team = r5_messaging_held_by();
+	if (team >= 0) {
+		INFO("the lock of the messages is taken, team %" B_PRId32 " shares "
+			"it\n", team);
+	}
 }
 
 
@@ -637,11 +804,11 @@ sync_disks(void* _request)
 }
 
 
-/*!	All programs stand still. The kernel shares a lock with one of them, the
-	registrar: when it stopped with that lock, every kernel thread that has a
-	message for a program (a file changed, a device came or went) would wait
-	for it until the programs run again. So it gets a moment to go on, until it
-	stops without the lock. Returns whether that was needed.
+/*!	The kernel shares a lock with one program, the registrar: when it stopped
+	with that lock, every thread that has a message for a program (a file
+	changed, a device came or went, a program started or ended) would wait for it
+	until the programs run again. So it gets a moment to go on, until it stops
+	without the lock. Returns whether that was needed.
 */
 static bool
 free_messaging()
@@ -658,13 +825,13 @@ free_messaging()
 }
 
 
+/*!	Stops the programs, but not the file servers whose turn has not come.
+	Returns when all of them stand still, or after \a end an error, and then
+	the reason is in the request.
+*/
 static status_t
-freeze_programs(void* _request)
+stop_programs(sleep_request* request, bigtime_t end)
 {
-	sleep_request* request = (sleep_request*)_request;
-
-	atomic_set(&sFrozen, 1);
-	bigtime_t end = system_time() + kFreezeLimit;
 	char name[B_OS_NAME_LENGTH + 16] = "";
 	int32 passes = 0;
 	int32 letGo = 0;
@@ -683,12 +850,17 @@ freeze_programs(void* _request)
 				letGo++;
 				strlcpy(name, "of the messaging service", sizeof(name));
 			}
+		} else if (passes >= kMessagingPasses && free_messaging()) {
+			// The one that still runs may itself wait for that lock: a program
+			// that starts or ends has a message for the registrar.
+			letGo++;
 		}
 		if (system_time() > end) {
-			thaw_threads();
 			snprintf(request->reason, sizeof(request->reason),
 				"the thread %s did not stop", name);
 			INFO("%" B_PRId32 " user threads still run\n", running);
+			report_running(request->caller);
+			report_waits();
 			return B_TIMED_OUT;
 		}
 		call_all_cpus(&note_nothing, NULL);
@@ -699,13 +871,111 @@ freeze_programs(void* _request)
 		INFO("the registrar had the lock of the messages, let go %" B_PRId32
 			" times\n", letGo);
 	}
-
-	// Again: one can have been mounted since the check. Now no more can.
-	if (userland_volume(request->reason, sizeof(request->reason))) {
-		thaw_threads();
-		return B_BUSY;
-	}
 	return B_OK;
+}
+
+
+/*!	Whether the file server with \a cookie is there and somebody waits for it.
+	Its cookie, because it can go away at any time.
+*/
+static bool
+is_file_server_busy(void* cookie)
+{
+	MutexLocker locker(sHookLock);
+	FileServerList::Iterator iterator = sFileServers.GetIterator();
+	while (sleep_file_server* server = iterator.Next()) {
+		if (server->cookie == cookie)
+			return server->busy(cookie);
+	}
+	return false;
+}
+
+
+/*!	Lets the file server run until nobody waits for it: what it stops with
+	stays open until the programs run again, and a thread of the kernel that
+	waits for it may hold what a driver needs to fall asleep.
+*/
+static status_t
+wait_for_file_server(sleep_request* request, team_id team, void* cookie,
+	bigtime_t end)
+{
+	status_t status = B_OK;
+	atomic_set(&sLetGoTeam, team);
+	sThawCondition.NotifyAll();
+		// the others see that it is not for them
+	while (is_file_server_busy(cookie)) {
+		if (system_time() > end) {
+			snprintf(request->reason, sizeof(request->reason),
+				"the program of a network share or an archive (%" B_PRId32
+				") is still busy", team);
+			status = B_TIMED_OUT;
+			break;
+		}
+		snooze(kFreezeInterval);
+	}
+	atomic_set(&sLetGoTeam, -1);
+	return status;
+}
+
+
+/*!	All other programs stand still. The file servers follow one by one, the
+	newest first: an archive can be on a network share.
+*/
+static status_t
+stop_file_servers(sleep_request* request, bigtime_t end)
+{
+	while (true) {
+		team_id team = -1;
+		void* cookie = NULL;
+		{
+			MutexLocker locker(sHookLock);
+			FileServerList::Iterator iterator = sFileServers.GetIterator();
+			while (sleep_file_server* server = iterator.Next()) {
+				if (!server->stop) {
+					team = server->team;
+					cookie = server->cookie;
+					server->stop = true;
+					break;
+				}
+			}
+		}
+		if (cookie == NULL)
+			return B_OK;
+
+		INFO("stopping the file server %" B_PRId32 "\n", team);
+		// A thread of the kernel can still ask it for something, until it
+		// stands still, so it is asked again after that.
+		do {
+			status_t status = wait_for_file_server(request, team, cookie, end);
+			if (status == B_OK)
+				status = stop_programs(request, end);
+			if (status != B_OK)
+				return status;
+		} while (is_file_server_busy(cookie));
+	}
+}
+
+
+static status_t
+freeze_programs(void* _request)
+{
+	sleep_request* request = (sleep_request*)_request;
+
+	{
+		MutexLocker locker(sHookLock);
+		FileServerList::Iterator iterator = sFileServers.GetIterator();
+		while (sleep_file_server* server = iterator.Next())
+			server->stop = false;
+	}
+
+	atomic_set(&sFrozen, 1);
+	bigtime_t end = system_time() + kFreezeLimit;
+	status_t status = stop_programs(request, end);
+	if (status == B_OK)
+		status = stop_file_servers(request, end);
+	if (status != B_OK)
+		thaw_threads();
+	return status;
 }
 
 
@@ -897,7 +1167,9 @@ sleep_processor(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
 #ifdef __x86_64__
-	status_t status = arch_sleep_enter(request->wake_after);
+	status_t status = request->state == R5_SLEEP_STATE_S0IX
+		? arch_sleep_idle_enter(request->wake_after)
+		: arch_sleep_enter(request->wake_after);
 #else
 	status_t status = B_NOT_SUPPORTED;
 #endif
@@ -967,7 +1239,8 @@ enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 		return B_BUSY;
 	}
 
-	status_t status = check_sleep(reason, size);
+	r5_sleep_state state;
+	status_t status = check_sleep(&state, reason, size);
 	sleep_request* request = NULL;
 	if (status == B_OK) {
 		request = (sleep_request*)calloc(1, sizeof(sleep_request));
@@ -976,6 +1249,7 @@ enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 	}
 	if (status == B_OK) {
 		request->wake_after = wakeAfter;
+		request->state = state;
 		request->caller = thread_get_current_thread_id();
 
 		rw_lock_write_lock(&sSleepLock);
@@ -1092,6 +1366,44 @@ r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie)
 }
 
 
+/*!	Does not wait for a sleep that is under way: this can be a program that
+	mounts a volume, and that has to stop.
+*/
+status_t
+r5_register_sleep_file_server(team_id team, r5_sleep_server_busy busy,
+	void* cookie)
+{
+	if (busy == NULL || cookie == NULL)
+		return B_BAD_VALUE;
+	sleep_file_server* server = new(std::nothrow) sleep_file_server;
+	if (server == NULL)
+		return B_NO_MEMORY;
+	server->team = team;
+	server->busy = busy;
+	server->cookie = cookie;
+	server->stop = false;
+
+	MutexLocker locker(sHookLock);
+	sFileServers.Add(server, false);
+	return B_OK;
+}
+
+
+void
+r5_unregister_sleep_file_server(void* cookie)
+{
+	MutexLocker locker(sHookLock);
+	FileServerList::Iterator iterator = sFileServers.GetIterator();
+	while (sleep_file_server* server = iterator.Next()) {
+		if (server->cookie == cookie) {
+			iterator.Remove();
+			delete server;
+			return;
+		}
+	}
+}
+
+
 void
 r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie)
 {
@@ -1123,6 +1435,15 @@ r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function)
 		}
 	}
 	return false;
+}
+
+
+void
+r5_sleep_note_wake(uint32 source)
+{
+#ifdef __x86_64__
+	arch_sleep_note_wake(source);
+#endif
 }
 
 
@@ -1195,8 +1516,10 @@ _user_r5_sleep(uint32 operation, uint32 wakeAfter, char* userReason,
 			if (atomic_get(&sBusy) != 0) {
 				strlcpy(reason, kBusyReason, sizeof(reason));
 				status = B_BUSY;
-			} else
-				status = check_sleep(reason, sizeof(reason));
+			} else {
+				r5_sleep_state state;
+				status = check_sleep(&state, reason, sizeof(reason));
+			}
 			break;
 		case R5_SLEEP_ENTER:
 			status = enter_sleep(wakeAfter, reason, sizeof(reason));
