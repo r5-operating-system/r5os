@@ -112,6 +112,11 @@ HOST_TESTS = [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
         ]),
+    ("scripts/test-imap-deleted.cpp", [
+        "scripts/imap-host",
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap",
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
+        ]),
     ("scripts/test-imap-stored-uids.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
@@ -140,6 +145,8 @@ HOST_TESTS = [
     ("scripts/test-r5-hang.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-pop3-deleted.cpp", [
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/pop3"]),
     ("scripts/test-page-write-retry.cpp", [
         "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),

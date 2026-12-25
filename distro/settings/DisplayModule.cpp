@@ -265,7 +265,7 @@ private:
 			BLayoutItem*		fColorsMenuItem;
 			BSpinner*			fColumns;
 			BSpinner*			fRows;
-			BStringView*		fWorkspaceLine;
+			BTextView*			fWorkspaceLine;
 			WorkspaceGrid*		fGrid;
 			BPopUpMenu*			fScopeMenu;
 			BMenuItem*			fAllItem;
@@ -1359,7 +1359,8 @@ DisplayView::DisplayView(DisplayModule* module)
 	fColumns->SetRange(1, 32);
 	fRows->SetRange(1, 32);
 	fGrid = new WorkspaceGrid();
-	fWorkspaceLine = new BStringView("workspace line", "");
+	// It wraps, so that it does not make the page wider than its room.
+	fWorkspaceLine = network_hint("");
 	fWorkGroup = new BGroupView(B_VERTICAL, 0);
 	fWorkGroup->SetViewColor(network_box_fill());
 	workBox->AddChild(fWorkGroup);
@@ -1462,8 +1463,9 @@ DisplayView::_ApplySizes()
 	}
 
 	BFont line = sized_font(u * 11.5f, false);
-	fWorkspaceLine->SetFont(&line);
-	fWorkspaceLine->SetHighColor(quiet_color(160));
+	rgb_color lineColor = quiet_color(160);
+	fWorkspaceLine->SetFontAndColor(0, fWorkspaceLine->TextLength(), &line,
+		B_FONT_ALL, &lineColor);
 
 	BMenuBar* bars[] = {
 		fResolutionField->MenuBar(), fRefreshField->MenuBar(),
@@ -1757,7 +1759,10 @@ DisplayView::_MarkChoice()
 		"other{# workspaces. Changes right away. "
 		"Every screen follows the same workspace.}}"));
 	lineFormat.Format(line, count);
-	fWorkspaceLine->SetText(line.String());
+	if (line != fWorkspaceLine->Text()) {
+		fWorkspaceLine->SetText(line.String());
+		fWorkspaceLine->InvalidateLayout();
+	}
 	fUpdating = false;
 }
 

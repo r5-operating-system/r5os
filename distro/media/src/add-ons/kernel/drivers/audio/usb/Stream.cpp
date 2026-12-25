@@ -338,6 +338,15 @@ Stream::OnRemove()
 		gUSBModule->cancel_queued_transfers(fFeedbackPipe);
 	while (atomic_get(&fInsideNotify) != 0)
 		snooze(100);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// They belong to the USB device, which is deleted after this.
+	fStreamEndpoint = 0;
+	fFeedbackPipe = 0;
+	fConfig = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -636,6 +645,21 @@ Stream::ProgramClock()
 		address, actualLength, strerror(status));
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Sets the rate that a program chose, if one did, on a device that forgot
+	it.
+*/
+void
+Stream::RestoreClock()
+{
+	if (fAlternates[fActiveAlternate]->GetSamplingRate() != 0)
+		ProgramClock();
+}
+// SPDX-SnippetEnd
 
 
 status_t
