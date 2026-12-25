@@ -20,6 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - The power service puts the computer to sleep after the time on the Power page, when the lid closes, and with the power button or a sleep button. What it decides is in one file without system calls (`sleep_decision.h`), so the host test can play a whole day.
 - Sound that plays, a copy in Tracker and the installation of software keep the computer awake, and so does every program that asks for it with `BPowerHold`. The lid and the buttons work anyway.
+- Sound counts a second or two after it starts, and until a minute after it stops. (In the first version, in build b52, a sound of 8 seconds never counted and the minute did not exist: the thread that looks lived only as long as the mixer ran, and first waited 10 seconds.)
 - Somebody who touches the computer in the 5 seconds before a sleep stops it, unless the sleep was asked for.
 - A computer that wakes with its lid closed, for example in a bag, sleeps again after 30 seconds.
 - **Fix, also without sleep:** the first time that the lid closed after a start did nothing. The ACPI lid driver said "closed" until the first message of the firmware. It now asks at the start.
@@ -30,7 +31,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The choices under Wake on the Power page do not reach the kernel yet. Why a sleep was refused is only in the syslog. The Deskbar has no Sleep item.
 
-**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a display that is pulled out and connected again, a lid that closes while a sleep is prepared, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. Not linked, not started in QEMU, and not tried on a computer: no real lid, no sound, copy or update that holds a sleep back.
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a display that is pulled out and connected again, a lid that closes while a sleep is prepared, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. It also has the sound of the test in QEMU, with the real times of the mixer. **In QEMU** (b52, `scripts/sleep-auto-guest.sh`, S3 and S0ix): the parts "off" and "hold" pass, the computer goes to sleep by itself and wakes, and the power button works. The parts with sound failed; the repair has not run there yet. **Not tried on a computer:** no real lid, and no copy or update that holds a sleep back.
 
 ## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
 

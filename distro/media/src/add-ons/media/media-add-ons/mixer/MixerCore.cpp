@@ -144,14 +144,28 @@ MixerCore::MixerCore(AudioMixer *node)
 	fOutputPeak[0] = 0;
 	fOutputPeak[1] = 0;
 	fLastHeard = 0;
-	fAwakeThread = -1;
-	fAwakeSem = -1;
+	fMixing = 0;
+	fAwakeSem = create_sem(0, "mixer awake");
+	fAwakeThread = spawn_thread(_AwakeThreadEntry, "sound keeps awake",
+		B_LOW_PRIORITY, this);
+	if (fAwakeThread >= 0)
+		resume_thread(fAwakeThread);
 // SPDX-SnippetEnd
 }
 
 
 MixerCore::~MixerCore()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete_sem(fAwakeSem);
+	if (fAwakeThread >= 0) {
+		status_t unused;
+		wait_for_thread(fAwakeThread, &unused);
+	}
+	// SPDX-SnippetEnd
+
 	delete fSettings;
 
 	delete fLocker;
@@ -412,7 +426,9 @@ MixerCore::_AwakeThreadEntry(void* arg)
 
 
 /*!	Keeps the computer awake while sound plays (BPowerKit::BPowerHold). Apart
-	from the mix thread, which cannot wait for another program.
+	from the mix thread, which cannot wait for another program, and it outlives
+	that one: the mixer stops between two songs. While it stands still, this
+	waits for _StartMixThread().
 */
 void
 MixerCore::_AwakeThread()
@@ -420,7 +436,9 @@ MixerCore::_AwakeThread()
 	BPowerKit::BPowerHold* hold = NULL;
 	status_t status;
 	do {
-		status = acquire_sem_etc(fAwakeSem, 1, B_RELATIVE_TIMEOUT, kSoundCheck);
+		status = acquire_sem_etc(fAwakeSem, 1, B_RELATIVE_TIMEOUT,
+			mixer_next_sound_check(atomic_get(&fMixing) != 0,
+				atomic_get64(&fLastHeard), system_time()));
 		bool plays = mixer_sound_plays(atomic_get64(&fLastHeard),
 			system_time());
 		if (plays && hold == NULL && BPowerRoster().CanSleep()) {
@@ -431,7 +449,8 @@ MixerCore::_AwakeThread()
 			delete hold;
 			hold = NULL;
 		}
-	} while (status == B_TIMED_OUT || status == B_INTERRUPTED);
+	} while (status == B_OK || status == B_TIMED_OUT
+		|| status == B_INTERRUPTED);
 	delete hold;
 }
 // SPDX-SnippetEnd
@@ -489,11 +508,8 @@ MixerCore::_StartMixThread()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fAwakeSem = create_sem(0, "mixer awake");
-	fAwakeThread = spawn_thread(_AwakeThreadEntry, "sound keeps awake",
-		B_LOW_PRIORITY, this);
-	if (fAwakeThread >= 0)
-		resume_thread(fAwakeThread);
+	atomic_set(&fMixing, 1);
+	release_sem(fAwakeSem);
 	// SPDX-SnippetEnd
 }
 
@@ -515,11 +531,7 @@ MixerCore::_StopMixThread()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	delete_sem(fAwakeSem);
-	if (fAwakeThread >= 0)
-		wait_for_thread(fAwakeThread, &unused);
-	fAwakeThread = -1;
-	fAwakeSem = -1;
+	atomic_set(&fMixing, 0);
 	// SPDX-SnippetEnd
 }
 

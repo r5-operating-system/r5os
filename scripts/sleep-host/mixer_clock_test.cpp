@@ -95,6 +95,41 @@ silence(bigtime_t stop, bool skipMixer, bool skipPrograms)
 }
 
 
+struct SoundRun {
+	bigtime_t	held;
+	bigtime_t	letGo;
+	int			checks;
+};
+
+
+/*!	The loop of MixerCore::_AwakeThread() for an hour in which the mixer runs
+	only for the first \a length.
+*/
+static SoundRun
+sound_run(bigtime_t length, bool audible)
+{
+	const bigtime_t start = 1000000000;
+	SoundRun run = { -1, -1, 0 };
+	bigtime_t now = start;
+	while (true) {
+		bigtime_t played = now - start;
+		bool mixing = played < length;
+		bigtime_t heard = !audible || played <= 0 ? 0
+			: start + (mixing ? played : length);
+		bool plays = mixer_sound_plays(heard, now);
+		run.checks++;
+		if (plays && run.held < 0)
+			run.held = played;
+		if (!plays && run.held >= 0 && run.letGo < 0)
+			run.letGo = played;
+		bigtime_t wait = mixer_next_sound_check(mixing, heard, now);
+		if (wait == B_INFINITE_TIMEOUT || played > 3600000000LL)
+			return run;
+		now += wait;
+	}
+}
+
+
 int
 main()
 {
@@ -124,6 +159,23 @@ main()
 		|| mixer_sound_plays(100000000, 100000000 + kSoundPause)) {
 		printf("FAIL whether sound plays\n");
 		failures++;
+	}
+	// The sound of sleep-auto-guest.sh (8 s), on a mixer that stops
+	// after it
+	for (bool audible : { true, false }) {
+		SoundRun run = sound_run(8000000, audible);
+		bool good = audible
+			? run.held > 0 && run.held <= 2000000
+				&& run.letGo >= 8000000 + kSoundPause - 100000
+				&& run.letGo <= 8000000 + kSoundPause + 100000
+			: run.held < 0;
+		good = good && run.checks < 30;
+		printf("%s a sound of 8 s%s: held after %.1f s, until %.1f s, %d "
+			"looks in an hour\n", good ? "PASS" : "FAIL",
+			audible ? "" : " that is silent", run.held / 1e6,
+			run.letGo / 1e6, run.checks);
+		if (!good)
+			failures++;
 	}
 	if (failures == 0)
 		printf("the mixer after a stop: all passed\n");

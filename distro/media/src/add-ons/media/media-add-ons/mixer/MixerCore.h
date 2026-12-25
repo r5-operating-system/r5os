@@ -142,8 +142,11 @@ private:
 
 			int64				fLastHeard;
 									// when the output was last audible
+			int32				fMixing;
+									// the mix thread runs
 			thread_id			fAwakeThread;
 			sem_id				fAwakeSem;
+									// released when the mixer starts,
 									// deleted to end the thread
 // SPDX-SnippetEnd
 

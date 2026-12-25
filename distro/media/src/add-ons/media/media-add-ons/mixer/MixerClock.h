@@ -6,7 +6,7 @@
 #define _MIXER_CLOCK_H
 
 
-#include <SupportDefs.h>
+#include <OS.h>
 
 
 // Later than this the mixer does not make the buffers it missed: the computer
@@ -32,6 +32,8 @@ mixer_buffers_to_skip(bigtime_t late, bigtime_t bufferDuration)
 static const float kAudiblePeak = 0.001f;
 // Between two songs, or in a quiet passage, it still plays.
 static const bigtime_t kSoundPause = 60000000;
+// How soon a sound that starts is noticed, and how often the hold is looked at
+static const bigtime_t kSoundStart = 1000000;
 static const bigtime_t kSoundCheck = 10000000;
 
 
@@ -39,6 +41,20 @@ static inline bool
 mixer_sound_plays(bigtime_t lastHeard, bigtime_t now)
 {
 	return lastHeard > 0 && now - lastHeard < kSoundPause;
+}
+
+
+/*!	How long to wait before the next look at whether sound plays. While the
+	mixer stands still nothing can be heard, so once the pause is over there is
+	nothing to look at until it starts again.
+*/
+static inline bigtime_t
+mixer_next_sound_check(bool mixing, bigtime_t lastHeard, bigtime_t now)
+{
+	if (!mixer_sound_plays(lastHeard, now))
+		return mixing ? kSoundStart : B_INFINITE_TIMEOUT;
+	bigtime_t left = lastHeard + kSoundPause - now;
+	return left < kSoundCheck ? left : kSoundCheck;
 }
 
 
