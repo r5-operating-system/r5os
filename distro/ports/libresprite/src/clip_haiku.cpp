@@ -1,8 +1,10 @@
-// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-//
-// The clip library on Haiku's clipboard. A picture has the form that
-// ShowImage, Screenshot and WonderBrush use.
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The clip library on Haiku's clipboard. A picture has the form that
+ * ShowImage and Screenshot use.
+ */
 
 #include "clip.h"
 #include "clip_lock_impl.h"

@@ -184,7 +184,19 @@ for lib in $needed; do
 done
 
 # --- package ---
-cp "$SOURCE/src/clip/LICENSE.txt" "$STAGE/data/licenses/LibreSprite clip"
+# The licences of the libraries that are part of the program.
+for text in src/{clip,flic,observable,undo}/LICENSE.txt third_party/duktape/LICENSE.txt \
+		third_party/simpleini/LICENCE.txt third_party/modp_b64/LICENSE; do
+	printf '%s\n\n' "== $(basename "$(dirname "$text")")"
+	cat "$SOURCE/$text"
+	echo
+done > "$STAGE/data/licenses/LibreSprite libraries"
+{
+	printf '== qoi\n\n'
+	sed -n '1,/^\*\//p' "$SOURCE/third_party/qoi/qoi.h"
+} >> "$STAGE/data/licenses/LibreSprite libraries"
+grep -q 'Permission is hereby granted' <(sed -n '/^== qoi/,$p' "$STAGE/data/licenses/LibreSprite libraries") \
+	|| { echo "ERROR: the licence of qoi was not found" >&2; exit 1; }
 cp "$SOURCE/CONTRIBUTORS.md" "$STAGE/documentation/packages/libresprite/"
 {
 	cat <<TEXT
@@ -222,7 +234,7 @@ copyrights {
 licenses {
 	"GNU GPL v2"
 	"MIT"
-	"LibreSprite clip"
+	"LibreSprite libraries"
 }
 urls {
 	"https://libresprite.github.io"

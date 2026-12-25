@@ -1,7 +1,9 @@
-// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-//
-// What LibreSprite asks the system, with the Storage Kit.
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * What LibreSprite asks the system, with the Storage Kit.
+ */
 
 #include "haiku_support.h"
 
