@@ -125,6 +125,7 @@ PowerSleep::_Sleep()
 	char text[R5_SLEEP_REASON_LENGTH] = "";
 	status_t status = B_CANCELED;
 	if (fListener->SleepStillWanted(fCause)) {
+		fListener->AboutToSleep();
 		status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter, text,
 			sizeof(text));
 	} else

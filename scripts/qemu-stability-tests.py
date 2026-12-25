@@ -481,15 +481,17 @@ def main():
             "rm %s/r5_sleep_test" % folder,
             "cp :%s %s/r5_sleep_test" % (driver, folder),
             "chmod 755 %s/r5_sleep_test" % folder]
-        if sleep_auto:
-            with open(os.path.join(stage, "power"), "w",
-                      newline="\n") as handle:
+        with open(os.path.join(stage, "power"), "w", newline="\n") as handle:
+            # Behind the lock screen no hold for the display counts, and the
+            # programs of these tests are those of the person on screen.
+            handle.write("password_after_sleep false\n")
+            if sleep_auto:
                 handle.write("sleep_on_ac 5\nsleep_on_battery 5\n"
                              "display_off_on_ac 1\n"
                              "display_off_on_battery 1\n"
                              "power_button sleep\n")
-            commands += ["rm myfs/system/settings/power",
-                         "cp :%s/power myfs/system/settings/power" % stage]
+        commands += ["rm myfs/system/settings/power",
+                     "cp :%s/power myfs/system/settings/power" % stage]
         make_noise(os.path.join(stage, "noise.wav"), 8 if sleep_auto else 30)
         noise = "myfs/home/users/user/noise.wav"
         commands += ["rm " + noise, "cp :%s/noise.wav %s" % (stage, noise),

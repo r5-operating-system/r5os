@@ -46,9 +46,18 @@ enum power_change {
 		// sleep; otherwise the computer stayed awake, string "reason".
 		// After a sleep "reason" is only there when a device did not come
 		// back, and names it
-	B_POWER_HOLDS_CHANGED		= 7
+	B_POWER_HOLDS_CHANGED		= 7,
 		// added 15 Dec 2026: a program took or dropped a hold
 		// (BPowerKit::BPowerHold); read GetHolds() again
+	B_POWER_SLEEP_REFUSED		= 8,
+		// added 25 Dec 2026, for the programs of the person on screen, when
+		// that person is there to read it: the computer should have gone to
+		// sleep and stayed awake. string "reason", in English. Deskbar shows
+		// it as a notification
+	B_POWER_SLEEP_OFF			= 9
+		// added 25 Dec 2026, once for each person on screen: the computer did
+		// not wake up the last time, so sleep is off until AllowSleep().
+		// Deskbar shows this one, too
 };
 
 enum power_profile {
@@ -136,14 +145,22 @@ public:
 			status_t			GetHolds(BMessage* holds) const;
 
 	// Added 24 Dec 2026 (docs/POWER.md, section 6). An admin request, like
-	// SetSettings(). Sleep() returns before the computer sleeps: B_OK when
-	// it is under way, and the watchers get B_POWER_DID_WAKE when it is
-	// over. Any other result: it stays awake, and "reason" says why, in
-	// English. "wakeAfter" is in seconds, 0 for never.
+	// SetSettings(). Since 25 Dec 2026 the person on screen may also ask for
+	// a sleep without "wakeAfter", when CanSleep() is true.
+	// Sleep() returns before the computer sleeps: B_OK when it is under
+	// way, and the watchers get B_POWER_DID_WAKE when it is over. Any
+	// other result: it stays awake, and "reason" says why, in English.
+	// "wakeAfter" is in seconds, 0 for never.
 			status_t			Sleep(uint32 wakeAfter = 0,
 									BString* reason = NULL);
 			status_t			AllowSleep();
-				// after a wake that failed, sleep is off until this
+				// after a wake that failed, sleep is off until this; the
+				// watchers get B_POWER_SETTINGS_CHANGED
+
+	// Added 25 Dec 2026. Needs no rights.
+			bool				WakeFailed() const;
+				// true from a start after a wake that failed until
+				// AllowSleep()
 
 private:
 								BPowerRoster(const BPowerRoster&);

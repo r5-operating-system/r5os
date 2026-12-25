@@ -60,10 +60,10 @@ A hold never stops the person:
   normal timer.
 - **Only the person on screen counts.** A hold of a hidden desktop (fast user
   switching) or of the guest behind the lock is kept but has no effect until
-  that person is on screen again. Since 25 Dec 2026 there is one exception: a
-  hold of a system service (uid 0) that keeps the computer awake counts for
-  everyone, also on Sign in and behind the lock. An update and the sound that
-  plays are such holds.
+  that person is on screen again. Since 25 Dec 2026 (owner) this is so for the
+  display only. A hold that keeps the computer awake counts for as long as its
+  program runs, also behind the lock and also of a person who is not on screen:
+  a copy, an update, sound that plays.
 - **It ends by itself.** When the object is deleted, or the program quits or
   crashes, the hold is gone. The service checks every hold's team on its timer
   (`get_team_info()`, at most 5 s late). Team numbers are not reused soon on

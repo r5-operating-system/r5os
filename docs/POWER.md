@@ -51,21 +51,26 @@ Under the grid:
 
 - "When the lid is closed": Sleep, Turn off the display, Do nothing. Hidden without a lid.
 - "When the power button is pressed": Sleep, Shut down, Ask, Do nothing.
-- "Keep working with an external display": when the lid closes and an external display is connected, the lid action is skipped.
+- "Stay awake when an external display is connected": when the lid closes and an external display is connected, the lid action is skipped. Only on a computer with a lid, like the lid menu.
 - Until sleep works on this computer, the choice "Sleep" is gray in both menus. A note under the box says "Sleep is not available on this computer yet. Until it is, "Sleep" is gray in these menus."
 
 ### Performance (right, top)
 
 - **Profile:** Power saver, Balanced, Performance, separately on battery and plugged in. Without a battery there is one menu.
-- One line under the menus explains the chosen profile.
-- When the processor offers no way to change its speed (section 4, last column), the menus are gray with "This processor does not let R5 change its speed."
+- One line under the menus explains the profile in use: "Balanced: full speed when needed, less power when idle.", "Power saver: uses less power, programs may run slower." or "Performance: full speed, uses more power." (texts of the owner, 25 Dec 2026, like the check boxes for sleep and wake).
+- When the processor offers no way to change its speed (section 4, last column), the menus are gray with "R5 can't change the speed of this processor."
 - **Brightness:** a slider. Hidden when no brightness path exists (section 5).
 - **"Dim the display on battery":** a checkbox, also hidden without a brightness path.
 
+### After a wake that failed
+
+A line at the bottom of the Sleep box, "Sleep is off: the last wake failed.", with the button "Turn on again" behind the lock (owner, 25 Dec 2026). It is only there in that case. Revert and Defaults leave it alone, because it is no setting.
+
 ### Wake (right, under Performance)
 
-- Checkboxes "Wake when the lid is opened", "Wake with the keyboard" and "Wake with the mouse or touchpad". Each one is shown only when the machine can wake that way.
-- A line says how this computer sleeps: "Modern Standby (S0ix)", "Suspend to RAM (S3)", or "This computer cannot sleep".
+- Checkboxes "Wake when the lid is opened", "Allow the keyboard to wake this computer" and "Allow the mouse or touchpad to wake this computer". Each one is shown only when the machine can wake that way.
+- "Require password after sleep" (owner, 25 Dec 2026), on by default. It is only there when sleep works.
+- A line says how this computer sleeps: "Sleep type: S0ix (Modern Standby)", "Sleep type: S3 (suspend to RAM)", or "This computer cannot sleep".
 - The whole box is gray until sleep works.
 
 ### Lock, Revert, Defaults
@@ -362,20 +367,54 @@ Off by default: the line `automatic true` in the settings file of the sleep, nex
 
 - **The decision** is in `distro/power/server/sleep_decision.h`. It asks no device and calls no service, so the host test plays whole days with it.
 - **Time without use.** `idle_time()` of app_server, as for the display. The time starts again after a wake, after a sleep that was refused, when the plug goes in or out, and when the last hold ends.
-- **What holds it back.** A `BPowerKit::BPowerHold` of the person on screen, for the computer or for the display (a film), and one of uid 0 for the computer, also on Sign in and behind the lock. R5 takes these itself, and only while sleep works:
+- **What holds it back.** A `BPowerKit::BPowerHold` for the computer of any program that runs, also behind the lock and also of somebody else who is still signed in (owner, 25 Dec 2026): a copy goes on when its owner locks the screen. A hold for the display (a film) counts only for the person on screen. R5 takes these itself, and only while sleep works:
   - the mixer, while something is heard: louder than -60 dB, and up to a minute after that. A program that only keeps its sound open does not count;
   - Tracker, while it copies, moves or deletes. A job that is paused does not count;
   - the Package Kit, during the downloads and the installation. Software Update, Appsolutely and `pkgman` all go through it.
-- **The lid.** Closing it does what the Power page says, whatever holds the time back. With an external display and "Keep working with an external display" on, nothing happens until that display is pulled out. Then the lid does what the page says, also "Turn off the display". When an external display is connected while the lid keeps the display off, the display goes on again. A computer that starts with its lid closed stays on. When it wakes with the lid closed and nobody touches it for 30 seconds, it sleeps again: something woke it in a bag. When the sleep is refused, the display goes off, as without sleep.
+- **The lid.** Closing it does what the Power page says, whatever holds the time back. With an external display and "Stay awake when an external display is connected" on, nothing happens until that display is pulled out. Then the lid does what the page says, also "Turn off the display". When an external display is connected while the lid keeps the display off, the display goes on again. A computer that starts with its lid closed stays on. When it wakes with the lid closed and nobody touches it for 30 seconds, it sleeps again: something woke it in a bag. When the sleep is refused, the display goes off, as without sleep.
 - **The power button** does what the Power page says. A sleep button (the moon) always means sleep. A press in the first 2 seconds after a wake does not count.
 - **A change of mind.** The programs have 5 seconds to get ready. When somebody touches the computer in that time, or opens the lid again, it stays awake; the programs hear `B_POWER_DID_WAKE` with `B_CANCELED`. A sleep that somebody asked for goes on.
 - **After a wake** the service reads the lid once more, and turns the display on when the timer had turned it off before the sleep.
 - **`acpi_lid`** asked the firmware nothing at the start and said "closed", so the first time that the lid closed after a start did nothing. It asks now, and again after a sleep.
-- **Not built:** the choices under Wake do not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)), a keyboard's own sleep key does nothing, and nobody hears why a sleep was refused except the syslog. A login over the network does not keep the computer awake.
+- **Not built:** the choices under Wake do not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)), a keyboard's own sleep key does nothing, and a login over the network does not keep the computer awake.
+- **What stays as it is** (owner, 25 Dec 2026): what somebody saved on the Power page before sleep worked, also "Turn off the display" for the lid. CPU Info gets no row about the last sleep.
+
+### What the person sees of it (25 Dec 2026)
+
+All of it only when `CanSleep()` is true, except what comes after a wake that failed.
+
+- **Deskbar menu.** "Sleep" stands under Restart, for everyone. The power service takes `BPowerRoster::Sleep()` without a time to wake from the person on screen; everything else about sleep stays an administrator's request.
+- **A sleep that is refused** always gives a notification, "The computer stays awake", with the reason. The power service runs as root and has no language of its own, so it sends `B_POWER_SLEEP_REFUSED` to the programs of the person on screen, and Deskbar shows it (`SleepItems.cpp`). Deskbar knows the kernel's English sentences (`SleepReason.h`) and says them in the person's language; one it does not know is shown as it is. The icon is that of the Power page, without the wrench, which is only for Settings. It stays as long as the person chose in Notifications.
+- **Not every few minutes.** The time without use can be refused over and over while nobody is there. The notification waits until somebody uses the computer again, and then there is one, with the last reason. For the lid it waits until the lid is open. A sleep that somebody asked for is answered at once. On Sign in and behind the lock it waits until somebody has signed in. When the computer did sleep in the meantime, nothing is said. A change of mind (somebody touched the computer in time) is no refusal.
+- **The password.** Right before the kernel is asked, the power service lets Login lock the screen, so the desktop is not on screen after the wake. It waits at most 2 seconds. When the lock screen does not come, the computer sleeps anyway, the syslog says so, and it is asked again after the wake. A sleep that a device stops after that leaves the screen locked. The guest account has no password and is not locked. A screen saver that would ask for the password itself is ended, so nobody types it twice.
+- **After a wake that failed** each person gets one notification after signing in, "Sleep is off". A click on it opens the Power page with "Turn on again" (section 2). The kernel reports the state in `R5_POWER_F_WAKE_FAILED`, `BPowerRoster::WakeFailed()`.
+
+### What to click in QEMU
+
+The host test has the rules. What is on screen needs a person. Run `scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `STAB_SLEEP_SETTINGS="automatic true"` and `STAB_ROOT=scripts/sleep-click-root.sh`, or start QEMU with the copy of the image that it planted, with a display. The files under `/tmp` are made in a Terminal; `sleep-click-root.sh` does what they ask.
+
+| Do | See |
+|---|---|
+| Open the Deskbar menu | "Sleep" under Restart, in each Deskbar style |
+| Open Settings, Power, at 1030 by 610 | No scrollbar and no text that is cut. "Require password after sleep" is under the mouse line, gray until the lock is open. The harness turned it off; turn it on |
+| Choose Sleep, then wake QEMU (`system_wakeup`) | The lock screen, never the desktop. The password opens the same desktop |
+| Turn the check box off, choose Sleep, wake | The desktop, without a password |
+| Let the screen saver with its own password come on, press the power button (set to Sleep), wake | The password is asked once |
+| `touch /tmp/refuse`, choose Sleep | At once a notification "The computer stays awake", "The test driver refuses." The screen is not locked |
+| Leave it alone for the time on the Power page (at least 5 minutes) twice over, then move the mouse | One notification, within 5 seconds |
+| `touch /tmp/allow`, choose Sleep, wake | It sleeps, and there is no notification |
+| Run `powerhold awake 1200` in a Terminal, lock the screen, wait for longer than the time | It stays awake. The syslog says that a program keeps it awake |
+| The same, but switch to another person instead | It stays awake |
+| `touch /tmp/failed`, wait 2 seconds, restart, sign in | One notification "Sleep is off". A click opens the Power page |
+| Look at the Power page | "Sleep is off: the last wake failed." and "Turn on again", gray until the lock is open. The page still fits |
+| Choose Sleep in the menu panel with the mouse, and leave the mouse alone | No tooltip before the sleep, nor after a refusal |
+| Choose Sleep in the Deskbar menu | A notification that says the computer did not wake up the last time |
+| Open the lock, click "Turn on again" | The line goes away, and Sleep works again |
+| Start once without `automatic true` | No Sleep in the menu, no password check box, and the page as it was |
 
 ### Test in QEMU
 
-`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep, among them two USB hubs with a disk, a network card, a sound card and a serial port, and HD Audio. QEMU writes what HD Audio plays to a file, and the host listens there: the file grows only while the sound card's stream runs, and what is in it must not be silence, nor the same fraction of a second over and over (then the media server has stopped and the card repeats its last buffers). On a desktop where nothing has played the stream stands still. So the test sleeps once like that and starts a sound after the wake (it waits up to 60 seconds for the card to start), and that sound then plays during everything up to the end of the stopped sleeps. The driver also has to say in the syslog that it went on after each wake. The media server plays on HD Audio when nobody chose another card; of the sound card on USB the test only looks whether it is back. First `multicast_ping_test` adds and removes multicast addresses on both network cards while packets come in, which the network programs also do after every wake. After that sleep without a sound come ten sleeps with a wake by the clock while every disk is written and read back, and a file is read from an archive inside another mounted archive (a round is ok when no device stayed away and each disk and the archive did so again after the wake; the networks, and the sound card and the serial port on USB, have to be back, too), a program that needs 20 seconds, and a sleep during which the power goes, and four that are stopped. The power: the host kills QEMU and starts a new one with the same disks. (A reset is no test of that. QEMU keeps the CMOS shutdown byte of a sleep over a reset, and SeaBIOS then wakes the computer.) The host presses Enter until somebody has signed in, but not while the computer sleeps: every key wakes it. For the four that are stopped the harness puts the driver `r5_sleep_test` in its copy of the image (`distro/tests/kernel`, built by `scripts/build-stability-tests.sh`; no image has it). It refuses in the check, lets its hook fail, fails as the last driver of the tree when all the others sleep, and needs longer than its limit. Each time the computer has to stay awake, name the driver, leave no mark, and go on with its disks, the archive, its networks and the sound. A normal sleep has to work after that. Run it with `STAB_SMP=1` and `STAB_SMP=4`. With `STAB_SLEEP_SETTINGS="s0ix test"` every sleep in it is S0ix. QEMU has no firmware for that, so it gets a made-up LPS0 device (`scripts/sleep-host/lps0.asl`, built with `iasl`) that writes down each call, and the host compares them. A sixth part then lets the host press the power button and a key, which have to wake the computer, and move the mouse and plug in a device, which must not. With `STAB_SLEEP_SETTINGS="acpi_nvs true"` and OVMF it copies the NVS memory, which it otherwise does not: the firmware of QEMU is from after 2011. It returns 1 when a line says FAIL, when the kernel panics, when a program enters the debugger, when one of the parts does not say "ok", or when the test does not end.
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep, among them two USB hubs with a disk, a network card, a sound card and a serial port, and HD Audio. QEMU writes what HD Audio plays to a file, and the host listens there: the file grows only while the sound card's stream runs, and what is in it must not be silence, nor the same fraction of a second over and over (then the media server has stopped and the card repeats its last buffers). On a desktop where nothing has played the stream stands still. So the test sleeps once like that and starts a sound after the wake (it waits up to 60 seconds for the card to start), and that sound then plays during everything up to the end of the stopped sleeps. The driver also has to say in the syslog that it went on after each wake. The media server plays on HD Audio when nobody chose another card; of the sound card on USB the test only looks whether it is back. First `multicast_ping_test` adds and removes multicast addresses on both network cards while packets come in, which the network programs also do after every wake. After that sleep without a sound come ten sleeps with a wake by the clock while every disk is written and read back, and a file is read from an archive inside another mounted archive (a round is ok when no device stayed away and each disk and the archive did so again after the wake; the networks, and the sound card and the serial port on USB, have to be back, too), a program that needs 20 seconds, and a sleep during which the power goes, and four that are stopped. The power: the host kills QEMU and starts a new one with the same disks. (A reset is no test of that. QEMU keeps the CMOS shutdown byte of a sleep over a reset, and SeaBIOS then wakes the computer.) The host presses Enter until somebody has signed in, but not while the computer sleeps: every key wakes it. For the four that are stopped the harness puts the driver `r5_sleep_test` in its copy of the image (`distro/tests/kernel`, built by `scripts/build-stability-tests.sh`; no image has it). It refuses in the check, lets its hook fail, fails as the last driver of the tree when all the others sleep, and needs longer than its limit. Each time the computer has to stay awake, name the driver, leave no mark, and go on with its disks, the archive, its networks and the sound. A normal sleep has to work after that. Run it with `STAB_SMP=1` and `STAB_SMP=4`. With `STAB_SLEEP_SETTINGS="s0ix test"` every sleep in it is S0ix. QEMU has no firmware for that, so it gets a made-up LPS0 device (`scripts/sleep-host/lps0.asl`, built with `iasl`) that writes down each call, and the host compares them. A sixth part then lets the host press the power button and a key, which have to wake the computer, and move the mouse and plug in a device, which must not. With `STAB_SLEEP_SETTINGS="acpi_nvs true"` and OVMF it copies the NVS memory, which it otherwise does not: the firmware of QEMU is from after 2011. In all these tests `password_after_sleep` is off: behind the lock screen the test programs are no longer those of the person on screen. It returns 1 when a line says FAIL, when the kernel panics, when a program enters the debugger, when one of the parts does not say "ok", or when the test does not end.
 
 ### Every x86-64-v2 processor
 
@@ -434,7 +473,7 @@ Other defaults:
 
 - **When the lid is closed:** Sleep. While sleep does not work: Turn off the display.
 - **When the power button is pressed:** Sleep. While sleep does not work: Ask.
-- **Keep working with an external display:** on.
+- **Stay awake when an external display is connected:** on.
 - **Dim the display on battery:** on.
 - **Wake:** lid on, keyboard on, mouse or touchpad off.
 

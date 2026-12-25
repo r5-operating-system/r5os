@@ -26,6 +26,8 @@ public:
 									std::vector<BMessenger>& watchers) = 0;
 	virtual	bool				SleepStillWanted(sleep_cause cause) = 0;
 									// after the programs had their time
+	virtual	void				AboutToSleep() = 0;
+									// the last thing before the kernel
 	virtual	void				DidWake(const BMessage& message,
 									sleep_cause cause) = 0;
 									// kMsgPowerChanged, for every watcher

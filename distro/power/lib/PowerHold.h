@@ -17,8 +17,9 @@
 
 
 // Added 15 Dec 2026: a program keeps the screen on, or the computer awake,
-// while it holds. Only the holds of the person on screen count; the lock
-// screen still locks.
+// while it holds. The lock screen still locks. B_HOLD_DISPLAY_ON counts only for
+// the person on screen. B_HOLD_SYSTEM_AWAKE counts for everyone, also behind
+// the lock (since 25 Dec 2026).
 enum power_hold_flags {
 	B_HOLD_DISPLAY_ON			= 0x01,
 		// no screen saver and no display off, and so no sleep without use

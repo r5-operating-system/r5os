@@ -133,8 +133,10 @@ namespace BPrivate {
 #include "DeskbarMenuPanel.h"
 #include "ExpandoMenuBar.h"
 #include "InstallerItems.h"
+#include <PowerRoster.h>
 #include <R5InstallerDeskbar.h>
 #include "ShowHideMenuItem.h"
+#include "SleepItems.h"
 #include <algorithm>
 #include <strings.h>
 #include <syslog.h>
@@ -296,6 +298,8 @@ TBarApp::TBarApp()
 		BMessenger(R5_RECOVERY_SIGNATURE).SendMessage(
 			R5_INSTALLER_PILL_SHOWN);
 	}
+	if (!R5Deskbar::InstallerMode())
+		R5Deskbar::WatchSleep();
 // SPDX-SnippetEnd
 
 	// this messenger now targets the barview instead of the
@@ -1222,9 +1226,17 @@ TBarApp::MessageReceived(BMessage* message)
 			fSwitcherMessenger.SendMessage(message);
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case kSuspendSystem:
-			// TODO: Call BRoster?
+			R5Deskbar::GoToSleep();
 			break;
+
+		case kMsgPowerChanged:
+			R5Deskbar::ShowSleepNotice(message);
+			break;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors

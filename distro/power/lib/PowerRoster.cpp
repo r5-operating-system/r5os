@@ -288,7 +288,9 @@ private:
 
 	void _Poll()
 	{
-		if (!fWatchingService)
+		// The launch_daemon starts the service again when it crashed; the new
+		// one does not know who watches.
+		if (!fWatchingService || !fService.IsValid())
 			_WatchService();
 
 		std::vector<battery_snapshot> now = _Snapshot();
@@ -317,12 +319,13 @@ private:
 
 	void _WatchService()
 	{
-		BMessenger service(R5_POWER_SERVICE_SIGNATURE);
-		if (!service.IsValid())
+		fWatchingService = false;
+		fService = BMessenger(R5_POWER_SERVICE_SIGNATURE);
+		if (!fService.IsValid())
 			return;
 		BMessage request(kMsgPowerWatch);
 		request.AddMessenger("target", BMessenger(this));
-		fWatchingService = service.SendMessage(&request) == B_OK;
+		fWatchingService = fService.SendMessage(&request) == B_OK;
 	}
 
 	void _TellSleep()
@@ -357,6 +360,7 @@ private:
 	std::vector<battery_snapshot>	fBatteries;
 	bool							fOnAC;
 	bool							fWatchingService;
+	BMessenger						fService;
 	std::vector<BMessenger>			fTargets;
 };
 
@@ -611,6 +615,14 @@ BPowerRoster::AllowSleep()
 	status_t status = r5_admin_send(service, &request, &reply,
 		kServiceTimeout);
 	return status == B_OK ? reply.GetInt32("status", B_ERROR) : status;
+}
+
+
+bool
+BPowerRoster::WakeFailed() const
+{
+	r5_power_info info;
+	return power_info(info) && (info.flags & R5_POWER_F_WAKE_FAILED) != 0;
 }
 
 

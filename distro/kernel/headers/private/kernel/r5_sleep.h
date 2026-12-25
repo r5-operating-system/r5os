@@ -111,6 +111,9 @@ status_t r5_sleep_init(struct kernel_args* args);
 bool r5_sleep_is_automatic(void);
 	// The settings let the computer sleep, and the power service may start it
 	// by itself: R5_POWER_F_SLEEP_WORKS.
+bool r5_sleep_wake_failed(void);
+	// Sleep is off until an administrator turns it on again:
+	// R5_POWER_F_WAKE_FAILED.
 void r5_sleep_trap_thread(void);
 	// a user thread on its way out of the kernel waits here
 team_id r5_messaging_held_by(void);
