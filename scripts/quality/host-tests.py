@@ -94,6 +94,8 @@ SANITIZE = [
 # arguments to run it with. They run from the repository root, because some
 # read files of the tree.
 HOST_TESTS = [
+    ("distro/ports/filwip/tests/eraser_test.cpp", [
+        "distro/ports/filwip/src"]),
     ("scripts/amd-sfh-host/amd_sfh_test.cpp", [
         "scripts/amd-sfh-host/include",
         "distro/kernel/headers/private/drivers",

@@ -6,7 +6,8 @@
  */
 
 
-#include "Eraser.h"
+#include "Eraser.cpp"
+	// one file, as scripts/quality/host-tests.py builds its tests
 
 #include <errno.h>
 #include <stdio.h>

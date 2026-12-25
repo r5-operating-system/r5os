@@ -10,5 +10,5 @@ out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 g++ -std=c++17 -fsanitize=address,undefined -fno-sanitize-recover=all \
 	-fno-omit-frame-pointer -g -O1 -Wall -Wextra -I src \
-	tests/eraser_test.cpp src/Eraser.cpp -o "$out"
+	tests/eraser_test.cpp -o "$out"
 "$out"
