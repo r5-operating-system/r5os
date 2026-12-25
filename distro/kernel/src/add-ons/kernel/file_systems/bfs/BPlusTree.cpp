@@ -3399,7 +3399,20 @@ BPlusTree::_ValidateChildren(TreeCheck& check, uint32 level, off_t offset,
 			dprintf("inode %" B_PRIdOFF ": node at %" B_PRIdOFF " contains "
 				"invalid block %" B_PRIdOFF " at %" B_PRId32 "!\n",
 				fStream->ID(), offset, childOffset, i);
-			check.FoundError();
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Only in an index is that an error of the tree. A folder is whole
+			// with it: the walk meets the entry, and reports and removes it
+			// by itself (CheckVisitor::OpenInodeFailed()). It passes over "."
+			// and ".." though, which nobody else would report.
+			bool isDotEntry = (keyLength == 1 && key[0] == '.')
+				|| (keyLength == 2 && key[0] == '.' && key[1] == '.');
+			bool isIndex = fStream->IsIndex()
+				&& fStream != fStream->GetVolume()->IndicesNode();
+			if (isIndex || isDotEntry)
+				check.FoundError();
+			// SPDX-SnippetEnd
 		}
 
 		lastOffset = childOffset;
