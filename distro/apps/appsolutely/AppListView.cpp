@@ -1121,12 +1121,17 @@ AppListView::SetOpensApp(bool opens)
 }
 
 
-/*!	A double click or Enter (BListView) opens the chosen row's app page. */
+/*!	A double click or Enter (BListView) opens the chosen row's app page.
+	BListView calls this for a new selection too, as a notification: that
+	opens nothing (the arrow keys, a list that is filled again).
+*/
 status_t
 AppListView::Invoke(BMessage* message)
 {
+	bool notify = false;
+	InvokeKind(&notify);
 	AppRowItem* item = dynamic_cast<AppRowItem*>(ItemAt(CurrentSelection()));
-	if (!fOpensApp || item == NULL)
+	if (notify || !fOpensApp || item == NULL)
 		return BListView::Invoke(message);
 	_SendAction(item, MSG_STORE_SHOW_APP);
 	return B_OK;

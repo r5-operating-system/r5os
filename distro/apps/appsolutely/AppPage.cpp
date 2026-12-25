@@ -527,6 +527,18 @@ AppPage::AllAttached()
 }
 
 
+//! Gives \a view and its children the colour of the card they are on.
+static void
+set_face(BView* view, rgb_color face)
+{
+	view->SetViewColor(face);
+	view->SetLowColor(face);
+	view->Invalidate();
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		set_face(child, face);
+}
+
+
 /*!	BCard leaves a BTextView's colours alone, and on the dark theme the
 	card's face is a colour of its own: the About text takes the card's
 	face so it shows no box of its own (lead, 21 Dec 2026).
@@ -541,17 +553,11 @@ AppPage::_MatchDescriptionColors()
 	fDescriptionView->SetFontAndColor(NULL, B_FONT_ALL, &text);
 	fDescriptionView->Invalidate();
 
-	// the same for Information: a grid view keeps the panel's colour, a
-	// gray box on the card (QEMU, 22 Dec 2026)
-	fInfoGrid->SetViewColor(face);
-	fInfoGrid->SetLowColor(face);
-	fInfoGrid->Invalidate();
-	for (int32 i = 0; i < fInfoGrid->CountChildren(); i++) {
-		BView* child = fInfoGrid->ChildAt(i);
-		child->SetViewColor(face);
-		child->SetLowColor(face);
-		child->Invalidate();
-	}
+	// the same for Information and the packages: a grid view keeps the
+	// panel's colour, a gray box on the card (QEMU, 22 Dec 2026)
+	set_face(fInfoGrid, face);
+	set_face(fRequiresGrid, face);
+	set_face(fRequiresAll, face);
 }
 
 
@@ -730,14 +736,13 @@ AppPage::_BuildAbout()
 	fRequiresTitle = new BStringView("requires title", "");
 	fRequiresTitle->SetFont(&headFont);
 	fRequiresTitle->SetTruncation(B_TRUNCATE_END);
-	fRequiresTitle->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
 	BFont smallFont = store_font(11.5f, false);
 	fRequiresTotal = new BStringView("requires total", "");
 	fRequiresTotal->SetFont(&smallFont);
 	fRequiresTotal->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
 	fRequiresAll = new LinkView("requires all", "", new BMessage(kMsgRequiresAll));
 	fRequiresAll->SetFont(&smallFont);
-	fRequiresGrid = new BGridView("requires grid", roundf(8 * u), roundf(3 * u));
+	fRequiresGrid = new BGridView("requires grid", 0, roundf(3 * u));
 	fRequiresRemoved = new BStringView("requires removed", "");
 	fRequiresRemoved->SetTruncation(B_TRUNCATE_END);
 	fRequiresRemoved->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
@@ -1414,6 +1419,12 @@ AppPage::_FillRequires()
 	fRequiresTitle->SetText(count == 0 ? B_TRANSLATE("This app replaces other packages")
 		: count == 1 ? B_TRANSLATE("This app requires the following package")
 		: B_TRANSLATE("This app requires the following packages"));
+	// The row gives a view no more than its minimum: the whole heading, and
+	// only a very long translation is cut off.
+	BFont titleFont;
+	fRequiresTitle->GetFont(&titleFont);
+	fRequiresTitle->SetExplicitMinSize(BSize(std::min(roundf(400 * u),
+		ceilf(titleFont.StringWidth(fRequiresTitle->Text())) + 1), B_SIZE_UNSET));
 
 	// "13 to install, 18 MB"
 	BString total;
@@ -1456,7 +1467,7 @@ AppPage::_FillRequires()
 		grid->SetMinColumnWidth(i * 3 + 1, roundf(60 * u));
 		if (i > 0) {
 			grid->SetColumnWeight(i * 3 - 1, 0.0f);
-			grid->SetMinColumnWidth(i * 3 - 1, roundf(12 * u));
+			grid->SetMinColumnWidth(i * 3 - 1, roundf(28 * u));
 		}
 	}
 
@@ -1504,10 +1515,12 @@ AppPage::_FillRequires()
 		int32 row = static_cast<int32>(i) / kRequiresColumns * 2;
 		grid->AddView(nameView, column * 3, row);
 		grid->AddView(sizeView, column * 3 + 1, row);
-		// a thin line under every row but the last
+		// a thin line under every row but the last, in two parts: with a view
+		// over two columns the grid does not look at the column weights
 		if (row < lastRow) {
-			grid->AddView(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER), column * 3,
-				row + 1, 2, 1);
+			grid->AddView(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER), column * 3, row + 1);
+			grid->AddView(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER), column * 3 + 1,
+				row + 1);
 		}
 	}
 	// a first row that is not full: glue holds the empty columns open
@@ -1533,6 +1546,8 @@ AppPage::_FillRequires()
 	set_view_shown(fRequiresRemoved, !removed.IsEmpty());
 
 	set_view_shown(fRequires, true);
+	if (Window() != NULL)
+		_MatchDescriptionColors();
 	fTabLayout->InvalidateLayout();
 }
 
