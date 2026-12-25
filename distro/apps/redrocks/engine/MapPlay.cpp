@@ -59,20 +59,6 @@ public:
 };
 
 
-int
-column_of(const TeleporterPlace& place, const Level& level)
-{
-	return teleporter_square(place.x, level.width);
-}
-
-
-int
-row_of(const TeleporterPlace& place, const Level& level)
-{
-	return teleporter_square(place.y, level.height);
-}
-
-
 }	// namespace
 
 
@@ -98,7 +84,7 @@ MapPlay::MapPlay(const GameData& data, Progress& progress, SoundSink& sounds)
 		for (int column = 0; column < fLevel.width; column++) {
 			if (fLevel.Object(column, row) == kObjectStart) {
 				x = column * kTile;
-				y = row * kTile + kMapStartDown;
+				y = row * kTile;
 				fLevel.objects[row * fLevel.width + column] = 0;
 			}
 		}
@@ -252,13 +238,13 @@ MapPlay::ArriveAt(int place)
 {
 	if (place < 0 || place >= kPlaceCount)
 		return;
-	const int column = column_of(fData.places[place], fLevel);
-	const int row = row_of(fData.places[place], fLevel);
+	const int column = square_of(fData.places[place].x);
+	const int row = square_of(fData.places[place].y);
 	if (column < 2 || row < 2 || column > fLevel.width - 3
 		|| row > fLevel.height - 3)
 		return;
 	fBody.sprite = kSpriteMapDown;
-	fBody.Place(fData, column * kTile, row * kTile + kMapStartDown);
+	fBody.Place(fData, fData.places[place].x, fData.places[place].y);
 	fView.Center(fLevel, fBody.x, fBody.y, kColumnsBefore, kRowsBefore);
 	fProgress.placed = true;
 	fProgress.mapX = fBody.x;
@@ -272,8 +258,8 @@ MapPlay::_Animate()
 {
 	const TeleporterPlace& place = fData.places[fPlace];
 	const int kind = place.kind == 0 ? 0 : 1;
-	const int column = column_of(place, fLevel);
-	const int row = row_of(place, fLevel);
+	const int column = square_of(place.x);
+	const int row = square_of(place.y);
 	if (fUpdates < kTeleportUpdates) {
 		fLevel.SetTile(column, row, kTeleporterWorks[kind]
 			+ fUpdates / kTeleportPictureUpdates % kTeleportPictures);
@@ -297,8 +283,8 @@ MapPlay::Draw(Canvas& canvas) const
 	// must not move by itself: it is drawn over the map.
 	draw_world(canvas, fData, fLevel, viewX, viewY, fTicks, false);
 	if (fState != kWalking) {
-		const int column = column_of(fData.places[fPlace], fLevel);
-		const int row = row_of(fData.places[fPlace], fLevel);
+		const int column = square_of(fData.places[fPlace].x);
+		const int row = square_of(fData.places[fPlace].y);
 		canvas.Draw(fData.tiles[fLevel.Tile(column, row)],
 			column * kTilePixels - viewX, row * kTilePixels - viewY);
 	}

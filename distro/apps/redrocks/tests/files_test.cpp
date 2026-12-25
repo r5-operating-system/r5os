@@ -115,9 +115,11 @@ test_loading()
 	CHECK(data->points[3] == 1000);
 	CHECK(data->messages[1] == "A\nB\n\n\n\n\n\n");
 	CHECK(data->messages[0].empty() && !data->messages[14].empty());
-	CHECK(data->places[1].x == 16 && data->places[1].kind == 1);
+	CHECK(data->places[1].x == 16 * kTile && data->places[1].kind == 1);
 	CHECK(data->flightPaths[kPathLeave].size() == 5);
-	CHECK(data->endingTexts.size() == 4);
+	CHECK(data->flightPaths[kPathLast].back().dy == -3);
+	CHECK(data->endingTexts.size() == 28);
+	CHECK(data->endingTexts[27][0] == 'A' + 27);
 	CHECK(data->creditLines.size() == 11 && data->creditLines[10] == "k");
 	CHECK(data->levels[3].width == 40 && data->map.height == 60);
 	CHECK(data->sounds[0].values.size() == 5);

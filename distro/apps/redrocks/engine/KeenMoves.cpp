@@ -11,7 +11,6 @@
 
 #include <algorithm>
 
-#include "Choices.h"
 #include "Shots.h"
 #include "Stage.h"
 
@@ -236,11 +235,8 @@ Keen::_Fire(Stage& stage, const Held& held, int ticks)
 	}
 	if (fTicks <= kShootTicks || held.jump || held.pogo || held.shoot)
 		return;
-	const bool landed = (hit & kHitFloor) != 0;
-	if (fFromPogo && kPogoAfterShot)
-		_SetState(landed ? kPogoStanding : kPogoInAir);
-	else
-		_SetState(landed ? kWalking : kInAir);
+	// Also after a shot from the pogo stick.
+	_SetState((hit & kHitFloor) != 0 ? kWalking : kInAir);
 }
 
 

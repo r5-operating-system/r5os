@@ -17,9 +17,9 @@
 
 enum {
 	kColourBlack = 0,
+	kColourCyan = 3,
+	kColourBrown = 6,
 	kColourLightGray = 7,
-	kColourRed = 12,
-	kColourYellow = 14,
 	kColourWhite = 15,
 
 	kColourCount = 16

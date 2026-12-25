@@ -8,7 +8,6 @@
 
 #include "Shots.h"
 
-#include "Choices.h"
 #include "Stage.h"
 
 
@@ -32,12 +31,10 @@ const int kPieceTicks = 60;
 Shot::Fire(Stage& stage, const Body& from, int direction, int32_t down,
 	bool ofTank)
 {
-	const int32_t x = from.x + (direction > 0 ? kShotStartRight
-		: kShotStartLeft);
-	Shot* shot = new Shot(stage, x, from.y + down, direction, ofTank);
+	Shot* shot = new Shot(stage, from.x, from.y + down, direction, ofTank);
 	TileWalls walls(stage.Data(), stage.World());
-	if (walls.IsClosed(square_of(x), square_of(from.y) + 1,
-			direction > 0 ? kSideLeft : kSideRight))
+	if (walls.IsClosed(square_of(from.x) + (direction > 0 ? 1 : 0),
+			square_of(from.y) + 1, direction > 0 ? kSideLeft : kSideRight))
 		shot->_Burst(stage);
 	stage.Add(shot);
 }

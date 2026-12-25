@@ -26,7 +26,7 @@ const int kHeadRows = 16;
 const int kScrollEvery = 2;
 	// updates, with a direction held
 
-const int kCreditsLeft = 7 * 8;
+const int kCreditsLeft = 3 * 8;
 const int kCreditsTop = 9 * 8;
 
 
@@ -323,8 +323,8 @@ Session::_DrawTitle(Canvas& canvas) const
 {
 	const int view = 2 * kTilePixels;
 	draw_world(canvas, fData, fData.titleWorld, view, view, fTicks, false);
-	canvas.Draw(fData.pictures[kPictureTitle], 64, 1);
-	canvas.Draw(fData.pictures[kPictureTitleLine], 128, 182);
+	canvas.Draw(fData.pictures[kPictureTitle], 32, 1);
+	canvas.Draw(fData.pictures[kPictureTitleLine], 96, 182);
 	draw_world(canvas, fData, fData.titleWorld, view, view, fTicks, true);
 }
 
@@ -335,7 +335,7 @@ Session::_DrawCredits(Canvas& canvas) const
 	const int viewX = 63 * kTilePixels;
 	const int viewY = kTilePixels + kTilePixels * 3 / 4;
 	draw_world(canvas, fData, fData.titleWorld, viewX, viewY, fTicks, false);
-	canvas.Draw(fData.pictures[kPictureCredits], 136, 23);
+	canvas.Draw(fData.pictures[kPictureCredits], 104, 23);
 	for (size_t i = 0; i < fData.creditLines.size(); i++) {
 		canvas.DrawText(fData, fData.creditLines[i], kCreditsLeft,
 			kCreditsTop + (int)i * 8);

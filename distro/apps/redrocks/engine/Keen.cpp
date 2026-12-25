@@ -79,7 +79,6 @@ Keen::Keen()
 	fCrouchTicks(0),
 	fLetGo(false),
 	fFired(false),
-	fFromPogo(false),
 	fExitColumn(0),
 	fExitRow(0)
 {
@@ -251,7 +250,9 @@ Keen::_WantsToShoot(const Held& held, bool fresh) const
 void
 Keen::_StartShot()
 {
-	fFromPogo = fState == kPogoStanding || fState == kPogoInAir;
+	// The speed that waits for the next bounce is lost.
+	if (fState == kPogoStanding)
+		fBody.vx = 0;
 	fFired = false;
 	_SetState(kShooting);
 }
@@ -343,7 +344,8 @@ Keen::_TouchTiles(Stage& stage)
 					continue;
 				_SetState(kLeaving);
 				fExitColumn = column;
-				fExitRow = square_of(fBody.y);
+				fExitRow = row;
+					// the upper one, when he is at both
 				fDirection = 1;
 				stage.Play(kSoundLevelDone);
 				return;

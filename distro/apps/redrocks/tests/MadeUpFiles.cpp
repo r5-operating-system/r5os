@@ -462,20 +462,23 @@ make_program(MadeUpFiles& made)
 		memcpy(&program[place], "A\0B", 3);
 	// Teleporters: column, row, kind.
 	for (int i = 0; i < 3; i++) {
-		set(0x15bf6 + i * 10, 6 + 10 * i);
-		set(0x15bf6 + i * 10 + 4, 8);
+		set(0x15bf6 + i * 10 + 1, (6 + 10 * i) * 16);
+		set(0x15bf6 + i * 10 + 4 + 1, 8 * 16);
 		set(0x15bf6 + i * 10 + 8, i % 2);
 	}
-	int step = 0;
 	for (const size_t place : { 0x15c96, 0x15cd2, 0x15d7e }) {
 		for (int i = 0; i < 5; i++) {
-			set(place + i * 4, 3 - step * 3);
-			set(place + i * 4 + 2, i - 2 + step);
+			set(place + i * 4, 3);
+			set(place + i * 4 + 2, i < 4 ? i : -3);
 		}
-		step++;
+		// One after the last: it is not used.
+		set(place + 20, 9);
 	}
-	const char text[] = "One one\nmore\0Two two two\0Three\0Four";
-	memcpy(&program[0x15f3c], text, sizeof(text));
+	// The 28 pieces of the ending: "A one\n", "B one\n" and so on.
+	for (int i = 0; i < 28; i++) {
+		const char piece[] = { (char)('A' + i), ' ', 'o', 'n', 'e', '\n', 0 };
+		memcpy(&program[0x15f3c + i * sizeof(piece)], piece, sizeof(piece));
+	}
 	for (int i = 0; i < 11; i++)
 		program[0x16286 + 2 * i] = (uint8_t)('a' + i);
 

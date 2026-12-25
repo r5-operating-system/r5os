@@ -98,6 +98,7 @@ protected:
 			void			_Turn(Stage& stage, int ticks, int sprite);
 			void			_PushKeen(Stage& stage, int direction);
 			bool			_IsTurning() const { return fTurning; }
+			void			_StartTurn();
 
 private:
 			bool			fTurning;
@@ -123,6 +124,8 @@ public:
 private:
 			bool			fAiming;
 			bool			fShot;
+			bool			fTurnsToKeen;
+				// after a shot
 };
 
 

@@ -71,10 +71,16 @@ Robot::_Roll(Stage& stage, int ticks)
 			stop = true;
 		}
 	}
-	if (stop) {
-		fTurning = true;
-		fTicks = 0;
-	}
+	if (stop)
+		_StartTurn();
+}
+
+
+void
+Robot::_StartTurn()
+{
+	fTurning = true;
+	fTicks = 0;
 }
 
 
@@ -134,7 +140,8 @@ Tank::Tank(Stage& stage, int column, int row)
 	:
 	Robot(stage, column, row, true, kSpriteTankRight),
 	fAiming(false),
-	fShot(false)
+	fShot(false),
+	fTurnsToKeen(false)
 {
 }
 
@@ -147,6 +154,10 @@ Tank::Update(Stage& stage, int ticks)
 		fDirection = -_TowardKeen(stage);
 	if (_IsTurning()) {
 		_Turn(stage, ticks, kSpriteTankTurn);
+		if (fTurnsToKeen && !_IsTurning()) {
+			fTurnsToKeen = false;
+			fDirection = _TowardKeen(stage);
+		}
 		_PushKeen(stage, -1);
 		return;
 	}
@@ -161,8 +172,8 @@ Tank::Update(Stage& stage, int ticks)
 		}
 		if (fTicks >= kStandTicks) {
 			fAiming = false;
-			fTicks = 0;
-			fDirection = _TowardKeen(stage);
+			fTurnsToKeen = true;
+			_StartTurn();
 		}
 	} else {
 		fBody.sprite = _Picture(first, 4, kTankPictureTicks);

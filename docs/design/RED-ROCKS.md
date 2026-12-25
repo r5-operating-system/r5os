@@ -19,10 +19,10 @@ No file of the game, and nothing made from one, goes into git, an issue, a pull 
 
 Two sessions did the work, and they did not share code.
 
-- **The reader** wrote a document with facts: how the files are laid out, and what the game does. That document stays out of the repository.
-- **The author** (Claude, 25 and 26 Dec 2026) wrote this program from that document, this list of the owner's choices, the sketch in `platform-game-mockup/`, and R5's own MIT code. The author did not open the first version, any disassembled or decompiled program, the source of any Commander Keen game or of a remake, or the game's files.
+- **The reader** wrote a document with facts: how the files are laid out, and what the game does. A second document answered eight questions of the author. Both stay out of the repository.
+- **The author** (Claude, 25 and 26 Dec 2026) wrote this program from those documents, this list of the owner's choices, the sketch in `platform-game-mockup/`, and R5's own MIT code. The author did not open the first version, any disassembled or decompiled program, the source of any Commander Keen game or of a remake, or the game's files.
 
-Where the document did not have a fact, the author did not look for it elsewhere. The choice is in "Own choices" below.
+Where the documents did not have a fact, the author did not look for it elsewhere. The choice is in "Own choices" below.
 
 ## The parts
 
@@ -61,16 +61,13 @@ Alt+Enter is the full screen, Alt+N a new game, Alt+H the high scores and Alt+S 
 
 ## Own choices
 
-Eight facts were missing in the document. What the author chose instead is in one file, `engine/Choices.h`, with the same numbers, so that it is easy to change when a fact becomes known.
+The reader answered eight questions of the author in a second document. A few small points are still the author's choice. The first four are in one file, `engine/Choices.h`, so that they are easy to change when a fact becomes known.
 
-1. A teleporter's place that is smaller than the map is read as tiles, else as parts of a pixel.
-2. The texts of the ending are read as separate strings: the first at the ship, the last at the last flight, the others in between. They are typed at the bottom of the picture. A key shows the whole text at once, a second key goes on. Without a key each text stays for a fixed time. A key also skips the flight.
-3. After a shot from the pogo stick he is in the air without it.
-4. A shot starts one tile to the right of him, or at his left side.
-5. The edge that he goes behind at the exit is two tiles high and stands two columns after the exit tile.
-6. He stands on the map without the half tile that he is lower in a level.
-7. Without its key, a door always stops him. Creatures and shots go by the sides of its tiles.
-8. Looks: the flash of the border is bright red and yellow, the time of the pictures of a robot that turns and of a stunned creature, he is not seen while a teleporter works, and the map has the sound of a wall only when he stands still.
+- The flash of the border is cyan and brown. What a player saw for the second colour depended on the video card; it can also have been bright yellow.
+- In the flight of the ending the view starts at the left top of the world inside its border.
+- How long each picture of a robot that turns, and of a stunned creature, stays.
+- He is not seen while a teleporter works, and the map has the sound of a wall only when he stands still.
+- In the ending a key ends the present step: the text is complete, or the wait is over. In the first flight it goes on to the picture at home.
 
 Chosen differently from the game on purpose:
 

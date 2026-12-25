@@ -285,6 +285,33 @@ test_shooting()
 	play.Run(1);
 	CHECK(play.sounds.Count(kSoundShot) == 1);
 	CHECK(play.sounds.Count(kSoundHit) == 1);
+
+	// It starts where he is, to both sides.
+	Play middle(room(12, 28));
+	middle.Settle();
+	for (const int direction : { -1, 1 }) {
+		Shot::Fire(*middle.stage, middle.Keen(), direction, 9 * kPixel, false);
+		CHECK(middle.stage->Actors().back()->Place().x == middle.Keen().x);
+	}
+
+	// From the pogo stick on the ground: the speed is lost, and he walks.
+	middle.game.pogo = true;
+	middle.game.shots = 1;
+	middle.input.pogo = true;
+	middle.Run(1);
+	middle.input = Input();
+	middle.input.right = true;
+	CHECK(middle.RunUntil([&]() { return middle.Keen().vx > 40; }));
+	CHECK(middle.RunUntil([&]() {
+		return middle.Keen().sprite == kSpritePogoRight + 1;
+	}));
+	middle.input = Input();
+	middle.input.shoot = true;
+	middle.Run(1);
+	CHECK(middle.Keen().vx == 0);
+	middle.input = Input();
+	middle.Run(20);
+	CHECK(middle.Keen().sprite == kSpriteWalkRight);
 }
 
 
@@ -491,9 +518,9 @@ test_vorticon()
 		CHECK(play.sounds.Count(kSoundVorticonDies) == 1);
 		CHECK(!vorticon.Hit(stage, false));
 		play.Run(1);
-		CHECK(stage.BorderColour() == kColourRed);
+		CHECK(stage.BorderColour() == kColourCyan);
 		play.Run(11);
-		CHECK(stage.BorderColour() == kColourYellow);
+		CHECK(stage.BorderColour() == kColourBrown);
 		play.Run(60);
 		CHECK(stage.BorderColour() == kColourBlack);
 		CHECK(vorticon.Place().sprite == kSpriteVorticonDying + 5);
@@ -535,6 +562,17 @@ test_robots()
 		return tank.sounds.Count(kSoundDie) == 1;
 	}, 20000));
 	CHECK(tank.sounds.Count(kSoundTankShot) > 0);
+	// After a shot it turns round before it goes on.
+	Play waiting(level);
+	CHECK(waiting.RunUntil([&]() {
+		return waiting.sounds.Count(kSoundTankShot) == 1;
+	}, 20000));
+	waiting.Run(8);
+	for (int i = 0; i < 6; i++) {
+		waiting.Run(1);
+		const int sprite = waiting.stage->Actors()[0]->Place().sprite;
+		CHECK(sprite == kSpriteTankTurn || sprite == kSpriteTankTurn + 1);
+	}
 	CHECK(!tank.stage->Actors()[0]->Hit(*tank.stage, true));
 }
 
@@ -815,6 +853,35 @@ test_session()
 
 
 static void
+test_ending()
+{
+	std::vector<uint8_t> last;
+	for (const bool impatient : { false, true }) {
+		SoundList sounds;
+		Ending ending(sData, sounds);
+		Canvas canvas;
+		int updates = 0;
+		while (!ending.IsDone()) {
+			ending.Update(impatient && updates % 5 == 4, 6);
+			CHECK(++updates < 20000);
+		}
+		// The light changes five times; the last sound comes at the end.
+		CHECK(sounds.Count(kSoundClick) == 5);
+		CHECK(sounds.Count(kSoundKeensLeft) == 1);
+		// The waits alone are more than 40 seconds.
+		CHECK(impatient ? updates < 400 : updates > 40 * 24);
+		// The ship is in the same place, whether the flight was seen or
+		// not.
+		ending.Draw(canvas);
+		if (last.empty())
+			last = canvas.Pixels();
+		else
+			CHECK(last == canvas.Pixels());
+	}
+}
+
+
+static void
 test_progress()
 {
 	Progress game;
@@ -968,6 +1035,7 @@ main()
 	test_sleep_and_view();
 	test_map();
 	test_session();
+	test_ending();
 	test_progress();
 	test_touch_pad();
 	test_chaos();

@@ -32,7 +32,7 @@ const size_t kPointsTable = 0x1538e;
 const size_t kPlacesTable = 0x15bf6;
 const size_t kPathTables[kPathCount] = { 0x15c96, 0x15cd2, 0x15d7e };
 const size_t kEndingStart = 0x15f3c;
-const size_t kEndingEnd = 0x1618a;
+const int kEndingPieces = 28;
 const size_t kCreditsTable = 0x16286;
 const int kCreditLines = 11;
 
@@ -151,18 +151,12 @@ read_texts(const Bytes& program, GameData& data)
 		data.creditLines.push_back(line);
 	}
 
-	ByteReader ending(program.data(), kEndingEnd, kEndingStart);
+	ByteReader ending(program, kEndingStart);
 	data.endingTexts.clear();
-	line.clear();
-	while (ending.Remaining() > 0) {
-		const char character = (char)ending.U8();
-		if (character != '\0')
-			line += character;
-		if ((character == '\0' || ending.Remaining() == 0)
-			&& !line.empty()) {
-			data.endingTexts.push_back(line);
-			line.clear();
-		}
+	for (int i = 0; i < kEndingPieces; i++) {
+		if (!read_line(ending, line))
+			return false;
+		data.endingTexts.push_back(line);
 	}
 	return true;
 }
@@ -320,9 +314,10 @@ read_program(const Bytes& program, GameData& data)
 			step.dy = in.S16();
 			if (!in.IsGood() || path.size() == kLongestPath)
 				return false;
-			if (step.dx == 0 && step.dy == 0)
-				break;
 			path.push_back(step);
+			// The last one is used too.
+			if (step.dx + step.dy == 0)
+				break;
 		}
 	}
 	return true;

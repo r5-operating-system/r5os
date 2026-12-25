@@ -261,12 +261,12 @@ Stage::Draw(Canvas& canvas) const
 	int column;
 	int row;
 	if (fKeen.GetExit(column, row)) {
-		for (int i = 0; i < kExitEdgeRows; i++) {
+		for (int i = 0; i < 2; i++) {
 			const int y = (row + i) * kTilePixels - viewY;
 			canvas.Draw(fData.tiles[kTileExitEdge],
-				(column + kExitEdgeColumn) * kTilePixels - viewX, y);
+				(column + 2) * kTilePixels - viewX, y);
 			canvas.Draw(fData.tiles[kTileEmpty],
-				(column + kExitEdgeColumn + 1) * kTilePixels - viewX, y);
+				(column + 3) * kTilePixels - viewX, y);
 		}
 	}
 }

@@ -109,8 +109,6 @@ private:
 			int				fCrouchTicks;
 			bool			fLetGo;
 			bool			fFired;
-			bool			fFromPogo;
-				// he shot while he was on the pogo stick
 			int				fExitColumn;
 			int				fExitRow;
 };

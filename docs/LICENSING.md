@@ -305,7 +305,7 @@ On 16 Dec 2026 the owner had RenkuOS fixes added to the same driver: the P-Unit 
 
 Red Rocks (`distro/apps/redrocks`, MIT) plays the first Commander Keen episode with the person's own files. Version 1.0 was not written clean room. It was removed, and version 1.1.0 was written again on 25 and 26 Dec 2026, clean room, after the owner chose that.
 
-- A reader wrote a document with facts only: the layout of the files and what the game does. It is not in this repository.
+- A reader wrote a document with facts only: the layout of the files and what the game does. It is not in this repository. Later it answered eight questions of the author in a second document of the same kind.
 - The author (Claude) had that document, the owner's choices about the windows (`docs/design/RED-ROCKS.md`) and R5's own MIT code. The author did not open version 1.0, a disassembled or decompiled program, the source of a Commander Keen game or of a remake, or the game's files. The first commit of the new version removes the old one unread.
 - A fact that was missing was not looked up. The author's own choices are listed in `docs/design/RED-ROCKS.md`.
 
