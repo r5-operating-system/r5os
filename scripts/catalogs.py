@@ -268,7 +268,18 @@ def export(tree, root, added):
             print(f"  {language}: {done} of {len(texts)} translated")
 
 
+def check_signatures(root):
+    """DoCatalogs names the folder of the catalog. The Locale Kit looks for it
+    without "application/", so with that the program would stay English."""
+    for path in sorted((root / "distro").rglob("Jamfile")):
+        if re.search(r"^\s*DoCatalogs\s[^;]*?:\s*application/",
+                path.read_text(encoding="utf-8"), re.MULTILINE):
+            raise SystemExit(f"{path}: DoCatalogs takes the signature without "
+                "\"application/\"; the program would not find its catalog")
+
+
 def apply(tree, root):
+    check_signatures(root)
     catalogs = root / "distro" / "catalogs"
     copied = 0
     for path in sorted(catalogs.rglob("*.po")):
