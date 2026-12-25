@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: R5's own server and package source
+
+**Why.** Appsolutely listed R5's apps but could not install them: no computer had a package source with them. The store's data came from GitHub Pages, which cannot run the review server.
+
+**What changed.** R5 has its own server, `apps.r5os.org`. Appsolutely reads what it shows there. `r5_late_image` adds the package source `R5` to the image, before the copy that Defaults in Settings uses, so Repositories lists it and Defaults brings it back. The source holds the packages with the role `app` in `distro/packages/packages.sha256`, now Godot and its templates. The server copies new releases from GitHub every hour and checks their SHA-256.
+
+**Limits.** An R5 that is already installed does not get the source by itself; `sudo pkgman add-repo https://apps.r5os.org/appsolutely-packages/x86_64` adds it. The minimum image does not have it. Versions, sizes and ratings in the store's data are still made up (#5733). When the server is down the other sources keep working, and Appsolutely says that `R5` could not be refreshed. Alpha 1 has the GitHub address built in, so GitHub Pages stays. Reviews are not open yet (#5822).
+
+**Tested.** From Windows: every file of the store is the same size on both addresses, except the list with the server's own address in it, and Godot's package has the pinned SHA-256. In QEMU, build 10121, by hand and with the server's earlier address: `pkgman add-repo` and `pkgman install godot`, and Godot starts. This change itself is not built, and installing from Appsolutely is not tested.
+
 ## 2026-12-25 - Games, Aomi, Sendan and Writan use their translations
 
 **Why.** With Dutch, German or French chosen, Doubles, Memory, Patience, Aomi, Sendan and Writan stayed in English, although their translations are in the image. Seen while testing Red Rocks, which had copied the mistake.
