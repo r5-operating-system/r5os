@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: a program that starts or ends no longer keeps the computer awake
+
+**Problem.** One sleep of the test with build b52 (S0ix, four processors, round 10 of 10) stopped at "programs" after 20 seconds. Two threads still ran, a shell and a `cat` it had just started. Both waited for a semaphore, in a way that nothing ends. As soon as the programs ran again, both went on.
+
+**Cause, from reading the code.** The kernel tells the registrar about every program that starts or ends, and shares a lock with it for that. The registrar had been stopped while it held that lock. The sleep knows that case and lets the registrar go on for a moment, but only looked at it when all other programs stood still. Here a program itself waited for the lock, so that moment never came. This has been there since the first round of sleep.
+
+**Not proven.** The log has only the numbers of the semaphores. Of all the places in the kernel where a shell or `cat` can wait like this, two fit: this lock, and the end of another thread. That the shell waited for the end of a child is likely, but the log has no line about that child, and the reason is not known.
+
+**What changed.**
+
+- When a thread still runs after five passes (about 50 ms), the sleep looks whether the registrar has the lock, and lets it go on.
+- "still runs" names the semaphore, its team and who took it last. When a thread waits for the end of another one, that one gets a line too. A last line says whether the lock of the messages is taken.
+
+**Tested.** The changed file compiles. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. In none of them a thread kept running. In one S3 run the registrar had the lock and was let go, and that sleep went on; the log does not say whether it was the old case or the new one. The fault came once in about twenty runs before, so this does not prove that it is gone. **Not tested:** a computer. The host tests do not run this file.
+
 ## 2026-12-25 - HD Audio: a reset no longer leaves the sound card silent in QEMU
 
 **Problem.** In one run of the sleep test (S3, four processors, build with #5987) the sound card did not answer after any wake: "hda: codec 0: 11 settings after the sleep: Operation timed out", seven times, until the end of the session.
