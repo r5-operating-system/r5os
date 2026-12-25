@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: four more pictures are sharp
+
+**Problem.** Above 100 % a few pictures were still enlarged ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)): the cards of Patience, the icons of Settings pages in the search of the Deskbar menu, the picture of a game controller, and the icons in the window that ends the programs at shutdown.
+
+**What changed.** They are drawn with the pixels of the screen. How each one works is in `docs/design/SCALING.md`, "The last pictures". The index of Settings pages has a new number, the scale its icons were made for, so it is written again after a change of scale. The registrar links `libr5icons.so` for the shutdown window. At 100 % the pictures are made as before.
+
+**Limits.** Web pages in WebPositive are still enlarged. They are drawn inside the WebKit package, which R5 takes ready made. The pictures of the cards are 240 pixels wide, so a very large card is still enlarged.
+
+**Tested.** In QEMU at 2560x1440 and 150 %: the cards of Patience are sharp and a click lands on the right card, the icons in the Deskbar menu's search are sharp, and so is the icon in the shutdown window while its colour changes. **Not seen:** a change of scale with Patience open, and the example of Game controllers.
+
 ## 2026-12-25 - Power: the choices under Wake work ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), off by default like sleep itself)
 
 **Problem.** The Power page has three check boxes under Wake: the lid, the keyboard, and the mouse or touchpad. The power service saved them, and the kernel never heard of them. The lid and a PS/2 keyboard always woke the computer from S0ix, and a mouse never did.

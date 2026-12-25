@@ -540,7 +540,8 @@ r5_settings_find_pages(const char* query, BMessage* results)
 					== settings_index_language()
 				&& index.GetInt64("newest", -1) == newest_settings_addon()
 				&& index.GetFloat("icon side", -1)
-					== r5_settings_page_icon_side();
+					== r5_settings_page_icon_side()
+				&& index.GetFloat("icon scale", 1) == r5_sharp_scale();
 		}
 	}
 
