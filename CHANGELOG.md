@@ -40,9 +40,33 @@ An independent review of this change found more, also from before it:
 
 **What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". Lookup and reading a folder lock it for reading, and only lookup fills the entry cache. The checksum of a block group is checked when it comes from the disk. `docs/KERNEL.md` describes the rules.
 
-**Tested.** On the host with AddressSanitizer and UBSan: all 506 cases of the group `ext2` pass, and all 147 checks of the group `bfs`. Of the 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that. The changed files compile with the cross compiler. **Not tested:** in R5, and on a real disk. `scripts/ext2-rename-guest.sh` has the symlinks and a file that starts with a hole for QEMU, but has not run with them.
+**Tested.** On the host with AddressSanitizer and UBSan: all 521 cases of the group `ext2` pass, and all 154 checks of the group `bfs`. Of the first 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that.
 
-**Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there.
+For what the review found there are 15 more cases, and three tests with several threads (`r5lookup`, `r5names`, `r5group` in `scripts/quality/ext2-sync.cpp`). One thread makes a file, folder or symlink, which succeeds or is made to fail at a chosen call, while others look for it, list the folder and read it. The entry cache is a copy in the test, because fs_shell has none. The tests with threads fail with the change as it was before the review, and so do 12 of the 15 cases; the other three open a folder with a bad first block, where reading it gave an error before. Eight parts of the locking and the checksum were taken back one at a time, and each time a test fails.
+
+The changed files compile with the cross compiler. **Not tested:** in R5, and on a real disk. `scripts/ext2-rename-guest.sh` has the symlinks and a file that starts with a hole for QEMU, but has not run with them.
+
+**Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there. A damaged file that points to a bitmap, a table of nodes, the descriptors or the log is not refused, because only the limits of the volume are checked. Following a symlink with a target of more than 1023 characters is fixed in the VFS, in a change of its own.
+
+## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
+
+**Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.
+
+**What changed.**
+
+- After a wake the xHCI driver sets up hubs again, and then the devices behind them, hub by hub. A disk behind a hub stays the same disk. Before this, only devices on a port of the computer itself came back.
+- Devices whose driver would have to set them up again are taken away and found again after the wake: Bluetooth, cameras, sound, serial ports and network adapters with the drivers `usb_ncm`, `usb_rndis`, `usb_davicom` and others. Linux does the same for a driver without a function for this. They no longer keep the computer awake. MIDI and ECM network adapters go on without that.
+- A USB device that is a disk and something else in one still keeps the computer awake when the other part has a driver that cannot sleep.
+
+**Mistakes found in the drivers, fixed for a sound card or adapter that is plugged in again, too.**
+
+- `usb_audio`: a second sound card of the same kind was taken for the first one. A card that came back got its streams and controls a second time, and lost its volume. A card that was pulled out while a program used it was never freed. With a gap in the list of cards, a card could not be opened.
+- `usb_davicom`: another adapter was taken for the one that was there when only the maker or only the product was the same.
+- Bluetooth (`h2generic`): a radio that was pulled out while nothing used it was never freed.
+
+**Limits.** Sleep is still off by default. USB network and Wi-Fi adapters with a FreeBSD driver still keep the computer awake. A program that has a serial port open has to open it again after the wake.
+
+**Tested.** The changed files compile without warnings, and the host test `scripts/test-sleep-order.sh` passes. The QEMU sleep test now has two hubs with a disk, a network card, a sound card and a serial port behind them. **Lead's QEMU runs (build b43, six runs of 10 sleeps):** one processor, UEFI, SeaBIOS with `acpi_nvs true`, and three times four processors. The disk behind the hub was written and read back after every wake, and the network card, the sound card and the serial port behind the hubs were back. **Not tested:** nothing of this has run on a computer. Bluetooth and cameras cannot be tested in QEMU. The sound card was there again, but nobody listened to it.
 
 ## 2026-12-24 - Kernel: sleep and wake (S3), round 2, what the firmware can lose
 

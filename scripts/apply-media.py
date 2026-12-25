@@ -77,6 +77,8 @@ FILES = (
     "src/add-ons/kernel/drivers/audio/usb/AudioStreamingInterface.h",
     "src/add-ons/kernel/drivers/audio/usb/Device.cpp",
     "src/add-ons/kernel/drivers/audio/usb/Device.h",
+    # R5: a device that comes back after a sleep (#5942)
+    "src/add-ons/kernel/drivers/audio/usb/Driver.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_codec.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_codec_defs.h",
     "src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp",
