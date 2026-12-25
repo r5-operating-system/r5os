@@ -27,6 +27,11 @@ VOLUMES = {
 SMALL_BLOCKS = [*VOLUMES[EXT3], "-b", "1024", "-J", "size=1"]
 ALL = 12 + 256 + 256 * 256
 
+# These go through ext2-sync.cpp.
+WRAPPED_CALLS = ["fssh_publish_vnode", "fssh_get_vnode", "fssh_file_cache_create",
+    "fssh_entry_cache_add", "fssh_entry_cache_add_missing",
+    "fssh_entry_cache_remove", "_ZN11Transaction4DoneEb"]
+
 BLOCK = 4096
 # The files of r5holes: their size and where they have data, in blocks.
 TAIL = (300, range(10))
@@ -73,7 +78,27 @@ CASES = [
     ("reserved blocks in pieces", ["r5extend /myfs/scattered 0 {fill}"], "quit",
         []),
     ("a hole of 4 GB", ["r5far /myfs/far"], "quit", []),
+    ("names of unfinished files", ["r5lookup /myfs"], "quit", []),
+    ("names that come and go", ["r5names /myfs"], "quit", []),
+    ("the number of a removed file", ["r5number /myfs"], "quit", []),
+    ("a name for the volume during a write", ["r5label /myfs/a"], "quit", []),
 ]
+# The descriptor of a block group has a checksum, also without metadata_csum.
+GROUP_CHECKSUMS = ["-O", "^metadata_csum,uninit_bg"]
+GROUP_CASES = [
+    ("a node is freed, others are read", ["r5group /myfs make"], "quit",
+        ["r5group /myfs"]),
+    ("a node that was never used", ["r5never /myfs"], "quit", []),
+]
+# With metadata_csum, everything has one.
+CHECKSUMS = {
+    "ext4, all checksums": ["-O", "^orphan_file"],
+    "ext4, all checksums, 32 bit": ["-O", "^orphan_file,^64bit"],
+}
+CHECKSUM_CASES = [*GROUP_CASES, *(case for case in CASES if case[0] in (
+    "a change after sync(), then unmount", "fsync(), then no unmount",
+    "files cut during sync(), no unmount", "names of unfinished files",
+    "the number of a removed file", "a name for the volume during a write"))]
 # only for SMALL_BLOCKS
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
@@ -125,8 +150,11 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     with open(image, "wb") as file:
         # not zeros, to see when a file shows what the disk held
         file.write(b"Z" * (megabytes * 1024 * 1024))
-    subprocess.run(["mkfs.ext4", "-q", "-F", *options, image.name], cwd=work,
+    subprocess.run(["mkfs.ext4", "-q", "-F", "-E",
+        "nodiscard,lazy_itable_init=0", *options, image.name], cwd=work,
         env=env, check=True, capture_output=True)
+    if commands[0].startswith("r5never"):
+        host.ext2_volume.fill_never_used(image)
     if extents and ("reserved" in files or "scattered" in files):
         (work / "reserve").write_text("\n".join(SCATTER
             if "scattered" in files else ["fallocate /reserved 2 60"]) + "\n")
@@ -160,6 +188,9 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
     volumes = [(kind, options, CASES) for kind, options in VOLUMES.items()]
     volumes.append(("ext3, blocks of 1 KB", SMALL_BLOCKS, SMALL_CASES))
+    volumes.append(("ext4, checksums of groups", GROUP_CHECKSUMS, GROUP_CASES))
+    volumes += [(kind, options, CHECKSUM_CASES)
+        for kind, options in CHECKSUMS.items()]
     for volume, (kind, options, cases) in enumerate(volumes):
         for number, case in enumerate(cases):
             label = f"ext2, sync: {kind}: {case[0]}"

@@ -144,6 +144,9 @@ public:
 			bool				HasFailed() const { return fFailed; }
 									// read-only since an error, and not
 									// because it was mounted like that
+
+			void				AddAbortedInode(Inode* inode);
+			void				RemoveAbortedInode(Inode* inode);
 			// SPDX-SnippetEnd
 			status_t			Sync();
 
@@ -167,6 +170,9 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t			_ReloadBlockGroups();
+			bool				_IsAbortedInode(ino_t id);
+			status_t			_ClearInode(Transaction& transaction,
+									ino_t id);
 			// SPDX-SnippetEnd
 
 private:
@@ -191,6 +197,12 @@ private:
 			uint32				fFreeInodes;
 			uint32				fGroupsPerBlock;
 			uint8**				fGroupBlocks;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool*				fGroupIsBad;
+									// had a wrong checksum on the disk
+			// SPDX-SnippetEnd
 			uint32				fInodesPerBlock;
 			uint16				fGroupDescriptorSize;
 
@@ -205,6 +217,8 @@ private:
 			bool				fSuperBlockChanged;
 			bool				fBlockGroupsChanged;
 				// by the running transaction, so under the lock of the journal
+			Inode*				fAbortedInodes;
+				// under fLock
 			// SPDX-SnippetEnd
 };
 

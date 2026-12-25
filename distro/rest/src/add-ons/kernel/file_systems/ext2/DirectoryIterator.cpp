@@ -71,6 +71,12 @@ DirectoryIterator::DirectoryIterator(Inode* directory, off_t start,
 	TRACE("DirectoryIterator::DirectoryIterator() %" B_PRIdINO ": num blocks: "
 		"%" B_PRIu32 "\n", fDirectory->ID(), fNumBlocks);
 	fIndexing = parent != NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not set by FindBlock() when that fails.
+	fPhysicalBlock = 0;
+	// SPDX-SnippetEnd
 	fInitStatus = fDirectory->FindBlock(start, fPhysicalBlock);
 	fStartPhysicalBlock = fPhysicalBlock;
 }
@@ -100,6 +106,12 @@ DirectoryIterator::Get(char* name, size_t* _nameLength, ino_t* _id)
 		TRACE("DirectoryIterator::Get() out of entries\n");
 		return B_ENTRY_NOT_FOUND;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fInitStatus != B_OK)
+		return fInitStatus;
+	// SPDX-SnippetEnd
 
 	CachedBlock cached(fVolume);
 	const uint8* block = cached.SetTo(fPhysicalBlock);
@@ -179,6 +191,12 @@ DirectoryIterator::Next()
 		TRACE("DirectoryIterator::Next() out of entries\n");
 		return B_ENTRY_NOT_FOUND;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fInitStatus != B_OK)
+		return fInitStatus;
+	// SPDX-SnippetEnd
 
 	TRACE("DirectoryIterator::Next(): Creating cached block\n");
 
@@ -272,7 +290,13 @@ DirectoryIterator::Rewind()
 	fPreviousDisplacement = 0;
 	fLogicalBlock = 0;
 
-	return fDirectory->FindBlock(0, fPhysicalBlock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPhysicalBlock = 0;
+	fInitStatus = fDirectory->FindBlock(0, fPhysicalBlock);
+	return fDirectory->Size() > 0 ? fInitStatus : B_OK;
+	// SPDX-SnippetEnd
 }
 
 

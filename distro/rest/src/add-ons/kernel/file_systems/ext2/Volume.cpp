@@ -133,6 +133,8 @@ Volume::Volume(fs_volume* volume)
 	fFailed = false;
 	fSuperBlockChanged = false;
 	fBlockGroupsChanged = false;
+	fGroupIsBad = NULL;
+	fAbortedInodes = NULL;
 	// SPDX-SnippetEnd
 }
 
@@ -154,6 +156,11 @@ Volume::~Volume()
 
 		free(fGroupBlocks);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	free(fGroupIsBad);
+	// SPDX-SnippetEnd
 }
 
 
@@ -320,6 +327,13 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		return B_NO_MEMORY;
 
 	memset(fGroupBlocks, 0, blockCount * sizeof(uint8*));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fGroupIsBad = (bool*)calloc(fNumGroups, sizeof(bool));
+	if (fGroupIsBad == NULL)
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	fInodesPerBlock = fBlockSize / InodeSize();
 
 	_SuperBlockChecksumSeed();
@@ -618,6 +632,23 @@ Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 
 		memcpy(fGroupBlocks[blockIndex], block, fBlockSize);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only now: later the checksum is behind while somebody changes the
+		// group, until WriteBlockGroup().
+		const bool hasChecksums = HasChecksumFeature()
+			|| HasMetaGroupChecksumFeature();
+		const uint32 firstGroup = blockIndex * fGroupsPerBlock;
+		for (uint32 i = 0; hasChecksums && i < fGroupsPerBlock
+				&& firstGroup + i < fNumGroups; i++) {
+			ext2_block_group* group = (ext2_block_group*)
+				(fGroupBlocks[blockIndex] + i * fGroupDescriptorSize);
+			fGroupIsBad[firstGroup + i]
+				= group->checksum != _GroupCheckSum(group, firstGroup + i);
+		}
+		// SPDX-SnippetEnd
+
 		TRACE("group [%" B_PRId32 "]: inode table %" B_PRIu64 "\n", index,
 			((ext2_block_group*)(fGroupBlocks[blockIndex] + blockOffset
 				* fGroupDescriptorSize))->InodeTable(Has64bitFeature()));
@@ -625,11 +656,11 @@ Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 
 	*_group = (ext2_block_group*)(fGroupBlocks[blockIndex]
 		+ blockOffset * fGroupDescriptorSize);
-	if (HasChecksumFeature()
-		&& (*_group)->checksum != _GroupCheckSum(*_group, index)) {
-		return B_BAD_DATA;
-	}
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fGroupIsBad[index] ? B_BAD_DATA : B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -725,8 +756,49 @@ Volume::AllocateInode(Transaction& transaction, Inode* parent, int32 mode,
 	// SPDX-SnippetEnd
 	--fFreeInodes;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_IsAbortedInode(id)) {
+		// It has to stay free until the last one closes it. Take another one, as
+		// long as this one is marked as used.
+		const ino_t abortedID = id;
+		status = AllocateInode(transaction, parent, mode, id);
+		if (status == B_OK)
+			status = _ClearInode(transaction, abortedID);
+		if (status == B_OK)
+			status = FreeInode(transaction, abortedID, S_ISDIR(mode));
+		return status;
+	}
+	// SPDX-SnippetEnd
+
 	return WriteSuperBlock(transaction);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For a node that is free, but no longer one of those that were never used at
+	the end of its group: the disk can still have anything there. Nothing but
+	zeros needs no checksum, e2fsck accepts that as it is.
+*/
+status_t
+Volume::_ClearInode(Transaction& transaction, ino_t id)
+{
+	off_t blockNumber;
+	status_t status = GetInodeBlock(id, blockNumber);
+	if (status != B_OK)
+		return status;
+
+	CachedBlock cached(this);
+	uint8* block = cached.SetToWritable(transaction, blockNumber);
+	if (block == NULL)
+		return B_IO_ERROR;
+	memset(block + InodeBlockIndex(id) * InodeSize(), 0, InodeSize());
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1021,6 +1093,45 @@ Volume::_ReloadBlockGroups()
 	}
 
 	return B_OK;
+}
+
+
+/*!	Adds a node whose transaction was aborted after it was made. The disk has no
+	such node, but others can still have its vnode, and there can be only one with
+	its number: AllocateInode() must not give that to a new file before the vnode
+	is gone.
+*/
+void
+Volume::AddAbortedInode(Inode* inode)
+{
+	MutexLocker _(fLock);
+	inode->NextAborted() = fAbortedInodes;
+	fAbortedInodes = inode;
+}
+
+
+void
+Volume::RemoveAbortedInode(Inode* inode)
+{
+	MutexLocker _(fLock);
+	Inode** link = &fAbortedInodes;
+	while (*link != NULL && *link != inode)
+		link = &(*link)->NextAborted();
+	if (*link != NULL)
+		*link = inode->NextAborted();
+}
+
+
+bool
+Volume::_IsAbortedInode(ino_t id)
+{
+	MutexLocker _(fLock);
+	for (Inode* inode = fAbortedInodes; inode != NULL;
+			inode = inode->NextAborted()) {
+		if (inode->ID() == id)
+			return true;
+	}
+	return false;
 }
 // SPDX-SnippetEnd
 
