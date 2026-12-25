@@ -69,14 +69,6 @@ Atlas::SetScale(float scale)
 }
 
 
-BSize
-Atlas::SizeOf(BRect source) const
-{
-	return BSize((source.Width() + 1) / fScale,
-		(source.Height() + 1) / fScale);
-}
-
-
 void
 Atlas::Reset()
 {

@@ -48,7 +48,12 @@ public:
 			void				SetScale(float scale);
 			float				Scale() const { return fScale; }
 			// The size in units of the picture at `source` in the bitmap.
-			BSize				SizeOf(BRect source) const;
+			// Inline: Patience uses GlassTiles without an atlas.
+			BSize				SizeOf(BRect source) const
+								{
+									return BSize((source.Width() + 1) / fScale,
+										(source.Height() + 1) / fScale);
+								}
 
 			// The rectangle of the text in the bitmap (made the first time
 			// it is asked for), or an invalid rectangle when the bitmap is
