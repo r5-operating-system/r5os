@@ -530,7 +530,11 @@ private:
 };
 
 
-class DataTranslationsModule : public SettingsModule {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class DataTranslationsModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								DataTranslationsModule();
 
@@ -560,6 +564,7 @@ private:
 			BString					fSelectedName;
 			BString					fOpenedName;
 };
+// SPDX-SnippetEnd
 
 
 DataTranslationsView::DataTranslationsView(DataTranslationsModule* module)

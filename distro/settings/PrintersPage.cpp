@@ -558,6 +558,28 @@ PrintersPage::AllAttached()
 
 
 void
+PrintersPage::SaveOpened(BMessage* state) const
+{
+	state->AddString("selected", fSelectedName);
+	if (fHaveRevert)
+		state->AddMessage("opened", &fRevertChoice);
+}
+
+
+void
+PrintersPage::RestoreOpened(const BMessage& state)
+{
+	BMessage opened;
+	if (state.FindMessage("opened", &opened) == B_OK) {
+		fRevertChoice = opened;
+		fHaveRevert = true;
+	}
+	fSelectedName = state.GetString("selected", "");
+	_Reload();
+}
+
+
+void
 PrintersPage::DetachedFromWindow()
 {
 	stop_watching(BMessenger(this));

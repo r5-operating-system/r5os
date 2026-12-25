@@ -417,7 +417,8 @@ private:
 // #pragma mark - KeyboardModule
 
 
-class KeyboardModule : public SettingsModule {
+class KeyboardModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								KeyboardModule();
 	virtual						~KeyboardModule();

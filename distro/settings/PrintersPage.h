@@ -98,6 +98,11 @@ public:
 			status_t			Revert();
 			status_t			ApplyDefaults();
 
+			// For the page that replaces this one: the chosen printer and what
+			// Revert puts back.
+			void				SaveOpened(BMessage* state) const;
+			void				RestoreOpened(const BMessage& state);
+
 			// From the job folder of the chosen printer.
 			void				JobsChanged();
 

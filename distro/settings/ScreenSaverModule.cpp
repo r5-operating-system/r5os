@@ -482,6 +482,12 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			void				SaveModuleState();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				IsTesting() const
+									{ return fTestTeam >= 0; }
+// SPDX-SnippetEnd
 			void				Refresh();
 
 private:
@@ -520,7 +526,11 @@ private:
 };
 
 
-class ScreenSaverModule : public SettingsModule {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class ScreenSaverModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ScreenSaverModule();
 
@@ -540,6 +550,8 @@ public:
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
 
+	virtual	bool				CanRemakePage(BView* page) const;
+
 			void				ClearView(ScreenSaverView* view);
 			void				Changed();
 			void				OpenPower();
@@ -554,6 +566,7 @@ private:
 			ScreenSaverSettings	fOpened;
 			bool				fLoaded;
 };
+// SPDX-SnippetEnd
 
 
 ScreenSaverView::ScreenSaverView(ScreenSaverModule* module,
@@ -1219,6 +1232,18 @@ ScreenSaverModule::CreateView(SettingsContext* context, BRect frame)
 	fView = new ScreenSaverView(this, fSettings);
 	return fView;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+ScreenSaverModule::CanRemakePage(BView* page) const
+{
+	(void)page;
+	return fView == NULL || !fView->IsTesting();
+}
+// SPDX-SnippetEnd
 
 
 void

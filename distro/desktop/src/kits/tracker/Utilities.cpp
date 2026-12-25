@@ -63,6 +63,11 @@ All rights reserved.
 // SPDX-SnippetEnd
 #include <OS.h>
 #include <PopUpMenu.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+// SPDX-SnippetEnd
 #include <Region.h>
 #include <StorageDefs.h>
 #include <TextView.h>
@@ -689,16 +694,13 @@ DraggableIcon::DraggableIcon(BRect rect, const char* name,
 	fMessage(*message),
 	fTarget(target)
 {
-	fBitmap = new BBitmap(Bounds(), kDefaultIconDepth);
-	BMimeType mime(type);
-	status_t result = mime.GetIcon(fBitmap, which);
-	ASSERT(mime.IsValid());
-	if (result != B_OK) {
-		PRINT(("failed to get icon for %s, %s\n", type, strerror(result)));
-		BMimeType mime(B_FILE_MIMETYPE);
-		ASSERT(mime.IsInstalled());
-		mime.GetIcon(fBitmap, which);
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBitmap = NULL;
+	fType = type;
+	_MakeIcon();
+// SPDX-SnippetEnd
 }
 
 
@@ -713,6 +715,31 @@ DraggableIcon::SetTarget(BMessenger target)
 {
 	fTarget = target;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+DraggableIcon::_MakeIcon()
+{
+	delete fBitmap;
+	fBitmap = new BBitmap(Bounds(), kDefaultIconDepth);
+	fScale = r5_sharp_scale();
+
+	const icon_size which = (icon_size)(Bounds().IntegerWidth() + 1);
+	BMimeType mime(fType.String());
+	status_t result = mime.GetIcon(fBitmap, which);
+	ASSERT(mime.IsValid());
+	if (result != B_OK) {
+		PRINT(("failed to get icon for %s, %s\n", fType.String(),
+			strerror(result)));
+		BMimeType fileType(B_FILE_MIMETYPE);
+		ASSERT(fileType.IsInstalled());
+		fileType.GetIcon(fBitmap, which);
+	}
+}
+// SPDX-SnippetEnd
 
 
 BRect
@@ -786,6 +813,13 @@ DraggableIcon::DragStarted(BMessage*)
 void
 DraggableIcon::Draw(BRect)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// app_server draws the window again when the scale changes
+	if (fScale != r5_sharp_scale())
+		_MakeIcon();
+// SPDX-SnippetEnd
 	SetDrawingMode(B_OP_ALPHA);
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	DrawBitmap(fBitmap);
