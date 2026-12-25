@@ -1039,34 +1039,6 @@ BPlusTree::_LeadsToAllEntries()
 }
 
 
-/*!	Forgets the list of free nodes, for when it is damaged but the tree is
-	whole. Nothing is freed: the nodes of the list stay in the stream of the
-	tree, whose blocks stay in use, and are only not used again (Validate()
-	logs that it did not visit them). CachedNode::Allocate() does the same
-	when it meets a list that starts at a node without the free mark. The
-	header has its block already, so this allocates nothing either.
-*/
-status_t
-BPlusTree::DropFreeList()
-{
-	Transaction transaction(fStream->GetVolume(), fStream->BlockNumber());
-	fStream->WriteLockInTransaction(transaction);
-
-	{
-		// The header is copied to its block when this goes out of scope.
-		CachedNode cached(this);
-		bplustree_header* header = cached.SetToWritableHeader(transaction);
-		if (header == NULL)
-			return B_IO_ERROR;
-
-		header->free_node_pointer
-			= HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
-	}
-
-	return transaction.Done();
-}
-
-
 /*!	\a _entriesMissed is set to \c false only when the tree leads to all of its
 	entries, even if errors were found elsewhere.
 */
@@ -1159,6 +1131,38 @@ BPlusTree::Validate(bool repair, bool& _errorsFound, bool* _entriesMissed)
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Forgets the list of free nodes, for when it is damaged but the tree is
+	whole. Nothing is freed: the nodes of the list stay in the stream of the
+	tree, whose blocks stay in use, and are only not used again (Validate()
+	logs that it did not visit them). CachedNode::Allocate() does the same
+	when it meets a list that starts at a node without the free mark. The
+	header has its block already, so this allocates nothing either.
+*/
+status_t
+BPlusTree::DropFreeList()
+{
+	Transaction transaction(fStream->GetVolume(), fStream->BlockNumber());
+	fStream->WriteLockInTransaction(transaction);
+
+	{
+		// The header is copied to its block when this goes out of scope.
+		CachedNode cached(this);
+		bplustree_header* header = cached.SetToWritableHeader(transaction);
+		if (header == NULL)
+			return B_IO_ERROR;
+
+		header->free_node_pointer
+			= HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
+	}
+
+	return transaction.Done();
+}
+// SPDX-SnippetEnd
 
 
 status_t
