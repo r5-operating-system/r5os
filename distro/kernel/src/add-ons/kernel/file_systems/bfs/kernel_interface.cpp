@@ -1621,6 +1621,13 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	// any data from it.
 	if (inode->IsDirectory() && (openMode & O_RWMASK) != O_RDONLY)
 		return B_IS_A_DIRECTORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the VFS refuses that too)
+	if (inode->IsSymLink() && (openMode & O_TRUNC) != 0)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	status_t status = inode->CheckPermissions(open_mode_to_access(openMode));
 	if (status != B_OK)
