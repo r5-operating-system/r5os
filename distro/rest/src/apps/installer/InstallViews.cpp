@@ -38,6 +38,7 @@
 
 #include <R5Admin.h>
 #include <R5Icons.h>
+#include <R5ServerProtocol.h>
 #include <R5Wallpaper.h>
 #include <Themes.h>
 #include <StatusBar.h>
@@ -814,7 +815,9 @@ InstallBackdrop::_Layout()
 		BRect destination = BPrivate::r5_wallpaper_destination(bounds,
 			view->Bounds(), BPrivate::R5_WALLPAPER_FILL, B_ORIGIN);
 		view->SetViewBitmap(picture, bounds, destination,
-			B_FOLLOW_TOP | B_FOLLOW_LEFT, B_FILTER_BITMAP_BILINEAR);
+			B_FOLLOW_TOP | B_FOLLOW_LEFT, B_FILTER_BITMAP_BILINEAR
+				| R5_VIEW_BITMAP_OWN_SCREEN
+				| (BPrivate::R5_WALLPAPER_FILL << R5_VIEW_BITMAP_FIT_SHIFT));
 	}
 	delete picture;
 }

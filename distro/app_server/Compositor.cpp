@@ -16,6 +16,7 @@
 #include "CompositorScanout.h"
 
 #include "GPUNode.h"
+#include "ServerBitmap.h"
 #include "r5_span_avx.h"
 
 
@@ -1577,10 +1578,15 @@ Compositor::BufferBounds(Window* window, clipping_rect* _bounds,
 	// the caller clips a logical region with it
 	const r5_scale_map map = entry->iface->Map();
 	*_bounds = map.FromReal(*_bounds);
-	// 0 at 100 %. Scaled, the desktop's first pixel can lie in unit -1 of
-	// the window's own grid.
-	*_firstX = map.UnitX(0);
-	*_firstY = map.UnitY(0);
+	// Painter cannot draw left of or above the desktop's first pixel. With a
+	// scale only Skia draws, and a screen with another scale may show it.
+	if (fDesktop->VirtualScreen().R5IsScaled()) {
+		*_firstX = _bounds->left;
+		*_firstY = _bounds->top;
+	} else {
+		*_firstX = map.UnitX(0);
+		*_firstY = map.UnitY(0);
+	}
 	return true;
 }
 
@@ -1638,7 +1644,7 @@ Compositor::_FindSeams(LayerList& layers) const
 			seam.x = kWays[way][0];
 			seam.y = kWays[way][1];
 			// the edge of the screen: the next pixel is on none
-			BRegion inside(screens);
+			BRegion inside(layer->clipped ? layer->clip : screens);
 			inside.OffsetBy(-seam.x, -seam.y);
 			BRegion near(source);
 			near.OffsetBy(seam.x, seam.y);
@@ -1757,6 +1763,608 @@ Compositor::_RecordSeams(const Layer* layer, const BRegion& damage,
 			0, 1, &barrier, 0, NULL, 0, NULL);
 	}
 }
+
+
+/*!	Display scaling: what a window looks like on one screen's grid, in
+	pixels.
+*/
+struct Compositor::WindowShape {
+	BRegion			full;
+	BRegion			outline;
+	// the pixels its units have on the grid of the screen (r5_seam)
+	BRegion			grid;
+	window_outline	rounded;
+	clipping_rect	bounds;
+};
+
+
+//!	With all windows locked. False for a window without pixels.
+bool
+Compositor::_ShapeOf(Window* window, const r5_scale_map& map,
+	WindowShape& shape)
+{
+	BRegion& full = shape.full;
+	window->GetFullRegion(&full);
+	// M13 step 4 (owner, 17 Nov 2026): the outline of a resize on
+	// Lavapipe is not the window's: its buffer and shape stay the
+	// window's own, so nothing is reallocated or redrawn while the
+	// outline moves; _RecordOutline() draws it over the window
+	BRegion& outline = shape.outline;
+	::Decorator* outlined = window->Decorator();
+	if (outlined != NULL && outlined->IsOutlineResizing()) {
+		outlined->GetOutlineRegion(&outline);
+		outlined->GetFootprintWithoutOutline(&full);
+		full.Include(window->Frame());
+	}
+	// The round outline: the cut corners are not the window's (the
+	// full region above has them out already, the outline's has not);
+	// the arc's pixels are blended over what lies behind.
+	// Display scaling: from here on everything is in pixels of the
+	// screen. The identity map leaves it all as it is.
+	window_outline& rounded = shape.rounded;
+	BRegion& grid = shape.grid;
+	if (map.IsIdentity())
+		window->GetOutline(&rounded, true);
+	else {
+		if (map.IsFractional()) {
+			grid = full;
+			fDesktop->VirtualScreen().R5ToReal(grid, true);
+		}
+		map.ToReal(full);
+		map.ToReal(outline);
+		window->GetRealOutline(&rounded, map);
+	}
+	if (!rounded.IsSquare())
+		full.Exclude(&rounded.cut);
+	if (!full.Frame().IsValid())
+		return false;
+	shape.bounds = full.FrameInt();
+	return true;
+}
+
+
+/*!	With all windows locked: where \a window is on the screen with the grid
+	\a map, its round outline, its shadow and its glass.
+*/
+void
+Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
+	const WindowShape& shape)
+{
+	Entry* entry = layer->entry.Get();
+	const BRegion& full = shape.full;
+	const window_outline& rounded = shape.rounded;
+	const clipping_rect& bounds = shape.bounds;
+	layer->scale = map.scale;
+	layer->left = bounds.left;
+	layer->top = bounds.top;
+	layer->shape = full;
+	layer->grid = shape.grid;
+	layer->outline = shape.outline;
+	if (!rounded.IsSquare()) {
+		layer_round& round = layer->round;
+		round.edge = rounded.edge;
+		round.edge.IntersectWith(&full);
+		round.area = rounded.area;
+		round.area.IntersectWith(&full);
+		round.cornerCount = rounded.cornerCount;
+		memcpy(round.corners, rounded.corners,
+			sizeof(window_corner) * rounded.cornerCount);
+		// the decorator's own edge line, carried round the arc; none
+		// for a window without one (review: no colour guessed from
+		// the window's pixels)
+		// (Deskbar styles: else the program's own line,
+		// set_window_edge_line())
+		rgb_color edgeColor;
+		float edgeWidth = 0;
+		if (window->GetEdgeLine(&edgeColor, &edgeWidth)
+			&& edgeWidth > 0) {
+			round.edgeColor = (uint32)edgeColor.blue
+				| ((uint32)edgeColor.green << 8)
+				| ((uint32)edgeColor.red << 16)
+				| ((uint32)edgeColor.alpha << 24);
+			round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
+		}
+	}
+	// what hides the windows below: the shape without the arc
+	BRegion solid(full);
+	solid.Exclude(&layer->round.edge);
+
+	// M11 step 4: the shadow and the glass of this window, from its
+	// decorator's hooks (decision 10) and the glass views.
+	uint32 effects = fEffects;
+	int32 strength = fStrength;
+	::Decorator* decorator = window->Decorator();
+	bool menu = window->Feel() == kMenuWindowFeel;
+	// Deskbar styles (set_window_shadow()): 1 the full shadow whatever
+	// the focus, 2 the same without the offset; also for a window
+	// without a decorator
+	int32 shadowKind = window->ShadowKind();
+	if ((effects & kWindowEffectShadow) != 0
+		&& (decorator != NULL || menu || shadowKind != 0)) {
+		layer->shadowSmall = shadowKind == 0
+			&& (!window->IsFocus() || menu);
+		layer->shadowFlat = shadowKind == 2;
+		window_shadow_geometry shadow = window_shadow_for(strength,
+			layer->shadowSmall, map.scale);
+		if (layer->shadowFlat)
+			shadow.offset = 0;
+		int32 extentLeft;
+		int32 extentTop;
+		int32 extentRight;
+		int32 extentBottom;
+		// A round window gets the full soft shadow of the step, not a
+		// decorator's short one (review: Haiku's bordered look cut a
+		// 15 px blur at 1 to 2 px, a hard edge round the arc). The
+		// blur of its round shape fades out round by itself.
+		if (decorator != NULL && rounded.IsSquare() && shadowKind == 0) {
+			BRect extent;
+			decorator->GetShadowExtent(&extent);
+			extentLeft = (int32)extent.left;
+			extentTop = (int32)extent.top;
+			extentRight = (int32)extent.right;
+			extentBottom = (int32)extent.bottom;
+		} else {
+			window_shadow_extent(strength, &extentLeft, &extentTop,
+				&extentRight, &extentBottom);
+			if (layer->shadowFlat) {
+				extentTop = shadow.reach;
+				extentBottom = shadow.reach;
+			}
+		}
+		// the decorator's extent and the step's are logical
+		if (!map.IsIdentity()) {
+			extentLeft = (int32)ceilf(extentLeft * map.scale);
+			extentTop = (int32)ceilf(extentTop * map.scale);
+			extentRight = (int32)ceilf(extentRight * map.scale);
+			extentBottom = (int32)ceilf(extentBottom * map.scale);
+		}
+		clipping_rect area;
+		area.left = max_c(bounds.left - shadow.reach,
+			bounds.left - extentLeft);
+		area.top = max_c(bounds.top - shadow.reach + shadow.offset,
+			bounds.top - extentTop);
+		area.right = min_c(bounds.right + shadow.reach,
+			bounds.right + extentRight);
+		area.bottom = min_c(bounds.bottom + shadow.reach + shadow.offset,
+			bounds.bottom + extentBottom);
+		if (area.left <= area.right && area.top <= area.bottom) {
+			layer->shadowArea.Set(area);
+			// under the arc too: its pixels are blended over the shadow
+			layer->shadowArea.Exclude(&solid);
+		}
+		layer->shadow = layer->shadowArea.CountRects() > 0;
+	}
+	if ((effects & kWindowEffectFrostedGlass) != 0) {
+		if (decorator != NULL) {
+			decorator->GetGlassRegion(&layer->glassFixed);
+			map.ToReal(layer->glassFixed);
+			layer->glassFixed.IntersectWith(&full);
+		}
+		// 9 Dec 2026: the colours of its glass views, where they are now
+		_UpdateGlassTints(entry, window, map);
+		// A window with a glass view uses the alpha of its content;
+		// only glass views are filled with alpha 0 (View::Draw).
+		// 14 Dec 2026 (performance audit P2): only where its glass
+		// views are, their children included (View::AddGlassTints(),
+		// the areas _UpdateGlassTints() just took), not the whole
+		// content: the rest of the window is drawn with alpha 255 and
+		// got the blur for nothing. A glass view that moves or
+		// resizes comes through here again (ClippingChanged(), as the
+		// comment in View::Draw() says).
+		if (entry->hasGlassViews) {
+			BRegion content;
+			window->GetContentRegion(&content);
+			map.ToReal(content);
+			{
+				BAutolock _(fTintLock);
+				for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
+					layer->glassAlpha.Include(
+						&entry->glassTints.ItemAt(i)->region);
+			}
+			layer->glassAlpha.IntersectWith(&content);
+			layer->glassAlpha.IntersectWith(&full);
+			layer->glassAlpha.Exclude(&layer->glassFixed);
+		}
+	}
+}
+
+
+/*!	Display scaling, a scale per screen: \a window is drawn once, for its
+	home screen (Desktop::_R5SetHome()). On every other screen it reaches whose
+	grid is another one, it gets a layer of its own in \a parts: the same
+	picture resampled for that screen (_RecordParts()), with the shadow, the
+	corners and the glass made there. Its own layer shows on the rest. With
+	all windows and fEntryLock locked.
+*/
+void
+Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
+	LayerList& parts)
+{
+	Entry* entry = layer->entry.Get();
+	const ::VirtualScreen& screens = fDesktop->VirtualScreen();
+	::VirtualScreen::r5_part found[::VirtualScreen::kR5MaxPlaces + 1];
+	int32 count = 0;
+	if (screens.R5IsScaled()) {
+		BRegion full;
+		window->GetFullRegion(&full);
+		// with its shadow, and one unit more: a window that ends at the edge
+		// of its screen has its last pixel there (_FindSeams())
+		window_shadow_geometry shadow = window_shadow_for(fStrength, false);
+		int32 reach = 1 + (layer->shadow ? shadow.reach + shadow.offset : 0);
+		BRect frame = full.Frame();
+		frame.InsetBy(-reach, -reach);
+		count = screens.R5PartsFor(window->R5Anchor(), window->R5Home(), frame,
+			found, B_COUNT_OF(found), window->Feel() == kDesktopWindowFeel);
+	}
+	if (count < 2) {
+		entry->parts.clear();
+		return;
+	}
+
+	BRegion rest;
+	screens.R5GetRealRegion(rest);
+	for (size_t i = 0; i < entry->parts.size(); i++)
+		entry->parts[i]->partUsed = false;
+	for (int32 i = 1; i < count; i++) {
+		BRegion screen(found[i].real);
+		rest.Exclude(&screen);
+		// a desktop window begins and ends with the screen's own pixels
+		const r5_scale_map& place = window->Feel() == kDesktopWindowFeel
+			? found[i].grid : found[i].map;
+		WindowShape shape;
+		if (!_ShapeOf(window, place, shape))
+			continue;
+
+		BReference<Entry> own;
+		for (size_t j = 0; j < entry->parts.size(); j++) {
+			if (entry->parts[j]->partScreen == found[i].real)
+				own = entry->parts[j];
+		}
+		bool added = !own.IsSet();
+		if (added)
+			own.SetTo(new(std::nothrow) Entry(NULL, NULL), true);
+		Layer* part = new(std::nothrow) Layer;
+		if (!own.IsSet() || part == NULL) {
+			delete part;
+			continue;
+		}
+		own->partScreen = found[i].real;
+		own->hasGlassViews = entry->hasGlassViews;
+		part->entry = own;
+		part->base.SetTo(entry);
+		_FillLayer(part, window, place, shape);
+		part->ClipTo(screen);
+		if (part->shape.CountRects() == 0 && !part->shadow
+			&& part->outline.CountRects() == 0) {
+			delete part;
+			continue;
+		}
+
+		// Tracker's desktop window lies on every screen: only this one's
+		// piece of it. Any other window whole: its size does not change while
+		// it is moved.
+		if (window->Feel() == kDesktopWindowFeel) {
+			clipping_rect piece = part->shape.FrameInt();
+			part->left = piece.left;
+			part->top = piece.top;
+			shape.bounds = piece;
+		}
+		uint32 width = shape.bounds.right - shape.bounds.left + 1;
+		uint32 height = shape.bounds.bottom - shape.bounds.top + 1;
+		WindowBuffer* buffer = own->partBuffer.Get();
+		bool fits = buffer != NULL && buffer->Width() == width
+			&& buffer->Height() == height
+			&& buffer->Generation() == fGeneration;
+
+		// The wallpaper there: app_server knows all of it and draws it for
+		// this screen, so it is as sharp as on the main one. DrawParts()
+		// draws it again when it changes.
+		View* view = window->R5ScreenView(found[i].frame);
+		if (view == NULL)
+			own->partDrawn = false;
+		else if (added || (own->partDrawn && !fits)
+			|| own->partGrid != found[i].grid
+			|| memcmp(&own->partPixels, &shape.bounds,
+				sizeof(clipping_rect)) != 0) {
+			// not again at each pass when there was no memory for it
+			bigtime_t start = system_time();
+			BReference<UtilityBitmap> picture(view->R5DrawForScreen(
+				found[i].grid, shape.bounds), true);
+			BReference<WindowBuffer> drawn(_KeepPart(picture), true);
+			own->partDrawn = drawn.IsSet();
+			log_line("wallpaper for a screen at %d %%: %" B_PRIu32 "x%"
+				B_PRIu32 " pixels, %s, %" B_PRId64 " us",
+				(int)(found[i].grid.scale * 100 + 0.5f), width, height,
+				own->partDrawn ? "drawn" : "resampled",
+				system_time() - start);
+			if (own->partDrawn) {
+				own->partBuffer = drawn;
+				fits = true;
+			}
+		}
+		own->partGrid = found[i].grid;
+		own->partFrame = found[i].frame;
+		own->partPixels = shape.bounds;
+
+		if (!fits) {
+			own->partBuffer.SetTo(_AllocateDeviceBuffer(width, height), true);
+			if (!own->partBuffer.IsSet()) {
+				if (!entry->partLogged) {
+					entry->partLogged = true;
+					log_line("window not shown on a screen with another "
+						"scale: window memory");
+				}
+				delete part;
+				continue;
+			}
+		}
+		if (added) {
+			try {
+				entry->parts.push_back(own);
+			} catch (...) {
+				delete part;
+				continue;
+			}
+		}
+		own->partUsed = true;
+		part->buffer = own->partBuffer;
+		part->partRatio = found[i].map.scale / map.scale;
+		part->partX = found[i].map.realLeft;
+		part->partY = found[i].map.realTop;
+		part->baseX = map.realLeft;
+		part->baseY = map.realTop;
+		part->partDrawn = own->partDrawn;
+		part->partFresh = true;
+		if (!parts.AddItem(part))
+			delete part;
+	}
+	layer->ClipTo(rest);
+	for (size_t i = entry->parts.size(); i-- > 0;) {
+		if (!entry->parts[i]->partUsed)
+			entry->parts.erase(entry->parts.begin() + i);
+	}
+}
+
+
+/*!	The picture of a part (View::R5DrawForScreen()) in memory the compose
+	reads. NULL without a picture or without window memory: the part is then
+	resampled as any other.
+*/
+WindowBuffer*
+Compositor::_KeepPart(const ServerBitmap* picture)
+{
+	if (picture == NULL)
+		return NULL;
+	WindowBuffer* buffer = _AllocateBuffer(picture->Width(),
+		picture->Height());
+	if (buffer == NULL)
+		return NULL;
+	const uint8* from = picture->Bits();
+	uint8* to = (uint8*)buffer->Bits();
+	for (uint32 y = 0; y < buffer->Height(); y++) {
+		memcpy(to, from, buffer->BytesPerRow());
+		from += picture->BytesPerRow();
+		to += buffer->BytesPerRow();
+	}
+	buffer->MarkShown();
+	return buffer;
+}
+
+
+/*!	From View::Draw(), before the view is drawn for the window's own screen:
+	the damage of that drawing shows the new picture. A frame in flight keeps
+	the buffer it reads.
+*/
+void
+Compositor::DrawParts(Window* window, View* view)
+{
+	if (window == NULL || !fDesktop->VirtualScreen().R5IsScaled())
+		return;
+
+	struct part_picture {
+		BReference<Entry>	part;
+		clipping_rect		pixels;
+		r5_scale_map		grid;
+		BRect				frame;
+	} pictures[::VirtualScreen::kR5MaxPlaces];
+	int32 count = 0;
+	{
+		BAutolock _(fEntryLock);
+		Entry* entry = IsActive() ? _FindEntry(window) : NULL;
+		if (entry == NULL || entry->parts.empty())
+			return;
+		const BRect area = view->R5ScreenFrame();
+		for (size_t i = 0; i < entry->parts.size()
+				&& count < (int32)B_COUNT_OF(pictures); i++) {
+			Entry* part = entry->parts[i].Get();
+			if (!part->partFrame.Intersects(area))
+				continue;
+			pictures[count].part.SetTo(part);
+			pictures[count].pixels = part->partPixels;
+			pictures[count].grid = part->partGrid;
+			pictures[count].frame = part->partFrame;
+			count++;
+		}
+	}
+
+	// The window is locked, so its parts keep their places meanwhile.
+	for (int32 i = 0; i < count; i++) {
+		Entry* part = pictures[i].part.Get();
+		View* shown = window->R5ScreenView(pictures[i].frame);
+		BReference<UtilityBitmap> picture;
+		if (shown != NULL) {
+			picture.SetTo(shown->R5DrawForScreen(pictures[i].grid,
+				pictures[i].pixels), true);
+		}
+
+		BAutolock _(fEntryLock);
+		if (!IsActive())
+			return;
+		BReference<WindowBuffer> drawn(_KeepPart(picture), true);
+		if (!drawn.IsSet() && !part->partDrawn)
+			continue;
+		part->partDrawn = drawn.IsSet();
+		if (part->partDrawn)
+			part->partBuffer = drawn;
+		BAutolock layerLock(fLayerLock);
+		for (int32 j = 0; j < fLayers->CountItems(); j++) {
+			Layer* layer = fLayers->ItemAt(j);
+			if (layer->entry.Get() != part)
+				continue;
+			layer->buffer = part->partBuffer;
+			layer->partDrawn = part->partDrawn;
+			layer->partFresh = true;
+		}
+	}
+}
+
+
+/*!	Compose thread: what changed in a window that lies on a screen with
+	another scale changed there too. The rest of its damage (\a generic: a
+	shared view) is only composed again.
+*/
+void
+Compositor::_TakePartDamage(BRegion& damage, BRegion& generic)
+{
+	BAutolock entryLock(fEntryLock);
+	BAutolock _(fLayerLock);
+	const Layer* own = NULL;
+	for (int32 i = 0; i < fLayers->CountItems(); i++) {
+		const Layer* layer = fLayers->ItemAt(i);
+		if (!layer->base.IsSet()) {
+			own = layer;
+			continue;
+		}
+		if (own == NULL || own->entry.Get() != layer->base.Get())
+			continue;
+		BRegion changed = layer->FromBase(own->entry->takenDamage);
+		layer->entry->partStale.Include(&changed);
+		changed.IntersectWith(&layer->shape);
+		layer->entry->takenDamage = changed;
+		damage.Include(&changed);
+
+		BRegion views(generic);
+		views.IntersectWith(&own->Whole());
+		views = layer->FromBase(views);
+		views.IntersectWith(&layer->shape);
+		damage.Include(&views);
+		generic.Include(&views);
+	}
+}
+
+
+/*!	In _Compose(), before the layers: the pictures of the windows for the
+	screens with another scale, where they changed (mode 8 of effects.comp).
+*/
+void
+Compositor::_RecordParts(const LayerList& layers)
+{
+	CompositorVulkan* vk = fVulkan;
+	const Layer* own = NULL;
+	bool recorded = false;
+	for (int32 i = 0; i < layers.CountItems(); i++) {
+		const Layer* layer = layers.ItemAt(i);
+		if (!layer->base.IsSet()) {
+			own = layer;
+			continue;
+		}
+		if (own == NULL || own->entry.Get() != layer->base.Get()
+			|| !own->HasPixels() || !layer->buffer.IsSet())
+			continue;
+		BRegion stale(layer->entry->partStale);
+		BRegion pixels(layer->PixelRect());
+		stale.IntersectWith(&pixels);
+		layer->entry->partStale.MakeEmpty();
+		if (stale.CountRects() == 0 || layer->partDrawn)
+			continue;
+
+		if (!recorded) {
+			recorded = true;
+			vk->vkCmdBindPipeline(vk->commands,
+				VK_PIPELINE_BIND_POINT_COMPUTE, vk->effectsPipeline);
+		}
+		bool fromImage = own->image.IsSet();
+		VkBuffer target = (VkBuffer)layer->buffer->VulkanBuffer();
+		push_effect_buffers(vk, fromImage
+				? target : (VkBuffer)own->buffer->VulkanBuffer(),
+			target, target,
+			fromImage ? (VkImageView)own->image->View() : VK_NULL_HANDLE);
+		effect_rect effect;
+		memset(&effect, 0, sizeof(effect));
+		effect.mode = kEffectOver | kEffectEnlarge
+			| (fromImage ? kEffectFromImage : 0);
+		effect.amount = kEffectKeepAlpha;
+		effect.offset = layer->partRatio;
+		effect.targetStride = layer->buffer->Width();
+		BRect source = own->PixelRect();
+		effect.sourceStride = own->buffer->Width();
+		effect.sourceWidth = source.IntegerWidth() + 1;
+		effect.sourceHeight = source.IntegerHeight() + 1;
+		// the window's corner in the source; past its edge the last pixel
+		effect.shape[12] = layer->baseX - own->SourceLeft();
+		effect.shape[13] = layer->baseY - own->SourceTop();
+		for (int32 j = 0; j < stale.CountRects(); j++) {
+			clipping_rect r = stale.RectAtInt(j);
+			effect.width = r.right - r.left + 1;
+			effect.height = r.bottom - r.top + 1;
+			effect.targetX = r.left - layer->left;
+			effect.targetY = r.top - layer->top;
+			// signed: the tab lies above the window's corner
+			effect.sourceX = (uint32)(r.left - layer->partX);
+			effect.sourceY = (uint32)(r.top - layer->partY);
+			dispatch_effect(vk, effect);
+		}
+	}
+	if (!recorded)
+		return;
+	VkMemoryBarrier barrier = {};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+		| VK_ACCESS_TRANSFER_READ_BIT;
+	vk->vkCmdPipelineBarrier(vk->commands,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &barrier, 0, NULL, 0, NULL);
+}
+
+
+/*!	A shared view as \a layer shows it, NULL when it is of another window.
+	On a part it is enlarged or reduced from the program's own image.
+*/
+/*static*/ Compositor::ShareDraw*
+Compositor::_ShareOn(const Layer* layer, ShareDraw* draw, ShareDraw& mapped)
+{
+	if (draw->window == NULL || draw->window != layer->Owner()->window)
+		return NULL;
+	if (!layer->base.IsSet())
+		return draw;
+
+	const float ratio = layer->partRatio;
+	mapped = *draw;
+	mapped.scale = draw->scale * ratio;
+	mapped.left = layer->partX
+		+ (int32)floorf((draw->left - layer->baseX) * ratio + 0.5f);
+	mapped.top = layer->partY
+		+ (int32)floorf((draw->top - layer->baseY) * ratio + 0.5f);
+	mapped.shownWidth = (uint32)floorf(draw->width * mapped.scale + 0.5f);
+	mapped.shownHeight = (uint32)floorf(draw->height * mapped.scale + 0.5f);
+	mapped.shape.MakeEmpty();
+	for (int32 i = 0; i < draw->shape.CountRects(); i++) {
+		clipping_rect r = draw->shape.RectAtInt(i);
+		r.left = layer->partX
+			+ (int32)floorf((r.left - layer->baseX) * ratio + 0.5f);
+		r.top = layer->partY
+			+ (int32)floorf((r.top - layer->baseY) * ratio + 0.5f);
+		r.right = layer->partX
+			+ (int32)floorf((r.right + 1 - layer->baseX) * ratio + 0.5f) - 1;
+		r.bottom = layer->partY
+			+ (int32)floorf((r.bottom + 1 - layer->baseY) * ratio + 0.5f) - 1;
+		mapped.shape.Include(r);
+	}
+	ShareDraw* shown = &mapped;
+	return shown;
+}
 // SPDX-SnippetEnd
 
 
@@ -1804,44 +2412,11 @@ Compositor::ClippingChanged()
 		if (entry == NULL)
 			continue;
 
-		BRegion full;
-		window->GetFullRegion(&full);
-		// M13 step 4 (owner, 17 Nov 2026): the outline of a resize on
-		// Lavapipe is not the window's: its buffer and shape stay the
-		// window's own, so nothing is reallocated or redrawn while the
-		// outline moves; _RecordOutline() draws it over the window
-		BRegion outline;
-		::Decorator* outlined = window->Decorator();
-		if (outlined != NULL && outlined->IsOutlineResizing()) {
-			outlined->GetOutlineRegion(&outline);
-			outlined->GetFootprintWithoutOutline(&full);
-			full.Include(window->Frame());
-		}
-		// The round outline: the cut corners are not the window's (the
-		// full region above has them out already, the outline's has not);
-		// the arc's pixels are blended over what lies behind.
-		// Display scaling: from here on everything is in pixels of the
-		// screen. The identity map leaves it all as it is.
-		const r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
-			window->Frame().LeftTop());
-		window_outline rounded;
-		BRegion grid;
-		if (map.IsIdentity())
-			window->GetOutline(&rounded, true);
-		else {
-			if (map.IsFractional()) {
-				grid = full;
-				fDesktop->VirtualScreen().R5ToReal(grid, true);
-			}
-			map.ToReal(full);
-			map.ToReal(outline);
-			window->GetRealOutline(&rounded, map);
-		}
-		if (!rounded.IsSquare())
-			full.Exclude(&rounded.cut);
-		if (!full.Frame().IsValid())
+		const r5_scale_map map = window->R5Map();
+		WindowShape shape;
+		if (!_ShapeOf(window, map, shape))
 			continue;
-		clipping_rect bounds = full.FrameInt();
+		const clipping_rect bounds = shape.bounds;
 		uint32 width = bounds.right - bounds.left + 1;
 		uint32 height = bounds.bottom - bounds.top + 1;
 
@@ -1935,144 +2510,17 @@ Compositor::ClippingChanged()
 			continue;
 		layer->entry.SetTo(entry);
 		layer->buffer.SetTo(iface->Buffer());
-		layer->left = bounds.left;
-		layer->top = bounds.top;
-		layer->shape = full;
-		layer->grid = grid;
-		layer->outline = outline;
-		if (!rounded.IsSquare()) {
-			layer_round& round = layer->round;
-			round.edge = rounded.edge;
-			round.edge.IntersectWith(&full);
-			round.area = rounded.area;
-			round.area.IntersectWith(&full);
-			round.cornerCount = rounded.cornerCount;
-			memcpy(round.corners, rounded.corners,
-				sizeof(window_corner) * rounded.cornerCount);
-			// the decorator's own edge line, carried round the arc; none
-			// for a window without one (review: no colour guessed from
-			// the window's pixels)
-			// (Deskbar styles: else the program's own line,
-			// set_window_edge_line())
-			rgb_color edgeColor;
-			float edgeWidth = 0;
-			if (window->GetEdgeLine(&edgeColor, &edgeWidth)
-				&& edgeWidth > 0) {
-				round.edgeColor = (uint32)edgeColor.blue
-					| ((uint32)edgeColor.green << 8)
-					| ((uint32)edgeColor.red << 16)
-					| ((uint32)edgeColor.alpha << 24);
-				round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
-			}
-		}
-		// what hides the windows below: the shape without the arc
-		BRegion solid(full);
-		solid.Exclude(&layer->round.edge);
-
-		// M11 step 4: the shadow and the glass of this window, from its
-		// decorator's hooks (decision 10) and the glass views.
-		uint32 effects = fEffects;
-		int32 strength = fStrength;
-		::Decorator* decorator = window->Decorator();
-		bool menu = window->Feel() == kMenuWindowFeel;
-		// Deskbar styles (set_window_shadow()): 1 the full shadow whatever
-		// the focus, 2 the same without the offset; also for a window
-		// without a decorator
-		int32 shadowKind = window->ShadowKind();
-		if ((effects & kWindowEffectShadow) != 0
-			&& (decorator != NULL || menu || shadowKind != 0)) {
-			layer->shadowSmall = shadowKind == 0
-				&& (!window->IsFocus() || menu);
-			layer->shadowFlat = shadowKind == 2;
-			window_shadow_geometry shadow = window_shadow_for(strength,
-				layer->shadowSmall, map.scale);
-			if (layer->shadowFlat)
-				shadow.offset = 0;
-			int32 extentLeft;
-			int32 extentTop;
-			int32 extentRight;
-			int32 extentBottom;
-			// A round window gets the full soft shadow of the step, not a
-			// decorator's short one (review: Haiku's bordered look cut a
-			// 15 px blur at 1 to 2 px, a hard edge round the arc). The
-			// blur of its round shape fades out round by itself.
-			if (decorator != NULL && rounded.IsSquare() && shadowKind == 0) {
-				BRect extent;
-				decorator->GetShadowExtent(&extent);
-				extentLeft = (int32)extent.left;
-				extentTop = (int32)extent.top;
-				extentRight = (int32)extent.right;
-				extentBottom = (int32)extent.bottom;
-			} else {
-				window_shadow_extent(strength, &extentLeft, &extentTop,
-					&extentRight, &extentBottom);
-				if (layer->shadowFlat) {
-					extentTop = shadow.reach;
-					extentBottom = shadow.reach;
-				}
-			}
-			// the decorator's extent and the step's are logical
-			if (!map.IsIdentity()) {
-				extentLeft = (int32)ceilf(extentLeft * map.scale);
-				extentTop = (int32)ceilf(extentTop * map.scale);
-				extentRight = (int32)ceilf(extentRight * map.scale);
-				extentBottom = (int32)ceilf(extentBottom * map.scale);
-			}
-			clipping_rect area;
-			area.left = max_c(bounds.left - shadow.reach,
-				bounds.left - extentLeft);
-			area.top = max_c(bounds.top - shadow.reach + shadow.offset,
-				bounds.top - extentTop);
-			area.right = min_c(bounds.right + shadow.reach,
-				bounds.right + extentRight);
-			area.bottom = min_c(bounds.bottom + shadow.reach + shadow.offset,
-				bounds.bottom + extentBottom);
-			if (area.left <= area.right && area.top <= area.bottom) {
-				layer->shadowArea.Set(area);
-				// under the arc too: its pixels are blended over the shadow
-				layer->shadowArea.Exclude(&solid);
-			}
-			layer->shadow = layer->shadowArea.CountRects() > 0;
-		}
-		if ((effects & kWindowEffectFrostedGlass) != 0) {
-			if (decorator != NULL) {
-				decorator->GetGlassRegion(&layer->glassFixed);
-				map.ToReal(layer->glassFixed);
-				layer->glassFixed.IntersectWith(&full);
-			}
-			// 9 Dec 2026: the colours of its glass views, where they are now
-			_UpdateGlassTints(entry, window, map);
-			// A window with a glass view uses the alpha of its content;
-			// only glass views are filled with alpha 0 (View::Draw).
-			// 14 Dec 2026 (performance audit P2): only where its glass
-			// views are, their children included (View::AddGlassTints(),
-			// the areas _UpdateGlassTints() just took), not the whole
-			// content: the rest of the window is drawn with alpha 255 and
-			// got the blur for nothing. A glass view that moves or
-			// resizes comes through here again (ClippingChanged(), as the
-			// comment in View::Draw() says).
-			if (entry->hasGlassViews) {
-				BRegion content;
-				window->GetContentRegion(&content);
-				map.ToReal(content);
-				{
-					BAutolock _(fTintLock);
-					for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
-						layer->glassAlpha.Include(
-							&entry->glassTints.ItemAt(i)->region);
-				}
-				layer->glassAlpha.IntersectWith(&content);
-				layer->glassAlpha.IntersectWith(&full);
-				layer->glassAlpha.Exclude(&layer->glassFixed);
-			}
-		}
+		_FillLayer(layer, window, map, shape);
+		LayerList parts(4);
+		_AddParts(layer, window, map, parts);
 
 		// M11 step 4b: a window that shows for the first time opens.
 		// Notifications (29 Nov 2026): a window with its own transition
 		// (set_window_transition()), also without a decorator, opens on
 		// every show: it was not on screen in the last pass.
 		bool transition = window->HasTransition();
-		layer->animatable = (transition || (decorator != NULL && !menu))
+		layer->animatable = (transition || (window->Decorator() != NULL
+				&& window->Feel() != kMenuWindowFeel))
 			&& !window->ServerWindow()->IsDirectlyAccessing();
 		bool opens = transition
 			? !wasOnScreen && window->TransitionShow() > 0 : firstBuffer;
@@ -2116,22 +2564,38 @@ Compositor::ClippingChanged()
 						break;
 				}
 			}
-			entry->animArea = layer->shape;
-			entry->animArea.Include(&layer->shadowArea);
-		} else if (!firstBuffer) {
+			entry->animArea.MakeEmpty();
+		}
+		{
 			// A window that grows or moves while it opens (a layout after
 			// its first show): the last frame must cover where it is now.
 			BAutolock _(fAnimLock);
-			if (entry->animOpen) {
-				entry->animArea.Include(&layer->shape);
-				entry->animArea.Include(&layer->shadowArea);
+			for (int32 i = -1; entry->animOpen && i < parts.CountItems();
+					i++) {
+				Layer* shown = i < 0 ? layer : parts.ItemAt(i);
+				entry->animArea.Include(&shown->shape);
+				entry->animArea.Include(&shown->shadowArea);
 			}
 		}
 		layers->AddItem(layer);
+		while (Layer* part = parts.RemoveItemAt(0)) {
+			part->animatable = layer->animatable;
+			if (!layers->AddItem(part))
+				delete part;
+		}
+	}
+	// a window that is not on screen keeps no picture for another scale
+	for (int32 i = 0; i < fEntries.CountItems(); i++) {
+		Entry* entry = fEntries.ItemAt(i);
+		if (entry->lastShown < fClipPassTime)
+			entry->parts.clear();
 	}
 	fEntryLock.Unlock();
 
-	if (fScale != floorf(fScale))
+	bool grids = false;
+	for (int32 i = 0; !grids && i < layers->CountItems(); i++)
+		grids = layers->ItemAt(i)->grid.CountRects() > 0;
+	if (grids)
 		_FindSeams(*layers);
 
 	// M11 step 3b: where each shared view is now. A view that moved or
@@ -2183,7 +2647,10 @@ Compositor::ClippingChanged()
 			&& before->round.area == after->round.area
 			&& before->round.edgeColor == after->round.edgeColor
 			&& before->round.edgeWidth == after->round.edgeWidth
-			&& same_seams(before->seams, after->seams)) {
+			&& same_seams(before->seams, after->seams)
+			&& before->scale == after->scale
+			&& before->clipped == after->clipped
+			&& before->clip == after->clip) {
 			// M13 step 4 (review): a step of the outline alone damages
 			// where it was and where it is, not the window
 			if (!(before->outline == after->outline)) {
@@ -2204,30 +2671,33 @@ Compositor::ClippingChanged()
 				area.Include(&layer->seams[j].area);
 			bool stays = false;
 			for (int32 j = 0; !stays && j < layers->CountItems(); j++)
-				stays = layers->ItemAt(j)->entry.Get() == layer->entry.Get();
+				stays = layers->ItemAt(j)->Owner() == layer->Owner();
 			// M11 step 4b: a window that closed (not one that went to
 			// Deskbar or to another workspace) fades and shrinks away
-			Window* gone = layer->entry->window;
+			Window* gone = layer->Owner()->window;
 			// 14 Dec 2026 (performance audit P23): none while hidden or
 			// paused; nothing composes them then and they kept their
 			// window buffers until the desktop came back
 			if (side == 0 && !stays && animations && !switched
 				&& !fHidden && !fPaused
 				&& layer->animatable && layer->buffer.IsSet()
-				&& (!layer->entry->transition
-					|| layer->entry->transitionHide > 0)
+				&& (!layer->Owner()->transition
+					|| layer->Owner()->transitionHide > 0)
 				&& (gone == NULL
 					|| (gone->IsHidden() && !gone->IsMinimized()))) {
 				Ghost* ghost = new(std::nothrow) Ghost;
 				if (ghost != NULL) {
 					BAutolock _(fAnimLock);
-					Entry* entry = layer->entry.Get();
-					ghost->entry = layer->entry;
+					Entry* entry = layer->Owner();
+					ghost->entry.SetTo(entry);
 					ghost->buffer = layer->buffer;
 					ghost->left = layer->left;
 					ghost->top = layer->top;
 					ghost->shape = layer->shape;
 					ghost->round = layer->round;
+					ghost->clipped = layer->clipped;
+					ghost->clip = layer->clip;
+					ghost->whole = layer->whole;
 					ghost->area = area;
 					ghost->start = system_time();
 					// set_window_transition(): its own length, no shrink
@@ -2242,14 +2712,23 @@ Compositor::ClippingChanged()
 								/ entry->animLength);
 						entry->animOpen = false;
 					}
+					// a part closes as its window's own layer, before it
+					for (int32 j = 0; layer->base.IsSet()
+							&& j < fGhosts.CountItems(); j++) {
+						Ghost* own = fGhosts.ItemAt(j);
+						if (own->entry.Get() == entry) {
+							ghost->start = own->start;
+							ghost->from = own->from;
+						}
+					}
 					ghost->visible = ghost->from;
 					ghost->frames = 0;
 					if (!fGhosts.AddItem(ghost))
 						delete ghost;
 				}
 			}
-			WindowDamage* item = stays ? new(std::nothrow) WindowDamage
-				: NULL;
+			WindowDamage* item = stays && !layer->base.IsSet()
+				? new(std::nothrow) WindowDamage : NULL;
 			if (item != NULL) {
 				item->iface = layer->entry->iface;
 				item->region = area;
@@ -2886,6 +3365,8 @@ Compositor::_ComposeLoop()
 				entry->iface->ContentDamage().MakeEmpty();
 			}
 		}
+		if (fScale != 1.0f)
+			_TakePartDamage(damage, generic);
 
 		// the frame follows the screen size (a mode change)
 		RenderingBuffer* back = fScreen->BackBuffer();
@@ -2953,6 +3434,13 @@ Compositor::_ComposeLoop()
 				if (copy == NULL)
 					continue;
 				copy->CopySnapshotFrom(*source);
+				// Display scaling: a part that is new, or whose window
+				// moved, is made whole
+				if (source->base.IsSet() && source->partFresh
+					&& source->buffer.IsSet()) {
+					source->partFresh = false;
+					source->entry->partStale.Set(source->PixelRect());
+				}
 				// M13 step 2: the image this frame samples, kept until its
 				// fence even when the window shows a newer one meanwhile
 				if (copy->buffer.IsSet()) {
@@ -2961,6 +3449,19 @@ Compositor::_ComposeLoop()
 				}
 				if (!layers.AddItem(copy))
 					delete copy;
+			}
+		}
+		// Display scaling: a part shows once its window has pixels; the next
+		// _Compose() makes them (_RecordParts())
+		for (int32 i = 1; i < layers.CountItems(); i++) {
+			Layer* part = layers.ItemAt(i);
+			for (int32 j = i - 1; part->base.IsSet() && j >= 0; j--) {
+				Layer* own = layers.ItemAt(j);
+				if (own->entry.Get() != part->base.Get())
+					continue;
+				if (own->HasPixels() && part->buffer.IsSet())
+					part->buffer->MarkShown();
+				break;
 			}
 		}
 		bool effects = false;
@@ -2978,6 +3479,8 @@ Compositor::_ComposeLoop()
 					entry->glass.Unset();
 					entry->glassValid = false;
 				}
+				if (entry->iface != NULL && entry->iface->Buffer() == NULL)
+					entry->parts.clear();
 			}
 			for (int32 i = 0; i < layers.CountItems(); i++) {
 				Layer* layer = layers.ItemAt(i);
@@ -2995,7 +3498,7 @@ Compositor::_ComposeLoop()
 				bool opening;
 				{
 					BAutolock animLock(fAnimLock);
-					opening = layer->entry->animOpen;
+					opening = layer->Owner()->animOpen;
 				}
 				if (hasPixels != layer->entry->hadPixels) {
 					layer->entry->hadPixels = hasPixels;
@@ -3734,7 +4237,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// M13 step 4 (review): nor the outline of a resize on Lavapipe
 	for (int32 i = 0; compare && i < layers.CountItems(); i++) {
 		if (layers.ItemAt(i)->outline.CountRects() > 0
-			|| !layers.ItemAt(i)->seams.empty())
+			|| !layers.ItemAt(i)->seams.empty() || layers.ItemAt(i)->clipped)
 			compare = false;
 	}
 	// start splash: the boot picture's white
@@ -3779,6 +4282,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			| VK_PIPELINE_STAGE_TRANSFER_BIT,
 		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 1, &fromBefore, 0, NULL, 0, NULL);
+	// Display scaling: windows on a screen with another scale than theirs
+	if (fScale != 1.0f)
+		_RecordParts(layers);
 	vk->vkCmdBindPipeline(vk->commands, VK_PIPELINE_BIND_POINT_COMPUTE,
 		vk->pipeline);
 
@@ -4095,9 +4601,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// double-blending.
 			BRegion windowCorners(edgePart);
 			for (int32 s = 0; s < shares.CountItems(); s++) {
-				ShareDraw* draw = shares.ItemAt(s);
-				if (draw->window == NULL
-					|| draw->window != layer->entry->window)
+				ShareDraw mapped;
+				ShareDraw* draw = _ShareOn(layer, shares.ItemAt(s), mapped);
+				if (draw == NULL)
 					continue;
 				// #5613: a see-through view goes over the window's own
 				// corner, so that corner is composed first (without glass
@@ -4136,7 +4642,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			for (int32 s = 0; layer != NULL && s < shares.CountItems(); s++) {
 				ShareDraw* draw = shares.ItemAt(s);
 				if (draw->window != NULL
-					&& draw->window == layer->entry->window) {
+					&& draw->window == layer->Owner()->window) {
 					viewsOver = true;
 					break;
 				}
@@ -4157,8 +4663,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		// M11 step 3b: the window's shared views, over its own pixels and
 		// under the next window.
 		for (int32 s = 0; layer != NULL && s < shares.CountItems(); s++) {
-			ShareDraw* draw = shares.ItemAt(s);
-			if (draw->window == NULL || draw->window != layer->entry->window)
+			ShareDraw mapped;
+			ShareDraw* draw = _ShareOn(layer, shares.ItemAt(s), mapped);
+			if (draw == NULL)
 				continue;
 			BRegion view(part);
 			view.IntersectWith(&draw->shape);

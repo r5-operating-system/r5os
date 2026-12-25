@@ -302,8 +302,7 @@ Compositor::_ShareShape(Share* share)
 	share->viewHeight = (uint32)max_c(bounds.Height() + 1, 1);
 	// Display scaling: the view in pixels. Images of the view's size in
 	// pixels are shown 1:1, images of its logical size enlarged.
-	const r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
-		window->Frame().LeftTop());
+	const r5_scale_map map = window->R5Map();
 	share->scale = map.scale;
 	if (map.IsIdentity()) {
 		// images of the view's size: at another scale the program is told

@@ -267,7 +267,7 @@ status_t r5_screen_scale(screen_id id, float* scale);
 // with the window locked.
 status_t r5_window_scale(const BWindow* window, float* scale);
 
-// The scale R5 recommends for the main screen: from its size in centimeters
+// The scale R5 recommends for a screen: from its size in centimeters
 // (BScreen::GetMonitorInfo()) and its mode, never one it has no room for. 1.0
 // when the size is not known.
 status_t r5_screen_recommended_scale(screen_id id, float* scale);
@@ -278,14 +278,14 @@ status_t r5_screen_recommended_scale(screen_id id, float* scale);
 // desktop cannot be scaled now, as in Safe mode.
 status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count);
 
-// What the person chose for the main screen's monitor; 0 when they did not
+// What the person chose for that screen's monitor; 0 when they did not
 // choose. It can be larger than r5_screen_scale() when the mode of the moment
 // has no room for it.
 status_t r5_screen_chosen_scale(screen_id id, float* scale);
 
-// Chooses the scale, stored for the signed-in person and the main screen's
-// monitor, and shown at once. 0 forgets the choice. It holds for every
-// screen; `id` is there for a scale per screen. Only Settings calls this.
+// Chooses the scale of one screen, stored for the signed-in person and that
+// screen's monitor, and shown at once. 0 forgets the choice. Only Settings
+// calls this.
 // B_BAD_VALUE when it is none of r5_screen_scale_steps(), B_NOT_SUPPORTED
 // when the desktop cannot be scaled now.
 status_t r5_set_screen_scale(screen_id id, float scale);

@@ -112,6 +112,15 @@ public:
 	virtual	void			DrawBitmap(ServerBitmap* bitmap,
 								const BRect& bitmapRect, const BRect& viewRect,
 								uint32 options = 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: the same for a bitmap whose place is known in pixels
+	// (realRect); viewRect is every unit that has one of them.
+	virtual	void			R5DrawBitmap(ServerBitmap* bitmap,
+								const BRect& bitmapRect, const BRect& viewRect,
+								const BRect& realRect, uint32 options);
+// SPDX-SnippetEnd
 	// drawing primitives
 	virtual	void			DrawArc(BRect r, const float& angle,
 								const float& span, bool filled);

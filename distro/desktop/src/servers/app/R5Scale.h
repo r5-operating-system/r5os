@@ -188,6 +188,66 @@ r5_scale_logical_size(int32 pixels, float scale)
 }
 
 
+/*!	The rectangle \a all around several screens, in units, as pixels for the
+	screen \a frame with the pixels \a real and the grid \a grid. Where it ends
+	with the screen it ends with the screen's pixels: a unit there can have
+	fewer pixels than the others.
+*/
+static inline BRect
+r5_scale_span(const BRect& all, const BRect& frame, const BRect& real,
+	const r5_scale_map& grid)
+{
+	BRect span = grid.ToReal(all);
+	if (all.left == frame.left)
+		span.left = real.left;
+	if (all.top == frame.top)
+		span.top = real.top;
+	if (all.right == frame.right)
+		span.right = real.right;
+	if (all.bottom == frame.bottom)
+		span.bottom = real.bottom;
+	return span;
+}
+
+
+/*!	The pixels of the screen \a target that belong to \a part, units of a
+	screen with the pixels \a real and the grid \a grid. With as many pixels on
+	both it is the same place; else all of one screen is all of the other.
+	Parts that touch stay together.
+*/
+static inline BRect
+r5_scale_onto(const BRect& part, const r5_scale_map& grid, const BRect& real,
+	const BRect& target)
+{
+	const double width = (double)real.right - real.left + 1;
+	const double height = (double)real.bottom - real.top + 1;
+	const double toX = ((double)target.right - target.left + 1) / width;
+	const double toY = ((double)target.bottom - target.top + 1) / height;
+	// the last unit can reach past the last pixel
+	double left = min_c(max_c(grid.EdgeX(part.left) - real.left, 0), width);
+	double top = min_c(max_c(grid.EdgeY(part.top) - real.top, 0), height);
+	double right = min_c(max_c(grid.EdgeX((double)part.right + 1) - real.left,
+		0), width);
+	double bottom = min_c(max_c(grid.EdgeY((double)part.bottom + 1) - real.top,
+		0), height);
+	return BRect(target.left + floor(left * toX + 0.5),
+		target.top + floor(top * toY + 0.5),
+		target.left + floor(right * toX + 0.5) - 1,
+		target.top + floor(bottom * toY + 0.5) - 1);
+}
+
+
+// Whether everything on a screen is at its own pixels on the grid of another
+// one: its first unit starts at its first pixel.
+static inline bool
+r5_scale_same_grid(const r5_scale_map& grid, const r5_scale_map& screen)
+{
+	return grid.scale == screen.scale
+		&& grid.EdgeX(screen.left) == screen.realLeft
+		&& grid.EdgeY(screen.top) == screen.realTop;
+}
+
+
 // The steps of the design (V4), in percent.
 static const int32 kR5ScaleSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
 static const int32 kR5ScaleStepCount
@@ -238,14 +298,16 @@ r5_scale_largest_fit(int32 width, int32 height, int32 percent)
 }
 
 
-// At 100 % the desktop is made for about this many pixels per inch.
-static const float kR5ScaleDensity = 96.0f;
+// The recommendation aims at this many logical pixels per inch (owner, 25 Dec
+// 2026: 125 % is enough on a 14 inch screen of 1920x1080). From 120.5 to 125.5
+// that is so from 13.3 to 15.6 inch; 123 is in the middle.
+static const float kR5ScaleRecommendedDensity = 123.0f;
 // Some televisions give their shape as their size (16 by 9 cm).
 static const float kR5ScaleSmallestDiagonal = 8.0f;
 
 
 /*!	The recommended step for a screen of that many pixels and centimeters
-	(monitor_info): nearest to 96 logical pixels per inch. 100 when the size
+	(monitor_info): nearest to kR5ScaleRecommendedDensity. 100 when the size
 	is not known.
 */
 static inline int32
@@ -258,7 +320,7 @@ r5_scale_recommended(int32 width, int32 height, float cmWidth, float cmHeight)
 	if (inches < kR5ScaleSmallestDiagonal)
 		return 100;
 	double wanted = sqrt((double)width * width + (double)height * height)
-		/ inches / kR5ScaleDensity * 100;
+		/ inches / kR5ScaleRecommendedDensity * 100;
 	int32 best = 0;
 	for (int32 i = 1; i < kR5ScaleStepCount; i++) {
 		if (fabs(kR5ScaleSteps[i] - wanted)

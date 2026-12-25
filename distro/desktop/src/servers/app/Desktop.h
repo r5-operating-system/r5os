@@ -121,6 +121,12 @@ public:
 									int32& chosen, int32& recommended,
 									int32* steps, int32& count);
 			status_t			R5SetScale(int32 screenID, int32 percent);
+			// All windows locked: the pointer is at \a where, in units, and
+			// takes the size of the screen there.
+			void				R5PointerMoved(BPoint where);
+			// All windows locked: a mouse button went up. A window that was
+			// moved to a screen with another scale is drawn for it now.
+			void				R5SettleHomes();
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -192,6 +198,15 @@ public:
 									display_mode& mode);
 			status_t			GetScreenFrame(int32 workspace, int32 id,
 									BRect& frame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The main screen as programs of this desktop see it, also while
+			// it is hidden: in units, in pixels, and the map between them.
+			void				R5MainScreen(BRect& frame, BRect& real,
+									r5_scale_map& map);
+// SPDX-SnippetEnd
+
 			void				RevertScreenModes(uint32 workspaces);
 
 			status_t			SetBrightness(int32 id, float brightness);
@@ -436,10 +451,20 @@ private:
 			void				_R5PlaceOnMainScreen(Window* window);
 			void				_R5AddScreens(BMessage& update) const;
 			// display scaling (docs/design/SCALING.md), all windows locked
+			struct scaled_screen;
 			float				_R5CursorScale() const;
-			void				_R5ReadMainScreen(Screen* screen);
-			int32				_R5ChosenScale() const;
+			static void			_R5ReadScreen(Screen* screen,
+									scaled_screen& info);
+			bool				_R5FindScreen(int32 clientID,
+									scaled_screen& info, float& scale,
+									bool& isMain);
+			int32				_R5ChosenScale(
+									const scaled_screen& screen) const;
+			void				_R5WantedScales(std::vector<float>& scales,
+									float& main);
+			bool				_R5HasWantedScales();
 			bool				_R5AdoptScale();
+			void				_R5SetHome(Window* window);
 			bool				_R5FollowDefaultFonts(bool scaled);
 			void				_R5ReadLargeFontSize();
 			void				_R5SetDefaultFontSize(float size);
@@ -479,20 +504,28 @@ private:
 // SPDX-License-Identifier: MIT
 			Compositor*			fCompositor;
 			ObjectDeleter<DirectBuffer> fR5DirectBuffer;
-			// a program's pointer at the scale of the screen
+			// a program's pointer at the scale of the screen it is on
 			ServerCursorReference fR5CursorSource;
 			ServerCursorReference fR5CursorScaled;
 			float				fR5CursorScaledBy;
-			// Display scaling: the main screen, kept while the desktop is
+			// the scale of the screen the pointer is on, and the system's
+			// pointers for a screen with another scale than the main one
+			float				fR5PointerScale;
+			CursorManager		fR5OtherCursors;
+			float				fR5OtherCursorsScale;
+			// _ScreenChanged() is at work: it tells every window
+			bool				fR5TellsScreens;
+			// Display scaling: what a screen's choice and its recommended
+			// step depend on. The main one is kept while the desktop is
 			// hidden and has no screens. Written with all windows locked.
-			struct main_screen {
+			struct scaled_screen {
 				char			key[64];
 				int32			width;
 				int32			height;
 				float			cmWidth;
 				float			cmHeight;
 			};
-			main_screen			fR5MainScreen;
+			scaled_screen		fR5MainScreen;
 			// The default font size, and the larger one a large screen gets
 			// at 100 %; 0 when the person's own fonts were loaded.
 			float				fR5PlainFontSize;
