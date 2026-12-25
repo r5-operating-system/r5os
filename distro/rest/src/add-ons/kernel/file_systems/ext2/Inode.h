@@ -42,7 +42,10 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			void		StayLockedInTransaction(Transaction& transaction);
 			void		RemoveIfAborted(Transaction& transaction);
+			status_t	WaitUntilMade();
+			bool		IsAborted() const { return fIsAborted; }
 			Inode*&		NextAborted() { return fNextAborted; }
 			// SPDX-SnippetEnd
 
@@ -317,10 +320,12 @@ public:
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Also a symlink that has no target yet: one that is too long for the
-		// node needs a file cache, and that needs the vnode. Nobody finds it
-		// before the transaction is done: the directory is locked for writing,
-		// and ext2_lookup() and ext2_read_dir() lock it for reading.
+		// Nobody finds the name before the transaction is done: the directory
+		// is locked for writing, and ext2_lookup() and ext2_read_dir() lock it
+		// for reading. But from here on the vnode can be found by its number,
+		// by somebody who has that from a removed file. The caller has the
+		// inode locked for writing, and it stays locked until the transaction
+		// is over. Inode::WaitUntilMade() waits for that.
 		if (volume->ID() >= 0) {
 			TRACEI("Vnode::Publish(): Publishing volume: %p, %" B_PRIdINO
 				", %p, %p, %" B_PRIu16 ", %" B_PRIx32 "\n", volume->FSVolume(),

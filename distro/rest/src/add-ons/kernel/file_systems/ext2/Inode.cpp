@@ -77,7 +77,13 @@ Inode::Inode(Volume* volume, ino_t id)
 			&& fNode.ExtraInodeSize() + EXT2_INODE_NORMAL_SIZE
 				== sizeof(ext2_inode));
 
-		if (IsDirectory() || (IsSymLink() && Size() < 60)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The target of a symlink goes through the block cache.
+		const bool needsCache = !IsDirectory() && !IsSymLink();
+		// SPDX-SnippetEnd
+		if (!needsCache) {
 			TRACE("Inode::Inode(): Not creating the file cache\n");
 			fInitStatus = B_OK;
 		} else
@@ -165,6 +171,28 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	As WriteLockInTransaction(), for a caller that has it locked already. */
+void
+Inode::StayLockedInTransaction(Transaction& transaction)
+{
+	acquire_vnode(fVolume->FSVolume(), ID());
+	transaction.AddListener(this);
+}
+
+
+/*!	Somebody can have the vnode of a node that is just being made, by a number
+	from before. Whoever opens it has to call this first: it waits until the
+	transaction is over. From then on the node is complete, with its file cache,
+	or there is no such file. The caller may not have a lock of the volume.
+*/
+status_t
+Inode::WaitUntilMade()
+{
+	ReadLocker locker(fLock);
+	return fIsAborted ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
 /*!	For a node that was just published: when the \a transaction is aborted, there
 	is no such file, so its vnode has to go as well.
 */
@@ -366,6 +394,13 @@ Inode::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 status_t
 Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!HasFileCache())
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	return file_cache_read(FileCache(), pos, buffer, _length);
 }
 
@@ -1013,19 +1048,21 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 	// Before anything of the node is written. Somebody can still have this number
 	// from the file that had it before: get_vnode() must find this vnode, or a
 	// node without links on the disk. It must never read a file that is only half
-	// made. (Not new_vnode(), which panics when a damaged volume has a file with a
-	// number that is marked as free. publish_vnode() just fails.)
+	// made. (Not new_vnode(), which panics when there is a vnode with that number.
+	// On a damaged volume that can be an open file whose number is marked as free.
+	// InodeAllocator refuses the number of a file that has links. One without is
+	// left, and for that publish_vnode() just fails.)
 	TRACE("Inode::Create(): Creating vnode\n");
 	Vnode vnode;
+	// Locked first, so that nobody can look into it before it is complete.
+	rw_lock_write_lock(inode->Lock());
 	status = vnode.Publish(transaction, inode, vnodeOps, publishFlags);
 	if (status != B_OK) {
+		rw_lock_write_unlock(inode->Lock());
 		delete inode;
 		return status;
 	}
-
-	// (the caller still has to write a symlink, and that locks it)
-	if (!inode->IsSymLink())
-		inode->WriteLockInTransaction(transaction);
+	inode->StayLockedInTransaction(transaction);
 
 	if (inode->IsDirectory()) {
 		TRACE("Inode::Create(): Initializing directory\n");
@@ -1104,8 +1141,12 @@ Inode::CreateFileCache()
 	TRACE("Inode::CreateFileCache(): Creating file cache: %" B_PRIu32 ", %"
 		B_PRIdINO ", %" B_PRIdOFF "\n", fVolume->ID(), ID(), Size());
 
-	fCache = file_cache_create(fVolume->ID(), ID(), Size());
-	if (fCache == NULL) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Others may only see the two together.
+	void* cache = file_cache_create(fVolume->ID(), ID(), Size());
+	if (cache == NULL) {
 		ERROR("Inode::CreateFileCache(): Failed to create file cache\n");
 		return B_ERROR;
 	}
@@ -1113,10 +1154,11 @@ Inode::CreateFileCache()
 	fMap = file_map_create(fVolume->ID(), ID(), Size());
 	if (fMap == NULL) {
 		ERROR("Inode::CreateFileCache(): Failed to create file map\n");
-		file_cache_delete(fCache);
-		fCache = NULL;
+		file_cache_delete(cache);
 		return B_ERROR;
 	}
+	fCache = cache;
+	// SPDX-SnippetEnd
 
 	TRACE("Inode::CreateFileCache(): Done\n");
 
@@ -1154,6 +1196,14 @@ Inode::EnableFileCache()
 status_t
 Inode::DisableFileCache()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A folder has none, and can be opened with O_NOCACHE as well.
+	if (!HasFileCache())
+		return B_OK;
+	// SPDX-SnippetEnd
+
 	status_t error = file_cache_disable(fCache);
 	if (error != B_OK)
 		return error;

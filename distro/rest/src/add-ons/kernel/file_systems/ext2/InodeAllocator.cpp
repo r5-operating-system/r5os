@@ -13,6 +13,11 @@
 #include <util/AutoLock.h>
 
 #include "BitmapBlock.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CachedBlock.h"
+// SPDX-SnippetEnd
 #include "Inode.h"
 #include "Volume.h"
 
@@ -41,6 +46,46 @@ InodeAllocator::~InodeAllocator()
 {
 	mutex_destroy(&fLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const status_t kNodeRefused = B_BUSY;
+
+
+/*!	Returns kNodeRefused when the node still belongs to a file, although the bitmap
+	says that it is free, or when that cannot be found out. A node that was removed
+	has no links; its mode can still be there.
+*/
+static status_t
+check_unused(Volume* volume, ext2_block_group* group, uint32 pos, ino_t id)
+{
+	// What is behind the nodes that were ever used does not have to be cleared.
+	if ((volume->HasChecksumFeature() || volume->HasMetaGroupChecksumFeature())
+		&& pos + group->UnusedInodes(volume->Has64bitFeature())
+			>= volume->InodesPerGroup())
+		return B_OK;
+
+	off_t blockNumber;
+	status_t status = volume->GetInodeBlock(id, blockNumber);
+	if (status != B_OK)
+		return kNodeRefused;
+
+	CachedBlock cached(volume);
+	const uint8* block = cached.SetTo(blockNumber);
+	if (block == NULL)
+		return kNodeRefused;
+	const ext2_inode* node = (const ext2_inode*)(block
+		+ volume->InodeBlockIndex(id) * volume->InodeSize());
+	if (node->NumLinks() == 0)
+		return B_OK;
+
+	ERROR("The volume is damaged: inode %" B_PRIdINO " is marked as free, but a "
+		"file has it. Nothing can be made until e2fsck has repaired it.\n", id);
+	return kNodeRefused;
+}
+// SPDX-SnippetEnd
 
 
 /*virtual*/ status_t
@@ -113,15 +158,31 @@ InodeAllocator::_Allocate(Transaction& transaction, uint32 preferredBlockGroup,
 
 	for (int i = 0; i < 2; ++i) {
 		for (; blockGroup < lastBlockGroup; ++blockGroup) {
-			if (_AllocateInGroup(transaction, blockGroup,
-				isDirectory, id, fVolume->InodesPerGroup()) == B_OK)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t status = _AllocateInGroup(transaction, blockGroup,
+				isDirectory, id, fVolume->InodesPerGroup());
+			if (status == B_OK)
 				return B_OK;
+			if (status == kNodeRefused)
+				return B_BAD_DATA;
+			// SPDX-SnippetEnd
 		}
 
-		if (i == 0 && _AllocateInGroup(transaction, blockGroup,
-			isDirectory, id, fVolume->NumInodes() - blockGroup
-				* fVolume->InodesPerGroup()) == B_OK)
-			return B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (i == 0) {
+			status_t status = _AllocateInGroup(transaction, blockGroup,
+				isDirectory, id, fVolume->NumInodes() - blockGroup
+					* fVolume->InodesPerGroup());
+			if (status == B_OK)
+				return B_OK;
+			if (status == kNodeRefused)
+				return B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 
 		blockGroup = 0;
 		lastBlockGroup = preferredBlockGroup;
@@ -173,6 +234,11 @@ InodeAllocator::_AllocateInGroup(Transaction& transaction, uint32 blockGroup,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	id = pos + blockGroup * fVolume->InodesPerGroup() + 1;
+	status = check_unused(fVolume, group, pos, id);
+	if (status != B_OK)
+		return status;
+
 	// Not before: when the bitmap has no free inode after all, _Allocate() goes
 	// on with the next group, and that can write these numbers as well.
 	group->SetFreeInodes(freeInodes - 1, fVolume->Has64bitFeature());
@@ -194,8 +260,6 @@ InodeAllocator::_AllocateInGroup(Transaction& transaction, uint32 blockGroup,
 	status = fVolume->WriteBlockGroup(transaction, blockGroup);
 	if (status != B_OK)
 		return status;
-
-	id = pos + blockGroup * fVolume->InodesPerGroup() + 1;
 
 	return status;
 }

@@ -325,10 +325,17 @@ ext2_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
 
-	if (inode->FileCache() == NULL)
-		return B_BAD_VALUE;
-
 	rw_lock_read_lock(inode->Lock());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (with the lock: the file can be just being made)
+	if (!inode->HasFileCache()) {
+		rw_lock_read_unlock(inode->Lock());
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 
 	uint32 vecIndex = 0;
 	size_t vecOffset = 0;
@@ -366,8 +373,8 @@ ext2_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Writes zeros behind the end of the file, up to the end of its last block.
-	Otherwise that part keeps what another file had there, and e2fsck finds no
-	valid target in a symlink. The inode has to be locked.
+	Otherwise that part keeps what another file had there. The inode has to be
+	locked.
 */
 static status_t
 clear_end_of_last_block(Volume* volume, Inode* inode)
@@ -414,10 +421,17 @@ ext2_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
 
-	if (inode->FileCache() == NULL)
-		return B_BAD_VALUE;
-
 	rw_lock_read_lock(inode->Lock());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (with the lock: the file can be just being made)
+	if (!inode->HasFileCache()) {
+		rw_lock_read_unlock(inode->Lock());
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 
 	uint32 vecIndex = 0;
 	size_t vecOffset = 0;
@@ -610,7 +624,7 @@ ext2_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-License-Identifier: MIT
 	// As in bfs_lookup(): nobody would take the names of a removed directory
 	// out of the cache again (#5539).
-	const bool cache = !directory->IsDeleted();
+	const bool cache = !directory->IsDeleted() && !directory->IsAborted();
 	if (status != B_OK) {
 		if (status == B_ENTRY_NOT_FOUND && cache)
 			entry_cache_add_missing(volume->ID(), directory->ID(), name);
@@ -1104,6 +1118,14 @@ ext2_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Linux has the target in one block, and nothing but zeros behind it.
+	if (strlen(path) >= volume->BlockSize())
+		return B_NAME_TOO_LONG;
+	// SPDX-SnippetEnd
+
 	TRACE("ext2_create_symlink(): Starting transaction\n");
 	Transaction transaction(volume->GetJournal());
 
@@ -1123,15 +1145,22 @@ ext2_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		status = link->CreateFileCache();
-		size_t written = length;
+		// Through the block cache, with the rest of the transaction. So the
+		// link never has a target that is not written yet, or what the disk
+		// held in that block.
+		status = link->Resize(transaction, length);
+		fsblock_t block;
+		if (status == B_OK)
+			status = link->FindBlock(0, block);
 		if (status == B_OK) {
-			status = link->WriteAt(transaction, 0, (const uint8*)path,
-				&written);
+			CachedBlock cached(volume);
+			uint8* data = cached.SetToWritable(transaction, block, true);
+			if (data != NULL)
+				memcpy(data, path, length);
+			else
+				status = B_IO_ERROR;
 		}
 		// SPDX-SnippetEnd
-		if (status == B_OK && written != length)
-			status = B_IO_ERROR;
 	}
 
 	if (status == B_OK)
@@ -1152,12 +1181,6 @@ ext2_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (status != B_OK && link->HasFileCache() && link->Size() > 0) {
-		// WriteAt() has locked it.
-		rw_lock_write_unlock(link->Lock());
-		link->RestoreCacheSize(0);
-		rw_lock_write_lock(link->Lock());
-	}
 	put_vnode(volume->FSVolume(), id);
 	// SPDX-SnippetEnd
 	TRACE("ext2_create_symlink(): Done\n");
@@ -1674,12 +1697,24 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = inode->WaitUntilMade();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+
 	// opening a directory read-only is allowed, although you can't read
 	// any data from it.
 	if (inode->IsDirectory() && (openMode & O_RWMASK) != 0)
 		return B_IS_A_DIRECTORY;
 
-	status_t status =  inode->CheckPermissions(open_mode_to_access(openMode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = inode->CheckPermissions(open_mode_to_access(openMode));
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -1886,11 +1921,26 @@ ext2_read_link(fs_volume *_volume, fs_vnode *_node, char *buffer,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	ReadLocker locker(inode->Lock());
+	if (inode->IsAborted())
+		return B_ENTRY_NOT_FOUND;
+
 	if (inode->Size() >= EXT2_SHORT_SYMLINK_LENGTH) {
-		status_t result = inode->ReadAt(0, reinterpret_cast<uint8*>(buffer),
-			_bufferSize);
-		if (result != B_OK)
-			return result;
+		Volume* volume = (Volume*)_volume->private_volume;
+		if (inode->Size() >= volume->BlockSize())
+			return B_BAD_DATA;
+		fsblock_t block;
+		status_t status = inode->FindBlock(0, block);
+		if (status != B_OK)
+			return status;
+		if (block == 0)
+			return B_BAD_DATA;
+
+		CachedBlock cached(volume);
+		const uint8* data = cached.SetTo(block);
+		if (data == NULL)
+			return B_IO_ERROR;
+		memcpy(buffer, data, std::min((size_t)inode->Size(), *_bufferSize));
 	} else {
 		size_t bytesToCopy = std::min(static_cast<size_t>(inode->Size()),
 			*_bufferSize);
@@ -2184,6 +2234,14 @@ ext2_open_attr_dir(fs_volume *_volume, fs_vnode *_node, void **_cookie)
 	if (!inode->IsFile())
 		return EINVAL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = inode->WaitUntilMade();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+
 	int32 *index = new(std::nothrow) int32;
 	if (index == NULL)
 		return B_NO_MEMORY;
@@ -2265,6 +2323,14 @@ ext2_open_attr(fs_volume* _volume, fs_vnode* _node, const char* name,
 
 	if (!(volume->SuperBlock().CompatibleFeatures() & EXT2_FEATURE_EXT_ATTR))
 		return ENOSYS;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = inode->WaitUntilMade();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	return attribute.Open(name, openMode, (attr_cookie**)_cookie);
 }

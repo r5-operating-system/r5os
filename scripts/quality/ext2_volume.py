@@ -489,7 +489,7 @@ CASES = {
         ["g"]),
     "create-fails": ([("fail file_cache_create", 0),
         ("create /myfs/n", ANY_ERROR),
-        ("symlink /myfs/n 60", ANY_ERROR),
+        ("symlink /myfs/l 60", 0),
         ("symlink /myfs/m 59", 0),
         ("fail file_cache_disable", 0),
         ("create /myfs/n x", ANY_ERROR),
@@ -498,7 +498,7 @@ CASES = {
         ("create /myfs/o", 0),
         ("mkdir /myfs/n", 0),
         ("symlink /myfs/n/p 60", 0)],
-        {"m": 59, "o": "", "n/p": 60},
+        {"l": 60, "m": 59, "o": "", "n/p": 60},
         []),
     # (After an abort the block cache of the shell still writes the block of the
     # folder, unlike the kernel's. So no file may get that one here.)
@@ -523,6 +523,25 @@ CASES = {
         ("symlink /myfs/n 5", ANY_ERROR)],
         {"p1/d1": None},
         ["n"]),
+    # The same for a file that nobody has open.
+    "create-in-use-closed": ([("mkdir /myfs/n", ANY_ERROR),
+        ("create /myfs/n", ANY_ERROR),
+        ("symlink /myfs/n 60", ANY_ERROR),
+        ("symlink /myfs/n 5", ANY_ERROR)],
+        {"p1/d1": None},
+        ["n"]),
+    # Nodes that were never used do not have to be empty.
+    "create-never-used": ([(f"create /myfs/n{i}", 0) for i in range(4)],
+        {f"n{i}": "" for i in range(4)},
+        []),
+    # (it has no file cache to turn off)
+    "folder-uncached": ([("open_uncached /myfs/p1", 0)],
+        {"p1/d1": None},
+        []),
+    "link-too-long": ([("symlink /myfs/n 1023", 0),
+        ("symlink /myfs/m 1024", errno.ENAMETOOLONG)],
+        {"n": 1023},
+        ["m"]),
     "inode-reused": ([("create /myfs/n0", 0),
         ("mkdir /myfs/n1", 0),
         ("symlink /myfs/n2 5", 0),
@@ -590,7 +609,11 @@ CASES = {
 }
 # The files of last-block that are written as whole pages.
 PAGED = ("first", "later")
-ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
+ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
+        "ext4-2k-blocks", "ext4-32-bit"],
+    "link-too-long": [volume for volume, options in VOLUMES.items()
+        if "1024" in options],
+    "index-full": INDEXED_SMALL_BLOCKS,
     "holes-page": [*INDEXED_SMALL_BLOCKS, "ext4-no-index"],
     "long-extent": ["ext4-long"],
     "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"],
@@ -925,6 +948,25 @@ def put_in_use(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
+def fill_never_used(image: pathlib.Path) -> tuple[dict, list]:
+    """Linux leaves what the disk held in the nodes of a new volume, and only
+    keeps count of how many at the end of a group were never used."""
+    stats = debugfs(image, ["stats"])
+    group = re.split(r"\n Group +\d+:", stats)[1]
+    unused = int(re.search(r"(\d+) unused inodes", group)[1])
+    table = int(re.search(r"inode table at (\d+)", group)[1])
+    with open(image, "r+b") as file:
+        file.seek(1024)
+        super_block = file.read(1024)
+        block_size = 1024 << struct.unpack_from("<I", super_block, 24)[0]
+        per_group = struct.unpack_from("<I", super_block, 40)[0]
+        size = struct.unpack_from("<H", super_block, 88)[0]
+        assert 0 < unused < per_group
+        file.seek(table * block_size + (per_group - unused) * size)
+        file.write(DISK_HELD * (unused * size))
+    return {}, []
+
+
 def leave_attributes(image: pathlib.Path) -> tuple[dict, list]:
     names = ("f", "g", "h2", "a/f", "link", "fifo")
     debugfs(image, [f"ea_set {name} user.old{i} left"
@@ -1214,6 +1256,8 @@ PREPARE = {
     "hole-most": add_most,
     "create-disk-full": fill,
     "create-in-use": put_in_use,
+    "create-in-use-closed": put_in_use,
+    "create-never-used": fill_never_used,
     "inode-reused": leave_attributes,
     "inode-next-group": use_all_of_group,
     "inode-free-uninit": unused_group,

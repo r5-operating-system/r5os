@@ -110,6 +110,16 @@ command_create(int argc, const char* const* argv)
 }
 
 
+static fssh_status_t
+command_open_uncached(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	int fd = _kern_open(-1, argv[1], FSSH_O_RDONLY | FSSH_O_NOCACHE, 0);
+	return fd < 0 ? fd : _kern_close(fd);
+}
+
+
 /*!	A target with that many characters: link_target() in ext2_volume.py. */
 static std::string
 link_target(const char* length)
@@ -353,6 +363,8 @@ register_additional_commands()
 		"let a call of the file system fail");
 	CommandManager::Default()->AddCommand(command_create, "create",
 		"create an empty file");
+	CommandManager::Default()->AddCommand(command_open_uncached,
+		"open_uncached", "open with O_NOCACHE");
 	CommandManager::Default()->AddCommand(command_symlink, "symlink",
 		"create a symlink with a target of that length");
 	CommandManager::Default()->AddCommand(command_readlink, "readlink",

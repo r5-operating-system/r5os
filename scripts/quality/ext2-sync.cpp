@@ -50,7 +50,9 @@
 		r5number <folder>	a thread found the number of a file, which is then
 							removed. A new file gets that number, or fails to. The
 							thread may not get a file that is not there in the end,
-							and one that it did get may not change the disk.
+							and one that it did get may not change the disk. It
+							also has to wait until the file can be read, and until
+							a folder has its "..".
 		r5label <file>		another thread gives the volume a name during a write
 		r5names <folder>	two threads make, rename and remove files while others
 							look for them
@@ -845,8 +847,10 @@ __wrap_fssh_publish_vnode(fssh_fs_volume* volume, fssh_ino_t vnodeID,
 {
 	if (at_call("publish"))
 		return FSSH_B_NO_MEMORY;
-	return __real_fssh_publish_vnode(volume, vnodeID, privateNode, ops, type,
-		flags);
+	fssh_status_t status = __real_fssh_publish_vnode(volume, vnodeID,
+		privateNode, ops, type, flags);
+	at_call("published");
+	return status;
 }
 
 
@@ -1115,7 +1119,8 @@ remove_meanwhile(const std::string& folder, const std::string& kind,
 
 /*!	The other thread looks for a file and has its number. Then the file is removed,
 	and a new one of the \a kind gets the number. At the \a call in that, the other
-	thread goes on.
+	thread goes on. For the kind "parent" it looks for ".." in what is a new folder
+	then.
 */
 static fssh_status_t
 reuse_number(const std::string& folder, const std::string& kind,
@@ -1139,6 +1144,7 @@ reuse_number(const std::string& folder, const std::string& kind,
 	std::future<void> wasOpened = opened.get_future();
 	bool early = false, reachedCall = false;
 	fssh_status_t removed = FSSH_B_ERROR;
+	const bool parent = kind == "parent";
 
 	sMeanwhile = [&] {
 		removed = FSShell::_kern_unlink(-1, old.c_str());
@@ -1153,7 +1159,7 @@ reuse_number(const std::string& folder, const std::string& kind,
 		sCall = call;
 		made = std::async(std::launch::async, [&] {
 			sIsMaker = true;
-			fssh_status_t status = make(path, kind);
+			fssh_status_t status = make(path, parent ? "folder" : kind);
 			sIsMaker = false;
 			return status;
 		});
@@ -1162,9 +1168,18 @@ reuse_number(const std::string& folder, const std::string& kind,
 	sCallFails = false;
 	sCall = old.substr(old.rfind('/') + 1);
 	sIsMaker = true;
+	fssh_ino_t foundParent = -1;
 	int fd = kind == "folder" ? FSShell::_kern_open_dir(-1, old.c_str())
+		: parent ? node_of(old + "/..", foundParent)
 		: open_file(old, FSSH_O_RDWR);
+	const fssh_status_t found = fd < 0 ? fd : FSSH_B_OK;
+	char byte;
+	fssh_ssize_t bytes = 0;
+	if (kind == "file" && fd >= 0)
+		bytes = FSShell::_kern_read(fd, 0, &byte, 1);
 	sIsMaker = false;
+	if (parent)
+		fd = -1;
 	opened.set_value();
 	if (!made.valid())
 		return fail(what + ": the file was not looked for");
@@ -1181,8 +1196,24 @@ reuse_number(const std::string& folder, const std::string& kind,
 		problem = std::string("it was made with: ") + fssh_strerror(status);
 	else if (!fails && (node_of(path, node) != FSSH_B_OK || node != oldNode))
 		problem = "it has another number";
-	else if (call == "publish" && early && fd >= 0)
+	else if ((call == "publish" || call == "published") && early
+			&& found == FSSH_B_OK)
 		problem = "the other thread got a file that was not made yet";
+	else if (bytes != 0)
+		problem = "the other thread could not read the new file";
+	else if (call == "published" && found != FSSH_B_OK)
+		problem = std::string("the other thread got: ") + fssh_strerror(found);
+	if (parent && problem.empty()) {
+		fssh_ino_t folderNode;
+		node_of(folder, folderNode);
+		std::lock_guard<std::mutex> locker(sNamesLock);
+		auto entry = sNames.find(std::make_pair(oldNode, std::string("..")));
+		if (found == FSSH_B_OK && foundParent != folderNode)
+			problem = "it has another parent";
+		else if (entry != sNames.end()
+				&& entry->second != (fails ? -2 : folderNode))
+			problem = "the entry cache has a wrong \"..\"";
+	}
 
 	if (fails && problem.empty()) {
 		// Others need a number, also when the first free one is still open.
@@ -1235,7 +1266,7 @@ command_number(int argc, const char* const* argv)
 	fssh_status_t status = FSSH_B_OK;
 	for (const char* kind : { "file", "link", "folder" }) {
 		for (const char* call : { "publish", "cache", "done" }) {
-			if (kind == std::string("folder") && call == std::string("cache"))
+			if (kind != std::string("file") && call == std::string("cache"))
 				continue;
 			for (bool fails : { false, true }) {
 				if (reuse_number(folder, kind, call, fails) != FSSH_B_OK)
@@ -1243,6 +1274,14 @@ command_number(int argc, const char* const* argv)
 			}
 		}
 	}
+
+	// Where the vnode is there, and nothing in it yet.
+	for (const char* kind : { "file", "folder", "parent" }) {
+		if (reuse_number(folder, kind, "published", false) != FSSH_B_OK)
+			status = FSSH_B_ERROR;
+	}
+	if (reuse_number(folder, "parent", "done", true) != FSSH_B_OK)
+		status = FSSH_B_ERROR;
 
 	// The VFS says this of a vnode that is just being removed.
 	const std::string path = folder + "/busy";
@@ -1323,7 +1362,7 @@ command_lookup(int argc, const char* const* argv)
 				status = FSSH_B_ERROR;
 		}
 		for (const char* call : { "publish", "cache", "done" }) {
-			if (kind == std::string("folder") && call == std::string("cache"))
+			if (kind != std::string("file") && call == std::string("cache"))
 				continue;
 			for (bool fails : { true, false }) {
 				if (look_while_made(argv[1], kind, call, fails) != FSSH_B_OK
