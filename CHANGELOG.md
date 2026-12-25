@@ -12,6 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - BeMines: an R5 version, with the look of R5's games
+
+**Problem.** BeMines 1.2.1 keeps its settings in the fixed file `/boot/home/config/settings/BeMines`. In R5 that folder belongs to the system, so nobody's best times or level were kept. The owner chose R5 versions for apps like this; BeMines is the second after BeShare.
+
+**What changed.** `distro/ports/bemines` builds the package `bemines-1.2.1.r5.1-1`, in place of HaikuPorts' 1.2.1-1. The program is written again for R5, not patched. The four picture sets, the sounds, the icon, the achievements, the help texts and the translations come from the BeMines archive (by sha256).
+
+The window has the frame of Patience, Sudoku and Doubles, with the code those games share: `ScoreView`, `GameClock`, `BestTimesCard`, `GlassTiles`, `ControllerInput`, `GameSettings`. The field grows with the window. A new set of tiles is drawn in code. The first tile is never a mine, a game that is not finished comes back, and the keyboard, a finger and a game controller work. Settings are in the person's own `~/config/settings/BeMines`; old best times are taken over. A game with the sonar no longer counts for best times and achievements, because the sonar could win every game (upstream issue 49).
+
+**Faults of 1.2.1 that are gone.**
+
+- The sonar wrote outside the field on the bottom row, and skipped the row below on the top row. Several checks of the field's edge were one too wide.
+- With as many mines as tiles, a new game never started. Moving a mine away from the first click could also go on forever.
+- The first click could still hit a mine, with both buttons or with Alt.
+- Opening an empty area used recursion for every tile, and went on after a mine was hit.
+- The name of the best intermediate time was written under one key and read under another.
+- Settings were only saved at quit, and a damaged level, size or number of mines was used unchecked.
+- The sounds of Be, Classic, Gray and Gnome were links to a folder on the maker's computer, so those sets had no sound.
+- A picture set with a missing picture crashed the program. Every change of set lost its sound players.
+- Losing stopped the whole window while the mines were shown.
+- The third figure of the counters was in the wrong place.
+- The windows had fixed sizes and colours, so large text did not fit and dark mode was not followed.
+
+**Licences.** The three sounds are CC-BY-3.0, which HaikuPorts' package does not say. The R5 package has that text and names the makers. The picture set Gnome is left out, because its origin is not known. Report: `docs/LICENSING.md`, "BeMines".
+
+**Tested.** The rules with `tests/run.sh` on the build computer, with AddressSanitizer and UBSan. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. **Not tested:** the program has not been started in R5 yet. The window, the sounds, a controller and taking over old best times still have to be tried.
+
+**Upstream.** Nothing was sent to HaikuArchives or HaikuPorts.
+
 ## 2026-12-25 - BeShare: an R5 version, with its files in your own folder
 
 **Problem.** HaikuPorts' BeShare package has an install script that makes links in `/boot/home`. In R5 that folder belongs to the system, and every person lives in `/boot/home/users/<name>`. The owner chose R5 versions for apps like this, and BeShare is the first.
