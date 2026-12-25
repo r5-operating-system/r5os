@@ -3496,7 +3496,7 @@ BContainerWindow::_UpdateSelectionMIMEInfo()
 
 
 void
-BContainerWindow::_AddFolderIcon(bool newFont)
+BContainerWindow::_AddFolderIcon()
 {
 	if (fMenuBar == NULL) {
 		// We don't want to add the icon if there's no menubar
@@ -3507,14 +3507,6 @@ BContainerWindow::_AddFolderIcon(bool newFont)
 		iconSize = fMenuBar->Bounds().Height() - 2;
 	if (iconSize < baseIconSize)
 		iconSize = baseIconSize;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// The bar still has the height for the font before. In a new window it
-	// has none yet either, and the icon takes the size for the font.
-	if (newFont)
-		iconSize = baseIconSize;
-// SPDX-SnippetEnd
 
 	fDraggableIcon = new(std::nothrow) DraggableContainerIcon(BSize(iconSize - 1, iconSize - 1));
 	if (fDraggableIcon != NULL) {
@@ -3551,7 +3543,10 @@ BContainerWindow::_RenewFolderIcon()
 	fDraggableIcon->RemoveSelf();
 	delete fDraggableIcon;
 	fDraggableIcon = NULL;
-	_AddFolderIcon(true);
+	// The bar still has the height for the font before. As in a new window
+	// it has none until the layout, so the icon takes the size for the font.
+	fMenuBar->ResizeTo(fMenuBar->Bounds().Width(), 0);
+	_AddFolderIcon();
 	if (hidden && fDraggableIcon != NULL)
 		fDraggableIcon->Hide();
 }
