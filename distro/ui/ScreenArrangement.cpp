@@ -46,6 +46,8 @@ namespace BAppearanceKit {
 
 
 static const char* kClassName = "BAppearanceKit::BScreenArrangement";
+// A click whose mouse moved less than this is not a drag (as in Tracker).
+static const float kDragSlop = 3.0f;
 
 
 struct TileCopy {
@@ -781,6 +783,11 @@ BScreenArrangement::MouseUp(BPoint where)
 	if (drawn.Width() > 1.0f && fData->dragFrame.Width() > 1.0f)
 		scale = fData->dragFrame.Width() / drawn.Width();
 	BPoint delta = where - fData->dragStart;
+	if (fabs(delta.x) < kDragSlop && fabs(delta.y) < kDragSlop) {
+		// only a click, or back where it was: the screen stays
+		Invalidate();
+		return;
+	}
 	BRect proposed = fData->dragFrame;
 	proposed.OffsetBy(delta.x * scale, delta.y * scale);
 	_Snap(index, proposed);

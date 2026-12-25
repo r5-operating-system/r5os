@@ -331,6 +331,10 @@ On a screen above 1920x1080 the default font is 18 at 100 % and 12 on a scaled d
 
 Servo already counts in the pixels of the screen, with a number for how many of those one CSS pixel is. Aomi used that number for the size of the system font. It is now that size times the scale, and the view turns places and sizes into pixels on the way to Servo and back (the pointer, the wheel, the window's place, a menu in the page). The frame has as many pixels as its place on the screen and is drawn 1:1. libr5servo did not change.
 
+### The Settings window (25 Dec 2026)
+
+It opened at 1030 by 610 also where a screen has fewer units, as 960 by 600 for 1920x1200 at 200 %. The right side and the row with the lock were then off the screen. It is now as large as the room beside the Deskbar, with 910 by 560 as the smallest (`SettingsWindow::_FitOnScreen()`). The smallest size may lie under the Deskbar. The same happens to an open window when the scale of its screen changes, or when it is dragged to a screen with fewer units; it gets its size back when there is room.
+
 ### Known limits
 
 - Photos and other pictures from a file are drawn from the bitmap a program made of them, so at the size it has. Thumbnails in Tracker are sharp up to the size in the store.
@@ -365,6 +369,7 @@ The program draws a window once, for its home. On another screen with another gr
 ### The page
 
 - Scale, its steps and "(recommended)" are those of the selected screen. The hint is "Makes text, apps and the desktop larger on this screen. Changes right away." With one screen it is the line of phase 2. Each tile shows its own scale.
+- A tile can be chosen while the lock is closed, so a standard account reaches the scale of every screen. Moving a tile still waits for the lock.
 - Revert puts back every screen's scale from when the page was opened. It follows the monitor, not the screen number, because the numbers change when another screen becomes the main one. Defaults forgets the choice of every screen.
 
 ### The recommended scale by itself (V8)

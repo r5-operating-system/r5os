@@ -217,8 +217,11 @@ public:
 			void				ShowChoice(const DisplayChoice& choice,
 									bool hardware);
 			void				CancelConfirm();
-			bool				IsScaleField(BView* view) const
-									{ return view == fScaleField; }
+			// Scale, and the tiles that choose the screen it is for. A tile
+			// that is moved asks for the lock itself (_Placed()).
+			bool				IsPersonal(BView* view) const
+									{ return view == fScaleField
+										|| view == fScreens; }
 
 private:
 			void				_ApplySizes();
@@ -311,7 +314,8 @@ public:
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
 
-	// Scale is the person's own and does not wait for the lock.
+	// Scale is the person's own and does not wait for the lock, and neither
+	// does choosing the screen it is for.
 	virtual	bool				IsPersonalControl(BView* view) const;
 	virtual	bool				IsPersonalModified() const;
 
@@ -894,7 +898,7 @@ DisplayModule::PlacesInPixels(const int32* ids, const BRect* frames,
 bool
 DisplayModule::IsPersonalControl(BView* view) const
 {
-	return fView != NULL && fView->IsScaleField(view);
+	return fView != NULL && fView->IsPersonal(view);
 }
 
 
@@ -965,8 +969,12 @@ DisplayModule::SelectScreen(int32 id)
 	if (!BScreen(screenId).IsValid())
 		return false;
 	fScreenId = id;
+	const bool edited = fSelected != fActive;
 	_LoadScreen();
 	ReadScale();
+	// A choice that was not applied is gone, and Revert with it.
+	if (edited && fContext != NULL)
+		fContext->NotifyChanged(Identifier());
 	return true;
 }
 
@@ -1941,13 +1949,20 @@ DisplayView::_Edited(bool workspaces)
 /*!	Round 10: a screen was dragged. The main screen stays at (0, 0); every
 	further screen is stored relative to it, on any side (left of or above
 	it is negative, as BScreen::Frame() gives it since 1 Dec 2026). When
-	nothing could be stored the tiles go back.
+	nothing could be stored the tiles go back, and while the lock is closed
+	the administrator prompt opens, as for the other parts that wait for it.
 */
 void
 DisplayView::_Placed()
 {
-	if (fModule == NULL || fConfirming)
+	if (fModule == NULL)
 		return;
+	if (fConfirming || !fModule->Unlocked()) {
+		_UpdatePicture();
+		if (!fConfirming)
+			r5_admin_press_locked(fScreens);
+		return;
+	}
 	int32 mainId = -1;
 	int32 count = fScreens->CountScreens();
 	for (int32 i = 0; i < count; i++) {

@@ -18,6 +18,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Documents only. Each line was compared with the code. The checks at every scale and with two screens were not done yet.
 
+## 2026-12-25 - Settings, Display: choose a screen without the lock
+
+**Problem.** Found by the lead session in QEMU with two screens. While the page was locked, a click on the second screen asked for an administrator, so a standard account could not reach the scale of that screen, which is a personal choice. With the lock open, Revert became active after a click on another screen, although nothing had changed.
+
+**Cause.** The window grayed the whole picture of the screens. And `BScreenArrangement` reported every click as a move of zero units; Display then wrote the places to the radeon_hd settings again and called the page changed. main did the same.
+
+**What changed.** A screen can be chosen while the lock is closed. A screen that is dragged then goes back, and the administrator prompt opens. A click that moves less than 3 units is no drag, in every program with a `BScreenArrangement`. When a resolution was chosen but not applied and another screen is clicked, Revert goes off again.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
+
 ## 2026-12-25 - Settings: Scale can differ for each screen (phase 4 of scaling)
 
 **Problem.** With more than one screen, Scale was the same for all of them. A small sharp screen beside a large one was then either too small or too large.
@@ -37,6 +47,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** The wallpaper on a screen with another scale than the main one is resampled. A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
 
 **Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Not built, linked or started yet, so nothing was seen on a screen, and no two screens were tried.
+
+## 2026-12-25 - Settings: the window fits the screen at a large Scale
+
+**Problem.** At 200 % on 1920x1200 the desktop is 960 by 600 units and Settings opened at 1030 by 610, so its right side and the row with the lock were off the screen (QEMU, by the lead session). An open window had the same after a change to 200 %.
+
+**What changed.** The window is no larger than the room beside the Deskbar, and no smaller than 910 by 560. An open window follows a change of the scale and gets its size back afterwards. Where 1030 by 610 fits nothing changes.
+
+**Limits.** At the smallest size the window can lie under the Deskbar, because there is no more room.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
 
 ## 2026-12-24 - Scale: clicks in Aomi and text sizes after a change
 
