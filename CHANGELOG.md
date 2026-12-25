@@ -39,6 +39,122 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** A mouse on USB and a touchpad on PS/2 are not tested. On a laptop whose touch screen uses I2C and whose touchpad does not, only the touch screen can end this sleep, although the script asks for the touchpad.
 
 **Tested.** `bash -n`, and saving and restoring the settings with stand-in files. Not run on a laptop yet.
+## 2026-12-25 - Scale: a smaller recommended step
+
+**Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.
+
+**What changed.** The recommended step is the one nearest to 123 logical pixels per inch, and no longer to 96. It is still one rule for all screens. 1920x1080 on 13.3, 14 or 15.6 inch gets 125 %, on 17.3 and 24 inch 100 %. 27 inch gets 100 % with 2560x1440 and 125 % with 3840x2160. The table is in `docs/design/SCALING.md`, "The recommended step".
+
+It is only the mark in the menu. Everyone still starts at 100 %, and a chosen scale does not change.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with fifteen monitors. In QEMU (lead, 25 Dec 2026) it was built and Display opens; the mark itself was not checked there, because the screens of QEMU have another size.
+
+## 2026-12-25 - Scale: the desktop is behind the administrator prompt again
+
+**Problem.** With the desktop at 150 % the administrator prompt had a black background instead of the dimmed desktop. The syslog said "Login: administrator prompt: no picture of the screen (Invalid Argument)". The lead session found it in QEMU.
+
+**Cause.** Sign in reads the desktop in strips, in the units of its own hidden desktop, which is at 100 %. `AppServer::R5ReadShownScreen()` took them as units of the person's desktop. 1920x1200 at 150 % has only 800 rows of units, so the strips below that were on no screen and the read failed.
+
+**What changed.** The place that is asked for goes through the pixels: from the reader's units to its pixels, and from there to the main screen that is shown. It works for any two scales, both ways.
+
+**The same mistake without scaling.** Sign in's hidden desktop can also have another resolution than the person's, or another main screen. Then the read failed too, or gave only a part of the desktop. Now the picture is always the whole main screen. By reading the code; it was not seen.
+
+**Searched.** `AS_READ_BITMAP` from Sign in's hidden desktop is the only way to this read, and the prompt is its only user in R5. The cover, the question, the lock screen and Sign in's background take their size from the desktop they are on. The pointer guard sends no place. The fade is app_server's own.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: the strips of four screen sizes, at every step from 100 to 300 %, are together exactly the shown screen, also when it is right of another one. The changed files pass a syntax check with the cross compiler. Seen in QEMU with commit 95d67848f0a (lead, 25 Dec 2026), with two screens at 150 and 125 %, the main one on the left and on the right, and at 100 %. `scripts/qemu-admin-prompt.py` has a step at 125 % now and fails when the prompt has no picture; that script did not run.
+
+## 2026-12-25 - Scale: the wallpaper is sharp on every screen
+
+**Problem.** With two screens at different scales, the wallpaper on the second one was a little soft. On a screen whose size the scale does not divide, such as 2560x1440 at 150 %, it was soft on every screen, the main one too.
+
+**Cause.** Two things. Tracker has one desktop window over all screens, and it is drawn in the pixels of the main screen; the compositor resampled that picture for the other screen. And Tracker gives the place of the picture in whole units: 2560x1440 at 150 % is 1707 by 960 units, so the picture became half a pixel too wide, and with Fill one unit too high.
+
+**What changed.**
+
+- app_server draws the wallpaper of a screen with another scale from the original picture, in the pixels of that screen.
+- On every scaled screen it works out Fill, Fit, Stretch and Span in pixels. A picture made for the screen is shown 1:1. The installer's background does the same.
+- The desktop window is on the main screen's own grid. With a scaled screen left of or above the main one it could be a pixel off, with the icons.
+- Icons, drag and drop and replicants work as before, and so do Center and Tile. At 100 % on every screen nothing changes.
+
+The options that were compared are in `docs/design/SCALING.md`, "The wallpaper on the other screens".
+
+**Mistake.** The first version only solved the resampling. It was sharp at 1920x1080 and soft at 2560x1440 at 150 % (QEMU, by the lead session). The QEMU test could not see that either: the guest may not read the test screen's picture, `hey` sends `_RRC` without its specifiers so the pattern was never set, and the run ended with exit 0. It has a root job now, sends the picture with `let ... do load`, checks each step and ends with 1 when one had no effect.
+
+**Limits.** The rest of a window that hangs over two scales is still resampled. The wallpaper of another screen is drawn on the CPU, once for each change; how long that takes was not measured. Two screens with the same scale can need one more buffer, the size of the second screen.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture with the pixels of the screen is placed 1:1 for 2560x1440, 1920x1200, 1366x768, 3840x2160 and 2880x1800 at every step from 100 to 300 %. The changed files pass a syntax check with the cross compiler. In QEMU with commit 5798c1be8e2 (lead, 25 Dec 2026) `scripts/scaling-wallpaper-check.py` found every pixel right on a second screen of 1920x1080 and of 2560x1440, at 100, 150 and 125 % and back. Span was compared by eye with the picture on the Wallpaper page.
+
+## 2026-12-25 - Documents: how a program deals with a larger desktop (phase 5 of scaling)
+
+**What changed.** The R5Book says what a program counts in units and what in pixels, and that it should not multiply its sizes by the scale. The page on Vulkan gave the size of the view as the size in pixels, which is only right at 100 %; it now says to take `currentExtent`. `docs/LOOK.md` says how a decorator and a control look count their lengths. `docs/design/SCALING.md` has the list of checks that are still open.
+
+**Tested.** Documents only. Each line was compared with the code. The checks at every scale and with two screens were not done yet.
+
+## 2026-12-25 - Display: the page fits in the smallest Settings window
+
+**Problem.** In the smallest Settings window (910 by 560) the Display page was a little wider than its room. The right edge of the boxes and the end of "Every screen follows the same workspace." were cut off beside the scroll bar (QEMU, by the lead session).
+
+**Cause.** That line in the Workspaces box could not wrap, so the box was never narrower than the whole line. Worked out from the font, the two boxes needed 676 and there was room for 659.
+
+**What changed.** The line wraps, like the hint under Scale on the same page. In a wider window the Workspaces box is narrower than before for the same reason.
+
+**Also seen in QEMU** (25 Dec 2026, by the lead session): in an open Tracker window the folder icon in the list was sharp after a change from 100 to 200 %. The size of the folder icon in the menu bar, which was fixed on the same day, was not looked at on its own.
+
+**Tested.** A syntax check with the cross compiler, and the widths worked out from the font. Seen in QEMU by the lead: the page fits.
+
+## 2026-12-25 - Settings, Display: choose a screen without the lock
+
+**Problem.** Found by the lead session in QEMU with two screens. While the page was locked, a click on the second screen asked for an administrator, so a standard account could not reach the scale of that screen, which is a personal choice. With the lock open, Revert became active after a click on another screen, although nothing had changed.
+
+**Cause.** The window grayed the whole picture of the screens. And `BScreenArrangement` reported every click as a move of zero units; Display then wrote the places to the radeon_hd settings again and called the page changed. main did the same.
+
+**What changed.** A screen can be chosen while the lock is closed. A screen that is dragged then goes back, and the administrator prompt opens. A click that moves less than 3 units is no drag, in every program with a `BScreenArrangement`. When a resolution was chosen but not applied and another screen is clicked, Revert goes off again.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
+
+## 2026-12-25 - Settings: Scale can differ for each screen (phase 4 of scaling)
+
+**Problem.** With more than one screen, Scale was the same for all of them. A small sharp screen beside a large one was then either too small or too large.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 4 as built").
+
+- Scale on Display is the scale of the selected screen, with the steps that screen has room for. Each tile shows its own. Revert puts back every screen, Defaults forgets the choice of every screen.
+- A window has the scale of the screen with most of it. While it is dragged it keeps its scale, and it changes when the button is released. It then gets `B_SCREEN_CHANGED`.
+- The part of a window that hangs over a screen with another scale is resized by the compositor, with the shadow, glass and corners of that screen.
+- The pointer comes in on the next screen at the height where a window would, and has its own size on each screen.
+- The places of the screens stay stored in pixels. The first design had them in units, but the file belongs to the computer and the scale to the person.
+- When another screen became the main one, Revert put back the mode of the wrong screen, because the screen numbers had changed. It follows the monitor now.
+- The recommended scale by itself (V8) is prepared as one switch, `kR5ScaleUseRecommended`, and is off.
+
+**Mistake found by the test.** The first version of `r5_scale_edge_offset()` lined up both the tops and the bottoms of two screens. When the higher screen in pixels is the lower one in units, the order of the two turns around: a screen moved down would have jumped up, and its place was not the same after a change to pixels. Only the tops line up then.
+
+**Limits.** The wallpaper on a screen with another scale than the main one is resampled (solved on the same day, see "the wallpaper is sharp on every screen"). A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Seen in QEMU with two screens by the lead (24 and 25 Dec 2026): a window over the edge, menus, dragging, another main screen, Revert, Defaults, the lock screen, log out and a restart. Not tried: snap and the shadow at the edge between two scales, app_server restarting while scaled, and two real screens.
+
+## 2026-12-25 - Power: Sleep in the Deskbar menu, a reason when it is refused, and the password after sleep (off by default)
+
+**Problem.** Sleep by itself (round 5) had no place in the Deskbar menu. Only the syslog said why the computer stayed awake. After a wake the desktop was open to whoever was there. A copy stopped counting when its owner locked the screen. After a wake that failed, only the command `r5sleep --allow` turned sleep on again.
+
+**What changed** (the owner's choices of 25 Dec 2026).
+
+- The Deskbar menu has "Sleep" under Restart when the computer can sleep. Everyone may use it.
+- When the computer stays awake although it should have slept, a notification says why, in the person's language. After a time without use it waits until somebody uses the computer again, so a night of refusals gives one notification.
+- "Require password after sleep" on the Power page, on by default. The lock screen comes before the sleep.
+- A program that keeps the computer awake now counts behind the lock and for people who are not on screen. A program that keeps the display on still counts only for the person on screen.
+- After a wake that failed the Power page says so, with "Turn on again" behind the lock, and each person gets a notification after signing in.
+- `BPowerRoster::WakeFailed()`, and two new changes for `StartWatching()` (`docs/LIBR5.md`).
+- **Fix:** a program that watched the power service heard nothing any more after that service was started again.
+- **Fix, also without sleep:** a tooltip of the Deskbar menu panel could appear after the panel had closed, and stayed until the mouse moved, also through a sleep. The mouse had rested on the button when its pop-up menu opened. The panel handles no messages while that menu is open, so the request for the tip was carried out after the choice. The panel now shows no tip while it closes, or when the pointer is no longer on that button, and a click takes away a tip that is there.
+- The tooltip of the power button in the Deskbar menu panel is "Power" (before: "Shut down…"), because the button opens a menu.
+- Clearer texts on the Power page, chosen by the owner: the three profiles, the check boxes for the keyboard, the mouse and the external display, the kind of sleep ("Sleep type: S3 (suspend to RAM)"), and the line for a processor whose speed R5 cannot change.
+- "Stay awake when an external display is connected" (before: "Keep working with an external display") is hidden on a computer without a lid, like "When the lid is closed".
+
+**Choosing it.** As in round 5: `automatic true` in the settings file of the sleep. Without it only the line and the notification after a failed wake can appear.
+
+**Limits.** When a device stops the sleep at the last moment, the screen is already locked. When Login does not lock within 2 seconds, the computer sleeps without the lock and locks after the wake. `r5sleep` locks, too.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers, with new tests for when the notification comes and for the kernel's reasons. The changed files of the power service, the Power Kit, the Power page and Deskbar compile for AMD64. In QEMU (lead, 25 Dec 2026, commit 86d1ab892d1): Sleep in the menu, the lock before the sleep, the notification for a refusal, one notification after a failed wake, the click to the Power page, and "Turn on again" work. That run also found some faults: "Sleep is off: the last wake failed." was cut short, the notifications had Deskbar's icon and a fixed time of 5 seconds, the tooltip above, and the external display check box without a lid. The notifications now have the battery and stay for the time chosen in Notifications. Seen working in QEMU with commit 9d4332f1aea (lead, 25 Dec 2026): the new texts, the "Power" tooltip, the battery icon, no tooltip left after Sleep, and the whole line about the failed wake. That run found one new fault: with the shorter texts the Performance box had lost its bottom line. The explanation of the profile got room for two lines of 17 pixels, while a `BTextView` makes them 18 high, so the content of the box was 2 pixels too high and covered the line. The room is now measured with the text view itself, for all three explanations in the language in use. Seen working in QEMU with commit 6d1d1d39980, in English at font size 12, with one and with two lines. Not run: the other two profiles (the processor of QEMU has no speed to change) and a real computer. What to click is in `docs/POWER.md`, "What to click in QEMU".
 
 ## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
 

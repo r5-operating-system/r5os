@@ -403,7 +403,7 @@ hint-&gt;SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));</pre>
 				<tr><th>First user</th><td>Display; Wallpaper</td></tr>
 			</table>
 			<p><code class="inline">BScreenArrangement</code> shows one or more screens in their places on the desk, each drawn with <a href="appearance-effects.html#functions"><code class="inline">r5_screen_draw()</code></a>.</p>
-			<p>A click, Space or Enter sends the selection message with <code class="inline">int32 "be:screen"</code>. When dragging is on, a screen that is let go snaps against its neighbor and the modification message goes out. The view never changes the screens itself.</p>
+			<p>A click, Space or Enter sends the selection message with <code class="inline">int32 "be:screen"</code>. When dragging is on, a screen that is moved and let go snaps against its neighbor and the modification message goes out. A click alone moves nothing. The view never changes the screens itself.</p>
 
 			<figure class="stage">
 				<div class="shot sys">

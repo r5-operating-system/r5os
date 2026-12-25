@@ -94,6 +94,18 @@ The times are the waits in the script added up, with an estimate for the saves. 
 
 `touch` was also needed because the recording of 14 Dec missed the traffic of the touchpad. If the laptop hangs in a sleep, everything up to that sleep is on the stick.
 
+## The card for the second round (both laptops)
+
+The same for both laptops: the start in which nothing but the sleeps runs. No step of it loads a driver of the sensor hub again or uses mmiotrace.
+
+1. Write the stick again, because the script changed. Connect the charger. Have an HDMI monitor at hand for the Intel laptop only.
+2. In the start menu press `e` and add to the end of the line: `copytoram log_buf_len=16M`
+3. Log in as `root` and type: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only sleep long`
+4. Do what the lines with `>>>` ask: lid, power button, space bar (Intel only), touchpad, charger out and in, charger out. That takes about 9 minutes, with the inventory.
+5. Leave the laptop open and do not touch it for about 14 minutes, until it says `Done. Type: poweroff`. If it stays dark for more than 12 minutes, hold the power button for 10 seconds. Everything up to that sleep is on the stick.
+
+Then the Intel laptop once more, with the line of "Registers" in the table above: about 8 minutes. The AMD laptop has done that part. One stick does for all three starts: every start makes a folder of its own.
+
 ## Limits
 
 - mmiotrace turns the other processors off. The register order is right, the times are not, and the deepest state may not be reached in those sleeps. The sleeps of the `sleep` and `long` steps run with all processors. The first round of `fold` does too, the second does not.

@@ -93,11 +93,20 @@ public:
 	virtual	void				GetSleepWatchers(
 									std::vector<BMessenger>& watchers);
 	virtual	bool				SleepStillWanted(sleep_cause cause);
+	virtual	void				AboutToSleep();
 	virtual	void				DidWake(const BMessage& message,
 									sleep_cause cause);
 
 			void				SetSleep(PowerSleep* sleep);
 				// before the monitors: who puts the computer to sleep
+
+	// Added 25 Dec 2026, from the admin port
+			bool				MayAskForSleep(uid_t uid);
+				// the person on screen, as with the power button
+			status_t			RequestSleep(uint32 wakeAfter,
+									BString& reason);
+			void				SleepAllowed();
+				// an administrator turned it on again
 
 private:
 			void				_PostHoldsChanged(uid_t uid);
@@ -109,6 +118,14 @@ private:
 			bool				_SleepHeld();
 			void				_SleepTick(bigtime_t idle);
 			status_t			_Sleep(sleep_cause cause);
+			status_t			_Sleep(sleep_cause cause, uint32 wakeAfter,
+									BString& reason);
+			void				_NoteRefusal(sleep_cause cause,
+									status_t status, const char* reason);
+			void				_TellPerson(bigtime_t idle);
+			int32				_SendToAccount(uid_t uid,
+									const BMessage& message);
+			bool				_LockScreen();
 			void				_LidDisplayOff();
 			void				_ReadLid();
 
@@ -142,6 +159,12 @@ private:
 				// the last list did not reach input_server (logged once)
 			PowerSleep*			fSleep;
 			SleepDecision		fDecision;
+			SleepNotice			fNotice;
+			BString				fNoticeReason;
+			std::set<uid_t>		fToldSleepOff;
+				// who heard that the last wake failed
+			bool				fLockAfterWake;
+				// the lock screen did not come before the sleep
 };
 // SPDX-SnippetEnd
 

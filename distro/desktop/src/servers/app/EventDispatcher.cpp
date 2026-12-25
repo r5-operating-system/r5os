@@ -303,6 +303,12 @@ EventDispatcher::EventDispatcher()
 	fHWInterface(NULL),
 	fDesktop(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fR5DragScale = 1.0f;
+// SPDX-SnippetEnd
+
 }
 
 
@@ -683,6 +689,33 @@ EventDispatcher::SetHWInterface(HWInterface* interface)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Display scaling: the picture of the drag is a program's bitmap, enlarged
+	as its pointer (Desktop::_R5CursorFor()) for the screen the pointer is on.
+*/
+void
+EventDispatcher::_R5ShowDragBitmap(float scale)
+{
+	ServerBitmap* bitmap = fR5DragBitmap.Get();
+	fR5DragScale = scale;
+	BReference<UtilityBitmap> scaled;
+	if (scale != 1.0f && bitmap != NULL) {
+		scaled.SetTo(r5_scaled_bitmap(bitmap,
+			max_c((int32)(bitmap->Width() * scale + 0.5f), 1),
+			max_c((int32)(bitmap->Height() * scale + 0.5f), 1)), true);
+	}
+	if (scaled.IsSet()) {
+		fHWInterface->SetDragBitmap(scaled.Get(),
+			BPoint(floorf(fDragOffset.x * scale + 0.5f),
+				floorf(fDragOffset.y * scale + 0.5f)));
+	} else
+		fHWInterface->SetDragBitmap(bitmap, fDragOffset);
+}
+// SPDX-SnippetEnd
+
+
 void
 EventDispatcher::SetDragMessage(BMessage& message,
 	ServerBitmap* bitmap, const BPoint& offsetFromCursor)
@@ -699,26 +732,18 @@ EventDispatcher::SetDragMessage(BMessage& message,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// Display scaling: the picture of the drag is a program's bitmap,
-	// enlarged as its pointer (Desktop::_R5CursorFor()).
-	float scale = fDesktop != NULL ? fDesktop->VirtualScreen().R5Scale() : 1.0f;
-	BReference<UtilityBitmap> scaled;
-	if (scale != 1.0f && bitmap != NULL) {
-		scaled.SetTo(r5_scaled_bitmap(bitmap,
-			max_c((int32)(bitmap->Width() * scale + 0.5f), 1),
-			max_c((int32)(bitmap->Height() * scale + 0.5f), 1)), true);
-	}
-	if (scaled.IsSet()) {
-		fHWInterface->SetDragBitmap(scaled.Get(),
-			BPoint(floorf(offsetFromCursor.x * scale + 0.5f),
-				floorf(offsetFromCursor.y * scale + 0.5f)));
-	} else
-		fHWInterface->SetDragBitmap(bitmap, offsetFromCursor);
+	fR5DragBitmap.SetTo(bitmap, false);
 // SPDX-SnippetEnd
 
 	fDragMessage = message;
 	fDraggingMessage = true;
 	fDragOffset = offsetFromCursor;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_R5ShowDragBitmap(fDesktop != NULL
+		? fDesktop->VirtualScreen().R5ScaleAt(fLastCursorPosition) : 1.0f);
+// SPDX-SnippetEnd
 }
 
 
@@ -849,6 +874,11 @@ EventDispatcher::_DeliverDragMessage()
 	fDraggingMessage = false;
 
 	fHWInterface->SetDragBitmap(NULL, B_ORIGIN);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fR5DragBitmap.Unset();
+// SPDX-SnippetEnd
 }
 
 
@@ -906,6 +936,17 @@ EventDispatcher::_EventLoop()
 
 				if (fDraggingMessage)
 					event->AddMessage("be:drag_message", &fDragMessage);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (fDraggingMessage && fR5DragBitmap.IsSet()
+					&& fDesktop != NULL) {
+					float scale = fDesktop->VirtualScreen().R5ScaleAt(
+						fLastCursorPosition);
+					if (scale != fR5DragScale)
+						_R5ShowDragBitmap(scale);
+				}
+// SPDX-SnippetEnd
 
 				if (!HasCursorThread()) {
 					// There is no cursor thread, we need to move the cursor

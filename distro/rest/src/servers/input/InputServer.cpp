@@ -71,6 +71,12 @@
 
 #include <ServerProtocol.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5PointerMove.h"
+// SPDX-SnippetEnd
+
 using std::nothrow;
 
 
@@ -110,9 +116,11 @@ static int32 sScreenCount = 0;
 // so do fMousePos and every frame above. Programs count in logical units:
 // "where" is logical for the filters, the input methods and
 // set_mouse_position(), and kRealWhereField carries the exact pixel through
-// them. With a scale of 1 there is no such field and nothing is converted.
+// them. With every screen at 1 there is no such field and nothing is
+// converted.
 // Under sInputStateLocker.
-static float sScreenScale = 1.0f;
+static bool sScaled = false;
+static float sScreenScales[kMaxScreens];
 static BRect sScreenLogical[kMaxScreens];
 static const char* kRealWhereField = "_r5_real_where";
 // The buttons of the last mouse event, for a shortcut that clicks
@@ -430,15 +438,15 @@ nearest_screen(const BRect* frames, BPoint point)
 static BPoint
 real_to_logical(BPoint real)
 {
-	int32 index = sScreenScale != 1.0f
-		? nearest_screen(sScreenFrames, real) : -1;
+	int32 index = sScaled ? nearest_screen(sScreenFrames, real) : -1;
 	if (index < 0)
 		return real;
 	BPoint from = sScreenFrames[index].LeftTop();
 	BPoint to = sScreenLogical[index].LeftTop();
+	float scale = sScreenScales[index];
 	return BPoint(
-		to.x + ceil((floor(real.x - from.x) + 0.5) / sScreenScale) - 1,
-		to.y + ceil((floor(real.y - from.y) + 0.5) / sScreenScale) - 1);
+		to.x + ceil((floor(real.x - from.x) + 0.5) / scale) - 1,
+		to.y + ceil((floor(real.y - from.y) + 0.5) / scale) - 1);
 }
 
 
@@ -446,15 +454,15 @@ real_to_logical(BPoint real)
 static BPoint
 logical_to_real(BPoint logical)
 {
-	int32 index = sScreenScale != 1.0f
-		? nearest_screen(sScreenLogical, logical) : -1;
+	int32 index = sScaled ? nearest_screen(sScreenLogical, logical) : -1;
 	if (index < 0)
 		return logical;
 	BPoint from = sScreenLogical[index].LeftTop();
 	BPoint to = sScreenFrames[index].LeftTop();
+	float scale = sScreenScales[index];
 	return BPoint(
-		to.x + floor(floor(logical.x - from.x) * sScreenScale + 0.5),
-		to.y + floor(floor(logical.y - from.y) * sScreenScale + 0.5));
+		to.x + floor(floor(logical.x - from.x) * scale + 0.5),
+		to.y + floor(floor(logical.y - from.y) * scale + 0.5));
 }
 
 
@@ -1229,10 +1237,7 @@ InputServer::MessageReceived(BMessage* message)
 			BRect newFrames[kMaxScreens];
 			int32 newIds[kMaxScreens];
 			BRect newLogical[kMaxScreens];
-			float newScale = 1.0f;
-			if (message->FindFloat("be:screen_scale", &newScale) != B_OK
-				|| !(newScale >= 1.0f))
-				newScale = 1.0f;
+			float newScales[kMaxScreens];
 			int32 newCount = 0;
 			for (int32 i = 0; newCount < kMaxScreens; i++) {
 				BRect screenFrame;
@@ -1246,11 +1251,16 @@ InputServer::MessageReceived(BMessage* message)
 				if (message->FindRect("be:screen_logical", i,
 						&newLogical[newCount]) != B_OK)
 					newLogical[newCount] = screenFrame;
+				if (message->FindFloat("be:screen_scale", i,
+						&newScales[newCount]) != B_OK
+					|| !(newScales[newCount] >= 1.0f))
+					newScales[newCount] = 1.0f;
 				newCount++;
 			}
 			if (newCount == 0) {
 				newFrames[0] = mainFrame;
 				newLogical[0] = mainFrame;
+				newScales[0] = 1.0f;
 				newIds[0] = 0;
 				newCount = 1;
 			}
@@ -1267,9 +1277,12 @@ InputServer::MessageReceived(BMessage* message)
 						&& newFrames[i] == sScreenFrames[i];
 				}
 				// another scale leaves the pointer on its pixel
-				sScreenScale = newScale;
-				for (int32 i = 0; i < newCount; i++)
+				sScaled = false;
+				for (int32 i = 0; i < newCount; i++) {
 					sScreenLogical[i] = newLogical[i];
+					sScreenScales[i] = newScales[i];
+					sScaled |= newScales[i] != 1.0f;
+				}
 				if (frame == fFrame && oldMain == sMainFrame && sameScreens
 					&& fMousePos != sStartPosition) {
 					syslog(LOG_INFO, "input_server: screen bounds unchanged,"
@@ -1342,7 +1355,7 @@ InputServer::MessageReceived(BMessage* message)
 					sScreenIds[i] = newIds[i];
 				}
 				sScreenCount = newCount;
-				if (sScreenScale != 1.0f)
+				if (sScaled)
 					set.AddPoint(kRealWhereField, pos);
 			}
 // SPDX-SnippetEnd
@@ -1971,7 +1984,7 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		bool scaled = false;
 		{
 			BAutolock _(sInputStateLocker);
-			scaled = sScreenScale != 1.0f;
+			scaled = sScaled;
 			atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
 			if (locked && self->fInjectedButtons) {
 				self->fInjectedButtons = false;
@@ -3657,7 +3670,7 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 					delete event;
 					continue;
 				}
-				if (sScreenScale != 1.0f) {
+				if (sScaled) {
 					// Display scaling: after the filters, to the pixel for
 					// app_server; the one the event came with, unless a
 					// filter moved the pointer.
@@ -3795,6 +3808,10 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+					if (sScaled) {
+						where = r5_move_pointer(sScreenFrames, sScreenLogical,
+							sScreenScales, sScreenCount, fMousePos, where);
+					}
 					r5Pixels = true;
 // SPDX-SnippetEnd
 
@@ -3835,7 +3852,7 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-License-Identifier: MIT
 				// Display scaling: fFrame is in pixels. An event a program
 				// or a filter made has a logical "where" and no pixel yet.
-				if (sScreenScale != 1.0f) {
+				if (sScaled) {
 					BPoint real = where;
 					if (!r5Pixels
 						&& event->FindPoint(kRealWhereField, &real) != B_OK)

@@ -146,6 +146,13 @@ r5_import_scaled(ServerBitmap* bitmap, const RenderingBuffer* source,
 		(float)source->Height() - 1);
 	if (!part.IsValid() || width <= 0 || height <= 0)
 		return B_BAD_VALUE;
+	// as many pixels as units: nothing to scale
+	if (part.IntegerWidth() + 1 == width
+		&& part.IntegerHeight() + 1 == height) {
+		return bitmap->ImportBits(source->Bits(), source->BitsLength(),
+			source->BytesPerRow(), source->ColorSpace(), part.LeftTop(), to,
+			width, height);
+	}
 	BReference<UtilityBitmap> pixels(new(std::nothrow) UtilityBitmap(
 		part.OffsetToCopy(B_ORIGIN), B_RGB32, 0), true);
 	if (!pixels.IsSet() || !pixels->IsValid())
