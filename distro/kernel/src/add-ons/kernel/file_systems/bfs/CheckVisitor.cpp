@@ -208,6 +208,9 @@ CheckVisitor::WriteBackCheckBitmap()
 		Control().stats.freed = 0;
 		return B_OK;
 	}
+	// Blocks that are free in the bitmap but in use cannot be told apart from
+	// free ones when a repair needs a new block.
+	fBitmapReady = Control().stats.missing == 0;
 	// SPDX-SnippetEnd
 
 	// calculate the number of used blocks in the check bitmap
@@ -263,21 +266,13 @@ CheckVisitor::WriteBackCheckBitmap()
 		if (status == B_OK)
 			status = allocatorStatus;
 		if (status != B_OK) {
+			fBitmapReady = false;
 			fRepairFailed = true;
 			return status;
 		}
 		fBitmapReady = true;
 		// SPDX-SnippetEnd
 	}
-
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// Blocks that are free in the bitmap but in use cannot be told apart from
-	// free ones when a repair needs a new block.
-	if (Control().stats.missing == 0)
-		fBitmapReady = true;
-	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -641,12 +636,13 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 		strcpy(Control().name, "(node has no name)");
 
 	Control().inode = id;
-	Control().errors |= BFS_COULD_NOT_OPEN;
 
 	// TODO: check other error codes
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	Control().errors |= BFS_COULD_NOT_OPEN;
+
 	// In the index pass the node is missing from the indices that are being
 	// rebuilt. Nothing is removed any more.
 	if (Pass() != BFS_CHECK_PASS_BITMAP) {

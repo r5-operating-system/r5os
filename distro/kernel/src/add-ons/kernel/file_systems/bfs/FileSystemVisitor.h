@@ -55,10 +55,10 @@ public:
 	virtual status_t			TreeIterationFailed(status_t reason,
 									Inode* parent);
 
-private:
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+private:
 			status_t			_Push(block_run run);
 			void				_PushStart(block_run run);
 			// SPDX-SnippetEnd

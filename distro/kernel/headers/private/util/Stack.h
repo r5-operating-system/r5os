@@ -54,7 +54,7 @@ template<class T> class Stack {
 			// would otherwise write past the end.
 			if (fUsed >= fMax) {
 				int32 newMax = fMax + 16;
-				T *newArray = (T *)realloc(fArray, newMax * sizeof(T));
+				T* newArray = (T*)realloc(fArray, newMax * sizeof(T));
 				if (newArray == NULL)
 					return B_NO_MEMORY;
 
