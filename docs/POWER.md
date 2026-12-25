@@ -344,7 +344,7 @@ Known limits:
 
 ### Suspend to idle (S0ix, round 3, 25 Dec 2026)
 
-The part of S0ix that every computer shares, and what the firmware of a computer with an Intel processor is told. **Off by default**, like S3. It compiles, and its rules are tested on a host. It has not run in QEMU or on a computer yet. The AMD part, the lowest power states of PCI devices and disks, and the counters that show which state was reached are not built: they wait for what Linux does on the same computers.
+The part of S0ix that every computer shares, and what the firmware of a computer with an Intel processor is told. **Off by default**, like S3. It compiles, and its rules are tested on a host. It works in QEMU, with 1 and 4 processors, with BIOS and UEFI (25 Dec 2026). It has not run on a computer yet. The AMD part, the lowest power states of PCI devices and disks, and the counters that show which state was reached are not built: they wait for what Linux does on the same computers.
 
 - **Turning it on:** the line `s0ix true` in the same settings file as `s3 true`. The firmware has to offer it (the FADT flag and the LPS0 device). With both lines S0ix comes first; with only `s3 true` nothing changes. On a computer with an AMD processor the kernel says that S0ix is not built for it yet. `s0ix test` skips both checks and is only for the test in QEMU.
 - **The order** is that of S3 up to the last step: programs, disks, the mark, devices. There S0ix does something else (`arch/x86/r5_s2idle.cpp`, based on air/OS's `arch_s2idle.cpp`). Memory, processors and interrupt controllers keep their power, so nothing is saved and no processor is stopped or started again.
