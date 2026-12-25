@@ -145,6 +145,7 @@
 							items: [
 								["appearance-effects.html#functions", "Functions"],
 								["appearance-effects.html#window-effects", "Window effects"],
+								["appearance-effects.html#scaling", "Scaling"],
 							],
 						},
 						{
@@ -641,6 +642,12 @@
 		{ name: "r5_security_ed25519_key_pair()", kind: "function", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#ed25519", desc: "Makes a new Ed25519 key pair." },
 		{ name: "r5_bitmap_has_visible_pixel()", kind: "function", where: "Icons Kit", header: "<R5Icons.h>", lib: "libr5icons.so", href: "icons-kit.html#r5_file_thumbnail_bitmap", desc: "False for a picture that would draw as nothing." },
 		{ name: "r5_replace_file_typed()", kind: "function", where: "Appearance: Functions", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#functions", desc: "Writes a whole file and its file type in one step." },
+		{ name: "r5_screen_scale()", kind: "function", where: "Appearance: Scaling", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#scaling", desc: "How large a screen is drawn now, 1.0 to 3.0." },
+		{ name: "r5_window_scale()", kind: "function", where: "Appearance: Scaling", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#scaling", desc: "The scale of the screen a window is on." },
+		{ name: "r5_screen_recommended_scale()", kind: "function", where: "Appearance: Scaling", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#scaling", desc: "The scale R5 recommends for the screen." },
+		{ name: "r5_screen_scale_steps()", kind: "function", where: "Appearance: Scaling", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#scaling", desc: "The scales the screen has room for." },
+		{ name: "r5_screen_chosen_scale()", kind: "function", where: "Appearance: Scaling", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#scaling", desc: "The scale the person chose, 0 without a choice." },
+		{ name: "r5_set_screen_scale()", kind: "function", where: "Appearance: Scaling", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#scaling", desc: "Chooses the scale; for Settings." },
 		{ name: "Port rights", kind: "rule", where: "Haiku kits", header: "<OS.h>", lib: "kernel", href: "haiku-additions.html#ports", desc: "Who may read, close or delete a port." },
 		{ name: "is_user_address_range()", kind: "function", where: "Drivers", header: "<kernel.h>", lib: "kernel", href: "user-buffers.html#calls", desc: "True when a whole range lies in user memory." },
 		{ name: "r5_is_external_disk()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#functions", desc: "True for a disk plugged in from outside (USB, card reader)." },
