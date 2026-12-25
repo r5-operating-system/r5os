@@ -622,6 +622,14 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
+### BeMines
+
+Location: built by `distro/ports/bemines/build-bemines.sh` from R5's program beside it and the BeMines 1.2.1 archive. It is a package that a person installs, `bemines-1.2.1.r5.1-1`, and not part of the image.
+
+BeMines, https://github.com/HaikuArchives/BeMines, archive sha256 `d89059281f7c6ee3f7d710b366bcc01c11daaef779b4e1c0954982de41babe42`. License: MIT. Copyright 2007-2009 DarkWyrm, 2013-2025 The HaikuArchives Team. The package has its icon, four of its picture sets, its sounds, its help texts and its translations. The default pictures and the icon are by Justin Stressman. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors.
+
+Sounds, licence CC-BY-3.0, unchanged but converted to Ogg Vorbis by BeMines: "Click2" by Sebastian (http://soundbible.com/1705-Click2.html), "Blast" (http://soundbible.com/538-Blast.html) and "Ta Da" (http://soundbible.com/1003-Ta-Da.html) by Mike Koenig. Text: `LICENSES/CC-BY-3.0.txt`. Both licence texts are in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
+
 ### BeShare
 
 Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-1`, and not part of the image.
