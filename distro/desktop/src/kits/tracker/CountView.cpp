@@ -111,8 +111,11 @@ BCountView::BCountView(BPoseView* view)
 {
 	GetTrackerResources()->GetBitmapResource(B_MESSAGE_TYPE, R_BarberPoleBitmap, &fBarberPoleMap);
 
-	SetFont(be_plain_font);
-	SetFontSize(std::max(kMinFontSize, ceilf(be_plain_font->Size() * 0.75f)));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_FollowPlainFont();
+// SPDX-SnippetEnd
 
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(ViewUIColor());
@@ -136,6 +139,29 @@ BCountView::~BCountView()
 	delete fArchiveMark;
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BCountView::_FollowPlainFont()
+{
+	SetFont(be_plain_font);
+	SetFontSize(std::max(kMinFontSize, ceilf(be_plain_font->Size() * 0.75f)));
+}
+
+
+void
+BCountView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_FollowPlainFont();
+		Invalidate();
+	}
+	BView::MessageReceived(message);
+}
+// SPDX-SnippetEnd
 
 
 void

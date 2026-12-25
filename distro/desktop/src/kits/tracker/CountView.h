@@ -56,6 +56,11 @@ public:
 	virtual void MouseDown(BPoint);
 	virtual void AttachedToWindow();
 	virtual void Pulse();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void MessageReceived(BMessage* message);
+// SPDX-SnippetEnd
 
 	void CheckCount();
 	void StartBarberPole();
@@ -78,6 +83,11 @@ private:
 	BRect BarberPoleOuterRect() const;
 	BRect TextRect() const;
 	void TrySpinningBarberPole();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void _FollowPlainFont();
+// SPDX-SnippetEnd
 
 	int32 fLastCount;
 	int32 fLastCountSelected;

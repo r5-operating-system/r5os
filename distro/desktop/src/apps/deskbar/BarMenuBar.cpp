@@ -214,8 +214,13 @@ void
 TBarMenuBar::RenewIcons()
 {
 	// the same size as in the constructor
+	BBitmap* icon = r5_pebble_bitmap(R5Deskbar::Size(22));
+	if (icon != NULL)
+		fSymbolWidth = icon->Bounds().Width() + 1 + 2 * R5Deskbar::Size(3);
 	if (fDeskbarMenuItem != NULL)
-		fDeskbarMenuItem->RenewIcon(r5_pebble_bitmap(R5Deskbar::Size(22)));
+		fDeskbarMenuItem->RenewIcon(icon);
+	else
+		delete icon;
 	if (fAppListMenuItem != NULL)
 		fAppListMenuItem->RenewIcon(FetchTeamIcon());
 	Invalidate();

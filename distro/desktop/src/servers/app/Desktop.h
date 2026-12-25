@@ -457,6 +457,7 @@ private:
 			bool				_R5AdoptScale();
 			void				_R5SetHome(Window* window);
 			bool				_R5FollowDefaultFonts(bool scaled);
+			void				_R5ReadLargeFontSize();
 			void				_R5SetDefaultFontSize(float size);
 			bool				_R5EdgeUnits(Window* window,
 									const BRegion& region,

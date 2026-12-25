@@ -156,7 +156,9 @@ BNavigator::Draw(BRect updateRect)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	The arrows, sharp for the scale the desktop has now. */
+/*!	The arrows, sharp for the scale the desktop has now, and in the size that
+	belongs to the plain font.
+*/
 void
 BNavigator::_RenewIcons()
 {
@@ -210,6 +212,7 @@ BNavigator::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		case B_SCREEN_CHANGED:
+		case B_FONTS_UPDATED:
 			_RenewIcons();
 			BToolBar::MessageReceived(message);
 			break;
