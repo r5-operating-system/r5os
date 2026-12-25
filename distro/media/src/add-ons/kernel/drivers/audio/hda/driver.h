@@ -20,6 +20,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <DMA.h>
+#include <lock.h>
 // SPDX-SnippetEnd
 
 #include <string.h>
@@ -30,6 +31,11 @@
 
 #include "hda_controller_defs.h"
 #include "hda_codec_defs.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_hda_settings.h"
+// SPDX-SnippetEnd
 
 #define MAX_CARDS				4
 
@@ -46,6 +52,18 @@
 #define STREAM_MAX_BUFFERS	10
 #define STREAM_MIN_BUFFERS	2
 
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	HDA_AWAKE = 0,
+	HDA_SWITCHING,
+		// the controller works, but the codecs have no settings
+	HDA_ASLEEP
+		// nobody may touch the registers
+};
+// SPDX-SnippetEnd
 
 enum {
 	STREAM_PLAYBACK,
@@ -109,6 +127,18 @@ struct hda_controller {
 // SPDX-License-Identifier: MIT
 	spinlock		interrupt_lock;
 		// guards streams[] against the interrupt handler
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	mutex			open_lock;
+		// opening, closing, going to sleep and waking up; before verb_lock
+	mutex			verb_lock;
+		// one caller at a time talks to the codecs
+	int32			power;
+		// HDA_AWAKE, HDA_SWITCHING, HDA_ASLEEP
+	bool			report_playing;
+		// the first buffer after a wake gets a line in the syslog
 // SPDX-SnippetEnd
 
 	uint8 Read8(uint32 reg)
@@ -205,6 +235,12 @@ struct hda_stream {
 	area_id		buffer_area;
 	area_id		buffer_descriptors_area;
 	phys_addr_t	physical_buffer_descriptors;	/* BDL physical address */
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint16		format;				/* as the hardware wants it */
+	// SPDX-SnippetEnd
 
 	int32		incorrect_position_count;
 	bool		use_dma_position;
@@ -338,6 +374,12 @@ struct hda_codec {
 	hda_audio_group* audio_groups[HDA_MAX_AUDIO_GROUPS];
 	uint32		num_audio_groups;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	hda_settings	settings;
+	// SPDX-SnippetEnd
+
 	struct hda_controller* controller;
 };
 
@@ -388,15 +430,31 @@ status_t hda_audio_group_get_widgets(hda_audio_group* audioGroup,
 	hda_stream* stream);
 hda_codec* hda_codec_new(hda_controller* controller, uint32 cad);
 void hda_codec_delete(hda_codec* codec);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void hda_codec_check_jacks(hda_codec* codec);
+// SPDX-SnippetEnd
 
 /* hda_multi_audio.c */
 status_t multi_audio_control(void* cookie, uint32 op, void* arg, size_t length);
 void get_settings_from_file();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t hda_group_suspend(hda_audio_group* audioGroup);
+void hda_group_resume(hda_audio_group* audioGroup);
+// SPDX-SnippetEnd
 
 /* hda_controller.c: Basic controller support */
 status_t hda_hw_init(hda_controller* controller);
 void hda_hw_stop(hda_controller* controller);
 void hda_hw_uninit(hda_controller* controller);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t hda_hw_sleep_hook(void* cookie, bool resume);
+// SPDX-SnippetEnd
 status_t hda_send_verbs(hda_codec* codec, corb_t* verbs, uint32* responses,
 	uint32 count);
 status_t hda_verb_write(hda_codec* codec, uint32 nid, uint32 vid, uint16 payload);

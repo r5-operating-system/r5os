@@ -10,6 +10,12 @@
 
 #include "MixerCore.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "MixerClock.h"
+// SPDX-SnippetEnd
+
 #include <stdio.h>
 #include <string.h>
 #include <fcntl.h>
@@ -620,6 +626,29 @@ MixerCore::_MixThread()
 				/ fMixBufferFrameRate);
 			nextRun = fTimeSource->RealTimeFor(eventTime, 0)
 				- eventLatency - fDownstreamLatency;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// After a stop (a sleep) go on with the buffer whose time it is.
+			// Not when the sound card itself was stopped: its clock is 0 then,
+			// and starts from there again.
+			bigtime_t late = system_time() - nextRun;
+			int64 skip = mixer_buffers_to_skip(late,
+				bigtime_t((1000000LL * fMixBufferFrameCount)
+					/ fMixBufferFrameRate));
+			bigtime_t performanceTime, realTime;
+			float drift;
+			if (skip > 0
+				&& fTimeSource->GetTime(&performanceTime, &realTime, &drift)
+					== B_OK
+				&& performanceTime > 0 && realTime > 0) {
+				framePos += skip * fMixBufferFrameCount;
+				bufferIndex += skip;
+				nextRun = B_INFINITE_TIMEOUT;
+				continue;
+			}
+			// SPDX-SnippetEnd
 		}
 
 		status_t status = acquire_sem_etc(fMixThreadWaitSem, 1,
