@@ -21,10 +21,13 @@ $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # R5's own package source, for the apps Appsolutely lists from R5. Its name
-# and identifier are the ones in the store's data, in PackageSource.cpp and
-# in the package-sources list below, and the priority is the one the store
-# gives this source (ServerSettings.cpp). It holds only apps a person
-# installs, never a package of the system.
+# is the name of its file, "R5 apps" (owner, 25 Dec 2026): beside "R5
+# Operating System", where the system's updates come from, "R5" said too
+# little. Its identifier is the one in the store's data, in
+# PackageSource.cpp and in the package-sources list below, and programs
+# compare that, not the name. The name and the priority are also in
+# ServerSettings.cpp. It holds only apps a person installs, never a package
+# of the system.
 echo "R5: adding R5's own package source to the image"
 r5SourceFile="$(mktemp)"
 cat > "$r5SourceFile" << 'EOF'
@@ -39,7 +42,7 @@ identifier=tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_6
 priority=1
 EOF
 chmod 644 "$r5SourceFile"
-$cp "${sPrefix}$r5SourceFile" "${tPrefix}system/settings/package-repositories/R5"
+$cp "${sPrefix}$r5SourceFile" "${tPrefix}system/settings/package-repositories/R5 apps"
 rm -f "$r5SourceFile"
 # SPDX-SnippetEnd
 

@@ -27,7 +27,7 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 
 # Above HaikuPorts' 1.2.1-1 (a longer version with the same start is newer).
 VER=${BEMINES_VERSION}.r5.1
-REV=1
+REV=2
 # The first R5 build whose libr5ui has BAboutPanel::SetVersionNote().
 HAIKU_REQUIRES='haiku >= r1~beta6_r5_10121'
 
@@ -203,8 +203,8 @@ summary			"Find the mines, enhanced for R5"
 description		"BeMines is the game of finding the mines without stepping on one. The numbers tell how many mines are around a tile. There are three levels, a field of your own size, best times and achievements.
 
 This version is enhanced for R5 Operating System. It has the look of R5's own games, and the field grows with the window."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2007-2009 DarkWyrm"
 	"2013-2025 The HaikuArchives Team"
