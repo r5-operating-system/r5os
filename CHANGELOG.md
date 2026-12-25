@@ -12,16 +12,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-24 - Cards: the keyboard focus has its own thin ring
-
-**Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
-
-**What changed.** The owner chose a thin ring on the inside of the card. The border now only says whether the card is chosen. The ring is drawn by one routine in `libr5ui` (`r5ui_draw_card_focus()`), for the choice cards, the action cards, the card strip and the account cards, so it is the same in the installer, Recovery, Settings, Appsolutely and Sign in. It is square in R5 and Classic and round in R5 Modern. In dark mode the ring is lighter, because the default dark blue does not show on a dark card. While a card with a screenshot across its top has the focus, the screenshot is cut off inside the ring.
-
-**Limits.** A click gives a choice card the focus, as before, so the ring also shows after a click. The empty "Save log" button of #5810 still has no proven cause.
-
-**Tested in QEMU** (25 Dec 2026, one image with other changes in it), with Tab, the arrow keys and clicks: Settings > Theme in R5, in R5 Modern and in dark mode, Settings > Wallpaper, Settings > Home, and Appsolutely, where the screenshot stops inside the ring. **Not tested:** "Choose a disk" in the installer itself, which uses the same card as Theme, the account cards in Sign in, Recovery, and a computer.
-
 ## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
 
 **Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.
@@ -32,7 +22,80 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Also checked.** The covers of the lock screen and the administrator question are not desktop windows. app_server puts them where they ask, on the main screen, and the frame in `B_SCREEN_CHANGED` is already relative to the main screen. They need no change by reading the code.
 
-**Tested.** A syntax check with the cross compiler. Not built or started yet.
+**Tested in QEMU** (25 Dec 2026): a main screen of 1920x1200 on the right and one of 2560x1440 on the left, after a restart, and the administrator question there; one screen of 2560x1600. **Not tested:** the main screen above or below the other one, Sign in after a log out, the lock screen, and real screens.
+
+## 2026-12-24 - Mail: a message that was only moved is no longer deleted on the server
+
+**Problem ([#5878](https://github.com/r5-operating-system/r5os/issues/5878)).** `mail_daemon` took every message whose file was gone for deleted, and moved it to the Trash on the server. A file is also gone when it was moved to another folder while `mail_daemon` did not run, or when it has a new name that `mail_daemon` was not told about yet. POP3 had the same fault, and a POP3 server removes a message for good.
+
+**Owner's choice (24 Dec 2026).** While the mail service is off, only a message in R5's Trash counts as deleted. Every other missing one is downloaded again. This replaces the choice of 9 December for that case. What happens while the service runs stays as it was.
+
+**What changed for IMAP**, by the cases of the issue:
+
+- **1, moved while the service was off.** For the stored messages without a file, the add-on looks in R5's Trash. Only a file there with the same UID, UIDVALIDITY, folder and account sends the message to the server's Trash. That it was deleted is written down at once, so emptying the Trash after that does not bring it back.
+- **2, the same number in another folder or account.** The folder's name was compared already. The account is now too, because two accounts can both have an Inbox with the same UIDVALIDITY. Files of an account that was removed and added again get the number of the new one.
+- **3, renamed at the wrong moment.** When one file was removed, the add-on looked at all files of the folder, and took one whose rename was still to come for removed as well. Now only the file that the node monitor names is looked at, by its name and its node. A program that saves a message as a new file no longer deletes it.
+- **4, put in the Trash and restored while the service was off.** The add-on keeps the UID that a message got in the server's Trash (`IMAP:trashed`). A restored message is found by it, also without a Message-ID. A move to the Trash that was not sent yet is called off when the message is restored.
+
+**Also changed:**
+
+- Moved to another disk while the service runs is a copy and a removal. When the message is found on another disk, the server keeps it.
+- A move to the server's Trash that failed is remembered as such, also after a restart.
+- A new message whose file is gone right after it came in only counts as deleted when a rule deleted it.
+- **POP3** deletes a message on the server only after it was seen in R5's Trash, and is gone from there and from every disk. When a disk or a file cannot be read, nothing is deleted.
+
+**Limits.** A message removed without the Trash, or whose Trash was emptied, while the service was off comes back. With POP3 also one that was removed without the Trash, or put in it and emptied between two checks, stays on the server; it is not downloaded again. A message moved to another folder while the service was off stays there as a file on this computer, and comes back in its old folder too. One in a folder that was put in the Trash comes back. A disk without attributes, such as FAT, does not show that a message was moved to it. When the server says no new UID and the message has no Message-ID, a restored message is sent again and its old copy stays in the server's Trash.
+
+**Not proven:** why the old copy of case 4 stayed in the server's Trash in QEMU on 23 December. The likely cause is a message without a Message-ID, which could not be found there.
+
+**Tested** on the host. `scripts/test-imap-deleted.cpp` runs the real `IMAPFolder.cpp` on a disk in memory, 62 checks named after the cases, and they fail when a fix is taken out. `scripts/test-pop3-deleted.cpp` has 10 checks. Both run on every pull request. The changed files pass the cross compiler's syntax check. **Tested in QEMU** (25 Dec 2026), IMAP against `scripts/imap-test-server.py` and POP3 against a small test server: the four cases, a move to another disk, a normal delete, move and restore, and an image with mail from the version before. After each step the server had the messages it should have. **Not tested:** a real mail server, and the same steps in Tracker instead of with `mv`, `trash` and `rm`.
+
+## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
+
+**Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.
+
+**What changed.**
+
+- After a wake the xHCI driver sets up hubs again, and then the devices behind them, hub by hub. A disk behind a hub stays the same disk. Before this, only devices on a port of the computer itself came back.
+- Devices whose driver would have to set them up again are taken away and found again after the wake: Bluetooth, cameras, sound, serial ports and network adapters with the drivers `usb_ncm`, `usb_rndis`, `usb_davicom` and others. Linux does the same for a driver without a function for this. They no longer keep the computer awake. MIDI and ECM network adapters go on without that.
+- A USB device that is a disk and something else in one still keeps the computer awake when the other part has a driver that cannot sleep.
+
+**Mistakes found in the drivers, fixed for a sound card or adapter that is plugged in again, too.**
+
+- `usb_audio`: a second sound card of the same kind was taken for the first one. A card that came back got its streams and controls a second time, and lost its volume. A card that was pulled out while a program used it was never freed. With a gap in the list of cards, a card could not be opened.
+- `usb_davicom`: another adapter was taken for the one that was there when only the maker or only the product was the same.
+- Bluetooth (`h2generic`): a radio that was pulled out while nothing used it was never freed.
+
+**Limits.** Sleep is still off by default. USB network and Wi-Fi adapters with a FreeBSD driver still keep the computer awake. A program that has a serial port open has to open it again after the wake.
+
+**Tested.** The changed files compile without warnings, and the host test `scripts/test-sleep-order.sh` passes. The QEMU sleep test now has two hubs with a disk, a network card, a sound card and a serial port behind them. **Lead's QEMU runs (build b43, six runs of 10 sleeps):** one processor, UEFI, SeaBIOS with `acpi_nvs true`, and three times four processors. The disk behind the hub was written and read back after every wake, and the network card, the sound card and the serial port behind the hubs were back. **Not tested:** nothing of this has run on a computer. Bluetooth and cameras cannot be tested in QEMU. The sound card was there again, but nobody listened to it.
+
+## 2026-12-24 - Kernel: sleep and wake (S3), round 2, what the firmware can lose
+
+**Problem.** The review of round 1 compared S3 with Linux and found three steps missing ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)). QEMU does not need them, some computers do. And no test had a sleep that is stopped halfway.
+
+**What changed.** Sleep stays off by default.
+
+- **ACPI NVS memory.** Both boot loaders note where it is. For firmware from before 2012 the kernel copies it before S3 and puts it back after it. The year is the rule of Linux. Its list of computers that are an exception is not taken over; `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep is for those.
+- **PCI interrupt links** are set again after the wake (`_SRS`), from what was kept at the start.
+- **Power resources** of the lid and the buttons (`_PRW`) are on during the sleep. Resources that the firmware leaves off after a wake are switched on again.
+- **The order around `_WAK`** is that of Linux now: events off, wake devices disarmed, `_WAK`, power resources. Round 1 disarmed them after `_WAK`, and an event could be handled before it.
+- **Test.** A driver for the QEMU test only, `r5_sleep_test`, stops a sleep at four places.
+- **A network card that stopped receiving** (`ipro1000`, `intel22x`). In one of 40 sleeps the e1000e card of QEMU got its address after the wake and then received nothing until the next sleep. When a multicast address is added, the driver turns its interrupts off and on. The receive task turns on the interrupt of its own queue, without the lock, and could do so in between. An interrupt that came right then was never cleared, and the card does not send the next one while it is set. The driver now clears these bits before it turns the interrupts on. This is not a fault of the sleep: it can happen whenever a program joins a multicast group while packets come in, on a computer with more than one processor. After a wake several programs do that at the moment the first packets arrive. `multicast_ping_test` does it 200 times on each card, without a sleep.
+
+**Limits.** The AMD IOMMU driver still has no resume, and five-level page tables are still refused: the computer stays awake and says so.
+
+**Tested.** The changed files compile without a warning, the two boot loaders too. `scripts/test-sleep-order.sh` passes, with new tests for the list of ranges, the year of the firmware and the order of the power resources. **Lead's QEMU runs (build b41, 10 sleeps each):** one processor, four processors, UEFI, and SeaBIOS with `acpi_nvs true`. The disks, USB, the clock and the firmware memory were good in all of them, and 5 PCI interrupt links were set again. They found the network fault above, and a mistake in the test: it compared the counters of `r5_sleep_test` with fixed numbers, while the driver counts from the start. **The network fix, without a sleep** (`multicast_ping_test`, four processors, two runs on the old build b41): the e1000e card did not answer after any of the first 5 multicast changes, where the test stops, and answered again after one more change. On build b43 with the fix it did 200 changes on each card, and every one was answered, in all six runs. **Build b43** (with the USB part of round 2) then did the whole sleep test: one processor, UEFI, and SeaBIOS with `acpi_nvs true` once each, four processors three times, 10 sleeps each. Everything was good except the counters of part 4 in the first four runs. That was a second mistake in the test, two uses of the name `want`; with that fixed, all parts were good in the last two runs. The firmware's memory was copied and put back only in the UEFI run. The syslog of the SeaBIOS run has no line about it, which means that SeaBIOS reported no such memory. **Not tested:** `igb` and `intel22x` have the same fix and were only compiled. `main` has the same network code as b41, but an image of `main` was not tried. Nothing of this has run on a computer.
+
+## 2026-12-24 - Cards: the keyboard focus has its own thin ring
+
+**Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
+
+**What changed.** The owner chose a thin ring on the inside of the card. The border now only says whether the card is chosen. The ring is drawn by one routine in `libr5ui` (`r5ui_draw_card_focus()`), for the choice cards, the action cards, the card strip and the account cards, so it is the same in the installer, Recovery, Settings, Appsolutely and Sign in. It is square in R5 and Classic and round in R5 Modern. In dark mode the ring is lighter, because the default dark blue does not show on a dark card. While a card with a screenshot across its top has the focus, the screenshot is cut off inside the ring.
+
+**Limits.** A click gives a choice card the focus, as before, so the ring also shows after a click. The empty "Save log" button of #5810 still has no proven cause.
+
+**Tested in QEMU** (25 Dec 2026, one image with other changes in it), with Tab, the arrow keys and clicks: Settings > Theme in R5, in R5 Modern and in dark mode, Settings > Wallpaper, Settings > Home, and Appsolutely, where the screenshot stops inside the ring. **Not tested:** "Choose a disk" in the installer itself, which uses the same card as Theme, the account cards in Sign in, Recovery, and a computer.
 
 ## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
 
