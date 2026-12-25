@@ -18,7 +18,8 @@
 #   grow    disk A has an empty name index and a file whose blocks are
 #           marked free: the repair must make the index grow without taking
 #           those blocks; disk B has a folder whose leaves end too early:
-#           the repair must leave the block bitmap alone and say so
+#           the repair must leave the block bitmap alone and say so; disk D
+#           has folders that cannot be opened: they must stay
 #   repair-crash  checkfs repairs many index entries; the host kills QEMU
 #           while it runs
 #   churn   create and delete in a deep directory without end; the host
@@ -131,6 +132,19 @@ if [ "$MODE" = fill ]; then
 	# folder whose stream the host breaks.
 	true > $MA/phase0_mm
 	mkdir $MA/brokendir
+	# For disk H: folders and a file that cannot be opened. For disk D: two
+	# files whose entries lead nowhere.
+	mkdir $MA/keepdir $MA/keepdir/sub $MA/lostdir
+	i=0
+	while [ $i -lt 5 ]; do
+		echo keep$i > $MA/keepdir/k$i
+		echo keep$i > $MA/keepdir/sub/s$i
+		i=$((i + 1))
+	done
+	echo lost > $MA/lostdir/inside
+	echo lost > $MA/lostfile
+	echo gone > $MA/gone_del
+	echo gone > $MA/gone_out
 	# A small folder for the host to break a key length in.
 	mkdir $MA/badkey
 	i=0
@@ -592,8 +606,8 @@ if [ "$MODE" = broken ]; then
 	step a-unmount $?
 
 	# Disk D: phase0_mm has another name in its inode and its name index
-	# entry is stale; brokendir's stream is cut to nothing. The index check
-	# must take brokendir as damaged, not as a passing error.
+	# entry is stale; two entries lead to a deleted inode and to a block
+	# outside the volume, and must go.
 	say "at mount -t bfs D MD"
 	mount -t bfs $D $MD
 	step d-mount $?
@@ -665,6 +679,13 @@ if [ "$MODE" = grow ]; then
 	check g-repair $MB
 	unmount $MB
 	step g-unmount $?
+
+	mount -t bfs $D $MD
+	step h-mount $?
+	check h-check -c $MD
+	check h-repair $MD
+	unmount $MD
+	step h-unmount $?
 	sync
 	say done
 	exit 0
