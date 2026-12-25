@@ -651,6 +651,26 @@ PackageManager::RemoteSolverPackage(PackageInfoRef package, const BString& depot
 }
 
 
+bool
+PackageManager::IsInstalled(BSolverPackage* package)
+{
+	BObjectList<BSolverPackage> packages;
+	if (Solver()->FindPackages(package->Name(),
+			BSolver::B_FIND_IN_NAME | BSolver::B_FIND_INSTALLED_ONLY, packages) != B_OK) {
+		return false;
+	}
+
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		BSolverPackage* installed = packages.ItemAt(i);
+		if (installed->Name() == package->Name()
+			&& installed->Info().CanonicalFileName() == package->Info().CanonicalFileName()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
 BSolverPackage*
 PackageManager::_GetSolverPackage(PackageInfoRef package)
 {

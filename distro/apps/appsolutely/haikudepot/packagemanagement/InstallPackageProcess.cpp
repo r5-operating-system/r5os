@@ -236,6 +236,14 @@ InstallPackageProcess::RunInternal()
 		BSolverPackage* solverPackage = replacesInstalled
 			? packageManager->RemoteSolverPackage(package, fDepotName)
 			: packageManager->SolverPackage(package);
+		if (replacesInstalled && solverPackage != NULL
+			&& packageManager->IsInstalled(solverPackage)) {
+			// An update before this one in the queue brought it along.
+			// packagefs refuses to activate a file that is active.
+			HDINFO("the package [%s] is already up to date", fPackageName.String());
+			SetPackageState(fPackageName, state);
+			return B_OK;
+		}
 		if (solverPackage != NULL && specifiers.AppendSpecifier(solverPackage))
 			fromOwnSource = true;
 		else if (replacesInstalled) {

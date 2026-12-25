@@ -99,6 +99,9 @@ public:
 			// one, for working out what an install would do.
 			void				SetCacheOnly(bool cacheOnly);
 
+			// Whether the file of \a package is the one that is installed.
+			bool				IsInstalled(BPackageKit::BSolverPackage* package);
+
 			// The names of the packages that go away: in \a deactivate and
 			// not in \a activate, so an update is no removal, without
 			// \a exceptName, the one that was asked for.
