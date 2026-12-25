@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Doubles, Memory and Sudoku fill their window above 100 %
+
+**Problem.** At a scale of 125 % the boards of Doubles, Memory and Sudoku were drawn at their old size in the left top of the window (seen in QEMU, Lavapipe, build 10122). Since Mesa 26.3.2-13 the images of a Vulkan view have the pixels of the screen, and `GlassBoardView` still gave its scene the size of the view in units. The clicks went by units, so they did not match the picture either. Without Vulkan the board had the right size, but it was an enlarged picture.
+
+**What changed.** One fix in the code the three games share.
+
+- The scenes and their hit tests keep counting in units. `GlassBoardView` turns the finished quads into pixels (`board_scale()` and `scale_quads()` in the new `GlassQuad.h`), corners, shadows, rings and light included.
+- The atlas makes text, icons and the pebble at the pixels of the screen. An upright picture at its own size goes on whole pixels.
+- The scale is read from the size of the swapchain. When that size changes, the next frame is drawn at once, also when nothing moves. The board hears `B_SCREEN_CHANGED`, which also comes when the window goes to a screen with another scale.
+- Without Vulkan the board is drawn into a bitmap with the pixels of the screen and shown 1:1. Patience did that already; both now use `GlassTiles::draw_frame()`.
+- The thin light edge of a tile is as wide as the scale. That is a small change in the fragment shader; at 100 % the sum is the same.
+
+**WavePebble 3D** filled its window, but it read the pointer in units against a picture in pixels, so above 100 % it grabbed a pebble beside the pointer. Its counter also became smaller. Both are fixed in the source; the image gets them with package `wavepebble3d-1.0.0-3`, which is not built yet.
+
+**Not fixed.** vkQuake2 has the same fault, SDL reports the window size in units, and Godot probably has it too. They need new packages ([#6014](https://github.com/r5-operating-system/r5os/issues/6014)).
+
+**Tested.** The host tests of the three games now also run at the seven steps from 100 to 300 %: the scale that is read from the images, the size of every quad, pictures on whole pixels, a click on every card, square and digit, and the icons of a whole Memory board in the atlas. At 100 % the list of quads is the same, byte for byte. The changed files pass a syntax check with the cross compiler. Nothing was seen on a screen yet, and the pictures at 100 % were not compared.
+
 ## 2026-12-25 - BeShare: an R5 version, with its files in your own folder
 
 **Problem.** HaikuPorts' BeShare package has an install script that makes links in `/boot/home`. In R5 that folder belongs to the system, and every person lives in `/boot/home/users/<name>`. The owner chose R5 versions for apps like this, and BeShare is the first.

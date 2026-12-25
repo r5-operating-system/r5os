@@ -25,6 +25,7 @@ Atlas::Atlas()
 	:
 	fBitmap(NULL),
 	fView(NULL),
+	fScale(1),
 	fShelfX(0),
 	fShelfY(0),
 	fShelfHeight(0),
@@ -55,6 +56,24 @@ status_t
 Atlas::InitCheck() const
 {
 	return fBitmap != NULL ? B_OK : B_NO_MEMORY;
+}
+
+
+void
+Atlas::SetScale(float scale)
+{
+	if (scale <= 0 || scale == fScale)
+		return;
+	fScale = scale;
+	Reset();
+}
+
+
+BSize
+Atlas::SizeOf(BRect source) const
+{
+	return BSize((source.Width() + 1) / fScale,
+		(source.Height() + 1) / fScale);
 }
 
 
@@ -95,10 +114,13 @@ Atlas::_Place(int32 width, int32 height, BRect& frame)
 
 
 BRect
-Atlas::Text(const char* text, const BFont& font, rgb_color color)
+Atlas::Text(const char* text, const BFont& unitFont, rgb_color color)
 {
 	if (fBitmap == NULL || text == NULL)
 		return BRect();
+	BFont font(unitFont);
+	if (fScale != 1)
+		font.SetSize(unitFont.Size() * fScale);
 
 	BString key;
 	key.SetToFormat("T|%08" B_PRIx32 "|%04x|%.1f|%02x%02x%02x|%s",
@@ -140,7 +162,7 @@ Atlas::Pebble(float side)
 {
 	if (fBitmap == NULL)
 		return BRect();
-	int32 pixels = (int32)floorf(side + 0.5f);
+	int32 pixels = (int32)floorf(side * fScale + 0.5f);
 	BString key;
 	key.SetToFormat("P|%d", (int)pixels);
 	BRect frame = Find(key.String());

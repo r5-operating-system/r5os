@@ -11,8 +11,10 @@
 
 #include "GlassTiles.h"
 
+#include <Bitmap.h>
 #include <PartyEffect.h>
 #include <PixelFont.h>
+#include <View.h>
 
 #include <algorithm>
 #include <math.h>
@@ -207,12 +209,12 @@ offset_quads(std::vector<Quad>& quads, size_t first, float dx, float dy)
 
 
 Quad
-image_quad(BRect source, float cx, float cy, float scale, float alpha)
+image_quad(const Atlas& atlas, BRect source, float cx, float cy, float scale,
+	float alpha)
 {
-	float width = (source.Width() + 1) * scale;
-	float height = (source.Height() + 1) * scale;
-	Quad quad = make_quad(kQuadImage, centered(cx, cy, width, height), kWhite,
-		alpha);
+	BSize size = atlas.SizeOf(source);
+	Quad quad = make_quad(kQuadImage, centered(cx, cy, size.width * scale,
+		size.height * scale), kWhite, alpha);
 	quad.uv[0] = source.left / Atlas::kSize;
 	quad.uv[1] = source.top / Atlas::kSize;
 	quad.uv[2] = (source.right + 1) / Atlas::kSize;
@@ -229,6 +231,26 @@ number_font(float size)
 		font = *be_bold_font;
 	font.SetSize(roundf(size));
 	return font;
+}
+
+
+void
+draw_frame(BView* view, const BBitmap* frame, float scale)
+{
+	if (scale == 1) {
+		view->DrawBitmap(frame, B_ORIGIN);
+		return;
+	}
+	// The small part more keeps app_server's rounding on the size of the
+	// frame, as for a page in Aomi.
+	static const float kPart = 1.0f / 64;
+	BRect bounds = frame->Bounds();
+	BRect place(0, 0, (bounds.Width() + 1 + kPart) / scale - 1,
+		(bounds.Height() + 1 + kPart) / scale - 1);
+	const uint32 flags = view->Flags();
+	view->SetFlags(flags | B_SUBPIXEL_PRECISE);
+	view->DrawBitmap(frame, bounds, place);
+	view->SetFlags(flags);
 }
 
 
