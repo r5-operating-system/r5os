@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - HD Audio: a reset no longer leaves the sound card silent in QEMU
+
+**Problem.** In one run of the sleep test (S3, four processors, build with #5987) the sound card did not answer after any wake: "hda: codec 0: 11 settings after the sleep: Operation timed out", seven times, until the end of the session.
+
+**What the code shows.** The driver reset the controller without clearing the report of an answer that was not handled yet. QEMU 10.2.1 counts the answers until that report is cleared (`rirb_count` in `hw/audio/intel-hda.c`). A reset clears the report but not the count, so the controller waits for ever for something that cannot come, and reads no command any more. S3 and the next resets do not change that. This fits the log: the first command of every wake got no answer.
+
+**Not known:** why a report was still open at the first sleep of that run. The driver did not log a command without an answer, so the log does not show it.
+
+**What changed.**
+
+- Before every reset the driver stops both rings and then clears their reports (`r5_hda_commands.h`), as Linux does.
+- An answer that comes after its time limit is thrown away before the next command. It would have counted as the answer to that one.
+- A command without an answer gives a line in the syslog with the state of both rings, at most four after each reset. It shows whether the controller stands still or its interrupt did not come.
+- `fs_unmount()` says which volume is still in use, whether it is about its root folder, and how many references there are.
+- The sleep test tries an unmount again for 10 seconds. In one run the outer archive was busy right after the inner one was unmounted. A call of `fs_stat_dev()` holds the root folder of a volume until its file system answers, and Tracker makes that call for every volume when one is unmounted. The log does not show who it was. A reference that a sleep leaves behind would stay, and still fails the test.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` has a played controller with the count of QEMU: without the change it is silent after a reset, with it it answers. **Not tested:** no image was built, and nothing ran in QEMU or on a computer.
+
 ## 2026-12-24 - Tools: the Linux stick records what sleep needs on real computers
 
 - **Problem:** S0ix, its AMD and Intel parts and the graphics chip need a Linux reference before they are written (`docs/HARDWARE-BRINGUP.md`). The recordings of 14 Dec have no registers of the graphics chip and the power controller, not the firmware methods that run, and for the AMD laptop no kernel log after the first "suspend entry".

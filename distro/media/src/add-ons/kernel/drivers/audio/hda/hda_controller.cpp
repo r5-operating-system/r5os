@@ -516,16 +516,17 @@ reset_controller(hda_controller* controller)
 		}
 
 		// stop DMA
-		controller->ReadModifyWrite8(HDAC_CORB_CONTROL, HDAC_CORB_CONTROL_MASK,
-			0);
-		controller->ReadModifyWrite8(HDAC_RIRB_CONTROL, HDAC_RIRB_CONTROL_MASK,
-			0);
-
-		if (!wait_for_bits<8>(controller, HDAC_CORB_CONTROL, ~0, false)
-			|| !wait_for_bits<8>(controller, HDAC_RIRB_CONTROL, ~0, false)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const auto isZero = [controller](uint32 reg) {
+			return wait_for_bits<8>(controller, reg, ~0, false);
+		};
+		if (r5_hda_stop_commands(controller, isZero) != B_OK) {
 			dprintf("hda: unable to stop dma\n");
 			return B_BUSY;
 		}
+		// SPDX-SnippetEnd
 
 		// reset DMA position buffer
 		controller->Write32(HDAC_DMA_POSITION_BASE_LOWER, 0);
@@ -749,6 +750,7 @@ start_corb_rirb_pos(hda_controller* controller, uint32 quirks)
 	// Setup cached read/write indices
 	controller->rirb_read_pos = 1;
 	controller->corb_write_pos = 0;
+	controller->silences = 0;
 
 	// Gentlemen, start your engines...
 	controller->ReadModifyWrite8(HDAC_CORB_CONTROL,
@@ -1345,6 +1347,37 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// after each reset; one that never answers would fill the syslog
+static const uint32 kMaxSilences = 4;
+
+
+/*!	A codec did not answer in time. The line tells which side is silent: when
+	the CORB was not read, the controller stands still; when the RIRB has an
+	answer that was not taken out, its interrupt did not come. The caller holds
+	verb_lock.
+*/
+static void
+report_silence(hda_codec* codec, uint32 verb, status_t status)
+{
+	hda_controller* controller = codec->controller;
+	if (controller->silences >= kMaxSilences)
+		return;
+	controller->silences++;
+	dprintf("hda: codec %u: no answer to %08" B_PRIx32 " (%s): CORB written to "
+		"%u, read to %#x, control %#x; RIRB written to %#x, next is %" B_PRIu32
+		", control %#x, status %#x; interrupts %#" B_PRIx32 ", status %#"
+		B_PRIx32 "\n", codec->addr, verb, strerror(status),
+		(unsigned)controller->corb_write_pos,
+		controller->Read16(HDAC_CORB_READ_POS),
+		controller->Read8(HDAC_CORB_CONTROL),
+		controller->Read16(HDAC_RIRB_WRITE_POS), controller->rirb_read_pos,
+		controller->Read8(HDAC_RIRB_CONTROL),
+		controller->Read8(HDAC_RIRB_STATUS),
+		controller->Read32(HDAC_INTR_CONTROL),
+		controller->Read32(HDAC_INTR_STATUS));
+}
+
+
 /*!	The caller holds verb_lock. (Was hda_send_verbs() in Haiku, which had no
 	lock: the thread that watches the jacks and a program that sets the volume
 	could take each other's answers.)
@@ -1356,6 +1389,15 @@ send_verbs_locked(hda_codec* codec, corb_t* verbs, uint32* responses,
 {
 	hda_controller* controller = codec->controller;
 	uint32 sent = 0;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// An answer that came too late would count as the one to this command.
+	while (acquire_sem_etc(codec->response_sem, 1, B_RELATIVE_TIMEOUT, 0)
+			== B_OK) {
+	}
+	// SPDX-SnippetEnd
 
 	codec->response_count = 0;
 
@@ -1383,8 +1425,14 @@ send_verbs_locked(hda_codec* codec, corb_t* verbs, uint32* responses,
 		controller->Write16(HDAC_CORB_WRITE_POS, controller->corb_write_pos);
 		status_t status = acquire_sem_etc(codec->response_sem, queued,
 			B_RELATIVE_TIMEOUT, 50000ULL);
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			report_silence(codec, verbs[sent - 1], status);
 			return status;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	if (responses != NULL) {
@@ -1906,11 +1954,6 @@ hda_hw_uninit(hda_controller* controller)
 static status_t
 restore_codec(hda_codec* codec)
 {
-	// answers that came too late, before the sleep
-	while (acquire_sem_etc(codec->response_sem, 1, B_RELATIVE_TIMEOUT, 0)
-			== B_OK) {
-	}
-
 	corb_t verb = MAKE_VERB(codec->addr, 0, VID_GET_PARAMETER, PID_VENDOR_ID);
 	uint32 response = 0;
 	status_t status = send_verbs_locked(codec, &verb, &response, 1);
