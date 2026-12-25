@@ -161,13 +161,32 @@ GameView::HideCard()
 // #pragma mark - the picture
 
 
-void
-GameView::_PlacePicture()
+float
+GameView::ScreenScale() const
 {
 	float scale = 1;
 	if (Window() == NULL || r5_window_scale(Window(), &scale) != B_OK
 		|| scale < 1)
 		scale = 1;
+	return scale;
+}
+
+
+BSize
+GameView::SizeFor(int32 times) const
+{
+	// Rounded up, so the picture always fits. Where the units and the
+	// pixels do not meet, as at 175 %, part of a pixel is left over.
+	const float scale = ScreenScale();
+	return BSize(ceilf(Canvas::kWidth * times / scale) - 1,
+		ceilf(Canvas::kHeight * times / scale) - 1);
+}
+
+
+void
+GameView::_PlacePicture()
+{
+	const float scale = ScreenScale();
 
 	// Everything in pixels of the screen, counted from the window's corner.
 	const BPoint origin = Window() != NULL

@@ -182,23 +182,25 @@ RedRocksWindow::_PlaceWindow()
 void
 RedRocksWindow::_MakeRoomForPicture()
 {
-	// The first time the picture has to be shown twice its size. What the
-	// layout really gave it counts, not what it was asked for.
+	// The first time the window fits the picture without a border: a whole
+	// number of times its size in pixels of the screen, twice its size or
+	// the nearest below that. What the layout gives the other parts counts,
+	// so that is measured.
 	if (fPlaced)
 		return;
 	fPlaced = true;
 	Layout(true);
-	const float moreWidth = Canvas::kWidth * 2 - 1 - fView->Bounds().Width();
-	const float moreHeight = Canvas::kHeight * 2 - 1
-		- fView->Bounds().Height();
-	if (moreWidth <= 0 && moreHeight <= 0)
-		return;
+	const float otherWidth = Frame().Width() - fView->Bounds().Width();
+	const float otherHeight = Frame().Height() - fView->Bounds().Height();
 	BSize maxSize;
 	BRect room = game_window_room(this, maxSize);
-	ResizeTo(std::min(Frame().Width() + std::max(moreWidth, 0.0f),
-			maxSize.width),
-		std::min(Frame().Height() + std::max(moreHeight, 0.0f),
-			maxSize.height));
+	int32 times = (int32)(fView->ScreenScale() * 2);
+	BSize size = fView->SizeFor(times);
+	while (times > 1 && (size.width + otherWidth > maxSize.width
+			|| size.height + otherHeight > maxSize.height)) {
+		size = fView->SizeFor(--times);
+	}
+	ResizeTo(size.width + otherWidth, size.height + otherHeight);
 	CenterIn(room);
 }
 

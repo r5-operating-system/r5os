@@ -44,6 +44,12 @@ public:
 			void				HideCard();
 			bool				IsCardShown() const { return fCardShown; }
 
+			// How many pixels of the screen one unit of the window is.
+			float				ScreenScale() const;
+			// The size this view needs to show the picture this many times
+			// as large in pixels of the screen, without a border.
+			BSize				SizeFor(int32 times) const;
+
 			// The keys that are held, and those pressed since the last
 			// call (RedRocks::kInput...).
 			uint32				HeldKeys() const { return fHeld; }
