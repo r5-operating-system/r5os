@@ -164,10 +164,12 @@ private:
 			struct unread_folder {
 				ino_t			id;
 				int32			mode;
+				uint32			errors;
 				char			name[B_FILE_NAME_LENGTH];
 			};
 			Stack<unread_folder> fUnreadFolders;
-				// folders not reported yet whose tree could not be read
+				// not reported yet: folders whose tree could not be read, and
+				// nodes that could not be opened
 			int32				fIncompleteCount = 0;
 				// how often this run could not visit a node, or all that a
 				// node leads to: what it knows of the volume is incomplete

@@ -683,22 +683,23 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	Control().errors |= BFS_COULD_NOT_OPEN;
-
 	// In the index pass the node is missing from the indices that are being
 	// rebuilt. Nothing is removed any more.
 	if (Pass() != BFS_CHECK_PASS_BITMAP) {
 		fRepairFailed = true;
+		Control().errors |= BFS_COULD_NOT_OPEN;
 		Control().status = B_OK;
 		return B_OK;
 	}
+
+	uint32 errors = BFS_COULD_NOT_OPEN;
+	Control().mode = 0;
 
 	// Only an entry that leads to no usable node is removed. A read error,
 	// like a node that is busy or for which there is no memory, may pass.
 	bool removed = false;
 	if (r5_node_is_gone(reason)) {
 		Control().status = B_ERROR;
-		Control().mode = 0;
 		// Remove inode from the tree if we can
 		if (parent != NULL && iterator != NULL && treeName != NULL
 			&& (Control().flags & BFS_REMOVE_INVALID) != 0) {
@@ -707,7 +708,7 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 					iterator->Tree(), NULL, treeName);
 				removed = Control().status == B_OK;
 			} else
-				Control().errors |= BFS_ENTRY_KEPT;
+				errors |= BFS_ENTRY_KEPT;
 		}
 	} else
 		Control().status = B_OK;
@@ -716,6 +717,16 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 	// that is below it, are missing from the check bitmap.
 	if (!removed)
 		fIncompleteCount++;
+
+	// The walk goes on to the next node in the same call, which has its own
+	// name: this one gets a report of its own (Next()).
+	unread_folder report;
+	report.id = id;
+	report.mode = Control().mode;
+	report.errors = errors;
+	strlcpy(report.name, Control().name, sizeof(report.name));
+	if (fUnreadFolders.Push(report) != B_OK)
+		Control().errors |= errors;
 
 	return B_OK;
 	// SPDX-SnippetEnd
@@ -758,6 +769,7 @@ CheckVisitor::TreeIterationFailed(status_t reason, Inode* parent)
 	unread_folder folder;
 	folder.id = parent->ID();
 	folder.mode = parent->Mode();
+	folder.errors = BFS_INVALID_BPLUSTREE;
 	if (parent->GetName(folder.name) != B_OK)
 		strcpy(folder.name, "(dir has no name)");
 	if (fUnreadFolders.Push(folder) != B_OK)
@@ -775,9 +787,9 @@ CheckVisitor::TreeIterationFailed(status_t reason, Inode* parent)
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-/*!	FileSystemVisitor::Next(), plus the folders that could not be read:
-	each one is its own report (BFS_INVALID_BPLUSTREE), handed out before
-	the walk goes on, as the visit that follows the failure in the same
+/*!	FileSystemVisitor::Next(), plus the folders that could not be read and the
+	nodes that could not be opened: each one is its own report, handed out
+	before the walk goes on, as the visit that follows the failure in the same
 	call overwrites the control data.
 */
 status_t
@@ -805,7 +817,7 @@ CheckVisitor::Next()
 	Control().inode = folder.id;
 	Control().mode = folder.mode;
 	strlcpy(Control().name, folder.name, B_FILE_NAME_LENGTH);
-	Control().errors |= BFS_INVALID_BPLUSTREE;
+	Control().errors |= folder.errors;
 	Control().status = B_OK;
 	return B_OK;
 }
