@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: R5's own server and package source
+
+**Why.** Appsolutely listed R5's apps but could not install them: no computer had a package source with them. The store's data came from GitHub Pages, which cannot run the review server.
+
+**What changed.** R5 has its own server, `apps.r5os.org`. Appsolutely reads what it shows there. `r5_late_image` adds the package source `R5` to the image, before the copy that Defaults in Settings uses, so Repositories lists it and Defaults brings it back. The source holds the packages with the role `app` in `distro/packages/packages.sha256`, now Godot and its templates. The server copies new releases from GitHub every hour and checks their SHA-256.
+
+**Limits.** An R5 that is already installed does not get the source by itself; `sudo pkgman add-repo https://apps.r5os.org/appsolutely-packages/x86_64` adds it. The minimum image does not have it. Versions, sizes and ratings in the store's data are still made up (#5733). When the server is down the other sources keep working, and Appsolutely says that `R5` could not be refreshed. Alpha 1 has the GitHub address built in, so GitHub Pages stays. Reviews are not open yet (#5822).
+
+**Tested.** From Windows: every file of the store is the same size on both addresses, except the list with the server's own address in it, and Godot's package has the pinned SHA-256. In QEMU, build 10121, by hand and with the server's earlier address: `pkgman add-repo` and `pkgman install godot`, and Godot starts. In QEMU with a new image: `pkgman list-repos` has the source, Appsolutely finds and installs Godot from it, and without a network the store gives a clear alert. In Settings the source is in the list; turned off, Defaults brings it back. Not run: starting Godot from this image.
+
+**Also fixed.** With two sources, Defaults and Revert in Repositories did not work: only the first file was kept (a `BMessage` field of a fixed size refuses a second item of another size), and a source that was on was listed twice (`BUrl` compared with a temporary compares addresses in memory). Both are fixed in `RepositoriesTab.cpp`. The window of Appsolutely also moves inside a small or scaled screen when it opens.
+
 ## 2026-12-25 - Settings: a page for the touch screen
 
 **Why.** Nothing about a touch screen could be chosen, and the Mouse page listed it as a mouse. Step 4 of `docs/design/TOUCH.md` ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)).
