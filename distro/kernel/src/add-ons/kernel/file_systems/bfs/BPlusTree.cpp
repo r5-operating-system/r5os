@@ -1147,6 +1147,8 @@ status_t
 BPlusTree::DropFreeList()
 {
 	Transaction transaction(fStream->GetVolume(), fStream->BlockNumber());
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
 	fStream->WriteLockInTransaction(transaction);
 
 	{

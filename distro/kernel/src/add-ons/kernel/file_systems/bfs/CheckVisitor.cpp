@@ -211,6 +211,8 @@ CheckVisitor::_WriteCheckBitmap()
 
 	for (uint32 i = 0; i < numBitmapBlocks; i += 512) {
 		Transaction transaction(GetVolume(), 1 + i);
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
 
 		uint32 blocksToWrite = 512;
 		if (blocksToWrite + i > numBitmapBlocks)
@@ -1089,6 +1091,13 @@ CheckVisitor::_RemoveInvalidNode(Inode* parent, BPlusTree* tree,
 	// if we set the INODE_DONT_FREE_SPACE flag - since we fix
 	// the bitmap anyway.
 	Transaction transaction(GetVolume(), parent->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// WriteLockInTransaction() panics without a running transaction.
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	status_t status;
 
 	if (inode != NULL) {
@@ -1442,6 +1451,12 @@ status_t
 CheckVisitor::_AddInodeToIndex(Inode* inode)
 {
 	Transaction transaction(GetVolume(), inode->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	for (int32 i = 0; i < Indices().CountItems(); i++) {
 		check_index* index = Indices().Array()[i];
@@ -1954,9 +1969,12 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	int32 removed = 0;
 	for (int32 i = 0; i < staleListed; i++) {
 		Transaction transaction(GetVolume(), indexInode->BlockNumber());
-		indexInode->WriteLockInTransaction(transaction);
-		status_t status = tree->Remove(transaction, stale[i].key,
-			stale[i].length, stale[i].id);
+		status_t status = B_NO_MEMORY;
+		if (transaction.IsStarted()) {
+			indexInode->WriteLockInTransaction(transaction);
+			status = tree->Remove(transaction, stale[i].key, stale[i].length,
+				stale[i].id);
+		}
 		if (status == B_OK)
 			status = transaction.Done();
 		if (status == B_OK)
@@ -2109,6 +2127,8 @@ CheckVisitor::_FixName(const name_fix& fix)
 		oldName[0] = '\0';
 
 	Transaction transaction(GetVolume(), inode->BlockNumber());
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
 	inode->WriteLockInTransaction(transaction);
 
 	status = inode->SetName(transaction, fix.name);
@@ -2188,9 +2208,12 @@ CheckVisitor::_AddMissingEntries(index_check* check)
 			}
 
 			Transaction transaction(GetVolume(), indexInode->BlockNumber());
-			indexInode->WriteLockInTransaction(transaction);
-			status = indexInode->Tree()->Insert(transaction, key, keyLength,
-				id);
+			if (transaction.IsStarted()) {
+				indexInode->WriteLockInTransaction(transaction);
+				status = indexInode->Tree()->Insert(transaction, key,
+					keyLength, id);
+			} else
+				status = B_NO_MEMORY;
 			if (status == B_OK)
 				status = transaction.Done();
 		} else if (r5_node_is_gone(status)) {
@@ -2302,6 +2325,8 @@ CheckVisitor::_CheckSmallData(Inode* inode, bool report)
 		// The transaction comes before the small data lock, as in
 		// Inode::WriteAttribute().
 		Transaction transaction(GetVolume(), inode->BlockNumber());
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
 		RecursiveLocker locker(inode->SmallDataLock());
 		NodeGetter node(GetVolume());
 		status_t status = node.SetToWritable(transaction, inode);
