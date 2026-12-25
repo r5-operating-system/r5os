@@ -610,6 +610,12 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
+### BeShare
+
+Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-1`, and not part of the image.
+
+BeShare by Jeremy Friesner, https://github.com/HaikuArchives/BeShare, archive sha256 `37b9e590d2f3f5ce1395fdb6a31e8849ce0d286a79a53908476ea70f942987a2`. Extensions by Pete Goodeve, BBJimmy, Vitaliy Mikitchenko, AGMS and others. Public domain according to HaikuPorts' recipe, copyright 1999-2012 Jeremy Friesner. The program contains MUSCLE, Copyright (c) 2005 Level Control Systems, BSD-3-Clause, and zlib, Copyright (C) 1995-2005 Jean-loup Gailly and Mark Adler, Zlib licence. The texts are in the package, in `data/licenses`. The changes for R5 are MIT, copyright 2026 R5 Operating System Contributors. The compiler flags and the package text come from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
+
 ### ntfsresize (installer)
 
 Location: built from the unmodified NTFS-3G 2026.11.30 tarball by `distro/ntfsresize/build-ntfsresize.sh`; installed as `/boot/system/bin/ntfsresize` by the package `ntfsresize`, regular image. The installer starts it to make room for R5 next to Windows.
