@@ -11,6 +11,7 @@
 #include <syslog.h>
 
 #include <Application.h>
+#include <Bitmap.h>
 #include <Catalog.h>
 #include <Menu.h>
 #include <MenuItem.h>
@@ -19,6 +20,7 @@
 #include <Messenger.h>
 #include <Notification.h>
 #include <PowerRoster.h>
+#include <R5Icons.h>
 #include <String.h>
 
 #include "BarApp.h"
@@ -32,7 +34,9 @@
 
 
 static const char* const kSettingsSignature = "application/x-vnd.R5OS-Settings";
-static const bigtime_t kNoticeTimeout = 5000000;
+static const char* const kPowerSignature = "application/x-vnd.Haiku-PowerStatus";
+	// the battery, the icon of the Power page (module_icon() of Settings)
+static const float kNoticeIconSize = 32;
 static const bigtime_t kRetryTime = 2000000;
 static const int32 kMaxTries = 15;
 	// right after signing in the notification server may not be there yet
@@ -132,7 +136,11 @@ ShowSleepNotice(const BMessage* message)
 		notification.AddOnClickArg("--page");
 		notification.AddOnClickArg("power");
 	}
-	status_t status = notification.Send(kNoticeTimeout);
+	BBitmap* icon = r5_mime_icon_bitmap(kPowerSignature, kNoticeIconSize);
+	if (icon != NULL)
+		notification.SetIcon(icon);
+	delete icon;
+	status_t status = notification.Send();
 	const int32 tries = message->GetInt32("tries", 0) + 1;
 	if (status != B_OK && tries < kMaxTries) {
 		BMessage again(*message);

@@ -25,12 +25,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - After a wake that failed the Power page says so, with "Turn on again" behind the lock, and each person gets a notification after signing in.
 - `BPowerRoster::WakeFailed()`, and two new changes for `StartWatching()` (`docs/LIBR5.md`).
 - **Fix:** a program that watched the power service heard nothing any more after that service was started again.
+- **Fix, also without sleep:** a tooltip of the Deskbar menu panel could appear after the panel had closed, and stayed until the mouse moved, also through a sleep. The mouse had rested on the button when its pop-up menu opened. The panel handles no messages while that menu is open, so the request for the tip was carried out after the choice. The panel now shows no tip while it closes, or when the pointer is no longer on that button, and a click takes away a tip that is there.
+- "Keep working with an external display" is hidden on a computer without a lid, like "When the lid is closed".
 
 **Choosing it.** As in round 5: `automatic true` in the settings file of the sleep. Without it only the line and the notification after a failed wake can appear.
 
 **Limits.** When a device stops the sleep at the last moment, the screen is already locked. When Login does not lock within 2 seconds, the computer sleeps without the lock and locks after the wake. `r5sleep` locks, too.
 
-**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers, with new tests for when the notification comes and for the kernel's reasons. The changed files of the power service, the Power Kit, the Power page and Deskbar compile for AMD64. Not run: an image, QEMU, a computer. What to click is in `docs/POWER.md`, "What to click in QEMU".
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers, with new tests for when the notification comes and for the kernel's reasons. The changed files of the power service, the Power Kit, the Power page and Deskbar compile for AMD64. In QEMU (lead, 25 Dec 2026, commit 86d1ab892d1): Sleep in the menu, the lock before the sleep, the notification for a refusal, one notification after a failed wake, the click to the Power page, and "Turn on again" work. That run also found some faults: "Sleep is off: the last wake failed." was cut short, the notifications had Deskbar's icon and a fixed time of 5 seconds, the tooltip above, and the external display check box without a lid. The fixes for these compile, but have not run yet. The notifications now have the battery and stay for the time chosen in Notifications. Not run: a computer. What to click is in `docs/POWER.md`, "What to click in QEMU".
 
 ## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
 

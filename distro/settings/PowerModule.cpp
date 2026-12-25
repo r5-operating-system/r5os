@@ -569,13 +569,15 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		B_TRANSLATE("Sleep is off: the last wake failed."));
 	fWakeFailedText->SetTruncation(B_TRUNCATE_END);
 	fWakeFailedText->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fWakeFailedText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		B_SIZE_UNSET));
+		// all the room that the button leaves
 	fTurnOn = new BButton("turn on", B_TRANSLATE("Turn on again"),
 		new BMessage(kMsgTurnSleepOn));
 	fWakeFailed = new BGroupView("wake failed group", B_HORIZONTAL,
 		B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(fWakeFailed)
 		.Add(fWakeFailedText)
-		.AddGlue()
 		.Add(fTurnOn);
 	fWakeFailed->Hide();
 
@@ -721,6 +723,7 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	if (!fHasLid) {
 		fLidLabel->Hide();
 		fLid->Hide();
+		fExternal->Hide();
 		fWakeLid->Hide();
 	}
 	if (fSleepWorks) {
@@ -980,13 +983,13 @@ PowerView::_Edited()
 	if (fHasLid) {
 		settings.ReplaceString(R5_POWER_LID_ACTION,
 			marked_string(fLid, "display_off"));
+		settings.ReplaceBool(R5_POWER_EXTERNAL_AWAKE,
+			fExternal->Value() == B_CONTROL_ON);
 		settings.ReplaceBool(R5_POWER_WAKE_LID,
 			fWakeLid->Value() == B_CONTROL_ON);
 	}
 	settings.ReplaceString(R5_POWER_BUTTON_ACTION,
 		marked_string(fButton, "ask"));
-	settings.ReplaceBool(R5_POWER_EXTERNAL_AWAKE,
-		fExternal->Value() == B_CONTROL_ON);
 	settings.ReplaceBool(R5_POWER_WAKE_KEYBOARD,
 		fWakeKeyboard->Value() == B_CONTROL_ON);
 	settings.ReplaceBool(R5_POWER_WAKE_MOUSE,

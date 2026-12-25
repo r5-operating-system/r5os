@@ -51,7 +51,7 @@ Under the grid:
 
 - "When the lid is closed": Sleep, Turn off the display, Do nothing. Hidden without a lid.
 - "When the power button is pressed": Sleep, Shut down, Ask, Do nothing.
-- "Keep working with an external display": when the lid closes and an external display is connected, the lid action is skipped.
+- "Keep working with an external display": when the lid closes and an external display is connected, the lid action is skipped. Only on a computer with a lid, like the lid menu.
 - Until sleep works on this computer, the choice "Sleep" is gray in both menus. A note under the box says "Sleep is not available on this computer yet. Until it is, "Sleep" is gray in these menus."
 
 ### Performance (right, top)
@@ -384,7 +384,7 @@ Off by default: the line `automatic true` in the settings file of the sleep, nex
 All of it only when `CanSleep()` is true, except what comes after a wake that failed.
 
 - **Deskbar menu.** "Sleep" stands under Restart, for everyone. The power service takes `BPowerRoster::Sleep()` without a time to wake from the person on screen; everything else about sleep stays an administrator's request.
-- **A sleep that is refused** always gives a notification, "The computer stays awake", with the reason. The power service runs as root and has no language of its own, so it sends `B_POWER_SLEEP_REFUSED` to the programs of the person on screen, and Deskbar shows it (`SleepItems.cpp`). Deskbar knows the kernel's English sentences (`SleepReason.h`) and says them in the person's language; one it does not know is shown as it is.
+- **A sleep that is refused** always gives a notification, "The computer stays awake", with the reason. The power service runs as root and has no language of its own, so it sends `B_POWER_SLEEP_REFUSED` to the programs of the person on screen, and Deskbar shows it (`SleepItems.cpp`). Deskbar knows the kernel's English sentences (`SleepReason.h`) and says them in the person's language; one it does not know is shown as it is. The icon is that of the Power page, without the wrench, which is only for Settings. It stays as long as the person chose in Notifications.
 - **Not every few minutes.** The time without use can be refused over and over while nobody is there. The notification waits until somebody uses the computer again, and then there is one, with the last reason. For the lid it waits until the lid is open. A sleep that somebody asked for is answered at once. On Sign in and behind the lock it waits until somebody has signed in. When the computer did sleep in the meantime, nothing is said. A change of mind (somebody touched the computer in time) is no refusal.
 - **The password.** Right before the kernel is asked, the power service lets Login lock the screen, so the desktop is not on screen after the wake. It waits at most 2 seconds. When the lock screen does not come, the computer sleeps anyway, the syslog says so, and it is asked again after the wake. A sleep that a device stops after that leaves the screen locked. The guest account has no password and is not locked. A screen saver that would ask for the password itself is ended, so nobody types it twice.
 - **After a wake that failed** each person gets one notification after signing in, "Sleep is off". A click on it opens the Power page with "Turn on again" (section 2). The kernel reports the state in `R5_POWER_F_WAKE_FAILED`, `BPowerRoster::WakeFailed()`.
@@ -407,6 +407,7 @@ The host test has the rules. What is on screen needs a person. Run `scripts/qemu
 | The same, but switch to another person instead | It stays awake |
 | `touch /tmp/failed`, wait 2 seconds, restart, sign in | One notification "Sleep is off". A click opens the Power page |
 | Look at the Power page | "Sleep is off: the last wake failed." and "Turn on again", gray until the lock is open. The page still fits |
+| Choose Sleep in the menu panel with the mouse, and leave the mouse alone | No tooltip before the sleep, nor after a refusal |
 | Choose Sleep in the Deskbar menu | A notification that says the computer did not wake up the last time |
 | Open the lock, click "Turn on again" | The line goes away, and Sleep works again |
 | Start once without `automatic true` | No Sleep in the menu, no password check box, and the page as it was |
