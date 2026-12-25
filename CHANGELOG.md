@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
+
+Three faults in shared controls that the tests of the app versions for old programs showed.
+
+- **BTextField** answered `MinSize()`, `MaxSize()` and `PreferredSize()` with its own sizes only, so an address field that asked for 340 stayed 140 wide. It now combines them with the explicit sizes, like the controls of `libbe`. Read for this: every program in `distro/` with a `BTextField`; none of the sizes they ask for makes a field smaller than it was meant to be.
+- **BCalendarView** kept today as the selected day when `SetDate()` came before the window was shown. An alarm for tomorrow then opened on today, and a click on the day that looked selected chose another one. Without a window the new day is now stored at once. The same is in Haiku's file.
+- **BToolButton** showed its tool tip over the menu that a press had just opened. After a press there is no tip until the pointer has left the button.
+
 ## 2026-12-25 - BeShare: the list keeps its columns
 
 **Problem.** From the second start on, the list of files had no columns, so a search showed empty rows. The same happened when a column was turned off and on in the Attributes menu. `BColumnListView::RemoveColumn()` hides the column before it takes it out, and `AddColumn()` leaves it hidden. BeShare takes the columns out and puts the saved ones back when it starts.
