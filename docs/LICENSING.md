@@ -301,6 +301,16 @@ The DesignWare I2C controller work and the I2C HID start-up for #5450 (`distro/r
 
 On 16 Dec 2026 the owner had RenkuOS fixes added to the same driver: the P-Unit semaphore of Bay Trail and Cherry Trail (`pch_i2c.cpp`, `pch_i2c_acpi.cpp`), the check for disabled controllers, and the idea of recovering a stuck bus (`pch_i2c_transfer.cpp`). RenkuOS's driver is Haiku's MIT code, not Linux code. Its lines are MIT snippets copyright Akakor; the recovery is written for R5's transfer code. The session that ported them did not open Linux source or #5577.
 
+### Not clean room: Red Rocks
+
+Red Rocks (`distro/apps/redrocks`, MIT) plays the first Commander Keen episode with the person's own files. Its code is new, but it was **not** written clean room, and should not be called that.
+
+- **What was read.** The builder (Claude) had read the owner's own rebuild of the game, in C++ and Python and marked MIT, with its notes and a list of 87 values. That rebuild was made by a tool that had read 59 decompiled results of the original program; its own records say it is not clean room. The builder also opened two of those results, about gravity and the jump, on 25 Dec 2026 before writing any code for R5. The other 57 were not opened.
+- **What was taken over.** Facts: file layouts, tile, sprite and sound numbers, and speeds and times. No text of the C++ or Python, and nothing written after the decompiled code. A rule about a short jump was seen only in a decompiled result and was left out.
+- **What comes from the person's files.** The tile table, the points, the texts of the statues, and every picture, level and sound are read when the program runs. Nothing of the original is in this repository, and the tests make up their own files.
+
+The game and its name belong to their owners. Red Rocks is a package that a person installs from Appsolutely, and not part of the image (owner, 25 Dec 2026).
+
 ### Clean room: the AMD Sensor Fusion Hub
 
 The driver for the accelerometer behind the AMD Sensor Fusion Hub (`distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh`, MIT) was written clean room on 25 Dec 2026, after the owner chose that. No public AMD document was found, and the only full implementation is Linux's GPL driver. A reader (Gemini, 25 Dec 2026) read Linux 7.3.6 and a recording of that driver on the reference convertible, and wrote facts only, no code: `docs/specs/AMD-SFH-SPEC.md`, with the Linux files read listed in it. The lead (Jarvis) checked that document. The builder (Claude) did not open Linux source for this device, nor the recording; it used only the facts, Haiku's and R5's own MIT code, and air/OS's MIT files `accelerometer.h` and `kionix_accel.cpp`. Names, structure and comments are R5's own.
