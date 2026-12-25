@@ -81,13 +81,12 @@ Inode::Inode(Volume* volume, ino_t id)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// The target of a symlink goes through the block cache.
-		const bool needsCache = !IsDirectory() && !IsSymLink();
-		// SPDX-SnippetEnd
-		if (!needsCache) {
+		if (IsDirectory() || IsSymLink()) {
 			TRACE("Inode::Inode(): Not creating the file cache\n");
 			fInitStatus = B_OK;
 		} else
 			fInitStatus = CreateFileCache();
+		// SPDX-SnippetEnd
 	} else
 		TRACE("Inode: Failed initialization\n");
 }
