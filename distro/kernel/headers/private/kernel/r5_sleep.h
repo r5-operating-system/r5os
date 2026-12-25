@@ -88,6 +88,11 @@ void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
 	// person sees the first one, the syslog has them all. The text is English
 	// and has no final period.
 
+void r5_sleep_note_wake(uint32 source);
+	// What wakes the computer from S0ix: R5_WAKE_* of r5_sleep_idle.h. A driver
+	// calls it for each press, also from its interrupt handler; it does nothing
+	// while the computer does not sleep like that.
+
 typedef status_t (*r5_early_sleep_hook)(void* cookie, bool resume,
 			const char** message);
 void r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie);
@@ -98,6 +103,8 @@ void r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie);
 	// writes no log. message: a constant text that the kernel logs later.
 
 // Private to the kernel
+uint32 cpu_sleep_flags(void);
+	// R5_POWER_F_S0IX and R5_POWER_F_S3: what the firmware offers
 status_t r5_call_early_sleep_hook(bool resume, const char** message);
 status_t r5_sleep_init(struct kernel_args* args);
 	// after the boot volume is mounted; sees whether the last wake failed
@@ -115,6 +122,17 @@ status_t arch_sleep_check(char* reason, size_t size);
 status_t arch_sleep_enter(uint32 wakeAfter);
 	// B_OK after a sleep and a wake; an error when the computer never slept.
 	// wakeAfter: seconds until the clock wakes it, 0 for never.
+
+// The same for S0ix, where the processors only rest (r5_s2idle.cpp). test: also
+// on a computer that was not made for it.
+status_t arch_sleep_idle_check(bool test, char* reason, size_t size);
+status_t arch_sleep_idle_enter(uint32 wakeAfter);
+void arch_sleep_note_wake(uint32 source);
+
+// Set while the computer rests in S0ix: each processor then stops its timer in
+// cpu_idle() and takes its deepest idle state.
+extern int32 gSleepIdle;
+void arch_sleep_stop_timer(void);
 
 // A processor that is asked to stop does so in its idle loop (cpu_idle()),
 // where it holds no lock and is in no interrupt.

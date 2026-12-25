@@ -5,14 +5,15 @@
 
 
 /*!	Sleep and wake (docs/POWER.md, section 6): the order, and the way back
-	when a step fails. The processor's part is arch/x86/r5_suspend.cpp, the
-	device tree's part is in device_manager.cpp.
+	when a step fails. The processor's part is arch/x86/r5_suspend.cpp for
+	S3 and arch/x86/r5_s2idle.cpp for S0ix, the device tree's part is in
+	device_manager.cpp.
 
 	A sleep runs in the kernel thread "r5 sleep". The thread that asked waits
 	for it and is the only user thread that is not stopped. No step holds a
 	lock of the kernel while it waits, interrupts are on until the processors
 	are parked. Each wait for a program, a disk, a driver or a processor has a
-	limit; the firmware's own methods (_PTS, _WAK) have none:
+	limit; the firmware's own methods (_PTS, _WAK, _DSM) have none:
 
 	step			waits for						limit	when it is over
 	"disks"			sync()							60 s	stay awake
@@ -24,8 +25,10 @@
 					memory for the way back			10 s	stay awake
 					each driver's hook				20 s	wake those that
 															sleep, stay awake
-	"processor"		see r5_suspend.cpp				1 s,	run on
+	"processor"		S3: see r5_suspend.cpp			1 s,	run on
 													twice
+					S0ix: see r5_s2idle.cpp, the	none
+					firmware's calls (_DSM)
 
 	and on the way back:
 
@@ -45,6 +48,7 @@
 
 
 #include <r5_sleep.h>
+#include <r5_sleep_idle.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_worker.h>
 
@@ -81,6 +85,7 @@
 #include <vm/vm_page.h>
 #include <vm/vm_priv.h>
 
+#include <r5_power_profile.h>
 #include <r5_sleep_request.h>
 
 
@@ -93,7 +98,8 @@ static const char* const kMarkPath = "/boot/system/var/log/r5-sleep-mark";
 static const char* const kBusyReason
 	= "the computer is already going to sleep";
 static const char* const kSettingsName = "sleep";
-	// the driver settings file; "s3 true" turns sleep on
+	// The driver settings file. "s3 true" turns S3 on, "s0ix true" turns S0ix
+	// on where the firmware offers it. "s0ix test" uses it everywhere.
 
 static const bigtime_t kSyncLimit = 60000000;
 static const bigtime_t kUnmarkLimit = 5000000;
@@ -140,6 +146,7 @@ typedef DoublyLinkedList<sleep_file_server> FileServerList;
 
 struct sleep_request {
 	uint32				wake_after;
+	r5_sleep_state		state;
 	thread_id			caller;
 	char				reason[R5_SLEEP_REASON_LENGTH];
 
@@ -344,7 +351,7 @@ do_driver(r5_sleep_call* call)
 	driver_module_info* module = (driver_module_info*)call->first;
 	return call->resume ? module->resume(call->second)
 		: module->suspend(call->second, 3);
-			// ACPI S3
+			// ACPI S3, for S0ix too: the device can lose its power there
 }
 
 
@@ -395,15 +402,25 @@ do_mark(r5_sleep_call* call)
 }
 
 
-static bool
-sleep_is_on()
+/*!	Which sleep state this computer uses. NONE: sleep is off. \a _test: S0ix
+	even when the firmware or the processor is not made for it.
+*/
+static r5_sleep_state
+sleep_state(bool* _test)
 {
+	*_test = false;
 	void* settings = load_driver_settings(kSettingsName);
 	if (settings == NULL)
-		return false;
-	bool on = get_driver_boolean_parameter(settings, "s3", false, true);
+		return R5_SLEEP_STATE_NONE;
+	bool s3 = get_driver_boolean_parameter(settings, "s3", false, true);
+	const char* value = get_driver_parameter(settings, "s0ix", NULL, NULL);
+	bool test = value != NULL && strcmp(value, "test") == 0;
+	bool s0ix = !test
+		&& get_driver_boolean_parameter(settings, "s0ix", false, true);
 	unload_driver_settings(settings);
-	return on;
+	*_test = test;
+	return r5_choose_sleep_state(s3, s0ix, test,
+		(cpu_sleep_flags() & R5_POWER_F_S0IX) != 0);
 }
 
 
@@ -485,10 +502,12 @@ run_checks(char* reason, size_t size)
 	syslog has all of them after one try. \a reason is the first.
 */
 static status_t
-check_sleep(char* reason, size_t size)
+check_sleep(r5_sleep_state* _state, char* reason, size_t size)
 {
 	reason[0] = '\0';
-	if (!sleep_is_on()) {
+	bool test;
+	*_state = sleep_state(&test);
+	if (*_state == R5_SLEEP_STATE_NONE) {
 		strlcpy(reason, "sleep is off in the settings", size);
 		return B_NOT_ALLOWED;
 	}
@@ -510,7 +529,9 @@ check_sleep(char* reason, size_t size)
 
 #ifdef __x86_64__
 	char text[R5_SLEEP_REASON_LENGTH] = "";
-	status_t result = arch_sleep_check(text, sizeof(text));
+	status_t result = *_state == R5_SLEEP_STATE_S0IX
+		? arch_sleep_idle_check(test, text, sizeof(text))
+		: arch_sleep_check(text, sizeof(text));
 	if (result != B_OK)
 		r5_sleep_refuse(reason, size, "%s", text);
 #else
@@ -1076,7 +1097,9 @@ sleep_processor(void* _request)
 {
 	sleep_request* request = (sleep_request*)_request;
 #ifdef __x86_64__
-	status_t status = arch_sleep_enter(request->wake_after);
+	status_t status = request->state == R5_SLEEP_STATE_S0IX
+		? arch_sleep_idle_enter(request->wake_after)
+		: arch_sleep_enter(request->wake_after);
 #else
 	status_t status = B_NOT_SUPPORTED;
 #endif
@@ -1146,7 +1169,8 @@ enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 		return B_BUSY;
 	}
 
-	status_t status = check_sleep(reason, size);
+	r5_sleep_state state;
+	status_t status = check_sleep(&state, reason, size);
 	sleep_request* request = NULL;
 	if (status == B_OK) {
 		request = (sleep_request*)calloc(1, sizeof(sleep_request));
@@ -1155,6 +1179,7 @@ enter_sleep(uint32 wakeAfter, char* reason, size_t size)
 	}
 	if (status == B_OK) {
 		request->wake_after = wakeAfter;
+		request->state = state;
 		request->caller = thread_get_current_thread_id();
 
 		rw_lock_write_lock(&sSleepLock);
@@ -1344,6 +1369,15 @@ r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function)
 
 
 void
+r5_sleep_note_wake(uint32 source)
+{
+#ifdef __x86_64__
+	arch_sleep_note_wake(source);
+#endif
+}
+
+
+void
 r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
 {
 	char text[R5_SLEEP_REASON_LENGTH];
@@ -1412,8 +1446,10 @@ _user_r5_sleep(uint32 operation, uint32 wakeAfter, char* userReason,
 			if (atomic_get(&sBusy) != 0) {
 				strlcpy(reason, kBusyReason, sizeof(reason));
 				status = B_BUSY;
-			} else
-				status = check_sleep(reason, sizeof(reason));
+			} else {
+				r5_sleep_state state;
+				status = check_sleep(&state, reason, sizeof(reason));
+			}
 			break;
 		case R5_SLEEP_ENTER:
 			status = enter_sleep(wakeAfter, reason, sizeof(reason));

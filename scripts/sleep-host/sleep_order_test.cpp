@@ -8,11 +8,11 @@
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
 // r5_sleep_drivers.h, r5_pci_window.h, r5_rtc.h, r5_usb.h, usb_disk_wake.h,
-// r5_acpi_nvs.h and r5_wake_power.h,
+// r5_acpi_nvs.h, r5_wake_power.h and r5_sleep_idle.h,
 // with stand-ins for the kernel's
 // locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
-// r5_suspend.cpp and its assembly, the device manager, or any driver but one
+// r5_suspend.cpp and its assembly, r5_s2idle.cpp, the device manager, or any driver but one
 // file of NVMe (nvme/nvme_wake_test.c): not their suspend and resume hooks, not
 // how the USB stack adds a device again, and not the lock with which usb_disk keeps
 // its requests waiting. Those need QEMU or a computer.
@@ -30,6 +30,7 @@
 #include <r5_rtc.h>
 #include <r5_sleep_drivers.h>
 #include <r5_sleep_gate.h>
+#include <r5_sleep_idle.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
 #include <r5_sleep_worker.h>
@@ -1391,6 +1392,81 @@ test_wake_power()
 }
 
 
+//	#pragma mark - suspend to idle
+
+
+struct played_firmware {
+	std::string	log;
+
+	// the letters of scripts/sleep-host/lps0.asl
+	void Call(const r5_lps0_call& call)
+	{
+		log += (char)((call.interface == R5_LPS0_INTEL ? 'a' : 'A')
+			+ call.function);
+	}
+};
+
+
+static void
+test_idle_sleep()
+{
+	check(r5_choose_sleep_state(false, false, false, true)
+			== R5_SLEEP_STATE_NONE,
+		"idle: no setting, no sleep, whatever the firmware offers");
+	check(r5_choose_sleep_state(true, false, false, true)
+			== R5_SLEEP_STATE_S3,
+		"idle: the setting of S3 does not turn S0ix on");
+	check(r5_choose_sleep_state(true, true, false, true)
+				== R5_SLEEP_STATE_S0IX
+			&& r5_choose_sleep_state(false, true, false, true)
+				== R5_SLEEP_STATE_S0IX,
+		"idle: S0ix when it is on and the firmware offers it");
+	check(r5_choose_sleep_state(true, true, false, false)
+				== R5_SLEEP_STATE_S3
+			&& r5_choose_sleep_state(false, false, true, false)
+				== R5_SLEEP_STATE_S0IX,
+		"idle: without the firmware S3, and S0ix only for the test");
+
+	const uint8 intel[] = { 0x7f };
+	const uint8 microsoft[] = { 0xf9, 0x01 };
+	const uint8 none[] = { 0xf8, 0x01 };
+	uint32 masks[R5_LPS0_INTERFACE_COUNT] = {
+		r5_lps0_functions(intel, sizeof(intel)),
+		r5_lps0_functions(microsoft, sizeof(microsoft)) };
+	check(masks[0] == 0x7f && masks[1] == 0x1f9
+			&& r5_lps0_functions(none, sizeof(none)) == 0
+			&& r5_lps0_functions(NULL, 0) == 0,
+		"idle: the functions the firmware reports");
+
+	played_firmware firmware;
+	check(r5_lps0_run(firmware, masks, kR5LPS0Enter) == 5
+			&& firmware.log == "dDHFf",
+		"idle: the calls on the way in, in the order of Linux");
+	firmware.log = "";
+	check(r5_lps0_run(firmware, masks, kR5LPS0Leave) == 5
+			&& firmware.log == "gGIEe",
+		"idle: the calls on the way out");
+	firmware.log = "";
+	masks[1] = 0x19;
+	r5_lps0_run(firmware, masks, kR5LPS0Enter);
+	masks[0] = 0;
+	r5_lps0_run(firmware, masks, kR5LPS0Leave);
+	check(firmware.log == "dDfE", "idle: only functions that are there");
+
+	check(strcmp(r5_wake_name(R5_WAKE_CLOCK), "the clock") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_CLOCK | R5_WAKE_LID), "the lid") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD), "the keyboard") == 0,
+		"idle: what woke it");
+	char text[256];
+	r5_format_idle_sleep(text, sizeof(text), 5012345, R5_WAKE_POWER_BUTTON, 2,
+		false);
+	check(strcmp(text, "S0ix: rested 5012 ms, woken by the power button, back "
+			"to sleep after 2 other events, processors free to use their "
+			"deepest state") == 0,
+		"idle: the line in the syslog");
+}
+
+
 int
 main()
 {
@@ -1408,6 +1484,7 @@ main()
 	test_hda_settings();
 	test_acpi_nvs();
 	test_wake_power();
+	test_idle_sleep();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
 	return sFailures == 0 ? 0 : 1;
 }

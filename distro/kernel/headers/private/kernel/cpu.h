@@ -158,6 +158,11 @@ void cpu_block_deep_idle(void);
 void cpu_unblock_deep_idle(void);
 bool cpu_deep_idle_blocked(void);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool cpu_wants_deepest_idle(void);
+// SPDX-SnippetEnd
 
 
 static inline void

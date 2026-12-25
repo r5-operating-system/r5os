@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
+
+**Problem.** Newer laptops have no S3. They sleep while they stay on (S0ix, "Modern Standby"): everything rests, and the firmware is told so. R5 could not do that.
+
+**What changed.**
+
+- The generic path (`r5_s2idle.cpp`), based on air/OS's `arch_s2idle.cpp`. The programs, disks and devices stop as for S3. Then every processor rests in its deepest idle state without a timer, until something wakes it. This uses the idle loop, `x86_acpi_cstates`, `x86_cstates` and the scheduler that were there.
+- The firmware calls of Intel and Microsoft (`_DSM` of the LPS0 device), in the order that Linux 7.3 used on a computer with an Intel processor.
+- The power button, the sleep button, opening the lid, a key on a PS/2 keyboard and the clock wake the computer. Anything else, such as a message about the battery, lets it sleep on.
+- After every wake the syslog says how long it rested, what woke it, and how often something else came by.
+- **Fix for S3:** preparing the lid and the buttons for the wake turned off their events for as long as the computer runs, when the firmware has a method for them. After the first sleep a lid or button could then have been silent. Found by reading ACPICA; it does not show in QEMU.
+
+**Choosing it.** The line `s0ix true` in the settings file of the sleep, next to `s3 true`. Without it nothing changes. The firmware has to offer S0ix, and the processor has to be from Intel.
+
+**Limits.** The AMD part, the low power states of PCI devices and disks, and the counters that show whether the deepest state was reached are not built. A USB keyboard does not wake the computer yet. `system_time()` goes on during S0ix, unlike in S3. A computer whose graphics card or another device cannot sleep still stays awake and says why.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` tests which state is chosen, the order of the firmware calls against the Linux recording, and the line in the syslog. The made-up firmware device for QEMU was built with `iasl` and tried in `acpiexec`. In QEMU (25 Dec 2026, `STAB_SLEEP_SETTINGS="s0ix test"`): 1 processor, 4 processors, and 4 processors with UEFI, 17 sleeps each. The power button, a key and the clock woke the computer; a mouse movement and a new PCI device did not. The firmware got its calls in the right order every time, and disks, network, USB and sound worked after each wake. S3 with 1 and 4 processors and with UEFI passed too. Two faults showed up once. With S0ix and 4 processors a mounted archive could not be unmounted at the end; two more runs did not show it. In an extra S3 run the sound card did not answer after any wake; that code was in R5 before this change. The cause of both is not known yet. **Not tested:** a real computer, a lid, and whether a processor reaches its deepest state.
+
 ## 2026-12-24 - Tools: the Linux stick records what sleep needs on real computers
 
 - **Problem:** S0ix, its AMD and Intel parts and the graphics chip need a Linux reference before they are written (`docs/HARDWARE-BRINGUP.md`). The recordings of 14 Dec have no registers of the graphics chip and the power controller, not the firmware methods that run, and for the AMD laptop no kernel log after the first "suspend entry".

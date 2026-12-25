@@ -461,7 +461,7 @@ cpu_set_power_profile(int32 profile)
 	RAM an _S3_ object. Read once; the ACPI module is loaded only for this
 	and put again.
 */
-static uint32
+uint32
 cpu_sleep_flags()
 {
 	static int32 sFlags = -1;
@@ -624,6 +624,16 @@ cpu_idle(void)
 #endif
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifdef __x86_64__
+	// The computer rests in S0ix: only an interrupt of a device ends this.
+	if (cpu_wants_deepest_idle())
+		arch_sleep_stop_timer();
+#endif
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Akakor
 	// SPDX-License-Identifier: MIT
 	if (sCPUIdleModule != NULL && !cpu_deep_idle_blocked())
@@ -716,6 +726,25 @@ bool
 cpu_deep_idle_blocked(void)
 {
 	return atomic_get(&sDeepIdleBlocks) != 0;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the cpuidle modules: whether the computer rests in S0ix. A processor
+	then goes straight to its deepest state: how long it was idle lately says
+	nothing about how long it will be now. cpu_deep_idle_blocked() comes first.
+*/
+bool
+cpu_wants_deepest_idle(void)
+{
+#ifdef __x86_64__
+	return atomic_get(&gSleepIdle) != 0;
+#else
+	return false;
+#endif
 }
 // SPDX-SnippetEnd
 

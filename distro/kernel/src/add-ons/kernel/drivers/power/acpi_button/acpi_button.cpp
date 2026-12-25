@@ -11,6 +11,12 @@
 #include <ACPI.h>
 
 #include <fs/select_sync_pool.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+#include <r5_sleep_idle.h>
+// SPDX-SnippetEnd
 
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +59,21 @@ typedef struct acpi_ns_device_info {
 } acpi_button_device_info;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	In S0ix the computer is still on, and the button is an event like any other.
+	In S3 the firmware woke the computer already, and this does nothing.
+*/
+static void
+note_wake(acpi_button_device_info* device)
+{
+	r5_sleep_note_wake(device->type == ACPI_EVENT_POWER_BUTTON
+		? R5_WAKE_POWER_BUTTON : R5_WAKE_SLEEP_BUTTON);
+}
+// SPDX-SnippetEnd
+
+
 static void
 acpi_button_notify_handler(acpi_handle _device, uint32 value, void *context)
 {
@@ -60,8 +81,10 @@ acpi_button_notify_handler(acpi_handle _device, uint32 value, void *context)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (atomic_get(&sAsleep) != 0)
+	if (atomic_get(&sAsleep) != 0) {
+		note_wake(device);
 		return;
+	}
 	// SPDX-SnippetEnd
 	if (value == ACPI_NOTIFY_BUTTON_SLEEP) {
 		TRACE("sleep\n");
@@ -84,8 +107,10 @@ acpi_button_fixed_handler(void *context)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (atomic_get(&sAsleep) != 0)
+	if (atomic_get(&sAsleep) != 0) {
+		note_wake(device);
 		return B_OK;
+	}
 	// SPDX-SnippetEnd
 	TRACE("sleep\n");
 	device->last_status = 1;

@@ -16,11 +16,18 @@
 #  2. a program that does not get ready: the sleep goes on after 5 s
 #  3. a sleep the computer does not wake from (the host takes its power away):
 #     after the next start sleep is off, until r5sleep --allow
+#  5. only with "s0ix test" in the settings of the sleep
+#     (STAB_SLEEP_SETTINGS): all sleeps are then S0ix. The host presses the
+#     power button and a key, which wake the computer, and then moves the mouse
+#     and plugs in a device, which do not: the clock wakes it after those
 #
 # Every line for the host starts with "stab:". A line with FAIL is a failure.
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 STAGE=/boot/system/var/log/sleep-test-stage
 ROUNDS=10
+SETTINGS=/boot/system/settings/kernel/drivers/sleep
+S0IX=
+grep -q '^s0ix test' $SETTINGS && S0IX=1
 
 fail=0
 bad() { say "sleep FAIL $*"; fail=1; }
@@ -391,6 +398,45 @@ unmount /tmp/inner || bad "the inner archive was not unmounted"
 unmount /tmp/outer || bad "the outer archive was not unmounted"
 [ -e /tmp/load-failed ] && fail=1
 [ $fail = 0 ] && say "sleep part 4 ok"
+
+# --- what wakes a computer that is still on
+# The last line that the kernel wrote after a wake from S0ix.
+last_wake() {
+	sleep 3		# until the syslog has it
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep "sleep: S0ix: rested" | tail -1
+}
+
+# $1: what the host does once it sleeps, $2: seconds until the clock wakes it,
+# $3: what has to have woken it, $4 and $5: the time it may take
+idle_wake() {
+	say "sleep then $1"
+	before=$(date +%s)
+	out=$(r5sleep --wake "$2" 2>&1) || bad "$1: $out"
+	took=$(($(date +%s) - before))
+	all_back "$out" || bad "$1: $out"
+	line=$(last_wake)
+	case "$line" in
+		*"woken by the $3,"*) ;;
+		*) bad "$1: not woken by the $3: $line" ;;
+	esac
+	if [ $took -lt "$4" ] || [ $took -gt "$5" ]; then
+		bad "$1: slept $took s"
+	fi
+	say "sleep $1 done after $took s"
+}
+
+if [ -n "$S0IX" ]; then
+	fail=0
+	idle_wake "press power" 28 "power button" 1 24
+	idle_wake "press key" 28 "keyboard" 1 24
+	idle_wake "other events" 15 "clock" 14 40
+	case "$line" in
+		*"after 0 other events"*) bad "no other event came by: $line" ;;
+	esac
+	networks_work "after the wakes"
+	[ $fail = 0 ] && say "sleep part 5 ok"
+fi
 
 # --- a program that needs 20 s
 fail=0

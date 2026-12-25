@@ -69,9 +69,11 @@
 #include <boot/r5_acpi_nvs.h>
 #include <boot_item.h>
 #include <lock.h>
+#include <r5_sleep_idle.h>
 #include <util/AutoLock.h>
 
 #include "acpi_irq_routing_table.h"
+#include "r5_rtc_alarm.h"
 // SPDX-SnippetEnd
 
 
@@ -306,6 +308,11 @@ rtc_write(uint8 index, uint8 value)
 static uint32
 rtc_alarm_event(void* /*data*/)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_sleep_note_wake(R5_WAKE_CLOCK);
+	// SPDX-SnippetEnd
 	return 1;
 		// ACPI_INTERRUPT_HANDLED
 }
@@ -439,6 +446,45 @@ disarm_rtc_alarm()
 	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
 	sACPI->remove_fixed_event_handler(ACPI_EVENT_RTC, &rtc_alarm_event);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The same for S0ix (r5_s2idle.cpp). There is one sleep at a time, so sACPI
+	is free then.
+*/
+bool
+r5_prepare_rtc_alarm(acpi_module_info* acpi, uint32 seconds)
+{
+	sACPI = acpi;
+	return prepare_rtc_alarm(seconds);
+}
+
+
+/*!	With interrupts off, like set_rtc_alarm(). */
+void
+r5_set_rtc_alarm(uint32 seconds)
+{
+	set_rtc_alarm(seconds);
+}
+
+
+void
+r5_disarm_rtc_alarm()
+{
+	disarm_rtc_alarm();
+}
+
+
+/*!	In the interrupt of the clock: whether its alarm was the reason. */
+bool
+r5_acknowledge_rtc_alarm()
+{
+	return (rtc_read(kRTCStatusC) & kRTCAlarmEnable) != 0;
+		// the flag is the same bit as the switch
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - registers

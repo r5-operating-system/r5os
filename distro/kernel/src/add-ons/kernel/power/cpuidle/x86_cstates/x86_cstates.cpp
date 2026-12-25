@@ -127,6 +127,15 @@ cstates_idle(void)
 	subState *= sCStates[state].fSubStatesCount;
 	subState /= timeStep;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (cpu_wants_deepest_idle()) {
+		state = sCStateCount - 1;
+		subState = sCStates[state].fSubStatesCount - 1;
+	}
+	// SPDX-SnippetEnd
+
 	ASSERT(subState >= 0 && subState < sCStates[state].fSubStatesCount);
 
 	InterruptsLocker locker;
