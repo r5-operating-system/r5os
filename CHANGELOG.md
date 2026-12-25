@@ -20,7 +20,36 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Web pages in WebPositive are still enlarged. They are drawn inside the WebKit package, which R5 takes ready made. The pictures of the cards are 240 pixels wide, so a very large card is still enlarged.
 
-**Tested.** The changed files pass the cross compiler's syntax check. Not built and not seen on a screen yet.
+**Tested.** In QEMU at 2560x1440 and 150 %: the cards of Patience are sharp and a click lands on the right card, the icons in the Deskbar menu's search are sharp, and so is the icon in the shutdown window while its colour changes. **Not seen:** a change of scale with Patience open, and the example of Game controllers.
+
+## 2026-12-25 - Power: the choices under Wake work ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), off by default like sleep itself)
+
+**Problem.** The Power page has three check boxes under Wake: the lid, the keyboard, and the mouse or touchpad. The power service saved them, and the kernel never heard of them. The lid and a PS/2 keyboard always woke the computer from S0ix, and a mouse never did.
+
+**What changed.**
+
+- The power service gives the three choices with every sleep, in a new parameter of the private call `_kern_r5_sleep()`. The power button, the sleep button and the clock always wake the computer.
+- S0ix: the kernel ignores what a source that is off reports. A key that is pressed then is not typed after the wake either. A mouse, touchpad or pointing stick on PS/2 now reports itself.
+- S3: the lid, the keyboard and the mouse are prepared for the wake only when they may do it, and are told not to otherwise. A PS/2 keyboard or mouse was never prepared before.
+- The page shows a check box only when the computer has that source and R5 can turn it off. `BPowerRoster::WakeSources()` says which (`docs/LIBR5.md`). So on a computer without any, the Wake box has only the kind of sleep and the password.
+- In the driver interface of ACPI, `enable_wake_devices()` has one more parameter, and `get_wake_sources()` is new at the end.
+
+**Limits.** USB, and touchpads and touch screens on I2C, do not wake the computer yet: the first needs the wake signals of PCI, and there is no driver support for a sleep of the second. From S3, some firmware lets the keyboard wake the computer without telling the system; R5 cannot turn that off and shows no line for it.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes, with new tests for what may wake the computer, which devices the IDs stand for, and what the power service gives the kernel. The changed files of the kernel, the ACPI and PS/2 bus managers, the lid driver, the power service, the Power Kit and the Power page compile for AMD64. In QEMU with `s3 true`: the power menu has Sleep, the computer sleeps and wakes in about a second, every device wakes without an error and the screen is locked; the Wake box has the password choice and no lines for the keyboard and mouse. On a computer that cannot sleep, the menu has no Sleep. **Not run:** the keyboard and mouse choices with `s0ix test`, and a real computer.
+
+## 2026-12-25 - Appsolutely: a back button on an app's page
+
+**Problem.** An app's page had no visible way back; only Escape went back. From a card under "More like this", Escape skipped the app in between and went to the page before both. Found by the owner on a laptop.
+
+**What changed.**
+
+- The app page has the back button of the category page, at the same place. It names where it goes: Discover, Categories, the category, Search, Installed, Updates, or the app before this one. It stays in sight when the page scrolls. Escape does the same.
+- The store remembers every app opened from another app's page, with its tab, its large screenshot and how far it was scrolled. An app that is gone meanwhile is skipped.
+- **Fix:** the category page, Search, Installed, Updates and the Versions of an app went back to the top, without the chosen row, whenever a package changed. Opening an app from HaikuPorts was enough, because its reviews change it. Those lists now keep the chosen row and their place. A new search, filter or sort order still starts at the top.
+- An app that is opened from a list starts at About. The last app shown used to open at the tab it was left at.
+
+**Tested.** In QEMU, in R5 light and R5 Modern dark: from a category, scrolled down, to an app, from there to an app under "More like this", and back twice with Escape. Each page was where it was left, with the row still chosen in the list. Installing from the page works. **Not tested:** the arrow after a change of theme with the page open, and hardware.
 
 ## 2026-12-25 - Labels are round again in every theme
 
