@@ -12,6 +12,76 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: real data for R5's own apps
+
+**Problem.** The source "R5 apps" has real packages since today, but the store showed them with the names of their packages ("bemines"), without texts, icons or screenshots. The data online were test data for eight apps with made-up versions and ratings.
+
+**What changed.** `distro/appsolutely/apps.json` describes the apps that are really there: Godot, its export templates, BeShare, BeMines and FilWip, with their own screenshots. `scripts/appsolutely-pages.py` (from #5733, which had the test data) turns it into the files the store fetches. It takes version and size from the package, after checking its sha256, and stops when the list differs from the `app` lines of `packages.sha256`. There are no ratings, because nobody has rated them. The export templates are not listed as an app to open. Red Rocks is not in the store.
+
+**Limits.** English only. The icons of BeShare, BeMines and FilWip come from their upstream archives, which are not in git, so the script needs a folder with them.
+
+**Tested.** In QEMU, build 10123, with a copy of Appsolutely that reads the data from a local server: the banner, the row "Enhanced for R5 Operating System", the pages of Godot, BeShare and FilWip, and the list behind "See all". BeMines was installed with "Get" from the real package source and opened with "Open".
+
+## 2026-12-25 - Aomi: two fingers enlarge a page (r5servo 0.9.0-6)
+
+**What changed.** R5 now ships r5servo 0.9.0-6 (servo-haiku `7f1bf54`, PR 6 there). It has `r5_servo_pinch()`, which Aomi already asks for: two fingers apart enlarge the page around the point between them, together make it smaller again. A finger that scrolls moves the page exactly as far as the finger.
+
+**Mistake.** The first build stopped at once, because Rust is only on the path through `EXTRA_PATH` (`distro/servo/BUILD.md`), and the pack script then packed the library of 0.9.0-5 as 0.9.0-6. That package was thrown away before anything was published. The published library has `r5_servo_pinch`.
+
+**Tested.** In QEMU with a made-up touch screen (virtio-multitouch), build 10123 with this package installed: on the R5 website, two fingers apart, two fingers up on the enlarged page, two fingers together back to the normal size, and two fingers up again. The published package was downloaded again and has the same sha256. Not tested: a real touch screen or touchpad.
+
+## 2026-12-25 - The source of R5's apps is called "R5 apps"
+
+**Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
+
+**What changed.** The image's repository file is now `R5 apps`; the name of a repository is the name of its file. Appsolutely uses the same name when the source is turned off and it only lists the apps. The identifier, which programs compare, stays the same. The server's `repo.info` gets the name too, for who adds the source by hand.
+
+**Limits.** A computer that already has the source as `R5` keeps that name. It works the same.
+
+**Tested.** In QEMU: the image has `HaikuPorts` and `R5 apps` in `package-repositories`; `pkgman refresh` reads the source; Settings lists it with that name; Appsolutely gives "R5 apps" as the source of an app, also with the source dropped. The address in the guest was that of a test copy of the source on the build computer.
+
+## 2026-12-25 - The four apps get the vendor of the store's source
+
+**Problem.** The store's server could not make its source with BeShare, BeMines, FilWip and Red Rocks. Their packages said vendor `R5OS`, the source says `R5 Operating System`, and `package_repo` takes one vendor per source (`RepositoryWriterImpl.cpp`). Godot stayed installable.
+
+**Mistake.** The packages were installed from a file before they were published, never from a source, so the test could not show this.
+
+**What changed.** Vendor and packager are right in the four build scripts, and the revision is 2: `beshare-3.04.r5.1-2`, `bemines-1.2.1.r5.1-2`, `filwip-2.0.0.r5.1-2` and `redrocks-1.0.0-2`. `distro/packages/README.md` names the rule.
+
+**Tested.** `package_repo create` takes the four together with Godot. The content is the same as before, except for the package information and MUSCLE's compile time in BeShare. In QEMU, from Appsolutely: BeShare, BeMines and FilWip install, and BeMines and FilWip open.
+
+**Red Rocks waits.** It is out of `packages.sha256` for now: the owner asked for a clean-room version beside it. The release `pkg-redrocks-1.0.0-1` is still on GitHub.
+
+## 2026-12-25 - Appsolutely: BeShare, BeMines, FilWip and Red Rocks are published
+
+**What changed.** The four packages are GitHub Releases of this repository and have the role `app` in `distro/packages/packages.sha256`: `beshare-3.04.r5.1-1`, `bemines-1.2.1.r5.1-1`, `filwip-2.0.0.r5.1-1` and `redrocks-1.0.0-1`. The store's server reads that list from `main` and takes the packages over by itself, as it did with Godot. None of them is on the image.
+
+**Checked.** All four were built again from `main` and compared with the packages that were tested. BeMines, FilWip and Red Rocks have the same files. BeShare differs in six bytes, the time it was compiled, which MUSCLE puts in a text. The tested packages are the ones published. After the upload each was downloaded again and its sha256 is right.
+
+**Limits.** BeShare, BeMines and FilWip need build 10121 or later, and Red Rocks build 10123.
+
+## 2026-12-25 - Red Rocks: play the first Commander Keen episode with your own files
+
+**Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.
+
+**What changed.**
+
+- New game Red Rocks (`distro/apps/redrocks`, MIT). The owner chose the store as its place: it is a package, built by `distro/apps/redrocks/build-redrocks.sh`, and not on the image. When installed it is in Games in the Deskbar menu. The first start asks for the folder with the game files and says which ones are missing or damaged. The files are read where they are, and nothing of them is copied. The design is in `docs/design/RED-ROCKS.md`.
+- The map, all sixteen levels, sound, five saved games, high scores, pause, full screen, keyboard and game controller. The picture is always a whole number of times its size, so it is sharp at every Scale.
+- The readers do not trust the files: every length and index is checked, and the unpacker of the program file runs in a small machine of its own with a limit on its steps.
+- `BFirstStartWindow` is new in libr5ui (`docs/LIBR5.md`): the first window of vkQuake2, now shared by vkQuake2 and Red Rocks. vkQuake2 gets it when its package is built again.
+- The code is new but not clean room. `docs/LICENSING.md` says what was read before.
+- The settings, controller and high scores are the shared pieces of Doubles, and About is `BAboutPanel`. Dutch, German and French are included.
+
+- Fixed after the first build: the title of a card showed the game's picture behind it, because a transparent card is drawn over the picture and a label paints no background; the text of a card had a darker band on the dark theme; and the window opened too low, so the picture came out at its own small size.
+- Fixed after the lead's test at Scale 125 %: the window opened larger than the picture, with a black border on all sides. The first size now fits a whole number of times the picture in the pixels of the screen (`GameView::SizeFor()`). At 175 % less than one pixel is left over. A remembered size stays.
+
+**Limits.** Walking, ice, the pogo stick and all creatures use guessed speeds, so it feels close and not the same. A short press does not make a lower jump. The story, the help pages and the pictures of the ending are not there. Only the first episode works, in one version.
+
+**Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On R5 in QEMU, with the owner's own files: the first window with a wrong and with the right folder (read from a disk that is mounted read-only), the map, level 1, points, losing a life, game over, a high score, pause, full screen, saving and opening. At Scale 125 % the first window fits the picture exactly, and a folder dropped on the window works. The package on a clean image of this branch: it installs, is in Games and in the search of the Deskbar menu, plays, and after removing it nothing is left in `/boot/system`; a game goes on after installing it again. R5 light in English, and R5 Modern dark in Dutch, About included. **Not tested:** a finished level, shooting, the pogo stick, sound and the controller on R5, German and French, and installing from Appsolutely, because the package is not published yet.
+
+
+
 ## 2026-12-25 - Lights Off: an R5 version, with the look of R5's games
 
 **Problem.** Lights Off 1.1 keeps its settings in the fixed file `/boot/home/config/settings/LightsOff`. In R5 that folder belongs to the system, so nobody's place in a puzzle pack was kept. The owner chose R5 versions for apps like this; Lights Off is the fourth, after BeShare, BeMines and FilWip.
