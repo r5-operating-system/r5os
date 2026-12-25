@@ -12,6 +12,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Labels are round again in every theme
+
+**Problem.** Under the R5 and Classic looks the labels in Appsolutely were square: "Made for R5", "Editor's pick", the tags on the cards, the count on Updates and the small dots. My mistake of 21 Dec 2026: the rule that controls are square there was used for labels too, as it was for the tabs, which were put back the same day. The owner saw it on a laptop.
+
+**What changed.** Tags, count badges and dots are round in every theme. That is in the shared code of libr5ui (`BActionCard`, `BChoiceCard`, `BToolButton`), so it counts for every program with these cards, and in Appsolutely's own labels. Buttons, fields, cards and pictures still follow the theme. The rule is in `docs/LIBR5.md`, "Following the controls".
+
+**Tested.** Not seen on a screen yet. Under R5 Modern the labels were already drawn this way.
+
+## 2026-12-25 - Appsolutely: an app's page says what it requires, and installing asks less
+
+**Why.** The window "Package changes" came up for most installs and for every update. The owner wants to see it as little as possible: say beforehand which packages an app requires, and install them.
+
+**Cause of the many windows.** `PackageManager::ConfirmChanges()` left only one solver package out of the list of "other changes". With an update that was the installed one, so the new version counted as another change, and the window came for every update. Update all runs one job per app, so it came once for each.
+
+**What changed.**
+
+- The app's page has a card "This app requires the following packages", with names and sizes. With more than fifteen there is "Show all". The line under Install says "Requires 13 packages, 18 MB". A category's list has "+13 packages" under the size, and that column is 110 wide instead of 80.
+- These packages are installed without a question, and so are newer versions of packages that are there already. An older version, or one from another source, is marked on the card.
+- There is a question only when another package goes away, also when others require the app that is being uninstalled. It is a `BAlert` with the names. Update all asks once for all apps.
+- `InstallPlanner` (new) works this out on a low priority thread, with the solver of the Package Kit and the repository files on the disk. `ResultWindow` is no longer in Appsolutely. The package daemon keeps it, and the window for real conflicts and the administrator prompt stay.
+
+**Measured.** On the build computer, with the list of HaikuPorts of today and the packages of the R5 image as installed: 9814 packages, one plan 0.2 ms in the middle and 10.6 ms at most. 9687 could be solved, 4624 of them require other packages. None removed another package or went back to an older version. In R5 in QEMU, reading the packages and building the pool took about 350 ms together (21 Dec 2026).
+
+**Limits.** Sizes come from the depot server; when one is not known, only the number is shown. "Install other version…" does not show what that version requires. The question is translated with the rest of Appsolutely later.
+
+**Tested.** The changed files pass a syntax check with the cross compiler for AMD64. Not built into an image and not run yet.
+
 ## 2026-12-25 - Scale: a smaller recommended step
 
 **Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.

@@ -31,6 +31,7 @@ class PictureView;
 class RatingSummaryView;
 class RatingView;
 class StoreCatalog;
+struct InstallPlan;
 struct StoreApp;
 
 namespace BAppearanceKit {
@@ -55,6 +56,8 @@ public:
 			// Called by the window when the model or the catalog changed.
 			void				Refresh();
 			void				UpdateInstallState();
+			// what the app requires has been worked out (StoreCatalog::Plan())
+			void				UpdatePlan();
 			// What the running install, update or removal of
 			// \a packageName is doing; shown under the install button
 			// while that app is shown. Empty when it has finished.
@@ -89,6 +92,8 @@ private:
 			void				_FillHeading(const StoreApp& app);
 			bool				_HasPicture(const StoreApp& app) const;
 			void				_FillAbout(const StoreApp& app);
+			void				_FillRequires();
+			BString				_RequiresText(const InstallPlan& plan) const;
 			void				_FillReviews(const StoreApp& app);
 			void				_FillVersions(const StoreApp& app);
 			void				_ShowScreenshot(int32 index);
@@ -134,6 +139,14 @@ private:
 			BTextView*			fDescriptionView;
 			BView*				fAboutCard;
 			BGridView*			fInfoGrid;
+			BGroupView*			fRequires;
+				// the card with what is installed with the app
+			BStringView*		fRequiresTitle;
+			BStringView*		fRequiresTotal;
+			LinkView*			fRequiresAll;
+			BGridView*			fRequiresGrid;
+			BStringView*		fRequiresRemoved;
+			bool				fRequiresOpen;
 			BView*				fMoreTitle;
 			BGroupView*			fMoreLikeThis;
 			std::vector<BAppearanceKit::BActionCard*>

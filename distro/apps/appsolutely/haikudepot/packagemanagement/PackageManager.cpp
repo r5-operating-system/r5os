@@ -35,7 +35,12 @@
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <Alert.h>
+#include <StringFormat.h>
+#include <TextView.h>
+
 #include "AppUtils.h"
+#include "Model.h"
 // SPDX-SnippetEnd
 #include "AutoDeleter.h"
 #include "AutoLocker.h"
@@ -45,7 +50,6 @@
 #include "PackageInfo.h"
 #include "PackageUtils.h"
 #include "ProblemWindow.h"
-#include "ResultWindow.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -124,6 +128,13 @@ PackageManager::PackageManager(BPackageInstallationLocation location)
 	fCurrentInstallPackage(NULL),
 	fCurrentUninstallPackage(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fModel = NULL;
+	fQuestionKind = QUESTION_INSTALL;
+	fCacheOnly = false;
+// SPDX-SnippetEnd
 }
 
 
@@ -234,6 +245,12 @@ PackageManager::SetCurrentActionPackage(PackageInfoRef package, bool install)
 status_t
 PackageManager::RefreshRepository(const BRepositoryConfig& repoConfig)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fCacheOnly)
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
 	status_t result;
 	try {
 		result = BPackageManager::RefreshRepository(repoConfig);
@@ -307,36 +324,166 @@ PackageManager::HandleProblems()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	What comes with the app is on its page, so it is installed without a
+	question, as is a newer version of what is there. Only when a package
+	goes away that nobody asked to remove is there a question
+	(docs/design/APPSOLUTELY.md, "What an app requires").
+*/
 void
 PackageManager::ConfirmChanges(bool fromMostSpecific)
 {
-	ResultWindow* window = new ResultWindow;
-	ObjectDeleter<ResultWindow> windowDeleter(window);
-
-	bool hasOtherChanges = false;
-	int32 count = fInstalledRepositories.CountItems();
-
-	if (fromMostSpecific) {
-		for (int32 i = count - 1; i >= 0; i--)
-			hasOtherChanges
-				|= _AddResults(*fInstalledRepositories.ItemAt(i), window);
-	} else {
-		for (int32 i = 0; i < count; i++)
-			hasOtherChanges
-				|= _AddResults(*fInstalledRepositories.ItemAt(i), window);
+	PackageList activate;
+	PackageList deactivate;
+	for (int32 i = 0; i < fInstalledRepositories.CountItems(); i++) {
+		InstalledRepository* repository = fInstalledRepositories.ItemAt(i);
+		activate.AddList(&repository->PackagesToActivate());
+		deactivate.AddList(&repository->PackagesToDeactivate());
 	}
 
-	if (!hasOtherChanges) {
-		_NotifyChangesConfirmed();
-		return;
+	BString name;
+	if (fQuestionPackage.IsSet())
+		name = fQuestionPackage->Name();
+
+	std::vector<BString> removed;
+	CollectRemovedPackages(activate, deactivate, name, removed);
+	std::vector<BString> unapproved;
+	for (size_t i = 0; i < removed.size(); i++) {
+		if (fApprovedRemovals.find(removed[i]) == fApprovedRemovals.end())
+			unapproved.push_back(removed[i]);
 	}
 
-	// show the window
-	if (windowDeleter.Detach()->Go() == 0)
+	if (!unapproved.empty() && !_ConfirmRemovals(unapproved))
 		throw BAbortedByUserException();
 
 	_NotifyChangesConfirmed();
 }
+
+
+void
+PackageManager::SetQuestion(Model* model, const PackageInfoRef& package, question_kind kind)
+{
+	fModel = model;
+	fQuestionPackage = package;
+	fQuestionKind = kind;
+}
+
+
+void
+PackageManager::SetApprovedRemovals(const std::set<BString>& names)
+{
+	fApprovedRemovals = names;
+}
+
+
+void
+PackageManager::SetCacheOnly(bool cacheOnly)
+{
+	fCacheOnly = cacheOnly;
+}
+
+
+/*static*/ void
+PackageManager::CollectRemovedPackages(const PackageList& activate,
+	const PackageList& deactivate, const BString& exceptName, std::vector<BString>& _removed)
+{
+	std::set<BString> names;
+	for (int32 i = 0; i < activate.CountItems(); i++)
+		names.insert(activate.ItemAt(i)->Name());
+	names.insert(exceptName);
+
+	for (int32 i = 0; i < deactivate.CountItems(); i++) {
+		// each name once
+		BString name = deactivate.ItemAt(i)->Name();
+		if (names.insert(name).second)
+			_removed.push_back(name);
+	}
+}
+
+
+/*!	Asks whether \a removed may go, and returns the answer. On the thread of
+	the job, which waits for it.
+*/
+bool
+PackageManager::_ConfirmRemovals(const std::vector<BString>& removed)
+{
+	BString title;
+	BString button;
+	BString question;
+	int32 count = static_cast<int32>(removed.size());
+	if (fQuestionKind == QUESTION_UNINSTALL) {
+		title = B_TRANSLATE("Uninstall");
+		button = B_TRANSLATE("Uninstall all");
+		BStringFormat format(B_TRANSLATE("{0, plural, "
+			"one{Another package requires %app%.} "
+			"other{# other packages require %app%.}}"));
+		format.Format(question, count);
+	} else if (fQuestionKind == QUESTION_UPDATE) {
+		title = B_TRANSLATE("Update");
+		button = B_TRANSLATE("Update and remove");
+		BStringFormat format(B_TRANSLATE("{0, plural, "
+			"one{Updating %app% removes another package.} "
+			"other{Updating %app% removes # other packages.}}"));
+		format.Format(question, count);
+	} else {
+		title = B_TRANSLATE("Install");
+		button = B_TRANSLATE("Install and remove");
+		BStringFormat format(B_TRANSLATE("{0, plural, "
+			"one{Installing %app% removes another package.} "
+			"other{Installing %app% removes # other packages.}}"));
+		format.Format(question, count);
+	}
+	BString app;
+	if (fQuestionPackage.IsSet())
+		PackageUtils::TitleOrName(fQuestionPackage, app);
+	question.ReplaceAll("%app%", app);
+
+	return RemovalAlert(fModel, title, question, removed, button)->Go() == 1;
+}
+
+
+/*!	The question before packages are removed: \a question in bold, the names
+	of \a removed under it, Cancel and \a button (1).
+*/
+/*static*/ BAlert*
+PackageManager::RemovalAlert(Model* model, const BString& title, const BString& question,
+	const std::vector<BString>& removed, const BString& button)
+{
+	static const size_t kMostNames = 15;
+	BString names;
+	for (size_t i = 0; i < removed.size() && i < kMostNames; i++) {
+		BString name(removed[i]);
+		PackageInfoRef package;
+		if (model != NULL)
+			package = model->PackageForName(name);
+		if (package.IsSet())
+			PackageUtils::TitleOrName(package, name);
+		if (!names.IsEmpty())
+			names << ", ";
+		names << name;
+	}
+	if (removed.size() > kMostNames) {
+		BString more(B_TRANSLATE("and %count% more"));
+		BString number;
+		number << static_cast<int32>(removed.size() - kMostNames);
+		more.ReplaceAll("%count%", number);
+		names << " " << more;
+	}
+
+	BString text(question);
+	text << "\n\n" << B_TRANSLATE("The following will be removed:") << " " << names;
+
+	BAlert* alert = new BAlert(title, text, B_TRANSLATE("Cancel"), button, NULL,
+		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	BTextView* view = alert->TextView();
+	view->SetStylable(true);
+	view->SetFontAndColor(0, question.Length(), be_bold_font);
+	return alert;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -445,27 +592,6 @@ PackageManager::ProgressApplyingChangesDone(InstalledRepository& repository)
 			B_INFO_ALERT));
 	}
 // SPDX-SnippetEnd
-}
-
-
-bool
-PackageManager::_AddResults(InstalledRepository& repository,
-	ResultWindow* window)
-{
-	if (!repository.HasChanges())
-		return false;
-
-	ProblemWindow::SolverPackageSet installPackages;
-	ProblemWindow::SolverPackageSet uninstallPackages;
-	if (fCurrentInstallPackage != NULL)
-		installPackages.insert(fCurrentInstallPackage);
-
-	if (fCurrentUninstallPackage != NULL)
-		uninstallPackages.insert(fCurrentUninstallPackage);
-
-	return window->AddLocationChanges(repository.Name(),
-		repository.PackagesToActivate(), installPackages,
-		repository.PackagesToDeactivate(), uninstallPackages);
 }
 
 

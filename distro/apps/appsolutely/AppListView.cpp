@@ -602,8 +602,12 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 	float x = left + roundf(8 * u);
 	float room = std::max(0.0f, width - roundf(16 * u));
 
+	BString note(column.note);
+	if (column.style == COLUMN_DOWNLOAD && list != NULL && list->BusySource() != NULL)
+		note = list->BusySource()->RequiresNote(fPackageName);
+
 	float baseline;
-	if (column.note.IsEmpty()) {
+	if (note.IsEmpty()) {
 		font_height height;
 		font.GetHeight(&height);
 		baseline = roundf((head.top + head.bottom + height.ascent - height.descent) / 2);
@@ -633,8 +637,7 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 	owner->SetHighColor(quiet ? sub : text);
 	owner->DrawString(columnText.String(), BPoint(x, baseline));
 
-	if (!column.note.IsEmpty()) {
-		BString note(column.note);
+	if (!note.IsEmpty()) {
 		owner->SetFont(&small);
 		owner->TruncateString(&note, B_TRUNCATE_END, std::max(0.0f, width - roundf(16 * u)));
 		owner->SetHighColor(sub);

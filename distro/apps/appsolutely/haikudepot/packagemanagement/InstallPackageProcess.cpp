@@ -84,6 +84,14 @@ InstallPackageProcess::InstallPackageProcess(const BString& packageName,
 	fInstallingPackageBytes()
 {
 }
+
+
+void
+InstallPackageProcess::SetApprovedRemovals(const BStringList& names)
+{
+	for (int32 i = 0; i < names.CountStrings(); i++)
+		fApprovedRemovals.insert(names.StringAt(i));
+}
 // SPDX-SnippetEnd
 
 
@@ -197,6 +205,13 @@ InstallPackageProcess::RunInternal()
 // SPDX-SnippetEnd
 
 	packageManager->SetCurrentActionPackage(package, true);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	packageManager->SetQuestion(fModel, package, replacesInstalled
+		? PackageManager::QUESTION_UPDATE : PackageManager::QUESTION_INSTALL);
+	packageManager->SetApprovedRemovals(fApprovedRemovals);
+// SPDX-SnippetEnd
 	packageManager->AddProgressListener(this);
 
 	BString packageName = fPackageName;
