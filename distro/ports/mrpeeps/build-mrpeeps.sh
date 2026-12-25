@@ -161,8 +161,8 @@ description		"Mr. Peeps keeps the people you know. You can:
 Every person is a file, the same one that People and Mail use.
 
 This version is enhanced for R5 Operating System."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2003 Jon Yoder"
 	"2005-2012 Haiku, Inc."
