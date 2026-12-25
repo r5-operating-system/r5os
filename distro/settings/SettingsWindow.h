@@ -16,6 +16,7 @@
 class BBitmap;
 class BButton;
 class BCardLayout;
+class BGroupLayout;
 class BMessageRunner;
 class BStringView;
 class BTextControl;
@@ -73,6 +74,7 @@ private:
 			const char*			_CategorySummary(const char* categoryId) const;
 			void				_SelectSidebar(const char* moduleId);
 			void				_ReloadIcons();
+			void				_ApplySizes();
 			void				_FitOnScreen();
 
 			SettingsManager*	fManager;
@@ -98,6 +100,12 @@ private:
 			bool				fLockAdmin;
 			bool				fLockOpen;
 			float				fLockButtonHeight;
+			// _ApplySizes() gives these their room.
+			BGroupLayout*		fRootLayout;
+			BGroupLayout*		fColumnsLayout;
+			BGroupLayout*		fListLayout;
+			BGroupLayout*		fPageLayout;
+			BGroupLayout*		fButtonsLayout;
 			// The size the window has where there is room for it, and the
 			// one _FitOnScreen() gave it.
 			BSize				fWantedSize;

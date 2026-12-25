@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: Settings and Tracker's folder icon take the new size in an open window
+
+**Problem.** Three things kept the size from before in a window that was open while the scale changed between 100 % and 150 % (2560x1600, QEMU, by the lead session). The bottom row of Settings stayed too tall, so the Display page got a scroll bar. The folder icon at the right of Tracker's menu bar hung over the edge. Back at 100 % the screen on the Display page was drawn small, with its name cut off.
+
+**Cause.** Settings worked out the heights of the lock, Revert, Defaults and Search, and the room between them, once, when the window was made. Tracker gives the folder icon its size when it is made. The picture of the screens was placed when the new font arrived, before the view had its new size.
+
+**What changed.**
+
+- Settings sets those sizes again for a new font, and also the room between the cards on Home and the icons on the category pages. Its own fonts follow, so a page that is opened later has the new size too.
+- Tracker makes the folder icon again.
+- `BScreenArrangement` places its screens again when its size changed.
+
+**Limits.** A Settings page other than Display that was opened before the change keeps its heights until Settings is opened again. So does the icon in an open Find window of Tracker.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
+
 ## 2026-12-25 - Settings: the window fits the screen at a large Scale
 
 **Problem.** At 200 % on 1920x1200 the desktop is 960 by 600 units and Settings opened at 1030 by 610, so its right side and the row with the lock were off the screen (QEMU, by the lead session). An open window had the same after a change to 200 %.

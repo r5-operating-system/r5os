@@ -1535,6 +1535,7 @@ BContainerWindow::MessageReceived(BMessage* message)
 		case B_FONTS_UPDATED:
 			// the scroll bars are as wide as the plain font asks
 			_SizeCountView();
+			_RenewFolderIcon();
 			_inherited::MessageReceived(message);
 			break;
 
@@ -3495,7 +3496,7 @@ BContainerWindow::_UpdateSelectionMIMEInfo()
 
 
 void
-BContainerWindow::_AddFolderIcon()
+BContainerWindow::_AddFolderIcon(bool newFont)
 {
 	if (fMenuBar == NULL) {
 		// We don't want to add the icon if there's no menubar
@@ -3506,6 +3507,14 @@ BContainerWindow::_AddFolderIcon()
 		iconSize = fMenuBar->Bounds().Height() - 2;
 	if (iconSize < baseIconSize)
 		iconSize = baseIconSize;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The bar still has the height for the font before. In a new window it
+	// has none yet either, and the icon takes the size for the font.
+	if (newFont)
+		iconSize = baseIconSize;
+// SPDX-SnippetEnd
 
 	fDraggableIcon = new(std::nothrow) DraggableContainerIcon(BSize(iconSize - 1, iconSize - 1));
 	if (fDraggableIcon != NULL) {
@@ -3525,6 +3534,28 @@ BContainerWindow::_AddFolderIcon()
 			BControlLook::B_ALL_BORDERS & ~BControlLook::B_RIGHT_BORDER);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The icon has one size from when it was made. For another plain font it is
+	made again, as in a new window.
+*/
+void
+BContainerWindow::_RenewFolderIcon()
+{
+	if (fDraggableIcon == NULL)
+		return;
+	const bool hidden = fDraggableIcon->IsHidden(fDraggableIcon);
+	fDraggableIcon->RemoveSelf();
+	delete fDraggableIcon;
+	fDraggableIcon = NULL;
+	_AddFolderIcon(true);
+	if (hidden && fDraggableIcon != NULL)
+		fDraggableIcon->Hide();
+}
+// SPDX-SnippetEnd
 
 
 void

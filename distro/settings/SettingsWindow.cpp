@@ -550,7 +550,8 @@ SearchField::MessageReceived(BMessage* message)
 		_SyncHint();
 		return;
 	}
-	if (message->what == B_COLORS_UPDATED) {
+	if (message->what == B_COLORS_UPDATED
+		|| message->what == B_FONTS_UPDATED) {
 		BTextControl::MessageReceived(message);
 		DoLayout();
 		Invalidate();
@@ -822,6 +823,7 @@ PageScroller::DoLayout()
 // The list is 200 wide and a home card at least 280 (AGENTS.md, "Settings
 // window").
 static const float kWindowWidth = 1030.0f;
+static const float kSidebarWidth = 200.0f;
 static const float kWindowHeight = 610.0f;
 static const float kMinWindowWidth = 910.0f;
 static const float kMinWindowHeight = 560.0f;
@@ -854,6 +856,11 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLockAdmin(false),
 	fLockOpen(false),
 	fLockButtonHeight(0),
+	fRootLayout(NULL),
+	fColumnsLayout(NULL),
+	fListLayout(NULL),
+	fPageLayout(NULL),
+	fButtonsLayout(NULL),
 	fWantedSize(kWindowWidth, kWindowHeight),
 	fFittedSize(kWindowWidth, kWindowHeight)
 {
@@ -893,29 +900,27 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 		new BMessage(kMsgDefaults));
 
 	// The list is 200 wide. Search sits under it. The lock, Revert,
-	// and Defaults sit on the bottom row of the right column. Both
-	// columns leave u*12 above their bottom row, so the list and the
-	// page end on the same line, as in the mockup.
-	float u = be_plain_font->Size() / 13.0f;
-	const float sidebarWidth = 200;
-	scroll->SetExplicitMinSize(BSize(sidebarWidth, 160));
-	scroll->SetExplicitMaxSize(BSize(sidebarWidth, B_SIZE_UNLIMITED));
-	fSearch->SetExplicitMinSize(BSize(sidebarWidth, u * 34.0f));
-	fSearch->SetExplicitMaxSize(BSize(sidebarWidth, u * 34.0f));
-	fSearch->SetExplicitPreferredSize(BSize(sidebarWidth, u * 34.0f));
+	// and Defaults sit on the bottom row of the right column.
+	// _ApplySizes() sets the room between them.
+	scroll->SetExplicitMinSize(BSize(kSidebarWidth, 160));
+	scroll->SetExplicitMaxSize(BSize(kSidebarWidth, B_SIZE_UNLIMITED));
 
 	fDeck->SetExplicitMinSize(BSize(560, 160));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 12.0f)
-		.SetInsets(u * 12.0f)
-		.AddGroup(B_HORIZONTAL, u * 14.0f, 1)
-			.AddGroup(B_VERTICAL, u * 12.0f, 1)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.GetLayout(&fRootLayout)
+		.AddGroup(B_HORIZONTAL, 0, 1)
+			.GetLayout(&fColumnsLayout)
+			.AddGroup(B_VERTICAL, 0, 1)
+				.GetLayout(&fListLayout)
 				.Add(scroll, 1)
 				.Add(fSearch)
 				.End()
-			.AddGroup(B_VERTICAL, u * 12.0f, 1)
+			.AddGroup(B_VERTICAL, 0, 1)
+				.GetLayout(&fPageLayout)
 				.Add(fHeader)
 				.Add(fDeck, 1)
-				.AddGroup(B_HORIZONTAL, u * 6.0f, 0)
+				.AddGroup(B_HORIZONTAL, 0, 0)
+					.GetLayout(&fButtonsLayout)
 					.Add(fLock)
 					.Add(fLockHint)
 					.AddGlue()
@@ -926,19 +931,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 			.End();
 	for (int32 i = 0; i < CountChildren(); i++)
 		r5_settings_apply_plain(ChildAt(i));
-	if (fSearch->TextView() != NULL)
-		fSearch->TextView()->SetFontAndColor(r5_settings_plain_font());
-
-	float buttonHeight = u * 34.0f;
-	fLockButtonHeight = buttonHeight;
-	r5_button_set_lock(fLock, true, buttonHeight);
-	fLock->SetExplicitMinSize(BSize(u * 38.0f, buttonHeight));
-	fLock->SetExplicitMaxSize(BSize(u * 38.0f, buttonHeight));
-	fLock->SetExplicitPreferredSize(BSize(u * 38.0f, buttonHeight));
-	fRevert->SetExplicitMinSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fRevert->SetExplicitMaxSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fDefaults->SetExplicitMinSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fDefaults->SetExplicitMaxSize(BSize(B_SIZE_UNSET, buttonHeight));
+	_ApplySizes();
 	fLock->SetToolTip(B_TRANSLATE("Unlock"));
 	_ReloadLock(false);
 	fLockRunner = new BMessageRunner(BMessenger(this),
@@ -1156,6 +1149,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case B_FONTS_UPDATED:
+			_ApplySizes();
 			_ReloadIcons();
 			BWindow::MessageReceived(message);
 			break;
@@ -2043,6 +2037,44 @@ SettingsWindow::_FitOnScreen()
 }
 
 
+/*!	The sizes that go with the font: when the window is made, and again when
+	the font changes, by the person or with the scale (docs/design/SCALING.md).
+*/
+void
+SettingsWindow::_ApplySizes()
+{
+	const float u = be_plain_font->Size() / 13.0f;
+	// Both columns leave u*12 above their bottom row, so the list and the
+	// page end on the same line, as in the mockup.
+	fRootLayout->SetSpacing(u * 12.0f);
+	fRootLayout->SetInsets(u * 12.0f);
+	fColumnsLayout->SetSpacing(u * 14.0f);
+	fListLayout->SetSpacing(u * 12.0f);
+	fPageLayout->SetSpacing(u * 12.0f);
+	fButtonsLayout->SetSpacing(u * 6.0f);
+
+	const float height = u * 34.0f;
+	const BSize search(kSidebarWidth, height);
+	fSearch->SetExplicitMinSize(search);
+	fSearch->SetExplicitMaxSize(search);
+	fSearch->SetExplicitPreferredSize(search);
+	if (fSearch->TextView() != NULL)
+		fSearch->TextView()->SetFontAndColor(r5_settings_plain_font());
+
+	fLockButtonHeight = height;
+	r5_button_set_lock(fLock, !fLockOpen, height);
+	const BSize lock(u * 38.0f, height);
+	fLock->SetExplicitMinSize(lock);
+	fLock->SetExplicitMaxSize(lock);
+	fLock->SetExplicitPreferredSize(lock);
+	const BSize button(B_SIZE_UNSET, height);
+	fRevert->SetExplicitMinSize(button);
+	fRevert->SetExplicitMaxSize(button);
+	fDefaults->SetExplicitMinSize(button);
+	fDefaults->SetExplicitMaxSize(button);
+}
+
+
 void
 SettingsWindow::_ReloadIcons()
 {
@@ -2083,6 +2115,30 @@ SettingsWindow::_ReloadIcons()
 				cardSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
+			card->SetIcon(icon);
+			delete icon;
+		}
+	}
+
+	// the category pages that were opened
+	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
+		BString name("category:");
+		name << kCategories[i].id;
+		BView* page = fDeck->FindView(name.String());
+		if (page == NULL)
+			continue;
+		SettingsModule* modules[16];
+		int32 count = modules_in_category(fManager, kCategories[i].id,
+			modules, 16);
+		float cardSide = roundf(be_plain_font->Size() / 13.0f * 44.0f);
+		for (int32 m = 0; m < count; m++) {
+			BAppearanceKit::BActionCard* card
+				= dynamic_cast<BAppearanceKit::BActionCard*>(
+					page->FindView(modules[m]->Identifier()));
+			if (card == NULL)
+				continue;
+			BBitmap* icon = module_page_icon(modules[m]->Identifier(),
+				cardSide);
 			card->SetIcon(icon);
 			delete icon;
 		}

@@ -325,6 +325,9 @@ On a screen above 1920x1080 the default font is 18 at 100 % and 12 on a scaled d
 - A mode change that stays at 100 % does not change the fonts of running programs, as before.
 - libbe: the item margins of a menu, and the font of a menu that was given the plain font (the bar of a `BMenuField`), follow. A menu that was closed takes the fonts when it opens.
 - Tracker makes its column titles, count line, rows, columns, icons, grid and file panel again.
+- The folder icon at the right of Tracker's menu bar is made again (25 Dec 2026).
+- The window of Settings sets the sizes of its bottom row, Search and the room between its parts again (`SettingsWindow::_ApplySizes()`), and the icons of the category pages that were opened. The Display page does the same for itself. Another page that was opened before the change keeps the heights it was made with until Settings is opened again.
+- `BScreenArrangement` places its screens again when its size changed. The new font arrives before the new size, so it used the old one.
 - The Deskbar makes its sizes, icons and buttons and the Twitcher again, and loads the tray items it loads itself once more, because an item is told its largest size only when it is made. An item a program added keeps its size until that program adds it again.
 
 ### Web pages in Aomi
