@@ -964,7 +964,7 @@ CategoryPage::SetCategory(const BString& code)
 			first->SetMarked(true);
 	}
 	fCode = code;
-	Rebuild();
+	_FillList();
 	fList->ScrollTo(0, 0);
 }
 
@@ -976,8 +976,24 @@ CategoryPage::Category() const
 }
 
 
+BString
+CategoryPage::CategoryName() const
+{
+	return fNameView->Text();
+}
+
+
 void
 CategoryPage::Rebuild()
+{
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
+	_FillList();
+}
+
+
+void
+CategoryPage::_FillList()
 {
 	float u = unit();
 	fList->MakeEmptyAndDelete();
@@ -1076,7 +1092,7 @@ CategoryPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			Rebuild();
+			_FillList();
 			break;
 		}
 		default:
@@ -1210,6 +1226,8 @@ SearchPage::AttachedToWindow()
 void
 SearchPage::Rebuild()
 {
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
 	_FillList();
 }
 
@@ -1465,6 +1483,15 @@ InstalledPage::AllAttached()
 void
 InstalledPage::Rebuild()
 {
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
+	_FillList();
+}
+
+
+void
+InstalledPage::_FillList()
+{
 	fList->MakeEmptyAndDelete();
 
 	bool everything = fWhich->Value() == 1;
@@ -1531,14 +1558,14 @@ InstalledPage::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgWhich:
-			Rebuild();
+			_FillList();
 			break;
 		case kMsgSort:
 		{
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			Rebuild();
+			_FillList();
 			break;
 		}
 		default:
@@ -1603,6 +1630,16 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 
 void
 UpdatesPage::Rebuild(const std::set<BString>& notNow)
+{
+	// the same lists again: the rows and the scroll positions stay
+	AppListPlace place(fList);
+	AppListPlace alsoPlace(fAlsoList);
+	_FillLists(notNow);
+}
+
+
+void
+UpdatesPage::_FillLists(const std::set<BString>& notNow)
 {
 	fList->MakeEmptyAndDelete();
 	fAlsoList->MakeEmptyAndDelete();

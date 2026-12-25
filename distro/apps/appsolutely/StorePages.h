@@ -114,6 +114,8 @@ public:
 
 			void				SetCategory(const BString& code);
 			const BString&		Category() const;
+			// its name as the header shows it
+			BString				CategoryName() const;
 			void				Rebuild();
 			// The back button's glyph in the theme's colours, after
 			// B_COLORS_UPDATED.
@@ -124,6 +126,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
+			void				_FillList();
+
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BString				fCode;
@@ -198,6 +202,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
+			void				_FillList();
+
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BAppearanceKit::BPageHeader*
@@ -223,6 +229,8 @@ public:
 			int32				CountShown() const;
 
 private:
+			void				_FillLists(const std::set<BString>& notNow);
+
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BAppearanceKit::BPageHeader*

@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: a back button on an app's page
+
+**Problem.** An app's page had no visible way back; only Escape went back. From a card under "More like this", Escape skipped the app in between and went to the page before both. Found by the owner on a laptop.
+
+**What changed.**
+
+- The app page has the back button of the category page, at the same place. It names where it goes: Discover, Categories, the category, Search, Installed, Updates, or the app before this one. It stays in sight when the page scrolls. Escape does the same.
+- The store remembers every app opened from another app's page, with its tab, its large screenshot and how far it was scrolled. An app that is gone meanwhile is skipped.
+- **Fix:** the category page, Search, Installed, Updates and the Versions of an app went back to the top, without the chosen row, whenever a package changed. Opening an app from HaikuPorts was enough, because its reviews change it. Those lists now keep the chosen row and their place. A new search, filter or sort order still starts at the top.
+- An app that is opened from a list starts at About. The last app shown used to open at the tab it was left at.
+
+**Tested.** In QEMU, in R5 light and R5 Modern dark: from a category, scrolled down, to an app, from there to an app under "More like this", and back twice with Escape. Each page was where it was left, with the row still chosen in the list. Installing from the page works. **Not tested:** the arrow after a change of theme with the page open, and hardware.
+
 ## 2026-12-25 - Labels are round again in every theme
 
 **Problem.** Under the R5 and Classic looks the labels in Appsolutely were square: "Made for R5", "Editor's pick", the tags on the cards, the count on Updates and the small dots. My mistake of 21 Dec 2026: the rule that controls are square there was used for labels too, as it was for the tabs, which were put back the same day. The owner saw it on a laptop.
