@@ -146,6 +146,7 @@ struct Screen {
 	Screen(int slots = kSlots, bool confidence = false)
 		:
 		slots(slots),
+		handlers(NULL),
 		touch(NULL),
 		pen(NULL)
 	{
@@ -154,14 +155,14 @@ struct Screen {
 			== B_OK);
 		HIDCollection* root = device.Parser().RootCollection();
 		uint32 count = root->CountChildrenFlat(COLLECTION_APPLICATION);
-		ProtocolHandler* list = NULL;
 		for (uint32 i = 0; i < count; i++) {
 			TabletProtocolHandler::AddHandlers(device,
-				*root->ChildAtFlat(COLLECTION_APPLICATION, i), list);
+				*root->ChildAtFlat(COLLECTION_APPLICATION, i), handlers);
 		}
-		for (; list != NULL; list = list->NextHandler()) {
+		for (ProtocolHandler* next = handlers; next != NULL;
+				next = next->NextHandler()) {
 			TabletProtocolHandler* handler
-				= static_cast<TabletProtocolHandler*>(list);
+				= static_cast<TabletProtocolHandler*>(next);
 			if ((handler->fSpecs.flags & B_TABLET_TOUCH_SCREEN) != 0)
 				touch = handler;
 			else
@@ -177,8 +178,11 @@ struct Screen {
 
 	~Screen()
 	{
-		delete touch;
-		delete pen;
+		while (handlers != NULL) {
+			ProtocolHandler* next = handlers->NextHandler();
+			delete handlers;
+			handlers = next;
+		}
 	}
 
 	void Send(int count, const std::vector<Finger>& fingers)
@@ -223,6 +227,8 @@ struct Screen {
 
 	int						slots;
 	HIDDevice				device;
+	ProtocolHandler*		handlers;
+		// all of them; the two below are among them
 	TabletProtocolHandler*	touch;
 	TabletProtocolHandler*	pen;
 	uint32					cookie;
