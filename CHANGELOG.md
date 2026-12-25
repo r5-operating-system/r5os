@@ -12,6 +12,39 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - BeShare: an R5 version, with its files in your own folder
+
+**Problem.** HaikuPorts' BeShare package has an install script that makes links in `/boot/home`. In R5 that folder belongs to the system, and every person lives in `/boot/home/users/<name>`. The owner chose R5 versions for apps like this, and BeShare is the first.
+
+**What changed.** `distro/ports/beshare` builds the package `beshare-3.04.r5.1-1` from Jeremy Friesner's source (by sha256), one patch and a few files of our own. It takes the place of HaikuPorts' 3.04-3. The program already looked for its folders in the home of the person who runs it, so the install script is gone.
+
+The window is R5's: `BChromeMenuBar` and `BChromeView` bars that are glass with a GPU, `BColumnListView` for the files, `BSummaryListView` for the people, `BSplitView` between the parts, a status line, and `BSettingsWindow` for all settings. It follows the theme; the colour window and `/color` are gone. About says "Enhanced for R5 Operating System" and names the people who made BeShare. For that `BAboutPanel` has a new call, `SetVersionNote()` (`docs/LIBR5.md`). Santa's Gift Bag, the old list library, is no longer in it. An older settings file still works. Only the places of the dividers and custom colours are not taken over.
+
+**Bugs fixed on the way.** The last five were found in QEMU, the others by reading the source.
+
+- A file name from the other side could be a path, so a file could land outside the downloads folder. Such a name is refused now. Sizes and offsets from the other side are checked too.
+- Long server names, ban texts and translated texts could overrun fixed buffers.
+- A file that could not be read stopped all uploads after it. It is skipped now.
+- Removing a transfer that was already gone could crash the program.
+- Settings are written beside the old file and then put in its place, so a full disk no longer leaves half a file.
+- The status is remembered. Before, it was read at the start but never saved.
+- `/onlogin` and `/onidle` keep the capitals of the command.
+- Auto-away used 32 bits for its time and went wrong from 36 minutes on.
+- The server list was asked for with HTTP lines that a strict server refuses.
+- Halt and Restart in the transfers menu looked only at the last selected transfer.
+- The window comes back on the screen when that has become smaller.
+- Sharing a screenshot used the picture after it was freed.
+- Enter in the search field, and the Search button after a change, started the search twice.
+- When the connection went away during the scan of the shared folder, the chat said that the folder was not there. The report of a scan that was stopped is now ignored. That report could also end the next scan halfway.
+- A new person kept a server in the Server field that the server list had just removed. The first server that is left takes its place, until the person chooses one.
+- The File Size column was too narrow for "9999 bytes". File Size and Modification Time now start as wide as their longest text.
+- A download that could not connect had no time limit, because only uploads were checked. After 60 seconds it now stops with "Couldn't connect", and it can be started again or cleared. Starting it again uses the session that the other person has now. A download that waits for a call back from someone behind a firewall still has no limit, because that person may have a queue.
+- "There are 1 transfers in progress" is now right for one.
+
+**Licences.** MUSCLE in BeShare is BSD-3-Clause and zlib has its own licence; HaikuPorts' package names neither. The R5 package has both texts. Report: `docs/LICENSING.md`, "BeShare".
+
+**Tested.** Used in QEMU with a local server: two people, sharing 85 files, search, four downloads, chat, the settings pages, About, and the themes R5 light and Modern dark. That run found the last five bugs of the list. A second run on build 10121, with the package linked to that build's own libr5ui, showed the fixes: the first server that is left is filled in, the sizes fit, a connection that cannot be made ends after a minute, and no wrong message about the shared folder when the server goes away. The waiting download went on by itself after both had connected again. Private chat works and a changed setting is still there after a restart. The words "Couldn't connect" on the row were put right after that run and have not been seen. The package is not published and not in the image.
+
 ## 2026-12-25 - A driver for the motion sensor of AMD convertibles (#5818)
 
 **Why.** To turn the picture by itself, R5 has to know how the screen is held. On convertibles with an AMD processor that sensor is behind the AMD Sensor Fusion Hub (PCI `1022:15e4`), for which R5 had no driver.

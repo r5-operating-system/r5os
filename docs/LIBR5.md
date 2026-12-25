@@ -682,7 +682,7 @@ What was checked first: Haiku has no segmented control; `BTabView` draws tabs ov
 
 ## About panel
 
-`BAppearanceKit::BAboutPanel` (`<AboutPanel.h>`, added 2 Dec 2026, Writan round 1) is a program's About window in the look of About R5: a document card (`BCard`, `B_CARD_DOCUMENT`) with the program's icon, its name at twice the body size (the first word bold), "Version x.y • Part of R5 Operating System" from the version resource, and `SetDescription()`'s line; under it a card of `AddInfo(label, value)` cells, two to a row. Theme colours; glass behind the cards in the GPU mode. Device Manager had this window privately and moved onto it; Writan is the second user. Haiku's `BAboutWindow` keeps its own look and name. Private data pointer, four reserved virtual functions.
+`BAppearanceKit::BAboutPanel` (`<AboutPanel.h>`, added 2 Dec 2026, Writan round 1) is a program's About window in the look of About R5: a document card (`BCard`, `B_CARD_DOCUMENT`) with the program's icon, its name at twice the body size (the first word bold), "Version x.y • Part of R5 Operating System" from the version resource, and `SetDescription()`'s line; under it a card of `AddInfo(label, value)` cells, two to a row. Theme colours; glass behind the cards in the GPU mode. `SetVersionNote()` (added 25 Dec 2026) puts other words after the version: a program that someone else made and R5 changed says "Enhanced for R5 Operating System". Its second argument is for a version that the resource cannot hold, such as "3.04.r5.1". Device Manager had this window privately and moved onto it; Writan is the second user. Haiku's `BAboutWindow` keeps its own look and name. Private data pointer, four reserved virtual functions.
 
 ## Tool button
 
