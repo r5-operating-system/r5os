@@ -68,7 +68,7 @@ Application RedRocks :
 	;
 
 DoCatalogs RedRocks :
-	application/x-vnd.R5-RedRocks
+	x-vnd.R5-RedRocks
 	:
 	$(sources)
 	;
