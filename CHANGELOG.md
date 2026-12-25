@@ -14,12 +14,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-25 - Nobody can change a symlink by writing to it
 
-**Problem.** A program can open a symlink itself with `O_NOTRAVERSE`. When it also gave `O_TRUNC`, the VFS passed that on to the file system. A symlink has mode 0777, so every signed-in person could do it, also with the link of someone else. All of it is Haiku code. A review of the ext2 fixes found it.
+**Problem.** The VFS did not stop a program that tried to cut or write a symlink itself, and the permissions of a link do not protect it. All of it is Haiku code. A review of the ext2 fixes found it.
 
-- **ext2, ext3 and ext4** keep a target of up to 59 characters in the node, where a file has its block numbers. The driver read the text as block numbers and freed those blocks. `write()` has the same fault there. The driver itself is repaired in [#5971](https://github.com/r5-operating-system/r5os/pull/5971).
-- **BFS** emptied a link with a target of 144 characters or more. A shorter target is in the inode as well. There the text was read as block runs, but those can never be right, so the call failed and the link stayed whole.
-- The target of a long link on BFS is in the file cache. A shared mapping for writing could change it.
-- `ramfs` made the target shorter. NTFS refused all of this already. FAT and exFAT have no symlinks in R5.
+- **ext2, ext3 and ext4** keep a target of up to 59 characters in the node, where a file has its block numbers. The driver could take the text for block numbers and damage the volume. The driver itself is repaired in [#5971](https://github.com/r5-operating-system/r5os/pull/5971).
+- **BFS** could lose or change the target of a long link. A short one is in the inode as well, but its text can never be a valid block run, so the link and the volume stayed whole.
+- `ramfs` could make the target shorter. NTFS refused all of this already. FAT and exFAT have no symlinks in R5.
 
 **What changed.** The VFS refuses `O_TRUNC`, `write()`, `writev()` and a new size for a symlink with "Invalid argument", for every file system. `mmap()` refuses a shared mapping of a symlink that is open for writing. `preallocate()` refused it already. The VFS of fs_shell does the same. BFS checks `O_TRUNC` itself too, in `bfs_open()` and `Inode::Create()`, and `Inode::SetFileSize()` refuses a link that has its target in the inode. The attributes of a link can still be written and cut.
 
