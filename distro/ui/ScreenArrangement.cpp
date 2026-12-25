@@ -31,6 +31,7 @@
 #include <Deskbar.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <String.h>
 #include <Window.h>
@@ -83,6 +84,8 @@ struct BScreenArrangement::Data {
 	BRect					dragFrame;
 	BPoint					dragOffset;
 	bool					placed;
+	// The size of the view the tiles were placed for.
+	BSize					placedSize;
 	std::vector<ScreenPicture>	pictures;
 	std::vector<ScreenCaption>	captions;
 
@@ -427,6 +430,7 @@ BScreenArrangement::_Place()
 	if (fData == NULL)
 		return;
 	fData->placed = true;
+	fData->placedSize = Bounds().Size();
 	const int32 count = (int32)fData->tiles.size();
 	for (int32 index = 0; index < count; index++)
 		fData->tiles[index].drawn = BRect();
@@ -554,7 +558,8 @@ BScreenArrangement::Draw(BRect updateRect)
 	SetHighColor(picture_border());
 	StrokeRect(bounds);
 
-	if (!fData->placed)
+	// A new size comes after the message that caused it (B_FONTS_UPDATED).
+	if (!fData->placed || fData->placedSize != Bounds().Size())
 		_Place();
 
 	const float u = _Unit();
@@ -953,11 +958,9 @@ BScreenArrangement::SetScreenBitmap(int32 id, const BBitmap* bitmap)
 		return B_NO_MEMORY;
 	BBitmap* copy = NULL;
 	if (bitmap != NULL) {
-		copy = new(std::nothrow) BBitmap(bitmap);
-		if (copy == NULL || copy->InitCheck() != B_OK) {
-			delete copy;
+		copy = r5_bitmap_copy(bitmap);
+		if (copy == NULL)
 			return B_NO_MEMORY;
-		}
 	}
 	for (uint32 index = 0; index < fData->pictures.size(); index++) {
 		if (fData->pictures[index].id != id)

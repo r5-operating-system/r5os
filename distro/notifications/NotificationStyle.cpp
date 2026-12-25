@@ -215,11 +215,25 @@ style_notification_window(BWindow* window)
 }
 
 
+static void
+fade_pixel(uint8* pixel, void* factor)
+{
+	pixel[3] = (uint8)((pixel[3] * *(const uint32*)factor) >> 8);
+}
+
+
 BBitmap*
 faded_bitmap(const BBitmap* bitmap, float alpha)
 {
 	if (bitmap == NULL)
 		return NULL;
+	uint32 factor = (uint32)(alpha * 256.0f);
+	if (factor > 256)
+		factor = 256;
+	if (bitmap->ColorSpace() == B_RGBA32) {
+		// an icon: its sharp picture for a larger desktop fades with it
+		return r5_bitmap_copy_changed(bitmap, fade_pixel, &factor);
+	}
 	BBitmap* copy = new(std::nothrow) BBitmap(bitmap->Bounds(), 0,
 		B_RGBA32);
 	if (copy == NULL || copy->InitCheck() != B_OK) {
@@ -232,9 +246,6 @@ faded_bitmap(const BBitmap* bitmap, float alpha)
 	}
 	uint8* bits = (uint8*)copy->Bits();
 	int32 length = copy->BitsLength();
-	uint32 factor = (uint32)(alpha * 256.0f);
-	if (factor > 256)
-		factor = 256;
 	for (int32 i = 3; i < length; i += 4)
 		bits[i] = (uint8)((bits[i] * factor) >> 8);
 	return copy;
