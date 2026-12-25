@@ -24,6 +24,130 @@ The computer now also stays awake when the virtual memory is on a USB disk, and 
 
 **Tested.** The changed files compile. **Not tested:** the sleep test (`scripts/sleep-root.sh`) now reads from an archive inside another archive during its ten rounds, but it has not run with this change. A network share needs a server and was not tried.
 
+## 2026-12-25 - Power: sleep with Wi-Fi cards (round 2, off by default)
+
+**Problem.** Every Wi-Fi card kept the computer awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)): after a sleep its firmware is gone and the network has to be joined again.
+
+**What changed.**
+
+- The sleep hook of the FreeBSD layer now does Wi-Fi cards on PCI, too. The interface goes down, and the hook waits until the stack has left the network and stopped the card. After the wake it goes up again, which loads the firmware. The network is then joined as after any lost connection.
+- `mt7922wifi` has a suspend and a resume method. It uses the memory of its rings again, so the wake allocates nothing for them.
+- The OpenBSD drivers (`iwm`, `iwx`, `wpi`) have no such methods and do not need them. What they did beside starting the card, turning off "PCI retry timeout", is in the layer.
+- A radio that was switched off during the sleep is not counted as a failed wake.
+- The interrupt handler of a network card is not called from the end of its suspend to the start of its resume, Wi-Fi or wired. Its line can be shared, and another device on it may wake while this card has no power, or its memory is still off. In `mt7922wifi` the handler is removed for the whole sleep and set up again last, as at its start, because a read before the registers belong to the driver does not return. Until now its glue code passes no interrupt on (the card is polled), so this fault could not happen yet.
+
+**Limits.** Sleep is still off by default. USB Wi-Fi and the USB network cards of this layer still keep the computer awake. The FreeBSD stack does not say why a card did not start, so for those drivers the syslog has a line and the wake does not count as failed.
+
+**Tested.** The changed files compile. **Not tested:** nothing of this has run. QEMU has no Wi-Fi card, so it needs a computer.
+
+## 2026-12-25 - Power: sleep with the built-in sound card (HD Audio, round 2, off by default)
+
+**Problem.** The HD Audio driver could not sleep, so nearly every computer stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+
+**What changed.**
+
+- The driver sleeps and wakes. It keeps the last value of every setting that it sends to a codec, and sends them again after the wake, as Linux does. So the volume, the chosen outputs and the format are the same as before. Then it looks whether headphones were plugged in or out.
+- The program that plays waited for a buffer that would never come. It is let go after the wake, and its next call starts the sound again.
+- `driver.cpp` and `device.cpp` of the driver are now in `distro/media`.
+
+**Mistakes found in the driver.**
+
+- Two threads could send commands to a codec at the same time and take each other's answers: the one that watches the headphone jack and the one that sets the volume. Now one at a time does.
+- After closing a card, its list still named codecs that were gone.
+
+**Limits.** Sleep is still off by default. A computer whose speakers have an amplifier of their own that is in use (`cs35l41`) stays awake: that driver has no sleep. Wi-Fi cards still keep a computer awake.
+
+**Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). The QEMU sleep test now has an HD Audio card and checks that it plays after each wake. **Not tested:** that QEMU test has not run yet, and nothing of this has run on a computer.
+
+## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
+
+**Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.
+
+**What changed.**
+
+- After a wake the xHCI driver sets up hubs again, and then the devices behind them, hub by hub. A disk behind a hub stays the same disk. Before this, only devices on a port of the computer itself came back.
+- Devices whose driver would have to set them up again are taken away and found again after the wake: Bluetooth, cameras, sound, serial ports and network adapters with the drivers `usb_ncm`, `usb_rndis`, `usb_davicom` and others. Linux does the same for a driver without a function for this. They no longer keep the computer awake. MIDI and ECM network adapters go on without that.
+- A USB device that is a disk and something else in one still keeps the computer awake when the other part has a driver that cannot sleep.
+
+**Mistakes found in the drivers, fixed for a sound card or adapter that is plugged in again, too.**
+
+- `usb_audio`: a second sound card of the same kind was taken for the first one. A card that came back got its streams and controls a second time, and lost its volume. A card that was pulled out while a program used it was never freed. With a gap in the list of cards, a card could not be opened.
+- `usb_davicom`: another adapter was taken for the one that was there when only the maker or only the product was the same.
+- Bluetooth (`h2generic`): a radio that was pulled out while nothing used it was never freed.
+
+**Limits.** Sleep is still off by default. USB network and Wi-Fi adapters with a FreeBSD driver still keep the computer awake. A program that has a serial port open has to open it again after the wake.
+
+**Tested.** The changed files compile without warnings, and the host test `scripts/test-sleep-order.sh` passes. The QEMU sleep test now has two hubs with a disk, a network card, a sound card and a serial port behind them. **Not tested:** that QEMU test has not run yet, and nothing of this has run on a computer. Bluetooth and cameras cannot be tested in QEMU.
+
+## 2026-12-24 - Kernel: sleep and wake (S3), round 2, what the firmware can lose
+
+**Problem.** The review of round 1 compared S3 with Linux and found three steps missing ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)). QEMU does not need them, some computers do. And no test had a sleep that is stopped halfway.
+
+**What changed.** Sleep stays off by default.
+
+- **ACPI NVS memory.** Both boot loaders note where it is. For firmware from before 2012 the kernel copies it before S3 and puts it back after it. The year is the rule of Linux. Its list of computers that are an exception is not taken over; `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep is for those.
+- **PCI interrupt links** are set again after the wake (`_SRS`), from what was kept at the start.
+- **Power resources** of the lid and the buttons (`_PRW`) are on during the sleep. Resources that the firmware leaves off after a wake are switched on again.
+- **The order around `_WAK`** is that of Linux now: events off, wake devices disarmed, `_WAK`, power resources. Round 1 disarmed them after `_WAK`, and an event could be handled before it.
+- **Test.** A driver for the QEMU test only, `r5_sleep_test`, stops a sleep at four places.
+- **A network card that stopped receiving** (`ipro1000`, `intel22x`). In one of 40 sleeps the e1000e card of QEMU got its address after the wake and then received nothing until the next sleep. When a multicast address is added, the driver turns its interrupts off and on. The receive task turns on the interrupt of its own queue, without the lock, and could do so in between. An interrupt that came right then was never cleared, and the card does not send the next one while it is set. The driver now clears these bits before it turns the interrupts on. This is not a fault of the sleep: it can happen whenever a program joins a multicast group while packets come in, on a computer with more than one processor. After a wake several programs do that at the moment the first packets arrive. `multicast_ping_test` does it 200 times on each card, without a sleep.
+
+**Limits.** The AMD IOMMU driver still has no resume, and five-level page tables are still refused: the computer stays awake and says so.
+
+**Tested.** The changed files compile without a warning, the two boot loaders too. `scripts/test-sleep-order.sh` passes, with new tests for the list of ranges, the year of the firmware and the order of the power resources. **Lead's QEMU runs (build b41, 10 sleeps each):** one processor, four processors, UEFI, and SeaBIOS with `acpi_nvs true`. The disks, USB, the clock and the firmware memory were good in all of them, and 5 PCI interrupt links were set again. They found the network fault above, and a mistake in the test: it compared the counters of `r5_sleep_test` with fixed numbers, while the driver counts from the start. **Not tested:** the fix of the network drivers has only been compiled, and checked against a model of the interrupt registers of QEMU's e1000e. Nothing of this has run on a computer.
+
+## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
+
+**Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:
+
+- A file on ext4 in more than about 336 pieces (blocks of 1 KB) lost everything added after that at the next mount. The list of its blocks was changed in memory only. Adding to the file later stopped in the panic "sparse write attempt", the one of [#1053](https://github.com/r5-operating-system/r5os/issues/1053). Above 7,056 pieces, memory in front of an array was overwritten.
+- Removing a file did not free its blocks in the last block group, if they ended exactly where the group ends (blocks of 1 or 2 KB).
+- On a volume of more than 2^32 blocks (8 TB with blocks of 2 KB), new files were written over blocks at the wrong place.
+- Blocks that `fallocate` on Linux reserved were read with old data of other files in them. What R5 wrote there read as zeros on Linux.
+- An empty file with such reserved blocks did not free them when it was removed.
+- A write into a hole ended in a panic. With blocks smaller than a page, so did a write next to a hole: the file cache writes whole pages.
+
+**What changed.** `ExtentStream.cpp`, `BlockAllocator.cpp` and `Inode.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. Reserved blocks read as zeros. A write into a hole or into reserved blocks, or next to one in the same page, gives "Operation not supported" and changes nothing. Making that work is [#5886](https://github.com/r5-operating-system/r5os/issues/5886). Other faults that this change first repaired itself are fixed in `main` by #5937, with its code: holes at the end of a part of the list, reserved blocks behind the end of a file, a file cut in the middle of a block, the size after a failed change, and the block count above 2 TB.
+
+**Tested.** On the host with AddressSanitizer and UBSan, on top of #5937 and #5841: all 409 cases of the group `ext2` pass, and all 147 checks of the group `bfs`. Of the 24 cases that are new here, 18 fail without this change. With one fix taken back at a time a case fails, except for two small ones: the first block number in the list of a file that starts with a hole, and an answer about blocks that stops at the end of the file. The volume of more than 2^32 blocks was tried by hand before the merge with #5937 (8.2 TB, sparse): a file at its end reads back in Linux; with the old line its blocks are 2^32 too low. The changed files compile with the cross compiler. **Tested in QEMU** (25 Dec 2026, one image with both ext2 changes): `scripts/ext2-rename-guest.sh` on three volumes of 1 GB, ext4, ext3 and ext4 with blocks of 1 KB. All 24 steps pass on each, and `e2fsck -fn` finds nothing. `scripts/truncate-sync-guest.sh` passes on ext4, FAT and NTFS. Its BFS part stopped at the attributes, the older hang of [#5929](https://github.com/r5-operating-system/r5os/issues/5929); this change does not touch BFS. **Not tested:** a real disk, changing a hole through `mmap()`, and in QEMU a file with reserved blocks or in thousands of pieces.
+
+## 2026-12-24 - ext2, ext3 and ext4: moving or removing a folder no longer loses files
+
+**Problem ([#5748](https://github.com/r5-operating-system/r5os/issues/5748)).** On an ext2, ext3 or ext4 disk, a folder moved over another folder replaced it even when that one still had files. Nothing led to those files any more. All rename cases were then compared with Linux and BFS, which showed more. All of it is old Haiku code:
+
+- `rmdir` and `unlink` did not look either: a full folder was removed, and its files were lost.
+- A folder could be moved directly into itself, and was gone. Only its subfolders were checked.
+- After a folder replaced an empty one, the link count of the parent was one too high.
+- ext4 with checksums: moving a large (indexed) folder to another folder wrote the wrong checksum over the one of its index. Emptying a block of a large folder left an old checksum. Linux then reports a damaged folder.
+- A parent with more than 65,000 folders has link count 1, which means "many". Removing one of them removed the parent.
+- After a move that failed halfway, the replaced folder counted as removed until the next start.
+- A named pipe, socket or device became "file" in its folder when it was moved.
+- Two names of the same file: a rename from one to the other gave an error. POSIX and Linux keep both and report success.
+- Parent folders in a loop on a damaged disk: the move never ended.
+- At unmount the root folder was read after it had been freed, and new files used an uninitialised field when they set their times.
+
+A review of the first version, and the tests made for it, found more in the code a move uses to add, find and remove names. Old Haiku code too:
+
+- Linux leaves an unused entry at the start of a folder block when its file is removed. Adding a name there wrote past the space it had.
+- The check for an empty folder skipped what it could not read. A damaged block now counts as damage, not as empty.
+- Making a large folder grow lost the note that two blocks share a hash. A name could then not be found, or be added twice. The first split of a folder could write entries over each other, or never end.
+- A folder whose index is full caused a panic. It now gives "No space left on device". Splitting the index is [#3638](https://github.com/r5-operating-system/r5os/issues/3638).
+- When a file or folder on ext4 with checksums got a new extent, its generation number was overwritten, and with it all its folder checksums were wrong.
+- Folder times did not change when a name was added or removed.
+
+A second review and its tests found two more, with large files:
+
+- On ext4, a file that grew by more than 32,768 blocks at once (128 MB with 4 KB blocks) got one part that is longer than ext4 can write down. That part of the file was lost.
+- A block group without a bitmap was set up wrong. If it starts with a copy of the super block, as on some volumes, new files were written over that copy. A request for a whole empty group failed with "Invalid argument".
+
+**What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent, before anything is allocated. Moving a folder to another parent needs write permission on that folder, as on Linux. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`. The first version of this change also had its own fixes for holes, block counts, reused blocks and failed transactions. Those are gone: the ones of #5937 are in `main` ("old data no longer comes back in a file that was emptied and written again", further down).
+
+**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 67 cases on six kinds of volume and two large ones, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+
+**Tested.** On the host with AddressSanitizer and UBSan, on top of #5937: all 385 pass, and so do the 147 checks of the group `bfs`. The drivers of `main` fail 262 of the 385. For that count the fault at unmount and the uninitialised field were repaired first, because every case trips over them. The changed source files compile with the cross compiler; the only warnings are old ones in `DataStream.cpp` about a packed structure. **Tested in QEMU** together with the entry above. **Not tested:** a real disk.
+
+**Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole does not work yet ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). The journal still has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
+
 ## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
 
 **Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.
@@ -132,7 +256,7 @@ Which lock is held during the wait, and why that is safe, is in `docs/KERNEL.md`
 
 - nfs4, as above.
 - BFS: an older hang with attributes stays. The first attribute of a file locks the file until the transaction ends, and copying the data can wait for the page writer, which may need that file ([#5929](https://github.com/r5-operating-system/r5os/issues/5929)).
-- ext2: a rename, a removal, a new link or attribute, and a change in a folder do not set the change time yet. After a power cut, what is in the log but not in its place yet does not come back ([#5946](https://github.com/r5-operating-system/r5os/issues/5946), found by reading). A file whose block count was stored wrong keeps that count until `e2fsck` repairs it. Writing into a hole still does not work ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). Blocks that Linux reserved inside a file (`fallocate`) read as what the disk held before, and an empty file with reserved blocks loses them when it is removed, until `e2fsck` runs; [#5892](https://github.com/r5-operating-system/r5os/pull/5892) has the fix for these. The log has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). The new flushes make `fsync()` slower on a drive with a large cache; how much was not measured.
+- ext2: a new attribute, and removing one of several names of a file, do not set the change time of that file yet. After a power cut, what is in the log but not in its place yet does not come back ([#5946](https://github.com/r5-operating-system/r5os/issues/5946), found by reading). A file whose block count was stored wrong keeps that count until `e2fsck` repairs it. Writing into a hole still does not work ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). The log has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). The new flushes make `fsync()` slower on a drive with a large cache; how much was not measured.
 - FAT can still hang when a file is renamed while another one in that folder is looked up ([#5944](https://github.com/r5-operating-system/r5os/issues/5944), found by reading).
 
 **Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can, in one run with pages of other files. 75 cases: `open()` and `create()` with `O_TRUNC` (3 of the cases, `create()` of a file on BFS, FAT and ext2, cannot happen outside fs_shell), a smaller size, a size set without the right to write or on a symbolic link, the times after that, a write that fails or stops early, also with another write at the same time, zeros that cannot be written, a larger size while another thread writes to the file or empties it, a disk that refuses metadata (FAT and ext2), `fsync()` and `sync()` while another thread sets the size, and BFS attributes. The new code passes all 75. The code from before this change fails 45 of the first 62, most of them with old data in the file. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. For ext2, 24 more cases (`ext2_sync.py`) on ext4, on ext3 without extents and on ext4 without a journal: changes after a `sync()`, `fsync()`, files cut while another thread calls `sync()`, freed extent blocks and the change time, each with an unmount or without one. `e2fsck` has to find nothing, and a new mount has to find every file. The new code passes all 24, the old code fails 23. Another 23 cases are for the faults that the review found: a full volume, sizes at the end of an indirect block, files with holes from Linux tools, `fdatasync()`, the order of writes and flushes, two threads that append, and the number of indirect blocks against a plain count for blocks of 1, 2 and 4 KB. All pass; 20 of them fail on the state from before the review. Four more are for the start of the log, reserved blocks in many pieces, and an error while the log is written. Of all 126 cases, the state before this last round (447a08e51e) fails 7. The upper bits of a block count, the read-only volume, the size in the file map and a FAT entry that the disk refuses have no test; the first needs a file of 2 TB. `scripts/truncate-sync-guest.sh` is a new test for QEMU: three threads cut and fill files on NTFS, FAT, ext4 and BFS while a fourth calls `sync()`. On an earlier state of this change NTFS and BFS passed, FAT hung and ext4 lost files. In the last run in QEMU (24 Dec 2026, one image with main, 4 disks of 1 GB) all four pass, also after a new mount, and `e2fsck -fn` finds nothing on the ext4 disk. **Not tested:** very little memory, a power cut, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.

@@ -5,9 +5,13 @@
 # STAB_ROOT of the sleep test (docs/POWER.md, section 6), for
 # scripts/qemu-stability-tests.py with STAB_SLEEP. Runs as root.
 #
+#  0. multicast addresses added and removed while packets come in: the network
+#     cards go on receiving (the network programs do that after every wake)
 #  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
 #     and with a file read from an archive that is in another archive: both are
-#     mounted, and their file systems are programs
+#     mounted, and their file systems are programs;
+#     then four sleeps that the driver r5_sleep_test stops, each at another
+#     step: the computer stays awake, says why, and everything works (part 4)
 #  2. a program that does not get ready: the sleep goes on after 5 s
 #  3. a sleep the computer does not wake from (the host takes its power away):
 #     after the next start sleep is off, until r5sleep --allow
@@ -47,9 +51,11 @@ fi
 
 NVME=/dev/disk/nvme/0/raw
 VIRTIO=$(ls -d /dev/disk/virtual/virtio_block/*/raw 2> /dev/null | head -1)
-USB=$(ls -d /dev/disk/usb/*/0/raw 2> /dev/null | head -1)
-say "sleep disks: $NVME $VIRTIO $USB"
-for disk in "$NVME" "$VIRTIO" "$USB"; do
+# One of these is on a port of the computer, the other behind two hubs.
+USB=$(ls -d /dev/disk/usb/*/0/raw 2> /dev/null | sed -n 1p)
+USB2=$(ls -d /dev/disk/usb/*/0/raw 2> /dev/null | sed -n 2p)
+say "sleep disks: $NVME $VIRTIO $USB $USB2"
+for disk in "$NVME" "$VIRTIO" "$USB" "$USB2"; do
 	[ -e "$disk" ] || bad "a disk is missing"
 done
 say "sleep network: $(ls /dev/net 2> /dev/null | tr '\n' ' ')"
@@ -123,7 +129,7 @@ load_archive() {
 # have begun before the sleep, so it has to be the second one from here.
 disks_work() {
 	broken=
-	for name in nvme virtio usb boot archive; do
+	for name in nvme virtio usb usb2 boot archive; do
 		want=$(($(cat /tmp/load-$name.count 2> /dev/null || echo 0) + 2))
 		waited=0
 		while [ ! -e /tmp/load-$name.failed ] && [ $waited -lt 60 ] \
@@ -148,10 +154,95 @@ all_back() {
 	return 0
 }
 
+# How often the HD Audio driver finished a buffer after a wake. The media server
+# plays all the time, also silence, and on this card: it takes the one named
+# "HD Audio" when nobody chose another, not the sound card on USB.
+sound_wakes() {
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep -c "hda: the sound runs again after the sleep"
+}
+
+# $1: which round, $2: what sound_wakes() said before it
+sound_works() {
+	waited=0
+	while [ "$(sound_wakes)" -le "$2" ]; do
+		if [ $waited -ge 30 ]; then
+			bad "$1: no sound after the wake"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	say "sleep $1 sound ok"
+}
+
+# The other devices behind the hub are added again after a wake, as if they were
+# plugged in. That may take a while; the network card also needs an address.
+usb_devices_work() {
+	waited=0
+	while [ $waited -lt 60 ]; do
+		away=
+		ping -c 1 10.0.4.2 > /tmp/ping.txt 2>&1 || away="$away network"
+		ls /dev/audio/hmulti/usb/* > /dev/null 2>&1 || away="$away sound"
+		ls /dev/ports/usb* > /dev/null 2>&1 || away="$away serial"
+		if [ -z "$away" ]; then
+			say "sleep $1 usb network, sound and serial ok, after $waited s"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	bad "$1: these USB devices do not work:$away"
+}
+
+# the e1000e card and the virtio card, each on its own network
+CARDS="ipro1000/0:10.0.2.2 virtio/0:10.0.3.2"
+
+# When a network does not answer, the log gets the state of the card, and the
+# result of a second try. That one does not make it good.
+networks_work() {
+	for entry in $CARDS; do
+		host=${entry#*:}
+		card=/dev/net/${entry%:*}
+		if ping -c 3 $host > /tmp/ping.txt 2>&1; then
+			say "sleep $1 network $host ok"
+			continue
+		fi
+		bad "$1: no network $host: $(tail -1 /tmp/ping.txt)"
+		{
+			ifconfig $card
+			route list
+		} > /tmp/network.txt 2>&1
+		while IFS= read -r line; do
+			say "sleep $1 network: $line"
+		done < /tmp/network.txt
+		sleep 10
+		ping -c 3 $host > /tmp/ping.txt 2>&1
+		say "sleep $1 network $host, 10 s later: $(tail -1 /tmp/ping.txt)"
+		ifconfig $card 2>&1 | grep 'Receive\|Transmit' > /tmp/network.txt
+		while IFS= read -r line; do
+			say "sleep $1 network, 10 s later: $line"
+		done < /tmp/network.txt
+	done
+}
+
+# --- multicast addresses while packets come in
+for entry in $CARDS; do
+	/boot/home/users/user/stabtests/multicast_ping_test ${entry#*:} 100 \
+		> /tmp/multicast.txt 2>&1 \
+		|| bad "multicast on ${entry%:*}: exit $?"
+	while IFS= read -r line; do say "sleep $line"; done < /tmp/multicast.txt
+done
+[ $fail = 0 ] && say "sleep part 0 ok"
+fail=0
+
+usb_devices_work "before the first sleep:"
+
 rm -f /tmp/stop /tmp/load-*
 load nvme "$NVME" &
 load virtio "$VIRTIO" &
 load usb "$USB" &
+load usb2 "$USB2" &
 load boot /boot/system/var/log/sleep-test-file &
 
 # The outer one is mounted first, so it has to stop last.
@@ -169,6 +260,7 @@ load_archive &
 
 round=1
 while [ $round -le $ROUNDS ]; do
+	sounds=$(sound_wakes)
 	before=$(date +%s)
 	if out=$(r5sleep --wake 5 2>&1); then
 		took=$(($(date +%s) - before))
@@ -186,25 +278,73 @@ while [ $round -le $ROUNDS ]; do
 		bad "round $round: $out"
 	fi
 	sleep 3
-	# the e1000e card and the virtio card, each on its own network
-	for host in 10.0.2.2 10.0.3.2; do
-		if ping -c 3 $host > /tmp/ping.txt 2>&1; then
-			say "sleep round $round network $host ok"
-		else
-			bad "round $round: no network $host: $(tail -1 /tmp/ping.txt)"
-		fi
-	done
+	networks_work "round $round"
+	usb_devices_work "round $round"
+	sound_works "round $round" "$sounds"
 	[ $round = 1 ] && say "shot sleep-1"
 	round=$((round + 1))
 done
 say "shot sleep-$ROUNDS"
+[ -e /tmp/load-failed ] && fail=1
+[ -e /boot/system/var/log/r5-sleep-mark ] && bad "the mark is still there"
+[ $fail = 0 ] && say "sleep part 1 ok"
+
+# --- a sleep that is stopped, while the disks are still busy
+# Each needs the reason in $2, and leaves everything as it was.
+stopped_sleep() {
+	echo "$1" > "$TEST" || bad "$1: the test driver does not take it"
+	before=$(date +%s)
+	if out=$(r5sleep --wake 5 2>&1); then
+		bad "$1: slept"
+	else
+		case "$out" in
+			*"$2"*) ;;
+			*) bad "$1: wrong reason: $out" ;;
+		esac
+	fi
+	took=$(($(date +%s) - before))
+	# The late one gets 20 s, and the programs at most 5.
+	[ $took -gt 45 ] && bad "$1: stopped after $took s"
+	echo off > "$TEST"
+	[ -e /boot/system/var/log/r5-sleep-mark ] && bad "$1: the mark is there"
+	disks_work || bad "$1: not written and read back after it:$broken"
+	networks_work "$1"
+	say "sleep $1 stopped after $took s: $out"
+}
+
+fail=0
+ls /dev/misc > /dev/null	# finds the driver
+TEST=/dev/misc/r5_sleep_test
+if [ -e "$TEST" ]; then
+	# The driver counts from the start, so also the sleeps of part 1.
+	set -- $(cat "$TEST")
+	want="hook $(($2 + 3)) $(($3 + 3)) tree $(($5 + 2)) $(($6 + 2))"
+	say "sleep counts before the stopped ones: $*"
+	stopped_sleep refuse "the test driver refuses"
+	stopped_sleep hook "the test hook did not go to sleep"
+	stopped_sleep tree "r5_sleep_test/tree_v1 did not go to sleep"
+	stopped_sleep late "r5_sleep_test/tree_v1 did not go to sleep"
+	# It falls asleep after its limit and is then woken; no sleep before that.
+	sleep 5
+	sounds=$(sound_wakes)
+	out=$(r5sleep --wake 5 2>&1) || bad "no sleep after the stopped ones: $out"
+	all_back "$out" || bad "after the stopped ones: $out"
+	disks_work || bad "after the stopped ones, not written and read back:$broken"
+	networks_work "after the stopped ones"
+	usb_devices_work "after the stopped ones"
+	sound_works "after the stopped ones" "$sounds"
+	# hook: asleep for tree and late and the last one; tree: for the last two
+	counts=$(cat "$TEST")
+	[ "$counts" = "$want" ] || bad "slept and woke: $counts, not $want"
+else
+	bad "the driver r5_sleep_test is not there"
+fi
 touch /tmp/stop
 wait
 unmount /tmp/inner || bad "the inner archive was not unmounted"
 unmount /tmp/outer || bad "the outer archive was not unmounted"
 [ -e /tmp/load-failed ] && fail=1
-[ -e /boot/system/var/log/r5-sleep-mark ] && bad "the mark is still there"
-[ $fail = 0 ] && say "sleep part 1 ok"
+[ $fail = 0 ] && say "sleep part 4 ok"
 
 # --- a program that needs 20 s
 fail=0

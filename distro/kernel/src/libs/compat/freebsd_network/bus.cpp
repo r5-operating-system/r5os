@@ -19,6 +19,7 @@ extern "C" {
 
 #include <arch/cpu.h>
 #include <interrupts.h>
+#include <lock.h>
 
 extern "C" {
 #include <compat/dev/pci/pcireg.h>
@@ -50,6 +51,14 @@ struct internal_intr {
 	thread_id		thread;
 	sem_id			sem;
 	int32			handling;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32			held;
+	int32			inside;
+		// how many handlers of the driver run now
+	struct internal_intr* next;
+	// SPDX-SnippetEnd
 };
 
 static int32 intr_wrapper(void *data);
@@ -57,6 +66,17 @@ static int32 intr_wrapper(void *data);
 // SPDX-SnippetCopyrightText: 2026 Ian
 // SPDX-License-Identifier: MIT
 static int32 filter_wrapper(void *data);
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static int32 plain_filter_wrapper(void *data);
+
+// All handlers of this driver.
+static mutex sInterruptsLock = MUTEX_INITIALIZER("fbsd interrupts");
+static struct internal_intr* sInterrupts = NULL;
 // SPDX-SnippetEnd
 
 
@@ -327,6 +347,89 @@ rman_get_size(struct resource *res)
 //	#pragma mark - Interrupt handling
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Every call of a driver's handler is between these two. While the device
+	sleeps it is not called: its line can be shared, and a read of a device
+	without power, or whose memory is off, gives nothing good.
+*/
+static bool
+enter_handler(struct internal_intr *intr)
+{
+	atomic_add(&intr->inside, 1);
+	if (atomic_get(&intr->held) == 0)
+		return true;
+	atomic_add(&intr->inside, -1);
+	return false;
+}
+
+
+static void
+leave_handler(struct internal_intr *intr)
+{
+	atomic_add(&intr->inside, -1);
+}
+
+
+/*!	Keeps the interrupt handlers of the device \a root out, or lets them in
+	again. When it returns, none that was running is still inside. The caller
+	must not have a lock that a handler takes, such as Giant.
+*/
+extern "C" void
+bus_hold_interrupts(device_t root, bool hold)
+{
+	mutex_lock(&sInterruptsLock);
+	for (struct internal_intr* intr = sInterrupts; intr != NULL; intr = intr->next) {
+		if (intr->dev->root != root)
+			continue;
+		atomic_set(&intr->held, hold ? 1 : 0);
+		while (hold && atomic_get(&intr->inside) != 0)
+			snooze(100);
+	}
+	mutex_unlock(&sInterruptsLock);
+}
+
+
+static void
+remember_interrupt(struct internal_intr *intr)
+{
+	mutex_lock(&sInterruptsLock);
+	intr->next = sInterrupts;
+	sInterrupts = intr;
+	mutex_unlock(&sInterruptsLock);
+}
+
+
+static void
+forget_interrupt(struct internal_intr *intr)
+{
+	mutex_lock(&sInterruptsLock);
+	for (struct internal_intr** link = &sInterrupts; *link != NULL;
+			link = &(*link)->next) {
+		if (*link == intr) {
+			*link = intr->next;
+			break;
+		}
+	}
+	mutex_unlock(&sInterruptsLock);
+}
+
+
+// For a driver that passes only a filter.
+static int32
+plain_filter_wrapper(void *data)
+{
+	struct internal_intr *intr = (struct internal_intr *)data;
+	if (!enter_handler(intr))
+		return B_UNHANDLED_INTERRUPT;
+	int32 result = intr->filter(intr->arg);
+	leave_handler(intr);
+	return result;
+}
+// SPDX-SnippetEnd
+
+
 static int32
 intr_wrapper(void *data)
 {
@@ -334,8 +437,16 @@ intr_wrapper(void *data)
 
 	//device_printf(intr->dev, "in interrupt handler.\n");
 
-	if (!HAIKU_CHECK_DISABLE_INTERRUPTS(intr->dev))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!enter_handler(intr))
 		return B_UNHANDLED_INTERRUPT;
+	const bool ours = HAIKU_CHECK_DISABLE_INTERRUPTS(intr->dev);
+	leave_handler(intr);
+	if (!ours)
+		return B_UNHANDLED_INTERRUPT;
+	// SPDX-SnippetEnd
 
 	release_sem_etc(intr->sem, 1, B_DO_NOT_RESCHEDULE);
 	return intr->handling ? B_HANDLED_INTERRUPT : B_INVOKE_SCHEDULER;
@@ -353,7 +464,14 @@ filter_wrapper(void *data)
 {
 	struct internal_intr *intr = (struct internal_intr *)data;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!enter_handler(intr))
+		return B_UNHANDLED_INTERRUPT;
 	int result = intr->filter(intr->arg);
+	leave_handler(intr);
+	// SPDX-SnippetEnd
 	if (result == FILTER_STRAY)
 		return B_UNHANDLED_INTERRUPT;
 	if ((result & FILTER_SCHEDULE_THREAD) == 0)
@@ -377,6 +495,12 @@ intr_handler(void *data)
 			break;
 
 		//device_printf(intr->dev, "in soft interrupt handler.\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!enter_handler(intr))
+			continue;
+		// SPDX-SnippetEnd
 
 		atomic_or(&intr->handling, 1);
 		if ((intr->flags & INTR_MPSAFE) == 0)
@@ -392,6 +516,11 @@ intr_handler(void *data)
 		// SPDX-License-Identifier: MIT
 		if (intr->filter == NULL)
 			HAIKU_REENABLE_INTERRUPTS(intr->dev);
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		leave_handler(intr);
 		// SPDX-SnippetEnd
 	}
 
@@ -432,14 +561,26 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 	intr->flags = flags;
 	intr->sem = -1;
 	intr->thread = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	intr->handling = 0;
+	intr->held = 0;
+	intr->inside = 0;
+	intr->next = NULL;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Ian
 	// SPDX-License-Identifier: MIT
 	if (filter != NULL && handler == NULL) {
 	// SPDX-SnippetEnd
-		status = install_io_interrupt_handler(intr->irq,
-			(interrupt_handler)intr->filter, intr->arg, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = install_io_interrupt_handler(intr->irq, plain_filter_wrapper,
+			intr, 0);
+		// SPDX-SnippetEnd
 	} else {
 		snprintf(semName, sizeof(semName), "%s intr", dev->device_name);
 
@@ -492,6 +633,11 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	remember_interrupt(intr);
+	// SPDX-SnippetEnd
 	resume_thread(intr->thread);
 
 	*_cookie = intr;
@@ -505,6 +651,11 @@ bus_teardown_intr(device_t dev, struct resource *res, void *arg)
 	struct internal_intr *intr = (struct internal_intr *)arg;
 	if (intr == NULL)
 		return -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	forget_interrupt(intr);
+	// SPDX-SnippetEnd
 
 	struct root_device_softc *root = (struct root_device_softc *)dev->root->softc;
 
@@ -519,8 +670,11 @@ bus_teardown_intr(device_t dev, struct resource *res, void *arg)
 	// SPDX-License-Identifier: MIT
 	if (intr->filter != NULL && intr->handler == NULL) {
 	// SPDX-SnippetEnd
-		remove_io_interrupt_handler(intr->irq, (interrupt_handler)intr->filter,
-			intr->arg);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		remove_io_interrupt_handler(intr->irq, plain_filter_wrapper, intr);
+		// SPDX-SnippetEnd
 	} else {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 Ian
