@@ -44,6 +44,8 @@
 
 #include <PowerProtocol.h>
 
+#include <algorithm>
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -216,6 +218,23 @@ mark_string(BMenuField* field, const char* value)
 			item->SetMarked(true);
 			return;
 		}
+	}
+}
+
+
+// The explanation under the profile menus.
+static const char*
+profile_text(int32 profile)
+{
+	switch (profile) {
+		case B_POWER_PROFILE_SAVER:
+			return B_TRANSLATE("Power saver: uses less power, programs may "
+				"run slower.");
+		case B_POWER_PROFILE_PERFORMANCE:
+			return B_TRANSLATE("Performance: full speed, uses more power.");
+		default:
+			return B_TRANSLATE("Balanced: full speed when needed, less power "
+				"when idle.");
 	}
 }
 
@@ -625,17 +644,26 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fProfileText->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	rgb_color hintColor = hint_color();
 	fProfileText->SetFontAndColor(be_plain_font, B_FONT_ALL, &hintColor);
-	// A BTextView does not ask for the height of its wrapped text in a
-	// layout: without a height the box under it was cut off in QEMU (the
-	// brightness slider and the bottom border were gone). Room for two
-	// lines, the longest explanation at the narrowest width.
-	font_height fontHeight;
-	be_plain_font->GetHeight(&fontHeight);
-	float lines = 2 * ceilf(fontHeight.ascent + fontHeight.descent
-		+ fontHeight.leading);
-	fProfileText->SetExplicitMinSize(BSize(be_plain_font->StringWidth(
-		"Balanced: full speed when needed, less"), lines));
-	fProfileText->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, lines));
+	fProfileText->SetInsets(0, 0, 0, 0);
+	// A BBox does not know that the height of a wrapped text depends on its
+	// width: it asks for the minimum height, and the layout in the box then
+	// gives the text the height it needs. Every pixel that the minimum is
+	// short, the content of the box grows over its bottom line. So the text
+	// view itself says what the longest explanation needs at the narrowest
+	// width; a wider page never needs more lines.
+	float textWidth = ceilf(be_plain_font->StringWidth(
+		"Balanced: full speed when needed, less"));
+	float textHeight = 0;
+	const int32 profiles[] = { B_POWER_PROFILE_SAVER,
+		B_POWER_PROFILE_BALANCED, B_POWER_PROFILE_PERFORMANCE };
+	for (size_t i = 0; i < B_COUNT_OF(profiles); i++) {
+		float height = 0;
+		fProfileText->SetText(profile_text(profiles[i]));
+		fProfileText->GetHeightForWidth(textWidth, &height, NULL, NULL);
+		textHeight = std::max(textHeight, ceilf(height));
+	}
+	fProfileText->SetExplicitMinSize(BSize(textWidth, textHeight));
+	fProfileText->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, textHeight));
 	fNoSpeed = hint("no speed",
 		B_TRANSLATE("R5 can't change the speed of this processor."));
 	fBrightness = new BSlider("brightness", B_TRANSLATE("Brightness"),
@@ -895,21 +923,8 @@ PowerView::_UpdateProfileText()
 	// The line under the menus explains the profile in use now.
 	BMenuField* field = fHasBattery && !fRoster.IsOnAC()
 		? fProfileBattery : fProfileAC;
-	const char* text;
-	switch (marked_int(field, B_POWER_PROFILE_BALANCED)) {
-		case B_POWER_PROFILE_SAVER:
-			text = B_TRANSLATE("Power saver: uses less power, programs may "
-				"run slower.");
-			break;
-		case B_POWER_PROFILE_PERFORMANCE:
-			text = B_TRANSLATE("Performance: full speed, uses more power.");
-			break;
-		default:
-			text = B_TRANSLATE("Balanced: full speed when needed, less power "
-				"when idle.");
-			break;
-	}
-	fProfileText->SetText(text);
+	fProfileText->SetText(profile_text(
+		marked_int(field, B_POWER_PROFILE_BALANCED)));
 	rgb_color hintColor = hint_color();
 	fProfileText->SetFontAndColor(be_plain_font, B_FONT_ALL, &hintColor);
 }
