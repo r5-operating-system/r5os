@@ -117,6 +117,17 @@ arch_sleep_note_wake(uint32 source)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+arch_sleep_is_idle(void)
+{
+	return atomic_get(&sListening) != 0;
+}
+// SPDX-SnippetEnd
+
+
 /*!	The interrupt of ACPI, before ACPI's own handler. It is not known yet what
 	it is about.
 */
@@ -384,7 +395,12 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 
 	bool slept = false;
 	if (status == B_OK) {
-		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, true);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, true,
+			r5_sleep_allowed_sources());
+		// SPDX-SnippetEnd
 		r5_lps0_run(device, device.masks, kR5LPS0Enter);
 		bool blocked = cpu_deep_idle_blocked();
 		INFO("S0ix: %" B_PRId32 " processors rest\n", smp_get_num_cpus());
@@ -407,7 +423,11 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		slept = true;
 
 		r5_lps0_run(device, device.masks, kR5LPS0Leave);
-		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, false);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, false, 0);
+		// SPDX-SnippetEnd
 
 		char text[256];
 		r5_format_idle_sleep(text, sizeof(text), rested, reasons, others,

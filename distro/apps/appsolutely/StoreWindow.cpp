@@ -10,6 +10,7 @@
 #include <Application.h>
 #include <AutoLocker.h>
 #include <Bitmap.h>
+#include <Button.h>
 #include <CardLayout.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -263,6 +264,19 @@ StoreWindow::StoreWindow(bool firstRun)
 
 	fAppScroll = scrolling_page("app scroll", fAppPage);
 
+	// The way back, as on a category's page: the same button at the same
+	// place, over the page, which scrolls under it.
+	fAppBack = new BButton("back", "", new BMessage(MSG_STORE_BACK));
+	r5_button_set_glyph(fAppBack, R5_GLYPH_BACK);
+	BGroupView* appView = new BGroupView("app", B_VERTICAL, 0);
+	BLayoutBuilder::Group<>(appView)
+		.AddGroup(B_HORIZONTAL, 0)
+			.SetInsets(roundf(12 * u), roundf(12 * u), roundf(12 * u), roundf(10 * u))
+			.Add(fAppBack)
+			.AddGlue()
+		.End()
+		.Add(fAppScroll, 1.0f);
+
 	BView* pages = new BView("pages", 0);
 	fPages = new BCardLayout();
 	pages->SetLayout(fPages);
@@ -270,7 +284,7 @@ StoreWindow::StoreWindow(bool firstRun)
 	fPages->AddView(scrolling_page("categories scroll", fCategories));
 																	// PAGE_CATEGORIES
 	fPages->AddView(fSearch);										// PAGE_SEARCH
-	fPages->AddView(fAppScroll);									// PAGE_APP
+	fPages->AddView(appView);										// PAGE_APP
 	fPages->AddView(fInstalled);									// PAGE_INSTALLED
 	fPages->AddView(fUpdates);										// PAGE_UPDATES
 	fPages->AddView(fCategory);										// PAGE_CATEGORY
@@ -473,6 +487,7 @@ StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 	if (message->what == B_COLORS_UPDATED) {
 		_UpdateSearchIcon();
 		fCategory->UpdateColors();
+		r5_button_set_glyph(fAppBack, R5_GLYPH_BACK);
 		// the app page's labels and review lines take their colours when
 		// they are made: made again in the new colours
 		if (handler == this) {
@@ -510,7 +525,7 @@ StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
 		bool inSearch = focus != NULL && focus == fSearchField->TextView();
 		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_APP
 			&& (!inText || inSearch)) {
-			_ShowPage(fPageBeforeApp);
+			_GoBack();
 			return;
 		}
 		// and on a category's page back to the cards (the mockup's Escape)
@@ -594,6 +609,11 @@ StoreWindow::MessageReceived(BMessage* message)
 			delete fRebuildRunner;
 			fRebuildRunner = NULL;
 			_RebuildAll();
+			break;
+
+		case MSG_STORE_BACK:
+			if (fPage == PAGE_APP)
+				_GoBack();
 			break;
 
 		case MSG_STORE_PAGE_DISCOVER:
@@ -1016,6 +1036,8 @@ StoreWindow::_ShowPage(page which)
 {
 	if (which == PAGE_APP && fPage != PAGE_APP)
 		fPageBeforeApp = fPage;
+	if (which != PAGE_APP)
+		fVisits.clear();
 	fPage = which;
 	fPages->SetVisibleItem(static_cast<int32>(which));
 	// Leaving the search for a page of the bar empties the field, so the
@@ -1034,6 +1056,8 @@ StoreWindow::_ShowPage(page which)
 
 	if (which == PAGE_DISCOVER)
 		_FetchScreenshots(fDiscover->WantedScreenshots());
+	if (which == PAGE_APP)
+		_UpdateBackButton();
 }
 
 
@@ -1052,6 +1076,15 @@ StoreWindow::_ShowApp(const BString& packageName)
 {
 	if (fCatalog.Find(packageName) == NULL)
 		return;
+	if (fPage == PAGE_APP && packageName != fAppPage->PackageName()) {
+		// from a card on another app's page: back goes there first
+		AppVisit visit;
+		visit.packageName = fAppPage->PackageName();
+		visit.tab = fAppPage->Tab();
+		visit.screenshot = fAppPage->ScreenshotIndex();
+		visit.scroll = fAppScroll->ScrollBar(B_VERTICAL)->Value();
+		fVisits.push_back(visit);
+	}
 	fAppPage->SetApp(packageName);
 	_ShowPage(PAGE_APP);
 	fAppScroll->ScrollBar(B_VERTICAL)->SetValue(0);
@@ -1062,6 +1095,73 @@ StoreWindow::_ShowApp(const BString& packageName)
 	PackageInfoRef planned = StoreCatalog::PlannedPackage(*fCatalog.Find(packageName));
 	if (fBulkLoadDone && planned.IsSet() && fCatalog.Plan(packageName) == NULL)
 		fPlanner->PlanNow(planned);
+}
+
+
+/*!	From an app's page to where it was opened (the back button, Escape):
+	the app whose card opened it, at the same tab and place, or the page.
+	The other pages keep their place themselves.
+*/
+void
+StoreWindow::_GoBack()
+{
+	while (!fVisits.empty()) {
+		AppVisit visit = fVisits.back();
+		fVisits.pop_back();
+		// removed meanwhile, or its source no longer has it
+		if (fCatalog.Find(visit.packageName) == NULL)
+			continue;
+		fAppPage->SetApp(visit.packageName);
+		fAppPage->SetTab(visit.tab);
+		fAppPage->SetScreenshotIndex(visit.screenshot);
+		_ShowPage(PAGE_APP);
+		// the scroll bar's range is still the other app's: laid out first
+		Layout(false);
+		fAppScroll->ScrollBar(B_VERTICAL)->SetValue(visit.scroll);
+		_FetchScreenshots(fAppPage->WantedScreenshots());
+		_PopulateDetails(fCatalog.Find(visit.packageName)->package);
+		return;
+	}
+	_ShowPage(fPageBeforeApp);
+}
+
+
+//! The back button says where it goes, as "Categories" on a category's page.
+void
+StoreWindow::_UpdateBackButton()
+{
+	BString label;
+	for (size_t i = fVisits.size(); i-- > 0 && label.IsEmpty();) {
+		// the first one _GoBack() takes
+		const StoreApp* app = fCatalog.Find(fVisits[i].packageName);
+		if (app != NULL)
+			label = app->title;
+	}
+	if (label.IsEmpty()) {
+		switch (fPageBeforeApp) {
+			case PAGE_CATEGORIES:
+				label = B_TRANSLATE("Categories");
+				break;
+			case PAGE_CATEGORY:
+				label = fCategory->CategoryName();
+				break;
+			case PAGE_SEARCH:
+				label = B_TRANSLATE("Search");
+				break;
+			case PAGE_INSTALLED:
+				label = B_TRANSLATE("Installed");
+				break;
+			case PAGE_UPDATES:
+				label = B_TRANSLATE("Updates");
+				break;
+			default:
+				label = B_TRANSLATE("Discover");
+				break;
+		}
+	}
+	// a long name never makes the window wider
+	fAppBack->TruncateString(&label, B_TRUNCATE_END, roundf(240 * unit()));
+	fAppBack->SetLabel(label.String());
 }
 
 
@@ -1080,9 +1180,12 @@ StoreWindow::_RebuildAll()
 	_UpdateCount();
 	// the app shown is gone (removed, or its source no longer has it)
 	if (fPage == PAGE_APP && fBulkLoadDone && fCatalog.Find(fAppPage->PackageName()) == NULL)
-		_ShowPage(fPageBeforeApp);
-	else
+		_GoBack();
+	else {
 		_RebuildPage(fPage);
+		if (fPage == PAGE_APP)
+			_UpdateBackButton();
+	}
 }
 
 

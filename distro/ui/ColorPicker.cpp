@@ -134,7 +134,7 @@ pixel(rgb_color color)
 
 BColorPicker::BColorPicker(const char* name, BMessage* message)
 	:
-	BControl(name, NULL, message, B_WILL_DRAW | B_FRAME_EVENTS
+	BControl(name, NULL, message, B_WILL_DRAW | B_TOUCH_DRAGS | B_FRAME_EVENTS
 		| B_NAVIGABLE_JUMP),
 	fData(new(std::nothrow) Data)
 {

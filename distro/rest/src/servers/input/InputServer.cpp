@@ -75,6 +75,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "R5PointerMove.h"
+#include "R5TouchScreenPlace.h"
+
+#include <R5TouchEvents.h>
 // SPDX-SnippetEnd
 
 using std::nothrow;
@@ -123,6 +126,9 @@ static bool sScaled = false;
 static float sScreenScales[kMaxScreens];
 static BRect sScreenLogical[kMaxScreens];
 static const char* kRealWhereField = "_r5_real_where";
+// Which screen is part of the computer and how large each one is, for a touch
+// screen (docs/design/TOUCH.md, 2). Under sInputStateLocker.
+static r5_touch_screen_info sTouchScreens[kMaxScreens];
 // The buttons of the last mouse event, for a shortcut that clicks
 // (input_agent). Under sInputStateLocker.
 static int32 sMouseButtons = 0;
@@ -1238,6 +1244,7 @@ InputServer::MessageReceived(BMessage* message)
 			int32 newIds[kMaxScreens];
 			BRect newLogical[kMaxScreens];
 			float newScales[kMaxScreens];
+			r5_touch_screen_info newTouch[kMaxScreens];
 			int32 newCount = 0;
 			for (int32 i = 0; newCount < kMaxScreens; i++) {
 				BRect screenFrame;
@@ -1255,6 +1262,13 @@ InputServer::MessageReceived(BMessage* message)
 						&newScales[newCount]) != B_OK
 					|| !(newScales[newCount] >= 1.0f))
 					newScales[newCount] = 1.0f;
+				newTouch[newCount].frame = screenFrame;
+				if (message->FindInt32("be:screen_built_in", i,
+						&newTouch[newCount].builtIn) != B_OK)
+					newTouch[newCount].builtIn = R5_BUILT_IN_UNKNOWN;
+				if (message->FindPoint("be:screen_size", i,
+						&newTouch[newCount].size) != B_OK)
+					newTouch[newCount].size = BPoint(0, 0);
 				newCount++;
 			}
 			if (newCount == 0) {
@@ -1262,6 +1276,9 @@ InputServer::MessageReceived(BMessage* message)
 				newLogical[0] = mainFrame;
 				newScales[0] = 1.0f;
 				newIds[0] = 0;
+				newTouch[0].frame = mainFrame;
+				newTouch[0].builtIn = R5_BUILT_IN_UNKNOWN;
+				newTouch[0].size = BPoint(0, 0);
 				newCount = 1;
 			}
 
@@ -1281,6 +1298,7 @@ InputServer::MessageReceived(BMessage* message)
 				for (int32 i = 0; i < newCount; i++) {
 					sScreenLogical[i] = newLogical[i];
 					sScreenScales[i] = newScales[i];
+					sTouchScreens[i] = newTouch[i];
 					sScaled |= newScales[i] != 1.0f;
 				}
 				if (frame == fFrame && oldMain == sMainFrame && sameScreens
@@ -2067,6 +2085,27 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		reply->AddInt32("status", B_OK);
 		return;
 	}
+	if (request->what == B_R5_TOUCH_TARGET) {
+		// Only app_server knows what is under a finger. The touch filter
+		// reads it on the event loop, like every event.
+		if (sender.uid != 0
+			|| !_TeamRuns(sender.team, "/boot/system/servers/app_server")) {
+			reply->AddInt32("status", B_NOT_ALLOWED);
+			return;
+		}
+		BMessage* target = new(std::nothrow) BMessage(B_R5_TOUCH_TARGET);
+		status_t status = B_NO_MEMORY;
+		if (target != NULL) {
+			target->AddInt32("serial", request->GetInt32("serial", 0));
+			target->AddInt32("target",
+				request->GetInt32("target", R5_TOUCH_CONTENT));
+			status = self->EnqueueDeviceMessage(target);
+			if (status != B_OK)
+				delete target;
+		}
+		reply->AddInt32("status", status);
+		return;
+	}
 	if (request->what == IS_R5_REGISTER_INPUT_AGENT) {
 		reply->AddInt32("status", self->_RegisterInputAgent(request, sender));
 		return;
@@ -2666,6 +2705,18 @@ _r5_input_server_padblocker_threshold()
 	if (gInputServer == NULL)
 		return kDefaultTouchpadSettings.padblocker_threshold;
 	return gInputServer->PadBlockerThreshold();
+}
+
+
+/*!	For the touch filter: an event for the event loop, as from a device. It
+	belongs to input_server when this returns B_OK.
+*/
+extern "C" _EXPORT status_t
+_r5_input_server_enqueue_event(BMessage* event)
+{
+	if (gInputServer == NULL || event == NULL)
+		return B_NO_INIT;
+	return gInputServer->EnqueueDeviceMessage(event);
 }
 
 
@@ -3656,6 +3707,28 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 		}
 // SPDX-SnippetEnd
 		switch (event->what) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case B_R5_TOUCH_POINTER:
+			{
+				// to the pixel, as the pointer below
+				BAutolock _(sInputStateLocker);
+				BPoint where;
+				BPoint real;
+				if (sScaled && event->FindPoint("where", &where) == B_OK) {
+					if (event->FindPoint(kRealWhereField, &real) != B_OK
+						|| real_to_logical(real) != where) {
+						real = logical_to_real(where);
+						real.ConstrainTo(fFrame);
+					}
+					set_point(event, "where", real);
+				}
+				event->RemoveName(kRealWhereField);
+				break;
+			}
+			// SPDX-SnippetEnd
+
 			case B_MOUSE_DOWN:
 			case B_MOUSE_UP:
 			case B_MOUSE_MOVED:
@@ -3798,6 +3871,20 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-License-Identifier: MIT
 				bool r5Pixels = false;
 // SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The screen a touch screen or its pen belongs to: the main
+				// one for every other device.
+				BRect r5Screen = sMainFrame;
+				if (event->HasBool(R5_DIGITIZER_FIELD)
+					&& !_R5DigitizerScreen(event, r5Screen)) {
+					// it has none now: the panel is off
+					events.RemoveItemAt(index--);
+					delete event;
+					break;
+				}
+				// SPDX-SnippetEnd
 				int32 x, y;
 				float absX, absY;
 
@@ -3831,8 +3918,8 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-					where.x = sMainFrame.left + absX * sMainFrame.Width();
-					where.y = sMainFrame.top + absY * sMainFrame.Height();
+					where.x = r5Screen.left + absX * r5Screen.Width();
+					where.y = r5Screen.top + absY * r5Screen.Height();
 					r5Pixels = true;
 // SPDX-SnippetEnd
 
@@ -3889,6 +3976,43 @@ InputServer::_SanitizeEvents(EventList& events)
 
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Finds the screen for an event of a digitizer that is part of a display and
+	tells the touch filter how many units a millimeter is there. Returns
+	false when it has no screen: its panel is off. A release is always let
+	through (marked, so that it clicks nothing), or something stayed pressed.
+	The caller holds sInputStateLocker.
+*/
+bool
+InputServer::_R5DigitizerScreen(BMessage* event, BRect& _screen)
+{
+	BPoint size(0, 0);
+	event->FindPoint(R5_DIGITIZER_SIZE_FIELD, &size);
+	int32 index = r5_find_touch_screen(sTouchScreens, sScreenCount, sMainFrame,
+		event->GetBool(R5_DIGITIZER_BUILT_IN_FIELD, false), size);
+	if (index == R5_TOUCH_NO_SCREEN) {
+		if (event->what != B_MOUSE_UP)
+			return false;
+		if (!event->HasBool(R5_TOUCH_CANCELED_FIELD))
+			event->AddBool(R5_TOUCH_CANCELED_FIELD, true);
+		return true;
+	}
+	if (index < 0)
+		return true;
+
+	_screen = sScreenFrames[index];
+	if (size.x > 0) {
+		float units = (sScreenLogical[index].Width() + 1) / size.x;
+		if (event->ReplaceFloat(R5_TOUCH_UNITS_FIELD, units) != B_OK)
+			event->AddFloat(R5_TOUCH_UNITS_FIELD, units);
+	}
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 /*!	Applies the filters of the active input method to the
@@ -4106,6 +4230,12 @@ InputServer::_DispatchEvent(BMessage* event)
 		case B_MOUSE_DOWN:
 		case B_MOUSE_UP:
 		{
+			// A finger has no arrow: app_server shows where it is
+			// (B_R5_TOUCH_POINTER), and without a new place here no tooltip
+			// comes up for an arrow that is not there.
+			if (event->HasInt32(R5_TOUCH_FIELD))
+				break;
+
 			BPoint mousePos;
 			{
 				BAutolock _(sInputStateLocker);

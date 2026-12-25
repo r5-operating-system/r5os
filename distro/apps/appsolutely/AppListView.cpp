@@ -1312,3 +1312,34 @@ AppListView::_SendAction(AppRowItem* item, uint32 what)
 	// on the window's thread: never wait on a full port
 	Messenger().SendMessage(&message, static_cast<BHandler*>(NULL), 0);
 }
+
+
+// #pragma mark - AppListPlace
+
+
+AppListPlace::AppListPlace(AppListView* list)
+	:
+	fList(list),
+	fTop(list->Bounds().LeftTop())
+{
+	AppRowItem* item = dynamic_cast<AppRowItem*>(list->ItemAt(list->CurrentSelection()));
+	if (item != NULL) {
+		fPackageName = item->PackageName();
+		fDepot = item->Depot();
+	}
+}
+
+
+AppListPlace::~AppListPlace()
+{
+	for (int32 i = 0; !fPackageName.IsEmpty() && i < fList->CountItems(); i++) {
+		AppRowItem* item = dynamic_cast<AppRowItem*>(fList->ItemAt(i));
+		if (item != NULL && fPackageName == item->PackageName() && fDepot == item->Depot()) {
+			fList->Select(i);
+			break;
+		}
+	}
+	// after Select(), which makes a row with a detail higher; a list that
+	// became shorter stops at its end
+	fList->ScrollTo(fTop);
+}

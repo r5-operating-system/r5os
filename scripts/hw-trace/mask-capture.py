@@ -127,6 +127,9 @@ def main():
 		for name in files:
 			path = os.path.join(d, name)
 			st = os.stat(path)
+			# Nothing to mask, and a program may just have opened it to write.
+			if st.st_size == 0:
+				continue
 			stamp = "%d:%d" % (st.st_size, st.st_mtime_ns)
 			if seen.get(path) == stamp:
 				continue

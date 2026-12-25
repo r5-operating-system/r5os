@@ -46,6 +46,7 @@
 #include <PowerProtocol.h>
 #include <RosterPrivate.h>
 #include <r5_power_profile.h>
+#include <r5_sleep_request.h>
 #include <syscalls.h>
 
 
@@ -1121,6 +1122,22 @@ PowerPolicy::AboutToSleep()
 	bool locked = !ask || _LockScreen();
 	BAutolock _(fLock);
 	fLockAfterWake = !locked;
+}
+
+
+/*!	The check boxes under Wake on the Power page. */
+uint32
+PowerPolicy::WakeSources()
+{
+	BAutolock _(fLock);
+	uint32 sources = 0;
+	if (fSettings.GetBool(R5_POWER_WAKE_LID, true))
+		sources |= R5_WAKE_LID;
+	if (fSettings.GetBool(R5_POWER_WAKE_KEYBOARD, true))
+		sources |= R5_WAKE_KEYBOARD;
+	if (fSettings.GetBool(R5_POWER_WAKE_MOUSE, false))
+		sources |= R5_WAKE_POINTER;
+	return sources;
 }
 
 

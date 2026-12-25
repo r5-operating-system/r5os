@@ -184,8 +184,8 @@ status_t _user_r5_set_power_profile(int32 profile);
 void cpu_resume_power_profile(void);
 	// after a sleep
 // Sleep (r5_sleep.cpp, <r5_sleep_request.h>)
-status_t _user_r5_sleep(uint32 operation, uint32 wakeAfter, char* reason,
-	size_t size);
+status_t _user_r5_sleep(uint32 operation, uint32 wakeAfter,
+	uint32 wakeSources, char* reason, size_t size);
 status_t _user_r5_get_power_info(struct r5_power_info* info, size_t size);
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin

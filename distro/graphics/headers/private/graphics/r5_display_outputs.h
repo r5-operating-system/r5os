@@ -122,4 +122,12 @@ typedef status_t (*r5_display_cursor_places_hook)(int32 mainLeft,
 	int32 mainTop, const r5_display_cursor_place* places, uint32 count);
 
 
+// Whether the main screen is the panel of the computer: 1 or 0. For touch,
+// which belongs to the panel (docs/design/TOUCH.md, 2). The further outputs
+// say it with their connector ("eDP-1").
+#define R5_DISPLAY_MAIN_BUILT_IN		0x52356f09
+
+typedef int32 (*r5_display_main_built_in_hook)(void);
+
+
 #endif	// R5_DISPLAY_OUTPUTS_H

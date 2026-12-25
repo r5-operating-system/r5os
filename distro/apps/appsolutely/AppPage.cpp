@@ -482,9 +482,10 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	fTabLayout->AddView(_BuildVersions());
 	fTabLayout->SetVisibleItem(static_cast<int32>(kTabAbout));
 
-	// main: padding 12; the heading card has its own 18
+	// main: padding 12; the heading card has its own 18. Above it is the
+	// row with the back button, which does not scroll (StoreWindow).
 	BLayoutBuilder::Group<>(this)
-		.SetInsets(roundf(12 * u))
+		.SetInsets(roundf(12 * u), 0, roundf(12 * u), roundf(12 * u))
 		.Add(_BuildHeading())
 		.AddStrut(roundf(12 * u))
 		.AddGroup(B_HORIZONTAL)
@@ -868,17 +869,47 @@ AppPage::PackageName() const
 void
 AppPage::SetApp(const BString& packageName)
 {
-	bool other = packageName != fPackageName;
 	fPackageName = packageName;
-	if (other) {
-		fTabs->SetValue(kTabAbout);
-		BMessage tab(kMsgTab);
-		MessageReceived(&tab);
-		fScreenshotIndex = 0;
-		fRequiresOpen = false;
-	}
+	SetTab(kTabAbout);
+	fScreenshotIndex = 0;
+	fRequiresOpen = false;
+	// Refresh() keeps the place in Versions; an app that opens starts at
+	// the top
+	fVersionsList->MakeEmptyAndDelete();
 	Refresh();
 	ScrollTo(0, 0);
+}
+
+
+int32
+AppPage::Tab() const
+{
+	return fTabs->Value();
+}
+
+
+void
+AppPage::SetTab(int32 tab)
+{
+	fTabs->SetValue(tab);
+	BMessage message(kMsgTab);
+	MessageReceived(&message);
+}
+
+
+int32
+AppPage::ScreenshotIndex() const
+{
+	return fScreenshotIndex;
+}
+
+
+void
+AppPage::SetScreenshotIndex(int32 index)
+{
+	fScreenshotIndex = index;
+	// the first one when this one is no longer there
+	_UpdateScreenshots();
 }
 
 
@@ -894,7 +925,10 @@ AppPage::Refresh()
 	_FillAbout(*app);
 	_FillRequires();
 	_FillReviews(*app);
-	_FillVersions(*app);
+	{
+		AppListPlace place(fVersionsList);
+		_FillVersions(*app);
+	}
 	UpdateInstallState();
 }
 
@@ -1701,9 +1735,7 @@ AppPage::_FillVersions(const StoreApp& app)
 void
 AppPage::ShowVersions()
 {
-	fTabs->SetValue(kTabVersions);
-	BMessage tab(kMsgTab);
-	MessageReceived(&tab);
+	SetTab(kTabVersions);
 }
 
 

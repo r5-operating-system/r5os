@@ -249,4 +249,22 @@ private:
 };
 
 
+/*!	The place in a list while its rows are made again with the same
+	contents (a package changed, an app was installed): the chosen row, a
+	detail that is open, and how far it is scrolled. On the stack around
+	the filling; it is put back when it goes.
+*/
+class AppListPlace {
+public:
+								AppListPlace(AppListView* list);
+								~AppListPlace();
+
+private:
+			AppListView*		fList;
+			BString				fPackageName;
+			BString				fDepot;
+			BPoint				fTop;
+};
+
+
 #endif // APP_LIST_VIEW_H
