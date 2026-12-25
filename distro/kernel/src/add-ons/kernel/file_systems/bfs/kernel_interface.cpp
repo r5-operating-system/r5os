@@ -403,6 +403,17 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing of this inode is on the disk. The transaction below must not be
+	// started for it: see Volume::AddAbortedInode().
+	if (inode->IsAborted()) {
+		delete inode;
+		return B_OK;
+	}
+
+	// SPDX-SnippetEnd
 	// If the inode isn't in use anymore, we were called before
 	// bfs_unlink() returns - in this case, we can just use the
 	// transaction which has already deleted the inode.
@@ -1044,6 +1055,8 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	{
 		Transaction transaction(volume, inode->BlockNumber());
 		inode->WriteLockInTransaction(transaction);
+		if (inode->IsAborted())
+			return B_ENTRY_NOT_FOUND;
 
 		if (check_write_stat_permissions(node.GroupID(), node.UserID(),
 				node.Mode(), mask, stat) != B_OK)
@@ -1215,7 +1228,13 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		status = file_cache_disable(inode->FileCache());
 	}
 
-	entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without an inode there is no ID either.
+	if (haveVnode)
+		entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
+	// SPDX-SnippetEnd
 
 	if (status == B_OK)
 		status = transaction.Done();
@@ -1285,10 +1304,13 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 		// The following call will have to write the inode back, so
 		// we don't have to do that here...
-		status = link->WriteAt(transaction, 0, (const uint8*)path, &length);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (link->FileCache() == NULL || link->Map() == NULL)
+			status = B_NO_MEMORY;
+		else
+			status = link->WriteAt(transaction, 0, (const uint8*)path, &length);
 		if (status == B_OK && length != strlen(path))
 			status = B_IO_ERROR;
 		// SPDX-SnippetEnd
@@ -1752,8 +1774,12 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 		InodeReadLocker locker(inode);
 		needsTrimming = inode->NeedsTrimming();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (one whose creation was aborted has nothing on the disk to update)
 		if ((cookie->open_mode & O_RWMASK) != 0
-			&& !inode->IsDeleted()
+			&& !inode->IsDeleted() && !inode->IsAborted()
 			&& (needsTrimming
 				|| inode->OldLastModified() != inode->LastModified()
 				|| (inode->InSizeIndex()
@@ -1763,6 +1789,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 			locker.Unlock();
 			transaction.Start(volume, inode->BlockNumber());
 		}
+		// SPDX-SnippetEnd
 	}
 
 	status_t status = transaction.IsStarted() ? B_OK : B_ERROR;
