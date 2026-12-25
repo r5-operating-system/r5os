@@ -7,6 +7,12 @@
 
 //! Traversing the file system
 
+/*
+ * R5 changes in this file are MIT, like the original work. They are wrapped
+ * in SPDX-Snippet markers. The copyright and license notice above still cover
+ * the original work.
+ */
+
 
 #include "FileSystemVisitor.h"
 
@@ -44,6 +50,19 @@ status_t
 FileSystemVisitor::Next()
 {
 	status_t status;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fStartStatus != B_OK) {
+		status = fStartStatus;
+		fStartStatus = B_OK;
+		status = OpenInodeFailed(status, fVolume->ToBlock(fStartNode), NULL,
+			NULL, NULL);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	while (true) {
 		const char* name = NULL;
@@ -108,22 +127,30 @@ FileSystemVisitor::Next()
 				delete fIterator;
 				fIterator = NULL;
 
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// iterating over the B+tree failed: the hook gets the
+				// directory while it is still locked in memory
+				bool r5Failed = status != B_ENTRY_NOT_FOUND;
+				if (r5Failed)
+					status = TreeIterationFailed(status, fParent);
+				fParent = NULL;
+				// SPDX-SnippetEnd
+
 				// unlock the directory's inode from memory
 				put_vnode(fVolume->FSVolume(),
 					fVolume->ToVnode(fCurrent));
 
-				if (status == B_ENTRY_NOT_FOUND) {
-					// We iterated over all entries already, just go on
-					// to the next
-					continue;
-				}
-
-				// iterating over the B+tree failed
-				//return TreeIterationFailed(status, fParent);
-				status = TreeIterationFailed(status, fParent);
-				if (status == B_OK)
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// We iterated over all entries already, or the hook wants to
+				// skip the rest: just go on to the next
+				if (!r5Failed || status == B_OK)
 					continue;
 				return status;
+				// SPDX-SnippetEnd
 			}
 
 			// ignore "." and ".." entries
@@ -147,7 +174,20 @@ FileSystemVisitor::Next()
 			if (inode->IsContainer() && !inode->IsIndex()) {
 				// push the directory on the stack, it will be visited after
 				// its children
-				fStack.Push(inode->BlockRun());
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				status = fStack.Push(inode->BlockRun());
+				if (status != B_OK) {
+					// Without the memory to remember it, the directory
+					// would be left out silently.
+					status = OpenInodeFailed(status, id, fParent, treeName,
+						fIterator);
+					if (status == B_OK)
+						continue;
+					return status;
+				}
+				// SPDX-SnippetEnd
 
 				// the inode may be deleted behind our back, we keep a
 				// reference so we can check for this
@@ -162,13 +202,18 @@ FileSystemVisitor::Next()
 		// push it on the stack
 		if ((fFlags & VISIT_ATTRIBUTE_DIRECTORIES)
 				&& !inode->Attributes().IsZero()) {
-			fStack.Push(inode->Attributes());
-
-			// We may already be keeping the associated Vnode, so we can't
-			// just call vnode.Keep() here, but rather acquire another reference
-			// to it specifically.
-			Vnode attrNode(fVolume, inode->Attributes());
-			attrNode.Keep();
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The attribute directory gets a reference of its own.
+			status = _Push(inode->Attributes());
+			if (status != B_OK) {
+				status = OpenInodeFailed(status,
+					fVolume->ToBlock(inode->Attributes()), NULL, NULL, NULL);
+				if (status != B_OK)
+					return status;
+			}
+			// SPDX-SnippetEnd
 		}
 
 		bool visitingCurrentDirectory = inode->BlockRun() == fCurrent;
@@ -205,29 +250,66 @@ FileSystemVisitor::Start(uint32 flags)
 
 	fFlags = flags;
 
-	if (fFlags & VISIT_REGULAR) {
-		Vnode vnode(fVolume, fVolume->Root());
-		vnode.Keep();
-		fStack.Push(fVolume->Root());
-	}
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fStartStatus = B_OK;
 
-	if (fFlags & VISIT_INDICES) {
-		Vnode vnode(fVolume, fVolume->Indices());
-		vnode.Keep();
-		fStack.Push(fVolume->Indices());
-	}
+	if (fFlags & VISIT_REGULAR)
+		_PushStart(fVolume->Root());
+
+	if (fFlags & VISIT_INDICES)
+		_PushStart(fVolume->Indices());
+	// SPDX-SnippetEnd
 
 	if (fFlags & VISIT_REMOVED) {
 		// Put removed vnodes to the stack -- they are not reachable by
 		// traversing the file system anymore.
 		InodeList::Iterator iterator = fVolume->RemovedInodes().GetIterator();
 		while (Inode* inode = iterator.Next()) {
-			Vnode vnode(fVolume, inode->ID());
-			vnode.Keep();
-			fStack.Push(inode->BlockRun());
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			_PushStart(inode->BlockRun());
+			// SPDX-SnippetEnd
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Puts a node on the stack, together with a reference to it: the one that
+	Next() or Stop() releases. A node that cannot be had is not pushed.
+*/
+status_t
+FileSystemVisitor::_Push(block_run run)
+{
+	Vnode vnode(fVolume, run);
+	status_t status = vnode.InitCheck();
+	if (status == B_OK)
+		status = fStack.Push(run);
+	if (status == B_OK)
+		vnode.Keep();
+
+	return status;
+}
+
+
+/*!	_Push() for Start(), which cannot call the hooks yet: the first node that
+	fails is handed to OpenInodeFailed() by the first call of Next().
+*/
+void
+FileSystemVisitor::_PushStart(block_run run)
+{
+	status_t status = _Push(run);
+	if (status != B_OK && fStartStatus == B_OK) {
+		fStartStatus = status;
+		fStartNode = run;
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*! Free aquired resources. This function is called from the destructor.

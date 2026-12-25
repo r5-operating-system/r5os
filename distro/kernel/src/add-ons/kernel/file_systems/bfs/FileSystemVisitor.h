@@ -6,6 +6,12 @@
 #ifndef FILE_SYSTEM_VISITOR_H
 #define FILE_SYSTEM_VISITOR_H
 
+/*
+ * R5 changes in this file are MIT, like the original work. They are wrapped
+ * in SPDX-Snippet markers. The copyright and license notice above still cover
+ * the original work.
+ */
+
 
 #include "system_dependencies.h"
 
@@ -50,6 +56,14 @@ public:
 									Inode* parent);
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			_Push(block_run run);
+			void				_PushStart(block_run run);
+			// SPDX-SnippetEnd
+
+private:
 			Volume*				fVolume;
 
 			// state needed when traversing
@@ -59,6 +73,13 @@ private:
 			TreeIterator*		fIterator;
 
 			uint32				fFlags;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			fStartStatus = B_OK;
+			block_run			fStartNode;
+				// a node Start() could not push, for the first Next()
+			// SPDX-SnippetEnd
 };
 
 
