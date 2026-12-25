@@ -371,7 +371,7 @@ Off by default: the line `automatic true` in the settings file of the sleep, nex
 - **A change of mind.** The programs have 5 seconds to get ready. When somebody touches the computer in that time, or opens the lid again, it stays awake; the programs hear `B_POWER_DID_WAKE` with `B_CANCELED`. A sleep that somebody asked for goes on.
 - **After a wake** the service reads the lid once more, and turns the display on when the timer had turned it off before the sleep.
 - **`acpi_lid`** asked the firmware nothing at the start and said "closed", so the first time that the lid closed after a start did nothing. It asks now, and again after a sleep.
-- **Not built:** the choices under Wake do not reach the kernel yet, a keyboard's own sleep key does nothing, and nobody hears why a sleep was refused except the syslog. A login over the network does not keep the computer awake.
+- **Not built:** the choices under Wake do not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)), a keyboard's own sleep key does nothing, and nobody hears why a sleep was refused except the syslog. A login over the network does not keep the computer awake.
 
 ### Test in QEMU
 
