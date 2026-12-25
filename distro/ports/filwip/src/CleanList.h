@@ -35,10 +35,12 @@ public:
 
 			void			SetChecked(bool checked);
 			bool			IsChecked() const { return fChecked; }
-			// The sentence; bytes at the right, "" while they are counted.
-			void			SetCount(int64 files, int64 bytes);
-			void			ClearCount();
+			// What was found. Failed is what could not be read, or belongs
+			// to somebody else.
+			void			SetCount(int64 files, int64 folders, int64 bytes,
+								int64 failed);
 			int64			Files() const { return fFiles; }
+			int64			Folders() const { return fFolders; }
 			int64			Bytes() const { return fBytes; }
 			// The program to close first, "" for none.
 			void			SetBlockedBy(const char* program);
@@ -58,7 +60,9 @@ private:
 			BString			fProgram;
 			BString			fSize;
 			int64			fFiles;
+			int64			fFolders;
 			int64			fBytes;
+			int64			fFailed;
 			bool			fChecked;
 };
 

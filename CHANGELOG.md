@@ -18,9 +18,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `distro/ports/filwip` builds the package `filwip-2.0.0.r5.1-1`, in place of HaikuPorts' 2.0.0-3. The program is written again for R5, because erasing had too many faults to patch. From FilWip come the name, the icon and the manual.
 
-The window is a list in plain words: the Trash on all disks, saved queries, the pictures of the app store, WebPositive's cache, cookies, history and session, NetSurf when it is there, the Terminal history and MediaPlayer's last playlist. Every row says what it is or what happens, with the size at the right. Every place comes from `find_directory()`. System logs, older system versions and the system's temporary files are no longer on the list, by the owner's choice.
+The window is a list in plain words: the Trash (also of other BFS and FAT disks), the queries in `~/queries`, the cache of the app store, WebPositive's cookies and website data, history and session, the cache an older WebPositive left, NetSurf when it is there, the Terminal history and MediaPlayer's last playlist. Every row says what it is or what happens, with the size at the right. Every place comes from `find_directory()`. System logs, older system versions and the system's temporary files are no longer on the list, by the owner's choice.
 
-**What it leaves alone.** A folder itself, what a link points to, files of another person, another disk inside a folder, and the files of a program that is open. `distro/ports/filwip/README.md` has the whole list.
+**What it leaves alone.** A folder itself, what a link points to, files of another person (a FAT stick belongs to one person as a whole), another disk inside a folder, and the files of a program that is open. On another disk every step to the Trash has to be a real folder of that disk. `distro/ports/filwip/README.md` has the whole list.
 
 **Faults of 2.0.0 that are gone.**
 
@@ -36,9 +36,11 @@ The window is a list in plain words: the Trash on all disks, saved queries, the 
 
 **Not in this version.** Plugins, preferences, preset files that open from Tracker, and `-silent`. Presets are kept, in the window.
 
+**Corrected after a review, before the first build.** The first version counted another person's FAT stick, from the wrong idea that FAT has no owner. It looked for website data in `WebPositive`, while WebKit 1.10.0 keeps it in `config/settings/WebKit/LocalStorage` and `IndexedDB`, so it said that all went well while the data stayed. A folder that could not be read, and a Trash with only folders in it, were shown as empty. Enter in the question erased; now it cancels, and the files are counted again just before the question.
+
 **Licences.** FilWip has the "Somebody Public License". It allows changed versions, but only free of charge, and not bundled with a system without the author's permission. So the package must never go into the image. Report: `docs/LICENSING.md`, "FilWip".
 
-**Tested.** `tests/run.sh` checks the erasing part on the build computer, with AddressSanitizer and UBSan: links to files, folders and nothing, another owner, a folder that cannot be written, stopping halfway. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. **Not tested:** the program has not been started in R5 yet, and the place of WebPositive's website data is read from the names in WebKit's library, not seen on a disk.
+**Tested.** `tests/run.sh` checks the erasing part on the build computer, with AddressSanitizer and UBSan: links to files, folders and nothing, another owner, a folder that cannot be written, stopping halfway, folders and lists of names that cannot be read, a Trash with only folders, and for another disk its owner, its device and links in every step. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. **Not tested:** the program has not been started in R5 yet, and the places of the website data and of NetSurf's files are read from the source of haikuwebkit 1.10.0 and NetSurf 3.11, not seen on a disk.
 
 **Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the author.
 

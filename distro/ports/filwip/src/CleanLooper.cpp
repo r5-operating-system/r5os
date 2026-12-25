@@ -11,6 +11,7 @@
 #include <OS.h>
 #include <TypeConstants.h>
 
+#include <errno.h>
 #include <fcntl.h>
 #include <fs_attr.h>
 #include <string.h>
@@ -46,26 +47,35 @@ public:
 		Result result;
 		for (const CleanTarget& target : targets) {
 			fBefore = before + result.files;
-			result.Add(erase
-				? Erase(target.path.String(), target.kind, target.anyOwner)
-				: Count(target.path.String(), target.kind, target.anyOwner));
+			const char* path = target.path.String();
+			const char* top = target.top.String();
+			if (target.top.Length() > 0) {
+				result.Add(erase ? EraseBelow(top, path, target.device)
+					: CountBelow(top, path, target.device));
+			} else {
+				result.Add(erase ? Erase(path, target.kind)
+					: Count(path, target.kind));
+			}
 		}
 		return result;
 	}
 
 protected:
 	// The folder of the queries can hold anything; only queries go.
-	virtual bool Accept(int folder, const char* name)
+	virtual int Accept(int folder, const char* name, bool& accepted)
 	{
 		const int file = openat(folder, name, O_RDONLY | O_NOFOLLOW
 			| O_CLOEXEC);
 		if (file < 0)
-			return false;
+			return errno;
 		char type[B_MIME_TYPE_LENGTH] = {};
 		const ssize_t size = fs_read_attr(file, "BEOS:TYPE",
 			B_MIME_STRING_TYPE, 0, type, sizeof(type) - 1);
+		// A file without a type is not a query.
+		const int error = size < 0 && errno != ENOENT ? errno : 0;
 		close(file);
-		return size > 0 && strcasecmp(type, kQueryType) == 0;
+		accepted = size > 0 && strcasecmp(type, kQueryType) == 0;
+		return error;
 	}
 
 	virtual void Progress(const Result& result)
@@ -102,6 +112,10 @@ void
 CleanLooper::Start(BMessage message)
 {
 	fStop = false;
+	if (Lock()) {
+		fReport = BMessage();
+		Unlock();
+	}
 	PostMessage(&message);
 }
 
@@ -140,7 +154,9 @@ CleanLooper::_Count()
 		BMessage message(kMsgCounted);
 		message.AddInt32("item", item);
 		message.AddInt64("files", result.files);
+		message.AddInt64("folders", result.folders);
 		message.AddInt64("bytes", result.bytes);
+		message.AddInt64("failed", result.failed);
 		fTarget.SendMessage(&message);
 	}
 	fTarget.SendMessage(kMsgCountDone);
@@ -169,10 +185,12 @@ CleanLooper::_Erase(const BMessage* message)
 
 	BMessage done(kMsgErased);
 	done.AddInt64("files", total.files);
+	done.AddInt64("folders", total.folders);
 	done.AddInt64("bytes", total.bytes);
 	done.AddInt64("failed", total.failed);
 	done.AddString("path", total.firstFailed.c_str());
 	done.AddInt32("error", total.firstError);
 	done.AddString("open", open);
+	fReport = done;
 	fTarget.SendMessage(&done);
 }

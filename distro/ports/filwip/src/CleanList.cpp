@@ -13,6 +13,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Looper.h>
+#include <StringFormat.h>
 #include <StringForSize.h>
 #include <Window.h>
 
@@ -120,7 +121,9 @@ CleanRow::CleanRow(int32 item)
 	fName(item_name(item)),
 	fText(item_text(item)),
 	fFiles(0),
+	fFolders(0),
 	fBytes(0),
+	fFailed(0),
 	fChecked(false)
 {
 }
@@ -134,25 +137,22 @@ CleanRow::SetChecked(bool checked)
 
 
 void
-CleanRow::SetCount(int64 files, int64 bytes)
+CleanRow::SetCount(int64 files, int64 folders, int64 bytes, int64 failed)
 {
 	fFiles = files;
+	fFolders = folders;
 	fBytes = bytes;
-	if (files == 0)
-		fSize = B_TRANSLATE("Empty");
-	else {
+	fFailed = failed;
+	fSize = "";
+	if (files > 0) {
 		char size[64];
 		fSize = string_for_size((double)bytes, size, sizeof(size));
-	}
-}
-
-
-void
-CleanRow::ClearCount()
-{
-	fFiles = 0;
-	fBytes = 0;
-	fSize = "";
+	} else if (folders > 0) {
+		BStringFormat format(B_TRANSLATE("{0, plural, one{# folder} "
+			"other{# folders}}"));
+		format.Format(fSize, folders);
+	} else if (failed == 0)
+		fSize = B_TRANSLATE("Empty");
 }
 
 
@@ -166,7 +166,7 @@ CleanRow::SetBlockedBy(const char* program)
 bool
 CleanRow::WillErase() const
 {
-	return fChecked && fFiles > 0 && !IsBlocked();
+	return fChecked && fFiles + fFolders > 0 && !IsBlocked();
 }
 
 
@@ -206,7 +206,7 @@ CleanRow::DrawItem(BView* owner, BRect frame, bool)
 	float right = frame.right - px(12);
 
 	owner->SetFont(&bold);
-	owner->SetHighColor(fFiles > 0 && !IsBlocked() ? text : soft);
+	owner->SetHighColor(fFiles + fFolders > 0 && !IsBlocked() ? text : soft);
 	const float middle = floorf((frame.top + frame.bottom
 		- line_height(bold)) / 2) + ascent(bold);
 	right -= bold.StringWidth(fSize);
@@ -223,6 +223,10 @@ CleanRow::DrawItem(BView* owner, BRect frame, bool)
 	if (IsBlocked()) {
 		line = B_TRANSLATE("Close %program% first");
 		line.ReplaceFirst("%program%", fProgram);
+	} else if (fFailed > 0) {
+		line = fFiles + fFolders > 0
+			? B_TRANSLATE("Part of it cannot be read, or is not yours")
+			: B_TRANSLATE("Cannot be read, or is not yours");
 	}
 	small.TruncateString(&line, B_TRUNCATE_END, std::max(0.f, right - left));
 	owner->SetFont(&small);

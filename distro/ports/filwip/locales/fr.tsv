@@ -5,12 +5,9 @@ What you did	Ce que vous avez fait
 Terminal history	Historique du Terminal
 Presets:	Préréglages :
 Clean up	Nettoyer
-App store pictures	Images de la boutique
 Quit	Quitter
 MediaPlayer playlist	Liste de lecture de MediaPlayer
 Cookies	Cookies
-Saved queries	Recherches enregistrées
-Searches you saved in Tracker	Les recherches enregistrées dans Tracker
 %size% erased	%size% effacés
 Files	Fichiers
 Selection	Sélection
@@ -28,7 +25,6 @@ Session	Session
 Enhanced for R5 Operating System	Amélioré pour R5 Operating System
 Default	Par défaut
 Select all	Tout sélectionner
-Fetched again when you need them	Récupérées quand vous en avez besoin
 Cookies and website data	Cookies et données des sites
 Save as preset	Enregistrer le préréglage
 Save as preset…	Enregistrer le préréglage…
@@ -38,7 +34,6 @@ FilWip	FilWip
 Cancel	Annuler
 Stop	Arrêter
 {0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{Effacer # fichier, %size% ?} other{Effacer # fichiers, %size% ?}}
-What you threw away, on all your disks	Ce que vous avez jeté, sur tous vos disques
 Your choice	Votre choix
 Pages load a little slower the first time	Les pages se chargent un peu moins vite la première fois
 Erase	Effacer
@@ -58,3 +53,14 @@ The tabs that come back when you start it	Les onglets qui reviennent au démarra
 Counting…	Calcul…
 Trash	Corbeille
 Somebody Public License, and MIT for R5's parts. This is a changed version, not a distribution of the original author, who is not responsible or liable for it.	Somebody Public License, et MIT pour les parties de R5. Ceci est une version modifiée, pas une distribution de l'auteur d'origine, qui n'en est pas responsable.
+App store cache	Cache de la boutique d'applications
+Lists and pictures, fetched again when needed	Listes et images, téléchargées à nouveau si besoin
+What you threw away in Tracker	Ce que vous avez jeté dans Tracker
+Queries	Recherches
+Saved and recent searches in Tracker	Recherches enregistrées et récentes dans Tracker
+{0, plural, one{# folder} other{# folders}}	{0, plural, one{# dossier} other{# dossiers}}
+Part of it cannot be read, or is not yours	Une partie est illisible ou n'est pas à vous
+Cannot be read, or is not yours	Illisible ou n'est pas à vous
+Empty folders selected	Dossiers vides sélectionnés
+{0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{Effacer # dossier vide ?} other{Effacer # dossiers vides ?}}
+{0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# dossier effacé} other{# dossiers effacés}}

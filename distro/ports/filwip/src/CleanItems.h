@@ -34,8 +34,10 @@ enum clean_item {
 struct CleanTarget {
 	BString			path;
 	Eraser::Kind	kind;
-	bool			anyOwner;
-		// on a disk that does not know whose a file is
+	BString			top;
+	dev_t			device;
+		// For a trash: from top on, every step to path is a real folder on
+		// this device. No top for what is in the person's own folder.
 };
 
 

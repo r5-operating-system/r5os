@@ -51,16 +51,19 @@ struct Item {
 
 const char* const kWebPositive = "application/x-vnd.Haiku-WebPositive";
 const char* const kNetSurf = "application/x-vnd.NetSurf";
+	// res.rdef of NetSurf 3.11
+const char* const kHaikuDepot = "application/x-vnd.Haiku-HaikuDepot";
 
 const Item kItems[kItemCount] = {
 	{ "trash", kGroupFiles, B_TRANSLATE_MARK("Trash"),
-		B_TRANSLATE_MARK("What you threw away, on all your disks"), true,
+		B_TRANSLATE_MARK("What you threw away in Tracker"), true,
 		NULL, NULL },
-	{ "queries", kGroupFiles, B_TRANSLATE_MARK("Saved queries"),
-		B_TRANSLATE_MARK("Searches you saved in Tracker"), false,
+	{ "queries", kGroupFiles, B_TRANSLATE_MARK("Queries"),
+		B_TRANSLATE_MARK("Saved and recent searches in Tracker"),
+		false,
 		NULL, NULL },
-	{ "store", kGroupFiles, B_TRANSLATE_MARK("App store pictures"),
-		B_TRANSLATE_MARK("Fetched again when you need them"), true,
+	{ "store", kGroupFiles, B_TRANSLATE_MARK("App store cache"),
+		B_TRANSLATE_MARK("Lists and pictures, fetched again when needed"), true,
 		"application/x-vnd.R5-Appsolutely", "Appsolutely" },
 	{ "web cache", kGroupWebPositive, B_TRANSLATE_MARK("Cache"),
 		B_TRANSLATE_MARK("Pages load a little slower the first time"), true,
@@ -100,7 +103,7 @@ add_target(std::vector<CleanTarget>& targets, directory_which which,
 	CleanTarget target;
 	target.path = path.Path();
 	target.kind = kind;
-	target.anyOwner = false;
+	target.device = -1;
 	targets.push_back(target);
 }
 
@@ -121,20 +124,35 @@ add_trash(std::vector<CleanTarget>& targets)
 	while (roster.GetNextVolume(&volume) == B_OK) {
 		if (volume.IsReadOnly() || !volume.IsPersistent())
 			continue;
+		// The trash of the start disk is in the person's own folder, that of
+		// another disk below its first folder.
 		BPath path;
-		fs_info info;
-		if (find_directory(B_TRASH_DIRECTORY, &path, false, &volume) != B_OK
-			|| fs_stat_dev(volume.Device(), &info) != 0) {
-			continue;
+		BPath top;
+		BDirectory root;
+		BEntry entry;
+		status_t status = find_directory(B_TRASH_DIRECTORY, &path, false,
+			&volume);
+		if (status == B_OK && volume.Device() == dev_for_path("/boot"))
+			status = find_directory(B_USER_DIRECTORY, &top);
+		else if (status == B_OK) {
+			status = volume.GetRootDirectory(&root);
+			if (status == B_OK)
+				status = root.GetEntry(&entry);
+			if (status == B_OK)
+				status = entry.GetPath(&top);
 		}
+		if (status != B_OK)
+			continue;
 		CleanTarget target;
 		target.path = path.Path();
 		target.kind = Eraser::kFolder;
-		target.anyOwner = strcmp(info.fsh_name, "fat") == 0;
-		// Another person's trash on a shared disk is not on the list.
+		target.top = top.Path();
+		target.device = volume.Device();
+		// Another person's trash is not on the list. A FAT disk belongs to
+		// one person as a whole.
 		struct stat folder;
 		if (lstat(path.Path(), &folder) != 0
-			|| (!target.anyOwner && folder.st_uid != geteuid())) {
+			|| folder.st_uid != geteuid()) {
 			continue;
 		}
 		// Two volumes never have the same trash, but ask twice for nothing.
@@ -209,7 +227,10 @@ bool
 item_exists(int32 item)
 {
 	const char* folder = NULL;
-	if (kItems[item].group == kGroupWebPositive)
+	if (item == kItemWebCache) {
+		// WebKit 1.10 keeps no cache on the disk; older ones left this.
+		folder = "WebPositive/Cache";
+	} else if (kItems[item].group == kGroupWebPositive)
 		folder = "WebPositive";
 	else if (kItems[item].group == kGroupNetSurf)
 		folder = "NetSurf";
@@ -228,6 +249,8 @@ item_blocked_by(int32 item)
 	const Item& entry = kItems[item];
 	if (entry.signature != NULL && be_roster->IsRunning(entry.signature))
 		return entry.program;
+	if (item == kItemStoreFiles && be_roster->IsRunning(kHaikuDepot))
+		return "HaikuDepot";
 	return "";
 }
 
@@ -260,10 +283,12 @@ get_item_targets(int32 item, std::vector<CleanTarget>& targets)
 			add_settings(targets, "WebPositive/cookie.jar.db-journal");
 			add_settings(targets, "WebPositive/cookie.jar.db-shm");
 			add_settings(targets, "WebPositive/cookie.jar.db-wal");
-			add_settings(targets, "WebPositive/LocalStorage",
-				Eraser::kFolder);
-			add_settings(targets, "WebPositive/IndexedDB", Eraser::kFolder);
-			add_settings(targets, "WebPositive/Database", Eraser::kFolder);
+			// WebKit has its own folder for what websites keep: WebPage.cpp
+			// and WebDatabaseProvider.cpp in haikuwebkit 1.10.0
+			add_settings(targets, "WebKit/LocalStorage", Eraser::kFolder);
+			add_settings(targets, "WebKit/IndexedDB", Eraser::kFolder);
+			// older versions, BWebSettings::SetPersistentStoragePath()
+			add_settings(targets, "WebPositive/Databases", Eraser::kFolder);
 			break;
 		case kItemWebHistory:
 			add_settings(targets, "WebPositive/BrowsingHistory");
@@ -274,10 +299,16 @@ get_item_targets(int32 item, std::vector<CleanTarget>& targets)
 			add_settings(targets, "WebPositive/Session");
 			break;
 		case kItemNetSurfCookies:
+			// find_resource() in frontends/beos/gui.cpp of NetSurf 3.11
+			// looks in both places
 			add_settings(targets, "NetSurf/Cookies");
+			add_target(targets, B_USER_DIRECTORY, ".netsurf/Cookies",
+				Eraser::kFile);
 			break;
 		case kItemNetSurfHistory:
 			add_settings(targets, "NetSurf/URLs");
+			add_target(targets, B_USER_DIRECTORY, ".netsurf/URLs",
+				Eraser::kFile);
 			break;
 		case kItemTerminalHistory:
 			add_settings(targets, "bash_history");

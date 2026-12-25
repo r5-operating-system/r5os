@@ -69,6 +69,8 @@ private:
 			void			_UpdateFoot();
 			void			_AskErase();
 			void			_Erased(const BMessage* message);
+			// Says what is still there, if anything.
+			void			_ShowReport(const BMessage& report, bool wait);
 
 			BAppearanceKit::BChromeMenuBar* fMenuBar;
 			BAppearanceKit::BChromeView* fContent;
@@ -85,6 +87,7 @@ private:
 			CleanLooper*	fEraser;
 			State			fState;
 			bigtime_t		fCounted;
+			bool			fAskWhenCounted;
 			BString			fLastResult;
 				// shown until something changes
 			BMessage		fPresets;

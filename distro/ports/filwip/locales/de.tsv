@@ -5,12 +5,9 @@ What you did	Was du getan hast
 Terminal history	Terminal-Verlauf
 Presets:	Vorgaben:
 Clean up	Aufräumen
-App store pictures	Bilder des App-Stores
 Quit	Beenden
 MediaPlayer playlist	Wiedergabeliste von MediaPlayer
 Cookies	Cookies
-Saved queries	Gespeicherte Suchen
-Searches you saved in Tracker	Suchen, die du im Tracker gespeichert hast
 %size% erased	%size% gelöscht
 Files	Dateien
 Selection	Auswahl
@@ -28,7 +25,6 @@ Session	Sitzung
 Enhanced for R5 Operating System	Verbessert für R5 Operating System
 Default	Standard
 Select all	Alles auswählen
-Fetched again when you need them	Werden wieder geholt, wenn du sie brauchst
 Cookies and website data	Cookies und Website-Daten
 Save as preset	Als Vorgabe speichern
 Save as preset…	Als Vorgabe speichern…
@@ -38,7 +34,6 @@ FilWip	FilWip
 Cancel	Abbrechen
 Stop	Stopp
 {0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{# Datei mit %size% löschen?} other{# Dateien löschen, zusammen %size%?}}
-What you threw away, on all your disks	Was du weggeworfen hast, auf allen Datenträgern
 Your choice	Eigene Auswahl
 Pages load a little slower the first time	Seiten laden beim ersten Mal etwas langsamer
 Erase	Löschen
@@ -58,3 +53,14 @@ The tabs that come back when you start it	Die Tabs, die beim Start wiederkommen
 Counting…	Wird gezählt…
 Trash	Papierkorb
 Somebody Public License, and MIT for R5's parts. This is a changed version, not a distribution of the original author, who is not responsible or liable for it.	Somebody Public License, und MIT für die Teile von R5. Dies ist eine geänderte Version, keine Veröffentlichung des ursprünglichen Autors, der dafür weder verantwortlich ist noch haftet.
+App store cache	App-Store-Cache
+Lists and pictures, fetched again when needed	Listen und Bilder, werden bei Bedarf neu geladen
+What you threw away in Tracker	Was du in Tracker weggeworfen hast
+Queries	Suchanfragen
+Saved and recent searches in Tracker	Gespeicherte und letzte Suchen im Tracker
+{0, plural, one{# folder} other{# folders}}	{0, plural, one{# Ordner} other{# Ordner}}
+Part of it cannot be read, or is not yours	Ein Teil ist nicht lesbar oder gehört dir nicht
+Cannot be read, or is not yours	Nicht lesbar oder gehört dir nicht
+Empty folders selected	Leere Ordner ausgewählt
+{0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{# leeren Ordner löschen?} other{# leere Ordner löschen?}}
+{0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# Ordner gelöscht} other{# Ordner gelöscht}}

@@ -182,7 +182,8 @@ FilWipWindow::FilWipWindow()
 	BWindow(BRect(0, 0, 479, 559), B_TRANSLATE_SYSTEM_NAME("FilWip"),
 		B_TITLED_WINDOW, B_AUTO_UPDATE_SIZE_LIMITS),
 	fState(kReady),
-	fCounted(0)
+	fCounted(0),
+	fAskWhenCounted(false)
 {
 	set_window_glass(this, true);
 	fEraser = new CleanLooper(BMessenger(this));
@@ -270,10 +271,15 @@ FilWipWindow::QuitRequested()
 	if (fEraser != NULL) {
 		// Waits for the file it is at.
 		fEraser->Stop();
-		if (fEraser->Lock())
+		BMessage report;
+		if (fEraser->Lock()) {
+			if (fState == kErasing)
+				report = fEraser->Report();
 			fEraser->Quit();
+		}
 		fEraser = NULL;
 		_SaveSettings();
+		_ShowReport(report, true);
 		be_app->PostMessage(B_QUIT_REQUESTED);
 	}
 	return true;
@@ -351,8 +357,11 @@ FilWipWindow::MessageReceived(BMessage* message)
 		case kMsgButton:
 			if (fState == kErasing)
 				fEraser->Stop();
-			else if (fState == kReady)
-				_AskErase();
+			else if (fState == kReady) {
+				// The question names what is there now.
+				fAskWhenCounted = true;
+				_StartCount();
+			}
 			break;
 
 		case kMsgCounted:
@@ -360,7 +369,9 @@ FilWipWindow::MessageReceived(BMessage* message)
 			CleanRow* row = fList->RowFor(message->GetInt32("item", -1));
 			if (row != NULL) {
 				row->SetCount(message->GetInt64("files", 0),
-					message->GetInt64("bytes", 0));
+					message->GetInt64("folders", 0),
+					message->GetInt64("bytes", 0),
+					message->GetInt64("failed", 0));
 				fList->InvalidateItem(fList->IndexOf(row));
 			}
 			break;
@@ -369,6 +380,10 @@ FilWipWindow::MessageReceived(BMessage* message)
 			fState = kReady;
 			fCounted = system_time();
 			_UpdateFoot();
+			if (fAskWhenCounted) {
+				fAskWhenCounted = false;
+				_AskErase();
+			}
 			break;
 		case kMsgProgress:
 			fProgress->SetTo((float)message->GetInt64("files", 0));
@@ -673,11 +688,13 @@ void
 FilWipWindow::_UpdateFoot()
 {
 	int32 chosen = 0;
+	int64 files = 0;
 	int64 bytes = 0;
 	for (int32 i = 0; i < fList->CountItems(); i++) {
 		CleanRow* row = fList->RowAt(i);
 		if (row != NULL && row->WillErase()) {
 			chosen++;
+			files += row->Files();
 			bytes += row->Bytes();
 		}
 	}
@@ -689,6 +706,8 @@ FilWipWindow::_UpdateFoot()
 		text = fLastResult;
 	else if (chosen == 0)
 		text = B_TRANSLATE("Nothing to erase");
+	else if (files == 0)
+		text = B_TRANSLATE("Empty folders selected");
 	else {
 		text = B_TRANSLATE("%size% selected");
 		text.ReplaceFirst("%size%", size_text(bytes));
@@ -714,6 +733,7 @@ FilWipWindow::_AskErase()
 	BMessage erase(kMsgErase);
 	BString names;
 	int64 files = 0;
+	int64 folders = 0;
 	int64 bytes = 0;
 	for (int32 i = 0; i < fList->CountItems(); i++) {
 		CleanRow* row = fList->RowAt(i);
@@ -721,20 +741,27 @@ FilWipWindow::_AskErase()
 			continue;
 		erase.AddInt32("item", row->Item());
 		files += row->Files();
+		folders += row->Folders();
 		bytes += row->Bytes();
 		names << "\n" << item_group(row->Item()) << ": "
 			<< item_name(row->Item());
 	}
-	if (files == 0) {
+	if (files + folders == 0) {
 		_UpdateFoot();
 		return;
 	}
 
 	BString text;
-	BStringFormat format(B_TRANSLATE("{0, plural, one{Erase # file, %size%?} "
-		"other{Erase # files, %size%?}}"));
-	format.Format(text, files);
-	text.ReplaceFirst("%size%", size_text(bytes));
+	if (files > 0) {
+		BStringFormat format(B_TRANSLATE("{0, plural, "
+			"one{Erase # file, %size%?} other{Erase # files, %size%?}}"));
+		format.Format(text, files);
+		text.ReplaceFirst("%size%", size_text(bytes));
+	} else {
+		BStringFormat format(B_TRANSLATE("{0, plural, "
+			"one{Erase # empty folder?} other{Erase # empty folders?}}"));
+		format.Format(text, folders);
+	}
 	const int32 title = text.Length();
 	text << "\n" << names << "\n\n"
 		<< B_TRANSLATE("You cannot get them back.");
@@ -745,13 +772,15 @@ FilWipWindow::_AskErase()
 	BFont bold(be_bold_font);
 	alert->TextView()->SetFontAndColor(0, title, &bold);
 	alert->SetShortcut(0, B_ESCAPE);
+	// Enter keeps the files.
+	alert->SetDefaultButton(alert->ButtonAt(0));
 	if (alert->Go() != 1)
 		return;
 
 	fState = kErasing;
 	fLastResult = "";
 	fProgress->Reset();
-	fProgress->SetMaxValue((float)files);
+	fProgress->SetMaxValue((float)std::max(files, (int64)1));
 	_UpdateFoot();
 	fEraser->Start(erase);
 }
@@ -760,14 +789,28 @@ FilWipWindow::_AskErase()
 void
 FilWipWindow::_Erased(const BMessage* message)
 {
-	const int64 failed = message->GetInt64("failed", 0);
-	const BString open(message->GetString("open", ""));
 	fState = kReady;
 	_StartCount();
-	fLastResult = B_TRANSLATE("%size% erased");
-	fLastResult.ReplaceFirst("%size%",
-		size_text(message->GetInt64("bytes", 0)));
+	const int64 folders = message->GetInt64("folders", 0);
+	if (message->GetInt64("files", 0) == 0 && folders > 0) {
+		BStringFormat format(B_TRANSLATE("{0, plural, one{# folder erased} "
+			"other{# folders erased}}"));
+		fLastResult = "";
+		format.Format(fLastResult, folders);
+	} else {
+		fLastResult = B_TRANSLATE("%size% erased");
+		fLastResult.ReplaceFirst("%size%",
+			size_text(message->GetInt64("bytes", 0)));
+	}
+	_ShowReport(*message, false);
+}
 
+
+void
+FilWipWindow::_ShowReport(const BMessage& report, bool wait)
+{
+	const int64 failed = report.GetInt64("failed", 0);
+	const BString open(report.GetString("open", ""));
 	BString text;
 	if (failed > 0) {
 		BStringFormat format(B_TRANSLATE("{0, plural, "
@@ -775,8 +818,8 @@ FilWipWindow::_Erased(const BMessage* message)
 			"other{# files and folders could not be erased. The first "
 			"one:}}"));
 		format.Format(text, failed);
-		text << "\n\n" << message->GetString("path", "") << "\n"
-			<< strerror(message->GetInt32("error", 0));
+		text << "\n\n" << report.GetString("path", "") << "\n"
+			<< strerror(report.GetInt32("error", 0));
 	}
 	if (open.Length() > 0) {
 		if (text.Length() > 0)
@@ -790,6 +833,9 @@ FilWipWindow::_Erased(const BMessage* message)
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go(NULL);
+		if (wait)
+			alert->Go();
+		else
+			alert->Go(NULL);
 	}
 }

@@ -5,12 +5,9 @@ What you did	Wat je deed
 Terminal history	Terminal-geschiedenis
 Presets:	Keuzes:
 Clean up	Opruimen
-App store pictures	Plaatjes van de app-winkel
 Quit	Stoppen
 MediaPlayer playlist	Afspeellijst van MediaPlayer
 Cookies	Cookies
-Saved queries	Bewaarde zoekopdrachten
-Searches you saved in Tracker	Wat je in Tracker zocht en bewaarde
 %size% erased	%size% gewist
 Files	Bestanden
 Selection	Selectie
@@ -28,7 +25,6 @@ Session	Sessie
 Enhanced for R5 Operating System	Verbeterd voor R5 Operating System
 Default	Standaard
 Select all	Alles selecteren
-Fetched again when you need them	Worden weer opgehaald als je ze nodig hebt
 Cookies and website data	Cookies en gegevens van websites
 Save as preset	Keuze bewaren
 Save as preset…	Keuze bewaren…
@@ -38,7 +34,6 @@ FilWip	FilWip
 Cancel	Annuleren
 Stop	Stop
 {0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{# bestand van %size% wissen?} other{# bestanden wissen, samen %size%?}}
-What you threw away, on all your disks	Wat je weggooide, op al je schijven
 Your choice	Eigen keuze
 Pages load a little slower the first time	Pagina's laden de eerste keer iets langzamer
 Erase	Wissen
@@ -58,3 +53,14 @@ The tabs that come back when you start it	De tabbladen die terugkomen als je het
 Counting…	Tellen…
 Trash	Prullenmand
 Somebody Public License, and MIT for R5's parts. This is a changed version, not a distribution of the original author, who is not responsible or liable for it.	Somebody Public License, en MIT voor de delen van R5. Dit is een aangepaste versie, geen uitgave van de oorspronkelijke maker, die er niet voor verantwoordelijk of aansprakelijk is.
+App store cache	App-winkelcache
+Lists and pictures, fetched again when needed	Lijsten en plaatjes, worden weer opgehaald als dat nodig is
+What you threw away in Tracker	Wat je in Tracker weggooide
+Queries	Zoekopdrachten
+Saved and recent searches in Tracker	Bewaarde en recente zoekopdrachten in Tracker
+{0, plural, one{# folder} other{# folders}}	{0, plural, one{# map} other{# mappen}}
+Part of it cannot be read, or is not yours	Een deel is niet te lezen of niet van jou
+Cannot be read, or is not yours	Niet te lezen of niet van jou
+Empty folders selected	Lege mappen geselecteerd
+{0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{# lege map wissen?} other{# lege mappen wissen?}}
+{0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# map gewist} other{# mappen gewist}}

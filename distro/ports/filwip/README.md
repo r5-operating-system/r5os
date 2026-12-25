@@ -20,17 +20,23 @@ FilWip erases files, so the part that does it is written again from the start an
 
 - A folder itself stays. Only what is in it goes.
 - A link is erased as a link. What it points to stays.
-- A folder or file on the list that is itself a link is not used.
-- Files of another person, and files on another disk that is mounted inside a folder.
-- In the folder with saved queries: everything that is not a query.
+- A folder or file on the list that is itself a link is not used. For the Trash that also goes for the folders above it: from your own folder, or from the first folder of another disk, every step has to be a real folder on that same disk. For the other items a link higher up, such as a `config/settings` that you moved yourself, is followed.
+- Files of another person, and files on another disk that is mounted inside a folder. A FAT stick belongs to one person as a whole, so another person's stick is not counted or offered.
+- In `~/queries`: everything that is not a query, and all folders. The queries there are the ones you saved and the recent ones that Tracker keeps for some days.
 - Files of a program that is open. The row says which program to close first, because it would write them again.
+
+The Trash of another disk is only on the list when `find_directory()` gives that disk one: BFS and FAT, not exFAT or NTFS, and not a disk that can only be read.
+
+What cannot be read is not called empty. The row says so, and what could not be erased is reported, also when the window is closed halfway.
 
 There is no way to add a path. FilWip 2.0.0 read them from plugin files in the settings, and its list of protected folders had the old home in it.
 
 ## What is different
 
 - The list says in plain words what each item is. FilWip always asks before it erases, and says so when something could not be erased.
-- `WebPositive: Cookies and website data` also has the cookies of WebKit's curl. FilWip 2.0.0 did not know that file.
+- `WebPositive: Cookies and website data` also has the cookies of WebKit's curl and the website data in `config/settings/WebKit`. FilWip 2.0.0 did not know those. The places are read from the source of haikuwebkit 1.10.0. That folder belongs to WebKit, so another program that shows pages with it loses its website data too.
+- WebKit 1.10.0 keeps no pages on the disk, so WebPositive's `Cache` is only on the list when an older version left one.
+- NetSurf's places and signature are read from the source of NetSurf 3.11 (`frontends/beos/gui.cpp` and `res.rdef`).
 - Not in this version: plugins, the preferences, preset files that can be opened from Tracker, and cleaning from the command line without a question. Presets are still there, in the window.
 
 The classes that draw each part are in `docs/design/filwip-mockup/README.md`.

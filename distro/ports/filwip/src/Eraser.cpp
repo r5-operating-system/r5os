@@ -18,12 +18,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <vector>
 
 
 Eraser::Result::Result()
 	:
 	files(0),
+	folders(0),
 	bytes(0),
 	failed(0),
 	firstError(0)
@@ -39,6 +41,7 @@ Eraser::Result::Add(const Result& other)
 		firstError = other.firstError;
 	}
 	files += other.files;
+	folders += other.folders;
 	bytes += other.bytes;
 	failed += other.failed;
 }
@@ -49,7 +52,6 @@ Eraser::Eraser(uid_t owner, const std::atomic<bool>& stop)
 	fOwner(owner),
 	fStop(stop),
 	fErase(false),
-	fAnyOwner(false),
 	fDevice(0)
 {
 }
@@ -61,23 +63,42 @@ Eraser::~Eraser()
 
 
 Eraser::Result
-Eraser::Count(const char* path, Kind kind, bool anyOwner)
+Eraser::Count(const char* path, Kind kind)
 {
-	return _Run(path, kind, anyOwner, false);
+	fErase = false;
+	return _Run(path, kind);
 }
 
 
 Eraser::Result
-Eraser::Erase(const char* path, Kind kind, bool anyOwner)
+Eraser::Erase(const char* path, Kind kind)
 {
-	return _Run(path, kind, anyOwner, true);
+	fErase = true;
+	return _Run(path, kind);
 }
 
 
-bool
-Eraser::Accept(int, const char*)
+Eraser::Result
+Eraser::CountBelow(const char* top, const char* path, dev_t device)
 {
-	return true;
+	fErase = false;
+	return _RunBelow(top, path, device);
+}
+
+
+Eraser::Result
+Eraser::EraseBelow(const char* top, const char* path, dev_t device)
+{
+	fErase = true;
+	return _RunBelow(top, path, device);
+}
+
+
+int
+Eraser::Accept(int, const char*, bool& accepted)
+{
+	accepted = true;
+	return 0;
 }
 
 
@@ -88,11 +109,8 @@ Eraser::Progress(const Result&)
 
 
 Eraser::Result
-Eraser::_Run(const char* path, Kind kind, bool anyOwner, bool erase)
+Eraser::_Run(const char* path, Kind kind)
 {
-	fErase = erase;
-	fAnyOwner = anyOwner;
-
 	Result result;
 	struct stat info;
 	if (lstat(path, &info) != 0) {
@@ -103,7 +121,7 @@ Eraser::_Run(const char* path, Kind kind, bool anyOwner, bool erase)
 	}
 
 	if (kind == kFile) {
-		if (!S_ISREG(info.st_mode) || (!fAnyOwner && info.st_uid != fOwner)) {
+		if (!S_ISREG(info.st_mode) || info.st_uid != fOwner) {
 			_Fail(result, path, EPERM);
 			return result;
 		}
@@ -128,7 +146,7 @@ Eraser::_Run(const char* path, Kind kind, bool anyOwner, bool erase)
 	}
 	if (fstat(folder, &info) != 0)
 		_Fail(result, path, errno);
-	else if (!fAnyOwner && info.st_uid != fOwner)
+	else if (info.st_uid != fOwner)
 		_Fail(result, path, EPERM);
 	else {
 		fDevice = info.st_dev;
@@ -136,6 +154,77 @@ Eraser::_Run(const char* path, Kind kind, bool anyOwner, bool erase)
 	}
 	close(folder);
 	return result;
+}
+
+
+Eraser::Result
+Eraser::_RunBelow(const char* top, const char* path, dev_t device)
+{
+	Result result;
+	const int folder = _OpenBelow(top, path, device);
+	if (folder < 0) {
+		// What is not there needs no erasing.
+		if (errno != ENOENT)
+			_Fail(result, path, errno);
+		return result;
+	}
+	struct stat info;
+	if (fstat(folder, &info) != 0)
+		_Fail(result, path, errno);
+	else if (info.st_uid != fOwner)
+		_Fail(result, path, EPERM);
+	else {
+		fDevice = device;
+		_Folder(folder, path, kFolder, result);
+	}
+	close(folder);
+	return result;
+}
+
+
+// Opens path from the folder top on, one name at a time. Whoever made the disk
+// can have put a link at any of them.
+int
+Eraser::_OpenBelow(const char* top, const char* path, dev_t device) const
+{
+	const size_t length = strlen(top);
+	if (length == 0 || strncmp(path, top, length) != 0
+		|| (top[length - 1] != '/' && path[length] != '/')) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	const int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+	const std::string rest(path + length);
+	int folder = open(top, flags);
+	size_t start = 0;
+	while (folder >= 0) {
+		struct stat info;
+		int error = 0;
+		if (fstat(folder, &info) != 0)
+			error = errno;
+		else if (info.st_dev != device)
+			error = EPERM;
+		if (error != 0) {
+			close(folder);
+			errno = error;
+			return -1;
+		}
+
+		start = rest.find_first_not_of('/', start);
+		if (start == std::string::npos)
+			break;
+		const size_t end = std::min(rest.find('/', start), rest.size());
+		const std::string name = rest.substr(start, end - start);
+		start = end;
+		const int inner = name == ".." ? -1
+			: openat(folder, name.c_str(), flags);
+		error = name == ".." ? EINVAL : errno;
+		close(folder);
+		folder = inner;
+		errno = error;
+	}
+	return folder;
 }
 
 
@@ -155,7 +244,15 @@ Eraser::_Folder(int folder, const std::string& path, Kind kind,
 			close(copy);
 		return;
 	}
-	while (struct dirent* entry = readdir(directory)) {
+	while (true) {
+		errno = 0;
+		const struct dirent* entry = readdir(directory);
+		if (entry == NULL) {
+			// The end, or the rest cannot be read.
+			if (errno != 0)
+				_Fail(result, path, errno);
+			break;
+		}
 		if (strcmp(entry->d_name, ".") != 0
 			&& strcmp(entry->d_name, "..") != 0) {
 			names.push_back(entry->d_name);
@@ -174,12 +271,17 @@ Eraser::_Folder(int folder, const std::string& path, Kind kind,
 				_Fail(result, full, errno);
 			continue;
 		}
-		if (kind == kFolderFiles && (!S_ISREG(info.st_mode)
-				|| !Accept(folder, name.c_str()))) {
-			continue;
+		if (kind == kFolderFiles) {
+			if (!S_ISREG(info.st_mode))
+				continue;
+			bool accepted = false;
+			const int error = Accept(folder, name.c_str(), accepted);
+			if (error != 0 && error != ENOENT)
+				_Fail(result, full, error);
+			if (error != 0 || !accepted)
+				continue;
 		}
-		if (info.st_dev != fDevice
-			|| (!fAnyOwner && info.st_uid != fOwner)) {
+		if (info.st_dev != fDevice || info.st_uid != fOwner) {
 			_Fail(result, full, EPERM);
 			continue;
 		}
@@ -204,11 +306,14 @@ Eraser::_Folder(int folder, const std::string& path, Kind kind,
 			close(inner);
 			// With something left in it a folder stays, and that is
 			// already in the count of what failed.
-			if (fErase && !fStop && result.failed == failed
-				&& unlinkat(folder, name.c_str(), AT_REMOVEDIR) != 0
-				&& errno != ENOENT) {
-				_Fail(result, full, errno);
+			if (fStop || result.failed != failed)
+				continue;
+			if (fErase && unlinkat(folder, name.c_str(), AT_REMOVEDIR) != 0) {
+				if (errno != ENOENT)
+					_Fail(result, full, errno);
+				continue;
 			}
+			result.folders++;
 			continue;
 		}
 

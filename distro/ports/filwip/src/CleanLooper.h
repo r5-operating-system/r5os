@@ -22,12 +22,13 @@ enum {
 
 	// to the window
 	kMsgCounted = 'fwcd',
-		// "item": int32, "files", "bytes": int64
+		// "item": int32, "files", "folders", "bytes", "failed": int64
 	kMsgCountDone = 'fwco',
 	kMsgProgress = 'fwpr',
 		// "files": int64
 	kMsgErased = 'fwed'
-		// "files", "bytes", "failed": int64, "path": string, "error": int32
+		// "files", "folders", "bytes", "failed": int64, "path": string,
+		// "error": int32
 		// and "open": string, a program that was opened meanwhile
 };
 
@@ -43,6 +44,9 @@ public:
 			void			Start(BMessage message);
 			// From any thread. What runs ends after the file it is at.
 			void			Stop();
+			// With the looper locked: the last kMsgErased, also when the
+			// window has not read it. Empty when nothing was erased.
+			const BMessage&	Report() const { return fReport; }
 
 private:
 			void			_Count();
@@ -50,6 +54,7 @@ private:
 
 			BMessenger		fTarget;
 			std::atomic<bool> fStop;
+			BMessage		fReport;
 };
 
 
