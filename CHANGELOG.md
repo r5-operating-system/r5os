@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Display: the page fits in the smallest Settings window
+
+**Problem.** In the smallest Settings window (910 by 560) the Display page was a little wider than its room. The right edge of the boxes and the end of "Every screen follows the same workspace." were cut off beside the scroll bar (QEMU, by the lead session).
+
+**Cause.** That line in the Workspaces box could not wrap, so the box was never narrower than the whole line. Worked out from the font, the two boxes needed 676 and there was room for 659.
+
+**What changed.** The line wraps, like the hint under Scale on the same page. In a wider window the Workspaces box is narrower than before for the same reason.
+
+**Also seen.** In QEMU (build b45, by the lead session) the folder icon in an open Tracker window was sharp after a change from 100 to 200 %. The entry about sharp icons said that had not been looked at again.
+
+**Tested.** A syntax check with the cross compiler, and the widths worked out from the font. Not built or started yet.
+
 ## 2026-12-25 - Settings, Display: choose a screen without the lock
 
 **Problem.** Found by the lead session in QEMU with two screens. While the page was locked, a click on the second screen asked for an administrator, so a standard account could not reach the scale of that screen, which is a personal choice. With the lock open, Revert became active after a click on another screen, although nothing had changed.
