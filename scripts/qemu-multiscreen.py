@@ -364,7 +364,9 @@ def main():
                 time.sleep(0.5)
                 try:
                     with open(serial, errors="replace") as f:
-                        lines = [l.strip() for l in f if "mstest:" in l]
+                        # a line the guest is still writing waits
+                        lines = [l.strip() for l in f
+                                 if "mstest:" in l and l.endswith("\n")]
                 except OSError:
                     lines = []
                 if not started and time.time() >= next_enter:
