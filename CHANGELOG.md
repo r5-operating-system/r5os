@@ -92,6 +92,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** A syntax check of the changed files with the cross compiler, except `StoreCatalog.cpp` (one changed line), whose headers the check cannot find together. Not built, linked or started yet, so nothing was seen on a screen and no time or memory was measured.
 
+## 2026-12-24 - Cards: the keyboard focus has its own thin ring
+
+**Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
+
+**What changed.** The owner chose a thin ring on the inside of the card. The border now only says whether the card is chosen. The ring is drawn by one routine in `libr5ui` (`r5ui_draw_card_focus()`), for the choice cards, the action cards, the card strip and the account cards, so it is the same in the installer, Recovery, Settings, Appsolutely and Sign in. It is square in R5 and Classic and round in R5 Modern. In dark mode the ring is lighter, because the default dark blue does not show on a dark card. While a card with a screenshot across its top has the focus, the screenshot is cut off inside the ring.
+
+**Limits.** A click gives a choice card the focus, as before, so the ring also shows after a click. The empty "Save log" button of #5810 still has no proven cause.
+
+**Tested in QEMU** (25 Dec 2026, one image with other changes in it), with Tab, the arrow keys and clicks: Settings > Theme in R5, in R5 Modern and in dark mode, Settings > Wallpaper, Settings > Home, and Appsolutely, where the screenshot stops inside the ring. **Not tested:** "Choose a disk" in the installer itself, which uses the same card as Theme, the account cards in Sign in, Recovery, and a computer.
+
 ## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
 
 **Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:
