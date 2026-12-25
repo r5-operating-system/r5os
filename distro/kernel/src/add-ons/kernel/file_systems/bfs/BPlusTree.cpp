@@ -1011,9 +1011,48 @@ BPlusTree::InitCheck()
 
 
 #if !_BOOT_MODE
-status_t
-BPlusTree::Validate(bool repair, bool& _errorsFound)
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Whether a walk through this tree meets every entry: the tree is checked
+	again, without the list of free nodes. That list plays no part in a walk,
+	but a mistake in it makes Validate() report an error, also when it only
+	names a node that is in use.
+*/
+bool
+BPlusTree::_LeadsToAllEntries()
 {
+	TreeCheck check(this);
+	if (check.InitCheck() != B_OK)
+		return false;
+
+	check.SetVisited(0);
+
+	CachedNode cached(this);
+	const bplustree_node* root;
+	if (cached.SetTo(fHeader.RootNode(), &root, true) != B_OK)
+		return false;
+
+	return _ValidateChildren(check, 0, fHeader.RootNode(), NULL, 0, root)
+			== B_OK
+		&& !check.ErrorsFound();
+}
+
+
+/*!	\a _entriesMissed is set to \c false only when the tree leads to all of its
+	entries, even if errors were found elsewhere.
+*/
+status_t
+BPlusTree::Validate(bool repair, bool& _errorsFound, bool* _entriesMissed)
+// SPDX-SnippetEnd
+{
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (_entriesMissed != NULL)
+		*_entriesMissed = true;
+	// SPDX-SnippetEnd
+
 	TreeCheck check(this);
 	if (check.InitCheck() != B_OK)
 		return B_NO_MEMORY;
@@ -1082,6 +1121,13 @@ BPlusTree::Validate(bool repair, bool& _errorsFound)
 			" nodes.\n", fStream->ID(), check.VisitedCount(),
 			fHeader.MaximumSize() / fNodeSize);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (_entriesMissed != NULL)
+		*_entriesMissed = check.ErrorsFound() && !_LeadsToAllEntries();
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -3329,6 +3375,27 @@ BPlusTree::_ValidateChildren(TreeCheck& check, uint32 level, off_t offset,
 
 	if (parent->OverflowLink() != BPLUSTREE_NULL) {
 		off_t childOffset = parent->OverflowLink();
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A node that lost all its keys: the right link of the node before
+		// its only child was not looked at in the loop above.
+		if (count == 0 && lastOffset != BPLUSTREE_NULL) {
+			const bplustree_node* previous;
+			status_t previousStatus = cached.SetTo(lastOffset, &previous, true);
+			if (previousStatus != B_OK)
+				return previousStatus;
+
+			if (previous->RightLink() != childOffset) {
+				dprintf("inode %" B_PRIdOFF ": node at %" B_PRIdOFF " has "
+					"wrong right link %" B_PRIdOFF ", expected %" B_PRIdOFF
+					"!\n", fStream->ID(), lastOffset, previous->RightLink(),
+					childOffset);
+				check.FoundError();
+			}
+		}
+		// SPDX-SnippetEnd
+
 		status_t status = _ValidateChild(check, cached, level, childOffset,
 			lastOffset, 0, NULL, 0);
 		if (status != B_OK)

@@ -119,6 +119,9 @@ struct check_control {
 	 * index */
 #define BFS_INVALID_SMALL_DATA	512
 	/* an attribute stored in the inode runs past the inode */
+#define BFS_ENTRY_KEPT			4096
+	/* could not be opened, and was not removed although that was asked: it
+	 * is a folder, or files belong to it, whose blocks would be freed */
 /* These two are about the whole run: BFS_IOCTL_STOP_CHECKING returns them. */
 #define BFS_CHECK_INCOMPLETE	1024
 	/* not every node could be visited: the block bitmap, names and missing

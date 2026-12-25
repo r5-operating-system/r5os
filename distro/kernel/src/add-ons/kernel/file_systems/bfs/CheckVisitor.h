@@ -80,6 +80,25 @@ private:
 			};
 			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// A file in the name index: the folder it names as its own, and
+			// a hash of its name.
+			struct known_file {
+				ino_t			parent;
+				uint32			hash;
+			};
+
+			bool				_MayRemoveEntry(ino_t id, Inode* parent,
+									const char* name);
+			bool				_KnowsFile(ino_t parent, const char* name);
+			void				_AddKnownFile(Inode* inode);
+	static	uint32				_HashName(const char* name);
+	static	int					_CompareKnownFiles(const void* _a,
+									const void* _b);
+			// SPDX-SnippetEnd
+
 			status_t			_RemoveInvalidNode(Inode* parent,
 									BPlusTree* tree, Inode* inode,
 									const char* name);
@@ -159,6 +178,13 @@ private:
 				// allocated
 			bool				fRepairFailed = false;
 				// something this run was asked to repair is still wrong
+
+			known_file*			fKnownFiles = NULL;
+			int32				fKnownFileCount = 0;
+			int32				fKnownFileCapacity = 0;
+			bool				fKnownFilesComplete = false;
+				// the name index was read to its end
+			bool				fKnownFilesSorted = false;
 			// SPDX-SnippetEnd
 
 			uint32*				fCheckBitmap;

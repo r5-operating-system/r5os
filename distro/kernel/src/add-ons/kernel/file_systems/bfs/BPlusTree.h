@@ -271,7 +271,12 @@ public:
 			Inode*				Stream() const { return fStream; }
 
 #if !_BOOT_MODE
-			status_t			Validate(bool repair, bool& _errorsFound);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			Validate(bool repair, bool& _errorsFound,
+									bool* _entriesMissed = NULL);
+			// SPDX-SnippetEnd
 			status_t			MakeEmpty();
 
 			status_t			Remove(Transaction& transaction,
@@ -359,6 +364,7 @@ private:
 									node_and_key& parent, bool* _merged);
 			void				_MoveIterators(off_t oldOffset,
 									off_t newOffset, int32 keyShift);
+			bool				_LeadsToAllEntries();
 			status_t			_PrepareLink(Transaction& transaction,
 									off_t offset);
 			status_t			_PrepareParents(Transaction& transaction,

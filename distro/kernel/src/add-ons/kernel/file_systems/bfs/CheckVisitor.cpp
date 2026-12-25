@@ -100,6 +100,7 @@ struct index_check {
 
 
 static status_t r5_add_id(index_check* check, ino_t id);
+static bool r5_node_is_gone(status_t status);
 // SPDX-SnippetEnd
 
 
@@ -117,6 +118,7 @@ CheckVisitor::~CheckVisitor()
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	free(fKnownFiles);
 	_CloseIndexChecks();
 	// SPDX-SnippetEnd
 }
@@ -140,6 +142,8 @@ CheckVisitor::StartBitmapPass()
 	fNameFixes.MakeEmpty();
 	fBitmapReady = false;
 	fRepairFailed = false;
+	fKnownFileCount = 0;
+	fKnownFilesComplete = false;
 	// SPDX-SnippetEnd
 
 	// Lock the volume's journal and block allocator
@@ -365,6 +369,17 @@ CheckVisitor::StopChecking()
 {
 	if (GetVolume()->IsReadOnly()) {
 		// We can't fix errors on this volume
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// StartBitmapPass() cleared the flags of a volume that was read-only
+		// from the start: this one became so on the way, when its journal
+		// was aborted.
+		if (Control().flags != 0) {
+			FATAL(("check: the volume became read-only during the repair\n"));
+			fRepairFailed = true;
+		}
+		// SPDX-SnippetEnd
 		Control().flags = 0;
 	}
 
@@ -414,6 +429,8 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 	// before it is read.
 	status_t smallDataStatus = _CheckSmallData(inode, true);
 	if (smallDataStatus != B_OK) {
+		if ((Control().flags & BFS_FIX_SMALL_DATA) != 0)
+			fRepairFailed = true;
 		Control().status = smallDataStatus;
 		return B_OK;
 	}
@@ -427,6 +444,12 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 		if (status != B_OK) {
 			Control().errors |= BFS_COULD_NOT_OPEN;
 			Control().status = status;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if ((Control().flags & BFS_FIX_NAME_MISMATCHES) != 0)
+				fRepairFailed = true;
+			// SPDX-SnippetEnd
 			return B_OK;
 		}
 
@@ -536,8 +559,13 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 			if (inode->IsContainer()) {
 				bool repairErrors = (Control().flags & BFS_FIX_BPLUSTREES) != 0;
 				bool errorsFound = false;
-
-				status = inode->Tree()->Validate(repairErrors, errorsFound);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				bool entriesMissed = true;
+				status = inode->Tree()->Validate(repairErrors, errorsFound,
+					&entriesMissed);
+				// SPDX-SnippetEnd
 
 				// SPDX-SnippetBegin
 				// SPDX-License-Identifier: MIT
@@ -545,10 +573,19 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 				// The entries of a folder are reached along the links of its
 				// leaves. When one of those is wrong, the walk can end early
 				// without an error. (The nodes in an index are reached through
-				// their folders.)
-				if ((errorsFound || status != B_OK)
-					&& (!inode->IsIndex() || treeName == NULL)) {
-					_WalkIncomplete(inode, "its tree is damaged");
+				// their folders.) A bad list of free nodes hides no entry.
+				if (!inode->IsIndex() || treeName == NULL) {
+					if (entriesMissed)
+						_WalkIncomplete(inode, "its tree is damaged");
+					if (errorsFound && repairErrors)
+						fRepairFailed = true;
+				} else if (status != B_OK && !errorsFound) {
+					// An index that could not be read: neither compared nor
+					// rebuilt.
+					FATAL(("index \"%s\" could not be checked: %s\n", treeName,
+						strerror(status)));
+					if (repairErrors)
+						fRepairFailed = true;
 				}
 				// SPDX-SnippetEnd
 
@@ -591,6 +628,11 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 					status = _CheckIndexEntries(check, inode, &again);
 					if (status != B_OK)
 						return status;
+				}
+				if (check != NULL && !check->broken && again) {
+					FATAL(("index \"%s\" has more wrong entries than one run "
+						"removes: run checkfs again\n", check->name));
+					fRepairFailed = true;
 				}
 			}
 
@@ -651,18 +693,22 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 		return B_OK;
 	}
 
-	// Only a node that is damaged is removed. A read error, like a node that
-	// is busy or for which there is no memory, may pass.
+	// Only an entry that leads to no usable node is removed. A read error,
+	// like a node that is busy or for which there is no memory, may pass.
 	bool removed = false;
-	if (reason == B_BAD_VALUE || reason == B_BAD_DATA) {
+	if (r5_node_is_gone(reason)) {
+		Control().status = B_ERROR;
+		Control().mode = 0;
 		// Remove inode from the tree if we can
-		if (parent != NULL && iterator != NULL
+		if (parent != NULL && iterator != NULL && treeName != NULL
 			&& (Control().flags & BFS_REMOVE_INVALID) != 0) {
-			Control().status = _RemoveInvalidNode(parent, iterator->Tree(),
-				NULL, treeName);
-			removed = Control().status == B_OK;
-		} else
-			Control().status = B_ERROR;
+			if (_MayRemoveEntry(id, parent, treeName)) {
+				Control().status = _RemoveInvalidNode(parent,
+					iterator->Tree(), NULL, treeName);
+				removed = Control().status == B_OK;
+			} else
+				Control().errors |= BFS_ENTRY_KEPT;
+		}
 	} else
 		Control().status = B_OK;
 
@@ -762,6 +808,140 @@ CheckVisitor::Next()
 	Control().errors |= BFS_INVALID_BPLUSTREE;
 	Control().status = B_OK;
 	return B_OK;
+}
+
+
+/*!	Whether the entry \a name of \a parent can go, whose node \a id cannot be
+	opened. What only that node leads to is not in the check bitmap: its
+	blocks would be freed, and a file among them that is cached, or found by
+	a query, would share its blocks with the next new file. So a folder
+	stays, whatever is wrong with it, and so does an entry when a file that
+	is still there says that it is the one meant, or that it is in there.
+	Of a block that holds no inode at all, nobody can tell what it was: that
+	takes the list of all files, from the name index.
+*/
+bool
+CheckVisitor::_MayRemoveEntry(ino_t id, Inode* parent, const char* name)
+{
+	Volume* volume = GetVolume();
+	bool needsList = false;
+
+	// Outside of the volume there is nothing to look at (bfs_get_vnode()).
+	if (id >= volume->ToBlock(volume->Log()) + volume->Log().Length()
+		&& id < volume->NumBlocks()) {
+		CachedBlock cached(volume);
+		if (cached.SetTo(id) != B_OK)
+			return false;
+
+		const bfs_inode* node = (const bfs_inode*)cached.Block();
+		if (node->Magic1() != INODE_MAGIC1)
+			needsList = parent->IsDirectory();
+		else if ((node->Flags() & INODE_DELETED) == 0) {
+			Control().mode = node->Mode();
+			if (S_ISDIR(node->Mode())
+				|| (node->Mode() & (S_INDEX_DIR | S_ATTR_DIR)) != 0) {
+				FATAL(("check: folder %" B_PRIdINO " (\"%s\") is damaged and "
+					"left alone\n", id, name));
+				return false;
+			}
+		}
+	}
+
+	if (needsList && !fKnownFilesComplete) {
+		FATAL(("check: \"%s\" is left alone: without the name index, nobody "
+			"can tell if %" B_PRIdINO " was a folder\n", name, id));
+		return false;
+	}
+	if (_KnowsFile(id, NULL) || _KnowsFile(parent->ID(), name)) {
+		FATAL(("check: \"%s\" is left alone: there are files that belong to "
+			"it (node %" B_PRIdINO ")\n", name, id));
+		return false;
+	}
+	return true;
+}
+
+
+/*!	Whether a file that is still there names \a parent as its folder, and is
+	called \a name, unless that is \c NULL.
+*/
+bool
+CheckVisitor::_KnowsFile(ino_t parent, const char* name)
+{
+	if (!fKnownFilesSorted) {
+		if (fKnownFileCount > 1) {
+			qsort(fKnownFiles, fKnownFileCount, sizeof(known_file),
+				&_CompareKnownFiles);
+		}
+		fKnownFilesSorted = true;
+	}
+
+	known_file wanted;
+	wanted.parent = parent;
+	wanted.hash = name != NULL ? _HashName(name) : 0;
+
+	// the first one that is not smaller
+	int32 at = 0;
+	for (int32 last = fKnownFileCount; at < last;) {
+		int32 middle = at + (last - at) / 2;
+		if (_CompareKnownFiles(&fKnownFiles[middle], &wanted) < 0)
+			at = middle + 1;
+		else
+			last = middle;
+	}
+	return at < fKnownFileCount && fKnownFiles[at].parent == parent
+		&& (name == NULL || fKnownFiles[at].hash == wanted.hash);
+}
+
+
+/*!	Notes the folder and the name that \a inode has by itself. */
+void
+CheckVisitor::_AddKnownFile(Inode* inode)
+{
+	if (fKnownFileCount == fKnownFileCapacity) {
+		int32 capacity = fKnownFileCapacity == 0
+			? 1024 : fKnownFileCapacity * 2;
+		known_file* files = (known_file*)realloc(fKnownFiles,
+			capacity * sizeof(known_file));
+		if (files == NULL) {
+			fKnownFilesComplete = false;
+			return;
+		}
+		fKnownFiles = files;
+		fKnownFileCapacity = capacity;
+	}
+
+	char name[B_FILE_NAME_LENGTH];
+	if (inode->GetName(name, sizeof(name)) != B_OK)
+		name[0] = '\0';
+
+	known_file& file = fKnownFiles[fKnownFileCount++];
+	file.parent = inode->ParentID();
+	file.hash = _HashName(name);
+	fKnownFilesSorted = false;
+}
+
+
+/*static*/ uint32
+CheckVisitor::_HashName(const char* name)
+{
+	// FNV-1a. Two names with one hash only keep an entry that could go.
+	uint32 hash = 2166136261U;
+	while (*name != '\0')
+		hash = (hash ^ (uint8)*name++) * 16777619U;
+	return hash;
+}
+
+
+/*static*/ int
+CheckVisitor::_CompareKnownFiles(const void* _a, const void* _b)
+{
+	const known_file* a = (const known_file*)_a;
+	const known_file* b = (const known_file*)_b;
+	if (a->parent != b->parent)
+		return a->parent < b->parent ? -1 : 1;
+	if (a->hash != b->hash)
+		return a->hash < b->hash ? -1 : 1;
+	return 0;
 }
 
 
@@ -1475,6 +1655,14 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	check->idsComplete = !check->attribute;
 	bool uncertain = false;
 
+	// The name index holds every file and folder, whether or not a folder
+	// still leads there (_MayRemoveEntry()).
+	const bool isNameIndex = strcmp(check->name, "name") == 0;
+	if (isNameIndex) {
+		fKnownFileCount = 0;
+		fKnownFilesComplete = true;
+	}
+
 	const bool repair = _RepairAllowed();
 	{
 		TreeIterator iterator(tree);
@@ -1495,6 +1683,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 				FATAL(("index \"%s\" cannot be walked: %s\n", check->name,
 					strerror(status)));
 				check->broken = true;
+				if (isNameIndex)
+					fKnownFilesComplete = false;
 				if (repair)
 					fRepairFailed = true;
 				return B_OK;
@@ -1515,6 +1705,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 					"loaded: %s\n", check->name, id, strerror(getStatus)));
 				uncertain = true;
 				check->idsComplete = false;
+				if (isNameIndex)
+					fKnownFilesComplete = false;
 				continue;
 			}
 			if (getStatus == B_OK) {
@@ -1531,7 +1723,15 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 				if (repair && !inode->IsDeleted()
 					&& _CheckSmallData(inode, false) != B_OK) {
 					check->broken = true;
+					fRepairFailed = true;
+					if (isNameIndex)
+						fKnownFilesComplete = false;
 					return B_OK;
+				}
+
+				if (isNameIndex && !inode->IsDeleted()
+					&& inode->IsRegularNode()) {
+					_AddKnownFile(inode);
 				}
 
 				uint8 nodeKey[MAX_INDEX_KEY_LENGTH];
@@ -1609,6 +1809,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	// another key: adding the right one as well would list it twice.
 	if (uncertain)
 		check->idsComplete = false;
+	if (repair && (uncertain || (!check->idsComplete && !check->attribute)))
+		fRepairFailed = true;
 
 	if (staleCount == 0)
 		return B_OK;
@@ -1624,7 +1826,6 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 		// and leave the repair to the next run.
 		FATAL(("index \"%s\" is not repaired in this run: not every node "
 			"could be loaded\n", check->name));
-		fRepairFailed = true;
 		return B_OK;
 	}
 
@@ -1644,6 +1845,11 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 			fRepairFailed = true;
 		}
 	}
+
+	// The file behind an entry that stays must not get a second one. The next
+	// round, if there is one, starts the list again.
+	if ((uint64)removed < staleCount)
+		check->idsComplete = false;
 
 	*_again = removed > 0 && (uint64)staleListed < staleCount;
 	return B_OK;
@@ -1791,6 +1997,17 @@ CheckVisitor::_FixName(const name_fix& fix)
 	// without a name index (B_BAD_INDEX) or without the old entry is no
 	// error, as in bfs_rename() and Inode::Create().
 	index_check* check = _FindIndexCheck("name");
+	if (status == B_OK && inode->InNameIndex() && check != NULL
+		&& !check->broken && !check->idsComplete) {
+		// Wrong entries stayed in the index: one of them may hold this file
+		// under its new name already.
+		Inode* indexInode = check->index.Node();
+		indexInode->WriteLockInTransaction(transaction);
+		status = indexInode->Tree()->Remove(transaction,
+			(const uint8*)fix.name, (uint16)strlen(fix.name), inode->ID());
+		if (status == B_ENTRY_NOT_FOUND)
+			status = B_OK;
+	}
 	if (status == B_OK && inode->InNameIndex()
 		&& (check == NULL || !check->broken)) {
 		Index index(GetVolume());
@@ -1995,6 +2212,8 @@ CheckVisitor::_CheckSmallData(Inode* inode, bool report)
 			fSmallDataRepaired.Push(inode->ID());
 	}
 
+	// more damaged attributes than one run repairs
+	fRepairFailed = true;
 	return B_OK;
 }
 

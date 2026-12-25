@@ -98,6 +98,10 @@ command_checkfs(int argc, const char* const* argv)
 				}
 				if ((result.errors & BFS_INVALID_SMALL_DATA) != 0)
 					fssh_dprintf(", damaged attribute in the inode");
+				if ((result.errors & BFS_ENTRY_KEPT) != 0) {
+					fssh_dprintf(", left alone because files in it would be "
+						"lost");
+				}
 				// SPDX-SnippetEnd
 				fssh_dprintf("\n");
 			}
