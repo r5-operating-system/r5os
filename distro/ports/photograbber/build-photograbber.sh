@@ -151,12 +151,12 @@ cat > "$STAGE/.PackageInfo" <<TEXT
 name			photograbber
 version			${VER}-${REV}
 architecture		x86_64
-summary			"Copies the photos of a camera, enhanced for R5"
-description		"PhotoGrabber copies photos and films from a camera, a phone or a memory card
-to your Pictures. You can:
+summary			"Copies the photos of a memory card, enhanced for R5"
+description		"PhotoGrabber copies photos and films to your Pictures, from a memory card
+or another disk with photos. You can:
 - See the photos of each day, with the new ones selected
 - See which ones you have copied before
-- Delete photos from the camera
+- Delete photos from the card
 
 This version is enhanced for R5 Operating System."
 packager		"R5 Operating System Contributors"

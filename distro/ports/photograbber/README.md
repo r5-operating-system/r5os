@@ -9,7 +9,7 @@ PhotoGrabber by Jan-Rixt Van Hoye, enhanced for R5 Operating System. The program
 | `photograbber.ref` | where PhotoGrabber is, and the HaikuPorts recipe that the package takes the place of |
 | `src/Ptp.cpp` | the Picture Transfer Protocol; plain C++ |
 | `src/Photo.cpp` | names of files, days, and the small picture in a JPEG file; plain C++ |
-| `src/Camera.cpp` | a camera on USB (USB Kit) and a memory card |
+| `src/Camera.cpp` | a memory card, and a camera on USB (USB Kit), which the system does not allow yet |
 | `src/CameraRoster.cpp` | which cameras and cards there are |
 | `src/CameraWorker.cpp` | the thread that reads, copies and deletes |
 | `src/PhotoGrid.cpp`, `src/GrabberWindow.cpp` | the window |
@@ -17,11 +17,11 @@ PhotoGrabber by Jan-Rixt Van Hoye, enhanced for R5 Operating System. The program
 | `locales/` | the translations |
 | `build-photograbber.sh` | builds the package, in WSL, after a Haiku build |
 
-## Which cameras
+## Where the photos come from
 
-A camera or phone on USB with an interface of class 6, subclass 1, protocol 1 (PTP). That includes a phone that is set to transfer photos. A memory card is every volume with a `DCIM` folder.
+A memory card or another disk with photos: every volume with a `DCIM` folder.
 
-The system has to allow the USB part. `usb_raw` lets only root transfer data (`docs/MULTIUSER.md`, `bus/usb/*`), so a camera on USB gives "This camera cannot be read" until the system has an exception for this class of interface. Memory cards do not need it.
+A camera or phone on USB does not work yet. The code for it is here (PTP: an interface of class 6, subclass 1, protocol 1), but `usb_raw` lets only root transfer data (`docs/MULTIUSER.md`, `bus/usb/*`). Until the system has an exception for this class of interface, the window says "This camera cannot be read". That exception is [r5os#6037](https://github.com/r5-operating-system/r5os/issues/6037).
 
 ## Copying
 

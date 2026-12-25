@@ -80,7 +80,7 @@ GrabberApp::AboutRequested()
 		"PhotoGrabber", kSignature);
 	about->SetVersionNote(B_TRANSLATE("Enhanced for R5 Operating System"),
 		PHOTOGRABBER_VERSION);
-	about->SetDescription(B_TRANSLATE("Copies the photos of your camera to "
+	about->SetDescription(B_TRANSLATE("Copies the photos of a memory card to "
 		"your Pictures."));
 	about->AddInfo("PhotoGrabber", "Jan-Rixt Van Hoye");
 	about->AddInfo(B_TRANSLATE("The version for R5"),

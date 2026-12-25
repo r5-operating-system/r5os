@@ -403,7 +403,8 @@ GrabberWindow::_UpdateSourceMenu()
 		menu->AddItem(item);
 	}
 	if (fSources.empty()) {
-		BMenuItem* const none = new BMenuItem(B_TRANSLATE("No camera"), NULL);
+		BMenuItem* const none = new BMenuItem(B_TRANSLATE("No memory card"),
+			NULL);
 		none->SetMarked(true);
 		menu->AddItem(none);
 	}
@@ -471,8 +472,10 @@ GrabberWindow::_Listed(const BMessage& message)
 			B_TRANSLATE("Turn it off and on, or unlock the phone. Then "
 				"choose \"Read again\"."));
 	} else {
-		fGrid->SetEmptyText(B_TRANSLATE("No photos"),
-			B_TRANSLATE("A phone has to be unlocked, and has to allow it."));
+		const bool usb = fOpenPath.StartsWith("/dev/");
+		fGrid->SetEmptyText(B_TRANSLATE("No photos"), usb
+			? B_TRANSLATE("A phone has to be unlocked, and has to allow it.")
+			: "");
 	}
 	_UpdateBottom();
 }
@@ -632,8 +635,9 @@ GrabberWindow::_UpdateBottom()
 		fGrid->SetEmptyText(B_TRANSLATE("Looking for photos"
 			B_UTF8_ELLIPSIS), "");
 	} else if (fWorker == NULL) {
-		fGrid->SetEmptyText(B_TRANSLATE("Connect a camera"),
-			B_TRANSLATE("Or put its memory card in the computer."));
+		fGrid->SetEmptyText(B_TRANSLATE("Insert a memory card"),
+			B_TRANSLATE("Or connect another disk with photos in a folder "
+				"DCIM."));
 	}
 
 	const bool copying = fWork == kMsgCopyPhotos;
