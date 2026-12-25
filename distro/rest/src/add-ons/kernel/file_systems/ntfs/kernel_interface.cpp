@@ -51,6 +51,21 @@ extern "C" {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/* The error in the result of a function of lowntfs.c. Not every one of them
+ * sets errno, and closing a node can change it. The result is errno with
+ * either sign, or -1 when errno has the reason.
+ */
+static status_t
+ntfs_error(int result)
+{
+	if (result == -1)
+		result = errno;
+	if (result == 0)
+		return B_IO_ERROR;
+	return result > 0 ? -result : result;
+}
+
+
 /* The parent recorded in the vnode is lost when the vnode is rebuilt from
  * the inode number alone (an entry-cache hit does not call fs_lookup). ".."
  * then asks for inode -1. The directory's own FILE_NAME attribute still
@@ -441,8 +456,13 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 	ObjectDeleter<vnode> vnodeDeleter(node);
 
 	struct stat statbuf;
-	if (ntfs_fuse_getstat(&volume->lowntfs, NULL, ni, &statbuf) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_getstat(&volume->lowntfs, NULL, ni, &statbuf);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 
 	node->inode = nid;
 	// SPDX-SnippetBegin
@@ -525,9 +545,14 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	MutexLocker lock(reenter ? NULL : &volume->lock);
 	vnode* node = (vnode*)_node->private_node;
 
-	if (ntfs_fuse_release(&volume->lowntfs, node->parent_inode, node->inode,
-			node->lowntfs_close_state, node->lowntfs_ghost) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_release(&volume->lowntfs, node->parent_inode, node->inode,
+			node->lowntfs_close_state, node->lowntfs_ghost);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 
 	file_cache_delete(node->file_cache);
 	delete node;
@@ -607,15 +632,23 @@ fs_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	for (size_t i = 0; i < count && bytesLeft > 0; i++) {
 		const size_t ioSize = min_c(bytesLeft, vecs[i].iov_len);
 		const int read = ntfs_fuse_read(ni, pos, (char*)vecs[i].iov_base, ioSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (read < 0)
-			return errno;
+			return ntfs_error(read);
+		// SPDX-SnippetEnd
 
 		pos += read;
 		*_numBytes += read;
 		bytesLeft -= read;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (size_t(read) != ioSize)
-			return errno;
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -647,15 +680,23 @@ fs_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	for (size_t i = 0; i < count && bytesLeft > 0; i++) {
 		const size_t ioSize = min_c(bytesLeft, vecs[i].iov_len);
 		const int written = ntfs_fuse_write(&volume->lowntfs, ni, (char*)vecs[i].iov_base, ioSize, pos);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (written < 0)
-			return errno;
+			return ntfs_error(written);
+		// SPDX-SnippetEnd
 
 		pos += written;
 		*_numBytes += written;
 		bytesLeft -= written;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (size_t(written) != ioSize)
-			return errno;
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -787,8 +828,13 @@ fs_read_stat(fs_volume* _volume, fs_vnode* _node, struct stat* stat)
 		return errno;
 	NtfsInodeCloser niCloser(ni);
 
-	if (ntfs_fuse_getstat(&volume->lowntfs, NULL, ni, stat) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_getstat(&volume->lowntfs, NULL, ni, stat);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -946,9 +992,14 @@ fs_generic_create(fs_volume* _volume, vnode* directory, const char* name, int mo
 		return B_BAD_TYPE;
 
 	ino_t inode = -1;
-	if (ntfs_fuse_create(&volume->lowntfs, directory->inode, name, mode & (S_IFMT | 07777),
-			0, (char*)NULL, &inode) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_create(&volume->lowntfs, directory->inode, name, mode & (S_IFMT | 07777),
+			0, (char*)NULL, &inode);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 
 	vnode* node;
 	status_t status = fs_init_vnode(_volume, directory->inode, inode, &node, true);
@@ -1216,8 +1267,13 @@ fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name, RM
 	if (status != B_OK)
 		return status;
 
-	if (ntfs_fuse_rm(&volume->lowntfs, directory->inode, name, type) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_rm(&volume->lowntfs, directory->inode, name, type);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 
 	// remove_vnode() et al. will be called by put_close_state.
 	return B_OK;
@@ -1276,9 +1332,14 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		}
 	}
 
-	if (ntfs_fuse_rename(&volume->lowntfs, old_directory->inode, oldName,
-			new_directory->inode, newName) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_rename(&volume->lowntfs, old_directory->inode, oldName,
+			new_directory->inode, newName);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 
 	u64 ino = ntfs_fuse_inode_lookup(&volume->lowntfs, new_directory->inode, newName);
 	if (ino == (u64)-1)
@@ -1329,8 +1390,13 @@ fs_read_link(fs_volume* _volume, fs_vnode* _node, char* buffer, size_t* bufferSi
 	MutexLocker lock(volume->lock);
 	vnode* node = (vnode*)_node->private_node;
 
-	if (ntfs_fuse_readlink(&volume->lowntfs, node->inode, buffer, bufferSize) != 0)
-		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int result = ntfs_fuse_readlink(&volume->lowntfs, node->inode, buffer, bufferSize);
+	if (result != 0)
+		return ntfs_error(result);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

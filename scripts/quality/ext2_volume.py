@@ -170,6 +170,13 @@ CASES = {
     "symlink": ([("rename link p2/link", 0)],
         {},
         ["link"]),
+    # Linux allows a target of 4095 characters, R5 a path of 1023. One that is
+    # longer may not lead to the file that its first part names.
+    "link-long": ([("write /myfs/fits 0 1", 0),
+        ("write /myfs/one-more 0 1", errno.ENAMETOOLONG),
+        ("write /myfs/cut 0 1", errno.ENAMETOOLONG)],
+        {"f": "W", "g": "g"},
+        []),
     "big-move": ([("rename big p2/big", 0)],
         {"p2/big/a_rather_long_file_name_0399": ""},
         ["big"]),
@@ -433,6 +440,7 @@ CASES = {
         []) for fault in ("zero-length", "too-long", "no-name", "hole")},
 }
 ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
+    "link-long": ["ext4"],
     "holes-page": [*INDEXED_SMALL_BLOCKS, "ext4-no-index"],
     "long-extent": ["ext4-long"],
     "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"],
@@ -713,7 +721,17 @@ def add_unwritten(image: pathlib.Path) -> tuple[dict, list]:
 
 
 # Each returns more files that must be there and names that must be gone.
+def add_long_links(image: pathlib.Path) -> tuple[dict, list]:
+    targets = {"fits": "./" * 511 + "f", "one-more": "./" * 511 + "/g",
+        "cut": "./" * 511 + "g" + "x" * 3000}
+    assert [len(target) for target in targets.values()] == [1023, 1024, 4023]
+    debugfs(image, [f"symlink {name} {target}"
+        for name, target in targets.items()], write=True)
+    return {}, []
+
+
 PREPARE = {
+    "link-long": add_long_links,
     "dead-first": lambda image: remove_first_entries(image, False),
     "dead-first-no-name": lambda image: remove_first_entries(image, True),
     "first-split": lambda image: first_of_few(image, True),
