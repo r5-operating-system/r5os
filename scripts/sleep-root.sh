@@ -164,10 +164,31 @@ sound_wakes() {
 		2> /dev/null | grep -c "hda: the sound runs again after the sleep"
 }
 
+stream_starts() {
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep -c "hda_stream_start()"
+}
+
 # The host listens to what the card plays, for 5 s after this line.
 sound_plays() {
 	say "sound plays $1"
 	sleep 7
+}
+
+# The first sound: with one processor it took more than 10 s to start. The host
+# listens for 20 s.
+sound_starts() {
+	waited=0
+	while [ "$(stream_starts)" -le "$2" ]; do
+		if [ $waited -ge 60 ]; then
+			bad "the sound card did not start for the sound $1"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	say "sound starts $1"
+	sleep 22
 }
 
 no_sound() {
@@ -277,9 +298,9 @@ no_sound "before the first sleep"
 out=$(r5sleep --wake 5 2>&1) || bad "with no sound playing: $out"
 all_back "$out" || bad "with no sound playing: $out"
 no_sound "after a sleep without"
+starts=$(stream_starts)
 touch /tmp/sound-go	# scripts/sleep-guest.sh plays it
-sleep 10
-sound_plays "that started after the wake"
+sound_starts "that started after the wake" "$starts"
 
 round=1
 while [ $round -le $ROUNDS ]; do

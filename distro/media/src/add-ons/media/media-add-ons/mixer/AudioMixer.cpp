@@ -1140,6 +1140,18 @@ AudioMixer::LateNoticeReceived(const media_source& what, bigtime_t howMuch,
 		if (performanceTime < fLastLateNotification)
 			return;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// More than any latency can make up for: the computer slept, or
+		// everything stood still. The buffers of that time are lost, and the
+		// next ones are on time again without a longer latency.
+		if (howMuch > kMaxLatency) {
+			fLastLateNotification = TimeSource()->Now() + howMuch;
+			return;
+		}
+		// SPDX-SnippetEnd
+
 		// One late buffer used to be added on top of every previous late
 		// buffer, so the published latency climbed to 150 ms and stayed
 		// there. Keep one buffer plus this lateness, and give half of any
