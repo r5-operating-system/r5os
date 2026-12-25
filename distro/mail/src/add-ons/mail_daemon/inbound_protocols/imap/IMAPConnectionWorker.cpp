@@ -97,9 +97,9 @@ public:
 	}
 
 	//!	A mailbox without an IMAPFolder; SelectMailbox() ends it.
-	status_t SelectOther(const BString& mailboxName)
+	status_t SelectOther(const BString& mailboxName, uint32& uidValidity)
 	{
-		return fWorker._SelectOther(mailboxName);
+		return fWorker._SelectOther(mailboxName, uidValidity);
 	}
 // SPDX-SnippetEnd
 
@@ -812,6 +812,9 @@ public:
 			IMAPFolder::KeepAsCopy(fMovedRef, fUID);
 			return B_OK;
 		}
+		// Restored while this was waiting: it stays.
+		if (fTarget.IsEmpty() && !fFolder.WantsTrash(fUID))
+			return B_OK;
 
 		// With UIDPLUS the server says what it moved (COPYUID). Without it,
 		// this is the only way to know that there is something to move.
@@ -851,8 +854,14 @@ public:
 
 		if (status == B_OK) {
 			fFolder.MoveDone(fUID);
+			std::map<uint32, uint32>::const_iterator found
+				= copied.uids.find(fUID);
+			if (fTarget.IsEmpty() && found != copied.uids.end()) {
+				// Restored later, it is found there by this UID.
+				fFolder.SetTrashUID(fUID, copied.uidValidity, found->second);
+			}
 			if (!fTarget.IsEmpty() && !_Adopt(worker, copied)) {
-				if (!exists && copied.uids.find(fUID) == copied.uids.end())
+				if (!exists && found == copied.uids.end())
 					IMAPFolder::KeepAsCopy(fMovedRef, fUID);
 				else if (fFolder.IsMessage(fMovedRef, fUID)) {
 					// Only this message; the file may be another one by now.
@@ -916,8 +925,8 @@ private:
 
 /*!	Puts the messages back on the server whose files came back to a folder
 	(#5192). A message that is still in the folder there stays. Else it is
-	moved back from the server's Trash, found by its Message-ID, or sent
-	again when it is not there anymore.
+	moved back from the server's Trash, found by the UID that it got there or
+	by its Message-ID, or sent again when it is not there anymore.
 
 	The file gets the UID that the server has for it, and is a message of
 	the folder again. As long as that is not certain, it is only a file:
@@ -984,7 +993,8 @@ private:
 
 		IMAP::CopiedMessages back;
 		bool isBack;
-		status = _MoveFromTrash(workerPrivate, messageID, back, isBack);
+		status = _MoveFromTrash(workerPrivate, message.uid, messageID, back,
+			isBack);
 		if (status != B_OK)
 			return status;
 		if (!isBack && hasOther) {
@@ -1053,28 +1063,46 @@ private:
 		return B_OK;
 	}
 
-	status_t _MoveFromTrash(WorkerPrivate& workerPrivate,
+	status_t _MoveFromTrash(WorkerPrivate& workerPrivate, uint32 uid,
 		const BString& messageID, IMAP::CopiedMessages& back, bool& isBack)
 	{
 		isBack = false;
 		BString trash;
-		if (messageID.IsEmpty())
+		uint32 trashUIDValidity;
+		uint32 trashUID = fFolder.TrashUID(uid, trashUIDValidity);
+		if (trashUID == 0 && messageID.IsEmpty())
 			return B_OK;
 		status_t status = workerPrivate.TrashMailbox(trash);
 		if (status != B_OK || trash == fFolder.MailboxName())
 			return status;
-		status = workerPrivate.SelectOther(trash);
+		uint32 uidValidity;
+		status = workerPrivate.SelectOther(trash, uidValidity);
 		if (status != B_OK)
 			return status;
 
-		IMAP::SearchCommand search(messageID);
-		status = workerPrivate.Protocol().ProcessCommand(search);
-		if (status != B_OK || search.UIDs().empty())
-			return status;
-
-		// The one that came in last.
-		const MessageUIDList& found = search.UIDs();
-		MessageUIDList uids(1, *std::max_element(found.begin(), found.end()));
+		MessageUIDList uids;
+		if (trashUID != 0 && trashUIDValidity == uidValidity) {
+			IMAP::SearchCommand search(trashUID);
+			status = workerPrivate.Protocol().ProcessCommand(search);
+			if (status != B_OK)
+				return status;
+			const MessageUIDList& found = search.UIDs();
+			if (std::find(found.begin(), found.end(), trashUID)
+					!= found.end())
+				uids.push_back(trashUID);
+		}
+		if (uids.empty() && !messageID.IsEmpty()) {
+			IMAP::SearchCommand search(messageID);
+			status = workerPrivate.Protocol().ProcessCommand(search);
+			if (status != B_OK)
+				return status;
+			// The one that came in last.
+			const MessageUIDList& found = search.UIDs();
+			if (!found.empty())
+				uids.push_back(*std::max_element(found.begin(), found.end()));
+		}
+		if (uids.empty())
+			return B_OK;
 		status = workerPrivate.Protocol().MoveMessages(uids,
 			fFolder.MailboxName().String(), &back);
 		isBack = status == B_OK;
@@ -1642,7 +1670,8 @@ IMAPConnectionWorker::_SelectMailbox(IMAPFolder& folder, uint32* _nextUID)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 status_t
-IMAPConnectionWorker::_SelectOther(const BString& mailboxName)
+IMAPConnectionWorker::_SelectOther(const BString& mailboxName,
+	uint32& uidValidity)
 {
 	// The EXISTS of this mailbox is not a reason to check the others.
 	fSelectedBox = NULL;
@@ -1650,6 +1679,7 @@ IMAPConnectionWorker::_SelectOther(const BString& mailboxName)
 	IMAP::SelectCommand select(mailboxName);
 	status_t status = fProtocol.ProcessCommand(select);
 	fIdleSelect = false;
+	uidValidity = select.UIDValidity();
 	return status;
 }
 

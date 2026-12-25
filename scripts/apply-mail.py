@@ -90,6 +90,8 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/MessageHeader.h",
     # IMAP: only a message that was stored here can have been deleted here.
     "src/add-ons/mail_daemon/inbound_protocols/imap/StoredUIDs.h",
+    # POP3: only a message that was in the Trash can have been deleted.
+    "src/add-ons/mail_daemon/inbound_protocols/pop3/DeletedMessages.h",
 )
 
 

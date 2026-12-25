@@ -12,6 +12,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <map>
+#include <set>
 #include <vector>
 // SPDX-SnippetEnd
 
@@ -134,13 +135,16 @@ public:
 			// it goes to the server's Trash. Kept on disk, so a restart
 			// neither trashes a message that left the account nor loses a
 			// pending move to the Trash.
-			status_t			DetachMessage(const entry_ref& ref, uint32& uid,
-									bool trash);
+			// \a ref is where it was, \a node its node: another message may
+			// have the name by now.
+			status_t			DetachMessage(const entry_ref& ref, ino_t node,
+									uint32& uid, bool trash);
 			// A message file went to another folder of the account: as
 			// DetachMessage(), and the move is kept on disk, so it is sent
 			// again after a restart (code review L6).
 			status_t			DetachMessageForMove(const entry_ref& ref,
-									uint32& uid, const BString& target,
+									ino_t node, uint32& uid,
+									const BString& target,
 									const entry_ref& movedRef);
 	struct PendingMove {
 		uint32		uid;
@@ -150,9 +154,18 @@ public:
 	typedef std::vector<PendingMove> PendingMoveList;
 			// The moves that were kept from before the last quit, once.
 			void				TakeMoveReplays(PendingMoveList& moves);
-			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
-									bool trash);
+			// The file \a node with the name \a ref was removed: B_OK, and
+			// its message in \a uid, when it is one of this folder's.
+			status_t			FindRemoved(const entry_ref& ref, ino_t node,
+									uint32& uid);
 			void				MoveDone(uint32 uid);
+			// The message still has to go to the server's Trash.
+			bool				WantsTrash(uint32 uid);
+			// The UID that a message got in the server's Trash, 0 when it is
+			// not known.
+			void				SetTrashUID(uint32 uid, uint32 uidValidity,
+									uint32 trashUID);
+			uint32				TrashUID(uint32 uid, uint32& uidValidity);
 
 			// The message file \a ref came to this folder, and its message
 			// is \a uid here on the server: it is this folder's now, and
@@ -191,7 +204,7 @@ public:
 			uint32				StoredFlags(const entry_ref& ref) const;
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
-									const entry_ref& to);
+									const entry_ref& to, ino_t node);
 			void				RestoreMessage(uint32 uid,
 									const entry_ref& movedRef);
 
@@ -244,8 +257,19 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
-			bool				_IsFromHere(BNode& node,
-									status_t& status) const;
+	enum Origin {
+		kNotFromHere,
+		kMaybeFromHere,
+		kFromHere
+	};
+			Origin				_Origin(BNode& node, status_t& status) const;
+			void				_AddFile(const RestoredMessage& message,
+									ino_t node, uint32 flags);
+			void				_FindMissing();
+			void				_ReadTrash(uint32 uidValidity,
+									std::set<uint32>& uids) const;
+			void				_ReadTrashUIDs(BNode& node);
+			void				_WriteTrashUIDs();
 			void				_AddRestored(const RestoredMessage& message);
 			status_t			_RemoveBody(BFile& file) const;
 			status_t			_WriteMailboxName(BNode& node) const;
@@ -255,6 +279,7 @@ private:
 			void				_ReadDetached(BNode& node);
 			void				_WriteDetached();
 			void				_Detach(uint32 uid, bool trash);
+			void				_SetDeleted(uint32 uid);
 // SPDX-SnippetEnd
 
 private:
@@ -300,6 +325,12 @@ private:
 // SPDX-SnippetEnd
 			bool				fQuitFolderState;
 			UIDToRefMap			fRefMap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The node of each file in fRefMap.
+			std::map<uint32, ino_t> fNodes;
+// SPDX-SnippetEnd
 			UIDToFlagsMap		fFlagsMap;
 			UIDSet				fSynchronizedUIDsSet;
 			UIDToFlagsMap		fPendingFlagsMap;
@@ -311,6 +342,12 @@ private:
 			// DetachMessage().
 			UIDToFlagsMap		fDetachedUIDs;
 			IMAP::MessageUIDList fTrashUIDs;
+			// Those of fDetachedUIDs that go to the server's Trash when a
+			// check finds that the server still has them.
+			std::set<uint32>	fCheckTrash;
+			// See TrashUID().
+			std::map<uint32, uint32> fTrashedUIDs;
+			uint32				fTrashUIDValidity;
 			UIDFlagsList		fFlagUpdates;
 			// The moves to another folder not done on the server yet, and
 			// those read at the start that still have to be sent.
@@ -320,6 +357,8 @@ private:
 
 			void				_ReadMoves(BNode& node);
 			void				_WriteMoves();
+			UIDToRefMap::iterator _FindFile(const entry_ref& ref,
+									ino_t node);
 // SPDX-SnippetEnd
 };
 
