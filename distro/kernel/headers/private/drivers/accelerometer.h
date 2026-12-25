@@ -151,6 +151,8 @@ open_tablet_mode_device(void)
 		fd = open(TABLET_SWITCH_DEVICE_PATH, O_RDONLY);
 	return fd;
 }
+
+
 #endif
 
 

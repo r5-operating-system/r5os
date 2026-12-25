@@ -12,16 +12,18 @@
 	measurements into a page of memory, five times a second, until it is told
 	to stop. So:
 
-	- It only runs while somebody has the device open. The first open starts
-	  it, the last close stops it, and so do a sleep and a shutdown. After a
-	  sleep the next read starts it again, so that a hub that is slow does not
-	  hold up the wake.
-	- The page is the hub's from the start until a stop that the hub answered.
-	  It is allocated once and always the same. It is only freed when the driver
-	  goes away and the hub does not have it; otherwise it is never freed. After
-	  every stop the device may not use memory any more (PCI bus mastering).
-	- Only the accelerometer is started. On the computer of the facts the
-	  gyroscope and the operating-mode sensor do not answer for ten seconds.
+	It only runs while somebody has the device open. The first open starts it,
+	the last close stops it, and so do a sleep and a shutdown. After a sleep
+	the next read starts it again, so that a hub that is slow does not hold up
+	the wake.
+
+	The page is the hub's from the start until a stop that the hub answered. It
+	is allocated once and always the same. It is only freed when the driver
+	goes away and the hub does not have it; otherwise it is never freed. After
+	every stop the device may not use memory any more (PCI bus mastering).
+
+	Only the accelerometer is started. On the computer of the facts the
+	gyroscope and the operating-mode sensor do not answer for ten seconds.
 
 	Locks: fGate lets nobody at the hub while the computer sleeps, and fLock
 	lets one thread at a time at it, in this order. No thread waits for a
