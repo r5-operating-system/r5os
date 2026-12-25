@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Write the flat screen icon and Personalization's icon.
+"""Write the flat screen icon and the icons drawn from it.
 
 Chosen by the owner on 20 Dec 2026 (docs/design/ICON-PERSPECTIVE.md,
 section 17): F1, a flat screen on a stand with a blue picture and a soft
@@ -11,14 +11,19 @@ Settings in place of Haiku's Appearance glasses. Both are drawn like R5's
 other program icons with scripts/floor_icon.py: Haiku's floor axes, the
 black line round them, one shadow.
 
-	python3 scripts/generate-screen-icons.py          write both
+The Touch screen page of Settings (#5671; owner, 25 Dec 2026, "B" without
+the wrench): that screen and a white hand with a black line, one finger on
+a white ring on the glass.
+
+	python3 scripts/generate-screen-icons.py          write them
 	python3 scripts/generate-screen-icons.py --check  fail when one differs
 
 F1 is the vector_icon of distro/rest/src/preferences/screen/Screen.rdef
 (Haiku's Screen.rdef, copied; the icon in an MIT snippet). Settings,
 Information, Device Manager and Workspaces show the Screen program's icon
 by its signature, so they change with it. F4 is
-distro/settings/personalization_icon.inc.
+distro/settings/personalization_icon.inc, the touch screen
+distro/settings/touchscreen_icon.inc.
 """
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ ROOT = SCRIPTS.parent
 SCREEN_RDEF = ROOT / "distro/rest/src/preferences/screen/Screen.rdef"
 HAIKU_SCREEN_RDEF = "haiku/src/preferences/screen/Screen.rdef"
 PERSONALIZATION = ROOT / "distro/settings/personalization_icon.inc"
+TOUCH_SCREEN = ROOT / "distro/settings/touchscreen_icon.inc"
 
 _spec = importlib.util.spec_from_file_location("floor_icon", SCRIPTS / "floor_icon.py")
 floor = importlib.util.module_from_spec(_spec)
@@ -73,6 +79,15 @@ PAPER = (250, 250, 252)
 YELLOW = (255, 203, 0)
 SWATCHES = ((0, 132, 255), (255, 184, 0), (230, 70, 70), (60, 170, 100), (150, 90, 210), (40, 44, 52))
 
+# The hand of the Touch screen page: the ring on the glass, the tip of the
+# finger in the icon (0..64), and the hand's outline from that tip.
+TOUCH_AT = (215, 215)
+TOUCH_TIP = (27.0, 31.0)
+TOUCH_HAND_SIZE = 0.95
+TOUCH_HAND = ((0, 0), (2.2, -1.2), (4.6, 0.2), (12.5, 11.5), (14, 10), (16.6, 10.6), (17.4, 12.4),
+	(19.8, 12.2), (21.2, 14.2), (23.4, 14.6), (24.6, 17), (24.8, 23), (23.5, 28), (12.5, 28),
+	(4.5, 20.5), (3.2, 17.6), (5.4, 16.4), (8.6, 18), (-0.6, 3.2))
+
 
 def _glass(fl):
 	"""Picture coordinates (0..512 across and down the glass) on the panel."""
@@ -107,11 +122,29 @@ def _personalization(at, glass):
 	return parts
 
 
-def build_screen(glass, wave: bool, content=None) -> bytes:
+def _touched(at, glass):
+	"""The glass where the finger is: a ring, in picture coordinates."""
+	def disc(radius):
+		return [at(TOUCH_AT[0] + radius * math.cos(t), TOUCH_AT[1] + radius * math.sin(t))
+			for t in (2 * math.pi * i / 40 for i in range(40))]
+	return [(disc(120), floor.solid((255, 255, 255), 90)),
+		(disc(90), floor.solid((255, 255, 255))),
+		(disc(62), floor.solid((0, 110, 235)))]
+
+
+def build_touch_screen() -> bytes:
+	hand = [(TOUCH_TIP[0] + x * TOUCH_HAND_SIZE, TOUCH_TIP[1] + y * TOUCH_HAND_SIZE)
+		for x, y in TOUCH_HAND]
+	return build_screen(GLASS, True, _touched, [(hand, floor.BLACK, 4),
+		(hand, floor.linear(hand, (255, 255, 255), (196, 204, 216)))])
+
+
+def build_screen(glass, wave: bool, content=None, in_front=()) -> bytes:
 	"""F1 with `glass` (top and bottom colour), the soft wave or not, and
 	content(at, glass) giving parts on the glass in picture coordinates
-	(0..512 across and down, _glass). scripts/generate-crt-icons.py draws
-	the other programs' pictures with it."""
+	(0..512 across and down, _glass). `in_front` are parts drawn over
+	everything, in the icon's own coordinates. scripts/generate-crt-icons.py
+	draws the other programs' pictures with it."""
 	fl = floor.Floor(FRONT)
 	cast = [(u, v, h) for u in (0, W) for v in (0, D) for h in (H0, H1)]
 	cast += [(u, v, FOOT[5]) for u in FOOT[:2] for v in FOOT[2:4]]
@@ -145,6 +178,7 @@ def build_screen(glass, wave: bool, content=None) -> bytes:
 		parts.append((floor.clip(curve, face), floor.solid(WAVE)))
 	if content:
 		parts += content(at, face)
+	parts += in_front
 	return floor.icon(parts)
 
 
@@ -188,23 +222,32 @@ def screen_rdef(data: bytes) -> str:
 	return floor.replace_icon(text, block, SCREEN_RDEF.name).rstrip("\n") + "\n"
 
 
-def personalization_inc(data: bytes) -> str:
+def icon_inc(data: bytes, name: str, about: str) -> str:
 	rows = []
 	for i in range(0, len(data), 12):
 		rows.append("\t" + " ".join(f"0x{b:02x}," for b in data[i:i + 12]))
 	return ("// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors\n"
 		"// SPDX-License-Identifier: MIT\n"
-		"// The icon of the Personalization category of Settings (owner, 20 Dec\n"
-		"// 2026): the flat screen with a window with a yellow tab and colour\n"
-		"// swatches, in place of Haiku's Appearance glasses. Written by\n"
-		"// scripts/generate-screen-icons.py; do not edit the bytes by hand.\n"
-		"static const uint8 kPersonalizationIcon[] = {\n" + "\n".join(rows) + "\n};\n")
+		+ about + f"static const uint8 {name}[] = {{\n" + "\n".join(rows) + "\n};\n")
+
+
+PERSONALIZATION_ABOUT = (
+	"// The icon of the Personalization category of Settings (owner, 20 Dec\n"
+	"// 2026): the flat screen with a window with a yellow tab and colour\n"
+	"// swatches, in place of Haiku's Appearance glasses. Written by\n"
+	"// scripts/generate-screen-icons.py; do not edit the bytes by hand.\n")
+TOUCH_SCREEN_ABOUT = (
+	"// The icon of the Touch screen page of Settings (owner, 25 Dec 2026): the\n"
+	"// flat screen with a hand that touches the glass. It gets no wrench.\n"
+	"// Written by scripts/generate-screen-icons.py; do not edit the bytes by\n"
+	"// hand.\n")
 
 
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	wanted = {SCREEN_RDEF: screen_rdef(build_icon(False)),
-		PERSONALIZATION: personalization_inc(build_icon(True))}
+		PERSONALIZATION: icon_inc(build_icon(True), "kPersonalizationIcon", PERSONALIZATION_ABOUT),
+		TOUCH_SCREEN: icon_inc(build_touch_screen(), "kTouchscreenIcon", TOUCH_SCREEN_ABOUT)}
 	status = 0
 	for path, text in wanted.items():
 		name = path.relative_to(ROOT).as_posix()

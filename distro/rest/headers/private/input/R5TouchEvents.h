@@ -35,6 +35,8 @@
 #define R5_DIGITIZER_BUILT_IN_FIELD	"be:digitizer_built_in"
 // point: width and height in millimeters, when the device says so
 #define R5_DIGITIZER_SIZE_FIELD		"be:digitizer_size"
+// string: the name of the device
+#define R5_DIGITIZER_NAME_FIELD		"be:digitizer_name"
 
 // A frame of a touch screen. One entry for each finger that is on it:
 //	"id"		int32	the same as long as it is down
@@ -59,6 +61,11 @@
 // screen are a millimeter on the glass, when the size is known
 #define R5_TOUCH_UNITS_FIELD		"be:touch_units_per_mm"
 
+// int64 and bool, added by input_server too: how long is press and hold, and
+// whether a circle is shown (touchscreen_settings.h)
+#define R5_TOUCH_HOLD_FIELD			"be:touch_hold_time"
+#define R5_TOUCH_CIRCLE_FIELD		"be:touch_circle"
+
 
 // #pragma mark - touch filter to app_server
 
@@ -67,6 +74,7 @@
 //	"where"		point	like that of a pointer message
 //	"state"		int32	r5_touch_state
 //	"serial"	int32	the same for one touch, from R5_TOUCH_DOWN on
+//	"circle"	bool	false when the person does not want the circle
 #define B_R5_TOUCH_POINTER			'R5tp'
 
 enum r5_touch_state {
@@ -116,6 +124,7 @@ struct r5_digitizer_info {
 	float	width;
 	float	height;
 		// in millimeters, 0 when not known
+	const char* name;
 };
 
 
@@ -127,6 +136,8 @@ r5_add_digitizer_fields(BMessage* message, const r5_digitizer_info& info)
 	message->AddBool(R5_DIGITIZER_FIELD, true);
 	if (info.builtIn)
 		message->AddBool(R5_DIGITIZER_BUILT_IN_FIELD, true);
+	if (info.name != NULL)
+		message->AddString(R5_DIGITIZER_NAME_FIELD, info.name);
 	if (info.width > 0 && info.height > 0) {
 		message->AddPoint(R5_DIGITIZER_SIZE_FIELD,
 			BPoint(info.width, info.height));
