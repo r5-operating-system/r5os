@@ -544,7 +544,7 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		B_TRANSLATE("When the power button is pressed"));
 	fButton = choice_field("button", kButtonLabels, kButtonValues);
 	fExternal = new BCheckBox("external",
-		B_TRANSLATE("Keep working with an external display"),
+		B_TRANSLATE("Stay awake when an external display is connected"),
 		new BMessage(kMsgEdited));
 	fSleepNote1 = hint("sleep note",
 		B_TRANSLATE_COMMENT("Sleep is not available on this computer yet. "
@@ -627,17 +627,17 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fProfileText->SetFontAndColor(be_plain_font, B_FONT_ALL, &hintColor);
 	// A BTextView does not ask for the height of its wrapped text in a
 	// layout: without a height the box under it was cut off in QEMU (the
-	// brightness slider and the bottom border were gone). Room for four
+	// brightness slider and the bottom border were gone). Room for two
 	// lines, the longest explanation at the narrowest width.
 	font_height fontHeight;
 	be_plain_font->GetHeight(&fontHeight);
-	float lines = 4 * ceilf(fontHeight.ascent + fontHeight.descent
+	float lines = 2 * ceilf(fontHeight.ascent + fontHeight.descent
 		+ fontHeight.leading);
 	fProfileText->SetExplicitMinSize(BSize(be_plain_font->StringWidth(
-		"Balanced: fast when you work, slower when"), lines));
+		"Balanced: full speed when needed, less"), lines));
 	fProfileText->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, lines));
 	fNoSpeed = hint("no speed",
-		B_TRANSLATE("This processor does not let R5 change its speed."));
+		B_TRANSLATE("R5 can't change the speed of this processor."));
 	fBrightness = new BSlider("brightness", B_TRANSLATE("Brightness"),
 		new BMessage(kMsgBrightness), 0, 100, B_HORIZONTAL);
 	fBrightness->SetModificationMessage(new BMessage(kMsgBrightness));
@@ -664,21 +664,19 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		B_TRANSLATE("Wake when the lid is opened"),
 		new BMessage(kMsgEdited));
 	fWakeKeyboard = new BCheckBox("wake keyboard",
-		B_TRANSLATE("Wake with the keyboard"),
+		B_TRANSLATE("Allow the keyboard to wake this computer"),
 		new BMessage(kMsgEdited));
 	fWakeMouse = new BCheckBox("wake mouse",
-		B_TRANSLATE("Wake with the mouse or touchpad"),
+		B_TRANSLATE("Allow the mouse or touchpad to wake this computer"),
 		new BMessage(kMsgEdited));
 	fPassword = new BCheckBox("password",
-		B_TRANSLATE("Ask for the password after sleep"),
+		B_TRANSLATE("Require password after sleep"),
 		new BMessage(kMsgEdited));
 	const char* sleeps = B_TRANSLATE("This computer cannot sleep.");
 	if (sleepState == B_POWER_SLEEP_S0IX)
-		sleeps = B_TRANSLATE("This computer sleeps with Modern Standby "
-			"(S0ix).");
+		sleeps = B_TRANSLATE("Sleep type: S0ix (Modern Standby)");
 	else if (sleepState == B_POWER_SLEEP_S3)
-		sleeps = B_TRANSLATE("This computer sleeps with Suspend to RAM "
-			"(S3).");
+		sleeps = B_TRANSLATE("Sleep type: S3 (suspend to RAM)");
 	fSleepsWith = hint("sleeps with", sleeps);
 	BGroupView* wake = new BGroupView(B_VERTICAL, B_USE_HALF_ITEM_SPACING);
 	BLayoutBuilder::Group<>(wake)
@@ -900,19 +898,15 @@ PowerView::_UpdateProfileText()
 	const char* text;
 	switch (marked_int(field, B_POWER_PROFILE_BALANCED)) {
 		case B_POWER_PROFILE_SAVER:
-			text = B_TRANSLATE("Power saver: the processor stays below its "
-				"boost and leans toward saving energy. Balanced and "
-				"Performance allow the boost.");
+			text = B_TRANSLATE("Power saver: uses less power, programs may "
+				"run slower.");
 			break;
 		case B_POWER_PROFILE_PERFORMANCE:
-			text = B_TRANSLATE("Performance: the processor always allows its "
-				"boost and leans toward speed. Power saver keeps it below "
-				"its boost.");
+			text = B_TRANSLATE("Performance: full speed, uses more power.");
 			break;
 		default:
-			text = B_TRANSLATE("Balanced: fast when you work, slower when the "
-				"computer waits. Power saver keeps the processor below its "
-				"boost. Performance always allows the boost.");
+			text = B_TRANSLATE("Balanced: full speed when needed, less power "
+				"when idle.");
 			break;
 	}
 	fProfileText->SetText(text);

@@ -47,7 +47,8 @@ struct sleep_facts {
 		// a program keeps the computer awake, sound plays, files are copied
 	lid_action	lid;
 	bool		externalDisplay;
-		// the lid may be closed: "Keep working with an external display" is on,
+		// the lid may be closed: "Stay awake when an external display is
+		// connected" is on,
 		// and there is one. Only looked at while NeedsDisplays()
 };
 

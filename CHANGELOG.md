@@ -20,13 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - The Deskbar menu has "Sleep" under Restart when the computer can sleep. Everyone may use it.
 - When the computer stays awake although it should have slept, a notification says why, in the person's language. After a time without use it waits until somebody uses the computer again, so a night of refusals gives one notification.
-- "Ask for the password after sleep" on the Power page, on by default. The lock screen comes before the sleep.
+- "Require password after sleep" on the Power page, on by default. The lock screen comes before the sleep.
 - A program that keeps the computer awake now counts behind the lock and for people who are not on screen. A program that keeps the display on still counts only for the person on screen.
 - After a wake that failed the Power page says so, with "Turn on again" behind the lock, and each person gets a notification after signing in.
 - `BPowerRoster::WakeFailed()`, and two new changes for `StartWatching()` (`docs/LIBR5.md`).
 - **Fix:** a program that watched the power service heard nothing any more after that service was started again.
 - **Fix, also without sleep:** a tooltip of the Deskbar menu panel could appear after the panel had closed, and stayed until the mouse moved, also through a sleep. The mouse had rested on the button when its pop-up menu opened. The panel handles no messages while that menu is open, so the request for the tip was carried out after the choice. The panel now shows no tip while it closes, or when the pointer is no longer on that button, and a click takes away a tip that is there.
-- "Keep working with an external display" is hidden on a computer without a lid, like "When the lid is closed".
+- Clearer texts on the Power page, chosen by the owner: the three profiles, the check boxes for the keyboard, the mouse and the external display, the kind of sleep ("Sleep type: S3 (suspend to RAM)"), and the line for a processor whose speed R5 cannot change.
+- "Stay awake when an external display is connected" (before: "Keep working with an external display") is hidden on a computer without a lid, like "When the lid is closed".
 
 **Choosing it.** As in round 5: `automatic true` in the settings file of the sleep. Without it only the line and the notification after a failed wake can appear.
 

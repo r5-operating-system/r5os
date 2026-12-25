@@ -51,14 +51,14 @@ Under the grid:
 
 - "When the lid is closed": Sleep, Turn off the display, Do nothing. Hidden without a lid.
 - "When the power button is pressed": Sleep, Shut down, Ask, Do nothing.
-- "Keep working with an external display": when the lid closes and an external display is connected, the lid action is skipped. Only on a computer with a lid, like the lid menu.
+- "Stay awake when an external display is connected": when the lid closes and an external display is connected, the lid action is skipped. Only on a computer with a lid, like the lid menu.
 - Until sleep works on this computer, the choice "Sleep" is gray in both menus. A note under the box says "Sleep is not available on this computer yet. Until it is, "Sleep" is gray in these menus."
 
 ### Performance (right, top)
 
 - **Profile:** Power saver, Balanced, Performance, separately on battery and plugged in. Without a battery there is one menu.
-- One line under the menus explains the chosen profile.
-- When the processor offers no way to change its speed (section 4, last column), the menus are gray with "This processor does not let R5 change its speed."
+- One line under the menus explains the profile in use: "Balanced: full speed when needed, less power when idle.", "Power saver: uses less power, programs may run slower." or "Performance: full speed, uses more power." (texts of the owner, 25 Dec 2026, like the check boxes for sleep and wake).
+- When the processor offers no way to change its speed (section 4, last column), the menus are gray with "R5 can't change the speed of this processor."
 - **Brightness:** a slider. Hidden when no brightness path exists (section 5).
 - **"Dim the display on battery":** a checkbox, also hidden without a brightness path.
 
@@ -68,9 +68,9 @@ A line at the bottom of the Sleep box, "Sleep is off: the last wake failed.", wi
 
 ### Wake (right, under Performance)
 
-- Checkboxes "Wake when the lid is opened", "Wake with the keyboard" and "Wake with the mouse or touchpad". Each one is shown only when the machine can wake that way.
-- "Ask for the password after sleep" (owner, 25 Dec 2026), on by default. It is only there when sleep works.
-- A line says how this computer sleeps: "Modern Standby (S0ix)", "Suspend to RAM (S3)", or "This computer cannot sleep".
+- Checkboxes "Wake when the lid is opened", "Allow the keyboard to wake this computer" and "Allow the mouse or touchpad to wake this computer". Each one is shown only when the machine can wake that way.
+- "Require password after sleep" (owner, 25 Dec 2026), on by default. It is only there when sleep works.
+- A line says how this computer sleeps: "Sleep type: S0ix (Modern Standby)", "Sleep type: S3 (suspend to RAM)", or "This computer cannot sleep".
 - The whole box is gray until sleep works.
 
 ### Lock, Revert, Defaults
@@ -371,7 +371,7 @@ Off by default: the line `automatic true` in the settings file of the sleep, nex
   - the mixer, while something is heard: louder than -60 dB, and up to a minute after that. A program that only keeps its sound open does not count;
   - Tracker, while it copies, moves or deletes. A job that is paused does not count;
   - the Package Kit, during the downloads and the installation. Software Update, Appsolutely and `pkgman` all go through it.
-- **The lid.** Closing it does what the Power page says, whatever holds the time back. With an external display and "Keep working with an external display" on, nothing happens until that display is pulled out. Then the lid does what the page says, also "Turn off the display". When an external display is connected while the lid keeps the display off, the display goes on again. A computer that starts with its lid closed stays on. When it wakes with the lid closed and nobody touches it for 30 seconds, it sleeps again: something woke it in a bag. When the sleep is refused, the display goes off, as without sleep.
+- **The lid.** Closing it does what the Power page says, whatever holds the time back. With an external display and "Stay awake when an external display is connected" on, nothing happens until that display is pulled out. Then the lid does what the page says, also "Turn off the display". When an external display is connected while the lid keeps the display off, the display goes on again. A computer that starts with its lid closed stays on. When it wakes with the lid closed and nobody touches it for 30 seconds, it sleeps again: something woke it in a bag. When the sleep is refused, the display goes off, as without sleep.
 - **The power button** does what the Power page says. A sleep button (the moon) always means sleep. A press in the first 2 seconds after a wake does not count.
 - **A change of mind.** The programs have 5 seconds to get ready. When somebody touches the computer in that time, or opens the lid again, it stays awake; the programs hear `B_POWER_DID_WAKE` with `B_CANCELED`. A sleep that somebody asked for goes on.
 - **After a wake** the service reads the lid once more, and turns the display on when the timer had turned it off before the sleep.
@@ -396,7 +396,7 @@ The host test has the rules. What is on screen needs a person. Run `scripts/qemu
 | Do | See |
 |---|---|
 | Open the Deskbar menu | "Sleep" under Restart, in each Deskbar style |
-| Open Settings, Power, at 1030 by 610 | No scrollbar. "Ask for the password after sleep" is under the mouse line, gray until the lock is open. The harness turned it off; turn it on |
+| Open Settings, Power, at 1030 by 610 | No scrollbar and no text that is cut. "Require password after sleep" is under the mouse line, gray until the lock is open. The harness turned it off; turn it on |
 | Choose Sleep, then wake QEMU (`system_wakeup`) | The lock screen, never the desktop. The password opens the same desktop |
 | Turn the check box off, choose Sleep, wake | The desktop, without a password |
 | Let the screen saver with its own password come on, press the power button (set to Sleep), wake | The password is asked once |
@@ -473,7 +473,7 @@ Other defaults:
 
 - **When the lid is closed:** Sleep. While sleep does not work: Turn off the display.
 - **When the power button is pressed:** Sleep. While sleep does not work: Ask.
-- **Keep working with an external display:** on.
+- **Stay awake when an external display is connected:** on.
 - **Dim the display on battery:** on.
 - **Wake:** lid on, keyboard on, mouse or touchpad off.
 

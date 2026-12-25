@@ -16,7 +16,7 @@ msgstr ""
 #, fuzzy
 msgctxt "SleepItems"
 msgid "The graphics card cannot sleep."
-msgstr "Die Grafikkarte kann nicht in den Standby."
+msgstr "Die Grafikkarte kann nicht in den Ruhezustand."
 
 msgctxt "InstallerItems"
 msgid "DriveSetup"
@@ -66,7 +66,7 @@ msgstr "Icon-Größe"
 #, fuzzy
 msgctxt "SleepItems"
 msgid "The processor did not go to sleep."
-msgstr "Der Prozessor ging nicht in den Standby."
+msgstr "Der Prozessor ging nicht in den Ruhezustand."
 
 msgctxt "DeskbarMenu"
 msgid "About Haiku"
@@ -116,7 +116,7 @@ msgstr "Im Menü anheften"
 #, fuzzy
 msgctxt "SleepItems"
 msgid "Sleep is off"
-msgstr "Der Standby ist aus"
+msgstr "Der Ruhezustand ist aus"
 
 msgctxt "WindowMenu"
 msgid "Quit application"
@@ -156,12 +156,12 @@ msgstr "Es ist nicht genug Speicher frei."
 #, fuzzy
 msgctxt "SleepItems"
 msgid "The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings."
-msgstr "Der Computer ist beim letzten Mal nicht aufgewacht. Ein Administrator kann den Standby auf der Seite Energie in den Einstellungen wieder einschalten."
+msgstr "Der Computer ist beim letzten Mal nicht aufgewacht. Ein Administrator kann den Ruhezustand auf der Seite Energie in den Einstellungen wieder einschalten."
 
 #, fuzzy
 msgctxt "SleepItems"
 msgid "\"%name%\" cannot sleep."
-msgstr "\"%name%\" kann nicht in den Standby."
+msgstr "\"%name%\" kann nicht in den Ruhezustand."
 
 msgctxt "DeskbarMenu"
 msgid "Preferences"
@@ -204,7 +204,7 @@ msgstr "R5 wurde von einem USB-Laufwerk gestartet."
 #, fuzzy
 msgctxt "SleepItems"
 msgid "The driver %name% cannot sleep."
-msgstr "Der Treiber %name% kann nicht in den Standby."
+msgstr "Der Treiber %name% kann nicht in den Ruhezustand."
 
 msgctxt "PreferencesWindow"
 msgid "Window"
@@ -218,7 +218,7 @@ msgstr "Herunterfahren …"
 #, fuzzy
 msgctxt "SleepItems"
 msgid "A device in this computer has no driver that can sleep."
-msgstr "Ein Gerät in diesem Computer hat keinen Treiber, der den Standby kann."
+msgstr "Ein Gerät in diesem Computer hat keinen Treiber, der den Ruhezustand unterstützt."
 
 #, fuzzy
 msgctxt "DeskbarMenu"
@@ -369,7 +369,7 @@ msgstr "%appname%-Einstellungen …"
 #, fuzzy
 msgctxt "SleepItems"
 msgid "The driver %name% did not go to sleep."
-msgstr "Der Treiber %name% ging nicht in den Standby."
+msgstr "Der Treiber %name% ging nicht in den Ruhezustand."
 
 msgctxt "DeskbarMenu"
 msgid "(empty)"
@@ -386,7 +386,7 @@ msgstr "Letzte Ordner"
 #, fuzzy
 msgctxt "SleepItems"
 msgid "The IOMMU is on and cannot sleep yet."
-msgstr "Die IOMMU ist an und kann noch nicht in den Standby."
+msgstr "Die IOMMU ist an und kann noch nicht in den Ruhezustand."
 
 msgctxt "PreferencesWindow"
 msgid "Sort applications by name"
@@ -407,4 +407,4 @@ msgstr ""
 #, fuzzy
 msgctxt "SleepItems"
 msgid "Sleep"
-msgstr "Standby"
+msgstr "Ruhezustand"

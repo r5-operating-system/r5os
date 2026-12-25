@@ -9,6 +9,11 @@ msgstr "battery power sleep performance profile brightness lid display energy cp
 
 #, fuzzy
 msgctxt "Settings: Power"
+msgid "Power saver: uses less power, programs may run slower."
+msgstr "Économie d'énergie : consomme moins, les programmes peuvent être plus lents."
+
+#, fuzzy
+msgctxt "Settings: Power"
 msgid "Profile"
 msgstr "Profil"
 
@@ -19,11 +24,6 @@ msgstr "Éteindre l'écran après"
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "Wake with the mouse or touchpad"
-msgstr "Réveiller avec la souris ou le pavé tactile"
-
-#, fuzzy
-msgctxt "Settings: Power"
 msgid "Sleep is off: the last wake failed."
 msgstr "Veille désactivée : le dernier réveil a échoué."
 
@@ -31,6 +31,11 @@ msgstr "Veille désactivée : le dernier réveil a échoué."
 msgctxt "Settings: Power"
 msgid "Charging"
 msgstr "En charge"
+
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Require password after sleep"
+msgstr "Exiger le mot de passe après la veille"
 
 #. Second of two lines, one sentence with the line before
 #, fuzzy
@@ -45,13 +50,18 @@ msgstr "Mettre l'ordinateur en veille après"
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "This computer sleeps with Modern Standby (S0ix)."
-msgstr "Cet ordinateur se met en veille avec Modern Standby (S0ix)."
+msgid "Balanced: full speed when needed, less power when idle."
+msgstr "Équilibré : pleine vitesse si nécessaire, consomme moins au repos."
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "This processor does not let R5 change its speed."
-msgstr "Ce processeur ne permet pas à R5 de modifier sa vitesse."
+msgid "Sleep type: S0ix (Modern Standby)"
+msgstr "Type de veille : S0ix (Modern Standby)"
+
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Sleep type: S3 (suspend to RAM)"
+msgstr "Type de veille : S3 (suspend to RAM)"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -76,8 +86,8 @@ msgstr "chargée dans environ %time%"
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "Balanced: fast when you work, slower when the computer waits. Power saver keeps the processor below its boost. Performance always allows the boost."
-msgstr "Équilibré : rapide quand vous travaillez, plus lent quand l'ordinateur attend. Économie d'énergie maintient le processeur sous son boost. Performances autorise toujours le boost."
+msgid "R5 can't change the speed of this processor."
+msgstr "R5 ne peut pas modifier la vitesse de ce processeur."
 
 #. The computer does not sleep for these apps
 #, fuzzy
@@ -87,18 +97,8 @@ msgstr "Maintenu éveillé par : %apps%"
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "Performance: the processor always allows its boost and leans toward speed. Power saver keeps it below its boost."
-msgstr "Performances : le processeur autorise toujours son boost et privilégie la vitesse. Économie d'énergie le maintient sous son boost."
-
-#, fuzzy
-msgctxt "Settings: Power"
 msgid "Performance"
 msgstr "Performances"
-
-#, fuzzy
-msgctxt "Settings: Power"
-msgid "Keep working with an external display"
-msgstr "Continuer à travailler avec un écran externe"
 
 #. The display stays on for these apps; %apps% is a list like 'MediaPlayer (Playing a video)'
 #, fuzzy
@@ -128,11 +128,6 @@ msgstr "Cet ordinateur ne peut pas se mettre en veille."
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "Ask for the password after sleep"
-msgstr "Demander le mot de passe après la veille"
-
-#, fuzzy
-msgctxt "Settings: Power"
 msgid "Brightness"
 msgstr "Luminosité"
 
@@ -148,11 +143,6 @@ msgstr "Éteindre l'écran"
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "This computer sleeps with Suspend to RAM (S3)."
-msgstr "Cet ordinateur se met en veille avec la mise en veille en RAM (S3)."
-
-#, fuzzy
-msgctxt "Settings: Power"
 msgid "Battery, performance and sleep"
 msgstr "Batterie, performances et veille"
 
@@ -165,6 +155,11 @@ msgstr "Réveil"
 msgctxt "Settings: Power"
 msgid "Never"
 msgstr "Jamais"
+
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Performance: full speed, uses more power."
+msgstr "Performances : pleine vitesse, consomme plus."
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -188,6 +183,11 @@ msgstr "Batterie"
 
 #, fuzzy
 msgctxt "Settings: Power"
+msgid "Allow the mouse or touchpad to wake this computer"
+msgstr "La souris ou le pavé tactile peut réveiller cet ordinateur"
+
+#, fuzzy
+msgctxt "Settings: Power"
 msgid "{0, plural, one{# minute} other{# minutes}}"
 msgstr "{0, plural, one{# minute} other{# minutes}}"
 
@@ -195,6 +195,11 @@ msgstr "{0, plural, one{# minute} other{# minutes}}"
 msgctxt "Settings: Power"
 msgid "1 minute"
 msgstr "1 minute"
+
+#, fuzzy
+msgctxt "Settings: Power"
+msgid "Stay awake when an external display is connected"
+msgstr "Rester éveillé quand un écran externe est connecté"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -218,8 +223,8 @@ msgstr "Quand le bouton d'alimentation est pressé"
 
 #, fuzzy
 msgctxt "Settings: Power"
-msgid "Wake with the keyboard"
-msgstr "Réveiller avec le clavier"
+msgid "Allow the keyboard to wake this computer"
+msgstr "Le clavier peut réveiller cet ordinateur"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -235,11 +240,6 @@ msgstr "Les paramètres d'alimentation sont désactivés en mode sans échec."
 msgctxt "Settings: Power"
 msgid "1 hour"
 msgstr "1 heure"
-
-#, fuzzy
-msgctxt "Settings: Power"
-msgid "Power saver: the processor stays below its boost and leans toward saving energy. Balanced and Performance allow the boost."
-msgstr "Économie d'énergie : le processeur reste sous son boost et privilégie les économies d'énergie. Équilibré et Performances autorisent le boost."
 
 #, fuzzy
 msgctxt "Settings: Power"

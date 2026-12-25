@@ -74,7 +74,7 @@ static const char* const kInputServerSignature
 static const bigtime_t kInputServerTimeout = 500000;
 	// the tick waits at most this long for input_server
 
-// "Ask for the password after sleep": Login's lock screen
+// "Require password after sleep": Login's lock screen
 static const char* const kLoginSignature = "application/x-vnd.Haiku-Login";
 static const uint32 kLoginLockAction = 'lokc';
 	// kLockAction of LoginApp.h, as Deskbar and screen_blanker send it
