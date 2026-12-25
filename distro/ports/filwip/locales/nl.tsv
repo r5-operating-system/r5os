@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+About FilWip…	Over FilWip…
+What you did	Wat je deed
+Terminal history	Terminal-geschiedenis
+Presets:	Keuzes:
+Clean up	Opruimen
+App store pictures	Plaatjes van de app-winkel
+Quit	Stoppen
+MediaPlayer playlist	Afspeellijst van MediaPlayer
+Cookies	Cookies
+Saved queries	Bewaarde zoekopdrachten
+Searches you saved in Tracker	Wat je in Tracker zocht en bewaarde
+%size% erased	%size% gewist
+Files	Bestanden
+Selection	Selectie
+The commands you typed	De opdrachten die je typte
+%program% was opened meanwhile, so its files are still there.	%program% is intussen geopend, dus die bestanden zijn er nog.
+Keeps what is checked now under a name.	Bewaart onder een naam wat nu is aangevinkt.
+Signs you out of websites	Je wordt uitgelogd bij websites
+You cannot get them back.	Je kunt ze niet terughalen.
+OK	OK
+Empty	Leeg
+History	Geschiedenis
+Delete preset	Keuze verwijderen
+The version for R5	De versie voor R5
+Session	Sessie
+Enhanced for R5 Operating System	Verbeterd voor R5 Operating System
+Default	Standaard
+Select all	Alles selecteren
+Fetched again when you need them	Worden weer opgehaald als je ze nodig hebt
+Cookies and website data	Cookies en gegevens van websites
+Save as preset	Keuze bewaren
+Save as preset…	Keuze bewaren…
+The last list you played	De laatste lijst die je afspeelde
+License	Licentie
+FilWip	FilWip
+Cancel	Annuleren
+Stop	Stop
+{0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{# bestand van %size% wissen?} other{# bestanden wissen, samen %size%?}}
+What you threw away, on all your disks	Wat je weggooide, op al je schijven
+Your choice	Eigen keuze
+Pages load a little slower the first time	Pagina's laden de eerste keer iets langzamer
+Erase	Wissen
+Name	Naam
+%size% selected	%size% geselecteerd
+{0, plural, one{# file or folder could not be erased:} other{# files and folders could not be erased. The first one:}}	{0, plural, one{# bestand of map kon niet worden gewist:} other{# bestanden en mappen konden niet worden gewist. De eerste:}}
+Save	Bewaren
+The pages you visited	De pagina's die je bezocht
+Select none	Niets selecteren
+Cache	Cache
+Ramshankar (original author)	Ramshankar (oorspronkelijke maker)
+Nothing to erase	Niets te wissen
+Close %program% first	Sluit eerst %program%
+Erases the files that programs leave behind.	Wist de bestanden die programma's achterlaten.
+Count again	Opnieuw tellen
+The tabs that come back when you start it	De tabbladen die terugkomen als je het start
+Counting…	Tellen…
+Trash	Prullenmand
+Somebody Public License, and MIT for R5's parts. This is a changed version, not a distribution of the original author, who is not responsible or liable for it.	Somebody Public License, en MIT voor de delen van R5. Dit is een aangepaste versie, geen uitgave van de oorspronkelijke maker, die er niet voor verantwoordelijk of aansprakelijk is.

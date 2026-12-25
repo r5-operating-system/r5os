@@ -12,6 +12,36 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - FilWip: an R5 version that only erases what is yours
+
+**Problem.** FilWip 2.0.0 is a cleaning tool with fixed paths under `/boot/home`. In R5 people live in `/boot/home/users/<name>`, so it found nothing of theirs, and its list of folders that may never be cleaned was the old home. HaikuPorts' package also has an install script that copies its plugins to root's settings. The owner chose R5 versions for apps like this.
+
+**What changed.** `distro/ports/filwip` builds the package `filwip-2.0.0.r5.1-1`, in place of HaikuPorts' 2.0.0-3. The program is written again for R5, because erasing had too many faults to patch. From FilWip come the name, the icon and the manual.
+
+The window is a list in plain words: the Trash on all disks, saved queries, the pictures of the app store, WebPositive's cache, cookies, history and session, NetSurf when it is there, the Terminal history and MediaPlayer's last playlist. Every row says what it is or what happens, with the size at the right. Every place comes from `find_directory()`. System logs, older system versions and the system's temporary files are no longer on the list, by the owner's choice.
+
+**What it leaves alone.** A folder itself, what a link points to, files of another person, another disk inside a folder, and the files of a program that is open. `distro/ports/filwip/README.md` has the whole list.
+
+**Faults of 2.0.0 that are gone.**
+
+- A file that could not be erased was counted as erased, and the report said that all was well.
+- The protected folders were compared letter by letter and links were not followed up, so another spelling of the same folder was not protected.
+- Texts from the plugin files were copied into memory that was one byte too short, and long lines were cut off.
+- The table of counted files used memory after it was freed, and lost entries when one was removed.
+- The type of a file was used without checking that it could be read, so a file could be erased by chance in the folder of the queries.
+- Closing the window stopped the erasing thread wherever it was.
+- Only the Trash of the start disk was emptied (upstream issue 36).
+- `-silent` erased without a question.
+- Settings were written at the very end, over the old file.
+
+**Not in this version.** Plugins, preferences, preset files that open from Tracker, and `-silent`. Presets are kept, in the window.
+
+**Licences.** FilWip has the "Somebody Public License". It allows changed versions, but only free of charge, and not bundled with a system without the author's permission. So the package must never go into the image. Report: `docs/LICENSING.md`, "FilWip".
+
+**Tested.** `tests/run.sh` checks the erasing part on the build computer, with AddressSanitizer and UBSan: links to files, folders and nothing, another owner, a folder that cannot be written, stopping halfway. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. **Not tested:** the program has not been started in R5 yet, and the place of WebPositive's website data is read from the names in WebKit's library, not seen on a disk.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the author.
+
 ## 2026-12-25 - Games, Aomi, Sendan and Writan use their translations
 
 **Why.** With Dutch, German or French chosen, Doubles, Memory, Patience, Aomi, Sendan and Writan stayed in English, although their translations are in the image. Seen while testing Red Rocks, which had copied the mistake.

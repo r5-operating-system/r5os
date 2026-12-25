@@ -622,6 +622,12 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
+### FilWip
+
+Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-1`, and not part of the image.
+
+FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `distro/ports/filwip/LICENSE.filwip`. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
+
 ### BeShare
 
 Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-1`, and not part of the image.

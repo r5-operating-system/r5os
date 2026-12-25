@@ -175,6 +175,8 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "FilWip": "not on the image, and its licence does not allow that; the "
+        "filwip package carries the licence itself.",
     "BeShare": "not on the image; the beshare package carries the licences "
         "of BeShare, MUSCLE and zlib itself.",
 }
