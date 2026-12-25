@@ -655,13 +655,13 @@ BEntry::_SetTo(int dirFD, const char* path, bool traverse)
 			// we need to traverse the symlink
 			if (--linkLimit < 0)
 				return B_LINK_LIMIT;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			size_t bufferSize = B_PATH_NAME_LENGTH;
 			error = _kern_read_link(dirFD, leafName, tmpPath, &bufferSize);
 			if (error < 0)
 				return error;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// This is the length of the whole target, also when it does not
 			// fit.
 			if (bufferSize >= B_PATH_NAME_LENGTH)

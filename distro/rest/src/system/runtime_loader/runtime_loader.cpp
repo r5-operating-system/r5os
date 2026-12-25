@@ -277,7 +277,11 @@ try_open_executable(const char *dir, int dirLength, const char *name,
 
 	if (S_ISLNK(stat.st_mode)) {
 		char buffer[PATH_MAX];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		size_t length = sizeof(buffer);
+		// SPDX-SnippetEnd
 		char *lastSlash;
 
 		// it's a link, indeed
