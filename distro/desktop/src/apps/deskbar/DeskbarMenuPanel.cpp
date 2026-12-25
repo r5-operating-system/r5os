@@ -1238,9 +1238,15 @@ TMenuPanelView::_BuildRows()
 			if (pages.FindMessage("icon", i, &archive) == B_OK
 				&& !archive.IsEmpty()) {
 				BBitmap* icon = new(std::nothrow) BBitmap(&archive);
-				if (icon != NULL && icon->IsValid())
+				if (icon != NULL && icon->IsValid()) {
 					item->icon = icon;
-				else
+					BMessage sharp;
+					if (r5_sharp_scale() != 1.0f
+						&& archive.FindMessage("sharp", &sharp) == B_OK) {
+						r5_bitmap_set_sharp(icon,
+							new(std::nothrow) BBitmap(&sharp));
+					}
+				} else
 					delete icon;
 			}
 			fPages.push_back(item);

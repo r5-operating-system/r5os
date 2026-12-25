@@ -24,6 +24,7 @@
 
 
 class AppPage;
+class BButton;
 class BCardLayout;
 class BMessageRunner;
 class BScrollView;
@@ -88,6 +89,14 @@ private:
 			// what the app's row buttons say while it runs ("Installing…")
 	};
 
+	// An app's page that another app was opened from ("More like this")
+	struct AppVisit {
+		BString				packageName;
+		int32				tab;
+		int32				screenshot;
+		float				scroll;
+	};
+
 			void				_DispatchMessage(BMessage* message, BHandler* handler);
 			BView*				_BuildBottomBar();
 			BMenuBar*			_BuildMenuBar();
@@ -112,6 +121,8 @@ private:
 			void				_ShowPage(page which);
 			void				_ShowCategory(const BString& code);
 			void				_ShowApp(const BString& packageName);
+			void				_GoBack();
+			void				_UpdateBackButton();
 			void				_RebuildAll();
 			void				_RebuildPage(page which);
 			void				_UpdateColumns();
@@ -168,10 +179,15 @@ private:
 			SearchPage*			fSearch;
 			AppPage*			fAppPage;
 			BScrollView*		fAppScroll;
+			BButton*			fAppBack;
 			InstalledPage*		fInstalled;
 			UpdatesPage*		fUpdates;
 			page				fPage;
 			page				fPageBeforeApp;
+			std::vector<AppVisit>
+								fVisits;
+				// the way back from the app shown: the apps before it, the
+				// last one first; then fPageBeforeApp
 
 			BLocker				fCoordinatorLock;
 			QueuedCoordinator	fRunning;

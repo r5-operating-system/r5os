@@ -13,6 +13,7 @@
 #include <Bitmap.h>
 #include <InterfaceDefs.h>
 #include <MessageRunner.h>
+#include <R5Icons.h>
 #include <Shape.h>
 #include <String.h>
 #include <Window.h>
@@ -302,10 +303,10 @@ TableView::_Layout(bool soon)
 			if (fArtRunner->InitCheck() != B_OK) {
 				delete fArtRunner;
 				fArtRunner = NULL;
-				fArt.SetWidth(card);
+				fArt.SetWidth(card, r5_sharp_scale());
 			}
 		} else
-			fArt.SetWidth(card);
+			fArt.SetWidth(card, r5_sharp_scale());
 	}
 
 	fGeometry.cardWidth = card;
@@ -690,7 +691,13 @@ void
 TableView::Draw(BRect updateRect)
 {
 	bigtime_t now = system_time();
-	BRect bounds = Bounds();
+	// On a scaled desktop the frame has the pixels of the screen, and is
+	// drawn 1:1 (docs/design/SCALING.md).
+	const float scale = r5_sharp_scale();
+	if (fArt.Width() > 0 && fArt.Scale() != scale)
+		fArt.SetWidth(fArt.Width(), scale);
+	BRect bounds(0, 0, floorf((Bounds().Width() + 1) * scale) - 1,
+		floorf((Bounds().Height() + 1) * scale) - 1);
 	if (fBuffer != NULL && fBuffer->Bounds() != bounds) {
 		delete fBuffer;
 		fBuffer = NULL;
@@ -718,7 +725,16 @@ TableView::Draw(BRect updateRect)
 		memset(fBuffer->Bits(), 0, fBuffer->BitsLength());
 		BView* view = fBuffer->ChildAt(0);
 		view->PushState();
+		if (scale != 1.0f) {
+			BAffineTransform units;
+			units.ScaleBy(scale);
+			view->SetTransform(units);
+			// a turned card sets its own transform, inside this one
+			view->PushState();
+		}
 		_DrawTable(view, now);
+		if (scale != 1.0f)
+			view->PopState();
 		view->PopState();
 		view->Sync();
 		if (fFade < 0.999f) {
@@ -728,8 +744,19 @@ TableView::Draw(BRect updateRect)
 				bits[i] = (uint8)(bits[i] * fFade);
 		}
 		fBuffer->Unlock();
-		if (fFade > 0.001f)
+		if (fFade > 0.001f && scale == 1.0f)
 			DrawBitmap(fBuffer, B_ORIGIN);
+		else if (fFade > 0.001f) {
+			// The small part more keeps app_server's rounding on the size
+			// of the frame, as for a page in Aomi.
+			static const float kPart = 1.0f / 64;
+			BRect place(0, 0, (bounds.Width() + 1 + kPart) / scale - 1,
+				(bounds.Height() + 1 + kPart) / scale - 1);
+			const uint32 flags = Flags();
+			SetFlags(flags | B_SUBPIXEL_PRECISE);
+			DrawBitmap(fBuffer, bounds, place);
+			SetFlags(flags);
+		}
 	} else if (fFade > 0.5f) {
 		PushState();
 		_DrawTable(this, now);
@@ -965,6 +992,20 @@ TableView::_DrawPlaces(BView* view)
 }
 
 
+/*!	The place, in units, of a picture of `width` by `height` pixels near
+	`corner`, so that it lies on whole pixels of the frame.
+*/
+BRect
+TableView::_OnPixels(BPoint corner, float width, float height) const
+{
+	const float pixels = fArt.Scale();
+	const float left = roundf(corner.x * pixels) / pixels;
+	const float top = roundf(corner.y * pixels) / pixels;
+	return BRect(left, top, left + width / pixels - 1,
+		top + height / pixels - 1);
+}
+
+
 void
 TableView::_DrawCard(BView* view, int32 card, BPoint topLeft, bool faceUp,
 	float scaleX, float scale, float angle, float alpha, bool shadow,
@@ -998,21 +1039,36 @@ TableView::_DrawCard(BView* view, int32 card, BPoint topLeft, bool faceUp,
 	}
 
 	// Pictures of another width (a resize in progress) are scaled.
-	uint32 options = turned || fArt.Width() != w
-		? B_FILTER_BITMAP_BILINEAR : 0;
+	const bool scaled = turned || fArt.Width() != w;
+	uint32 options = scaled ? B_FILTER_BITMAP_BILINEAR : 0;
+	// On a scaled desktop one pixel of the picture on one of the frame.
+	const float pixels = fArt.Scale();
+	BRect place = frame;
+	if (!scaled && pixels != 1.0f) {
+		place = _OnPixels(frame.LeftTop(), fArt.PixelWidth(),
+			fArt.PixelHeight());
+	}
 	if (!faceUp && fArt.Back() != NULL) {
-		view->DrawBitmap(fArt.Back(), fArt.Back()->Bounds(), frame, options);
+		view->DrawBitmap(fArt.Back(), fArt.Back()->Bounds(), place, options);
 		// The pebble only on a back that lies still, 1:1 in the middle; it
 		// fades in after a turn (AGENTS.md, "The pebble").
 		const BBitmap* pebble = turned ? NULL : fArt.Pebble(pebbleAlpha);
 		if (pebble != NULL) {
 			BRect bounds = pebble->Bounds();
-			view->DrawBitmap(pebble, BPoint(
-				floorf(center.x - (bounds.Width() + 1) / 2),
-				floorf(center.y - (bounds.Height() + 1) / 2)));
+			BSize size((bounds.Width() + 1) / pixels,
+				(bounds.Height() + 1) / pixels);
+			BPoint corner(center.x - size.width / 2,
+				center.y - size.height / 2);
+			if (pixels == 1.0f) {
+				view->DrawBitmap(pebble, BPoint(floorf(corner.x),
+					floorf(corner.y)));
+			} else {
+				view->DrawBitmap(pebble, bounds, _OnPixels(corner,
+					bounds.Width() + 1, bounds.Height() + 1));
+			}
 		}
 	} else if (faceUp && fArt.HasFaces())
-		view->DrawBitmap(fArt.Faces(), fArt.FaceFrame(card), frame, options);
+		view->DrawBitmap(fArt.Faces(), fArt.FaceFrame(card), place, options);
 	else {
 		// Without the pictures: a plain card with its rank.
 		view->SetHighColor(faceUp ? make_color(250, 252, 255)
@@ -1643,7 +1699,7 @@ TableView::MessageReceived(BMessage* message)
 		case kMsgMakeArt:
 			delete fArtRunner;
 			fArtRunner = NULL;
-			fArt.SetWidth(fGeometry.cardWidth);
+			fArt.SetWidth(fGeometry.cardWidth, r5_sharp_scale());
 			Invalidate();
 			break;
 		case B_COLORS_UPDATED:

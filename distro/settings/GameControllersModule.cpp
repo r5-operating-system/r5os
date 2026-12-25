@@ -327,7 +327,8 @@ public:
 	ExamplePicture()
 		:
 		BView("example picture", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
-		fBitmap(NULL)
+		fBitmap(NULL),
+		fScale(1)
 	{
 		float unit = network_unit();
 		SetExplicitMinSize(BSize(roundf(300 * unit), roundf(170 * unit)));
@@ -362,8 +363,10 @@ public:
 			return;
 		if (fBitmap == NULL
 			|| fBitmap->Bounds().IntegerWidth() != area.IntegerWidth()
-			|| fBitmap->Bounds().IntegerHeight() != area.IntegerHeight()) {
+			|| fBitmap->Bounds().IntegerHeight() != area.IntegerHeight()
+			|| fScale != r5_sharp_scale()) {
 			delete fBitmap;
+			fScale = r5_sharp_scale();
 			rgb_color line = mix_color(ViewColor(),
 				ui_color(B_PANEL_TEXT_COLOR), 100);
 			fBitmap = BGameControllerView::PictureBitmap(0, 0,
@@ -380,6 +383,8 @@ public:
 
 private:
 	BBitmap*	fBitmap;
+	float		fScale;
+		// r5_sharp_scale() when fBitmap was made
 };
 
 
@@ -1599,6 +1604,8 @@ GameControllersPage::MessageReceived(BMessage* message)
 
 		case B_COLORS_UPDATED:
 			// The card pictures are drawn in the text colour.
+		case B_SCREEN_CHANGED:
+			// and with the pixels of the desktop's scale
 			_UpdatePictures();
 			BGroupView::MessageReceived(message);
 			break;
