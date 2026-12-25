@@ -6,7 +6,8 @@
 # steps and the way back, the calls with a limit, a processor that answers late,
 # the clock, the gate in front of a disk, what the programs hear, which
 # drivers of the device tree can sleep, the way to the PCI configuration, what
-# usb_disk decides after a wake, and the NVMe controller code with a controller
+# usb_disk decides after a wake, the firmware's memory and the power resources
+# of the wake devices, and the NVMe controller code with a controller
 # that is played (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
@@ -24,6 +25,8 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_drivers.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
+	"$root/distro/kernel/headers/private/kernel/boot/r5_acpi_nvs.h" \
+	"$root/distro/kernel/src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h" \
 	"$root/distro/kernel/headers/private/system/r5_sleep_request.h" \
 	"$root/distro/kernel/src/add-ons/kernel/busses/pci/x86/r5_pci_window.h" \
 	"$root/distro/power/lib/PowerTell.h" \
