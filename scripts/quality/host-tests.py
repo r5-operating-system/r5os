@@ -179,6 +179,11 @@ HOST_TESTS = [
         "distro/rest/headers/private/input",
         "haiku/headers/os/drivers",
         "haiku/headers/private/drivers"]),
+    ("scripts/test-touchpad-pinch.cpp", [
+        "scripts/touch-host",
+        "distro/rest/src/add-ons/input_server/devices/mouse",
+        "distro/rest/headers/private/input",
+        "haiku/headers/private/input"]),
     ("scripts/test-tpoff-offset.cpp", ["."]),
     ("scripts/test-usb-audio-packets.cpp", [
         "distro/media/src/add-ons/kernel/drivers/audio/usb"]),

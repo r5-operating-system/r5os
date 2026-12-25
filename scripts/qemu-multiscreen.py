@@ -38,6 +38,7 @@ the mouse stays. Then the guest can also ask for:
 - "touch STEP...", one finger: "X,Y" puts it there (or moves it there at
   once), ">X,Y,MS" slides it there in MS milliseconds, a number waits so many
   milliseconds, "up" lifts it. A finger that is not lifted stays down.
+  More fingers: "X,Y+X2,Y2" and ">X,Y+X2,Y2,MS", and "up2" lifts the second.
 - "drag X Y X2 Y2": the same slide with the mouse and its left button.
 - "differs A B X0 Y0 X1 Y1 N" and "same A B X0 Y0 X1 Y1 N": screendumps A and B
   must differ in at least (at most) N pixels of that part of the screen.
@@ -74,16 +75,24 @@ def main_size():
         "R5_MS_MAIN", "1280x800").split("x"))
 
 
-def slide(start, end, duration, move):
-    """Calls move(x, y) every 10 ms on the way; on time, also when the host is
-    slow, because the speed is what decides whether a page glides on."""
+def pixels(text):
+    """[(1, 2), (3, 4)] of "1,2+3,4"."""
+    return [tuple(int(v) for v in place.split(","))
+            for place in text.split("+")]
+
+
+def slide(starts, ends, duration, move):
+    """Calls move() every 10 ms on the way with the place of each finger; on
+    time, also when the host is slow, because the speed is what decides whether
+    a page glides on."""
     begin = time.monotonic()
     done = 0.0
     while done < 1:
         time.sleep(0.01)
         done = min(1.0, (time.monotonic() - begin) * 1000 / max(duration, 1))
-        move(round(start[0] + (end[0] - start[0]) * done),
-             round(start[1] + (end[1] - start[1]) * done))
+        move(*[(round(start[0] + (end[0] - start[0]) * done),
+                round(start[1] + (end[1] - start[1]) * done))
+               for start, end in zip(starts, ends)])
 
 
 class Qmp:
@@ -98,9 +107,9 @@ class Qmp:
         self.file = self.sock.makefile("rw")
         self.file.readline()
         self.call("qmp_capabilities")
-        self.touching = False
         self.tracking = 0
-        self.place = (0, 0)
+        # the fingers that are down: slot to (tracking id, x, y)
+        self.down = {}
 
     def call(self, command, **arguments):
         message = {"execute": command}
@@ -153,61 +162,71 @@ class Qmp:
         if "error" in reply:
             raise RuntimeError(reply["error"].get("desc", "input refused"))
 
-    def finger(self, x, y):
-        """The one finger at pixel x,y, down if it was not."""
+    def fingers(self, *places):
+        """Finger 1, 2, ... at these pixels, down if they were not."""
         width, height = main_size()
         events = []
-        if not self.touching:
-            self.tracking += 1
-            events += [
-                {"type": "btn", "data": {"down": True, "button": "touch"}},
-                {"type": "mtt", "data": {"type": "begin", "slot": 0,
-                                         "tracking-id": self.tracking,
-                                         "axis": "x", "value": 0}}]
-            self.touching = True
-        for axis, value in (("x", x * 32767 // (width - 1)),
-                            ("y", y * 32767 // (height - 1))):
-            events.append({"type": "mtt", "data": {
-                "type": "data", "slot": 0, "tracking-id": self.tracking,
-                "axis": axis, "value": value}})
+        if not self.down:
+            events.append(
+                {"type": "btn", "data": {"down": True, "button": "touch"}})
+        for slot, (x, y) in enumerate(places):
+            if slot not in self.down:
+                self.tracking += 1
+                events.append({"type": "mtt", "data": {
+                    "type": "begin", "slot": slot,
+                    "tracking-id": self.tracking, "axis": "x", "value": 0}})
+            number = self.down.get(slot, (self.tracking,))[0]
+            for axis, value in (("x", x * 32767 // (width - 1)),
+                                ("y", y * 32767 // (height - 1))):
+                events.append({"type": "mtt", "data": {
+                    "type": "data", "slot": slot, "tracking-id": number,
+                    "axis": axis, "value": value}})
+            self.down[slot] = (number, x, y)
         self.send(events, "video0")
-        self.place = (x, y)
 
-    def lift(self):
-        self.send([
-            {"type": "mtt", "data": {"type": "end", "slot": 0,
-                                     "tracking-id": -1, "axis": "x",
-                                     "value": 0}},
-            {"type": "btn", "data": {"down": False, "button": "touch"}}],
-            "video0")
-        self.touching = False
+    def lift(self, slots):
+        events = []
+        for slot in slots:
+            events.append({"type": "mtt", "data": {
+                "type": "end", "slot": slot, "tracking-id": -1, "axis": "x",
+                "value": 0}})
+            self.down.pop(slot, None)
+        if not self.down:
+            events.append(
+                {"type": "btn", "data": {"down": False, "button": "touch"}})
+        self.send(events, "video0")
 
     def touch(self, steps):
         for step in steps:
             if step == "up":
-                self.lift()
+                self.lift(sorted(self.down))
+            elif step.startswith("up"):
+                self.lift([int(step[2:]) - 1])
             elif step.startswith(">"):
-                x, y, duration = (int(v) for v in step[1:].split(","))
-                slide(self.place, (x, y), duration, self.finger)
+                way, duration = step[1:].rsplit(",", 1)
+                ends = pixels(way)
+                starts = [self.down[slot][1:] for slot in range(len(ends))]
+                slide(starts, ends, int(duration), self.fingers)
             elif "," in step:
-                self.finger(*(int(v) for v in step.split(",")))
+                self.fingers(*pixels(step))
             else:
                 time.sleep(int(step) / 1000)
 
     def drag(self, x, y, x2, y2):
         width, height = main_size()
 
-        def move(px, py):
+        def move(place):
+            px, py = place
             self.send([
                 {"type": "abs", "data": {
                     "axis": "x", "value": px * 32767 // (width - 1)}},
                 {"type": "abs", "data": {
                     "axis": "y", "value": py * 32767 // (height - 1)}}])
 
-        move(x, y)
+        move((x, y))
         time.sleep(0.2)
         self.send([{"type": "btn", "data": {"down": True, "button": "left"}}])
-        slide((x, y), (x2, y2), 300, move)
+        slide([(x, y)], [(x2, y2)], 300, move)
         time.sleep(0.1)
         self.send([{"type": "btn", "data": {"down": False, "button": "left"}}])
 
