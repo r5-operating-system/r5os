@@ -286,8 +286,9 @@ DateTimeView::GetTime(time_t* when) const
 	then.tm_hour = hour;
 	then.tm_min = count >= 3 ? minute : 0;
 	then.tm_isdst = -1;
-	*when = mktime(&then);
-	return *when != (time_t)-1;
+	const time_t result = mktime(&then);
+	*when = result;
+	return result != (time_t)-1;
 }
 
 

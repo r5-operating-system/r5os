@@ -358,7 +358,7 @@ DeskbarItem::_Remove()
 }
 
 
-extern "C" _EXPORT BView*
+BView*
 instantiate_deskbar_item(float maxWidth, float maxHeight)
 {
 	(void)&DeskbarItem::Instantiate;

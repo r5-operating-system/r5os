@@ -8,7 +8,6 @@
 
 #include "NoteIndex.h"
 
-#include <Autolock.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
@@ -19,6 +18,7 @@
 #include <NodeInfo.h>
 #include <Path.h>
 
+#include <AutoLocker.h>
 #include <R5Storage.h>
 #include <R5UI.h>
 
@@ -184,7 +184,7 @@ NoteIndex::NoteIndex()
 void
 NoteIndex::Load()
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	read_message("settings", &fSettings);
 	if (read_index(fNotes) == B_ENTRY_NOT_FOUND)
 		_TakeOver();
@@ -194,7 +194,7 @@ NoteIndex::Load()
 std::vector<IndexedNote>
 NoteIndex::Notes()
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	return fNotes;
 }
 
@@ -202,7 +202,7 @@ NoteIndex::Notes()
 status_t
 NoteIndex::SetAlarm(const char* path, const char* title, int64 alarm)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	if (alarm == 0 && _Find(path) == NULL)
 		return B_OK;
 	IndexedNote* note = _Add(path, title);
@@ -215,7 +215,7 @@ status_t
 NoteIndex::SetProgram(const char* path, const char* title,
 	const char* signature, bool belongs)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	IndexedNote* note = _Add(path, title);
 	note->programs.Remove(signature);
 	if (belongs)
@@ -227,7 +227,7 @@ NoteIndex::SetProgram(const char* path, const char* title,
 bool
 NoteIndex::BelongsTo(const char* path, const char* signature)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	const IndexedNote* note = _Find(path);
 	return note != NULL && note->programs.HasString(signature);
 }
@@ -236,7 +236,7 @@ NoteIndex::BelongsTo(const char* path, const char* signature)
 bool
 NoteIndex::HasAlarms()
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	for (size_t i = 0; i < fNotes.size(); i++) {
 		if (fNotes[i].alarm > 0)
 			return true;
@@ -248,7 +248,7 @@ NoteIndex::HasAlarms()
 status_t
 NoteIndex::Moved(const char* from, const char* to, const char* title)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	status_t status = B_OK;
 	IndexedNote* note = _Find(from);
 	if (note != NULL) {
@@ -265,7 +265,7 @@ NoteIndex::Moved(const char* from, const char* to, const char* title)
 status_t
 NoteIndex::Remove(const char* path)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	const IndexedNote* note = _Find(path);
 	if (note == NULL)
 		return B_OK;
@@ -277,7 +277,7 @@ NoteIndex::Remove(const char* path)
 bool
 NoteIndex::OpensLastNote()
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	return fSettings.GetBool("load_last_note", false);
 }
 
@@ -285,7 +285,7 @@ NoteIndex::OpensLastNote()
 status_t
 NoteIndex::SetOpensLastNote(bool opens)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	fSettings.SetBool("load_last_note", opens);
 	return _SaveSettings();
 }
@@ -294,7 +294,7 @@ NoteIndex::SetOpensLastNote(bool opens)
 BString
 NoteIndex::LastNote()
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	BString path;
 	if (fSettings.FindString("last_path", &path) == B_OK)
 		return path;
@@ -309,7 +309,7 @@ NoteIndex::LastNote()
 status_t
 NoteIndex::SetLastNote(const char* path)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	if (fSettings.GetString("last_path", "") == BString(path))
 		return B_OK;
 	fSettings.SetString("last_path", path);
@@ -320,7 +320,7 @@ NoteIndex::SetLastNote(const char* path)
 rgb_color
 NoteIndex::PaperColor()
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	rgb_color color = fSettings.GetColor("def_color", kPaperColors[0]);
 	color.alpha = 255;
 	return color;
@@ -330,7 +330,7 @@ NoteIndex::PaperColor()
 status_t
 NoteIndex::SetPaperColor(rgb_color color)
 {
-	BAutolock lock(fLock);
+	AutoLocker<BLocker> lock(fLock);
 	fSettings.SetColor("def_color", color);
 	return _SaveSettings();
 }
@@ -368,8 +368,9 @@ IndexedNote*
 NoteIndex::_Find(const char* path)
 {
 	for (size_t i = 0; i < fNotes.size(); i++) {
-		if (fNotes[i].path == path)
-			return &fNotes[i];
+		IndexedNote* note = &fNotes[i];
+		if (note->path == path)
+			return note;
 	}
 	return NULL;
 }

@@ -66,4 +66,9 @@ status_t	put_in_deskbar();
 status_t	take_out_of_deskbar();
 
 
+// What Deskbar looks up in the program.
+extern "C" _EXPORT BView* instantiate_deskbar_item(float maxWidth,
+	float maxHeight);
+
+
 #endif	// DESKBAR_ITEM_H
