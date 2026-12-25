@@ -14,6 +14,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include <algorithm>
+
 #include <pugixml.hpp>
 
 
@@ -21,6 +23,8 @@ static const size_t kMostArticles = 500;
 	// of one feed; a feed gives the newest first
 static const size_t kLongestName = 200;
 	// bytes; B_FILE_NAME_LENGTH is 256, and a number may follow
+static const size_t kLongestEntity = 10;
+	// bytes from the '&' to the ';'
 static const int kDeepest = 64;
 	// levels of XHTML; a deeper one is no article
 
@@ -405,9 +409,17 @@ decoded(const std::string& text)
 		{ "auml", 0xe4 }, { "iuml", 0xef }, { "euro", 0x20ac } };
 	std::string result;
 	for (size_t i = 0; i < text.size(); i++) {
-		const size_t end = text[i] == '&' ? text.find(';', i)
-			: std::string::npos;
-		if (end == std::string::npos || end - i > 10 || end == i + 1) {
+		// Only as far as the longest name goes: a feed can be megabytes of
+		// "&" without a ";".
+		size_t end = i;
+		if (text[i] == '&') {
+			const size_t last = std::min(text.size(), i + kLongestEntity + 1);
+			while (end < last && text[end] != ';')
+				end++;
+			if (end == last)
+				end = i;
+		}
+		if (end <= i + 1) {
 			result += text[i];
 			continue;
 		}
@@ -440,9 +452,12 @@ std::string
 plain_line(const std::string& html)
 {
 	std::string text;
+	bool canClose = true;
+		// no more ">" after the first time there is none: a feed can be
+		// megabytes of "<a"
 	for (size_t i = 0; i < html.size(); i++) {
 		// "a < b" is not a tag
-		if (html[i] == '<' && i + 1 < html.size()
+		if (canClose && html[i] == '<' && i + 1 < html.size()
 			&& (isalpha((unsigned char)html[i + 1]) || html[i + 1] == '/'
 				|| html[i + 1] == '!')) {
 			const size_t end = html.find('>', i);
@@ -450,6 +465,7 @@ plain_line(const std::string& html)
 				i = end;
 				continue;
 			}
+			canClose = false;
 		}
 		text += html[i];
 	}

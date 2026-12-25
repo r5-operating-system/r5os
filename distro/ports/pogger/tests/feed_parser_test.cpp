@@ -204,6 +204,29 @@ test_page()
 }
 
 
+// Megabytes of what looks like a tag or an entity and never ends. A search
+// to the end for each of them would take hours.
+static void
+test_long()
+{
+	static const size_t kPairs = 2 * 1024 * 1024;
+	std::string tags;
+	std::string entities;
+	for (size_t i = 0; i < kPairs; i++) {
+		tags += "<a";
+		entities += "&&";
+	}
+	const clock_t start = clock();
+	CHECK(plain_line(tags) == tags);
+	CHECK(plain_line(entities) == entities);
+	CHECK(plain_line("<b>one</b> " + tags).size() == tags.size() + 4);
+	CHECK((clock() - start) / CLOCKS_PER_SEC < 20);
+	CHECK(plain_line("&#x1F600; &#128512; &#0128512; &;")
+		== "\xF0\x9F\x98\x80 \xF0\x9F\x98\x80 \xF0\x9F\x98\x80 &;");
+	CHECK(plain_line("&amp") == "&amp");
+}
+
+
 int
 main()
 {
@@ -214,6 +237,7 @@ main()
 	test_atom();
 	test_others();
 	test_page();
+	test_long();
 	if (sFailed != 0)
 		return 1;
 	printf("feed_parser_test: ok\n");

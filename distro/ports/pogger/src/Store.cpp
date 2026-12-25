@@ -392,8 +392,15 @@ save_article(const char* folder, const char* source,
 		return status;
 	BFile file;
 	entry_ref ref;
-	status = create_file(folder, file_name_for(article.title).c_str(),
-		kArticleType, file, &ref);
+	const std::string name = file_name_for(article.title);
+	status = create_file(folder, name.c_str(), kArticleType, file, &ref);
+	if (status == B_FILE_EXISTS) {
+		// All numbers are taken. Without another name this article, and
+		// every one after it in the feed, would never be saved.
+		status = create_file(folder,
+			(name + " " + article_key(article.id)).c_str(), kArticleType,
+			file, &ref);
+	}
 	const std::string summary = plain_line(article.summary.empty()
 		? article.content : article.summary);
 	if (status == B_OK)
@@ -489,6 +496,16 @@ move_to_trash(const entry_ref& ref)
 	for (int number = 1; status == B_FILE_EXISTS && number < kMostNames;
 			number++) {
 		status = entry.MoveTo(&folder, numbered(ref.name, number));
+	}
+	if (status == B_FILE_EXISTS) {
+		// All numbers are taken, but no other file has this one.
+		node_ref own;
+		status = node.GetNodeRef(&own);
+		if (status == B_OK) {
+			BString name(ref.name);
+			name << " " << own.node;
+			status = entry.MoveTo(&folder, name);
+		}
 	}
 	if (status != B_OK && node.InitCheck() == B_OK)
 		node.RemoveAttr(kOriginalPathAttribute);

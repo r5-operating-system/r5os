@@ -206,14 +206,22 @@ done
 # Tracker finds articles by these with an index, and only root can make one.
 cat > "$STAGE/boot/post-install/pogger_indexes.sh" <<'SCRIPT'
 #!/bin/sh
-# An index that is there already stays as it is.
+# An index that is there already stays as it is. The disk is named, because
+# mkindex otherwise takes the one of the folder this script is started in.
 for name in name source status; do
-	mkindex -t string "Feed:$name" 2>/dev/null
+	mkindex -d /boot -t string "Feed:$name" 2>/dev/null
 done
-mkindex -t time "Feed:when" 2>/dev/null
+mkindex -d /boot -t time "Feed:when" 2>/dev/null
 exit 0
 SCRIPT
 chmod 755 "$STAGE/boot/post-install/pogger_indexes.sh"
+# Haiku has no file with the Open Tracker License, so the package brings it. The
+# text is the first comment of the file that is under it.
+mkdir -p "$STAGE/data/licenses"
+tr -d '\r' < "$ROOT/distro/apps/sendan/HtmlToText.cpp" \
+	| sed -n '2,/^\*\/$/p' | sed '$d' > "$STAGE/data/licenses/Open Tracker License"
+grep -q "Permission is hereby granted" "$STAGE/data/licenses/Open Tracker License" \
+	|| { echo "ERROR: the Open Tracker License is missing" >&2; exit 1; }
 cat > "$STAGE/documentation/packages/pogger/SOURCE.txt" <<TEXT
 Pogger by Jaidyn Levesque, enhanced for R5 Operating System. The programs are
 written again for R5 (MIT). The icons are from Pogger, which has them from
