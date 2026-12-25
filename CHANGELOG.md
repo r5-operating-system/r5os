@@ -33,6 +33,120 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a display that is pulled out and connected again, a lid that closes while a sleep is prepared, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. It also has the sound of the test in QEMU, with the real times of the mixer. **In QEMU** (Jarvis, 25 Dec 2026, build b53 with #5989 and #5992, S3 and S0ix): all four boots of `scripts/sleep-auto-guest.sh` pass. The computer went to sleep by itself 305 and 306 seconds after the hold of an 8 second sound ended, sound and a program with a hold kept it awake, the power button put it to sleep, and without `automatic true` nothing happened. Nine runs of `scripts/sleep-root.sh` on the same build pass too. **Not tried:** a real lid, a file copy or an installation that holds a sleep back, and any real computer.
 
+## 2026-12-25 - Power: a program that starts or ends no longer keeps the computer awake
+
+**Problem.** One sleep of the test with build b52 (S0ix, four processors, round 10 of 10) stopped at "programs" after 20 seconds. Two threads still ran, a shell and a `cat` it had just started. Both waited for a semaphore, in a way that nothing ends. As soon as the programs ran again, both went on.
+
+**Cause, from reading the code.** The kernel tells the registrar about every program that starts or ends, and shares a lock with it for that. The registrar had been stopped while it held that lock. The sleep knows that case and lets the registrar go on for a moment, but only looked at it when all other programs stood still. Here a program itself waited for the lock, so that moment never came. This has been there since the first round of sleep.
+
+**Not proven.** The log has only the numbers of the semaphores. Of all the places in the kernel where a shell or `cat` can wait like this, two fit: this lock, and the end of another thread. That the shell waited for the end of a child is likely, but the log has no line about that child, and the reason is not known.
+
+**What changed.**
+
+- When a thread still runs after five passes (about 50 ms), the sleep looks whether the registrar has the lock, and lets it go on.
+- "still runs" names the semaphore, its team and who took it last. When a thread waits for the end of another one, that one gets a line too. A last line says whether the lock of the messages is taken.
+
+**Tested.** The changed file compiles. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. In none of them a thread kept running. In one S3 run the registrar had the lock and was let go, and that sleep went on; the log does not say whether it was the old case or the new one. The fault came once in about twenty runs before, so this does not prove that it is gone. **Not tested:** a computer. The host tests do not run this file.
+
+## 2026-12-25 - HD Audio: a reset no longer leaves the sound card silent in QEMU
+
+**Problem.** In one run of the sleep test (S3, four processors, build with #5987) the sound card did not answer after any wake: "hda: codec 0: 11 settings after the sleep: Operation timed out", seven times, until the end of the session.
+
+**What the code shows.** The driver reset the controller without clearing the report of an answer that was not handled yet. QEMU 10.2.1 counts the answers until that report is cleared (`rirb_count` in `hw/audio/intel-hda.c`). A reset clears the report but not the count, so the controller waits for ever for something that cannot come, and reads no command any more. S3 and the next resets do not change that. This fits the log: the first command of every wake got no answer.
+
+**Not known:** why a report was still open at the first sleep of that run. The driver did not log a command without an answer, so the log does not show it.
+
+**What changed.**
+
+- Before every reset the driver stops both rings and then clears their reports (`r5_hda_commands.h`), as Linux does.
+- An answer that comes after its time limit is thrown away before the next command. It would have counted as the answer to that one.
+- A command without an answer gives a line in the syslog with the state of both rings, at most four after each reset. It shows whether the controller stands still or its interrupt did not come.
+- The line "the sound runs again after the sleep" now always comes after the wake. A buffer that was ready while the driver was stopping the sound wrote it too early, and the sleep test then missed it (twice in the runs of build b52). The streams had started again after those wakes.
+- `fs_unmount()` says which volume is still in use, whether it is about its root folder, and how many references there are.
+- The sleep test tries an unmount again for 10 seconds. In one run the outer archive was busy right after the inner one was unmounted. A call of `fs_stat_dev()` holds the root folder of a volume until its file system answers, and Tracker makes that call for every volume when one is unmounted. The log does not show who it was. A reference that a sleep leaves behind would stay, and still fails the test.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` has a played controller with the count of QEMU: without the change it is silent after a reset, with it it answers. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. No command to the sound card stayed without an answer, and no volume was busy. The fault came in one of seven S3 runs before, so this does not prove that it is gone. **Not tested:** a computer.
+
+## 2026-12-25 - ext2, ext3 and ext4: long symlinks work, and a damaged disk no longer stops the computer
+
+**Problem.** A review of the ext2 code found faults that are older than the changes below. All of it is Haiku code.
+
+- A symlink with a target of 60 characters or more stopped the system in a panic, on a healthy disk. Its target needs a file cache, and that needs a node the kernel knows already.
+- The same panic came when making a file, folder or symlink failed late, for example on a full disk.
+- A new file could get the extended attributes and access list of a removed file. Only the first part of its place on the disk was written.
+- A damaged list of blocks (extents) could cause a panic, reading behind a block, or a loop that never ended. Damaged block numbers did the same when a file was read or removed.
+- A symlink of exactly 60 characters was read as if its target was in the node.
+
+The tests for these showed more:
+
+- A file that starts with a hole and has more than seven pieces: its first piece read as zeros.
+- The first new file in an unused group could make the count of unused nodes wrap around. The count of free ones went down even when marking the node had failed. The end of a new node bitmap was not filled in.
+- Removing something from a group that the disk calls unused was a panic.
+- A hole of 2^32 blocks had length 0 in the file map, which then never got past it.
+- When a file could not be published, its memory was lost. `create()` kept a reference to the file after a late error.
+
+An independent review of this change found more, also from before it:
+
+- Looking for a name did not lock the folder. Another program could find a file that was just being made. Then making it failed with "Invalid argument" on a healthy disk, or the name stayed known after a failure and could later open another file.
+- With checksums for block groups (`uninit_bg`), using one file while another was removed could give "Bad data" on a healthy disk.
+- A file with one bad piece could not be read just before that piece either.
+- Opening a folder whose first block cannot be found gave no error, and reading it used a random block number.
+- Removing a file left its block of extended attributes in use, or did not lower the count when files share one.
+
+A second review found these:
+
+- A thread that had looked up a file could still have its number after the file was removed. When a new file got that number, the thread could open it half made. Making the file then failed, and the thread kept a file that is not on the disk and could write over it.
+- The checksums of the block groups were only checked with `uninit_bg`, and not with `metadata_csum`, which `mke2fs` turns on for ext4 today.
+- Looking for a file that was just being removed could give "Device/File/Resource busy".
+- Giving the volume a name while something was written could stop both for good.
+
+A test in QEMU found one more. The driver wrote only the bytes of a file, and what the disk held before stayed behind them in the last block. After a symlink of 60 characters or more, `e2fsck` said "Symlink is invalid" and wanted to remove it. `e2fsck` does not mind it for an ordinary file, but there the old data of another file could be read on another system. The host tests missed it, because `mke2fs` had made all free blocks zero. A comment in them even said that the kernel clears that part, which was wrong.
+
+A third review looked at the way a new file is published, and found these:
+
+- A thread with the number of a removed file could open the new file before it had a file cache, and reading it was then a panic. When the cache could not be made, that stayed so.
+- In the same way it could look for ".." in a new folder that was still empty. The entry cache then kept that there is none, and paths through that folder failed.
+- When the bitmap of a damaged volume says that the number of a file is free, a new file got it and overwrote the old one. This is older than the change.
+- Opening a folder with `O_NOCACHE` was a panic, on a healthy disk. This is older as well.
+
+A review after that found three more:
+
+- The driver could take the target of a short symlink for block numbers and damage the volume, when a program tried to cut the link itself. This is older. [#5988](https://github.com/r5-operating-system/r5os/pull/5988) refuses that for every file system; the driver now refuses it too.
+- When making a file failed while somebody still had its number, the next file got the number after it. The first one then no longer counted as never used, but the disk could still have old contents there. Later the driver could refuse to make files on that healthy volume. The node is cleared on the disk now.
+- A group can be marked as having no used nodes while its count of unused nodes is 0. Linux then ignores the count. The driver did not, and could refuse to make a file there.
+
+**What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". Lookup and reading a folder lock it for reading, and only lookup fills the entry cache. The checksum of a block group is checked when it comes from the disk. A new node is published before anything of it is written. When its transaction is aborted, whoever still has it cannot change the disk with it, and its number is not used again until it is closed. The node is locked before it is published, until the transaction is over, and opening it waits for that. The target of a long symlink is written and read through the block cache, as folders are, so a symlink has no file cache any more. A target that does not fit in one block is "File name too long", as on Linux. A number whose node still has links is refused: folders in that group get no new files until `e2fsck` has repaired the volume. A new name for the volume takes the journal before the lock of the volume. `docs/KERNEL.md` describes the rules.
+
+**Tested.** On the host with AddressSanitizer and UBSan: all 732 cases of the group `ext2` pass, and all 186 checks of the group `bfs`. Of the first 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that.
+
+For what the review found there are 15 more cases, and three tests with several threads (`r5lookup`, `r5names`, `r5group` in `scripts/quality/ext2-sync.cpp`). One thread makes a file, folder or symlink, which succeeds or is made to fail at a chosen call, while others look for it, list the folder and read it. The entry cache is a copy in the test, because fs_shell has none. The tests with threads fail with the change as it was before the review, and so do 12 of the 15 cases; the other three open a folder with a bad first block, where reading it gave an error before. Eight parts of the locking and the checksum were taken back one at a time, and each time a test fails.
+
+For the second review: `r5number` and `r5label` in the same file, and the case `group-checksum`. They run on volumes with and without `metadata_csum`, and with descriptors of 32 and 64 bytes. All cases also run on two more volumes made by `mke2fs`: one with blocks of 2 KB and everything `mke2fs` turns on by itself, `orphan_file` included, and one with `metadata_csum` and descriptors of 32 bytes. Seven parts of this were taken back one at a time, and each time a test fails.
+
+The changed files compile with the cross compiler.
+
+For the last block: the free blocks of the test volumes hold a pattern now, and after every case the end of the last block of every file and long symlink is read from the disk. The case `last-block` writes small, longer and large files, and whole pages as the page writer does. Without the fix, the cases `symlinks` and `last-block` fail on all eight volumes, with the same words of `e2fsck` as in QEMU. The fix has two parts, for pages and for writes without the file cache. Without either of them a case fails.
+
+For the last review: links on all eight volumes, one with a target that is the number of a block in use, are cut, written and resized, through the VFS and directly in the driver. Every call has to fail, the block has to stay in use and the links have to stay whole. `r5never` makes a file fail on a table that was never cleared while somebody has its number. A new case has a group with the mark and the count 0. The checks in `ext2_open()`, `Inode::Create()` and `Inode::Resize()`, the clearing and the mark were taken back, and each time a test fails. The check in `Resize()` only shows without the one in `ext2_open()`. `write()` already failed before this, because a symlink has no file cache.
+
+For the third review: `r5number` also lets the other thread go on right after the vnode is published, reads the new file, and looks for ".." in a new folder. There are four new cases in the group `ext2`. Nine parts of this were taken back one at a time, and each time a test fails. Without the wait and the check for a file cache, the test program stops at the same place as the kernel would.
+
+**Tested in QEMU** (25 Dec 2026, by the lead session), before the fix of the last block: all 75 checks of `scripts/ext2-rename-guest.sh` pass on ext4 with blocks of 4, 2 and 1 KB and on ext3, but `e2fsck` was not clean afterwards. A volume of 24 MB was filled until it refused more files, folders and symlinks: nothing was half made, and `e2fsck` was clean. After all fixes, with the symlink checks of the VFS: the same 75 checks pass and `e2fsck` is clean on all four volumes and on the full one. A link of 1023 characters is followed; 1024 and 4023 give "File name too long". **Not tested:** a real disk, and attributes that are read while the file is being made.
+
+**Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there. A damaged file that points to a bitmap, a table of nodes, the descriptors or the log is not refused, because only the limits of the volume are checked. The driver writes no revoke records in the log, so after a power failure the replay can put an old block, now also that of a long symlink, over a newer file ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). It does not use `orphan_file`: an empty one is left alone, and a volume that Linux did not unmount cleanly can only be mounted read-only.
+
+## 2026-12-25 - Nobody can change a symlink by writing to it
+
+**Problem.** The VFS did not stop a program that tried to cut or write a symlink itself, and the permissions of a link do not protect it. All of it is Haiku code. A review of the ext2 fixes found it.
+
+- **ext2, ext3 and ext4** keep a target of up to 59 characters in the node, where a file has its block numbers. The driver could take the text for block numbers and damage the volume. The driver itself is repaired in [#5971](https://github.com/r5-operating-system/r5os/pull/5971).
+- **BFS** could lose or change the target of a long link. A short one is in the inode as well, but its text can never be a valid block run, so the link and the volume stayed whole.
+- `ramfs` could make the target shorter. NTFS refused all of this already. FAT and exFAT have no symlinks in R5.
+
+**What changed.** The VFS refuses `O_TRUNC`, `write()`, `writev()` and a new size for a symlink with "Invalid argument", for every file system. `mmap()` refuses a shared mapping of a symlink that is open for writing. `preallocate()` refused it already. The VFS of fs_shell does the same. BFS checks `O_TRUNC` itself too, in `bfs_open()` and `Inode::Create()`, and `Inode::SetFileSize()` refuses a link that has its target in the inode. The attributes of a link can still be written and cut.
+
+**Tested.** New in the group `bfs` of `scripts/quality/host-tests.py`: links with targets of 5, 135, 136, 137, 143, 144 and 1000 characters. Each is opened with `O_TRUNC`, written and given a new size, through the VFS and directly in BFS. Every call has to fail, the target has to stay the same, and `checkfs` has to find nothing. An attribute of the link is written and cut. Without all of the checks for `O_TRUNC` five of the seven links fail: the calls succeed, and the target of the two long ones is gone. The three checks in BFS were also taken back one at a time, and each time a link fails. All 163 checks of the group `bfs` and all 410 cases of the group `ext2` pass. The checks for `write()` and a new size in the VFS are not proven by this, because BFS refuses those itself. The kernel's `vfs.cpp` and `vm.cpp` and all of BFS compile with the cross compiler. In QEMU (25 Dec 2026, by the lead session) a program in R5 tried `O_TRUNC`, `write()`, `writev()`, `ftruncate()` and a shared `mmap()` on symlinks with targets of 3 to 1000 characters, nine lengths, on BFS and on ext4. Every call was refused and every target stayed whole. On BFS the link still took an attribute. The tests for writing, cutting and attributes on NTFS, FAT, ext4 and BFS passed too, and 48 more rounds on BFS in three guests. **Not tested:** ramfs. The tests for ext2 are in #5971.
+
 ## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
 
 **Problem.** Newer laptops have no S3. They sleep while they stay on (S0ix, "Modern Standby"): everything rests, and the firmware is told so. R5 could not do that.

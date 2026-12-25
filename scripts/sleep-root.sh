@@ -394,8 +394,24 @@ else
 fi
 touch /tmp/stop /tmp/sound-stop
 wait
-unmount /tmp/inner || bad "the inner archive was not unmounted"
-unmount /tmp/outer || bad "the outer archive was not unmounted"
+
+# A program that asks about a volume (fs_stat_dev()) holds its root folder until
+# the file system answers, and Tracker asks about all of them when one is
+# unmounted. So "busy" is tried again. What a sleep left behind does not go away.
+unmount_soon() {
+	tries=0
+	while ! out=$(unmount "$1" 2>&1); do
+		tries=$((tries + 1))
+		if [ $tries -ge 20 ]; then
+			bad "$1 was not unmounted in 10 s: $out"
+			return
+		fi
+		sleep 0.5
+	done
+	[ $tries -gt 0 ] && say "sleep $1 was busy, unmounted after $tries more"
+}
+unmount_soon /tmp/inner
+unmount_soon /tmp/outer
 [ -e /tmp/load-failed ] && fail=1
 [ $fail = 0 ] && say "sleep part 4 ok"
 

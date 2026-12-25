@@ -2852,6 +2852,21 @@ _vm_map_file(team_id team, const char* name, void** _address,
 		return status;
 	VnodePutter vnodePutter(vnode);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A symlink can be opened for writing, for its attributes, and some file
+	// systems have a file cache for its target. Nobody may write to that.
+	if (mapping == REGION_NO_PRIVATE_MAP && (openMode & O_ACCMODE) == O_RDWR) {
+		struct stat stat;
+		status = vfs_stat_vnode(vnode, &stat);
+		if (status != B_OK)
+			return status;
+		if (S_ISLNK(stat.st_mode))
+			return ENODEV;
+	}
+	// SPDX-SnippetEnd
+
 	// If we're going to pre-map pages, we need to reserve the pages needed by
 	// the mapping backend upfront.
 	page_num_t reservedPreMapPages = 0;

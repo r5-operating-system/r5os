@@ -35,7 +35,8 @@ and UBSan and runs it:
   linker): the contents and the size are compared, also after a new mount.
   The same for a file that is cut to nothing first, with and without a size
   index, for a rename that has to move an attribute, and for a file that
-  `checkfs` removes. Then the old pages of a file that was cut
+  `checkfs` removes. Nobody may cut or write a symlink itself, also when BFS gets
+  that request past the VFS (`bfs-links.cpp`). Then the old pages of a file that was cut
   (`removed_pages.py`, `removed-pages.cpp`): BFS, FAT, ext2 and NTFS each run in
   fs_shell with real threads, and a stand-in for the page writer writes the old
   pages as late as it can, together with a page of another file. The new data
@@ -48,15 +49,23 @@ and UBSan and runs it:
   extents and without a journal: `e2fsck` has to find nothing, and a new mount
   every change. The same files have the tests for a full ext2 volume, for sizes at
   the end of an indirect block, for files with holes that Linux tools made, and
-  for the order in which the log writes and flushes the drive. On NTFS symlinks
+  for the order in which the log writes and flushes the drive. While a file, folder or
+  symlink is made, renamed or removed, other threads look for it: they may not find
+  anything unfinished, and the entry cache may not know a wrong name. One of them
+  has the number of a removed file while a new file gets it, and one that of a
+  new file that fails. On NTFS symlinks
   with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
   files and folders in every combination on ext2, ext3 and ext4 volumes,
   each case on a fresh one. It also writes and shortens files, fills the
-  disk, and damages folders first. `e2fsck` may not find anything wrong afterwards,
-  and `debugfs` reads the files back. Skipped without `e2fsprogs`, or without
+  disk, makes calls of the kernel fail while something is created, and damages
+  folders, lists of blocks and bitmaps first. Symlinks may not change when a
+  program tries to write to them. `e2fsck` may not find anything wrong afterwards,
+  and `debugfs` reads the files back. The free blocks hold a pattern before the
+  test starts, and none of it may be behind the end of a file in its last block.
+  Skipped without `e2fsprogs`, or without
   `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. The GitHub
   workflow does not check that folder out yet, so there it is skipped.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
