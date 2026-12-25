@@ -133,6 +133,7 @@ Volume::Volume(fs_volume* volume)
 	fFailed = false;
 	fSuperBlockChanged = false;
 	fBlockGroupsChanged = false;
+	fGroupIsBad = NULL;
 	// SPDX-SnippetEnd
 }
 
@@ -154,6 +155,11 @@ Volume::~Volume()
 
 		free(fGroupBlocks);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	free(fGroupIsBad);
+	// SPDX-SnippetEnd
 }
 
 
@@ -320,6 +326,13 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		return B_NO_MEMORY;
 
 	memset(fGroupBlocks, 0, blockCount * sizeof(uint8*));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fGroupIsBad = (bool*)calloc(fNumGroups, sizeof(bool));
+	if (fGroupIsBad == NULL)
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	fInodesPerBlock = fBlockSize / InodeSize();
 
 	_SuperBlockChecksumSeed();
@@ -618,6 +631,21 @@ Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 
 		memcpy(fGroupBlocks[blockIndex], block, fBlockSize);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only now: later the checksum is behind while somebody changes the
+		// group, until WriteBlockGroup().
+		const uint32 firstGroup = blockIndex * fGroupsPerBlock;
+		for (uint32 i = 0; HasChecksumFeature() && i < fGroupsPerBlock
+				&& firstGroup + i < fNumGroups; i++) {
+			ext2_block_group* group = (ext2_block_group*)
+				(fGroupBlocks[blockIndex] + i * fGroupDescriptorSize);
+			fGroupIsBad[firstGroup + i]
+				= group->checksum != _GroupCheckSum(group, firstGroup + i);
+		}
+		// SPDX-SnippetEnd
+
 		TRACE("group [%" B_PRId32 "]: inode table %" B_PRIu64 "\n", index,
 			((ext2_block_group*)(fGroupBlocks[blockIndex] + blockOffset
 				* fGroupDescriptorSize))->InodeTable(Has64bitFeature()));
@@ -625,11 +653,11 @@ Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 
 	*_group = (ext2_block_group*)(fGroupBlocks[blockIndex]
 		+ blockOffset * fGroupDescriptorSize);
-	if (HasChecksumFeature()
-		&& (*_group)->checksum != _GroupCheckSum(*_group, index)) {
-		return B_BAD_DATA;
-	}
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fGroupIsBad[index] ? B_BAD_DATA : B_OK;
+	// SPDX-SnippetEnd
 }
 
 

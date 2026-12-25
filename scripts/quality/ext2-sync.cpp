@@ -42,6 +42,17 @@
 							writes a block, and then makes another file so large
 							that the log has to be written, which fails. The first
 							file has to stay.
+		r5lookup <folder>	other threads look for a file, a folder and a symlink
+							that are just being made. They may not find anything
+							before it is complete, and nothing when it fails. Then
+							one is removed again before the call has returned, or
+							while another thread looks for it.
+		r5names <folder>	two threads make, rename and remove files while others
+							look for them
+		r5group <folder> [make]
+							makes files, or removes one of them. Each time that
+							changes a block, another thread needs a file that is
+							not in memory yet.
 		r5stop				ends the program without an unmount, as when the power
 							goes
 */
@@ -49,6 +60,7 @@
 
 #include "compatibility.h"
 
+#include "fssh_dirent.h"
 #include "fssh_fcntl.h"
 #include "fssh_node_monitor.h"
 #include "fssh_os.h"
@@ -67,6 +79,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <future>
+#include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -83,6 +99,7 @@ fssh_status_t	_kern_fdatasync(int fd) __attribute__((weak));
 // in removed-pages.cpp
 extern std::string gDiskEvents;
 extern bool gFailDisk;
+extern std::function<void()> gBeforeBlockChange;
 
 // DataStream::IndirectBlocks(): the headers of ext2 do not fit in here.
 extern fssh_off_t indirect_blocks(fssh_off_t blocks, uint32_t perBlock)
@@ -772,6 +789,451 @@ command_logfail(int argc, const char* const* argv)
 }
 
 
+// #pragma mark - names
+
+
+/*!	The entry cache: the shell has none. Every entry is the number of the file, or
+	-1 when there is no such name. The VFS believes it without asking ext2.
+*/
+static std::map<std::pair<fssh_ino_t, std::string>, fssh_ino_t> sNames;
+static std::mutex sNamesLock;
+
+static thread_local bool sIsMaker;
+	// the thread that makes something
+static std::string sCall;
+	// at this call of that thread, sMeanwhile runs
+static std::function<void()> sMeanwhile;
+static bool sCallFails;
+
+
+/*!	Returns whether the call has to fail. */
+static bool
+at_call(const char* call)
+{
+	if (!sIsMaker || sCall != call)
+		return false;
+	sCall = "";
+	sMeanwhile();
+	return sCallFails;
+}
+
+
+extern "C" {
+
+fssh_status_t __real_fssh_publish_vnode(fssh_fs_volume* volume,
+	fssh_ino_t vnodeID, void* privateNode, fssh_fs_vnode_ops* ops, int type,
+	uint32_t flags);
+fssh_status_t __real_fssh_get_vnode(fssh_fs_volume* volume, fssh_ino_t vnodeID,
+	void** privateNode);
+void* __real_fssh_file_cache_create(fssh_dev_t mountID, fssh_ino_t vnodeID,
+	fssh_off_t size);
+fssh_status_t __real__ZN11Transaction4DoneEb(void* transaction, bool success);
+
+
+fssh_status_t
+__wrap_fssh_publish_vnode(fssh_fs_volume* volume, fssh_ino_t vnodeID,
+	void* privateNode, fssh_fs_vnode_ops* ops, int type, uint32_t flags)
+{
+	if (at_call("publish"))
+		return FSSH_B_NO_MEMORY;
+	return __real_fssh_publish_vnode(volume, vnodeID, privateNode, ops, type,
+		flags);
+}
+
+
+fssh_status_t
+__wrap_fssh_get_vnode(fssh_fs_volume* volume, fssh_ino_t vnodeID,
+	void** privateNode)
+{
+	at_call("get");
+	return __real_fssh_get_vnode(volume, vnodeID, privateNode);
+}
+
+
+void*
+__wrap_fssh_file_cache_create(fssh_dev_t mountID, fssh_ino_t vnodeID,
+	fssh_off_t size)
+{
+	if (at_call("cache"))
+		return NULL;
+	return __real_fssh_file_cache_create(mountID, vnodeID, size);
+}
+
+
+fssh_status_t
+__wrap__ZN11Transaction4DoneEb(void* transaction, bool success)
+{
+	if (at_call("done"))
+		return FSSH_B_IO_ERROR;
+	fssh_status_t status = __real__ZN11Transaction4DoneEb(transaction, success);
+	at_call("after");
+	return status;
+}
+
+
+fssh_status_t
+__wrap_fssh_entry_cache_add(fssh_dev_t mountID, fssh_ino_t folder,
+	const char* name, fssh_ino_t node)
+{
+	if (sIsMaker && sCall == name) {
+		// ext2_lookup() found it: the next get_vnode() is for this file.
+		sCall = "get";
+	}
+	std::lock_guard<std::mutex> locker(sNamesLock);
+	sNames[std::make_pair(folder, std::string(name))] = node;
+	return FSSH_B_OK;
+}
+
+
+fssh_status_t
+__wrap_fssh_entry_cache_add_missing(fssh_dev_t mountID, fssh_ino_t folder,
+	const char* name)
+{
+	return __wrap_fssh_entry_cache_add(mountID, folder, name, -1);
+}
+
+
+fssh_status_t
+__wrap_fssh_entry_cache_remove(fssh_dev_t mountID, fssh_ino_t folder,
+	const char* name)
+{
+	std::lock_guard<std::mutex> locker(sNamesLock);
+	return sNames.erase(std::make_pair(folder, std::string(name))) != 0
+		? FSSH_B_OK : FSSH_B_ENTRY_NOT_FOUND;
+}
+
+}	// extern "C"
+
+
+/*!	Asks ext2, not the cache. */
+static fssh_status_t
+node_of(const std::string& path, fssh_ino_t& node)
+{
+	struct fssh_stat stat;
+	fssh_status_t status = FSShell::_kern_read_stat(-1, path.c_str(), false,
+		&stat, sizeof(stat));
+	node = status == FSSH_B_OK ? stat.fssh_st_ino : -1;
+	return status;
+}
+
+
+/*!	Whether ext2 gives the name when it lists the folder. */
+static fssh_status_t
+list_folder(const std::string& folder, const std::string& name)
+{
+	int fd = FSShell::_kern_open_dir(-1, folder.c_str());
+	if (fd < 0)
+		return fd;
+
+	fssh_status_t status = FSSH_B_ENTRY_NOT_FOUND;
+	alignas(struct fssh_dirent) char buffer[sizeof(struct fssh_dirent)
+		+ FSSH_B_FILE_NAME_LENGTH];
+	struct fssh_dirent* entry = (struct fssh_dirent*)buffer;
+	fssh_ssize_t count;
+	while ((count = FSShell::_kern_read_dir(fd, entry, sizeof(buffer), 1)) > 0) {
+		if (name == entry->d_name)
+			status = FSSH_B_OK;
+	}
+	FSShell::_kern_close(fd);
+	return count < 0 ? (fssh_status_t)count : status;
+}
+
+
+static fssh_status_t
+open_and_read(const std::string& path)
+{
+	int fd = open_file(path, FSSH_O_RDONLY);
+	if (fd < 0)
+		return fd;
+	char byte;
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, &byte, 1);
+	FSShell::_kern_close(fd);
+	return bytes == 0 ? FSSH_B_OK : bytes < 0 ? (fssh_status_t)bytes
+		: FSSH_B_BAD_DATA;
+}
+
+
+/*!	The cache may not say anything that is not so. */
+static fssh_status_t
+check_names(const std::string& folder)
+{
+	fssh_ino_t folderNode;
+	if (node_of(folder, folderNode) != FSSH_B_OK)
+		return fail(folder);
+	std::map<std::pair<fssh_ino_t, std::string>, fssh_ino_t> names;
+	{
+		std::lock_guard<std::mutex> locker(sNamesLock);
+		names = sNames;
+	}
+	for (const auto& entry : names) {
+		if (entry.first.first != folderNode)
+			continue;
+		fssh_ino_t node;
+		node_of(folder + "/" + entry.first.second, node);
+		if (node != entry.second) {
+			return fail("the entry cache has " + std::to_string(entry.second)
+				+ " for " + entry.first.second + ", which is "
+				+ std::to_string(node));
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
+make(const std::string& path, const std::string& kind)
+{
+	if (kind == "folder")
+		return FSShell::_kern_create_dir(-1, path.c_str(), 0755);
+	if (kind == "link") {
+		return FSShell::_kern_create_symlink(-1, path.c_str(),
+			std::string(100, 'x').c_str(), 0777);
+	}
+	int fd = open_file(path, FSSH_O_RDWR | FSSH_O_CREAT | FSSH_O_EXCL);
+	return fd < 0 ? fd : FSShell::_kern_close(fd);
+}
+
+
+static fssh_status_t
+look_while_made(const std::string& folder, const std::string& kind,
+	const std::string& call, bool fails)
+{
+	const std::string what = kind + (fails ? " that fails at " : " at ") + call;
+	const std::string name = kind + "-" + call + (fails ? "-fails" : "");
+	const std::string path = folder + "/" + name;
+	fssh_ino_t folderNode;
+	node_of(folder, folderNode);
+
+	std::vector<std::function<fssh_status_t()> > looks = {
+		[&path] { fssh_ino_t node; return node_of(path, node); },
+		[&folder, &name] { return list_folder(folder, name); } };
+	if (kind == "file")
+		looks.push_back([&path] { return open_and_read(path); });
+	std::vector<std::future<fssh_status_t> > found;
+	std::atomic<int> early(0);
+	bool reached = false, cached = false;
+
+	sMeanwhile = [&] {
+		reached = true;
+		for (const auto& look : looks)
+			found.push_back(std::async(std::launch::async, look));
+		const auto end = std::chrono::steady_clock::now()
+			+ std::chrono::milliseconds(200);
+		for (auto& result : found) {
+			if (result.wait_until(end) == std::future_status::ready)
+				early++;
+		}
+		std::lock_guard<std::mutex> locker(sNamesLock);
+		auto entry = sNames.find(std::make_pair(folderNode, name));
+		cached = entry != sNames.end() && entry->second >= 0;
+	};
+	sCallFails = fails;
+	sCall = call;
+	sIsMaker = true;
+	fssh_status_t status = make(path, kind);
+	sIsMaker = false;
+	sCall = "";
+
+	std::string problem;
+	for (auto& result : found) {
+		fssh_status_t look = result.get();
+		if (look != (fails ? FSSH_B_ENTRY_NOT_FOUND : FSSH_B_OK))
+			problem = std::string("another thread got: ") + fssh_strerror(look);
+	}
+	if (!reached)
+		problem = "that call never came";
+	else if ((status != FSSH_B_OK) != fails)
+		problem = std::string("it was made with: ") + fssh_strerror(status);
+	else if (early > 0)
+		problem = "another thread did not wait for it";
+	else if (cached)
+		problem = "the entry cache has it already";
+	return problem.empty() ? FSSH_B_OK : fail(what + ": " + problem);
+}
+
+
+/*!	Another thread removes the file when it is just made, or when this one just
+	found its name.
+*/
+static fssh_status_t
+remove_meanwhile(const std::string& folder, const std::string& kind,
+	const std::string& call)
+{
+	const std::string what = kind + " that is removed at " + call;
+	const std::string name = kind + "-" + call;
+	const std::string path = folder + "/" + name;
+	fssh_ino_t node;
+	if (node_of(path, node) != FSSH_B_ENTRY_NOT_FOUND)
+		return fail(path);
+	// The cache knows now that there is none.
+	fssh_status_t status = call == "after" ? FSSH_B_OK : make(path, kind);
+	if (status == FSSH_B_OK && call != "after")
+		status = check_names(folder);
+	if (status != FSSH_B_OK)
+		return fail(what, status);
+
+	std::future<fssh_status_t> removed;
+	bool waits = true;
+	sMeanwhile = [&] {
+		removed = std::async(std::launch::async, [&path, &kind] {
+			return kind == "folder" ? FSShell::_kern_remove_dir(-1, path.c_str())
+				: FSShell::_kern_unlink(-1, path.c_str());
+		});
+		waits = removed.wait_for(std::chrono::seconds(1))
+			!= std::future_status::ready;
+	};
+	sCallFails = false;
+	sCall = call == "after" ? call : name;
+	sIsMaker = true;
+	status = call == "after" ? make(path, kind) : node_of(path, node);
+	sIsMaker = false;
+	sCall = "";
+	if (!removed.valid())
+		return fail(what + ": that call never came");
+	const fssh_status_t removeStatus = removed.get();
+	if (waits)
+		return fail(what + ": it had to wait");
+	if (removeStatus != FSSH_B_OK)
+		return fail(what, removeStatus);
+	if (call == "get" && status != FSSH_B_ENTRY_NOT_FOUND)
+		return fail(what + ": it was found", status);
+	if (call == "after" && status != FSSH_B_OK)
+		return fail(what, status);
+	return call == "after" ? check_names(folder) : FSSH_B_OK;
+}
+
+
+static fssh_status_t
+command_lookup(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	alarm(kTimeout);
+	fssh_status_t status = FSSH_B_OK;
+	for (const char* kind : { "file", "link", "folder" }) {
+		for (const char* call : { "after", "get" }) {
+			if (remove_meanwhile(argv[1], kind, call) != FSSH_B_OK)
+				status = FSSH_B_ERROR;
+		}
+		for (const char* call : { "publish", "cache", "done" }) {
+			if (kind == std::string("folder") && call == std::string("cache"))
+				continue;
+			for (bool fails : { true, false }) {
+				if (look_while_made(argv[1], kind, call, fails) != FSSH_B_OK
+					|| check_names(argv[1]) != FSSH_B_OK)
+					status = FSSH_B_ERROR;
+			}
+		}
+	}
+	alarm(0);
+	return status;
+}
+
+
+static fssh_status_t
+command_names(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	static const int kNameRounds = 400;
+	const std::string folder = argv[1];
+	alarm(kTimeout);
+
+	std::atomic<int> failed(0), makers(2);
+	auto check = [&failed](const std::string& what, fssh_status_t status) {
+		if (status < 0 && failed++ < 3)
+			fail(what, status);
+	};
+	std::vector<std::thread> threads;
+	for (const char* letter : { "a", "b" }) {
+		threads.emplace_back([&, letter] {
+			for (int round = 0; round < kNameRounds; round++) {
+				const std::string path = folder + "/" + letter
+					+ std::to_string(round % 5);
+				const std::string other = path + "-new";
+				int fd = open_file(path, FSSH_O_RDWR | FSSH_O_CREAT
+					| FSSH_O_EXCL);
+				check("making " + path, fd);
+				if (fd >= 0)
+					FSShell::_kern_close(fd);
+				check("renaming " + path, FSShell::_kern_rename(-1,
+					path.c_str(), -1, other.c_str()));
+				check("removing " + other, FSShell::_kern_unlink(-1,
+					other.c_str()));
+			}
+			makers--;
+		});
+		threads.emplace_back([&, letter] {
+			for (int round = 0; makers > 0; round++) {
+				const std::string name = letter + std::to_string(round % 5)
+					+ (round % 2 == 0 ? "-new" : "");
+				fssh_ino_t node;
+				fssh_status_t status = node_of(folder + "/" + name, node);
+				if (status != FSSH_B_ENTRY_NOT_FOUND)
+					check("looking for " + name, status);
+				if (round % 7 == 0) {
+					status = list_folder(folder, name);
+					if (status != FSSH_B_ENTRY_NOT_FOUND)
+						check("listing " + folder, status);
+				}
+			}
+		});
+	}
+	for (std::thread& thread : threads)
+		thread.join();
+	alarm(0);
+	return failed > 0 ? FSSH_B_ERROR : check_names(folder);
+}
+
+
+static fssh_status_t
+command_group(int argc, const char* const* argv)
+{
+	if (argc < 2)
+		return FSSH_B_BAD_VALUE;
+	static const int kCount = 60;
+	const std::string folder = argv[1];
+	if (argc > 2) {
+		for (int i = 0; i < kCount; i++) {
+			int fd = open_file(file_path(folder, i),
+				FSSH_O_RDWR | FSSH_O_CREAT);
+			if (fd < 0)
+				return fail("making a file", fd);
+			FSShell::_kern_close(fd);
+		}
+		return FSSH_B_OK;
+	}
+
+	alarm(kTimeout);
+	std::vector<std::future<fssh_status_t> > found;
+	gBeforeBlockChange = [&] {
+		const std::string path = file_path(folder, found.size() + 1);
+		if (!sIsMaker || (int)found.size() + 1 >= kCount)
+			return;
+		found.push_back(std::async(std::launch::async, [path] {
+			fssh_ino_t node;
+			return node_of(path, node);
+		}));
+		// While the folder is locked, it has to wait for that.
+		found.back().wait_for(std::chrono::milliseconds(100));
+	};
+	sIsMaker = true;
+	fssh_status_t status = FSShell::_kern_unlink(-1,
+		file_path(folder, 0).c_str());
+	sIsMaker = false;
+	gBeforeBlockChange = nullptr;
+	if (status != FSSH_B_OK || found.empty())
+		status = fail("removing a file", status);
+	for (auto& result : found) {
+		fssh_status_t look = result.get();
+		if (look != FSSH_B_OK)
+			status = fail("another file meanwhile", look);
+	}
+	alarm(0);
+	return status;
+}
+
+
 static fssh_status_t
 command_stop(int argc, const char* const* argv)
 {
@@ -801,6 +1263,9 @@ static struct RegisterCommands {
 			command_far, "r5far", "a hole of 4 GB",
 			command_extend, "r5extend", "add blocks to a file",
 			command_logfail, "r5logfail", "an error while the log is written",
+			command_lookup, "r5lookup", "look for what is just being made",
+			command_names, "r5names", "look for names that come and go",
+			command_group, "r5group", "free a node, and read others",
 			command_stop, "r5stop", "end without an unmount",
 			NULL);
 	}

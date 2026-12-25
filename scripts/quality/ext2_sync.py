@@ -27,6 +27,11 @@ VOLUMES = {
 SMALL_BLOCKS = [*VOLUMES[EXT3], "-b", "1024", "-J", "size=1"]
 ALL = 12 + 256 + 256 * 256
 
+# These go through ext2-sync.cpp.
+WRAPPED_CALLS = ["fssh_publish_vnode", "fssh_get_vnode", "fssh_file_cache_create",
+    "fssh_entry_cache_add", "fssh_entry_cache_add_missing",
+    "fssh_entry_cache_remove", "_ZN11Transaction4DoneEb"]
+
 BLOCK = 4096
 # The files of r5holes: their size and where they have data, in blocks.
 TAIL = (300, range(10))
@@ -73,6 +78,14 @@ CASES = [
     ("reserved blocks in pieces", ["r5extend /myfs/scattered 0 {fill}"], "quit",
         []),
     ("a hole of 4 GB", ["r5far /myfs/far"], "quit", []),
+    ("names of unfinished files", ["r5lookup /myfs"], "quit", []),
+    ("names that come and go", ["r5names /myfs"], "quit", []),
+]
+# The descriptor of a block group has a checksum, also without metadata_csum.
+GROUP_CHECKSUMS = ["-O", "^metadata_csum,uninit_bg"]
+GROUP_CASES = [
+    ("a node is freed, others are read", ["r5group /myfs make"], "quit",
+        ["r5group /myfs"]),
 ]
 # only for SMALL_BLOCKS
 SMALL_CASES = [
@@ -160,6 +173,7 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
     volumes = [(kind, options, CASES) for kind, options in VOLUMES.items()]
     volumes.append(("ext3, blocks of 1 KB", SMALL_BLOCKS, SMALL_CASES))
+    volumes.append(("ext4, checksums of groups", GROUP_CHECKSUMS, GROUP_CASES))
     for volume, (kind, options, cases) in enumerate(volumes):
         for number, case in enumerate(cases):
             label = f"ext2, sync: {kind}: {case[0]}"

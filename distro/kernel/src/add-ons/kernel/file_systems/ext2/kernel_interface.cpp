@@ -223,6 +223,14 @@ ext2_get_vnode(fs_volume* _volume, ino_t id, fs_vnode* _node, int* _type,
 		return B_NO_MEMORY;
 
 	status_t status = inode->InitCheck();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It was removed after somebody found its name. A new file can get the
+	// number any moment.
+	if (status == B_OK && inode->IsDeleted())
+		status = B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		delete inode;
 
@@ -267,10 +275,18 @@ ext2_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 			return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = inode->FreeAttributesBlock(transaction);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+
 	TRACE("ext2_remove_vnode(): Setting deletion time\n");
 	inode->Node().SetDeletionTime(real_time_clock());
 
-	status_t status = inode->WriteBack(transaction);
+	status = inode->WriteBack(transaction);
 	if (status != B_OK)
 		return status;
 
@@ -410,6 +426,16 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 		fsblock_t block;
 		uint32 count = 1;
 		status_t status = inode->FindBlock(offset, block, &count);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK && index > 0) {
+			// Up to here the file can be read. The file map asks again, from
+			// this offset on, when it needs more.
+			*_count = index;
+			return B_BUFFER_OVERFLOW;
+		}
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
@@ -487,6 +513,15 @@ ext2_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status < B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever changes the directory has it locked until the transaction is
+	// done, or taken back. So nobody finds a name before its file is complete,
+	// and the entry cache gets nothing that is not there in the end.
+	ReadLocker locker(directory->Lock());
+	// SPDX-SnippetEnd
+
 	HTree htree(volume, directory);
 	DirectoryIterator* iterator;
 
@@ -497,12 +532,24 @@ ext2_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	ObjectDeleter<DirectoryIterator> iteratorDeleter(iterator);
 
 	status = iterator->FindEntry(name, _vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As in bfs_lookup(): nobody would take the names of a removed directory
+	// out of the cache again (#5539).
+	const bool cache = !directory->IsDeleted();
 	if (status != B_OK) {
-		if (status == B_ENTRY_NOT_FOUND)
+		if (status == B_ENTRY_NOT_FOUND && cache)
 			entry_cache_add_missing(volume->ID(), directory->ID(), name);
 		return status;
 	}
-	entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
+	if (cache)
+		entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
+
+	// get_vnode() can wait for a node that somebody else is working on, and who
+	// has the journal can be waiting for this directory. So without the lock.
+	locker.Unlock();
+	// SPDX-SnippetEnd
 
 	return get_vnode(volume->FSVolume(), *_vnodeID, NULL);
 }
@@ -930,14 +977,19 @@ ext2_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		// SPDX-SnippetEnd
 	}
 
-	entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The cache can say that there is no such name. ext2_lookup() puts it in:
+	// after Done() the file can be gone again, and before it can still fail.
+	entry_cache_remove(volume->ID(), directory->ID(), name);
+	// SPDX-SnippetEnd
 
 	status = transaction.Done();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
-		entry_cache_remove(volume->ID(), directory->ID(), name);
 		put_vnode(volume->FSVolume(), *_vnodeID);
 		return status;
 	}
@@ -1011,13 +1063,16 @@ ext2_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		status = link->WriteBack(transaction);
 
 	if (status == B_OK) {
-		entry_cache_add(volume->ID(), directory->ID(), name, id);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (see ext2_create())
+		entry_cache_remove(volume->ID(), directory->ID(), name);
+		// SPDX-SnippetEnd
 
 		status = transaction.Done();
 		if (status == B_OK)
 			notify_entry_created(volume->ID(), directory->ID(), name, id);
-		else
-			entry_cache_remove(volume->ID(), directory->ID(), name);
 	}
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1275,9 +1330,7 @@ ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	entry_cache_remove(volume->ID(), directory->ID(), name);
 
 	status = transaction.Done();
-	if (status != B_OK)
-		entry_cache_add(volume->ID(), directory->ID(), name, id);
-	else
+	if (status == B_OK)
 		notify_entry_removed(volume->ID(), directory->ID(), name, id);
 
 	return status;
@@ -1508,31 +1561,20 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Only the end of the transaction can fail now. An old entry goes first:
-	// if the new one can't be added (no memory), there is none rather than a
-	// wrong one (#5539).
+	// Only the end of the transaction can fail now. What the cache has of these
+	// names goes, and ext2_lookup() puts back what is there in the end (see
+	// ext2_create(), and #5539).
 	entry_cache_remove(volume->ID(), oldDirectory->ID(), oldName);
 	entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
-	entry_cache_add(volume->ID(), newDirectory->ID(), newName, oldID);
 	// The replaced directory is gone; its ID may be reused (#5539).
 	if (replacedDirectory)
 		entry_cache_remove(volume->ID(), existentID, "..");
-	if (parentChanged) {
+	if (parentChanged)
 		entry_cache_remove(volume->ID(), oldID, "..");
-		entry_cache_add(volume->ID(), oldID, "..", newDirectory->ID());
-	}
 
 	status = transaction.Done();
-	if (status != B_OK) {
-		// Put back what is on disk again: the name in the old directory,
-		// not in the new one (Haiku had the two directories swapped).
-		entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
-		entry_cache_add(volume->ID(), oldDirectory->ID(), oldName, oldID);
-		if (parentChanged)
-			entry_cache_remove(volume->ID(), oldID, "..");
-
+	if (status != B_OK)
 		return status;
-	}
 
 	if (replaced) {
 		notify_entry_removed(volume->ID(), newDirectory->ID(), newName,
@@ -1815,13 +1857,16 @@ ext2_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 	put_vnode(volume->FSVolume(), id);
 
-	entry_cache_add(volume->ID(), directory->ID(), name, id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (see ext2_create())
+	entry_cache_remove(volume->ID(), directory->ID(), name);
+	// SPDX-SnippetEnd
 
 	status = transaction.Done();
-	if (status != B_OK) {
-		entry_cache_remove(volume->ID(), directory->ID(), name);
+	if (status != B_OK)
 		return status;
-	}
 
 	notify_entry_created(volume->ID(), directory->ID(), name, id);
 
@@ -1904,16 +1949,7 @@ ext2_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	entry_cache_remove(volume->ID(), id, "..");
 
 	status = transaction.Done();
-	if (status != B_OK) {
-		entry_cache_add(volume->ID(), directory->ID(), name, id);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// The directory stays: its parent is the one it is in, not itself
-		// (#5546, #5539).
-		entry_cache_add(volume->ID(), id, "..", directory->ID());
-		// SPDX-SnippetEnd
-	} else
+	if (status == B_OK)
 		notify_entry_removed(volume->ID(), directory->ID(), name, id);
 
 	return status;
@@ -1931,9 +1967,26 @@ ext2_open_dir(fs_volume* _volume, fs_vnode* _node, void** _cookie)
 	if (!inode->IsDirectory())
 		return B_NOT_A_DIRECTORY;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ReadLocker locker(inode->Lock());
+	// SPDX-SnippetEnd
+
 	DirectoryIterator* iterator = new(std::nothrow) DirectoryIterator(inode);
 	if (iterator == NULL)
 		return B_NO_MEMORY;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (one without any block has nothing to read)
+	status = inode->Size() > 0 ? iterator->InitCheck() : B_OK;
+	if (status != B_OK) {
+		delete iterator;
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	*_cookie = iterator;
 	// SPDX-SnippetBegin
@@ -1951,6 +2004,13 @@ ext2_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 {
 	DirectoryIterator *iterator = (DirectoryIterator *)_cookie;
 	Volume* volume = (Volume*)_volume->private_volume;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (see ext2_lookup())
+	ReadLocker locker(((Inode*)_node->private_node)->Lock());
+	// SPDX-SnippetEnd
 
 	uint32 maxCount = *_num;
 	uint32 count = 0;
@@ -1991,9 +2051,14 @@ ext2_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 
 
 static status_t
-ext2_rewind_dir(fs_volume * /*_volume*/, fs_vnode * /*node*/, void *_cookie)
+ext2_rewind_dir(fs_volume * /*_volume*/, fs_vnode *_node, void *_cookie)
 {
 	DirectoryIterator *iterator = (DirectoryIterator *)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ReadLocker locker(((Inode*)_node->private_node)->Lock());
+	// SPDX-SnippetEnd
 	return iterator->Rewind();
 }
 

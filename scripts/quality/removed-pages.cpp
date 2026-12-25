@@ -178,6 +178,8 @@ static bool sFailBlocks;
 	// no block of metadata can be changed
 bool gFailDisk;
 	// for ext2-sync.cpp: nothing gets to the disk
+std::function<void()> gBeforeBlockChange;
+	// also for ext2-sync.cpp
 static bool sFailZeros;
 static bool sWriteHalf;
 	// a write to the file cache stops halfway, and says so
@@ -700,6 +702,8 @@ __wrap_fssh_block_cache_get_writable(void* cache, fssh_off_t blockNumber,
 {
 	if (sFailBlocks)
 		return NULL;
+	if (gBeforeBlockChange)
+		gBeforeBlockChange();
 	sDiscarded.erase(blockNumber);
 	return __real_fssh_block_cache_get_writable(cache, blockNumber,
 		transaction);

@@ -731,6 +731,61 @@ Inode::Unlink(Transaction& transaction)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives up the block with the extended attributes, for a node that is about to
+	be freed. On Linux, files with the same attributes can share one.
+	When it can't be read or is damaged, it is only lost: the file still goes.
+*/
+status_t
+Inode::FreeAttributesBlock(Transaction& transaction)
+{
+	uint64 block = fNode.ExtendedAttributesBlock();
+	if (fVolume->Has64bitFeature()) {
+		block |= (uint64)B_LENDIAN_TO_HOST_INT16(fNode.file_access_control_high)
+			<< 32;
+	}
+	if (block == 0)
+		return B_OK;
+
+	fNode.SetExtendedAttributesBlock(0);
+	fNode.file_access_control_high = 0;
+
+	CachedBlock cached(fVolume);
+	const ext2_xattr_header* header = block < (uint64)fVolume->NumBlocks()
+		? (const ext2_xattr_header*)cached.SetTo(block) : NULL;
+	if (header == NULL || !header->IsValid() || header->refcount == 0) {
+		ERROR("Inode::FreeAttributesBlock(): inode %" B_PRIdINO " has block %"
+			B_PRIu64 ", which has no attributes\n", fID, block);
+		return B_OK;
+	}
+
+	const uint32 references = B_LENDIAN_TO_HOST_INT32(header->refcount);
+	if (references == 1) {
+		cached.Unset();
+		return fVolume->FreeBlocks(transaction, block, 1);
+	}
+
+	uint8* data = cached.SetToWritable(transaction, block);
+	if (data == NULL)
+		return B_IO_ERROR;
+
+	ext2_xattr_header* shared = (ext2_xattr_header*)data;
+	shared->refcount = B_HOST_TO_LENDIAN_INT32(references - 1);
+	if (fVolume->HasMetaGroupChecksumFeature()) {
+		shared->checksum = 0;
+		const uint64 number = B_HOST_TO_LENDIAN_INT64(block);
+		uint32 checksum = calculate_crc32c(fVolume->ChecksumSeed(),
+			(const uint8*)&number, sizeof(number));
+		checksum = calculate_crc32c(checksum, data, fVolume->BlockSize());
+		shared->checksum = B_HOST_TO_LENDIAN_INT32(checksum);
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*static*/ status_t
 Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 	int32 mode, int openMode, uint8 type, bool* _created, ino_t* _id,

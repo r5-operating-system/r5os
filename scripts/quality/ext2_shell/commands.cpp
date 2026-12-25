@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "fssh.h"
+#include "fssh_dirent.h"
 #include "fssh_errors.h"
 #include "fssh_fcntl.h"
 #include "fssh_node_monitor.h"
@@ -263,6 +264,27 @@ command_append_in_turn(int argc, const char* const* argv)
 }
 
 
+/*!	Reads a whole folder. The shell's own ls does not return an error. */
+static fssh_status_t
+command_list(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	int fd = _kern_open_dir(-1, argv[1]);
+	if (fd < 0)
+		return fd;
+
+	alignas(struct fssh_dirent) char buffer[1024];
+	fssh_ssize_t count;
+	do {
+		count = _kern_read_dir(fd, (struct fssh_dirent*)buffer, sizeof(buffer),
+			1);
+	} while (count > 0);
+	_kern_close(fd);
+	return count;
+}
+
+
 static fssh_status_t
 command_unlink(int argc, const char* const* argv)
 {
@@ -283,6 +305,8 @@ register_additional_commands()
 		"truncate(2)");
 	CommandManager::Default()->AddCommand(command_unlink, "unlink",
 		"unlink(2)");
+	CommandManager::Default()->AddCommand(command_list, "list",
+		"read a folder");
 	CommandManager::Default()->AddCommand(command_zeros, "zeros",
 		"check that a part of a file is zeros");
 	CommandManager::Default()->AddCommand(command_write, "write",

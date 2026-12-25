@@ -966,7 +966,7 @@ BlockAllocator::Free(Transaction& transaction, fsblock_t start, uint32 length)
 	if (start <= fFirstBlock || start >= fNumBlocks
 		|| length > fNumBlocks - start) {
 		ERROR("BlockAllocator::Free(): the blocks from %" B_PRIu64 " on, %"
-			B_PRIu32 " of them, cannot belong to a file\n", start, length);
+			B_PRIu32 " of them, are not all on the volume\n", start, length);
 		return B_BAD_DATA;
 	}
 	// SPDX-SnippetEnd

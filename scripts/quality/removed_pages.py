@@ -235,6 +235,8 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
     wraps = ",".join(f"--wrap=fssh_{call}" for call in WRAPPED_CALLS)
     if name == "ntfs":
         wraps += ",--wrap=ntfs_fuse_getstat"
+    if name == "ext2":
+        wraps += "".join(f",--wrap={call}" for call in ext2_sync.WRAPPED_CALLS)
     status, output = host.run_compile([cxx, *host.SANITIZE,
         *sorted(str(p) for p in parts), f"-Wl,{wraps}", "-o", str(binary),
         "-lpthread"], folder)

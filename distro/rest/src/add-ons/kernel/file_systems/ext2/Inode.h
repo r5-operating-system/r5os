@@ -113,6 +113,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			void		WaitForRemovedPages();
 			void		RestoreCacheSize(off_t size);
+			status_t	FreeAttributesBlock(Transaction& transaction);
 			// SPDX-SnippetEnd
 
 			// SPDX-SnippetBegin
@@ -313,7 +314,8 @@ public:
 		// SPDX-License-Identifier: MIT
 		// Also a symlink that has no target yet: one that is too long for the
 		// node needs a file cache, and that needs the vnode. Nobody finds it
-		// before the transaction is done, as the directory is locked.
+		// before the transaction is done: the directory is locked for writing,
+		// and ext2_lookup() and ext2_read_dir() lock it for reading.
 		if (volume->ID() >= 0) {
 			TRACEI("Vnode::Publish(): Publishing volume: %p, %" B_PRIdINO
 				", %p, %p, %" B_PRIu16 ", %" B_PRIx32 "\n", volume->FSVolume(),

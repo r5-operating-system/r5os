@@ -30,7 +30,15 @@ The tests for these showed more:
 - A hole of 2^32 blocks had length 0 in the file map, which then never got past it.
 - When a file could not be published, its memory was lost. `create()` kept a reference to the file after a late error.
 
-**What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". `docs/KERNEL.md` describes the rules.
+An independent review of this change found more, also from before it:
+
+- Looking for a name did not lock the folder. Another program could find a file that was just being made. Then making it failed with "Invalid argument" on a healthy disk, or the name stayed known after a failure and could later open another file.
+- With checksums for block groups (`uninit_bg`), using one file while another was removed could give "Bad data" on a healthy disk.
+- A file with one bad piece could not be read just before that piece either.
+- Opening a folder whose first block cannot be found gave no error, and reading it used a random block number.
+- Removing a file left its block of extended attributes in use, or did not lower the count when files share one.
+
+**What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". Lookup and reading a folder lock it for reading, and only lookup fills the entry cache. The checksum of a block group is checked when it comes from the disk. `docs/KERNEL.md` describes the rules.
 
 **Tested.** On the host with AddressSanitizer and UBSan: all 506 cases of the group `ext2` pass, and all 147 checks of the group `bfs`. Of the 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that. The changed files compile with the cross compiler. **Not tested:** in R5, and on a real disk. `scripts/ext2-rename-guest.sh` has the symlinks and a file that starts with a hole for QEMU, but has not run with them.
 

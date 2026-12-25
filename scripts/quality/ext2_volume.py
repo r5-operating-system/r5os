@@ -532,6 +532,26 @@ CASES = {
         {"hole-comb": None, "f": "f"},
         []) for fault in (*ROOT_FAULTS, *LEAF_FAULTS, "leaf-checksum",
             *OUTSIDE_FAULTS)},
+    # Only the last extent is bad: what comes before can be read. The file map
+    # asks for eight pieces at a time, and these are the holes just before it.
+    **{f"extents-{fault}-start": ([
+            (f"zeros /myfs/hole-comb {(400 - i) * 8192 - 4096} 4096", 0)
+                for i in (3, 2, 1)],
+        {},
+        []) for fault in OUTSIDE_FAULTS},
+    "folder-root-magic": ([("list /myfs/full", 0),
+        ("list /myfs/few", ANY_ERROR),
+        ("create /myfs/few/n", ANY_ERROR),
+        ("create /myfs/n", 0)],
+        {"n": ""},
+        []),
+    # Attributes that do not fit in the node have a block of their own, and on
+    # Linux several files can share it. e2fsck counts them.
+    "attributes-block": ([("unlink f", 0),
+        ("rmdir empty", 0),
+        ("unlink g", 0)],
+        {"a/f": "af"},
+        ["f", "empty", "g"]),
     # Blocks that cannot belong to a file.
     "block-outside": ([("cp /myfs/f :@case@/copy", ANY_ERROR),
         ("truncate /myfs/f 0", ANY_ERROR)],
@@ -556,6 +576,8 @@ ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
     "inode-free-uninit": ["ext4-no-checksums", "ext4-small-blocks"],
     **{f"extents-{fault}": EXTENTS
         for fault in (*ROOT_FAULTS, *LEAF_FAULTS, *OUTSIDE_FAULTS)},
+    **{f"extents-{fault}-start": EXTENTS for fault in OUTSIDE_FAULTS},
+    "folder-root-magic": EXTENTS,
     "extents-leaf-checksum": ["ext4", "ext4-small-blocks"],
     "free-far": ["ext4-no-checksums", "ext4-small-blocks"],
     "free-uninit": ["ext4-backups"],
@@ -890,6 +912,47 @@ def check_attributes(image: pathlib.Path) -> list[str]:
         if "user.old" in debugfs(image, [f"ea_list n{i}"], may_fail=True)]
 
 
+def add_attributes(image: pathlib.Path) -> tuple[dict, list]:
+    """f and empty have a block of attributes, g and a/f share one."""
+    debugfs(image, [f"ea_set {name} user.large {name * (600 // len(name))}"
+        for name in ("f", "empty", "g")], write=True)
+    node = Node(image, "g")
+    block = int(re.search(r"File ACL: (\d+)", node.stat)[1])
+    assert block != 0
+    sectors = re.search(r"Blockcount: (\d+)", Node(image, "a/f").stat)[1]
+    debugfs(image, [f"set_inode_field a/f file_acl {block}",
+        "set_inode_field a/f blocks "
+            f"{int(sectors) + node.block_size // 512}"], write=True)
+    data = node.read_block(block)
+    # magic number, count, blocks, hash, checksum
+    struct.pack_into("<I", data, 4, 2)
+    if node.checksums:
+        struct.pack_into("<I", data, 16, 0)
+        with open(image, "rb") as file:
+            file.seek(1024 + 104)
+            seed = crc32c(0xffffffff, file.read(16))
+        struct.pack_into("<I", data, 16,
+            crc32c(crc32c(seed, struct.pack("<Q", block)), data))
+    node.write_block(block, data)
+    check = subprocess.run(["e2fsck", "-fn", str(image)], capture_output=True,
+        text=True, timeout=TIMEOUT)
+    assert check.returncode == 0, check.stdout
+    return {}, []
+
+
+def check_shared_attributes(image: pathlib.Path) -> list[str]:
+    output = debugfs(image, ["ea_get a/f user.large"], may_fail=True)
+    return [] if "ggggg" in output else ["a/f lost its attributes"]
+
+
+def damage_folder(image: pathlib.Path) -> tuple[dict, list]:
+    node = Node(image, "few")
+    old = node.stream()
+    node.set_stream([old[0] ^ 1, *old[1:]])
+    UNDO[image] = lambda: node.set_stream(old)
+    return {}, []
+
+
 def use_all_of_group(image: pathlib.Path) -> tuple[dict, list]:
     with open(image, "rb") as file:
         file.seek(1024 + 40)
@@ -1074,6 +1137,10 @@ PREPARE = {
     **{f"extents-{fault}": functools.partial(damage_extents, fault=fault)
         for fault in (*ROOT_FAULTS, *LEAF_FAULTS, "leaf-checksum",
             *OUTSIDE_FAULTS)},
+    **{f"extents-{fault}-start": functools.partial(damage_extents, fault=fault)
+        for fault in OUTSIDE_FAULTS},
+    "folder-root-magic": damage_folder,
+    "attributes-block": add_attributes,
     "block-outside": functools.partial(move_first_block, fault="outside"),
     **{f"free-{fault}": functools.partial(move_first_block, fault=fault)
         for fault in ("low", "far", "uninit")},
@@ -1265,6 +1332,8 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
         problems += check_attributes(image)
     if name == "inode-next-group":
         problems += check_padding(image)
+    if name == "attributes-block":
+        problems += check_shared_attributes(image)
     if image in UNDO:
         UNDO.pop(image)()
     if name in REPAIR:

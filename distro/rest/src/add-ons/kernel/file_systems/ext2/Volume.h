@@ -191,6 +191,12 @@ private:
 			uint32				fFreeInodes;
 			uint32				fGroupsPerBlock;
 			uint8**				fGroupBlocks;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool*				fGroupIsBad;
+									// had a wrong checksum on the disk
+			// SPDX-SnippetEnd
 			uint32				fInodesPerBlock;
 			uint16				fGroupDescriptorSize;
 
