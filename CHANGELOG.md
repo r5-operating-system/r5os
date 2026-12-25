@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: open windows follow the new size of the text
+
+**Problem.** On a screen above 1920x1080, a change between 100 % and a larger scale also changes the default font size. Settings pages that were opened before the change kept their old sizes until Settings was opened again. So did an open Info window and an open progress window in Tracker. A font size chosen on Fonts did the same. [#5977](https://github.com/r5-operating-system/r5os/issues/5977).
+
+**What changed.**
+
+- Settings makes such a page again: at once when it is shown, else the next time it is shown. The tab, "More", the chosen row and what Revert puts back stay. While the page is in use it waits: somebody types, holds the mouse button, has a menu or another window of Settings open, or the page is busy (a search, a sign-in, a test sound, joining a network, pairing a device). A page also gets sharp pictures for a new scale this way.
+- The Fonts page follows as it stands, because the font changes while its own size field is clicked.
+- Tracker: the Info window places its first tab and header again and makes Permissions and Attributes again. The progress window gets the width and height the new font needs. The icon in an open Find window is sharp again after a change of the scale.
+- For other pages: a second base class, `SettingsRemadePage` (`distro/settings/ModuleAPI.md`). `WiFiView::IsJoining()` and `BluetoothView::IsPairing()` are new.
+
+**Limits.** A list that is filled later (networks, devices) or that has columns (Keyboard shortcuts, Repositories) starts without its chosen row, and folded rows are as on a page that was just opened. The Info window keeps its size, so with a larger font the lower lines may need a larger window. An item that a program put in the Deskbar tray itself keeps its size until the program adds it again: the Deskbar has only a copy of it. No program of R5 does that. A program that works out its sizes once does so again when it is started again.
+
+**Tested.** The changed files pass a syntax check with the cross compiler. Nothing of this ran yet.
+
 ## 2026-12-25 - Scale: a smaller recommended step
 
 **Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.

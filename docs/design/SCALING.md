@@ -331,9 +331,10 @@ On a screen above 1920x1080 the default font is 18 at 100 % and 12 on a scaled d
 - libbe: the item margins of a menu, and the font of a menu that was given the plain font (the bar of a `BMenuField`), follow. A menu that was closed takes the fonts when it opens.
 - Tracker makes its column titles, count line, rows, columns, icons, grid and file panel again.
 - The folder icon at the right of Tracker's menu bar is made again (25 Dec 2026).
-- The window of Settings sets the sizes of its bottom row, Search and the room between its parts again (`SettingsWindow::_ApplySizes()`), and the icons of the category pages that were opened. The Display page does the same for itself. Another page that was opened before the change keeps the heights it was made with until Settings is opened again.
+- The window of Settings sets the sizes of its bottom row, Search and the room between its parts again (`SettingsWindow::_ApplySizes()`), and the icons of the category pages that were opened. The Display page does the same for itself, and so does Fonts, where the font is chosen. Every other page with controls is made again (`SettingsWindow::_RemakePage()`, #5977): at once when it is shown, else the next time it is shown. The tab, "More", the chosen row and what Revert puts back stay. A page that is in use waits: text is being typed, a mouse button is down, a menu or another window of Settings is open, or the page itself is busy (`SettingsRemadePage` in `distro/settings/ModuleAPI.md`). The window looks again every two seconds.
 - `BScreenArrangement` places its screens again when its size changed. The new font arrives before the new size, so it used the old one.
-- The Deskbar makes its sizes, icons and buttons and the Twitcher again, and loads the tray items it loads itself once more, because an item is told its largest size only when it is made. An item a program added keeps its size until that program adds it again.
+- The Deskbar makes its sizes, icons and buttons and the Twitcher again, and loads the tray items it loads itself once more, because an item is told its largest size only when it is made. An item a program added keeps its size until that program adds it again: the Deskbar has only a copy of it and cannot ask for another size. No program of R5 adds a tray item that way; Haiku's Pulse, `desklink` and `ppp_up` do.
+- An open Info window of Tracker places its header, its first tab and its "Opens with" menu again, and makes Permissions and Attributes again, unless an owner or group is being typed. The window keeps its size. An open progress window gets the width and the row heights of the new font. The icon in an open Find window gets a sharp picture for the new scale. (25 Dec 2026, #5977.)
 
 ### Web pages in Aomi
 
@@ -348,7 +349,7 @@ It opened at 1030 by 610 also where a screen has fewer units, as 960 by 600 for 
 - Photos and other pictures from a file are drawn from the bitmap a program made of them, so at the size it has. Thumbnails in Tracker are sharp up to the size in the store.
 - Enlarged and not sharp yet: the icons of Settings pages in the search of the Deskbar menu (they come from an archive), web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the window that ends the programs at shutdown ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)).
 - A program that is not named above makes its icons again when it is started again, or whenever it did so before.
-- The same goes for sizes a program computed from the font once and kept (`docs/APPEARANCE-KIT.md`, "System fonts follow live"). In Tracker that is an open Info window and an open progress window; the next one is right.
+- The same goes for sizes a program computed from the font once and kept (`docs/APPEARANCE-KIT.md`, "System fonts follow live"). R5's own windows named under "Fonts after a change of the scale" follow. On a page of Settings that was made again, a list that is filled later (networks, devices) or that has columns (Keyboard shortcuts, Repositories) starts without its chosen row.
 - A second thread that writes into a bitmap while `GetVectorIcon()` is still filling it is not seen, and the older picture can stay (last row of the table above). That needs two threads writing one bitmap without a lock.
 
 ## Phase 4 as built (25 Dec 2026)

@@ -1022,7 +1022,8 @@ read_choice(uint16 vendor, uint16 product)
 }
 
 
-class GameControllersModule : public SettingsModule {
+class GameControllersModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								GameControllersModule()
 									:

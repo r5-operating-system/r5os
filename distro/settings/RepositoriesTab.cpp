@@ -1393,6 +1393,44 @@ RepositoriesTab::CanApplyDefaults() const
 }
 
 
+bool
+RepositoriesTab::IsBusy() const
+{
+	return _Busy() || !fRefreshPending.IsEmpty();
+}
+
+
+void
+RepositoriesTab::SaveOpened(BMessage* state) const
+{
+	state->AddStrings("names", fOpened.names);
+	state->AddStrings("urls", fOpened.urls);
+	state->AddMessage("configs", &fOpened.configs);
+	state->AddBool("channel known", fOpened.channelKnown);
+	state->AddBool("channel on", fOpened.channelOn);
+	state->AddMessage("known", &fKnown);
+}
+
+
+void
+RepositoriesTab::RestoreOpened(const BMessage& state)
+{
+	RepositoryState opened;
+	BMessage known;
+	if (state.FindMessage("configs", &opened.configs) != B_OK
+		|| state.FindMessage("known", &known) != B_OK) {
+		return;
+	}
+	state.FindStrings("names", &opened.names);
+	state.FindStrings("urls", &opened.urls);
+	opened.channelKnown = state.GetBool("channel known", false);
+	opened.channelOn = state.GetBool("channel on", false);
+	fOpened = opened;
+	fKnown = known;
+	_Changed();
+}
+
+
 void
 RepositoriesTab::_Changed()
 {

@@ -1018,6 +1018,8 @@ public:
 			void				Defaults();
 			bool				Modified() const;
 			bool				CanDefaults() const;
+			void				SaveOpened(BMessage* state) const;
+			void				RestoreOpened(const BMessage& state);
 
 private:
 			void				_BuildWindowsMenu();
@@ -1069,7 +1071,8 @@ private:
 };
 
 
-class ThemeModule : public SettingsModule {
+class ThemeModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ThemeModule();
 
@@ -1093,6 +1096,11 @@ public:
 	virtual	bool				IsModified() const;
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	virtual	void				SavePageState(BView* page,
+									BMessage* state) const;
+	virtual	void				RestorePageState(BView* page,
+									const BMessage& state);
 
 			void				ClearPage(ThemePage* page);
 			void				Touch();
@@ -1930,6 +1938,31 @@ ThemePage::Revert()
 }
 
 
+//! What Revert puts back, for the page that replaces this one.
+void
+ThemePage::SaveOpened(BMessage* state) const
+{
+	state->AddData("theme", B_RAW_TYPE, &fOpened, sizeof(fOpened));
+	state->AddMessage("colors", &fOpenedColors);
+}
+
+
+void
+ThemePage::RestoreOpened(const BMessage& state)
+{
+	const void* data;
+	ssize_t size;
+	BMessage colors;
+	if (state.FindData("theme", B_RAW_TYPE, &data, &size) != B_OK
+		|| size != (ssize_t)sizeof(fOpened)
+		|| state.FindMessage("colors", &colors) != B_OK) {
+		return;
+	}
+	memcpy(&fOpened, data, sizeof(fOpened));
+	fOpenedColors = colors;
+}
+
+
 void
 ThemePage::Defaults()
 {
@@ -1982,6 +2015,24 @@ ThemeModule::CreateView(SettingsContext* context, BRect frame)
 	fContext = context;
 	fPage = new ThemePage(this);
 	return fPage;
+}
+
+
+void
+ThemeModule::SavePageState(BView* page, BMessage* state) const
+{
+	(void)page;
+	if (fPage != NULL)
+		fPage->SaveOpened(state);
+}
+
+
+void
+ThemeModule::RestorePageState(BView* page, const BMessage& state)
+{
+	(void)page;
+	if (fPage != NULL)
+		fPage->RestoreOpened(state);
 }
 
 
