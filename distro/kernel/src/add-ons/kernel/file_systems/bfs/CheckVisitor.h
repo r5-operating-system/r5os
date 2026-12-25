@@ -83,9 +83,10 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// A file in the name index: the folder it names as its own, and
-			// a hash of its name.
+			// A file in an index: the folder it names as its own, and a hash
+			// of its name.
 			struct known_file {
+				ino_t			id;
 				ino_t			parent;
 				uint32			hash;
 			};
@@ -93,7 +94,9 @@ private:
 			bool				_MayRemoveEntry(ino_t id, Inode* parent,
 									const char* name);
 			bool				_KnowsFile(ino_t parent, const char* name);
-			void				_AddKnownFile(Inode* inode);
+			void				_AddKnownFile(ino_t id, Inode* inode);
+			void				_SortKnownFiles();
+			void				_FindLostFile();
 	static	uint32				_HashName(const char* name);
 	static	int					_CompareKnownFiles(const void* _a,
 									const void* _b);
@@ -169,7 +172,7 @@ private:
 			};
 			Stack<unread_folder> fUnreadFolders;
 				// not reported yet: folders whose tree could not be read, and
-				// nodes that could not be opened
+				// nodes that could not be opened, and files in no folder
 			int32				fIncompleteCount = 0;
 				// how often this run could not visit a node, or all that a
 				// node leads to: what it knows of the volume is incomplete
@@ -184,6 +187,8 @@ private:
 			known_file*			fKnownFiles = NULL;
 			int32				fKnownFileCount = 0;
 			int32				fKnownFileCapacity = 0;
+			int32				fNextKnownFile = 0;
+				// where _FindLostFile() goes on
 			bool				fKnownFilesComplete = false;
 				// the name index was read to its end
 			bool				fKnownFilesSorted = false;

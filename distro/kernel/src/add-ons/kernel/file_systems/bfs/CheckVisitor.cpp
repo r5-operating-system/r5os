@@ -143,6 +143,7 @@ CheckVisitor::StartBitmapPass()
 	fBitmapReady = false;
 	fRepairFailed = false;
 	fKnownFileCount = 0;
+	fNextKnownFile = 0;
 	fKnownFilesComplete = false;
 	// SPDX-SnippetEnd
 
@@ -580,8 +581,19 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 				if (!inode->IsIndex() || treeName == NULL) {
 					if (entriesMissed)
 						_WalkIncomplete(inode, "its tree is damaged");
-					if (errorsFound && repairErrors)
-						fRepairFailed = true;
+					if (errorsFound && repairErrors) {
+						// Only the list of free nodes is wrong when no entry
+						// is missed: without it, the folder is whole.
+						status_t dropStatus = B_BAD_DATA;
+						if (status == B_OK && !entriesMissed)
+							dropStatus = inode->Tree()->DropFreeList();
+						if (dropStatus != B_OK) {
+							FATAL(("check: the tree of node %" B_PRIdINO
+								" is not repaired: %s\n", inode->ID(),
+								strerror(dropStatus)));
+							fRepairFailed = true;
+						}
+					}
 				} else if (status != B_OK && !errorsFound) {
 					// An index that could not be read: neither compared nor
 					// rebuilt.
@@ -796,7 +808,8 @@ CheckVisitor::TreeIterationFailed(status_t reason, Inode* parent)
 /*!	FileSystemVisitor::Next(), plus the folders that could not be read and the
 	nodes that could not be opened: each one is its own report, handed out
 	before the walk goes on, as the visit that follows the failure in the same
-	call overwrites the control data.
+	call overwrites the control data. The files that are in no folder follow
+	when the walk is done.
 */
 status_t
 CheckVisitor::Next()
@@ -812,10 +825,14 @@ CheckVisitor::Next()
 				fRepairFailed = true;
 			return status;
 		}
+		if (status == B_ENTRY_NOT_FOUND && fUnreadFolders.IsEmpty()
+			&& Pass() == BFS_CHECK_PASS_BITMAP) {
+			_FindLostFile();
+		}
 		if (status == B_OK || fUnreadFolders.IsEmpty())
 			return status;
-		// The walk ended in the call that found the folder: report it
-		// first; the next call ends the walk again.
+		// The walk ended in the call that found the folder or file: report
+		// it first; the next call ends the walk again.
 	}
 
 	unread_folder folder;
@@ -885,15 +902,10 @@ CheckVisitor::_MayRemoveEntry(ino_t id, Inode* parent, const char* name)
 bool
 CheckVisitor::_KnowsFile(ino_t parent, const char* name)
 {
-	if (!fKnownFilesSorted) {
-		if (fKnownFileCount > 1) {
-			qsort(fKnownFiles, fKnownFileCount, sizeof(known_file),
-				&_CompareKnownFiles);
-		}
-		fKnownFilesSorted = true;
-	}
+	_SortKnownFiles();
 
 	known_file wanted;
+	wanted.id = 0;
 	wanted.parent = parent;
 	wanted.hash = name != NULL ? _HashName(name) : 0;
 
@@ -911,31 +923,121 @@ CheckVisitor::_KnowsFile(ino_t parent, const char* name)
 }
 
 
-/*!	Notes the folder and the name that \a inode has by itself. */
+/*!	Notes node \a id, which an index leads to, with the folder and the name
+	that \a inode has by itself. That is \c NULL for a node that is there, or
+	may be, but could not be read.
+*/
 void
-CheckVisitor::_AddKnownFile(Inode* inode)
+CheckVisitor::_AddKnownFile(ino_t id, Inode* inode)
 {
 	if (fKnownFileCount == fKnownFileCapacity) {
-		int32 capacity = fKnownFileCapacity == 0
-			? 1024 : fKnownFileCapacity * 2;
-		known_file* files = (known_file*)realloc(fKnownFiles,
-			capacity * sizeof(known_file));
-		if (files == NULL) {
-			fKnownFilesComplete = false;
-			return;
+		// Most files are in several indices: grow only when the list is
+		// still nearly full with every file in it once.
+		_SortKnownFiles();
+		if (fKnownFileCount >= fKnownFileCapacity - fKnownFileCapacity / 4) {
+			int32 capacity = fKnownFileCapacity == 0
+				? 1024 : fKnownFileCapacity * 2;
+			known_file* files = (known_file*)realloc(fKnownFiles,
+				capacity * sizeof(known_file));
+			if (files == NULL) {
+				// Nobody would notice if no folder leads to this one.
+				FATAL(("check: no memory to remember node %" B_PRIdINO "\n",
+					id));
+				fKnownFilesComplete = false;
+				fIncompleteCount++;
+				return;
+			}
+			fKnownFiles = files;
+			fKnownFileCapacity = capacity;
 		}
-		fKnownFiles = files;
-		fKnownFileCapacity = capacity;
 	}
 
 	char name[B_FILE_NAME_LENGTH];
-	if (inode->GetName(name, sizeof(name)) != B_OK)
+	if (inode == NULL || inode->GetName(name, sizeof(name)) != B_OK)
 		name[0] = '\0';
 
 	known_file& file = fKnownFiles[fKnownFileCount++];
-	file.parent = inode->ParentID();
+	file.id = id;
+	file.parent = inode != NULL ? inode->ParentID() : -1;
 	file.hash = _HashName(name);
 	fKnownFilesSorted = false;
+}
+
+
+/*!	Sorts the list of known files, and leaves every file in it once. */
+void
+CheckVisitor::_SortKnownFiles()
+{
+	if (fKnownFilesSorted || fKnownFileCount == 0)
+		return;
+
+	qsort(fKnownFiles, fKnownFileCount, sizeof(known_file),
+		&_CompareKnownFiles);
+
+	int32 count = 1;
+	for (int32 i = 1; i < fKnownFileCount; i++) {
+		if (_CompareKnownFiles(&fKnownFiles[i], &fKnownFiles[count - 1]) != 0)
+			fKnownFiles[count++] = fKnownFiles[i];
+	}
+	fKnownFileCount = count;
+	fKnownFilesSorted = true;
+}
+
+
+/*!	Called when the walk through all folders is done. Looks for the next file
+	or folder that an index leads to, but no folder: the walk did not mark its
+	inode in the check bitmap. It may be cached, as the index check loaded it,
+	so its blocks must not be freed. It is kept and reported like a folder
+	that could not be opened.
+	An index entry whose node is deleted, or whose block holds something else,
+	keeps nothing: _CheckIndexEntries() does not note it, and a block that
+	belongs to another file is marked.
+*/
+void
+CheckVisitor::_FindLostFile()
+{
+	if (fNextKnownFile == 0) {
+		// When the walk missed something, a folder that was not seen may
+		// lead to the file. Nothing is freed then in any case.
+		if (fIncompleteCount > 0)
+			fNextKnownFile = fKnownFileCount;
+		else
+			_SortKnownFiles();
+	}
+
+	while (fNextKnownFile < fKnownFileCount) {
+		ino_t id = fKnownFiles[fNextKnownFile++].id;
+		if (_CheckBitmapIsUsedAt(id))
+			continue;
+
+		unread_folder report;
+		report.id = id;
+		report.mode = 0;
+		report.errors = BFS_ENTRY_KEPT;
+		strcpy(report.name, "(node has no name)");
+
+		Vnode vnode(GetVolume(), id);
+		Inode* inode;
+		status_t status = vnode.Get(&inode);
+		if (status == B_OK) {
+			// removed since, for its wrong type
+			if (inode->IsDeleted())
+				continue;
+
+			report.mode = inode->Mode();
+			char name[B_FILE_NAME_LENGTH];
+			if (inode->GetName(name, sizeof(name)) == B_OK)
+				strlcpy(report.name, name, sizeof(report.name));
+		} else if (r5_node_is_gone(status))
+			continue;
+
+		FATAL(("check: node %" B_PRIdINO " (\"%s\") is in an index, but in no "
+			"folder: its blocks are kept\n", id, report.name));
+		fIncompleteCount++;
+		if (fUnreadFolders.Push(report) == B_OK)
+			return;
+		// No memory for the report: the run still counts as incomplete.
+	}
 }
 
 
@@ -959,6 +1061,8 @@ CheckVisitor::_CompareKnownFiles(const void* _a, const void* _b)
 		return a->parent < b->parent ? -1 : 1;
 	if (a->hash != b->hash)
 		return a->hash < b->hash ? -1 : 1;
+	if (a->id != b->id)
+		return a->id < b->id ? -1 : 1;
 	return 0;
 }
 
@@ -1674,12 +1778,12 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	bool uncertain = false;
 
 	// The name index holds every file and folder, whether or not a folder
-	// still leads there (_MayRemoveEntry()).
+	// still leads there (_MayRemoveEntry()). The other indices add to the
+	// same list, for a file that is missing from the name index
+	// (_FindLostFile()).
 	const bool isNameIndex = strcmp(check->name, "name") == 0;
-	if (isNameIndex) {
-		fKnownFileCount = 0;
+	if (isNameIndex)
 		fKnownFilesComplete = true;
-	}
 
 	const bool repair = _RepairAllowed();
 	{
@@ -1723,6 +1827,7 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 					"loaded: %s\n", check->name, id, strerror(getStatus)));
 				uncertain = true;
 				check->idsComplete = false;
+				_AddKnownFile(id, NULL);
 				if (isNameIndex)
 					fKnownFilesComplete = false;
 				continue;
@@ -1742,15 +1847,14 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 					&& _CheckSmallData(inode, false) != B_OK) {
 					check->broken = true;
 					fRepairFailed = true;
+					_AddKnownFile(id, NULL);
 					if (isNameIndex)
 						fKnownFilesComplete = false;
 					return B_OK;
 				}
 
-				if (isNameIndex && !inode->IsDeleted()
-					&& inode->IsRegularNode()) {
-					_AddKnownFile(inode);
-				}
+				if (!inode->IsDeleted() && inode->IsRegularNode())
+					_AddKnownFile(id, inode);
 
 				uint8 nodeKey[MAX_INDEX_KEY_LENGTH];
 				uint16 nodeKeyLength;

@@ -276,6 +276,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			Validate(bool repair, bool& _errorsFound,
 									bool* _entriesMissed = NULL);
+			status_t			DropFreeList();
 			// SPDX-SnippetEnd
 			status_t			MakeEmpty();
 

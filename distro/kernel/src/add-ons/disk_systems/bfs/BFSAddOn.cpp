@@ -381,10 +381,8 @@ BFSPartitionHandle::Repair(bool checkOnly)
 						"files");
 				if ((result.errors & BFS_INVALID_SMALL_DATA) != 0)
 					printf(", damaged attribute in the inode");
-				if ((result.errors & BFS_ENTRY_KEPT) != 0) {
-					printf(", left alone because files in it would be "
-						"lost");
-				}
+				if ((result.errors & BFS_ENTRY_KEPT) != 0)
+					printf(", left alone so that no file is lost");
 				// SPDX-SnippetEnd
 				putchar('\n');
 			}
