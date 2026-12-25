@@ -2486,6 +2486,36 @@ entry_ref_to_vnode(dev_t mountID, ino_t directoryID, const char* name,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the target of a symlink, to follow it. \a buffer has
+	\c B_PATH_NAME_LENGTH bytes, and is a string afterwards.
+	Some file systems return the length of the whole target, also when it does
+	not fit, and others what they copied, or leave the size alone. So a target
+	that fills the buffer is only good when it ends in there. A part of a path
+	could be another file.
+*/
+static status_t
+read_link_target(struct vnode* vnode, char* buffer)
+{
+	if (!HAS_FS_CALL(vnode, read_symlink))
+		return B_BAD_VALUE;
+
+	size_t size = B_PATH_NAME_LENGTH;
+	status_t status = FS_CALL(vnode, read_symlink, buffer, &size);
+	if (status != B_OK)
+		return status;
+
+	if (size < B_PATH_NAME_LENGTH)
+		buffer[size] = '\0';
+	else if (strnlen(buffer, B_PATH_NAME_LENGTH) == B_PATH_NAME_LENGTH)
+		return B_NAME_TOO_LONG;
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Looks up the entry with name \a name in the directory represented by \a dir
 	and returns the respective vnode.
 	On success a reference to the vnode is acquired for the caller.
@@ -2632,20 +2662,15 @@ vnode_path_to_vnode(struct vnode* start, char* path, bool traverseLeafLink,
 			if ((count + 1) > B_MAX_SYMLINKS)
 				return B_LINK_LIMIT;
 
-			size_t bufferSize = B_PATH_NAME_LENGTH;
 			char* buffer = (char*)object_cache_alloc(sPathNameCache, 0);
 			if (buffer == NULL)
 				return B_NO_MEMORY;
 
-			if (HAS_FS_CALL(nextVnode, read_symlink)) {
-				bufferSize--;
-				status = FS_CALL(nextVnode.Get(), read_symlink, buffer, &bufferSize);
-				// null-terminate
-				if (status >= 0 && bufferSize < B_PATH_NAME_LENGTH)
-					buffer[bufferSize] = '\0';
-			} else
-				status = B_BAD_VALUE;
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = read_link_target(nextVnode.Get(), buffer);
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				object_cache_free(sPathNameCache, buffer, 0);
 				return status;
@@ -3613,15 +3638,13 @@ normalize_path(char* path, size_t pathSize, bool traverseLink, bool kernel)
 		}
 
 		// read link
-		if (HAS_FS_CALL(fileVnode, read_symlink)) {
-			size_t bufferSize = B_PATH_NAME_LENGTH - 1;
-			error = FS_CALL(fileVnode.Get(), read_symlink, path, &bufferSize);
-			if (error != B_OK)
-				return error;
-			if (bufferSize < B_PATH_NAME_LENGTH)
-				path[bufferSize] = '\0';
-		} else
-			return B_BAD_VALUE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		error = read_link_target(fileVnode.Get(), path);
+		if (error != B_OK)
+			return error;
+		// SPDX-SnippetEnd
 	}
 
 	return B_LINK_LIMIT;
@@ -10557,10 +10580,15 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 		status_t status = user_copy_name(path, userPath, B_PATH_NAME_LENGTH);
 		if (status != B_OK)
 			return status;
-
-		if (bufferSize > B_PATH_NAME_LENGTH)
-			bufferSize = B_PATH_NAME_LENGTH;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// also without a path: linkBuffer is not larger
+	if (bufferSize > B_PATH_NAME_LENGTH)
+		bufferSize = B_PATH_NAME_LENGTH;
+	// SPDX-SnippetEnd
 
 	size_t newBufferSize = bufferSize;
 	status_t status = common_read_link(fd, userPath ? path : NULL, buffer,

@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Symlinks with a very long target give an error
+
+**Problem.** A path in R5 has at most 1023 characters. Linux allows a symlink of 4095, so a healthy disk can hold one that does not fit. To follow it, the VFS reads the target into a buffer of 1024 bytes. BFS, ext2 and most others then return the length of the whole target, and the VFS did not end the string: it went on reading behind the buffer. XFS returns the length it copied, and there the path was cut off, which can be the name of another file. All of it is Haiku code. A review of the ext2 fixes found it.
+
+`readlink()` on an open symlink, as `BSymLink::ReadLink()` does, did not limit the size to the buffer of the kernel. With a larger buffer in the program, a long target was written behind it.
+
+**What changed.** `read_link_target()` in the VFS reads the target for both places that follow a symlink. One that does not fit is `B_NAME_TOO_LONG`, for every file system. `_user_read_link()` limits the size with and without a path. fs_shell has the same check as the kernel. What `readlink()` returns has not changed: the whole length, also when less was copied. That can mislead a program, see [#5981](https://github.com/r5-operating-system/r5os/issues/5981).
+
+**Tested.** The new case `link-long` of the group `ext2` in `scripts/quality/host-tests.py` runs the fs_shell code with targets of 1023, 1024 and 4023 characters. Without the fix AddressSanitizer reports a read behind the buffer. All 410 cases of the group `ext2` and all 147 checks of the group `bfs` pass. `vfs.cpp` of the kernel compiles with the cross compiler. **Not tested:** the kernel code itself, in R5 or QEMU, and the change in `_user_read_link()`.
+
 ## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
 
 **Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.

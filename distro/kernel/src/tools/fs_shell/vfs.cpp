@@ -1172,15 +1172,21 @@ vnode_path_to_vnode(struct vnode *vnode, char *path, bool traverseLeafLink,
 				goto resolve_link_error;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// as read_link_target() in the kernel
 			if (HAS_FS_CALL(nextVnode, read_symlink)) {
-				bufferSize--;
 				status = FS_CALL(nextVnode, read_symlink, buffer,
 					&bufferSize);
-				// null-terminate
 				if (status >= 0 && bufferSize < FSSH_B_PATH_NAME_LENGTH)
 					buffer[bufferSize] = '\0';
+				else if (status >= 0 && strnlen(buffer,
+						FSSH_B_PATH_NAME_LENGTH) == FSSH_B_PATH_NAME_LENGTH)
+					status = FSSH_B_NAME_TOO_LONG;
 			} else
 				status = FSSH_B_BAD_VALUE;
+			// SPDX-SnippetEnd
 
 			if (status < FSSH_B_OK) {
 				free(buffer);
