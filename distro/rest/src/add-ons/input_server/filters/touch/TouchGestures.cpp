@@ -160,7 +160,7 @@ TouchGestures::Frame(const TouchContacts& contacts, bigtime_t when,
 		second = fingers[0].id == fFirst ? &fingers[1] : &fingers[0];
 		_StartPair(*second, when, actions);
 	}
-	if (fPair)
+	if (fPair && second != NULL)
 		_PairMoved(first->where, second->where, when, actions);
 	else
 		_Moved(first->where, first->where, when, actions);
