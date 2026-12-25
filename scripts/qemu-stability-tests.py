@@ -39,8 +39,9 @@ Optional, for another round of tests with the same harness:
   STAB_SMP    the number of processors instead of 4
   STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
               6): q35 with only devices that can sleep (AHCI, NVMe, virtio
-              and USB disks, e1000e and virtio network cards, xHCI, the
-              standard VGA), and sleep turned on in the image. When the guest
+              and USB disks, e1000e and virtio network cards, xHCI with
+              two USB hubs that have a disk, a network card, a sound card and
+              a serial port behind them, the standard VGA), and sleep turned on in the image. When the guest
               says "sleep power off", QEMU is killed while the computer
               sleeps, and a new one starts with the same disks and the same
               OVMF variables. A reset does not do: QEMU keeps the CMOS
@@ -48,7 +49,11 @@ Optional, for another round of tests with the same harness:
               takes the way of a wake. The kernel log goes on in the same
               file.
               Use with STAB_ROOT=scripts/sleep-root.sh,
-              STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="".
+              STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="". TESTS
+              has the driver r5_sleep_test and multicast_ping_test, from
+              scripts/build-stability-tests.sh; they go into the image, too.
+  STAB_SLEEP_SETTINGS  with STAB_SLEEP: more lines for the settings of the
+              sleep, separated by ";", e.g. "acpi_nvs true"
 """
 
 import json
@@ -314,10 +319,25 @@ def main():
         "mkdir myfs/home/users/user/stabtests"]
     if sleep_test:
         with open(os.path.join(stage, "sleep"), "w", newline="\n") as handle:
-            handle.write("s3 true\n")
+            handle.write("s3 true\n" + "".join(
+                line.strip() + "\n" for line in os.environ.get(
+                    "STAB_SLEEP_SETTINGS", "").split(";") if line.strip()))
+        driver = os.path.join(tests, "r5_sleep_test")
+        files.append("multicast_ping_test")
+        for path in (driver, os.path.join(tests, files[-1])):
+            if not os.path.exists(path):
+                print("FAIL no %s; run scripts/build-stability-tests.sh" % path)
+                return 1
+        folder = "myfs/system/non-packaged"
+        for name in ("", "/add-ons", "/kernel", "/drivers", "/misc"):
+            folder += name
+            commands.append("mkdir " + folder)
         commands += [
             "rm myfs/system/settings/kernel/drivers/sleep",
-            "cp :%s/sleep myfs/system/settings/kernel/drivers/sleep" % stage]
+            "cp :%s/sleep myfs/system/settings/kernel/drivers/sleep" % stage,
+            "rm %s/r5_sleep_test" % folder,
+            "cp :%s %s/r5_sleep_test" % (driver, folder),
+            "chmod 755 %s/r5_sleep_test" % folder]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -400,7 +420,7 @@ def main():
         "-device", "virtio-rng-pci,rng=rng0",
         "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
     if sleep_test:
-        for name in ("nvme", "virtio", "usb"):
+        for name in ("nvme", "virtio", "usb", "usbhub"):
             with open(os.path.join(out, name + ".img"), "wb") as handle:
                 handle.truncate(64 * 1024 * 1024)
             drives += ["-drive", "file=%s,format=raw,if=none,id=%s-disk" % (
@@ -410,8 +430,20 @@ def main():
             "-device", "nvme,serial=r5nvme0,drive=nvme-disk",
             "-device", "virtio-blk-pci,drive=virtio-disk",
             "-device", "qemu-xhci,id=xhci",
-            "-device", "usb-tablet,bus=xhci.0",
-            "-device", "usb-storage,bus=xhci.0,drive=usb-disk",
+            "-device", "usb-tablet,bus=xhci.0,port=1",
+            "-device", "usb-storage,bus=xhci.0,port=2,drive=usb-disk",
+            # a hub in a hub, with a disk that has to stay the same one, and
+            # devices that are found anew after the wake
+            "-device", "usb-hub,bus=xhci.0,port=3",
+            "-device", "usb-hub,bus=xhci.0,port=3.1",
+            "-device", "usb-storage,bus=xhci.0,port=3.1.1,drive=usbhub-disk,"
+            "serial=r5hub0",
+            "-netdev", "user,id=net2,net=10.0.4.0/24",
+            "-device", "usb-net,bus=xhci.0,port=3.2,netdev=net2",
+            "-audiodev", "none,id=audio0",
+            "-device", "usb-audio,bus=xhci.0,port=3.3,audiodev=audio0",
+            "-chardev", "null,id=usbserial0",
+            "-device", "usb-serial,bus=xhci.0,port=3.4,chardev=usbserial0",
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
@@ -440,7 +472,7 @@ def main():
         done = False
         # The parts of scripts/sleep-root.sh. The host counts them itself: the
         # script starts each part without the failures of the one before.
-        missing = {"stab: sleep part %d ok" % part for part in (1, 2, 3)}
+        missing = {"stab: sleep part %d ok" % part for part in range(5)}
         if not sleep_test:
             missing = set()
         # STAB_DEADLINE: seconds from boot for a guest script that runs
