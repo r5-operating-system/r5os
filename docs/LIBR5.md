@@ -536,6 +536,24 @@ note->SetSignInMetrics();
 
 Users: the note in Change password, and the guest and first-start notes on Sign in.
 
+## First start window
+
+`BAppearanceKit::BFirstStartWindow` (25 Dec 2026) is the window of a program that needs something before it can start, such as the folder with a game's files. The header is `<FirstStartWindow.h>`. On glass it has the program's icon with a title and a line under it (`BPageHeader`), a card for each way to go on (`BActionCard`), a note when something is wrong (`BNote`), and Cancel. The person cannot resize it; the height follows what is in it.
+
+`AddCard()` adds a card with the picture of a file type and gives it back, for a tag. `AddView()` puts any other view under it, for example a progress bar. `SetNote()` shows a text, and hides the note without one. `FitHeight()` is for after a view inside was shown, hidden or changed. Cancel asks the window to quit: say in `QuitRequested()` what that means. The program hands in all texts, also that of Cancel, and opens its own `BFilePanel`, because libr5ui does not link `libtracker.so`.
+
+What was checked first: `BAlert` has no cards, and vkQuake2 had this window as its own code. Users: vkQuake2 and Red Rocks.
+
+```cpp
+#include <ActionCard.h>
+#include <FirstStartWindow.h>
+
+// In the constructor of a class that inherits BFirstStartWindow.
+AddCard("choose", B_TRANSLATE("Choose the folder with your game files"),
+	B_TRANSLATE("The files stay where they are."),
+	"application/x-vnd.Be-directory", new BMessage(kMsgChoose));
+```
+
 ## Icon view
 
 `BAppearanceKit::BIconView` shows one bitmap at its own pixel size. The header is `<R5IconView.h>` (Haiku already has a private `IconView.h`). The view is exactly as large as the bitmap and never scales it, so a vector icon rendered at the size it is shown stays sharp. Render the bitmap at that size, for example with `r5_vector_icon_bitmap()`, and do not stretch it with `DrawBitmap(bitmap, rect)`: a stretch of even one pixel makes the edges jagged. `SetIcon()` keeps a copy. The background is the parent's color.

@@ -821,13 +821,13 @@ for linkTarget in $(SYSTEM_DEMOS) {
 # SPDX-License-Identifier: MIT
 # "Games" links (owner, 15 Dec 2026; docs/design/DOUBLES.md, "Where it
 # goes"): Doubles, Patience (docs/design/PATIENCE.md), Memory
-# (docs/design/PAIRS.md, in Pairs' place), Tin Rocket
-# (docs/design/TIN-ROCKET.md), and Haiku's Sudoku from Demos.
+# (docs/design/PAIRS.md, in Pairs' place), Red Rocks
+# (docs/design/RED-ROCKS.md), and Haiku's Sudoku from Demos.
 # vkQuake2's package adds its own link here (distro/vkquake2/
 # build-vkquake2.sh). Only what the image has, so the minimum image has no
 # dangling link.
 if Doubles in $(SYSTEM_APPS) || Patience in $(SYSTEM_APPS)
-	|| Memory in $(SYSTEM_APPS) || TinRocket in $(SYSTEM_APPS)
+	|| Memory in $(SYSTEM_APPS) || RedRocks in $(SYSTEM_APPS)
 	|| Sudoku in $(SYSTEM_DEMOS) || Pairs in $(SYSTEM_DEMOS) {
 	AddDirectoryToPackage data deskbar menu Games
 		: deskbar-games.rdef ;
@@ -848,9 +848,9 @@ if Memory in $(SYSTEM_APPS) {
 	AddSymlinkToPackage data deskbar menu Games
 		: ../../../../apps/Memory : Memory ;
 }
-if TinRocket in $(SYSTEM_APPS) {
+if RedRocks in $(SYSTEM_APPS) {
 	AddSymlinkToPackage data deskbar menu Games
-		: ../../../../apps/TinRocket : "Tin Rocket" ;
+		: ../../../../apps/RedRocks : "Red Rocks" ;
 }
 if Pairs in $(SYSTEM_DEMOS) {
 	AddSymlinkToPackage data deskbar menu Games

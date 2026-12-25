@@ -27,7 +27,7 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `apps/doubles` | Doubles, the sliding number game | `x-vnd.R5-Doubles` |
 | `apps/patience` | Patience, the card game | `x-vnd.R5-Patience` |
 | `apps/memory` | Memory, find the pairs | `x-vnd.R5-Memory` |
-| `apps/tinrocket` | Tin Rocket, a platform game for the person's own game files | `x-vnd.R5-TinRocket` |
+| `apps/redrocks` | Red Rocks, a platform game for the person's own game files | `x-vnd.R5-RedRocks` |
 | `apps/sudoku` | Sudoku (Haiku's program, R5's window and code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-Sudoku` |
 | `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
 | `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |

@@ -1,0 +1,181 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-RedRocks\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "RedRocksWindow"
+msgid "Save game"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Open this game? The game in progress ends. Games you saved stay."
+msgstr ""
+
+#. In capitals A to Z only
+msgctxt "RedRocksWindow"
+msgid "HIGH SCORES"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "You found all the parts, and the ship can fly home."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "%slot%: empty"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Score: %score%. Levels done: %levels%."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Arrow keys: walk. Z or Ctrl: jump. X: pogo stick. Space: shoot. P: pause. Alt+Enter: full screen.\n\nOn the map, jump or shoot to go into a level."
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "The ship cannot fly yet"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "About Red Rocks…"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "A message"
+msgstr ""
+
+msgctxt "RedRocksApp"
+msgid "About R5"
+msgstr ""
+
+msgctxt "RedRocksApp"
+msgid "Red Rocks is free software under the MIT license."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Pause"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "High scores (Alt+H)"
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "Files missing in \"%folder%\":\n%files%"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "New game (Alt+N)"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Choose other game files…"
+msgstr ""
+
+#. Column head of the high scores, in capitals A to Z only
+msgctxt "RedRocksWindow"
+msgid "LEVELS"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Ship parts found: %parts% of %all%. The others are still in the levels."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Leave level"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Start a new game? The game in progress ends. Games you saved stay."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Continue"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Sound"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Paused"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Leaving the level costs a life."
+msgstr ""
+
+msgctxt "System name"
+msgid "Red Rocks"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "%slot%: score %score%, levels done: %levels%"
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "%files% in \"%folder%\" is damaged, or is not a file of this game."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "More: pause, full screen, saved games, sound, game files"
+msgstr ""
+
+#. The row over the game; four spaces between the parts
+msgctxt "StatusView"
+msgid "Score %score%    Lives %lives%    Shots %shots%    Ship parts %parts% of %all%"
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "Plays the first Commander Keen episode with your own files."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Open game"
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "Or drop the folder on this window. The files stay where they are."
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Game over"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "New game"
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "Choose the folder with your game files"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Open"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "Full screen"
+msgstr ""
+
+msgctxt "RedRocksWindow"
+msgid "You made it"
+msgstr ""
+
+msgctxt "RedRocksApp"
+msgid "Plays the first Commander Keen episode with your own files.\n\nRed Rocks has no files of the game: you need your own copy. It reads them where they are and changes nothing in them.\n\nCommander Keen belongs to its owners, who have nothing to do with Red Rocks. Part of R5 Operating System."
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "The folder \"%folder%\" cannot be opened. It may be gone, or on a disk that is not there."
+msgstr ""
+
+msgctxt "FolderWindow"
+msgid "%files% in \"%folder%\" is another version of the game. Red Rocks knows only one version."
+msgstr ""

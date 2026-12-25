@@ -447,9 +447,9 @@ The icon of a USB floppy drive is a dark drive with a blue disk in it, in place 
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
 
-## The Tin Rocket program icon
+## The Red Rocks program icon
 
-A tin toy rocket with red fins and a red nose, with the black line and a shadow on the floor to the right. It is R5's own drawing: nothing in it comes from the game that Tin Rocket plays (`docs/design/TIN-ROCKET.md`). `scripts/generate-tinrocket-icon.py` writes it with the helpers in `scripts/floor_icon.py`; `--check` compares. Do not edit the bytes by hand.
+A small rocket between two red rocks, with the black line and a shadow on the floor to the right. It is R5's own drawing: nothing in it comes from the game that Red Rocks plays (`docs/design/RED-ROCKS.md`). `scripts/generate-redrocks-icon.py` writes it with the helpers in `scripts/floor_icon.py`; `--check` compares. Do not edit the bytes by hand.
 
 ## The Login program icon
 

@@ -1,0 +1,181 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-RedRocks\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "RedRocksWindow"
+msgid "Save game"
+msgstr "Spel opslaan"
+
+msgctxt "RedRocksWindow"
+msgid "Open this game? The game in progress ends. Games you saved stay."
+msgstr "Dit spel openen? Het spel dat bezig is, stopt. Opgeslagen spellen blijven."
+
+#. In capitals A to Z only
+msgctxt "RedRocksWindow"
+msgid "HIGH SCORES"
+msgstr "TOPSCORES"
+
+msgctxt "RedRocksWindow"
+msgid "You found all the parts, and the ship can fly home."
+msgstr "Je hebt alle onderdelen gevonden en het schip kan naar huis vliegen."
+
+msgctxt "RedRocksWindow"
+msgid "%slot%: empty"
+msgstr "%slot%: leeg"
+
+msgctxt "RedRocksWindow"
+msgid "Score: %score%. Levels done: %levels%."
+msgstr "Score: %score%. Levels gehaald: %levels%."
+
+msgctxt "RedRocksWindow"
+msgid "Arrow keys: walk. Z or Ctrl: jump. X: pogo stick. Space: shoot. P: pause. Alt+Enter: full screen.\n\nOn the map, jump or shoot to go into a level."
+msgstr "Pijltjestoetsen: lopen. Z of Ctrl: springen. X: pogostick. Spatiebalk: schieten. P: pauze. Alt+Enter: volledig scherm.\n\nSpring of schiet op de kaart om een level in te gaan."
+
+msgctxt "FolderWindow"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "RedRocksWindow"
+msgid "The ship cannot fly yet"
+msgstr "Het schip kan nog niet vliegen"
+
+msgctxt "RedRocksWindow"
+msgid "About Red Rocks…"
+msgstr "Over Red Rocks…"
+
+msgctxt "RedRocksWindow"
+msgid "A message"
+msgstr "Een bericht"
+
+msgctxt "RedRocksApp"
+msgid "About R5"
+msgstr "Over R5"
+
+msgctxt "RedRocksApp"
+msgid "Red Rocks is free software under the MIT license."
+msgstr "Red Rocks is vrije software onder de MIT-licentie."
+
+msgctxt "RedRocksWindow"
+msgid "Pause"
+msgstr "Pauze"
+
+msgctxt "RedRocksWindow"
+msgid "High scores (Alt+H)"
+msgstr "Topscores (Alt+H)"
+
+msgctxt "FolderWindow"
+msgid "Files missing in \"%folder%\":\n%files%"
+msgstr "Bestanden die ontbreken in \"%folder%\":\n%files%"
+
+msgctxt "RedRocksWindow"
+msgid "New game (Alt+N)"
+msgstr "Nieuw spel (Alt+N)"
+
+msgctxt "RedRocksWindow"
+msgid "Choose other game files…"
+msgstr "Andere spelbestanden kiezen…"
+
+#. Column head of the high scores, in capitals A to Z only
+msgctxt "RedRocksWindow"
+msgid "LEVELS"
+msgstr "LEVELS"
+
+msgctxt "RedRocksWindow"
+msgid "Ship parts found: %parts% of %all%. The others are still in the levels."
+msgstr "Gevonden scheepsonderdelen: %parts% van %all%. De andere liggen nog in de levels."
+
+msgctxt "RedRocksWindow"
+msgid "Leave level"
+msgstr "Level verlaten"
+
+msgctxt "RedRocksWindow"
+msgid "Start a new game? The game in progress ends. Games you saved stay."
+msgstr "Een nieuw spel beginnen? Het spel dat bezig is, stopt. Opgeslagen spellen blijven."
+
+msgctxt "RedRocksWindow"
+msgid "Continue"
+msgstr "Doorgaan"
+
+msgctxt "RedRocksWindow"
+msgid "Sound"
+msgstr "Geluid"
+
+msgctxt "RedRocksWindow"
+msgid "Paused"
+msgstr "Gepauzeerd"
+
+msgctxt "RedRocksWindow"
+msgid "Leaving the level costs a life."
+msgstr "Het level verlaten kost een leven."
+
+msgctxt "System name"
+msgid "Red Rocks"
+msgstr "Red Rocks"
+
+msgctxt "RedRocksWindow"
+msgid "%slot%: score %score%, levels done: %levels%"
+msgstr "%slot%: score %score%, levels gehaald: %levels%"
+
+msgctxt "FolderWindow"
+msgid "%files% in \"%folder%\" is damaged, or is not a file of this game."
+msgstr "%files% in \"%folder%\" is beschadigd, of is geen bestand van dit spel."
+
+msgctxt "RedRocksWindow"
+msgid "More: pause, full screen, saved games, sound, game files"
+msgstr "Meer: pauze, volledig scherm, opgeslagen spellen, geluid, spelbestanden"
+
+#. The row over the game; four spaces between the parts
+msgctxt "StatusView"
+msgid "Score %score%    Lives %lives%    Shots %shots%    Ship parts %parts% of %all%"
+msgstr "Score %score%    Levens %lives%    Schoten %shots%    Onderdelen %parts% van %all%"
+
+msgctxt "FolderWindow"
+msgid "Plays the first Commander Keen episode with your own files."
+msgstr "Speelt de eerste aflevering van Commander Keen met je eigen bestanden."
+
+msgctxt "RedRocksWindow"
+msgid "Open game"
+msgstr "Spel openen"
+
+msgctxt "FolderWindow"
+msgid "Or drop the folder on this window. The files stay where they are."
+msgstr "Of sleep de map naar dit venster. De bestanden blijven waar ze staan."
+
+msgctxt "RedRocksWindow"
+msgid "Game over"
+msgstr "Afgelopen"
+
+msgctxt "RedRocksWindow"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "RedRocksWindow"
+msgid "New game"
+msgstr "Nieuw spel"
+
+msgctxt "FolderWindow"
+msgid "Choose the folder with your game files"
+msgstr "Kies de map met je spelbestanden"
+
+msgctxt "RedRocksWindow"
+msgid "Open"
+msgstr "Openen"
+
+msgctxt "RedRocksWindow"
+msgid "Full screen"
+msgstr "Volledig scherm"
+
+msgctxt "RedRocksWindow"
+msgid "You made it"
+msgstr "Het is gelukt"
+
+msgctxt "RedRocksApp"
+msgid "Plays the first Commander Keen episode with your own files.\n\nRed Rocks has no files of the game: you need your own copy. It reads them where they are and changes nothing in them.\n\nCommander Keen belongs to its owners, who have nothing to do with Red Rocks. Part of R5 Operating System."
+msgstr "Speelt de eerste aflevering van Commander Keen met je eigen bestanden.\n\nRed Rocks heeft geen bestanden van het spel: je hebt je eigen exemplaar nodig. Het leest ze waar ze staan en verandert er niets aan.\n\nCommander Keen is van zijn eigenaren, die niets met Red Rocks te maken hebben. Onderdeel van R5 Operating System."
+
+msgctxt "FolderWindow"
+msgid "The folder \"%folder%\" cannot be opened. It may be gone, or on a disk that is not there."
+msgstr "De map \"%folder%\" kan niet worden geopend. Misschien is hij weg, of staat hij op een schijf die er niet is."
+
+msgctxt "FolderWindow"
+msgid "%files% in \"%folder%\" is another version of the game. Red Rocks knows only one version."
+msgstr "%files% in \"%folder%\" is een andere versie van het spel. Red Rocks kent maar één versie."

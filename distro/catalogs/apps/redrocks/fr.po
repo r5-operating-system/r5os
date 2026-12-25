@@ -1,0 +1,181 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-RedRocks\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "RedRocksWindow"
+msgid "Save game"
+msgstr "Enregistrer la partie"
+
+msgctxt "RedRocksWindow"
+msgid "Open this game? The game in progress ends. Games you saved stay."
+msgstr "Ouvrir cette partie ? La partie en cours se termine. Les parties enregistrées restent."
+
+#. In capitals A to Z only
+msgctxt "RedRocksWindow"
+msgid "HIGH SCORES"
+msgstr "MEILLEURS SCORES"
+
+msgctxt "RedRocksWindow"
+msgid "You found all the parts, and the ship can fly home."
+msgstr "Vous avez trouvé toutes les pièces et le vaisseau peut rentrer."
+
+msgctxt "RedRocksWindow"
+msgid "%slot%: empty"
+msgstr "%slot% : vide"
+
+msgctxt "RedRocksWindow"
+msgid "Score: %score%. Levels done: %levels%."
+msgstr "Score : %score%. Niveaux terminés : %levels%."
+
+msgctxt "RedRocksWindow"
+msgid "Arrow keys: walk. Z or Ctrl: jump. X: pogo stick. Space: shoot. P: pause. Alt+Enter: full screen.\n\nOn the map, jump or shoot to go into a level."
+msgstr "Flèches : marcher. Z ou Ctrl : sauter. X : bâton sauteur. Espace : tirer. P : pause. Alt+Entrée : plein écran.\n\nSur la carte, sautez ou tirez pour entrer dans un niveau."
+
+msgctxt "FolderWindow"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "RedRocksWindow"
+msgid "The ship cannot fly yet"
+msgstr "Le vaisseau ne peut pas encore voler"
+
+msgctxt "RedRocksWindow"
+msgid "About Red Rocks…"
+msgstr "À propos de Red Rocks…"
+
+msgctxt "RedRocksWindow"
+msgid "A message"
+msgstr "Un message"
+
+msgctxt "RedRocksApp"
+msgid "About R5"
+msgstr "À propos de R5"
+
+msgctxt "RedRocksApp"
+msgid "Red Rocks is free software under the MIT license."
+msgstr "Red Rocks est un logiciel libre sous licence MIT."
+
+msgctxt "RedRocksWindow"
+msgid "Pause"
+msgstr "Pause"
+
+msgctxt "RedRocksWindow"
+msgid "High scores (Alt+H)"
+msgstr "Meilleurs scores (Alt+H)"
+
+msgctxt "FolderWindow"
+msgid "Files missing in \"%folder%\":\n%files%"
+msgstr "Fichiers manquants dans « %folder% » :\n%files%"
+
+msgctxt "RedRocksWindow"
+msgid "New game (Alt+N)"
+msgstr "Nouvelle partie (Alt+N)"
+
+msgctxt "RedRocksWindow"
+msgid "Choose other game files…"
+msgstr "Choisir d’autres fichiers du jeu…"
+
+#. Column head of the high scores, in capitals A to Z only
+msgctxt "RedRocksWindow"
+msgid "LEVELS"
+msgstr "NIVEAUX"
+
+msgctxt "RedRocksWindow"
+msgid "Ship parts found: %parts% of %all%. The others are still in the levels."
+msgstr "Pièces du vaisseau trouvées : %parts% sur %all%. Les autres sont encore dans les niveaux."
+
+msgctxt "RedRocksWindow"
+msgid "Leave level"
+msgstr "Quitter le niveau"
+
+msgctxt "RedRocksWindow"
+msgid "Start a new game? The game in progress ends. Games you saved stay."
+msgstr "Commencer une nouvelle partie ? La partie en cours se termine. Les parties enregistrées restent."
+
+msgctxt "RedRocksWindow"
+msgid "Continue"
+msgstr "Continuer"
+
+msgctxt "RedRocksWindow"
+msgid "Sound"
+msgstr "Son"
+
+msgctxt "RedRocksWindow"
+msgid "Paused"
+msgstr "En pause"
+
+msgctxt "RedRocksWindow"
+msgid "Leaving the level costs a life."
+msgstr "Quitter le niveau coûte une vie."
+
+msgctxt "System name"
+msgid "Red Rocks"
+msgstr "Red Rocks"
+
+msgctxt "RedRocksWindow"
+msgid "%slot%: score %score%, levels done: %levels%"
+msgstr "%slot% : score %score%, niveaux terminés : %levels%"
+
+msgctxt "FolderWindow"
+msgid "%files% in \"%folder%\" is damaged, or is not a file of this game."
+msgstr "%files% dans « %folder% » est endommagé, ou n’est pas un fichier de ce jeu."
+
+msgctxt "RedRocksWindow"
+msgid "More: pause, full screen, saved games, sound, game files"
+msgstr "Plus : pause, plein écran, parties enregistrées, son, fichiers du jeu"
+
+#. The row over the game; four spaces between the parts
+msgctxt "StatusView"
+msgid "Score %score%    Lives %lives%    Shots %shots%    Ship parts %parts% of %all%"
+msgstr "Score %score%    Vies %lives%    Tirs %shots%    Pièces %parts% sur %all%"
+
+msgctxt "FolderWindow"
+msgid "Plays the first Commander Keen episode with your own files."
+msgstr "Joue le premier épisode de Commander Keen avec vos propres fichiers."
+
+msgctxt "RedRocksWindow"
+msgid "Open game"
+msgstr "Ouvrir une partie"
+
+msgctxt "FolderWindow"
+msgid "Or drop the folder on this window. The files stay where they are."
+msgstr "Ou déposez le dossier sur cette fenêtre. Les fichiers restent où ils sont."
+
+msgctxt "RedRocksWindow"
+msgid "Game over"
+msgstr "Partie terminée"
+
+msgctxt "RedRocksWindow"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "RedRocksWindow"
+msgid "New game"
+msgstr "Nouvelle partie"
+
+msgctxt "FolderWindow"
+msgid "Choose the folder with your game files"
+msgstr "Choisissez le dossier de vos fichiers du jeu"
+
+msgctxt "RedRocksWindow"
+msgid "Open"
+msgstr "Ouvrir"
+
+msgctxt "RedRocksWindow"
+msgid "Full screen"
+msgstr "Plein écran"
+
+msgctxt "RedRocksWindow"
+msgid "You made it"
+msgstr "Vous avez réussi"
+
+msgctxt "RedRocksApp"
+msgid "Plays the first Commander Keen episode with your own files.\n\nRed Rocks has no files of the game: you need your own copy. It reads them where they are and changes nothing in them.\n\nCommander Keen belongs to its owners, who have nothing to do with Red Rocks. Part of R5 Operating System."
+msgstr "Joue le premier épisode de Commander Keen avec vos propres fichiers.\n\nRed Rocks ne contient aucun fichier du jeu : il vous faut votre propre exemplaire. Il les lit là où ils sont et n’y change rien.\n\nCommander Keen appartient à ses propriétaires, qui n’ont aucun lien avec Red Rocks. Fait partie de R5 Operating System."
+
+msgctxt "FolderWindow"
+msgid "The folder \"%folder%\" cannot be opened. It may be gone, or on a disk that is not there."
+msgstr "Le dossier « %folder% » ne peut pas être ouvert. Il n’existe peut-être plus, ou se trouve sur un disque absent."
+
+msgctxt "FolderWindow"
+msgid "%files% in \"%folder%\" is another version of the game. Red Rocks knows only one version."
+msgstr "%files% dans « %folder% » est une autre version du jeu. Red Rocks ne connaît qu’une version."
