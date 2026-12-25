@@ -10,7 +10,7 @@
 # firmware's memory and the power resources of the wake devices, what the
 # firmware hears of S0ix and in which order, the NVMe
 # controller code with a controller that is played, the clock of the sound
-# cards, and the mixer after a stop (docs/POWER.md, section 6). What it does not run is in
+# cards, the mixer after a stop, and the commands of HD Audio at a reset (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
 # HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
@@ -34,6 +34,7 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/src/add-ons/kernel/busses/pci/x86/r5_pci_window.h" \
 	"$root/distro/media/src/add-ons/kernel/drivers/audio/hda/hda_codec_defs.h" \
 	"$root/distro/media/src/add-ons/kernel/drivers/audio/hda/r5_hda_settings.h" \
+	"$root/distro/media/src/add-ons/kernel/drivers/audio/hda/r5_hda_commands.h" \
 	"$root/distro/power/lib/PowerTell.h" \
 	"$root/distro/power/server/power_sleep.h" \
 	"$root/distro/power/server/power_sleep.cpp" \
@@ -47,6 +48,8 @@ if [ ! -f "$haiku/$nvme/libnvme/nvme_pci.h" ]; then
 	echo "no NVMe driver in $haiku; name the Haiku tree: HAIKU=<folder> $0" >&2
 	exit 1
 fi
+cp "$haiku/src/add-ons/kernel/drivers/audio/hda/hda_controller_defs.h" \
+	"$out/include"
 mkdir "$out/nvme"
 cp -r "$haiku/$nvme/libnvme" "$out/nvme/libnvme"
 cp "$root/distro/kernel/$nvme"/libnvme/* "$out/nvme/libnvme"
@@ -97,4 +100,7 @@ for sanitizer in address,undefined thread; do
 		-I"$root/$mixer" -o "$out/mixer_test" \
 		"$root/scripts/sleep-host/mixer_clock_test.cpp"
 	"$out/mixer_test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-o "$out/hda_test" "$root/scripts/sleep-host/hda_commands_test.cpp"
+	"$out/hda_test"
 done
