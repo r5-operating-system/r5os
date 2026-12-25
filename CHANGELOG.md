@@ -39,6 +39,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** A mouse on USB and a touchpad on PS/2 are not tested. On a laptop whose touch screen uses I2C and whose touchpad does not, only the touch screen can end this sleep, although the script asks for the touchpad.
 
 **Tested.** `bash -n`, and saving and restoring the settings with stand-in files. Not run on a laptop yet.
+
 ## 2026-12-25 - Scale: a smaller recommended step
 
 **Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.
