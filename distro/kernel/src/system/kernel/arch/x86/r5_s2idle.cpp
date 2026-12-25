@@ -391,7 +391,7 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 
 		if (alarm) {
 			cpu_status state = disable_interrupts();
-			r5_set_rtc_alarm(acpi, wakeAfter);
+			r5_set_rtc_alarm(wakeAfter);
 			restore_interrupts(state);
 		}
 		atomic_set(&sListening, 1);
@@ -418,7 +418,7 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 	}
 
 	if (alarm)
-		r5_disarm_rtc_alarm(acpi);
+		r5_disarm_rtc_alarm();
 	if (hasClockInterrupt)
 		remove_io_interrupt_handler(kClockInterrupt, &clock_interrupt, NULL);
 	if (hasACPIInterrupt)

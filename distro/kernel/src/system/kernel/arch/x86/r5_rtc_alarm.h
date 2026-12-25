@@ -13,10 +13,9 @@
 
 
 bool r5_prepare_rtc_alarm(acpi_module_info* acpi, uint32 seconds);
-void r5_set_rtc_alarm(acpi_module_info* acpi, uint32 seconds);
-void r5_disarm_rtc_alarm(acpi_module_info* acpi);
+void r5_set_rtc_alarm(uint32 seconds);
+void r5_disarm_rtc_alarm();
 bool r5_acknowledge_rtc_alarm();
-	// In the clock's own interrupt: whether the alarm was the reason
 
 
 #endif	/* _KERNEL_ARCH_X86_R5_RTC_ALARM_H */
