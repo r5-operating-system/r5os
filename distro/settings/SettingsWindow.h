@@ -73,6 +73,7 @@ private:
 			const char*			_CategorySummary(const char* categoryId) const;
 			void				_SelectSidebar(const char* moduleId);
 			void				_ReloadIcons();
+			void				_FitOnScreen();
 
 			SettingsManager*	fManager;
 			SettingsStorage*	fStorage;
@@ -97,6 +98,10 @@ private:
 			bool				fLockAdmin;
 			bool				fLockOpen;
 			float				fLockButtonHeight;
+			// The size the window has where there is room for it, and the
+			// one _FitOnScreen() gave it.
+			BSize				fWantedSize;
+			BSize				fFittedSize;
 			rgb_color			fTileFill;
 			rgb_color			fQuietText;
 			rgb_color			fDisabledText;
