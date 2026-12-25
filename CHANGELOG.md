@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - ext2, ext3 and ext4: long symlinks work, and a damaged disk no longer stops the computer
+
+**Problem.** A review of the ext2 code found faults that are older than the changes below. All of it is Haiku code.
+
+- A symlink with a target of 60 characters or more stopped the system in a panic, on a healthy disk. Its target needs a file cache, and that needs a node the kernel knows already.
+- The same panic came when making a file, folder or symlink failed late, for example on a full disk.
+- A new file could get the extended attributes and access list of a removed file. Only the first part of its place on the disk was written.
+- A damaged list of blocks (extents) could cause a panic, reading behind a block, or a loop that never ended. Damaged block numbers did the same when a file was read or removed.
+- A symlink of exactly 60 characters was read as if its target was in the node.
+
+The tests for these showed more:
+
+- A file that starts with a hole and has more than seven pieces: its first piece read as zeros.
+- The first new file in an unused group could make the count of unused nodes wrap around. The count of free ones went down even when marking the node had failed. The end of a new node bitmap was not filled in.
+- Removing something from a group that the disk calls unused was a panic.
+- A hole of 2^32 blocks had length 0 in the file map, which then never got past it.
+- When a file could not be published, its memory was lost. `create()` kept a reference to the file after a late error.
+
+**What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". `docs/KERNEL.md` describes the rules.
+
+**Tested.** On the host with AddressSanitizer and UBSan: all 506 cases of the group `ext2` pass, and all 147 checks of the group `bfs`. Of the 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that. The changed files compile with the cross compiler. **Not tested:** in R5, and on a real disk. `scripts/ext2-rename-guest.sh` has the symlinks and a file that starts with a hole for QEMU, but has not run with them.
+
+**Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there.
+
 ## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
 
 **Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:

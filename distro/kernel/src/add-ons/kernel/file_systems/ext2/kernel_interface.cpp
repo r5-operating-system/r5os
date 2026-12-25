@@ -413,11 +413,6 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 		if (status != B_OK)
 			return status;
 
-		if (block > volume->NumBlocks()) {
-			panic("ext2_get_file_map() found block %" B_PRIu64 " for offset %"
-				B_PRIdOFF "\n", block, offset);
-		}
-
 		off_t blockOffset = block << volume->BlockShift();
 
 		// SPDX-SnippetBegin
@@ -925,17 +920,28 @@ ext2_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 	if ((openMode & O_NOCACHE) != 0) {
 		status = inode->DisableFileCache();
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			put_vnode(volume->FSVolume(), *_vnodeID);
 			return status;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
 
 	status = transaction.Done();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
 		entry_cache_remove(volume->ID(), directory->ID(), name);
+		put_vnode(volume->FSVolume(), *_vnodeID);
 		return status;
 	}
+	// SPDX-SnippetEnd
 
 	*_cookie = cookie;
 	cookieDeleter.Detach();
@@ -981,33 +987,28 @@ ext2_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status != B_OK)
 		return status;
 
-	// TODO: We have to prepare the link before publishing?
-
 	size_t length = strlen(path);
 	TRACE("ext2_create_symlink(): Path (%s) length: %d\n", path, (int)length);
 	if (length < EXT2_SHORT_SYMLINK_LENGTH) {
 		strcpy(link->Node().symlink, path);
 		link->Node().SetSize((uint32)length);
 	} else {
-		if (!link->HasFileCache()) {
-			status = link->CreateFileCache();
-			if (status != B_OK)
-				return status;
-		}
-
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = link->CreateFileCache();
 		size_t written = length;
-		status = link->WriteAt(transaction, 0, (const uint8*)path, &written);
+		if (status == B_OK) {
+			status = link->WriteAt(transaction, 0, (const uint8*)path,
+				&written);
+		}
+		// SPDX-SnippetEnd
 		if (status == B_OK && written != length)
 			status = B_IO_ERROR;
 	}
 
 	if (status == B_OK)
 		status = link->WriteBack(transaction);
-
-	TRACE("ext2_create_symlink(): Publishing vnode\n");
-	publish_vnode(volume->FSVolume(), id, link, &gExt2VnodeOps,
-		link->Mode(), 0);
-	put_vnode(volume->FSVolume(), id);
 
 	if (status == B_OK) {
 		entry_cache_add(volume->ID(), directory->ID(), name, id);
@@ -1018,6 +1019,17 @@ ext2_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		else
 			entry_cache_remove(volume->ID(), directory->ID(), name);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK && link->HasFileCache() && link->Size() > 0) {
+		// WriteAt() has locked it.
+		rw_lock_write_unlock(link->Lock());
+		link->RestoreCacheSize(0);
+		rw_lock_write_lock(link->Lock());
+	}
+	put_vnode(volume->FSVolume(), id);
+	// SPDX-SnippetEnd
 	TRACE("ext2_create_symlink(): Done\n");
 
 	return status;
@@ -1750,7 +1762,10 @@ ext2_read_link(fs_volume *_volume, fs_vnode *_node, char *buffer,
 	if (!inode->IsSymLink())
 		return B_BAD_VALUE;
 
-	if (inode->Size() > EXT2_SHORT_SYMLINK_LENGTH) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (inode->Size() >= EXT2_SHORT_SYMLINK_LENGTH) {
 		status_t result = inode->ReadAt(0, reinterpret_cast<uint8*>(buffer),
 			_bufferSize);
 		if (result != B_OK)
@@ -1761,6 +1776,7 @@ ext2_read_link(fs_volume *_volume, fs_vnode *_node, char *buffer,
 
 		memcpy(buffer, inode->Node().symlink, bytesToCopy);
 	}
+	// SPDX-SnippetEnd
 
 	*_bufferSize = inode->Size();
 	return B_OK;

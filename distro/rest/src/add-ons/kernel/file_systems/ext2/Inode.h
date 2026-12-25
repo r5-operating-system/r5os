@@ -39,6 +39,11 @@ public:
 			mutex&		SizeLock() { return fSizeLock; }
 			// SPDX-SnippetEnd
 			void		WriteLockInTransaction(Transaction& transaction);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void		RemoveIfAborted(Transaction& transaction);
+			// SPDX-SnippetEnd
 
 			status_t	UpdateNodeFromDisk();
 			status_t	WriteBack(Transaction& transaction);
@@ -181,6 +186,21 @@ private:
 			uint32		_DirEntryChecksum(uint8* block, uint32 id,
 							uint32 gen) const;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Holds a reference to a node that was just created, for as long as
+			// its transaction runs. When that is aborted, the node goes.
+			class CreationListener : public TransactionListener {
+			public:
+				virtual	void	TransactionDone(bool success);
+				virtual	void	RemovedFromTransaction();
+
+						Inode*	fInode;
+			};
+			friend class CreationListener;
+			// SPDX-SnippetEnd
+
 			uint32		_ExtentLength(ext2_extent_stream* stream) const;
 			uint32		_ExtentChecksum(ext2_extent_stream* stream) const;
 
@@ -200,6 +220,11 @@ private:
 				// While they differ, the size can be in a transaction that is
 				// only in memory. That is also so at the start: the node can
 				// have been thrown out of memory in between.
+			CreationListener fCreationListener;
+			bool		fIsUncommitted;
+				// The disk has no such node (yet).
+			bool		fClearOnDisk;
+				// The first WriteBack() of a new node.
 			// SPDX-SnippetEnd
 			::Volume*	fVolume;
 			ino_t		fID;
@@ -283,7 +308,13 @@ public:
 
 		status_t status = B_OK;
 
-		if (!inode->IsSymLink() && volume->ID() >= 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Also a symlink that has no target yet: one that is too long for the
+		// node needs a file cache, and that needs the vnode. Nobody finds it
+		// before the transaction is done, as the directory is locked.
+		if (volume->ID() >= 0) {
 			TRACEI("Vnode::Publish(): Publishing volume: %p, %" B_PRIdINO
 				", %p, %p, %" B_PRIu16 ", %" B_PRIx32 "\n", volume->FSVolume(),
 				inode->ID(), inode, vnodeOps != NULL ? vnodeOps : &gExt2VnodeOps,
@@ -293,15 +324,18 @@ public:
 				publishFlags);
 			TRACEI("Vnode::Publish(): Result: %s\n", strerror(status));
 		}
+		// SPDX-SnippetEnd
 
 		if (status == B_OK) {
 			TRACEI("Vnode::Publish(): Preparing internal data\n");
 			fInode = inode;
 			fStatus = B_OK;
 
-			cache_add_transaction_listener(volume->BlockCache(),
-				transaction.ID(), TRANSACTION_ABORTED, &_TransactionListener,
-				inode);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			inode->RemoveIfAborted(transaction);
+			// SPDX-SnippetEnd
 		}
 
 		return status;
@@ -310,18 +344,6 @@ public:
 private:
 	status_t	fStatus;
 	Inode*		fInode;
-
-	// TODO: How to apply coding style here?
-	static void _TransactionListener(int32 id, int32 event, void* _inode)
-	{
-		Inode* inode = (Inode*)_inode;
-
-		if (event == TRANSACTION_ABORTED) {
-			// TODO: Unpublish?
-			panic("Transaction %d aborted, inode %p still exists!\n", (int)id,
-				inode);
-		}
-	}
 };
 
 #endif	// INODE_H

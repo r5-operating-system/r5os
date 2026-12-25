@@ -10,8 +10,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "fssh.h"
@@ -51,7 +53,95 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 }
 
 
+static std::string sFailing;
+
+
+/*!	Whether the file system gets an error from \a call (ext2_host.h). */
+extern "C" bool
+test_fails(const char* call)
+{
+	return sFailing == call;
+}
+
+
+extern "C" fssh_status_t __real__ZN11Transaction4DoneEb(void* transaction,
+	bool success);
+
+/*!	Transaction::Done(), as when the log cannot be written. The destructor then
+	aborts the transaction.
+*/
+extern "C" fssh_status_t
+__wrap__ZN11Transaction4DoneEb(void* transaction, bool success)
+{
+	if (test_fails("Transaction::Done"))
+		return FSSH_B_IO_ERROR;
+	return __real__ZN11Transaction4DoneEb(transaction, success);
+}
+
+
 namespace FSShell {
+
+
+/*!	fail CALL: every such call of the file system fails, until another one. */
+static fssh_status_t
+command_fail(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	sFailing = argv[1];
+	return FSSH_B_OK;
+}
+
+
+/*!	Creates an empty file, with a third argument one without a file cache. */
+static fssh_status_t
+command_create(int argc, const char* const* argv)
+{
+	if (argc < 2)
+		return FSSH_B_BAD_VALUE;
+	int fd = _kern_open(-1, argv[1], FSSH_O_WRONLY | FSSH_O_CREAT
+		| FSSH_O_EXCL | (argc > 2 ? FSSH_O_NOCACHE : 0), 0644);
+	if (fd < 0)
+		return fd;
+	return _kern_close(fd);
+}
+
+
+/*!	A target with that many characters: link_target() in ext2_volume.py. */
+static std::string
+link_target(const char* length)
+{
+	std::string target;
+	for (int i = 0; i < atoi(length); i++)
+		target += i % 10 == 6 ? '/' : 'a' + i % 23;
+	return target;
+}
+
+
+static fssh_status_t
+command_symlink(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	return _kern_create_symlink(-1, argv[1], link_target(argv[2]).c_str(),
+		0777);
+}
+
+
+/*!	Reads a symlink, which must have the target that "symlink" gave it. */
+static fssh_status_t
+command_readlink(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	char buffer[FSSH_B_PATH_NAME_LENGTH];
+	fssh_size_t size = sizeof(buffer);
+	fssh_status_t status = _kern_read_link(-1, argv[1], buffer, &size);
+	if (status != FSSH_B_OK)
+		return status;
+	return std::string(buffer, std::min(size, sizeof(buffer)))
+		== link_target(argv[2]) ? FSSH_B_OK : FSSH_B_BAD_DATA;
+}
 
 
 static fssh_status_t
@@ -197,6 +287,14 @@ register_additional_commands()
 		"check that a part of a file is zeros");
 	CommandManager::Default()->AddCommand(command_write, "write",
 		"write into a file");
+	CommandManager::Default()->AddCommand(command_fail, "fail",
+		"let a call of the file system fail");
+	CommandManager::Default()->AddCommand(command_create, "create",
+		"create an empty file");
+	CommandManager::Default()->AddCommand(command_symlink, "symlink",
+		"create a symlink with a target of that length");
+	CommandManager::Default()->AddCommand(command_readlink, "readlink",
+		"check the target of such a symlink");
 	CommandManager::Default()->AddCommand(command_append_in_turn,
 		"append_in_turn", "append blocks to two files in turn");
 }

@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 #
 # QEMU check of an ext4 volume: renames and removals (#5748), files that were
-# cut and got longer, and writes next to a hole (#5892). The full list
-# of cases is in scripts/quality/ext2_volume.py; here a few of them run on the
+# cut and got longer, writes next to a hole (#5892), and long symlinks. The
+# full list of cases is in scripts/quality/ext2_volume.py; here a few of them run on the
 # real kernel.
 #
 #   truncate -s 1G ext4.img                (room for a file of 320 MB)
@@ -15,6 +15,13 @@
 #   seq 1 1600 > part                       (blocks 0 to 7 of 1 KB)
 #   debugfs -w -R "write part part" ext4.img
 #   debugfs -w -R "punch part 1 1" ext4.img
+#   seq 100000 130000 > comb                (starts with a hole, 25 extents)
+#   debugfs -w -R "write comb comb" ext4.img
+#   for i in $(seq 0 2 48); do
+#     debugfs -w -R "punch comb $i $i" ext4.img
+#   done
+#   debugfs -R "cat comb" ext4.img | sha256sum > comb.sum
+#   debugfs -w -R "write comb.sum comb.sum" ext4.img
 #   TRTEST_ROOT=scripts/ext2-rename-guest.sh TRTEST_DISKS=ext4.img \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #   e2fsck -fn ext4.img          (must find nothing)
@@ -154,6 +161,24 @@ else
 	say "FAIL part is not on the volume, see the top of this script"
 fi
 
+if [ -e comb.sum ]; then
+	is "read a file that starts with a hole" "$(sha256sum < comb)" \
+		"$(cat comb.sum)"
+else
+	say "FAIL comb is not on the volume, see the top of this script"
+fi
+
+# A target of 60 characters or more has a block of its own.
+target() {
+	printf "%0$1d" 0 | tr 0 t
+}
+for length in 59 60 61 1000; do
+	is "symlink with $length characters" \
+		"$(try ln -s "$(target $length)" "link$length")" ok
+	is "read the symlink with $length characters" \
+		"$(readlink "link$length")" "$(target $length)"
+done
+
 cd /
 is "unmount" "$(try unmount $card)" ok
 is "mount again" "$(try mount -t ext2 "$mounted" $card)" ok
@@ -162,6 +187,10 @@ is "read back" "$(cat $card/empty/sub/inner $card/full/y/z $card/a/b/deep \
 is "read the data back" "$(sha256sum < $card/data4)" "$data"
 is "read the large file back" "$(sha256sum < $card/long)" "$long"
 is "read the cut file back" "$(sha256sum < $card/cut)" "$cut"
+for length in 59 60 61 1000; do
+	is "read the symlink with $length characters back" \
+		"$(readlink "$card/link$length")" "$(target $length)"
+done
 [ "$part" = none ] \
 	|| is "read the file with a hole back" "$(sha256sum < $card/part)" "$part"
 is "last unmount" "$(try unmount $card)" ok

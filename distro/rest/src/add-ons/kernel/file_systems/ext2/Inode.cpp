@@ -58,6 +58,9 @@ Inode::Inode(Volume* volume, ino_t id)
 	fOpenCount = 0;
 	fSizeChanges = 1;
 	fSyncedSizeChanges = 0;
+	fCreationListener.fInode = this;
+	fIsUncommitted = false;
+	fClearOnDisk = false;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
@@ -100,6 +103,9 @@ Inode::Inode(Volume* volume)
 	fOpenCount = 0;
 	fSizeChanges = 1;
 	fSyncedSizeChanges = 0;
+	fCreationListener.fInode = this;
+	fIsUncommitted = true;
+	fClearOnDisk = true;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
@@ -152,6 +158,41 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For a node that was just published: when the \a transaction is aborted, there
+	is no such file, so its vnode has to go as well.
+*/
+void
+Inode::RemoveIfAborted(Transaction& transaction)
+{
+	acquire_vnode(fVolume->FSVolume(), ID());
+	transaction.AddListener(&fCreationListener);
+}
+
+
+void
+Inode::CreationListener::TransactionDone(bool success)
+{
+	if (success) {
+		fInode->fIsUncommitted = false;
+		return;
+	}
+
+	// ext2_remove_vnode() leaves the disk alone, as this node is not deleted.
+	remove_vnode(fInode->fVolume->FSVolume(), fInode->ID());
+}
+
+
+void
+Inode::CreationListener::RemovedFromTransaction()
+{
+	put_vnode(fInode->fVolume->FSVolume(), fInode->ID());
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Inode::WriteBack(Transaction& transaction)
 {
@@ -179,6 +220,16 @@ Inode::WriteBack(Transaction& transaction)
 		fVolume->InodeSize(), fNodeSize, this, &fNode);
 	ext2_inode* inode = (ext2_inode*)(inodeBlockData +
 			fVolume->InodeBlockIndex(fID) * fVolume->InodeSize());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fClearOnDisk) {
+		// Behind what we know of a node there can still be the attributes of the
+		// file that had it before. They would belong to this one now.
+		memset(inode, 0, fVolume->InodeSize());
+		fClearOnDisk = false;
+	}
+	// SPDX-SnippetEnd
 	memcpy(inode, (uint8*)&fNode, fNodeSize);
 
 	if (fVolume->HasMetaGroupChecksumFeature()) {
@@ -264,12 +315,30 @@ Inode::CheckPermissions(int accessMode) const
 status_t
 Inode::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
-		return stream.FindBlock(offset, block, _count);
+		status = stream.FindBlock(offset, block, _count);
+	} else {
+		DataStream stream(fVolume, &fNode.stream, Size());
+		status = stream.FindBlock(offset, block, _count);
 	}
-	DataStream stream(fVolume, &fNode.stream, Size());
-	return stream.FindBlock(offset, block, _count);
+	if (status != B_OK || block == 0)
+		return status;
+
+	const uint64 numBlocks = fVolume->NumBlocks();
+	if (block >= numBlocks
+		|| (_count != NULL && *_count > numBlocks - block)) {
+		ERROR("Inode::FindBlock(): inode %" B_PRIdINO " has block %" B_PRIu64
+			" for offset %" B_PRIdOFF ", the volume has %" B_PRIu64 "\n", fID,
+			block, offset, numBlocks);
+		return B_BAD_DATA;
+	}
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -598,6 +667,12 @@ Inode::InitDirectory(Transaction& transaction, Inode* parent)
 
 	CachedBlock cached(fVolume);
 	uint8* block = cached.SetToWritable(transaction, blockNum, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (block == NULL)
+		return B_IO_ERROR;
+	// SPDX-SnippetEnd
 
 	HTreeRoot* root = (HTreeRoot*)block;
 	root->dot.inode_id = fID;
@@ -898,11 +973,16 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 	Vnode vnode;
 	status = vnode.Publish(transaction, inode, vnodeOps, publishFlags);
-	if (status != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		delete inode;
 		return status;
+	}
 
+	// (the caller still has to write a symlink, and that locks it)
 	if (!inode->IsSymLink()) {
-		// Vnode::Publish doesn't publish symlinks
 		if (!inode->IsDirectory()) {
 			status = inode->CreateFileCache();
 			if (status != B_OK)
@@ -911,6 +991,7 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 		inode->WriteLockInTransaction(transaction);
 	}
+	// SPDX-SnippetEnd
 
 	if (_created)
 		*_created = true;
@@ -1018,6 +1099,11 @@ Inode::TransactionDone(bool success)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// A new node has nothing on the disk to go back to, and its vnode is
+		// about to go.
+		if (fIsUncommitted)
+			return;
+
 		// Revert any changes to the inode
 		const bool wasUnlinked = fUnlinked;
 		if (UpdateNodeFromDisk() != B_OK)

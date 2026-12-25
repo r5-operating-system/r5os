@@ -46,5 +46,16 @@ extern "C" void debugger(const char* message);
 #define IS_KERNEL_ADDRESS(x) true
 #define is_user_address_range(a, b) false
 
+// What the command "fail" lets go wrong.
+extern "C" bool test_fails(const char* call);
+#undef file_cache_create
+#define file_cache_create(mount, node, size) \
+	(test_fails("file_cache_create") \
+		? NULL : fssh_file_cache_create(mount, node, size))
+#undef file_cache_disable
+#define file_cache_disable(cache) \
+	(test_fails("file_cache_disable") \
+		? B_NO_MEMORY : fssh_file_cache_disable(cache))
+
 
 #endif	// EXT2_HOST_H
