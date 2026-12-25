@@ -156,6 +156,27 @@ command_checkfs(int argc, const char* const* argv)
 	if (result.status == B_ENTRY_NOT_FOUND)
 		result.status = B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// What the run as a whole could not do; the kernel's log says why.
+	if ((result.errors & BFS_CHECK_INCOMPLETE) != 0) {
+		fssh_dprintf("\nNot every file or folder could be read, so the numbers above "
+			"are incomplete.\n");
+		if (!checkOnly) {
+			fssh_dprintf("The table of used blocks, file names and index entries "
+				"were not repaired.\n");
+		}
+	}
+	if ((result.errors & BFS_REPAIR_FAILED) != 0)
+		fssh_dprintf("\nNot everything could be repaired.\n");
+
+	if (!checkOnly && result.status == B_OK
+		&& (result.errors & (BFS_CHECK_INCOMPLETE | BFS_REPAIR_FAILED)) != 0) {
+		result.status = B_ERROR;
+	}
+	// SPDX-SnippetEnd
+
 	return result.status;
 }
 

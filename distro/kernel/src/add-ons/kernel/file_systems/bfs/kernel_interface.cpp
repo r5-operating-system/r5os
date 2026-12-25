@@ -844,10 +844,23 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 					// tells StopChecking() that we finished the pass
 
 				if (checker->Pass() == BFS_CHECK_PASS_BITMAP) {
-					if (checker->WriteBackCheckBitmap() == B_OK)
+					// SPDX-SnippetBegin
+					// SPDX-License-Identifier: MIT
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					status = checker->WriteBackCheckBitmap();
+					if (status == B_OK)
 						status = checker->StartIndexPass();
+					// SPDX-SnippetEnd
 				}
 			}
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The run ends here with an error: StopChecking() hands it to
+			// the caller.
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+				checker->Control().status = status;
+			// SPDX-SnippetEnd
 
 			if (status == B_OK) {
 				status = user_memcpy(buffer, &checker->Control(),

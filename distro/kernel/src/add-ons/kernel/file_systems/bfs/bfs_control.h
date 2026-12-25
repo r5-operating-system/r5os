@@ -119,6 +119,13 @@ struct check_control {
 	 * index */
 #define BFS_INVALID_SMALL_DATA	512
 	/* an attribute stored in the inode runs past the inode */
+/* These two are about the whole run: BFS_IOCTL_STOP_CHECKING returns them. */
+#define BFS_CHECK_INCOMPLETE	1024
+	/* not every node could be visited: the block bitmap, names and missing
+	 * index entries were not repaired, and the numbers in
+	 * check_control.stats leave those nodes out */
+#define BFS_REPAIR_FAILED		2048
+	/* something that was to be repaired is still wrong */
 // SPDX-SnippetEnd
 
 /* check control magic value */

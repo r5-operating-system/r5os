@@ -262,8 +262,10 @@ CheckVisitor::WriteBackCheckBitmap()
 		status_t allocatorStatus = GetVolume()->Allocator().BitmapChanged();
 		if (status == B_OK)
 			status = allocatorStatus;
-		if (status != B_OK)
+		if (status != B_OK) {
+			fRepairFailed = true;
 			return status;
+		}
 		fBitmapReady = true;
 		// SPDX-SnippetEnd
 	}
@@ -381,6 +383,10 @@ CheckVisitor::StopChecking()
 			B_PRId32 " errors): the block bitmap was left as it is\n",
 			fIncompleteCount));
 	}
+	if (fIncompleteCount > 0)
+		Control().errors |= BFS_CHECK_INCOMPLETE;
+	if (fRepairFailed)
+		Control().errors |= BFS_REPAIR_FAILED;
 	// SPDX-SnippetEnd
 
 	_FreeIndices();
@@ -470,6 +476,12 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 			&& (Control().flags & BFS_FIX_BITMAP_ERRORS) != 0) {
 			Control().status = _RemoveInvalidNode(parent, NULL, inode,
 				treeName);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (Control().status != B_OK)
+				fRepairFailed = true;
+			// SPDX-SnippetEnd
 		} else
 			Control().status = B_ERROR;
 
@@ -1080,6 +1092,11 @@ CheckVisitor::_PrepareIndices()
 		BPlusTree* tree = inode->Tree();
 		if (tree == NULL) {
 			// TODO: We can't yet repair those
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			fRepairFailed = true;
+			// SPDX-SnippetEnd
 			continue;
 		}
 
@@ -1482,6 +1499,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 				FATAL(("index \"%s\" cannot be walked: %s\n", check->name,
 					strerror(status)));
 				check->broken = true;
+				if (repair)
+					fRepairFailed = true;
 				return B_OK;
 			}
 			// For the second and later duplicates, the key stays the one of
@@ -1609,6 +1628,7 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 		// and leave the repair to the next run.
 		FATAL(("index \"%s\" is not repaired in this run: not every node "
 			"could be loaded\n", check->name));
+		fRepairFailed = true;
 		return B_OK;
 	}
 
@@ -1625,6 +1645,7 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 		else {
 			FATAL(("index \"%s\": could not remove the entry for %" B_PRIdINO
 				": %s\n", check->name, stale[i].id, strerror(status)));
+			fRepairFailed = true;
 		}
 	}
 
