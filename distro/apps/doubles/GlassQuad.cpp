@@ -29,6 +29,7 @@ fits(uint32_t pixels, float units, float scale)
 	return fabsf(pixels - units * scale) <= kEdgeRounding;
 }
 
+
 }	// namespace
 
 

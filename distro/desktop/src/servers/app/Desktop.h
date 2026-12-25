@@ -126,9 +126,13 @@ public:
 			void				R5PointerMoved(BPoint where);
 			// A finger is on a touch screen, was held or left it (an
 			// r5_touch_state): a circle takes the place of the arrow.
-			// Returns the r5_touch_target under it.
-			int32				R5Touch(int32 state, BPoint where,
+			void				R5Touch(int32 state, BPoint where,
 									BPoint realWhere);
+			// What a finger does at a place: the r5_touch_target bits, and
+			// the view that asked for a pinch or for the fingers. "finger"
+			// is false for two fingers on a touchpad, which only pinch.
+			int32				R5TouchTarget(BPoint where, bool finger,
+									BMessenger& window, int32& view);
 			// Another pointing device is used: the arrow is back.
 			void				R5LeaveTouch();
 			// All windows locked: a mouse button went up. A window that was

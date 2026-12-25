@@ -99,7 +99,30 @@ public:
 									scroll_movement *scroll);
 
 			bigtime_t			click_speed;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// what two fingers did in the last event: an input_wheel_phase
+			// (B_WHEEL_PHASE_NONE: no pinch) and how far apart they are
+			int32				pinch_phase;
+			float				pinch_scale;
+			// SPDX-SnippetEnd
 private:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				_CheckPinch(const touchpad_movement* event);
+
+			float				fPinchSpan;
+				// what the two fingers began with, 0 when they are new
+			uint32				fPinchX;
+			uint32				fPinchY;
+			enum {
+				PINCH_UNDECIDED,
+				PINCH_STARTED,
+				PINCH_IS_SCROLL
+			}					fPinchState;
+			// SPDX-SnippetEnd
 			void				_UpdateButtons(mouse_movement *movement);
 			bool				_EdgeMotion(const touchpad_movement *event,
 									mouse_movement *movement, bool validStart);
