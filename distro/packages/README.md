@@ -33,6 +33,7 @@ A wrong hash stops the build. Once a package is in the cache, the build needs no
 2. Ask the owner before publishing.
 3. From Windows (Git Bash, `gh` signed in): `scripts/publish-package.sh distro/packages/x86_64/<file> <role>`. It creates the release as a pre-release (so no package shows as the Latest release of r5os), downloads the asset again, checks the sha256, and replaces the pin line of that package and role.
 4. Change the version where a script names it (the HaikuPorts pin block in `scripts/pin-haikuports-list.sh`, `scripts/install-mesa-packages.sh`, the packing script), and commit `packages.sha256` with it.
+5. A package with the role `app` also has its texts, icon and screenshots in `distro/appsolutely/apps.json`. Run `scripts/appsolutely-pages.py --icons DIR` (its first lines say what DIR holds) and commit the output to `r5-operating-system/appsolutely`; R5's server takes it over every hour. The script stops when `apps.json` and `packages.sha256` do not name the same apps, and it takes version and size from the package. A changed screenshot gets a new file name, because the store keeps a picture it already has.
 
 ## Source
 
