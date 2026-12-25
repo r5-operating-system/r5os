@@ -54,7 +54,7 @@ ObjectC++Flags VulkanRenderer.cpp :
 	;
 
 DoCatalogs Memory :
-	application/x-vnd.R5-Memory
+	x-vnd.R5-Memory
 	:
 	$(sources)
 	;
