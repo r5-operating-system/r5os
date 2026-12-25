@@ -72,6 +72,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** A syntax check of the changed files with the cross compiler, except `StoreCatalog.cpp` (one changed line), whose headers the check cannot find together. Not built, linked or started yet, so nothing was seen on a screen and no time or memory was measured.
 
+## 2026-12-24 - Kernel: sleep and wake (S3), round 2, what the firmware can lose
+
+**Problem.** The review of round 1 compared S3 with Linux and found three steps missing ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)). QEMU does not need them, some computers do. And no test had a sleep that is stopped halfway.
+
+**What changed.** Sleep stays off by default.
+
+- **ACPI NVS memory.** Both boot loaders note where it is. For firmware from before 2012 the kernel copies it before S3 and puts it back after it. The year is the rule of Linux. Its list of computers that are an exception is not taken over; `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep is for those.
+- **PCI interrupt links** are set again after the wake (`_SRS`), from what was kept at the start.
+- **Power resources** of the lid and the buttons (`_PRW`) are on during the sleep. Resources that the firmware leaves off after a wake are switched on again.
+- **The order around `_WAK`** is that of Linux now: events off, wake devices disarmed, `_WAK`, power resources. Round 1 disarmed them after `_WAK`, and an event could be handled before it.
+- **Test.** A driver for the QEMU test only, `r5_sleep_test`, stops a sleep at four places.
+- **A network card that stopped receiving** (`ipro1000`, `intel22x`). In one of 40 sleeps the e1000e card of QEMU got its address after the wake and then received nothing until the next sleep. When a multicast address is added, the driver turns its interrupts off and on. The receive task turns on the interrupt of its own queue, without the lock, and could do so in between. An interrupt that came right then was never cleared, and the card does not send the next one while it is set. The driver now clears these bits before it turns the interrupts on. This is not a fault of the sleep: it can happen whenever a program joins a multicast group while packets come in, on a computer with more than one processor. After a wake several programs do that at the moment the first packets arrive. `multicast_ping_test` does it 200 times on each card, without a sleep.
+
+**Limits.** The AMD IOMMU driver still has no resume, and five-level page tables are still refused: the computer stays awake and says so.
+
+**Tested.** The changed files compile without a warning, the two boot loaders too. `scripts/test-sleep-order.sh` passes, with new tests for the list of ranges, the year of the firmware and the order of the power resources. **Lead's QEMU runs (build b41, 10 sleeps each):** one processor, four processors, UEFI, and SeaBIOS with `acpi_nvs true`. The disks, USB, the clock and the firmware memory were good in all of them, and 5 PCI interrupt links were set again. They found the network fault above, and a mistake in the test: it compared the counters of `r5_sleep_test` with fixed numbers, while the driver counts from the start. **The network fix, without a sleep** (`multicast_ping_test`, four processors, two runs on the old build b41): the e1000e card did not answer after any of the first 5 multicast changes, where the test stops, and answered again after one more change. On build b43 with the fix it did 200 changes on each card, and every one was answered, in all six runs. **Build b43** (with the USB part of round 2) then did the whole sleep test: one processor, UEFI, and SeaBIOS with `acpi_nvs true` once each, four processors three times, 10 sleeps each. Everything was good except the counters of part 4 in the first four runs. That was a second mistake in the test, two uses of the name `want`; with that fixed, all parts were good in the last two runs. The firmware's memory was copied and put back only in the UEFI run. The syslog of the SeaBIOS run has no line about it, which means that SeaBIOS reported no such memory. **Not tested:** `igb` and `intel22x` have the same fix and were only compiled. `main` has the same network code as b41, but an image of `main` was not tried. Nothing of this has run on a computer.
+
 ## 2026-12-24 - Cards: the keyboard focus has its own thin ring
 
 **Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
