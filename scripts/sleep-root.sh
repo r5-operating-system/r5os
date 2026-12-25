@@ -7,9 +7,10 @@
 #
 #  0. multicast addresses added and removed while packets come in: the network
 #     cards go on receiving (the network programs do that after every wake)
-#  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
-#     and with a file read from an archive that is in another archive: both are
-#     mounted, and their file systems are programs;
+#  1. a sleep with no sound playing; a sound that starts after it has to be
+#     heard. Then ten times: sleep, and wake by the clock after 5 s, with every
+#     disk busy, that sound playing, and a file read from an archive that is in
+#     another archive: both are mounted, and their file systems are programs;
 #     then four sleeps that the driver r5_sleep_test stops, each at another
 #     step: the computer stays awake, says why, and everything works (part 4)
 #  2. a program that does not get ready: the sleep goes on after 5 s
@@ -154,12 +155,24 @@ all_back() {
 	return 0
 }
 
-# How often the HD Audio driver finished a buffer after a wake. The media server
-# plays all the time, also silence, and on this card: it takes the one named
-# "HD Audio" when nobody chose another, not the sound card on USB.
+# How often HD Audio finished a buffer after a wake. The driver only says so when
+# a sound was playing as the sleep began: on a desktop where nothing has played,
+# its stream stands still. The media server plays on this card: it takes the one
+# named "HD Audio" when nobody chose another, not the sound card on USB.
 sound_wakes() {
 	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
 		2> /dev/null | grep -c "hda: the sound runs again after the sleep"
+}
+
+# The host listens to what the card plays, for 5 s after this line.
+sound_plays() {
+	say "sound plays $1"
+	sleep 7
+}
+
+no_sound() {
+	say "no sound $1"
+	sleep 7
 }
 
 # $1: which round, $2: what sound_wakes() said before it
@@ -167,13 +180,14 @@ sound_works() {
 	waited=0
 	while [ "$(sound_wakes)" -le "$2" ]; do
 		if [ $waited -ge 30 ]; then
-			bad "$1: no sound after the wake"
+			bad "$1: the sound did not go on after the wake"
 			return
 		fi
 		sleep 1
 		waited=$((waited + 1))
 	done
 	say "sleep $1 sound ok"
+	sound_plays "$1"
 }
 
 # The other devices behind the hub are added again after a wake, as if they were
@@ -258,6 +272,15 @@ out=$(mount_archive /tmp/outer/inner.tar /tmp/inner sleep2) \
 	|| bad "the inner archive: $out"
 load_archive &
 
+# Nothing has played since the start. The sound starts after the wake.
+no_sound "before the first sleep"
+out=$(r5sleep --wake 5 2>&1) || bad "with no sound playing: $out"
+all_back "$out" || bad "with no sound playing: $out"
+no_sound "after a sleep without"
+touch /tmp/sound-go	# scripts/sleep-guest.sh plays it
+sleep 10
+sound_plays "that started after the wake"
+
 round=1
 while [ $round -le $ROUNDS ]; do
 	sounds=$(sound_wakes)
@@ -309,6 +332,7 @@ stopped_sleep() {
 	[ -e /boot/system/var/log/r5-sleep-mark ] && bad "$1: the mark is there"
 	disks_work || bad "$1: not written and read back after it:$broken"
 	networks_work "$1"
+	sound_plays "after $1"
 	say "sleep $1 stopped after $took s: $out"
 }
 
@@ -340,7 +364,7 @@ if [ -e "$TEST" ]; then
 else
 	bad "the driver r5_sleep_test is not there"
 fi
-touch /tmp/stop
+touch /tmp/stop /tmp/sound-stop
 wait
 unmount /tmp/inner || bad "the inner archive was not unmounted"
 unmount /tmp/outer || bad "the outer archive was not unmounted"
