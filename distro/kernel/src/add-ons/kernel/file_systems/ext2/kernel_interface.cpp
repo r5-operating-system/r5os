@@ -286,9 +286,13 @@ ext2_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	TRACE("ext2_remove_vnode(): Setting deletion time\n");
 	inode->Node().SetDeletionTime(real_time_clock());
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status = inode->WriteBack(transaction);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetEnd
 
 	TRACE("ext2_remove_vnode(): Freeing inode\n");
 	status = volume->FreeInode(transaction, inode->ID(), inode->IsDirectory());
@@ -1330,8 +1334,12 @@ ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	entry_cache_remove(volume->ID(), directory->ID(), name);
 
 	status = transaction.Done();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status == B_OK)
 		notify_entry_removed(volume->ID(), directory->ID(), name, id);
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -1865,8 +1873,12 @@ ext2_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-SnippetEnd
 
 	status = transaction.Done();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetEnd
 
 	notify_entry_created(volume->ID(), directory->ID(), name, id);
 
@@ -1949,8 +1961,12 @@ ext2_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	entry_cache_remove(volume->ID(), id, "..");
 
 	status = transaction.Done();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status == B_OK)
 		notify_entry_removed(volume->ID(), directory->ID(), name, id);
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -2050,17 +2066,17 @@ ext2_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
 ext2_rewind_dir(fs_volume * /*_volume*/, fs_vnode *_node, void *_cookie)
 {
 	DirectoryIterator *iterator = (DirectoryIterator *)_cookie;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	ReadLocker locker(((Inode*)_node->private_node)->Lock());
-	// SPDX-SnippetEnd
 	return iterator->Rewind();
 }
+// SPDX-SnippetEnd
 
 
 static status_t
