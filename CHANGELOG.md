@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Aomi: two fingers enlarge a page (r5servo 0.9.0-6)
+
+**What changed.** R5 now ships r5servo 0.9.0-6 (servo-haiku `7f1bf54`, PR 6 there). It has `r5_servo_pinch()`, which Aomi already asks for: two fingers apart enlarge the page around the point between them, together make it smaller again. A finger that scrolls moves the page exactly as far as the finger.
+
+**Mistake.** The first build stopped at once, because Rust is only on the path through `EXTRA_PATH` (`distro/servo/BUILD.md`), and the pack script then packed the library of 0.9.0-5 as 0.9.0-6. That package was thrown away before anything was published. The published library has `r5_servo_pinch`.
+
+**Tested.** In QEMU with a made-up touch screen (virtio-multitouch), build 10123 with this package installed: on the R5 website, two fingers apart, two fingers up on the enlarged page, two fingers together back to the normal size, and two fingers up again. The published package was downloaded again and has the same sha256. Not tested: a real touch screen or touchpad.
+
 ## 2026-12-25 - The source of R5's apps is called "R5 apps"
 
 **Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
