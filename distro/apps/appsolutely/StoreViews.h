@@ -101,7 +101,7 @@ public:
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MouseDown(BPoint where);
-	virtual	void				FrameResized(float width, float height);
+	virtual	void				DoLayout();
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
@@ -126,6 +126,7 @@ private:
 			float				_TextTop(const App& app,
 									std::vector<BString>& lines) const;
 			void				_PlaceButton();
+			void				_MoveButton();
 
 			std::vector<App>	fApps;
 			BAppearanceKit::BAccentButton*

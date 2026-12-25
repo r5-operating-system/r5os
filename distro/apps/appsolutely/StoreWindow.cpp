@@ -10,6 +10,7 @@
 #include <Application.h>
 #include <AutoLocker.h>
 #include <Bitmap.h>
+#include <Button.h>
 #include <CardLayout.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -30,6 +31,7 @@
 #include <ScrollView.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
+#include <StringFormat.h>
 #include <TextView.h>
 
 #include <AboutPanel.h>
@@ -56,6 +58,7 @@
 #include "PackageAction.h"
 #include "PackageLocalInfo.h"
 #include "PackageLocalizedText.h"
+#include "PackageManager.h"
 #include "PackageUtils.h"
 #include "ProcessCoordinatorFactory.h"
 #include "ScrollableGroupView.h"
@@ -90,7 +93,8 @@ enum {
 	kMsgEngineNews			= 'stne',
 	kMsgRebuild				= 'strb',
 	kMsgActionDone			= 'stad',
-	kMsgAbout				= 'stab'
+	kMsgAbout				= 'stab',
+	kMsgUpdateAllAnswer		= 'stua'
 };
 
 enum {
@@ -227,16 +231,25 @@ StoreWindow::StoreWindow(bool firstRun)
 	fChangePending(0),
 	fPendingChanges(0),
 	fNewsLock("engine news"),
+	fPlansArrived(false),
+	fUrgentPlansDone(false),
 	fWakePosted(0),
 	fStalePages(0),
 	fColumns(0),
-	fRebuildRunner(NULL)
+	fRebuildRunner(NULL),
+	fPlanner(NULL),
+	fPlansFresh(false),
+	fUpdateAllWaits(false),
+	fUpdateAllAsks(false)
 {
 	fRunning.coordinator = NULL;
 	fRunning.stopping = false;
 
 	_InitPreferredLanguage();
 	_LoadNotNow();
+
+	fPlanner = new InstallPlanner(this);
+	fPlanner->Run();
 
 	float u = unit();
 	ResizeTo(roundf(1100 * u), roundf(720 * u));
@@ -251,6 +264,19 @@ StoreWindow::StoreWindow(bool firstRun)
 
 	fAppScroll = scrolling_page("app scroll", fAppPage);
 
+	// The way back, as on a category's page: the same button at the same
+	// place, over the page, which scrolls under it.
+	fAppBack = new BButton("back", "", new BMessage(MSG_STORE_BACK));
+	r5_button_set_glyph(fAppBack, R5_GLYPH_BACK);
+	BGroupView* appView = new BGroupView("app", B_VERTICAL, 0);
+	BLayoutBuilder::Group<>(appView)
+		.AddGroup(B_HORIZONTAL, 0)
+			.SetInsets(roundf(12 * u), roundf(12 * u), roundf(12 * u), roundf(10 * u))
+			.Add(fAppBack)
+			.AddGlue()
+		.End()
+		.Add(fAppScroll, 1.0f);
+
 	BView* pages = new BView("pages", 0);
 	fPages = new BCardLayout();
 	pages->SetLayout(fPages);
@@ -258,7 +284,7 @@ StoreWindow::StoreWindow(bool firstRun)
 	fPages->AddView(scrolling_page("categories scroll", fCategories));
 																	// PAGE_CATEGORIES
 	fPages->AddView(fSearch);										// PAGE_SEARCH
-	fPages->AddView(fAppScroll);									// PAGE_APP
+	fPages->AddView(appView);										// PAGE_APP
 	fPages->AddView(fInstalled);									// PAGE_INSTALLED
 	fPages->AddView(fUpdates);										// PAGE_UPDATES
 	fPages->AddView(fCategory);										// PAGE_CATEGORY
@@ -284,6 +310,7 @@ StoreWindow::StoreWindow(bool firstRun)
 
 StoreWindow::~StoreWindow()
 {
+	fPlanner->Stop();
 	delete fRebuildRunner;
 }
 
@@ -460,6 +487,7 @@ StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 	if (message->what == B_COLORS_UPDATED) {
 		_UpdateSearchIcon();
 		fCategory->UpdateColors();
+		r5_button_set_glyph(fAppBack, R5_GLYPH_BACK);
 		// the app page's labels and review lines take their colours when
 		// they are made: made again in the new colours
 		if (handler == this) {
@@ -497,7 +525,7 @@ StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
 		bool inSearch = focus != NULL && focus == fSearchField->TextView();
 		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_APP
 			&& (!inText || inSearch)) {
-			_ShowPage(fPageBeforeApp);
+			_GoBack();
 			return;
 		}
 		// and on a category's page back to the cards (the mockup's Escape)
@@ -560,6 +588,7 @@ StoreWindow::MessageReceived(BMessage* message)
 				// the hint is set again even when it said nothing before
 			_SetStatus("");
 			_RebuildAll();
+			_PlanInstalls();
 			// a refresh drops the reviews the model had
 			if (fPage == PAGE_APP && fCatalog.Find(fAppPage->PackageName()) != NULL)
 				_PopulateDetails(fCatalog.Find(fAppPage->PackageName())->package);
@@ -568,6 +597,7 @@ StoreWindow::MessageReceived(BMessage* message)
 
 		case kMsgActionDone:
 			_RebuildAll();
+			_PlanInstalls();
 			break;
 
 		case MSG_PACKAGE_ACTION_DONE:
@@ -579,6 +609,11 @@ StoreWindow::MessageReceived(BMessage* message)
 			delete fRebuildRunner;
 			fRebuildRunner = NULL;
 			_RebuildAll();
+			break;
+
+		case MSG_STORE_BACK:
+			if (fPage == PAGE_APP)
+				_GoBack();
 			break;
 
 		case MSG_STORE_PAGE_DISCOVER:
@@ -671,11 +706,24 @@ StoreWindow::MessageReceived(BMessage* message)
 			break;
 
 		case MSG_STORE_UPDATE_ALL:
+			// One question for all of them, so what they remove has to be
+			// known first; while installs run the last plans will do.
+			if (fPlansFresh || _InstallsQueued())
+				_AskUpdateAll();
+			else {
+				fUpdateAllWaits = true;
+				_SetStatus(B_TRANSLATE("Checking the updates…"));
+			}
+			break;
+
+		case kMsgUpdateAllAnswer:
 		{
-			const std::vector<StoreApp>& apps = fCatalog.Apps();
-			for (size_t i = 0; i < apps.size(); i++) {
-				if (apps[i].update.IsSet())
-					_Update(apps[i].name);
+			fUpdateAllAsks = false;
+			int32 which;
+			BStringList approved;
+			if (message->FindInt32("which", &which) == B_OK && which == 1
+				&& message->FindStrings("approved", &approved) == B_OK) {
+				_UpdateAll(approved);
 			}
 			break;
 		}
@@ -737,7 +785,8 @@ StoreWindow::MessageReceived(BMessage* message)
 
 
 /*!	The engine's threads, and the window's own when it starts a process,
-	call PackagesChanged(), ScreenshotCached() and CoordinatorChanged().
+	call PackagesChanged(), ScreenshotCached() and CoordinatorChanged(), and
+	the planner's calls PlansReady().
 	None of them waits on the window's port: they leave the news here and
 	post one message to wake the window, without waiting. A send that waits
 	on a full port hung the store in its first QEMU test (21 Dec 2026): the
@@ -813,6 +862,32 @@ StoreWindow::CoordinatorChanged(ProcessCoordinatorState& coordinatorState)
 }
 
 
+void
+StoreWindow::PlansReady(const InstallPlanMap& plans, bool urgentDone)
+{
+	{
+		AutoLocker<BLocker> lock(&fNewsLock);
+		InstallPlanMap::const_iterator it;
+		for (it = plans.begin(); it != plans.end(); it++)
+			fNewPlans[it->first] = it->second;
+		fPlansArrived = true;
+		if (urgentDone)
+			fUrgentPlansDone = true;
+	}
+	_WakeWindow();
+}
+
+
+void
+StoreWindow::PlansOutdated()
+{
+	AutoLocker<BLocker> lock(&fNewsLock);
+	fNewPlans.clear();
+	fPlansArrived = false;
+	fUrgentPlansDone = false;
+}
+
+
 /*!	At most one wake-up message waits in the window's port. When the port
 	is full it is not sent; the window takes the news after the message it
 	handles next anyway (DispatchMessage()).
@@ -839,17 +914,43 @@ StoreWindow::_TakeEngineNews()
 {
 	std::deque<std::pair<BString, BMessage> > states;
 	std::vector<std::pair<BMessage, BitmapHolderRef> > screenshots;
+	InstallPlanMap plans;
+	bool plansArrived;
+	bool urgentPlansDone;
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
 		states.swap(fCoordinatorStates);
 		screenshots.swap(fCachedScreenshots);
+		plans.swap(fNewPlans);
+		plansArrived = fPlansArrived;
+		urgentPlansDone = fUrgentPlansDone;
+		fPlansArrived = false;
+		fUrgentPlansDone = false;
 	}
 	std::deque<BMessage> local;
 	local.swap(fLocalMessages);
 	bool changes = atomic_get(&fChangePending) != 0;
 
-	if (states.empty() && screenshots.empty() && local.empty() && !changes)
+	if (states.empty() && screenshots.empty() && local.empty() && !changes && !plansArrived)
 		return;
+
+	// before the rest: an install that ends below asks for new plans
+	if (plansArrived) {
+		if (!plans.empty()) {
+			fCatalog.AddPlans(plans);
+			for (int32 i = 0; i < CountChildren(); i++)
+				invalidate_app_lists(ChildAt(i));
+			if (fPage == PAGE_APP)
+				fAppPage->UpdatePlan();
+		}
+		if (urgentPlansDone) {
+			fPlansFresh = true;
+			if (fUpdateAllWaits) {
+				_SetStatus("");
+				_AskUpdateAll();
+			}
+		}
+	}
 
 	for (size_t i = 0; i < states.size(); i++) {
 		// may close the window, and then does not return
@@ -894,7 +995,7 @@ StoreWindow::_TakeEngineNews()
 	bool more = !fLocalMessages.empty() || atomic_get(&fChangePending) != 0;
 	if (!more) {
 		AutoLocker<BLocker> lock(&fNewsLock);
-		more = !fCoordinatorStates.empty() || !fCachedScreenshots.empty();
+		more = !fCoordinatorStates.empty() || !fCachedScreenshots.empty() || fPlansArrived;
 	}
 	if (more)
 		_WakeWindow();
@@ -935,6 +1036,8 @@ StoreWindow::_ShowPage(page which)
 {
 	if (which == PAGE_APP && fPage != PAGE_APP)
 		fPageBeforeApp = fPage;
+	if (which != PAGE_APP)
+		fVisits.clear();
 	fPage = which;
 	fPages->SetVisibleItem(static_cast<int32>(which));
 	// Leaving the search for a page of the bar empties the field, so the
@@ -953,6 +1056,8 @@ StoreWindow::_ShowPage(page which)
 
 	if (which == PAGE_DISCOVER)
 		_FetchScreenshots(fDiscover->WantedScreenshots());
+	if (which == PAGE_APP)
+		_UpdateBackButton();
 }
 
 
@@ -971,11 +1076,92 @@ StoreWindow::_ShowApp(const BString& packageName)
 {
 	if (fCatalog.Find(packageName) == NULL)
 		return;
+	if (fPage == PAGE_APP && packageName != fAppPage->PackageName()) {
+		// from a card on another app's page: back goes there first
+		AppVisit visit;
+		visit.packageName = fAppPage->PackageName();
+		visit.tab = fAppPage->Tab();
+		visit.screenshot = fAppPage->ScreenshotIndex();
+		visit.scroll = fAppScroll->ScrollBar(B_VERTICAL)->Value();
+		fVisits.push_back(visit);
+	}
 	fAppPage->SetApp(packageName);
 	_ShowPage(PAGE_APP);
 	fAppScroll->ScrollBar(B_VERTICAL)->SetValue(0);
 	_FetchScreenshots(fAppPage->WantedScreenshots());
 	_PopulateDetails(fCatalog.Find(packageName)->package);
+
+	// a package that is no app, or an app the planner has not reached
+	PackageInfoRef planned = StoreCatalog::PlannedPackage(*fCatalog.Find(packageName));
+	if (fBulkLoadDone && planned.IsSet() && fCatalog.Plan(packageName) == NULL)
+		fPlanner->PlanNow(planned);
+}
+
+
+/*!	From an app's page to where it was opened (the back button, Escape):
+	the app whose card opened it, at the same tab and place, or the page.
+	The other pages keep their place themselves.
+*/
+void
+StoreWindow::_GoBack()
+{
+	while (!fVisits.empty()) {
+		AppVisit visit = fVisits.back();
+		fVisits.pop_back();
+		// removed meanwhile, or its source no longer has it
+		if (fCatalog.Find(visit.packageName) == NULL)
+			continue;
+		fAppPage->SetApp(visit.packageName);
+		fAppPage->SetTab(visit.tab);
+		fAppPage->SetScreenshotIndex(visit.screenshot);
+		_ShowPage(PAGE_APP);
+		// the scroll bar's range is still the other app's: laid out first
+		Layout(false);
+		fAppScroll->ScrollBar(B_VERTICAL)->SetValue(visit.scroll);
+		_FetchScreenshots(fAppPage->WantedScreenshots());
+		_PopulateDetails(fCatalog.Find(visit.packageName)->package);
+		return;
+	}
+	_ShowPage(fPageBeforeApp);
+}
+
+
+//! The back button says where it goes, as "Categories" on a category's page.
+void
+StoreWindow::_UpdateBackButton()
+{
+	BString label;
+	for (size_t i = fVisits.size(); i-- > 0 && label.IsEmpty();) {
+		// the first one _GoBack() takes
+		const StoreApp* app = fCatalog.Find(fVisits[i].packageName);
+		if (app != NULL)
+			label = app->title;
+	}
+	if (label.IsEmpty()) {
+		switch (fPageBeforeApp) {
+			case PAGE_CATEGORIES:
+				label = B_TRANSLATE("Categories");
+				break;
+			case PAGE_CATEGORY:
+				label = fCategory->CategoryName();
+				break;
+			case PAGE_SEARCH:
+				label = B_TRANSLATE("Search");
+				break;
+			case PAGE_INSTALLED:
+				label = B_TRANSLATE("Installed");
+				break;
+			case PAGE_UPDATES:
+				label = B_TRANSLATE("Updates");
+				break;
+			default:
+				label = B_TRANSLATE("Discover");
+				break;
+		}
+	}
+	// a long name never makes the window wider
+	fAppBack->TruncateString(&label, B_TRUNCATE_END, roundf(240 * unit()));
+	fAppBack->SetLabel(label.String());
 }
 
 
@@ -994,9 +1180,12 @@ StoreWindow::_RebuildAll()
 	_UpdateCount();
 	// the app shown is gone (removed, or its source no longer has it)
 	if (fPage == PAGE_APP && fBulkLoadDone && fCatalog.Find(fAppPage->PackageName()) == NULL)
-		_ShowPage(fPageBeforeApp);
-	else
+		_GoBack();
+	else {
 		_RebuildPage(fPage);
+		if (fPage == PAGE_APP)
+			_UpdateBackButton();
+	}
 }
 
 
@@ -1185,7 +1374,8 @@ StoreWindow::_PopulateDetails(const PackageInfoRef& package)
 
 
 void
-StoreWindow::_Install(const BString& name, const BString& depotName, const char* busyLabel)
+StoreWindow::_Install(const BString& name, const BString& depotName, const char* busyLabel,
+	const BStringList& approvedRemovals)
 {
 	const StoreApp* app = fCatalog.Find(name);
 	if (app == NULL || _IsQueued(name))
@@ -1198,6 +1388,7 @@ StoreWindow::_Install(const BString& name, const BString& depotName, const char*
 		depot = app->depot;
 
 	InstallPackageAction action(name, app->title, depot);
+	action.SetApprovedRemovals(approvedRemovals);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(&fModel, action),
 		name, busyLabel != NULL ? busyLabel : B_TRANSLATE("Installing…"));
@@ -1207,12 +1398,112 @@ StoreWindow::_Install(const BString& name, const BString& depotName, const char*
 
 
 void
-StoreWindow::_Update(const BString& name)
+StoreWindow::_Update(const BString& name, const BStringList& approvedRemovals)
 {
 	const StoreApp* app = fCatalog.Find(name);
 	if (app == NULL || !app->update.IsSet())
 		return;
-	_Install(name, PackageUtils::DepotName(app->update), B_TRANSLATE("Updating…"));
+	_Install(name, PackageUtils::DepotName(app->update), B_TRANSLATE("Updating…"),
+		approvedRemovals);
+}
+
+
+/*!	Works out what every app requires, off the window's thread: the app on
+	the screen and the updates first, then the apps that can be installed.
+	A package that is no app gets its plan when its page opens. While
+	installs wait or run it is not done: each one changes the outcome.
+*/
+void
+StoreWindow::_PlanInstalls()
+{
+	fPlansFresh = false;
+	if (!fBulkLoadDone || _InstallsQueued())
+		return;
+
+	std::vector<InstallPlanner::Request> requests;
+	std::vector<InstallPlanner::Request> others;
+	const std::vector<StoreApp>& apps = fCatalog.Apps();
+	for (size_t i = 0; i < apps.size(); i++) {
+		InstallPlanner::Request request;
+		request.package = StoreCatalog::PlannedPackage(apps[i]);
+		if (!request.package.IsSet())
+			continue;
+		bool shown = fPage == PAGE_APP && fAppPage->PackageName() == apps[i].name;
+		request.urgent = shown || apps[i].installed;
+		if (request.urgent)
+			requests.push_back(request);
+		else if (apps[i].desktop)
+			others.push_back(request);
+	}
+	requests.insert(requests.end(), others.begin(), others.end());
+
+	fPlanner->Plan(requests);
+}
+
+
+/*!	Update all: at once, or after one question when other packages go away
+	for it.
+*/
+void
+StoreWindow::_AskUpdateAll()
+{
+	fUpdateAllWaits = false;
+	if (fUpdateAllAsks)
+		return;
+
+	std::set<BString> names;
+	const std::vector<StoreApp>& apps = fCatalog.Apps();
+	for (size_t i = 0; i < apps.size(); i++) {
+		const InstallPlan* plan = apps[i].update.IsSet() ? fCatalog.Plan(apps[i].name) : NULL;
+		if (plan != NULL)
+			names.insert(plan->removed.begin(), plan->removed.end());
+	}
+	if (names.empty()) {
+		_UpdateAll(BStringList());
+		return;
+	}
+
+	std::vector<BString> removed(names.begin(), names.end());
+	BMessage* answer = new BMessage(kMsgUpdateAllAnswer);
+	for (size_t i = 0; i < removed.size(); i++)
+		answer->AddString("approved", removed[i]);
+
+	BString question;
+	BStringFormat format(B_TRANSLATE("{0, plural, "
+		"one{Updating all apps removes another package.} "
+		"other{Updating all apps removes # other packages.}}"));
+	format.Format(question, static_cast<int32>(removed.size()));
+	BAlert* alert = PackageManager::RemovalAlert(&fModel, B_TRANSLATE("Update all"), question,
+		removed, B_TRANSLATE("Update and remove"));
+	fUpdateAllAsks = true;
+	alert->Go(new BInvoker(answer, this));
+}
+
+
+void
+StoreWindow::_UpdateAll(const BStringList& approvedRemovals)
+{
+	const std::vector<StoreApp>& apps = fCatalog.Apps();
+	for (size_t i = 0; i < apps.size(); i++) {
+		// an app that goes away for another one's update is not updated
+		if (apps[i].update.IsSet() && !approvedRemovals.HasString(apps[i].name))
+			_Update(apps[i].name, approvedRemovals);
+	}
+}
+
+
+//! Whether an install, an update or a removal runs or waits.
+bool
+StoreWindow::_InstallsQueued()
+{
+	AutoLocker<BLocker> lock(&fCoordinatorLock);
+	if (fRunning.coordinator != NULL && !fRunning.packageName.IsEmpty())
+		return true;
+	for (size_t i = 0; i < fQueue.size(); i++) {
+		if (!fQueue[i].packageName.IsEmpty())
+			return true;
+	}
+	return false;
 }
 
 

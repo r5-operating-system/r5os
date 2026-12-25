@@ -124,6 +124,13 @@ public:
 			// All windows locked: the pointer is at \a where, in units, and
 			// takes the size of the screen there.
 			void				R5PointerMoved(BPoint where);
+			// A finger is on a touch screen, was held or left it (an
+			// r5_touch_state): a circle takes the place of the arrow.
+			// Returns the r5_touch_target under it.
+			int32				R5Touch(int32 state, BPoint where,
+									BPoint realWhere);
+			// Another pointing device is used: the arrow is back.
+			void				R5LeaveTouch();
 			// All windows locked: a mouse button went up. A window that was
 			// moved to a screen with another scale is drawn for it now.
 			void				R5SettleHomes();
@@ -481,6 +488,8 @@ private:
 									const std::vector<BRect>& before);
 			void				_R5ChangeScale();
 			ServerCursor*		_R5CursorFor(ServerCursor* cursor);
+			ServerCursor*		_R5TouchCursor();
+			void				_R5ShowCursor();
 // SPDX-SnippetEnd
 			void				_SetCurrentWorkspaceConfiguration();
 			void				_SetWorkspace(int32 index,
@@ -512,6 +521,11 @@ private:
 			// pointers for a screen with another scale than the main one
 			float				fR5PointerScale;
 			CursorManager		fR5OtherCursors;
+			// the last r5_touch_state, 0 while the arrow is shown; and the
+			// circle for it
+			int32				fR5TouchState;
+			ServerCursorReference fR5TouchCursor;
+			float				fR5TouchDiameter;
 			float				fR5OtherCursorsScale;
 			// _ScreenChanged() is at work: it tells every window
 			bool				fR5TellsScreens;

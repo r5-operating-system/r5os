@@ -340,6 +340,13 @@ On a screen above 1920x1080 the default font is 18 at 100 % and 12 on a scaled d
 
 Servo already counts in the pixels of the screen, with a number for how many of those one CSS pixel is. Aomi used that number for the size of the system font. It is now that size times the scale, and the view turns places and sizes into pixels on the way to Servo and back (the pointer, the wheel, the window's place, a menu in the page). The frame has as many pixels as its place on the screen and is drawn 1:1. libr5servo did not change.
 
+### The last pictures (25 Dec 2026)
+
+- **Patience** draws its whole table into one bitmap. That bitmap now has the pixels of the screen, the cards are cut at that size, and it is drawn 1:1. The table counts in units as before, through a transform on the bitmap's view.
+- **Settings pages in the search of the Deskbar menu.** The index holds the sharp picture of each icon beside the icon, and the scale it was made for. With another scale the index is out of date and is written again.
+- **A game controller** is drawn a second time with more pixels (`BGameControllerView::PictureBitmap()`), as bold as the first.
+- **The shutdown window** keeps the sharp picture of a program's icon. While the icon is waiting, both change row by row.
+
 ### The Settings window (25 Dec 2026)
 
 It opened at 1030 by 610 also where a screen has fewer units, as 960 by 600 for 1920x1200 at 200 %. The right side and the row with the lock were then off the screen. It is now as large as the room beside the Deskbar, with 910 by 560 as the smallest (`SettingsWindow::_FitOnScreen()`). The smallest size may lie under the Deskbar. The same happens to an open window when the scale of its screen changes, or when it is dragged to a screen with fewer units; it gets its size back when there is room.
@@ -347,7 +354,8 @@ It opened at 1030 by 610 also where a screen has fewer units, as 960 by 600 for 
 ### Known limits
 
 - Photos and other pictures from a file are drawn from the bitmap a program made of them, so at the size it has. Thumbnails in Tracker are sharp up to the size in the store.
-- Enlarged and not sharp yet: the icons of Settings pages in the search of the Deskbar menu (they come from an archive), web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the window that ends the programs at shutdown ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)).
+- Enlarged and not sharp yet: web pages in WebPositive ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)). The page is drawn inside the WebKit package, which R5 takes ready made.
+- The cards of Patience are cut from pictures 240 pixels wide. A card with more pixels than that on the screen is enlarged.
 - A program that is not named above makes its icons again when it is started again, or whenever it did so before.
 - The same goes for sizes a program computed from the font once and kept (`docs/APPEARANCE-KIT.md`, "System fonts follow live"). R5's own windows named under "Fonts after a change of the scale" follow. On a page of Settings that was made again, a list that is filled later (networks, devices) or that has columns (Keyboard shortcuts, Repositories) starts without its chosen row.
 - A second thread that writes into a bitmap while `GetVectorIcon()` is still filling it is not seen, and the older picture can stay (last row of the table above). That needs two threads writing one bitmap without a lock.

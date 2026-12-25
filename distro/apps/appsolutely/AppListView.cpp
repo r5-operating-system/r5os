@@ -602,8 +602,12 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 	float x = left + roundf(8 * u);
 	float room = std::max(0.0f, width - roundf(16 * u));
 
+	BString note(column.note);
+	if (column.style == COLUMN_DOWNLOAD && list != NULL && list->BusySource() != NULL)
+		note = list->BusySource()->RequiresNote(fPackageName);
+
 	float baseline;
-	if (column.note.IsEmpty()) {
+	if (note.IsEmpty()) {
 		font_height height;
 		font.GetHeight(&height);
 		baseline = roundf((head.top + head.bottom + height.ascent - height.descent) / 2);
@@ -633,8 +637,7 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 	owner->SetHighColor(quiet ? sub : text);
 	owner->DrawString(columnText.String(), BPoint(x, baseline));
 
-	if (!column.note.IsEmpty()) {
-		BString note(column.note);
+	if (!note.IsEmpty()) {
 		owner->SetFont(&small);
 		owner->TruncateString(&note, B_TRUNCATE_END, std::max(0.0f, width - roundf(16 * u)));
 		owner->SetHighColor(sub);
@@ -1118,12 +1121,17 @@ AppListView::SetOpensApp(bool opens)
 }
 
 
-/*!	A double click or Enter (BListView) opens the chosen row's app page. */
+/*!	A double click or Enter (BListView) opens the chosen row's app page.
+	BListView calls this for a new selection too, as a notification: that
+	opens nothing (the arrow keys, a list that is filled again).
+*/
 status_t
 AppListView::Invoke(BMessage* message)
 {
+	bool notify = false;
+	InvokeKind(&notify);
 	AppRowItem* item = dynamic_cast<AppRowItem*>(ItemAt(CurrentSelection()));
-	if (!fOpensApp || item == NULL)
+	if (notify || !fOpensApp || item == NULL)
 		return BListView::Invoke(message);
 	_SendAction(item, MSG_STORE_SHOW_APP);
 	return B_OK;
@@ -1303,4 +1311,35 @@ AppListView::_SendAction(AppRowItem* item, uint32 what)
 	message.AddString(STORE_KEY_DEPOT, item->Depot());
 	// on the window's thread: never wait on a full port
 	Messenger().SendMessage(&message, static_cast<BHandler*>(NULL), 0);
+}
+
+
+// #pragma mark - AppListPlace
+
+
+AppListPlace::AppListPlace(AppListView* list)
+	:
+	fList(list),
+	fTop(list->Bounds().LeftTop())
+{
+	AppRowItem* item = dynamic_cast<AppRowItem*>(list->ItemAt(list->CurrentSelection()));
+	if (item != NULL) {
+		fPackageName = item->PackageName();
+		fDepot = item->Depot();
+	}
+}
+
+
+AppListPlace::~AppListPlace()
+{
+	for (int32 i = 0; !fPackageName.IsEmpty() && i < fList->CountItems(); i++) {
+		AppRowItem* item = dynamic_cast<AppRowItem*>(fList->ItemAt(i));
+		if (item != NULL && fPackageName == item->PackageName() && fDepot == item->Depot()) {
+			fList->Select(i);
+			break;
+		}
+	}
+	// after Select(), which makes a row with a detail higher; a list that
+	// became shorter stops at its end
+	fList->ScrollTo(fTop);
 }

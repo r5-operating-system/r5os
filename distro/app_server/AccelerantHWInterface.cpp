@@ -1010,6 +1010,20 @@ AccelerantHWInterface::GetPreferredMode(display_mode* preferredMode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+AccelerantHWInterface::R5BuiltIn() const
+{
+	r5_display_main_built_in_hook hook
+		= (r5_display_main_built_in_hook)R5AccelerantHook(
+			R5_DISPLAY_MAIN_BUILT_IN);
+	return hook != NULL ? hook() : -1;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 AccelerantHWInterface::GetMonitorInfo(monitor_info* info)
 {

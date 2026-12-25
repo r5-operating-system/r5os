@@ -13,6 +13,9 @@
 #include <SupportDefs.h>
 
 #include <stdio.h>
+#include <string.h>
+
+#include <r5_sleep_request.h>
 
 
 //	#pragma mark - which state
@@ -113,15 +116,42 @@ r5_lps0_run(Target& target, const uint32 (&masks)[R5_LPS0_INTERFACE_COUNT],
 //	#pragma mark - what ends the sleep
 
 
-// Reported by the drivers with r5_sleep_note_wake()
-enum {
-	R5_WAKE_POWER_BUTTON	= 1 << 0,
-	R5_WAKE_SLEEP_BUTTON	= 1 << 1,
-	R5_WAKE_LID				= 1 << 2,
-		// it was opened; a computer that sleeps with an open lid goes on
-	R5_WAKE_KEYBOARD		= 1 << 3,
-	R5_WAKE_CLOCK			= 1 << 4
-};
+/*!	What may wake the computer in this sleep: the choices that are on, and what
+	nobody can turn off.
+*/
+static inline uint32
+r5_allowed_wake_sources(uint32 choices)
+{
+	return (choices & R5_WAKE_CHOICES) | R5_WAKE_POWER_BUTTON
+		| R5_WAKE_SLEEP_BUTTON | R5_WAKE_CLOCK;
+}
+
+
+/*!	What kind of device an ID of the firmware (_HID or _CID) stands for, 0 when
+	it is none that R5 lets wake the computer. The IDs PNP03xx are the
+	keyboards and PNP0Fxx the mice of Microsoft's list of device IDs, both on
+	PS/2; a laptop often has a _HID of its maker and one of these as _CID.
+*/
+static inline uint32
+r5_wake_source_for_id(const char* id)
+{
+	if (id == NULL)
+		return 0;
+	if (strcmp(id, "PNP0C0C") == 0)
+		return R5_WAKE_POWER_BUTTON;
+	if (strcmp(id, "PNP0C0D") == 0)
+		return R5_WAKE_LID;
+	if (strcmp(id, "PNP0C0E") == 0)
+		return R5_WAKE_SLEEP_BUTTON;
+	if (strlen(id) != 7)
+		return 0;
+	if (strncmp(id, "PNP03", 5) == 0)
+		return R5_WAKE_KEYBOARD;
+	if (strncmp(id, "PNP0F", 5) == 0)
+		return R5_WAKE_POINTER;
+	return 0;
+}
+
 
 static inline const char*
 r5_wake_name(uint32 reasons)
@@ -135,6 +165,8 @@ r5_wake_name(uint32 reasons)
 		return "the sleep button";
 	if ((reasons & R5_WAKE_KEYBOARD) != 0)
 		return "the keyboard";
+	if ((reasons & R5_WAKE_POINTER) != 0)
+		return "the mouse or touchpad";
 	if ((reasons & R5_WAKE_CLOCK) != 0)
 		return "the clock";
 	return "nothing known";

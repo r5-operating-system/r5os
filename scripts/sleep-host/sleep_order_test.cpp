@@ -464,6 +464,7 @@ static std::string sCalls;
 static status_t sCheckStatus;
 static status_t sEnterStatus;
 static uint32 sWakeAfter;
+static uint32 sWakeSources;
 static std::mutex sCallLock;
 
 
@@ -476,7 +477,8 @@ note(const char* call)
 
 
 extern "C" status_t
-_kern_r5_sleep(uint32 operation, uint32 wakeAfter, char* reason, size_t size)
+_kern_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
+	char* reason, size_t size)
 {
 	switch (operation) {
 		case R5_SLEEP_CHECK:
@@ -487,6 +489,7 @@ _kern_r5_sleep(uint32 operation, uint32 wakeAfter, char* reason, size_t size)
 		case R5_SLEEP_ENTER:
 			note("enter ");
 			sWakeAfter = wakeAfter;
+			sWakeSources = wakeSources;
 			if (sEnterStatus != B_OK)
 				strlcpy(reason, "a disk is busy", size);
 			return sEnterStatus;
@@ -513,6 +516,11 @@ public:
 	virtual void AboutToSleep()
 	{
 		note("lock ");
+	}
+
+	virtual uint32 WakeSources()
+	{
+		return R5_WAKE_LID | R5_WAKE_POINTER;
 	}
 
 	virtual void DidWake(const BMessage& message, sleep_cause cause)
@@ -574,6 +582,7 @@ test_service()
 		sCheckStatus = B_OK;
 		check(sleep.Start(kSleepAsked, 7, reason) == B_OK && listener.WaitForWake(1)
 			&& sCalls == "check told lock enter wake " && sWakeAfter == 7
+			&& sWakeSources == (R5_WAKE_LID | R5_WAKE_POINTER)
 			&& listener.last.GetInt32("status", 1) == B_OK,
 			"a sleep: check, programs, sleep, wake");
 
@@ -1851,8 +1860,30 @@ test_idle_sleep()
 
 	check(strcmp(r5_wake_name(R5_WAKE_CLOCK), "the clock") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_CLOCK | R5_WAKE_LID), "the lid") == 0
-			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD), "the keyboard") == 0,
+			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD), "the keyboard") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_POINTER), "the mouse or touchpad")
+				== 0,
 		"idle: what woke it");
+	const uint32 always = R5_WAKE_POWER_BUTTON | R5_WAKE_SLEEP_BUTTON
+		| R5_WAKE_CLOCK;
+	check(r5_allowed_wake_sources(0) == always
+			&& r5_allowed_wake_sources(R5_WAKE_KEYBOARD)
+				== (always | R5_WAKE_KEYBOARD)
+			&& r5_allowed_wake_sources(0xffffffff)
+				== (always | R5_WAKE_CHOICES),
+		"wake: the buttons and the clock cannot be turned off");
+	check(r5_wake_source_for_id("PNP0C0D") == R5_WAKE_LID
+			&& r5_wake_source_for_id("PNP0C0C") == R5_WAKE_POWER_BUTTON
+			&& r5_wake_source_for_id("PNP0C0E") == R5_WAKE_SLEEP_BUTTON
+			&& r5_wake_source_for_id("PNP0303") == R5_WAKE_KEYBOARD
+			&& r5_wake_source_for_id("PNP0F13") == R5_WAKE_POINTER,
+		"wake: the lid, the buttons, the keyboard and the mouse by their ID");
+	check(r5_wake_source_for_id("PNP0C50") == 0
+			&& r5_wake_source_for_id("PNP0A08") == 0
+			&& r5_wake_source_for_id("PNP03") == 0
+			&& r5_wake_source_for_id("") == 0
+			&& r5_wake_source_for_id(NULL) == 0,
+		"wake: no other device");
 	char text[256];
 	r5_format_idle_sleep(text, sizeof(text), 5012345, R5_WAKE_POWER_BUTTON, 2,
 		false);

@@ -751,8 +751,14 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		fLidLabel->Hide();
 		fLid->Hide();
 		fExternal->Hide();
-		fWakeLid->Hide();
 	}
+	uint32 wakeSources = fRoster.WakeSources();
+	if ((wakeSources & B_POWER_WAKE_LID) == 0)
+		fWakeLid->Hide();
+	if ((wakeSources & B_POWER_WAKE_KEYBOARD) == 0)
+		fWakeKeyboard->Hide();
+	if ((wakeSources & B_POWER_WAKE_POINTER) == 0)
+		fWakeMouse->Hide();
 	if (fSleepWorks) {
 		fSleepNote1->Hide();
 		fSleepNote2->Hide();
