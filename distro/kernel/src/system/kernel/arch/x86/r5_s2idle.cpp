@@ -1,0 +1,433 @@
+/*
+ * Copyright 2026, Haiku, Inc. All rights reserved.
+ * Copyright 2026 R5 Operating System Contributors
+ * Distributed under the terms of the MIT License.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*!	Suspend to idle (S0ix, "Modern Standby") for AMD64 (docs/POWER.md, section
+	6). The computer stays on: no memory, processor or interrupt controller
+	loses its state. It sleeps because nothing runs. The devices sleep already;
+	every processor rests in its deepest idle state without a timer, and the
+	firmware is told so.
+
+	The base is arch_s2idle.cpp of air/OS (airos-works/haiku, jmgasper): the
+	calls of the LPS0 device, the interrupt of ACPI as the way out, and the
+	question whether a wake is real. R5's changes: the processors rest in
+	their own idle threads (cpu_idle()), so none is taken from the scheduler
+	and an interrupt between the last look and the halt is not lost; the
+	drivers report what woke the computer (r5_sleep_note_wake()); the clock
+	also comes through its own interrupt. The AMD part, the counters that show
+	which state was reached, and the power states of the devices are not here
+	yet.
+
+	Everything runs in the kernel thread "r5 sleep", with interrupts on and
+	without a lock. While it waits for an event no timer runs, so no kernel
+	thread that waits for a time goes on either. After an event the timers run
+	for a moment: the threads of ACPI find out what it was.
+
+	system_time() goes on during S0ix, unlike in S3: the TSC runs, and to put
+	it back on every processor would make times go backwards that the scheduler
+	took a moment before.
+*/
+
+
+#include <r5_sleep.h>
+#include <r5_sleep_idle.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <ACPI.h>
+#include <KernelExport.h>
+
+#include <cpu.h>
+#include <interrupts.h>
+#include <real_time_clock.h>
+#include <smp.h>
+#include <arch/timer.h>
+#include <arch/x86/arch_cpu.h>
+
+#include <r5_power_profile.h>
+
+#include "r5_rtc_alarm.h"
+
+
+#define INFO(x...) dprintf("sleep: " x)
+
+
+const char* r5_timer_name(void);
+
+
+// The threads of ACPI get this long to find out what an event was, and to run
+// the firmware's methods for it, which can wait for a time. Each further
+// interrupt of ACPI starts it again.
+static const bigtime_t kSettleLimit = 1000000;
+static const bigtime_t kSettleInterval = 10000;
+
+static const int32 kClockInterrupt = 8;
+
+// How the firmware compares them: the first three fields are little endian
+static const uint8 kLPS0UUIDs[R5_LPS0_INTERFACE_COUNT][16] = {
+	// Intel: c4eb40a0-6cd2-11e2-bcfd-0800200c9a66
+	{ 0xa0, 0x40, 0xeb, 0xc4, 0xd2, 0x6c, 0xe2, 0x11,
+		0xbc, 0xfd, 0x08, 0x00, 0x20, 0x0c, 0x9a, 0x66 },
+	// Microsoft: 11e00d56-ce64-47ce-837b-1f898f9aa461
+	{ 0x56, 0x0d, 0xe0, 0x11, 0x64, 0xce, 0xce, 0x47,
+		0x83, 0x7b, 0x1f, 0x89, 0x8f, 0x9a, 0xa4, 0x61 }
+};
+static const uint8 kLPS0Revisions[R5_LPS0_INTERFACE_COUNT] = { 1, 0 };
+static const char* const kLPS0Names[R5_LPS0_INTERFACE_COUNT]
+	= { "Intel", "Microsoft" };
+
+
+int32 gSleepIdle;
+
+static sem_id sEventSem = -1;
+static int32 sListening;
+	// between the first and the last rest: the drivers' reports count
+static int32 sEventPending;
+	// the semaphore is released once until the thread has seen it
+static int32 sReported;
+
+
+//	#pragma mark - events
+
+
+/*!	Lets the thread look at what happened. Can be called by an interrupt
+	handler.
+*/
+static void
+note_event()
+{
+	if (atomic_test_and_set(&sEventPending, 1, 0) == 0)
+		release_sem_etc(sEventSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+void
+arch_sleep_note_wake(uint32 source)
+{
+	if (atomic_get(&sListening) == 0)
+		return;
+	atomic_or(&sReported, source);
+	note_event();
+}
+
+
+/*!	The interrupt of ACPI, before ACPI's own handler. It is not known yet what
+	it is about.
+*/
+static int32
+acpi_interrupt(void* /*data*/)
+{
+	if (atomic_get(&sListening) != 0)
+		note_event();
+	return B_UNHANDLED_INTERRUPT;
+}
+
+
+/*!	The clock has an interrupt of its own while the computer is on. Whether its
+	alarm also comes through ACPI is up to the chipset.
+*/
+static int32
+clock_interrupt(void* /*data*/)
+{
+	if (!r5_acknowledge_rtc_alarm())
+		return B_UNHANDLED_INTERRUPT;
+	arch_sleep_note_wake(R5_WAKE_CLOCK);
+	return B_HANDLED_INTERRUPT;
+}
+
+
+//	#pragma mark - the processors
+
+
+/*!	Called by cpu_idle() before a processor halts. The check and the timer go
+	together: start_timers() interrupts every processor after it has cleared
+	gSleepIdle.
+*/
+void
+arch_sleep_stop_timer(void)
+{
+	cpu_status state = disable_interrupts();
+	if (atomic_get(&gSleepIdle) != 0)
+		arch_timer_clear_hardware_timer();
+	restore_interrupts(state);
+}
+
+
+static void
+leave_idle_state(void* /*cookie*/, int /*cpu*/)
+{
+	// The interrupt does it: the processor goes through cpu_idle() again.
+}
+
+
+static void
+start_timer(void* /*cookie*/, int /*cpu*/)
+{
+	// What is due runs at this interrupt, which then sets the next one.
+	arch_timer_set_hardware_timer(1000);
+}
+
+
+static void
+stop_timers()
+{
+	atomic_set(&gSleepIdle, 1);
+	call_all_cpus_sync(&leave_idle_state, NULL);
+}
+
+
+static void
+start_timers()
+{
+	atomic_set(&gSleepIdle, 0);
+	call_all_cpus_sync(&start_timer, NULL);
+}
+
+
+//	#pragma mark - the firmware
+
+
+struct lps0_device {
+	acpi_module_info*	acpi;
+	char				path[256];
+	uint32				masks[R5_LPS0_INTERFACE_COUNT];
+
+	/*!	False when there is no such device. */
+	bool Find(acpi_module_info* module)
+	{
+		acpi = module;
+		memset(masks, 0, sizeof(masks));
+		if (acpi->get_device("PNP0D80", 0, path, sizeof(path)) != B_OK)
+			return false;
+		for (int32 i = 0; i < R5_LPS0_INTERFACE_COUNT; i++) {
+			status_t status = _Evaluate(i, 0, &masks[i]);
+			if (status != B_OK)
+				masks[i] = 0;
+		}
+		return true;
+	}
+
+	bool HasFunctions() const
+	{
+		for (int32 i = 0; i < R5_LPS0_INTERFACE_COUNT; i++) {
+			if (masks[i] != 0)
+				return true;
+		}
+		return false;
+	}
+
+	/*!	A call that fails does not stop the sleep: the firmware then saves
+		less. So the log has it.
+	*/
+	void Call(const r5_lps0_call& call)
+	{
+		status_t status = _Evaluate(call.interface, call.function, NULL);
+		INFO("firmware: %s (%s %u): %s\n", call.name,
+			kLPS0Names[call.interface], call.function, strerror(status));
+	}
+
+private:
+	status_t _Evaluate(int32 interface, uint32 function, uint32* _mask)
+	{
+		char method[sizeof(path) + 8];
+		snprintf(method, sizeof(method), "%s._DSM", path);
+
+		acpi_object_type arguments[4];
+		memset(arguments, 0, sizeof(arguments));
+		arguments[0].object_type = ACPI_TYPE_BUFFER;
+		arguments[0].buffer.length = sizeof(kLPS0UUIDs[interface]);
+		arguments[0].buffer.buffer = (void*)kLPS0UUIDs[interface];
+		arguments[1].object_type = ACPI_TYPE_INTEGER;
+		arguments[1].integer.integer = kLPS0Revisions[interface];
+		arguments[2].object_type = ACPI_TYPE_INTEGER;
+		arguments[2].integer.integer = function;
+		arguments[3].object_type = ACPI_TYPE_PACKAGE;
+			// an empty one
+		acpi_objects list = { 4, arguments };
+
+		acpi_data result = { ACPI_ALLOCATE_BUFFER, NULL };
+		status_t status = acpi->evaluate_method(NULL, method, &list, &result);
+		if (status == B_OK && _mask != NULL) {
+			acpi_object_type* object = (acpi_object_type*)result.pointer;
+			if (object != NULL && object->object_type == ACPI_TYPE_BUFFER) {
+				*_mask = r5_lps0_functions(
+					(const uint8*)object->buffer.buffer,
+					object->buffer.length);
+			} else
+				status = B_BAD_DATA;
+		}
+		free(result.pointer);
+		return status;
+	}
+};
+
+
+//	#pragma mark - the sleep
+
+
+/*!	Rests until something happens, and lets the threads of ACPI find out what.
+	Returns the reasons to wake, 0 to go back to sleep.
+*/
+static uint32
+rest(bigtime_t* _rested)
+{
+	stop_timers();
+	bigtime_t start = system_time();
+	acquire_sem(sEventSem);
+	*_rested += system_time() - start;
+	start_timers();
+	atomic_set(&sEventPending, 0);
+
+	bigtime_t end = system_time() + kSettleLimit;
+	while (atomic_get(&sReported) == 0 && system_time() < end)
+		snooze(kSettleInterval);
+	return atomic_get(&sReported);
+}
+
+
+status_t
+arch_sleep_idle_check(bool test, char* reason, size_t size)
+{
+	if (strcmp(r5_timer_name(), "APIC") != 0) {
+		snprintf(reason, size, "the %s timer cannot sleep", r5_timer_name());
+		return B_NOT_SUPPORTED;
+	}
+	if (!test && (cpu_sleep_flags() & R5_POWER_F_S0IX) == 0) {
+		strlcpy(reason, "the firmware does not offer S0ix", size);
+		return B_NOT_SUPPORTED;
+	}
+	if (!test && gCPU[0].arch.vendor != VENDOR_INTEL) {
+		strlcpy(reason, "S0ix is only built for Intel processors yet", size);
+		return B_NOT_SUPPORTED;
+	}
+
+	acpi_module_info* acpi;
+	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK) {
+		strlcpy(reason, "there is no ACPI", size);
+		return B_NOT_SUPPORTED;
+	}
+	lps0_device device;
+	bool found = device.Find(acpi) && device.HasFunctions();
+	put_module(B_ACPI_MODULE_NAME);
+	if (!found && !test) {
+		strlcpy(reason, "the firmware has no functions for S0ix", size);
+		return B_NOT_SUPPORTED;
+	}
+	return B_OK;
+}
+
+
+status_t
+arch_sleep_idle_enter(uint32 wakeAfter)
+{
+	acpi_module_info* acpi;
+	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
+		return B_NOT_SUPPORTED;
+
+	lps0_device device;
+	if (device.Find(acpi)) {
+		INFO("S0ix: %s has the functions %#" B_PRIx32 " (Intel) and %#"
+			B_PRIx32 " (Microsoft)\n", device.path,
+			device.masks[R5_LPS0_INTEL], device.masks[R5_LPS0_MICROSOFT]);
+	}
+
+	int32 acpiInterrupt = -1;
+	void* table;
+	if (acpi->get_table("FACP", 0, &table) == B_OK) {
+		uint16 value;
+		memcpy(&value, (uint8*)table + 46, sizeof(value));
+			// SCI_INT
+		acpiInterrupt = value;
+	}
+
+	atomic_set(&sListening, 0);
+	atomic_set(&sReported, 0);
+	atomic_set(&sEventPending, 0);
+	sEventSem = create_sem(0, "r5 sleep event");
+	status_t status = sEventSem >= 0 ? B_OK : sEventSem;
+
+	bool hasACPIInterrupt = false;
+	if (status == B_OK) {
+		status = acpiInterrupt < 0 ? B_NOT_SUPPORTED
+			: install_io_interrupt_handler(acpiInterrupt, &acpi_interrupt,
+				NULL, 0);
+		hasACPIInterrupt = status == B_OK;
+		if (status != B_OK) {
+			INFO("S0ix: no interrupt of ACPI, so no way to wake: %s\n",
+				strerror(status));
+		}
+	}
+
+	bool hasClockInterrupt = false;
+	bool alarm = false;
+	if (status == B_OK && wakeAfter != 0) {
+		status_t clockStatus = install_io_interrupt_handler(kClockInterrupt,
+			&clock_interrupt, NULL, 0);
+		hasClockInterrupt = clockStatus == B_OK;
+		if (!hasClockInterrupt) {
+			INFO("S0ix: no interrupt of the clock: %s\n",
+				strerror(clockStatus));
+		}
+		alarm = r5_prepare_rtc_alarm(acpi, wakeAfter);
+		if (!alarm)
+			status = B_NOT_SUPPORTED;
+				// or nothing might wake it
+		INFO("the clock wakes the computer after %" B_PRIu32 " s: %s\n",
+			wakeAfter, strerror(status));
+	}
+
+	bool slept = false;
+	if (status == B_OK) {
+		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, true);
+		r5_lps0_run(device, device.masks, kR5LPS0Enter);
+		bool blocked = cpu_deep_idle_blocked();
+		INFO("S0ix: %" B_PRId32 " processors rest\n", smp_get_num_cpus());
+
+		if (alarm) {
+			cpu_status state = disable_interrupts();
+			r5_set_rtc_alarm(acpi, wakeAfter);
+			restore_interrupts(state);
+		}
+		atomic_set(&sListening, 1);
+
+		bigtime_t start = system_time();
+		bigtime_t rested = 0;
+		uint32 others = 0;
+		uint32 reasons;
+		while ((reasons = rest(&rested)) == 0)
+			others++;
+		bigtime_t end = system_time();
+		atomic_set(&sListening, 0);
+		slept = true;
+
+		r5_lps0_run(device, device.masks, kR5LPS0Leave);
+		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, false);
+
+		char text[256];
+		r5_format_idle_sleep(text, sizeof(text), rested, reasons, others,
+			blocked);
+		INFO("%s\n", text);
+		// The TSC can have stood still; the hardware clock did not.
+		rtc_resync_from_hardware(start, end);
+	}
+
+	if (alarm)
+		r5_disarm_rtc_alarm(acpi);
+	if (hasClockInterrupt)
+		remove_io_interrupt_handler(kClockInterrupt, &clock_interrupt, NULL);
+	if (hasACPIInterrupt)
+		remove_io_interrupt_handler(acpiInterrupt, &acpi_interrupt, NULL);
+	if (sEventSem >= 0)
+		delete_sem(sEventSem);
+	sEventSem = -1;
+
+	put_module(B_ACPI_MODULE_NAME);
+	INFO("%s\n", slept ? "awake again after S0ix" : "did not sleep");
+	return status;
+}

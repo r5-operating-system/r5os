@@ -926,6 +926,8 @@ struct wake_device {
 	void*		resources[8];
 		// Linux keeps a list; devices name one or two
 	int32		resource_count;
+	bool		gpe_enabled;
+		// only for S0
 };
 
 
@@ -1064,6 +1066,22 @@ log_wake_device(const wake_device& device, uint8 state, const char* what)
 }
 
 
+/*!	While the computer stays on (S0ix), the GPE of a wake device has to come
+	through like any other. Most are on already, with a method of the firmware;
+	one without a method becomes a notification for the device.
+*/
+static bool
+enable_wake_gpe(const wake_device& device)
+{
+	ACPI_STATUS status = AcpiEnableGpe(device.gpe_device, device.gpe);
+	if (status == AE_NO_HANDLER) {
+		AcpiSetupGpeForWake(device.handle, device.gpe_device, device.gpe);
+		status = AcpiEnableGpe(device.gpe_device, device.gpe);
+	}
+	return status == AE_OK;
+}
+
+
 static ACPI_STATUS
 enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _state,
 	void** /*returnValue*/)
@@ -1103,8 +1121,12 @@ enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _state,
 		log_wake_device(device, state, "no, _DSW failed");
 		return AE_OK;
 	}
-	AcpiSetGpeWakeMask(device.gpe_device, device.gpe, ACPI_GPE_ENABLE);
-	log_wake_device(device, state, "armed");
+	if (state == ACPI_POWER_STATE_ON)
+		device.gpe_enabled = enable_wake_gpe(device);
+	else
+		AcpiSetGpeWakeMask(device.gpe_device, device.gpe, ACPI_GPE_ENABLE);
+	log_wake_device(device, state, state == ACPI_POWER_STATE_ON
+		&& !device.gpe_enabled ? "no, its GPE does not come on" : "armed");
 	sWakeDeviceCount++;
 	return AE_OK;
 }
@@ -1124,7 +1146,11 @@ enable_wake_devices(uint8 state, bool enable)
 	int32 count = sWakeDeviceCount;
 	for (int32 i = 0; i < count; i++) {
 		const wake_device& device = sWakeDevices[i];
-		AcpiSetGpeWakeMask(device.gpe_device, device.gpe, ACPI_GPE_DISABLE);
+		if (state != ACPI_POWER_STATE_ON) {
+			AcpiSetGpeWakeMask(device.gpe_device, device.gpe,
+				ACPI_GPE_DISABLE);
+		} else if (device.gpe_enabled)
+			AcpiDisableGpe(device.gpe_device, device.gpe);
 		set_device_wake(device.handle, false, state);
 		sWakePower.TurnOff(device.resources, device.resource_count);
 		log_wake_device(device, state, "disarmed");

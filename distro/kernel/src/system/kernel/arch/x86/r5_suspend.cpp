@@ -30,6 +30,7 @@
 
 
 #include <r5_sleep.h>
+#include <r5_sleep_idle.h>
 #include <r5_sleep_order.h>
 
 #include <stdio.h>
@@ -72,6 +73,7 @@
 #include <util/AutoLock.h>
 
 #include "acpi_irq_routing_table.h"
+#include "r5_rtc_alarm.h"
 // SPDX-SnippetEnd
 
 
@@ -306,6 +308,7 @@ rtc_write(uint8 index, uint8 value)
 static uint32
 rtc_alarm_event(void* /*data*/)
 {
+	r5_sleep_note_wake(R5_WAKE_CLOCK);
 	return 1;
 		// ACPI_INTERRUPT_HANDLED
 }
@@ -354,14 +357,14 @@ rtc_seconds_of_day(uint8 statusB)
 
 
 /*!	Prepares for an alarm of the clock after \a seconds, less than a day.
-	set_rtc_alarm() sets it.
+	r5_set_rtc_alarm() sets it.
 */
-static bool
-prepare_rtc_alarm(uint32 seconds)
+bool
+r5_prepare_rtc_alarm(acpi_module_info* acpi, uint32 seconds)
 {
 	if (seconds == 0 || seconds >= kSecondsPerDay)
 		return false;
-	if (sACPI->install_fixed_event_handler(ACPI_EVENT_RTC, &rtc_alarm_event,
+	if (acpi->install_fixed_event_handler(ACPI_EVENT_RTC, &rtc_alarm_event,
 			NULL) != B_OK) {
 		return false;
 	}
@@ -370,7 +373,7 @@ prepare_rtc_alarm(uint32 seconds)
 	// for none
 	sRTCDayAlarm = 0;
 	void* table;
-	if (sACPI->get_table("FACP", 0, &table) == B_OK)
+	if (acpi->get_table("FACP", 0, &table) == B_OK)
 		sRTCDayAlarm = *((uint8*)table + 106);
 
 	cpu_status state = disable_interrupts();
@@ -378,8 +381,8 @@ prepare_rtc_alarm(uint32 seconds)
 	rtc_read(kRTCStatusC);
 		// clears a pending alarm flag
 	restore_interrupts(state);
-	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
-	sACPI->enable_fixed_event(ACPI_EVENT_RTC);
+	acpi->reset_fixed_event(ACPI_EVENT_RTC);
+	acpi->enable_fixed_event(ACPI_EVENT_RTC);
 	return true;
 }
 
@@ -388,8 +391,8 @@ prepare_rtc_alarm(uint32 seconds)
 	interrupts off, as the last thing before the computer sleeps, so that the
 	alarm cannot come before.
 */
-static void
-set_rtc_alarm(uint32 seconds)
+void
+r5_set_rtc_alarm(acpi_module_info* acpi, uint32 seconds)
 {
 	seconds = max_c(seconds, kMinWakeAfter);
 
@@ -423,21 +426,29 @@ set_rtc_alarm(uint32 seconds)
 	if (sRTCDayAlarm != 0)
 		rtc_write(sRTCDayAlarm, rtc_encode(day, statusB));
 	rtc_read(kRTCStatusC);
-	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
+	acpi->reset_fixed_event(ACPI_EVENT_RTC);
 	rtc_write(kRTCStatusB, statusB | kRTCAlarmEnable);
 }
 
 
-static void
-disarm_rtc_alarm()
+void
+r5_disarm_rtc_alarm(acpi_module_info* acpi)
 {
-	sACPI->disable_fixed_event(ACPI_EVENT_RTC);
+	acpi->disable_fixed_event(ACPI_EVENT_RTC);
 	cpu_status state = disable_interrupts();
 	rtc_write(kRTCStatusB, rtc_read(kRTCStatusB) & ~kRTCAlarmEnable);
 	rtc_read(kRTCStatusC);
 	restore_interrupts(state);
-	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
-	sACPI->remove_fixed_event_handler(ACPI_EVENT_RTC, &rtc_alarm_event);
+	acpi->reset_fixed_event(ACPI_EVENT_RTC);
+	acpi->remove_fixed_event_handler(ACPI_EVENT_RTC, &rtc_alarm_event);
+}
+
+
+bool
+r5_acknowledge_rtc_alarm()
+{
+	return (rtc_read(kRTCStatusC) & kRTCAlarmEnable) != 0;
+		// the flag is the same bit as the switch
 }
 
 
@@ -1112,7 +1123,7 @@ arch_sleep_enter(uint32 wakeAfter)
 		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true);
 		armed = true;
 		if (wakeAfter != 0) {
-			alarm = prepare_rtc_alarm(wakeAfter);
+			alarm = r5_prepare_rtc_alarm(sACPI, wakeAfter);
 			if (!alarm)
 				status = B_NOT_SUPPORTED;
 					// or nothing might wake it
@@ -1168,7 +1179,7 @@ arch_sleep_enter(uint32 wakeAfter)
 				atomic_set(&sParkState[cpu], R5_PARK_PARKED);
 
 			if (alarm)
-				set_rtc_alarm(wakeAfter);
+				r5_set_rtc_alarm(sACPI, wakeAfter);
 			r5_call_early_sleep_hook(false, &message);
 
 			sSlept = true;
@@ -1243,7 +1254,7 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (slept)
 		rtc_resync_from_hardware(sleepTime, wakeTime);
 	if (alarm)
-		disarm_rtc_alarm();
+		r5_disarm_rtc_alarm(sACPI);
 
 	if (pinned)
 		thread_unpin_from_current_cpu(thread);
