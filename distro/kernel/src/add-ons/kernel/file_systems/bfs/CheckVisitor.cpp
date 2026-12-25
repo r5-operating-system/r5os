@@ -181,9 +181,12 @@ CheckVisitor::StartBitmapPass()
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// Without the list the check still runs, only without comparing the
-	// indices with the nodes, as before.
-	if (_OpenIndexChecks() != B_OK)
+	// indices with the nodes, as before. A repair says that it did not.
+	if (_OpenIndexChecks() != B_OK) {
 		_CloseIndexChecks();
+		if (Control().flags != 0)
+			fRepairFailed = true;
+	}
 	// SPDX-SnippetEnd
 
 	Start(flags);
@@ -584,6 +587,9 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 					// rebuilt.
 					FATAL(("index \"%s\" could not be checked: %s\n", treeName,
 						strerror(status)));
+					index_check* unreadCheck = _FindIndexCheck(treeName);
+					if (unreadCheck != NULL)
+						unreadCheck->broken = true;
 					if (repairErrors)
 						fRepairFailed = true;
 				}
