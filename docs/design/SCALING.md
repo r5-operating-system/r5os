@@ -343,6 +343,9 @@ Servo already counts in the pixels of the screen, with a number for how many of 
 ### The last pictures (25 Dec 2026)
 
 - **Patience** draws its whole table into one bitmap. That bitmap now has the pixels of the screen, the cards are cut at that size, and it is drawn 1:1. The table counts in units as before, through a transform on the bitmap's view.
+- **Doubles, Memory and Sudoku** draw with Vulkan, in images with the pixels of the screen. The scenes, the layouts and the pointer count in units. `GlassBoardView` turns the finished quads into pixels in one place (`GlassQuad.h`), and the atlas makes its text, icons and pebble at that size. The scale comes from the size of the swapchain, so it always belongs to the images that are drawn. Without Vulkan the same quads go into a bitmap with the pixels of the screen, drawn 1:1.
+- **WavePebble 3D** reads the pointer as a share of the view, and its counter grows in whole pixels.
+- **Other Vulkan programs** (vkQuake2, SDL, Godot) take the window size in units: [#6014](https://github.com/r5-operating-system/r5os/issues/6014).
 - **Settings pages in the search of the Deskbar menu.** The index holds the sharp picture of each icon beside the icon, and the scale it was made for. With another scale the index is out of date and is written again.
 - **A game controller** is drawn a second time with more pixels (`BGameControllerView::PictureBitmap()`), as bold as the first.
 - **The shutdown window** keeps the sharp picture of a program's icon. While the icon is waiting, both change row by row.

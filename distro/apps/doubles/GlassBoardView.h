@@ -7,7 +7,9 @@
  * scene on the view's surface and waits while nothing moves; without it
  * the view draws the same scene itself, without the light (docs/design/
  * DOUBLES.md, "Without a GPU"). A game derives from it, builds its scene
- * in BuildScene() and handles its own input.
+ * in BuildScene() and handles its own input. A scene and its input count in
+ * the units of the view; the finished quads and the atlas get the pixels of
+ * the screen here, for every game (docs/design/SCALING.md).
  */
 #ifndef GLASS_BOARD_VIEW_H
 #define GLASS_BOARD_VIEW_H
@@ -69,8 +71,8 @@ protected:
 			// different.
 	virtual	SceneState			BuildScene(bigtime_t now, Atlas& atlas,
 									std::vector<Quad>& quads) = 0;
-			// The size of the view, or the theme, changed; with the scene
-			// locked.
+			// The size of the view in units, or the theme, changed; with
+			// the scene locked.
 	virtual	void				SceneSizeChanged(float width,
 									float height) = 0;
 	virtual	void				SceneColorsChanged(bool dark,
@@ -89,6 +91,9 @@ private:
 			void				_Render();
 			void				_RenderLoop(VulkanRenderer& renderer);
 			void				_UpdateColors();
+			void				_SetSceneSize(float width, float height);
+			// The next frame gets a new swapchain and a new buffer.
+			void				_ScreenChanged();
 			void				_ScheduleFrame(SceneState state);
 			void				_DrawSoftware(BView* view,
 									const std::vector<Quad>& quads);
@@ -97,6 +102,9 @@ private:
 			BLocker				fSceneLock;
 			Atlas				fAtlas;
 			rgb_color			fPanel;
+			float				fSceneWidth;
+			float				fSceneHeight;
+				// in units; with the scene locked
 			const char*			fLogName;
 
 			thread_id			fThread;
@@ -111,6 +119,9 @@ private:
 			BBitmap*			fBuffer;
 				// the BView fallback draws a frame here first
 			std::vector<Quad>	fSoftwareQuads;
+			float				fSoftwareScale;
+				// pixels to a unit in the fallback, or 0 when the window has
+				// to be asked
 };
 
 

@@ -363,7 +363,9 @@ The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs
 
 The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
 
-`scripts/generate-screen-icons.py` writes both with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
+The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`). It gets **no** wrench on the page, the card and the list row, like Online accounts.
+
+`scripts/generate-screen-icons.py` writes them with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
 
 ## The old CRT monitors

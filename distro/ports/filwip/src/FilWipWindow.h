@@ -50,6 +50,7 @@ private:
 
 			void			_BuildMenus();
 			void			_BuildList();
+			void			_ResizeToList();
 			void			_LoadSettings();
 			void			_SaveSettings();
 			void			_BuildPresetMenu(BMenu* menu);

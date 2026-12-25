@@ -208,7 +208,7 @@ FilWipWindow::FilWipWindow()
 	// As wide as the longest text it gets, so nothing moves.
 	const float width = fButton->PreferredSize().width;
 	fButton->SetLabel(B_TRANSLATE("Stop"));
-	fButton->SetExplicitMinSize(BSize(std::max(width,
+	fButton->SetExplicitSize(BSize(std::max(width,
 		fButton->PreferredSize().width), B_SIZE_UNSET));
 	fButton->SetLabel(B_TRANSLATE("Clean up"));
 
@@ -486,6 +486,18 @@ FilWipWindow::_BuildPresetMenu(BMenu* menu)
 // #pragma mark - settings
 
 
+// All rows in view. A group layout takes the smallest height of what is in it,
+// not the preferred one (SimpleLayouter::AddConstraints()).
+void
+FilWipWindow::_ResizeToList()
+{
+	ResizeToPreferred();
+	ResizeBy(0, std::max(0.f, fList->PreferredSize().height
+		- fList->MinSize().height));
+	CenterOnScreen();
+}
+
+
 void
 FilWipWindow::_LoadSettings()
 {
@@ -499,8 +511,7 @@ FilWipWindow::_LoadSettings()
 	_BuildPresetMenu(fPresetMenu);
 	if (!known) {
 		_UsePreset(NULL);
-		ResizeToPreferred();
-		CenterOnScreen();
+		_ResizeToList();
 	} else {
 		BMessage preset;
 		for (int32 i = 0; settings.FindMessage("preset", i, &preset) == B_OK;
@@ -522,8 +533,7 @@ FilWipWindow::_LoadSettings()
 			ResizeTo(frame.Width(), frame.Height());
 			MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 		} else {
-			ResizeToPreferred();
-			CenterOnScreen();
+			_ResizeToList();
 		}
 	}
 

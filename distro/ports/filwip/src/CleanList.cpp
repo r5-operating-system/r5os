@@ -321,7 +321,7 @@ CleanList::PreferredSize()
 {
 	float height = 0;
 	for (int32 i = 0; i < CountItems(); i++)
-		height += ItemAt(i)->Height() + 1;
+		height += ceilf(ItemAt(i)->Height());
 	return BSize(px(440), height - 1);
 }
 

@@ -8,6 +8,7 @@
 
 #include <Application.h>
 #include <Catalog.h>
+#include <String.h>
 
 #include <AboutPanel.h>
 
@@ -51,11 +52,12 @@ public:
 		about->AddInfo(B_TRANSLATE("The version for R5"),
 			"R5 Operating System Contributors");
 		// what the Somebody Public License asks for, section 2.2.1
-		about->AddInfo(B_TRANSLATE("License"),
-			B_TRANSLATE("Somebody Public License, and MIT for R5's parts. "
-				"This is a changed version, not a distribution of the "
-				"original author, who is not responsible or liable for "
-				"it."));
+		BString license(
+			B_TRANSLATE("Somebody Public License, and MIT for R5's parts."));
+		license << "\n" << B_TRANSLATE("This is a changed version, not a "
+				"distribution of the original author,")
+			<< "\n" << B_TRANSLATE("who is not responsible or liable for it.");
+		about->AddInfo(B_TRANSLATE("License"), license);
 		about->Show();
 	}
 };
