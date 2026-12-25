@@ -44,6 +44,7 @@ ReadingPane::ReadingPane(BMessage* open, BMessage* add)
 	fText->SetStylable(true);
 	fText->SetWordWrap(true);
 	fText->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+	fText->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fText->SetInsets(px(20), px(16), px(20), px(16));
 	fSheet = new BScrollView("sheet", fText, 0, false, true, B_PLAIN_BORDER);
 	fOpen = new BButton("open", B_TRANSLATE("Open in browser"), open);

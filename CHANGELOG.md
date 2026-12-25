@@ -34,9 +34,11 @@ The part that uses the network is a program of its own, `PoggerUpdater`, which o
 
 **A feed made to keep the reader busy** cannot do that. Megabytes of "<a" without ">" or of "&" without ";" are read in one pass. A thousand articles with the same title do not stop a feed either: from there on a part of the article's key is in the file name.
 
+**In Sendan too:** text after a list starts on a new line. Pogger and Sendan share the filter that makes text of HTML, and it put a paragraph right behind the last item. The same goes for a list of words with their meaning and for a block of code.
+
 **Limits.** The text is shown without pictures and without the layout of the page. A feed that needs a password does not work. The list of feeds cannot be imported or exported (OPML); 0.0.1 could not do that either.
 
-**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names, broken feeds and feeds of megabytes without an end, with the address and undefined-behaviour sanitizers. The package builds without warnings. The program has not been started in R5 yet, and no feed was read over a network. The package is not published.
+**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names, broken feeds and feeds of megabytes without an end, and the text of an article, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the feeds, the Deskbar item and the notification work; the line after a list was changed after that. The package is not published.
 
 ## 2026-12-25 - BeShare: the list keeps its columns
 

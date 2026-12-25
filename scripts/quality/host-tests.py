@@ -96,6 +96,8 @@ SANITIZE = [
 HOST_TESTS = [
     ("distro/ports/pogger/tests/feed_parser_test.cpp", [
         "distro/ports/pogger/src", "distro/third_party/pugixml"]),
+    ("distro/ports/pogger/tests/html_to_text_test.cpp", [
+        "distro/ports/pogger/tests/host", "distro/apps/sendan"]),
     ("distro/ports/filwip/tests/eraser_test.cpp", [
         "distro/ports/filwip/src"]),
     ("distro/ports/bemines/tests/mine_game_test.cpp", [

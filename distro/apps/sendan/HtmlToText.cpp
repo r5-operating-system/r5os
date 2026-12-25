@@ -79,8 +79,9 @@ FilterHTMLTag(int32 &first, char **t, char *end)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Headings and list items end a line too.
+		// Headings, lists and list items end a line too.
 		"/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "li", "/blockquote",
+		"/ul", "/ol", "/dt", "/dd", "/pre",
 		// SPDX-SnippetEnd
 		NULL};
 
