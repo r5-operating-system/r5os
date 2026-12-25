@@ -33,7 +33,8 @@ public:
 		Eraser(geteuid(), stop),
 		fTarget(target),
 		fBefore(0),
-		fNext(0)
+		fNext(0),
+		fReport(false)
 	{
 	}
 
