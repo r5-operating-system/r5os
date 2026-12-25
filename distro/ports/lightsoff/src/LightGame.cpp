@@ -301,6 +301,10 @@ Puzzles::random_levels(int32_t side)
 uint64_t
 Puzzles::press_mask(int32_t side, int32_t index)
 {
+	if (side < LightGame::kMinSide || side > LightGame::kMaxSide || index < 0
+		|| index >= side * side) {
+		return 0;
+	}
 	const int32_t column = index % side;
 	uint64_t mask = (uint64_t)1 << index;
 	if (column > 0)
