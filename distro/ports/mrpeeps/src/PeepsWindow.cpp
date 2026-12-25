@@ -252,7 +252,9 @@ PeepsWindow::PeepsWindow()
 	fGroups->SetSelectionMessage(new BMessage(kMsgGroup));
 	BScrollView* groupScroll = new BScrollView("groups scroll", fGroups, 0,
 		false, true, B_NO_BORDER);
-	groupScroll->SetExplicitMinSize(BSize(px(120), B_SIZE_UNSET));
+	groupScroll->SetExplicitMinSize(BSize(px(120), px(120)));
+	groupScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		B_SIZE_UNLIMITED));
 
 	fList = new PeopleList;
 	fList->SetSelectionMessage(new BMessage(kMsgSelected));
@@ -260,7 +262,8 @@ PeepsWindow::PeepsWindow()
 	fList->AddFilter(new BMessageFilter(B_KEY_DOWN, list_key));
 	BScrollView* listScroll = new BScrollView("people scroll", fList, 0,
 		false, true, B_NO_BORDER);
-	listScroll->SetExplicitMinSize(BSize(px(150), B_SIZE_UNSET));
+	listScroll->SetExplicitMinSize(BSize(px(150), px(120)));
+	listScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 
 	fPane = new PersonPane;
 

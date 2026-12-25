@@ -108,7 +108,9 @@ public:
 		MakeEditable(false);
 		SetWordWrap(true);
 		SetInsets(0, 0, 0, 0);
+		// BTextView fills behind its text with the low color.
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		const rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
 		SetFontAndColor(font, B_FONT_ALL, &ink);
 		SetText(text);
@@ -196,7 +198,9 @@ PersonPane::PersonPane()
 	fSheet(NULL)
 {
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	SetExplicitMinSize(BSize(px(260), B_SIZE_UNSET));
+	// The columns of the window stay where they are, whatever is shown here.
+	SetExplicitMinSize(BSize(px(260), px(120)));
+	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 }
 
 
@@ -277,7 +281,7 @@ PersonPane::_AddRows(BGroupView* sheet, const char* title,
 		grid->GridLayout()->AddView(new ValueText(rows[i].value.c_str(),
 			be_plain_font), column, (int32)i);
 	}
-	BLayoutBuilder::Group<>(card)
+	BLayoutBuilder::Group<>(card, B_VERTICAL, 0)
 		.SetInsets(px(14), px(11), px(14), px(11))
 		.Add(title_view(title))
 		.AddStrut(px(6))
@@ -301,6 +305,7 @@ PersonPane::ShowCard(const PersonValues& values, BBitmap* picture)
 	large.SetSize(be_plain_font->Size() * 1.65f);
 	ValueText* const title = new ValueText(name.c_str(), &large);
 	title->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	title->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	const rgb_color ink = ui_color(B_PANEL_TEXT_COLOR);
 	title->SetFontAndColor(&large, B_FONT_ALL, &ink);
 
@@ -313,6 +318,7 @@ PersonPane::ShowCard(const PersonValues& values, BBitmap* picture)
 	below->SetHighColor(quiet(B_PANEL_BACKGROUND_COLOR, B_PANEL_TEXT_COLOR));
 	below->SetTruncation(B_TRUNCATE_END);
 	below->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	below->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	BLayoutBuilder::Group<>(sheet)
 		.AddGroup(B_HORIZONTAL, px(14), 0)
 			.Add(round)

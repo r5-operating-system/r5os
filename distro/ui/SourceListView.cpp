@@ -483,7 +483,9 @@ void BSourceListItem::_ReservedSourceListItem4() {}
 BSourceListView::BSourceListView(const char* name)
 	:
 	BOutlineListView(name, B_SINGLE_SELECTION_LIST,
-		B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE)
+		B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE
+			| B_FULL_UPDATE_ON_RESIZE)
+		// the counts stand at the right edge
 {
 	for (int32 index = 0; index < 4; index++)
 		_reserved[index] = 0;

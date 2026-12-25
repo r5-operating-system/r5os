@@ -27,9 +27,11 @@ The window has the layout the owner chose: groups at the left, people in the mid
 - A mobile number of Haiku's People was not shown, because the two programs use another name for it.
 - Phone numbers and dates were changed to the American way of writing.
 
+**In Sendan and Pogger too:** the numbers in the list at the left (`BSourceListView` in libr5ui) are drawn again when the list becomes wider or narrower. The old number stayed beside the new one.
+
 **Limits.** Reading a vCard is not there. Tracker has no columns for the fields that only Mr. Peeps knows, such as the birthday. A picture of more than 512 pixels is made smaller.
 
-**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. The program has not been started in R5 yet. The package is not published.
+**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the lines of a card stood beside each other, the columns moved with every person, the numbers were drawn twice after a resize and the Deskbar said "MrPeeps". These four were changed after that and have not been seen in R5 yet. The package is not published.
 
 ## 2026-12-25 - BeShare: the list keeps its columns
 

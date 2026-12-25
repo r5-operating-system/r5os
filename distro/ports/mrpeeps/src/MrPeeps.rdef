@@ -7,6 +7,8 @@
 
 resource app_signature "application/x-vnd.wgp-MrPeeps";
 
+resource app_name_catalog_entry "x-vnd.wgp-MrPeeps:System name:Mr. Peeps";
+
 resource app_version
 {
 	major  = 1,
