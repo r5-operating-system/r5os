@@ -178,6 +178,12 @@ Location: `distro/kernel/src/add-ons/kernel/drivers/display/acpi_video/acpi_vide
 
 The volume icon is Haiku's Speaker icon, unchanged (`distro/rest/src/servers/osd/icons/haiku-speaker.svg`, MIT, the Haiku project), written into the rdef by `scripts/generate-level-icons.py`.
 
+### Accelerometer interface from air/OS
+
+Location: `distro/kernel/headers/private/drivers/accelerometer.h`, and the read and ioctl hooks in `distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh/amd_sfh.cpp`.
+
+Both are from air/OS (airos-works/haiku) as of commit `184d47e7ada`, MIT. `accelerometer.h` is unchanged except for two empty lines, with its header "Copyright 2026, air/OS", written by jmgasper. The hooks follow `kionix_accel.cpp`, copyright 2026 Akakor, and are marked in an SPDX snippet. The rest of the driver is R5's own, MIT; `docs/LICENSING.md`, "Clean room: the AMD Sensor Fusion Hub", says how it was written. `scripts/apply-kernel-bugs.py` copies the files.
+
 ### Security hardening from air/OS
 
 Location: `distro/rest/headers/posix/fortify/` (`fortify.h`, `stdio.h`, `stdlib.h`, `string.h`, `unistd.h`) and `distro/rest/src/system/libroot/posix/fortify.c` (new files); `distro/rest/headers/posix/stdio.h`, `string.h`, `unistd.h`, `stdlib.h`, `distro/rest/src/system/libroot/posix/Jamfile`, `distro/rest/src/system/libroot/stubbed/libroot_stubs.c` and `libroot_stubs_legacy.c`, `distro/rest/src/system/libroot/os/stack_protector.cpp`; `distro/kernel/src/system/runtime_loader/images.cpp`, `images.h`, `elf_load_image.cpp` and `distro/kernel/headers/private/runtime_loader/runtime_loader.h`.
