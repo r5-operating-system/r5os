@@ -4,7 +4,7 @@
 """BFS NeXTgen phase 0, round A: fill, check, remount, rename, break, crash.
 
 Works on its own copy of the image (never the shared one) and stops only
-the QEMU it started. Boots 1 and 2, then the crash boots:
+the QEMU it started. Boots 1 to 3, then the crash boots:
 
 1. "fill": bfs_shell makes an empty BFS disk; the guest fills it with
    2000 files with attributes in two indices, deletes nine of every ten,
@@ -25,7 +25,14 @@ the QEMU it started. Boots 1 and 2, then the crash boots:
       with an error, not hang the system or crash it; new files must not
       overwrite old ones.
    Disk B is also run through the host's bfs_shell first, with a timeout.
-3. Crash boots: many name index entries are broken, checkfs repairs them
+3. "grow": two more copies. F: the name index is empty and the blocks of a
+   file are marked free, so the repair must add hundreds of names: the
+   index grows by more than 64 KB, none of it in blocks that are in use,
+   and all of it marked used afterwards. G: a leaf in the middle of a
+   folder claims to be the last one, so the walk ends early without an
+   error: the repair must leave the block bitmap as it is, and end with
+   an error that says so.
+4. Crash boots: many name index entries are broken, checkfs repairs them
    and QEMU is killed while it runs; then, BFS0_CRASH_ROUNDS times (3), a
    loop creates and deletes files and QEMU is killed after 5 to 30 s.
    After each kill a boot mounts the disk (the log is replayed): the name
@@ -537,6 +544,104 @@ def break_disk_d(disk):
     return root_bytes
 
 
+def used_blocks(bfs, runs):
+    """How many blocks of runs the block bitmap calls used, and how many
+    there are. The bitmap starts at block 1; bit n of it is block n."""
+    used = total = 0
+    for start, length in runs:
+        for block in range(start, start + length):
+            byte = bfs.read(bfs.block_size + block // 8, 1)[0]
+            used += byte >> (block % 8) & 1
+            total += 1
+    return used, total
+
+
+def bitmap_bytes(disk):
+    bfs = Bfs(disk)
+    blocks = (bfs.num_blocks + 8 * bfs.block_size - 1) // (8 * bfs.block_size)
+    data = bfs.read(bfs.block_size, blocks * bfs.block_size)
+    bfs.file.close()
+    return data
+
+
+def stream_size(bfs, block):
+    return struct.unpack_from("<q", bfs.inode(block), 208)[0]
+
+
+def break_disk_f(disk):
+    """The name index holds nothing (one empty leaf as root, no free nodes, so
+    new nodes come from new blocks), and phase0_small's blocks are marked
+    free. Returns the size of the index."""
+    bfs = Bfs(disk)
+    names = index_tree(bfs, "name")
+    size = stream_size(bfs, names.block)
+    # The header: the number of levels, the root node, the free list.
+    for position, data in ((8, struct.pack("<I", 1)),
+                           (16, struct.pack("<qq", names.node_size,
+                                            BPLUSTREE_NULL))):
+        bfs.write(bfs.disk_offset(names.block, position), data)
+    # The root: no neighbours, a leaf, no keys.
+    bfs.write(bfs.disk_offset(names.block, names.node_size), struct.pack(
+        "<qqqHH", BPLUSTREE_NULL, BPLUSTREE_NULL, BPLUSTREE_NULL, 0, 0))
+    small = lookup(bfs, "phase0_small")
+    runs = [(small, 1)] + bfs.stream_runs(small)
+    for start, length in runs:
+        for block in range(start, start + length):
+            at = bfs.block_size + block // 8
+            byte = bfs.read(at, 1)[0]
+            bfs.write(at, bytes([byte & ~(1 << (block % 8)) & 0xFF]))
+    print("F: the name index (%d bytes) is empty; phase0_small's blocks %s "
+          "are marked free" % (size, runs))
+    bfs.file.close()
+    return size
+
+
+def check_disk_f(disk, size_before):
+    failures = []
+    bfs = Bfs(disk)
+    names = index_tree(bfs, "name")
+    runs = bfs.stream_runs(names.block)
+    size = stream_size(bfs, names.block)
+    if sum(length for _, length in runs) << bfs.block_shift < size:
+        failures.append("boot 3: the name index is larger than its direct "
+                        "and indirect runs: not all of it was compared")
+    print("F: the name index grew from %d to %d bytes, %d runs"
+          % (size_before, size, len(runs)))
+    if size - size_before <= 65536:
+        failures.append("boot 3: the name index grew by %d bytes only: no "
+                        "new blocks in the repair"
+                        % (size - size_before))
+    small = lookup(bfs, "phase0_small")
+    small_runs = [(small, 1)] + bfs.stream_runs(small)
+    for what, checked in (("the name index", [(names.block, 1)] + runs),
+                          ("phase0_small", small_runs)):
+        used, total = used_blocks(bfs, checked)
+        if used != total:
+            failures.append("boot 3: %d of %d blocks of %s are marked free "
+                            "after the repair" % (total - used, total, what))
+    index_blocks = {block for start, length in runs
+                    for block in range(start, start + length)}
+    if any(block in index_blocks for start, length in small_runs
+           for block in range(start, start + length)):
+        failures.append("boot 3: the name index took phase0_small's blocks")
+    bfs.file.close()
+    return failures
+
+
+def break_disk_g(disk):
+    """A leaf in the middle of deep says that no leaf follows it."""
+    bfs = Bfs(disk)
+    deep = Tree(bfs, lookup(bfs, "deep"))
+    leaves = deep.leaves()
+    if len(leaves) < 4:
+        raise SystemExit("deep has only %d leaves" % len(leaves))
+    leaf = leaves[len(leaves) // 2]
+    deep.write_node_link(leaf, "right", BPLUSTREE_NULL)
+    print("G: deep's leaf %d of %d has no right link"
+          % (len(leaves) // 2 + 1, len(leaves)))
+    bfs.file.close()
+
+
 def make_disk_e(bfs_path, path, some_file):
     """A volume made without indices, where d/f1 is called f9 in its
     inode."""
@@ -914,7 +1019,7 @@ def main():
                "\ton initial_volumes_mounted\n"
                "}\n")
     write_text(os.path.join(stage, "mode-fill"), "fill\n")
-    for mode in ("broken", "repair-crash", "churn", "after-crash"):
+    for mode in ("broken", "grow", "repair-crash", "churn", "after-crash"):
         write_text(os.path.join(stage, "mode-" + mode), mode + "\n")
     bfs_shell(bfs_path, image, ["mkdir myfs/system/settings/launch"])
     code, text = bfs_shell(bfs_path, image, [
@@ -1219,6 +1324,56 @@ def main():
     if "names don't match" not in section("d-check"):
         failures.append("boot 2: checkfs -c did not report phase0_mm's name")
 
+    # Which repairs were whole: B has folders that cannot be read, the
+    # others can be repaired in one run.
+    for line in ("b-check incomplete yes", "b-repair incomplete yes",
+                 "a-repair ok", "a-repair incomplete no",
+                 "a-repair unrepaired no", "d-repair incomplete no",
+                 "d-repair unrepaired no"):
+        if line not in lines:
+            failures.append("boot 2: no \"%s\"" % line)
+    if not any(line.startswith("b-repair fail ") for line in lines):
+        failures.append("boot 2: checkfs ended without an error although it "
+                        "left disk B's block bitmap unrepaired")
+
+    # Boot 3: grow.
+    disk_f = os.path.join(out, "bfs0-f.img")
+    disk_g = os.path.join(out, "bfs0-g.img")
+    shutil.copy(disk, disk_f)
+    shutil.copy(disk, disk_g)
+    f_size = break_disk_f(disk_f)
+    break_disk_g(disk_g)
+    g_bitmap = bitmap_bytes(disk_g)
+    plant(bfs_path, image, stage, [
+        ("bfs0-mode", os.path.join(stage, "mode-grow"))])
+    finished, lines = boot(image, [disk_f, disk_g], out, "grow", 900)
+    if not finished:
+        return 1
+    for line in ("f-mount ok", "f-query 0", "f-repair ok",
+                 "f-repair incomplete no", "f-repair unrepaired no",
+                 "f-check-after ok", "f-check-after errors 0",
+                 "f-deep 750", "f-small small",
+                 "f-unmount ok", "g-mount ok", "g-check ok",
+                 "g-check incomplete yes", "g-repair incomplete yes",
+                 "g-unmount ok"):
+        if line not in lines:
+            failures.append("boot 3: no \"%s\"" % line)
+    # Every file with such a name, against what the name index finds.
+    names = [line.split()[1:] for line in lines
+             if line.startswith("f-names ")]
+    if not names or len(names[0]) != 2 or names[0][0] != names[0][1] \
+            or not names[0][0].isdigit() or int(names[0][0]) < 750:
+        failures.append("boot 3: the name index and the files of disk F "
+                        "disagree: %s" % names)
+    if not any(line.startswith("g-repair fail ") for line in lines):
+        failures.append("boot 3: checkfs ended without an error although it "
+                        "did not see every file of disk G")
+    failures += check_disk_f(disk_f, f_size)
+    failures += stock_shell(stock, disk_f, "after the disk F repair")
+    if bitmap_bytes(disk_g) != g_bitmap:
+        failures.append("boot 3: the repair changed disk G's block bitmap "
+                        "although it did not see every file")
+
     # Crash boots.
     disk_c = os.path.join(out, "bfs0-c.img")
     shutil.copy(disk, disk_c)
@@ -1315,7 +1470,7 @@ def main():
         return 1
     os.remove(image)
     for path in (disk, disk_a, disk_b, disk_c, disk_d,
-                 disk_e):
+                 disk_e, disk_f, disk_g):
         os.remove(path)
     print("bfs-phase0-test: passed")
     return 0

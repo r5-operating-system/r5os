@@ -15,6 +15,10 @@
 #           broken duplicate array and a free list that points at a live
 #           leaf: reading must end with an error, not hang or crash, and new
 #           files must not overwrite old ones
+#   grow    disk A has an empty name index and a file whose blocks are
+#           marked free: the repair must make the index grow without taking
+#           those blocks; disk B has a folder whose leaves end too early:
+#           the repair must leave the block bitmap alone and say so
 #   repair-crash  checkfs repairs many index entries; the host kills QEMU
 #           while it runs
 #   churn   create and delete in a deep directory without end; the host
@@ -89,6 +93,19 @@ check() {
 	lines "$label:" /tmp/bfs0-errors.txt
 	step "$label" $result
 	say "$label errors $(wc -l < /tmp/bfs0-errors.txt)"
+	# Its own words when it could not see everything, or left something
+	# broken: a repair must then not end as if all were well.
+	if grep -q "Not every file or folder could be read" /tmp/bfs0-check.txt
+	then
+		say "$label incomplete yes"
+	else
+		say "$label incomplete no"
+	fi
+	if grep -q "Not everything could be repaired" /tmp/bfs0-check.txt; then
+		say "$label unrepaired yes"
+	else
+		say "$label unrepaired no"
+	fi
 	# The syslog daemon writes a moment later.
 	sleep 2
 	if [ "$(grep -c "didn't run through" $SYSLOG)" -gt "$stops" ]; then
@@ -624,6 +641,31 @@ if [ "$MODE" = broken ]; then
 	say "at sync"
 	sync
 	say "at say done"
+	say done
+	exit 0
+fi
+
+if [ "$MODE" = grow ]; then
+	# Nothing is written before the repair: the host marked blocks as free
+	# that are in use.
+	mount -t bfs $A $MA
+	step f-mount $?
+	say "f-query $(query -v $MA 'name==n0*' 2> /dev/null | wc -l)"
+	check f-repair $MA
+	check f-check-after -c $MA
+	say "f-names $(find $MA -name 'n0*' | wc -l) $(query -v $MA 'name==n0*' | wc -l)"
+	say "f-deep $(ls $MA/deep | wc -l)"
+	say "f-small $(cat $MA/phase0_small)"
+	unmount $MA
+	step f-unmount $?
+
+	mount -t bfs $B $MB
+	step g-mount $?
+	check g-check -c $MB
+	check g-repair $MB
+	unmount $MB
+	step g-unmount $?
+	sync
 	say done
 	exit 0
 fi
