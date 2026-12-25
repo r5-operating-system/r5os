@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Pinned prebuilt r5servo package fetched from GitHub Releases (not stored in git).
 # Built from servo-haiku at the commit in servo-haiku.ref (distro/servo/BUILD.md).
-R5SERVO_VERSION=0.9.0-5
-R5SERVO_PKG=r5servo-0.9.0-5-x86_64.hpkg
-R5SERVO_URL=https://github.com/r5-operating-system/servo-haiku/releases/download/r5servo-0.9.0-5/r5servo-0.9.0-5-x86_64.hpkg
-R5SERVO_SHA256=49c912e1210bc76a42dc405618d9362aa662ed4f24e961f6798571de8ef19aa4
+R5SERVO_VERSION=0.9.0-6
+R5SERVO_PKG=r5servo-0.9.0-6-x86_64.hpkg
+R5SERVO_URL=https://github.com/r5-operating-system/servo-haiku/releases/download/r5servo-0.9.0-6/r5servo-0.9.0-6-x86_64.hpkg
+R5SERVO_SHA256=0994e88c2606ddcec37b6f0f2cb3c0ac38f22cb6a37e741b6b3503f63f565dc3
