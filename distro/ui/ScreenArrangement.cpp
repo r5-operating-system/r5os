@@ -86,6 +86,8 @@ struct BScreenArrangement::Data {
 	BRect					dragFrame;
 	BPoint					dragOffset;
 	bool					placed;
+	// The size of the view the tiles were placed for.
+	BSize					placedSize;
 	std::vector<ScreenPicture>	pictures;
 	std::vector<ScreenCaption>	captions;
 
@@ -430,6 +432,7 @@ BScreenArrangement::_Place()
 	if (fData == NULL)
 		return;
 	fData->placed = true;
+	fData->placedSize = Bounds().Size();
 	const int32 count = (int32)fData->tiles.size();
 	for (int32 index = 0; index < count; index++)
 		fData->tiles[index].drawn = BRect();
@@ -557,7 +560,8 @@ BScreenArrangement::Draw(BRect updateRect)
 	SetHighColor(picture_border());
 	StrokeRect(bounds);
 
-	if (!fData->placed)
+	// A new size comes after the message that caused it (B_FONTS_UPDATED).
+	if (!fData->placed || fData->placedSize != Bounds().Size())
 		_Place();
 
 	const float u = _Unit();
