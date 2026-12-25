@@ -63,13 +63,17 @@ struct index_check {
 		ids(NULL),
 		idCount(0),
 		idCapacity(0),
-		idsComplete(false)
+		idsComplete(false),
+		missing(NULL),
+		missingCount(0),
+		missingCapacity(0)
 	{
 	}
 
 	~index_check()
 	{
 		free(ids);
+		free(missing);
 	}
 
 	char				name[B_FILE_NAME_LENGTH];
@@ -87,6 +91,11 @@ struct index_check {
 	bool				idsComplete;
 		// false when the list could not be made (no memory): the files are
 		// then not looked up in this index
+	ino_t*				missing;
+		// the files to add once the block bitmap is right, in the order of
+		// the walk
+	int32				missingCount;
+	int32				missingCapacity;
 };
 
 
@@ -128,6 +137,9 @@ CheckVisitor::StartBitmapPass()
 		Control().flags = 0;
 	fUnreadFolders.MakeEmpty();
 	fUnreadCount = 0;
+	fNameFixes.MakeEmpty();
+	fBitmapReady = false;
+	fRepairFailed = false;
 	// SPDX-SnippetEnd
 
 	// Lock the volume's journal and block allocator
@@ -250,8 +262,18 @@ CheckVisitor::WriteBackCheckBitmap()
 			status = allocatorStatus;
 		if (status != B_OK)
 			return status;
+		fBitmapReady = true;
 		// SPDX-SnippetEnd
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Blocks that are free in the bitmap but in use cannot be told apart from
+	// free ones when a repair needs a new block.
+	if (Control().stats.missing == 0)
+		fBitmapReady = true;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -295,25 +317,37 @@ CheckVisitor::_WriteCheckBitmap()
 status_t
 CheckVisitor::StartIndexPass()
 {
-	// if we don't have indices to rebuild, this pass is done
-	if (indices.IsEmpty())
-		return B_ENTRY_NOT_FOUND;
-
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// From here on blocks are allocated: the check bitmap does not know them
+	// and must not be written any more (the ioctl looks at the pass).
+	Control().pass = BFS_CHECK_PASS_INDEX;
+
 	// A rebuild empties the index and adds the files the walk sees: the
 	// files behind a folder that could not be read would drop out. Marking
 	// an index changed nothing on the disk yet.
 	if (fUnreadCount > 0) {
 		FATAL(("check: %" B_PRId32 " folders could not be read to their "
-			"end: %" B_PRId32 " indices are not rebuilt in this run\n",
-			fUnreadCount, indices.CountItems()));
+			"end: names and indices are not repaired in this run\n",
+			fUnreadCount));
 		return B_ENTRY_NOT_FOUND;
 	}
+	// Every repair below may need new blocks.
+	if (!fBitmapReady) {
+		if (_HasDeferredRepairs() || !indices.IsEmpty()) {
+			FATAL(("check: the block bitmap is not repaired, so names and "
+				"indices are not repaired in this run\n"));
+			fRepairFailed = true;
+		}
+		return B_ENTRY_NOT_FOUND;
+	}
+	_RunDeferredRepairs();
 	// SPDX-SnippetEnd
 
-	Control().pass = BFS_CHECK_PASS_INDEX;
+	// if we don't have indices to rebuild, this pass is done
+	if (indices.IsEmpty())
+		return B_ENTRY_NOT_FOUND;
 
 	status_t status = _PrepareIndices();
 	if (status != B_OK) {
@@ -408,51 +442,10 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 				// SPDX-SnippetBegin
 				// SPDX-License-Identifier: MIT
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// The name index holds the inode's own name (Index::UpdateName()
-				// on a rename; a query reads that name too): it changes with
-				// it, as in bfs_rename(). The old name lives in the node, which
-				// SetName() rewrites.
-				char oldName[B_FILE_NAME_LENGTH];
-				strlcpy(oldName, localName != NULL ? localName : "",
-					sizeof(oldName));
-				index_check* nameCheck = _FindIndexCheck("name");
+				// The new name may need a block, and so may the name index:
+				// both wait until the block bitmap is right (_FixName()).
+				_DeferNameFix(inode, treeName);
 				// SPDX-SnippetEnd
-				// Rename the inode
-				Transaction transaction(GetVolume(), inode->BlockNumber());
-
-				// Note, this may need extra blocks, but the inode will
-				// only be checked afterwards, so that it won't be lost
-				status_t status = inode->SetName(transaction, treeName);
-				if (status == B_OK)
-					status = inode->WriteBack(transaction);
-				// SPDX-SnippetBegin
-				// SPDX-License-Identifier: MIT
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// A broken name index is rebuilt from the new name anyway. A
-				// volume without a name index (B_BAD_INDEX) or without the old
-				// entry is no error, as in bfs_rename() and Inode::Create().
-				// The file's entry is now right: the comparison with the files
-				// below must not add it a second time.
-				if (status == B_OK && inode->InNameIndex()
-					&& (nameCheck == NULL || !nameCheck->broken)) {
-					Index index(GetVolume());
-					status = index.UpdateName(transaction,
-						oldName[0] != '\0' ? oldName : NULL, treeName, inode,
-						false);
-					if (status == B_OK && nameCheck != NULL
-						&& r5_add_id(nameCheck, inode->ID()) != B_OK) {
-						nameCheck->idsComplete = false;
-					}
-					if (status == B_BAD_INDEX || status == B_ENTRY_NOT_FOUND)
-						status = B_OK;
-				}
-				// SPDX-SnippetEnd
-				if (status == B_OK)
-					status = transaction.Done();
-				if (status != B_OK) {
-					Control().status = status;
-					return B_OK;
-				}
 			}
 		}
 	}
@@ -585,6 +578,15 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 
 		case BFS_CHECK_PASS_INDEX:
 			status = _AddInodeToIndex(inode);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (status != B_OK) {
+				FATAL(("check: could not add node %" B_PRIdINO " to the "
+					"rebuilt indices: %s\n", inode->ID(), strerror(status)));
+				fRepairFailed = true;
+			}
+			// SPDX-SnippetEnd
 			break;
 	}
 
@@ -1014,14 +1016,26 @@ CheckVisitor::_PrepareIndices()
 			continue;
 		}
 
-		status = tree->MakeEmpty();
-		if (status != B_OK)
-			return status;
-
 		index->inode = inode;
 		vnode.Keep();
 		count++;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Emptied only when every index could be opened: a rebuild that cannot
+	// start leaves them all as they are.
+	for (int32 i = 0; i < Indices().CountItems(); i++) {
+		check_index* index = Indices().Array()[i];
+		if (index->inode == NULL)
+			continue;
+
+		status_t status = index->inode->Tree()->MakeEmpty();
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	return count == 0 ? B_ENTRY_NOT_FOUND : B_OK;
 }
@@ -1310,6 +1324,23 @@ r5_add_id(index_check* check, ino_t id)
 }
 
 
+/*!	Adds \a id at the end of a list that grows by doubling. */
+static bool
+r5_append_id(ino_t*& list, int32& count, int32& capacity, ino_t id)
+{
+	if (count == capacity) {
+		int32 newCapacity = capacity == 0 ? 1024 : capacity * 2;
+		ino_t* newList = (ino_t*)realloc(list, newCapacity * sizeof(ino_t));
+		if (newList == NULL)
+			return false;
+		list = newList;
+		capacity = newCapacity;
+	}
+	list[count++] = id;
+	return true;
+}
+
+
 /*!	Whether a failed get_vnode() means that no node is at that place:
 	bfs_get_vnode() returns B_ERROR for a place outside the volume, the
 	inode checks B_BAD_DATA, B_BAD_VALUE or B_NOT_ALLOWED (deleted).
@@ -1536,7 +1567,7 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 
 /*!	A node must be in every index it belongs in, under its own key. A missing
-	entry is reported and, with repair, inserted in a transaction of its own.
+	entry is reported and, with repair, noted for _AddMissingEntries().
 	Only name, size and last_modified are looked at: Inode::WriteAttribute()
 	indexes an attribute only on a write at position 0, so an attribute that
 	was only ever written elsewhere has no entry on a healthy volume.
@@ -1567,20 +1598,195 @@ CheckVisitor::_CheckIndexMembership(Inode* inode)
 		if (!_RepairAllowed())
 			continue;
 
-		Inode* indexInode = check->index.Node();
-		Transaction transaction(GetVolume(), indexInode->BlockNumber());
-		indexInode->WriteLockInTransaction(transaction);
-		status_t status = indexInode->Tree()->Insert(transaction, key,
-			keyLength, id);
-		if (status == B_OK)
-			status = transaction.Done();
-		if (status != B_OK) {
-			FATAL(("index \"%s\": could not add %" B_PRIdINO ": %s\n",
-				check->name, id, strerror(status)));
+		// An insert may need new blocks: it waits until the block bitmap is
+		// right (_AddMissingEntries()).
+		if (!r5_append_id(check->missing, check->missingCount,
+				check->missingCapacity, id)) {
+			INFORM(("index \"%s\": no memory to add %" B_PRIdINO "\n",
+				check->name, id));
+			fRepairFailed = true;
 		}
 	}
 
 	return B_OK;
+}
+
+
+/*!	Notes that \a inode gets the name its folder has, \a treeName, once the
+	walk is over. Its entry in the name index changes with it, so the
+	comparison with that index must not call the file missing.
+*/
+void
+CheckVisitor::_DeferNameFix(Inode* inode, const char* treeName)
+{
+	name_fix fix;
+	fix.id = inode->ID();
+	strlcpy(fix.name, treeName, sizeof(fix.name));
+	if (fNameFixes.Push(fix) != B_OK) {
+		INFORM(("node %" B_PRIdINO ": no memory to fix the name\n",
+			inode->ID()));
+		fRepairFailed = true;
+		return;
+	}
+
+	index_check* check = _FindIndexCheck("name");
+	if (inode->InNameIndex() && check != NULL && !check->broken
+		&& r5_add_id(check, inode->ID()) != B_OK) {
+		check->idsComplete = false;
+	}
+}
+
+
+bool
+CheckVisitor::_HasDeferredRepairs()
+{
+	if (!fNameFixes.IsEmpty())
+		return true;
+
+	for (int32 i = 0; i < fIndexChecks.CountItems(); i++) {
+		if (fIndexChecks.Array()[i]->missingCount > 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	The repairs that may allocate blocks. They run after the walk, when the
+	block bitmap on the disk is right and the allocator knows it. During the
+	walk they could be given a block that is in use but marked as free, and
+	their own new blocks would be missing from the check bitmap.
+	The names come first: the entries added after them hold the new names.
+*/
+void
+CheckVisitor::_RunDeferredRepairs()
+{
+	for (int32 i = 0; i < fNameFixes.CountItems(); i++) {
+		const name_fix& fix = fNameFixes.Array()[i];
+		status_t status = _FixName(fix);
+		if (status != B_OK) {
+			FATAL(("node %" B_PRIdINO ": could not set the name \"%s\": %s\n",
+				fix.id, fix.name, strerror(status)));
+			fRepairFailed = true;
+		}
+	}
+	fNameFixes.MakeEmpty();
+
+	for (int32 i = 0; i < fIndexChecks.CountItems(); i++)
+		_AddMissingEntries(fIndexChecks.Array()[i]);
+}
+
+
+status_t
+CheckVisitor::_FixName(const name_fix& fix)
+{
+	Vnode vnode(GetVolume(), fix.id);
+	Inode* inode;
+	status_t status = vnode.Get(&inode);
+	if (status != B_OK) {
+		// Removed since, for its wrong type: nothing to name any more.
+		return r5_node_is_gone(status) ? B_OK : status;
+	}
+	if (inode->IsDeleted())
+		return B_OK;
+
+	// The name index holds the inode's own name (Index::UpdateName() on a
+	// rename; a query reads that name too): it changes with it, as in
+	// bfs_rename().
+	char oldName[B_FILE_NAME_LENGTH];
+	if (inode->GetName(oldName, sizeof(oldName)) != B_OK)
+		oldName[0] = '\0';
+
+	Transaction transaction(GetVolume(), inode->BlockNumber());
+	inode->WriteLockInTransaction(transaction);
+
+	status = inode->SetName(transaction, fix.name);
+	if (status == B_OK)
+		status = inode->WriteBack(transaction);
+
+	// A broken name index is rebuilt from the new name anyway. A volume
+	// without a name index (B_BAD_INDEX) or without the old entry is no
+	// error, as in bfs_rename() and Inode::Create().
+	index_check* check = _FindIndexCheck("name");
+	if (status == B_OK && inode->InNameIndex()
+		&& (check == NULL || !check->broken)) {
+		Index index(GetVolume());
+		status = index.UpdateName(transaction,
+			oldName[0] != '\0' ? oldName : NULL, fix.name, inode, false);
+		if (status == B_BAD_INDEX || status == B_ENTRY_NOT_FOUND)
+			status = B_OK;
+	}
+
+	return status == B_OK ? transaction.Done() : status;
+}
+
+
+/*!	Adds the files _CheckIndexMembership() found missing, each in a
+	transaction of its own.
+*/
+void
+CheckVisitor::_AddMissingEntries(index_check* check)
+{
+	if (check->missingCount == 0 || check->broken)
+		return;
+	if (!check->idsComplete) {
+		// Memory ran out on the way: a file whose name was fixed cannot be
+		// told from one that is still missing.
+		FATAL(("index \"%s\": the missing files are not added in this run\n",
+			check->name));
+		fRepairFailed = true;
+		return;
+	}
+
+	qsort(check->missing, check->missingCount, sizeof(ino_t), &compare_ids);
+
+	Inode* indexInode = check->index.Node();
+	int32 failed = 0;
+	status_t firstError = B_OK;
+
+	for (int32 i = 0; i < check->missingCount; i++) {
+		ino_t id = check->missing[i];
+		// Two folders can name the same node, and a name that was fixed
+		// brought its index entry along.
+		if ((i > 0 && check->missing[i - 1] == id)
+			|| (check->idCount > 0 && bsearch(&id, check->ids, check->idCount,
+				sizeof(ino_t), &compare_ids) != NULL)) {
+			continue;
+		}
+
+		Vnode vnode(GetVolume(), id);
+		Inode* inode;
+		status_t status = vnode.Get(&inode);
+		if (status == B_OK) {
+			uint8 key[MAX_INDEX_KEY_LENGTH];
+			uint16 keyLength;
+			if (inode->IsDeleted()
+				|| _IndexKeyOf(check, inode, key, &keyLength) != B_OK) {
+				continue;
+			}
+
+			Transaction transaction(GetVolume(), indexInode->BlockNumber());
+			indexInode->WriteLockInTransaction(transaction);
+			status = indexInode->Tree()->Insert(transaction, key, keyLength,
+				id);
+			if (status == B_OK)
+				status = transaction.Done();
+		} else if (r5_node_is_gone(status)) {
+			// removed since, for its wrong type
+			continue;
+		}
+
+		if (status != B_OK) {
+			if (failed++ == 0)
+				firstError = status;
+		}
+	}
+
+	if (failed > 0) {
+		FATAL(("index \"%s\": %" B_PRId32 " files could not be added: %s\n",
+			check->name, failed, strerror(firstError)));
+		fRepairFailed = true;
+	}
+	check->missingCount = 0;
 }
 
 

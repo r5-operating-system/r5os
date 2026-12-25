@@ -70,6 +70,16 @@ public:
 									Inode* parent);
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// A node that gets the name its folder has.
+			struct name_fix {
+				ino_t			id;
+				char			name[B_FILE_NAME_LENGTH];
+			};
+			// SPDX-SnippetEnd
+
 			status_t			_RemoveInvalidNode(Inode* parent,
 									BPlusTree* tree, Inode* inode,
 									const char* name);
@@ -105,6 +115,12 @@ private:
 			status_t			_CheckIndexEntries(index_check* check,
 									Inode* indexInode, bool* _again);
 			status_t			_CheckIndexMembership(Inode* inode);
+			void				_DeferNameFix(Inode* inode,
+									const char* treeName);
+			bool				_HasDeferredRepairs();
+			void				_RunDeferredRepairs();
+			status_t			_FixName(const name_fix& fix);
+			void				_AddMissingEntries(index_check* check);
 			status_t			_MarkIndexForRebuild(const char* name,
 									block_run run);
 			status_t			_CheckSmallData(Inode* inode, bool report);
@@ -134,6 +150,13 @@ private:
 			int32				fUnreadCount = 0;
 				// folders of this run whose tree could not be read to its
 				// end: the walk did not see every file
+
+			Stack<name_fix>		fNameFixes;
+			bool				fBitmapReady = false;
+				// the block bitmap on the disk is right: new blocks can be
+				// allocated
+			bool				fRepairFailed = false;
+				// something this run was asked to repair is still wrong
 			// SPDX-SnippetEnd
 
 			uint32*				fCheckBitmap;
