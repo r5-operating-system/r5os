@@ -36,6 +36,7 @@ Application Memory :
 	GameClock.cpp
 	GameSettings.cpp
 	GlassBoardView.cpp
+	GlassQuad.cpp
 	GlassTiles.cpp
 	ScoreView.cpp
 	VulkanRenderer.cpp

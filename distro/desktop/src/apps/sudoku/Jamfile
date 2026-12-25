@@ -27,6 +27,7 @@ local r5Sources =
 	ControllerInput.cpp
 	GameAbout.cpp
 	GlassBoardView.cpp
+	GlassQuad.cpp
 	GlassTiles.cpp
 	ScoreView.cpp
 	VulkanRenderer.cpp

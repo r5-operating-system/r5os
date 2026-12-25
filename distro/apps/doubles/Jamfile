@@ -24,6 +24,7 @@ local sources =
 	DoublesWindow.cpp
 	GameAbout.cpp
 	GlassBoardView.cpp
+	GlassQuad.cpp
 	GlassTiles.cpp
 	Scene.cpp
 	ScoreView.cpp

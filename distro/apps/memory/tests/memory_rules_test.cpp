@@ -4,17 +4,20 @@
  *
  * Host test of Memory's rules (docs/design/PAIRS.md, "Tests"): dealing, a
  * match, a miss, a third card over a miss, the end of a game, the moves
- * count, the pictures of a new game, the layout, the ring and the clock
- * text. scripts/test-memory-rules.sh.
+ * count, the pictures of a new game, the layout, also at a display scale,
+ * the ring and the clock text. scripts/test-memory-rules.sh.
  */
 
 
 #include "GameTime.h"
+#include "GlassQuad.h"
 #include "MemoryPlay.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+
+#include <vector>
 
 
 using namespace MemoryPlay;
@@ -308,6 +311,64 @@ test_layout()
 }
 
 
+// The board at a display scale: the picture is in pixels, the pointer in
+// units (docs/design/SCALING.md).
+static void
+test_layout_at_scale()
+{
+	static const float kScales[] = { 1, 1.25f, 1.5f, 1.75f, 2, 2.5f, 3 };
+	static const uint32_t kSides[] = { kBeginnerSide, kIntermediateSide,
+		kExpertSide };
+	for (float scale : kScales) {
+		for (uint32_t side : kSides) {
+			Layout layout;
+			layout.SetAtlas(1024, 1, scale);
+			layout.Set(480, 600, side);
+			std::vector<Quad> quads;
+			for (uint32_t i = 0; i < side * side; i++) {
+				Frame card = layout.Card(i);
+				Quad quad = {};
+				quad.rect[0] = card.left;
+				quad.rect[1] = card.top;
+				quad.rect[2] = card.Width();
+				quad.rect[3] = card.Height();
+				quad.shape[1] = kQuadGlass;
+				quads.push_back(quad);
+			}
+			scale_quads(quads, scale, 1024);
+			for (uint32_t i = 0; i < side * side; i++) {
+				// The pixels just inside the corners and in the middle.
+				const float* rect = quads[i].rect;
+				for (float share : { 0.02f, 0.5f, 0.98f }) {
+					float x = (rect[0] + rect[2] * share) / scale;
+					float y = (rect[1] + rect[3] * share) / scale;
+					CHECK(layout.CardAt(x, y) == (int32_t)i);
+				}
+			}
+			// The last card is as far from the edge of the surface as the
+			// first: the board fills it.
+			const float* first = quads.front().rect;
+			const float* last = quads.back().rect;
+			CHECK(fabsf(first[0] - (480 * scale - last[0] - last[2]))
+				< 0.01f);
+
+			// The same size in units for the icon at every scale, and its pixels fit
+			// in the atlas with those of the whole board, also on a very
+			// large screen.
+			Layout usual;
+			usual.Set(480, 600, side);
+			CHECK(layout.IconSide() == usual.IconSide());
+			layout.Set(3800 / scale, 3800 / scale, side);
+			int32_t pixels = (int32_t)floorf(layout.IconSide() * scale);
+			uint32_t pairs = side * side / 2;
+			int32_t perRow = 1024 / (pixels + 2);
+			int32_t rows = ((int32_t)pairs + perRow - 1) / perRow;
+			CHECK(rows * (pixels + 2) <= 1024);
+		}
+	}
+}
+
+
 static void
 test_ring()
 {
@@ -349,6 +410,7 @@ main()
 	test_win();
 	test_pick_faces();
 	test_layout();
+	test_layout_at_scale();
 	test_ring();
 	test_time();
 	if (sFailures != 0) {
