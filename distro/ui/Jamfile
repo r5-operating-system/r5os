@@ -50,6 +50,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	AdminLock.cpp
 	DriverSettings.cpp
 	WindowEffects.cpp
+	ScreenScale.cpp
 	TiltLevel.cpp
 	AxisBar.cpp
 	CardStripItem.cpp

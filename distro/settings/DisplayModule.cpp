@@ -40,6 +40,10 @@
 #include <String.h>
 #include <StringFormat.h>
 #include <StringView.h>
+#include <TextView.h>
+
+#include <driver_settings.h>
+#include <drivers/safemode_settings.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -71,7 +75,15 @@ static const uint32 kMsgScreen = 'dscr';
 static const uint32 kMsgPlace = 'dplc';
 static const uint32 kMsgScreensPoll = 'dspl';
 static const uint32 kMsgMainScreen = 'dmai';
+static const uint32 kMsgScale = 'dscl';
 static const int32 kMaxScreens = 8;
+// room for r5_screen_scale_steps()
+static const int32 kMaxScales = 16;
+// In units of unit(). With these the page fits the window as it opens, 1030 by
+// 610 at font 12, with every row and two lines of hint under Scale.
+static const float kArrangementHeight = 132.0f;
+static const float kRowSpacing = 5.0f;
+	// the mockup's (docs/design/scaling-mockup)
 static const int32 kMaxWorkspaces = 32;
 	// as app_server's
 
@@ -123,6 +135,13 @@ sized_font(float size, bool bold)
 	BFont font(bold ? be_bold_font : be_plain_font);
 	font.SetSize(size);
 	return font;
+}
+
+
+static void
+format_scale(float scale, BString& text)
+{
+	text.SetToFormat("%" B_PRId32 " %%", (int32)(scale * 100.0f + 0.5f));
 }
 
 
@@ -197,11 +216,14 @@ public:
 			void				ShowChoice(const DisplayChoice& choice,
 									bool hardware);
 			void				CancelConfirm();
+			bool				IsScaleField(BView* view) const
+									{ return view == fScaleField; }
 
 private:
 			void				_ApplySizes();
 			void				_FillMenus();
 			void				_FillRefresh();
+			void				_FillScale();
 			void				_MarkChoice();
 			void				_ReadMenus();
 			void				_UpdatePicture();
@@ -232,6 +254,9 @@ private:
 			BMenuField*			fColorsField;
 			BMenuField*			fRefreshField;
 			BMenuField*			fScopeField;
+			BMenuField*			fScaleField;
+			BPopUpMenu*			fScaleMenu;
+			BTextView*			fScaleHint;
 			BLayoutItem*		fColorsLabelItem;
 			BLayoutItem*		fColorsMenuItem;
 			BSpinner*			fColumns;
@@ -257,7 +282,7 @@ private:
 };
 
 
-class DisplayModule : public SettingsModule {
+class DisplayModule : public SettingsModule, public SettingsPersonalPart {
 public:
 								DisplayModule();
 	virtual						~DisplayModule();
@@ -269,7 +294,8 @@ public:
 		{ return B_TRANSLATE("Screens, resolution and workspaces"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
-			"screen display resolution refresh colors workspaces",
+			"screen display resolution refresh colors workspaces scale "
+			"larger text zoom dpi",
 			"Search words, separated by spaces. Keep the English "
 			"words and add words in your language."); }
 	virtual	bool				RequiresAdmin() const { return true; }
@@ -281,6 +307,22 @@ public:
 	virtual	status_t			SaveSettings(SettingsContext* context);
 	virtual	status_t			RevertSettings(SettingsContext* context);
 	virtual	bool				IsModified() const;
+	virtual	bool				CanApplyDefaults() const;
+	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	// Scale is the person's own and does not wait for the lock.
+	virtual	bool				IsPersonalControl(BView* view) const;
+	virtual	bool				IsPersonalModified() const;
+
+			// One scale for every screen (docs/design/SCALING.md): what
+			// app_server uses now.
+			void				ReadScale();
+			float				Scale() const { return fScale; }
+			float				RecommendedScale() const
+									{ return fRecommendedScale; }
+			const float*		Scales() const { return fScales; }
+			int32				CountScales() const { return fScaleCount; }
+			status_t			SetScale(float scale);
 
 			const DisplayChoice& Selected() const { return fSelected; }
 			const DisplayChoice& Active() const { return fActive; }
@@ -340,6 +382,13 @@ private:
 			uint32				fOpenedColumns;
 			uint32				fOpenedRows;
 			bool				fPlaced;
+			float				fScale;
+			float				fRecommendedScale;
+			float				fScales[kMaxScales];
+			int32				fScaleCount;
+			// the person's choice, 0 without one
+			float				fChosenScale;
+			float				fOpenedScale;
 };
 
 
@@ -486,7 +535,12 @@ DisplayModule::DisplayModule()
 	fOpenedCount(0),
 	fOpenedColumns(1),
 	fOpenedRows(1),
-	fPlaced(false)
+	fPlaced(false),
+	fScale(1.0f),
+	fRecommendedScale(1.0f),
+	fScaleCount(0),
+	fChosenScale(0),
+	fOpenedScale(0)
 {
 	memset(&fPreviousMode, 0, sizeof(fPreviousMode));
 	fOpened.width = 0;
@@ -539,6 +593,8 @@ DisplayModule::LoadSettings(SettingsContext* context)
 	fContext = context;
 	fScreenId = B_MAIN_SCREEN_ID.id;
 	fPlaced = false;
+	ReadScale();
+	fOpenedScale = fChosenScale;
 	BPrivate::get_workspaces_layout(&fOpenedColumns, &fOpenedRows);
 	_CaptureOpened();
 	_LoadScreen();
@@ -564,8 +620,11 @@ DisplayModule::_CaptureOpened()
 		opened.id = screen->id;
 		opened.main = screen->main;
 		opened.key = screen->key;
-		opened.x = (int32)(screen->frame.left - mainFrame.left);
-		opened.y = (int32)(screen->frame.top - mainFrame.top);
+		// in pixels, as they are stored
+		opened.x = (int32)floorf((screen->frame.left - mainFrame.left)
+			* fScale + 0.5f);
+		opened.y = (int32)floorf((screen->frame.top - mainFrame.top)
+			* fScale + 0.5f);
 		screen_id id = { screen->id };
 		BScreen opener(id);
 		opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
@@ -622,6 +681,71 @@ DisplayModule::_LoadScreen()
 		fOpened.space = (color_space)opened.mode.space;
 		fOpened.refresh = display_refresh_rate(opened.mode);
 	}
+}
+
+
+void
+DisplayModule::ReadScale()
+{
+	fScale = 1.0f;
+	fRecommendedScale = 1.0f;
+	fChosenScale = 0;
+	r5_screen_scale(B_MAIN_SCREEN_ID, &fScale);
+	r5_screen_recommended_scale(B_MAIN_SCREEN_ID, &fRecommendedScale);
+	r5_screen_chosen_scale(B_MAIN_SCREEN_ID, &fChosenScale);
+	int32 count = kMaxScales;
+	if (r5_screen_scale_steps(B_MAIN_SCREEN_ID, fScales, &count) != B_OK)
+		count = 0;
+	fScaleCount = count < kMaxScales ? count : kMaxScales;
+}
+
+
+status_t
+DisplayModule::SetScale(float scale)
+{
+	status_t status = r5_set_screen_scale(B_MAIN_SCREEN_ID, scale);
+	// also when it failed: the menu shows what is there
+	if (fView != NULL)
+		fView->ShowChoice(fSelected, false);
+	else
+		ReadScale();
+	if (fContext != NULL)
+		fContext->NotifyChanged(Identifier());
+	return status;
+}
+
+
+bool
+DisplayModule::IsPersonalControl(BView* view) const
+{
+	return fView != NULL && fView->IsScaleField(view);
+}
+
+
+bool
+DisplayModule::IsPersonalModified() const
+{
+	// No choice is 100 % too.
+	return fScaleCount > 0
+		&& fabs(max_c(fChosenScale, 1.0f) - max_c(fOpenedScale, 1.0f)) > 0.01f;
+}
+
+
+bool
+DisplayModule::CanApplyDefaults() const
+{
+	return fScaleCount > 0 && fChosenScale > 1.0f;
+}
+
+
+/*!	Only the scale has a factory setup: no choice of the person's own. The
+	modes and the workspaces stay.
+*/
+status_t
+DisplayModule::ApplyDefaults(SettingsContext* context)
+{
+	(void)context;
+	return SetScale(0);
 }
 
 
@@ -706,6 +830,12 @@ DisplayModule::RevertSettings(SettingsContext* context)
 	if (fView != NULL)
 		fView->CancelConfirm();
 	Settle(false);
+	status_t scaleStatus = B_OK;
+	if (IsPersonalModified())
+		scaleStatus = SetScale(fOpenedScale);
+	// The rest waits for the lock.
+	if (!Unlocked())
+		return scaleStatus;
 	BPrivate::set_workspaces_layout(fOpenedColumns, fOpenedRows);
 	// Round 10: every screen back to its mode and its place from when the
 	// page was opened, not only the selected one.
@@ -729,6 +859,9 @@ DisplayModule::RevertSettings(SettingsContext* context)
 				status = result;
 		}
 	}
+	// The scale the page opened with may not fit the mode there was until now.
+	if (scaleStatus != B_OK)
+		scaleStatus = SetScale(fOpenedScale);
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
 		// The places and the main screen from when the page was opened.
 		const char* keys[kMaxScreens];
@@ -757,14 +890,15 @@ DisplayModule::RevertSettings(SettingsContext* context)
 		fView->ShowChoice(fActive, true);
 	if (fContext != NULL)
 		fContext->NotifyChanged(Identifier());
-	return status;
+	return status != B_OK ? status : scaleStatus;
 }
 
 
 bool
 DisplayModule::IsModified() const
 {
-	return fSelected != fOpened || fPlaced || _OtherScreenChanged();
+	return fSelected != fOpened || fPlaced || _OtherScreenChanged()
+		|| IsPersonalModified();
 }
 
 
@@ -894,6 +1028,9 @@ DisplayView::DisplayView(DisplayModule* module)
 	fColorsField(NULL),
 	fRefreshField(NULL),
 	fScopeField(NULL),
+	fScaleField(NULL),
+	fScaleMenu(NULL),
+	fScaleHint(NULL),
 	fColorsLabelItem(NULL),
 	fColorsMenuItem(NULL),
 	fColumns(NULL),
@@ -945,6 +1082,11 @@ DisplayView::DisplayView(DisplayModule* module)
 	fRefreshField = new BMenuField("refresh field", B_TRANSLATE("Refresh rate:"),
 		fRefreshMenu);
 
+	fScaleMenu = new BPopUpMenu("scale", true, true);
+	fScaleField = new BMenuField("scale field", B_TRANSLATE("Scale:"),
+		fScaleMenu);
+	fScaleHint = network_hint("");
+
 	fApply = new BButton("apply", B_TRANSLATE("Apply"), new BMessage(kMsgApply));
 	fApply->SetEnabled(false);
 	// Windows' "Make this my main display": the Deskbar, Sign in and the
@@ -958,7 +1100,7 @@ DisplayView::DisplayView(DisplayModule* module)
 	fScreenGroup = new BGroupView(B_VERTICAL, 0);
 	fScreenGroup->SetViewColor(network_box_fill());
 	fScreenBox->AddChild(fScreenGroup);
-	BGridView* controls = new BGridView(u * 12.0f, u * 8.0f);
+	BGridView* controls = new BGridView(u * 12.0f, kRowSpacing * u);
 	controls->SetViewColor(network_box_fill());
 	fColorsLabelItem = fColorsField->CreateLabelLayoutItem();
 	fColorsMenuItem = fColorsField->CreateMenuBarLayoutItem();
@@ -970,11 +1112,16 @@ DisplayView::DisplayView(DisplayModule* module)
 		fRefreshField->CreateLabelLayoutItem(), 0, 1);
 	controls->GridLayout()->AddItem(
 		fRefreshField->CreateMenuBarLayoutItem(), 1, 1);
-	controls->GridLayout()->AddItem(fColorsLabelItem, 0, 2);
-	controls->GridLayout()->AddItem(fColorsMenuItem, 1, 2);
-	controls->GridLayout()->AddItem(fScopeField->CreateLabelLayoutItem(), 0, 3);
 	controls->GridLayout()->AddItem(
-		fScopeField->CreateMenuBarLayoutItem(), 1, 3);
+		fScaleField->CreateLabelLayoutItem(), 0, 2);
+	controls->GridLayout()->AddItem(
+		fScaleField->CreateMenuBarLayoutItem(), 1, 2);
+	controls->GridLayout()->AddView(fScaleHint, 1, 3);
+	controls->GridLayout()->AddItem(fColorsLabelItem, 0, 4);
+	controls->GridLayout()->AddItem(fColorsMenuItem, 1, 4);
+	controls->GridLayout()->AddItem(fScopeField->CreateLabelLayoutItem(), 0, 5);
+	controls->GridLayout()->AddItem(
+		fScopeField->CreateMenuBarLayoutItem(), 1, 5);
 	BLayoutBuilder::Group<>(fScreenGroup)
 		.Add(controls)
 		.AddGroup(B_HORIZONTAL, 0)
@@ -1053,9 +1200,9 @@ DisplayView::_ApplySizes()
 	fArrangeTitle->SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	fArrangeHint->SetFont(&hint);
 	fArrangeHint->SetHighColor(quiet_color(140));
-	fScreens->SetExplicitMinSize(BSize(u * 220.0f, u * 150.0f));
-	fScreens->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, u * 150.0f));
-	fScreens->SetExplicitPreferredSize(BSize(B_SIZE_UNLIMITED, u * 150.0f));
+	fScreens->SetExplicitMinSize(BSize(u * 220.0f, kArrangementHeight * u));
+	fScreens->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, kArrangementHeight * u));
+	fScreens->SetExplicitPreferredSize(BSize(B_SIZE_UNLIMITED, kArrangementHeight * u));
 
 	float side = u * 14.0f;
 	BGroupLayout* arrangeLayout
@@ -1070,6 +1217,10 @@ DisplayView::_ApplySizes()
 	fRefreshField->SetFont(&label);
 	fColorsField->SetFont(&label);
 	fScopeField->SetFont(&label);
+	fScaleField->SetFont(&label);
+	rgb_color quiet = quiet_color(140);
+	fScaleHint->SetFontAndColor(0, fScaleHint->TextLength(), &hint,
+		B_FONT_ALL, &quiet);
 	BFont button = sized_font(be_plain_font->Size(), true);
 	fApply->SetFont(&button);
 	fApply->SetExplicitMinSize(BSize(B_SIZE_UNSET, u * 28.0f));
@@ -1080,7 +1231,7 @@ DisplayView::_ApplySizes()
 			? dynamic_cast<BGroupLayout*>(fScreenGroup->GetLayout()) : NULL;
 	if (screenLayout != NULL) {
 		screenLayout->SetInsets(side, u * 8.0f, side, u * 12.0f);
-		screenLayout->SetSpacing(u * 8.0f);
+		screenLayout->SetSpacing(kRowSpacing * u);
 	}
 	BGroupLayout* workLayout
 		= fWorkGroup != NULL
@@ -1096,9 +1247,10 @@ DisplayView::_ApplySizes()
 
 	BMenuBar* bars[] = {
 		fResolutionField->MenuBar(), fRefreshField->MenuBar(),
-		fColorsField->MenuBar(), fScopeField->MenuBar()
+		fColorsField->MenuBar(), fScopeField->MenuBar(),
+		fScaleField->MenuBar()
 	};
-	for (int32 index = 0; index < 4; index++) {
+	for (size_t index = 0; index < B_COUNT_OF(bars); index++) {
 		if (bars[index] == NULL)
 			continue;
 		bars[index]->SetExplicitMinSize(BSize(B_SIZE_UNSET, u * 26.0f));
@@ -1263,6 +1415,59 @@ DisplayView::_FillRefresh()
 }
 
 
+/*!	One scale for every screen: the menu is the same whichever screen is
+	selected.
+*/
+void
+DisplayView::_FillScale()
+{
+	if (fModule == NULL)
+		return;
+	fUpdating = true;
+	while (fScaleMenu->CountItems() > 0)
+		delete fScaleMenu->RemoveItem((int32)0);
+
+	int32 count = fModule->CountScales();
+	for (int32 i = 0; i < count; i++) {
+		float scale = fModule->Scales()[i];
+		BString name;
+		format_scale(scale, name);
+		if (fabs(scale - fModule->RecommendedScale()) < 0.01f) {
+			BString recommended(B_TRANSLATE("%scale% (recommended)"));
+			recommended.ReplaceFirst("%scale%", name.String());
+			name = recommended;
+		}
+		BMessage* message = new BMessage(kMsgScale);
+		message->AddFloat("scale", scale);
+		BMenuItem* item = new BMenuItem(name.String(), message);
+		item->SetMarked(fabs(scale - fModule->Scale()) < 0.01f);
+		fScaleMenu->AddItem(item);
+	}
+	fScaleMenu->SetTargetForItems(this);
+	BString label;
+	format_scale(fModule->Scale(), label);
+	show_marked_label(fScaleMenu, label.String());
+
+	const char* hint;
+	if (count == 0) {
+		hint = __get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
+			? B_TRANSLATE("Safe mode always draws at 100 %.")
+			: B_TRANSLATE("The screen can only be drawn at 100 % now.");
+	} else if (fKeyCount > 1) {
+		hint = B_TRANSLATE("Makes text, apps and the desktop larger on all "
+			"screens. Changes right away.");
+	} else {
+		hint = B_TRANSLATE("Makes text, apps and the desktop larger. "
+			"Changes right away.");
+	}
+	if (strcmp(fScaleHint->Text(), hint) != 0) {
+		fScaleHint->SetText(hint);
+		fScaleHint->InvalidateLayout();
+	}
+	fUpdating = false;
+}
+
+
 void
 DisplayView::_MarkChoice()
 {
@@ -1374,6 +1579,10 @@ DisplayView::_UpdatePicture()
 	if (!fKeepTiles)
 		fScreens->SetScreens(tiles, screens.CountItems());
 	delete[] tiles;
+	BString scale;
+	format_scale(fModule->Scale(), scale);
+	for (int32 index = 0; index < screens.CountItems(); index++)
+		fScreens->SetScreenCaption(screens.ItemAt(index)->id, scale.String());
 	int32 selectedIndex = 0;
 	int32 mainIndex = 0;
 	for (int32 index = 0; index < screens.CountItems(); index++) {
@@ -1452,6 +1661,9 @@ DisplayView::_UpdateApply()
 		r5_admin_enable_locked(fRefreshField, menus, unlocked);
 	if (fScopeField != NULL)
 		r5_admin_enable_locked(fScopeField, menus, unlocked);
+	// the person's own: no lock (IsPersonalControl())
+	if (fScaleField != NULL)
+		fScaleField->SetEnabled(menus && fModule->CountScales() > 0);
 }
 
 
@@ -1462,7 +1674,10 @@ DisplayView::ShowChoice(const DisplayChoice& choice, bool hardware)
 	(void)hardware;
 	_FillRefresh();
 	_MarkChoice();
+	if (fModule != NULL)
+		fModule->ReadScale();
 	_UpdatePicture();
+	_FillScale();
 	_UpdateApply();
 }
 
@@ -1572,6 +1787,9 @@ DisplayView::_StoreLayout(const char* mainKey, int32 mainId)
 	}
 	if (!mainFrame.IsValid())
 		return false;
+	// The tiles are in the units of the desktop, the places are stored in
+	// pixels: they stay right at every scale.
+	float scale = fModule->Scale();
 	const char* keys[kMaxScreens];
 	int32 xs[kMaxScreens];
 	int32 ys[kMaxScreens];
@@ -1584,8 +1802,10 @@ DisplayView::_StoreLayout(const char* mainKey, int32 mainId)
 			if (fKeyIds[k] != tile.id || fKeys[k].Length() == 0)
 				continue;
 			keys[stored] = fKeys[k].String();
-			xs[stored] = (int32)floorf(tile.frame.left - mainFrame.left + 0.5f);
-			ys[stored] = (int32)floorf(tile.frame.top - mainFrame.top + 0.5f);
+			xs[stored] = (int32)floorf((tile.frame.left - mainFrame.left)
+				* scale + 0.5f);
+			ys[stored] = (int32)floorf((tile.frame.top - mainFrame.top)
+				* scale + 0.5f);
 			stored++;
 		}
 	}
@@ -1672,6 +1892,24 @@ DisplayView::MessageReceived(BMessage* message)
 				break;
 			_ReadMenus();
 			break;
+		case kMsgScale:
+		{
+			float scale;
+			if (fModule == NULL || fConfirming || fUpdating
+				|| message->FindFloat("scale", &scale) != B_OK)
+				break;
+			status_t status = fModule->SetScale(scale);
+			if (status != B_OK) {
+				BString text(B_TRANSLATE("Couldn't change the scale.\n"));
+				text << strerror(status);
+				BAlert* alert = new BAlert(B_TRANSLATE("Display"),
+					text.String(), B_TRANSLATE("OK"), NULL, NULL,
+					B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+				alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+				alert->Go(NULL);
+			}
+			break;
+		}
 		case kMsgColumns:
 		case kMsgRows:
 			_Edited(true);

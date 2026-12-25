@@ -23,6 +23,12 @@
 #define DESKTOP_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vector>
+
+// SPDX-SnippetEnd
 #include <AutoDeleter.h>
 #include <Autolock.h>
 #include <InterfaceDefs.h>
@@ -104,6 +110,21 @@ public:
 			// Tells input_server the screens of this desktop when it is the
 			// shown one (#4760; also when input_server registers).
 			void				R5SendScreensToInput();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Display scaling (AS_R5_GET_SCREEN_SCALE and
+			// AS_R5_SET_SCREEN_SCALE in R5ServerProtocol.h). \a steps has
+			// room for kR5ScaleStepCount.
+			status_t			R5GetScale(int32 screenID, float& scale,
+									int32& chosen, int32& recommended,
+									int32* steps, int32& count);
+			status_t			R5SetScale(int32 screenID, int32 percent);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 
 			// Fast user switching: where a uid 0 program attached to this
 			// desktop goes when this desktop quits (the shown desktop's
@@ -416,12 +437,22 @@ private:
 			void				_R5AddScreens(BMessage& update) const;
 			// display scaling (docs/design/SCALING.md), all windows locked
 			float				_R5CursorScale() const;
+			void				_R5ReadMainScreen(Screen* screen);
+			int32				_R5ChosenScale() const;
 			bool				_R5AdoptScale();
+			bool				_R5FollowDefaultFonts(bool scaled);
+			void				_R5SetDefaultFontSize(float size);
 			bool				_R5EdgeUnits(Window* window,
 									const BRegion& region,
 									BRegion& edge) const;
 			void				_R5SetClipping(Window* window,
 									BRegion& available) const;
+			BPoint				_R5OutsideScreen(Window* window,
+									int32 workspace);
+			void				_R5KeepOnScreens();
+			void				_R5KeepPlaces(
+									const std::vector<Screen*>& screens,
+									const std::vector<BRect>& before);
 			void				_R5ChangeScale();
 			ServerCursor*		_R5CursorFor(ServerCursor* cursor);
 // SPDX-SnippetEnd
@@ -451,6 +482,20 @@ private:
 			ServerCursorReference fR5CursorSource;
 			ServerCursorReference fR5CursorScaled;
 			float				fR5CursorScaledBy;
+			// Display scaling: the main screen, kept while the desktop is
+			// hidden and has no screens. Written with all windows locked.
+			struct main_screen {
+				char			key[64];
+				int32			width;
+				int32			height;
+				float			cmWidth;
+				float			cmHeight;
+			};
+			main_screen			fR5MainScreen;
+			// The default font size, and the larger one a large screen gets
+			// at 100 %; 0 when the person's own fonts were loaded.
+			float				fR5PlainFontSize;
+			float				fR5LargeFontSize;
 			bool				fShown;
 			display_mode		fHiddenMode;
 			BReference<UtilityBitmap> fOffscreenBitmap;

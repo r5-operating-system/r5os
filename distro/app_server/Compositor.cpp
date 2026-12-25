@@ -86,7 +86,6 @@ struct settings {
 	int		lavapipeWindowBudget;
 	// GPU perf round 1, I1: gpu_share_wait_us <0..4000>, off (0) by default
 	int		shareWaitUs;
-	int		scale;				// gpu_scale, percent
 	// GPU perf round 1, A6 gpu_rect_compose, A10 gpu_lean_barriers, A9
 	// gpu_draw_two_runs (all off by default)
 	bool	rectCompose;
@@ -130,7 +129,6 @@ load_settings(settings& out)
 	// checks, Lavapipe otherwise. gpu_compositor false is the opt-out.
 	out.want = true;
 	out.scanout = GPUCopy::ReleaseDefault();
-	out.scale = 100;
 	// 6 Dec 2026 (audit 3.8): Haiku's driver settings parser, as the
 	// radeon_hd driver and SkiaOffscreen read the same file, from the
 	// same directory (/boot/system/settings/kernel/drivers since the home
@@ -198,15 +196,6 @@ load_settings(settings& out)
 	if (settings_int(handle, "gpu_lavapipe_window_budget", &value)
 		&& value >= 4 && value <= 1024)
 		out.lavapipeWindowBudget = value;
-	// Display scaling, phase 1 (docs/design/SCALING.md): a test setting, in
-	// percent, for all screens. Only the steps of the design.
-	if (settings_int(handle, "gpu_scale", &value)) {
-		if (r5_scale_is_step(value))
-			out.scale = value;
-		else
-			syslog(LOG_INFO, "app_server: gpu_scale %" B_PRId32 " is not a"
-				" step, 100 used\n", value);
-	}
 	if (settings_int(handle, "gpu_share_wait_us", &value)
 		&& value >= 0 && value <= 4000)
 		out.shareWaitUs = value;
@@ -1154,6 +1143,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 		| kWindowEffectAnimations),
 	fStrength(kWindowEffectsBalanced),
 	fScale(1.0f),
+	fChosenScale(1.0f),
 	fDarkGlass(0),
 	fEffectsLogged(false),
 	fAnimLock("compositor animations"),
@@ -2382,9 +2372,31 @@ Compositor::WantedScale() const
 float
 Compositor::ResumeScale() const
 {
-	if (!fActive || fSkia == NULL || fSkia->IsShutDown())
-		return 1.0f;
-	return sShared.options.scale / 100.0f;
+	return CanScale() ? fChosenScale : 1.0f;
+}
+
+
+bool
+Compositor::CanScale() const
+{
+	return fActive && fSkia != NULL && !fSkia->IsShutDown();
+}
+
+
+/*!	The scale the person chose, with all windows locked. A pause for a
+	BDirectWindow ends when the desktop is scaled (it has its own memory
+	then), so the compose thread looks at it again.
+*/
+void
+Compositor::SetChosenScale(float scale)
+{
+	if (scale == fChosenScale)
+		return;
+	fChosenScale = scale;
+	if (fPaused) {
+		fModePending = true;
+		release_sem(fWakeSem);
+	}
 }
 
 
