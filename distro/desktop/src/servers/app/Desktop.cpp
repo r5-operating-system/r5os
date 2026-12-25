@@ -111,6 +111,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
+#include "DelayedMessage.h"
 #include "DirectBuffer.h"
 #include "R5ScaleBits.h"
 
@@ -769,6 +770,22 @@ workspace_in_workspaces(int32 index, uint32 workspaces)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Haiku's rule: the default font is larger on a screen with many pixels.
+static float
+r5_default_font_size(float size, int32 width, int32 height)
+{
+	if (width > 3840 && height > 2160)
+		return size * 2.0f;
+	if (width > 1920 && height > 1080)
+		return size * 1.5f;
+	return size;
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark -
 
 
@@ -1021,10 +1038,12 @@ Desktop::Init(bool startHidden)
 			display_mode mode;
 			screen->GetMode(mode);
 
-			if (mode.virtual_width > 3840 && mode.virtual_height > 2160)
-				fontSize *= 2.0f;
-			else if (mode.virtual_width > 1920 && mode.virtual_height > 1080)
-				fontSize *= 1.5f;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fontSize = r5_default_font_size(fontSize, mode.virtual_width,
+				mode.virtual_height);
+// SPDX-SnippetEnd
 		}
 		gScreenManager->Unlock();
 
@@ -1125,11 +1144,8 @@ Desktop::Init(bool startHidden)
 		fCompositor->SetDarkGlass(
 			fSettings->UIColor(B_PANEL_BACKGROUND_COLOR).IsDark());
 	}
-	// Display scaling: no window exists yet. The larger default font above
-	// was chosen for the pixels of a large screen; scaled, everything is
-	// larger already.
-	if (_R5AdoptScale() && _R5FollowDefaultFonts(true))
-		fCursorManager.InitializeCursors(_R5CursorScale());
+	// Display scaling: no window exists yet.
+	_R5AdoptScale();
 // SPDX-SnippetEnd
 
 	BRegion stillAvailableOnScreen;
@@ -4194,6 +4210,20 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		case AS_R5_DEFAULT_FONTS_CHANGED:
+		{
+			// Display scaling (_R5AdoptScale()): the decorators, and the
+			// programs as after AS_SET_MENU_INFO and AS_SET_SYSTEM_FONT. The
+			// menus first: what a program measures again when its fonts
+			// change can have menus in it.
+			BroadcastToAllWindows(AS_SYSTEM_FONT_CHANGED);
+			BMessage menus(B_MENU_INFO_UPDATED);
+			BroadcastToAllClients(&menus);
+			BMessage fonts(B_FONTS_UPDATED);
+			BroadcastToAllClients(&fonts);
+			break;
+		}
+
 		case AS_R5_CURSOR_SCALE_CHANGED:
 		{
 			// the person's pointer size (ServerApp, #5670), as
@@ -5344,6 +5374,21 @@ Desktop::_R5SetDefaultFontSize(float size)
 }
 
 
+/*!	The default font size a start at 100 % would choose for the mode the main
+	screen has now. Hidden (no screen) keeps the size that is known.
+*/
+void
+Desktop::_R5ReadLargeFontSize()
+{
+	Screen* screen = fVirtualScreen.ScreenAt(fVirtualScreen.R5MainIndex());
+	if (screen == NULL)
+		return;
+	BRect frame = screen->R5RealFrame();
+	fR5LargeFontSize = r5_default_font_size(fR5PlainFontSize,
+		frame.IntegerWidth() + 1, frame.IntegerHeight() + 1);
+}
+
+
 /*!	A large screen has a larger default font at 100 %. Scaled, everything is
 	larger already, so it has the normal one, and the other way round. False
 	when nothing changed: a small screen, or fonts the person chose.
@@ -5351,10 +5396,12 @@ Desktop::_R5SetDefaultFontSize(float size)
 bool
 Desktop::_R5FollowDefaultFonts(bool scaled)
 {
+	if (fR5PlainFontSize == 0 || fSettings->DidLoadFontSettings())
+		return false;
+	if (!scaled)
+		_R5ReadLargeFontSize();
 	float size = scaled ? fR5PlainFontSize : fR5LargeFontSize;
-	if (fR5LargeFontSize == fR5PlainFontSize
-		|| fSettings->DidLoadFontSettings()
-		|| fSettings->DefaultPlainFont().Size() == size)
+	if (fSettings->DefaultPlainFont().Size() == size)
 		return false;
 	_R5SetDefaultFontSize(size);
 	return true;
@@ -5417,19 +5464,10 @@ Desktop::R5SetScale(int32 screenID, int32 percent)
 			strerror(status));
 	}
 
-	// the default fonts are the main screen's (its size chose them)
-	bool fonts = isMain && _R5FollowDefaultFonts(_R5ChosenScale(screen) != 100);
 	if (!_R5HasWantedScales())
 		_R5ChangeScale();
 	UnlockAllWindows();
 
-	if (fonts) {
-		// the decorators, and the programs as after AS_SET_SYSTEM_FONT
-		BroadcastToAllWindows(AS_SYSTEM_FONT_CHANGED);
-		BPrivate::LinkSender link(fMessagePort);
-		link.StartMessage(AS_R5_SYSTEM_FONTS_CHANGED);
-		link.Flush();
-	}
 	// other units lie under the pointer now
 	_SendFakeMouseMoved();
 	return B_OK;
@@ -5469,6 +5507,7 @@ Desktop::_R5AdoptScale()
 		fServerReadOnlyMemory->largest_scale = largest;
 	if (fVirtualScreen.R5HasScales(scales, main))
 		return false;
+	const float before = fVirtualScreen.R5Scale();
 
 	{
 		AutoWriteLocker _(fScreenLock);
@@ -5481,6 +5520,19 @@ Desktop::_R5AdoptScale()
 		fCompositor->SetScale(largest);
 	// masks of the size before
 	AlphaMaskCache::Default()->Clear();
+
+	// Between 100 % and a larger scale of the main screen the default fonts
+	// change with it, for whatever reason the scale changed. The programs hear it a moment later,
+	// from the Desktop's own thread, which holds no lock then; two changes in
+	// a row are told once.
+	if ((before == 1.0f || main == 1.0f)
+		&& _R5FollowDefaultFonts(main != 1.0f)) {
+		DelayedMessage delayed(AS_R5_DEFAULT_FONTS_CHANGED, DM_SHORT_DELAY);
+		delayed.AddTarget(fMessagePort);
+		delayed.SetMerge(DM_MERGE_CANCEL);
+		delayed.Attach<bool>(true);
+		delayed.Flush();
+	}
 
 	// The pointer keeps its pixel; its logical place is another one.
 	fEventDispatcher.SetHWInterface(HWInterface());

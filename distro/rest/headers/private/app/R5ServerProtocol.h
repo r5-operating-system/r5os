@@ -88,7 +88,12 @@ enum {
 	// picture, with a reply. Program -> app_server: int32 token. B_OK: it
 	// has; B_ENTRY_NOT_FOUND: it has not, or it has no sharp picture.
 	// 'r5Bc' as a number.
-	AS_R5_CHECK_SHARP_BITMAP = 0x72354263
+	AS_R5_CHECK_SHARP_BITMAP = 0x72354263,
+	// Display scaling: the default fonts took another size with the scale.
+	// Only from the Desktop to itself, no data that counts, no reply: it
+	// tells the windows and the programs once no lock is held. 'r5Df' as a
+	// number.
+	AS_R5_DEFAULT_FONTS_CHANGED = 0x72354466
 };
 
 

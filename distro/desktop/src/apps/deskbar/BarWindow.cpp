@@ -280,6 +280,17 @@ TBarWindow::MessageReceived(BMessage* message)
 			break;
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			// the views have the new fonts; the application has the icons,
+			// the metrics and the switcher
+			be_app->PostMessage(kFontsChanged);
+			BWindow::MessageReceived(message);
+			break;
+// SPDX-SnippetEnd
+
 		default:
 			BWindow::MessageReceived(message);
 			break;
