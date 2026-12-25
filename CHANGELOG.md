@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Settings: the window fits the screen at a large Scale
+
+**Problem.** At 200 % on 1920x1200 the desktop is 960 by 600 units and Settings opened at 1030 by 610, so its right side and the row with the lock were off the screen (QEMU, by the lead session). An open window had the same after a change to 200 %.
+
+**What changed.** The window is no larger than the room beside the Deskbar, and no smaller than 910 by 560. An open window follows a change of the scale and gets its size back afterwards. Where 1030 by 610 fits nothing changes.
+
+**Limits.** At the smallest size the window can lie under the Deskbar, because there is no more room.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
+
 ## 2026-12-24 - Scale: clicks in Aomi and text sizes after a change
 
 **Problem.** Two faults in the first image of phase 3 (2560x1600, QEMU, by the lead session). At 200 % a click in a web page landed in the wrong place. After 100 % to 200 % with windows open, menu bars and menu fields kept font 18, Tracker's column titles and count line kept their size, and the tray in the Deskbar got an empty strip under it.

@@ -45,6 +45,7 @@
 #include <Mime.h>
 #include <OverlayScrollView.h>
 #include <PageHeader.h>
+#include <Screen.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
 #include <MimeType.h>
@@ -818,6 +819,14 @@ PageScroller::DoLayout()
 }
 
 
+// The list is 200 wide and a home card at least 280 (AGENTS.md, "Settings
+// window").
+static const float kWindowWidth = 1030.0f;
+static const float kWindowHeight = 610.0f;
+static const float kMinWindowWidth = 910.0f;
+static const float kMinWindowHeight = 560.0f;
+
+
 SettingsWindow::SettingsWindow(SettingsManager* manager,
 	SettingsStorage* storage)
 	:
@@ -844,7 +853,9 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLockHint(NULL),
 	fLockAdmin(false),
 	fLockOpen(false),
-	fLockButtonHeight(0)
+	fLockButtonHeight(0),
+	fWantedSize(kWindowWidth, kWindowHeight),
+	fFittedSize(kWindowWidth, kWindowHeight)
 {
 	fTileFill = r5_settings_tile_fill();
 	fQuietText = r5_settings_quiet_text();
@@ -935,11 +946,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 
 	fRevert->SetEnabled(false);
 	fDefaults->SetEnabled(false);
-	// Opens at 1030 by 610. The list is 200. A home card is at
-	// least 280. 910 is the shortest width. 560 is the shortest
-	// height.
-	SetSizeLimits(910, 4096, 560, 4096);
-	ResizeTo(1030, 610);
+	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
+	ResizeTo(kWindowWidth, kWindowHeight);
 	CenterOnScreen();
 }
 
@@ -994,8 +1002,9 @@ SettingsWindow::ModulesLoaded()
 	_ShowRecent();
 	_BuildSidebar();
 	_ShowHome();
-	SetSizeLimits(910, 4096, 560, 4096);
-	ResizeTo(1030, 610);
+	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
+	ResizeTo(kWindowWidth, kWindowHeight);
+	_FitOnScreen();
 }
 
 
@@ -1991,6 +2000,46 @@ SettingsWindow::ScreenChanged(BRect frame, color_space space)
 	BWindow::ScreenChanged(frame, space);
 	_ReloadIcons();
 	r5_button_set_lock(fLock, !fLockOpen, fLockButtonHeight);
+	_FitOnScreen();
+}
+
+
+/*!	A larger scale leaves fewer units on the screen (docs/design/SCALING.md):
+	the window gets no larger than there is room beside the Deskbar, and not
+	smaller than its smallest size. When there is room again it gets back the
+	size it had. A window that keeps its size is not moved.
+*/
+void
+SettingsWindow::_FitOnScreen()
+{
+	BScreen screen(this);
+	BRect room = screen.Frame();
+	r5_screen_work_area(screen.ID(), &room);
+
+	const BSize before = Frame().Size();
+	if (before != fFittedSize) {
+		// the person's own choice since the last time
+		fWantedSize = before;
+	}
+	BRect outer = DecoratorFrame();
+	const float sides = outer.Width() - before.width;
+	const float ends = outer.Height() - before.height;
+	ResizeTo(std::min(fWantedSize.width, room.Width() - sides),
+		std::min(fWantedSize.height, room.Height() - ends));
+	fFittedSize = Frame().Size();
+	if (fFittedSize == before)
+		return;
+
+	// With its tab and border inside that room. The smallest size may need
+	// the part along the Deskbar too.
+	outer = DecoratorFrame();
+	if (outer.Width() > room.Width() || outer.Height() > room.Height())
+		room = screen.Frame();
+	const float left = std::max(room.left,
+		std::min(outer.left, room.right - outer.Width()));
+	const float top = std::max(room.top,
+		std::min(outer.top, room.bottom - outer.Height()));
+	MoveBy(left - outer.left, top - outer.top);
 }
 
 
