@@ -7,6 +7,7 @@
 
 
 #include <Locker.h>
+#include <StringList.h>
 #include <SupportDefs.h>
 #include <Window.h>
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "DeskbarLink.h"
+#include "InstallPlanner.h"
 #include "Model.h"
 #include "PackageInfoListener.h"
 #include "ProcessCoordinator.h"
@@ -48,7 +50,8 @@ namespace BAppearanceKit {
 	search field, Installed and Updates. The engine's processes run one at
 	a time from a queue.
 */
-class StoreWindow : public BWindow, public ProcessCoordinatorListener {
+class StoreWindow : public BWindow, public ProcessCoordinatorListener,
+	public InstallPlannerListener {
 public:
 								StoreWindow(bool firstRun);
 	virtual						~StoreWindow();
@@ -62,6 +65,10 @@ public:
 	// ProcessCoordinatorListener
 	virtual	void				CoordinatorChanged(
 									ProcessCoordinatorState& coordinatorState);
+
+	// InstallPlannerListener
+	virtual	void				PlansReady(const InstallPlanMap& plans, bool urgentDone);
+	virtual	void				PlansOutdated();
 
 			// From the model's threads.
 			void				PackagesChanged(uint32 changes);
@@ -134,9 +141,15 @@ private:
 			void				_PopulateDetails(const PackageInfoRef& package);
 
 			void				_Install(const BString& name, const BString& depot,
-									const char* busyLabel = NULL);
+									const char* busyLabel = NULL,
+									const BStringList& approvedRemovals = BStringList());
+			void				_PlanInstalls();
+			void				_AskUpdateAll();
+			void				_UpdateAll(const BStringList& approvedRemovals);
+			bool				_InstallsQueued();
 			void				_SetBusy(const BString& name, const BString& label);
-			void				_Update(const BString& name);
+			void				_Update(const BString& name,
+									const BStringList& approvedRemovals = BStringList());
 			void				_SwitchToR5(const BString& name);
 			void				_Remove(const BString& name);
 			void				_Open(const BString& name);
@@ -212,6 +225,9 @@ private:
 								fCachedScreenshots;
 				// the coordinate, archived, and its picture decoded on the
 				// engine's thread
+			InstallPlanMap		fNewPlans;
+			bool				fPlansArrived;
+			bool				fUrgentPlansDone;
 			int32				fWakePosted;
 			std::deque<BMessage>
 								fLocalMessages;
@@ -229,6 +245,13 @@ private:
 				// identifier: one that fails marks the picture missing
 			std::set<BString>	fRequestedDetails;
 			std::set<BString>	fNotNow;
+			InstallPlanner*		fPlanner;
+			bool				fPlansFresh;
+				// the plans of the updates are of what is installed now
+			bool				fUpdateAllWaits;
+				// Update all was asked for before those plans were there
+			bool				fUpdateAllAsks;
+				// its question is on the screen
 			BString				fStatus;
 };
 
