@@ -320,6 +320,10 @@ RedRocksWindow::_Save()
 void
 RedRocksWindow::DispatchMessage(BMessage* message, BHandler* handler)
 {
+	// A key that is still held from the game does not press a card's button.
+	if (message->what == B_KEY_DOWN && fShown != kNone && !fScores->IsShown()
+		&& message->HasInt32("be:key_repeat"))
+		return;
 	// The keys of the window, whichever view has the focus. Not while a
 	// name is typed.
 	if (message->what == B_KEY_DOWN && !fScores->IsShown()

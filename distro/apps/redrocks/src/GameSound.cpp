@@ -8,7 +8,7 @@
 
 #include "GameSound.h"
 
-#include <Autolock.h>
+#include <AutoLocker.h>
 #include <SoundPlayer.h>
 
 #include <string.h>
@@ -86,7 +86,7 @@ GameSound::Play(const std::vector<int>& sounds)
 		_Start();
 	if (fPlayer == NULL)
 		return;
-	BAutolock _(fLock);
+	AutoLocker<BLocker> locker(fLock);
 	for (const int sound : sounds)
 		fSpeaker->Play(sound);
 }
@@ -95,7 +95,7 @@ GameSound::Play(const std::vector<int>& sounds)
 void
 GameSound::SetPaused(bool paused)
 {
-	BAutolock _(fLock);
+	AutoLocker<BLocker> locker(fLock);
 	fPaused = paused;
 }
 
@@ -103,7 +103,7 @@ GameSound::SetPaused(bool paused)
 void
 GameSound::Silence()
 {
-	BAutolock _(fLock);
+	AutoLocker<BLocker> locker(fLock);
 	if (fSpeaker)
 		fSpeaker->Stop();
 }
@@ -120,7 +120,7 @@ GameSound::_Fill(void* cookie, void* buffer, size_t size,
 	float* samples = (float*)buffer;
 	memset(buffer, 0, size);
 	{
-		BAutolock _(self->fLock);
+		AutoLocker<BLocker> locker(self->fLock);
 		if (self->fPaused || !self->fSpeaker)
 			return;
 		self->fSpeaker->Render(samples, frames);
