@@ -9,6 +9,7 @@
 #include "PersonFields.cpp"
 
 #include <stdio.h>
+#include <time.h>
 
 
 #define CHECK(expression) check(expression, #expression, __LINE__)
@@ -58,6 +59,13 @@ test_groups()
 		= split_groups("Family, Work,Family ,, Chess club");
 	CHECK(groups.size() == 3 && groups[0] == "Family" && groups[1] == "Work"
 		&& groups[2] == "Chess club");
+
+	std::string many;
+	for (int i = 0; i < 200000; i++)
+		many += "a group with a long name " + std::to_string(i) + ",";
+	const clock_t start = clock();
+	CHECK(split_groups(many + many).size() == 200000);
+	CHECK((clock() - start) / CLOCKS_PER_SEC < 20);
 }
 
 

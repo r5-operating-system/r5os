@@ -12,6 +12,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include <set>
+
 #ifdef __HAIKU__
 #	include <Catalog.h>
 #else
@@ -166,16 +168,15 @@ std::vector<std::string>
 split_groups(const std::string& text)
 {
 	std::vector<std::string> groups;
+	// Somebody else's file can have a hundred thousand groups.
+	std::set<std::string> known;
 	size_t at = 0;
 	while (at <= text.size()) {
 		size_t comma = text.find(',', at);
 		if (comma == std::string::npos)
 			comma = text.size();
 		const std::string group = trimmed(text.substr(at, comma - at));
-		bool known = group.empty();
-		for (size_t i = 0; !known && i < groups.size(); i++)
-			known = groups[i] == group;
-		if (!known)
+		if (!group.empty() && known.insert(group).second)
 			groups.push_back(group);
 		at = comma + 1;
 	}
