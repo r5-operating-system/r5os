@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Fix:** the category page, Search, Installed, Updates and the Versions of an app went back to the top, without the chosen row, whenever a package changed. Opening an app from HaikuPorts was enough, because its reviews change it. Those lists now keep the chosen row and their place. A new search, filter or sort order still starts at the top.
 - An app that is opened from a list starts at About. The last app shown used to open at the tab it was left at.
 
-**Tested.** The changed files pass the cross compiler's check (`-fsyntax-only`, AMD64). **Not tested:** nothing was built or run yet.
+**Tested.** In QEMU, in R5 light and R5 Modern dark: from a category, scrolled down, to an app, from there to an app under "More like this", and back twice with Escape. Each page was where it was left, with the row still chosen in the list. Installing from the page works. **Not tested:** the arrow after a change of theme with the page open, and hardware.
 
 ## 2026-12-25 - Labels are round again in every theme
 
