@@ -22,7 +22,9 @@ The computer now also stays awake when the virtual memory is on a USB disk, and 
 
 **Limits.** Sleep is still off by default. When a server on the network does not answer within 20 seconds, the computer stays awake and names the program.
 
-**Tested.** The changed files compile. **Not tested:** the sleep test (`scripts/sleep-root.sh`) now reads from an archive inside another archive during its ten rounds, but it has not run with this change. A network share needs a server and was not tried.
+When programs do not stop within 20 seconds, the syslog now names each thread that still runs, the command line of its program, and what it waits for.
+
+**Tested.** The changed files compile. The sleep test (`scripts/sleep-root.sh`) reads from an archive inside another archive during its ten rounds. **Lead's QEMU runs (build b45, one and four processors, still running when this was written):** the computer slept with both archives mounted, and they were read again after each of the 7 and 5 wakes in the logs so far. In one round with four processors the computer stayed awake, because "the thread dd (4715) did not stop" in 20 seconds. It is one of the programs that keep the disks busy. The cause is not known; the new lines in the syslog are for that. **Not tested:** those new lines. A network share needs a server and was not tried.
 
 ## 2026-12-25 - Power: sleep with Wi-Fi cards (round 2, off by default)
 

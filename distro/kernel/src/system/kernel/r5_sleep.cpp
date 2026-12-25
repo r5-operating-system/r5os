@@ -76,6 +76,7 @@
 #include <util/atomic.h>
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
+#include <util/ThreadAutoLock.h>
 #include <vfs.h>
 #include <vm/vm_page.h>
 #include <vm/vm_priv.h>
@@ -613,6 +614,58 @@ freeze_pass(thread_id except, char* name, size_t size)
 }
 
 
+/*!	The programs did not stop in time: writes to the syslog which threads still
+	run, with the command line of their program and what they wait for.
+*/
+static void
+report_running(thread_id except)
+{
+	Team* kernelTeam = team_get_kernel_team();
+	ThreadListIterator iterator;
+	while (Thread* thread = iterator.Next()) {
+		if (thread->id == except || is_frozen(thread)) {
+			thread->ReleaseReference();
+			continue;
+		}
+
+		char command[64] = "";
+		{
+			// (its team is there as long as the thread does not leave it)
+			ThreadLocker threadLocker(thread);
+			if (thread->team != kernelTeam)
+				strlcpy(command, thread->team->Args(), sizeof(command));
+		}
+		if (command[0] != '\0') {
+			InterruptsSpinLocker locker(thread->scheduler_lock);
+			const int32 state = thread->state;
+			const uint32 type = thread->wait.type;
+			const void* object = thread->wait.object;
+			char what[64] = "";
+			// (what it waits for is there for as long as it waits)
+			const char* name = NULL;
+			if (state == B_THREAD_WAITING && object != NULL) {
+				if (type == THREAD_BLOCK_TYPE_MUTEX)
+					name = ((mutex*)object)->name;
+				else if (type == THREAD_BLOCK_TYPE_RW_LOCK)
+					name = ((rw_lock*)object)->name;
+				else if (type == THREAD_BLOCK_TYPE_CONDITION_VARIABLE)
+					name = ((ConditionVariable*)object)->ObjectType();
+				else if (type == THREAD_BLOCK_TYPE_OTHER)
+					name = (const char*)object;
+			}
+			if (name != NULL)
+				strlcpy(what, name, sizeof(what));
+			locker.Unlock();
+
+			INFO("still runs: %s (%" B_PRId32 ") of \"%s\", state %" B_PRId32
+				", waits for %" B_PRIu32 " %p \"%s\"\n", thread->name,
+				thread->id, command, state, type, object, what);
+		}
+		thread->ReleaseReference();
+	}
+}
+
+
 static void
 thaw_threads()
 {
@@ -715,6 +768,8 @@ stop_programs(sleep_request* request, bigtime_t end)
 			snprintf(request->reason, sizeof(request->reason),
 				"the thread %s did not stop", name);
 			INFO("%" B_PRId32 " user threads still run\n", running);
+			report_running(request->caller);
+			report_waits();
 			return B_TIMED_OUT;
 		}
 		call_all_cpus(&note_nothing, NULL);
