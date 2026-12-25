@@ -130,7 +130,7 @@ picture_at(const std::vector<Picture>& pictures, int32_t index)
 {
 	if (index < 0 || (size_t)index >= pictures.size())
 		return NULL;
-	return &pictures[index];
+	return pictures.data() + index;
 }
 
 

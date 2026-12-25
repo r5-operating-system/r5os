@@ -12,8 +12,9 @@ SubDir HAIKU_TOP src apps tinrocket ;
 SubDirHdrs $(HAIKU_TOP) src apps doubles ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps doubles ] ;
 
-# R5Pebble.h (interface) and r5_os_version.h (system), for GameAbout.
-UsePrivateHeaders interface system ;
+# R5Pebble.h (interface) and r5_os_version.h (system), for GameAbout;
+# AutoLocker.h (shared).
+UsePrivateHeaders interface shared system ;
 
 local sources =
 	FolderWindow.cpp

@@ -56,7 +56,7 @@ ToneSet::ToneAt(int32_t number) const
 {
 	if (number < 1 || (size_t)number > fTones.size())
 		return NULL;
-	return &fTones[number - 1];
+	return fTones.data() + number - 1;
 }
 
 

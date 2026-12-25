@@ -8,8 +8,9 @@
 
 #include "SoundOutput.h"
 
-#include <Autolock.h>
 #include <SoundPlayer.h>
+
+#include <AutoLocker.h>
 
 
 static const float kRate = 44100;
@@ -54,7 +55,7 @@ SoundOutput::PlaySound(TinRocket::SoundNumber sound)
 {
 	if (!fEnabled || fPlayer == NULL)
 		return;
-	BAutolock locker(fLock);
+	AutoLocker<BLocker> locker(fLock);
 	fMixer.Play(fTones.ToneAt(sound));
 }
 
@@ -71,7 +72,7 @@ SoundOutput::SetEnabled(bool enabled)
 void
 SoundOutput::Stop()
 {
-	BAutolock locker(fLock);
+	AutoLocker<BLocker> locker(fLock);
 	fMixer.Stop();
 }
 
@@ -88,7 +89,7 @@ SoundOutput::_FillBuffer(void* self, void* buffer, size_t size,
 	const size_t count = size / sizeof(float) / channels;
 	float* samples = (float*)buffer;
 	{
-		BAutolock locker(output->fLock);
+		AutoLocker<BLocker> locker(output->fLock);
 		output->fMixer.Fill(samples, count, format.frame_rate);
 	}
 	// Every channel gets the same, from the last sample to the first, as

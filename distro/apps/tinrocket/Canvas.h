@@ -32,7 +32,7 @@ public:
 									int32_t y);
 
 			const uint8_t*		Row(int32_t y) const
-									{ return &fPixels[y * kWidth]; }
+									{ return fPixels.data() + y * kWidth; }
 
 			// Where the view of a map begins, in one direction, with `middle`
 			// in the middle: a map has an edge of two tiles that never
