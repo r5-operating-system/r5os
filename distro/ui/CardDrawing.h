@@ -71,6 +71,19 @@ void		r5ui_fill_round_rect(BView* view, BRect frame, float radius,
 void		r5ui_fill_framed(BView* view, BRect frame, float radius,
 				rgb_color line, rgb_color face, float width = 1);
 
+//!	The keyboard focus of a card, chosen or not (owner, 24 Dec 2026, #5810):
+//	a 1 pixel ring in the keyboard navigation color inside the card, 4 from
+//	its edge at 12 points, its corners following \a radius, the card's own
+//	corner. The border keeps saying whether the card is chosen. Drawn right
+//	after the face and before the content, because the inside is filled with
+//	\a face again. Returns the frame inside the ring, with 1 pixel of face
+//	between them, for a card whose picture has to stay clear of it.
+BRect		r5ui_draw_card_focus(BView* view, BRect frame, float radius,
+				rgb_color face);
+
+//!	The corner radius of r5ui_draw_card_focus()'s returned frame.
+float		r5ui_card_focus_radius(float radius);
+
 //!	The same for an ellipse in a frame.
 void		r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color);
 
@@ -99,8 +112,8 @@ BFont		r5ui_strip_small_font();
 float		r5ui_strip_corner();
 
 //!	The face of a strip card in  frame: the document background, filled
-//	lightly with the accent and ringed 2 pixels in it when  selected (the
-//	keyboard navigation color when  focused too), else a 1 pixel line.
+//	lightly with the accent and ringed 2 pixels in it when \a selected (with
+//	the focus ring inside when \a focused too), else a 1 pixel line.
 //	Returns the face color, for the text's low color.
 rgb_color	r5ui_draw_strip_card_face(BView* view, BRect frame, bool selected,
 				bool focused);
