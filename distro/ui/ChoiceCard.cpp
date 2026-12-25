@@ -984,7 +984,7 @@ BChoiceCard::Draw(BRect updateRect)
 		rgb_color tagFill = mix_color(base, tint_color(panel,
 			B_DARKEN_1_TINT), 200);
 		r5ui_draw_tag(this, tag, tagText.String(), tagFont, px(8),
-			tagFill, second, r5ui_modern_controls());
+			tagFill, second);
 	}
 
 	y += ceilf(titleHeight.descent);

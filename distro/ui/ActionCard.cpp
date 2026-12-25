@@ -418,8 +418,7 @@ BActionCard::Draw(BRect updateRect)
 	tagFont.GetHeight(&tagHeight);
 	BFont faintFont(tagFont);
 	faintFont.SetFace(B_REGULAR_FACE);
-	// round pills when the theme rounds its controls
-	bool modern = theme_corner_radius(B_THEME_CORNER_CONTROL) > 0;
+	// tags and dots are round in every theme (owner, 25 Dec 2026)
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++) {
 		BRect* frame = (BRect*)fTagFrames.ItemAt(i);
 		BString* label = (BString*)fTags.ItemAt(i);
@@ -431,22 +430,17 @@ BActionCard::Draw(BRect updateRect)
 			faintTag = true;
 		}
 		if (!faintTag) {
-			// round under R5 Modern, square under R5 and Classic (Haiku)
 			r5ui_draw_tag(this, *frame, label->String(), tagFont, u * 8.0f,
-				tagFill, tagText, modern);
+				tagFill, tagText);
 			continue;
 		}
-		// a dot in the tag colour, then gray text: no fill; the dot is
-		// square where the controls are
+		// a dot in the tag colour, then gray text: no fill
 		SetFont(&faintFont);
 		float dot = roundf(u * 6.0f);
 		float middle = floorf((frame->top + frame->bottom) / 2);
 		BRect dotFrame(frame->left, middle - floorf(dot / 2),
 			frame->left + dot - 1, middle - floorf(dot / 2) + dot - 1);
-		if (modern)
-			r5ui_fill_ellipse(this, dotFrame, dotColor);
-		else
-			r5ui_fill_round_rect(this, dotFrame, 0, dotColor);
+		r5ui_fill_ellipse(this, dotFrame, dotColor);
 		SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 150));
 		DrawString(label->String(), BPoint(frame->left + dot + roundf(u * 5.0f),
 			floorf(middle + (tagHeight.ascent - tagHeight.descent) / 2)));
