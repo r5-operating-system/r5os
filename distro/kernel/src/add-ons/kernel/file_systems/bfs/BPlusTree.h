@@ -359,6 +359,12 @@ private:
 									node_and_key& parent, bool* _merged);
 			void				_MoveIterators(off_t oldOffset,
 									off_t newOffset, int32 keyShift);
+			status_t			_PrepareLink(Transaction& transaction,
+									off_t offset);
+			status_t			_PrepareParents(Transaction& transaction,
+									Stack<node_and_key>& stack,
+									const bplustree_node* leaf,
+									off_t leafOffset, bool split);
 			// SPDX-SnippetEnd
 
 			void				_UpdateIterators(off_t offset, off_t nextOffset,

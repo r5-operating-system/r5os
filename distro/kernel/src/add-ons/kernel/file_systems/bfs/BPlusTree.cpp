@@ -163,6 +163,15 @@ r5_node_is_sound(const bplustree_node* node, uint32 nodeSize)
 }
 
 
+/*!	Whether a key of \a keyLength fits in \a node, as Insert() looks at it. */
+static bool
+r5_has_room(const bplustree_node* node, uint16 keyLength, uint32 nodeSize)
+{
+	return key_align(sizeof(bplustree_node) + node->AllKeyLength() + keyLength)
+		+ (node->NumKeys() + 1) * (sizeof(uint16) + sizeof(off_t)) < nodeSize;
+}
+
+
 /*!	Whether the keys of \a node end exactly at its all_key_length, as Haiku
 	writes them. _MergeLeaf() copies all_key_length bytes and moves the
 	other leaf's key ends by it: with a shorter last key, junk would land in
@@ -2059,6 +2068,20 @@ BPlusTree::Insert(Transaction& transaction, const uint8* key, uint16 keyLength,
 		if (writableNode == NULL)
 			return B_IO_ERROR;
 
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A leaf that is split gives its parent a key. When the parent cannot
+		// take it, the new leaf would hang loose in the tree.
+		if (writableNode->IsLeaf()
+			&& !r5_has_room(writableNode, keyLength, fNodeSize)) {
+			status_t status = _PrepareParents(transaction, stack, writableNode,
+				nodeAndKey.nodeOffset, true);
+			if (status != B_OK)
+				RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
+
 		// is the node big enough to hold the pair?
 		if (int32(key_align(sizeof(bplustree_node)
 				+ writableNode->AllKeyLength() + keyLength)
@@ -2569,6 +2592,21 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 				if (node->Values()[nodeAndKey.keyIndex] != value)
 					return B_ENTRY_NOT_FOUND;
 
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// A leaf that loses its last key is freed, and its parent
+				// loses a key as well. When the parent cannot, it would go
+				// on pointing at a freed leaf.
+				if (node->NumKeys() == 1
+					&& nodeAndKey.nodeOffset != fHeader.RootNode()) {
+					status = _PrepareParents(transaction, stack, node,
+						nodeAndKey.nodeOffset, false);
+					if (status != B_OK)
+						RETURN_ERROR(status);
+				}
+				// SPDX-SnippetEnd
+
 				// If we will remove the last key, the iterator will be set
 				// to the next node after the current - if there aren't any
 				// more nodes, we need a way to prevent the TreeIterators to
@@ -2852,6 +2890,82 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 	parent.keyIndex = leftIndex;
 	*_merged = true;
 	return B_OK;
+}
+
+
+/*!	Makes the node a link points to writable. A link that leads nowhere is
+	no error: Insert() and Remove() leave it alone.
+*/
+status_t
+BPlusTree::_PrepareLink(Transaction& transaction, off_t offset)
+{
+	if (offset == BPLUSTREE_NULL)
+		return B_OK;
+
+	CachedNode cached(this);
+	const bplustree_node* node;
+	status_t status = cached.SetTo(offset, &node, true);
+	if (status == B_IO_ERROR || status == B_NO_MEMORY)
+		return status;
+	if (status != B_OK)
+		return B_OK;
+
+	return cached.MakeWritable(transaction) != NULL ? B_OK : B_IO_ERROR;
+}
+
+
+/*!	Looks at every node that changes when \a leaf is split (\a split) or
+	freed, before anything is written: its parents up to the first one that
+	has room for another key, or that keeps a child after it lost a key, the
+	neighbours of each node on the way, and the header. All of them are made
+	writable, so the change does not stop halfway. The callers of an index
+	ignore its errors and finish their transaction.
+	\a stack holds the parents, as _SeekDown() left them; it is not changed.
+	What can still fail later is Allocate() of a second node, when the disk
+	is full.
+*/
+status_t
+BPlusTree::_PrepareParents(Transaction& transaction,
+	Stack<node_and_key>& stack, const bplustree_node* leaf, off_t leafOffset,
+	bool split)
+{
+	CachedNode cached(this);
+	const bplustree_node* node = leaf;
+	off_t offset = leafOffset;
+	int32 index = stack.CountItems();
+
+	while (offset != fHeader.RootNode()) {
+		status_t status = _PrepareLink(transaction, node->LeftLink());
+		if (status == B_OK && !split)
+			status = _PrepareLink(transaction, node->RightLink());
+		if (status != B_OK)
+			return status;
+
+		if (--index < 0)
+			return B_BAD_DATA;
+
+		offset = stack.Array()[index].nodeOffset;
+		status = cached.SetTo(offset, &node, true);
+		if (status != B_OK)
+			return status;
+
+		if (node->IsLeaf() || !r5_node_is_sound(node, fNodeSize)) {
+			FATAL(("B+tree of inode %" B_PRIdINO ": node %" B_PRIdOFF " is "
+				"damaged, not changed\n", fStream->ID(), offset));
+			return B_BAD_DATA;
+		}
+		if (cached.MakeWritable(transaction) == NULL)
+			return B_IO_ERROR;
+
+		if (split ? r5_has_room(node, BPLUSTREE_MAX_KEY_LENGTH, fNodeSize)
+				: node->NumKeys() > 0) {
+			break;
+		}
+	}
+
+	CachedNode cachedHeader(this);
+	return cachedHeader.SetToWritableHeader(transaction) != NULL
+		? B_OK : B_IO_ERROR;
 }
 
 
