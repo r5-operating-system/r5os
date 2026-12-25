@@ -104,7 +104,7 @@ r5ui_wrap_text(const char* text, const BFont& font, float width,
 
 void
 r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
-	float padLeft, rgb_color fill, rgb_color textColor, bool round)
+	float padLeft, rgb_color fill, rgb_color textColor)
 {
 	if (view == NULL || !frame.IsValid())
 		return;
@@ -113,8 +113,7 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	drawing_mode oldMode = view->DrawingMode();
 	rgb_color oldLow = view->LowColor();
 
-	float radius = round ? frame.Height() / 2 : 0.0f;
-	r5ui_fill_round_rect(view, frame, radius, fill);
+	r5ui_fill_round_rect(view, frame, frame.Height() / 2, fill);
 
 	if (label != NULL && label[0] != '\0') {
 		font_height height;
