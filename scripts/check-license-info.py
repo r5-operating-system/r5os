@@ -101,6 +101,7 @@ SECTIONS = {
     "Profiler timer": ["haiku-pi", "Haiku"],
     "Page writer runs and cached read copy, from air/OS": ["air/OS", "Haiku"],
     "Sleep and wake from air/OS": ["air/OS", "Haiku", "R5 Operating System"],
+    "Accelerometer interface from air/OS": ["air/OS", "Haiku"],
     "Time conversion, from air/OS": ["air/OS", "Haiku"],
     "Locks and polling, from air/OS": ["air/OS", "Haiku"],
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
@@ -174,6 +175,8 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "BeShare": "not on the image; the beshare package carries the licences "
+        "of BeShare, MUSCLE and zlib itself.",
 }
 
 

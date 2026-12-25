@@ -146,6 +146,18 @@ public:
 		_Apply();
 	}
 
+	void SetVersionNote(const char* note, const char* version)
+	{
+		BString number(version);
+		if (number.IsEmpty())
+			number = app_version(fSignature.String());
+		BString line;
+		line.SetToFormat(B_TRANSLATE("Version %s"), number.String());
+		if (note != NULL && note[0] != '\0')
+			line << " \xE2\x80\xA2 " << note;
+		fLine->SetText(line);
+	}
+
 	void SetDescription(const char* description)
 	{
 		fDescription->SetText(description);
@@ -337,6 +349,14 @@ BAboutPanel::AddInfo(const char* label, const char* value)
 {
 	if (fData != NULL && label != NULL && value != NULL)
 		fData->info->AddCell(label, value);
+}
+
+
+void
+BAboutPanel::SetVersionNote(const char* note, const char* version)
+{
+	if (fData != NULL)
+		fData->header->SetVersionNote(note, version);
 }
 
 
