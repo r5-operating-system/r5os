@@ -75,7 +75,7 @@ test_days()
 	for (int32_t number = -300000; number < 800000; number++) {
 		const Day now = day_of_number(number);
 		if (!is_valid(now) || day_number(now) != number || !(previous < now)) {
-			CHECK(!"every day has its own number");
+			check(false, "every day has its own number", __LINE__);
 			break;
 		}
 		previous = now;
@@ -121,7 +121,8 @@ test_repeats()
 			}
 			const bool expected = number < from + 1500;
 			if (some != expected || (some && day_number(found) != number)) {
-				CHECK(!"the next day is the first one that it is on");
+				check(false, "the next day is the first one that it is on",
+					__LINE__);
 				break;
 			}
 		}
