@@ -206,8 +206,19 @@ BPackageManager::Init(uint32 flags)
 			// Only add the home repository if the directory exists
 			BPath path;
 			status_t error = find_directory(B_USER_PACKAGES_DIRECTORY, &path);
-			if (error == B_OK && BEntry(path.Path()).Exists())
-				_AddInstalledRepository(fHomeRepository);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (error == B_OK && BEntry(path.Path()).Exists()) {
+				// Since the home layout of 9 Dec 2026 nobody has packages of
+				// their own: the folder may still be there, and the
+				// package_daemon has no volume for it.
+				try {
+					_AddInstalledRepository(fHomeRepository);
+				} catch (BFatalErrorException&) {
+				}
+			}
+// SPDX-SnippetEnd
 		}
 	}
 
