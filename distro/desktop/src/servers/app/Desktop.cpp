@@ -5493,10 +5493,13 @@ Desktop::_R5TouchCursor()
 			float distance = hypotf(x - middle, y - middle);
 			float circle = max_c(0.0f, min_c(1.0f, radius - distance));
 			float line = max_c(0.0f, min_c(1.0f, distance - inner + 0.5f));
-			pixel[0] = 255;
-			pixel[1] = 132;
+			float alpha = circle * (0.25f + 0.5f * line);
+			// a cursor's pixels are premultiplied, for HWInterface and
+			// for the display's own pointer
+			pixel[0] = (uint8)(alpha * 255 + 0.5f);
+			pixel[1] = (uint8)(alpha * 132 + 0.5f);
 			pixel[2] = 0;
-			pixel[3] = (uint8)(circle * (0.25f + 0.5f * line) * 255 + 0.5f);
+			pixel[3] = (uint8)(alpha * 255 + 0.5f);
 		}
 	}
 

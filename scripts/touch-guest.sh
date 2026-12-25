@@ -27,7 +27,7 @@ shot() { say "shot $1"; sleep 3; }
 
 # "start end" of the selection
 selection() {
-	hey StyledEdit get selection of View textview of Window 0 2>/dev/null \
+	hey StyledEdit get selection of View textview of Window 1 2>/dev/null \
 		| sed -n 's/.*"result".*: *\([0-9][0-9]*\).*/\1/p' | tr '\n' ' '
 }
 selected() { set -- $(selection); echo $((${2:-0} - ${1:-0})); }
@@ -38,7 +38,7 @@ line_at() {
 	[ -n "$1" ] && echo $(($1 / 20))
 }
 frame() {
-	hey StyledEdit get Frame of Window 0 2>/dev/null \
+	hey StyledEdit get Frame of Window 1 2>/dev/null \
 		| sed -n 's/.*BRect(\([-0-9]*\)[.0-9]*, *\([-0-9]*\).*/\1 \2/p'
 }
 
@@ -56,7 +56,7 @@ awk 'BEGIN { for (i = 0; i < 2000; i++) printf "%05dabcdefghijklmn\n", i }' \
 	> "$file"
 /boot/system/apps/StyledEdit "$file" &
 sleep 6
-hey StyledEdit set Frame of Window 0 to "BRect(100,100,760,600)" > /dev/null
+hey StyledEdit set Frame of Window 1 to "BRect(100,100,760,600)" > /dev/null
 sleep 2
 say "tap 1000 500"
 sleep 2
@@ -130,7 +130,7 @@ if [ $dx -ge 97 ] && [ $dx -le 103 ] && [ $dy -ge 47 ] && [ $dy -le 53 ]; then
 else
 	fail "tab: the window moved $dx,$dy instead of 100,50"
 fi
-hey StyledEdit set Frame of Window 0 to "BRect(100,100,760,600)" > /dev/null
+hey StyledEdit set Frame of Window 1 to "BRect(100,100,760,600)" > /dev/null
 sleep 2
 
 # 5. Press and hold on the desktop: the circle, and the menu on lift.
@@ -151,7 +151,9 @@ finger 850,600 60 up
 shot closed
 say "same arrow closed 850 270 1060 450 0"
 say "same held closed 995 695 1020 725 0"
-# and back with the mouse
+# and back with the mouse, which has to move: it was left at 1000,700
+say "tap 980 690"
+sleep 1
 say "tap 1000 700"
 sleep 2
 shot mouse
@@ -182,7 +184,7 @@ grants=/boot/system/settings/r5-machine-unlock
 sleep 10
 before=$(cat $grants 2> /dev/null)
 shot settings
-finger 363,677 60 up
+finger 240,677 60 up
 sleep 3
 shot prompt
 say "differs settings prompt 0 0 1279 799 100000"
@@ -205,7 +207,7 @@ hey Settings dscl of View display of Window 0 with "scale=float(1.25)" \
 sleep 5
 hey Settings quit > /dev/null 2>&1
 sleep 3
-hey StyledEdit set Frame of Window 0 to "BRect(100,100,760,500)" > /dev/null
+hey StyledEdit set Frame of Window 1 to "BRect(100,100,760,500)" > /dev/null
 sleep 2
 finger 375,250 60 up
 set -- $(selection)
