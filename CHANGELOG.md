@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: a program that starts or ends no longer keeps the computer awake
+
+**Problem.** One sleep of the test with build b52 (S0ix, four processors, round 10 of 10) stopped at "programs" after 20 seconds. Two threads still ran, a shell and a `cat` it had just started. Both waited for a semaphore, in a way that nothing ends. As soon as the programs ran again, both went on.
+
+**Cause, from reading the code.** The kernel tells the registrar about every program that starts or ends, and shares a lock with it for that. The registrar had been stopped while it held that lock. The sleep knows that case and lets the registrar go on for a moment, but only looked at it when all other programs stood still. Here a program itself waited for the lock, so that moment never came. This has been there since the first round of sleep.
+
+**Not proven.** The log has only the numbers of the semaphores. Of all the places in the kernel where a shell or `cat` can wait like this, two fit: this lock, and the end of another thread. That the shell waited for the end of a child is likely, but the log has no line about that child, and the reason is not known.
+
+**What changed.**
+
+- When a thread still runs after five passes (about 50 ms), the sleep looks whether the registrar has the lock, and lets it go on.
+- "still runs" names the semaphore, its team and who took it last. When a thread waits for the end of another one, that one gets a line too. A last line says whether the lock of the messages is taken.
+
+**Tested.** The changed file compiles. **Not tested:** no image was built, and nothing ran in QEMU or on a computer. The host tests do not run this file.
+
 ## 2026-12-25 - ext2, ext3 and ext4: long symlinks work, and a damaged disk no longer stops the computer
 
 **Problem.** A review of the ext2 code found faults that are older than the changes below. All of it is Haiku code.

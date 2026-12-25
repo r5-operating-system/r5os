@@ -112,6 +112,8 @@ static const uint32 kWakeMemory = 4 * 1024 * 1024;
 	// still sleeps, the one that memory is swapped to.
 static const bigtime_t kFreezeLimit = 20000000;
 static const bigtime_t kFreezeInterval = 10000;
+static const int32 kMessagingPasses = 5;
+	// So long a thread may still run before the registrar is let go for it.
 
 
 struct sleep_hook : DoublyLinkedListLinkImpl<sleep_hook> {
@@ -635,54 +637,98 @@ freeze_pass(thread_id except, char* name, size_t size)
 }
 
 
+/*!	Writes to the syslog what \a thread does. \a command is the command line of
+	its program. Returns the semaphore it waits for, otherwise -1.
+*/
+static sem_id
+report_thread(Thread* thread, const char* command)
+{
+	InterruptsSpinLocker locker(thread->scheduler_lock);
+	const int32 state = thread->state;
+	const uint32 type = thread->wait.type;
+	const void* object = thread->wait.object;
+	char what[64] = "";
+	sem_id sem = -1;
+	// (what it waits for is there for as long as it waits)
+	const char* name = NULL;
+	if (state == B_THREAD_WAITING && object != NULL) {
+		if (type == THREAD_BLOCK_TYPE_MUTEX)
+			name = ((mutex*)object)->name;
+		else if (type == THREAD_BLOCK_TYPE_RW_LOCK)
+			name = ((rw_lock*)object)->name;
+		else if (type == THREAD_BLOCK_TYPE_CONDITION_VARIABLE)
+			name = ((ConditionVariable*)object)->ObjectType();
+		else if (type == THREAD_BLOCK_TYPE_SEMAPHORE)
+			sem = (sem_id)(addr_t)object;
+		else if (type == THREAD_BLOCK_TYPE_OTHER)
+			name = (const char*)object;
+	}
+	if (name != NULL)
+		strlcpy(what, name, sizeof(what));
+	locker.Unlock();
+
+	sem_info info;
+	if (sem >= 0 && get_sem_info(sem, &info) == B_OK) {
+		INFO("still runs: %s (%" B_PRId32 ") of \"%s\", state %" B_PRId32
+			", waits for semaphore %" B_PRId32 " \"%s\" of team %" B_PRId32
+			", last taken by %" B_PRId32 "\n", thread->name, thread->id,
+			command, state, sem, info.name, info.team, info.latest_holder);
+	} else {
+		INFO("still runs: %s (%" B_PRId32 ") of \"%s\", state %" B_PRId32
+			", waits for %" B_PRIu32 " %p \"%s\"\n", thread->name, thread->id,
+			command, state, type, object, what);
+	}
+	return sem;
+}
+
+
 /*!	The programs did not stop in time: writes to the syslog which threads still
-	run, with the command line of their program and what they wait for.
+	run, with the command line of their program and what they wait for. When one
+	waits for the end of another thread, that one gets a line too: it belongs to
+	the kernel by then.
 */
 static void
 report_running(thread_id except)
 {
+	const int32 kMaxSems = 8;
+	sem_id sems[kMaxSems];
+	int32 semCount = 0;
 	Team* kernelTeam = team_get_kernel_team();
+	{
+		ThreadListIterator iterator;
+		while (Thread* thread = iterator.Next()) {
+			char command[64] = "";
+			if (thread->id != except && !is_frozen(thread)) {
+				// (its team is there as long as the thread does not leave it)
+				ThreadLocker threadLocker(thread);
+				if (thread->team != kernelTeam)
+					strlcpy(command, thread->team->Args(), sizeof(command));
+			}
+			if (command[0] != '\0') {
+				sem_id sem = report_thread(thread, command);
+				if (sem >= 0 && semCount < kMaxSems)
+					sems[semCount++] = sem;
+			}
+			thread->ReleaseReference();
+		}
+	}
+
 	ThreadListIterator iterator;
 	while (Thread* thread = iterator.Next()) {
-		if (thread->id == except || is_frozen(thread)) {
-			thread->ReleaseReference();
-			continue;
+		bool awaited = false;
+		if (thread->team == kernelTeam) {
+			for (int32 i = 0; i < semCount; i++)
+				awaited |= thread->exit.sem == sems[i];
 		}
-
-		char command[64] = "";
-		{
-			// (its team is there as long as the thread does not leave it)
-			ThreadLocker threadLocker(thread);
-			if (thread->team != kernelTeam)
-				strlcpy(command, thread->team->Args(), sizeof(command));
-		}
-		if (command[0] != '\0') {
-			InterruptsSpinLocker locker(thread->scheduler_lock);
-			const int32 state = thread->state;
-			const uint32 type = thread->wait.type;
-			const void* object = thread->wait.object;
-			char what[64] = "";
-			// (what it waits for is there for as long as it waits)
-			const char* name = NULL;
-			if (state == B_THREAD_WAITING && object != NULL) {
-				if (type == THREAD_BLOCK_TYPE_MUTEX)
-					name = ((mutex*)object)->name;
-				else if (type == THREAD_BLOCK_TYPE_RW_LOCK)
-					name = ((rw_lock*)object)->name;
-				else if (type == THREAD_BLOCK_TYPE_CONDITION_VARIABLE)
-					name = ((ConditionVariable*)object)->ObjectType();
-				else if (type == THREAD_BLOCK_TYPE_OTHER)
-					name = (const char*)object;
-			}
-			if (name != NULL)
-				strlcpy(what, name, sizeof(what));
-			locker.Unlock();
-
-			INFO("still runs: %s (%" B_PRId32 ") of \"%s\", state %" B_PRId32
-				", waits for %" B_PRIu32 " %p \"%s\"\n", thread->name,
-				thread->id, command, state, type, object, what);
-		}
+		if (awaited)
+			report_thread(thread, "a program that ends");
 		thread->ReleaseReference();
+	}
+
+	team_id team = r5_messaging_held_by();
+	if (team >= 0) {
+		INFO("the lock of the messages is taken, team %" B_PRId32 " shares "
+			"it\n", team);
 	}
 }
 
@@ -738,11 +784,11 @@ sync_disks(void* _request)
 }
 
 
-/*!	All programs stand still. The kernel shares a lock with one of them, the
-	registrar: when it stopped with that lock, every kernel thread that has a
-	message for a program (a file changed, a device came or went) would wait
-	for it until the programs run again. So it gets a moment to go on, until it
-	stops without the lock. Returns whether that was needed.
+/*!	The kernel shares a lock with one program, the registrar: when it stopped
+	with that lock, every thread that has a message for a program (a file
+	changed, a device came or went, a program started or ended) would wait for it
+	until the programs run again. So it gets a moment to go on, until it stops
+	without the lock. Returns whether that was needed.
 */
 static bool
 free_messaging()
@@ -784,6 +830,10 @@ stop_programs(sleep_request* request, bigtime_t end)
 				letGo++;
 				strlcpy(name, "of the messaging service", sizeof(name));
 			}
+		} else if (passes >= kMessagingPasses && free_messaging()) {
+			// The one that still runs may itself wait for that lock: a program
+			// that starts or ends has a message for the registrar.
+			letGo++;
 		}
 		if (system_time() > end) {
 			snprintf(request->reason, sizeof(request->reason),
