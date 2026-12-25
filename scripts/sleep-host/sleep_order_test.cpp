@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <r5_acpi_nvs.h>
+#include <r5_hda_settings.h>
 #include <r5_pci_window.h>
 #include <r5_rtc.h>
 #include <r5_sleep_drivers.h>
@@ -1156,6 +1157,90 @@ test_pci_window()
 }
 
 
+static void
+test_hda_settings()
+{
+	hda_settings settings = {};
+	std::vector<uint32> sent;
+	const auto send = [&sent](uint32 verb) {
+		sent.push_back(verb);
+		return (status_t)B_OK;
+	};
+	const uint32 node = 0x02100000;
+		// codec 0, widget 0x21
+
+	settings.Note(node | VID_GET_PARAMETER | 9);
+	settings.Note(node | VID_GET_AMPLIFIER_GAIN_MUTE | 0x8000);
+	settings.Note(node | VID_GET_PINSENSE);
+	settings.Note(node | VID_SET_PINSENSE);
+	settings.Note(node | VID_FUNCTION_RESET);
+	check(settings.count == 0, "hda: what sets nothing is not kept");
+
+	settings.Note(node | VID_SET_PIN_WIDGET_CONTROL | 0x40);
+	settings.Note(node | VID_SET_POWER_STATE | 0);
+	settings.Note(node | VID_SET_CONVERTER_FORMAT | 0x4011);
+	settings.Note(node | VID_SET_PIN_WIDGET_CONTROL | 0xc0);
+	settings.Note((node + 0x100000) | VID_SET_PIN_WIDGET_CONTROL | 0x20);
+	settings.Replay(true, send);
+	check(sent == std::vector<uint32>{ node | VID_SET_POWER_STATE },
+		"hda: the power comes first, by itself");
+	sent.clear();
+	settings.Replay(false, send);
+	check(sent == std::vector<uint32>{ node | VID_SET_PIN_WIDGET_CONTROL | 0xc0,
+			node | VID_SET_CONVERTER_FORMAT | 0x4011,
+			(node + 0x100000) | VID_SET_PIN_WIDGET_CONTROL | 0x20 },
+		"hda: then the last value of each setting of each widget");
+
+	// left and right together, and then only the left one, of input 3
+	settings.Free();
+	sent.clear();
+	const uint32 amp = node | VID_SET_AMPLIFIER_GAIN_MUTE;
+	settings.Note(amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL
+		| AMP_SET_RIGHT_CHANNEL | 0x300 | 0x12);
+	settings.Note(amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x300 | 0x80);
+	settings.Note(amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x400 | 0x05);
+	settings.Note(amp | AMP_SET_OUTPUT | AMP_SET_LEFT_CHANNEL | 0x07);
+	settings.Replay(false, send);
+	check(sent == std::vector<uint32>{
+			amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x380,
+			amp | AMP_SET_INPUT | AMP_SET_RIGHT_CHANNEL | 0x312,
+			amp | AMP_SET_INPUT | AMP_SET_LEFT_CHANNEL | 0x405,
+			amp | AMP_SET_OUTPUT | AMP_SET_LEFT_CHANNEL | 0x07 },
+		"hda: the volume of each channel, input and output is kept");
+
+	settings.Free();
+	sent.clear();
+	settings.Note(node | VID_SET_COEFFICIENT_INDEX | 7);
+	settings.Note(node | VID_SET_PROCESSING_COEFFICIENT | 0x830);
+	settings.Note(node | VID_SET_COEFFICIENT_INDEX | 8);
+	settings.Note(node | VID_SET_PROCESSING_COEFFICIENT | 0x111);
+	settings.Replay(false, send);
+	const std::vector<uint32> coefficients{
+		node | VID_SET_COEFFICIENT_INDEX | 7,
+		node | VID_SET_PROCESSING_COEFFICIENT | 0x830,
+		node | VID_SET_COEFFICIENT_INDEX | 8,
+		node | VID_SET_PROCESSING_COEFFICIENT | 0x111 };
+	check(sent.size() >= 4
+			&& std::equal(coefficients.begin(), coefficients.end(),
+				sent.end() - 4),
+		"hda: a coefficient goes to its own number");
+
+	// more than fit at first, and an error ends it
+	settings.Free();
+	for (uint32 i = 0; i < 200; i++) {
+		settings.Note((i % 100 + 1) << 20 | (i < 100
+			? VID_SET_UNSOLRESP : VID_SET_CONNECTION_SELECT) | 1);
+	}
+	int32 calls = 0;
+	status_t status = settings.Replay(false, [&calls](uint32) {
+		return ++calls == 150 ? (status_t)B_ERROR : (status_t)B_OK;
+	});
+	check(settings.count == 200 && calls == 150 && status == B_ERROR
+		&& !settings.incomplete, "hda: a codec that stops answering ends it");
+	settings.Free();
+}
+
+
 //	#pragma mark - the firmware's memory and power
 
 
@@ -1320,6 +1405,7 @@ main()
 	test_usb_disk();
 	test_tree_walk();
 	test_pci_window();
+	test_hda_settings();
 	test_acpi_nvs();
 	test_wake_power();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
