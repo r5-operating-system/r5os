@@ -696,6 +696,8 @@ AppPage::_BuildAbout()
 	fDescriptionView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fDescriptionView->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fDescriptionView->SetExplicitMinSize(BSize(roundf(240 * u), B_SIZE_UNSET));
+	// a short text starts under the title, not halfway down the card
+	fDescriptionView->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
 
 	// Information: a 90 pixel column of gray names, the values in bold
 	fInfoGrid = new BGridView("information", roundf(8 * u), roundf(4 * u));
