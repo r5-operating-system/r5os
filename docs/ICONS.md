@@ -61,7 +61,24 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 1. Compute the target size as a whole number first (`roundf(u * N)`).
 2. Render the `B_RGBA32` bitmap at that exact size with `r5_vector_icon_bitmap()` / `r5_mime_icon_bitmap()` / `r5_icon_bitmap()`.
 3. Draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (`<R5UI.h>`) or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))` with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY` — never pass a destination `BRect` of another size (a Haiku `BRect` of width `W` covers `W + 1` pixels).
-4. Re-render the bitmap on `B_FONTS_UPDATED` rather than scaling the previous bitmap.
+4. Re-render the bitmap on `B_FONTS_UPDATED`, and on `B_SCREEN_CHANGED` for another scale of the desktop, rather than scaling the previous bitmap.
+
+The size stays the size in the program's own units. On a larger desktop (Scale in Settings, Display) the bitmap has a sharp picture beside it, so do not multiply `side` by the scale.
+
+## Sharp pictures
+
+Added 24 Dec 2026, at the end of `<R5Icons.h>` (`docs/design/SCALING.md`, "Phase 3 as built"). A sharp picture is the same picture with more pixels. It belongs to a bitmap, and app_server draws it in the bitmap's place while the desktop is larger than 100 %. Every call here that makes an icon or a glyph gives the bitmap one, `r5_pebble_bitmap()` and `BIconUtils::GetVectorIcon()` too. Most programs need none of these calls.
+
+| Call | What it does |
+|---|---|
+| `float r5_sharp_scale()` | How much larger a sharp picture is made: the largest scale of the screens in use. 1 at 100 % and without app_server. It reads shared memory, so it can be asked for every icon. A cache of icons keeps it beside the size. |
+| `status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp)` | Gives a picture you drew yourself its sharp one, after both were drawn. The same colour space, `floorf(width * r5_sharp_scale())` wide, the height likewise, and neither with `B_BITMAP_ACCEPTS_VIEWS`. It takes `sharp` over, also when it fails. `NULL` takes the sharp picture away. |
+| `const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap)` | The sharp picture, or `NULL` when there is none or the bitmap was changed since. It belongs to the bitmap. |
+| `status_t r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to)` | Gives `to` a copy of the sharp picture of `from`. The pixels of both must be the same, else `B_BAD_VALUE`. For after an `ImportBits()`, and for a bitmap that has to stay where it is because other threads draw it. |
+| `BBitmap* r5_bitmap_copy(const BBitmap* bitmap)` | A copy with its sharp picture. `new BBitmap(bitmap)` copies without it. |
+| `BBitmap* r5_bitmap_copy_changed(const BBitmap* bitmap, void (*change)(uint8* pixel, void* data), void* data)` | A copy with every pixel changed, also in the sharp picture: a grey or a faded icon. `B_RGBA32` only. |
+
+A program may still write into the bitmap. app_server compares the pixels at each drawing and shows what the program wrote, enlarged.
 
 ## Predefined icons
 

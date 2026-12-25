@@ -308,6 +308,13 @@ CardArt::SetWidth(float width)
 }
 
 
+static void
+fade_pixel(uint8* pixel, void* level)
+{
+	pixel[3] = (uint8)((pixel[3] * *(const int32*)level + 8) / 16);
+}
+
+
 const BBitmap*
 CardArt::Pebble(float alpha)
 {
@@ -321,20 +328,8 @@ CardArt::Pebble(float alpha)
 	if (fFadedPebbles[level] == NULL) {
 		// A copy with its alpha scaled: BView draws a picture with its own
 		// alpha at full strength only.
-		BBitmap* faded = new(std::nothrow) BBitmap(fPebble->Bounds(), 0,
-			B_RGBA32);
-		if (faded == NULL || faded->InitCheck() != B_OK
-			|| faded->BitsLength() != fPebble->BitsLength()) {
-			delete faded;
-			return NULL;
-		}
-		const uint8* source = (const uint8*)fPebble->Bits();
-		uint8* target = (uint8*)faded->Bits();
-		int32 length = fPebble->BitsLength();
-		memcpy(target, source, length);
-		for (int32 i = 3; i < length; i += 4)
-			target[i] = (uint8)((source[i] * level + 8) / 16);
-		fFadedPebbles[level] = faded;
+		fFadedPebbles[level] = r5_bitmap_copy_changed(fPebble, fade_pixel,
+			&level);
 	}
 	return fFadedPebbles[level];
 }

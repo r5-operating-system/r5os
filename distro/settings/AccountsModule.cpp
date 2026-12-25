@@ -163,7 +163,7 @@ public:
 			// draws it.
 			info.admin ? "Administrator" : "Standard"),
 		fInfo(info),
-		fPhoto(photo != NULL ? new BBitmap(photo) : NULL)
+		fPhoto(r5_bitmap_copy(photo))
 	{
 	}
 
@@ -332,7 +332,7 @@ public:
 	{
 		if (photo != fPhoto) {
 			delete fPhoto;
-			fPhoto = photo != NULL ? new BBitmap(photo) : NULL;
+			fPhoto = r5_bitmap_copy(photo);
 		}
 		fAdmin = admin;
 		Invalidate();
@@ -972,6 +972,17 @@ AccountsView::MessageReceived(BMessage* message)
 		case kMsgRefreshPage:
 			// The lock opened or closed.
 			Reload();
+			break;
+		case B_SCREEN_CHANGED:
+			// sharp for the scale the desktop has now
+			if (BIconView* folder
+					= dynamic_cast<BIconView*>(FindView("shared icon"))) {
+				BBitmap* icon = r5_mime_icon_bitmap(
+					"application/x-vnd.Be-directory", px(24));
+				folder->SetIcon(icon);
+				delete icon;
+			}
+			BView::MessageReceived(message);
 			break;
 		case B_COLORS_UPDATED:
 		{
