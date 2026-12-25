@@ -170,6 +170,19 @@ HOST_TESTS = [
         "distro/rest/headers/private/system"]),
     ("scripts/test-tls-slot-table.cpp", []),
     ("scripts/test-tls-static-space.cpp", []),
+    ("scripts/test-touch-gestures.cpp", [
+        "scripts/touch-host",
+        "distro/rest/headers/private/input",
+        "distro/rest/src/add-ons/input_server/filters/touch",
+        "distro/rest/src/servers/input"]),
+    ("scripts/test-touch-hid.cpp", [
+        "scripts/touch-host",
+        "distro/rest/src/add-ons/kernel/drivers/input/hid_shared",
+        "distro/kernel/src/add-ons/kernel/drivers/input/hid_shared",
+        "haiku/src/add-ons/kernel/drivers/input/hid_shared",
+        "distro/rest/headers/private/input",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/drivers"]),
     ("scripts/test-tpoff-offset.cpp", ["."]),
     ("scripts/test-usb-audio-packets.cpp", [
         "distro/media/src/add-ons/kernel/drivers/audio/usb"]),

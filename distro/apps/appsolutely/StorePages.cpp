@@ -567,6 +567,8 @@ DiscoverPage::_FillRails()
 	if (fRails->CountChildren() == 0) {
 		BStringView* empty = new BStringView(NULL, apps.empty()
 			? B_TRANSLATE("Loading apps…") : B_TRANSLATE("Nothing here yet."));
+		// a string view is at most as wide as its text, and so would be the page
+		empty->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		fRails->AddChild(empty);
 	}
 }
@@ -808,7 +810,8 @@ CategoriesPage::SetColumns(int32 columns)
 // The category page's columns (the mockup's .crow: 1fr 110 80 110,
 // pixels at 12 points)
 static const float kCategoryRating = 110;
-static const float kCategorySize = 80;
+static const float kCategorySize = 110;
+	// "+13 packages" under the size
 static const float kCategoryActions = 110;
 
 
@@ -964,7 +967,7 @@ CategoryPage::SetCategory(const BString& code)
 			first->SetMarked(true);
 	}
 	fCode = code;
-	Rebuild();
+	_FillList();
 	fList->ScrollTo(0, 0);
 }
 
@@ -976,8 +979,24 @@ CategoryPage::Category() const
 }
 
 
+BString
+CategoryPage::CategoryName() const
+{
+	return fNameView->Text();
+}
+
+
 void
 CategoryPage::Rebuild()
+{
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
+	_FillList();
+}
+
+
+void
+CategoryPage::_FillList()
 {
 	float u = unit();
 	fList->MakeEmptyAndDelete();
@@ -1050,7 +1069,7 @@ CategoryPage::Rebuild()
 		} else
 			item->AddColumn(B_TRANSLATE("No ratings"), kCategoryRating);
 		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(app.package)).String(),
-			kCategorySize);
+			kCategorySize, NULL, AppRowItem::COLUMN_DOWNLOAD);
 
 		// Open with "Installed" under it, or Install (.act); gray, as on the
 		// app page, when the app's source cannot install
@@ -1076,7 +1095,7 @@ CategoryPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			Rebuild();
+			_FillList();
 			break;
 		}
 		default:
@@ -1210,6 +1229,8 @@ SearchPage::AttachedToWindow()
 void
 SearchPage::Rebuild()
 {
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
 	_FillList();
 }
 
@@ -1465,6 +1486,15 @@ InstalledPage::AllAttached()
 void
 InstalledPage::Rebuild()
 {
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
+	_FillList();
+}
+
+
+void
+InstalledPage::_FillList()
+{
 	fList->MakeEmptyAndDelete();
 
 	bool everything = fWhich->Value() == 1;
@@ -1531,14 +1561,14 @@ InstalledPage::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgWhich:
-			Rebuild();
+			_FillList();
 			break;
 		case kMsgSort:
 		{
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			Rebuild();
+			_FillList();
 			break;
 		}
 		default:
@@ -1603,6 +1633,16 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 
 void
 UpdatesPage::Rebuild(const std::set<BString>& notNow)
+{
+	// the same lists again: the rows and the scroll positions stay
+	AppListPlace place(fList);
+	AppListPlace alsoPlace(fAlsoList);
+	_FillLists(notNow);
+}
+
+
+void
+UpdatesPage::_FillLists(const std::set<BString>& notNow)
 {
 	fList->MakeEmptyAndDelete();
 	fAlsoList->MakeEmptyAndDelete();

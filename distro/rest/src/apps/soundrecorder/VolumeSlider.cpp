@@ -34,6 +34,11 @@ VolumeSlider::VolumeSlider(BRect rect, const char *title, uint32 resizeFlags)
 // SPDX-SnippetEnd
 	fSoundPlayer(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 	fLeftBitmap.SetBits(kLeftVolumeBits, kLeftVolumeWidth * kLeftVolumeHeight,
 		0, B_CMAP8);
 	fRightBitmap.SetBits(kRightVolumeBits, kRightVolumeWidth * kRightVolumeHeight,

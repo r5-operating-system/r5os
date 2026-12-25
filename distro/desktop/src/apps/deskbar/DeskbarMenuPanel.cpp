@@ -1238,9 +1238,15 @@ TMenuPanelView::_BuildRows()
 			if (pages.FindMessage("icon", i, &archive) == B_OK
 				&& !archive.IsEmpty()) {
 				BBitmap* icon = new(std::nothrow) BBitmap(&archive);
-				if (icon != NULL && icon->IsValid())
+				if (icon != NULL && icon->IsValid()) {
 					item->icon = icon;
-				else
+					BMessage sharp;
+					if (r5_sharp_scale() != 1.0f
+						&& archive.FindMessage("sharp", &sharp) == B_OK) {
+						r5_bitmap_set_sharp(icon,
+							new(std::nothrow) BBitmap(&sharp));
+					}
+				} else
 					delete icon;
 			}
 			fPages.push_back(item);
@@ -1979,10 +1985,13 @@ TMenuPanelView::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float delta = 0;
-			if (fMode != kModeHome
-				&& message->FindFloat("be:wheel_delta_y", &delta) == B_OK) {
+			if (fMode == kModeHome)
+				break;
+			// a finger on a touch screen says how far it moved
+			if (message->FindFloat("be:wheel_pixel_delta_y", &delta) == B_OK)
+				_ScrollBy(delta);
+			else if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
 				_ScrollBy(delta * _RowHeight() * 3);
-			}
 			break;
 		}
 		default:

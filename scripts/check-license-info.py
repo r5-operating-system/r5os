@@ -122,6 +122,8 @@ SECTIONS = {
     "Intel Wi-Fi fixes from air/OS and RenkuOS": ["air/OS", "RenkuOS", "Haiku"],
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
+    "Touch screens from air/OS, Renku Mobile and RenkuOS": ["air/OS",
+        "RenkuOS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
     "Patience card faces": ["Patience card faces"],
     "Device Manager": ["Hardware ID lists", "Haiku"],

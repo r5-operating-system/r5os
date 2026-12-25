@@ -235,7 +235,7 @@ extern status_t		_kern_r5_get_power_info(struct r5_power_info* info,
 // Sleep (<r5_sleep_request.h>, docs/POWER.md, section 6). For uid 0 (the power
 // service) only.
 extern status_t		_kern_r5_sleep(uint32 operation, uint32 wakeAfter,
-						char* reason, size_t size);
+						uint32 wakeSources, char* reason, size_t size);
 // SPDX-SnippetEnd
 extern status_t		_kern_get_loadavg(struct loadavg* info, size_t size);
 

@@ -93,6 +93,11 @@
 #include "InputManager.h"
 #include "Screen.h"
 #include "ScreenManager.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5TouchEvents.h>
+// SPDX-SnippetEnd
 #include "ServerApp.h"
 #include "ServerConfig.h"
 #include "ServerCursor.h"
@@ -801,6 +806,8 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 	fCompositor(NULL),
 	fR5CursorScaledBy(0.0f),
 	fR5PointerScale(1.0f),
+	fR5TouchState(0),
+	fR5TouchDiameter(0),
 	fR5OtherCursorsScale(0.0f),
 	fR5TellsScreens(false),
 	fShown(false),
@@ -1539,7 +1546,7 @@ Desktop::SetCursor(ServerCursor* newCursor)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (!fManagementCursor.IsSet())
+	if (!fManagementCursor.IsSet() && fR5TouchState == 0)
 		HWInterface()->SetCursor(_R5CursorFor(newCursor));
 // SPDX-SnippetEnd
 }
@@ -1565,8 +1572,10 @@ Desktop::SetManagementCursor(ServerCursor* newCursor)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	HWInterface()->SetCursor(_R5CursorFor(
-		newCursor != NULL ? newCursor : fCursor.Get()));
+	if (fR5TouchState == 0) {
+		HWInterface()->SetCursor(_R5CursorFor(
+			newCursor != NULL ? newCursor : fCursor.Get()));
+	}
 // SPDX-SnippetEnd
 }
 
@@ -1874,7 +1883,6 @@ Desktop::R5MainScreen(BRect& frame, BRect& real, r5_scale_map& map)
 	map.realTop = (int32)real.top;
 }
 // SPDX-SnippetEnd
-
 
 
 void
@@ -5384,10 +5392,119 @@ Desktop::R5PointerMoved(BPoint where)
 	if (scale == fR5PointerScale)
 		return;
 	fR5PointerScale = scale;
+	_R5ShowCursor();
+}
+
+
+void
+Desktop::_R5ShowCursor()
+{
 	ServerCursor* cursor = fManagementCursor.IsSet()
 		? fManagementCursor.Get() : fCursor.Get();
 	if (cursor != NULL)
 		HWInterface()->SetCursor(_R5CursorFor(cursor));
+}
+
+
+int32
+Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
+{
+	if (!LockAllWindows())
+		return R5_TOUCH_CONTENT;
+
+	int32 target = R5_TOUCH_CONTENT;
+	if (state == R5_TOUCH_DOWN) {
+		// The arrow does not jump to the finger: it goes, and the circle
+		// comes.
+		atomic_set(&fR5TouchState, R5_TOUCH_UP);
+		_R5ShowCursor();
+		fR5PointerScale = fVirtualScreen.R5ScaleAt(where);
+		HWInterface()->MoveCursorTo(realWhere.x, realWhere.y);
+
+		// While a button of the mouse is held it is not asked.
+		Window* window = MouseEventWindow() == NULL ? WindowAt(where) : NULL;
+		if (window != NULL) {
+			int32 tab;
+			View* view = window->ViewAt(where);
+			if (view != NULL) {
+				if ((view->Flags() & B_TOUCH_DRAGS) != 0)
+					target = R5_TOUCH_DRAGS;
+			} else if (window->Decorator() != NULL
+				&& window->Decorator()->RegionAt(where, tab)
+					!= Decorator::REGION_NONE) {
+				target = R5_TOUCH_DRAGS;
+			}
+		}
+	}
+	atomic_set(&fR5TouchState, state);
+	_R5ShowCursor();
+
+	UnlockAllWindows();
+	return target;
+}
+
+
+void
+Desktop::R5LeaveTouch()
+{
+	if (atomic_get(&fR5TouchState) == 0 || !LockAllWindows())
+		return;
+	atomic_set(&fR5TouchState, 0);
+	_R5ShowCursor();
+	UnlockAllWindows();
+}
+
+
+/*!	The circle around the finger, for the screen it is on; nothing once the
+	finger is lifted. Its middle is the hot spot.
+*/
+ServerCursor*
+Desktop::_R5TouchCursor()
+{
+	// a fingertip covers some 40 units, and the circle is to be seen
+	// around it
+	static const float kDiameter = 48;
+	static const float kHeldDiameter = 72;
+	static const float kLine = 2;
+
+	if (fR5TouchState == R5_TOUCH_UP)
+		return fCursorManager.GetCursor(B_CURSOR_ID_NO_CURSOR);
+
+	float diameter = floorf((fR5TouchState == R5_TOUCH_HELD
+		? kHeldDiameter : kDiameter) * fR5PointerScale / 2) * 2 + 1;
+	if (fR5TouchCursor.IsSet() && fR5TouchDiameter == diameter)
+		return fR5TouchCursor.Get();
+
+	int32 size = (int32)diameter;
+	int32 middle = size / 2;
+	ServerCursorReference cursor(new(std::nothrow) ServerCursor(
+		BRect(0, 0, size - 1, size - 1), B_RGBA32, 0,
+		BPoint(middle, middle)), true);
+	if (!cursor.IsSet() || !cursor->IsValid())
+		return fCursorManager.GetCursor(B_CURSOR_ID_NO_CURSOR);
+
+	float radius = diameter / 2;
+	float inner = radius - kLine * fR5PointerScale;
+	for (int32 y = 0; y < size; y++) {
+		uint8* pixel = cursor->Bits() + y * cursor->BytesPerRow();
+		for (int32 x = 0; x < size; x++, pixel += 4) {
+			// how much of the pixel is in the circle, and in the line
+			float distance = hypotf(x - middle, y - middle);
+			float circle = max_c(0.0f, min_c(1.0f, radius - distance));
+			float line = max_c(0.0f, min_c(1.0f, distance - inner + 0.5f));
+			float alpha = circle * (0.25f + 0.5f * line);
+			// a cursor's pixels are premultiplied, for HWInterface and
+			// for the display's own pointer
+			pixel[0] = (uint8)(alpha * 255 + 0.5f);
+			pixel[1] = (uint8)(alpha * 132 + 0.5f);
+			pixel[2] = 0;
+			pixel[3] = (uint8)(alpha * 255 + 0.5f);
+		}
+	}
+
+	fR5TouchCursor = cursor;
+	fR5TouchDiameter = diameter;
+	return fR5TouchCursor.Get();
 }
 
 
@@ -5825,6 +5942,8 @@ ServerCursor*
 Desktop::_R5CursorFor(ServerCursor* cursor)
 {
 	float scale = fR5PointerScale;
+	if (fR5TouchState != 0)
+		return _R5TouchCursor();
 	if (cursor == NULL)
 		return NULL;
 	if (cursor->OwningTeam() < 0) {
@@ -6364,6 +6483,15 @@ Desktop::_R5AddScreens(BMessage& update) const
 			continue;
 		update.AddRect("be:screen_frame", fVirtualScreen.R5RealToInput(frame));
 		update.AddInt32("be:screen_id", screen->ID());
+		// for a touch screen: is this the one of the computer, and how large
+		// is it (monitor_info has centimeters)
+		update.AddInt32("be:screen_built_in",
+			screen->HWInterface()->R5BuiltIn());
+		monitor_info monitor;
+		BPoint size(0, 0);
+		if (screen->GetMonitorInfo(monitor) == B_OK)
+			size.Set(monitor.width * 10, monitor.height * 10);
+		update.AddPoint("be:screen_size", size);
 		if (scaled) {
 			update.AddFloat("be:screen_scale",
 				fVirtualScreen.R5ScaleByID(screen->ID()));

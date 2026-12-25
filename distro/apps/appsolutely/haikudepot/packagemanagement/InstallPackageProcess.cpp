@@ -84,6 +84,14 @@ InstallPackageProcess::InstallPackageProcess(const BString& packageName,
 	fInstallingPackageBytes()
 {
 }
+
+
+void
+InstallPackageProcess::SetApprovedRemovals(const BStringList& names)
+{
+	for (int32 i = 0; i < names.CountStrings(); i++)
+		fApprovedRemovals.insert(names.StringAt(i));
+}
 // SPDX-SnippetEnd
 
 
@@ -197,6 +205,13 @@ InstallPackageProcess::RunInternal()
 // SPDX-SnippetEnd
 
 	packageManager->SetCurrentActionPackage(package, true);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	packageManager->SetQuestion(fModel, package, replacesInstalled
+		? PackageManager::QUESTION_UPDATE : PackageManager::QUESTION_INSTALL);
+	packageManager->SetApprovedRemovals(fApprovedRemovals);
+// SPDX-SnippetEnd
 	packageManager->AddProgressListener(this);
 
 	BString packageName = fPackageName;
@@ -221,6 +236,14 @@ InstallPackageProcess::RunInternal()
 		BSolverPackage* solverPackage = replacesInstalled
 			? packageManager->RemoteSolverPackage(package, fDepotName)
 			: packageManager->SolverPackage(package);
+		if (replacesInstalled && solverPackage != NULL
+			&& packageManager->IsInstalled(solverPackage)) {
+			// An update before this one in the queue brought it along.
+			// packagefs refuses to activate a file that is active.
+			HDINFO("the package [%s] is already up to date", fPackageName.String());
+			SetPackageState(fPackageName, state);
+			return B_OK;
+		}
 		if (solverPackage != NULL && specifiers.AppendSpecifier(solverPackage))
 			fromOwnSource = true;
 		else if (replacesInstalled) {
