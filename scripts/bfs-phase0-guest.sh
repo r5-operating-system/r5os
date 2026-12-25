@@ -128,6 +128,9 @@ if [ "$MODE" = fill ]; then
 	for d in a b c; do echo $d > $MA/$d/same; done
 	echo m > $MA/phase0_m
 	echo small > $MA/phase0_small
+	# The only file of this size: break_disk_a() needs an entry in the size
+	# index that is no duplicate link.
+	printf %0777d 0 > $MA/phase0_size
 	# For disk D: a file whose inode name the host changes, and an empty
 	# folder whose stream the host breaks.
 	true > $MA/phase0_mm
