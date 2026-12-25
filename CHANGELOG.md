@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The sensor only runs while a program has it open. At the start of the computer the driver reads one register and waits for nothing.
 - The hub writes into memory by itself. That page is never freed while the hub may still use it, and the hub is stopped at the last close, before a sleep and at a shutdown.
 - `r5accel` in the Terminal shows the values and which edge of the screen is down; `r5accel --watch` keeps going.
-- The driver is found when the input server looks for input devices: that search covers PCI devices of this class too. A look into `/dev/sensor` now does the same, but that folder only exists once a driver has published below it.
+- The driver is found when the input server looks for input devices: that search covers PCI devices of this class too.
 - The person whose desktop is shown can open the accelerometer (`kR5DeviceModes` in devfs), like a joystick. Other accounts cannot.
 
 **Limits.** Nothing uses the sensor yet: the picture does not turn. One accelerometer cannot say that the computer is folded. Whether 1 g is 9,807 or 10,000 in the numbers of the hub is not known; the driver takes 9,807, and `r5accel` shows the raw numbers. The older protocol of the hub (V1) has never been tested and is off, unless a driver setting turns it on. Chromebooks and the HP ProBook x360 435 G7 are not supported. `docs/design/TOUCH.md`, 4.4, has the details.
