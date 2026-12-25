@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5 Operating System Contributors
+SubDir HAIKU_TOP src add-ons input_server filters touch ;
+
+UsePrivateHeaders input ;
+
+Addon <input>touch
+	: TouchFilter.cpp TouchGestures.cpp
+	: be input_server [ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;

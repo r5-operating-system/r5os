@@ -12,6 +12,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Touch screen: a finger scrolls, and press and hold opens the menu
+
+**Why.** A finger was a mouse with the button held down. A tap was a click, but moving over a list selected or dragged, and there was no way to the menu of the secondary button. Steps 1 and 2 of `docs/design/TOUCH.md` (#5812).
+
+**What a finger does now.** A tap clicks and two taps are a double click. Sliding scrolls, and a flick glides on until it stops or is touched. A finger held for half a second gets a larger circle, and the menu opens when it is lifted; moved after that, it drags. On a tab or an edge of a window, a scroll bar or a slider it drags at once. The mouse arrow goes away at the first touch and comes back with the mouse or the touchpad. Programs do not have to change.
+
+**How.** A new filter in input_server, `filters/touch`, holds a press back until it is clear what the finger does. It asks app_server what is under the finger. A view that wants a drag at once has the new flag `B_TOUCH_DRAGS`; Haiku's own controls have it, and so do the R5 programs and pages where something is drawn or dragged. A page follows the finger exactly through the new fields `be:wheel_pixel_delta_x` and `_y`, which `BScrollBar` reads. The gestures are after air/OS and Renku Mobile (MIT, `THIRD_PARTY_NOTICES.md`). The distances are in millimetres when the glass says how large it is.
+
+**The right screen.** A finger on the built-in panel lands on the built-in panel, also when another monitor is the main screen, and does nothing while the panel is off. A touch screen on USB belongs to the screen of its size, or else to the main one. It works with a different scale for each screen.
+
+**Faults repaired on the way.**
+
+- The touch screen driver (`TabletProtocolHandler`) gave a tap click count 0, sent the press before the move, and wrote past an array with more than five tip switches in one report. The first seven writes past it did no harm, so this probably does not explain #2576.
+- app_server told a window the place of the last move for a press, not that of the press itself (fix from RenkuOS).
+- A report that came in while nobody waited for it was lost. When that was "lifted", the button stayed down. Touch screens, pens and the I2C touchpad keep them now. The mouse and keyboard handlers wait in the same way and were left alone; a mouse says in each report which buttons are down.
+- `virtio_input` read a touch screen as nothing at all. It is a touch screen now, so all of this can be tested in QEMU.
+- A page that hands the wheel to its scroll bar scrolled twice for each step (a missing `break` in `BScrollBar`). Settings pages, the strip of cards and Game controllers did their own wheel; they use the scroll bar now. One step on the Game controllers page is 60 units, as on the other pages, and no longer 40.
+- A touch screen is no longer in the list on the Mouse page.
+
+**Limits.** One finger. The other fingers, pinch, palms and the pen button are step 3 (#5813), the Settings page is step 4 (#5671). A program that knows only whole wheel steps, such as WebPositive, scrolls in steps. Text is selected with press and hold, then moving; there are no handles yet.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: five fingers in one, eight in two, a pen in between, more reports than are kept, a palm) and `scripts/test-touch-gestures.cpp` (every gesture against a clock, the messages of a touch, the choice of the screen). The driver test fails on a copy of the driver without the bounds, without the kept reports and with a second finger taking over. All changed files compile with the cross compiler, without warnings. In QEMU `scripts/touch-guest.sh` passes: tap, double tap, slide, flick, hold and drag, moving a window by its tab, press and hold with its menu, the Deskbar menu, a mouse after a finger, and the same at 125 %. The tap on Yes in the administrator prompt failed once in that run, because the script on the host read half a line (fixed); run alone it works. The first run showed the circle in the wrong colour: its pixels were not multiplied by their alpha. Not run: a real touch screen.
+
 ## 2026-12-25 - Scale: four more pictures are sharp
 
 **Problem.** Above 100 % a few pictures were still enlarged ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)): the cards of Patience, the icons of Settings pages in the search of the Deskbar menu, the picture of a game controller, and the icons in the window that ends the programs at shutdown.

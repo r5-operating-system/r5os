@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2026 Haiku, Inc. (air/OS, jmgasper)
+SPDX-License-Identifier: MIT
+New air/OS file (airos-works/haiku 26d5c5d716); its own header says MIT and stays as it is.
