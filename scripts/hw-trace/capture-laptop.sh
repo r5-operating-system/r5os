@@ -24,7 +24,11 @@
 # mask-capture.py masks MAC and Bluetooth addresses, network names, device
 # names, serial numbers and Bluetooth key material; raw files that hold
 # them (the btmon capture) stay in /tmp/r5lap/raw and never reach the stick.
-# The script saves after each step, so a hang in a later step loses nothing.
+# The script saves after each step and before each sleep, so a hang loses only
+# the sleep it happened in.
+#
+# The sleep and long steps do not run in a start in which fold or gpu ran: see
+# "fresh start" below. That is a second start, with "only sleep long".
 # File names get "_" for ":" (the stick is FAT32).
 # Saved to R5TRACE:/out-laptop-<amd|intel>-<n>/.
 set -u
@@ -128,8 +132,10 @@ ev_off() {
 # stick (docs/HARDWARE-BRINGUP.md, "Limits").
 AMP='cs35l41\|cs35l56\|cirrus'
 
+# -a: the trace has bytes that are not text. Without it grep stops at the
+# first one and writes nothing more (25 Dec 2026).
 dump_trace() {
-	grep -vi "$AMP" $I/trace > "$1"
+	grep -avi "$AMP" $I/trace > "$1"
 	echo > $I/trace
 }
 
@@ -183,7 +189,7 @@ ask() {
 save() {
 	echo "== saving ($1)"
 	cp "$RAW/run.txt" "$OUT/run.txt"
-	grep -vi "$AMP" "$RAW/kmsg.txt" > "$OUT/kmsg.txt"
+	grep -avi "$AMP" "$RAW/kmsg.txt" > "$OUT/kmsg.txt"
 	if ! python3 "$W/mask-capture.py" "$OUT" "$RAW/mask-map.json"; then
 		echo "masking failed: nothing saved"
 		return 1
@@ -338,11 +344,15 @@ calls_off() {
 
 # The kernel's own messages about a sleep.
 sleep_messages() {
+	local p found=no
 	echo 1 > /sys/power/pm_print_times
 	echo 1 > /sys/power/pm_debug_messages
 	# Names each device that is not in the state the firmware wants it in.
-	echo Y > /sys/module/acpi/parameters/check_lps0_constraints 2>/dev/null \
-		|| echo "check_lps0_constraints: not in this kernel"
+	# The module is acpi_x86 in Linux 7.3, not acpi.
+	for p in /sys/module/acpi*/parameters/check_lps0_constraints; do
+		[ -e "$p" ] && echo Y > "$p" && found=yes
+	done
+	[ $found = yes ] || echo "check_lps0_constraints: not in this kernel"
 	dyndbg "file drivers/acpi/x86/s2idle.c +p"
 	dyndbg "file drivers/acpi/sleep.c +p"
 	dyndbg "file drivers/acpi/ec.c +p"
@@ -590,6 +600,7 @@ else
 		done
 		echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
 		echo 1 > $T/tracing_on
+		used_tracer="fold"
 		mv "$RAW/sfh-mmiotrace.txt" "$d/sfh-mmiotrace.txt"
 		echo "sensor hub: $(wc -l < "$d/sfh-mmiotrace.txt") lines"
 		echo "CPUs online again: $(cat /sys/devices/system/cpu/online)"
@@ -725,11 +736,15 @@ fi
 # on the stick before the next one starts.
 
 DEFAULT_SLEEP=$(sed 's/.*\[\(.*\)\].*/\1/' /sys/power/mem_sleep)
+# The file grows in RAW and moves to OUT when it is complete. save() runs while
+# the reader does, and mask-capture.py puts a new file in the place of one that
+# looks like text, which an empty one does: zstd then went on writing to the
+# old one, and the whole phase was gone (2-blank, 25 Dec 2026).
 gpu_reader_start() {
 	PART=$1
 	rm -f "$RAW/gpu.fifo"
 	mkfifo "$RAW/gpu.fifo"
-	zstd -q -1 < "$RAW/gpu.fifo" > "$OUT/gpu/$PART.mmio.zst" &
+	zstd -q -1 < "$RAW/gpu.fifo" > "$RAW/$PART.mmio.zst" &
 	ZSTD=$!
 	cat $T/trace_pipe > "$RAW/gpu.fifo" &
 	PIPE=$!
@@ -739,6 +754,7 @@ gpu_reader_stop() {
 	kill $PIPE 2>/dev/null
 	wait $PIPE 2>/dev/null
 	wait $ZSTD 2>/dev/null
+	mv "$RAW/$PART.mmio.zst" "$OUT/gpu/$PART.mmio.zst"
 	# FAT keeps even seconds only: with those, save() copies this file once.
 	touch -d "@$(( $(date +%s) / 2 * 2 ))" "$OUT/gpu/$PART.mmio.zst"
 	echo "$PART: $(zstd -dc "$OUT/gpu/$PART.mmio.zst" | wc -l) lines," \
@@ -843,6 +859,7 @@ else
 		echo nop > $T/current_tracer 2>/dev/null && break
 		sleep 1
 	done
+	used_tracer="${used_tracer:+$used_tracer and }gpu"
 	echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
 	echo 1 > $T/tracing_on
 	echo 0 > /sys/module/drm/parameters/debug
@@ -1106,10 +1123,21 @@ charger_out() {
 	return 0
 }
 
+# prep <name>: the state before a sleep, on the stick. A computer that does
+# not come back leaves this. Before the countdown of a step that has one, so
+# that the sleep follows the countdown at once.
+prep() {
+	local c=$OUT/sleep/$1
+	mkdir -p "$c"
+	mark "sleep $1 next"
+	snap "$c/before"
+	dump_trace "$c/events-before.txt"
+	save "before $1"
+}
+
 cycle() {
 	local name=$1 mode=$2 secs=$3 c=$OUT/sleep/$1
-	mkdir -p "$c"
-	snap "$c/before"
+	[ -d "$c/before" ] || prep "$name"
 	[ "$mode" != default ] && echo "$mode" > /sys/power/mem_sleep
 	echo "mem_sleep for $name: $(cat /sys/power/mem_sleep)" > "$c/result.txt"
 	mark "sleep $name start"
@@ -1125,10 +1153,34 @@ cycle() {
 	dump_trace "$c/events.txt"
 }
 
+# Fresh start. The sleeps have to show what Linux does on a computer that
+# nothing was done to. mmiotrace leaves damage when it stops (kernel 7.3.6): a
+# mapping that did not start on a page is never taken off its list, and at the
+# end it puts the old page table entry back, over whatever has that address by
+# then. On 25 Dec 2026 the counters of amd_pmc read other memory after that,
+# and the third sleep did not come back. The fold step also loads the sensor
+# hub's driver again, and then every sleep took 10 seconds longer.
+if [ -n "${used_tracer:-}" ] && { ! skip sleep || ! skip long; }; then
+	again="only"
+	skip sleep || again="$again sleep"
+	skip long || again="$again long"
+	echo
+	echo ">>> The sleeps need a fresh start, because of: $used_tracer."
+	echo ">>> At the end type: reboot. Then in the start menu add to the line only"
+	echo ">>>   copytoram log_buf_len=16M"
+	echo ">>> (without modprobe.blacklist), and type:"
+	echo ">>>   mount -L R5TRACE /mnt && bash /mnt/laptop.sh $again"
+	if skip xhci; then SKIP=" only nothing "; else SKIP=" only xhci "; fi
+fi
+
 if skip sleep; then
 	echo "sleep: skipped (nosleep)"
 else
 	mark "sleep"
+	if ! lsmod | grep -q "^$GPU "; then
+		modprobe $GPU
+		sleep 10
+	fi
 	sleep_messages
 	dyndbg "module xhci_hcd +p"
 	dyndbg "module xhci_pci +p"
@@ -1168,6 +1220,7 @@ else
 	# With a person: c to f. By the clock, without one: a, b, g and h.
 	# c. Woken by opening the lid.
 	if ls /proc/acpi/button/lid/*/state > /dev/null 2>&1; then
+		prep 3-lid
 		ask "Lid test. When it starts: close the lid, count slowly to 20, then open it."
 		if $TOOLS wait-lid --state closed --timeout 90; then
 			sleep 2
@@ -1179,20 +1232,52 @@ else
 	fi
 
 	# d. Woken by the power button.
+	prep 4-power-button
 	ask "Power button test. When it starts the laptop goes to sleep. When the screen is dark, press the power button ONCE, SHORT (not long)."
 	sleep 3
 	cycle 4-power-button default 90
 	save sleep-4
 
-	# e. Woken by a key.
-	ask "Keyboard test. When it starts the laptop goes to sleep. When the screen is dark, count to 5 and press the space bar once. If nothing happens, wait: it wakes by itself within 60 seconds."
-	sleep 3
-	cycle 5-keyboard default 60
-	flush_input
-	save sleep-5
+	# e. Woken by a key. Not where Linux turns that off: amd_pmc does so on
+	# Renoir, Cezanne and Barcelo, whose firmware can send a key press that
+	# nobody made (amd_pmc_wa_irq1()). Its message is there after one sleep.
+	if grep -aq 'Disabling IRQ1 wakeup source' "$RAW/kmsg.txt"; then
+		echo "the kernel does not let the keyboard wake this computer" \
+			| tee "$OUT/sleep/5-keyboard-skipped.txt"
+	else
+		prep 5-keyboard
+		ask "Keyboard test. When it starts the laptop goes to sleep. When the screen is dark, count to 5 and press the space bar once. If nothing happens, wait: it wakes by itself within 60 seconds."
+		sleep 3
+		cycle 5-keyboard default 60
+		flush_input
+		save sleep-5
+	fi
+
+	# e2. Woken by the touchpad. Linux may leave that off, so it is turned on
+	# for this one sleep. A touch screen with the same driver is turned on too;
+	# pm_wakeup_irq says which of them woke it.
+	pads=$(grep -l . /sys/bus/i2c/drivers/i2c_hid*/*/power/wakeup 2>/dev/null)
+	if [ -n "$pads" ]; then
+		grep -H . $pads > "$OUT/sleep/touchpad-wakeup.txt"
+		for p in $pads; do echo enabled > "$p"; done
+		grep -H . $pads >> "$OUT/sleep/touchpad-wakeup.txt"
+		prep 5b-touchpad
+		ask "Touchpad test. When it starts the laptop goes to sleep. When the screen is dark, count to 5, then stroke and click the touchpad. If nothing happens, wait: it wakes by itself within 60 seconds."
+		sleep 3
+		cycle 5b-touchpad default 60
+		while read -r p; do
+			echo "${p##*:}" > "${p%:*}"
+		done < <(head -n "$(echo "$pads" | wc -l)" "$OUT/sleep/touchpad-wakeup.txt")
+		flush_input
+		save sleep-5b
+	else
+		echo "no I2C touchpad that can wake the computer" \
+			> "$OUT/sleep/5b-touchpad-skipped.txt"
+	fi
 
 	# f. The charger: the firmware wakes the processor for it, and the
 	# computer has to go on sleeping.
+	prep 6-charger
 	ask "Charger test. Connect the charger now. When it starts the laptop goes to sleep. When the screen is dark: take the charger out, count to 5, put it back. Then do nothing: it wakes by itself within 60 seconds."
 	sleep 3
 	cycle 6-charger default 60
@@ -1211,6 +1296,7 @@ else
 	}
 
 	# a. Suspend to idle, woken by the clock, with a disk open on USB.
+	prep 1-s2idle-rtc
 	mount -o ro -L R5TRACE /mnt
 	exec 7< /mnt/laptop.sh
 	sum0=$(sha256sum /mnt/laptop.sh | cut -c1-16)

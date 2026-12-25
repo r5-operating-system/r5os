@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Sleep and wake: what to record under Linux
 
-For round 3 (S0ix with its AMD and Intel parts) and round 4 (graphics) of `docs/POWER.md`, section 8. On the convertible the same start also does step 0 of `docs/design/TOUCH.md`, see "Folding". The rule is in `docs/HARDWARE-BRINGUP.md`: record first, compare the whole path, fix every difference in one change. Each laptop is started once, so this list has to be complete before that start.
+For round 3 (S0ix with its AMD and Intel parts) and round 4 (graphics) of `docs/POWER.md`, section 8. On the convertible the same start also does step 0 of `docs/design/TOUCH.md`, see "Folding". The rule is in `docs/HARDWARE-BRINGUP.md`: record first, compare the whole path, fix every difference in one change. Each laptop is started twice, once for the registers and once for the sleeps, so this list has to be complete before that.
 
 The script is `scripts/hw-trace/capture-laptop.sh`, on the stick that `make-laptop-stick.sh` builds. Its older steps are described in `docs/design/AIROS-HW-CAPTURE.md`.
 
@@ -14,7 +14,18 @@ The script is `scripts/hw-trace/capture-laptop.sh`, on the stick that `make-lapt
 
 The AMD laptop offers no S3. The Intel laptop offers both.
 
-## What the next start records
+## The first start of the AMD laptop (25 Dec 2026)
+
+`fold`, `touch` and the registers of the graphics chip and the PMC are there, with two sleeps that reached the deepest state. The third sleep of the `sleep` step did not come back. Four things in the script were wrong, and are fixed:
+
+- **The sleeps ran after mmiotrace.** When it stops, the tracer of Linux 7.3.6 puts old page table entries back for every mapping that did not start on a page. From then on the counters of the PMC driver read other memory, so "did not reach the deepest state" for the lid and the power button means nothing. It may also be why the laptop hung; that is not known. The `sleep` and `long` steps now refuse to run in a start in which `fold` or `gpu` used the tracer, and say what to type.
+- **The event lists stopped halfway,** at the first byte that is not text (`grep` without `-a`). The firmware methods during the sleeps are missing for that reason.
+- **`2-blank` was empty.** The masking replaced the file while it was still empty and `zstd` was writing to it. The reader now writes to a file that the masking does not see.
+- **`check_lps0_constraints` was not turned on:** the parameter belongs to the module `acpi_x86`.
+
+The script now also saves right before each sleep. Where the kernel does not let the keyboard wake the computer (`amd_pmc` on Renoir, Cezanne and Barcelo), the keyboard test is left out.
+
+## What the starts record
 
 | # | Question for R5 | How it is recorded | AMD | Intel |
 |---|---|---|---|---|
@@ -28,7 +39,7 @@ The AMD laptop offers no S3. The Intel laptop offers both.
 | 8 | Which processor registers are written on the way down and up | trace of every MSR write, without the timer and the interrupt controller; MSRs before and after | yes | yes |
 | 9 | PCI: power states, L1 substates, wake bits, order | every write to the configuration space; all 4096 bytes before and after | yes | yes |
 | 10 | NVMe: does it stop, or stay on with a power state | trace of its admin commands | yes | yes |
-| 11 | Wake sources and false wakes | interrupts during the sleep, GPE counts, GPIO pins, armed wake interrupts. Sleeps woken by the clock, the lid, the power button and a key, and one during which the charger goes out and in | yes | yes |
+| 11 | Wake sources and false wakes | interrupts during the sleep, GPE counts, GPIO pins, armed wake interrupts. Sleeps woken by the clock, the lid, the power button, a key and the touchpad (`5b-touchpad`; `touchpad-wakeup.txt` has the wake setting of each I2C touchpad and touch screen, first as Linux left it, then turned on for this sleep), and one during which the charger goes out and in | yes | yes |
 | 12 | Clocks: does the TSC go on, what does the hardware clock need | TSC, uptime and time of day before and after; the alarm calls | yes | yes |
 | 13 | Graphics: the whole register sequence of start, display off and on, S0ix, S3, and S0ix with a monitor | mmiotrace of `amdgpu` and `i915` from their start, one file per phase (`gpu/*.mmio.zst`), with the driver's display messages | start, display, S0ix, monitor | the same, and S3 |
 | 14 | Battery use asleep | 10 minutes on the battery (`9-battery`) | yes | yes |
@@ -53,13 +64,16 @@ The words `fold` and `touch`. `fold` does nothing on a computer whose firmware d
 
 A key that types something is written as key 0; only the A keeps its number. `sfh-mmiotrace.txt` and `sensor-hub-trace.txt` are for the reader of the clean room (TOUCH.md, 4.2), not for the author of the driver.
 
-## The start
+## The starts
 
-1. In the start menu press `e` and add to the end of the line: `copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915`
-2. Log in as `root` (no password), then:
-   - AMD laptop: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only fold touch gpu sleep long`
-   - Intel laptop: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only gpu sleep long`
-3. Do what the lines with `>>>` ask. Have the charger connected, and a monitor with an HDMI cable at hand if there is one. Each step says what to do, gives 60 seconds to get ready (Enter starts at once) and counts down. A step that nobody does ends by itself.
+Two starts, because the sleeps need a computer on which mmiotrace has not run. Each time: press `e` in the start menu, add the words to the end of the line, and log in as `root` (no password).
+
+| Start | Add to the line | Type | Which laptop |
+|---|---|---|---|
+| Registers | `copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915` | `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only gpu` (AMD: `only fold touch gpu`) | Intel; AMD has done this |
+| Sleeps | `copytoram log_buf_len=16M` | `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only sleep long` | both |
+
+Do what the lines with `>>>` ask. Have the charger connected, and a monitor with an HDMI cable at hand if there is one. Each step says what to do, gives 60 seconds to get ready (Enter starts at once) and counts down. A step that nobody does ends by itself.
 
 What needs a person comes first:
 
@@ -70,17 +84,27 @@ What needs a person comes first:
 | `touch` | touchpad and touch screen | 2 min | - |
 | `gpu` | waits, stays near: the screen goes dark a few times | 4 min | 4 min |
 | | connects a monitor, takes it out again | 2 min | 2 min |
-| `sleep` | lid, power button, space bar, charger out and in, charger out | 6 min | 6 min |
-| **With a person** | | **21 min** | **13 min** |
+| `sleep` | lid, power button, space bar (not on AMD), touchpad, charger out and in, charger out | 8 min | 8 min |
+| **With a person** | | **23 min** | **15 min** |
 | `sleep` | nothing: sleeps that wake by the clock | 3 min | 4 min |
 | `long` | nothing: the battery test | 11 min | 11 min |
-| **Total** | | **about 35 min** | **about 28 min** |
+| **Total** | | **about 37 min** | **about 30 min** |
 
-The times are the waits in the script added up, with an estimate for the saves. No run has been timed yet.
+The times are the waits in the script added up, with an estimate for the saves. The two starts together need the inventory twice.
 
-The wait of 4 minutes is in the middle because the driver of the graphics chip has to be loaded, under the trace, before the laptop can sleep and wake with a picture. Nothing the person does can go before it except `fold` and `touch`.
+`touch` was also needed because the recording of 14 Dec missed the traffic of the touchpad. If the laptop hangs in a sleep, everything up to that sleep is on the stick.
 
-`touch` was also needed because the recording of 14 Dec missed the traffic of the touchpad. If the laptop hangs in `gpu`, the steps before it are on the stick: start again with `only sleep long` and without `modprobe.blacklist` on the kernel line.
+## The card for the second round (both laptops)
+
+The same for both laptops: the start in which nothing but the sleeps runs. No step of it loads a driver of the sensor hub again or uses mmiotrace.
+
+1. Write the stick again, because the script changed. Connect the charger. Have an HDMI monitor at hand for the Intel laptop only.
+2. In the start menu press `e` and add to the end of the line: `copytoram log_buf_len=16M`
+3. Log in as `root` and type: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only sleep long`
+4. Do what the lines with `>>>` ask: lid, power button, space bar (Intel only), touchpad, charger out and in, charger out. That takes about 9 minutes, with the inventory.
+5. Leave the laptop open and do not touch it for about 14 minutes, until it says `Done. Type: poweroff`. If it stays dark for more than 12 minutes, hold the power button for 10 seconds. Everything up to that sleep is on the stick.
+
+Then the Intel laptop once more, with the line of "Registers" in the table above: about 8 minutes. The AMD laptop has done that part. One stick does for all three starts: every start makes a folder of its own.
 
 ## Limits
 
