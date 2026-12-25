@@ -378,11 +378,12 @@ private:
 	friend class BackgroundView;
 
 	void _UpdateSelectionMIMEInfo();
-	void _AddFolderIcon();
+	void _AddFolderIcon(bool newFont = false);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	void _SizeCountView();
+	void _RenewFolderIcon();
 // SPDX-SnippetEnd
 	void _PassMessageToAddOn(BMessage*);
 	void _NewTemplateSubmenu(entry_ref);
