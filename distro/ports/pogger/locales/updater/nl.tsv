@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+%feed% could not be updated.	%feed% kon niet worden bijgewerkt.
+New articles	Nieuwe artikelen
+Not all feeds are up to date	Niet alle feeds zijn bijgewerkt
+{0, plural,one{%feed% and one other feed could not be updated.}other{%feed% and # other feeds could not be updated.}}	{0, plural,one{%feed% en één andere feed konden niet worden bijgewerkt.}other{%feed% en # andere feeds konden niet worden bijgewerkt.}}
+{0, plural,one{One new article from %feed%.}other{# new articles from %feed%.}}	{0, plural,one{Eén nieuw artikel van %feed%.}other{# nieuwe artikelen van %feed%.}}
+{0, plural,other{# new articles from %feed% and others.}}	{0, plural,other{# nieuwe artikelen van %feed% en andere.}}

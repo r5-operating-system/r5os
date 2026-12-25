@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Pogger: read your feeds in one window
+
+**Problem.** Pogger 0.0.1 (HaikuPorts' `pogger-0.0.1~git-3`) saves articles in the fixed folder `/boot/home/feeds`. In R5 that folder belongs to the system, so nothing could be saved. Reading meant Tracker plus a web browser.
+
+**What changed.** `distro/ports/pogger` builds the package `pogger-0.0.1.r5.1-1`. The program is written again for R5, not patched. The name, the idea and the icons are Pogger's.
+
+The window has the layout the owner chose: feeds at the left with All and Unread, articles in the middle, the text at the right. There is a search field, and the address of a website is enough to add its feed. An article is still a file with attributes, so Tracker shows it too, now in `feeds` in your own home. Old feeds, articles and settings keep working. Dutch, German and French are included.
+
+The part that uses the network is a program of its own, `PoggerUpdater`, which only runs while it has work. The item in the Deskbar starts it when it is time. That item is a small file of its own, so Deskbar does not load the network and TLS code.
+
+**Faults of 0.0.1 that are gone.**
+
+- Feeds went from one thread to another as raw memory of C++ objects, which was then used and freed twice.
+- An article with "/" in its title could not be saved, and one with the title of another wrote over it.
+- A feed without a link, a date or a title could crash the reader. A broken XML file could too.
+- Time zones in dates were ignored.
+- New articles were found by date only. One with an old date was missed, and one without a date never came.
+- A download that took too long was ended by killing its thread.
+- A feed could name any kind of address to open. Now only `http` and `https` open.
+
+**Limits.** The text is shown without pictures and without the layout of the page. A feed that needs a password does not work. The list of feeds cannot be imported or exported (OPML); 0.0.1 could not do that either.
+
+**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names and broken feeds, with the address and undefined-behaviour sanitizers. The package builds without warnings. The program has not been started in R5 yet, and no feed was read over a network. The package is not published.
+
 ## 2026-12-25 - Appsolutely: BeShare, BeMines, FilWip and Red Rocks are published
 
 **What changed.** The four packages are GitHub Releases of this repository and have the role `app` in `distro/packages/packages.sha256`: `beshare-3.04.r5.1-1`, `bemines-1.2.1.r5.1-1`, `filwip-2.0.0.r5.1-1` and `redrocks-1.0.0-1`. The store's server reads that list from `main` and takes the packages over by itself, as it did with Godot. None of them is on the image.
