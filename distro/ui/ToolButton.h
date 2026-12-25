@@ -87,6 +87,10 @@ public:
 			void				SetFilledWhenOn(bool filled);
 			bool				IsFilledWhenOn() const;
 
+			// No tool tip after a press until the pointer has left: it
+			// would cover a menu that the button opened (26 Dec 2026).
+	virtual	bool				GetToolTipAt(BPoint point, BToolTip** _tip);
+
 private:
 			struct Data;
 
