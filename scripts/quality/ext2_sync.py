@@ -88,6 +88,7 @@ GROUP_CHECKSUMS = ["-O", "^metadata_csum,uninit_bg"]
 GROUP_CASES = [
     ("a node is freed, others are read", ["r5group /myfs make"], "quit",
         ["r5group /myfs"]),
+    ("a node that was never used", ["r5never /myfs"], "quit", []),
 ]
 # With metadata_csum, everything has one.
 CHECKSUMS = {
@@ -152,6 +153,8 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     subprocess.run(["mkfs.ext4", "-q", "-F", "-E",
         "nodiscard,lazy_itable_init=0", *options, image.name], cwd=work,
         env=env, check=True, capture_output=True)
+    if commands[0].startswith("r5never"):
+        host.ext2_volume.fill_never_used(image)
     if extents and ("reserved" in files or "scattered" in files):
         (work / "reserve").write_text("\n".join(SCATTER
             if "scattered" in files else ["fallocate /reserved 2 60"]) + "\n")

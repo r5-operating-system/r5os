@@ -765,6 +765,8 @@ Volume::AllocateInode(Transaction& transaction, Inode* parent, int32 mode,
 		const ino_t abortedID = id;
 		status = AllocateInode(transaction, parent, mode, id);
 		if (status == B_OK)
+			status = _ClearInode(transaction, abortedID);
+		if (status == B_OK)
 			status = FreeInode(transaction, abortedID, S_ISDIR(mode));
 		return status;
 	}
@@ -772,6 +774,31 @@ Volume::AllocateInode(Transaction& transaction, Inode* parent, int32 mode,
 
 	return WriteSuperBlock(transaction);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For a node that is free, but no longer one of those that were never used at
+	the end of its group: the disk can still have anything there. Nothing but
+	zeros needs no checksum, e2fsck accepts that as it is.
+*/
+status_t
+Volume::_ClearInode(Transaction& transaction, ino_t id)
+{
+	off_t blockNumber;
+	status_t status = GetInodeBlock(id, blockNumber);
+	if (status != B_OK)
+		return status;
+
+	CachedBlock cached(this);
+	uint8* block = cached.SetToWritable(transaction, blockNumber);
+	if (block == NULL)
+		return B_IO_ERROR;
+	memset(block + InodeBlockIndex(id) * InodeSize(), 0, InodeSize());
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t

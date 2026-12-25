@@ -581,6 +581,10 @@ Inode::Resize(Transaction& transaction, off_t size)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// It has its target where a file has its block numbers.
+	if (IsSymLink() && oldSize > 0 && oldSize < EXT2_SHORT_SYMLINK_LENGTH)
+		return B_BAD_VALUE;
+
 	// An empty file can have blocks, too.
 	if (size == oldSize && (size != 0 || (Flags() & EXT2_INODE_EXTENTS) == 0))
 		return B_OK;
@@ -899,6 +903,13 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 			if (inode->CheckPermissions(open_mode_to_access(openMode)) != B_OK)
 				return B_NOT_ALLOWED;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if ((openMode & O_TRUNC) != 0 && !inode->IsFile())
+				return B_BAD_VALUE;
+			// SPDX-SnippetEnd
 
 			if ((openMode & O_TRUNC) != 0) {
 				// Truncate requested

@@ -20,11 +20,19 @@
 #include "fssh_dirent.h"
 #include "fssh_errors.h"
 #include "fssh_fcntl.h"
+#include "fssh_fs_interface.h"
 #include "fssh_node_monitor.h"
 #include "fssh_stat.h"
 #include "fssh_uio.h"
 #include "syscalls.h"
 #include "vfs.h"
+
+// members of fs_vnode_ops here
+#undef close
+#undef open
+
+
+extern fssh_fs_vnode_ops gExt2VnodeOps;
 
 
 extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
@@ -154,6 +162,74 @@ command_readlink(int argc, const char* const* argv)
 		return status;
 	return std::string(buffer, std::min(size, sizeof(buffer)))
 		== link_target(argv[2]) ? FSSH_B_OK : FSSH_B_BAD_DATA;
+}
+
+
+static fssh_status_t (*sOpen)(fssh_fs_volume* volume, fssh_fs_vnode* node,
+	int openMode, void** _cookie);
+
+
+static fssh_status_t
+open_truncated(fssh_fs_volume* volume, fssh_fs_vnode* node, int openMode,
+	void** _cookie)
+{
+	return sOpen(volume, node, openMode | FSSH_O_TRUNC, _cookie);
+}
+
+
+static fssh_status_t
+open_and_write(fssh_fs_volume* volume, fssh_fs_vnode* node, int openMode,
+	void** _cookie)
+{
+	fssh_status_t status = sOpen(volume, node, openMode, _cookie);
+	if (status != FSSH_B_OK)
+		return status;
+	fssh_size_t length = 3;
+	status = gExt2VnodeOps.write(volume, node, *_cookie, 0, "new", &length);
+	if (status != FSSH_B_OK) {
+		gExt2VnodeOps.close(volume, node, *_cookie);
+		gExt2VnodeOps.free_cookie(volume, node, *_cookie);
+	}
+	return status;
+}
+
+
+/*!	Writes to a symlink itself, which has to fail. The VFS refuses most of it, so
+	"ext2-open" and "ext2-write" only ask ext2.
+*/
+static fssh_status_t
+command_change_link(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	const std::string how = argv[1];
+	int openMode = FSSH_O_RDWR | FSSH_O_NOTRAVERSE;
+	if (how == "open")
+		openMode |= FSSH_O_TRUNC;
+	else if (how == "create")
+		openMode |= FSSH_O_CREAT | FSSH_O_TRUNC;
+
+	sOpen = gExt2VnodeOps.open;
+	if (how == "ext2-open")
+		gExt2VnodeOps.open = &open_truncated;
+	else if (how == "ext2-write")
+		gExt2VnodeOps.open = &open_and_write;
+	int fd = _kern_open(-1, argv[2], openMode, 0644);
+	gExt2VnodeOps.open = sOpen;
+	if (fd < 0)
+		return fd;
+
+	fssh_status_t status = FSSH_B_OK;
+	if (how == "write") {
+		fssh_ssize_t written = _kern_write(fd, 0, "new", 3);
+		status = written < 0 ? written : FSSH_B_OK;
+	} else if (how == "size") {
+		struct fssh_stat stat = {};
+		status = _kern_write_stat(fd, NULL, false, &stat, sizeof(stat),
+			FSSH_B_STAT_SIZE);
+	}
+	_kern_close(fd);
+	return status;
 }
 
 
@@ -367,6 +443,8 @@ register_additional_commands()
 		"open_uncached", "open with O_NOCACHE");
 	CommandManager::Default()->AddCommand(command_symlink, "symlink",
 		"create a symlink with a target of that length");
+	CommandManager::Default()->AddCommand(command_change_link, "change_link",
+		"write to a symlink itself");
 	CommandManager::Default()->AddCommand(command_readlink, "readlink",
 		"check the target of such a symlink");
 	CommandManager::Default()->AddCommand(command_append_in_turn,

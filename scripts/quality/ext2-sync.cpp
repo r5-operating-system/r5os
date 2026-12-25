@@ -53,6 +53,9 @@
 							and one that it did get may not change the disk. It
 							also has to wait until the file can be read, and until
 							a folder has its "..".
+		r5never <folder>	the first node that was never used gets a file that
+							fails, while somebody has its number. The next file gets
+							another one. After that, this one has to be usable.
 		r5label <file>		another thread gives the volume a name during a write
 		r5names <folder>	two threads make, rename and remove files while others
 							look for them
@@ -812,6 +815,8 @@ static std::string sCall;
 	// at this call of that thread, sMeanwhile runs
 static std::function<void()> sMeanwhile;
 static bool sCallFails;
+static fssh_fs_volume* sPublishedVolume;
+static fssh_ino_t sPublishedNode;
 
 
 /*!	Returns whether the call has to fail. */
@@ -849,6 +854,10 @@ __wrap_fssh_publish_vnode(fssh_fs_volume* volume, fssh_ino_t vnodeID,
 		return FSSH_B_NO_MEMORY;
 	fssh_status_t status = __real_fssh_publish_vnode(volume, vnodeID,
 		privateNode, ops, type, flags);
+	if (sIsMaker) {
+		sPublishedVolume = volume;
+		sPublishedNode = vnodeID;
+	}
 	at_call("published");
 	return status;
 }
@@ -1257,6 +1266,49 @@ reuse_number(const std::string& folder, const std::string& kind,
 
 
 static fssh_status_t
+command_never(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	const std::string path = std::string(argv[1]) + "/never";
+	fssh_status_t held = FSSH_B_ERROR;
+	fssh_fs_volume* volume = NULL;
+	fssh_ino_t heldNode = -1;
+	sMeanwhile = [&] {
+		volume = sPublishedVolume;
+		heldNode = sPublishedNode;
+		void* node;
+		held = __real_fssh_get_vnode(volume, heldNode, &node);
+		sMeanwhile = [] {};
+		sCallFails = true;
+		sCall = "done";
+	};
+	sCallFails = false;
+	sCall = "published";
+	sIsMaker = true;
+	fssh_status_t status = make(path, "file");
+	sIsMaker = false;
+	if (status == FSSH_B_OK || held != FSSH_B_OK)
+		return fail("a file that fails and is held", held);
+
+	fssh_ino_t node = -1;
+	status = make(path + "0", "file");
+	if (status == FSSH_B_OK)
+		status = node_of(path + "0", node);
+	if (status != FSSH_B_OK || node == heldNode)
+		return fail("the next file", status);
+
+	fssh_put_vnode(volume, heldNode);
+	status = make(path + "1", "file");
+	if (status == FSSH_B_OK)
+		status = node_of(path + "1", node);
+	if (status != FSSH_B_OK || node != heldNode)
+		return fail("a file with the number that was held", status);
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
 command_number(int argc, const char* const* argv)
 {
 	if (argc != 2)
@@ -1511,6 +1563,7 @@ static struct RegisterCommands {
 			command_logfail, "r5logfail", "an error while the log is written",
 			command_lookup, "r5lookup", "look for what is just being made",
 			command_number, "r5number", "use the number of a removed file",
+			command_never, "r5never", "fail with a node that was never used",
 			command_label, "r5label", "name the volume during a write",
 			command_names, "r5names", "look for names that come and go",
 			command_group, "r5group", "free a node, and read others",

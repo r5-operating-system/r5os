@@ -171,6 +171,8 @@ private:
 			// SPDX-License-Identifier: MIT
 			status_t			_ReloadBlockGroups();
 			bool				_IsAbortedInode(ino_t id);
+			status_t			_ClearInode(Transaction& transaction,
+									ino_t id);
 			// SPDX-SnippetEnd
 
 private:

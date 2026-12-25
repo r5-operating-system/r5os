@@ -59,14 +59,8 @@ static const status_t kNodeRefused = B_BUSY;
 	has no links; its mode can still be there.
 */
 static status_t
-check_unused(Volume* volume, ext2_block_group* group, uint32 pos, ino_t id)
+check_unused(Volume* volume, ino_t id)
 {
-	// What is behind the nodes that were ever used does not have to be cleared.
-	if ((volume->HasChecksumFeature() || volume->HasMetaGroupChecksumFeature())
-		&& pos + group->UnusedInodes(volume->Has64bitFeature())
-			>= volume->InodesPerGroup())
-		return B_OK;
-
 	off_t blockNumber;
 	status_t status = volume->GetInodeBlock(id, blockNumber);
 	if (status != B_OK)
@@ -219,6 +213,8 @@ InodeAllocator::_AllocateInGroup(Transaction& transaction, uint32 blockGroup,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// (As Linux does it: with this flag the count of unused nodes means nothing.)
+	const bool noneUsed = (group->Flags() & EXT2_BLOCK_GROUP_INODE_UNINIT) != 0;
 	status = _InitGroup(transaction, group, block, fVolume->InodesPerGroup());
 	if (status != B_OK)
 		return status;
@@ -235,9 +231,16 @@ InodeAllocator::_AllocateInGroup(Transaction& transaction, uint32 blockGroup,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	id = pos + blockGroup * fVolume->InodesPerGroup() + 1;
-	status = check_unused(fVolume, group, pos, id);
-	if (status != B_OK)
-		return status;
+	// What is behind the nodes that were ever used does not have to be cleared.
+	const bool neverUsed = (fVolume->HasChecksumFeature()
+			|| fVolume->HasMetaGroupChecksumFeature())
+		&& (noneUsed || pos + group->UnusedInodes(fVolume->Has64bitFeature())
+			>= fVolume->InodesPerGroup());
+	if (!neverUsed) {
+		status = check_unused(fVolume, id);
+		if (status != B_OK)
+			return status;
+	}
 
 	// Not before: when the bitmap has no free inode after all, _Allocate() goes
 	// on with the next group, and that can write these numbers as well.
@@ -248,10 +251,7 @@ InodeAllocator::_AllocateInGroup(Transaction& transaction, uint32 blockGroup,
 			fVolume->Has64bitFeature());
 	}
 
-	// (all of them can be unused)
-	if ((fVolume->HasChecksumFeature() || fVolume->HasMetaGroupChecksumFeature())
-		&& pos + group->UnusedInodes(fVolume->Has64bitFeature())
-			>= fVolume->InodesPerGroup()) {
+	if (neverUsed) {
 		group->SetUnusedInodes(fVolume->InodesPerGroup() - pos - 1,
 			fVolume->Has64bitFeature());
 	}

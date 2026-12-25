@@ -545,6 +545,17 @@ CASES = {
     "folder-uncached": ([("open_uncached /myfs/p1", 0)],
         {"p1/d1": None},
         []),
+    # "block" has a target that is the number of a block in use.
+    "link-changed": ([(f"symlink /myfs/s{length} {length}", 0)
+            for length in (5, 59, 60, 1000)]
+        + [(f"change_link {how} /myfs/{link}", ANY_ERROR)
+            for link in ("block", "s5", "s59", "s60", "s1000")
+            for how in ("open", "create", "write", "size", "ext2-open",
+                "ext2-write")]
+        + [(f"readlink /myfs/s{length} {length}", 0)
+            for length in (5, 59, 60, 1000)],
+        {"s5": 5, "s59": 59, "s60": 60, "s1000": 1000},
+        []),
     "link-too-long": ([("symlink /myfs/n 1023", 0),
         ("symlink /myfs/m 1024", errno.ENAMETOOLONG)],
         {"n": 1023},
@@ -566,6 +577,14 @@ CASES = {
         ("rmdir n1/n2", 0)],
         {"n0": "", "n1/n4": "", "n3": 60},
         ["n1/n2"]),
+    # The same, and the group says that none of its nodes was ever used, but
+    # also that this goes for 0 nodes. Linux only looks at the first.
+    "inode-next-group-count": ([("create /myfs/n0", 0),
+        ("mkdir /myfs/n1", 0),
+        REMOUNT,
+        ("create /myfs/n1/n2", 0)],
+        {"n0": "", "n1/n2": ""},
+        []),
     "inode-free-uninit": ([("unlink f", 0)],
         {},
         []),
@@ -629,6 +648,7 @@ ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
     "extents-most": ["ext4-backups"], "groups-free": ["ext4-groups"],
     "unwritten": EXTENTS,
     "inode-next-group": INDEXED_SMALL_BLOCKS,
+    "inode-next-group-count": ["ext4-small-blocks", "ext4-32-bit"],
     "inode-free-uninit": ["ext4-no-checksums", "ext4-small-blocks"],
     **{f"extents-{fault}": EXTENTS
         for fault in (*ROOT_FAULTS, *LEAF_FAULTS, *OUTSIDE_FAULTS)},
@@ -947,6 +967,8 @@ def add_unwritten(image: pathlib.Path) -> tuple[dict, list]:
 
 # What takes the damage back that the next functions do.
 UNDO = {}
+# The block that the target of "block" is the number of.
+LINK_BLOCKS = {}
 
 
 def put_in_use(image: pathlib.Path) -> tuple[dict, list]:
@@ -958,11 +980,11 @@ def put_in_use(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
-def fill_never_used(image: pathlib.Path) -> tuple[dict, list]:
+def fill_never_used(image: pathlib.Path, index: int = 0) -> tuple[dict, list]:
     """Linux leaves what the disk held in the nodes of a new volume, and only
     keeps count of how many at the end of a group were never used."""
     stats = debugfs(image, ["stats"])
-    group = re.split(r"\n Group +\d+:", stats)[1]
+    group = re.split(r"\n Group +\d+:", stats)[index + 1]
     unused = int(re.search(r"(\d+) unused inodes", group)[1])
     table = int(re.search(r"inode table at (\d+)", group)[1])
     with open(image, "r+b") as file:
@@ -971,7 +993,7 @@ def fill_never_used(image: pathlib.Path) -> tuple[dict, list]:
         block_size = 1024 << struct.unpack_from("<I", super_block, 24)[0]
         per_group = struct.unpack_from("<I", super_block, 40)[0]
         size = struct.unpack_from("<H", super_block, 88)[0]
-        assert 0 < unused < per_group
+        assert 0 < unused <= per_group
         file.seek(table * block_size + (per_group - unused) * size)
         file.write(DISK_HELD * (unused * size))
     return {}, []
@@ -1063,6 +1085,36 @@ def use_all_of_group(image: pathlib.Path) -> tuple[dict, list]:
     UNDO[image] = lambda: debugfs(image, [f"freei <{i}>" for i in free],
         write=True)
     return {}, []
+
+
+def use_all_and_forget_count(image: pathlib.Path) -> tuple[dict, list]:
+    fill_never_used(image, 1)
+    more = use_all_of_group(image)
+    debugfs(image, ["set_block_group 1 itable_unused 0",
+        "set_block_group 1 checksum calc"], write=True)
+    group = re.split(r"\n Group +\d+:", debugfs(image, ["stats"]))[2]
+    assert " 0 unused inodes" in group and "Inode not init" in group, group
+    return more
+
+
+def link_to_block(image: pathlib.Path) -> tuple[dict, list]:
+    numbers = [n for n in range(0x101, 0x800) if n & 0xff not in (0, ord("/"))]
+    output = debugfs(image, [f"testb {n}" for n in numbers])
+    block = int(re.search(r"Block (\d+) marked in use", output)[1])
+    debugfs(image, ["symlink block ab",
+        f"set_inode_field block block[0] {block}"], write=True)
+    LINK_BLOCKS[image] = block
+    return {}, []
+
+
+def check_link_to_block(image: pathlib.Path) -> list[str]:
+    block = LINK_BLOCKS.pop(image)
+    node = Node(image, "block")
+    problems = [] if node.size == 2 and node.stream()[0] == block \
+        else ["the link has another target"]
+    if "not in use" in debugfs(image, [f"testb {block}"]):
+        problems.append(f"block {block} is free")
+    return problems
 
 
 def check_padding(image: pathlib.Path) -> list[str]:
@@ -1280,6 +1332,8 @@ PREPARE = {
     "create-never-used": fill_never_used,
     "inode-reused": leave_attributes,
     "inode-next-group": use_all_of_group,
+    "inode-next-group-count": use_all_and_forget_count,
+    "link-changed": link_to_block,
     "inode-free-uninit": unused_group,
     **{f"extents-{fault}": functools.partial(damage_extents, fault=fault)
         for fault in (*ROOT_FAULTS, *LEAF_FAULTS, "leaf-checksum",
@@ -1480,6 +1534,8 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
         problems += check_backups(image)
     if name == "inode-reused":
         problems += check_attributes(image)
+    if name == "link-changed":
+        problems += check_link_to_block(image)
     if name == "inode-next-group":
         problems += check_padding(image)
     if name == "attributes-block":
