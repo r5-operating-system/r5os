@@ -96,6 +96,9 @@ def install_kernel_sources() -> None:
         # (#5274, the Thunderbolt xHCI behind it)
         "headers/private/kernel/r5_pci_bus_number.h",
         "src/system/kernel/arch/generic/acpi_irq_routing_table.cpp",
+        "src/system/kernel/arch/generic/acpi_irq_routing_table.h",
+        "headers/private/kernel/boot/r5_acpi_nvs.h",
+        "src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h",
         # R5: moving an MSI or MSI-X vector reaches the device, every vector
         # of an allocation on its own (docs/KERNEL.md, "MSI moves")
         "headers/private/kernel/arch/x86/msi.h",
@@ -650,6 +653,8 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/intel22x/dev/igc/if_igc.c",
+        "src/add-ons/kernel/drivers/network/ether/ipro1000/dev/e1000/if_em.c",
         "src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp",
         "src/add-ons/kernel/drivers/network/ether/etherpci/etherpci.c",
         "src/add-ons/kernel/drivers/network/ether/wb840/device.c",

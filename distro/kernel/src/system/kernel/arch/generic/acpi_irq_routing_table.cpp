@@ -1076,6 +1076,58 @@ read_possible_irqs(acpi_module_info* acpi, acpi_handle device,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct r5_irq_link {
+	acpi_handle		device;
+	acpi_data		resources;
+};
+
+static Vector<r5_irq_link>* sLinks;
+	// Filled while the kernel starts, and only read after that.
+
+
+/*!	Keeps what a link was set to. After S3 its _CRS can be empty, so there
+	would be nothing to build the resources from again. Takes over the buffer.
+*/
+static bool
+keep_irq_link(acpi_handle device, const acpi_data& resources)
+{
+	if (sLinks == NULL)
+		sLinks = new(std::nothrow) Vector<r5_irq_link>;
+	if (sLinks == NULL)
+		return false;
+	for (int i = 0; i < sLinks->Count(); i++) {
+		r5_irq_link& link = sLinks->ElementAt(i);
+		if (link.device == device) {
+			free(link.resources.pointer);
+			link.resources = resources;
+			return true;
+		}
+	}
+	r5_irq_link link = { device, resources };
+	return sLinks->PushBack(link) == B_OK;
+}
+
+
+void
+r5_restore_irq_links(acpi_module_info* acpi)
+{
+	if (sLinks == NULL)
+		return;
+	int failed = 0;
+	for (int i = 0; i < sLinks->Count(); i++) {
+		r5_irq_link& link = sLinks->ElementAt(i);
+		if (acpi->set_current_resources(link.device, &link.resources) != B_OK)
+			failed++;
+	}
+	dprintf("sleep: %d PCI interrupt links set again, %d failed\n",
+		(int)sLinks->Count() - failed, failed);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 set_current_irq(acpi_module_info* acpi, acpi_handle device,
 	const irq_descriptor& descriptor)
@@ -1149,6 +1201,13 @@ set_current_irq(acpi_module_info* acpi, acpi_handle device,
 		dprintf("failed to write requested irq into resources\n");
 		status = B_ERROR;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK && keep_irq_link(device, buffer))
+		return B_OK;
+	// SPDX-SnippetEnd
 
 	free(buffer.pointer);
 	return status;

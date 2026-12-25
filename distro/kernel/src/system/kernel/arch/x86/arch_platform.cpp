@@ -16,7 +16,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <stdlib.h>
+#include <string.h>
 
+#include <boot/r5_acpi_nvs.h>
 #include <boot/r5_efi_runtime.h>
 #include <vm/vm.h>
 // SPDX-SnippetEnd
@@ -62,6 +64,29 @@ r5_publish_efi_runtime(KMessage& bootVolume)
 	// Kept for the life of the system: the module reads it when loaded.
 	add_boot_item(R5_EFI_RUNTIME_BOOT_ITEM, copy, header.size);
 }
+
+
+/*!	Keeps the list of the ACPI NVS memory for r5_suspend.cpp
+	(<boot/r5_acpi_nvs.h>).
+*/
+static void
+r5_publish_acpi_nvs(KMessage& bootVolume)
+{
+	static r5_acpi_nvs_args sNVS;
+	phys_addr_t block = bootVolume.GetInt64(R5_ACPI_NVS_ADDRESS_KEY, 0);
+	const void* data;
+	int32 size;
+	if (block != 0) {
+		if (vm_memcpy_from_physical(&sNVS, block, sizeof(sNVS), false) != B_OK)
+			return;
+	} else if (bootVolume.FindData(R5_ACPI_NVS_DATA_KEY, B_RAW_TYPE, &data,
+			&size) == B_OK && size == (int32)sizeof(sNVS)) {
+		memcpy(&sNVS, data, sizeof(sNVS));
+	} else
+		return;
+	if (sNVS.magic == R5_ACPI_NVS_MAGIC)
+		add_boot_item(R5_ACPI_NVS_BOOT_ITEM, &sNVS, sizeof(sNVS));
+}
 // SPDX-SnippetEnd
 
 
@@ -97,6 +122,7 @@ arch_platform_init_post_vm(struct kernel_args *args)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	r5_publish_efi_runtime(bootVolume);
+	r5_publish_acpi_nvs(bootVolume);
 	// SPDX-SnippetEnd
 
 	return B_OK;

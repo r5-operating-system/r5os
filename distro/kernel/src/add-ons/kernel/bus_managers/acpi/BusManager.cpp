@@ -26,12 +26,18 @@ extern "C" {
 #include "accommon.h"
 #include "acdisasm.h"
 #include "acnamesp.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "achware.h"
+// SPDX-SnippetEnd
 }
 #include "ACPIPrivate.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "pci_private.h"
+#include "r5_wake_power.h"
 
 
 // as in pci_root.cpp
@@ -888,37 +894,181 @@ enter_sleep_state(uint8 state)
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-status_t
-leave_sleep_state(uint8 state, bool prepare)
-{
-	ACPI_STATUS status;
-
-	TRACE("leave_sleep_state %d, prepare %d\n", state, prepare);
-
-	if (prepare)
-		status = AcpiLeaveSleepStatePrep(state);
-	else {
-		status = AcpiLeaveSleepState(state);
-		AcpiSetFirmwareWakingVector(0, 0);
-			// the next start of this computer is not a wake
+struct acpi_power_backend {
+	bool GetState(void* handle, bool* _on)
+	{
+		ACPI_OBJECT object;
+		ACPI_BUFFER buffer = { sizeof(object), &object };
+		if (AcpiEvaluateObjectTyped((ACPI_HANDLE)handle, (char*)"_STA", NULL,
+				&buffer, ACPI_TYPE_INTEGER) != AE_OK) {
+			return false;
+		}
+		*_on = (object.Integer.Value & 1) != 0;
+		return true;
 	}
 
-	return status == AE_OK ? B_OK : B_ERROR;
-}
-
-
-struct wake_walk_context {
-	uint8	state;
-	bool	enable;
-	int32	count;
+	bool SetState(void* handle, bool on)
+	{
+		ACPI_STATUS status = AcpiEvaluateObject((ACPI_HANDLE)handle,
+			(char*)(on ? "_ON" : "_OFF"), NULL, NULL);
+		dprintf("acpi: power resource %.4s %s: %s\n",
+			AcpiUtGetNodeName(handle), on ? "on" : "off",
+			AcpiFormatException(status));
+		return status == AE_OK;
+	}
 };
 
 
+struct wake_device {
+	ACPI_HANDLE	handle;
+	ACPI_HANDLE	gpe_device;
+	uint32		gpe;
+	void*		resources[8];
+		// Linux keeps a list; devices name one or two
+	int32		resource_count;
+};
+
+
+static const int32 kMaxWakeDevices = 16;
+
+// Only for the thread of a sleep. What the way back needs is allocated before.
+static acpi_power_backend sPowerBackend;
+static R5WakePower<acpi_power_backend> sWakePower(sPowerBackend);
+static wake_device sWakeDevices[kMaxWakeDevices];
+static int32 sWakeDeviceCount;
+static r5_power_resource* sPowerResources;
+
+
 static ACPI_STATUS
-enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _context,
+count_power_resource(ACPI_HANDLE /*handle*/, UINT32 /*level*/, void* _count,
 	void** /*returnValue*/)
 {
-	wake_walk_context* context = (wake_walk_context*)_context;
+	(*(int32*)_count)++;
+	return AE_OK;
+}
+
+
+static ACPI_STATUS
+add_power_resource(ACPI_HANDLE handle, UINT32 /*level*/, void* /*context*/,
+	void** /*returnValue*/)
+{
+	ACPI_OBJECT object;
+	ACPI_BUFFER buffer = { sizeof(object), &object };
+	if (AcpiEvaluateObject(handle, NULL, NULL, &buffer) == AE_OK
+		&& object.Type == ACPI_TYPE_POWER) {
+		sWakePower.Add(handle, object.PowerResource.ResourceOrder,
+			object.PowerResource.SystemLevel);
+	}
+	return AE_OK;
+}
+
+
+/*!	Finds the power resources again at every sleep: a table that is loaded
+	later can have brought some.
+*/
+static void
+find_power_resources()
+{
+	free(sPowerResources);
+	int32 count = 0;
+	AcpiWalkNamespace(ACPI_TYPE_POWER, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
+		&count_power_resource, NULL, &count, NULL);
+	sPowerResources = (r5_power_resource*)malloc(
+		count * sizeof(r5_power_resource));
+	sWakePower.SetTo(sPowerResources, sPowerResources != NULL ? count : 0);
+	AcpiWalkNamespace(ACPI_TYPE_POWER, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
+		&add_power_resource, NULL, NULL, NULL);
+	sWakePower.NoteStates();
+}
+
+
+/*!	Reads _PRW: the GPE, the deepest sleep state it can wake from, and the
+	power resources that have to be on for that.
+*/
+static bool
+get_wake_device(ACPI_HANDLE handle, uint8 state, wake_device& device)
+{
+	ACPI_BUFFER buffer = { ACPI_ALLOCATE_BUFFER, NULL };
+	if (AcpiEvaluateObjectTyped(handle, (char*)"_PRW", NULL, &buffer,
+			ACPI_TYPE_PACKAGE) != AE_OK) {
+		return false;
+	}
+
+	memset(&device, 0, sizeof(device));
+	device.handle = handle;
+	ACPI_OBJECT* prw = (ACPI_OBJECT*)buffer.Pointer;
+	bool valid = prw->Package.Count >= 2
+		&& prw->Package.Elements[1].Type == ACPI_TYPE_INTEGER
+		&& prw->Package.Elements[1].Integer.Value >= state
+		&& prw->Package.Count - 2 <= B_COUNT_OF(device.resources);
+	if (valid) {
+		ACPI_OBJECT* gpe = &prw->Package.Elements[0];
+		if (gpe->Type == ACPI_TYPE_INTEGER) {
+			device.gpe = gpe->Integer.Value;
+		} else if (gpe->Type == ACPI_TYPE_PACKAGE && gpe->Package.Count == 2
+			&& gpe->Package.Elements[0].Type == ACPI_TYPE_LOCAL_REFERENCE
+			&& gpe->Package.Elements[1].Type == ACPI_TYPE_INTEGER) {
+			device.gpe_device = gpe->Package.Elements[0].Reference.Handle;
+			device.gpe = gpe->Package.Elements[1].Integer.Value;
+		} else
+			valid = false;
+	}
+	for (uint32 i = 2; valid && i < prw->Package.Count; i++) {
+		if (prw->Package.Elements[i].Type == ACPI_TYPE_LOCAL_REFERENCE) {
+			device.resources[device.resource_count++]
+				= prw->Package.Elements[i].Reference.Handle;
+		} else
+			valid = false;
+	}
+	AcpiOsFree(buffer.Pointer);
+	return valid && sWakePower.CanWakeFrom(device.resources,
+		device.resource_count, state);
+}
+
+
+/*!	_DSW(enable, target state, device state) or, older, _PSW(enable). A device
+	needs neither.
+*/
+static bool
+set_device_wake(ACPI_HANDLE handle, bool enable, uint8 state)
+{
+	ACPI_OBJECT arguments[3];
+	arguments[0].Type = ACPI_TYPE_INTEGER;
+	arguments[0].Integer.Value = enable ? 1 : 0;
+	arguments[1].Type = ACPI_TYPE_INTEGER;
+	arguments[1].Integer.Value = enable ? state : 0;
+	arguments[2].Type = ACPI_TYPE_INTEGER;
+	arguments[2].Integer.Value = enable ? 3 : 0;
+		// D3: the device's state while sleeping
+	ACPI_OBJECT_LIST list = { 3, arguments };
+	ACPI_STATUS status = AcpiEvaluateObject(handle, (char*)"_DSW", &list,
+		NULL);
+	if (status == AE_NOT_FOUND) {
+		list.Count = 1;
+		status = AcpiEvaluateObject(handle, (char*)"_PSW", &list, NULL);
+	}
+	return status == AE_OK || status == AE_NOT_FOUND;
+}
+
+
+static void
+log_wake_device(const wake_device& device, uint8 state, const char* what)
+{
+	char path[128];
+	ACPI_BUFFER pathBuffer = { sizeof(path), path };
+	if (AcpiGetName(device.handle, ACPI_FULL_PATHNAME, &pathBuffer) != AE_OK)
+		strlcpy(path, "?", sizeof(path));
+	dprintf("acpi: %s wakes from S%u: %s (GPE %#" B_PRIx32 ", %" B_PRId32
+		" power resources)\n", path, state, what, device.gpe,
+		device.resource_count);
+}
+
+
+static ACPI_STATUS
+enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _state,
+	void** /*returnValue*/)
+{
+	uint8 state = *(uint8*)_state;
 
 	ACPI_DEVICE_INFO* info;
 	if (AcpiGetObjectInfo(handle, &info) != AE_OK)
@@ -932,67 +1082,29 @@ enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _context,
 			|| strcmp(hid, "PNP0C0E") == 0;
 	}
 	AcpiOsFree(info);
-	if (!wanted)
+	if (!wanted || sWakeDeviceCount == kMaxWakeDevices)
 		return AE_OK;
 
-	ACPI_BUFFER buffer = { ACPI_ALLOCATE_BUFFER, NULL };
-	if (AcpiEvaluateObjectTyped(handle, (char*)"_PRW", NULL, &buffer,
-			ACPI_TYPE_PACKAGE) != AE_OK) {
+	wake_device& device = sWakeDevices[sWakeDeviceCount];
+	if (!get_wake_device(handle, state, device)
+		|| AcpiSetupGpeForWake(handle, device.gpe_device, device.gpe)
+			!= AE_OK) {
 		return AE_OK;
 	}
-	ACPI_OBJECT* prw = (ACPI_OBJECT*)buffer.Pointer;
-	ACPI_HANDLE gpeDevice = NULL;
-	UINT32 gpeNumber = 0;
-	UINT64 deepest = 0;
-	bool valid = prw->Package.Count >= 2
-		&& prw->Package.Elements[1].Type == ACPI_TYPE_INTEGER;
-	if (valid) {
-		deepest = prw->Package.Elements[1].Integer.Value;
-		ACPI_OBJECT* gpe = &prw->Package.Elements[0];
-		if (gpe->Type == ACPI_TYPE_INTEGER) {
-			gpeNumber = gpe->Integer.Value;
-		} else if (gpe->Type == ACPI_TYPE_PACKAGE && gpe->Package.Count == 2
-			&& gpe->Package.Elements[0].Type == ACPI_TYPE_LOCAL_REFERENCE
-			&& gpe->Package.Elements[1].Type == ACPI_TYPE_INTEGER) {
-			gpeDevice = gpe->Package.Elements[0].Reference.Handle;
-			gpeNumber = gpe->Package.Elements[1].Integer.Value;
-		} else
-			valid = false;
-	}
-	AcpiOsFree(buffer.Pointer);
-	if (!valid || deepest < context->state)
+
+	// Its power first, then the device, then its GPE.
+	if (!sWakePower.TurnOn(device.resources, device.resource_count)) {
+		log_wake_device(device, state, "no, its power does not come on");
 		return AE_OK;
-
-	if (context->enable) {
-		if (AcpiSetupGpeForWake(handle, gpeDevice, gpeNumber) != AE_OK)
-			return AE_OK;
 	}
-	AcpiSetGpeWakeMask(gpeDevice, gpeNumber,
-		context->enable ? ACPI_GPE_ENABLE : ACPI_GPE_DISABLE);
-
-	// _DSW(enable, target state, sleep state) or, older, _PSW(enable)
-	ACPI_OBJECT arguments[3];
-	arguments[0].Type = ACPI_TYPE_INTEGER;
-	arguments[0].Integer.Value = context->enable ? 1 : 0;
-	arguments[1].Type = ACPI_TYPE_INTEGER;
-	arguments[1].Integer.Value = context->state;
-	arguments[2].Type = ACPI_TYPE_INTEGER;
-	arguments[2].Integer.Value = 3;
-		// D3: the device's state while sleeping
-	ACPI_OBJECT_LIST list = { 3, arguments };
-	if (AcpiEvaluateObject(handle, (char*)"_DSW", &list, NULL) == AE_NOT_FOUND) {
-		list.Count = 1;
-		AcpiEvaluateObject(handle, (char*)"_PSW", &list, NULL);
+	if (!set_device_wake(handle, true, state)) {
+		sWakePower.TurnOff(device.resources, device.resource_count);
+		log_wake_device(device, state, "no, _DSW failed");
+		return AE_OK;
 	}
-
-	char path[128];
-	ACPI_BUFFER pathBuffer = { sizeof(path), path };
-	if (AcpiGetName(handle, ACPI_FULL_PATHNAME, &pathBuffer) != AE_OK)
-		strlcpy(path, "?", sizeof(path));
-	dprintf("acpi: %s wakes from S%u: %s (GPE %#" B_PRIx32 ")\n", path,
-		context->state, context->enable ? "armed" : "disarmed",
-		(uint32)gpeNumber);
-	context->count++;
+	AcpiSetGpeWakeMask(device.gpe_device, device.gpe, ACPI_GPE_ENABLE);
+	log_wake_device(device, state, "armed");
+	sWakeDeviceCount++;
 	return AE_OK;
 }
 
@@ -1000,10 +1112,61 @@ enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _context,
 int32
 enable_wake_devices(uint8 state, bool enable)
 {
-	wake_walk_context context = { state, enable, 0 };
-	AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
-		&enable_wake_device, NULL, &context, NULL);
-	return context.count;
+	if (enable) {
+		sWakeDeviceCount = 0;
+		find_power_resources();
+		AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
+			&enable_wake_device, NULL, &state, NULL);
+		return sWakeDeviceCount;
+	}
+
+	int32 count = sWakeDeviceCount;
+	for (int32 i = 0; i < count; i++) {
+		const wake_device& device = sWakeDevices[i];
+		AcpiSetGpeWakeMask(device.gpe_device, device.gpe, ACPI_GPE_DISABLE);
+		set_device_wake(device.handle, false, state);
+		sWakePower.TurnOff(device.resources, device.resource_count);
+		log_wake_device(device, state, "disarmed");
+	}
+	sWakeDeviceCount = 0;
+	return count;
+}
+
+
+/*!	The firmware's wake method ran. Linux switches on what it left off, too
+	(acpi_resume_power_resources()).
+*/
+static void
+restore_power_resources()
+{
+	int32 count = sWakePower.Restore();
+	if (count > 0) {
+		dprintf("acpi: %" B_PRId32 " power resources were off after the "
+			"wake\n", count);
+	}
+}
+
+
+status_t
+leave_sleep_state(uint8 state, bool prepare)
+{
+	ACPI_STATUS status;
+
+	TRACE("leave_sleep_state %d, prepare %d\n", state, prepare);
+
+	if (prepare) {
+		status = AcpiLeaveSleepStatePrep(state);
+		// Interrupts come on after this. A GPE that woke the computer has to
+		// wait for AcpiLeaveSleepState(), which enables them again.
+		AcpiHwDisableAllGpes();
+	} else {
+		status = AcpiLeaveSleepState(state);
+		restore_power_resources();
+		AcpiSetFirmwareWakingVector(0, 0);
+			// the next start of this computer is not a wake
+	}
+
+	return status == AE_OK ? B_OK : B_ERROR;
 }
 // SPDX-SnippetEnd
 
