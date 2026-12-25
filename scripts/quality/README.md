@@ -47,7 +47,8 @@ and UBSan and runs it:
   extents and without a journal: `e2fsck` has to find nothing, and a new mount
   every change. The same files have the tests for a full ext2 volume, for sizes at
   the end of an indirect block, for files with holes that Linux tools made, and
-  for the order in which the log writes and flushes the drive. ext2 needs
+  for the order in which the log writes and flushes the drive. On NTFS symlinks
+  with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes

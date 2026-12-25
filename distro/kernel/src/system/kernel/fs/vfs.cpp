@@ -2491,10 +2491,10 @@ entry_ref_to_vnode(dev_t mountID, ino_t directoryID, const char* name,
 // SPDX-License-Identifier: MIT
 /*!	Reads the target of a symlink, to follow it. \a buffer has
 	\c B_PATH_NAME_LENGTH bytes, and is a string afterwards.
-	Some file systems return the length of the whole target, also when it does
-	not fit, and others what they copied, or leave the size alone. So a target
-	that fills the buffer is only good when it ends in there. A part of a path
-	could be another file.
+	A file system returns the length of the target, without the null. When the
+	target does not fit, that is the length of the whole target, or what was
+	copied. So one that fills the buffer is too long, also when the file system
+	ended the string there: a part of a path could be another file.
 */
 static status_t
 read_link_target(struct vnode* vnode, char* buffer)
@@ -2507,10 +2507,9 @@ read_link_target(struct vnode* vnode, char* buffer)
 	if (status != B_OK)
 		return status;
 
-	if (size < B_PATH_NAME_LENGTH)
-		buffer[size] = '\0';
-	else if (strnlen(buffer, B_PATH_NAME_LENGTH) == B_PATH_NAME_LENGTH)
+	if (size >= B_PATH_NAME_LENGTH)
 		return B_NAME_TOO_LONG;
+	buffer[size] = '\0';
 	return B_OK;
 }
 // SPDX-SnippetEnd

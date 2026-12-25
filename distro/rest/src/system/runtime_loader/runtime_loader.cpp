@@ -277,21 +277,34 @@ try_open_executable(const char *dir, int dirLength, const char *name,
 
 	if (S_ISLNK(stat.st_mode)) {
 		char buffer[PATH_MAX];
-		size_t length = PATH_MAX - 1;
+		size_t length = sizeof(buffer);
 		char *lastSlash;
 
 		// it's a link, indeed
 		status = _kern_read_link(AT_FDCWD, path, buffer, &length);
 		if (status < B_OK)
 			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// This is the length of the whole target, also when it does not fit. A
+		// part of a path could be another file.
+		if (length >= sizeof(buffer))
+			return B_NAME_TOO_LONG;
+		// SPDX-SnippetEnd
 		buffer[length] = '\0';
 
 		lastSlash = strrchr(path, '/');
-		if (buffer[0] != '/' && lastSlash != NULL) {
-			// relative path
-			strlcpy(lastSlash + 1, buffer, lastSlash + 1 - path + pathLength);
-		} else
-			strlcpy(path, buffer, pathLength);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// relative to the folder of the link?
+		char* target = buffer[0] != '/' && lastSlash != NULL
+			? lastSlash + 1 : path;
+		const size_t space = pathLength - (target - path);
+		if (strlcpy(target, buffer, space) >= space)
+			return B_NAME_TOO_LONG;
+		// SPDX-SnippetEnd
 	}
 
 	return _kern_open(AT_FDCWD, path, O_RDONLY, 0);

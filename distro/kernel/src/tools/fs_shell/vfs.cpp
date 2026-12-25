@@ -1181,8 +1181,7 @@ vnode_path_to_vnode(struct vnode *vnode, char *path, bool traverseLeafLink,
 					&bufferSize);
 				if (status >= 0 && bufferSize < FSSH_B_PATH_NAME_LENGTH)
 					buffer[bufferSize] = '\0';
-				else if (status >= 0 && strnlen(buffer,
-						FSSH_B_PATH_NAME_LENGTH) == FSSH_B_PATH_NAME_LENGTH)
+				else if (status >= 0)
 					status = FSSH_B_NAME_TOO_LONG;
 			} else
 				status = FSSH_B_BAD_VALUE;

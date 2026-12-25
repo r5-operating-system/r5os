@@ -15,6 +15,7 @@ import shutil
 import subprocess
 
 import ext2_sync
+import ntfs_links
 
 QUALITY = pathlib.Path(__file__).resolve().parent
 ROOT = QUALITY.parents[1]
@@ -334,3 +335,5 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
                 result.passed.append(label)
         if name == "ext2":
             ext2_sync.run(host, binary, work, env, result)
+        elif name == "ntfs":
+            ntfs_links.run(host, binary, work, env, result)

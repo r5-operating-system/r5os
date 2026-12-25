@@ -465,6 +465,13 @@ exit:
 	ntfs_inode_close(ni);
 
 #ifdef __HAIKU__
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* There is no target, and errno did not say why. */
+	if (!buf && !res)
+		res = -EIO;
+	// SPDX-SnippetEnd
 	if (buf && !res) {
 		strlcpy(buffer, buf, *bufferSize);
 		*bufferSize = strlen(buf);
