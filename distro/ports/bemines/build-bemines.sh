@@ -69,6 +69,9 @@ for lib in "$REL/preferences/r5ui/libr5ui.so" "$REL/preferences/r5icons/libr5ico
 	[[ -e "$lib" ]] || { echo "ERROR: missing $lib (build the Haiku tree first)" >&2; exit 1; }
 done
 
+[[ -f "$ROOT/LICENSES/CC-BY-3.0.txt" ]] || {
+	echo "ERROR: missing LICENSES/CC-BY-3.0.txt (a sparse checkout leaves it out)" >&2; exit 1; }
+
 ARCHIVE="$SRCROOT/BeMines-${BEMINES_VERSION}.tar.gz"
 WORK="$SRCROOT/work"
 STAGE="$SRCROOT/pkg"
@@ -146,13 +149,13 @@ ln -s ../../../../apps/BeMines/BeMines "$STAGE/data/deskbar/menu/Applications/Be
 # --- the translations ---
 # -P: collectcatkeys does not read past the line marks of a preprocessor
 "$CXX" "${CXXFLAGS[@]}" -DB_COLLECTING_CATKEYS -E -P "$WORK"/src/*.cpp > "$WORK/texts.pre"
-"$COLLECT" -s "application/$SIGNATURE" -w -o "$WORK/en.catkeys" "$WORK/texts.pre"
+"$COLLECT" -s "$SIGNATURE" -w -o "$WORK/en.catkeys" "$WORK/texts.pre"
 (( $(wc -l < "$WORK/en.catkeys") > 50 )) || { echo "ERROR: the texts were not found" >&2; exit 1; }
 python3 -I "$HERE/make-catalogs.py" "$WORK/en.catkeys" "$UPSTREAM/src/locales" \
 	"$HERE/locales" "$WORK/catkeys"
 for keys in "$WORK"/catkeys/*.catkeys; do
 	language="$(basename "$keys" .catkeys)"
-	"$LINK" "$keys" -l "$language" -s "application/$SIGNATURE" \
+	"$LINK" "$keys" -l "$language" -s "$SIGNATURE" \
 		-o "$STAGE/data/locale/catalogs/$SIGNATURE/$language.catalog"
 done
 

@@ -57,7 +57,7 @@ Application Writan :
 	;
 
 DoCatalogs Writan :
-	application/x-vnd.R5-Writan
+	x-vnd.R5-Writan
 	:
 	$(sources)
 	;

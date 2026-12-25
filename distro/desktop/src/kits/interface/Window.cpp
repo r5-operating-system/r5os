@@ -34,6 +34,11 @@
 #include <Debug.h>
 #include <DirectMessageTarget.h>
 #include <FindDirectory.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Input.h>
+// SPDX-SnippetEnd
 #include <InputServerTypes.h>
 #include <Layout.h>
 #include <LayoutUtils.h>
@@ -3460,6 +3465,19 @@ BWindow::_DetermineTarget(BMessage* message, BHandler* target)
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_PINCH_CHANGED:
+		case B_TOUCH_CHANGED:
+		{
+			// only for the view that asked for them, if it is still there
+			BView* view = _FindView(message->GetInt32("_view_token",
+				B_NULL_TOKEN));
+			return view != NULL ? view : (BHandler*)this;
+		}
+		// SPDX-SnippetEnd
+
 		case B_PULSE:
 		case B_QUIT_REQUESTED:
 			// TODO: test whether R5 will let BView dispatch these messages
@@ -3683,6 +3701,25 @@ BWindow::_SanitizeMessage(BMessage* message, BHandler* target, bool usePreferred
 			}
 			break;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_PINCH_CHANGED:
+		case B_TOUCH_CHANGED:
+		{
+			BView* view = dynamic_cast<BView*>(target);
+			if (view == NULL)
+				break;
+			const char* name = message->what == B_PINCH_CHANGED
+				? "be:view_where" : "be:touch_where";
+			BPoint where;
+			for (int32 i = 0;
+					message->FindPoint("screen_where", i, &where) == B_OK; i++)
+				message->AddPoint(name, view->ConvertFromScreen(where));
+			break;
+		}
+		// SPDX-SnippetEnd
 
 		case _MESSAGE_DROPPED_:
 		{

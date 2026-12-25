@@ -122,8 +122,10 @@ typedef struct {
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 enum {
-	MS_GET_TABLET_SPECS = MS_READ_TOUCHPAD + 1
+	MS_GET_TABLET_SPECS = MS_READ_TOUCHPAD + 1,
 		// tablet_specs; an error when the driver does not know them
+	MS_READ_CONTACTS
+		// tablet_contacts; only for a touch screen, in place of MS_READ
 };
 
 // tablet_specs.flags
@@ -131,6 +133,8 @@ enum {
 	// the positions are places on a screen: a touch screen or its pen
 #define B_TABLET_TOUCH_SCREEN	0x02
 	// used with fingers
+#define B_TABLET_IN_RANGE		0x04
+	// a pen that says whether it is near (tablet_movement.has_contact)
 
 typedef struct {
 	uint32		flags;
@@ -138,6 +142,31 @@ typedef struct {
 		// of the surface in millimeters, 0 when the device does not say
 	float		height;
 } tablet_specs;
+
+// How many fingers of one frame are kept: more than two hands have.
+#define B_MAX_TABLET_CONTACTS	10
+
+// tablet_contact.flags
+#define B_TABLET_CONTACT_PALM	0x01
+	// the device does not trust it to be a finger
+#define B_TABLET_CONTACT_LIFTED	0x02
+	// with the one above: that is all it said about it, and it is off
+
+typedef struct {
+	uint32		id;
+		// the same as long as the finger is down
+	uint32		flags;
+	float		x;
+		// 0 to 1 over the screen
+	float		y;
+} tablet_contact;
+
+// One frame: everything that is on the screen at this moment.
+typedef struct {
+	bigtime_t	timestamp;
+	uint32		count;
+	tablet_contact contacts[B_MAX_TABLET_CONTACTS];
+} tablet_contacts;
 // SPDX-SnippetEnd
 
 
@@ -205,6 +234,14 @@ typedef struct {
 	int32		wheel_xdelta;
 	int32		wheel_zdelta;
 	int32		wheel_wdelta;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// How far apart two fingers are, both in units of xPosition; 0 when there
+	// are not two, or the touchpad does not tell where each of them is.
+	uint32		fingerSpanX;
+	uint32		fingerSpanY;
+	// SPDX-SnippetEnd
 } touchpad_movement;
 
 

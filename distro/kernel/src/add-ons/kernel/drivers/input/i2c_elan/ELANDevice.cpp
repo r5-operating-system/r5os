@@ -328,6 +328,16 @@ ELANDevice::Control(uint32 op, void *buffer, size_t length)
 			// SPDX-License-Identifier: MIT
 			MutexLocker locker(fReadLock);
 			status_t status = _ReadReport(&read.u.touchpad, read.timeout);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (status == B_OK)
+				_AddSpan(&read.u.touchpad);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			locker.Unlock();
 			if (status != B_OK)
 				return status;
@@ -335,15 +345,19 @@ ELANDevice::Control(uint32 op, void *buffer, size_t length)
 			if (user_memcpy(buffer, &read, sizeof(read)) != B_OK)
 				return B_BAD_ADDRESS;
 			return B_OK;
+			// SPDX-SnippetEnd
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	return B_DEV_INVALID_IOCTL;
+	// SPDX-SnippetEnd
 }
 
 
 //	#pragma mark - protocol
-			// SPDX-SnippetEnd
 
 
 status_t
@@ -879,3 +893,28 @@ ELANDevice::_Exec(const uint8* cmd, size_t cmdLength, void* buffer,
 	fI2C->release_bus(fI2CCookie);
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	How far apart two fingers are, for a pinch. */
+void
+ELANDevice::_AddSpan(touchpad_movement* movement) const
+{
+	const elan_finger* first = NULL;
+	const elan_finger* second = NULL;
+	int count = 0;
+	for (int i = 0; i < ETP_MAX_FINGERS; i++) {
+		if ((movement->fingers & (1 << i)) == 0)
+			continue;
+		first = second;
+		second = &fFingers[i];
+		count++;
+	}
+	if (count != 2)
+		return;
+	movement->fingerSpanX = abs((int32)first->x - (int32)second->x);
+	movement->fingerSpanY = abs((int32)first->y - (int32)second->y);
+}
+// SPDX-SnippetEnd
