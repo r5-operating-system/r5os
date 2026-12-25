@@ -224,8 +224,8 @@ summary			"Animated sprite editor and pixel art tool, enhanced for R5"
 description		"With LibreSprite you draw pixel art and make small animations. It works with layers and frames, and opens and saves PNG, GIF and Aseprite files.
 
 This version is enhanced for R5 Operating System."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2001-2016 David Capello and Aseprite contributors"
 	"2016-2024 LibreSprite contributors"
