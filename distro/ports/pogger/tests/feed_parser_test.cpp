@@ -13,6 +13,10 @@
 #include <stdio.h>
 
 
+#define CHECK(expression) check(expression, #expression, __LINE__)
+
+static const char* const kPage = "https://example.org/news/feed.xml";
+
 static int sFailed = 0;
 
 
@@ -24,11 +28,6 @@ check(bool ok, const char* what, int line)
 	printf("line %d: %s\n", line, what);
 	sFailed++;
 }
-
-#define CHECK(expression) check(expression, #expression, __LINE__)
-
-
-static const char* const kPage = "https://example.org/news/feed.xml";
 
 
 static void

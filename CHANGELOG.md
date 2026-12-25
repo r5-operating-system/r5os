@@ -24,9 +24,9 @@ The part that uses the network is a program of its own, `PoggerUpdater`, which o
 
 **Faults of 0.0.1 that are gone.**
 
-- Feeds went from one thread to another as raw memory of C++ objects, which was then used and freed twice.
+- Feeds went from one thread to another as the raw memory of C++ objects.
 - An article with "/" in its title could not be saved, and one with the title of another wrote over it.
-- A feed without a link, a date or a title could crash the reader. A broken XML file could too.
+- A feed without a link, a date or a title could crash the reader.
 - Time zones in dates were ignored.
 - New articles were found by date only. One with an old date was missed, and one without a date never came.
 - A download that took too long was ended by killing its thread.

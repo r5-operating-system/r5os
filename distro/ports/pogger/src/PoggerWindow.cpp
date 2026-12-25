@@ -669,11 +669,10 @@ PoggerWindow::_SelectSource(const char* id)
 const Subscription*
 PoggerWindow::_SelectedFeed() const
 {
-	for (size_t i = 0; i < fFeeds.size(); i++) {
-		if (feed_id(fFeeds[i]) == fSource)
-			return &fFeeds[i];
-	}
-	return NULL;
+	std::vector<Subscription>::const_iterator feed = fFeeds.begin();
+	while (feed != fFeeds.end() && feed_id(*feed) != fSource)
+		feed++;
+	return feed != fFeeds.end() ? &*feed : NULL;
 }
 
 
