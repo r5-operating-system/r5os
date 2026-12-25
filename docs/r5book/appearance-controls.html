@@ -47,6 +47,7 @@
 				<li><a href="#BAxisBar">BAxisBar</a> &mdash; A bar that fills from the middle, for a value from -1 to 1.</li>
 				<li><a href="#BColorDots">BColorDots</a> &mdash; A row of colour dots, one chosen.</li>
 				<li><a href="#BColorPicker">BColorPicker</a> &mdash; Lets the user pick any colour, or type it as Hex.</li>
+				<li><a href="#BFirstStartWindow">BFirstStartWindow</a> &mdash; The window of a program that needs something before it can start.</li>
 				<li><a href="#BIconView">BIconView</a> &mdash; Shows an icon at its exact pixel size.</li>
 				<li><a href="#BNote">BNote</a> &mdash; A short remark in a rounded box under a form.</li>
 				<li><a href="#BPasswordControl">BPasswordControl</a> &mdash; A password field with an eye that shows or hides it.</li>
@@ -225,6 +226,40 @@ picker-&gt;SetValue(BScreen().DesktopColor());</pre>
 			</div>
 		</section>
 
+		<!-- BFirstStartWindow -->
+		<section class="entry" id="BFirstStartWindow">
+			<div class="entry-header"><h2>BFirstStartWindow</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;FirstStartWindow.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BWindow</td></tr>
+				<tr><th>First user</th><td>vkQuake2; Red Rocks</td></tr>
+			</table>
+			<p><code class="inline">BFirstStartWindow</code> is the window of a program that needs something before it can
+			start, such as the folder with a game's files. It has the program's icon, a title and a line under it, a card for
+			each way to go on, a note when something is wrong, and Cancel. The height follows what is in it.</p>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>The one thing a program must have before its own window opens.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A question with two or three answers, which belongs in a <code class="inline">BAlert</code>, or a page of settings.</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BFirstStartWindow(const char* windowTitle, const char* title,
+	const char* subtitle, const char* cancelLabel);</div></div>
+			<div class="member"><div class="sig">BActionCard* AddCard(const char* name, const char* title,
+	const char* summary, const char* iconType, BMessage* message);
+void AddView(BView* view);</div><p>A card with the picture of a file type, or any other view, under what was added before.
+				The message goes to the window.</p></div>
+			<div class="member"><div class="sig">void SetNote(const char* text);</div><p>Shows what is wrong. An empty text hides the note.</p></div>
+			<div class="member"><div class="sig">void SetCancelEnabled(bool enabled);
+void FitHeight();</div><p>Call <code class="inline">FitHeight()</code> after a view inside was shown, hidden or changed.
+				Cancel asks the window to quit; say in <code class="inline">QuitRequested()</code> what that means.</p></div>
+
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="#BNote">BNote</a>
+			</div>
+		</section>
 		<!-- BIconView -->
 		<section class="entry" id="BIconView">
 			<div class="entry-header"><h2>BIconView</h2><span class="kind">class</span></div>

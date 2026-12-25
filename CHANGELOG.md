@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Red Rocks: play the first Commander Keen episode with your own files
+
+**Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.
+
+**What changed.**
+
+- New game Red Rocks (`distro/apps/redrocks`, MIT). The owner chose the store as its place: it is a package, built by `distro/apps/redrocks/build-redrocks.sh`, and not on the image. When installed it is in Games in the Deskbar menu. The first start asks for the folder with the game files and says which ones are missing or damaged. The files are read where they are, and nothing of them is copied. The design is in `docs/design/RED-ROCKS.md`.
+- The map, all sixteen levels, sound, five saved games, high scores, pause, full screen, keyboard and game controller. The picture is always a whole number of times its size, so it is sharp at every Scale.
+- The readers do not trust the files: every length and index is checked, and the unpacker of the program file runs in a small machine of its own with a limit on its steps.
+- `BFirstStartWindow` is new in libr5ui (`docs/LIBR5.md`): the first window of vkQuake2, now shared by vkQuake2 and Red Rocks. vkQuake2 gets it when its package is built again.
+- The code is new but not clean room. `docs/LICENSING.md` says what was read before.
+- The settings, controller and high scores are the shared pieces of Doubles, and About is `BAboutPanel`. Dutch, German and French are included.
+
+- Fixed after the first build: the title of a card showed the game's picture behind it, because a transparent card is drawn over the picture and a label paints no background; the text of a card had a darker band on the dark theme; and the window opened too low, so the picture came out at its own small size.
+- Fixed after the lead's test at Scale 125 %: the window opened larger than the picture, with a black border on all sides. The first size now fits a whole number of times the picture in the pixels of the screen (`GameView::SizeFor()`). At 175 % less than one pixel is left over. A remembered size stays.
+
+**Limits.** Walking, ice, the pogo stick and all creatures use guessed speeds, so it feels close and not the same. A short press does not make a lower jump. The story, the help pages and the pictures of the ending are not there. Only the first episode works, in one version.
+
+**Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On R5 in QEMU, with the owner's own files: the first window with a wrong and with the right folder (read from a disk that is mounted read-only), the map, level 1, points, losing a life, game over, a high score, pause, full screen, saving and opening. At Scale 125 % the first window fits the picture exactly, and a folder dropped on the window works. The package on a clean image of this branch: it installs, is in Games and in the search of the Deskbar menu, plays, and after removing it nothing is left in `/boot/system`; a game goes on after installing it again. R5 light in English, and R5 Modern dark in Dutch, About included. **Not tested:** a finished level, shooting, the pogo stick, sound and the controller on R5, German and French, and installing from Appsolutely, because the package is not published yet.
+
+
+
 ## 2026-12-25 - FilWip: an R5 version that only erases what is yours
 
 **Problem.** FilWip 2.0.0 is a cleaning tool with fixed paths under `/boot/home`. In R5 people live in `/boot/home/users/<name>`, so it found nothing of theirs, and its list of folders that may never be cleaned was the old home. HaikuPorts' package also has an install script that copies its plugins to root's settings. The owner chose R5 versions for apps like this.
