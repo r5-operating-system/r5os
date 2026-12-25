@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 It is only the mark in the menu. Everyone still starts at 100 %, and a chosen scale does not change.
 
-**Tested.** `scripts/test-r5-scale.cpp` on the host, with fifteen monitors. Not built yet.
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with fifteen monitors. In QEMU (lead, 25 Dec 2026) it was built and Display opens; the mark itself was not checked there, because the screens of QEMU have another size.
 
 ## 2026-12-25 - Scale: the desktop is behind the administrator prompt again
 
@@ -34,7 +34,7 @@ It is only the mark in the menu. Everyone still starts at 100 %, and a chosen sc
 
 **Searched.** `AS_READ_BITMAP` from Sign in's hidden desktop is the only way to this read, and the prompt is its only user in R5. The cover, the question, the lock screen and Sign in's background take their size from the desktop they are on. The pointer guard sends no place. The fade is app_server's own.
 
-**Tested.** `scripts/test-r5-scale.cpp` on the host: the strips of four screen sizes, at every step from 100 to 300 %, are together exactly the shown screen, also when it is right of another one. The changed files pass a syntax check with the cross compiler. Not built or started yet. `scripts/qemu-admin-prompt.py` has a step at 125 % now and fails when the prompt has no picture; it did not run.
+**Tested.** `scripts/test-r5-scale.cpp` on the host: the strips of four screen sizes, at every step from 100 to 300 %, are together exactly the shown screen, also when it is right of another one. The changed files pass a syntax check with the cross compiler. Seen in QEMU with commit 95d67848f0a (lead, 25 Dec 2026), with two screens at 150 and 125 %, the main one on the left and on the right, and at 100 %. `scripts/qemu-admin-prompt.py` has a step at 125 % now and fails when the prompt has no picture; that script did not run.
 
 ## 2026-12-25 - Scale: the wallpaper is sharp on every screen
 
@@ -55,7 +55,7 @@ The options that were compared are in `docs/design/SCALING.md`, "The wallpaper o
 
 **Limits.** The rest of a window that hangs over two scales is still resampled. The wallpaper of another screen is drawn on the CPU, once for each change; how long that takes was not measured. Two screens with the same scale can need one more buffer, the size of the second screen.
 
-**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture with the pixels of the screen is placed 1:1 for 2560x1440, 1920x1200, 1366x768, 3840x2160 and 2880x1800 at every step from 100 to 300 %. The changed files pass a syntax check with the cross compiler. This version is not built, linked or started yet, and the new QEMU script did not run.
+**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture with the pixels of the screen is placed 1:1 for 2560x1440, 1920x1200, 1366x768, 3840x2160 and 2880x1800 at every step from 100 to 300 %. The changed files pass a syntax check with the cross compiler. In QEMU with commit 5798c1be8e2 (lead, 25 Dec 2026) `scripts/scaling-wallpaper-check.py` found every pixel right on a second screen of 1920x1080 and of 2560x1440, at 100, 150 and 125 % and back. Span was compared by eye with the picture on the Wallpaper page.
 
 ## 2026-12-25 - Documents: how a program deals with a larger desktop (phase 5 of scaling)
 
@@ -73,7 +73,7 @@ The options that were compared are in `docs/design/SCALING.md`, "The wallpaper o
 
 **Also seen in QEMU** (25 Dec 2026, by the lead session): in an open Tracker window the folder icon in the list was sharp after a change from 100 to 200 %. The size of the folder icon in the menu bar, which was fixed on the same day, was not looked at on its own.
 
-**Tested.** A syntax check with the cross compiler, and the widths worked out from the font. Not built or started yet.
+**Tested.** A syntax check with the cross compiler, and the widths worked out from the font. Seen in QEMU by the lead: the page fits.
 
 ## 2026-12-25 - Settings, Display: choose a screen without the lock
 
@@ -103,7 +103,31 @@ The options that were compared are in `docs/design/SCALING.md`, "The wallpaper o
 
 **Limits.** The wallpaper on a screen with another scale than the main one is resampled (solved on the same day, see "the wallpaper is sharp on every screen"). A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
 
-**Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Not built, linked or started yet, so nothing was seen on a screen, and no two screens were tried.
+**Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Seen in QEMU with two screens by the lead (24 and 25 Dec 2026): a window over the edge, menus, dragging, another main screen, Revert, Defaults, the lock screen, log out and a restart. Not tried: snap and the shadow at the edge between two scales, app_server restarting while scaled, and two real screens.
+
+## 2026-12-25 - Power: Sleep in the Deskbar menu, a reason when it is refused, and the password after sleep (off by default)
+
+**Problem.** Sleep by itself (round 5) had no place in the Deskbar menu. Only the syslog said why the computer stayed awake. After a wake the desktop was open to whoever was there. A copy stopped counting when its owner locked the screen. After a wake that failed, only the command `r5sleep --allow` turned sleep on again.
+
+**What changed** (the owner's choices of 25 Dec 2026).
+
+- The Deskbar menu has "Sleep" under Restart when the computer can sleep. Everyone may use it.
+- When the computer stays awake although it should have slept, a notification says why, in the person's language. After a time without use it waits until somebody uses the computer again, so a night of refusals gives one notification.
+- "Require password after sleep" on the Power page, on by default. The lock screen comes before the sleep.
+- A program that keeps the computer awake now counts behind the lock and for people who are not on screen. A program that keeps the display on still counts only for the person on screen.
+- After a wake that failed the Power page says so, with "Turn on again" behind the lock, and each person gets a notification after signing in.
+- `BPowerRoster::WakeFailed()`, and two new changes for `StartWatching()` (`docs/LIBR5.md`).
+- **Fix:** a program that watched the power service heard nothing any more after that service was started again.
+- **Fix, also without sleep:** a tooltip of the Deskbar menu panel could appear after the panel had closed, and stayed until the mouse moved, also through a sleep. The mouse had rested on the button when its pop-up menu opened. The panel handles no messages while that menu is open, so the request for the tip was carried out after the choice. The panel now shows no tip while it closes, or when the pointer is no longer on that button, and a click takes away a tip that is there.
+- The tooltip of the power button in the Deskbar menu panel is "Power" (before: "Shut down…"), because the button opens a menu.
+- Clearer texts on the Power page, chosen by the owner: the three profiles, the check boxes for the keyboard, the mouse and the external display, the kind of sleep ("Sleep type: S3 (suspend to RAM)"), and the line for a processor whose speed R5 cannot change.
+- "Stay awake when an external display is connected" (before: "Keep working with an external display") is hidden on a computer without a lid, like "When the lid is closed".
+
+**Choosing it.** As in round 5: `automatic true` in the settings file of the sleep. Without it only the line and the notification after a failed wake can appear.
+
+**Limits.** When a device stops the sleep at the last moment, the screen is already locked. When Login does not lock within 2 seconds, the computer sleeps without the lock and locks after the wake. `r5sleep` locks, too.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers, with new tests for when the notification comes and for the kernel's reasons. The changed files of the power service, the Power Kit, the Power page and Deskbar compile for AMD64. In QEMU (lead, 25 Dec 2026, commit 86d1ab892d1): Sleep in the menu, the lock before the sleep, the notification for a refusal, one notification after a failed wake, the click to the Power page, and "Turn on again" work. That run also found some faults: "Sleep is off: the last wake failed." was cut short, the notifications had Deskbar's icon and a fixed time of 5 seconds, the tooltip above, and the external display check box without a lid. The notifications now have the battery and stay for the time chosen in Notifications. Seen working in QEMU with commit 9d4332f1aea (lead, 25 Dec 2026): the new texts, the "Power" tooltip, the battery icon, no tooltip left after Sleep, and the whole line about the failed wake. That run found one new fault: with the shorter texts the Performance box had lost its bottom line. The explanation of the profile got room for two lines of 17 pixels, while a `BTextView` makes them 18 high, so the content of the box was 2 pixels too high and covered the line. The room is now measured with the text view itself, for all three explanations in the language in use. Seen working in QEMU with commit 6d1d1d39980, in English at font size 12, with one and with two lines. Not run: the other two profiles (the processor of QEMU has no speed to change) and a real computer. What to click is in `docs/POWER.md`, "What to click in QEMU".
 
 ## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
 
