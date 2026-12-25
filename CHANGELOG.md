@@ -45,7 +45,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Sleep is still off by default. A computer whose speakers have an amplifier of their own that is in use (`cs35l41`) stays awake: that driver has no sleep. Wi-Fi cards still keep a computer awake.
 
-**Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). The QEMU sleep test now has an HD Audio card and checks that it plays after each wake. **Not tested:** that QEMU test has not run yet, and nothing of this has run on a computer.
+**Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). **Lead's QEMU runs (build b44, one and four processors):** the card slept and woke without an error in each round, and got its 11 settings back. The test still failed in each round, on "no sound after the wake". That was a mistake in the test. It took for granted that the media server always plays, silence too. The lead read the card's registers: its stream stands still until a program plays something. The test now plays a sound, and listens to what QEMU writes to a file for the card: the sound has to go on after each wake, and one that starts after a sleep without any sound has to be heard. **Not tested:** the corrected test has not run yet, so it is not shown that a sound goes on after a wake. Nothing of this has run on a computer.
 
 ## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
 

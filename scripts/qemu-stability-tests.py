@@ -48,7 +48,9 @@ Optional, for another round of tests with the same harness:
               OVMF variables. A reset does not do: QEMU keeps the CMOS
               shutdown byte of a sleep (0xfe) over a reset, and SeaBIOS then
               takes the way of a wake. The kernel log goes on in the same
-              file.
+              file. What HD Audio plays goes to OUT/sound.wav, and the
+              host listens there when the guest says "sound plays" or
+              "no sound" (SoundCheck).
               Use with STAB_ROOT=scripts/sleep-root.sh,
               STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="". TESTS
               has the driver r5_sleep_test and multicast_ping_test, from
@@ -57,14 +59,17 @@ Optional, for another round of tests with the same harness:
               sleep, separated by ";", e.g. "acpi_nvs true"
 """
 
+import array
 import json
 import os
+import random
 import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
+import wave
 import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
@@ -232,6 +237,75 @@ class Qmp:
             print("png:", error)
 
 
+def make_noise(path, seconds=30, rate=48000):
+    """The sound of the sleep test. Noise, because it is played twice at the
+    same time, and two equal tones can cancel each other out."""
+    values = array.array("h", random.Random(5).randbytes(seconds * rate * 4))
+    if sys.byteorder == "big":
+        values.byteswap()
+    with wave.open(path, "wb") as handle:
+        handle.setparams((2, 2, rate, 0, "NONE", ""))
+        handle.writeframes(values.tobytes())
+
+
+class SoundCheck:
+    """Listens to what QEMU writes to a WAV file ("-audiodev wav", 16 bit,
+    stereo). The file only grows while the sound card's stream runs. So this
+    sees both a stream that stands still and one that plays silence."""
+
+    HEADER = 44     # QEMU fills in the sizes at the end, so no wave module
+    LIMIT = 5       # seconds; sleep-root.sh waits longer than that
+    LOUD = 300      # of 32767
+
+    def __init__(self, path, what, silent):
+        self.path = path
+        self.what = what
+        self.silent = silent
+        self.start = self.size()
+        self.until = time.time() + self.LIMIT
+
+    def size(self):
+        size = os.path.getsize(self.path) if os.path.exists(self.path) else 0
+        return max(0, size - self.HEADER) // 4 * 4
+
+    def peak(self, start, end):
+        if end <= start:
+            return 0
+        with open(self.path, "rb") as handle:
+            handle.seek(self.HEADER + start)
+            data = handle.read(end - start)
+        values = array.array("h", data[:len(data) // 4 * 4])
+        if sys.byteorder == "big":
+            values.byteswap()
+        return max(max(values), -min(values)) if values else 0
+
+    def result(self):
+        """None while it listens, then the line to print."""
+        size = self.size()
+        rate = 0
+        if size > 0:
+            with open(self.path, "rb") as handle:
+                handle.seek(24)
+                rate = int.from_bytes(handle.read(4), "little")
+        played = (size - self.start) / 4 / rate if rate > 0 else 0
+        if self.silent:
+            if time.time() < self.until:
+                return None
+            peak = self.peak(self.start, size)
+            return "host: %s %s: %.1f s of the stream, peak %d" % (
+                "FAIL sound" if peak >= self.LOUD else "no sound", self.what,
+                played, peak)
+        # A second of it, and the last half of that is not silent.
+        peak = self.peak(max(self.start, size - rate * 2), size)
+        if played >= 1 and peak >= self.LOUD:
+            return "host: sound plays %s: %.1f s, peak %d" % (
+                self.what, played, peak)
+        if time.time() < self.until:
+            return None
+        return "host: FAIL no sound %s: %.1f s of the stream, peak %d" % (
+            self.what, played, peak)
+
+
 def is_suspended(qmp):
     state = qmp.call("query-status").get("return", {})
     return state.get("status") == "suspended"
@@ -257,7 +331,8 @@ def main():
     serial = os.path.join(out, "serial.log")
     qmp_path = os.path.join(out, "qmp.sock")
     qemu_errors = os.path.join(out, "qemu.err")
-    for name in (serial, qmp_path, qemu_errors):
+    sound = os.path.join(out, "sound.wav")
+    for name in (serial, qmp_path, qemu_errors, sound):
         if os.path.exists(name):
             os.remove(name)
     shutil.copyfile(source, image)
@@ -339,6 +414,10 @@ def main():
             "rm %s/r5_sleep_test" % folder,
             "cp :%s %s/r5_sleep_test" % (driver, folder),
             "chmod 755 %s/r5_sleep_test" % folder]
+        make_noise(os.path.join(stage, "noise.wav"))
+        noise = "myfs/home/users/user/noise.wav"
+        commands += ["rm " + noise, "cp :%s/noise.wav %s" % (stage, noise),
+                     "chmod 644 " + noise]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -446,7 +525,8 @@ def main():
             "-chardev", "null,id=usbserial0",
             "-device", "usb-serial,bus=xhci.0,port=3.4,chardev=usbserial0",
             # the media server plays on this one, not on the USB card
-            "-audiodev", "none,id=audio1", "-device", "ich9-intel-hda",
+            "-audiodev", "wav,id=audio1,path=" + sound,
+            "-device", "ich9-intel-hda",
             "-device", "hda-duplex,audiodev=audio1",
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
@@ -474,6 +554,7 @@ def main():
         power_off_by = None
         failures = 0
         done = False
+        sound_check = None
         # The parts of scripts/sleep-root.sh. The host counts them itself: the
         # script starts each part without the failures of the one before.
         missing = {"stab: sleep part %d ok" % part for part in range(5)}
@@ -511,6 +592,13 @@ def main():
                     print("host: FAIL it did not sleep, the power stays on")
                     failures += 1
                     power_off_by = None
+            if sound_check is not None:
+                heard = sound_check.result()
+                if heard is not None:
+                    print(heard)
+                    if "FAIL" in heard:
+                        failures += 1
+                    sound_check = None
             if not started:
                 # A key wakes a computer that sleeps, in QEMU too: the round
                 # is then shorter than the clock was set for.
@@ -546,6 +634,13 @@ def main():
                     qmp.drag(x1, y1, x2, y2)
                 if line.endswith("stab: sleep power off"):
                     power_off_by = time.time() + 60
+                heard = re.search("stab: (sound plays|no sound) (.*)", line)
+                if sleep_test and heard is not None:
+                    if sound_check is not None:
+                        print("host: FAIL not listened " + sound_check.what)
+                        failures += 1
+                    sound_check = SoundCheck(sound, heard.group(2),
+                                             heard.group(1) == "no sound")
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):
