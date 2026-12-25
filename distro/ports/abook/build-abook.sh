@@ -187,8 +187,8 @@ description		"A-Book keeps your appointments. You can:
 - Give appointments a color
 
 This version is enhanced for R5 Operating System."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2002 Maurice Michalski"
 	"1999-2010 Haiku, Inc."
