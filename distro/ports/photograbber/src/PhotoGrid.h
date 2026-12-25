@@ -53,6 +53,9 @@ public:
 
 			const Photo*		PhotoAt(int32 index) const;
 			int32				CountPhotos() const;
+			// A film is not called a photo.
+			bool				HasFilm() const;
+			bool				HasFilm(const std::vector<int32>& indices) const;
 			std::vector<int32>	Selected() const;
 									// in the order they are shown
 			bool				IsCopied(int32 index) const;

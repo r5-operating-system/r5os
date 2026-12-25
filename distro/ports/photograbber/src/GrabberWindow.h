@@ -8,6 +8,7 @@
 #define GRABBER_WINDOW_H
 
 
+#include <VolumeRoster.h>
 #include <Window.h>
 
 #include <memory>
@@ -72,6 +73,8 @@ private:
 			void				_ShowMenu();
 
 			CameraRoster		fRoster;
+			BVolumeRoster		fVolumes;
+				// it only watches as long as it exists
 			std::vector<CameraSource> fSources;
 			BString				fOpenPath;
 				// of the source that is shown
@@ -84,6 +87,7 @@ private:
 			bool				fRemovable;
 			uint32				fWork;
 				// what the worker does: kMsgCopyPhotos, kMsgDeletePhotos or 0
+			bool				fWorkHasFilm;
 			int32				fWorkCount;
 			int32				fWorkDone;
 			int32				fWorkFailed;

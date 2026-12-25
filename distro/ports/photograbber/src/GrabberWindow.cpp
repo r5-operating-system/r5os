@@ -89,6 +89,7 @@ GrabberWindow::GrabberWindow()
 	fListing(false),
 	fRemovable(false),
 	fWork(0),
+	fWorkHasFilm(false),
 	fWorkCount(0),
 	fWorkDone(0),
 	fWorkFailed(0),
@@ -134,7 +135,7 @@ GrabberWindow::GrabberWindow()
 	_FindCards();
 	_UpdateSourceMenu();
 	_UpdateBottom();
-	BVolumeRoster().StartWatching(BMessenger(this));
+	fVolumes.StartWatching(BMessenger(this));
 	fRoster.Start();
 }
 
@@ -198,8 +199,8 @@ GrabberWindow::QuitRequested()
 	if (fWork != kMsgCopyPhotos)
 		return true;
 	BAlert* const alert = new BAlert("PhotoGrabber",
-		B_TRANSLATE("Not all photos are copied yet. The ones that are "
-			"copied stay in Pictures."),
+		B_TRANSLATE("Not everything is copied yet. What is copied stays in "
+			"Pictures."),
 		B_TRANSLATE("Stop copying"), B_TRANSLATE("Go on"), NULL,
 		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetShortcut(1, B_ESCAPE);
@@ -247,13 +248,20 @@ GrabberWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgReadAgain:
+		{
+			if (fWork != 0)
+				break;
+			// The first card that is found here is opened by _FindCards().
+			const BString before(fOpenPath);
+			_FindCards();
 			for (size_t i = 0; i < fSources.size(); i++) {
-				if (fSources[i].path == fOpenPath && fWork == 0) {
+				if (fSources[i].path == before) {
 					_OpenSource((int32)i);
 					break;
 				}
 			}
 			break;
+		}
 
 		case kMsgPhotosFound:
 		{
@@ -494,6 +502,7 @@ GrabberWindow::_Start(uint32 what)
 	for (const int32 index : selected)
 		work.AddInt32("index", index);
 	fWork = what;
+	fWorkHasFilm = fGrid->HasFilm(selected);
 	fWorkCount = (int32)selected.size();
 	fWorkDone = 0;
 	fWorkFailed = 0;
@@ -515,9 +524,13 @@ GrabberWindow::_Delete()
 		return;
 	const int64 missing = std::count_if(selected.begin(), selected.end(),
 		[this](int32 index) { return !fGrid->IsCopied(index); });
-	BString text(plural(B_TRANSLATE("{0, plural,"
-		"one{Delete this photo from the camera?}"
-		"other{Delete these # photos from the camera?}}"),
+	BString text(plural(fGrid->HasFilm(selected)
+		? B_TRANSLATE("{0, plural,"
+			"one{Delete this item from the camera?}"
+			"other{Delete these # items from the camera?}}")
+		: B_TRANSLATE("{0, plural,"
+			"one{Delete this photo from the camera?}"
+			"other{Delete these # photos from the camera?}}"),
 		(int64)selected.size()));
 	text << " " << B_TRANSLATE("This cannot be undone.");
 	if (missing > 0) {
@@ -560,12 +573,20 @@ void
 GrabberWindow::_WorkDone()
 {
 	const int32 good = fWorkDone - fWorkFailed;
-	fResult = fWork == kMsgCopyPhotos
-		? plural(B_TRANSLATE("{0, plural,"
-			"one{1 photo is in Pictures}other{# photos are in Pictures}}"),
-			good)
-		: plural(B_TRANSLATE("{0, plural,"
-			"one{1 photo deleted}other{# photos deleted}}"), good);
+	if (fWork == kMsgCopyPhotos) {
+		fResult = plural(fWorkHasFilm
+			? B_TRANSLATE("{0, plural,"
+				"one{1 item is in Pictures}other{# items are in Pictures}}")
+			: B_TRANSLATE("{0, plural,"
+				"one{1 photo is in Pictures}other{# photos are in Pictures}}"),
+			good);
+	} else {
+		fResult = plural(fWorkHasFilm
+			? B_TRANSLATE("{0, plural,"
+				"one{1 item deleted}other{# items deleted}}")
+			: B_TRANSLATE("{0, plural,"
+				"one{1 photo deleted}other{# photos deleted}}"), good);
+	}
 	const int32 failed = fWorkFailed;
 	fWork = 0;
 	fCopyButton->SetEnabled(true);
@@ -573,9 +594,13 @@ GrabberWindow::_WorkDone()
 	_UpdateBottom();
 	if (failed == 0)
 		return;
-	BString text(plural(B_TRANSLATE("{0, plural,"
-		"one{1 photo did not work. It is still on the camera.}"
-		"other{# photos did not work. They are still on the camera.}}"),
+	BString text(plural(fWorkHasFilm
+		? B_TRANSLATE("{0, plural,"
+			"one{1 item did not work. It is still on the camera.}"
+			"other{# items did not work. They are still on the camera.}}")
+		: B_TRANSLATE("{0, plural,"
+			"one{1 photo did not work. It is still on the camera.}"
+			"other{# photos did not work. They are still on the camera.}}"),
 		failed));
 	text << "\n\n" << strerror(fWorkStatus);
 	BAlert* const alert = new BAlert("PhotoGrabber", text, B_TRANSLATE("OK"),
@@ -626,8 +651,10 @@ GrabberWindow::_UpdateBottom()
 	} else if (fListing) {
 		status = B_TRANSLATE("Looking for photos" B_UTF8_ELLIPSIS);
 	} else if (fGrid->CountPhotos() > 0) {
-		status = plural(B_TRANSLATE("{0, plural,"
-			"one{1 photo}other{# photos}}"), fGrid->CountPhotos());
+		status = plural(fGrid->HasFilm()
+			? B_TRANSLATE("{0, plural,one{1 item}other{# items}}")
+			: B_TRANSLATE("{0, plural,one{1 photo}other{# photos}}"),
+			fGrid->CountPhotos());
 	}
 	fStatus->SetText(status);
 
@@ -646,8 +673,10 @@ GrabberWindow::_UpdateBottom()
 	fDeleteButton->SetEnabled(!selected.empty());
 	fCopyButton->SetLabel(copying ? BString(B_TRANSLATE("Stop"))
 		: selected.empty() ? BString(B_TRANSLATE("Copy"))
-		: plural(B_TRANSLATE("{0, plural,"
-			"one{Copy 1 photo}other{Copy # photos}}"),
+		: plural(fGrid->HasFilm(selected)
+			? B_TRANSLATE("{0, plural,one{Copy 1 item}other{Copy # items}}")
+			: B_TRANSLATE("{0, plural,"
+				"one{Copy 1 photo}other{Copy # photos}}"),
 			(int64)selected.size()));
 	if (fWork == 0)
 		fCopyButton->SetEnabled(!selected.empty());
@@ -750,7 +779,7 @@ GrabberWindow::_ShowMenu()
 	menu->AddSeparatorItem();
 	item = new BMenuItem(B_TRANSLATE("Read again"),
 		new BMessage(kMsgReadAgain), 'R');
-	item->SetEnabled(fWorker != NULL && fWork == 0);
+	item->SetEnabled(fWork == 0);
 	menu->AddItem(item);
 	menu->AddSeparatorItem();
 	menu->AddItem(new BMenuItem(

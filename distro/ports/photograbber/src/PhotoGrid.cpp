@@ -165,6 +165,23 @@ PhotoGrid::CountPhotos() const
 }
 
 
+bool
+PhotoGrid::HasFilm() const
+{
+	return HasFilm(fOrder);
+}
+
+
+bool
+PhotoGrid::HasFilm(const std::vector<int32>& indices) const
+{
+	return std::any_of(indices.begin(), indices.end(), [this](int32 index) {
+		const Photo* const photo = PhotoAt(index);
+		return photo != NULL && photo->isFilm;
+	});
+}
+
+
 std::vector<int32>
 PhotoGrid::Selected() const
 {
@@ -264,16 +281,19 @@ PhotoGrid::_Arrange()
 		Day day;
 		day.first = i;
 		int32 copied = 0;
+		bool film = false;
 		while (i < fOrder.size() && day_number(
 				fItems[fOrder[i]].photo.taken) == day_number(taken)) {
 			copied += fItems[fOrder[i]].copied ? 1 : 0;
+			film = film || fItems[fOrder[i]].photo.isFilm;
 			i++;
 		}
 		day.count = i - day.first;
 		day.top = top;
 		day.title = day_title(taken);
-		BStringFormat(B_TRANSLATE("{0, plural,"
-			"one{1 photo}other{# photos}}"))
+		BStringFormat(film
+			? B_TRANSLATE("{0, plural,one{1 item}other{# items}}")
+			: B_TRANSLATE("{0, plural,one{1 photo}other{# photos}}"))
 			.Format(day.summary, (int64)day.count);
 		if (copied == (int32)day.count)
 			day.summary << ", " << B_TRANSLATE("already copied");

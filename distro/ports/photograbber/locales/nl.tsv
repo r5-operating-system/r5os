@@ -19,7 +19,7 @@ Memory card	Geheugenkaart
 More	Meer
 No memory card	Geen geheugenkaart
 No photos	Geen foto's
-Not all photos are copied yet. The ones that are copied stay in Pictures.	Nog niet alle foto's zijn gekopieerd. Wat er al is, blijft in Pictures staan.
+Not everything is copied yet. What is copied stays in Pictures.	Nog niet alles is gekopieerd. Wat er al is, blijft in Pictures staan.
 OK	OK
 Open the folder with your pictures	De map met je foto's openen
 Or connect another disk with photos in a folder DCIM.	Of sluit een andere schijf aan met foto's in een map DCIM.
@@ -39,11 +39,17 @@ Today	Vandaag
 Turn it off and on, or unlock the phone. Then choose \"Read again\".	Zet hem uit en weer aan, of ontgrendel de telefoon. Kies daarna \"Opnieuw lezen\".
 Without a date	Zonder datum
 already copied	al gekopieerd
+{0, plural,one{1 item deleted}other{# items deleted}}	{0, plural,one{1 item verwijderd}other{# items verwijderd}}
+{0, plural,one{1 item did not work. It is still on the camera.}other{# items did not work. They are still on the camera.}}	{0, plural,one{1 item is niet gelukt. Dat staat nog op de camera.}other{# items zijn niet gelukt. Die staan nog op de camera.}}
+{0, plural,one{1 item is in Pictures}other{# items are in Pictures}}	{0, plural,one{1 item staat in Pictures}other{# items staan in Pictures}}
+{0, plural,one{1 item}other{# items}}	{0, plural,one{1 item}other{# items}}
 {0, plural,one{1 of them is not copied yet.}other{# of them are not copied yet.}}	{0, plural,one{1 ervan is nog niet gekopieerd.}other{# ervan zijn nog niet gekopieerd.}}
 {0, plural,one{1 photo deleted}other{# photos deleted}}	{0, plural,one{1 foto verwijderd}other{# foto's verwijderd}}
 {0, plural,one{1 photo did not work. It is still on the camera.}other{# photos did not work. They are still on the camera.}}	{0, plural,one{1 foto is niet gelukt. Die staat nog op de camera.}other{# foto's zijn niet gelukt. Die staan nog op de camera.}}
 {0, plural,one{1 photo is in Pictures}other{# photos are in Pictures}}	{0, plural,one{1 foto staat in Pictures}other{# foto's staan in Pictures}}
 {0, plural,one{1 photo}other{# photos}}	{0, plural,one{1 foto}other{# foto's}}
 {0, plural,one{1 selected}other{# selected}}	{0, plural,one{1 geselecteerd}other{# geselecteerd}}
+{0, plural,one{Copy 1 item}other{Copy # items}}	{0, plural,one{1 item kopiëren}other{# items kopiëren}}
 {0, plural,one{Copy 1 photo}other{Copy # photos}}	{0, plural,one{1 foto kopiëren}other{# foto's kopiëren}}
+{0, plural,one{Delete this item from the camera?}other{Delete these # items from the camera?}}	{0, plural,one{Dit item van de camera verwijderen?}other{Deze # items van de camera verwijderen?}}
 {0, plural,one{Delete this photo from the camera?}other{Delete these # photos from the camera?}}	{0, plural,one{Deze foto van de camera verwijderen?}other{Deze # foto's van de camera verwijderen?}}
