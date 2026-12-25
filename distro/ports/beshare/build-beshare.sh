@@ -29,7 +29,7 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 # Above HaikuPorts' 3.04-3 (a longer version with the same start is newer).
 # The same text is in the program: R5_VERSION_STRING in the patch.
 VER=${BESHARE_VERSION}.r5.1
-REV=1
+REV=2
 # The first R5 build whose libr5ui has BAboutPanel::SetVersionNote().
 HAIKU_REQUIRES='haiku >= r1~beta6_r5_10121'
 
@@ -151,8 +151,8 @@ summary			"Share files and chat, enhanced for R5"
 description		"BeShare shares files and chats with other people on a BeShare server. You search for files, see their attributes, and download several at once; new files that match your search appear by themselves.
 
 This version is enhanced for R5 Operating System. It has the look of R5, and every account keeps its own downloads, shared files and logs."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"1999-2012 Jeremy Friesner"
 	"2000-2005 Level Control Systems (MUSCLE)"

@@ -27,7 +27,7 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 
 # Above HaikuPorts' 2.0.0-1 (a longer version with the same start is newer).
 VER=${FILWIP_VERSION}.r5.1
-REV=1
+REV=2
 # The first R5 build whose libr5ui has BAboutPanel::SetVersionNote().
 HAIKU_REQUIRES='haiku >= r1~beta6_r5_10121'
 
@@ -190,8 +190,8 @@ summary			"Clean up what programs leave behind, enhanced for R5"
 description		"FilWip erases files you do not need: what is in the Trash, the caches of the app store and of WebPositive, cookies and histories. It says in plain words what each item is, and it only touches files that are yours.
 
 This version is enhanced for R5 Operating System. It is a changed version, not a distribution of the original author, Ramshankar, who is not responsible or liable for it."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2002-2003 Ramshankar"
 	"The HaikuArchives Team"
