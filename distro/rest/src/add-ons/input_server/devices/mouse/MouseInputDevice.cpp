@@ -621,6 +621,28 @@ MouseDevice::_ControlThread()
 			_ApplyWheelSettings(movements);
 // SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fIsTouchpad
+			&& fTouchpadMovementMaker.pinch_phase != B_WHEEL_PHASE_NONE) {
+			BMessage* message = new(std::nothrow) BMessage(B_PINCH_CHANGED);
+			if (message != NULL) {
+				message->AddInt64("when", movements.timestamp);
+				message->AddInt32("be:pinch_phase",
+					fTouchpadMovementMaker.pinch_phase);
+				message->AddFloat("be:pinch_scale",
+					fTouchpadMovementMaker.pinch_scale);
+				message->AddInt32("be:device_subtype",
+					B_TOUCHPAD_POINTING_DEVICE);
+				if (fTarget.EnqueueMessage(message) != B_OK)
+					delete message;
+			}
+			// once: the next turn can be for a stick beside the touchpad
+			fTouchpadMovementMaker.pinch_phase = B_WHEEL_PHASE_NONE;
+		}
+		// SPDX-SnippetEnd
+
 		// A touchpad also reports the scrolling between whole wheel steps
 		// (be:wheel_delta_* stay whole steps, which existing programs expect)
 		// and where the gesture is: began, changed, ended.

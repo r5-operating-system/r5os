@@ -17,6 +17,11 @@
 #include "HIDReport.h"
 #include "HIDReportItem.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <string.h>
 #include <usb/USB_hid.h>
@@ -127,6 +132,21 @@ TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 	// that comes in while nobody waits is lost, such as the last one, which
 	// says the fingers were lifted.
 	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The units of the two axes can differ in size.
+	fUnitRatio = 1;
+	if (fContactSlots > 0 && fMaxX > fMinX && fMaxY > fMinY) {
+		float width = fContacts[0].x->Millimeters();
+		float height = fContacts[0].y->Millimeters();
+		if (width > 0 && height > 0) {
+			fUnitRatio = (height * (fMaxX - fMinX))
+				/ (width * (fMaxY - fMinY));
+		}
+	}
 	// SPDX-SnippetEnd
 
 	memset(&fSpecs, 0, sizeof(fSpecs));
@@ -410,5 +430,15 @@ TouchpadProtocolHandler::_ReadReport(touchpad_movement* movement,
 	movement->fingerWidth = kContactWidth;
 	uint32 fingers = min_c(fFrameContacts, 5);
 	movement->fingers = (1 << fingers) - 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFrameContacts == 2) {
+		movement->fingerSpanX
+			= abs((int32)fFrame[0].x - (int32)fFrame[1].x);
+		movement->fingerSpanY = (uint32)(fUnitRatio
+			* abs((int32)fFrame[0].y - (int32)fFrame[1].y));
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }

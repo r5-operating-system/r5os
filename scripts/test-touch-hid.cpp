@@ -225,6 +225,13 @@ struct Screen {
 			sizeof(movement)) == B_OK;
 	}
 
+	bool Read(tablet_contacts& frame)
+	{
+		memset(&frame, 0x55, sizeof(frame));
+		return touch->Control(&cookie, MS_READ_CONTACTS, &frame,
+			sizeof(frame)) == B_OK;
+	}
+
 	int						slots;
 	HIDDevice				device;
 	ProtocolHandler*		handlers;
@@ -239,6 +246,15 @@ static bool
 close_to(float a, float b)
 {
 	return fabsf(a - b) < 0.001f;
+}
+
+
+static bool
+is_at(const tablet_contacts& frame, uint32 index, uint32 id, float x, float y)
+{
+	return index < frame.count && frame.contacts[index].id == id
+		&& close_to(frame.contacts[index].x, x)
+		&& close_to(frame.contacts[index].y, y);
 }
 
 
@@ -257,36 +273,42 @@ test_specs()
 	CHECK(screen.touch->fFingerSlots == 5);
 	CHECK(screen.pen->Control(&screen.cookie, MS_GET_TABLET_SPECS, &specs,
 		sizeof(specs)) == B_OK);
-	CHECK(specs.flags == B_TABLET_ON_DISPLAY);
+	CHECK(specs.flags == (B_TABLET_ON_DISPLAY | B_TABLET_IN_RANGE));
 	CHECK(screen.touch->Control(&screen.cookie, MS_GET_TABLET_SPECS, &specs,
 		sizeof(specs) - 1) == B_BUFFER_OVERFLOW);
+
+	// fingers are read one way, a pen the other
+	tablet_movement m;
+	tablet_contacts frame;
+	CHECK(!screen.Read(screen.touch, m));
+	CHECK(screen.pen->Control(&screen.cookie, MS_READ_CONTACTS, &frame,
+		sizeof(frame)) == B_NOT_SUPPORTED);
+	CHECK(screen.touch->Control(&screen.cookie, MS_READ_CONTACTS, &frame,
+		sizeof(frame) - 1) == B_BUFFER_OVERFLOW);
 }
 
 
 static void
-test_tap()
+test_fingers()
 {
 	Screen screen;
-	tablet_movement m;
+	tablet_contacts f;
 	screen.Send(1, {{3, 2000, 500, true, false}});
-	CHECK(screen.Read(screen.touch, m));
-	CHECK(m.has_contact && (m.switches & B_TIP_SWITCH) != 0);
-	CHECK(close_to(m.xpos, 0.5) && close_to(m.ypos, 0.25));
-	CHECK(m.clicks == 1);
+	CHECK(screen.Read(f) && f.count == 1 && is_at(f, 0, 3, 0.5, 0.25)
+		&& f.contacts[0].flags == 0);
 
-	// lifted: the place stays that of the finger
-	gNow += 50000;
-	screen.Send(1, {{3, 0, 0, false, false}});
-	CHECK(screen.Read(screen.touch, m));
-	CHECK((m.switches & B_TIP_SWITCH) == 0);
-	CHECK(close_to(m.xpos, 0.5) && close_to(m.ypos, 0.25));
+	// each keeps its number, whatever place in the report it has
+	screen.Send(2, {{4, 3000, 1000, true, false}, {3, 2000, 600, true, false}});
+	CHECK(screen.Read(f) && f.count == 2 && is_at(f, 0, 4, 0.75, 0.5)
+		&& is_at(f, 1, 3, 0.5, 0.3));
+	screen.Send(2, {{4, 3000, 1000, true, false},
+		{3, 2000, 600, false, false}});
+	CHECK(screen.Read(f) && f.count == 1 && is_at(f, 0, 4, 0.75, 0.5));
+	screen.Send(1, {{4, 0, 0, false, false}});
+	CHECK(screen.Read(f) && f.count == 0);
 
 	// nothing more came in
-	CHECK(!screen.Read(screen.touch, m));
-
-	gNow += 50000;
-	screen.Send(1, {{4, 2000, 500, true, false}});
-	CHECK(screen.Read(screen.touch, m) && m.clicks == 2);
+	CHECK(!screen.Read(f));
 }
 
 
@@ -298,16 +320,17 @@ test_kept()
 {
 	Screen screen;
 	tablet_movement m;
+	tablet_contacts f;
 	screen.Send(1, {{1, 1000, 1000, true, false}});
 	screen.Send(1, {{1, 2000, 1000, true, false}});
 	screen.SendPen(0x08, 400, 200);
 	screen.Send(1, {{1, 2000, 1000, false, false}});
 	screen.SendPen(0x00, 400, 200);
 
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.25));
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.5));
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) == 0);
-	CHECK(!screen.Read(screen.touch, m));
+	CHECK(screen.Read(f) && is_at(f, 0, 1, 0.25, 0.5));
+	CHECK(screen.Read(f) && is_at(f, 0, 1, 0.5, 0.5));
+	CHECK(screen.Read(f) && f.count == 0);
+	CHECK(!screen.Read(f));
 
 	CHECK(screen.Read(screen.pen, m) && m.has_contact
 		&& close_to(m.xpos, 0.1) && close_to(m.ypos, 0.1));
@@ -318,85 +341,54 @@ test_kept()
 		screen.Send(1, {{1, 1000 + i, 1000, true, false}});
 	screen.Send(1, {{1, 1199, 1000, false, false}});
 	int32 count = 0;
-	bool down = true;
-	while (screen.Read(screen.touch, m)) {
+	uint32 down = 1;
+	while (screen.Read(f)) {
 		count++;
-		down = (m.switches & 1) != 0;
+		down = f.count;
 	}
-	CHECK(count == 32 && !down);
+	CHECK(count == 32 && down == 0);
 
 	// what was touched before the device was opened is over
 	screen.Send(1, {{1, 1000, 1000, true, false}});
 	screen.touch->Open(0, &screen.cookie);
-	CHECK(!screen.Read(screen.touch, m));
+	CHECK(!screen.Read(f));
 }
 
 
-/*!	The finger that came down first is followed, whatever place in the report
-	it has, and no other takes over once it is lifted.
-*/
-static void
-test_follow()
-{
-	Screen screen;
-	tablet_movement m;
-	screen.Send(1, {{1, 1000, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.25));
-	screen.Send(2, {{2, 3000, 1000, true, false}, {1, 1100, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.275));
-	screen.Send(2, {{2, 3000, 1000, true, false},
-		{1, 1100, 1000, false, false}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) == 0);
-	screen.Send(1, {{2, 3100, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) == 0);
-	screen.Send(1, {{2, 3100, 1000, false, false}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) == 0);
-	screen.Send(1, {{3, 400, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) != 0
-		&& close_to(m.xpos, 0.1));
-}
-
-
-/*!	Eight fingers on a screen with five places: two reports, one movement; the
-	followed finger is in the second one.
-*/
+/*!	Eight fingers on a screen with five places: two reports, one frame. */
 static void
 test_hybrid()
 {
 	Screen screen;
-	tablet_movement m;
-	screen.Send(1, {{8, 400, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.1));
-
+	tablet_contacts f;
 	std::vector<Finger> first;
 	for (int i = 1; i <= 5; i++)
 		first.push_back({i, 1000 + i * 100, 500, true, false});
 	screen.Send(8, first);
 	screen.Send(0, {{6, 1, 1, true, false}, {7, 1, 1, true, false},
 		{8, 800, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) != 0
-		&& close_to(m.xpos, 0.2));
-	CHECK(screen.touch->fContactTotal == 8);
-	CHECK(!screen.Read(screen.touch, m));
+	CHECK(screen.Read(f) && f.count == 8 && is_at(f, 0, 1, 0.275, 0.25)
+		&& is_at(f, 7, 8, 0.2, 0.5));
+	CHECK(!screen.Read(f));
 
 	// half a frame, and then a new one
 	screen.Send(8, first);
 	screen.Send(1, {{8, 1200, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.3));
+	CHECK(screen.Read(f) && f.count == 1 && is_at(f, 0, 8, 0.3, 0.5));
 
 	// more than are kept
 	first.clear();
 	for (int i = 0; i < 5; i++)
 		first.push_back({10 + i, 100, 100, true, false});
 	screen.Send(200, first);
-	CHECK(!screen.Read(screen.touch, m));
+	CHECK(!screen.Read(f));
 	for (int i = 0; i < 39; i++) {
 		for (int j = 0; j < 5; j++)
 			first[j].id = (15 + i * 5 + j) & 0x3f;
 		screen.Send(0, first);
-		CHECK(screen.Read(screen.touch, m) == (i == 38));
+		CHECK(screen.Read(f) == (i == 38));
 	}
-	CHECK(screen.touch->fContactTotal == kMaxTabletContacts);
+	CHECK(f.count == kMaxTabletContacts);
 }
 
 
@@ -404,12 +396,23 @@ static void
 test_palm()
 {
 	Screen screen(kSlots, true);
-	tablet_movement m;
-	screen.Send(1, {{1, 1000, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) == 0);
+	tablet_contacts f;
 	screen.Send(2, {{1, 1000, 1000, true, false}, {2, 2000, 1000, true, true}});
-	CHECK(screen.Read(screen.touch, m) && (m.switches & 1) != 0
-		&& close_to(m.xpos, 0.5));
+	CHECK(screen.Read(f) && f.count == 2
+		&& f.contacts[0].flags == B_TABLET_CONTACT_PALM
+		&& f.contacts[1].flags == 0);
+	// said only as it leaves
+	screen.Send(2, {{1, 1000, 1000, false, false},
+		{2, 2000, 1000, false, true}});
+	CHECK(screen.Read(f) && f.count == 1 && f.contacts[0].id == 1
+		&& f.contacts[0].flags
+			== (B_TABLET_CONTACT_PALM | B_TABLET_CONTACT_LIFTED));
+
+	// the places that are not used are zero, and no palm with the number 0
+	screen.Send(1, {{0, 1000, 1000, true, true}});
+	CHECK(screen.Read(f) && f.count == 1 && f.contacts[0].flags == 0);
+	screen.Send(1, {{0, 1000, 1000, false, true}});
+	CHECK(screen.Read(f) && f.count == 0);
 }
 
 
@@ -420,13 +423,12 @@ static void
 test_many_switches()
 {
 	Screen screen(10);
-	tablet_movement m;
+	tablet_contacts f;
 	CHECK(screen.touch->fFingerSlots == 10);
 	CHECK(screen.touch->fWheel == NULL && screen.touch->fPressure == NULL
 		&& screen.touch->fInRange == NULL);
 	screen.Send(1, {{1, 1000, 1000, true, false}});
-	CHECK(screen.Read(screen.touch, m) && close_to(m.xpos, 0.25)
-		&& m.buttons == 0);
+	CHECK(screen.Read(f) && f.count == 1 && is_at(f, 0, 1, 0.25, 0.5));
 }
 
 
@@ -447,17 +449,48 @@ test_pen()
 }
 
 
+/*!	A second tap right after the first one went down is a double click. One
+	right after a long press is not.
+*/
+static void
+test_clicks()
+{
+	Screen screen;
+	tablet_movement m;
+	gNow += 5000000;
+	screen.SendPen(0x09, 1000, 1000);
+	CHECK(screen.Read(screen.pen, m) && m.clicks == 1);
+	gNow += 50000;
+	screen.SendPen(0x08, 1000, 1000);
+	CHECK(screen.Read(screen.pen, m));
+	gNow += 50000;
+	screen.SendPen(0x09, 1000, 1000);
+	CHECK(screen.Read(screen.pen, m) && m.clicks == 2);
+	for (int i = 0; i < 100; i++) {
+		gNow += 10000;
+		screen.SendPen(0x09, 1000, 1000 + i);
+		CHECK(screen.Read(screen.pen, m) && m.clicks == 2);
+	}
+	gNow += 10000;
+	screen.SendPen(0x08, 1000, 1000);
+	CHECK(screen.Read(screen.pen, m) && m.clicks == 0);
+	gNow += 50000;
+	screen.SendPen(0x09, 1000, 1000);
+	CHECK(screen.Read(screen.pen, m) && m.clicks == 1);
+}
+
+
 int
 main()
 {
 	test_specs();
-	test_tap();
+	test_fingers();
 	test_kept();
-	test_follow();
 	test_hybrid();
 	test_palm();
 	test_many_switches();
 	test_pen();
+	test_clicks();
 	printf(sFailures == 0 ? "touch HID: all passed\n"
 		: "touch HID: %d failed\n", sFailures);
 	return sFailures == 0 ? 0 : 1;

@@ -5406,13 +5406,12 @@ Desktop::_R5ShowCursor()
 }
 
 
-int32
+void
 Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
 {
 	if (!LockAllWindows())
-		return R5_TOUCH_CONTENT;
+		return;
 
-	int32 target = R5_TOUCH_CONTENT;
 	if (state == R5_TOUCH_DOWN) {
 		// The arrow does not jump to the finger: it goes, and the circle
 		// comes.
@@ -5420,24 +5419,58 @@ Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
 		_R5ShowCursor();
 		fR5PointerScale = fVirtualScreen.R5ScaleAt(where);
 		HWInterface()->MoveCursorTo(realWhere.x, realWhere.y);
-
-		// While a button of the mouse is held it is not asked.
-		Window* window = MouseEventWindow() == NULL ? WindowAt(where) : NULL;
-		if (window != NULL) {
-			int32 tab;
-			View* view = window->ViewAt(where);
-			if (view != NULL) {
-				if ((view->Flags() & B_TOUCH_DRAGS) != 0)
-					target = R5_TOUCH_DRAGS;
-			} else if (window->Decorator() != NULL
-				&& window->Decorator()->RegionAt(where, tab)
-					!= Decorator::REGION_NONE) {
-				target = R5_TOUCH_DRAGS;
-			}
-		}
 	}
 	atomic_set(&fR5TouchState, state);
 	_R5ShowCursor();
+
+	UnlockAllWindows();
+}
+
+
+int32
+Desktop::R5TouchTarget(BPoint where, bool finger, BMessenger& _window,
+	int32& _view)
+{
+	_view = B_NULL_TOKEN;
+	if (!LockAllWindows())
+		return R5_TOUCH_CONTENT;
+
+	int32 target = R5_TOUCH_CONTENT;
+	// While a button of the mouse is held it is not asked.
+	Window* window = MouseEventWindow() == NULL ? WindowAt(where) : NULL;
+	if (window != NULL) {
+		int32 tab;
+		View* view = window->ViewAt(where);
+		if (view != NULL) {
+			if ((view->Flags() & B_TOUCH_DRAGS) != 0)
+				target = R5_TOUCH_DRAGS;
+
+			// The view that asks, or the nearest one it is in. A slider in a
+			// drawing is still a slider.
+			const uint32 kAsks = B_PINCH_EVENTS | B_TOUCH_EVENTS;
+			if (target == R5_TOUCH_CONTENT) {
+				while (view != NULL && (view->EventMask() & kAsks) == 0)
+					view = view->Parent();
+			}
+			if (view != NULL && (view->EventMask() & kAsks) != 0
+				&& !window->HasModal()) {
+				if ((view->EventMask() & B_PINCH_EVENTS) != 0)
+					target |= R5_TOUCH_PINCHES;
+				if (finger && (view->EventMask() & B_TOUCH_EVENTS) != 0) {
+					target = R5_TOUCH_RAW;
+					window->R5ActivateForTouch();
+				}
+				if ((target & (R5_TOUCH_PINCHES | R5_TOUCH_RAW)) != 0) {
+					_window = window->EventTarget().Messenger();
+					_view = view->Token();
+				}
+			}
+		} else if (window->Decorator() != NULL
+			&& window->Decorator()->RegionAt(where, tab)
+				!= Decorator::REGION_NONE) {
+			target = R5_TOUCH_DRAGS;
+		}
+	}
 
 	UnlockAllWindows();
 	return target;

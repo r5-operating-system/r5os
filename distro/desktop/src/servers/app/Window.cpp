@@ -1321,6 +1321,23 @@ Window::MouseDown(BMessage* message, BPoint where,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+Window::R5ActivateForTouch()
+{
+	if (IsFocus() || (Flags() & B_WILL_ACCEPT_FIRST_CLICK) != 0)
+		return;
+	DesktopSettings desktopSettings(fDesktop);
+	if (desktopSettings.MouseMode() == B_NORMAL_MOUSE)
+		fDesktop->ActivateWindow(this);
+	else if ((Flags() & B_AVOID_FOCUS) == 0)
+		fDesktop->SetFocusWindow(this);
+}
+// SPDX-SnippetEnd
+
+
 void
 Window::MouseUp(BMessage* message, BPoint where, int32* _viewToken)
 {

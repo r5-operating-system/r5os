@@ -71,8 +71,6 @@ TabletProtocolHandler::TabletProtocolHandler(HIDReport &report,
 	fFrameSlots = 0;
 	fFrameRemaining = 0;
 	fContactTotal = 0;
-	fFingerState = NO_FINGER;
-	memset(&fFinger, 0, sizeof(fFinger));
 	// SPDX-SnippetEnd
 
 	for (uint32 i = 0; i < report.CountItems(); i++) {
@@ -137,6 +135,8 @@ void
 TabletProtocolHandler::_SetOnDisplay(HIDCollection& collection, uint32 flags)
 {
 	fSpecs.flags = flags;
+	if (fInRange != NULL)
+		fSpecs.flags |= B_TABLET_IN_RANGE;
 
 	// A pen and the fingers take turns on one input: without this a report
 	// for one is lost while only the other waits, and a lost "lifted" leaves
@@ -340,6 +340,12 @@ TabletProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 		{
 			if (length < sizeof(tablet_movement))
 				return B_BUFFER_OVERFLOW;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if ((fSpecs.flags & B_TABLET_TOUCH_SCREEN) != 0)
+				return B_NOT_SUPPORTED;
+			// SPDX-SnippetEnd
 
 			while (true) {
 				tablet_movement movement;
@@ -384,6 +390,28 @@ TabletProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 			if (!IS_USER_ADDRESS(buffer))
 				return B_BAD_ADDRESS;
 			return user_memcpy(buffer, &fSpecs, sizeof(fSpecs));
+
+		case MS_READ_CONTACTS:
+		{
+			if ((fSpecs.flags & B_TABLET_TOUCH_SCREEN) == 0)
+				return B_NOT_SUPPORTED;
+			if (length < sizeof(tablet_contacts))
+				return B_BUFFER_OVERFLOW;
+
+			tablet_contacts frame;
+			status_t result;
+			do {
+				result = _ReadReport(&frame, cookie);
+			} while (result == B_BUSY);
+			if (result != B_OK)
+				return result;
+
+			if (!IS_USER_ADDRESS(buffer)
+				|| user_memcpy(buffer, &frame, sizeof(frame)) != B_OK) {
+				return B_BAD_ADDRESS;
+			}
+			return B_OK;
+		}
 		// SPDX-SnippetEnd
 
 		case MS_SET_CLICKSPEED:
@@ -423,6 +451,13 @@ TabletProtocolHandler::_ReadReport(void *buffer, uint32 *cookie)
 		// signal that we simply want to try again
 		return B_BUSY;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((fSpecs.flags & B_TABLET_TOUCH_SCREEN) != 0)
+		return _ReadFrame((tablet_contacts*)buffer);
+	// SPDX-SnippetEnd
 
 	float axisAbsoluteData[2];
 	axisAbsoluteData[0] = 0.0f;
@@ -477,23 +512,7 @@ TabletProtocolHandler::_ReadReport(void *buffer, uint32 *cookie)
 	if (fInRange != NULL && fInRange->Extract() == B_OK && fInRange->Valid())
 		inRange = ((fInRange->Data() & 1) != 0);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (fFingerSlots > 0) {
-		bool complete = _ReadContacts();
-		if (complete) {
-			switches = _FollowFinger() ? B_TIP_SWITCH : 0;
-			axisAbsoluteData[0] = fFinger.x;
-			axisAbsoluteData[1] = fFinger.y;
-			inRange = true;
-		}
-		fReport.DoneProcessing();
-		if (!complete)
-			return B_BUSY;
-	} else
-		fReport.DoneProcessing();
-	// SPDX-SnippetEnd
+	fReport.DoneProcessing();
 	TRACE("got tablet report\n");
 
 	int32 clicks = 0;
@@ -504,9 +523,15 @@ TabletProtocolHandler::_ReadReport(void *buffer, uint32 *cookie)
 				fClickCount++;
 			else
 				fClickCount = 1;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only when it goes down: a click right after a long press is not
+			// a double click.
+			fLastClickTime = timestamp;
+			// SPDX-SnippetEnd
 		}
 
-		fLastClickTime = timestamp;
 		clicks = fClickCount;
 	}
 
@@ -524,8 +549,8 @@ TabletProtocolHandler::_ReadReport(void *buffer, uint32 *cookie)
 				fClickCount++;
 			else
 				fClickCount = 1;
+			fLastClickTime = timestamp;
 		}
-		fLastClickTime = timestamp;
 		clicks = fClickCount;
 	}
 	// SPDX-SnippetEnd
@@ -579,16 +604,21 @@ TabletProtocolHandler::_ReadContacts()
 	for (uint32 i = 0; i < slots && fContactTotal < kMaxTabletContacts; i++) {
 		HIDFinger& finger = fFingers[i];
 		if (finger.tip->Extract() != B_OK || !finger.tip->Valid()
-			|| finger.tip->Data() == 0
 			|| finger.x->Extract() != B_OK || !finger.x->Valid()
 			|| finger.y->Extract() != B_OK || !finger.y->Valid()) {
 			continue;
 		}
-		// a palm, or whatever the screen does not trust to be a finger
-		if (finger.confidence != NULL && finger.confidence->Extract() == B_OK
-			&& finger.confidence->Valid() && finger.confidence->Data() == 0) {
+
+		// A finger can turn into a palm while it is down, and what it did is to
+		// be undone then, not finished. Some screens say so only in the report
+		// that it is off. Without a count of the contacts an empty slot looks
+		// the same.
+		bool down = finger.tip->Data() != 0;
+		bool palm = finger.confidence != NULL
+			&& finger.confidence->Extract() == B_OK
+			&& finger.confidence->Valid() && finger.confidence->Data() == 0;
+		if (!down && (!palm || fContactCount == NULL))
 			continue;
-		}
 
 		uint32 id = fFrameSlots - fFrameRemaining + i;
 		if (finger.id != NULL) {
@@ -603,8 +633,10 @@ TabletProtocolHandler::_ReadContacts()
 		if (duplicate)
 			continue;
 
-		Contact& contact = fContacts[fContactTotal++];
+		tablet_contact& contact = fContacts[fContactTotal++];
 		contact.id = id;
+		contact.flags = (palm ? B_TABLET_CONTACT_PALM : 0)
+			| (down ? 0 : B_TABLET_CONTACT_LIFTED);
 		contact.x = finger.x->ScaledFloatData();
 		contact.y = finger.y->ScaledFloatData();
 	}
@@ -618,36 +650,50 @@ TabletProtocolHandler::_ReadContacts()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Follows the finger that came down first and returns whether it is down.
-	Once it is lifted no other finger takes its place: what it did is over,
-	and the next touch starts when all fingers are off the screen. The place
-	of the lifted finger is where it was last.
-*/
-bool
-TabletProtocolHandler::_FollowFinger()
+/*!	A touch screen for one finger, which reports like a pen. */
+void
+TabletProtocolHandler::_ReadOneContact()
 {
-	if (fContactTotal == 0) {
-		fFingerState = NO_FINGER;
-		return false;
+	fContactTotal = 0;
+	if (fInRange != NULL && fInRange->Extract() == B_OK && fInRange->Valid()
+		&& (fInRange->Data() & 1) == 0) {
+		return;
 	}
 
-	if (fFingerState == WAIT_FOR_ALL_UP)
-		return false;
-
-	if (fFingerState == NO_FINGER) {
-		fFinger = fContacts[0];
-		fFingerState = FINGER_DOWN;
-		return true;
+	HIDReportItem* tip = fReport.FindItem(B_HID_USAGE_PAGE_DIGITIZER,
+		B_HID_UID_DIG_TIP_SWITCH);
+	if (tip == NULL || tip->Extract() != B_OK || !tip->Valid()
+		|| (tip->Data() & 1) == 0
+		|| fXAxis.Extract() != B_OK || !fXAxis.Valid()
+		|| fYAxis.Extract() != B_OK || !fYAxis.Valid()) {
+		return;
 	}
 
-	for (uint32 i = 0; i < fContactTotal; i++) {
-		if (fContacts[i].id == fFinger.id) {
-			fFinger = fContacts[i];
-			return true;
-		}
-	}
+	tablet_contact& contact = fContacts[fContactTotal++];
+	contact.id = 0;
+	contact.flags = 0;
+	contact.x = fXAxis.ScaledFloatData();
+	contact.y = fYAxis.ScaledFloatData();
+}
 
-	fFingerState = WAIT_FOR_ALL_UP;
-	return false;
+
+/*!	One frame of a touch screen: every finger that is on it. */
+status_t
+TabletProtocolHandler::_ReadFrame(tablet_contacts* frame)
+{
+	bool complete = true;
+	if (fFingerSlots > 0)
+		complete = _ReadContacts();
+	else
+		_ReadOneContact();
+	fReport.DoneProcessing();
+	if (!complete)
+		return B_BUSY;
+
+	memset(frame, 0, sizeof(*frame));
+	frame->timestamp = system_time();
+	frame->count = fContactTotal;
+	memcpy(frame->contacts, fContacts, fContactTotal * sizeof(fContacts[0]));
+	return B_OK;
 }
 // SPDX-SnippetEnd

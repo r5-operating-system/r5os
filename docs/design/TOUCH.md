@@ -188,17 +188,37 @@ A page follows the finger exactly when it uses `BScrollBar` or reads `be:wheel_p
 
 Names and numbers are chosen in the step itself. They are additions to `InterfaceDefs.h` and `Input.h`; the size of `BView` and its virtual functions do not change. The flags of a view have bits left; 17 is `B_TOUCH_DRAGS` (1.2).
 
+**Built (step 3, 25 Dec 2026).** A view asks with `SetEventMask(B_PINCH_EVENTS)` or `SetEventMask(B_TOUCH_EVENTS)` (`View.h`). `Input.h` has the messages: `B_PINCH_CHANGED` and `B_TOUCH_CHANGED`. Unlike the other events of a mask, these only come for fingers in the view, or in a child that does not ask itself. R5Book, "B_PINCH_CHANGED" and "B_TOUCH_CHANGED", is the description for programs.
+
+| Two fingers | What happens |
+|---|---|
+| Both the same way | It scrolls, in every view |
+| Apart or together | A pinch in a view that asks; elsewhere they scroll with the point between them |
+| Resting or tapping | Nothing is clicked, no menu opens |
+| One is lifted | It ends. The other does nothing until all are up |
+| A second one while the first drags | It is ignored |
+
+Which of the two it is, is decided once: when they moved more than the play of 1.2, by whether the distance between them changed more than their middle moved. A pinch begins at scale 1 at that moment. The driver gives all fingers at once now (`MS_READ_CONTACTS`, `keyboard_mouse_driver.h`), up to ten, each with the number it keeps. There is no pressure in the message: the reference convertible does not report it.
+
+The touchpad sends the same pinch to the view under the pointer. I2C touchpads and Elan touchpads say how far apart the fingers are; PS/2 touchpads do not, and do not pinch.
+
+Aomi asks for a pinch when its engine has `r5_servo_pinch()` (r5servo 0.9.0-6). The page is enlarged around the point between the fingers, without a new layout.
+
 ### 1.4 Palms
 
 **Missing.** The confidence bit of the report is not read. **Options.** (a) Trust the controller. (b) Also ignore large contacts. (c) Ignore fingers while a pen is near.
 
 **Recommendation: a and c.** (b) only if the test shows it is needed: thresholds guessed without a measurement are wrong on the next computer.
 
+**Built (step 3, 25 Dec 2026).** Both. A contact that the controller calls a palm does nothing, and a finger that becomes one is canceled: nothing is clicked. While a pen is near the glass or on it, fingers do nothing, and one that was down when the pen came is canceled. **The reference convertible has no confidence bit** (1.1), so there only the controller itself can leave a palm out, and the pen. Whether (b) is needed there is not yet investigated.
+
 ### 1.5 Pen
 
 **Exists.** The tablet code passes on pressure, tilt and the eraser, and Haiku programs can read `be:tablet_pressure`. **Missing.** Pen and finger are not told apart, and the button on a pen has no setting.
 
 **Recommendation.** The pen stays a precise pointer, as now: it draws, selects and drags at once, without the filter. The pen button gives a secondary click by default. Hover moves the pointer. Handwriting is not part of this design.
+
+**Built (step 3, 25 Dec 2026).** The pen is told apart from a finger by its own report and skips the filter. With the button on the pen held, the tip gives a secondary click. The button alone, without the tip, clicks too, as before. Not tried with a real pen.
 
 ## 2. The right screen
 
@@ -399,7 +419,7 @@ Each step is useful by itself. "QEMU" is `usb-tablet` for one finger, `virtio-mu
 | 0 | Linux capture (below), and collect the HID descriptor from R5 | nothing | all of it, one session |
 | 1 | One finger works: the faults of 1.1, the built-in panel, no touch when the panel is off | click count, position, order, two screens | the real reports, HDMI as main screen |
 | 2 | The filter: tap, scroll, glide, press and hold, drag | everything with one finger | whether times and distances feel right |
-| 3 | More fingers, pinch, palms, pen; pinch in Aomi (#5342) | fingers and pinch; a simple pen with `usb-wacom-tablet` | palms. A real pen needs another computer |
+| 3 | More fingers, pinch, palms, pen; pinch in Aomi (#5342) | fingers and pinch. No pen: `usb-wacom-tablet` is a drawing tablet with a driver of its own | palms. A real pen needs another computer |
 | 4 | Touch screen page (#5671), with the boxes that work by then | everything | nothing extra |
 | 5 | On-screen keyboard on the desktop, then Sign in, lock screen, administrator prompt, installer and recovery | everything, including that another program cannot type | whether the size feels right |
 | 6 | Rotation by hand, with touch turned along | all four directions; with Lavapipe, CPU drawing and Safe mode | the GPU path and the pointer |
@@ -427,7 +447,7 @@ Raw captures stay out of the repository, because they can contain serial numbers
 
 ## Open questions
 
-None for the owner. Still to be investigated, by the step that needs it: a free view flag (step 3), input methods in WebPositive and Aomi (step 5), turning in Display Core and its pointer (step 6), which keyboard is the built-in one (step 7).
+None for the owner. Still to be investigated, by the step that needs it: input methods in WebPositive and Aomi (step 5), turning in Display Core and its pointer (step 6), which keyboard is the built-in one (step 7).
 
 ## Sources
 

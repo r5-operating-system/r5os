@@ -3711,20 +3711,18 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			case B_R5_TOUCH_POINTER:
+			case B_PINCH_CHANGED:
+			case B_TOUCH_CHANGED:
 			{
 				// to the pixel, as the pointer below
 				BAutolock _(sInputStateLocker);
 				BPoint where;
-				BPoint real;
-				if (sScaled && event->FindPoint("where", &where) == B_OK) {
-					if (event->FindPoint(kRealWhereField, &real) != B_OK
-						|| real_to_logical(real) != where) {
-						real = logical_to_real(where);
-						real.ConstrainTo(fFrame);
-					}
-					set_point(event, "where", real);
+				for (int32 i = 0; sScaled
+						&& event->FindPoint("where", i, &where) == B_OK; i++) {
+					where = logical_to_real(where);
+					where.ConstrainTo(fFrame);
+					event->ReplacePoint("where", i, where);
 				}
-				event->RemoveName(kRealWhereField);
 				break;
 			}
 			// SPDX-SnippetEnd
@@ -3959,6 +3957,28 @@ InputServer::_SanitizeEvents(EventList& events)
 				event->AddInt32("modifiers", fKeyInfo.modifiers);
 				break;
 	   		}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case B_R5_TOUCH_FRAME:
+			{
+				// Where each finger is, on the screen of this touch screen
+				BRect screen = sMainFrame;
+				_R5DigitizerScreen(event, screen);
+				event->RemoveName("where");
+				float x, y;
+				for (int32 i = 0; event->FindFloat("x", i, &x) == B_OK
+						&& event->FindFloat("y", i, &y) == B_OK; i++) {
+					BPoint where(roundf(screen.left + x * screen.Width()),
+						roundf(screen.top + y * screen.Height()));
+					where.ConstrainTo(fFrame);
+					if (sScaled)
+						where = real_to_logical(where);
+					event->AddPoint("where", where);
+				}
+				break;
+			}
+			// SPDX-SnippetEnd
 			case B_KEY_DOWN:
 			case B_UNMAPPED_KEY_DOWN:
 				// add modifiers
@@ -3983,8 +4003,9 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-License-Identifier: MIT
 /*!	Finds the screen for an event of a digitizer that is part of a display and
 	tells the touch filter how many units a millimeter is there. Returns
-	false when it has no screen: its panel is off. A release is always let
-	through (marked, so that it clicks nothing), or something stayed pressed.
+	false when it has no screen: its panel is off. A release and the fingers
+	are always let through (marked, so that they click nothing), or something
+	stayed pressed.
 	The caller holds sInputStateLocker.
 */
 bool
@@ -3995,7 +4016,7 @@ InputServer::_R5DigitizerScreen(BMessage* event, BRect& _screen)
 	int32 index = r5_find_touch_screen(sTouchScreens, sScreenCount, sMainFrame,
 		event->GetBool(R5_DIGITIZER_BUILT_IN_FIELD, false), size);
 	if (index == R5_TOUCH_NO_SCREEN) {
-		if (event->what != B_MOUSE_UP)
+		if (event->what != B_MOUSE_UP && event->what != B_R5_TOUCH_FRAME)
 			return false;
 		if (!event->HasBool(R5_TOUCH_CANCELED_FIELD))
 			event->AddBool(R5_TOUCH_CANCELED_FIELD, true);

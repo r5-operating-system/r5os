@@ -49,6 +49,7 @@ typedef int32 team_id;
 #define B_BUFFER_OVERFLOW	(-9)
 #define B_NO_INIT			(-10)
 #define B_BAD_DATA			(-11)
+#define B_NOT_SUPPORTED		(-12)
 #define B_INFINITE_TIMEOUT	INT64_MAX
 
 #ifndef _PACKED
@@ -148,15 +149,24 @@ public:
 class BMessage {
 public:
 	BMessage(uint32 what = 0) : what(what) {}
-	void AddInt32(const char* n, int32 v) { numbers[n] = v; }
+	void AddInt32(const char* n, int32 v) { _Add(n, v); }
 	void AddInt64(const char* n, int64 v) { numbers[n] = v; }
-	void AddBool(const char* n, bool v) { numbers[n] = v; }
-	void AddFloat(const char* n, float v) { numbers[n] = v; }
+	void AddBool(const char* n, bool v) { _Add(n, v); }
+	void AddFloat(const char* n, float v) { _Add(n, v); }
 	void AddPoint(const char* n, BPoint v) { points[n] = v; }
 
 	uint32 what;
 	std::map<std::string, double> numbers;
+		// the last one
 	std::map<std::string, BPoint> points;
+	std::map<std::string, std::vector<double> > lists;
+
+private:
+	void _Add(const char* n, double v)
+	{
+		numbers[n] = v;
+		lists[n].push_back(v);
+	}
 };
 
 

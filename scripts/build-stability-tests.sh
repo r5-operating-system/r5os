@@ -82,6 +82,9 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   touch_view_test                what a view gets of two fingers: pinch,
+#                                  scroll and every finger (GitHub #5813,
+#                                  scripts/touch-guest.sh)
 #   rich_text_pictures_test        a picture in a BRichTextView through a
 #                                  draft and through copy and paste
 #   power_hold_test                holds while the power service is busy
@@ -243,6 +246,10 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
+	-I"$WIN/distro/rest/headers/os/interface" \
+	"$WIN/distro/tests/interface/touch_view_test.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/rich_text_pictures_test" \
 	-I"$WIN/distro/ui" \

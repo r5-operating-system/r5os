@@ -37,6 +37,9 @@
 				<li><a href="#decorator">Decorator hooks</a> &mdash; The hooks R5 added for window frames, and their ABI version.</li>
 				<li><a href="#more-screens">BScreen with more than one screen</a> &mdash; What Haiku's screen calls mean when the desktop spans several screens.</li>
 				<li><a href="#wheel-phase">input_wheel_phase</a> &mdash; The scroll phase a touchpad adds to wheel messages.</li>
+				<li><a href="#touch-drags">B_TOUCH_DRAGS</a> &mdash; A view in which a finger drags at once.</li>
+				<li><a href="#pinch">B_PINCH_CHANGED</a> &mdash; Two fingers that move apart or together.</li>
+				<li><a href="#touch-events">B_TOUCH_CHANGED</a> &mdash; Every finger on a touch screen.</li>
 				<li><a href="#usb-speed">B_USB_IOCTL_GET_DEVICE_SPEED</a> &mdash; Asks at which speed a USB device runs.</li>
 				<li><a href="#efi">EFI variables for drivers</a> &mdash; Lets a kernel driver read UEFI variables.</li>
 				<li><a href="#ports">Ports</a> &mdash; Only the owner, the maker or uid 0 may read, close or delete a port.</li>
@@ -420,6 +423,95 @@ BRect desktop = screen.Frame();
 			<code class="inline">BSlider</code>, <code class="inline">BChannelSlider</code>,
 			<code class="inline">BColorControl</code> and <code class="inline">BSplitView</code> have it already. A tab
 			or an edge of a window needs nothing either. On Haiku the flag means nothing, and the program still runs.</p>
+		</section>
+
+		<section class="entry" id="pinch">
+			<div class="entry-header"><h2>B_PINCH_CHANGED</h2><span class="kind">Interface Kit (message)</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;Input.h&gt;, and B_PINCH_EVENTS in &lt;View.h&gt;</td></tr>
+				<tr><th>Sent by</th><td>input_server, for two fingers on a touch screen or a touchpad</td></tr>
+				<tr><th>Haiku Book</th><td>BView::SetEventMask()</td></tr>
+			</table>
+
+			<p>Two fingers that move the same way scroll. When they move apart or together, a view that asks for it gets
+			<code class="inline">B_PINCH_CHANGED</code>, to make a picture or a page larger or smaller. On a touch screen
+			the view between the fingers gets it, on a touchpad the view under the pointer.</p>
+
+			<p>Ask with <code class="inline">SetEventMask()</code> when the view is attached. The view only gets pinches
+			that are in it, or in a child that does not ask itself. Every other view keeps scrolling.</p>
+
+			<table class="spec">
+				<tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+				<tr><td><code>be:pinch_phase</code></td><td>int32</td><td>An <a href="#wheel-phase"><code>input_wheel_phase</code></a>: began, changed or ended.</td></tr>
+				<tr><td><code>be:pinch_scale</code></td><td>float</td><td>How far apart the fingers are, compared to the start: 1 when it began, 2 for twice as far.</td></tr>
+				<tr><td><code>be:view_where</code></td><td>BPoint</td><td>The point between the fingers, in the view. It moves when the fingers do; keep what is under it in its place.</td></tr>
+				<tr><td><code>be:device_subtype</code></td><td>int32</td><td>An <code>input_pointing_device_subtype</code>: a touch screen or a touchpad.</td></tr>
+			</table>
+
+<pre class="code"><span class="k">void</span>
+PictureView::AttachedToWindow()
+{
+	BView::AttachedToWindow();
+	SetEventMask(B_PINCH_EVENTS);
+}
+
+
+<span class="k">void</span>
+PictureView::MessageReceived(BMessage* message)
+{
+	<span class="k">switch</span> (message-&gt;what) {
+		<span class="k">case</span> B_PINCH_CHANGED:
+		{
+			<span class="k">float</span> scale = message-&gt;GetFloat(<span class="s">"be:pinch_scale"</span>, 1);
+			BPoint where = message-&gt;GetPoint(<span class="s">"be:view_where"</span>, BPoint());
+			<span class="k">if</span> (message-&gt;GetInt32(<span class="s">"be:pinch_phase"</span>, 0) == B_WHEEL_PHASE_BEGAN)
+				fStartZoom = fZoom;
+			SetZoom(fStartZoom * scale, where);
+			<span class="k">break</span>;
+		}
+		<span class="k">default</span>:
+			BView::MessageReceived(message);
+	}
+}</pre>
+
+			<p>On Haiku the mask means nothing and no such message comes.</p>
+		</section>
+
+		<section class="entry" id="touch-events">
+			<div class="entry-header"><h2>B_TOUCH_CHANGED</h2><span class="kind">Interface Kit (message)</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;Input.h&gt;, and B_TOUCH_EVENTS in &lt;View.h&gt;</td></tr>
+				<tr><th>Sent by</th><td>input_server, for a touch screen</td></tr>
+				<tr><th>Haiku Book</th><td>BView::SetEventMask()</td></tr>
+			</table>
+
+			<p>For a piano, a game or a drawing for two hands. A view that asks with
+			<code class="inline">SetEventMask(B_TOUCH_EVENTS)</code> gets every finger as it is. For those fingers it gets
+			nothing else: no <code class="inline">MouseDown()</code>, no scrolling, no menu. A mouse, a touchpad and a pen
+			still work as before.</p>
+
+			<p>The first finger decides. When it comes down in the view, all fingers on the screen belong to the view until
+			the last one is lifted, also when they are outside of it.</p>
+
+			<table class="spec">
+				<tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+				<tr><td><code>be:touch_id</code></td><td>int32</td><td>The number of the finger. It stays the same as long as the finger is down.</td></tr>
+				<tr><td><code>be:touch_phase</code></td><td>int32</td><td>An <code>input_touch_phase</code>.</td></tr>
+				<tr><td><code>be:touch_where</code></td><td>BPoint</td><td>Where it is, in the view.</td></tr>
+			</table>
+
+			<p>Each field has one entry for a finger, in the same order.</p>
+
+			<div class="member"><div class="sig">enum input_touch_phase {
+	B_TOUCH_PHASE_BEGAN	= 1,
+	B_TOUCH_PHASE_MOVED	= 2,
+	B_TOUCH_PHASE_STATIONARY	= 3,
+	B_TOUCH_PHASE_ENDED	= 4,
+	B_TOUCH_PHASE_CANCELED	= 5
+};</div>
+				<p><code class="inline">STATIONARY</code> is a finger that did not move while another one did.
+				<code class="inline">CANCELED</code> means that it was no finger after all: the hand of someone who writes, or
+				the pen came near. Undo what it did, and do not take it for a tap.</p></div>
 		</section>
 
 		<!-- USB device speed -->

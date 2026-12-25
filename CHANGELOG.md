@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Touch screen: two fingers scroll and pinch, on the touchpad too
+
+**Why.** Only one finger did something, and nothing in R5 or Haiku could say "make this larger" with two fingers. Step 3 of `docs/design/TOUCH.md` (#5813), and #5342 for Aomi.
+
+**What two fingers do now.** The same way: they scroll. Apart or together: a pinch, in a view that can do something with it. Resting or tapping they click nothing. When one is lifted it is over, and the other one does nothing until it is lifted as well. The same pinch comes from the touchpad, to the view under the pointer.
+
+**For programs.** A view asks with `SetEventMask(B_PINCH_EVENTS)` and gets `B_PINCH_CHANGED`: the scale, the point between the fingers, and began, changed or ended. `B_TOUCH_EVENTS` gives every finger with its number and phase, and then no mouse and no scrolling for them. Both are additions to `View.h` and `Input.h`; `BView` keeps its size. Views that do not ask see no difference. R5Book describes both.
+
+**Aomi.** A pinch enlarges the page around the point between the fingers. This needs r5servo 0.9.0-6, which has the new call `r5_servo_pinch()`; with an older engine Aomi does not ask for pinches and the fingers scroll. With the new engine a page also follows a finger exactly instead of by wheel steps.
+
+**Palms.** A contact that the touch controller calls a palm does nothing, and a finger that turns out to be one clicks nothing. Not every controller says so. While a pen is near the glass, fingers do nothing.
+
+**Pen.** With its button held, the tip gives a secondary click. A pen does not go through the gestures: it draws, selects and drags at once.
+
+**How.** The touch screen driver gives all fingers of a report at once (`MS_READ_CONTACTS`), up to ten. The filter in input_server decides between scrolling and a pinch once, when the fingers moved more than 3 mm. app_server says what the view under them asked for. The touchpad drivers for I2C and Elan add how far apart the fingers are.
+
+**Faults repaired on the way.**
+
+- A pen or a button that was held for a long time and then tapped counted as a double click: the time of the last click was set again by every report. The same fault was in the USB mouse driver. It is set when the tip or the button goes down.
+- A PS/2 touchpad from Alps passed on a structure that was only partly filled in.
+
+**Limits.** WebPositive does not pinch; two fingers scroll there. PS/2 touchpads do not pinch, their drivers do not say how far apart the fingers are. The Settings page with a choice for palms and the pen button is step 4 (#5671).
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: all fingers, palms, the pen, double clicks), `scripts/test-touch-gestures.cpp` (two fingers, every finger, palms, a pen that comes near) and the new `scripts/test-touchpad-pinch.cpp` (the real touchpad code). Each fails on copies of the code with one part broken. All changed files compile with the cross compiler; the engine's new call was checked by the Rust compiler against the built Servo. In R5 in QEMU, build 10121, all parts of `scripts/touch-guest.sh` pass: two fingers scroll StyledEdit 160 of 200 pixels, a pinch gives 2.20 around the point between the fingers, two fingers in the same view scroll 77 of 100, a view that asks for every finger gets each of them, and the parts for one finger, the administrator prompt and 125 % as before. In the first run only the second finger moved: QEMU sends a place without its slot, and `scripts/qemu-multiscreen.py` now names the finger first. **Not tested:** QEMU cannot play palms or a pen on a screen, and no real touch screen, touchpad or pen was tried.
+
 ## 2026-12-25 - BeShare: an R5 version, with its files in your own folder
 
 **Problem.** HaikuPorts' BeShare package has an install script that makes links in `/boot/home`. In R5 that folder belongs to the system, and every person lives in `/boot/home/users/<name>`. The owner chose R5 versions for apps like this, and BeShare is the first.
