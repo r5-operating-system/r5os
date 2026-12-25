@@ -20,7 +20,11 @@
 
 #include <Box.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <math.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
