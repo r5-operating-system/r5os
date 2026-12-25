@@ -18,19 +18,239 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.**
 
-- New game Red Rocks (`distro/apps/redrocks`, MIT), in Games in the Deskbar menu. The first start asks for the folder with the game files and says which ones are missing or damaged. The files are read where they are, and nothing of them is copied. The design is in `docs/design/RED-ROCKS.md`.
+- New game Red Rocks (`distro/apps/redrocks`, MIT). The owner chose the store as its place: it is a package, built by `distro/apps/redrocks/build-redrocks.sh`, and not on the image. When installed it is in Games in the Deskbar menu. The first start asks for the folder with the game files and says which ones are missing or damaged. The files are read where they are, and nothing of them is copied. The design is in `docs/design/RED-ROCKS.md`.
 - The map, all sixteen levels, sound, five saved games, high scores, pause, full screen, keyboard and game controller. The picture is always a whole number of times its size, so it is sharp at every Scale.
 - The readers do not trust the files: every length and index is checked, and the unpacker of the program file runs in a small machine of its own with a limit on its steps.
 - `BFirstStartWindow` is new in libr5ui (`docs/LIBR5.md`): the first window of vkQuake2, now shared by vkQuake2 and Red Rocks. vkQuake2 gets it when its package is built again.
 - The code is new but not clean room. `docs/LICENSING.md` says what was read before.
-- The settings, controller, high scores and About window are the shared pieces of Doubles. Dutch, German and French are included.
+- The settings, controller and high scores are the shared pieces of Doubles, and About is `BAboutPanel`. Dutch, German and French are included.
 
 - Fixed after the first build: the title of a card showed the game's picture behind it, because a transparent card is drawn over the picture and a label paints no background; the text of a card had a darker band on the dark theme; and the window opened too low, so the picture came out at its own small size.
-- Fixed after the lead's test at Scale 125 %: the window opened larger than the picture, with a black border on all sides. The first size now fits a whole number of times the picture in the pixels of the screen (`GameView::SizeFor()`). At 175 % less than one pixel is left over. A remembered size stays. Not seen on R5 yet.
+- Fixed after the lead's test at Scale 125 %: the window opened larger than the picture, with a black border on all sides. The first size now fits a whole number of times the picture in the pixels of the screen (`GameView::SizeFor()`). At 175 % less than one pixel is left over. A remembered size stays.
 
 **Limits.** Walking, ice, the pogo stick and all creatures use guessed speeds, so it feels close and not the same. A short press does not make a lower jump. The story, the help pages and the pictures of the ending are not there. Only the first episode works, in one version.
 
 **Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On the owner's own files, on the host only: all levels, pictures and sounds load, and the title, the map and seven levels look right. The program's sources pass a syntax check with the AMD64 cross compiler. The lead built the first version and played it on R5 in QEMU, light and dark: the first window, the map, level 1, pause, full screen, saving and opening. That run used a program file made from an unpacked copy, so the unpacker has read a real KEEN1.EXE on the host only. **Not tested:** the three fixes on R5, a finished level, shooting, sound, Scale, R5 Modern and the controller.
+
+
+
+## 2026-12-25 - FilWip: an R5 version that only erases what is yours
+
+**Problem.** FilWip 2.0.0 is a cleaning tool with fixed paths under `/boot/home`. In R5 people live in `/boot/home/users/<name>`, so it found nothing of theirs, and its list of folders that may never be cleaned was the old home. HaikuPorts' package also has an install script that copies its plugins to root's settings. The owner chose R5 versions for apps like this.
+
+**What changed.** `distro/ports/filwip` builds the package `filwip-2.0.0.r5.1-1`, in place of HaikuPorts' 2.0.0-3. The program is written again for R5, because erasing had too many faults to patch. From FilWip come the name, the icon and the manual.
+
+The window is a list in plain words: the Trash (also of other BFS and FAT disks), the queries in `~/queries`, the cache of the app store, WebPositive's cookies and website data, history and session, NetSurf when it is there, the Terminal history and MediaPlayer's last playlist. Every row says what it is or what happens, with the size at the right. Every place comes from `find_directory()`. System logs, older system versions and the system's temporary files are no longer on the list, by the owner's choice.
+
+**What it leaves alone.** A folder itself, what a link points to, files of another person (a FAT stick belongs to one person as a whole), another disk inside a folder, and the files of a program that is open. On another disk every step to the Trash has to be a real folder of that disk. `distro/ports/filwip/README.md` has the whole list.
+
+**Faults of 2.0.0 that are gone.**
+
+- A file that could not be erased was counted as erased, and the report said that all was well.
+- The protected folders were compared letter by letter and links were not followed up, so another spelling of the same folder was not protected.
+- Texts from the plugin files were copied into memory that was one byte too short, and long lines were cut off.
+- The table of counted files used memory after it was freed, and lost entries when one was removed.
+- The type of a file was used without checking that it could be read, so a file could be erased by chance in the folder of the queries.
+- Closing the window stopped the erasing thread wherever it was.
+- Only the Trash of the start disk was emptied (upstream issue 36).
+- `-silent` erased without a question.
+- Settings were written at the very end, over the old file.
+
+**Not in this version.** Plugins, preferences, preset files that open from Tracker, and `-silent`. Presets are kept, in the window.
+
+**Corrected after a review, before the first build.** The first version counted another person's FAT stick, from the wrong idea that FAT has no owner. It looked for website data in `WebPositive`, while WebKit 1.10.0 keeps it in `config/settings/WebKit/LocalStorage` and `IndexedDB`, so it said that all went well while the data stayed. A folder that could not be read, and a Trash with only folders in it, were shown as empty. Enter in the question erased; now it cancels, and the files are counted again just before the question.
+
+**Corrected after a second review.** Only what was counted before the question is erased; the first version asked for the places again, so a disk connected in between went too. The question names the disks, because the first account of every R5 computer has the same number and a friend's disk can look like your own. A Trash that is not yours is no longer shown as empty. WebPositive's cache is off the list: no source was found that makes that folder.
+
+**Licences.** FilWip has the "Somebody Public License". It allows changed versions, but only free of charge, and not bundled with a system without the author's permission. So the package must never go into the image. Report: `docs/LICENSING.md`, "FilWip".
+
+**Tested.** `tests/run.sh` checks the erasing part on the build computer, with AddressSanitizer and UBSan: links to files, folders and nothing, another owner, a folder that cannot be written, stopping halfway, folders and lists of names that cannot be read, a Trash with only folders, and for another disk its owner, its device and links in every step. It also gives one entry another owner, device or number, and puts new files in a folder after counting; without each of these checks in `Eraser.cpp` the test fails. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. In QEMU, in R5 light at 100 % and Modern dark at 125 %: a Trash with a link to the desktop, an empty folder and folders 420 deep went, and the desktop stayed; a text file in `~/queries` stayed; a file that came into the Trash while the question was open stayed; Enter cancels; the Trash of a FAT stick is counted, named in the question and emptied; a folder that may not be read is shown as such; closing the window while 20,000 files go stops at once. The files of WebPositive are where the program looks, after a visit to a website. Fixed after that: the first window showed two rows (a group layout takes the smallest height), About was wider than a small screen, and Stop was narrower than Clean up. **Not tested:** a disk of another person, two disks with one name, and the files of NetSurf and of the Terminal history.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the author.
+
+## 2026-12-25 - pkgman search works again for a normal account
+
+**Problem.** `pkgman search godot` stopped with "failed to add home packages repository". Every home still has an empty `config/packages` folder, but since 9 Dec no package file system is mounted there. The package manager found the folder and gave up when it could not read the packages in it.
+
+**What changed.** `BPackageManager::Init()` skips the home packages when they cannot be read, and goes on with those of the system. `_NextSpecificInstallationLocation()` already did the same.
+
+**Tested.** In QEMU at a Terminal of the signed-in account: the image without this change fails as above, the next image with it lists Godot. The empty folder stays in the homes; it does no harm now.
+
+## 2026-12-25 - BeMines: an R5 version, with the look of R5's games
+
+**Problem.** BeMines 1.2.1 keeps its settings in the fixed file `/boot/home/config/settings/BeMines`. In R5 that folder belongs to the system, so nobody's best times or level were kept. The owner chose R5 versions for apps like this; BeMines is the second after BeShare.
+
+**What changed.** `distro/ports/bemines` builds the package `bemines-1.2.1.r5.1-1`, in place of HaikuPorts' 1.2.1-1. The program is written again for R5, not patched. The four picture sets, the sounds, the icon, the achievements, the help texts and the translations come from the BeMines archive (by sha256).
+
+The window has the frame of Patience, Sudoku and Doubles, with the code those games share: `ScoreView`, `GameClock`, `BestTimesCard`, `GlassTiles`, `ControllerInput`, `GameSettings`. The field grows with the window. A new set of tiles is drawn in code. The first tile is never a mine, a game that is not finished comes back, and the keyboard, a finger and a game controller work. Settings are in the person's own `~/config/settings/BeMines`; old best times are taken over. A game with the sonar no longer counts for best times and achievements, because the sonar could win every game (upstream issue 49).
+
+**Faults of 1.2.1 that are gone.**
+
+- The sonar wrote outside the field on the bottom row, and skipped the row below on the top row. Several checks of the field's edge were one too wide.
+- With as many mines as tiles, a new game never started. Moving a mine away from the first click could also go on forever.
+- The first click could still hit a mine, with both buttons or with Alt.
+- Opening an empty area used recursion for every tile, and went on after a mine was hit.
+- The name of the best intermediate time was written under one key and read under another.
+- Settings were only saved at quit, and a damaged level, size or number of mines was used unchecked.
+- The sounds of Be, Classic, Gray and Gnome were links to a folder on the maker's computer, so those sets had no sound.
+- A picture set with a missing picture crashed the program. Every change of set lost its sound players.
+- Losing stopped the whole window while the mines were shown.
+- The third figure of the counters was in the wrong place.
+- The windows had fixed sizes and colours, so large text did not fit and dark mode was not followed.
+
+**Licences.** The three sounds are CC-BY-3.0, which HaikuPorts' package does not say. The R5 package has that text and names the makers. The picture set Gnome is left out, because its origin is not known. Report: `docs/LICENSING.md`, "BeMines".
+
+**Tested.** The rules with `tests/run.sh` on the build computer, with AddressSanitizer and UBSan. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. The program was played in QEMU, in R5 light at 100 % and Modern dark at 125 %: a game won (the best time asks for a name, two achievements in a notification), a game lost, flags, a field of 12 by 8, Expert, every set of tiles, a game that comes back after quitting, the pause in another window, and Help, Achievements and About. Fixed after that: the face was not in the middle, Help and Achievements were higher than a small screen, and the title of the best times was cut off (now drawn smaller in `BHighScoreView`, for every game). Not run: listening to the sounds, a controller, a finger, and taking over old best times.
+
+**Upstream.** Nothing was sent to HaikuArchives or HaikuPorts.
+
+## 2026-12-25 - Appsolutely: R5's own server and package source
+
+**Why.** Appsolutely listed R5's apps but could not install them: no computer had a package source with them. The store's data came from GitHub Pages, which cannot run the review server.
+
+**What changed.** R5 has its own server, `apps.r5os.org`. Appsolutely reads what it shows there. `r5_late_image` adds the package source `R5` to the image, before the copy that Defaults in Settings uses, so Repositories lists it and Defaults brings it back. The source holds the packages with the role `app` in `distro/packages/packages.sha256`, now Godot and its templates. The server copies new releases from GitHub every hour and checks their SHA-256.
+
+**Limits.** An R5 that is already installed does not get the source by itself; `sudo pkgman add-repo https://apps.r5os.org/appsolutely-packages/x86_64` adds it. The minimum image does not have it. Versions, sizes and ratings in the store's data are still made up (#5733). When the server is down the other sources keep working, and Appsolutely says that `R5` could not be refreshed. Alpha 1 has the GitHub address built in, so GitHub Pages stays. Reviews are not open yet (#5822).
+
+**Tested.** From Windows: every file of the store is the same size on both addresses, except the list with the server's own address in it, and Godot's package has the pinned SHA-256. In QEMU, build 10121, by hand and with the server's earlier address: `pkgman add-repo` and `pkgman install godot`, and Godot starts. In QEMU with a new image: `pkgman list-repos` has the source, Appsolutely finds and installs Godot from it, and without a network the store gives a clear alert. In Settings the source is in the list; turned off, Defaults brings it back. Not run: starting Godot from this image.
+
+**Also fixed.** With two sources, Defaults and Revert in Repositories did not work: only the first file was kept (a `BMessage` field of a fixed size refuses a second item of another size), and a source that was on was listed twice (`BUrl` compared with a temporary compares addresses in memory). Both are fixed in `RepositoriesTab.cpp`. The window of Appsolutely also moves inside a small or scaled screen when it opens.
+
+## 2026-12-25 - Settings: a page for the touch screen
+
+**Why.** Nothing about a touch screen could be chosen, and the Mouse page listed it as a mouse. Step 4 of `docs/design/TOUCH.md` ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)).
+
+**What the page does.** Settings > Devices > Touch screen, only on a computer with a touch screen or a pen for its display. Fingers: use the touch screen, which screen it belongs to, how long to press and hold, and the circle where you touch. Pen, only with a pen: ignore fingers while it is near, and what its button does. "Try it" names what a finger did. Everything is per person and works at once, without the lock.
+
+**The screen of a USB touch screen.** R5 finds it by its size, as before. The page can choose another one, kept by the monitor key that Display uses. When that monitor is not connected, R5 finds a screen by itself. The touch screen of a laptop always belongs to its own screen.
+
+**Turning it off without a mouse.** The page then asks, and the touch screen works again after 12 seconds without an answer. Closing Settings counts as no answer.
+
+**How.** `touchscreen_settings.h` holds the values and reads and writes them. The page writes `Touchscreen_settings` and sends the values to input_server (`IS_R5_SET_TOUCHSCREEN_SETTINGS`), which reads the file when another person comes on screen and uses the defaults on Sign in. A touch screen and the pen of a display are no longer on the Mouse page. The icon is the flat screen with a hand, without the wrench (the owner's choice), from `scripts/generate-screen-icons.py`.
+
+**Limits.** The boxes for a folded computer, turning the screen and the on-screen keyboard come with those steps. A monitor that does not say what it is cannot be chosen. A touch screen that is plugged in while Settings is open shows the page the next time Settings starts, as with a touchpad. The translations (nl, de, fr) wait for a check in Weblate.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-gestures.cpp` now covers the settings (values out of range, the choice of a screen, two touch screens of one size, a missing monitor). The changed files compile with the cross compiler, without warnings. In QEMU with a virtual touch screen, `scripts/touch-guest.sh` passes, with its new part for the page, at 100 and 125 %. The page was compared with the approved mockup in light R5 and dark Modern, at 1030 by 610 without a scroll bar; the two columns got the same width there. Turned off without a mouse it asks, and comes back after 12 seconds. QEMU has no pen and its screens have no monitor key, so the Pen box and the choice of a screen need real hardware.
+
+## 2026-12-25 - Doubles, Memory and Sudoku fill their window above 100 %
+
+**Problem.** At a scale of 125 % the boards of Doubles, Memory and Sudoku were drawn at their old size in the left top of the window (seen in QEMU, Lavapipe, build 10122). Since Mesa 26.3.2-13 the images of a Vulkan view have the pixels of the screen, and `GlassBoardView` still gave its scene the size of the view in units. The clicks went by units, so they did not match the picture either. Without Vulkan the board had the right size, but it was an enlarged picture.
+
+**What changed.** One fix in the code the three games share.
+
+- The scenes and their hit tests keep counting in units. `GlassBoardView` turns the finished quads into pixels (`board_scale()` and `scale_quads()` in the new `GlassQuad.h`), corners, shadows, rings and light included.
+- The atlas makes text, icons and the pebble at the pixels of the screen. An upright picture at its own size goes on whole pixels.
+- The scale is read from the size of the swapchain. When that size changes, the next frame is drawn at once, also when nothing moves. The board hears `B_SCREEN_CHANGED`, which also comes when the window goes to a screen with another scale.
+- Without Vulkan the board is drawn into a bitmap with the pixels of the screen and shown 1:1. Patience did that already; both now use `GlassTiles::draw_frame()`.
+- The thin light edge of a tile is as wide as the scale. That is a small change in the fragment shader; at 100 % the sum is the same.
+
+**WavePebble 3D** filled its window, but it read the pointer in units against a picture in pixels, so above 100 % it grabbed a pebble beside the pointer. Its counter also became smaller. Both are fixed in the source; the image gets them with package `wavepebble3d-1.0.0-3`, which is not built yet.
+
+**Not fixed.** vkQuake2 has the same fault, SDL reports the window size in units, and Godot probably has it too. They need new packages ([#6014](https://github.com/r5-operating-system/r5os/issues/6014)).
+
+**Tested.** The host tests of the three games now also run at the seven steps from 100 to 300 %: the scale that is read from the images, the size of every quad, pictures on whole pixels, a click on every card, square and digit, and the icons of a whole Memory board in the atlas. At 100 % the list of quads is the same, byte for byte. The changed files pass a syntax check with the cross compiler. Seen in QEMU with Lavapipe: Doubles at 100 % is as before; Doubles, Memory, Sudoku and Patience fill their window at 125 %, and Doubles, Memory and Sudoku at 200 %, with clicks on the corner cards of Memory and on a square and a digit in Sudoku. A game that is open follows a new scale at once, and Memory follows a resize at 200 %. Not run: without Vulkan above 100 %, two screens with different scales, and a real GPU. Found and not changed: the zoom button makes Memory and Doubles higher than a wide screen, also at 100 % (#6020).
+
+## 2026-12-25 - Games, Aomi, Sendan and Writan use their translations
+
+**Why.** With Dutch, German or French chosen, Doubles, Memory, Patience, Aomi, Sendan and Writan stayed in English, although their translations are in the image. Seen while testing Red Rocks, which had copied the mistake.
+
+**Cause.** `DoCatalogs` in their Jamfiles had `application/x-vnd.R5-...`. The build uses that text as the folder, so the catalogs went to `locale/catalogs/application/x-vnd.R5-...`. The Locale Kit takes `application/` off (`DefaultCatalog.cpp`) and looks in `locale/catalogs/x-vnd.R5-...`.
+
+**What changed.** The six Jamfiles have the signature without `application/`, as every other program. `scripts/catalogs.py apply`, which every build runs, stops with a message when a Jamfile under `distro/` has it again.
+
+**Limits.** Writan's menus and toolbar are still English: 763 of its texts are not translated yet.
+
+**Tested.** In QEMU, build 10122, with Dutch chosen: the menus of Patience, Memory and Doubles and the first page of Aomi are in Dutch. The new check stops on a Jamfile with the old line and passes without it. German, French and Sendan were not looked at.
+
+## 2026-12-25 - Touch screen: two fingers scroll and pinch, on the touchpad too
+
+**Why.** Only one finger did something, and nothing in R5 or Haiku could say "make this larger" with two fingers. Step 3 of `docs/design/TOUCH.md` (#5813), and #5342 for Aomi.
+
+**What two fingers do now.** The same way: they scroll. Apart or together: a pinch, in a view that can do something with it. Resting or tapping they click nothing. When one is lifted it is over, and the other one does nothing until it is lifted as well. The same pinch comes from the touchpad, to the view under the pointer.
+
+**For programs.** A view asks with `SetEventMask(B_PINCH_EVENTS)` and gets `B_PINCH_CHANGED`: the scale, the point between the fingers, and began, changed or ended. `B_TOUCH_EVENTS` gives every finger with its number and phase, and then no mouse and no scrolling for them. Both are additions to `View.h` and `Input.h`; `BView` keeps its size. Views that do not ask see no difference. R5Book describes both.
+
+**Aomi.** A pinch enlarges the page around the point between the fingers. This needs r5servo 0.9.0-6, which has the new call `r5_servo_pinch()`; with an older engine Aomi does not ask for pinches and the fingers scroll. With the new engine a page also follows a finger exactly instead of by wheel steps.
+
+**Palms.** A contact that the touch controller calls a palm does nothing, and a finger that turns out to be one clicks nothing. Not every controller says so. While a pen is near the glass, fingers do nothing.
+
+**Pen.** With its button held, the tip gives a secondary click. A pen does not go through the gestures: it draws, selects and drags at once.
+
+**How.** The touch screen driver gives all fingers of a report at once (`MS_READ_CONTACTS`), up to ten. The filter in input_server decides between scrolling and a pinch once, when the fingers moved more than 3 mm. app_server says what the view under them asked for. The touchpad drivers for I2C and Elan add how far apart the fingers are.
+
+**Faults repaired on the way.**
+
+- A pen or a button that was held for a long time and then tapped counted as a double click: the time of the last click was set again by every report. The same fault was in the USB mouse driver. It is set when the tip or the button goes down.
+- A PS/2 touchpad from Alps passed on a structure that was only partly filled in.
+
+**Limits.** WebPositive does not pinch; two fingers scroll there. PS/2 touchpads do not pinch, their drivers do not say how far apart the fingers are. The Settings page with a choice for palms and the pen button is step 4 (#5671).
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: all fingers, palms, the pen, double clicks), `scripts/test-touch-gestures.cpp` (two fingers, every finger, palms, a pen that comes near) and the new `scripts/test-touchpad-pinch.cpp` (the real touchpad code). Each fails on copies of the code with one part broken. All changed files compile with the cross compiler; the engine's new call was checked by the Rust compiler against the built Servo. In R5 in QEMU, build 10121, all parts of `scripts/touch-guest.sh` pass: two fingers scroll StyledEdit 160 of 200 pixels, a pinch gives 2.20 around the point between the fingers, two fingers in the same view scroll 77 of 100, a view that asks for every finger gets each of them, and the parts for one finger, the administrator prompt and 125 % as before. In the first run only the second finger moved: QEMU sends a place without its slot, and `scripts/qemu-multiscreen.py` now names the finger first. **Not tested:** QEMU cannot play palms or a pen on a screen, and no real touch screen, touchpad or pen was tried.
+
+## 2026-12-25 - BeShare: an R5 version, with its files in your own folder
+
+**Problem.** HaikuPorts' BeShare package has an install script that makes links in `/boot/home`. In R5 that folder belongs to the system, and every person lives in `/boot/home/users/<name>`. The owner chose R5 versions for apps like this, and BeShare is the first.
+
+**What changed.** `distro/ports/beshare` builds the package `beshare-3.04.r5.1-1` from Jeremy Friesner's source (by sha256), one patch and a few files of our own. It takes the place of HaikuPorts' 3.04-3. The program already looked for its folders in the home of the person who runs it, so the install script is gone.
+
+The window is R5's: `BChromeMenuBar` and `BChromeView` bars that are glass with a GPU, `BColumnListView` for the files, `BSummaryListView` for the people, `BSplitView` between the parts, a status line, and `BSettingsWindow` for all settings. It follows the theme; the colour window and `/color` are gone. About says "Enhanced for R5 Operating System" and names the people who made BeShare. For that `BAboutPanel` has a new call, `SetVersionNote()` (`docs/LIBR5.md`). Santa's Gift Bag, the old list library, is no longer in it. An older settings file still works. Only the places of the dividers and custom colours are not taken over.
+
+**Bugs fixed on the way.** The last five were found in QEMU, the others by reading the source.
+
+- A file name from the other side could be a path, so a file could land outside the downloads folder. Such a name is refused now. Sizes and offsets from the other side are checked too.
+- Long server names, ban texts and translated texts could overrun fixed buffers.
+- A file that could not be read stopped all uploads after it. It is skipped now.
+- Removing a transfer that was already gone could crash the program.
+- Settings are written beside the old file and then put in its place, so a full disk no longer leaves half a file.
+- The status is remembered. Before, it was read at the start but never saved.
+- `/onlogin` and `/onidle` keep the capitals of the command.
+- Auto-away used 32 bits for its time and went wrong from 36 minutes on.
+- The server list was asked for with HTTP lines that a strict server refuses.
+- Halt and Restart in the transfers menu looked only at the last selected transfer.
+- The window comes back on the screen when that has become smaller.
+- Sharing a screenshot used the picture after it was freed.
+- Enter in the search field, and the Search button after a change, started the search twice.
+- When the connection went away during the scan of the shared folder, the chat said that the folder was not there. The report of a scan that was stopped is now ignored. That report could also end the next scan halfway.
+- A new person kept a server in the Server field that the server list had just removed. The first server that is left takes its place, until the person chooses one.
+- The File Size column was too narrow for "9999 bytes". File Size and Modification Time now start as wide as their longest text.
+- A download that could not connect had no time limit, because only uploads were checked. After 60 seconds it now stops with "Couldn't connect", and it can be started again or cleared. Starting it again uses the session that the other person has now. A download that waits for a call back from someone behind a firewall still has no limit, because that person may have a queue.
+- "There are 1 transfers in progress" is now right for one.
+
+**Licences.** MUSCLE in BeShare is BSD-3-Clause and zlib has its own licence; HaikuPorts' package names neither. The R5 package has both texts. Report: `docs/LICENSING.md`, "BeShare".
+
+**Tested.** Used in QEMU with a local server: two people, sharing 85 files, search, four downloads, chat, the settings pages, About, and the themes R5 light and Modern dark. That run found the last five bugs of the list. A second run on build 10121, with the package linked to that build's own libr5ui, showed the fixes: the first server that is left is filled in, the sizes fit, a connection that cannot be made ends after a minute, and no wrong message about the shared folder when the server goes away. The waiting download went on by itself after both had connected again. Private chat works and a changed setting is still there after a restart. The words "Couldn't connect" on the row were put right after that run and have not been seen. The package is not published and not in the image.
+
+## 2026-12-25 - A driver for the motion sensor of AMD convertibles (#5818)
+
+**Why.** To turn the picture by itself, R5 has to know how the screen is held. On convertibles with an AMD processor that sensor is behind the AMD Sensor Fusion Hub (PCI `1022:15e4`), for which R5 had no driver.
+
+**What changed.**
+
+- `amd_sfh` publishes the accelerometer as `/dev/sensor/accelerometer/<n>`, with the interface of air/OS (`accelerometer.h`, MIT). It is written clean room: from `docs/specs/AMD-SFH-SPEC.md`, without a look at Linux's GPL driver (`docs/LICENSING.md`).
+- The sensor only runs while a program has it open. At the start of the computer the driver reads one register and waits for nothing.
+- The hub writes into memory by itself. That page is never freed while the hub may still use it, and the hub is stopped at the last close, before a sleep and at a shutdown.
+- `r5accel` in the Terminal shows the values and which edge of the screen is down; `r5accel --watch` keeps going.
+- The driver is found when the input server looks for input devices: that search covers PCI devices of this class too.
+- The person whose desktop is shown can open the accelerometer (`kR5DeviceModes` in devfs), like a joystick. Other accounts cannot.
+
+**Limits.** Nothing uses the sensor yet: the picture does not turn. One accelerometer cannot say that the computer is folded. Whether 1 g is 9,807 or 10,000 in the numbers of the hub is not known; the driver takes 9,807, and `r5accel` shows the raw numbers. The older protocol of the hub (V1) has never been tested and is off, unless a driver setting turns it on. Chromebooks and the HP ProBook x360 435 G7 are not supported. `docs/design/TOUCH.md`, 4.4, has the details.
+
+**Tested.** `scripts/test-amd-sfh.sh` on the host: the commands and answers, starting and stopping with a hub that is played (no answer, an old answer, a signal, a hub that is gone), the values, and all positions of the facts. The changed files compile with the cross compiler. In QEMU, which has no such sensor, build 10121 starts as before and `r5accel` says that the computer has no accelerometer that R5 knows. Not run on a computer with this sensor.
+
+## 2026-12-25 - Scale: open windows follow the new size of the text
+
+**Problem.** On a screen above 1920x1080, a change between 100 % and a larger scale also changes the default font size. Settings pages that were opened before the change kept their old sizes until Settings was opened again. So did an open Info window and an open progress window in Tracker. A font size chosen on Fonts did the same. [#5977](https://github.com/r5-operating-system/r5os/issues/5977).
+
+**What changed.**
+
+- Settings makes such a page again: at once when it is shown, else the next time it is shown. The tab, "More", the chosen row and what Revert puts back stay. While the page is in use it waits: somebody types, holds the mouse button, has a menu or another window of Settings open, or the page is busy (a search, a sign-in, a test sound, joining a network, pairing a device). A page also gets sharp pictures for a new scale this way.
+- The Fonts page follows as it stands, because the font changes while its own size field is clicked.
+- Tracker: the Info window places its first tab and header again and makes Permissions and Attributes again. The progress window gets the width and height the new font needs. The icon in an open Find window is sharp again after a change of the scale.
+- For other pages: a second base class, `SettingsRemadePage` (`distro/settings/ModuleAPI.md`). `WiFiView::IsJoining()` and `BluetoothView::IsPairing()` are new.
+
+**Limits.** A list that is filled later (networks, devices) or that has columns (Keyboard shortcuts, Repositories) starts without its chosen row, and folded rows are as on a page that was just opened. The Info window keeps its size, so with a larger font the lower lines may need a larger window. An item that a program put in the Deskbar tray itself keeps its size until the program adds it again: the Deskbar has only a copy of it. No program of R5 does that. A program that works out its sizes once does so again when it is started again.
+
+**Tested.** In QEMU at 2560x1440 the scale went from 100 to 150, 125 and 175 % with Settings and a Tracker Info window open: the pages, Fonts and the Info window follow, and Revert on Theme brings back the theme from before. Two faults came out and are fixed: a gap under Scale on Display in a large window, and remains of round corners in R5 Modern after a box had grown. Not run: Connections with a half-typed address, a progress window and a Find window during a change, and a real screen.
 
 ## 2026-12-25 - Appsolutely: an app's page says what it requires, and installing asks less
 

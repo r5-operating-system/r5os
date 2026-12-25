@@ -3,18 +3,20 @@
  * Copyright 2026 R5 Operating System Contributors
  *
  * Fingers for programs that know a mouse (docs/design/TOUCH.md, 1.2). A touch
- * screen's add-on reports a finger as the pointer messages of a tablet; this
- * filter takes those and sends what the finger means (TouchGestures.cpp).
- * Every other device passes through untouched.
+ * screen's add-on reports which fingers are on it; this filter takes that and
+ * sends what they mean (TouchGestures.cpp). Every other device passes through
+ * untouched.
  *
  * All of it runs on input_server's event loop. The filter's thread only waits
- * for the next moment something is to happen without the finger (the release
+ * for the next moment something is to happen without a finger (the release
  * of a tap, press and hold, the glide) and then puts a tick among the events.
  */
 
 
 #include <math.h>
+#include <algorithm>
 #include <new>
+#include <vector>
 
 #include <InputServerFilter.h>
 #include <InterfaceDefs.h>
@@ -50,7 +52,7 @@ public:
 	virtual	filter_result		Filter(BMessage* message, BList* _list);
 
 private:
-			filter_result		_Finger(BMessage* message, BList* list);
+			filter_result		_Fingers(BMessage* message, BList* list);
 			filter_result		_Send(const TouchActions& actions,
 									BList* list);
 			void				_AddWheel(BMessage* message,
@@ -62,7 +64,10 @@ private:
 private:
 			TouchGestures		fGestures;
 			int32				fDevice;
-				// the touch screen whose finger is down
+				// the touch screen whose fingers are followed
+			std::vector<int32>	fSkipped;
+				// others, with fingers that came down meanwhile
+			bool				fCircle;
 			BPoint				fUnits;
 			BPoint				fSteps;
 				// what was scrolled and not sent yet, as less than one
@@ -76,6 +81,7 @@ private:
 TouchFilter::TouchFilter()
 	:
 	fDevice(-1),
+	fCircle(true),
 	fUnits(0, 0),
 	fSteps(0, 0),
 	fClock(-1),
@@ -125,14 +131,19 @@ TouchFilter::Filter(BMessage* message, BList* _list)
 				actions);
 			return _Send(actions, _list);
 
+		case B_R5_TOUCH_FRAME:
+			return _Fingers(message, _list);
+
+		case B_R5_PEN_NEAR:
+			fGestures.SetPenNear(message->GetBool("near", false),
+				system_time(), actions);
+			return _Send(actions, _list);
+
 		case B_MOUSE_DOWN:
 		case B_MOUSE_UP:
 		case B_MOUSE_MOVED:
-			if (message->HasInt32(R5_TOUCH_FIELD))
-				return _Finger(message, _list);
-			break;
-
 		case B_MOUSE_WHEEL_CHANGED:
+		case B_PINCH_CHANGED:
 			break;
 
 		default:
@@ -152,36 +163,42 @@ TouchFilter::Filter(BMessage* message, BList* _list)
 
 
 filter_result
-TouchFilter::_Finger(BMessage* message, BList* list)
+TouchFilter::_Fingers(BMessage* message, BList* list)
 {
-	BPoint where;
+	TouchContacts contacts;
+	TouchContact contact;
+	for (int32 i = 0; message->FindInt32("id", i, &contact.id) == B_OK
+			&& message->FindPoint("where", i, &contact.where) == B_OK; i++) {
+		contact.palm = message->GetBool("palm", i, false);
+		contacts.push_back(contact);
+	}
+
+	// One touch screen at a time. What came down on another one meanwhile does
+	// nothing, also when it is still there after that.
 	int32 device = message->GetInt32(R5_TOUCH_FIELD, -1);
-	if (message->FindPoint("where", &where) != B_OK
-		|| (fGestures.IsDown() && device != fDevice)) {
-		// one finger, so one touch screen at a time
+	std::vector<int32>::iterator skipped = std::find(fSkipped.begin(),
+		fSkipped.end(), device);
+	if (skipped != fSkipped.end()) {
+		if (contacts.empty())
+			fSkipped.erase(skipped);
+		return B_SKIP_MESSAGE;
+	}
+	if (fGestures.IsDown() && device != fDevice) {
+		if (!contacts.empty())
+			fSkipped.push_back(device);
 		return B_SKIP_MESSAGE;
 	}
 
+	fDevice = device;
+	fGestures.SetClickSpeed(
+		message->GetInt64(R5_TOUCH_CLICK_SPEED_FIELD, 500000));
+	fGestures.SetHoldTime(message->GetInt64(R5_TOUCH_HOLD_FIELD, 500000));
+	fCircle = message->GetBool(R5_TOUCH_CIRCLE_FIELD, true);
+
 	TouchActions actions;
-	bigtime_t when = message->GetInt64("when", system_time());
-	switch (message->what) {
-		case B_MOUSE_DOWN:
-			fDevice = device;
-			fGestures.SetClickSpeed(
-				message->GetInt64(R5_TOUCH_CLICK_SPEED_FIELD, 500000));
-			fGestures.Down(where, when,
-				message->GetFloat(R5_TOUCH_UNITS_FIELD, 0), actions);
-			break;
-
-		case B_MOUSE_MOVED:
-			fGestures.Moved(where, when, actions);
-			break;
-
-		case B_MOUSE_UP:
-			fGestures.Up(when, message->GetBool(R5_TOUCH_CANCELED_FIELD, false),
-				actions);
-			break;
-	}
+	fGestures.Frame(contacts, message->GetInt64("when", system_time()),
+		message->GetFloat(R5_TOUCH_UNITS_FIELD, 0),
+		message->GetBool(R5_TOUCH_CANCELED_FIELD, false), actions);
 	return _Send(actions, list);
 }
 
@@ -213,6 +230,7 @@ TouchFilter::_Send(const TouchActions& actions, BList* list)
 				message->AddPoint("where", action.where);
 				message->AddInt32("state", action.state);
 				message->AddInt32("serial", action.serial);
+				message->AddBool("circle", fCircle);
 				break;
 
 			case TouchAction::MOVE:
@@ -237,6 +255,22 @@ TouchFilter::_Send(const TouchActions& actions, BList* list)
 			case TouchAction::WHEEL:
 				message->what = B_MOUSE_WHEEL_CHANGED;
 				_AddWheel(message, action);
+				break;
+
+			case TouchAction::PINCH:
+				message->what = B_PINCH_CHANGED;
+				message->AddPoint("where", action.where);
+				message->AddInt32("be:pinch_phase", action.state);
+				message->AddFloat("be:pinch_scale", action.scale);
+				break;
+
+			case TouchAction::FINGERS:
+				message->what = B_TOUCH_CHANGED;
+				for (const TouchAction::Finger& finger : action.fingers) {
+					message->AddInt32("be:touch_id", finger.id);
+					message->AddInt32("be:touch_phase", finger.phase);
+					message->AddPoint("where", finger.where);
+				}
 				break;
 		}
 		list->AddItem(message);

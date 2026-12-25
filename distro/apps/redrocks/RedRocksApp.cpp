@@ -8,13 +8,10 @@
 
 #include "RedRocksApp.h"
 
-#include <AboutWindow.h>
+#include <AboutPanel.h>
 #include <Catalog.h>
 
-#include <R5UI.h>
-
 #include "FolderWindow.h"
-#include "GameAbout.h"
 #include "SavedGames.h"
 #include "RedRocksWindow.h"
 
@@ -106,9 +103,6 @@ RedRocksApp::MessageReceived(BMessage* message)
 		case kMsgOtherFolder:
 			_AskFolder(NULL, NULL);
 			break;
-		case kMsgGameAboutR5:
-			r5_settings_open_page("about");
-			break;
 		default:
 			BApplication::MessageReceived(message);
 			break;
@@ -119,18 +113,21 @@ RedRocksApp::MessageReceived(BMessage* message)
 void
 RedRocksApp::AboutRequested()
 {
-	BAboutWindow* about = make_game_about_window(
-		B_TRANSLATE_SYSTEM_NAME("Red Rocks"), kSignature,
-		B_TRANSLATE("About R5"));
-	about->AddDescription(B_TRANSLATE("Plays the first Commander Keen episode "
-		"with your own files.\n\n"
-		"Red Rocks has no files of the game: you need your own copy. It "
-		"reads them where they are and changes nothing in them.\n\n"
-		"Commander Keen belongs to its owners, who have nothing to do with "
-		"Red Rocks. Part of R5 Operating System."));
-	about->AddCopyright(2026, "R5 Operating System Contributors");
-	about->AddExtraInfo(B_TRANSLATE("Red Rocks is free software under the "
-		"MIT license."));
+	BAppearanceKit::BAboutPanel* about = new BAppearanceKit::BAboutPanel(
+		B_TRANSLATE_SYSTEM_NAME("Red Rocks"), kSignature);
+	about->SetDescription(B_TRANSLATE("Plays the first Commander Keen episode "
+		"with your own files."));
+	about->AddInfo(B_TRANSLATE("Your own files"), B_TRANSLATE(
+		"You need your own copy of the game.\n"
+		"Its files are read where they are\n"
+		"and are not changed."));
+	about->AddInfo(B_TRANSLATE("Commander Keen"), B_TRANSLATE(
+		"Commander Keen belongs to its\n"
+		"owners, who have nothing to do\n"
+		"with Red Rocks."));
+	about->AddInfo(B_TRANSLATE("Copyright"),
+		"2026 R5 Operating System\nContributors");
+	about->AddInfo(B_TRANSLATE("License"), "MIT");
 	about->Show();
 }
 

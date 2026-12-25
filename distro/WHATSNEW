@@ -1,3 +1,15 @@
+R5 2026.1-alpha1 Build 10123 - Make a game on R5
+
+Appsolutely now has apps from R5 itself. The first one is Godot, so you can make your own games. If your computer has a touch screen, Settings has a page for it, where you can try out tapping, scrolling and zooming.
+
+R5 2026.1-alpha1 Build 10122 - Games in your language
+
+Patience, Memory and Doubles stayed in English, whatever language you picked. Now they're in Dutch, German or French when the rest of R5 is.
+
+R5 2026.1-alpha1 Build 10121 - Apps bring what they need
+
+Appsolutely now shows which packages an app needs and installs them along with it, without asking you again. A new back button takes you to the list right where you left it. And when you choose another Scale, the windows you have open follow along.
+
 R5 2026.1-alpha1 Build 10120 - A larger desktop
 
 If things look too small on your screen, choose a larger Scale under Display in Settings. Text, apps and the desktop grow right away. And when you keep a new resolution there, it's still there after a restart.

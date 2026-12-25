@@ -898,10 +898,13 @@ TouchScreenHandler::TouchScreenHandler(VirtioInputDevice* dev, const char* name)
 	:
 	VirtioInputHandler(dev, name, B_POINTING_DEVICE),
 	fSlot(0),
-	fFinger(-1),
-	fWaitForAllUp(false),
 	fTouch(*dev)
 {
+	fInfo.onDisplay = true;
+	fInfo.builtIn = false;
+	fInfo.width = 0;
+	fInfo.height = 0;
+	fInfo.name = Ref()->name;
 	memset(fSlots, 0, sizeof(fSlots));
 }
 
@@ -912,18 +915,13 @@ TouchScreenHandler::Reset()
 	fTouch.Cancel();
 	memset(fSlots, 0, sizeof(fSlots));
 	fSlot = 0;
-	fFinger = -1;
-	fWaitForAllUp = false;
 
 	fXAxis = _ReadAxis(kVirtioInputAbsMtPositionX);
 	fYAxis = _ReadAxis(kVirtioInputAbsMtPositionY);
 
-	r5_digitizer_info info;
-	info.onDisplay = true;
-	info.builtIn = false;
-	info.width = fXAxis.millimeters;
-	info.height = fYAxis.millimeters;
-	fTouch.SetTo(info);
+	fInfo.width = fXAxis.millimeters;
+	fInfo.height = fYAxis.millimeters;
+	fTouch.SetTo(fInfo);
 	_ReadClickSpeed();
 }
 
@@ -945,6 +943,7 @@ TouchScreenHandler::Control(uint32 command, BMessage* message)
 			return B_BAD_VALUE;
 		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
 		message->AddBool("be:touch_screen", true);
+		r5_add_digitizer_fields(message, fInfo);
 		return B_OK;
 	}
 	if (command == B_CLICK_SPEED_CHANGED) {
@@ -972,6 +971,8 @@ TouchScreenHandler::PacketReceived(const VirtioInputPacket& pkt)
 		switch (pkt.code) {
 			case kVirtioInputAbsMtTrackingId:
 				slot.down = pkt.value >= 0;
+				if (slot.down)
+					slot.id = pkt.value;
 				break;
 			case kVirtioInputAbsMtPositionX:
 				slot.x = _Scale(fXAxis, pkt.value);
@@ -986,27 +987,18 @@ TouchScreenHandler::PacketReceived(const VirtioInputPacket& pkt)
 	if (pkt.type != kVirtioInputEvSyn)
 		return;
 
-	// The first finger is the one that is followed; once it is lifted no
-	// other takes its place until all are off (as TabletProtocolHandler).
-	int32 first = -1;
-	for (int32 i = kMaxSlots - 1; i >= 0; i--) {
-		if (fSlots[i].down)
-			first = i;
+	r5_touch_contact contacts[kMaxSlots];
+	int32 count = 0;
+	for (int32 i = 0; i < kMaxSlots; i++) {
+		if (!fSlots[i].down)
+			continue;
+		contacts[count].id = fSlots[i].id;
+		contacts[count].x = fSlots[i].x;
+		contacts[count].y = fSlots[i].y;
+		contacts[count].palm = false;
+		count++;
 	}
-	if (first < 0)
-		fWaitForAllUp = false;
-	else if (fFinger < 0 && !fWaitForAllUp)
-		fFinger = first;
-
-	if (fFinger < 0)
-		return;
-
-	const Slot& finger = fSlots[fFinger];
-	fTouch.Report(finger.down, finger.x, finger.y, system_time());
-	if (!finger.down) {
-		fFinger = -1;
-		fWaitForAllUp = first >= 0;
-	}
+	fTouch.Report(contacts, count, system_time());
 }
 
 

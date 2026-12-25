@@ -94,6 +94,14 @@ SANITIZE = [
 # arguments to run it with. They run from the repository root, because some
 # read files of the tree.
 HOST_TESTS = [
+    ("distro/ports/filwip/tests/eraser_test.cpp", [
+        "distro/ports/filwip/src"]),
+    ("distro/ports/bemines/tests/mine_game_test.cpp", [
+        "distro/ports/bemines/src"]),
+    ("scripts/amd-sfh-host/amd_sfh_test.cpp", [
+        "scripts/amd-sfh-host/include",
+        "distro/kernel/headers/private/drivers",
+        "distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh"]),
     ("scripts/check-copy-bands.cpp", ["distro/app_server"]),
     ("scripts/check-pm4-emit.cpp", [
         "scripts",
@@ -179,6 +187,11 @@ HOST_TESTS = [
         "distro/rest/headers/private/input",
         "haiku/headers/os/drivers",
         "haiku/headers/private/drivers"]),
+    ("scripts/test-touchpad-pinch.cpp", [
+        "scripts/touch-host",
+        "distro/rest/src/add-ons/input_server/devices/mouse",
+        "distro/rest/headers/private/input",
+        "haiku/headers/private/input"]),
     ("scripts/test-tpoff-offset.cpp", ["."]),
     ("scripts/test-usb-audio-packets.cpp", [
         "distro/media/src/add-ons/kernel/drivers/audio/usb"]),

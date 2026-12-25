@@ -744,19 +744,8 @@ TableView::Draw(BRect updateRect)
 				bits[i] = (uint8)(bits[i] * fFade);
 		}
 		fBuffer->Unlock();
-		if (fFade > 0.001f && scale == 1.0f)
-			DrawBitmap(fBuffer, B_ORIGIN);
-		else if (fFade > 0.001f) {
-			// The small part more keeps app_server's rounding on the size
-			// of the frame, as for a page in Aomi.
-			static const float kPart = 1.0f / 64;
-			BRect place(0, 0, (bounds.Width() + 1 + kPart) / scale - 1,
-				(bounds.Height() + 1 + kPart) / scale - 1);
-			const uint32 flags = Flags();
-			SetFlags(flags | B_SUBPIXEL_PRECISE);
-			DrawBitmap(fBuffer, bounds, place);
-			SetFlags(flags);
-		}
+		if (fFade > 0.001f)
+			GlassTiles::draw_frame(this, fBuffer, scale);
 	} else if (fFade > 0.5f) {
 		PushState();
 		_DrawTable(this, now);

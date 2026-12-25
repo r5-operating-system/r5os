@@ -85,6 +85,8 @@ public:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 			bool				IsTouchScreen() const;
+			void				AddDigitizerFields(BMessage* message) const;
+			void				_SendPenNear(bool isNear);
 	// SPDX-SnippetEnd
 
 private:
@@ -181,6 +183,7 @@ TabletDevice::Start()
 	fDigitizer.onDisplay = (fSpecs.flags & B_TABLET_ON_DISPLAY) != 0;
 	fDigitizer.width = fSpecs.width;
 	fDigitizer.height = fSpecs.height;
+	fDigitizer.name = fDeviceRef.name;
 	// A device on the I2C bus is soldered in; one on USB can be either.
 	static const char kBuiltIn[] = "/dev/input/tablet/i2c/";
 	fDigitizer.builtIn = strncmp(fPath.String(), kBuiltIn,
@@ -265,6 +268,13 @@ TabletDevice::IsTouchScreen() const
 {
 	return (fSpecs.flags & B_TABLET_TOUCH_SCREEN) != 0;
 }
+
+
+void
+TabletDevice::AddDigitizerFields(BMessage* message) const
+{
+	r5_add_digitizer_fields(message, fDigitizer);
+}
 // SPDX-SnippetEnd
 
 
@@ -325,6 +335,7 @@ TabletDevice::_ControlThread()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bool eraser = false;
+	bool penNear = false;
 	R5TouchReporter touch(fTarget);
 	touch.SetTo(fDigitizer);
 	touch.SetClickSpeed(fSettings.click_speed);
@@ -342,25 +353,29 @@ TabletDevice::_ControlThread()
 			snooze_until(nextTransferTime, B_SYSTEM_TIMEBASE);
 			nextTransferTime += kTransferDelay;
 		}
-		// SPDX-SnippetEnd
-
-		if (ioctl(fDevice, MS_READ, &movements, sizeof(movements)) != B_OK) {
+		tablet_contacts contacts;
+		status_t status;
+		if (IsTouchScreen()) {
+			status = ioctl(fDevice, MS_READ_CONTACTS, &contacts,
+				sizeof(contacts));
+		} else
+			status = ioctl(fDevice, MS_READ, &movements, sizeof(movements));
+		if (status != B_OK) {
 			LOG_ERR("Tablet device exiting, %s\n", strerror(errno));
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// nothing stays pressed by a device that is gone
 			touch.Cancel();
+			if (penNear)
+				_SendPenNear(false);
 			if (lastButtons != 0) {
 				BMessage* up = _BuildMouseMessage(B_MOUSE_UP, system_time(), 0,
 					lastXPosition, lastYPosition);
 				if (up != NULL && fTarget.EnqueueMessage(up) != B_OK)
 					delete up;
 			}
-			// SPDX-SnippetEnd
 			_ControlThreadCleanup();
 			return;
 		}
+		// SPDX-SnippetEnd
 
 		// take care of updating the settings first, if necessary
 		if (fUpdateSettings) {
@@ -384,10 +399,37 @@ TabletDevice::_ControlThread()
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (IsTouchScreen()) {
-			touch.Report(movements.has_contact
-					&& (movements.switches & B_TIP_SWITCH) != 0,
-				movements.xpos, movements.ypos, movements.timestamp);
+			r5_touch_contact fingers[B_MAX_TABLET_CONTACTS];
+			int32 count = min_c(contacts.count, B_MAX_TABLET_CONTACTS);
+			for (int32 i = 0; i < count; i++) {
+				const tablet_contact& contact = contacts.contacts[i];
+				fingers[i].id = contact.id;
+				fingers[i].x = contact.x;
+				fingers[i].y = contact.y;
+				fingers[i].palm
+					= (contact.flags & B_TABLET_CONTACT_PALM) != 0;
+			}
+			touch.Report(fingers, count, contacts.timestamp);
+
+			int32 left = 0;
+			for (int32 i = 0; i < count; i++) {
+				if ((contacts.contacts[i].flags & B_TABLET_CONTACT_LIFTED) == 0)
+					fingers[left++] = fingers[i];
+			}
+			if (left < count)
+				touch.Report(fingers, left, contacts.timestamp);
 			continue;
+		}
+
+		// The hand that holds the pen is not to click: the touch filter leaves
+		// out the fingers while the pen is near. One that does not say so is
+		// near while it is down.
+		if (fDigitizer.onDisplay) {
+			bool isNear = (fSpecs.flags & B_TABLET_IN_RANGE) != 0
+				? movements.has_contact : movements.switches != 0;
+			if (isNear != penNear)
+				_SendPenNear(isNear);
+			penNear = isNear;
 		}
 
 		// Out of range is lifted too: some pens say only that, and the
@@ -406,8 +448,23 @@ TabletDevice::_ControlThread()
 		if (movements.has_contact) {
 			// Send single messages for each event
 
-			movements.buttons |= (movements.switches & B_TIP_SWITCH);
-			movements.buttons |= (movements.switches & B_BARREL_SWITCH) >> 1;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32 pen = (movements.switches & B_TIP_SWITCH);
+			uint32 barrel = (movements.switches & B_BARREL_SWITCH) >> 1;
+			if (fDigitizer.onDisplay) {
+				// The button on a pen is held while the pen touches down, or
+				// the other way round: that is one click, of what came first.
+				if ((lastButtons & B_SECONDARY_MOUSE_BUTTON) != 0) {
+					if (pen != 0 || barrel != 0)
+						pen = B_SECONDARY_MOUSE_BUTTON;
+				} else if (barrel != 0 && lastButtons == 0)
+					pen = barrel;
+			} else
+				pen |= barrel;
+			movements.buttons |= pen;
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
@@ -500,8 +557,27 @@ TabletDevice::_ControlThread()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	touch.Cancel();
+	if (penNear)
+		_SendPenNear(false);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TabletDevice::_SendPenNear(bool isNear)
+{
+	BMessage* message = new(std::nothrow) BMessage(B_R5_PEN_NEAR);
+	if (message == NULL)
+		return;
+	message->AddInt64("when", system_time());
+	message->AddBool("near", isNear);
+	if (fTarget.EnqueueMessage(message) != B_OK)
+		delete message;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -641,6 +717,7 @@ TabletInputDevice::Control(const char* name, void* cookie,
 		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
 		if (device->IsTouchScreen())
 			message->AddBool("be:touch_screen", true);
+		device->AddDigitizerFields(message);
 		return B_OK;
 	}
 	// SPDX-SnippetEnd

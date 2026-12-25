@@ -808,6 +808,7 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 	fR5PointerScale(1.0f),
 	fR5TouchState(0),
 	fR5TouchDiameter(0),
+	fR5TouchCircle(true),
 	fR5OtherCursorsScale(0.0f),
 	fR5TellsScreens(false),
 	fShown(false),
@@ -1883,7 +1884,6 @@ Desktop::R5MainScreen(BRect& frame, BRect& real, r5_scale_map& map)
 	map.realTop = (int32)real.top;
 }
 // SPDX-SnippetEnd
-
 
 
 void
@@ -5407,13 +5407,12 @@ Desktop::_R5ShowCursor()
 }
 
 
-int32
-Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
+void
+Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere, bool circle)
 {
 	if (!LockAllWindows())
-		return R5_TOUCH_CONTENT;
+		return;
 
-	int32 target = R5_TOUCH_CONTENT;
 	if (state == R5_TOUCH_DOWN) {
 		// The arrow does not jump to the finger: it goes, and the circle
 		// comes.
@@ -5421,24 +5420,59 @@ Desktop::R5Touch(int32 state, BPoint where, BPoint realWhere)
 		_R5ShowCursor();
 		fR5PointerScale = fVirtualScreen.R5ScaleAt(where);
 		HWInterface()->MoveCursorTo(realWhere.x, realWhere.y);
-
-		// While a button of the mouse is held it is not asked.
-		Window* window = MouseEventWindow() == NULL ? WindowAt(where) : NULL;
-		if (window != NULL) {
-			int32 tab;
-			View* view = window->ViewAt(where);
-			if (view != NULL) {
-				if ((view->Flags() & B_TOUCH_DRAGS) != 0)
-					target = R5_TOUCH_DRAGS;
-			} else if (window->Decorator() != NULL
-				&& window->Decorator()->RegionAt(where, tab)
-					!= Decorator::REGION_NONE) {
-				target = R5_TOUCH_DRAGS;
-			}
-		}
 	}
+	fR5TouchCircle = circle;
 	atomic_set(&fR5TouchState, state);
 	_R5ShowCursor();
+
+	UnlockAllWindows();
+}
+
+
+int32
+Desktop::R5TouchTarget(BPoint where, bool finger, BMessenger& _window,
+	int32& _view)
+{
+	_view = B_NULL_TOKEN;
+	if (!LockAllWindows())
+		return R5_TOUCH_CONTENT;
+
+	int32 target = R5_TOUCH_CONTENT;
+	// While a button of the mouse is held it is not asked.
+	Window* window = MouseEventWindow() == NULL ? WindowAt(where) : NULL;
+	if (window != NULL) {
+		int32 tab;
+		View* view = window->ViewAt(where);
+		if (view != NULL) {
+			if ((view->Flags() & B_TOUCH_DRAGS) != 0)
+				target = R5_TOUCH_DRAGS;
+
+			// The view that asks, or the nearest one it is in. A slider in a
+			// drawing is still a slider.
+			const uint32 kAsks = B_PINCH_EVENTS | B_TOUCH_EVENTS;
+			if (target == R5_TOUCH_CONTENT) {
+				while (view != NULL && (view->EventMask() & kAsks) == 0)
+					view = view->Parent();
+			}
+			if (view != NULL && (view->EventMask() & kAsks) != 0
+				&& !window->HasModal()) {
+				if ((view->EventMask() & B_PINCH_EVENTS) != 0)
+					target |= R5_TOUCH_PINCHES;
+				if (finger && (view->EventMask() & B_TOUCH_EVENTS) != 0) {
+					target = R5_TOUCH_RAW;
+					window->R5ActivateForTouch();
+				}
+				if ((target & (R5_TOUCH_PINCHES | R5_TOUCH_RAW)) != 0) {
+					_window = window->EventTarget().Messenger();
+					_view = view->Token();
+				}
+			}
+		} else if (window->Decorator() != NULL
+			&& window->Decorator()->RegionAt(where, tab)
+				!= Decorator::REGION_NONE) {
+			target = R5_TOUCH_DRAGS;
+		}
+	}
 
 	UnlockAllWindows();
 	return target;
@@ -5457,7 +5491,8 @@ Desktop::R5LeaveTouch()
 
 
 /*!	The circle around the finger, for the screen it is on; nothing once the
-	finger is lifted. Its middle is the hot spot.
+	finger is lifted, or when the person does not want it. Its middle is the
+	hot spot.
 */
 ServerCursor*
 Desktop::_R5TouchCursor()
@@ -5468,7 +5503,7 @@ Desktop::_R5TouchCursor()
 	static const float kHeldDiameter = 72;
 	static const float kLine = 2;
 
-	if (fR5TouchState == R5_TOUCH_UP)
+	if (fR5TouchState == R5_TOUCH_UP || !fR5TouchCircle)
 		return fCursorManager.GetCursor(B_CURSOR_ID_NO_CURSOR);
 
 	float diameter = floorf((fR5TouchState == R5_TOUCH_HELD
@@ -6493,6 +6528,9 @@ Desktop::_R5AddScreens(BMessage& update) const
 		if (screen->GetMonitorInfo(monitor) == B_OK)
 			size.Set(monitor.width * 10, monitor.height * 10);
 		update.AddPoint("be:screen_size", size);
+		char key[64];
+		r5_screen_key(screen, key, sizeof(key));
+		update.AddString("be:screen_key", key);
 		if (scaled) {
 			update.AddFloat("be:screen_scale",
 				fVirtualScreen.R5ScaleByID(screen->ID()));

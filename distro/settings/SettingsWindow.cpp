@@ -38,6 +38,7 @@
 #include <LayoutBuilder.h>
 #include <LayoutItem.h>
 #include <Locale.h>
+#include <ListView.h>
 #include <LocaleRoster.h>
 #include <MessageFilter.h>
 #include <MessageRunner.h>
@@ -67,11 +68,13 @@
 #include "about_icons.inc"
 #include "personalization_icon.inc"
 #include "touchpad_icon.inc"
+#include "touchscreen_icon.inc"
 #include <R5Pebble.h>
 
 #include <algorithm>
 #include <math.h>
 #include <new>
+#include <vector>
 #include <sys/stat.h>
 #include <syslog.h>
 #include <stdio.h>
@@ -631,9 +634,17 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 			void				ScrollToValue(float value);
 
+			BView*				Content() const { return fContent; }
+			void				DeleteContent();
+			void				SetContent(BView* content);
+			// The font or the scale is not the one the page was made with.
+			bool				IsOutOfDate() const;
+
 private:
 			float				_ContentHeight(float width);
 			BView*				fContent;
+			BFont				fMadeFont;
+			float				fMadeScale;
 			PageBar*			fBar;
 			bool				fScrolling;
 };
@@ -670,6 +681,8 @@ PageScroller::PageScroller(BView* content)
 	:
 	BView("page-scroll", B_WILL_DRAW | B_FRAME_EVENTS),
 	fContent(content),
+	fMadeFont(be_plain_font),
+	fMadeScale(r5_sharp_scale()),
 	fBar(NULL),
 	fScrolling(false)
 {
@@ -685,6 +698,36 @@ PageScroller::PageScroller(BView* content)
 
 PageScroller::~PageScroller()
 {
+}
+
+
+void
+PageScroller::DeleteContent()
+{
+	if (fContent == NULL)
+		return;
+	BView* content = fContent;
+	fContent = NULL;
+	content->RemoveSelf();
+	delete content;
+}
+
+
+void
+PageScroller::SetContent(BView* content)
+{
+	fContent = content;
+	fMadeFont = *be_plain_font;
+	fMadeScale = r5_sharp_scale();
+	AddChild(fContent, fBar);
+	InvalidateLayout();
+}
+
+
+bool
+PageScroller::IsOutOfDate() const
+{
+	return fMadeFont != *be_plain_font || fMadeScale != r5_sharp_scale();
 }
 
 
@@ -825,6 +868,9 @@ static const float kSidebarWidth = 200.0f;
 static const float kWindowHeight = 610.0f;
 static const float kMinWindowWidth = 910.0f;
 static const float kMinWindowHeight = 560.0f;
+
+// How long _IsPageInUse() waits for another window of Settings.
+static const bigtime_t kWindowLockTimeout = 10000;
 
 
 SettingsWindow::SettingsWindow(SettingsManager* manager,
@@ -1121,8 +1167,12 @@ SettingsWindow::MessageReceived(BMessage* message)
 			if (!fLockOpen)
 				r5_admin_prompt_unlock(BMessenger(this));
 			break;
-		case kMsgAdminLockedParts:
 		case kMsgLockTick:
+			// a page that was in use when the font changed
+			_RemakePage(fCurrent);
+			_ReloadLock(false);
+			break;
+		case kMsgAdminLockedParts:
 		case kMsgAdminLockChanged:
 			_ReloadLock(false);
 			break;
@@ -1149,6 +1199,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 		case B_FONTS_UPDATED:
 			_ApplySizes();
 			_ReloadIcons();
+			_RemakePage(fCurrent);
 			BWindow::MessageReceived(message);
 			break;
 		default:
@@ -1256,7 +1307,9 @@ about_page_icon(const char* moduleId, float side)
 /*!	The icon of a page outside About R5: its program's icon with the
 	preferences wrench. Exception (owner, 9 Dec 2026): Online accounts is
 	Haiku's Locale globe with People at the lower left, where the wrench
-	would be, and no wrench (docs/design/MAIL.md, decision 21).
+	would be, and no wrench (docs/design/MAIL.md, decision 21). Exception
+	(owner, 25 Dec 2026): Touch screen is the flat screen with a hand on the
+	glass, and no wrench.
 */
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
@@ -1274,6 +1327,10 @@ module_page_icon(const char* moduleId, float side)
 			delete[] people;
 		}
 		return icon;
+	}
+	if (moduleId != NULL && strcmp(moduleId, "touchscreen") == 0) {
+		return r5_vector_icon_bitmap(kTouchscreenIcon,
+			sizeof(kTouchscreenIcon), side);
 	}
 	BBitmap* icon;
 	if (moduleId != NULL && strcmp(moduleId, "touchpad") == 0) {
@@ -1823,20 +1880,190 @@ SettingsWindow::_ModuleView(SettingsModule* module)
 	BString name("module:");
 	name << module->Identifier();
 	BView* existing = fDeck->FindView(name.String());
-	if (existing != NULL)
+	if (existing != NULL) {
+		_RemakePage(module);
 		return existing;
+	}
 
 	module->LoadSettings(fContext);
-	BView* view = module->CreateView(fContext, BRect(0, 0, 0, 0));
-	if (view == NULL) {
-		view = new BStringView(name.String(),
-			B_TRANSLATE("Couldn't open this page."));
-	}
-	r5_settings_apply_plain(view);
-	PageScroller* scroller = new PageScroller(view);
+	PageScroller* scroller = new PageScroller(_MakePage(module));
 	scroller->SetName(name.String());
 	fCards->AddView(scroller);
 	return scroller;
+}
+
+
+BView*
+SettingsWindow::_MakePage(SettingsModule* module)
+{
+	BView* view = module->CreateView(fContext, BRect(0, 0, 0, 0));
+	if (view == NULL) {
+		view = new BStringView("no page",
+			B_TRANSLATE("Couldn't open this page."));
+	}
+	r5_settings_apply_plain(view);
+	return view;
+}
+
+
+// What a person chose on a page that is no setting: the tab, "More", and the
+// row of a list. The names are part of ModuleAPI.md.
+struct PageParts {
+	std::vector<BControl*>		choices;
+	std::vector<BListView*>		lists;
+};
+
+
+static void
+collect_page_parts(BView* view, PageParts& parts)
+{
+	const char* name = view->Name() != NULL ? view->Name() : "";
+	if (strcmp(name, "tabs") == 0 || strcmp(name, "more switch") == 0) {
+		if (BControl* control = dynamic_cast<BControl*>(view))
+			parts.choices.push_back(control);
+	}
+	if (BListView* list = dynamic_cast<BListView*>(view))
+		parts.lists.push_back(list);
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		collect_page_parts(child, parts);
+}
+
+
+static void
+save_page_choices(BView* page, BMessage& state)
+{
+	PageParts parts;
+	collect_page_parts(page, parts);
+	for (size_t i = 0; i < parts.choices.size(); i++)
+		state.AddInt32("choice", parts.choices[i]->Value());
+	for (size_t i = 0; i < parts.lists.size(); i++) {
+		state.AddInt32("rows", parts.lists[i]->CountItems());
+		state.AddInt32("row", parts.lists[i]->CurrentSelection());
+	}
+}
+
+
+/*!	The page shows its settings already; only what is different is chosen
+	again. A list that is still being filled keeps its own choice.
+*/
+static void
+restore_page_choices(BView* page, const BMessage& state)
+{
+	PageParts parts;
+	collect_page_parts(page, parts);
+	for (size_t i = 0; i < parts.choices.size(); i++) {
+		BControl* control = parts.choices[i];
+		const int32 value = state.GetInt32("choice", i, control->Value());
+		if (value != control->Value()) {
+			control->SetValue(value);
+			control->Invoke();
+		}
+	}
+	for (size_t i = 0; i < parts.lists.size(); i++) {
+		BListView* list = parts.lists[i];
+		const int32 row = state.GetInt32("row", i, -1);
+		if (row >= 0 && row != list->CurrentSelection()
+			&& state.GetInt32("rows", i, 0) == list->CountItems()) {
+			list->Select(row);
+			list->ScrollToSelection();
+		}
+	}
+}
+
+
+static bool
+has_open_menu(BView* view)
+{
+	BMenuField* field = dynamic_cast<BMenuField*>(view);
+	if (field != NULL && field->Menu() != NULL
+		&& field->Menu()->Window() != NULL) {
+		return true;
+	}
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++) {
+		if (has_open_menu(child))
+			return true;
+	}
+	return false;
+}
+
+
+/*!	True while the person is doing something that a new page would end: typing,
+	holding the mouse button, or working in a menu, an alert or a window that
+	the page opened.
+*/
+bool
+SettingsWindow::_IsPageInUse(BView* scroller, BView* page) const
+{
+	BTextView* text = dynamic_cast<BTextView*>(CurrentFocus());
+	if (text != NULL && text->IsEditable()) {
+		for (BView* view = text; view != NULL; view = view->Parent()) {
+			if (view == page)
+				return true;
+		}
+	}
+
+	if (!scroller->IsHidden(scroller)) {
+		BPoint where;
+		uint32 buttons = 0;
+		scroller->GetMouse(&where, &buttons, false);
+		if (buttons != 0)
+			return true;
+	}
+	if (has_open_menu(page))
+		return true;
+
+	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+		if (window == this)
+			continue;
+		// A window that does not answer at once is busy, so it is there.
+		if (window->LockWithTimeout(kWindowLockTimeout) != B_OK)
+			return true;
+		const bool hidden = window->IsHidden();
+		window->Unlock();
+		if (!hidden)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Makes a page again that was made with another font or scale (issue #5977).
+	While the page is in use nothing happens; the lock's tick and the next time
+	the page is shown try again.
+*/
+void
+SettingsWindow::_RemakePage(SettingsModule* module)
+{
+	SettingsRemadePage* remade = dynamic_cast<SettingsRemadePage*>(module);
+	if (remade == NULL || fDeck == NULL)
+		return;
+	BString name("module:");
+	name << module->Identifier();
+	PageScroller* scroller
+		= dynamic_cast<PageScroller*>(fDeck->FindView(name.String()));
+	if (scroller == NULL || !scroller->IsOutOfDate())
+		return;
+	BView* page = scroller->Content();
+	if (_IsPageInUse(scroller, page) || !remade->CanRemakePage(page))
+		return;
+
+	BMessage choices;
+	save_page_choices(page, choices);
+	BMessage state;
+	remade->SavePageState(page, &state);
+
+	DisableUpdates();
+	// The old view first: its destructor tells the module that it is gone.
+	scroller->DeleteContent();
+	page = _MakePage(module);
+	scroller->SetContent(page);
+	remade->RestorePageState(page, state);
+	restore_page_choices(page, choices);
+	if (module == fCurrent) {
+		_ApplyPageLock();
+		_UpdateActions();
+	}
+	EnableUpdates();
 }
 
 
@@ -1991,6 +2218,7 @@ SettingsWindow::ScreenChanged(BRect frame, color_space space)
 {
 	BWindow::ScreenChanged(frame, space);
 	_ReloadIcons();
+	_RemakePage(fCurrent);
 	r5_button_set_lock(fLock, !fLockOpen, fLockButtonHeight);
 	_FitOnScreen();
 }

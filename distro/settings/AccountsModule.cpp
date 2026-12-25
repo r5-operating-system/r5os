@@ -361,7 +361,8 @@ private:
 class AccountsView;
 
 
-class AccountsModule : public SettingsModule {
+class AccountsModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								AccountsModule();
 

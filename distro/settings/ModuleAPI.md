@@ -47,6 +47,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_sound` | Sound (links libr5media, media, game) | `SoundModule.cpp`, `SoundEventList.cpp` (with Sounds' `SoundFilePanel.cpp` and MediaPlayer's `PeakView.cpp`) |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
 | `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
+| `settings_touchscreen` | Touch screen (only when a touch screen or the pen of a display is present) | `TouchscreenModule.cpp`, `PointingDevices.cpp`, `DisplayScreens.cpp` |
 | `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |
 | `settings_virtualmemory` | Virtual memory | `VirtualMemoryModule.cpp` |
 | `settings_wallpaper` | Wallpaper | `WallpaperModule.cpp` |
@@ -98,7 +99,13 @@ A page with `RequiresAdmin()` can have a part that is the person's own, as Scale
 
 `CreateView()` returns a `BView`. The Settings window owns it and deletes it. The module must not delete it. Keep a non-owning pointer if the page has to update after Revert, and clear that pointer from the view's destructor.
 
-The window does not rebuild itself when the page changes. It keeps the view and shows it again.
+The window keeps the view and shows it again. It makes a new one in one case: the system font or the scale changed after the page was made, and the module also inherits `SettingsRemadePage` (`SettingsModule.h`, added 25 Dec 2026, #5977; found with `dynamic_cast`, so the API version stays 2). Then:
+
+1. The window waits while the page is in use: a text field on it has the focus, a mouse button is down, a menu of it is open, or Settings shows another window. It also waits while `CanRemakePage()` is false. Return false while the view does something that ends with it, such as a search, a test or a sign-in. The window asks again every two seconds and each time the page is shown.
+2. It calls `SavePageState()`, deletes the view, and calls `CreateView()`. It does not call `LoadSettings()`, so what the module read when the page was opened stays. If the view holds the values for Revert, pass them on through `SavePageState()` and `RestorePageState()`.
+3. It chooses the tab (a `BSegmentedControl` named "tabs"), the "More" switch (named "more switch") and the row of each `BListView` again, when they differ. A new page uses these names.
+
+Inherit it when `CreateView()` works out sizes or pictures from `be_plain_font`. Most pages only add the class. Display and Fonts do not: they set their sizes again for `B_FONTS_UPDATED`, because the font changes while the person is clicking on them. A page without the class keeps the sizes it was made with.
 
 Settings posts `kMsgPageArguments` (`SettingsMessages.h`, string array "args") to the page's view with what followed `--page <id>`, and with `--search <text>` when the page was opened from the list while Search had text. A page with tabs takes `--tab <name>`; a page ignores what it does not know.
 

@@ -304,7 +304,8 @@ private:
 };
 
 
-class TrackerModule : public SettingsModule {
+class TrackerModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								TrackerModule();
 	virtual						~TrackerModule();

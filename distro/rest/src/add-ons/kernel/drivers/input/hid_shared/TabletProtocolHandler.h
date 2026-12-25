@@ -35,8 +35,7 @@ class HIDReportItem;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// How many fingers of one frame are kept, more than two hands have.
-const uint32 kMaxTabletContacts = 10;
+const uint32 kMaxTabletContacts = B_MAX_TABLET_CONTACTS;
 // SPDX-SnippetEnd
 
 
@@ -63,16 +62,11 @@ private:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-			struct Contact {
-				uint32			id;
-				float			x;
-				float			y;
-			};
-
+			status_t			_ReadFrame(tablet_contacts* frame);
 			void				_SetOnDisplay(HIDCollection& collection,
 									uint32 flags);
 			bool				_ReadContacts();
-			bool				_FollowFinger();
+			void				_ReadOneContact();
 	// SPDX-SnippetEnd
 
 			HIDReport &			fReport;
@@ -108,16 +102,8 @@ private:
 			HIDReportItem *		fContactCount;
 			uint32				fFrameSlots;
 			uint32				fFrameRemaining;
-			Contact				fContacts[kMaxTabletContacts];
+			tablet_contact		fContacts[kMaxTabletContacts];
 			uint32				fContactTotal;
-
-			// the finger that came down first
-			enum {
-				NO_FINGER,
-				FINGER_DOWN,
-				WAIT_FOR_ALL_UP
-			}					fFingerState;
-			Contact				fFinger;
 	// SPDX-SnippetEnd
 };
 

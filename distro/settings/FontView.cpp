@@ -41,33 +41,16 @@ FontView::FontView(const char* name)
 {
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
-	const char* plainLabel = B_TRANSLATE("Plain font:");
-	const char* boldLabel = B_TRANSLATE("Bold font:");
-	const char* fixedLabel = B_TRANSLATE("Fixed font:");
-	const char* menuLabel = B_TRANSLATE("Menu font:");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fPlainView = new FontSelectionView("plain", B_TRANSLATE("Plain font:"));
+	fBoldView = new FontSelectionView("bold", B_TRANSLATE("Bold font:"));
+	fFixedView = new FontSelectionView("fixed", B_TRANSLATE("Fixed font:"));
+	fMenuView = new FontSelectionView("menu", B_TRANSLATE("Menu font:"));
 
-	fPlainView = new FontSelectionView("plain", plainLabel);
-	fBoldView = new FontSelectionView("bold", boldLabel);
-	fFixedView = new FontSelectionView("fixed", fixedLabel);
-	fMenuView = new FontSelectionView("menu", menuLabel);
-
-	// find the longest label
-	float longestLabel = StringWidth(plainLabel);
-	longestLabel = std::max(longestLabel, StringWidth(boldLabel));
-	longestLabel = std::max(longestLabel, StringWidth(fixedLabel));
-	longestLabel = std::max(longestLabel, StringWidth(menuLabel));
-	longestLabel += be_control_look->DefaultLabelSpacing();
-
-	// set the first column to the width of the longest label
-	BGridLayout* gridLayout;
-	gridLayout = (BGridLayout*)fPlainView->GetLayout();
-	gridLayout->SetMinColumnWidth(0, longestLabel);
-	gridLayout = (BGridLayout*)fBoldView->GetLayout();
-	gridLayout->SetMinColumnWidth(0, longestLabel);
-	gridLayout = (BGridLayout*)fFixedView->GetLayout();
-	gridLayout->SetMinColumnWidth(0, longestLabel);
-	gridLayout = (BGridLayout*)fMenuView->GetLayout();
-	gridLayout->SetMinColumnWidth(0, longestLabel);
+	_SetLabelColumn();
+// SPDX-SnippetEnd
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fPlainView)
@@ -99,6 +82,50 @@ FontView::DetachedFromWindow()
 	delete fRunner;
 	fRunner = NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+FontView::_SetLabelColumn()
+{
+	const char* plainLabel = B_TRANSLATE("Plain font:");
+	const char* boldLabel = B_TRANSLATE("Bold font:");
+	const char* fixedLabel = B_TRANSLATE("Fixed font:");
+	const char* menuLabel = B_TRANSLATE("Menu font:");
+
+	// find the longest label
+	float longestLabel = StringWidth(plainLabel);
+	longestLabel = std::max(longestLabel, StringWidth(boldLabel));
+	longestLabel = std::max(longestLabel, StringWidth(fixedLabel));
+	longestLabel = std::max(longestLabel, StringWidth(menuLabel));
+	longestLabel += be_control_look->DefaultLabelSpacing();
+
+	// set the first column to the width of the longest label
+	BGridLayout* gridLayout;
+	gridLayout = (BGridLayout*)fPlainView->GetLayout();
+	gridLayout->SetMinColumnWidth(0, longestLabel);
+	gridLayout = (BGridLayout*)fBoldView->GetLayout();
+	gridLayout->SetMinColumnWidth(0, longestLabel);
+	gridLayout = (BGridLayout*)fFixedView->GetLayout();
+	gridLayout->SetMinColumnWidth(0, longestLabel);
+	gridLayout = (BGridLayout*)fMenuView->GetLayout();
+	gridLayout->SetMinColumnWidth(0, longestLabel);
+}
+
+
+//!	The font changed while the page is open.
+void
+FontView::ApplySizes()
+{
+	_SetLabelColumn();
+	fPlainView->ApplySizes();
+	fBoldView->ApplySizes();
+	fFixedView->ApplySizes();
+	fMenuView->ApplySizes();
+}
+// SPDX-SnippetEnd
 
 
 void

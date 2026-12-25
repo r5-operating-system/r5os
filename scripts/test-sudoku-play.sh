@@ -11,9 +11,10 @@ cd "$(dirname "$0")/.."
 out=/tmp/sudoku-play-test-$$
 g++ -std=c++17 -fsanitize=address,undefined -fno-sanitize-recover=all \
 	-fno-omit-frame-pointer -g -O1 -Wall -Wextra \
-	-I distro/desktop/src/apps/sudoku \
+	-I distro/desktop/src/apps/sudoku -I distro/apps/doubles \
 	distro/desktop/src/apps/sudoku/tests/sudoku_play_test.cpp \
-	distro/desktop/src/apps/sudoku/SudokuPlay.cpp -o "$out"
+	distro/desktop/src/apps/sudoku/SudokuPlay.cpp \
+	distro/apps/doubles/GlassQuad.cpp -o "$out"
 status=0
 "$out" || status=$?
 rm -f "$out"

@@ -85,6 +85,14 @@ const bigtime_t kSpeedReferenceInterval = 2000000LL;
 const bigtime_t kShowSpeedInterval = 8000000LL;
 const bigtime_t kShowEstimatedFinishInterval = 4000000LL;
 const BRect kStatusRect(200, 200, 550, 200);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+const float kStatusBarLeft = 40;
+const float kStatusBarTop = 6;
+const float kStatusButtonWidth = 22;
+const float kStatusButtonHeight = 20;
+// SPDX-SnippetEnd
 
 static bigtime_t sLastEstimatedFinishSpeedToggleTime = -1;
 static bool sShowSpeed = true;
@@ -277,10 +285,7 @@ BStatusWindow::BStatusWindow()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	// Wide enough for a long file name at a large font (Haiku #5338 #16185).
-	float scale = be_plain_font->Size() / 12.0f;
-	if (scale < 1.0f)
-		scale = 1.0f;
-	ResizeTo(ceilf(Frame().Width() * scale), Frame().Height());
+	ResizeTo(_Width(), Frame().Height());
 	fAwakeHold = NULL;
 // SPDX-SnippetEnd
 	fMouseDownFilter = new BStatusMouseFilter();
@@ -603,6 +608,46 @@ BStatusWindow::WindowActivated(bool state)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+float
+BStatusWindow::_Width()
+{
+	float scale = be_plain_font->Size() / 12.0f;
+	if (scale < 1.0f)
+		scale = 1.0f;
+	return ceilf(kStatusRect.Width() * scale);
+}
+
+
+//!	The font changed: the rows are higher or lower, and the window with them.
+void
+BStatusWindow::_ApplySizes()
+{
+	const float width = _Width();
+	float bottom = -1;
+	for (int32 index = 0; index < fViewList.CountItems(); index++) {
+		BStatusView* view = fViewList.ItemAt(index);
+		view->ApplySizes(width);
+		view->MoveTo(0, bottom + 1);
+		bottom = view->Frame().bottom;
+	}
+	// without a job the window is hidden, and the next one sets its height
+	ResizeTo(width, bottom >= 0 ? bottom : Bounds().Height());
+}
+
+
+void
+BStatusWindow::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED)
+		_ApplySizes();
+	_inherited::MessageReceived(message);
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark - BStatusView
 
 
@@ -626,16 +671,6 @@ BStatusView::BStatusView(BRect bounds, thread_id thread, StatusWindowState type)
 	SetHighUIColor(B_PANEL_TEXT_COLOR);
 // SPDX-SnippetEnd
 	SetDrawingMode(B_OP_ALPHA);
-
-	const float buttonWidth = 22;
-	const float buttonHeight = 20;
-
-	BRect rect(bounds);
-	rect.OffsetTo(B_ORIGIN);
-	rect.left += 40;
-	rect.right -= buttonWidth * 2 + 12;
-	rect.top += 6;
-	rect.bottom = rect.top + 15;
 
 	BString caption;
 	int32 id = 0;
@@ -684,22 +719,16 @@ BStatusView::BStatusView(BRect bounds, thread_id thread, StatusWindowState type)
 	}
 
 	if (caption.Length() != 0) {
-		fStatusBar = new BStatusBar(rect, "StatusBar", caption.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// ApplySizes() places it and makes the view as high as it needs
+		fStatusBar = new BStatusBar(BRect(kStatusBarLeft, kStatusBarTop,
+			kStatusBarLeft + bounds.Width(), kStatusBarTop + 15), "StatusBar",
+			caption.String());
+// SPDX-SnippetEnd
 		fStatusBar->SetBarHeight(12);
-		float width, height;
-		fStatusBar->GetPreferredSize(&width, &height);
-		fStatusBar->ResizeTo(fStatusBar->Frame().Width(), height);
 		AddChild(fStatusBar);
-
-		// Figure out how much room we need to display the additional status
-		// message below the bar
-		font_height fh;
-		GetFontHeight(&fh);
-		BRect f = fStatusBar->Frame();
-		// Height is 3 x the "room from the top" + bar height + room for
-		// string.
-		ResizeTo(Bounds().Width(), f.top + f.Height() + fh.leading + fh.ascent
-			+ fh.descent + f.top);
 	}
 
 	if (id != 0) {
@@ -708,21 +737,54 @@ BStatusView::BStatusView(BRect bounds, thread_id thread, StatusWindowState type)
 			fBitmap);
 	}
 
-	rect = Bounds();
-	rect.left = rect.right - buttonWidth * 2 - 7;
-	rect.right = rect.left + buttonWidth;
-	rect.top = floorf((rect.top + rect.bottom) / 2 + 0.5) - buttonHeight / 2;
-	rect.bottom = rect.top + buttonHeight;
-
-	fPauseButton = new TCustomButton(rect, kPauseButton);
-	fPauseButton->ResizeTo(buttonWidth, buttonHeight);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const BRect button(0, 0, kStatusButtonWidth, kStatusButtonHeight);
+	fPauseButton = new TCustomButton(button, kPauseButton);
 	AddChild(fPauseButton);
-
-	rect.OffsetBy(buttonWidth + 2, 0);
-	fStopButton = new TCustomButton(rect, kStopButton);
-	fStopButton->ResizeTo(buttonWidth, buttonHeight);
+	fStopButton = new TCustomButton(button, kStopButton);
 	AddChild(fStopButton);
+
+	ApplySizes(Bounds().Width());
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BStatusView::ApplySizes(float width)
+{
+	float height = Bounds().Height();
+	if (fStatusBar != NULL) {
+		float barHeight;
+		fStatusBar->GetPreferredSize(NULL, &barHeight);
+		fStatusBar->ResizeTo(width - (kStatusButtonWidth * 2 + 12)
+			- kStatusBarLeft, barHeight);
+
+		// Figure out how much room we need to display the additional status
+		// message below the bar
+		font_height fh;
+		GetFontHeight(&fh);
+		// Height is 3 x the "room from the top" + bar height + room for
+		// string.
+		height = kStatusBarTop + barHeight + fh.leading + fh.ascent
+			+ fh.descent + kStatusBarTop;
+	}
+	ResizeTo(width, height);
+
+	const float left = width - kStatusButtonWidth * 2 - 7;
+	const float top = floorf(Bounds().Height() / 2 + 0.5)
+		- kStatusButtonHeight / 2;
+	fPauseButton->MoveTo(left, top);
+	fPauseButton->ResizeTo(kStatusButtonWidth, kStatusButtonHeight);
+	fStopButton->MoveTo(left + kStatusButtonWidth + 2, top);
+	fStopButton->ResizeTo(kStatusButtonWidth, kStatusButtonHeight);
+	Invalidate();
+}
+// SPDX-SnippetEnd
 
 
 BStatusView::~BStatusView()

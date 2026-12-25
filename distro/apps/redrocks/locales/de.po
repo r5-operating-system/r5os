@@ -50,14 +50,6 @@ msgctxt "RedRocksWindow"
 msgid "A message"
 msgstr "Eine Nachricht"
 
-msgctxt "RedRocksApp"
-msgid "About R5"
-msgstr "Über R5"
-
-msgctxt "RedRocksApp"
-msgid "Red Rocks is free software under the MIT license."
-msgstr "Red Rocks ist freie Software unter der MIT-Lizenz."
-
 msgctxt "RedRocksWindow"
 msgid "Pause"
 msgstr "Pause"
@@ -168,10 +160,6 @@ msgctxt "RedRocksWindow"
 msgid "You made it"
 msgstr "Geschafft"
 
-msgctxt "RedRocksApp"
-msgid "Plays the first Commander Keen episode with your own files.\n\nRed Rocks has no files of the game: you need your own copy. It reads them where they are and changes nothing in them.\n\nCommander Keen belongs to its owners, who have nothing to do with Red Rocks. Part of R5 Operating System."
-msgstr "Spielt die erste Episode von Commander Keen mit deinen eigenen Dateien.\n\nRed Rocks enthält keine Dateien des Spiels: Du brauchst dein eigenes Exemplar. Es liest sie dort, wo sie liegen, und ändert nichts daran.\n\nCommander Keen gehört seinen Eigentümern, die nichts mit Red Rocks zu tun haben. Teil von R5 Operating System."
-
 msgctxt "FolderWindow"
 msgid "The folder \"%folder%\" cannot be opened. It may be gone, or on a disk that is not there."
 msgstr "Der Ordner „%folder%“ lässt sich nicht öffnen. Vielleicht ist er gelöscht oder liegt auf einem Datenträger, der nicht da ist."
@@ -179,3 +167,31 @@ msgstr "Der Ordner „%folder%“ lässt sich nicht öffnen. Vielleicht ist er g
 msgctxt "FolderWindow"
 msgid "%files% in \"%folder%\" is another version of the game. Red Rocks knows only one version."
 msgstr "%files% in „%folder%“ ist eine andere Version des Spiels. Red Rocks kennt nur eine Version."
+
+msgctxt "RedRocksApp"
+msgid "Plays the first Commander Keen episode with your own files."
+msgstr "Spielt die erste Episode von Commander Keen mit deinen eigenen Dateien."
+
+msgctxt "RedRocksApp"
+msgid "Your own files"
+msgstr "Deine eigenen Dateien"
+
+msgctxt "RedRocksApp"
+msgid "You need your own copy of the game.\nIts files are read where they are\nand are not changed."
+msgstr "Du brauchst dein eigenes Exemplar\ndes Spiels. Die Dateien bleiben, wo\nsie sind, und ändern sich nicht."
+
+msgctxt "RedRocksApp"
+msgid "Commander Keen belongs to its\nowners, who have nothing to do\nwith Red Rocks."
+msgstr "Commander Keen gehört seinen\nEigentümern, die nichts mit\nRed Rocks zu tun haben."
+
+msgctxt "RedRocksApp"
+msgid "Copyright"
+msgstr "Copyright"
+
+msgctxt "RedRocksApp"
+msgid "License"
+msgstr "Lizenz"
+
+msgctxt "RedRocksApp"
+msgid "Commander Keen"
+msgstr "Commander Keen"

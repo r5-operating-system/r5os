@@ -64,6 +64,7 @@
 
 #include <DataIO.h>
 #include <touchpad_settings.h>
+#include <touchscreen_settings.h>
 // SPDX-SnippetEnd
 
 #include "SystemKeymap.h"
@@ -129,6 +130,8 @@ static const char* kRealWhereField = "_r5_real_where";
 // Which screen is part of the computer and how large each one is, for a touch
 // screen (docs/design/TOUCH.md, 2). Under sInputStateLocker.
 static r5_touch_screen_info sTouchScreens[kMaxScreens];
+// What the person on screen chose for them. Under sInputStateLocker.
+static r5_touchscreen_settings sTouchSettings;
 // The buttons of the last mouse event, for a shortcut that clicks
 // (input_agent). Under sInputStateLocker.
 static int32 sMouseButtons = 0;
@@ -148,6 +151,9 @@ static const char* kStampSecretField = "_r5_is_sender_secret";
 // 2026: the person on screen, else uid 0's own).
 static const char* kKeymapRelative = "config/settings/Key_map";
 static const char* kTouchpadRelative = "config/settings/" TOUCHPAD_SETTINGS_FILE;
+static const char* kTouchscreenRelative
+	= "config/settings/" TOUCHSCREEN_SETTINGS_FILE;
+// for either file
 static const size_t kMaxTouchpadSettingsSize = 64 * 1024;
 // Posted by _AdminRequest() to the looper: the person on screen changed.
 static const uint32 kMsgSettingsUid = 'Irsu';
@@ -995,6 +1001,7 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_SET_METHOD:
 			case IS_FOCUS_IM_AWARE_VIEW:
 			case IS_R5_SET_MOUSE_WHEEL:
+			case IS_R5_SET_TOUCHSCREEN_SETTINGS:
 			case IS_UNFOCUS_IM_AWARE_VIEW:
 			case IS_CONTROL_DEVICES:
 			case IS_METHOD_REGISTER:
@@ -1153,6 +1160,14 @@ InputServer::MessageReceived(BMessage* message)
 		case IS_R5_SET_MOUSE_WHEEL:
 			status = _HandleGetSetMouseWheel(message, &reply);
 			break;
+		case IS_R5_SET_TOUCHSCREEN_SETTINGS:
+		{
+			BMessage settings;
+			status = message->FindMessage("settings", &settings);
+			if (status == B_OK)
+				_SetTouchscreenSettings(settings);
+			break;
+		}
 // SPDX-SnippetEnd
 		case IS_GET_KEY_REPEAT_RATE:
 			status = HandleGetSetKeyRepeatRate(message, &reply);
@@ -1269,6 +1284,9 @@ InputServer::MessageReceived(BMessage* message)
 				if (message->FindPoint("be:screen_size", i,
 						&newTouch[newCount].size) != B_OK)
 					newTouch[newCount].size = BPoint(0, 0);
+				strlcpy(newTouch[newCount].key,
+					message->GetString("be:screen_key", i, ""),
+					sizeof(newTouch[newCount].key));
 				newCount++;
 			}
 			if (newCount == 0) {
@@ -1279,6 +1297,7 @@ InputServer::MessageReceived(BMessage* message)
 				newTouch[0].frame = mainFrame;
 				newTouch[0].builtIn = R5_BUILT_IN_UNKNOWN;
 				newTouch[0].size = BPoint(0, 0);
+				newTouch[0].key[0] = '\0';
 				newCount = 1;
 			}
 
@@ -2219,6 +2238,7 @@ InputServer::_SetSettingsUid(uid_t uid)
 	fSettingsUid = uid;
 	_RestoreKeymap();
 	_ApplyTouchpadSettings();
+	_ApplyTouchscreenSettings();
 	_ApplyKeyboardMouseSettings();
 }
 
@@ -2296,6 +2316,41 @@ InputServer::_ApplyTouchpadSettings()
 	msg.AddInt32("code", B_SET_TOUCHPAD_SETTINGS);
 	msg.AddMessage("message", &settings);
 	fAddOnManager->PostMessage(&msg);
+}
+
+
+/*!	The touch screen settings of _SettingsHome(), else the defaults, as
+	_ApplyTouchpadSettings(). At Sign in a touch screen always works.
+*/
+void
+InputServer::_ApplyTouchscreenSettings()
+{
+	BString home;
+	bool person = _SettingsHome(home);
+	BMallocIO file;
+	BMessage settings;
+	if (person && (r5_admin_read_home_file(home.String(),
+				kTouchscreenRelative, file, kMaxTouchpadSettingsSize) != B_OK
+			|| settings.Unflatten(&file) != B_OK)) {
+		settings.MakeEmpty();
+	}
+	_SetTouchscreenSettings(settings);
+}
+
+
+//! From the next finger or pen on (_SanitizeEvents()).
+void
+InputServer::_SetTouchscreenSettings(const BMessage& message)
+{
+	r5_touchscreen_settings settings;
+	r5_read_touchscreen_settings(message, settings);
+	syslog(LOG_INFO, "input_server: touch screens %s, hold %d ms, %s, %d"
+		" with a screen of choice\n", settings.enabled ? "on" : "off",
+		(int)settings.holdTime, settings.showCircle ? "circle" : "no circle",
+		(int)settings.choiceCount);
+
+	BAutolock _(sInputStateLocker);
+	sTouchSettings = settings;
 }
 
 
@@ -2906,6 +2961,7 @@ InputServer::_IsClientRequest(uint32 what)
 		case IS_SCREEN_BOUNDS_UPDATED:
 		case IS_R5_GET_MOUSE_WHEEL:
 		case IS_R5_SET_MOUSE_WHEEL:
+		case IS_R5_SET_TOUCHSCREEN_SETTINGS:
 			return true;
 	}
 	return false;
@@ -3711,20 +3767,18 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			case B_R5_TOUCH_POINTER:
+			case B_PINCH_CHANGED:
+			case B_TOUCH_CHANGED:
 			{
 				// to the pixel, as the pointer below
 				BAutolock _(sInputStateLocker);
 				BPoint where;
-				BPoint real;
-				if (sScaled && event->FindPoint("where", &where) == B_OK) {
-					if (event->FindPoint(kRealWhereField, &real) != B_OK
-						|| real_to_logical(real) != where) {
-						real = logical_to_real(where);
-						real.ConstrainTo(fFrame);
-					}
-					set_point(event, "where", real);
+				for (int32 i = 0; sScaled
+						&& event->FindPoint("where", i, &where) == B_OK; i++) {
+					where = logical_to_real(where);
+					where.ConstrainTo(fFrame);
+					event->ReplacePoint("where", i, where);
 				}
-				event->RemoveName(kRealWhereField);
 				break;
 			}
 			// SPDX-SnippetEnd
@@ -3884,6 +3938,16 @@ InputServer::_SanitizeEvents(EventList& events)
 					delete event;
 					break;
 				}
+				if (event->HasBool(R5_DIGITIZER_FIELD)
+					&& sTouchSettings.penButton != B_SECONDARY_MOUSE_BUTTON) {
+					// The tablet add-on reports the button on the pen as the
+					// second one.
+					int32 pressed = event->GetInt32("buttons", 0);
+					if ((pressed & B_SECONDARY_MOUSE_BUTTON) != 0) {
+						event->SetInt32("buttons", sTouchSettings.penButton
+							| (pressed & ~B_SECONDARY_MOUSE_BUTTON));
+					}
+				}
 				// SPDX-SnippetEnd
 				int32 x, y;
 				float absX, absY;
@@ -3959,6 +4023,41 @@ InputServer::_SanitizeEvents(EventList& events)
 				event->AddInt32("modifiers", fKeyInfo.modifiers);
 				break;
 	   		}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case B_R5_PEN_NEAR:
+				// "Away" always goes on: the choice can change in between.
+				if (!sTouchSettings.penIgnoresFingers
+					&& event->GetBool("near", false)) {
+					events.RemoveItemAt(index--);
+					delete event;
+				}
+				break;
+
+			case B_R5_TOUCH_FRAME:
+			{
+				// Where each finger is, on the screen of this touch screen
+				BRect screen = sMainFrame;
+				_R5DigitizerScreen(event, screen);
+				event->SetInt64(R5_TOUCH_HOLD_FIELD,
+					sTouchSettings.holdTime * 1000LL);
+				event->SetBool(R5_TOUCH_CIRCLE_FIELD,
+					sTouchSettings.showCircle);
+				event->RemoveName("where");
+				float x, y;
+				for (int32 i = 0; event->FindFloat("x", i, &x) == B_OK
+						&& event->FindFloat("y", i, &y) == B_OK; i++) {
+					BPoint where(roundf(screen.left + x * screen.Width()),
+						roundf(screen.top + y * screen.Height()));
+					where.ConstrainTo(fFrame);
+					if (sScaled)
+						where = real_to_logical(where);
+					event->AddPoint("where", where);
+				}
+				break;
+			}
+			// SPDX-SnippetEnd
 			case B_KEY_DOWN:
 			case B_UNMAPPED_KEY_DOWN:
 				// add modifiers
@@ -3983,8 +4082,10 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-License-Identifier: MIT
 /*!	Finds the screen for an event of a digitizer that is part of a display and
 	tells the touch filter how many units a millimeter is there. Returns
-	false when it has no screen: its panel is off. A release is always let
-	through (marked, so that it clicks nothing), or something stayed pressed.
+	false when it has no screen: its panel is off. Fingers have none either
+	while the person does not use the touch screen. A release and the fingers
+	are always let through (marked, so that they click nothing), or something
+	stayed pressed.
 	The caller holds sInputStateLocker.
 */
 bool
@@ -3992,10 +4093,15 @@ InputServer::_R5DigitizerScreen(BMessage* event, BRect& _screen)
 {
 	BPoint size(0, 0);
 	event->FindPoint(R5_DIGITIZER_SIZE_FIELD, &size);
+	int32 choice = r5_find_touch_choice(sTouchSettings,
+		event->GetString(R5_DIGITIZER_NAME_FIELD, NULL), size);
 	int32 index = r5_find_touch_screen(sTouchScreens, sScreenCount, sMainFrame,
-		event->GetBool(R5_DIGITIZER_BUILT_IN_FIELD, false), size);
+		event->GetBool(R5_DIGITIZER_BUILT_IN_FIELD, false), size,
+		choice < 0 ? NULL : sTouchSettings.choices[choice].key);
+	if (!sTouchSettings.enabled && event->what == B_R5_TOUCH_FRAME)
+		index = R5_TOUCH_NO_SCREEN;
 	if (index == R5_TOUCH_NO_SCREEN) {
-		if (event->what != B_MOUSE_UP)
+		if (event->what != B_MOUSE_UP && event->what != B_R5_TOUCH_FRAME)
 			return false;
 		if (!event->HasBool(R5_TOUCH_CANCELED_FIELD))
 			event->AddBool(R5_TOUCH_CANCELED_FIELD, true);

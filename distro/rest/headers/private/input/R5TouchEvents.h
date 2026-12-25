@@ -5,10 +5,11 @@
  * Touch screens, from the device add-on through input_server and its touch
  * filter to app_server and back (docs/design/TOUCH.md, sections 1 and 2).
  *
- * A device add-on reports a finger as the pointer messages of a tablet with
- * the fields below. input_server puts it on the right screen, and the touch
- * filter turns it into a tap, a scroll, a secondary click or a drag. None of
- * these fields is for applications.
+ * A device add-on sends every frame of a touch screen: all fingers that are on
+ * it. input_server puts them on the right screen, and the touch filter turns
+ * them into a tap, a scroll, a secondary click, a drag or a pinch, or passes
+ * them on to a view that asks for fingers. None of these fields is for
+ * applications; what they get is in Input.h.
  */
 #ifndef R5_TOUCH_EVENTS_H
 #define R5_TOUCH_EVENTS_H
@@ -34,10 +35,23 @@
 #define R5_DIGITIZER_BUILT_IN_FIELD	"be:digitizer_built_in"
 // point: width and height in millimeters, when the device says so
 #define R5_DIGITIZER_SIZE_FIELD		"be:digitizer_size"
+// string: the name of the device
+#define R5_DIGITIZER_NAME_FIELD		"be:digitizer_name"
 
-// int32: a finger on a touch screen, and which touch screen
+// A frame of a touch screen. One entry for each finger that is on it:
+//	"id"		int32	the same as long as it is down
+//	"x", "y"	float	0 to 1 over the screen; input_server makes "where" of it
+//	"palm"		bool	the device does not trust it to be a finger
+#define B_R5_TOUCH_FRAME			'R5tf'
+
+// A pen of a display came near or went away.
+//	"near"		bool
+#define B_R5_PEN_NEAR				'R5pn'
+
+// int32: from fingers on a touch screen, and which touch screen
 #define R5_TOUCH_FIELD				"be:touch_device"
-// bool, with B_MOUSE_UP: the finger was not lifted, its device is gone
+// bool, with a frame: the fingers were not lifted, their device is gone or its
+// screen is off
 #define R5_TOUCH_CANCELED_FIELD		"be:touch_canceled"
 
 // int64: the double click speed, which the filter counts taps with
@@ -47,6 +61,11 @@
 // screen are a millimeter on the glass, when the size is known
 #define R5_TOUCH_UNITS_FIELD		"be:touch_units_per_mm"
 
+// int64 and bool, added by input_server too: how long is press and hold, and
+// whether a circle is shown (touchscreen_settings.h)
+#define R5_TOUCH_HOLD_FIELD			"be:touch_hold_time"
+#define R5_TOUCH_CIRCLE_FIELD		"be:touch_circle"
+
 
 // #pragma mark - touch filter to app_server
 
@@ -55,6 +74,7 @@
 //	"where"		point	like that of a pointer message
 //	"state"		int32	r5_touch_state
 //	"serial"	int32	the same for one touch, from R5_TOUCH_DOWN on
+//	"circle"	bool	false when the person does not want the circle
 #define B_R5_TOUCH_POINTER			'R5tp'
 
 enum r5_touch_state {
@@ -65,6 +85,10 @@ enum r5_touch_state {
 		// long enough for the secondary click or a drag
 	R5_TOUCH_UP		= 4
 };
+
+// The filter also sends B_PINCH_CHANGED and B_TOUCH_CHANGED (Input.h), with
+// "where" in place of the points an application gets. They go to the view
+// that was under the finger at the last R5_TOUCH_DOWN.
 
 
 // #pragma mark - app_server to the touch filter
@@ -79,9 +103,14 @@ enum r5_touch_state {
 enum r5_touch_target {
 	R5_TOUCH_CONTENT	= 0,
 		// a moving finger scrolls
-	R5_TOUCH_DRAGS		= 1
+	// and any of these
+	R5_TOUCH_DRAGS		= 1,
 		// a window tab or edge, or a view with B_TOUCH_DRAGS: the finger is
 		// the mouse with its button held, from the start
+	R5_TOUCH_PINCHES	= 2,
+		// a view with B_PINCH_EVENTS
+	R5_TOUCH_RAW		= 4
+		// a view with B_TOUCH_EVENTS: it gets the fingers themselves
 };
 
 
@@ -95,6 +124,7 @@ struct r5_digitizer_info {
 	float	width;
 	float	height;
 		// in millimeters, 0 when not known
+	const char* name;
 };
 
 
@@ -106,6 +136,8 @@ r5_add_digitizer_fields(BMessage* message, const r5_digitizer_info& info)
 	message->AddBool(R5_DIGITIZER_FIELD, true);
 	if (info.builtIn)
 		message->AddBool(R5_DIGITIZER_BUILT_IN_FIELD, true);
+	if (info.name != NULL)
+		message->AddString(R5_DIGITIZER_NAME_FIELD, info.name);
 	if (info.width > 0 && info.height > 0) {
 		message->AddPoint(R5_DIGITIZER_SIZE_FIELD,
 			BPoint(info.width, info.height));
@@ -113,19 +145,28 @@ r5_add_digitizer_fields(BMessage* message, const r5_digitizer_info& info)
 }
 
 
-/*!	Sends what one finger does for a device add-on: the move to where it came
-	down first and then the press, and always a release at the end.
+struct r5_touch_contact {
+	int32	id;
+	float	x;
+	float	y;
+		// 0 to 1 over the screen
+	bool	palm;
+};
+
+
+/*!	Sends the frames of a touch screen for a device add-on, and an empty one at
+	the end.
 */
 class R5TouchReporter {
 public:
+	static const int32 kMaxContacts = 10;
+
 	R5TouchReporter(BInputServerDevice& device)
 		:
 		fDevice(device),
 		fInfo(),
 		fClickSpeed(500000),
-		fDown(false),
-		fX(0),
-		fY(0)
+		fCount(0)
 	{
 		static int32 sNextID = 1;
 		fID = atomic_add(&sNextID, 1);
@@ -141,51 +182,46 @@ public:
 		fClickSpeed = speed;
 	}
 
-	/*!	One report: where the finger is (0 to 1 over the screen), or that it
-		is not there.
-	*/
-	void Report(bool down, float x, float y, bigtime_t when)
+	/*!	One frame. Fingers that rest are no news. */
+	void Report(const r5_touch_contact* contacts, int32 count, bigtime_t when)
 	{
-		if (!down) {
-			if (fDown)
-				_Send(B_MOUSE_UP, 0, when, false);
-			fDown = false;
-			return;
+		count = min_c(count, kMaxContacts);
+		bool changed = count != fCount;
+		for (int32 i = 0; i < count; i++) {
+			const r5_touch_contact& a = contacts[i];
+			const r5_touch_contact& b = fContacts[i];
+			changed = changed || a.id != b.id || a.x != b.x || a.y != b.y
+				|| a.palm != b.palm;
+			fContacts[i] = a;
 		}
-
-		bool moved = x != fX || y != fY;
-		fX = x;
-		fY = y;
-		if (!fDown) {
-			_Send(B_MOUSE_MOVED, 0, when, false);
-			_Send(B_MOUSE_DOWN, B_PRIMARY_MOUSE_BUTTON, when, false);
-			fDown = true;
-		} else if (moved)
-			_Send(B_MOUSE_MOVED, B_PRIMARY_MOUSE_BUTTON, when, false);
+		fCount = count;
+		if (changed)
+			_Send(when, false);
 	}
 
 	/*!	The device is gone. */
 	void Cancel()
 	{
-		if (fDown)
-			_Send(B_MOUSE_UP, 0, system_time(), true);
-		fDown = false;
+		if (fCount == 0)
+			return;
+		fCount = 0;
+		_Send(system_time(), true);
 	}
 
 private:
-	void _Send(uint32 what, int32 buttons, bigtime_t when, bool canceled)
+	void _Send(bigtime_t when, bool canceled)
 	{
-		BMessage* message = new(std::nothrow) BMessage(what);
+		BMessage* message = new(std::nothrow) BMessage(B_R5_TOUCH_FRAME);
 		if (message == NULL)
 			return;
 		message->AddInt64("when", when);
-		message->AddInt32("buttons", buttons);
-		message->AddFloat("x", fX);
-		message->AddFloat("y", fY);
-		if (what == B_MOUSE_DOWN) {
-			message->AddInt32("clicks", 1);
-			message->AddInt64(R5_TOUCH_CLICK_SPEED_FIELD, fClickSpeed);
+		for (int32 i = 0; i < fCount; i++) {
+			message->AddInt32("id", fContacts[i].id);
+			message->AddFloat("x", fContacts[i].x);
+			message->AddFloat("y", fContacts[i].y);
+			message->AddBool("palm", fContacts[i].palm);
 		}
+		message->AddInt64(R5_TOUCH_CLICK_SPEED_FIELD, fClickSpeed);
 		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
 		message->AddInt32(R5_TOUCH_FIELD, fID);
 		if (canceled)
@@ -199,9 +235,8 @@ private:
 	r5_digitizer_info	fInfo;
 	int32				fID;
 	bigtime_t			fClickSpeed;
-	bool				fDown;
-	float				fX;
-	float				fY;
+	r5_touch_contact	fContacts[kMaxContacts];
+	int32				fCount;
 };
 
 

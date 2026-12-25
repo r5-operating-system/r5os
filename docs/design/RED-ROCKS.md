@@ -3,7 +3,7 @@
 
 # Red Rocks: the first Commander Keen episode with your own files
 
-Status: built on 25 Dec 2026, not yet seen on a screen. Sketch: `platform-game-mockup/index.html`.
+Status: built on 25 Dec 2026 as a package for Appsolutely. Sketch: `platform-game-mockup/index.html`.
 
 ## What it is
 
@@ -16,6 +16,7 @@ Red Rocks plays the first Commander Keen episode for a person who has the game. 
 3. **The files stay where they are.** Nothing is copied and nothing of them is written to disk. Settings keep the path of the folder, for each account.
 4. **The first episode only.**
 5. **The first window looks like that of vkQuake2**: glass, the header, one card to choose the folder, a note when something is wrong, and Cancel. Both programs use `BFirstStartWindow` of libr5ui (`docs/LIBR5.md`).
+6. **Only in the store.** Red Rocks is a package that a person installs from Appsolutely. It is not on the image. Its link is in Games in the Deskbar menu.
 
 ## The rule for this repository
 
@@ -45,7 +46,11 @@ Keys: the arrows walk, Z or Ctrl jumps, X is the pogo stick, Space shoots, P or 
 | `Canvas`, `ToneMixer` | Picture and sound, without the system |
 | `GameView`, `StatusView`, `MessageCard`, `SoundOutput`, `SavedGames`, `FolderWindow`, `RedRocksWindow`, `RedRocksApp` | The R5 side |
 
-Everything but the last row builds without R5, for the host tests. The settings file, the controller, the high scores after a fade and the About window are the shared pieces of Doubles.
+Everything but the last row builds without R5, for the host tests. The settings file, the controller and the high scores after a fade are the shared pieces of Doubles. About is `BAboutPanel` of libr5ui, because the About window of Doubles shows the build of R5 it was made with, and a package has a version of its own.
+
+## The package
+
+`distro/apps/redrocks/build-redrocks.sh` builds `redrocks-<version>` in WSL, after an image build that has this repository's libr5ui. The version is in the script and in `RedRocks.rdef`. The translations are in `locales/`; `make-catalogs.py` puts them in the package. The script stops when anything but the program is in the package's `apps` folder. The package gets the role `app` in `distro/packages/packages.sha256`, and the store's server takes it from there.
 
 ## How close it is
 

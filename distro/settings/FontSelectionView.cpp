@@ -109,11 +109,11 @@ FontSelectionView::FontSelectionView(const char* name,
 	fPreviewTextView->SetLowUIColor(LowUIColor());
 	fPreviewTextView->SetHighUIColor(HighUIColor());
 
-	// determine initial line count using fCurrentFont
-	fPreviewTextWidth = be_control_look->DefaultLabelSpacing() * 58.0f;
-	float lineCount = ceilf(fCurrentFont.StringWidth(kPreviewText) / fPreviewTextWidth);
-	fPreviewTextView->SetExplicitSize(BSize(fPreviewTextWidth,
-		fPreviewTextView->LineHeight(0) * lineCount));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ApplySizes();
+// SPDX-SnippetEnd
 
 	// box around preview
 	fPreviewBox = new BBox("preview box", B_WILL_DRAW | B_FRAME_EVENTS);
@@ -226,6 +226,23 @@ FontSelectionView::MessageReceived(BMessage* msg)
 			BView::MessageReceived(msg);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The room for the preview, which goes with the plain font.
+void
+FontSelectionView::ApplySizes()
+{
+	// determine initial line count using fCurrentFont
+	fPreviewTextWidth = be_control_look->DefaultLabelSpacing() * 58.0f;
+	float lineCount = ceilf(fCurrentFont.StringWidth(kPreviewText)
+		/ fPreviewTextWidth);
+	fPreviewTextView->SetExplicitSize(BSize(fPreviewTextWidth,
+		fPreviewTextView->LineHeight(0) * lineCount));
+}
+// SPDX-SnippetEnd
 
 
 void

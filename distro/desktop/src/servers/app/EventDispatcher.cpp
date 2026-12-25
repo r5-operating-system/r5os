@@ -308,6 +308,7 @@ EventDispatcher::EventDispatcher()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fR5DragScale = 1.0f;
+	fR5FingerView = B_NULL_TOKEN;
 // SPDX-SnippetEnd
 
 }
@@ -941,6 +942,10 @@ EventDispatcher::_EventLoop()
 			case B_R5_TOUCH_POINTER:
 				_R5TouchPointer(event, realWhere);
 				break;
+			case B_PINCH_CHANGED:
+			case B_TOUCH_CHANGED:
+				_R5FingersChanged(event);
+				break;
 			// SPDX-SnippetEnd
 			case B_MOUSE_MOVED:
 			{
@@ -1219,10 +1224,48 @@ EventDispatcher::_R5TouchPointer(const BMessage* event, BPoint realWhere)
 		return;
 	}
 
-	int32 target = fDesktop->R5Touch(state, event->GetPoint("where", BPoint()),
-		realWhere);
-	if (state == R5_TOUCH_DOWN)
-		fStream->R5TouchTarget(event->GetInt32("serial", 0), target);
+	BPoint where = event->GetPoint("where", BPoint());
+	fDesktop->R5Touch(state, where, realWhere,
+		event->GetBool("circle", true));
+	if (state == R5_TOUCH_DOWN) {
+		fStream->R5TouchTarget(event->GetInt32("serial", 0),
+			fDesktop->R5TouchTarget(where, true, fR5FingerWindow,
+				fR5FingerView));
+	}
+}
+
+
+/*!	A pinch, or the fingers themselves, for the view that asked for them. */
+void
+EventDispatcher::_R5FingersChanged(BMessage* event)
+{
+	if (fDesktop == NULL)
+		return;
+
+	bool touchScreen = event->HasInt32(R5_TOUCH_FIELD);
+	if (!touchScreen) {
+		// two fingers on a touchpad: what is under the pointer
+		fDesktop->R5LeaveTouch();
+		if (event->GetInt32("be:pinch_phase", 0) == B_WHEEL_PHASE_BEGAN) {
+			fDesktop->R5TouchTarget(fLastCursorPosition, false,
+				fR5FingerWindow, fR5FingerView);
+		}
+		event->AddPoint("where", fLastCursorPosition);
+	}
+	if (fR5FingerView == B_NULL_TOKEN)
+		return;
+
+	BPoint where;
+	for (int32 i = 0; event->FindPoint("where", i, &where) == B_OK; i++) {
+		if (touchScreen)
+			where = r5_from_input(fDesktop, where);
+		event->AddPoint("screen_where", r5_to_client(fDesktop, where));
+	}
+	event->RemoveName("where");
+	event->RemoveName(R5_TOUCH_FIELD);
+	event->AddInt32("_view_token", fR5FingerView);
+	if (!_SendMessage(fR5FingerWindow, event, kStandardImportance))
+		fR5FingerView = B_NULL_TOKEN;
 }
 // SPDX-SnippetEnd
 

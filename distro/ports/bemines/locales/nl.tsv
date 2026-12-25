@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Mines without a flag	Mijnen zonder vlag
+Keyboard:	Toetsenbord:
+One button or a finger:	Eén knop of een vinger:
+TIME	TIJD
+The arrow keys move, the space bar opens a tile, F sets a flag and S is the sonar.	De pijltjestoetsen verplaatsen, de spatiebalk opent een tegel, F zet een vlag en S is de sonar.
+Sounds (CC BY 3.0)	Geluiden (CC BY 3.0)
+BEST TIMES BEGINNER	BESTE TIJDEN BEGINNER
+BEST TIMES INTERMEDIATE	BESTE TIJDEN GEMIDDELD
+BEST TIMES EXPERT	BESTE TIJDEN EXPERT
+Tiles	Tegels
+Best times (Alt+H)	Beste tijden (Alt+H)
+A click sets a flag	Een klik zet een vlag
+Best times:	Beste tijden:
+License	Licentie
+Find the mines without stepping on one.	Vind de mijnen zonder er op een te stappen.
+New game	Nieuw spel
+New game (Alt+N)	Nieuw spel (Alt+N)
+Time %time%, best time %best%	Tijd %time%, beste tijd %best%
+The version for R5	De versie voor R5
+A game with the sonar does not count for the best times and the achievements.	Een spel met de sonar telt niet mee voor de beste tijden en de prestaties.
+More: level, tiles, sound, help	Meer: niveau, tegels, geluid, hulp
+Game controller:	Gamecontroller:
+The stick moves, A opens a tile, B sets a flag and X is the sonar.	De stick verplaatst, A opent een tegel, B zet een vlag en X is de sonar.
+Choose the flag under the field, and a click sets a flag. Choose it again to open tiles.	Kies de vlag onder het veld, dan zet een klik een vlag. Kies hem nog eens om tegels te openen.
+Enhanced for R5 Operating System	Verbeterd voor R5 Operating System
+Sound effects	Geluidseffecten
+Gray	Grijs
+Classic	Klassiek
+A sonar ping reveals all mines in a 3x3 tile area without the danger of setting them off. It comes with a 20 second cost added to your time.	Een sonarpuls toont alle mijnen in een gebied van 3x3 tegels zonder dat ze afgaan. Het kost je 20 seconden extra tijd.
+Clicking with both buttons (or SHIFT + left click):	Klikken met beide knoppen (of SHIFT + linkerklik):
+DarkWyrm (original author)	DarkWyrm (oorspronkelijke maker)
+Beginner	Beginner
+Intermediate	Gemiddeld
+Expert	Expert
+Custom…	Aangepast…
+Reset	Wissen
+OK	OK
+Cancel	Annuleren
+Help	Hulp
+General	Algemeen
+Difficulty: Beginner	Niveau: beginner
+Difficulty: Intermediate	Niveau: gemiddeld
+Difficulty: Expert	Niveau: expert
+Basic Training - Win a game	Basistraining - Win een spel
+Active Duty - Win 5 games	Actieve dienst - Win 5 spellen
+Recruit - Win within 100 seconds	Rekruut - Win binnen 100 seconden
+Bomb Buster - Win within 50 seconds	Bommenruimer - Win binnen 50 seconden
+Officer - Win within 100 seconds	Officier - Win binnen 100 seconden
+Master Defuser - Win within 50 seconds	Meesterontmantelaar - Win binnen 50 seconden
+Commando - Win within 100 seconds	Commando - Win binnen 100 seconden
+Mine Zone Veteran - Win within 50 seconds	Mijnenveldveteraan - Win binnen 50 seconden
+{0, plural,=1{New achievement unlocked!}other{New achievements unlocked!}}	{0, plural,=1{Nieuwe prestatie behaald!}other{Nieuwe prestaties behaald!}}
+Unlocked!	Behaald!
+Locked!	Nog niet behaald!
+Achievements	Prestaties
+Width:	Breedte:
+Height:	Hoogte:
+Mines:	Mijnen:
+Level settings	Eigen niveau
+About BeMines…	Over BeMines…
+Pause	Pauze
+PAUSED	PAUZE
+Click to resume	Klik om verder te gaan
+Left click:	Linkerklik:
+Right click:	Rechterklik:
+Middle click (or ALT + left click):	Middelste knop (of ALT + linkerklik):
+Reveal what's under a tile. If it's a mine, the game is over!	Toon wat er onder een tegel ligt. Is het een mijn, dan is het spel voorbij!
+If the tile is a number and the appropriate number of mines around it have been flagged, it will clear all the other tiles around the number. Of course, if you've made a mistake, you'll probably set off a mine...	Staat er een getal op de tegel en heb je er evenveel mijnen omheen een vlag gegeven, dan gaan de andere tegels eromheen open. Heb je je vergist, dan gaat er waarschijnlijk een mijn af...
+Flag a tile as a mine, set a question mark if you're unsure, or unmark an already flagged tile.	Zet een vlag op een tegel met een mijn, een vraagteken als je twijfelt, of haal het teken weer weg.
+The goal of the game is to flag all mines that are hidden on the board. The counter on the top left shows the number of still hidden mines, the one on the right counts up the seconds.	Het doel van het spel is een vlag te zetten op alle verborgen mijnen. De teller linksboven toont hoeveel mijnen nog verborgen zijn, die rechtsboven telt de seconden.
+Click sound by Sebastian\nLose and win sounds by Mike Koenig	Klikgeluid van Sebastian\nGeluiden bij winst en verlies van Mike Koenig

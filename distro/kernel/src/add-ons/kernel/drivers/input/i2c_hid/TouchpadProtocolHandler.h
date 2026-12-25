@@ -70,6 +70,12 @@ private:
 			uint32				fMaxX;
 			uint32				fMinY;
 			uint32				fMaxY;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			float				fUnitRatio;
+				// how many units of x one of y is long
+			// SPDX-SnippetEnd
 			touchpad_specs		fSpecs;
 
 			// a frame whose contacts come in more than one report
