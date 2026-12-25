@@ -17,6 +17,7 @@
 #include <View.h>
 #include <Window.h>
 
+#include <algorithm>
 #include <atomic>
 #include <math.h>
 #include <stdio.h>
@@ -36,7 +37,7 @@ static const float kFieldOfView = 32.0f * (float)M_PI / 180.0f;
 static const float kDistance = 14.0f;
 static const float kDepth = 1.4f;		// half depth of the box
 static const float kTilt = 0.22f;
-static const float kClickMove = 5.0f;	// pixels
+static const float kClickMove = 5.0f;	// units
 static const bigtime_t kClickPebble = 300000;
 static const bigtime_t kClickSpace = 400000;
 
@@ -53,15 +54,22 @@ struct InputEvent {
 	Kind		kind;
 	float		x;
 	float		y;
+	float		shareX;
+	float		shareY;
+		// the same place, 0 to 1 over the view: the pointer counts in units
+		// and the picture in pixels (docs/design/SCALING.md)
 	bigtime_t	when;
 };
 
 
 class InputQueue {
 public:
-	void Push(InputEvent::Kind kind, BPoint where = BPoint(0, 0))
+	void Push(InputEvent::Kind kind, BPoint where = BPoint(0, 0),
+		BRect view = BRect(0, 0, 0, 0))
 	{
-		InputEvent event = {kind, where.x, where.y, system_time()};
+		InputEvent event = {kind, where.x, where.y,
+			(where.x + 0.5f) / (view.Width() + 1),
+			(where.y + 0.5f) / (view.Height() + 1), system_time()};
 		BAutolock locker(fLock);
 		// Only the newest of a row of moves counts.
 		if (kind == InputEvent::kMove && !fEvents.empty()
@@ -86,14 +94,17 @@ private:
 
 class PebbleView : public BView {
 public:
-	PebbleView(BRect frame, InputQueue& queue, std::atomic<uint32>& resized)
+	PebbleView(BRect frame, InputQueue& queue, std::atomic<uint32>& resized,
+		std::atomic<float>& height)
 		:
 		BView(frame, "pebbles", B_FOLLOW_ALL,
 			B_WILL_DRAW | B_FRAME_EVENTS | B_TOUCH_DRAGS),
 		fQueue(queue),
 		fResized(resized),
+		fHeight(height),
 		fPressed(false)
 	{
+		fHeight = frame.Height() + 1;
 	}
 
 	virtual void AttachedToWindow()
@@ -108,13 +119,13 @@ public:
 		// messages, so it works the same way.
 		SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
 		fPressed = true;
-		fQueue.Push(InputEvent::kDown, where);
+		fQueue.Push(InputEvent::kDown, where, Bounds());
 	}
 
 	virtual void MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 	{
 		if (fPressed)
-			fQueue.Push(InputEvent::kMove, where);
+			fQueue.Push(InputEvent::kMove, where, Bounds());
 		else
 			BView::MouseMoved(where, transit, dragMessage);
 	}
@@ -124,7 +135,7 @@ public:
 		if (!fPressed)
 			return;
 		fPressed = false;
-		fQueue.Push(InputEvent::kUp, where);
+		fQueue.Push(InputEvent::kUp, where, Bounds());
 	}
 
 	virtual void KeyDown(const char* bytes, int32 numBytes)
@@ -139,6 +150,7 @@ public:
 
 	virtual void FrameResized(float width, float height)
 	{
+		fHeight = height + 1;
 		fResized++;
 		BView::FrameResized(width, height);
 	}
@@ -146,6 +158,7 @@ public:
 private:
 	InputQueue&				fQueue;
 	std::atomic<uint32>&	fResized;
+	std::atomic<float>&		fHeight;
 	bool					fPressed;
 };
 
@@ -159,10 +172,11 @@ public:
 		fStop(false),
 		fFinished(false),
 		fMinimized(false),
-		fResized(0)
+		fResized(0),
+		fHeight(0)
 	{
 		SetSizeLimits(320, 4096, 240, 4096);
-		fView = new PebbleView(Bounds(), fQueue, fResized);
+		fView = new PebbleView(Bounds(), fQueue, fResized, fHeight);
 		AddChild(fView);
 	}
 
@@ -187,6 +201,8 @@ public:
 	std::atomic<bool>		fFinished;
 	std::atomic<bool>		fMinimized;
 	std::atomic<uint32>		fResized;
+	std::atomic<float>		fHeight;
+		// of the view, in units
 
 private:
 	InputQueue				fQueue;
@@ -238,12 +254,12 @@ layout(uint32 width, uint32 height, Camera& camera, Room& room)
 }
 
 
-// The ray from the eye through a pixel of the view.
+// The ray from the eye through the place of an event in the view.
 static Point3
-ray_through(const Camera& camera, float x, float y)
+ray_through(const Camera& camera, const InputEvent& event)
 {
-	float ndcX = (x + 0.5f) / camera.width * 2 - 1;
-	float ndcY = (y + 0.5f) / camera.height * 2 - 1;
+	float ndcX = event.shareX * 2 - 1;
+	float ndcY = event.shareY * 2 - 1;
 	Point3 direction = add3(camera.forward,
 		add3(scale3(camera.right, ndcX * camera.halfHeight * camera.aspect),
 			scale3(camera.up, -ndcY * camera.halfHeight)));
@@ -335,11 +351,11 @@ run(PebbleWindow* window)
 					downY = event.y;
 					downWhen = event.when;
 					holding = world.Grab(camera.eye,
-						ray_through(camera, event.x, event.y), camera.forward);
+						ray_through(camera, event), camera.forward);
 					break;
 				case InputEvent::kMove:
 					if (holding)
-						world.MoveGrab(camera.eye, ray_through(camera, event.x, event.y));
+						world.MoveGrab(camera.eye, ray_through(camera, event));
 					break;
 				case InputEvent::kUp:
 				{
@@ -351,7 +367,7 @@ run(PebbleWindow* window)
 					} else if (moved < kClickMove && held < kClickSpace) {
 						// A click on empty space adds a pebble there.
 						world.AddPebble(world.PointInRoom(camera.eye,
-							ray_through(camera, event.x, event.y)));
+							ray_through(camera, event)));
 					}
 					break;
 				}
@@ -374,6 +390,7 @@ run(PebbleWindow* window)
 		if (squaresStale) {
 			const char* lines[2] = {drawnLine, shownLine};
 			squareCount = counter_layout(lines, 2, camera.width, camera.height,
+				camera.height / std::max(1.0f, (float)window->fHeight),
 				squares.data(), (int32)squares.size());
 			squaresStale = false;
 		}
