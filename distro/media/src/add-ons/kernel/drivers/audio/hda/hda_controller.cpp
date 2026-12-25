@@ -2075,6 +2075,7 @@ static status_t
 hda_hw_suspend(hda_controller* controller)
 {
 	hda_codec* active = controller->active_codec;
+	controller->was_playing = false;
 	for (uint32 i = 0; i < HDA_MAX_CODECS; i++) {
 		if (controller->codecs[i] != NULL
 			&& controller->codecs[i]->settings.incomplete) {
@@ -2084,7 +2085,7 @@ hda_hw_suspend(hda_controller* controller)
 	}
 
 	hda_stream* playback = active->audio_groups[0]->playback_stream;
-	controller->report_playing = playback != NULL && playback->running;
+	controller->was_playing = playback != NULL && playback->running;
 	status_t status = hda_group_suspend(active->audio_groups[0]);
 	if (status != B_OK)
 		return status;
@@ -2131,6 +2132,9 @@ hda_hw_sleep_hook(void* cookie, bool resume)
 	}
 	if (wakeStatus != B_OK)
 		atomic_set(&controller->power, HDA_ASLEEP);
+	// Not before the streams have stopped: a buffer that is ready until then
+	// would write the line before the sleep, and none after it.
+	controller->report_playing = controller->was_playing;
 	hda_group_resume(controller->active_codec->audio_groups[0]);
 	return status;
 }

@@ -25,6 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Before every reset the driver stops both rings and then clears their reports (`r5_hda_commands.h`), as Linux does.
 - An answer that comes after its time limit is thrown away before the next command. It would have counted as the answer to that one.
 - A command without an answer gives a line in the syslog with the state of both rings, at most four after each reset. It shows whether the controller stands still or its interrupt did not come.
+- The line "the sound runs again after the sleep" now always comes after the wake. A buffer that was ready while the driver was stopping the sound wrote it too early, and the sleep test then missed it (twice in the runs of build b52). The streams had started again after those wakes.
 - `fs_unmount()` says which volume is still in use, whether it is about its root folder, and how many references there are.
 - The sleep test tries an unmount again for 10 seconds. In one run the outer archive was busy right after the inner one was unmounted. A call of `fs_stat_dev()` holds the root folder of a volume until its file system answers, and Tracker makes that call for every volume when one is unmounted. The log does not show who it was. A reference that a sleep leaves behind would stay, and still fails the test.
 
