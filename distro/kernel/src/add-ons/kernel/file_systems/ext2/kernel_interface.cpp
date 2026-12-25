@@ -1823,14 +1823,6 @@ ext2_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		*_length = 0;
 		return B_IS_A_DIRECTORY;
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (!inode->IsFile()) {
-		*_length = 0;
-		return B_BAD_VALUE;
-	}
-	// SPDX-SnippetEnd
 
 	TRACE("ext2_write(): Preparing cookie\n");
 
