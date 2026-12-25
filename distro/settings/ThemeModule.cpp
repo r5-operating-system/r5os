@@ -1958,7 +1958,8 @@ ThemePage::RestoreOpened(const BMessage& state)
 		|| state.FindMessage("colors", &colors) != B_OK) {
 		return;
 	}
-	memcpy(&fOpened, data, sizeof(fOpened));
+	// a theme_info has no pointers; its data in a message may lie anywhere
+	memcpy(static_cast<void*>(&fOpened), data, sizeof(fOpened));
 	fOpenedColors = colors;
 }
 
