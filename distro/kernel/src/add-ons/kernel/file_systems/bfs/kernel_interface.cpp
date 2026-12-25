@@ -794,6 +794,11 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 			if (user_memcpy(&checker->Control(), buffer,
 					sizeof(check_control)) != B_OK) {
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				volume->DeleteCheckVisitor();
+				// SPDX-SnippetEnd
 				return B_BAD_ADDRESS;
 			}
 
@@ -802,6 +807,14 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 				file_cookie* cookie = (file_cookie*)_cookie;
 				cookie->open_mode |= BFS_OPEN_MODE_CHECKING;
 			}
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Without this the next check gets B_BUSY, until the volume is
+			// unmounted.
+			if (status != B_OK)
+				volume->DeleteCheckVisitor();
+			// SPDX-SnippetEnd
 
 			return status;
 		}
