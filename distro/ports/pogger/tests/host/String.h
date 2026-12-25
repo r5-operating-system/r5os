@@ -38,17 +38,16 @@ public:
 	char* LockBuffer(int32 length)
 	{
 		fText.resize(length + 1);
-		return &fText[0];
+		return fText.data();
 	}
 
 	void UnlockBuffer(int32 length) { fText.resize(length); }
 
-	BString& Trim()
+	void Trim()
 	{
 		const char* const kSpace = " \t\r\n\f\v";
 		fText.erase(0, fText.find_first_not_of(kSpace));
 		fText.erase(fText.find_last_not_of(kSpace) + 1);
-		return *this;
 	}
 
 	int32 IFindFirst(const char* text) const
@@ -57,26 +56,23 @@ public:
 		return found != NULL ? (int32)(found - fText.c_str()) : -1;
 	}
 
-	BString& Remove(int32 from, int32 length)
+	void Remove(int32 from, int32 length)
 	{
 		fText.erase(from, length);
-		return *this;
 	}
 
-	BString& ReplaceAll(const char* text, const char* with)
+	void ReplaceAll(const char* text, const char* with)
 	{
 		size_t at = 0;
 		while ((at = fText.find(text, at)) != std::string::npos) {
 			fText.replace(at, strlen(text), with);
 			at += strlen(with);
 		}
-		return *this;
 	}
 
-	BString& operator<<(char byte)
+	void operator<<(char byte)
 	{
 		fText += byte;
-		return *this;
 	}
 
 private:
