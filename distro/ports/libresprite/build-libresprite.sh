@@ -193,7 +193,7 @@ for text in src/{clip,flic,observable,undo}/LICENSE.txt third_party/duktape/LICE
 done > "$STAGE/data/licenses/LibreSprite libraries"
 {
 	printf '== qoi\n\n'
-	sed -n '1,/^\*\//p' "$SOURCE/third_party/qoi/qoi.h"
+	sed -n '1,/^SOFTWARE\./p' "$SOURCE/third_party/qoi/qoi.h"
 } >> "$STAGE/data/licenses/LibreSprite libraries"
 grep -q 'Permission is hereby granted' <(sed -n '/^== qoi/,$p' "$STAGE/data/licenses/LibreSprite libraries") \
 	|| { echo "ERROR: the licence of qoi was not found" >&2; exit 1; }
