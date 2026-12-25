@@ -1782,3 +1782,50 @@ Transaction::MoveListenersTo(Transaction* transaction)
 		transaction->fListeners.Add(listener);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Unlocks the inodes in this transaction that have pages, until
+	RegainFromPageWriter() is called. This is for copying data to the file cache:
+	that can wait until the page writer has written pages of any file, and
+	bfs_io() needs the fLock of each. Nothing else in the transaction changes
+	hands. The journal stays locked, so no other transaction can start, and the
+	directories stay locked, so nobody finds what was put in them.
+
+	The caller may not hold the fLock of an inode besides these. It also has to
+	call this for the outermost transaction, or for one with a parent: a nested
+	one that just joined the running transaction (see Journal::Lock()) does not
+	know the others, so their inodes would stay locked. Nobody writes data in
+	such a transaction.
+*/
+void
+Transaction::ReleaseForPageWriter()
+{
+	for (Transaction* transaction = this; transaction != NULL;
+			transaction = transaction->fParent) {
+		TransactionListeners::Iterator iterator
+			= transaction->fListeners.GetIterator();
+		while (TransactionListener* listener = iterator.Next())
+			listener->ReleaseForPageWriter();
+	}
+}
+
+
+/*!	Locks the inodes again that ReleaseForPageWriter() unlocked. For each this
+	waits for the requests that bfs_io() has started, and later ones wait for the
+	end of the transaction.
+*/
+void
+Transaction::RegainFromPageWriter()
+{
+	for (Transaction* transaction = this; transaction != NULL;
+			transaction = transaction->fParent) {
+		TransactionListeners::Iterator iterator
+			= transaction->fListeners.GetIterator();
+		while (TransactionListener* listener = iterator.Next())
+			listener->RegainFromPageWriter();
+	}
+}
+// SPDX-SnippetEnd

@@ -54,6 +54,18 @@ public:
 			// SPDX-SnippetEnd
 			ReadLocker			ReadLock() { return ReadLocker(fLock); }
 			void				WriteLockInTransaction(Transaction& transaction);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				IsAborted() const { return fAborted; }
+				// The transaction that created it was aborted. With fLock held this
+				// does not change any more, with one exception: while the creator
+				// lets go of the lock for the page writer, the transaction can still
+				// fail afterwards. (Blocks need the journal, which it keeps.)
+			bool				IsVnodeGone() const { return fVnodeGone; }
+			Inode*&				NextAborted() { return fNextAborted; }
+				// only for the list of the volume
+			// SPDX-SnippetEnd
 
 			recursive_lock&		SmallDataLock() { return fSmallDataLock; }
 
@@ -237,6 +249,12 @@ public:
 protected:
 	virtual void				TransactionDone(bool success);
 	virtual void				RemovedFromTransaction();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	virtual void				ReleaseForPageWriter();
+	virtual void				RegainFromPageWriter();
+	// SPDX-SnippetEnd
 
 private:
 								Inode(const Inode& other);
@@ -327,6 +345,12 @@ private:
 			// SPDX-License-Identifier: MIT
 			bool				fCreatedInTransaction;
 				// by the transaction that has it locked now
+			void				_AbortCreation();
+			bool				fAborted;
+			bool				fReleasedForPageWriter;
+			bool				fVnodeGone;
+				// the VFS removed it when it could not be published
+			Inode*				fNextAborted;
 			uint32				fRemovedPages;
 			uint32				fWaitedForRemovedPages;
 				// how often the inode got shorter, and the number up to which
@@ -415,6 +439,13 @@ public:
 	status_t SetTo(const Inode* inode)
 	{
 		Unset();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// its block can belong to something else
+		if (inode->IsAborted())
+			return B_ENTRY_NOT_FOUND;
+		// SPDX-SnippetEnd
 		fVolume = inode->GetVolume();
 		return CachedBlock::SetTo(fVolume->VnodeToBlock(inode->ID()));
 	}
@@ -422,6 +453,12 @@ public:
 	status_t SetToWritable(Transaction& transaction, const Inode* inode, bool empty = false)
 	{
 		Unset();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (inode->IsAborted())
+			return B_ENTRY_NOT_FOUND;
+		// SPDX-SnippetEnd
 		fVolume = inode->GetVolume();
 		return CachedBlock::SetToWritable(transaction, fVolume->VnodeToBlock(inode->ID()), empty);
 	}

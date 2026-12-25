@@ -1022,8 +1022,14 @@ BPlusTree::RemovedFromTransaction()
 {
 	fInTransaction = false;
 
-	if (!fStream->GetVolume()->IsInitializing() && fStream != fStream->GetVolume()->IndicesNode())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fStream->GetVolume()->IsInitializing()
+		&& fStream != fStream->GetVolume()->IndicesNode()
+		&& !fStream->IsVnodeGone())
 		put_vnode(fStream->GetVolume()->FSVolume(), fStream->ID());
+	// SPDX-SnippetEnd
 }
 
 
