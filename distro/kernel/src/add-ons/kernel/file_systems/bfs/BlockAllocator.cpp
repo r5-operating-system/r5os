@@ -1715,7 +1715,6 @@ BlockAllocator::CheckBlocks(off_t start, off_t length, bool allocated,
 	// The length comes first: after the last blocks of the last group, group
 	// is one past the end of fGroups.
 	while (length > 0 && groupBlock < fGroups[group].NumBitmapBlocks()) {
-	// SPDX-SnippetEnd
 		if (cached.SetTo(fGroups[group], groupBlock) != B_OK)
 			RETURN_ERROR(B_IO_ERROR);
 
@@ -1741,6 +1740,7 @@ BlockAllocator::CheckBlocks(off_t start, off_t length, bool allocated,
 			group++;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
