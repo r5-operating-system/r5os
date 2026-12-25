@@ -9,8 +9,12 @@
 #include "R5PointerMove.h"
 #include "R5Scale.h"
 #include "R5ScreenPlaces.h"
+#include "R5WallpaperFit.h"
 
 #include <stdio.h>
+
+
+using namespace BPrivate;
 
 
 static int sFailed = 0;
@@ -192,6 +196,67 @@ test_screen_picture(int32 percent)
 				CHECK(width == kSizes[i], "%d %%: %d pixels for %d",
 					(int)percent, (int)width, (int)kSizes[i]);
 		}
+	}
+}
+
+
+// The place of a wallpaper on a scaled screen (View::R5PicturePlace()): a
+// picture with the pixels of the screen is shown 1:1, whatever the size and
+// the scale, and one of another size covers the screen or lies in it.
+static void
+test_wallpaper(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	static const struct { int32 width; int32 height; } kScreens[] = {
+		{ 2560, 1440 }, { 1920, 1200 }, { 1366, 768 }, { 3840, 2160 },
+		{ 2880, 1800 }
+	};
+	for (size_t i = 0; i < sizeof(kScreens) / sizeof(kScreens[0]); i++) {
+		const int32 w = kScreens[i].width;
+		const int32 h = kScreens[i].height;
+		const BRect frame(-1707, 40, -1708 + r5_scale_logical_size(w, scale),
+			39 + r5_scale_logical_size(h, scale));
+		const BRect real(-2560, 61, -2561 + w, 60 + h);
+		r5_scale_map grid;
+		grid.scale = scale;
+		grid.left = -1707;
+		grid.top = 40;
+		grid.realLeft = -2560;
+		grid.realTop = 61;
+
+		// Span over this screen alone is the screen
+		CHECK(r5_scale_span(frame, frame, real, grid) == real,
+			"%dx%d at %d %%: the span is not the screen", (int)w, (int)h,
+			(int)percent);
+		static const int32 kFits[] = { R5_WALLPAPER_FILL, R5_WALLPAPER_FIT,
+			R5_WALLPAPER_STRETCH, R5_WALLPAPER_SPAN };
+		for (size_t f = 0; f < sizeof(kFits) / sizeof(kFits[0]); f++) {
+			BRect place = r5_wallpaper_destination(BRect(0, 0, w - 1, h - 1),
+				real, kFits[f], BPoint(0, 0));
+			CHECK(place == real, "%dx%d at %d %%, fit %d: not 1:1 but "
+				"%g,%g %g,%g", (int)w, (int)h, (int)percent, (int)kFits[f],
+				place.left, place.top, place.right, place.bottom);
+
+			// a picture of another shape
+			place = r5_wallpaper_destination(BRect(0, 0, 3999, 2249), real,
+				kFits[f], BPoint(0, 0));
+			bool covers = place.left <= real.left && place.top <= real.top
+				&& place.right >= real.right && place.bottom >= real.bottom;
+			bool inside = place.left >= real.left - 1
+				&& place.top >= real.top - 1 && place.right <= real.right + 1
+				&& place.bottom <= real.bottom + 1;
+			CHECK(kFits[f] == R5_WALLPAPER_FIT ? inside : covers,
+				"%dx%d at %d %%, fit %d: a picture of 4000x2250", (int)w,
+				(int)h, (int)percent, (int)kFits[f]);
+		}
+
+		// the grid of the window (Window::R5Anchor()) and of the screen
+		CHECK(r5_scale_same_grid(grid, grid), "%d %%: not its own grid",
+			(int)percent);
+		r5_scale_map off = grid;
+		off.realLeft++;
+		CHECK(!r5_scale_same_grid(off, grid), "%d %%: a pixel off",
+			(int)percent);
 	}
 }
 
@@ -577,6 +642,7 @@ main()
 		test_step(kSteps[i], -64, -80);
 		test_screen_edges(kSteps[i]);
 		test_screen_picture(kSteps[i]);
+		test_wallpaper(kSteps[i]);
 		test_two_windows(kSteps[i]);
 		test_mouse(kSteps[i]);
 		test_seam(kSteps[i]);

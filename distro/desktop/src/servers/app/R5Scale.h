@@ -188,6 +188,39 @@ r5_scale_logical_size(int32 pixels, float scale)
 }
 
 
+/*!	The rectangle \a all around several screens, in units, as pixels for the
+	screen \a frame with the pixels \a real and the grid \a grid. Where it ends
+	with the screen it ends with the screen's pixels: a unit there can have
+	fewer pixels than the others.
+*/
+static inline BRect
+r5_scale_span(const BRect& all, const BRect& frame, const BRect& real,
+	const r5_scale_map& grid)
+{
+	BRect span = grid.ToReal(all);
+	if (all.left == frame.left)
+		span.left = real.left;
+	if (all.top == frame.top)
+		span.top = real.top;
+	if (all.right == frame.right)
+		span.right = real.right;
+	if (all.bottom == frame.bottom)
+		span.bottom = real.bottom;
+	return span;
+}
+
+
+// Whether everything on a screen is at its own pixels on the grid of another
+// one: its first unit starts at its first pixel.
+static inline bool
+r5_scale_same_grid(const r5_scale_map& grid, const r5_scale_map& screen)
+{
+	return grid.scale == screen.scale
+		&& grid.EdgeX(screen.left) == screen.realLeft
+		&& grid.EdgeY(screen.top) == screen.realTop;
+}
+
+
 // The steps of the design (V4), in percent.
 static const int32 kR5ScaleSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
 static const int32 kR5ScaleStepCount

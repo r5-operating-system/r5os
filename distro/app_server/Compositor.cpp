@@ -1993,8 +1993,8 @@ Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
 		int32 reach = 1 + (layer->shadow ? shadow.reach + shadow.offset : 0);
 		BRect frame = full.Frame();
 		frame.InsetBy(-reach, -reach);
-		count = screens.R5PartsFor(window->Frame().LeftTop(),
-			window->R5Home(), frame, found, B_COUNT_OF(found));
+		count = screens.R5PartsFor(window->R5Anchor(), window->R5Home(), frame,
+			found, B_COUNT_OF(found), window->Feel() == kDesktopWindowFeel);
 	}
 	if (count < 2) {
 		entry->parts.clear();
@@ -2008,8 +2008,11 @@ Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
 	for (int32 i = 1; i < count; i++) {
 		BRegion screen(found[i].real);
 		rest.Exclude(&screen);
+		// a desktop window begins and ends with the screen's own pixels
+		const r5_scale_map& place = window->Feel() == kDesktopWindowFeel
+			? found[i].grid : found[i].map;
 		WindowShape shape;
-		if (!_ShapeOf(window, found[i].map, shape))
+		if (!_ShapeOf(window, place, shape))
 			continue;
 
 		BReference<Entry> own;
@@ -2029,7 +2032,7 @@ Compositor::_AddParts(Layer* layer, Window* window, const r5_scale_map& map,
 		own->hasGlassViews = entry->hasGlassViews;
 		part->entry = own;
 		part->base.SetTo(entry);
-		_FillLayer(part, window, found[i].map, shape);
+		_FillLayer(part, window, place, shape);
 		part->ClipTo(screen);
 		if (part->shape.CountRects() == 0 && !part->shadow
 			&& part->outline.CountRects() == 0) {

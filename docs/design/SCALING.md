@@ -419,10 +419,20 @@ B is the smallest and the only one that changes nothing but the sharpness, so it
 - Tracker sets `R5_VIEW_BITMAP_OWN_SCREEN` (`R5ServerProtocol.h`) with the picture of a view that covers another screen. It says that the colour and this picture are all there is in the view. A program without the bit gets what it got before.
 - `Compositor::_AddParts()` asks the desktop window for such a view on that screen (`Window::R5ScreenView()`). `View::R5DrawForScreen()` draws it with the same `View::Draw()`, on the screen's own grid, from the original picture. The compositor shows that and does not resample it.
 - It is drawn again when the picture, the colour, the place or the scale changes (`Compositor::DrawParts()`, from `View::Draw()`), not for each frame. Skia does it on the CPU on every computer, because all windows can be locked at that moment and nothing may wait for the GPU then. The log (`gpu_debug`) has the time.
-- A screen with only a colour has no picture and goes the old way; one colour stays the same colour when it is resampled. The same is true for Sign in, which has its picture on the main screen only.
+- A screen with only a colour has no picture and goes the old way; one colour stays the same colour when it is resampled. The same is true for Sign in, which draws its background itself, on the main screen only.
 - Without memory for the picture the screen is resampled as before.
 
-A picture in the pixels of the screen, with Fill, is then shown pixel for pixel when the scale divides the size of the screen. `scripts/scaling-wallpaper-guest.sh` and `scripts/scaling-wallpaper-check.py` test that in QEMU with two screens.
+### The place in pixels
+
+The first version (`5d32a3a8c39`) was sharp only when the scale divides the size of the screen. The lead session found in QEMU that at 2560x1440 and 150 % no pixel was right. Tracker's place is in whole units: that screen is 1707 by 960 units, which is 2560.5 pixels wide, and Fill then made the picture 961 units high, one unit too high up. One screen, or the main one, at such a size had the same error.
+
+- Tracker, and the installer's background, send the fit with the picture (`R5_VIEW_BITMAP_FIT_MASK`). For Fill, Fit, Stretch and Span, `View::R5PicturePlace()` works the place out again with the same `r5_wallpaper_destination()`, now in the pixels of the screen. It is one place in the code for the main screen and the others. At 100 % Tracker's own place is used as before.
+- Span goes over all screens in pixels while they have one scale. With different scales the screens together are only one rectangle in units; its outer edges are those of the screens.
+- Center and Tile did not change. There a pixel of the picture is a unit, so the picture gets larger with the scale, on every screen.
+- The desktop window is drawn on the main screen's own grid (`Window::R5Anchor()`). With a scaled screen left of or above the main one it could be a pixel off.
+- A second screen with the same scale has a picture of its own too, when its first pixel is not on the grid of the main screen (two screens of 2560x1440 at 150 % beside each other). That takes one buffer of that screen.
+
+A picture with the pixels of the screen, with Fill, Fit or Stretch, is then shown pixel for pixel at every scale and size. `scripts/scaling-wallpaper-guest.sh` and `scripts/scaling-wallpaper-check.py` test that in QEMU with two screens.
 
 ## Phase 5: documents, and what is still to check (25 Dec 2026)
 
@@ -435,7 +445,7 @@ These checks need an image or a computer. A result goes into `CHANGELOG.md` when
 | Tracker, Deskbar and its menu, Settings (all pages), Appsolutely, Aomi, Mail, Writan, Terminal, ShowImage, MediaPlayer, the games, the installer, Sign in, an alert | QEMU | 100, 125, 150, 200 and, on a mode of 3840x2160, 300 % |
 | The same picture at 100 % as before phase 1 | QEMU, `r5-draw-compare` | 100 % |
 | Two screens with different scales: drag a window over the edge and let go, snap, the Deskbar, the pointer at every height, unplug and plug in, another main screen, Revert and Defaults | A computer with two screens | 100 with 150, 200 with 100 |
-| The wallpaper of the second screen, pixel for pixel (`scripts/scaling-wallpaper-guest.sh`) | QEMU | 100 with 150 and 125 |
+| The wallpaper of the second screen, pixel for pixel (`scripts/scaling-wallpaper-guest.sh`) | QEMU, with 1920x1080 and 2560x1440 | 100 with 150 and 125 |
 | Shadow, frosted glass and round corners over the edge of two scales | The same | 100 with 150 |
 | Speed with Lavapipe | QEMU or the second AMD64 machine | 100 and 150 % |
 | The recommended step on a real panel, before V8 is switched on | Both AMD64 machines | the step it says |

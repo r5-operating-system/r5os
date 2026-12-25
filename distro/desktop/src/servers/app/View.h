@@ -266,6 +266,10 @@ public:
 			// The window locked.
 			bool			R5IsForScreen() const;
 			BRect			R5ScreenFrame() const;
+			// The pixels the picture covers on a scaled screen, when it has
+			// a fit (R5_VIEW_BITMAP_FIT_MASK).
+			bool			R5PicturePlace(const r5_scale_map& map,
+								BRect& place) const;
 			UtilityBitmap*	R5DrawForScreen(const r5_scale_map& grid,
 								const clipping_rect& pixels);
 // SPDX-SnippetEnd

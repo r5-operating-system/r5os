@@ -943,7 +943,7 @@ VirtualScreen::R5MapFor(BPoint anchor, int32 home) const
 */
 int32
 VirtualScreen::R5PartsFor(BPoint anchor, int32 home, const BRect& frame,
-	r5_part* parts, int32 maxParts) const
+	r5_part* parts, int32 maxParts, bool exact) const
 {
 	r5_scale_map own = R5MapFor(anchor, home);
 	if (maxParts < 1)
@@ -961,7 +961,11 @@ VirtualScreen::R5PartsFor(BPoint anchor, int32 home, const BRect& frame,
 		if (!fR5Places[i].frame.Intersects(frame))
 			continue;
 		r5_scale_map map = r5_map_at(fR5Places[i].Map(), anchor);
-		if (map.scale == own.scale && abs(map.realLeft - own.realLeft) <= 1
+		if (exact) {
+			if (r5_scale_same_grid(own, fR5Places[i].Map()))
+				continue;
+		} else if (map.scale == own.scale
+			&& abs(map.realLeft - own.realLeft) <= 1
 			&& abs(map.realTop - own.realTop) <= 1)
 			continue;
 		parts[count].map = map;
@@ -971,6 +975,53 @@ VirtualScreen::R5PartsFor(BPoint anchor, int32 home, const BRect& frame,
 		count++;
 	}
 	return count;
+}
+
+
+bool
+VirtualScreen::R5PlaceFrame(int32 id, BRect& frame) const
+{
+	BAutolock _(fR5PlacesLock);
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		if (fR5Places[i].id == id) {
+			frame = fR5Places[i].frame;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	While every screen has the same scale, the screens together are what they
+	are in pixels, so a picture made for all of them is shown 1:1. With other
+	scales it is one rectangle in units.
+*/
+bool
+VirtualScreen::R5PictureArea(const BRect& frame, const r5_scale_map& map,
+	bool span, BRect& area) const
+{
+	BAutolock _(fR5PlacesLock);
+	const r5_place* place = NULL;
+	bool same = true;
+	BRect all;
+	BRect allReal;
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		const r5_place& other = fR5Places[i];
+		if (other.frame == frame)
+			place = &other;
+		same = same && other.scale == fR5Places[0].scale;
+		all = i == 0 ? other.frame : all | other.frame;
+		allReal = i == 0 ? other.real : allReal | other.real;
+	}
+	if (place == NULL || !r5_scale_same_grid(map, place->Map()))
+		return false;
+	if (!span)
+		area = place->real;
+	else if (same)
+		area = allReal;
+	else
+		area = r5_scale_span(all, place->frame, place->real, place->Map());
+	return true;
 }
 
 

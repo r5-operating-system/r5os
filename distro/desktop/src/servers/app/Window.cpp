@@ -983,7 +983,18 @@ Window::SetReservedEdge(int32 edge, float margin)
 r5_scale_map
 Window::R5Map() const
 {
-	return fDesktop->VirtualScreen().R5MapFor(fFrame.LeftTop(), fR5Home);
+	return fDesktop->VirtualScreen().R5MapFor(R5Anchor(), fR5Home);
+}
+
+
+BPoint
+Window::R5Anchor() const
+{
+	BRect home;
+	if (fFeel == kDesktopWindowFeel && fR5Home >= 0
+		&& fDesktop->VirtualScreen().R5PlaceFrame(fR5Home, home))
+		return home.LeftTop();
+	return fFrame.LeftTop();
 }
 
 

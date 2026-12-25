@@ -26,6 +26,10 @@ screen; R5_MS_MAIN gives its size, 1280x800) and "rel DX DY" (relative
 steps of a second USB mouse, to reach a screen beside the main one; the
 pointer speed setting scales them).
 R5_MS_DEADLINE is the time limit in seconds (600).
+R5_MS_ROOT names a script that a launch job runs as root once the volumes
+are mounted, for what the guest may not do (the test screen's pictures in
+/tmp are app_server's own). When the guest says "fail TEXT" the run goes on
+and ends with exit 1.
 R5_MS_TEST is the size of the test screen (1280x720). R5_MS_FILE is a file
 that is put into the image as /boot/home/users/user/mstest-file.
 """
@@ -186,8 +190,24 @@ def main():
     if os.environ.get("R5_MS_FILE") and not plain:
         shutil.copyfile(os.environ["R5_MS_FILE"],
                         os.path.join(stage, "mstest-file"))
-        commands.append("cp :%s/mstest-file myfs/home/users/user/mstest-file"
-                        % stage)
+        commands += ["cp :%s/mstest-file myfs/home/users/user/mstest-file"
+                     % stage, "chmod 644 myfs/home/users/user/mstest-file"]
+    if os.environ.get("R5_MS_ROOT") and not plain:
+        # as STAB_ROOT of qemu-stability-tests.py
+        launch = "myfs/system/settings/launch"
+        with open(os.environ["R5_MS_ROOT"], newline="") as f:
+            root = f.read().replace("\r\n", "\n")
+        job = ("job x-vnd.R5OS-ms-root {\n"
+               "\tlaunch /bin/sh /boot/home/users/user/msroot\n"
+               "\ton initial_volumes_mounted\n"
+               "}\n")
+        for name, text in (("msroot", root), ("ms-root-job", job)):
+            with open(os.path.join(stage, name), "w", newline="\n") as f:
+                f.write(text)
+        commands += ["mkdir " + launch, "rm %s/ms-root" % launch,
+                     "cp :%s/ms-root-job %s/ms-root" % (stage, launch),
+                     "rm myfs/home/users/user/msroot",
+                     "cp :%s/msroot myfs/home/users/user/msroot" % stage]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
@@ -224,6 +244,7 @@ def main():
         else:
             seen = 0
             started = False
+            failed = False
             next_enter = start + 30
             deadline = start + int(os.environ.get("R5_MS_DEADLINE", "600"))
             while time.time() < deadline:
@@ -257,12 +278,14 @@ def main():
                         qmp.tap(int(words[1]), int(words[2]))
                     elif words[0] == "rel" and len(words) > 2:
                         qmp.rel(int(words[1]), int(words[2]))
+                    elif words[0] == "fail":
+                        failed = True
                     elif words[0] == "done":
                         done = True
                 if done:
-                    result = 0
+                    result = 1 if failed else 0
                     break
-            if result:
+            else:
                 print("FAIL the guest did not finish in time")
         qmp.call("quit")
     finally:

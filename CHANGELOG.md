@@ -14,15 +14,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-25 - Scale: the wallpaper is sharp on every screen
 
-**Problem.** With two screens at different scales, the wallpaper on the second one was a little soft.
+**Problem.** With two screens at different scales, the wallpaper on the second one was a little soft. On a screen whose size the scale does not divide, such as 2560x1440 at 150 %, it was soft on every screen, the main one too.
 
-**Cause.** Tracker has one desktop window over all screens, and it is drawn in the pixels of the main screen. The compositor resampled that picture for the other screen.
+**Cause.** Two things. Tracker has one desktop window over all screens, and it is drawn in the pixels of the main screen; the compositor resampled that picture for the other screen. And Tracker gives the place of the picture in whole units: 2560x1440 at 150 % is 1707 by 960 units, so the picture became half a pixel too wide, and with Fill one unit too high.
 
-**What changed.** app_server draws the wallpaper of such a screen from the original picture, in the pixels of that screen. The options that were compared, and why this one was taken, are in `docs/design/SCALING.md`, "The wallpaper on the other screens". Icons, drag and drop, replicants and the desktop window itself did not change. With one screen, or the same scale on every screen, this code does not run.
+**What changed.**
 
-**Limits.** The rest of a window that hangs over two scales is still resampled. The wallpaper is drawn on the CPU, once for each change; how long that takes was not measured.
+- app_server draws the wallpaper of a screen with another scale from the original picture, in the pixels of that screen.
+- On every scaled screen it works out Fill, Fit, Stretch and Span in pixels. A picture made for the screen is shown 1:1. The installer's background does the same.
+- The desktop window is on the main screen's own grid. With a scaled screen left of or above the main one it could be a pixel off, with the icons.
+- Icons, drag and drop and replicants work as before, and so do Center and Tile. At 100 % on every screen nothing changes.
 
-**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture for a screen starts at its first pixel and reaches its last one, at every step. The changed files pass a syntax check with the cross compiler. `scripts/scaling-wallpaper-check.py` was tried on pictures made on the host: it accepts the right one, and refuses a resampled one and one with a window over it. Not built, linked or started yet, so the QEMU test `scripts/scaling-wallpaper-guest.sh` did not run and nothing was seen on a screen.
+The options that were compared are in `docs/design/SCALING.md`, "The wallpaper on the other screens".
+
+**Mistake.** The first version only solved the resampling. It was sharp at 1920x1080 and soft at 2560x1440 at 150 % (QEMU, by the lead session). The QEMU test could not see that either: the guest may not read the test screen's picture, `hey` sends `_RRC` without its specifiers so the pattern was never set, and the run ended with exit 0. It has a root job now, sends the picture with `let ... do load`, checks each step and ends with 1 when one had no effect.
+
+**Limits.** The rest of a window that hangs over two scales is still resampled. The wallpaper of another screen is drawn on the CPU, once for each change; how long that takes was not measured. Two screens with the same scale can need one more buffer, the size of the second screen.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture with the pixels of the screen is placed 1:1 for 2560x1440, 1920x1200, 1366x768, 3840x2160 and 2880x1800 at every step from 100 to 300 %. The changed files pass a syntax check with the cross compiler. This version is not built, linked or started yet, and the new QEMU script did not run.
 
 ## 2026-12-25 - Documents: how a program deals with a larger desktop (phase 5 of scaling)
 

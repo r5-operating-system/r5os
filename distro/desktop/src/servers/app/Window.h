@@ -219,6 +219,10 @@ public:
 			void				SetR5Home(int32 id) { fR5Home = id; }
 			int32				R5Home() const { return fR5Home; }
 			r5_scale_map		R5Map() const;
+			// The unit that lies on a whole pixel: the window's left top.
+			// Of a desktop window, which covers every screen, the main
+			// screen's, so that screen is drawn on its own grid.
+			BPoint				R5Anchor() const;
 			// Of a desktop window: the view that is all there is on the
 			// screen \a frame (R5_VIEW_BITMAP_OWN_SCREEN), or NULL.
 			View*				R5ScreenView(const BRect& frame) const;

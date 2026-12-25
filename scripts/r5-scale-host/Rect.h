@@ -6,7 +6,7 @@
 #define R5_SCALE_HOST_RECT_H
 
 
-// What src/servers/app/R5Scale.h uses of <Rect.h> and <Region.h>, for
+// What src/servers/app/R5Scale.h and R5WallpaperFit.h use of <Rect.h> and <Region.h>, for
 // scripts/test-r5-scale.cpp on the host.
 
 
@@ -67,6 +67,13 @@ public:
 	}
 
 	bool IsValid() const { return left <= right && top <= bottom; }
+	bool operator==(const BRect& other) const
+	{
+		return left == other.left && top == other.top && right == other.right
+			&& bottom == other.bottom;
+	}
+	float Width() const { return right - left; }
+	float Height() const { return bottom - top; }
 	int32 IntegerWidth() const { return (int32)(right - left); }
 	int32 IntegerHeight() const { return (int32)(bottom - top); }
 	bool Contains(BPoint point) const

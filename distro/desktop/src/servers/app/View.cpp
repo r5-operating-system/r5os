@@ -36,6 +36,7 @@
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
 #include "SkiaOffscreen.h"
+#include "R5WallpaperFit.h"
 // SPDX-SnippetEnd
 #include "drawing_support.h"
 
@@ -1132,6 +1133,34 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		// Display scaling: a wallpaper is fitted to the pixels of its screen.
+		// It draws the whole view; the code below then draws nothing more,
+		// its clipping is empty.
+		BRect place;
+		if (overlayCookie == NULL && redraw->CountRects() > 0
+			&& R5PicturePlace(drawingEngine->R5Map(), place)) {
+			const r5_scale_map map = drawingEngine->R5Map();
+			// the bars of Fit; the other fits cover the screen
+			if (((fBitmapOptions & R5_VIEW_BITMAP_FIT_MASK)
+					>> R5_VIEW_BITMAP_FIT_SHIFT) == BPrivate::R5_WALLPAPER_FIT
+				&& fViewColor != B_TRANSPARENT_COLOR)
+				_FillBackground(drawingEngine, *redraw, NULL);
+			BRect units(map.UnitX((int32)place.left),
+				map.UnitY((int32)place.top), map.UnitX((int32)place.right),
+				map.UnitY((int32)place.bottom));
+			drawingEngine->ConstrainClippingRegion(redraw);
+			drawing_mode oldMode;
+			drawingEngine->SetDrawingMode(B_OP_COPY, oldMode);
+			drawingEngine->R5DrawBitmap(fViewBitmap, fBitmapSource, units,
+				place, fBitmapOptions);
+			drawingEngine->SetDrawingMode(oldMode);
+			redraw->MakeEmpty();
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		// #5613: a view bitmap with straight alpha (the WSI's copy path of a
 		// see-through swapchain) lies over the view colour, or over the
 		// colour of the nearest parent that has one. It draws the whole
@@ -1783,6 +1812,23 @@ View::R5ScreenFrame() const
 	IntRect frame = Bounds();
 	LocalToScreenTransform().Apply(&frame);
 	return (BRect)frame;
+}
+
+
+bool
+View::R5PicturePlace(const r5_scale_map& map, BRect& place) const
+{
+	int32 fit = (fBitmapOptions & R5_VIEW_BITMAP_FIT_MASK)
+		>> R5_VIEW_BITMAP_FIT_SHIFT;
+	BRect area;
+	if (fViewBitmap == NULL || fit == 0 || map.IsIdentity()
+		|| fWindow->Feel() != kDesktopWindowFeel || fWindow->Desktop() == NULL
+		|| !fWindow->Desktop()->VirtualScreen().R5PictureArea(R5ScreenFrame(),
+			map, fit == BPrivate::R5_WALLPAPER_SPAN, area))
+		return false;
+	place = BPrivate::r5_wallpaper_destination(fBitmapSource, area, fit,
+		BPoint(0, 0));
+	return true;
 }
 
 

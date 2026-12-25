@@ -161,9 +161,19 @@ public:
 				BRect			frame;
 				r5_scale_map	grid;
 			};
+			// \a exact: also a screen where only the first pixel is off
+			// (a desktop window, whose pictures end with the screens).
 			int32				R5PartsFor(BPoint anchor, int32 home,
 									const BRect& frame, r5_part* parts,
-									int32 maxParts) const;
+									int32 maxParts, bool exact = false) const;
+			// The frame in units of the screen with that id.
+			bool				R5PlaceFrame(int32 id, BRect& frame) const;
+			// The pixels a wallpaper has to fit into, on the screen with
+			// exactly the frame \a frame (units), or with \a span on all
+			// screens together. False when \a map is not that screen's grid.
+			bool				R5PictureArea(const BRect& frame,
+									const r5_scale_map& map, bool span,
+									BRect& area) const;
 			BPoint				R5ToReal(BPoint point) const;
 			BPoint				R5FromReal(BPoint point) const;
 			// \a region, screen by screen; what is on no screen goes.
