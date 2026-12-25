@@ -25,7 +25,7 @@
 
 
 // A finger that stays this long gives the secondary click or drags.
-static const bigtime_t kDefaultHoldTime = 500000;
+static const bigtime_t kHoldTime = 500000;
 // How far a finger may roll before it moves: 3 mm on the glass, or 20 units
 // when the size of the screen is not known.
 static const float kSlopMillimeters = 3;
@@ -80,7 +80,7 @@ TouchGestures::TouchGestures()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fHoldTime = kDefaultHoldTime;
+	fHoldTime = kHoldTime;
 	fWaiting = false;
 	fPensNear = 0;
 	fFirst = 0;
@@ -100,11 +100,15 @@ TouchGestures::SetClickSpeed(bigtime_t speed)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 TouchGestures::SetHoldTime(bigtime_t time)
 {
 	fHoldTime = time;
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark - the fingers
@@ -741,13 +745,13 @@ TouchGestures::_Decide(bigtime_t now, TouchActions& actions)
 			_StartScroll(fOrigin, actions);
 		return;
 	}
-	// SPDX-SnippetEnd
 
 	if (!fStoppedGlide && now - fDownTime >= fHoldTime) {
 		fState = HELD;
 		fTapClicks = 0;
 		_Add(actions, TouchAction::POINTER, fWhere, R5_TOUCH_HELD);
 	}
+	// SPDX-SnippetEnd
 }
 
 
