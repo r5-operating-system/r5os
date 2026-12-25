@@ -3,7 +3,7 @@
 
 # Apps that use the old folders, and how they get an R5 version
 
-Status: list and design, 25 Dec 2026. Nothing is built or published. The owner decided on 25 Dec 2026 that R5 adapts these apps and publishes its own versions. The choices at the end are still open.
+Status: list and design, 25 Dec 2026. Nothing is built or published. The owner decided on 25 Dec 2026 that R5 adapts these apps and publishes its own versions. The other choices, made the same day, are at the end.
 
 ## The problem
 
@@ -215,9 +215,9 @@ Looked up on 25 Dec 2026. Nothing was sent to anybody.
 
 I found no written ban at HaikuPorts, but the first line of the template is clear enough: do not offer them these fixes. Whether somebody may tell them about the problems, without code, is a later question for the owner.
 
-## Open choices for the owner
+## Decided (owner, 25 Dec 2026)
 
-1. The way: only R5 versions (advice), also the personal part of scripts, or first a study of translating the old path.
-2. The first apps: the four above (advice), or others.
-3. How far: apps where a person loses something and that somebody asks for or uses (advice), everything marked high, or the whole list.
-4. When: build the first apps now and offer them as downloads on GitHub, or wait until R5's online package repository exists (advice: build and test now, publish with the repository).
+1. R5 versions of the apps only. Scripts are not run again for each account, and the old path is not translated.
+2. First: BeShare, LibreSprite, FilWip and BeMines.
+3. An app gets an R5 version when a person loses something and somebody asks for it or uses it. The list is not a list of work to do.
+4. Build and test the first four now. Publish them when R5's online package repository exists.
