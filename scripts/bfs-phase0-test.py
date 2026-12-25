@@ -766,6 +766,71 @@ def check_disk_h(disk, lines):
     return failures
 
 
+def deep_with_free_nodes(bfs_path, copy):
+    """Opens a disk whose folder deep has a list of free nodes; without one,
+    the names of two leaves are deleted first. The tree is None when there is
+    still no free node."""
+    bfs = Bfs(copy)
+    deep = Tree(bfs, lookup(bfs, "deep"))
+    if deep.free == BPLUSTREE_NULL:
+        keys = [key for leaf in deep.leaves()[1:3] for key in leaf["keys"]]
+        bfs.file.close()
+        bfs_shell(bfs_path, copy, ["rm myfs/deep/" + key.decode()
+                                   for key in keys], timeout=300)
+        bfs = Bfs(copy)
+        deep = Tree(bfs, lookup(bfs, "deep"))
+    return bfs, deep if deep.free != BPLUSTREE_NULL else None
+
+
+def free_nodes(tree):
+    """The nodes in the list of free nodes."""
+    nodes = []
+    offset = tree.free
+    while offset != BPLUSTREE_NULL and offset not in nodes:
+        nodes.append(offset)
+        offset = tree.links(offset)[0]
+    return nodes
+
+
+def check_good_free_list(bfs_path, disk):
+    """In the host's bfs_shell: a folder with a good list of free nodes, in
+    which one entry leads outside the volume. The entry goes in one complete
+    repair, the list stays."""
+    failures = []
+    copy = disk + ".goodlist"
+    shutil.copy(disk, copy)
+    bfs, deep = deep_with_free_nodes(bfs_path, copy)
+    if deep is None:
+        bfs.file.close()
+        return ["good free list: NOT TESTED, deep has no free nodes"]
+    before = free_nodes(deep)
+    key = deep.leaves()[0]["keys"][-1]
+    delete_inode(bfs, deep.value(key))
+    deep.set_value(key, bfs.num_blocks + 5)
+    bfs.file.close()
+
+    _, text = bfs_shell(bfs_path, copy, ["checkfs"], timeout=300)
+    lines = text.splitlines()
+    if not any(line.startswith(key.decode() + " (inode = ")
+               and "could not be opened" in line for line in lines):
+        failures.append("good free list: checkfs did not report the entry")
+    if any(line.startswith("deep (inode = ") for line in lines):
+        failures.append("good free list: checkfs calls deep damaged")
+    if "nodes checked" not in text or "Not every" in text:
+        failures.append("good free list: the repair is not complete: %s"
+                        % text[-400:])
+    bfs = Bfs(copy)
+    deep = Tree(bfs, lookup(bfs, "deep"))
+    if any(key in leaf["keys"] for leaf in deep.leaves()):
+        failures.append("good free list: the entry is still there")
+    if not set(before) <= set(free_nodes(deep)):
+        failures.append("good free list: free nodes were dropped")
+    bfs.file.close()
+    if not failures:
+        os.remove(copy)
+    return failures
+
+
 def check_free_list(bfs_path, disk):
     """In the host's bfs_shell: a folder whose list of free nodes runs in a
     circle, on a volume with a block marked free that is in use. No entry of
@@ -774,17 +839,8 @@ def check_free_list(bfs_path, disk):
     failures = []
     copy = disk + ".freelist"
     shutil.copy(disk, copy)
-    bfs = Bfs(copy)
-    deep = Tree(bfs, lookup(bfs, "deep"))
-    if deep.free == BPLUSTREE_NULL:
-        # Without the names of two leaves, at least one node is free.
-        keys = [key for leaf in deep.leaves()[1:3] for key in leaf["keys"]]
-        bfs.file.close()
-        bfs_shell(bfs_path, copy, ["rm myfs/deep/" + key.decode()
-                                   for key in keys], timeout=300)
-        bfs = Bfs(copy)
-        deep = Tree(bfs, lookup(bfs, "deep"))
-    if deep.free == BPLUSTREE_NULL:
+    bfs, deep = deep_with_free_nodes(bfs_path, copy)
+    if deep is None:
         bfs.file.close()
         return ["free list: NOT TESTED, deep has no free nodes"]
     deep.write_node_link({"offset": deep.free}, "left", deep.free)
@@ -1720,6 +1776,7 @@ def main():
 
     # Without a boot, in the host's bfs_shell: the same BFS code.
     failures += check_free_list(bfs_path, disk)
+    failures += check_good_free_list(bfs_path, disk)
     failures += check_index_parent(bfs_path, disk)
     failures += check_lost_files(bfs_path, disk)
 
