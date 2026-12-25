@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Tin Rocket: play the first Commander Keen episode with your own files
+
+**Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.
+
+**What changed.**
+
+- New game Tin Rocket (`distro/apps/tinrocket`, MIT), in Games in the Deskbar menu. The first start asks for the folder with the game files and says which ones are missing or damaged. The files are read where they are, and nothing of them is copied. The design is in `docs/design/TIN-ROCKET.md`.
+- The map, all sixteen levels, sound, five saved games, high scores, pause, full screen, keyboard and game controller. The picture is always a whole number of times its size, so it is sharp at every Scale.
+- The readers do not trust the files: every length and index is checked, and the unpacker of the program file runs in a small machine of its own with a limit on its steps.
+- The settings, controller, high scores and About window are the shared pieces of Doubles. Dutch, German and French are included.
+
+**Limits.** Walking, ice, the pogo stick and all creatures use guessed speeds, so it feels close and not the same. A short press does not make a lower jump. The story, the help pages and the pictures of the ending are not there. Only the first episode works, in one version.
+
+**Tested.** `scripts/test-tinrocket.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On the owner's own files, on the host only: all levels, pictures and sounds load, and the title, the map and seven levels look right. The program's sources pass a syntax check with the AMD64 cross compiler. **Not tested:** the window on R5. It is not built into an image yet, so the first window, sound, full screen, Scale and the controller have not been seen.
+
 ## 2026-12-25 - Scale: four more pictures are sharp
 
 **Problem.** Above 100 % a few pictures were still enlarged ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)): the cards of Patience, the icons of Settings pages in the search of the Deskbar menu, the picture of a game controller, and the icons in the window that ends the programs at shutdown.

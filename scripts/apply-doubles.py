@@ -2,10 +2,9 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Doubles, the sliding number game (docs/design/DOUBLES.md), and Patience
-and Memory, the games that build Doubles' shared pieces (docs/design/
-PATIENCE.md, docs/design/PAIRS.md). Idempotent copy of distro/apps/
-doubles, distro/apps/patience and distro/apps/memory into the Haiku
-tree, their Jam SubIncludes, and their lines in the regular image's app
+Memory and Tin Rocket, the games that build Doubles' shared pieces
+(docs/design/PATIENCE.md, PAIRS.md and TIN-ROCKET.md). Idempotent copy of
+distro/apps/doubles, patience, memory and tinrocket into the Haiku tree, their Jam SubIncludes, and their lines in the regular image's app
 list. The Games folder of the Deskbar menu is in
 distro/desktop/build/jam/packages/Haiku."""
 from __future__ import annotations
@@ -18,6 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "apps" / "doubles"
 PATIENCE = ROOT / "distro" / "apps" / "patience"
 MEMORY = ROOT / "distro" / "apps" / "memory"
+TIN_ROCKET = ROOT / "distro" / "apps" / "tinrocket"
 
 
 def line_once(path: pathlib.Path, line: str, anchor: str, tag: str,
@@ -89,6 +89,11 @@ def patch_jams() -> None:
         "memory jam")
     line_once(regular, "\tMemory\n", "\tPatience\n",
         "Memory SYSTEM_APPS", end="] ;")
+    line_once(HAIKU / "src" / "apps" / "Jamfile",
+        "HaikuSubInclude tinrocket ;\n", "HaikuSubInclude memory ;\n",
+        "tinrocket jam")
+    line_once(regular, "\tTinRocket\n", "\tMemory\n",
+        "TinRocket SYSTEM_APPS", end="] ;")
 
 
 def main() -> int:
@@ -97,6 +102,7 @@ def main() -> int:
     copy_sources(SRC, "doubles")
     copy_sources(PATIENCE, "patience", (".png",))
     copy_sources(MEMORY, "memory")
+    copy_sources(TIN_ROCKET, "tinrocket")
     patch_jams()
     return 0
 

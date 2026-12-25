@@ -447,6 +447,10 @@ The icon of a USB floppy drive is a dark drive with a blue disk in it, in place 
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
 
+## The Tin Rocket program icon
+
+A tin toy rocket with red fins and a red nose, with the black line and a shadow on the floor to the right. It is R5's own drawing: nothing in it comes from the game that Tin Rocket plays (`docs/design/TIN-ROCKET.md`). `scripts/generate-tinrocket-icon.py` writes it with the helpers in `scripts/floor_icon.py`; `--check` compares. Do not edit the bytes by hand.
+
 ## The Login program icon
 
 Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), scaled and placed, with its black line widened so that it is as wide as the card's (owner, 22 Dec 2026). `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
