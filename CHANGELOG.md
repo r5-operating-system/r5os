@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
+
+**Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.
+
+**Cause.** app_server keeps every desktop window at the top left of the whole desktop, so that Tracker can put a wallpaper on each screen. Sign in's window has that type too, but it kept the size of the main screen, so it began on the left screen.
+
+**What changed.** The window covers all screens, as Tracker's desktop and the installer's backdrop do. The background is on the main screen, the other screens keep the plain desktop colour, and it follows when screens come, go or move.
+
+**Also checked.** The covers of the lock screen and the administrator question are not desktop windows. app_server puts them where they ask, on the main screen, and the frame in `B_SCREEN_CHANGED` is already relative to the main screen. They need no change by reading the code.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
+
 ## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
 
 **Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:
