@@ -14,6 +14,7 @@
 #include <ByteOrder.h>
 #include <Catalog.h>
 #include <Handler.h>
+#include <Input.h>
 #include <Looper.h>
 #include <OS.h>
 #include <Directory.h>
@@ -168,6 +169,9 @@ struct ServoApi {
 	// Since r5servo 0.9.0-5; optional. Without it the page shows no scroll
 	// bars (the wheel and the keys still scroll).
 	status_t	(*scroll_to)(r5_servo*, float, float);
+	// Since r5servo 0.9.0-6; optional. input_message() calls it; that it is
+	// there says that a page can be pinched.
+	status_t	(*pinch)(r5_servo*, int32, float, float, float);
 };
 
 static ServoApi sApi = {};
@@ -955,6 +959,7 @@ aomi_servo_start()
 	AOMI_SYM(add_user_script, "r5_servo_add_user_script");
 	AOMI_SYM(clear_user_scripts, "r5_servo_clear_user_scripts");
 	AOMI_SYM(scroll_to, "r5_servo_scroll_to");
+	AOMI_SYM(pinch, "r5_servo_pinch");
 #undef AOMI_SYM
 
 	// Every call is needed; an older libr5servo lacks some.
@@ -1174,6 +1179,8 @@ void
 BServoContentView::AttachedToWindow()
 {
 	BWebContentView::AttachedToWindow();
+	if (sApi.pinch != NULL)
+		SetEventMask(B_PINCH_EVENTS);
 	if (fTab != NULL && !fAdopted) {
 		// An engine Servo made for a page: take it over now that this view
 		// can be messaged.
@@ -1390,11 +1397,12 @@ BServoContentView::_Input(const BMessage* event, BPoint where)
 			scaled.ReplacePoint("be:view_where",
 				BPoint(place.x * fPixels, place.y * fPixels));
 		}
-		// A turn of the wheel, and what fingers moved on a touchpad, move
-		// the page as far at every scale.
+		// A turn of the wheel, and what fingers moved on a touchpad or a
+		// touch screen, move the page as far at every scale.
 		static const char* const kDeltas[] = { "be:wheel_delta_x",
 			"be:wheel_delta_y", "be:wheel_precise_delta_x",
-			"be:wheel_precise_delta_y" };
+			"be:wheel_precise_delta_y", "be:wheel_pixel_delta_x",
+			"be:wheel_pixel_delta_y" };
 		for (size_t i = 0; i < B_COUNT_OF(kDeltas); i++) {
 			float delta;
 			if (scaled.FindFloat(kDeltas[i], &delta) == B_OK)
@@ -1985,6 +1993,7 @@ BServoContentView::MessageReceived(BMessage* message)
 			_OnEvent(message);
 			return;
 		case B_MOUSE_WHEEL_CHANGED:
+		case B_PINCH_CHANGED:
 			_Input(message, fLastMouse);
 			return;
 		// The Edit shortcuts (Alt+C, X, V, A) reach the focus view as these
