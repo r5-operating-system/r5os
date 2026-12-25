@@ -69,6 +69,7 @@
 #include <boot/r5_acpi_nvs.h>
 #include <boot_item.h>
 #include <lock.h>
+#include <r5_power_profile.h>
 #include <r5_sleep_idle.h>
 #include <util/AutoLock.h>
 
@@ -234,6 +235,8 @@ static acpi_module_info* sACPI;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+static uint32 sWakeSources;
+	// what the firmware can let wake the computer from S3
 static const uint64 kNVSLimit = 0x100000000ULL;
 	// The boot loaders map all below it, whatever the memory is.
 static mutex sNVSLock = MUTEX_INITIALIZER("r5 sleep nvs");
@@ -1066,8 +1069,32 @@ arch_sleep_init(struct kernel_args* args)
 		sVariableMTRRs = capabilities & 0xff;
 		sHasFixedMTRRs = (capabilities & kMTRRFixedSupported) != 0;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Once, before the first sleep: the methods for it do not change.
+	acpi_module_info* acpi;
+	if ((cpu_sleep_flags() & R5_POWER_F_S3) != 0
+		&& get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) == B_OK) {
+		sWakeSources = acpi->get_wake_sources(ACPI_POWER_STATE_SLEEP_S3)
+			& R5_WAKE_CHOICES;
+		put_module(B_ACPI_MODULE_NAME);
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+uint32
+arch_sleep_wake_sources(void)
+{
+	return sWakeSources;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1154,8 +1181,14 @@ arch_sleep_enter(uint32 wakeAfter)
 	bool prepared = false;
 	bool alarm = false;
 	if (status == B_OK) {
-		// what may wake the computer: the lid and the buttons
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// what may wake the computer: the buttons, and what the Power page
+		// says of the lid, the keyboard and the mouse
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true,
+			r5_sleep_allowed_sources());
+		// SPDX-SnippetEnd
 		armed = true;
 		if (wakeAfter != 0) {
 			alarm = prepare_rtc_alarm(wakeAfter);
@@ -1282,7 +1315,7 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (slept)
 		r5_restore_irq_links(sACPI);
 	if (armed)
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false);
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false, 0);
 	// SPDX-SnippetEnd
 	if (prepared)
 		sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, false);

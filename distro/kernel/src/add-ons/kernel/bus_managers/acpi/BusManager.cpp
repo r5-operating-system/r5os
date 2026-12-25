@@ -38,6 +38,7 @@ extern "C" {
 // SPDX-License-Identifier: MIT
 #include "pci_private.h"
 #include "r5_wake_power.h"
+#include <r5_sleep_idle.h>
 
 
 // as in pci_root.cpp
@@ -1082,34 +1083,98 @@ enable_wake_gpe(const wake_device& device)
 }
 
 
-static ACPI_STATUS
-enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _state,
-	void** /*returnValue*/)
+/*!	The firmware lists devices that this computer does not have, too. Without
+	_STA a device is there.
+*/
+static bool
+is_device_present(ACPI_HANDLE handle)
 {
-	uint8 state = *(uint8*)_state;
+	ACPI_OBJECT object;
+	ACPI_BUFFER buffer = { sizeof(object), &object };
+	ACPI_STATUS status = AcpiEvaluateObjectTyped(handle, (char*)"_STA", NULL,
+		&buffer, ACPI_TYPE_INTEGER);
+	if (status == AE_NOT_FOUND)
+		return true;
+	return status == AE_OK
+		&& (object.Integer.Value & ACPI_STA_DEVICE_PRESENT) != 0;
+}
 
+
+/*!	Which R5_WAKE_* the device is, or 0. The lid and the buttons are what Linux
+	lets wake the system by default. A keyboard and a mouse on PS/2 only count
+	in S3: in S0ix they have their own interrupts.
+*/
+static uint32
+wake_source_of(ACPI_HANDLE handle, uint8 state)
+{
 	ACPI_DEVICE_INFO* info;
 	if (AcpiGetObjectInfo(handle, &info) != AE_OK)
-		return AE_OK;
-	bool wanted = false;
-	if ((info->Valid & ACPI_VALID_HID) != 0) {
-		const char* hid = info->HardwareId.String;
-		// the lid, the power button, the sleep button: what Linux lets
-		// wake the system by default
-		wanted = strcmp(hid, "PNP0C0D") == 0 || strcmp(hid, "PNP0C0C") == 0
-			|| strcmp(hid, "PNP0C0E") == 0;
+		return 0;
+	const uint32 input = R5_WAKE_KEYBOARD | R5_WAKE_POINTER;
+	uint32 source = 0;
+	if ((info->Valid & ACPI_VALID_HID) != 0)
+		source = r5_wake_source_for_id(info->HardwareId.String);
+	if (source == 0 && (info->Valid & ACPI_VALID_CID) != 0) {
+		for (uint32 i = 0; source == 0 && i < info->CompatibleIdList.Count;
+				i++) {
+			source = r5_wake_source_for_id(info->CompatibleIdList.Ids[i].String)
+				& input;
+		}
 	}
 	AcpiOsFree(info);
-	if (!wanted || sWakeDeviceCount == kMaxWakeDevices)
+	if ((source & input) != 0
+		&& (state == ACPI_POWER_STATE_ON || !is_device_present(handle))) {
+		return 0;
+	}
+	return source;
+}
+
+
+struct wake_request {
+	uint8	state;
+	uint32	sources;
+		// enable_wake_device(): what may wake the computer.
+		// add_wake_source(): what can.
+};
+
+
+static ACPI_STATUS
+add_wake_source(ACPI_HANDLE handle, UINT32 /*level*/, void* _request,
+	void** /*returnValue*/)
+{
+	wake_request* request = (wake_request*)_request;
+	uint32 source = wake_source_of(handle, request->state);
+	wake_device device;
+	if (source != 0 && get_wake_device(handle, request->state, device))
+		request->sources |= source;
+	return AE_OK;
+}
+
+
+static ACPI_STATUS
+enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _request,
+	void** /*returnValue*/)
+{
+	const wake_request* request = (wake_request*)_request;
+	uint8 state = request->state;
+	uint32 source = wake_source_of(handle, state);
+	if (source == 0 || sWakeDeviceCount == kMaxWakeDevices)
 		return AE_OK;
 
 	wake_device& device = sWakeDevices[sWakeDeviceCount];
-	// Not AcpiSetupGpeForWake(): that turns a GPE with a method off for good
-	// while the computer is on, and refuses one without at the second sleep.
-	if (!get_wake_device(handle, state, device)
-		|| AcpiMarkGpeForWake(device.gpe_device, device.gpe) != AE_OK) {
+	if (!get_wake_device(handle, state, device))
+		return AE_OK;
+	if ((source & request->sources) == 0) {
+		// The firmware can have it on by itself. Linux says no to every
+		// device when it finds it.
+		log_wake_device(device, state, set_device_wake(handle, false, state)
+			? "turned off" : "turned off, but _DSW failed");
 		return AE_OK;
 	}
+	// Not AcpiSetupGpeForWake(): that turns a GPE with a method off for good
+	// while the computer is on, and refuses one without at the second sleep.
+	if (AcpiMarkGpeForWake(device.gpe_device, device.gpe) != AE_OK)
+		return AE_OK;
 
 	// Its power first, then the device, then its GPE.
 	if (!sWakePower.TurnOn(device.resources, device.resource_count)) {
@@ -1132,14 +1197,26 @@ enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _state,
 }
 
 
+uint32
+get_wake_sources(uint8 state)
+{
+	find_power_resources();
+	wake_request request = { state, 0 };
+	AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
+		&add_wake_source, NULL, &request, NULL);
+	return request.sources;
+}
+
+
 int32
-enable_wake_devices(uint8 state, bool enable)
+enable_wake_devices(uint8 state, bool enable, uint32 sources)
 {
 	if (enable) {
+		wake_request request = { state, sources };
 		sWakeDeviceCount = 0;
 		find_power_resources();
 		AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
-			&enable_wake_device, NULL, &state, NULL);
+			&enable_wake_device, NULL, &request, NULL);
 		return sWakeDeviceCount;
 	}
 
@@ -1297,6 +1374,7 @@ struct acpi_module_info gACPIModule = {
 	read_bit_register,
 	write_bit_register,
 	leave_sleep_state,
-	enable_wake_devices
+	enable_wake_devices,
+	get_wake_sources
 };
 // SPDX-SnippetEnd

@@ -50,7 +50,8 @@ PowerSleep::Start(sleep_cause cause, uint32 wakeAfter, BString& reason)
 	// Before any program hears about it: a computer that cannot sleep says
 	// so at once.
 	char text[R5_SLEEP_REASON_LENGTH] = "";
-	status_t status = _kern_r5_sleep(R5_SLEEP_CHECK, 0, text, sizeof(text));
+	status_t status = _kern_r5_sleep(R5_SLEEP_CHECK, 0, 0, text,
+		sizeof(text));
 	if (status != B_OK) {
 		reason = text[0] != '\0' ? text : strerror(status);
 		syslog(LOG_INFO, "power_daemon: staying awake: %s\n",
@@ -90,7 +91,7 @@ PowerSleep::IsBusy()
 status_t
 PowerSleep::Allow()
 {
-	return _kern_r5_sleep(R5_SLEEP_ALLOW, 0, NULL, 0);
+	return _kern_r5_sleep(R5_SLEEP_ALLOW, 0, 0, NULL, 0);
 }
 
 
@@ -126,8 +127,8 @@ PowerSleep::_Sleep()
 	status_t status = B_CANCELED;
 	if (fListener->SleepStillWanted(fCause)) {
 		fListener->AboutToSleep();
-		status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter, text,
-			sizeof(text));
+		status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter,
+			fListener->WakeSources(), text, sizeof(text));
 	} else
 		strlcpy(text, "somebody uses the computer", sizeof(text));
 	if (status == B_OK) {

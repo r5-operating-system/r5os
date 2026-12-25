@@ -138,7 +138,7 @@
 			break;
 	}
 	break;</code></pre>
-			<div class="member"><div class="sig">status_t Sleep(uint32 wakeAfter = 0, BString* reason = NULL);<br>status_t AllowSleep();<br>bool WakeFailed() const;</div>
+			<div class="member"><div class="sig">status_t Sleep(uint32 wakeAfter = 0, BString* reason = NULL);<br>status_t AllowSleep();<br>bool WakeFailed() const;<br>uint32 WakeSources() const;</div>
 				<p>Sleep is still a test in R5. It is off, Settings does not offer it, and
 				<code class="inline">CanSleep()</code> returns false. An administrator can turn it on in the driver
 				settings file "sleep" with the line <code class="inline">s3 true</code>, or
@@ -151,6 +151,12 @@
 				When <code class="inline">CanSleep()</code> is true, the person on screen may call
 				<code class="inline">Sleep()</code> without <code class="inline">wakeAfter</code>, and needs no
 				administrator for it.</p>
+				<p>The settings have a yes or no for the lid, the keyboard, and the mouse or touchpad.
+				<code class="inline">WakeSources()</code> says which of them this computer has and R5 can turn
+				off, as the flags <code class="inline">B_POWER_WAKE_LID</code>,
+				<code class="inline">B_POWER_WAKE_KEYBOARD</code> and
+				<code class="inline">B_POWER_WAKE_POINTER</code>. The power button always wakes the
+				computer.</p>
 				<p>If the computer does not come back from a sleep, sleep is off from the next start until an
 				administrator calls <code class="inline">AllowSleep()</code>. Until then
 				<code class="inline">WakeFailed()</code> is true. The command

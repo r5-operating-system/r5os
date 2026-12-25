@@ -299,6 +299,8 @@ acpi_lid_init_driver(device_node *node, void **_driverCookie)
 	// changed nothing. Open when the firmware does not say.
 	device->last_status = 1;
 	acpi_lid_read_status(device);
+	if (status == B_OK)
+		r5_sleep_add_wake_source(R5_WAKE_LID);
 	// SPDX-SnippetEnd
 
 	*_driverCookie = device;

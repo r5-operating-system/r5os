@@ -626,6 +626,23 @@ BPowerRoster::WakeFailed() const
 }
 
 
+uint32
+BPowerRoster::WakeSources() const
+{
+	r5_power_info info;
+	uint32 sources = 0;
+	if (!power_info(info))
+		return sources;
+	if ((info.flags & R5_POWER_F_WAKE_LID) != 0)
+		sources |= B_POWER_WAKE_LID;
+	if ((info.flags & R5_POWER_F_WAKE_KEYBOARD) != 0)
+		sources |= B_POWER_WAKE_KEYBOARD;
+	if ((info.flags & R5_POWER_F_WAKE_POINTER) != 0)
+		sources |= B_POWER_WAKE_POINTER;
+	return sources;
+}
+
+
 // The service's admin port, kept between the calls: a hold does not ask the
 // registrar and the service for it every time (as BMidiRoster).
 static int32 sAdminPort = -1;

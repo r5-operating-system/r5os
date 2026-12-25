@@ -103,6 +103,15 @@ struct power_battery_info {
 };
 
 
+// Added 25 Dec 2026, for BPowerRoster::WakeSources()
+enum power_wake_source {
+	B_POWER_WAKE_LID		= 1 << 0,
+	B_POWER_WAKE_KEYBOARD	= 1 << 1,
+	B_POWER_WAKE_POINTER	= 1 << 2
+		// a mouse, a touchpad or a pointing stick
+};
+
+
 class BPowerRoster {
 public:
 								BPowerRoster();
@@ -161,6 +170,9 @@ public:
 			bool				WakeFailed() const;
 				// true from a start after a wake that failed until
 				// AllowSleep()
+			uint32				WakeSources() const;
+				// power_wake_source flags: what this computer can let
+				// wake it, and leave out
 
 private:
 								BPowerRoster(const BPowerRoster&);

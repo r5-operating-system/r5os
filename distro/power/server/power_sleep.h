@@ -28,6 +28,9 @@ public:
 									// after the programs had their time
 	virtual	void				AboutToSleep() = 0;
 									// the last thing before the kernel
+	virtual	uint32				WakeSources() = 0;
+									// what may wake the computer:
+									// R5_WAKE_CHOICES
 	virtual	void				DidWake(const BMessage& message,
 									sleep_cause cause) = 0;
 									// kMsgPowerChanged, for every watcher

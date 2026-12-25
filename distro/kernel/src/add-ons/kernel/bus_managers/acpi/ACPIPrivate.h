@@ -264,7 +264,8 @@ status_t enter_sleep_state(uint8 state);
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 status_t leave_sleep_state(uint8 state, bool prepare);
-int32 enable_wake_devices(uint8 state, bool enable);
+int32 enable_wake_devices(uint8 state, bool enable, uint32 sources);
+uint32 get_wake_sources(uint8 state);
 // SPDX-SnippetEnd
 
 status_t reboot(void);

@@ -27,4 +27,21 @@ enum {
 #define R5_SLEEP_REASON_LENGTH	256
 
 
+// What can wake the computer. For R5_SLEEP_ENTER only the R5_WAKE_CHOICES
+// count, the ones that the Power page has a check box for: the buttons and the
+// clock always wake it. Drivers report them with r5_sleep_note_wake().
+enum {
+	R5_WAKE_POWER_BUTTON	= 1 << 0,
+	R5_WAKE_SLEEP_BUTTON	= 1 << 1,
+	R5_WAKE_LID				= 1 << 2,
+		// it was opened; a computer that sleeps with an open lid goes on
+	R5_WAKE_KEYBOARD		= 1 << 3,
+	R5_WAKE_CLOCK			= 1 << 4,
+	R5_WAKE_POINTER			= 1 << 5
+		// a mouse, a touchpad or a pointing stick
+};
+
+#define R5_WAKE_CHOICES	(R5_WAKE_LID | R5_WAKE_KEYBOARD | R5_WAKE_POINTER)
+
+
 #endif	/* _SYSTEM_R5_SLEEP_REQUEST_H */

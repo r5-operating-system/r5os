@@ -352,7 +352,7 @@ const uint32 kMsgPowerChanged = 1;
 enum { B_POWER_WILL_SLEEP = 5, B_POWER_DID_WAKE = 6 };
 
 extern "C" status_t _kern_r5_sleep(uint32 operation, uint32 wakeAfter,
-	char* reason, size_t size);
+	uint32 wakeSources, char* reason, size_t size);
 
 #if !defined(__GLIBC__) || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 38)
 static inline size_t
