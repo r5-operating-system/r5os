@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - BeShare: the list keeps its columns
+
+**Problem.** From the second start on, the list of files had no columns, so a search showed empty rows. The same happened when a column was turned off and on in the Attributes menu. `BColumnListView::RemoveColumn()` hides the column before it takes it out, and `AddColumn()` leaves it hidden. BeShare takes the columns out and puts the saved ones back when it starts.
+
+**What changed.** `ShareResultsView::AddShareColumn()` shows the column after it is added. The package revision is 3; `beshare-3.04.r5.1-3` is not published yet, so the store still has revision 2 with the fault.
+
+**Mistake.** The check of 25 Dec looked at a second copy of BeShare on a home folder where no column list had been saved yet, and so missed this.
+
+**Tested.** In QEMU, build 10123: with revision 2 the second and third start have no columns; with revision 3 and the same settings file they are there, and a search between two copies on a local server lists all seven files. Not tested: turning a column off and on in the menu.
+
 ## 2026-12-25 - The source of R5's apps is called "R5 apps"
 
 **Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
