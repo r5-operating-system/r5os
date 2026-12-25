@@ -32,6 +32,10 @@ struct server_read_only_memory {
 		// hinting, subpixel antialiasing). libbe keeps widths only while
 		// it stays the same (BFont::GetStringWidths()). An odd value: keep
 		// nothing (the desktop is gone).
+	float		largest_scale;
+		// R5: the largest scale of the screens in use (docs/design/
+		// SCALING.md, phase 3), 0 while no scale was set. libbe makes the
+		// sharp picture of a bitmap this large (BitmapPrivate.h).
 // SPDX-SnippetEnd
 };
 

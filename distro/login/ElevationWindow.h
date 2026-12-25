@@ -63,6 +63,7 @@ private:
 			void				_Pick(const char* login);
 			void				_SetFeedback(const char* text, bool error);
 			void				_ApplyColors();
+			void				_RenewIcons();
 
 			BWindow*			fCover;
 			int32				fTicket;
@@ -82,6 +83,7 @@ private:
 			BButton*			fNo;
 			BBitmap*			fCardAvatar;
 			BBitmap*			fListAvatar;
+			BString				fProgramPath;
 };
 
 

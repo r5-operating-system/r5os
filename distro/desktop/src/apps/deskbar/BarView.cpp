@@ -175,18 +175,11 @@ TBarView::TBarView(BRect frame, bool vertical, bool left, bool top,
 	fScreenEdgeMargin(0.0f)
 // SPDX-SnippetEnd
 {
-	// get window tab height
-	BWindow* tmpWindow = new(std::nothrow) BWindow(BRect(), NULL,
-		B_TITLED_WINDOW, 0);
-	if (tmpWindow != NULL) {
-		BMessage settings;
-		if (tmpWindow->GetDecoratorSettings(&settings) == B_OK) {
-			BRect tabRect;
-			if (settings.FindRect("tab frame", &tabRect) == B_OK)
-				fTabHeight = tabRect.Height();
-		}
-		delete tmpWindow;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_MeasureTab();
+// SPDX-SnippetEnd
 
 	// determine the initial Be menu size
 	// (will be updated later)
@@ -244,6 +237,52 @@ TBarView::~TBarView()
 	delete fCachedTypesList;
 	delete fBarMenuBar;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The height of a window tab, which comes from the bold font.
+void
+TBarView::_MeasureTab()
+{
+	BWindow* tmpWindow = new(std::nothrow) BWindow(BRect(), NULL,
+		B_TITLED_WINDOW, 0);
+	if (tmpWindow != NULL) {
+		BMessage settings;
+		if (tmpWindow->GetDecoratorSettings(&settings) == B_OK) {
+			BRect tabRect;
+			if (settings.FindRect("tab frame", &tabRect) == B_OK)
+				fTabHeight = tabRect.Height();
+		}
+		delete tmpWindow;
+	}
+}
+
+
+/*!	The system fonts changed, and TBarApp has the metrics and the icons for
+	them: every size made from a font once is made again, as at a start.
+*/
+void
+TBarView::FontsChanged()
+{
+	_MeasureTab();
+	if (fBarMenuBar != NULL)
+		fBarMenuBar->RenewIcons();
+	if (fExpandoMenuBar != NULL)
+		fExpandoMenuBar->FontsChanged();
+	fReplicantTray->FontsChanged();
+
+	if (R5Deskbar::Modern())
+		ApplyStyle();
+	else {
+		fReplicantTray->ApplyStyle();
+		static_cast<TBarWindow*>(Window())->SetSizeLimits();
+		UpdatePlacement();
+	}
+	fDragRegion->CalculateRegions();
+}
+// SPDX-SnippetEnd
 
 
 void

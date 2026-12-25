@@ -32,6 +32,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -69,19 +70,10 @@ baseline(const BFont& font, float top, float bottom)
 }
 
 
-static BBitmap*
-copy_bitmap(const BBitmap* bitmap)
+static void
+half_alpha(uint8* pixel, void*)
 {
-	if (bitmap == NULL || !bitmap->IsValid())
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(bitmap->Bounds(), 0,
-		bitmap->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), bitmap->Bits(), bitmap->BitsLength());
-	return copy;
+	pixel[3] = pixel[3] / 2;
 }
 
 
@@ -89,14 +81,9 @@ copy_bitmap(const BBitmap* bitmap)
 static BBitmap*
 faded_copy(const BBitmap* bitmap)
 {
-	BBitmap* copy = copy_bitmap(bitmap);
-	if (copy == NULL || copy->ColorSpace() != B_RGBA32)
-		return copy;
-	uint8* bits = static_cast<uint8*>(copy->Bits());
-	int32 length = copy->BitsLength();
-	for (int32 index = 3; index < length; index += 4)
-		bits[index] = bits[index] / 2;
-	return copy;
+	if (bitmap != NULL && bitmap->ColorSpace() != B_RGBA32)
+		return r5_bitmap_copy(bitmap);
+	return r5_bitmap_copy_changed(bitmap, half_alpha, NULL);
 }
 
 
@@ -149,7 +136,7 @@ BSummaryListItem::BSummaryListItem(const char* title, const char* summary,
 	fTitle(title),
 	fSummary(summary),
 	fDetail(detail),
-	fIcon(copy_bitmap(icon)),
+	fIcon(r5_bitmap_copy(icon)),
 	fFaded(NULL),
 	fMarkCount(0),
 	fCount(-1),
@@ -399,7 +386,7 @@ BSummaryListItem::SetIcon(const BBitmap* icon)
 {
 	delete fIcon;
 	delete fFaded;
-	fIcon = copy_bitmap(icon);
+	fIcon = r5_bitmap_copy(icon);
 	fFaded = faded_copy(icon);
 	_Changed();
 }
@@ -473,7 +460,7 @@ BSummaryListItem::SetMarks(const BBitmap* const* marks, int32 count)
 	fMarkCount = 0;
 	for (int32 index = 0; marks != NULL && index < count && index < 4;
 			index++) {
-		BBitmap* copy = copy_bitmap(marks[index]);
+		BBitmap* copy = r5_bitmap_copy(marks[index]);
 		if (copy != NULL)
 			fMarks[fMarkCount++] = copy;
 	}
@@ -648,8 +635,8 @@ BSummaryListView::AddHoverAction(BMessage* message, const BBitmap* icon,
 		return -1;
 	}
 	action->message = message;
-	action->icon = copy_bitmap(icon);
-	action->alternateIcon = copy_bitmap(alternateIcon);
+	action->icon = r5_bitmap_copy(icon);
+	action->alternateIcon = r5_bitmap_copy(alternateIcon);
 	action->toolTip = toolTip;
 	action->alternateTip = alternateTip;
 	action->enabled = true;

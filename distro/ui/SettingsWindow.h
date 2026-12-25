@@ -75,6 +75,8 @@ public:
 			bool				IsUnlocked() const;
 
 	virtual	void				MessageReceived(BMessage* message);
+			// asks PageIcon() again, for another scale of the desktop
+	virtual	void				ScreenChanged(BRect frame, color_space space);
 
 	// Hooks.
 	virtual	void				Revert();
