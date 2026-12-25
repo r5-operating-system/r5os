@@ -123,6 +123,9 @@ public:
 	}
 
 private:
+	Canvas(const Canvas&) = delete;
+	Canvas& operator=(const Canvas&) = delete;
+
 	int32		fSide;
 	BView*		fView;
 	BBitmap		fBitmap;
