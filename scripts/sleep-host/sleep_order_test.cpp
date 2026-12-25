@@ -614,6 +614,7 @@ struct Day {
 	bigtime_t		input = 0;
 	int				sleeps = 0;
 	int				off = 0;
+	int				on = 0;
 	sleep_cause		cause = kSleepAsked;
 
 	Day()
@@ -627,8 +628,11 @@ struct Day {
 	{
 		if (step == kStepSleep)
 			sleeps++;
-		else if (step == kStepDisplayOff)
+		else if (step == kStepDisplayOff) {
 			off++;
+			decision.LidTurnedOff();
+		} else if (step == kStepDisplayOn)
+			on++;
 	}
 
 	// Stops at the first sleep.
@@ -788,10 +792,30 @@ test_decision()
 		day.facts.externalDisplay = true;
 		day.facts.lid = kLidDisplayOff;
 		day.CloseLid();
-		day.facts.externalDisplay = false;
 		day.Run(600);
-		check(day.sleeps == 0 && day.off == 0,
-			"the lid only turns the display off: nothing when it is pulled out");
+		check(day.off == 0, "the lid only turns the display off: not with an "
+			"external display");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.sleeps == 0 && day.off == 1,
+			"the display pulled out: the display goes off");
+		day.Run(60);
+		check(day.off == 1 && day.on == 0, "once");
+		day.facts.externalDisplay = true;
+		day.Run(60);
+		check(day.on == 1 && day.off == 1,
+			"connected again: the display goes on, once");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.off == 2, "and off again without it");
+		day.facts.sleepWorks = false;
+		day.facts.externalDisplay = true;
+		day.Run(5);
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.on == 2 && day.off == 3, "the same when sleep does not work");
+		day.off = 0;
+		day.facts.sleepWorks = true;
 		day.facts.lid = kLidNothing;
 		day.Touch();
 		day.decision.OpenLid();
@@ -805,6 +829,43 @@ test_decision()
 		day.Run(600);
 		check(day.sleeps == 0 && day.off == 0,
 			"started with the lid closed: awake");
+	}
+	for (int slept = 0; slept < 2; slept++) {
+		Day day;
+		day.facts.lid = kLidDisplayOff;
+		day.decision.Started(day.facts.now);
+		day.CloseLid();
+		day.Run(5);
+		check(day.off == 0, "the lid closed while a sleep is prepared: waits");
+		day.facts.now += 1000000;
+		day.decision.Ended(day.facts.now, slept != 0, day.facts.lid);
+		day.Run(5);
+		check(day.off == 1 && day.sleeps == 0, slept != 0
+			? "after the wake the display goes off"
+			: "that sleep was refused: the display goes off");
+	}
+	{
+		Day day;
+		day.decision.Started(day.facts.now);
+		day.CloseLid();
+		day.decision.Ended(day.facts.now, false, day.facts.lid);
+		day.Run(5);
+		check(day.sleeps == 1 && day.cause == kSleepLid,
+			"the same with a lid that sleeps: asked again for the lid");
+	}
+	{
+		Day day;
+		day.facts.externalDisplay = true;
+		day.CloseLid();
+		day.Run(900);
+		day.SleepAndWake(3600);
+		day.Touch();
+		day.Run(60);
+		check(day.sleeps == 1, "woken with an external display: awake");
+		day.facts.externalDisplay = false;
+		day.Run(5);
+		check(day.sleeps == 2 && day.cause == kSleepLid,
+			"pulled out after that wake: sleep");
 	}
 }
 

@@ -486,7 +486,11 @@ PowerPolicy::_LidDisplayOff()
 {
 	{
 		BAutolock _(fLock);
+		if (!fDecision.LidClosed())
+			return;
+				// it opened meanwhile
 		fDisplayOffByLid = true;
+		fDecision.LidTurnedOff();
 	}
 	_SetDisplay(false);
 }
@@ -651,7 +655,7 @@ PowerPolicy::_SleepTick(bigtime_t idle)
 		facts.minutes = fSettings.GetInt32(
 			fOnAC ? R5_POWER_SLEEP_AC : R5_POWER_SLEEP_BATTERY, 0);
 		facts.lid = _LidAction();
-		needsDisplays = facts.sleepWorks && fDecision.NeedsDisplays()
+		needsDisplays = fDecision.NeedsDisplays()
 			&& fSettings.GetBool(R5_POWER_EXTERNAL_AWAKE, true);
 	}
 	if (needsDisplays)
@@ -664,13 +668,26 @@ PowerPolicy::_SleepTick(bigtime_t idle)
 		BAutolock _(fLock);
 		step = fDecision.Tick(facts, &cause);
 		heldBack = fDecision.HeldBack(facts);
+		if (step == kStepDisplayOn) {
+			fDisplayOffByLid = false;
+			fDisplayOffByTimer = false;
+			fLastHeld = facts.now;
+				// the display's time starts again, too
+		}
 	}
 	if (heldBack) {
 		syslog(LOG_INFO, "power_daemon: nobody uses the computer, but a "
 			"program keeps it awake\n");
 	}
 	if (step == kStepSleep && _Sleep(cause) != B_OK && cause == kSleepLid)
+		step = kStepDisplayOff;
+	if (step == kStepDisplayOff)
 		_LidDisplayOff();
+	else if (step == kStepDisplayOn) {
+		syslog(LOG_INFO, "power_daemon: an external display was connected with "
+			"the lid closed\n");
+		_SetDisplay(true);
+	}
 }
 
 

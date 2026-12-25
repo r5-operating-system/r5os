@@ -23,13 +23,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Somebody who touches the computer in the 5 seconds before a sleep stops it, unless the sleep was asked for.
 - A computer that wakes with its lid closed, for example in a bag, sleeps again after 30 seconds.
 - **Fix, also without sleep:** the first time that the lid closed after a start did nothing. The ACPI lid driver said "closed" until the first message of the firmware. It now asks at the start.
+- **Fix, also without sleep:** the lid was closed on an external display, that display was pulled out, and the built-in display stayed on under the closed lid. The lid now does what the Power page says at that moment. When a display is connected again, the picture comes back.
 - **Fix:** the power service read its settings before it knew whether the computer can sleep, so the defaults for a computer that can were never used.
 
-**Choosing it.** The line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`, and a restart. Without it nothing changes except the lid fix.
+**Choosing it.** The line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`, and a restart. Without it nothing changes except the two lid fixes.
 
 **Limits.** The choices under Wake on the Power page do not reach the kernel yet. Why a sleep was refused is only in the syslog. The Deskbar has no Sleep item.
 
-**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. Not linked, not started in QEMU, and not tried on a computer: no real lid, no sound, copy or update that holds a sleep back.
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a display that is pulled out and connected again, a lid that closes while a sleep is prepared, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. Not linked, not started in QEMU, and not tried on a computer: no real lid, no sound, copy or update that holds a sleep back.
 
 ## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
 

@@ -30,7 +30,8 @@ enum lid_action {
 enum sleep_step {
 	kStepNone,
 	kStepSleep,
-	kStepDisplayOff
+	kStepDisplayOff,
+	kStepDisplayOn
 };
 
 
@@ -68,6 +69,7 @@ public:
 		fLidClosed(false),
 		fLidPending(false),
 		fLidAgain(false),
+		fLidTurnedOff(false),
 		fAsleep(false),
 		fSaidHeld(false)
 	{
@@ -91,7 +93,7 @@ public:
 	*/
 	bool NeedsDisplays() const
 	{
-		return fLidPending || fLidAgain;
+		return fLidPending || fLidAgain || fLidTurnedOff;
 	}
 
 	//!	The lid at the start. A computer that starts with it closed stays on.
@@ -112,6 +114,13 @@ public:
 		fLidClosed = false;
 		fLidPending = false;
 		fLidAgain = false;
+		fLidTurnedOff = false;
+	}
+
+	//!	The display went off because the lid is closed.
+	void LidTurnedOff()
+	{
+		fLidTurnedOff = true;
 	}
 
 	/*!	Every few seconds. "_cause" is set with kStepSleep. */
@@ -120,8 +129,18 @@ public:
 		if (fAsleep)
 			return kStepNone;
 
-		if (fLidPending && facts.lid == kLidSleep && facts.sleepWorks) {
-			// The external display was pulled out with the lid closed.
+		if (fLidTurnedOff && facts.externalDisplay) {
+			// An external display was connected with the lid closed. Without
+			// this it stays dark, because input does not turn it on either.
+			fLidTurnedOff = false;
+			fLidPending = true;
+			fQuietSince = facts.now;
+			return kStepDisplayOn;
+		}
+
+		if (fLidPending) {
+			// The external display was pulled out with the lid closed, or the
+			// lid closed during a sleep that did not go on.
 			sleep_step step = _Lid(facts);
 			if (step != kStepNone) {
 				*_cause = kSleepLid;
@@ -131,7 +150,11 @@ public:
 
 		if (fLidAgain) {
 			bigtime_t awake = facts.now - fWokeAt;
-			if (facts.idle + kWakeInput < awake || facts.externalDisplay) {
+			if (facts.externalDisplay) {
+				// As when the lid closed: it waits until that is pulled out.
+				fLidAgain = false;
+				fLidPending = true;
+			} else if (facts.idle + kWakeInput < awake) {
 				// Somebody uses it like this.
 				fLidAgain = false;
 			} else if (awake >= kLidAgain) {
@@ -208,8 +231,9 @@ public:
 		if (!slept)
 			return;
 		fWokeAt = now;
-		fLidPending = false;
 		fLidAgain = fLidClosed && lid == kLidSleep;
+		if (fLidAgain)
+			fLidPending = false;
 	}
 
 private:
@@ -238,6 +262,7 @@ private:
 		// it closed, and what that does still waits for the displays
 	bool		fLidAgain;
 		// the computer woke with the lid closed
+	bool		fLidTurnedOff;
 	bool		fAsleep;
 	bool		fSaidHeld;
 };
