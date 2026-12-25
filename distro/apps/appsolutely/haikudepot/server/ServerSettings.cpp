@@ -36,9 +36,10 @@ BLocker ServerSettings::sLock;
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 
-// The R5 data server: the output of scripts/appsolutely-pages.py, served by
-// GitHub Pages.
-#define R5_DATA_BASEURL "https://r5-operating-system.github.io/appsolutely"
+// The R5 data server: the output of scripts/appsolutely-pages.py, copied to
+// R5's own server every hour. GitHub Pages keeps serving it too, for the
+// releases that have that address.
+#define R5_DATA_BASEURL "https://apps.r5os.org/appsolutely"
 
 
 struct DataServerEntry {

@@ -20,6 +20,32 @@ $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+# R5's own package source, for the apps Appsolutely lists from R5. Its name
+# and identifier are the ones in the store's data, in PackageSource.cpp and
+# in the package-sources list below, and the priority is the one the store
+# gives this source (ServerSettings.cpp). It holds only apps a person
+# installs, never a package of the system.
+echo "R5: adding R5's own package source to the image"
+r5SourceFile="$(mktemp)"
+cat > "$r5SourceFile" << 'EOF'
+cfgversion=2
+
+# the url where the repository data can be accessed.
+baseurl=https://apps.r5os.org/appsolutely-packages/x86_64
+
+# an identifier for the repository that is consistent across mirrors
+identifier=tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64
+
+priority=1
+EOF
+chmod 644 "$r5SourceFile"
+$cp "${sPrefix}$r5SourceFile" "${tPrefix}system/settings/package-repositories/R5"
+rm -f "$r5SourceFile"
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 # The image's own repository files, kept read-only for Settings > Software
 # update > Repositories, whose Defaults writes them back (#5702). The
 # folder in system/settings is the computer's and changes; this copy does
