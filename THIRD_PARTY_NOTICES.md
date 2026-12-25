@@ -630,13 +630,13 @@ TakeNotes by Ilio Catallo, Stefano Celentano and Eleonora Ciceri, with changes b
 
 ### FilWip
 
-Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-1`, and not part of the image.
+Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-2`, and not part of the image.
 
 FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `License.txt` in the archive. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
 
 ### BeMines
 
-Location: built by `distro/ports/bemines/build-bemines.sh` from R5's program beside it and the BeMines 1.2.1 archive. It is a package that a person installs, `bemines-1.2.1.r5.1-1`, and not part of the image.
+Location: built by `distro/ports/bemines/build-bemines.sh` from R5's program beside it and the BeMines 1.2.1 archive. It is a package that a person installs, `bemines-1.2.1.r5.1-2`, and not part of the image.
 
 BeMines, https://github.com/HaikuArchives/BeMines, archive sha256 `d89059281f7c6ee3f7d710b366bcc01c11daaef779b4e1c0954982de41babe42`. License: MIT. Copyright 2007-2009 DarkWyrm, 2013-2025 The HaikuArchives Team. The package has its icon, four of its picture sets, its sounds, its help texts and its translations. The default pictures and the icon are by Justin Stressman. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors.
 
@@ -644,7 +644,7 @@ Sounds, licence CC-BY-3.0, unchanged but converted to Ogg Vorbis by BeMines: "Cl
 
 ### BeShare
 
-Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-1`, and not part of the image.
+Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-2`, and not part of the image.
 
 BeShare by Jeremy Friesner, https://github.com/HaikuArchives/BeShare, archive sha256 `37b9e590d2f3f5ce1395fdb6a31e8849ce0d286a79a53908476ea70f942987a2`. Extensions by Pete Goodeve, BBJimmy, Vitaliy Mikitchenko, AGMS and others. Public domain according to HaikuPorts' recipe, copyright 1999-2012 Jeremy Friesner. The program contains MUSCLE, Copyright (c) 2005 Level Control Systems, BSD-3-Clause, and zlib, Copyright (C) 1995-2005 Jean-loup Gailly and Mark Adler, Zlib licence. The texts are in the package, in `data/licenses`. The changes for R5 are MIT, copyright 2026 R5 Operating System Contributors. The compiler flags and the package text come from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
 
