@@ -24,6 +24,7 @@ PowerSleep::PowerSleep(PowerSleepListener* listener)
 	fLock("power sleep"),
 	fThread(-1),
 	fBusy(false),
+	fCause(kSleepAsked),
 	fWakeAfter(0)
 {
 }
@@ -38,7 +39,7 @@ PowerSleep::~PowerSleep()
 
 
 status_t
-PowerSleep::Start(uint32 wakeAfter, BString& reason)
+PowerSleep::Start(sleep_cause cause, uint32 wakeAfter, BString& reason)
 {
 	AutoLocker<BLocker> locker(fLock);
 	if (fBusy) {
@@ -62,6 +63,7 @@ PowerSleep::Start(uint32 wakeAfter, BString& reason)
 		wait_for_thread(fThread, &result);
 			// the one of the last sleep, which is done
 	}
+	fCause = cause;
 	fWakeAfter = wakeAfter;
 	fBusy = true;
 	fThread = spawn_thread(&_Thread, "power sleep", B_NORMAL_PRIORITY, this);
@@ -74,6 +76,14 @@ PowerSleep::Start(uint32 wakeAfter, BString& reason)
 		reason = strerror(status);
 	}
 	return status;
+}
+
+
+bool
+PowerSleep::IsBusy()
+{
+	AutoLocker<BLocker> locker(fLock);
+	return fBusy;
 }
 
 
@@ -113,8 +123,12 @@ PowerSleep::_Sleep()
 
 	// This thread stands still in here while the computer sleeps.
 	char text[R5_SLEEP_REASON_LENGTH] = "";
-	status_t status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter, text,
-		sizeof(text));
+	status_t status = B_CANCELED;
+	if (fListener->SleepStillWanted(fCause)) {
+		status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter, text,
+			sizeof(text));
+	} else
+		strlcpy(text, "somebody uses the computer", sizeof(text));
 	if (status == B_OK) {
 		syslog(LOG_INFO, "power_daemon: slept and woke%s%s\n",
 			text[0] != '\0' ? ", but " : "", text);
@@ -124,6 +138,7 @@ PowerSleep::_Sleep()
 		syslog(LOG_INFO, "power_daemon: stayed awake: %s\n", text);
 	}
 
+	sleep_cause cause = fCause;
 	{
 		// Before the watchers hear it: one of them may ask for the next.
 		AutoLocker<BLocker> locker(fLock);
@@ -136,5 +151,5 @@ PowerSleep::_Sleep()
 	if (text[0] != '\0')
 		wake.AddString("reason", text);
 			// after a wake: a device that did not come back
-	fListener->DidWake(wake);
+	fListener->DidWake(wake, cause);
 }

@@ -112,9 +112,9 @@ public:
 				// profile menus are gray
 			bool				CanSleep(
 									power_sleep_state* state = NULL) const;
-				// true when sleep works on this computer; "state" is the
-				// state the firmware offers. False before docs/POWER.md
-				// step 4
+				// true when this computer goes to sleep by itself and with
+				// the lid and the power button; "state" is the state the
+				// firmware offers
 
 	// The machine's power settings, from the power service. Reading needs
 	// no rights. Changing them is an admin request (libr5admin.so): the

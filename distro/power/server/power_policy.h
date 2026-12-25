@@ -66,6 +66,7 @@ public:
 			void				SetOnAC(bool onAC);
 			void				SetLidOpen(bool open);
 			void				PowerButtonPressed();
+			void				SleepButtonPressed();
 			void				Tick();
 				// from the service's timer: the display-off timeout, and
 				// the power source once more (an event can be missed)
@@ -91,18 +92,25 @@ public:
 	// Added 24 Dec 2026: PowerSleepListener, on the sleep's thread
 	virtual	void				GetSleepWatchers(
 									std::vector<BMessenger>& watchers);
-	virtual	void				DidWake(const BMessage& message);
+	virtual	bool				SleepStillWanted(sleep_cause cause);
+	virtual	void				DidWake(const BMessage& message,
+									sleep_cause cause);
+
+			void				SetSleep(PowerSleep* sleep);
+				// before the monitors: who puts the computer to sleep
 
 private:
 			void				_PostHoldsChanged(uid_t uid);
 			bool				_DisplayHeld();
 			void				_TellInputServer(bool everyTick);
 			void				_BroadcastHolds(uid_t uid);
-			enum lid_action {
-				kLidNothing,
-				kLidDisplayOff,
-				kLidSleep
-			};
+			lid_action			_LidAction();
+			bool				_AccountOnScreen(uid_t& uid);
+			bool				_SleepHeld();
+			void				_SleepTick(bigtime_t idle);
+			status_t			_Sleep(sleep_cause cause);
+			void				_LidDisplayOff();
+			void				_ReadLid();
 
 			void				_ApplyProfile();
 			bool				_InitGUI();
@@ -118,7 +126,6 @@ private:
 			BMessage			fSettings;
 			bool				fOnAC;
 			bool				fKnowSource;
-			bool				fLidClosed;
 			bool				fKnowLid;
 			int32				fProfile;
 				// the one last applied, -1 none yet
@@ -133,6 +140,8 @@ private:
 			std::set<uid_t>		fToldInputServer;
 			bool				fInputServerFailed;
 				// the last list did not reach input_server (logged once)
+			PowerSleep*			fSleep;
+			SleepDecision		fDecision;
 };
 // SPDX-SnippetEnd
 

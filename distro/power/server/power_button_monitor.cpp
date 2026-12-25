@@ -27,6 +27,11 @@
 #include <String.h>
 
 #include <RosterPrivate.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <PowerRoster.h>
+// SPDX-SnippetEnd
 
 
 static const char* kBasePath = "/dev/power/button";
@@ -50,6 +55,21 @@ PowerButtonMonitor::PowerButtonMonitor(PowerPolicy* policy)
 			if (fd > 0)
 				fFDs.insert(fd);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The sleep button. Only while sleep works: opening it tells the
+		// firmware that somebody handles it.
+		if (strncmp(ref.name, "sleep", 5) == 0 && BPowerRoster().CanSleep()) {
+			BString path;
+			path.SetToFormat("%s/%s", kBasePath, ref.name);
+			int fd = open(path.String(), O_RDONLY);
+			if (fd >= 0) {
+				fFDs.insert(fd);
+				fSleepFDs.insert(fd);
+			}
+		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -72,9 +92,13 @@ PowerButtonMonitor::HandleEvent(int fd)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	// What the press does is the machine's setting ("When the power button
-	// is pressed", docs/POWER.md, section 2). air/OS's check for the press
-	// that woke the machine comes back with sleep (step 4).
-	if (button_pressed)
+	// is pressed", docs/POWER.md, section 2). The driver keeps the press that
+	// woke the computer to itself.
+	if (button_pressed == 0)
+		return;
+	if (fSleepFDs.find(fd) != fSleepFDs.end())
+		fPolicy->SleepButtonPressed();
+	else
 		fPolicy->PowerButtonPressed();
 // SPDX-SnippetEnd
 }

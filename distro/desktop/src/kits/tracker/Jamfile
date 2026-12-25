@@ -142,6 +142,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			libr5admin.so
 			# the standard folders of the home (R5Storage.h, FSUtils.cpp)
 			libr5storage.so
+			# BPowerKit::BPowerHold, while files are copied (StatusWindow.cpp)
+			libr5power.so
 # SPDX-SnippetEnd
 			[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 			[ MultiArchDefaultGristFiles libcolumnlistview.a ]

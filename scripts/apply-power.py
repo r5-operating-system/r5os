@@ -48,7 +48,7 @@ SERVER_FILES = (
     "power_policy.cpp", "power_policy.h",
     "sensor_watch.cpp", "sensor_watch.h",
     "power_holds.cpp", "power_holds.h",
-    "power_sleep.cpp", "power_sleep.h",
+    "power_sleep.cpp", "power_sleep.h", "sleep_decision.h",
 )
 TOOL_FILES = ("Jamfile", "powerhold.cpp")
 SLEEP_TOOL_FILES = ("Jamfile", "r5sleep.cpp")

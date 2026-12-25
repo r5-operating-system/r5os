@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
+
+**Problem.** R5 could only sleep when an administrator started `r5sleep`. The Power page has settings for the time, the lid and the power button, and the power service saved them without using them for a sleep.
+
+**What changed.**
+
+- The power service puts the computer to sleep after the time on the Power page, when the lid closes, and with the power button or a sleep button. What it decides is in one file without system calls (`sleep_decision.h`), so the host test can play a whole day.
+- Sound that plays, a copy in Tracker and the installation of software keep the computer awake, and so does every program that asks for it with `BPowerHold`. The lid and the buttons work anyway.
+- Sound counts a second or two after it starts, and until a minute after it stops. (In the first version, in build b52, a sound of 8 seconds never counted and the minute did not exist: the thread that looks lived only as long as the mixer ran, and first waited 10 seconds.)
+- Somebody who touches the computer in the 5 seconds before a sleep stops it, unless the sleep was asked for.
+- A computer that wakes with its lid closed, for example in a bag, sleeps again after 30 seconds.
+- **Fix, also without sleep:** the first time that the lid closed after a start did nothing. The ACPI lid driver said "closed" until the first message of the firmware. It now asks at the start.
+- **Fix, also without sleep:** the lid was closed on an external display, that display was pulled out, and the built-in display stayed on under the closed lid. The lid now does what the Power page says at that moment. When a display is connected again, the picture comes back.
+- **Fix:** the power service read its settings before it knew whether the computer can sleep, so the defaults for a computer that can were never used.
+
+**Choosing it.** The line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`, and a restart. Without it nothing changes except the two lid fixes.
+
+**Limits.** The choices under Wake on the Power page do not reach the kernel yet. Why a sleep was refused is only in the syslog. The Deskbar has no Sleep item.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a display that is pulled out and connected again, a lid that closes while a sleep is prepared, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. It also has the sound of the test in QEMU, with the real times of the mixer. **In QEMU** (25 Dec 2026, by the lead session, build b53 with #5989 and #5992, S3 and S0ix): all four boots of `scripts/sleep-auto-guest.sh` pass. The computer went to sleep by itself 305 and 306 seconds after the hold of an 8 second sound ended, sound and a program with a hold kept it awake, the power button put it to sleep, and without `automatic true` nothing happened. Nine runs of `scripts/sleep-root.sh` on the same build pass too. **Not tried:** a real lid, a file copy or an installation that holds a sleep back, and any real computer.
+
 ## 2026-12-25 - Power: a program that starts or ends no longer keeps the computer awake
 
 **Problem.** One sleep of the test with build b52 (S0ix, four processors, round 10 of 10) stopped at "programs" after 20 seconds. Two threads still ran, a shell and a `cat` it had just started. Both waited for a semaphore, in a way that nothing ends. As soon as the programs ran again, both went on.

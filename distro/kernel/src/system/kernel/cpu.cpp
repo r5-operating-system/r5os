@@ -566,7 +566,8 @@ _user_r5_get_power_info(r5_power_info* userInfo, size_t size)
 		info.method = R5_POWER_METHOD_NONE;
 
 	info.flags |= cpu_sleep_flags();
-		// R5_POWER_F_SLEEP_WORKS stays off until step 4
+	if (r5_sleep_is_automatic())
+		info.flags |= R5_POWER_F_SLEEP_WORKS;
 
 	return user_memcpy(userInfo, &info, info.size);
 }

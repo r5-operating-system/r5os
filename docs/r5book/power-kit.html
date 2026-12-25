@@ -238,7 +238,7 @@ private:
 				<tr><td>The screen is locked, or Sign in is shown</td><td>Nothing: the display goes off on its normal timer.</td></tr>
 				<tr><td>Another person is on screen (fast user switching)</td><td>Nothing until the holder is back on screen.</td></tr>
 				<tr><td>The person locks the screen by hand</td><td>The lock works as always.</td></tr>
-				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>Kept, and shown on the Power page; it takes effect when R5 can sleep.</td></tr>
+				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>The computer does not go to sleep because nobody uses it. Closing the lid or asking for a sleep still works.</td></tr>
 			</table>
 <pre><code>#include &lt;PowerRoster.h&gt;
 

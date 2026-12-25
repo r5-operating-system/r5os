@@ -7,6 +7,8 @@ The design the owner chose for Settings → System → Power. The contract is `d
 | `power.html` | The open page. The bar at the top switches between the glass look (GPU, or Lavapipe without one) and the classic look (Safe mode) |
 | `power-glass.png`, `power-classic.png` | The same page, drawn with Edge at 1190 by 812 |
 
+| `power-sleep.html` | A proposal of 25 Dec 2026, not chosen yet: the same page when sleep works, with something that keeps the computer awake, and after a wake that failed. Under it the Deskbar menu and the message when a sleep is refused |
+
 The HTML page opens in a browser without a server. It uses the icons of `../settings-mockup/icons/`.
 
 ## What the mockup decides (owner, 22 Nov 2026)

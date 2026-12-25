@@ -30,6 +30,11 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Application.h>
+
+#include <memory>
+#include <new>
+
+#include <PowerRoster.h>
 // SPDX-SnippetEnd
 #include <Catalog.h>
 #include <Directory.h>
@@ -606,6 +611,18 @@ BPackageManager::_ConfirmChanges(bool fromMostSpecific)
 void
 BPackageManager::_ApplyPackageChanges(bool fromMostSpecific)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The computer does not go to sleep by itself during the downloads and the
+	// installation. Everything that installs comes here.
+	std::unique_ptr<BPowerKit::BPowerHold> awake;
+	if (BPowerRoster().CanSleep()) {
+		awake.reset(new(std::nothrow) BPowerKit::BPowerHold(
+			B_HOLD_SYSTEM_AWAKE, B_TRANSLATE("Installing software")));
+	}
+	// SPDX-SnippetEnd
+
 	int32 count = fInstalledRepositories.CountItems();
 	if (fromMostSpecific) {
 		for (int32 i = count - 1; i >= 0; i--)

@@ -27,6 +27,12 @@ public:
 								FDs() const { return fFDs; }
 private:
 			std::set<int>		fFDs;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			std::set<int>		fSleepFDs;
+				// those of fFDs that are a sleep button
+			// SPDX-SnippetEnd
 			PowerPolicy*		fPolicy;
 };
 

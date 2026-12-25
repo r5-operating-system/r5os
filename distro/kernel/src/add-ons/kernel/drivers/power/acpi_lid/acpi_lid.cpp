@@ -51,6 +51,12 @@ typedef struct acpi_ns_device_info {
 	uint8 last_status;
 	bool updated;
 	select_sync_pool* select_pool;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 stale;
+		// the computer slept: ask the firmware at the next read
+	// SPDX-SnippetEnd
 } acpi_lid_device_info;
 
 
@@ -130,6 +136,13 @@ acpi_lid_read(void* _cookie, off_t position, void *buf, size_t* num_bytes)
 	acpi_lid_device_info* device = (acpi_lid_device_info*)_cookie;
 	if (*num_bytes < 1)
 		return B_IO_ERROR;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (atomic_get_and_set(&device->stale, 0) != 0)
+		acpi_lid_read_status(device);
+	// SPDX-SnippetEnd
 
 	if (user_memcpy(buf, &device->last_status, sizeof(uint8)) < B_OK)
 		return B_BAD_ADDRESS;
@@ -279,6 +292,14 @@ acpi_lid_init_driver(device_node *node, void **_driverCookie)
 	device->last_status = 0;
 	device->updated = false;
 	device->select_pool = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 0 is a closed lid: without asking, the first time that it really closed
+	// changed nothing. Open when the firmware does not say.
+	device->last_status = 1;
+	acpi_lid_read_status(device);
+	// SPDX-SnippetEnd
 
 	*_driverCookie = device;
 	return B_OK;
@@ -325,6 +346,32 @@ module_dependency module_dependencies[] = {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+acpi_lid_suspend(void* /*cookie*/, int32 /*state*/)
+{
+	return B_OK;
+}
+
+
+/*!	In S3 nobody hears the lid. The firmware may need a device that is not back
+	yet, so it is asked later.
+*/
+static status_t
+acpi_lid_resume(void* cookie)
+{
+	acpi_lid_device_info* device = (acpi_lid_device_info*)cookie;
+	atomic_set(&device->stale, 1);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info acpi_lid_driver_module = {
 	{
 		ACPI_LID_MODULE_NAME,
@@ -339,7 +386,10 @@ driver_module_info acpi_lid_driver_module = {
 	acpi_lid_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	&acpi_lid_suspend,
+	&acpi_lid_resume
 };
+// SPDX-SnippetEnd
 
 
 struct device_module_info acpi_lid_device_module = {

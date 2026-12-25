@@ -56,6 +56,14 @@ Optional, for another round of tests with the same harness:
               STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="". TESTS
               has the driver r5_sleep_test and multicast_ping_test, from
               scripts/build-stability-tests.sh; they go into the image, too.
+              "auto": the same machine for a computer that goes to sleep by
+              itself, with STAB_ROOT and STAB_GUEST both
+              scripts/sleep-auto-guest.sh; its first lines say which two
+              boots there are. The power settings are then 5 minutes for the
+              sleep, 1 for the display, and Sleep for the power button. When
+              the guest says "sleep then wake" the host wakes the next sleep,
+              and "press power" presses the power button. Any other sleep is
+              a failure.
   STAB_SLEEP_SETTINGS  with STAB_SLEEP: more lines for the settings of the
               sleep, separated by ";", e.g. "acpi_nvs true". With "s0ix
               test" the computer uses S0ix instead of S3 for the whole test.
@@ -351,9 +359,9 @@ LPS0_ENTER = "dDHFf"
 LPS0_LEAVE = "gGIEe"
 
 
-def check_lps0(path):
-    """The number of failures: every sleep has to make the same calls. The one
-    the power is taken from has no wake."""
+def check_lps0(path, least, end):
+    """The number of failures: every sleep has to make the same calls. "end" is
+    what is left over: a sleep the power is taken from has no wake."""
     with open(path) as handle:
         calls = handle.read()
     whole = LPS0_ENTER + LPS0_LEAVE
@@ -361,7 +369,7 @@ def check_lps0(path):
     rest = calls.replace(whole, "")
     print("host: the firmware heard of %d sleeps and wakes, and also \"%s\"" % (
         count, rest))
-    if count < 10 or rest != LPS0_ENTER:
+    if count < least or rest != end:
         print("host: FAIL the calls of the firmware are not as expected")
         return 1
     return 0
@@ -432,7 +440,10 @@ def main():
         handle.write(os.environ.get(
             "STAB_RADEON", "gpu_draw true;gpu_compositor_lavapipe true")
             .replace(";", "\n") + "\n")
-    sleep_test = os.environ.get("STAB_SLEEP") == "1"
+    sleep_auto = os.environ.get("STAB_SLEEP") == "auto"
+    sleep_test = os.environ.get("STAB_SLEEP") == "1" or sleep_auto
+    sleep_lines = [line.split() for line in
+                   os.environ.get("STAB_SLEEP_SETTINGS", "").split(";")]
     if sleep_test:
         machine = "q35,accel=kvm"
     settings = "myfs/home/users/user/config/settings"
@@ -470,7 +481,16 @@ def main():
             "rm %s/r5_sleep_test" % folder,
             "cp :%s %s/r5_sleep_test" % (driver, folder),
             "chmod 755 %s/r5_sleep_test" % folder]
-        make_noise(os.path.join(stage, "noise.wav"))
+        if sleep_auto:
+            with open(os.path.join(stage, "power"), "w",
+                      newline="\n") as handle:
+                handle.write("sleep_on_ac 5\nsleep_on_battery 5\n"
+                             "display_off_on_ac 1\n"
+                             "display_off_on_battery 1\n"
+                             "power_button sleep\n")
+            commands += ["rm myfs/system/settings/power",
+                         "cp :%s/power myfs/system/settings/power" % stage]
+        make_noise(os.path.join(stage, "noise.wav"), 8 if sleep_auto else 30)
         noise = "myfs/home/users/user/noise.wav"
         commands += ["rm " + noise, "cp :%s/noise.wav %s" % (stage, noise),
                      "chmod 644 " + noise]
@@ -587,9 +607,7 @@ def main():
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
-    s0ix = sleep_test and any(
-        line.split() == ["s0ix", "test"] for line in
-        os.environ.get("STAB_SLEEP_SETTINGS", "").split(";"))
+    s0ix = sleep_test and ["s0ix", "test"] in sleep_lines
     lps0_calls = os.path.join(out, "lps0.txt")
     if s0ix:
         table = os.path.join(out, "lps0")
@@ -634,7 +652,11 @@ def main():
         # In S0ix QEMU runs on: only the kernel log says that it sleeps.
         resting = False
         when_asleep = None
-        if not sleep_test:
+        if sleep_auto:
+            missing = {"stab: sleep auto %s ok" % part for part in (
+                ("timer", "sound", "button")
+                if ["automatic", "true"] in sleep_lines else ("off", "hold"))}
+        elif not sleep_test:
             missing = set()
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
@@ -663,7 +685,11 @@ def main():
                 elif (when_asleep is not None
                         and time.time() - suspended_since > 3):
                     print("host: it sleeps: " + when_asleep)
-                    if when_asleep == "press power":
+                    if when_asleep == "wake":
+                        # no input: that would start the time without use again
+                        qmp.call("system_powerdown" if resting
+                                 else "system_wakeup")
+                    elif when_asleep == "press power":
                         qmp.call("system_powerdown")
                     elif when_asleep == "press key":
                         qmp.key("shift")
@@ -678,6 +704,14 @@ def main():
                             print("host: FAIL device_add: %s" % reply["error"])
                             failures += 1
                     when_asleep = None
+                    suspended_since = time.time()
+                elif sleep_auto and time.time() - suspended_since > 10:
+                    print("host: FAIL a sleep that was not expected, or no "
+                          "wake after it")
+                    failures += 1
+                    qmp.call("system_powerdown" if resting
+                             else "system_wakeup")
+                    suspended_since = time.time()
                 elif time.time() - suspended_since > 30:
                     print("host: FAIL the clock did not wake it, waking it")
                     failures += 1
@@ -730,8 +764,12 @@ def main():
                     resting = True
                 elif "sleep: S0ix: rested" in line:
                     resting = False
-                if s0ix and "stab: sleep then " in line:
+                if (s0ix or sleep_auto) and "stab: sleep then " in line:
                     when_asleep = line.split("stab: sleep then ")[1]
+                    if when_asleep == "nothing":
+                        when_asleep = None
+                if line.endswith("stab: press power"):
+                    qmp.call("system_powerdown")
                 if "stab: start" in line:
                     started = True
                 if "stab: drag " in line:
@@ -764,7 +802,11 @@ def main():
             print("FAIL no line \"%s\"" % part)
             failures += 1
         if s0ix:
-            failures += check_lps0(lps0_calls)
+            if sleep_auto:
+                failures += check_lps0(lps0_calls, 2 if ["automatic", "true"]
+                                       in sleep_lines else 0, "")
+            else:
+                failures += check_lps0(lps0_calls, 10, LPS0_ENTER)
         if failures:
             print("FAILED, %d failure(s)" % failures)
             return 1
