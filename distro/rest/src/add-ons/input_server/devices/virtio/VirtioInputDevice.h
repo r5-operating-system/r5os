@@ -182,6 +182,7 @@ private:
 
 			struct Slot {
 				bool		down;
+				int32		id;
 				float		x;
 				float		y;
 			};
@@ -196,9 +197,6 @@ private:
 			Slot			fSlots[kMaxSlots];
 			int32			fSlot;
 				// that the next values are for
-			int32			fFinger;
-				// the slot that is followed, -1 for none
-			bool			fWaitForAllUp;
 			R5TouchReporter	fTouch;
 };
 // SPDX-SnippetEnd

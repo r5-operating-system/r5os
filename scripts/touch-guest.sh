@@ -2,11 +2,18 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# One finger on a touch screen in QEMU, the guest side (docs/design/TOUCH.md,
-# steps 1 and 2). On a private copy of r5-os.image, in WSL:
+# Fingers on a touch screen in QEMU, the guest side (docs/design/TOUCH.md,
+# steps 1 to 3). On a private copy of r5-os.image, in WSL, after
+# scripts/build-stability-tests.sh OUT-OF-TESTS:
 #
 #   R5_MS_TOUCH=1 R5_MS_GUEST=scripts/touch-guest.sh \
+#       R5_MS_FILE=OUT-OF-TESTS/touch_view_test \
 #       scripts/qemu-multiscreen.py IMAGE OUT
+#
+# Not here: palms and a pen on the screen. QEMU's touch screen says nothing
+# about palms, and its usb-wacom-tablet is a drawing tablet with a driver of
+# its own (input/wacom). scripts/test-touch-hid.cpp and
+# scripts/test-touch-gestures.cpp have both.
 #
 # The host moves the finger and compares screendumps; this script reads what
 # came of it with hey. The run ends with exit 1 when a step had no effect.
@@ -176,7 +183,84 @@ now=$(line_at 200)
 [ "$now" = "$line" ] && ok "mouse drag: the page stayed at line $now" \
 	|| fail "mouse drag: line '$now' instead of '$line'"
 
-# 8. The administrator prompt takes a tap: a finger is a real input device.
+# 8. Two fingers. StyledEdit does not know a pinch: they scroll it, and
+# nothing is selected.
+finger 300,500+400,500 60 ">300,300+400,300,400" 300 up
+range=$(selected)
+line2=$(line_at 200)
+moved=$(((${line2:-0} - ${now:-0}) * 320 / rows))
+[ "$range" -eq 0 ] || fail "two fingers: they selected $range characters"
+if [ $moved -ge 130 ] && [ $moved -le 225 ]; then
+	ok "two fingers: $moved of 200 pixels"
+else
+	fail "two fingers: $moved of 200 pixels"
+fi
+finger 300,300+400,300 60 ">300,500+400,500,400" 300 up
+now=$(line_at 200)
+
+# What a view gets that asks for fingers (distro/tests/interface/
+# touch_view_test.cpp: the window is at 700,100, a view is 250 wide). The
+# file is what it printed.
+events="$out/touch-view.txt"
+view=/tmp/touch_view_test
+# the last line of the kind $1 $2, and how many there are
+last() { grep "^$1 $2 " "$events" | tail -n 1; }
+count() { grep -c "^$1" "$events"; }
+if cp /boot/home/users/user/mstest-file $view 2> /dev/null; then
+	chmod 755 $view
+	$view > "$events" 2>&1 &
+	viewer=$!
+	sleep 4
+	shot views
+
+	# apart around 825,300: 60 pixels become 180
+	finger 795,300+855,300 60 ">735,300+915,300,500" 100 up
+	set -- $(last left pinch)
+	note "pinch: $*"
+	scale=$(echo "${4:-0}" | tr -d .)
+	if [ "${3:-0}" = 3 ] && [ "$scale" -ge 200 ] && [ "$scale" -le 310 ] \
+		&& [ "${5:-0}" -ge 122 ] && [ "$5" -le 128 ] \
+		&& [ "${6:-0}" -ge 197 ] && [ "$6" -le 203 ]; then
+		ok "pinch: $4 at $5,$6"
+	else
+		fail "pinch: '$*'"
+	fi
+	[ "$(grep -c '^left pinch 1 1.00 ' "$events")" = 1 ] \
+		|| fail "pinch: it did not begin once with 1"
+
+	# in the same view, both the same way: it scrolls and does not pinch
+	before=$(count "left pinch")
+	finger 795,400+855,400 60 ">795,300+855,300,400" 300 up
+	moved=$(awk '/^left wheel/ { y += $5 } END { print int(y) }' "$events")
+	if [ "$(count "left pinch")" = "$before" ] && [ "$moved" -ge 60 ] \
+		&& [ "$moved" -le 125 ]; then
+		ok "scroll beside pinch: $moved of 100"
+	else
+		fail "scroll beside pinch: $moved of 100"
+	fi
+
+	# every finger, and no mouse for them
+	finger 1000,200 100 "1000,200+1100,300" 100 \
+		">1020,200+1100,330,200" 100 up2 100 up
+	grep "^right" "$events" >> "$out/notes.txt"
+	if grep -q "^right touch 1 [0-9]*:1:50:100$" "$events" \
+		&& grep -Eq "^right touch 2 [0-9]+:[23]:[0-9]+:100 [0-9]+:1:(149|150):(199|200|201)$" \
+			"$events" \
+		&& grep -Eq "^right touch 2 .* [0-9]+:4:" "$events" \
+		&& grep -Eq "^right touch 1 [0-9]+:4:" "$events"; then
+		ok "every finger: $(count "right touch") messages"
+	else
+		fail "every finger: see notes.txt"
+	fi
+	[ "$(count "right down")" = 0 ] && [ "$(count "right wheel")" = 0 ] \
+		|| fail "every finger: the view got a mouse or a wheel too"
+	kill $viewer 2> /dev/null
+	sleep 2
+else
+	fail "no touch_view_test: give it with R5_MS_FILE"
+fi
+
+# 9. The administrator prompt takes a tap: a finger is a real input device.
 # Places as in scripts/admin-prompt-guest.sh and the prompt itself (centered,
 # 1280x800).
 grants=/boot/system/settings/r5-machine-unlock
@@ -200,7 +284,7 @@ note "unlock after: $after"
 # The page the lock opened comes back: the prompt is gone.
 say "differs prompt unlocked 0 0 1279 799 100000"
 
-# 9. At 125 % the finger still lands where it is: the same place in the window
+# 10. At 125 % the finger still lands where it is: the same place in the window
 # is the same line, and a window follows the finger.
 hey Settings dscl of View display of Window 0 with "scale=float(1.25)" \
 	>> "$out/notes.txt" 2>&1

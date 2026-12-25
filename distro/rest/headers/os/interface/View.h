@@ -39,6 +39,18 @@ enum {
 	B_KEYBOARD_EVENTS					= 0x00000002
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// More of the event mask, for SetEventMask() only. Unlike the two above these
+// are not for what happens elsewhere: they are for fingers in the view, or in
+// a child that does not ask itself. Input.h has the messages.
+enum {
+	B_PINCH_EVENTS						= 0x00000004,
+	B_TOUCH_EVENTS						= 0x00000008
+};
+// SPDX-SnippetEnd
+
 // event mask options
 enum {
 	B_LOCK_WINDOW_FOCUS					= 0x00000001,

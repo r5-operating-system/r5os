@@ -381,6 +381,13 @@ public:
 			bool				IsNormal() const;
 
 			bool				HasModal() const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A view gets the fingers and no mouse click: the window comes
+			// to the front as with one.
+			void				R5ActivateForTouch();
+			// SPDX-SnippetEnd
 
 			Window*				Frontmost(Window* first = NULL,
 									int32 workspace = -1);
