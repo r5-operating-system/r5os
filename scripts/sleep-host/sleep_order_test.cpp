@@ -40,6 +40,7 @@
 
 #include "power_sleep.h"
 #include "PowerTell.h"
+#include "SleepReason.h"
 
 
 std::mutex gThreadLock;
@@ -509,6 +510,11 @@ public:
 		return cause != kSleepUnused || !touched;
 	}
 
+	virtual void AboutToSleep()
+	{
+		note("lock ");
+	}
+
 	virtual void DidWake(const BMessage& message, sleep_cause cause)
 	{
 		lastCause = cause;
@@ -567,14 +573,14 @@ test_service()
 		sCalls = "";
 		sCheckStatus = B_OK;
 		check(sleep.Start(kSleepAsked, 7, reason) == B_OK && listener.WaitForWake(1)
-			&& sCalls == "check told enter wake " && sWakeAfter == 7
+			&& sCalls == "check told lock enter wake " && sWakeAfter == 7
 			&& listener.last.GetInt32("status", 1) == B_OK,
 			"a sleep: check, programs, sleep, wake");
 
 		sCalls = "";
 		sEnterStatus = B_BUSY;
 		check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(2)
-			&& sCalls == "check told enter wake "
+			&& sCalls == "check told lock enter wake "
 			&& listener.last.GetInt32("status", 1) == B_BUSY
 			&& listener.last.strings["reason"] == "a disk is busy",
 			"a sleep that fails: the programs hear that it is over");
@@ -867,6 +873,113 @@ test_decision()
 		check(day.sleeps == 2 && day.cause == kSleepLid,
 			"pulled out after that wake: sleep");
 	}
+}
+
+
+/*!	Whether a refusal is told on a tick, \a seconds after it, when the last input
+	was \a idle seconds ago.
+*/
+static bool
+is_told(const SleepNotice& notice, int seconds, int idle, bool lidClosed)
+{
+	return notice.IsDue(1000000000 + (bigtime_t)seconds * 1000000,
+		(bigtime_t)idle * 1000000, lidClosed);
+}
+
+
+static void
+test_notice()
+{
+	const bigtime_t start = 1000000000;
+	SleepNotice notice;
+	check(!is_told(notice, 0, 0, false), "nothing refused: nothing to tell");
+
+	notice.Refused(kSleepAsked, start);
+	check(is_told(notice, 0, 600, true),
+		"asked for and refused: told at once");
+	notice.Clear();
+	check(!notice.IsPending() && !is_told(notice, 5, 1, false), "and once");
+
+	notice.Refused(kSleepUnused, start);
+	check(!is_told(notice, 0, 900, false) && !is_told(notice, 600, 1500, false),
+		"nobody uses the computer: it waits");
+	// refused again every 15 minutes, for a night
+	int told = 0;
+	for (int minute = 15; minute <= 480; minute += 15) {
+		notice.Refused(kSleepUnused, start + (bigtime_t)minute * 60000000);
+		if (is_told(notice, minute * 60, (minute + 15) * 60, false))
+			told++;
+	}
+	check(told == 0 && notice.IsPending(),
+		"refused again and again for a night: still nothing on screen");
+	check(is_told(notice, 480 * 60 + 100, 2, false),
+		"the first input in the morning: told");
+	notice.Clear();
+	check(!is_told(notice, 480 * 60 + 105, 1, false), "one for that night");
+
+	notice.Refused(kSleepLid, start);
+	check(!is_told(notice, 60, 70, true) && is_told(notice, 60, 70, false),
+		"refused for the lid: told when it is open");
+	check(is_told(notice, 60, 5, true),
+		"or when somebody works with it closed");
+}
+
+
+static void
+test_reasons()
+{
+	static const struct {
+		const char*	reason;
+		const char*	text;
+		const char*	name;
+	} kCases[] = {
+		{ "the USB device \"USB disk\" cannot sleep (driver ugen)",
+			"\"%name%\" cannot sleep.", "USB disk" },
+		{ "the USB device \"A \"B\" C\" cannot sleep (driver a b)",
+			"\"%name%\" cannot sleep.", "A \"B\" C" },
+		{ "the USB device \"Stick\" is a disk and something else, which cannot "
+			"sleep (driver usb_hid)", "\"%name%\" cannot sleep.", "Stick" },
+		{ "the graphics card 1002:15e7 (3:0.0) has no driver that can sleep: "
+			"radeon_hd", "The graphics card cannot sleep.", "" },
+		{ "the graphics card 8086:9b41 (0:2.0) has no driver that can sleep",
+			"The graphics card cannot sleep.", "" },
+		{ "the device 8086:02e8 (0:21.0) has no driver that can sleep: pch_i2c",
+			"The driver %name% cannot sleep.", "pch_i2c" },
+		{ "the device 8086:02e8 (0:21.0) has no driver that can sleep",
+			"A device in this computer has no driver that can sleep.", "" },
+		{ "the driver drivers/disk/mmc_disk/driver_v1 cannot sleep",
+			"The driver %name% cannot sleep.",
+			"drivers/disk/mmc_disk/driver_v1" },
+		{ "the disk \"Data\" could not be written: I/O error",
+			"The disk \"%name%\" could not be written.", "Data" },
+		{ "the disk \"Data\" did not finish writing",
+			"The disk \"%name%\" did not finish writing.", "Data" },
+		{ "the virtual memory is on the disk \"Data\"",
+			"The virtual memory is on the disk \"%name%\".", "Data" },
+		{ "the thread sh (812) did not stop", "A program did not stop in time.",
+			"" },
+		{ "the program of a network share or an archive (77) is still busy",
+			"A network share or an archive is still busy.", "" },
+		{ "the processor did not go to sleep: Operation timed out",
+			"The processor did not go to sleep.", "" },
+		{ "nvme_disk did not go to sleep: Device timeout",
+			"The driver %name% did not go to sleep.", "nvme_disk" },
+		{ "no threads for the devices: No memory", NULL, "" },
+		{ "", NULL, "" }
+	};
+	for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++) {
+		char name[128];
+		const char* text = sleep_reason_text(kCases[i].reason, name,
+			sizeof(name));
+		bool ok = text == NULL ? kCases[i].text == NULL
+			: kCases[i].text != NULL && strcmp(text, kCases[i].text) == 0
+				&& strcmp(name, kCases[i].name) == 0;
+		check(ok, kCases[i].reason);
+	}
+	char tiny[8];
+	const char* text = sleep_reason_text("the disk \"A long name\" did not "
+		"finish writing", tiny, sizeof(tiny));
+	check(text != NULL && strcmp(tiny, "A long ") == 0, "a long name is cut");
 }
 
 
@@ -1762,6 +1875,8 @@ main()
 	test_tell();
 	test_service();
 	test_decision();
+	test_notice();
+	test_reasons();
 	test_usb_disk();
 	test_tree_walk();
 	test_pci_window();

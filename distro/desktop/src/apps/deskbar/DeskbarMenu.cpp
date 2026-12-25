@@ -75,6 +75,7 @@ All rights reserved.
 #include "DeskbarMenuPanel.h"
 #include "IconColumnMenuItem.h"
 #include "InstallerItems.h"
+#include "SleepItems.h"
 #include <WindowEffects.h>
 #include <ControlLook.h>
 // SPDX-SnippetEnd
@@ -528,16 +529,11 @@ B_TRANSLATE_MARK_VOID("About R5")
 	item->SetEnabled(!dragging);
 	shutdownMenu->AddItem(item);
 
-	B_TRANSLATE_MARK_VOID("Suspend");
-
-#ifdef APM_SUPPORT
-	if (_kapm_control_(APM_CHECK_ENABLED) == B_OK) {
-		item = new BMenuItem(B_TRANSLATE_NOCOLLECT("Suspend"),
-			new BMessage(kSuspendSystem));
-		item->SetEnabled(!dragging);
-		shutdownMenu->AddItem(item);
-	}
-#endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	R5Deskbar::AddSleepItem(shutdownMenu, !dragging);
+// SPDX-SnippetEnd
 
 	shutdownMenu->SetTargetForItems(be_app);
 
