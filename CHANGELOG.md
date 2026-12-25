@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - BFS: a large attribute that cannot be written no longer stops the computer
+
+**Problem ([#5970](https://github.com/r5-operating-system/r5os/issues/5970)).** The kernel stopped with "vnode already exists" in a test that writes attributes in a loop, once, in round 48. The dump and the code show how:
+
+- The test writes a new attribute of 1 MB of zeros, and then data from an address that does not exist. That fails, so everything is undone: the attribute never existed, and its block is free again.
+- The page writer was already busy with 53 of the pages, and holds a reference to the vnode for each. So the vnode stayed. The next attribute got the same block. In BFS that is also the number of the vnode, and the kernel panics when a number is in use.
+
+The flags of the old inode in the dump (in use, "don't free space", not deleted) are only set where BFS undoes the creation of an inode.
+
+**A second fault, point 5 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929).** The first attribute of a file locks the file and the new attribute until the transaction ends. When too much data waits for the disk, copying the attribute's data waits for the page writer, without a limit. The page writer can need one of these two locks, and then both wait forever, with the journal of the volume locked. The same goes for a rename that moves a small attribute to a file of its own, also through the file that the rename replaces. This fits an earlier test run that did not end, but there are no stacks of that run, so it is not certain.
+
+The two have different causes. Both show up when BFS copies data in the transaction that makes the attribute.
+
+**What changed.** The volume keeps a list of inodes that were undone and still have a vnode, and no new inode gets such a block. The block can be used again when the last reference is gone. The list of blocks of such an inode is emptied before anyone else can get them. While data is copied, a transaction lets go of the locks that writing pages needs. Found on the way: when the VFS refused a new inode, `Inode::Create()` freed it and still returned it as if all was well. It returns the error now.
+
+**Tested.** On the host with AddressSanitizer and UBSan, BFS runs in fs_shell with a stand-in for the page writer. Six new cases: the first attribute whose data or inode cannot be written, a long symbolic link that fails, a file that the VFS refuses, and the page writer at work during a first attribute and during a rename over another file. With the BFS of `main` all six fail: three with the same panic, one with a crash and two because the page writer cannot go on. All 153 checks of the group `bfs` pass now, and all 409 cases of the group `ext2`. With one part of the fix taken back at a time a case fails, except for the check that keeps an undone inode from reading or writing its old block: the tests have no way to get there. The BFS files compile with the cross compiler.
+
+**Not tested:** R5 itself, in QEMU or on a disk.
+
 ## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
 
 **Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:

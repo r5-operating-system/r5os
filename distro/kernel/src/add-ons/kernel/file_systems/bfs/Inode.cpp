@@ -157,6 +157,11 @@ public:
 			status_t		Keep(fs_vnode_ops* vnodeOps, uint32 publishFlags);
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		_AllocateRun(block_run* parentRun, mode_t mode);
+			// SPDX-SnippetEnd
 			Transaction*	fTransaction;
 			block_run		fRun;
 			Inode*			fInode;
@@ -249,8 +254,11 @@ InodeAllocator::New(block_run* parentRun, mode_t mode, uint32 publishFlags,
 {
 	Volume* volume = fTransaction->GetVolume();
 
-	status_t status = volume->AllocateForInode(*fTransaction, parentRun, mode,
-		fRun);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _AllocateRun(parentRun, mode);
+	// SPDX-SnippetEnd
 	if (status < B_OK) {
 		// don't free the space in the destructor, because
 		// the allocation failed
@@ -279,6 +287,44 @@ InodeAllocator::New(block_run* parentRun, mode_t mode, uint32 publishFlags,
 	*_inode = fInode;
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Allocates the block of the new inode. It may not be the one of an inode that
+	still has a vnode although its transaction was aborted, see
+	Volume::AddAbortedInode(). Such blocks are allocated here, so that the next
+	try gives another one, and are freed at the end.
+*/
+status_t
+InodeAllocator::_AllocateRun(block_run* parentRun, mode_t mode)
+{
+	Volume* volume = fTransaction->GetVolume();
+	Stack<block_run> skippedRuns;
+	status_t status;
+
+	while (true) {
+		status = volume->AllocateForInode(*fTransaction, parentRun, mode, fRun);
+		if (status != B_OK || !volume->IsAbortedInode(volume->ToVnode(fRun)))
+			break;
+
+		status = skippedRuns.Push(fRun);
+		if (status != B_OK) {
+			volume->Free(*fTransaction, fRun);
+			break;
+		}
+	}
+
+	block_run run;
+	while (skippedRuns.Pop(&run)) {
+		status_t freeStatus = volume->Free(*fTransaction, run);
+		if (status == B_OK)
+			status = freeStatus;
+	}
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -344,6 +390,14 @@ InodeAllocator::Keep(fs_vnode_ops* vnodeOps, uint32 publishFlags)
 	}
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Else the destructor cleans up, as after any other error.
+	if (status != B_OK)
+		return status;
+
+	// SPDX-SnippetEnd
 	fTransaction = NULL;
 	fInode = NULL;
 
@@ -525,6 +579,9 @@ Inode::Inode(Volume* volume, ino_t id)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fCreatedInTransaction = false;
+	fAborted = false;
+	fReleasedForPageWriter = false;
+	fNextAborted = NULL;
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
 	// SPDX-SnippetEnd
@@ -571,6 +628,9 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fCreatedInTransaction = false;
+	fAborted = false;
+	fReleasedForPageWriter = false;
+	fNextAborted = NULL;
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
 	// SPDX-SnippetEnd
@@ -608,6 +668,13 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 Inode::~Inode()
 {
 	FUNCTION_START(("Inode::~Inode() @ %p\n", this));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAborted)
+		fVolume->RemoveAbortedInode(this);
+	// SPDX-SnippetEnd
 
 	file_cache_delete(FileCache());
 	file_map_delete(Map());
@@ -1951,6 +2018,13 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		writeLocker.Unlock();
 
 	if (status == B_OK) {
+		// This can wait for the page writer. Most files get here without a
+		// transaction. A new attribute or symbolic link has one, which has
+		// locked it, and possibly the file that gets its first attribute and
+		// a file that a rename replaces.
+		if (transaction.IsStarted())
+			transaction.ReleaseForPageWriter();
+
 		if (oldSize < pos && gapLockedExclusively)
 			status = FillGapWithZeros(oldSize, pos);
 
@@ -1958,6 +2032,9 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		// just have changed the file size using the position parameter)
 		if (status == B_OK && length != 0)
 			status = file_cache_write(FileCache(), pos, buffer, _length);
+
+		if (transaction.IsStarted())
+			transaction.RegainFromPageWriter();
 	}
 
 	if (grown && (status != B_OK || *_length < length)) {
@@ -2830,6 +2907,8 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 
 	A write to an attribute can have locked the inode it belongs to, to give it
 	an attribute directory. It must not call this: see StartAttributeWrite().
+	While it copies its data, it waits for the page writer as well: see
+	Transaction::ReleaseForPageWriter().
 */
 void
 Inode::WaitForRemovedPages(bool inTransaction)
@@ -3483,17 +3562,29 @@ Inode::TransactionDone(bool success)
 	bool created = fCreatedInTransaction;
 	fCreatedInTransaction = false;
 
-	if (success)
+	if (success || fAborted)
 		return;
 
 	if (created) {
-		// This inode does not exist, and its block may belong to something
-		// else. Others may still have the vnode: it goes with the last
-		// reference, and must not free any blocks then. If it was removed
-		// again in the same transaction, that is undone, too: it must not get
-		// into the list of removed inodes, which are still on the disk.
-		Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_DONT_FREE_SPACE);
+		// This inode does not exist, and its blocks are free. Others may still
+		// have the vnode: it goes with the last reference, and must not free
+		// any blocks then. If it was removed again in the same transaction,
+		// that is undone, too: it must not get into the list of removed
+		// inodes, which are still on the disk.
+		// The journal is still locked, so nobody could allocate its block yet.
+		// From here on, no other inode gets it while the vnode is there.
+		fAborted = true;
+		fVolume->AddAbortedInode(this);
 		Node().flags &= ~HOST_ENDIAN_TO_BFS_INT32(INODE_DELETED);
+
+		// The other blocks can get new data at once: nothing may lead there.
+		// (This has fLock, so bfs_io() is not using them now.) The file cache
+		// is left alone, as making it smaller waits for the page writer.
+		memset(&Node().data, 0, sizeof(data_stream));
+		Node().attributes.SetTo(0, 0, 0);
+		if (fMap != NULL)
+			file_map_set_size(fMap, 0);
+
 		remove_vnode(fVolume->FSVolume(), ID());
 		return;
 	}
@@ -3510,6 +3601,34 @@ Inode::TransactionDone(bool success)
 	}
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+Inode::ReleaseForPageWriter()
+{
+	// only what has pages: nobody may see the directories
+	if (fCache == NULL || fReleasedForPageWriter)
+		return;
+
+	fReleasedForPageWriter = true;
+	rw_lock_write_unlock(&fLock);
+}
+
+
+void
+Inode::RegainFromPageWriter()
+{
+	// (an inode can have joined the transaction meanwhile)
+	if (!fReleasedForPageWriter)
+		return;
+
+	rw_lock_write_lock(&fLock);
+	fReleasedForPageWriter = false;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -3872,7 +3991,15 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 	// Everything worked well until this point, we have a fully
 	// initialized inode, and we want to keep it
-	allocator.Keep(vnodeOps, publishFlags);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = allocator.Keep(vnodeOps, publishFlags);
+	if (status != B_OK) {
+		// the inode will be gone when this returns
+		RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	if (_created)
 		*_created = true;

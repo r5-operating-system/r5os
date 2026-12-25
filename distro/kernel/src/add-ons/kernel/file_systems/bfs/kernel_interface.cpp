@@ -403,6 +403,17 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing of this inode is on the disk. The transaction below must not be
+	// started for it: see Volume::AddAbortedInode().
+	if (inode->IsAborted()) {
+		delete inode;
+		return B_OK;
+	}
+
+	// SPDX-SnippetEnd
 	// If the inode isn't in use anymore, we were called before
 	// bfs_unlink() returns - in this case, we can just use the
 	// transaction which has already deleted the inode.

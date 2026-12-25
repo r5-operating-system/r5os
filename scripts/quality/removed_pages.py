@@ -28,7 +28,7 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     read_pos write_pos readv_pos writev_pos block_cache_get_writable
     block_cache_get_empty block_cache_discard cache_end_transaction
     cache_start_sub_transaction cache_next_block_in_transaction
-    ioctl""".split()
+    block_cache_get_writable_etc new_vnode publish_vnode ioctl""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
 FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
@@ -51,6 +51,11 @@ CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
 UNDO = [("undo", 4096), ("behind", 4096), ("after", 4096)]
 # The first attribute of a file: this locks the file itself in the transaction.
 FIRST_ATTRIBUTE = [("first", 0), ("error", 0)]
+# Something that is made in a transaction which is aborted, while the page writer
+# still has its node; and the locks while something is made.
+ABORTED = [("-", "link", 0), ("-", "publish", 0),
+    ("R5:data", "aborted", 0), ("R5:data", "late", 0),
+    ("R5:data", "writer", 0), ("R5:data", "rename", 0)]
 TIMES = ("times", 5000)
 LINK = ("link", 4096)
 DENIED = ("denied", 0)
@@ -311,6 +316,7 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
         if name == "bfs":
             cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
                 *UNDO, *FIRST_ATTRIBUTE]]
+            cases += ABORTED
         for number, (attribute, how, size) in enumerate(cases):
             what = "attribute" if attribute != "-" else "file"
             label = f"{name}, removed pages: {what}, {how}, {size} bytes left"
