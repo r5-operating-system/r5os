@@ -346,9 +346,6 @@ BUserCard::Draw(BRect updateRect)
 		background = mix_color(document, panel, 20);
 	}
 
-	if (IsFocus() && !fData->selected)
-		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-
 	// The border and the glow are filled rings, so their arcs match the
 	// sides. The glow is the accent at 60 over the card.
 	if (fData->selected) {
@@ -358,6 +355,9 @@ BUserCard::Draw(BRect updateRect)
 			mix_color(background, accent, 60), background);
 	} else
 		r5ui_fill_framed(this, bounds, radius, border, background);
+	// The keyboard focus: the ring inside the card, as BChoiceCard (#5810).
+	if (IsFocus())
+		r5ui_draw_card_focus(this, bounds, radius, background);
 
 	float avatarSize = floorf(38.0f * u);
 	float padding = 10.0f * u;
