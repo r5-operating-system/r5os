@@ -29,7 +29,7 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 # Above HaikuPorts' 3.04-3 (a longer version with the same start is newer).
 # The same text is in the program: R5_VERSION_STRING in the patch.
 VER=${BESHARE_VERSION}.r5.1
-REV=2
+REV=3
 # The first R5 build whose libr5ui has BAboutPanel::SetVersionNote().
 HAIKU_REQUIRES='haiku >= r1~beta6_r5_10121'
 
