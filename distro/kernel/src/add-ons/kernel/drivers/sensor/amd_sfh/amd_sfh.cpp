@@ -25,6 +25,9 @@
 	Only the accelerometer is started. On the computer of the facts the
 	gyroscope and the operating-mode sensor do not answer for ten seconds.
 
+	The older protocol of the hub (V1) has no answers, and nobody has seen it
+	run. It is only used with "v1 true" in the settings file amd_sfh.
+
 	Locks: fGate lets nobody at the hub while the computer sleeps, and fLock
 	lets one thread at a time at it, in this order. No thread waits for a
 	measurement with either of them.
@@ -34,6 +37,7 @@
 #include <bus/PCI.h>
 #include <device_manager.h>
 #include <DMA.h>
+#include <driver_settings.h>
 #include <Drivers.h>
 #include <KernelExport.h>
 #include <PCI.h>
@@ -162,11 +166,11 @@ private:
 			mutex				fLock;
 			int32				fPathID;
 			bool				fHasShutdownHook;
+			int32				fShutDown;		// atomic
 
 	// with fLock
 			int32				fOpenCount;
 			bool				fRunning;
-			bool				fShutDown;
 			bigtime_t			fStarted;
 			bigtime_t			fFailedAt;		// 0: the last start worked
 			status_t			fFailure;
@@ -174,6 +178,19 @@ private:
 			bool				fStopLogged;
 			bool				fValueLogged;
 };
+
+
+static bool
+is_v1_allowed()
+{
+	bool allowed = false;
+	void* settings = load_driver_settings("amd_sfh");
+	if (settings != NULL) {
+		allowed = get_driver_boolean_parameter(settings, "v1", false, true);
+		unload_driver_settings(settings);
+	}
+	return allowed;
+}
 
 
 static void
@@ -202,9 +219,9 @@ AmdSfhDevice::AmdSfhDevice(device_node* node)
 	fHub(*this),
 	fPathID(-1),
 	fHasShutdownHook(false),
+	fShutDown(0),
 	fOpenCount(0),
 	fRunning(false),
-	fShutDown(false),
 	fStarted(0),
 	fFailedAt(0),
 	fFailure(B_OK),
@@ -284,6 +301,14 @@ AmdSfhDevice::Init()
 		&& (sensors & (1 << kSfhAccelerometer)) == 0) {
 		INFO("no accelerometer\n");
 		return B_DEVICE_NOT_FOUND;
+	}
+	if (!fHub.IsV2()) {
+		if (!is_v1_allowed()) {
+			INFO("not used: protocol V1 has never been tested, \"v1 true\" in "
+				"the settings file amd_sfh turns it on\n");
+			return B_NOT_SUPPORTED;
+		}
+		INFO("protocol V1 is on in the settings; it has never been tested\n");
 	}
 
 	fHasShutdownHook
@@ -461,7 +486,7 @@ AmdSfhDevice::AllowMemory(bool allow)
 	uint16 command = fPCI->read_pci_config(fPCIDevice, PCI_command, 2);
 	if (command == 0xffff)
 		return;
-	if (allow)
+	if (allow && atomic_get(&fShutDown) == 0)
 		command |= PCI_command_master | PCI_command_memory;
 	else
 		command &= ~PCI_command_master;
@@ -469,6 +494,10 @@ AmdSfhDevice::AllowMemory(bool allow)
 		command | PCI_command_int_disable);
 	// a read, so that the write has arrived
 	fPCI->read_pci_config(fPCIDevice, PCI_command, 2);
+
+	// Shutdown() may have turned it off in between, without the lock.
+	if (allow && atomic_get(&fShutDown) != 0)
+		AllowMemory(false);
 }
 
 
@@ -509,7 +538,7 @@ AmdSfhDevice::_Failed(status_t status, const char* what)
 status_t
 AmdSfhDevice::_EnsureRunning()
 {
-	if (fShutDown)
+	if (atomic_get(&fShutDown) != 0)
 		return B_DEV_NOT_READY;
 	if (fRunning)
 		return B_OK;
@@ -549,8 +578,8 @@ AmdSfhDevice::_Stop(const char* reason)
 		fStopLogged = false;
 	else if (fHub.IsV2() && !fStopLogged) {
 		fStopLogged = true;
-		INFO("%s: the hub did not say that it stopped (%s, answer register "
-			"%#" B_PRIx32 "). Its page is kept.\n", reason, strerror(status),
+		INFO("%s: not certain that the hub stopped (%s, answer register %#"
+			B_PRIx32 "). Its page is kept.\n", reason, strerror(status),
 			Read(kSfhAnswer));
 	}
 }
@@ -665,12 +694,17 @@ AmdSfhDevice::Resume()
 }
 
 
-/*!	Other threads still run. */
+/*!	Other threads still run. From here on none of them starts the hub. One that
+	is starting it has the lock for at most kStartLimit and kStopLimit. When the
+	lock does not come free all the same, the commands of two threads must not
+	get mixed up: then the hub only loses its access to memory, which is what
+	matters for what runs after this.
+*/
 void
 AmdSfhDevice::Shutdown()
 {
-	// Nobody has the lock for longer than a start with a stop. If somebody
-	// does all the same, stopping the hub is more important.
+	atomic_set(&fShutDown, 1);
+
 	bool locked = false;
 	const bigtime_t end = system_time() + kShutdownLockLimit;
 	while (!locked && system_time() < end) {
@@ -679,11 +713,14 @@ AmdSfhDevice::Shutdown()
 			snooze(10000);
 	}
 
-	fShutDown = true;
+	if (!locked) {
+		AllowMemory(false);
+		INFO("shutdown: the driver is busy; the hub was not told to stop, but "
+			"cannot use memory any more\n");
+		return;
+	}
 	_Stop("shutdown");
-
-	if (locked)
-		mutex_unlock(&fLock);
+	mutex_unlock(&fLock);
 }
 
 

@@ -46,6 +46,7 @@ public:
 	bigtime_t			latency = 1700;
 	std::vector<uint32>	onTheWay;		// answers for other sensors, first
 	int					interruptAfter = -1;	// waits
+	int					goneAfter = -1;			// waits
 
 	bigtime_t			now = 1000;
 	bool				memory = false;
@@ -104,6 +105,10 @@ public:
 			return B_INTERRUPTED;
 		if (interruptAfter > 0)
 			interruptAfter--;
+		if (goneAfter == 0)
+			capabilities = 0xffffffff;
+		if (goneAfter >= 0)
+			goneAfter--;
 		now += time;
 		return B_OK;
 	}
@@ -183,7 +188,8 @@ test_answers()
 	check(sfh_is_answer(0x00130340, 19, kSfhEnabled), "the light sensor");
 	check(!sfh_is_answer(0x341, 0, kSfhEnabled), "an error");
 	check(!sfh_is_answer(0xffffffff, 0, kSfhEnabled), "all ones");
-	check(sfh_found_sensors(0x10065d9b) && !sfh_found_sensors(0x3),
+	check(sfh_found_sensors(0x10065d9b) && !sfh_found_sensors(0x3)
+		&& !sfh_found_sensors(0xffffffff),
 		"discovery");
 }
 
@@ -250,11 +256,21 @@ test_no_start()
 	check(commands.size() == 3 && commands[1] == 0x1012 && commands[2] == 0x18,
 		"it was told to stop, and then to stop everything");
 
-	// Later it works again, and then the page is free after a stop.
+	// Later it works again. The page stays with the hub: the "disabled" can be
+	// the late answer to the first stop.
 	played.answersEnable = true;
 	played.answersDisable = true;
 	check(hub.Start(kPage, kLimit, kStopLimit) == B_OK
-		&& hub.Stop(kStopLimit) == B_OK && !hub.MayWrite(), "it recovers");
+		&& hub.Stop(kStopLimit) == B_TIMED_OUT && hub.MayWrite()
+		&& !played.memory, "it works again, and the page is kept");
+
+	// The first start has no answer, the stop after it has.
+	PlayedHub half;
+	half.answersEnable = false;
+	AmdSfhHub<PlayedHub> halfHub(half);
+	halfHub.Init();
+	check(halfHub.Start(kPage, kLimit, kStopLimit) == B_TIMED_OUT
+		&& !halfHub.MayWrite(), "the stop after a failed start is answered");
 
 	// It says "disabled" from before, and starts late.
 	PlayedHub late;
@@ -289,10 +305,16 @@ test_interrupted()
 		"a signal ends the start");
 	check(played.Commands()[1] == 0x1012 && !played.memory,
 		"and the hub is told to stop");
+	check(hub.MayWrite(), "the page is kept: that \"disabled\" is an old one");
 	played.interruptAfter = -1;
 	check(hub.Start(kPage, kLimit, kStopLimit) == B_OK, "the next one works");
-	played.interruptAfter = 0;
-	check(hub.Stop(kStopLimit) == B_OK && !hub.MayWrite(),
+
+	PlayedHub stops;
+	AmdSfhHub<PlayedHub> stopsHub(stops);
+	stopsHub.Init();
+	stopsHub.Start(kPage, kLimit, kStopLimit);
+	stops.interruptAfter = 0;
+	check(stopsHub.Stop(kStopLimit) == B_OK && !stopsHub.MayWrite(),
 		"a signal does not end a stop");
 }
 
@@ -314,7 +336,22 @@ test_no_stop()
 	check(hub.Start(kPage, kLimit, kStopLimit) == B_OK && played.memory,
 		"a start after that uses the same page");
 	played.answersDisable = true;
-	check(hub.Stop(kStopLimit) == B_OK && !hub.MayWrite(), "a later stop works");
+	check(hub.Stop(kStopLimit) == B_TIMED_OUT && hub.MayWrite(),
+		"a \"disabled\" after that can be a late one and is not believed");
+
+	// The late answer comes just after the next start was answered.
+	PlayedHub late;
+	AmdSfhHub<PlayedHub> lateHub(late);
+	lateHub.Init();
+	lateHub.Start(kPage, kLimit, kStopLimit);
+	late.answersDisable = false;
+	lateHub.Stop(kStopLimit);
+	lateHub.Start(kPage, kLimit, kStopLimit);
+	late.now += 5000;
+	late.Read(kSfhAnswer);
+	late.answer = 0x350;
+	check(lateHub.Stop(kStopLimit) != B_OK && lateHub.MayWrite(),
+		"a late \"disabled\" of an earlier stop does not free the page");
 }
 
 
@@ -338,6 +375,28 @@ test_gone()
 		"gone while it ran: no wait, and the page is kept");
 	check(hub.Start(kPage, kLimit, kStopLimit) == B_DEV_NOT_READY
 		&& played.writes.empty(), "no start without a hub");
+
+	// It goes away in the middle of a wait.
+	PlayedHub leaves;
+	leaves.answersEnable = false;
+	leaves.goneAfter = 2;
+	AmdSfhHub<PlayedHub> leavesHub(leaves);
+	leavesHub.Init();
+	start = leaves.now;
+	check(leavesHub.Start(kPage, kLimit, kStopLimit) == B_DEV_NOT_READY
+		&& leaves.now - start < 5000 && leavesHub.MayWrite()
+		&& !leaves.memory, "gone during a start: no wait to the end");
+
+	PlayedHub leavesLater;
+	AmdSfhHub<PlayedHub> leavesLaterHub(leavesLater);
+	leavesLaterHub.Init();
+	leavesLaterHub.Start(kPage, kLimit, kStopLimit);
+	leavesLater.answersDisable = false;
+	leavesLater.goneAfter = 2;
+	start = leavesLater.now;
+	check(leavesLaterHub.Stop(kStopLimit) == B_DEV_NOT_READY
+		&& leavesLater.now - start < 5000 && leavesLaterHub.MayWrite(),
+		"gone during a stop: the page is kept");
 
 	PlayedHub other;
 	AmdSfhHub<PlayedHub> otherHub(other);

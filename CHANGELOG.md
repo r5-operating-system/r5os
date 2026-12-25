@@ -24,7 +24,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `r5accel` in the Terminal shows the values and which edge of the screen is down; `r5accel --watch` keeps going.
 - Opening `/dev/sensor` now makes the device manager look for PCI devices of this class. Before, they were only found when something looked for input or power devices.
 
-**Limits.** Nothing uses the sensor yet: the picture does not turn. One accelerometer cannot say that the computer is folded. Whether 1 g is 9,807 or 10,000 in the numbers of the hub is not known; the driver takes 9,807, and `r5accel` shows the raw numbers. The older protocol of the hub (V1) comes from the facts alone. Chromebooks and the HP ProBook x360 435 G7 are not supported. `docs/design/TOUCH.md`, 4.4, has the details.
+**Limits.** Nothing uses the sensor yet: the picture does not turn. One accelerometer cannot say that the computer is folded. Whether 1 g is 9,807 or 10,000 in the numbers of the hub is not known; the driver takes 9,807, and `r5accel` shows the raw numbers. The older protocol of the hub (V1) has never been tested and is off, unless a driver setting turns it on. Chromebooks and the HP ProBook x360 435 G7 are not supported. `docs/design/TOUCH.md`, 4.4, has the details.
 
 **Tested.** `scripts/test-amd-sfh.sh` on the host: the commands and answers, starting and stopping with a hub that is played (no answer, an old answer, a signal, a hub that is gone), the values, and all positions of the facts. The changed files compile with the cross compiler. Not built into an image, and not run on a computer with this sensor.
 

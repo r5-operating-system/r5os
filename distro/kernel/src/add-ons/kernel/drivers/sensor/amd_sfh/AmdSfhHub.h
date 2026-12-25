@@ -50,7 +50,8 @@ static const bigtime_t kSfhPollInterval = 500;
 /*	1 g in the numbers of the hub. The facts leave two possibilities, 9807
 	(mm/s^2) and 10000 (0.1 mg). At rest they were always 9 after a division by
 	1000, never 10, which fits 9807 better: 10000 with a little noise is above
-	10000 half of the time. The difference is 2 %.
+	10000 half of the time. That is a choice and no proof: nobody has seen the
+	digits below 1000. The difference is 2 %.
 */
 static const int32 kSfhRawPerG = 9807;
 
@@ -123,7 +124,7 @@ sfh_is_answer(uint32 answer, uint32 sensor, uint32 state)
 static inline bool
 sfh_found_sensors(uint32 discovery)
 {
-	return ((discovery >> 3) & 0x7) != 0;
+	return discovery != kSfhNothingThere && ((discovery >> 3) & 0x7) != 0;
 }
 
 
@@ -201,7 +202,8 @@ public:
 		:
 		fAccess(access),
 		fCapabilities(0),
-		fMayWrite(false)
+		fMayWrite(false),
+		fStopUnanswered(false)
 	{
 	}
 
@@ -223,7 +225,9 @@ public:
 	}
 
 	/*!	From just before a start until a stop that the hub answered. While this
-		is true the page belongs to the hub.
+		is true the page belongs to the hub. After one stop without an answer
+		it stays true for good: a later "disabled" can be the late answer to
+		that one, while the hub still has to do a newer start.
 	*/
 	bool MayWrite() const
 	{
@@ -262,8 +266,10 @@ public:
 			return B_OK;
 		}
 
-		// An old "enabled" in the register would be taken for the answer. That
-		// does no harm: the page has no value until the hub writes one.
+		// The register keeps the last answer. After a stop without an answer it
+		// can already say "enabled", and then it says nothing about this
+		// start. That does no harm: only the page tells whether the start
+		// worked, and it has no value until the hub writes one.
 		fAccess.WriteAddress(kSfhAddress, address);
 		fAccess.Write(kSfhCommand, command);
 		status_t status = _WaitForAnswer(kSfhEnabled, limit, true);
@@ -279,7 +285,8 @@ public:
 		return B_OK;
 	}
 
-	/*!	Stops the accelerometer. Returns B_OK when the hub said so. With any
+	/*!	Stops the accelerometer. Returns B_OK when the hub said so, and when
+		that was the answer to this stop and not to an earlier one. With any
 		other result MayWrite() stays true. Either way the device may not use
 		memory any more afterwards.
 	*/
@@ -292,6 +299,8 @@ public:
 		fAccess.AllowMemory(false);
 		if (status == B_OK)
 			fMayWrite = false;
+		else
+			fStopUnanswered = true;
 		return status;
 	}
 
@@ -307,10 +316,11 @@ private:
 				// no answers, so nobody knows
 		}
 
-		// After a start without an answer, the "disabled" of the last stop can
-		// still be in the register. Then it says nothing about this one.
-		const bool isOld = sfh_is_answer(fAccess.Read(kSfhAnswer),
-			kSfhAccelerometer, kSfhDisabled);
+		// "Disabled" can be the answer to an earlier stop: it is still in the
+		// register, or it comes late.
+		const bool isOld = fStopUnanswered
+			|| sfh_is_answer(fAccess.Read(kSfhAnswer), kSfhAccelerometer,
+				kSfhDisabled);
 
 		fAccess.WriteAddress(kSfhAddress, 0);
 		fAccess.Write(kSfhCommand,
@@ -356,6 +366,7 @@ private:
 	Access&		fAccess;
 	uint32		fCapabilities;
 	bool		fMayWrite;
+	bool		fStopUnanswered;
 };
 
 
