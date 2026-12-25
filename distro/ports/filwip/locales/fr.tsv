@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+About FilWip…	À propos de FilWip…
+What you did	Ce que vous avez fait
+Terminal history	Historique du Terminal
+Presets:	Préréglages :
+Clean up	Nettoyer
+Quit	Quitter
+MediaPlayer playlist	Liste de lecture de MediaPlayer
+Cookies	Cookies
+%size% erased	%size% effacés
+Files	Fichiers
+Selection	Sélection
+The commands you typed	Les commandes que vous avez tapées
+%program% was opened meanwhile, so its files are still there.	%program% a été ouvert entre-temps, ses fichiers sont donc toujours là.
+Keeps what is checked now under a name.	Garde sous un nom ce qui est coché maintenant.
+Signs you out of websites	Vous déconnecte des sites web
+You cannot get them back.	Vous ne pourrez pas les récupérer.
+OK	OK
+Empty	Vide
+History	Historique
+Delete preset	Supprimer un préréglage
+The version for R5	La version pour R5
+Session	Session
+Enhanced for R5 Operating System	Amélioré pour R5 Operating System
+Default	Par défaut
+Select all	Tout sélectionner
+Cookies and website data	Cookies et données des sites
+Save as preset	Enregistrer le préréglage
+Save as preset…	Enregistrer le préréglage…
+The last list you played	La dernière liste que vous avez jouée
+License	Licence
+FilWip	FilWip
+Cancel	Annuler
+Stop	Arrêter
+{0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{Effacer # fichier, %size% ?} other{Effacer # fichiers, %size% ?}}
+Your choice	Votre choix
+Erase	Effacer
+Name	Nom
+%size% selected	%size% sélectionnés
+{0, plural, one{# file or folder could not be erased:} other{# files and folders could not be erased. The first one:}}	{0, plural, one{# fichier ou dossier n’a pas pu être effacé :} other{# fichiers et dossiers n’ont pas pu être effacés. Le premier :}}
+Save	Enregistrer
+The pages you visited	Les pages que vous avez visitées
+Select none	Ne rien sélectionner
+Ramshankar (original author)	Ramshankar (auteur d'origine)
+Nothing to erase	Rien à effacer
+Close %program% first	Fermez d'abord %program%
+Erases the files that programs leave behind.	Efface les fichiers que les programmes laissent derrière eux.
+Count again	Recompter
+The tabs that come back when you start it	Les onglets qui reviennent au démarrage
+Counting…	Calcul…
+Trash	Corbeille
+Somebody Public License, and MIT for R5's parts.	Somebody Public License, et MIT pour les parties de R5.
+This is a changed version, not a distribution of the original author,	Ceci est une version modifiée, pas une distribution de l'auteur d'origine,
+who is not responsible or liable for it.	qui n'en est pas responsable.
+App store cache	Cache de la boutique d'applications
+Lists and pictures, fetched again when needed	Listes et images, téléchargées à nouveau si besoin
+What you threw away in Tracker	Ce que vous avez jeté dans Tracker
+Queries	Recherches
+Saved and recent searches in Tracker	Recherches enregistrées et récentes dans Tracker
+{0, plural, one{# folder} other{# folders}}	{0, plural, one{# dossier} other{# dossiers}}
+Part of it cannot be read, or is not yours	Une partie est illisible ou n'est pas à vous
+Cannot be read, or is not yours	Illisible ou n'est pas à vous
+Empty folders selected	Dossiers vides sélectionnés
+{0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{Effacer # dossier vide ?} other{Effacer # dossiers vides ?}}
+{0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# dossier effacé} other{# dossiers effacés}}
+Signs you out, also in other WebKit programs	Vous déconnecte, aussi dans d'autres programmes WebKit
+What you threw away, on %disks%	Ce que vous avez jeté, sur %disks%
+%item% on %disks%	%item% sur %disks%

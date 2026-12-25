@@ -12,6 +12,40 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - FilWip: an R5 version that only erases what is yours
+
+**Problem.** FilWip 2.0.0 is a cleaning tool with fixed paths under `/boot/home`. In R5 people live in `/boot/home/users/<name>`, so it found nothing of theirs, and its list of folders that may never be cleaned was the old home. HaikuPorts' package also has an install script that copies its plugins to root's settings. The owner chose R5 versions for apps like this.
+
+**What changed.** `distro/ports/filwip` builds the package `filwip-2.0.0.r5.1-1`, in place of HaikuPorts' 2.0.0-3. The program is written again for R5, because erasing had too many faults to patch. From FilWip come the name, the icon and the manual.
+
+The window is a list in plain words: the Trash (also of other BFS and FAT disks), the queries in `~/queries`, the cache of the app store, WebPositive's cookies and website data, history and session, NetSurf when it is there, the Terminal history and MediaPlayer's last playlist. Every row says what it is or what happens, with the size at the right. Every place comes from `find_directory()`. System logs, older system versions and the system's temporary files are no longer on the list, by the owner's choice.
+
+**What it leaves alone.** A folder itself, what a link points to, files of another person (a FAT stick belongs to one person as a whole), another disk inside a folder, and the files of a program that is open. On another disk every step to the Trash has to be a real folder of that disk. `distro/ports/filwip/README.md` has the whole list.
+
+**Faults of 2.0.0 that are gone.**
+
+- A file that could not be erased was counted as erased, and the report said that all was well.
+- The protected folders were compared letter by letter and links were not followed up, so another spelling of the same folder was not protected.
+- Texts from the plugin files were copied into memory that was one byte too short, and long lines were cut off.
+- The table of counted files used memory after it was freed, and lost entries when one was removed.
+- The type of a file was used without checking that it could be read, so a file could be erased by chance in the folder of the queries.
+- Closing the window stopped the erasing thread wherever it was.
+- Only the Trash of the start disk was emptied (upstream issue 36).
+- `-silent` erased without a question.
+- Settings were written at the very end, over the old file.
+
+**Not in this version.** Plugins, preferences, preset files that open from Tracker, and `-silent`. Presets are kept, in the window.
+
+**Corrected after a review, before the first build.** The first version counted another person's FAT stick, from the wrong idea that FAT has no owner. It looked for website data in `WebPositive`, while WebKit 1.10.0 keeps it in `config/settings/WebKit/LocalStorage` and `IndexedDB`, so it said that all went well while the data stayed. A folder that could not be read, and a Trash with only folders in it, were shown as empty. Enter in the question erased; now it cancels, and the files are counted again just before the question.
+
+**Corrected after a second review.** Only what was counted before the question is erased; the first version asked for the places again, so a disk connected in between went too. The question names the disks, because the first account of every R5 computer has the same number and a friend's disk can look like your own. A Trash that is not yours is no longer shown as empty. WebPositive's cache is off the list: no source was found that makes that folder.
+
+**Licences.** FilWip has the "Somebody Public License". It allows changed versions, but only free of charge, and not bundled with a system without the author's permission. So the package must never go into the image. Report: `docs/LICENSING.md`, "FilWip".
+
+**Tested.** `tests/run.sh` checks the erasing part on the build computer, with AddressSanitizer and UBSan: links to files, folders and nothing, another owner, a folder that cannot be written, stopping halfway, folders and lists of names that cannot be read, a Trash with only folders, and for another disk its owner, its device and links in every step. It also gives one entry another owner, device or number, and puts new files in a folder after counting; without each of these checks in `Eraser.cpp` the test fails. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. In QEMU, in R5 light at 100 % and Modern dark at 125 %: a Trash with a link to the desktop, an empty folder and folders 420 deep went, and the desktop stayed; a text file in `~/queries` stayed; a file that came into the Trash while the question was open stayed; Enter cancels; the Trash of a FAT stick is counted, named in the question and emptied; a folder that may not be read is shown as such; closing the window while 20,000 files go stops at once. The files of WebPositive are where the program looks, after a visit to a website. Fixed after that: the first window showed two rows (a group layout takes the smallest height), About was wider than a small screen, and Stop was narrower than Clean up. **Not tested:** a disk of another person, two disks with one name, and the files of NetSurf and of the Terminal history.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the author.
+
 ## 2026-12-25 - pkgman search works again for a normal account
 
 **Problem.** `pkgman search godot` stopped with "failed to add home packages repository". Every home still has an empty `config/packages` folder, but since 9 Dec no package file system is mounted there. The package manager found the folder and gave up when it could not read the packages in it.
