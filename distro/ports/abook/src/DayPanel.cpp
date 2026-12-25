@@ -78,7 +78,9 @@ public:
 		MakeSelectable(false);
 		SetWordWrap(true);
 		SetInsets(0, 0, 0, 0);
+		// BTextView fills behind its text with the low color.
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		const rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
 		SetFontAndColor(be_bold_font, B_FONT_ALL, &ink);
 		SetText(text);
@@ -187,7 +189,7 @@ DayPanel::ShowDay(const Day& day, const Appointments& appointments)
 			// "All day, every year"
 			when << repeat_text(appointment.repeat).ToLower();
 		}
-		BLayoutBuilder::Group<> builder(card);
+		BLayoutBuilder::Group<> builder(card, B_VERTICAL, px(3));
 		builder.SetInsets(px(12), px(9), px(12), px(9));
 		builder.Add(new CardText(appointment.text.c_str()))
 			.Add(line_view(when));

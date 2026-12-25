@@ -28,7 +28,7 @@ The window has the layout the owner chose: the month with the appointments in it
 
 **Limits.** The sound of a reminder is that of the notifications; A-Book has no choice of its own. There is no exchange with calendars on the internet.
 
-**Tested.** `distro/ports/abook/tests/run.sh`: days, months, repeats and reminders, with the address and undefined-behaviour sanitizers. The package builds without warnings. The programs have not been started in R5 yet. The package is not published.
+**Tested.** `distro/ports/abook/tests/run.sh`: days, months, repeats and reminders, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the month, a new appointment and a reminder work. The cards of a day, which had their lines beside each other and a darker box in a dark theme, were changed after that. The package is not published.
 
 ## 2026-12-25 - BeShare: the list keeps its columns
 
