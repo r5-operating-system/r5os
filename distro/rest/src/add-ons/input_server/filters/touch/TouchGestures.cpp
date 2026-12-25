@@ -80,6 +80,7 @@ TouchGestures::TouchGestures()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fHoldTime = kHoldTime;
 	fWaiting = false;
 	fPensNear = 0;
 	fFirst = 0;
@@ -97,6 +98,17 @@ TouchGestures::SetClickSpeed(bigtime_t speed)
 {
 	fClickSpeed = speed;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TouchGestures::SetHoldTime(bigtime_t time)
+{
+	fHoldTime = time;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - the fingers
@@ -422,7 +434,7 @@ TouchGestures::NextDeadline() const
 		if (_Beyond(fOrigin))
 			next = min_c(next, fDownTime + kTargetTimeout);
 		else if (!fStoppedGlide)
-			next = min_c(next, fDownTime + kHoldTime);
+			next = min_c(next, fDownTime + fHoldTime);
 	}
 	if (fState == PAIR && !fTargetKnown)
 		next = min_c(next, fDownTime + kTargetTimeout);
@@ -733,13 +745,13 @@ TouchGestures::_Decide(bigtime_t now, TouchActions& actions)
 			_StartScroll(fOrigin, actions);
 		return;
 	}
-	// SPDX-SnippetEnd
 
-	if (!fStoppedGlide && now - fDownTime >= kHoldTime) {
+	if (!fStoppedGlide && now - fDownTime >= fHoldTime) {
 		fState = HELD;
 		fTapClicks = 0;
 		_Add(actions, TouchAction::POINTER, fWhere, R5_TOUCH_HELD);
 	}
+	// SPDX-SnippetEnd
 }
 
 

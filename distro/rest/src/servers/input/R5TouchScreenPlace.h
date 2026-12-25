@@ -9,10 +9,12 @@
 #define R5_TOUCH_SCREEN_PLACE_H
 
 
-#include <math.h>
+#include <string.h>
 
 #include <Point.h>
 #include <Rect.h>
+
+#include <touchscreen_settings.h>
 
 
 // "be:screen_built_in" of app_server
@@ -28,24 +30,13 @@ struct r5_touch_screen_info {
 	int32	builtIn;
 	BPoint	size;
 		// in millimeters, 0 when not known
+	char	key[64];
+		// r5_monitor_key(), "" for a screen without one
 };
 
 
 // r5_find_touch_screen(): no screen shows what is under this glass
 const int32 R5_TOUCH_NO_SCREEN = -2;
-
-
-/*!	A monitor gives its size in whole centimeters or millimeters, and the
-	glass is a little larger or smaller than the picture.
-*/
-inline bool
-r5_touch_same_size(BPoint screen, BPoint glass)
-{
-	const float kPlay = 0.06f;
-	return screen.x > 0 && screen.y > 0 && glass.x > 0 && glass.y > 0
-		&& fabsf(screen.x - glass.x) <= max_c(10.0f, glass.x * kPlay)
-		&& fabsf(screen.y - glass.y) <= max_c(10.0f, glass.y * kPlay);
-}
 
 
 /*!	The index of the screen, -1 for the main screen when no screen is known,
@@ -54,12 +45,21 @@ r5_touch_same_size(BPoint screen, BPoint glass)
 	A touch screen that is part of the computer belongs to the built-in
 	screen. When every screen is known to be another one, the panel is off
 	and the finger points at nothing. Any other touch screen belongs to the
-	screen of its size, the main one first.
+	screen that was chosen for it ("chosen", its key, or NULL). While that one
+	is not there, or when none was chosen, it is the screen of its size, the
+	main one first.
 */
 inline int32
 r5_find_touch_screen(const r5_touch_screen_info* screens, int32 count,
-	BRect mainFrame, bool builtIn, BPoint size)
+	BRect mainFrame, bool builtIn, BPoint size, const char* chosen)
 {
+	if (!builtIn && chosen != NULL && chosen[0] != '\0') {
+		for (int32 i = 0; i < count; i++) {
+			if (strcmp(screens[i].key, chosen) == 0)
+				return i;
+		}
+	}
+
 	int32 main = -1;
 	int32 sameSize = -1;
 	bool unknown = count == 0;

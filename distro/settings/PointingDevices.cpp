@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What the Mouse and Touchpad pages share (#5670). See PointingDevices.h.
+ * What the Mouse, Touchpad and Touch screen pages share (#5670). See
+ * PointingDevices.h.
  */
 
 
@@ -18,17 +19,20 @@
 #include <AppServerLink.h>
 #include <InputServerTypes.h>
 #include <R5ServerProtocol.h>
+#include <R5TouchEvents.h>
 #include <input_globals.h>
 
 
 static const char* kPointerScaleFile = "r5_cursor_scale";
 
 
-status_t
-r5_list_pointing_devices(pointing_kind kind, BStringList& names)
+/*!	Calls \a use(name, answer) for every running pointing device, with what it
+	says about itself (B_R5_GET_POINTING_DEVICE_SUBTYPE).
+*/
+template<typename Use>
+static status_t
+for_each_pointing_device(Use use)
 {
-	names.MakeEmpty();
-
 	BList devices;
 	status_t status = get_input_devices(&devices);
 	if (status != B_OK)
@@ -40,21 +44,60 @@ r5_list_pointing_devices(pointing_kind kind, BStringList& names)
 			continue;
 		if (device->Type() == B_POINTING_DEVICE && device->Name() != NULL) {
 			BMessage answer;
-			int32 subtype = B_UNKNOWN_POINTING_DEVICE;
 			if (device->Control(B_R5_GET_POINTING_DEVICE_SUBTYPE, &answer)
-					== B_OK) {
-				subtype = answer.GetInt32("be:device_subtype",
-					B_UNKNOWN_POINTING_DEVICE);
+					!= B_OK) {
+				answer.MakeEmpty();
 			}
-			bool touchpad = subtype == B_TOUCHPAD_POINTING_DEVICE;
-			// a finger has no buttons, no wheel and no pointer to set up
-			bool touchScreen = answer.GetBool("be:touch_screen", false);
-			if (!touchScreen && touchpad == (kind == kPointingTouchpad))
-				names.Add(device->Name());
+			use(device->Name(), answer);
 		}
 		delete device;
 	}
 	return B_OK;
+}
+
+
+// a finger, or the pen of a display: no wheel and no pointer to set up
+static bool
+is_digitizer(const BMessage& answer)
+{
+	return answer.GetBool("be:touch_screen", false)
+		|| answer.GetBool(R5_DIGITIZER_FIELD, false);
+}
+
+
+status_t
+r5_list_pointing_devices(pointing_kind kind, BStringList& names)
+{
+	names.MakeEmpty();
+	return for_each_pointing_device(
+		[&](const char* name, const BMessage& answer) {
+			bool touchpad = answer.GetInt32("be:device_subtype",
+				B_UNKNOWN_POINTING_DEVICE) == B_TOUCHPAD_POINTING_DEVICE;
+			if (!is_digitizer(answer)
+				&& touchpad == (kind == kPointingTouchpad)) {
+				names.Add(name);
+			}
+		});
+}
+
+
+status_t
+r5_list_digitizers(std::vector<r5_digitizer>& digitizers)
+{
+	digitizers.clear();
+	return for_each_pointing_device(
+		[&](const char* name, const BMessage& answer) {
+			if (!is_digitizer(answer))
+				return;
+			r5_digitizer digitizer;
+			digitizer.name = name;
+			digitizer.pen = !answer.GetBool("be:touch_screen", false);
+			digitizer.builtIn = answer.GetBool(R5_DIGITIZER_BUILT_IN_FIELD,
+				false);
+			digitizer.size = answer.GetPoint(R5_DIGITIZER_SIZE_FIELD,
+				BPoint(0, 0));
+			digitizers.push_back(digitizer);
+		});
 }
 
 

@@ -67,6 +67,7 @@ private:
 				// the touch screen whose fingers are followed
 			std::vector<int32>	fSkipped;
 				// others, with fingers that came down meanwhile
+			bool				fCircle;
 			BPoint				fUnits;
 			BPoint				fSteps;
 				// what was scrolled and not sent yet, as less than one
@@ -80,6 +81,7 @@ private:
 TouchFilter::TouchFilter()
 	:
 	fDevice(-1),
+	fCircle(true),
 	fUnits(0, 0),
 	fSteps(0, 0),
 	fClock(-1),
@@ -190,6 +192,8 @@ TouchFilter::_Fingers(BMessage* message, BList* list)
 	fDevice = device;
 	fGestures.SetClickSpeed(
 		message->GetInt64(R5_TOUCH_CLICK_SPEED_FIELD, 500000));
+	fGestures.SetHoldTime(message->GetInt64(R5_TOUCH_HOLD_FIELD, 500000));
+	fCircle = message->GetBool(R5_TOUCH_CIRCLE_FIELD, true);
 
 	TouchActions actions;
 	fGestures.Frame(contacts, message->GetInt64("when", system_time()),
@@ -226,6 +230,7 @@ TouchFilter::_Send(const TouchActions& actions, BList* list)
 				message->AddPoint("where", action.where);
 				message->AddInt32("state", action.state);
 				message->AddInt32("serial", action.serial);
+				message->AddBool("circle", fCircle);
 				break;
 
 			case TouchAction::MOVE:

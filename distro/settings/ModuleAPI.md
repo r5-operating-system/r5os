@@ -47,6 +47,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_sound` | Sound (links libr5media, media, game) | `SoundModule.cpp`, `SoundEventList.cpp` (with Sounds' `SoundFilePanel.cpp` and MediaPlayer's `PeakView.cpp`) |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
 | `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
+| `settings_touchscreen` | Touch screen (only when a touch screen or the pen of a display is present) | `TouchscreenModule.cpp`, `PointingDevices.cpp`, `DisplayScreens.cpp` |
 | `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |
 | `settings_virtualmemory` | Virtual memory | `VirtualMemoryModule.cpp` |
 | `settings_wallpaper` | Wallpaper | `WallpaperModule.cpp` |

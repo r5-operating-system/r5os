@@ -5,7 +5,7 @@
 
 What has to change so that R5 can be used with a finger or a pen: from the touch controller to the application, turning the screen, a folded computer, an on-screen keyboard, sizes, and a Settings page.
 
-This is a design only. Nothing here is built. Each step at the end gets a brief of its own.
+This is the design. What is built says so, with its date. Each step at the end gets a brief of its own.
 
 "The reference convertible" is the AMD64 test computer with a touch screen that folds all the way round. "Not yet investigated" means exactly that: nobody has looked, or what was found does not answer it.
 
@@ -164,7 +164,7 @@ A tap must stay a real event of a device (`be:r5_event`), or windows of the syst
 | What | Value |
 |---|---|
 | Play before a finger scrolls | 3 mm, or 20 units when the glass does not say how large it is |
-| Press and hold | 500 ms |
+| Press and hold | 500 ms, or 250 to 800 on the Touch screen page |
 | Second tap | Within the double-click time; it counts at the place of the first tap when it is within twice the play |
 | Glide | From 250 units a second, slower by a factor e every 0.35 s, at most 6000. A new touch stops it and clicks nothing |
 
@@ -214,7 +214,7 @@ Aomi asks for a pinch when its engine has `r5_servo_pinch()` (r5servo 0.9.0-6). 
 
 ### 1.5 Pen
 
-**Exists.** The tablet code passes on pressure, tilt and the eraser, and Haiku programs can read `be:tablet_pressure`. **Missing.** Pen and finger are not told apart, and the button on a pen has no setting.
+**Exists.** The tablet code passes on pressure, tilt and the eraser, and Haiku programs can read `be:tablet_pressure`. **Missing.** Pen and finger are not told apart, and the button on a pen has no setting (it has one since step 4).
 
 **Recommendation.** The pen stays a precise pointer, as now: it draws, selects and drags at once, without the filter. The pen button gives a secondary click by default. Hover moves the pointer. Handwriting is not part of this design.
 
@@ -228,7 +228,7 @@ Aomi asks for a pinch when its engine has `r5_servo_pinch()` (r5servo 0.9.0-6). 
 
 **Recommendation: c.** The choice is kept per device and per monitor, with the key that Display already uses for a monitor. A USB touch screen starts on the screen whose size in millimetres matches the report descriptor, and otherwise on the main screen. When the panel is off, its touches are ignored.
 
-**Built (25 Dec 2026)**, without the choice of a screen for a USB touch screen, which comes with the Settings page. `r5_find_touch_screen()` in `distro/rest/src/servers/input/R5TouchScreenPlace.h` is the rule. A driver that cannot say which screen is built in (VESA, QEMU) gets the screen it does not know, or else the main one. A pen of a display goes with its touch screen.
+**Built (25 Dec 2026)**, and since step 4 with the choice of a screen for a touch screen that is not built in (the Touch screen page). `r5_find_touch_screen()` in `distro/rest/src/servers/input/R5TouchScreenPlace.h` is the rule. A driver that cannot say which screen is built in (VESA, QEMU) gets the screen it does not know, or else the main one. A pen of a display goes with its touch screen.
 
 input_server maps the position once: device, then the turn of that screen, then the rectangle of that screen. The result is in the units programs use, so the Scaling design (`docs/design/SCALING.md`) needs one more factor in the same place and no second mapping.
 
@@ -409,6 +409,16 @@ The keyboard panel and the turn button use the same frosted glass as the Deskbar
 A box for hardware that is not there is left out, so a USB touch screen on a desktop computer gets a short page. Rotation by hand is on Display, because it belongs to a monitor and also exists without touch. The settings for Sign in are those of the computer, in the way the other settings before sign-in are kept.
 
 An own icon is needed. The mockup uses the one of Display.
+
+**Built (step 4, 25 Dec 2026):** the boxes Fingers, Pen and Try it. The other three come with the steps that make them work. The owner's choices of 25 Dec 2026:
+
+- Fingers and Pen on the left, Try it on the right over the full height, until the later boxes are there.
+- The icon is the flat screen with a hand on the glass, without the wrench.
+- Try it names what was done: Tap, Double tap, Press and hold, Drag, Scroll, Pinch.
+- The subtitle is the full line at once.
+- Turning the touch screen off without a mouse or a touchpad asks first, and turns it on again after 12 seconds without an answer.
+
+The values are in `distro/rest/headers/private/input/touchscreen_settings.h`, one file per person (`Touchscreen_settings`). The page writes it and sends the values to input_server, which reads the file when another person comes on screen. Sign in uses the defaults. `docs/SETTINGS.md` describes the page.
 
 ## Steps
 

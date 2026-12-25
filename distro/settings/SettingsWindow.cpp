@@ -68,6 +68,7 @@
 #include "about_icons.inc"
 #include "personalization_icon.inc"
 #include "touchpad_icon.inc"
+#include "touchscreen_icon.inc"
 #include <R5Pebble.h>
 
 #include <algorithm>
@@ -1306,7 +1307,9 @@ about_page_icon(const char* moduleId, float side)
 /*!	The icon of a page outside About R5: its program's icon with the
 	preferences wrench. Exception (owner, 9 Dec 2026): Online accounts is
 	Haiku's Locale globe with People at the lower left, where the wrench
-	would be, and no wrench (docs/design/MAIL.md, decision 21).
+	would be, and no wrench (docs/design/MAIL.md, decision 21). Exception
+	(owner, 25 Dec 2026): Touch screen is the flat screen with a hand on the
+	glass, and no wrench.
 */
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
@@ -1324,6 +1327,10 @@ module_page_icon(const char* moduleId, float side)
 			delete[] people;
 		}
 		return icon;
+	}
+	if (moduleId != NULL && strcmp(moduleId, "touchscreen") == 0) {
+		return r5_vector_icon_bitmap(kTouchscreenIcon,
+			sizeof(kTouchscreenIcon), side);
 	}
 	BBitmap* icon;
 	if (moduleId != NULL && strcmp(moduleId, "touchpad") == 0) {

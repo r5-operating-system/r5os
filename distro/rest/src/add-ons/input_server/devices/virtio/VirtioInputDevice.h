@@ -197,6 +197,7 @@ private:
 			Slot			fSlots[kMaxSlots];
 			int32			fSlot;
 				// that the next values are for
+			r5_digitizer_info	fInfo;
 			R5TouchReporter	fTouch;
 };
 // SPDX-SnippetEnd

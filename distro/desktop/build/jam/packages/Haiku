@@ -674,6 +674,7 @@ AddFilesToPackage add-ons Settings :
 	settings_sound
 	settings_theme
 	settings_touchpad
+	settings_touchscreen
 	settings_tracker
 	settings_virtualmemory
 	settings_wallpaper

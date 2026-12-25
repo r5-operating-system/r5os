@@ -85,6 +85,7 @@ public:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 			bool				IsTouchScreen() const;
+			void				AddDigitizerFields(BMessage* message) const;
 			void				_SendPenNear(bool isNear);
 	// SPDX-SnippetEnd
 
@@ -182,6 +183,7 @@ TabletDevice::Start()
 	fDigitizer.onDisplay = (fSpecs.flags & B_TABLET_ON_DISPLAY) != 0;
 	fDigitizer.width = fSpecs.width;
 	fDigitizer.height = fSpecs.height;
+	fDigitizer.name = fDeviceRef.name;
 	// A device on the I2C bus is soldered in; one on USB can be either.
 	static const char kBuiltIn[] = "/dev/input/tablet/i2c/";
 	fDigitizer.builtIn = strncmp(fPath.String(), kBuiltIn,
@@ -265,6 +267,13 @@ bool
 TabletDevice::IsTouchScreen() const
 {
 	return (fSpecs.flags & B_TABLET_TOUCH_SCREEN) != 0;
+}
+
+
+void
+TabletDevice::AddDigitizerFields(BMessage* message) const
+{
+	r5_add_digitizer_fields(message, fDigitizer);
 }
 // SPDX-SnippetEnd
 
@@ -708,6 +717,7 @@ TabletInputDevice::Control(const char* name, void* cookie,
 		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
 		if (device->IsTouchScreen())
 			message->AddBool("be:touch_screen", true);
+		device->AddDigitizerFields(message);
 		return B_OK;
 	}
 	// SPDX-SnippetEnd
