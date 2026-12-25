@@ -676,7 +676,14 @@ BCardStrip::MessageReceived(BMessage* message)
 			message->FindFloat("be:wheel_delta_x", &dx);
 			message->FindFloat("be:wheel_delta_y", &dy);
 			float delta = dx != 0 ? dx : dy;
-			if (delta != 0 && _MaxScroll() > 0)
+			// A finger on a touch screen says how far it moved: along the
+			// cards, or the page around them scrolls.
+			float distance = 0;
+			if (message->FindFloat("be:wheel_pixel_delta_x", &distance) == B_OK
+				&& distance != 0 && _MaxScroll() > 0)
+				_ScrollTo(fScroll + distance);
+			else if (delta != 0 && _MaxScroll() > 0
+				&& !message->HasFloat("be:wheel_pixel_delta_x"))
 				_ScrollTo(fScroll + delta * (_CardWidth() + _Gap()) / 2);
 			else
 				BView::MessageReceived(message);

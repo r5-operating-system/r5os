@@ -16,11 +16,31 @@ enum {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 enum VirtioInputType {
 	kVirtioInputUnknown = 0,
 	kVirtioInputTablet,
 	kVirtioInputKeyboard,
+	kVirtioInputTouchScreen,
 };
+
+
+enum {
+	virtioInputGetAxisRange = virtioInputGetType + 1,
+		// VirtioInputAxisRange, "code" is read
+};
+
+
+struct VirtioInputAxisRange {
+	uint16	code;
+	int32	min;
+	int32	max;
+	int32	resolution;
+		// units per millimeter, 0 when not known
+};
+// SPDX-SnippetEnd
 
 
 #endif	// _VIRTIO_INPUT_DRIVER_H_

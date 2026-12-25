@@ -32,6 +32,17 @@ are mounted, for what the guest may not do (the test screen's pictures in
 and ends with exit 1.
 R5_MS_TEST is the size of the test screen (1280x720). R5_MS_FILE is a file
 that is put into the image as /boot/home/users/user/mstest-file.
+
+R5_MS_TOUCH=1 adds a touch screen (virtio-multitouch-pci) to the main screen;
+the mouse stays. Then the guest can also ask for:
+- "touch STEP...", one finger: "X,Y" puts it there (or moves it there at
+  once), ">X,Y,MS" slides it there in MS milliseconds, a number waits so many
+  milliseconds, "up" lifts it. A finger that is not lifted stays down.
+- "drag X Y X2 Y2": the same slide with the mouse and its left button.
+- "differs A B X0 Y0 X1 Y1 N" and "same A B X0 Y0 X1 Y1 N": screendumps A and B
+  must differ in at least (at most) N pixels of that part of the screen.
+A step that QEMU refuses or a comparison that does not hold makes the run
+fail. scripts/touch-guest.sh is the guest side of the touch screen test.
 """
 import json
 import os
@@ -58,6 +69,23 @@ def bfs(image, commands):
     return run.stdout + run.stderr
 
 
+def main_size():
+    return tuple(int(v) for v in os.environ.get(
+        "R5_MS_MAIN", "1280x800").split("x"))
+
+
+def slide(start, end, duration, move):
+    """Calls move(x, y) every 10 ms on the way; on time, also when the host is
+    slow, because the speed is what decides whether a page glides on."""
+    begin = time.monotonic()
+    done = 0.0
+    while done < 1:
+        time.sleep(0.01)
+        done = min(1.0, (time.monotonic() - begin) * 1000 / max(duration, 1))
+        move(round(start[0] + (end[0] - start[0]) * done),
+             round(start[1] + (end[1] - start[1]) * done))
+
+
 class Qmp:
     def __init__(self, path):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -70,6 +98,9 @@ class Qmp:
         self.file = self.sock.makefile("rw")
         self.file.readline()
         self.call("qmp_capabilities")
+        self.touching = False
+        self.tracking = 0
+        self.place = (0, 0)
 
     def call(self, command, **arguments):
         message = {"execute": command}
@@ -87,8 +118,7 @@ class Qmp:
                                     for part in name.split("+")])
 
     def tap(self, x, y):
-        width, height = (int(v) for v in os.environ.get(
-            "R5_MS_MAIN", "1280x800").split("x"))
+        width, height = main_size()
         self.call("input-send-event", events=[
             {"type": "abs", "data": {"axis": "x",
                                      "value": x * 32767 // (width - 1)}},
@@ -114,6 +144,73 @@ class Qmp:
                 "type": "btn", "data": {"down": down, "button": button}}])
             time.sleep(0.15)
 
+    def send(self, events, device=None):
+        """Sends input; "device" is the display a touch screen belongs to."""
+        arguments = {"events": events}
+        if device is not None:
+            arguments["device"] = device
+        reply = self.call("input-send-event", **arguments)
+        if "error" in reply:
+            raise RuntimeError(reply["error"].get("desc", "input refused"))
+
+    def finger(self, x, y):
+        """The one finger at pixel x,y, down if it was not."""
+        width, height = main_size()
+        events = []
+        if not self.touching:
+            self.tracking += 1
+            events += [
+                {"type": "btn", "data": {"down": True, "button": "touch"}},
+                {"type": "mtt", "data": {"type": "begin", "slot": 0,
+                                         "tracking-id": self.tracking,
+                                         "axis": "x", "value": 0}}]
+            self.touching = True
+        for axis, value in (("x", x * 32767 // (width - 1)),
+                            ("y", y * 32767 // (height - 1))):
+            events.append({"type": "mtt", "data": {
+                "type": "data", "slot": 0, "tracking-id": self.tracking,
+                "axis": axis, "value": value}})
+        self.send(events, "video0")
+        self.place = (x, y)
+
+    def lift(self):
+        self.send([
+            {"type": "mtt", "data": {"type": "end", "slot": 0,
+                                     "tracking-id": -1, "axis": "x",
+                                     "value": 0}},
+            {"type": "btn", "data": {"down": False, "button": "touch"}}],
+            "video0")
+        self.touching = False
+
+    def touch(self, steps):
+        for step in steps:
+            if step == "up":
+                self.lift()
+            elif step.startswith(">"):
+                x, y, duration = (int(v) for v in step[1:].split(","))
+                slide(self.place, (x, y), duration, self.finger)
+            elif "," in step:
+                self.finger(*(int(v) for v in step.split(",")))
+            else:
+                time.sleep(int(step) / 1000)
+
+    def drag(self, x, y, x2, y2):
+        width, height = main_size()
+
+        def move(px, py):
+            self.send([
+                {"type": "abs", "data": {
+                    "axis": "x", "value": px * 32767 // (width - 1)}},
+                {"type": "abs", "data": {
+                    "axis": "y", "value": py * 32767 // (height - 1)}}])
+
+        move(x, y)
+        time.sleep(0.2)
+        self.send([{"type": "btn", "data": {"down": True, "button": "left"}}])
+        slide((x, y), (x2, y2), 300, move)
+        time.sleep(0.1)
+        self.send([{"type": "btn", "data": {"down": False, "button": "left"}}])
+
     def dump(self, path):
         self.call("screendump", filename=path)
         time.sleep(0.5)
@@ -138,6 +235,16 @@ def plain_picture(path):
         return False
     colours = Image.open(path).convert("RGB").getcolors(maxcolors=64)
     return colours is not None and len(colours) <= 2
+
+
+def changed_pixels(out, words):
+    """How many pixels of X0 Y0 X1 Y1 differ between two screendumps."""
+    from PIL import Image, ImageChops
+    box = tuple(int(v) for v in words[2:6])
+    pictures = [Image.open(os.path.join(out, name + ".png")).convert("RGB")
+                .crop(box) for name in words[:2]]
+    difference = ImageChops.difference(*pictures).convert("L")
+    return sum(difference.point(lambda v: 1 if v > 12 else 0).getdata())
 
 
 def main():
@@ -217,12 +324,18 @@ def main():
         return 1
     print("planted", ", ".join(files))
 
+    touch = os.environ.get("R5_MS_TOUCH") == "1" and not plain
+    # The touch screen is bound to the display, so that the buttons of the
+    # mouse do not end up at the touch screen.
+    display = ["-vga", "none", "-device", "VGA,id=video0",
+               "-device", "virtio-multitouch-pci,display=video0"] \
+        if touch else ["-vga", "std"]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-multiscreen",
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
         "-smp", "2", "-display", "none",
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
-        "-vga", "std", "-usb", "-device",
+        *display, "-usb", "-device",
         os.environ.get("R5_MS_POINTER", "usb-tablet"),
         "-device", "usb-mouse",
         "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
@@ -278,6 +391,23 @@ def main():
                         qmp.tap(int(words[1]), int(words[2]))
                     elif words[0] == "rel" and len(words) > 2:
                         qmp.rel(int(words[1]), int(words[2]))
+                    elif words[0] in ("touch", "drag"):
+                        try:
+                            if words[0] == "touch":
+                                qmp.touch(words[1:])
+                            else:
+                                qmp.drag(*(int(v) for v in words[1:5]))
+                        except (RuntimeError, ValueError) as error:
+                            print("FAIL %s: %s" % (words[0], error))
+                            failed = True
+                    elif words[0] in ("differs", "same"):
+                        count = changed_pixels(out, words[1:])
+                        limit = int(words[7])
+                        good = count >= limit if words[0] == "differs" \
+                            else count <= limit
+                        print("  %d pixels: %s" % (count,
+                              "ok" if good else "FAIL"))
+                        failed = failed or not good
                     elif words[0] == "fail":
                         failed = True
                     elif words[0] == "done":

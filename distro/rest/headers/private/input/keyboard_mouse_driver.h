@@ -118,6 +118,29 @@ typedef struct {
 } tablet_movement;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	MS_GET_TABLET_SPECS = MS_READ_TOUCHPAD + 1
+		// tablet_specs; an error when the driver does not know them
+};
+
+// tablet_specs.flags
+#define B_TABLET_ON_DISPLAY		0x01
+	// the positions are places on a screen: a touch screen or its pen
+#define B_TABLET_TOUCH_SCREEN	0x02
+	// used with fingers
+
+typedef struct {
+	uint32		flags;
+	float		width;
+		// of the surface in millimeters, 0 when the device does not say
+	float		height;
+} tablet_specs;
+// SPDX-SnippetEnd
+
+
 // TODO: The following constants are not in use by drivers yet
 // so they cannot be used by movement_maker.cpp and these
 // values do not match with Synaptics driver finger width value.

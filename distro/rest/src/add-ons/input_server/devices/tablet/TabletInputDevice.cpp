@@ -31,6 +31,15 @@
 #include <kb_mouse_settings.h>
 #include <keyboard_mouse_driver.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+
+#include <InputServerTypes.h>
+#include <R5TouchEvents.h>
+// SPDX-SnippetEnd
+
 
 #undef TRACE
 //#define TRACE_TABLET_DEVICE
@@ -72,6 +81,11 @@ public:
 
 			const char*			Path() const { return fPath.String(); }
 			input_device_ref*	DeviceRef() { return &fDeviceRef; }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			bool				IsTouchScreen() const;
+	// SPDX-SnippetEnd
 
 private:
 			char*				_BuildShortName() const;
@@ -96,6 +110,12 @@ private:
 			thread_id			fThread;
 	volatile bool				fActive;
 	volatile bool				fUpdateSettings;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			tablet_specs		fSpecs;
+			r5_digitizer_info	fDigitizer;
+	// SPDX-SnippetEnd
 };
 
 
@@ -123,6 +143,12 @@ TabletDevice::TabletDevice(TabletInputDevice& target, const char* driverPath)
 	fDeviceRef.name = _BuildShortName();
 	fDeviceRef.type = B_POINTING_DEVICE;
 	fDeviceRef.cookie = this;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	memset(&fSpecs, 0, sizeof(fSpecs));
+	memset(&fDigitizer, 0, sizeof(fDigitizer));
+	// SPDX-SnippetEnd
 };
 
 
@@ -145,6 +171,27 @@ TabletDevice::Start()
 
 	fDevice = open(fPath.String(), O_RDWR);
 		// let the control thread handle any error on opening the device
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDevice < 0
+		|| ioctl(fDevice, MS_GET_TABLET_SPECS, &fSpecs, sizeof(fSpecs)) != 0)
+		memset(&fSpecs, 0, sizeof(fSpecs));
+	fDigitizer.onDisplay = (fSpecs.flags & B_TABLET_ON_DISPLAY) != 0;
+	fDigitizer.width = fSpecs.width;
+	fDigitizer.height = fSpecs.height;
+	// A device on the I2C bus is soldered in; one on USB can be either.
+	static const char kBuiltIn[] = "/dev/input/tablet/i2c/";
+	fDigitizer.builtIn = strncmp(fPath.String(), kBuiltIn,
+		sizeof(kBuiltIn) - 1) == 0;
+	if (fDigitizer.onDisplay) {
+		debug_printf("input_server: %s: %s, %d x %d mm%s\n",
+			fDeviceRef.name, IsTouchScreen() ? "touch screen" : "pen",
+			(int)fDigitizer.width, (int)fDigitizer.height,
+			fDigitizer.builtIn ? ", built in" : "");
+	}
+	// SPDX-SnippetEnd
 
 	char threadName[B_OS_NAME_LENGTH];
 	snprintf(threadName, B_OS_NAME_LENGTH, "%s watcher", fDeviceRef.name);
@@ -210,6 +257,17 @@ TabletDevice::UpdateSettings()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+TabletDevice::IsTouchScreen() const
+{
+	return (fSpecs.flags & B_TABLET_TOUCH_SCREEN) != 0;
+}
+// SPDX-SnippetEnd
+
+
 char*
 TabletDevice::_BuildShortName() const
 {
@@ -263,15 +321,43 @@ TabletDevice::_ControlThread()
 	uint32 lastButtons = 0;
 	float lastXPosition = 0;
 	float lastYPosition = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool eraser = false;
+	R5TouchReporter touch(fTarget);
+	touch.SetTo(fDigitizer);
+	touch.SetClickSpeed(fSettings.click_speed);
+	// SPDX-SnippetEnd
 
 	while (fActive) {
 		tablet_movement movements;
 
-		snooze_until(nextTransferTime, B_SYSTEM_TIMEBASE);
-		nextTransferTime += kTransferDelay;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The driver keeps the reports of a touch screen and its pen: waiting
+		// here would only make them late.
+		if (!fDigitizer.onDisplay) {
+			snooze_until(nextTransferTime, B_SYSTEM_TIMEBASE);
+			nextTransferTime += kTransferDelay;
+		}
+		// SPDX-SnippetEnd
 
 		if (ioctl(fDevice, MS_READ, &movements, sizeof(movements)) != B_OK) {
 			LOG_ERR("Tablet device exiting, %s\n", strerror(errno));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// nothing stays pressed by a device that is gone
+			touch.Cancel();
+			if (lastButtons != 0) {
+				BMessage* up = _BuildMouseMessage(B_MOUSE_UP, system_time(), 0,
+					lastXPosition, lastYPosition);
+				if (up != NULL && fTarget.EnqueueMessage(up) != B_OK)
+					delete up;
+			}
+			// SPDX-SnippetEnd
 			_ControlThreadCleanup();
 			return;
 		}
@@ -280,6 +366,11 @@ TabletDevice::_ControlThread()
 		if (fUpdateSettings) {
 			fUpdateSettings = false;
 			_UpdateSettings();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			touch.SetClickSpeed(fSettings.click_speed);
+			// SPDX-SnippetEnd
 		}
 
 		LOG_EVENT("%s: buttons: 0x%lx, x: %f, y: %f, clicks: %ld, contact: %c, "
@@ -289,6 +380,27 @@ TabletDevice::_ControlThread()
 			movements.pressure, movements.wheel_xdelta, movements.wheel_ydelta,
 			movements.eraser ? 'y' : 'n', movements.tilt_x, movements.tilt_y);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (IsTouchScreen()) {
+			touch.Report(movements.has_contact
+					&& (movements.switches & B_TIP_SWITCH) != 0,
+				movements.xpos, movements.ypos, movements.timestamp);
+			continue;
+		}
+
+		// Out of range is lifted too: some pens say only that, and the
+		// button stayed down.
+		if (!movements.has_contact && lastButtons != 0) {
+			BMessage* up = _BuildMouseMessage(B_MOUSE_UP, movements.timestamp,
+				0, lastXPosition, lastYPosition);
+			if (up != NULL && fTarget.EnqueueMessage(up) != B_OK)
+				delete up;
+			lastButtons = 0;
+		}
+		// SPDX-SnippetEnd
+
 		// Only send messages when pen is in range
 
 		if (movements.has_contact) {
@@ -296,11 +408,37 @@ TabletDevice::_ControlThread()
 
 			movements.buttons |= (movements.switches & B_TIP_SWITCH);
 			movements.buttons |= (movements.switches & B_BARREL_SWITCH) >> 1;
-			bool eraser = (movements.switches & B_ERASER) != 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			eraser = (movements.switches & B_ERASER) != 0;
+			// SPDX-SnippetEnd
 
 			uint32 buttons = lastButtons ^ movements.buttons;
 			if (buttons != 0) {
 				bool pressedButton = (buttons & movements.buttons) > 0;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+
+				// A pen that comes down where nothing followed it: the move
+				// goes first, or the press lands where the pointer was.
+				if (pressedButton && (movements.xpos != lastXPosition
+						|| movements.ypos != lastYPosition)) {
+					BMessage* moved = _BuildMouseMessage(B_MOUSE_MOVED,
+						movements.timestamp, lastButtons, movements.xpos,
+						movements.ypos);
+					if (moved != NULL) {
+						moved->AddFloat("be:tablet_x", movements.xpos);
+						moved->AddFloat("be:tablet_y", movements.ypos);
+						moved->AddFloat("be:tablet_pressure", 0);
+						moved->AddInt32("be:tablet_eraser", eraser);
+						fTarget.EnqueueMessage(moved);
+						lastXPosition = movements.xpos;
+						lastYPosition = movements.ypos;
+					}
+				}
+				// SPDX-SnippetEnd
 				BMessage* message = _BuildMouseMessage(
 					pressedButton ? B_MOUSE_DOWN : B_MOUSE_UP,
 					movements.timestamp, movements.buttons, movements.xpos,
@@ -357,6 +495,12 @@ TabletDevice::_ControlThread()
 			}
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	touch.Cancel();
+	// SPDX-SnippetEnd
 }
 
 
@@ -409,6 +553,11 @@ TabletDevice::_BuildMouseMessage(uint32 what, uint64 when, uint32 buttons,
 		return NULL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_add_digitizer_fields(message, fDigitizer);
+	// SPDX-SnippetEnd
 	return message;
 }
 
@@ -482,6 +631,19 @@ TabletInputDevice::Control(const char* name, void* cookie,
 
 	if (command == B_CLICK_SPEED_CHANGED)
 		return device->UpdateSettings();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (command == B_R5_GET_POINTING_DEVICE_SUBTYPE) {
+		if (message == NULL)
+			return B_BAD_VALUE;
+		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
+		if (device->IsTouchScreen())
+			message->AddBool("be:touch_screen", true);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	return B_BAD_VALUE;
 }

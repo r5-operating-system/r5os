@@ -220,6 +220,22 @@ IdentifyDevice(VirtioInputDevice* dev)
 {
 	VirtioInputConfig config = {};
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Fingers with a place of their own are a touch screen, unless the device
+	// says that it moves a pointer (a touchpad of the host).
+	if (QueryConfig(dev, kVirtioInputCfgEvBits, kVirtioInputEvAbs, &config) == B_OK
+		&& IsBitSet(config.bitmap, config.size, kVirtioInputAbsMtSlot)
+		&& IsBitSet(config.bitmap, config.size, kVirtioInputAbsMtTrackingId)
+		&& IsBitSet(config.bitmap, config.size, kVirtioInputAbsMtPositionX)
+		&& IsBitSet(config.bitmap, config.size, kVirtioInputAbsMtPositionY)
+		&& (QueryConfig(dev, kVirtioInputCfgPropBits, 0, &config) != B_OK
+			|| !IsBitSet(config.bitmap, config.size, kVirtioInputPropPointer))) {
+		return kVirtioInputTouchScreen;
+	}
+	// SPDX-SnippetEnd
+
 	// If absolute x and y are available, this is a tablet.
 	if (QueryConfig(dev, kVirtioInputCfgEvBits, kVirtioInputEvAbs, &config) == B_OK
 		&& IsBitSet(config.bitmap, config.size, kVirtioInputAbsX)
@@ -364,7 +380,14 @@ virtio_input_init_device(void* _info, void** _cookie)
 
 	status_t status = B_OK;
 
-	info->packetQueue.Init(8);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device throws a whole frame away when there is no room for all of
+	// it: ten fingers are 41 packets (slot, ID, x and y each, and the end).
+	// 64 is also the size of the queue in QEMU.
+	info->packetQueue.Init(64);
+	// SPDX-SnippetEnd
 
 	status = info->virtio->alloc_queues(info->virtioDevice, 1, &info->virtioQueue, NULL);
 	if (status != B_OK) {
@@ -497,6 +520,31 @@ virtio_input_control(void* cookie, uint32 op, void* buffer, size_t length)
 
 			return user_memcpy(buffer, &info->type, sizeof(VirtioInputType));
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case virtioInputGetAxisRange:
+		{
+			VirtioInputAxisRange range;
+			if (buffer == NULL || length < sizeof(range))
+				return B_BAD_VALUE;
+			if (user_memcpy(&range, buffer, sizeof(range)) != B_OK)
+				return B_BAD_ADDRESS;
+
+			VirtioInputConfig config = {};
+			status_t status = range.code > 0xff ? B_BAD_VALUE
+				: QueryConfig(info, kVirtioInputCfgAbsInfo, range.code, &config);
+			if (status != B_OK)
+				return status;
+			if (config.size < sizeof(config.abs))
+				return B_ENTRY_NOT_FOUND;
+
+			range.min = config.abs.min;
+			range.max = config.abs.max;
+			range.resolution = config.abs.res;
+			return user_memcpy(buffer, &range, sizeof(range));
+		}
+		// SPDX-SnippetEnd
 	}
 
 	return B_DEV_INVALID_IOCTL;

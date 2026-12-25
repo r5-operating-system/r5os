@@ -22,6 +22,12 @@
 #include <ObjectList.h>
 #include <Path.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <InputServerTypes.h>
+// SPDX-SnippetEnd
+
 
 //#define TRACE_VIRTIO_INPUT_DEVICE
 #ifdef TRACE_VIRTIO_INPUT_DEVICE
@@ -211,6 +217,16 @@ VirtioInputDevice::InitCheck()
 				snprintf(name, sizeof(name), "VirtIO Tablet %" B_PRId32, index);
 				handler.SetTo(new(std::nothrow) TabletHandler(this, name));
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case kVirtioInputTouchScreen:
+				TRACE("Identified %s as a touch screen\n", path.Path());
+				snprintf(name, sizeof(name), "VirtIO Touch screen %" B_PRId32,
+					index);
+				handler.SetTo(new(std::nothrow) TouchScreenHandler(this, name));
+				break;
+			// SPDX-SnippetEnd
 			case kVirtioInputUnknown:
 				ERROR("Unrecognized device %s\n", path.Path());
 				break;
@@ -743,10 +759,19 @@ TabletHandler::PacketReceived(const VirtioInputPacket &pkt)
 		case kVirtioInputEvAbs: {
 			switch (pkt.code) {
 				case kVirtioInputAbsX:
-					fNewState.x = float(pkt.value) / 32768.0f;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// 0 to 0x7fff: with 32768 the last pixel was never reached
+					fNewState.x = float(pkt.value) / 32767.0f;
+					// SPDX-SnippetEnd
 					break;
 				case kVirtioInputAbsY:
-					fNewState.y = float(pkt.value) / 32768.0f;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					fNewState.y = float(pkt.value) / 32767.0f;
+					// SPDX-SnippetEnd
 					break;
 			}
 			break;
@@ -861,6 +886,158 @@ TabletHandler::_FillMessage(BMessage &msg, const TabletState &s)
 	msg.AddFloat("be:tablet_pressure", s.pressure);
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//#pragma mark TouchScreenHandler
+
+
+TouchScreenHandler::TouchScreenHandler(VirtioInputDevice* dev, const char* name)
+	:
+	VirtioInputHandler(dev, name, B_POINTING_DEVICE),
+	fSlot(0),
+	fFinger(-1),
+	fWaitForAllUp(false),
+	fTouch(*dev)
+{
+	memset(fSlots, 0, sizeof(fSlots));
+}
+
+
+void
+TouchScreenHandler::Reset()
+{
+	fTouch.Cancel();
+	memset(fSlots, 0, sizeof(fSlots));
+	fSlot = 0;
+	fFinger = -1;
+	fWaitForAllUp = false;
+
+	fXAxis = _ReadAxis(kVirtioInputAbsMtPositionX);
+	fYAxis = _ReadAxis(kVirtioInputAbsMtPositionY);
+
+	r5_digitizer_info info;
+	info.onDisplay = true;
+	info.builtIn = false;
+	info.width = fXAxis.millimeters;
+	info.height = fYAxis.millimeters;
+	fTouch.SetTo(info);
+	_ReadClickSpeed();
+}
+
+
+void
+TouchScreenHandler::_ReadClickSpeed()
+{
+	bigtime_t speed;
+	if (get_click_speed(Ref()->name, &speed) == B_OK)
+		fTouch.SetClickSpeed(speed);
+}
+
+
+status_t
+TouchScreenHandler::Control(uint32 command, BMessage* message)
+{
+	if (command == B_R5_GET_POINTING_DEVICE_SUBTYPE) {
+		if (message == NULL)
+			return B_BAD_VALUE;
+		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
+		message->AddBool("be:touch_screen", true);
+		return B_OK;
+	}
+	if (command == B_CLICK_SPEED_CHANGED) {
+		_ReadClickSpeed();
+		return B_OK;
+	}
+	return VirtioInputHandler::Control(command, message);
+}
+
+
+/*!	Linux' protocol B: a slot is chosen, and what follows is for the finger in
+	it until the next one. A frame ends with a syn.
+*/
+void
+TouchScreenHandler::PacketReceived(const VirtioInputPacket& pkt)
+{
+	if (pkt.type == kVirtioInputEvAbs) {
+		if (pkt.code == kVirtioInputAbsMtSlot) {
+			fSlot = pkt.value;
+			return;
+		}
+		if (fSlot < 0 || fSlot >= kMaxSlots)
+			return;
+		Slot& slot = fSlots[fSlot];
+		switch (pkt.code) {
+			case kVirtioInputAbsMtTrackingId:
+				slot.down = pkt.value >= 0;
+				break;
+			case kVirtioInputAbsMtPositionX:
+				slot.x = _Scale(fXAxis, pkt.value);
+				break;
+			case kVirtioInputAbsMtPositionY:
+				slot.y = _Scale(fYAxis, pkt.value);
+				break;
+		}
+		return;
+	}
+
+	if (pkt.type != kVirtioInputEvSyn)
+		return;
+
+	// The first finger is the one that is followed; once it is lifted no
+	// other takes its place until all are off (as TabletProtocolHandler).
+	int32 first = -1;
+	for (int32 i = kMaxSlots - 1; i >= 0; i--) {
+		if (fSlots[i].down)
+			first = i;
+	}
+	if (first < 0)
+		fWaitForAllUp = false;
+	else if (fFinger < 0 && !fWaitForAllUp)
+		fFinger = first;
+
+	if (fFinger < 0)
+		return;
+
+	const Slot& finger = fSlots[fFinger];
+	fTouch.Report(finger.down, finger.x, finger.y, system_time());
+	if (!finger.down) {
+		fFinger = -1;
+		fWaitForAllUp = first >= 0;
+	}
+}
+
+
+TouchScreenHandler::Axis
+TouchScreenHandler::_ReadAxis(uint16 code) const
+{
+	VirtioInputAxisRange range;
+	memset(&range, 0, sizeof(range));
+	range.code = code;
+	Axis axis = { 0, 0x7fff, 0 };
+		// what QEMU has
+	if (ioctl(Fd(), virtioInputGetAxisRange, &range, sizeof(range)) == 0
+		&& range.max > range.min) {
+		axis.min = range.min;
+		axis.max = range.max;
+		if (range.resolution > 0) {
+			axis.millimeters = ((float)range.max - range.min)
+				/ range.resolution;
+		}
+	}
+	return axis;
+}
+
+
+/*static*/ float
+TouchScreenHandler::_Scale(const Axis& axis, int32 value)
+{
+	float scaled = ((float)value - axis.min) / ((float)axis.max - axis.min);
+	return max_c(0.0f, min_c(1.0f, scaled));
+}
+// SPDX-SnippetEnd
 
 
 //#pragma mark -

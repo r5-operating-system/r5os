@@ -152,6 +152,25 @@ enum {
 	kVirtioInputAbsZ = 2,
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Several fingers (Linux input-event-codes.h, "protocol B"): the slot says
+// which finger the next values are for, a tracking ID below 0 lifts it.
+enum {
+	kVirtioInputAbsMtSlot = 0x2f,
+	kVirtioInputAbsMtPositionX = 0x35,
+	kVirtioInputAbsMtPositionY = 0x36,
+	kVirtioInputAbsMtTrackingId = 0x39,
+};
+
+// kVirtioInputCfgPropBits
+enum {
+	kVirtioInputPropPointer = 0,
+		// moves a pointer elsewhere: a touchpad
+};
+// SPDX-SnippetEnd
+
 
 struct VirtioInputAbsinfo {
 	int32 min;

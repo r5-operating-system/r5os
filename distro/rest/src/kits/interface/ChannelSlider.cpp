@@ -718,6 +718,11 @@ BChannelSlider::UpdateToolTip(int32 currentValue)
 void
 BChannelSlider::_InitData()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 	_UpdateFontDimens();
 
 	fLeftKnob = NULL;

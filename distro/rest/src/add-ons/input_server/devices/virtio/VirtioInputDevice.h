@@ -11,6 +11,12 @@
 #include <Locker.h>
 #include <add-ons/input_server/InputServerDevice.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5TouchEvents.h>
+// SPDX-SnippetEnd
+
 
 struct VirtioInputPacket;
 
@@ -69,6 +75,13 @@ public:
 	virtual	void			Reset() = 0;
 	virtual	status_t		Control(uint32 command, BMessage* message);
 	virtual	void			PacketReceived(const VirtioInputPacket &pkt) = 0;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+protected:
+			int				Fd() const { return fDeviceFd.Get(); }
+	// SPDX-SnippetEnd
 
 private:
 			VirtioInputDevice*
@@ -142,6 +155,53 @@ private:
 
 			bigtime_t		fClickSpeed;
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A touch screen with several fingers (QEMU: virtio-multitouch-pci). */
+class TouchScreenHandler : public VirtioInputHandler
+{
+public:
+							TouchScreenHandler(VirtioInputDevice* dev,
+								const char* name);
+
+	virtual	void			Reset();
+	virtual	status_t		Control(uint32 command, BMessage* message);
+	virtual	void			PacketReceived(const VirtioInputPacket& pkt);
+
+private:
+	static	const int32		kMaxSlots = 10;
+
+			struct Axis {
+				int32		min;
+				int32		max;
+				float		millimeters;
+			};
+
+			struct Slot {
+				bool		down;
+				float		x;
+				float		y;
+			};
+
+			void			_ReadClickSpeed();
+			Axis			_ReadAxis(uint16 code) const;
+	static	float			_Scale(const Axis& axis, int32 value);
+
+private:
+			Axis			fXAxis;
+			Axis			fYAxis;
+			Slot			fSlots[kMaxSlots];
+			int32			fSlot;
+				// that the next values are for
+			int32			fFinger;
+				// the slot that is followed, -1 for none
+			bool			fWaitForAllUp;
+			R5TouchReporter	fTouch;
+};
+// SPDX-SnippetEnd
 
 
 extern "C" _EXPORT BInputServerDevice* instantiate_input_device();

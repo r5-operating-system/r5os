@@ -227,6 +227,11 @@ BScrollBar::BScrollBar(BRect frame, const char* name, BView* target,
 	SetViewColor(B_TRANSPARENT_COLOR);
 
 	fPrivateData = new BScrollBar::Private(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 
 	SetTarget(target);
 	SetEventMask(B_NO_POINTER_HISTORY);
@@ -256,6 +261,11 @@ BScrollBar::BScrollBar(const char* name, BView* target,
 	SetViewColor(B_TRANSPARENT_COLOR);
 
 	fPrivateData = new BScrollBar::Private(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 
 	SetTarget(target);
 	SetEventMask(B_NO_POINTER_HISTORY);
@@ -271,6 +281,11 @@ BScrollBar::BScrollBar(BMessage* data)
 	fTarget(NULL)
 {
 	fPrivateData = new BScrollBar::Private(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 
 	// TODO: Does the BeOS implementation try to find the target
 	// by name again? Does it archive the name at all?
@@ -598,6 +613,19 @@ BScrollBar::MessageReceived(BMessage* message)
 		{
 			// Must handle this here since BView checks for the existence of
 			// scrollbars, which a scrollbar itself does not have
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			float distanceX = 0;
+			float distanceY = 0;
+			if (message->FindFloat("be:wheel_pixel_delta_y", &distanceY)
+					== B_OK) {
+				// a finger on a touch screen (BView::MessageReceived())
+				message->FindFloat("be:wheel_pixel_delta_x", &distanceX);
+				SetValue(Value() + (distanceY != 0 ? distanceY : distanceX));
+				break;
+			}
+			// SPDX-SnippetEnd
 			float deltaX = 0.0f;
 			float deltaY = 0.0f;
 			message->FindFloat("be:wheel_delta_x", &deltaX);
@@ -610,6 +638,13 @@ BScrollBar::MessageReceived(BMessage* message)
 				deltaY = deltaX;
 
 			ScrollWithMouseWheelDelta(this, deltaY);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Without this the message went on to the parent too, which
+			// scrolled a second time when it scrolls by this bar.
+			break;
+			// SPDX-SnippetEnd
 		}
 
 		default:
