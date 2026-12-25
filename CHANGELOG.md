@@ -31,6 +31,24 @@ The window has the layout the owner chose: groups at the left, people in the mid
 
 **Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. The program has not been started in R5 yet. The package is not published.
 
+## 2026-12-25 - Appsolutely: real data for R5's own apps
+
+**Problem.** The source "R5 apps" has real packages since today, but the store showed them with the names of their packages ("bemines"), without texts, icons or screenshots. The data online were test data for eight apps with made-up versions and ratings.
+
+**What changed.** `distro/appsolutely/apps.json` describes the apps that are really there: Godot, its export templates, BeShare, BeMines and FilWip, with their own screenshots. `scripts/appsolutely-pages.py` (from #5733, which had the test data) turns it into the files the store fetches. It takes version and size from the package, after checking its sha256, and stops when the list differs from the `app` lines of `packages.sha256`. There are no ratings, because nobody has rated them. The export templates are not listed as an app to open. Red Rocks is not in the store.
+
+**Limits.** English only. The icons of BeShare, BeMines and FilWip come from their upstream archives, which are not in git, so the script needs a folder with them.
+
+**Tested.** In QEMU, build 10123, with a copy of Appsolutely that reads the data from a local server: the banner, the row "Enhanced for R5 Operating System", the pages of Godot, BeShare and FilWip, and the list behind "See all". BeMines was installed with "Get" from the real package source and opened with "Open".
+
+## 2026-12-25 - Aomi: two fingers enlarge a page (r5servo 0.9.0-6)
+
+**What changed.** R5 now ships r5servo 0.9.0-6 (servo-haiku `7f1bf54`, PR 6 there). It has `r5_servo_pinch()`, which Aomi already asks for: two fingers apart enlarge the page around the point between them, together make it smaller again. A finger that scrolls moves the page exactly as far as the finger.
+
+**Mistake.** The first build stopped at once, because Rust is only on the path through `EXTRA_PATH` (`distro/servo/BUILD.md`), and the pack script then packed the library of 0.9.0-5 as 0.9.0-6. That package was thrown away before anything was published. The published library has `r5_servo_pinch`.
+
+**Tested.** In QEMU with a made-up touch screen (virtio-multitouch), build 10123 with this package installed: on the R5 website, two fingers apart, two fingers up on the enlarged page, two fingers together back to the normal size, and two fingers up again. The published package was downloaded again and has the same sha256. Not tested: a real touch screen or touchpad.
+
 ## 2026-12-25 - The source of R5's apps is called "R5 apps"
 
 **Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
