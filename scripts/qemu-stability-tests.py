@@ -49,8 +49,9 @@ Optional, for another round of tests with the same harness:
               shutdown byte of a sleep (0xfe) over a reset, and SeaBIOS then
               takes the way of a wake. The kernel log goes on in the same
               file. What HD Audio plays goes to OUT/sound.wav, and the
-              host listens there when the guest says "sound plays" or
-              "no sound" (SoundCheck).
+              host listens there when the guest says "sound starts",
+              "sound plays" or "no sound" (SoundCheck). A program that enters
+              the debugger is a failure, too.
               Use with STAB_ROOT=scripts/sleep-root.sh,
               STAB_GUEST=scripts/sleep-guest.sh and STAB_FILES="". TESTS
               has the driver r5_sleep_test and multicast_ping_test, from
@@ -61,6 +62,7 @@ Optional, for another round of tests with the same harness:
 
 import array
 import json
+import operator
 import os
 import random
 import re
@@ -251,18 +253,20 @@ def make_noise(path, seconds=30, rate=48000):
 class SoundCheck:
     """Listens to what QEMU writes to a WAV file ("-audiodev wav", 16 bit,
     stereo). The file only grows while the sound card's stream runs. So this
-    sees both a stream that stands still and one that plays silence."""
+    sees a stream that stands still, one that plays silence, and one that only
+    repeats its last buffers, because the media server no longer fills them."""
 
     HEADER = 44     # QEMU fills in the sizes at the end, so no wave module
     LIMIT = 5       # seconds; sleep-root.sh waits longer than that
+    FIRST_LIMIT = 20    # for the first sound, which starts slowly
     LOUD = 300      # of 32767
 
-    def __init__(self, path, what, silent):
+    def __init__(self, path, what, silent, limit=LIMIT):
         self.path = path
         self.what = what
         self.silent = silent
         self.start = self.size()
-        self.until = time.time() + self.LIMIT
+        self.until = time.time() + limit
 
     def size(self):
         size = os.path.getsize(self.path) if os.path.exists(self.path) else 0
@@ -278,6 +282,30 @@ class SoundCheck:
         if sys.byteorder == "big":
             values.byteswap()
         return max(max(values), -min(values)) if values else 0
+
+    def repeats(self, end, rate):
+        """Whether the noise before end was also played less than 0.8 s
+        earlier. New noise looks like none of that."""
+        count = 400
+        with open(self.path, "rb") as handle:
+            handle.seek(self.HEADER + max(0, end - rate * 4))
+            data = handle.read(min(end, rate * 4))
+        values = array.array("h", data[:len(data) // 4 * 4])
+        if sys.byteorder == "big":
+            values.byteswap()
+        left = values[::2]
+        last = left[-count:]
+        own = sum(map(operator.mul, last, last))
+        # The sound card has another rate than the file, so the two are never
+        # quite equal.
+        for back in range(200, min(rate * 4 // 5, len(left) - count)):
+            start = len(left) - count - back
+            before = left[start:start + count]
+            both = sum(map(operator.mul, last, before))
+            if both > 0 and both * both > 0.36 * own * sum(
+                    map(operator.mul, before, before)):
+                return True
+        return False
 
     def result(self):
         """None while it listens, then the line to print."""
@@ -298,6 +326,8 @@ class SoundCheck:
         # A second of it, and the last half of that is not silent.
         peak = self.peak(max(self.start, size - rate * 2), size)
         if played >= 1 and peak >= self.LOUD:
+            if self.repeats(size, rate):
+                return "host: FAIL the last sound repeats %s" % self.what
             return "host: sound plays %s: %.1f s, peak %d" % (
                 self.what, played, peak)
         if time.time() < self.until:
@@ -617,6 +647,8 @@ def main():
                              if line.endswith("\n")
                              and ("stab:" in line or "PANIC" in line
                                   or (sleep_test and "sleep: " in line)
+                                  or (sleep_test
+                                      and "entered the debugger" in line)
                                   or "KERN: debugger" in line)]
             except OSError:
                 lines = []
@@ -624,6 +656,7 @@ def main():
                 seen += 1
                 print(line)
                 if ("PANIC" in line or "KERN: debugger" in line
+                        or "entered the debugger" in line
                         or ("stab:" in line and "FAIL" in line)):
                     failures += 1
                 missing = {part for part in missing if part not in line}
@@ -634,13 +667,18 @@ def main():
                     qmp.drag(x1, y1, x2, y2)
                 if line.endswith("stab: sleep power off"):
                     power_off_by = time.time() + 60
-                heard = re.search("stab: (sound plays|no sound) (.*)", line)
+                heard = re.search(
+                    "stab: (sound plays|sound starts|no sound) (.*)", line)
                 if sleep_test and heard is not None:
                     if sound_check is not None:
                         print("host: FAIL not listened " + sound_check.what)
                         failures += 1
                     sound_check = SoundCheck(sound, heard.group(2),
-                                             heard.group(1) == "no sound")
+                                             heard.group(1) == "no sound",
+                                             SoundCheck.FIRST_LIMIT
+                                             if heard.group(1)
+                                             == "sound starts"
+                                             else SoundCheck.LIMIT)
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):

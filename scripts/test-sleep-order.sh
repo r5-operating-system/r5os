@@ -8,8 +8,8 @@
 # drivers of the device tree can sleep, the way to the PCI configuration, what
 # usb_disk decides after a wake, what HD Audio sends its codecs again, the
 # firmware's memory and the power resources of the wake devices, and the NVMe
-# controller code with a controller
-# that is played (docs/POWER.md, section 6). What it does not run is in
+# controller code with a controller that is played, and the clock of the sound
+# cards (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
 # HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
@@ -70,6 +70,7 @@ for folder in drivers/disk/nvme busses/scsi/ahci busses/virtio busses/usb \
 	echo "PASS $folder leaves the old PCI module alone"
 done
 
+multi_audio=distro/media/src/add-ons/media/media-add-ons/multi_audio
 for sanitizer in address,undefined thread; do
 	g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -g -pthread \
 		-fsanitize=$sanitizer -I"$out/include" -o "$out/test" \
@@ -84,4 +85,9 @@ for sanitizer in address,undefined thread; do
 	gcc $flags -o "$out/nvme_test" "$out/nvme/nvme_wake_test.c" \
 		"$out/nvme_ctrlr.o"
 	"$out/nvme_test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-I"$root/$multi_audio" -o "$out/time_test" \
+		"$root/scripts/sleep-host/time_computer_test.cpp" \
+		"$root/$multi_audio/TimeComputer.cpp"
+	"$out/time_test"
 done
