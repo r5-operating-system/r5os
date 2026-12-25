@@ -258,8 +258,8 @@ private:
 
 /*!	A label of the install block (L16, L19, the mockup's .made and .pick):
 	"Made for R5" pale yellow with a gold dot and a gold line, "Editor's
-	pick" in the accent colour with a star. Square under R5, round under
-	R5 Modern (store_pill_radius()).
+	pick" in the accent colour with a star. Round in every theme
+	(store_pill_radius()).
 */
 class LabelPill : public BView {
 public:
@@ -315,10 +315,7 @@ public:
 			float dot = roundf(6 * u);
 			BRect frame(x, roundf(middle - dot / 2), x + dot - 1, roundf(middle - dot / 2) + dot - 1);
 			SetHighColor(fDot);
-			if (radius > 0)
-				FillEllipse(frame);
-			else
-				FillRect(frame);
+			FillEllipse(frame);
 			x += dot + roundf(4 * u);
 		} else
 			x = roundf(8 * u);
