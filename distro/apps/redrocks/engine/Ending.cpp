@@ -10,6 +10,8 @@
 
 #include <algorithm>
 
+#include "Choices.h"
+
 
 namespace {
 
@@ -18,8 +20,6 @@ const double kRefreshesPerTick = 70.0 * kTimerPerTick / kTimerRate;
 
 const int kFirstTextAfter = 300;
 const int kLetterTime = 6;
-const int kReadTime = 420;
-	// a text stays this long without a key
 const int kPathStepTime = 4;
 
 // At the ship, in tiles.
@@ -129,8 +129,8 @@ Ending::_Start(Scene scene)
 			break;
 		case kLastFlight:
 		{
-			// Where it starts is not known: the path is put in the middle
-			// of the picture.
+			// Where it starts is not known (Choices.h, 2): the path is put
+			// in the middle of the picture.
 			int x = 0;
 			int y = 0;
 			int left = 0;
@@ -171,7 +171,7 @@ Ending::_NextText()
 	fLetters = 0;
 	fTypeTime = 0;
 	fReadTime = 0;
-	if (fScene == kAtHome) {
+	if (fScene == kAtHome && kTextSwitchesLight) {
 		fLight = !fLight;
 		fSounds.PlaySound(kSoundClick);
 	}
@@ -225,8 +225,7 @@ Ending::Update(bool key, int ticks)
 		case kAtHome:
 			if (!_Type(key, refreshes))
 				break;
-			// The last text belongs to the last flight.
-			if (fText + 1 < fData.endingTexts.size())
+			if (fText + kTextsAtLastFlight < fData.endingTexts.size())
 				_NextText();
 			else
 				_Start(kLastFlight);
@@ -242,7 +241,8 @@ Ending::Update(bool key, int ticks)
 			break;
 	}
 	// The flight goes by at a key.
-	if (key && fTime > 0 && fScene >= kArriving && fScene <= kFlyingRight)
+	if (kKeySkipsFlight && key && fTime > 0
+		&& fScene >= kArriving && fScene <= kFlyingRight)
 		_Start(kAtHome);
 }
 
@@ -260,7 +260,7 @@ Ending::_Type(bool key, int refreshes)
 		return false;
 	}
 	fReadTime += refreshes;
-	return key || fReadTime >= kReadTime;
+	return key || fReadTime >= kEndingReadTime;
 }
 
 
@@ -305,9 +305,9 @@ void
 Ending::_Limit()
 {
 	const Level& level = fData.flight;
-	fViewX = std::max(2 * kTilePixels,
+	fViewX = std::max(kFlightFirstColumn * kTilePixels,
 		std::min((level.width - 22) * kTilePixels, fViewX));
-	fViewY = std::max(2 * kTilePixels, std::min(level.height * kTilePixels
+	fViewY = std::max(kFlightFirstRow * kTilePixels, std::min(level.height * kTilePixels
 		- 2 * kTilePixels - kViewHeight, fViewY));
 }
 

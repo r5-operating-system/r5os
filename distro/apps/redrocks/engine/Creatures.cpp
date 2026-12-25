@@ -10,6 +10,7 @@
 
 #include <algorithm>
 
+#include "Choices.h"
 #include "Stage.h"
 
 
@@ -153,7 +154,7 @@ Yorp::Update(Stage& stage, int ticks)
 			break;
 		case kStunned:
 			fBody.sprite = _Picture(kSpriteYorpStunned, 2,
-				kLookPictureTicks);
+				kYorpStunnedPictureTicks);
 			_Go(stage, 0, ticks);
 			if (fTicks > kYorpStunTicks)
 				_SetState(kLooking);

@@ -10,6 +10,8 @@
 
 #include <algorithm>
 
+#include "Choices.h"
+
 
 static const int32_t kFarthest = 15 * kPixel;
 	// that anything moves in one update
@@ -67,6 +69,8 @@ bool
 TileWalls::IsClosed(int column, int row, Side side)
 {
 	const TileInfo& info = _Info(column, row);
+	if (kDoorsStopAll && info.IsDoor())
+		return true;
 	switch (side) {
 		case kSideTop:
 			return info.top != kTopOpen;

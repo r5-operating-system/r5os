@@ -8,6 +8,7 @@
 
 #include "Creatures.h"
 
+#include "Choices.h"
 #include "Shots.h"
 #include "Stage.h"
 
@@ -80,7 +81,7 @@ Robot::_Roll(Stage& stage, int ticks)
 void
 Robot::_Turn(Stage& stage, int ticks, int sprite)
 {
-	fBody.sprite = _Picture(sprite, 2, kTurnTicks / 2);
+	fBody.sprite = _Picture(sprite, 2, kRobotTurnPictureTicks);
 	fOnFloor = (_Go(stage, 0, ticks) & kHitFloor) != 0;
 	if (fTicks >= kTurnTicks) {
 		fDirection = -fDirection;

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 
+#include "Choices.h"
 #include "Creatures.h"
 #include "Shots.h"
 
@@ -260,12 +261,12 @@ Stage::Draw(Canvas& canvas) const
 	int column;
 	int row;
 	if (fKeen.GetExit(column, row)) {
-		for (int i = 0; i < 2; i++) {
+		for (int i = 0; i < kExitEdgeRows; i++) {
 			const int y = (row + i) * kTilePixels - viewY;
 			canvas.Draw(fData.tiles[kTileExitEdge],
-				(column + 2) * kTilePixels - viewX, y);
+				(column + kExitEdgeColumn) * kTilePixels - viewX, y);
 			canvas.Draw(fData.tiles[kTileEmpty],
-				(column + 3) * kTilePixels - viewX, y);
+				(column + kExitEdgeColumn + 1) * kTilePixels - viewX, y);
 		}
 	}
 }
@@ -285,8 +286,7 @@ Stage::BorderColour() const
 {
 	if (fFlash == 0)
 		return kColourBlack;
-	return (kFlashTicks - fFlash) / kBorderTicks % 2 == 0 ? kColourRed
-		: kColourYellow;
+	return (uint8_t)kFlashColours[(kFlashTicks - fFlash) / kBorderTicks % 2];
 }
 
 

@@ -62,6 +62,7 @@ private:
 			void			_SetState(State state);
 			bool			_WantsToShoot(const Held& held, bool fresh)
 								const;
+			void			_StartShot();
 			void			_Face(int direction);
 			int32_t			_Glide(int direction, int faster, int slower,
 								int ticks);
@@ -108,6 +109,8 @@ private:
 			int				fCrouchTicks;
 			bool			fLetGo;
 			bool			fFired;
+			bool			fFromPogo;
+				// he shot while he was on the pogo stick
 			int				fExitColumn;
 			int				fExitRow;
 };

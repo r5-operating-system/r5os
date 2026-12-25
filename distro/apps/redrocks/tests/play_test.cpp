@@ -871,6 +871,10 @@ test_touch_pad()
 	input = Input();
 	pad.AddTo(input);
 	CHECK(!input.left && !input.pogo);
+	// In the smallest picture too, a button is as large as a finger needs.
+	pad.SetSize(320, 200, 44);
+	CHECK(pad.PartAt(kTouchJump).radius >= 22);
+	pad.SetSize(640, 400, 60);
 	for (int i = 0; i < kTouchPartCount; i++) {
 		const TouchPad::Circle& part = pad.PartAt(i);
 		CHECK(part.x - part.radius >= 0 && part.x + part.radius <= 640);

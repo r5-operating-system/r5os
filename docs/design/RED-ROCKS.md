@@ -61,19 +61,28 @@ Alt+Enter is the full screen, Alt+N a new game, Alt+H the high scores and Alt+S 
 
 ## Own choices
 
-Facts that the document did not have, or that were chosen differently on purpose:
+Eight facts were missing in the document. What the author chose instead is in one file, `engine/Choices.h`, with the same numbers, so that it is easy to change when a fact becomes known.
 
-- A teleporter's place that is smaller than the map is read as tiles, else as parts of a pixel.
-- The texts of the ending are read as separate strings: the first at the ship, the last at the last flight, the others in between. They are typed at the bottom of the picture. A key shows the whole text at once, a second key goes on. Without a key each text stays for a fixed time.
-- After a shot from the pogo stick he is in the air without it.
-- A shot starts one tile to the right of him, or at his left side.
-- He stands on the map without the half tile that he is lower in a level.
-- Without its key, a door always stops him. Creatures and shots go by the sides of its tiles.
-- The flash of the border is bright red or yellow.
-- He is not seen while a teleporter works.
+1. A teleporter's place that is smaller than the map is read as tiles, else as parts of a pixel.
+2. The texts of the ending are read as separate strings: the first at the ship, the last at the last flight, the others in between. They are typed at the bottom of the picture. A key shows the whole text at once, a second key goes on. Without a key each text stays for a fixed time. A key also skips the flight.
+3. After a shot from the pogo stick he is in the air without it.
+4. A shot starts one tile to the right of him, or at his left side.
+5. The edge that he goes behind at the exit is two tiles high and stands two columns after the exit tile.
+6. He stands on the map without the half tile that he is lower in a level.
+7. Without its key, a door always stops him. Creatures and shots go by the sides of its tiles.
+8. Looks: the flash of the border is bright red and yellow, the time of the pictures of a robot that turns and of a stunned creature, he is not seen while a teleporter works, and the map has the sound of a wall only when he stands still.
+
+Chosen differently from the game on purpose:
+
 - A saved game that has all four parts goes on at the ending.
 - Shooting has a key of its own, Space.
 - Left out: the cheats, the fades, the demo, the previews of the other episodes, and the game's own files for scores and saved games. The status window of the game is the row over the picture.
+
+## Buttons for fingers
+
+To be shown to the owner. A finger that touches the picture brings four round, see-through buttons: a large circle with the four directions at the lower left, and shoot, pogo and jump at the lower right. A key or a controller takes them away, and the mouse never shows them.
+
+A button is at least 44 units wide at 100 % (`TOUCH.md`, part 6) and grows with the picture. The buttons stay inside the picture's view, so they never cover the row with the score or the buttons under the picture. The fill is the panel colour, the lines are the text colour and a pressed button has the highlight colour of the system. The arrows are R5's own glyph (`r5_glyph_bitmap()`), turned. R5 has no glyph for a pogo stick or a shot, so those two are lines on the same grid.
 
 ## Tests
 

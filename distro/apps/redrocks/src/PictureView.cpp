@@ -39,8 +39,11 @@ enum {
 	kDoShoot = 0x40
 };
 
-const float kFingerButton = 64;
-	// units, at 12 points
+// The buttons for fingers: at least what a finger needs, in units at 12
+// points (docs/design/TOUCH.md, 6), and larger with the picture.
+const float kLeastButton = 44;
+const float kButtonInPicture = 28;
+	// in the game's own pixels
 
 
 void
@@ -142,7 +145,10 @@ PictureView::_Layout()
 	fBorderDrawn = false;
 	fTouchPad.AllUp();
 	fTouchPad.SetSize(Bounds().Width() + 1, Bounds().Height() + 1,
-		kFingerButton * be_plain_font->Size() / 12);
+		std::max(kLeastButton * be_plain_font->Size() / 12,
+			kButtonInPicture * fZoom / fScale));
+	for (std::unique_ptr<BBitmap>& arrow : fArrows)
+		arrow.reset();
 	_Compose(fBorder);
 	Invalidate();
 }
@@ -210,60 +216,6 @@ PictureView::Draw(BRect updateRect)
 	GlassTiles::draw_frame(this, fBitmap.get(), fScale);
 	if (fPadShown && fPlaying)
 		_DrawTouchPad();
-}
-
-
-void
-PictureView::_DrawTouchPad()
-{
-	SetDrawingMode(B_OP_ALPHA);
-	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
-	SetPenSize(2);
-	for (int32 i = 0; i < kTouchPartCount; i++) {
-		const TouchPad::Circle& part = fTouchPad.PartAt(i);
-		const BPoint center(part.x, part.y);
-		const float r = part.radius;
-		SetHighColor(255, 255, 255, fTouchPad.IsPressed(i) ? 140 : 60);
-		FillEllipse(center, r, r);
-		SetHighColor(0, 0, 0, 150);
-		StrokeEllipse(center, r, r);
-		SetHighColor(0, 0, 0, 190);
-		const auto arrow = [&](float dx, float dy, float from, float size) {
-			// A triangle that points along (dx, dy).
-			const BPoint base = center + BPoint(dx * from, dy * from);
-			FillTriangle(base + BPoint(dx * size, dy * size),
-				base + BPoint(dy * size, -dx * size),
-				base + BPoint(-dy * size, dx * size));
-		};
-		switch (i) {
-			case kTouchDirections:
-				arrow(-1, 0, r * 0.55f, r * 0.18f);
-				arrow(1, 0, r * 0.55f, r * 0.18f);
-				arrow(0, -1, r * 0.55f, r * 0.18f);
-				arrow(0, 1, r * 0.55f, r * 0.18f);
-				break;
-			case kTouchJump:
-				arrow(0, -1, -r * 0.15f, r * 0.5f);
-				break;
-			case kTouchPogo:
-				// A stick with its handle and its foot.
-				FillRect(BRect(center.x - r * 0.07f, center.y - r * 0.5f,
-					center.x + r * 0.07f, center.y + r * 0.5f));
-				FillRect(BRect(center.x - r * 0.35f, center.y - r * 0.5f,
-					center.x + r * 0.35f, center.y - r * 0.36f));
-				FillRect(BRect(center.x - r * 0.25f, center.y + r * 0.2f,
-					center.x + r * 0.25f, center.y + r * 0.34f));
-				break;
-			case kTouchShoot:
-				FillEllipse(center + BPoint(r * 0.3f, 0), r * 0.18f,
-					r * 0.18f);
-				FillRect(BRect(center.x - r * 0.5f, center.y - r * 0.06f,
-					center.x, center.y + r * 0.06f));
-				break;
-		}
-	}
-	SetPenSize(1);
-	SetDrawingMode(B_OP_COPY);
 }
 
 
@@ -487,6 +439,13 @@ PictureView::MessageReceived(BMessage* message)
 				fTapped |= kDoJump;
 				fKey = true;
 			}
+			BView::MessageReceived(message);
+			break;
+
+		case B_COLORS_UPDATED:
+			for (std::unique_ptr<BBitmap>& arrow : fArrows)
+				arrow.reset();
+			Invalidate();
 			BView::MessageReceived(message);
 			break;
 

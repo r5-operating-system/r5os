@@ -10,6 +10,8 @@
 
 #include <algorithm>
 
+#include "Choices.h"
+
 
 namespace {
 
@@ -60,14 +62,14 @@ public:
 int
 column_of(const TeleporterPlace& place, const Level& level)
 {
-	return place.x < level.width ? std::max(0, place.x) : place.x / kTile;
+	return teleporter_square(place.x, level.width);
 }
 
 
 int
 row_of(const TeleporterPlace& place, const Level& level)
 {
-	return place.y < level.height ? std::max(0, place.y) : place.y / kTile;
+	return teleporter_square(place.y, level.height);
 }
 
 
@@ -96,7 +98,7 @@ MapPlay::MapPlay(const GameData& data, Progress& progress, SoundSink& sounds)
 		for (int column = 0; column < fLevel.width; column++) {
 			if (fLevel.Object(column, row) == kObjectStart) {
 				x = column * kTile;
-				y = row * kTile;
+				y = row * kTile + kMapStartDown;
 				fLevel.objects[row * fLevel.width + column] = 0;
 			}
 		}
@@ -193,7 +195,9 @@ MapPlay::_Walk(const Input& input, int ticks)
 		fBody.Place(fData, insideX, insideY);
 	fView.Follow(fLevel, fBody.x, fBody.y, fBody.x - x, fBody.y - y);
 
-	const bool blocked = fBody.x == x && fBody.y == y;
+	const bool still = fBody.x == x && fBody.y == y;
+	const bool blocked = kBlockedOnlyWhenStill ? still
+		: (right != 0 && fBody.x == x) || (down != 0 && fBody.y == y);
 	if (fStepTicks == 0)
 		fSounds.PlaySound(blocked ? kSoundMapBlocked : kSoundMapStep);
 	fStepTicks += ticks;
@@ -254,7 +258,7 @@ MapPlay::ArriveAt(int place)
 		|| row > fLevel.height - 3)
 		return;
 	fBody.sprite = kSpriteMapDown;
-	fBody.Place(fData, column * kTile, row * kTile);
+	fBody.Place(fData, column * kTile, row * kTile + kMapStartDown);
 	fView.Center(fLevel, fBody.x, fBody.y, kColumnsBefore, kRowsBefore);
 	fProgress.placed = true;
 	fProgress.mapX = fBody.x;
@@ -297,7 +301,8 @@ MapPlay::Draw(Canvas& canvas) const
 		const int row = row_of(fData.places[fPlace], fLevel);
 		canvas.Draw(fData.tiles[fLevel.Tile(column, row)],
 			column * kTilePixels - viewX, row * kTilePixels - viewY);
-	} else {
+	}
+	if (fState == kWalking || !kHiddenInTeleporter) {
 		canvas.Draw(fData.sprites[fBody.sprite].picture,
 			fBody.x / kPixel - viewX, fBody.y / kPixel - viewY);
 	}

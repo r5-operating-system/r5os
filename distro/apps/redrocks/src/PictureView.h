@@ -64,10 +64,22 @@ private:
 		uint32		action;
 	};
 
+	enum Arrow {
+		// Quarter turns to the right.
+		kArrowRight = 0,
+		kArrowDown,
+		kArrowLeft,
+		kArrowUp,
+
+		kArrowCount
+	};
+
 			uint32				_ActionOf(const BMessage& message) const;
 			void				_Layout();
 			void				_Compose(uint8_t border);
 			void				_Touched(const BMessage& message);
+			void				_DrawArrow(Arrow which, BPoint center,
+									float side);
 			void				_DrawTouchPad();
 
 			Canvas				fCanvas;
@@ -86,6 +98,8 @@ private:
 			bool				fKey;
 			TouchPad			fTouchPad;
 			bool				fPadShown;
+			std::unique_ptr<BBitmap> fArrows[kArrowCount];
+				// made when they are drawn
 			GameCard*			fCard;
 };
 
