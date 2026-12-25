@@ -41,7 +41,8 @@ and UBSan and runs it:
   pages as late as it can, together with a page of another file. The new data
   has to stay, and a wait that hangs ends the test after 10 seconds. It also
   checks who may set a size, a larger size while another thread uses the file,
-  FAT and ext2 on a disk that refuses metadata, and that `fsync()` and `sync()` end while another
+  FAT and ext2 on a disk that refuses metadata, BFS when it makes an attribute, a
+  link or a file that has to go again while the page writer still has its node, and that `fsync()` and `sync()` end while another
   thread cuts the file. Last, what `sync()`, `fsync()` and the unmount of ext2
   leave on the disk (`ext2_sync.py`, `ext2-sync.cpp`), with a journal, without
   extents and without a journal: `e2fsck` has to find nothing, and a new mount

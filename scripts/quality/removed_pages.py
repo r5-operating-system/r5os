@@ -28,7 +28,8 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     read_pos write_pos readv_pos writev_pos block_cache_get_writable
     block_cache_get_empty block_cache_discard cache_end_transaction
     cache_start_sub_transaction cache_next_block_in_transaction
-    ioctl""".split()
+    block_cache_get_writable_etc new_vnode publish_vnode
+    put_vnode file_cache_create entry_cache_add ioctl""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
 FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
@@ -51,6 +52,12 @@ CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
 UNDO = [("undo", 4096), ("behind", 4096), ("after", 4096)]
 # The first attribute of a file: this locks the file itself in the transaction.
 FIRST_ATTRIBUTE = [("first", 0), ("error", 0)]
+# Something that is made in a transaction which is aborted, while the page writer
+# still has its node; and the locks while something is made.
+ABORTED = [("-", "link", 0), ("-", "publish", 0), ("-", "second", 0),
+    ("-", "nocache", 0),
+    ("R5:data", "aborted", 0), ("R5:data", "late", 0),
+    ("R5:data", "writer", 0), ("R5:data", "rename", 0)]
 TIMES = ("times", 5000)
 LINK = ("link", 4096)
 DENIED = ("denied", 0)
@@ -237,6 +244,8 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
         wraps += ",--wrap=ntfs_fuse_getstat"
     if name == "ext2":
         wraps += "".join(f",--wrap={call}" for call in ext2_sync.WRAPPED_CALLS)
+    if name == "bfs":
+        wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb"
     status, output = host.run_compile([cxx, *host.SANITIZE,
         *sorted(str(p) for p in parts), f"-Wl,{wraps}", "-o", str(binary),
         "-lpthread"], folder)
@@ -313,16 +322,27 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
         if name == "bfs":
             cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
                 *UNDO, *FIRST_ATTRIBUTE]]
+            cases += ABORTED
         for number, (attribute, how, size) in enumerate(cases):
             what = "attribute" if attribute != "-" else "file"
             label = f"{name}, removed pages: {what}, {how}, {size} bytes left"
             print(f"== {label}")
+            checks = [("checkfs", False)] if name == "bfs" else []
             problems, output = host.fssh_session(binary, work, env,
                 f"{number}-{what}-{how}-{size}", [
                     (f"r5cut /myfs/f{number} {attribute} {how} {size}", False),
-                    ("sync", False), ("quit", False)])
+                    ("sync", False), *checks, ("quit", False)])
             said = [line.removeprefix("r5cut: ")
                 for line in output.splitlines() if line.startswith("r5cut: ")]
+            if checks and not problems:
+                problems = host.checkfs_damage(output, 1)
+                if how == "error" or (attribute, how, size) in ABORTED:
+                    # checkfs takes this from the number of used blocks, which
+                    # BFS does not take back after an aborted transaction
+                    # (#5983)
+                    problems = [p for p in problems
+                        if "could be freed" not in p]
+                said += problems
             if problems or said:
                 if not said:
                     print(output.rstrip())
