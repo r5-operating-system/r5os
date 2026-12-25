@@ -1164,11 +1164,13 @@ def install_sleep() -> None:
         "headers/private/kernel/r5_sleep.h",
         "headers/private/kernel/r5_sleep_drivers.h",
         "headers/private/kernel/r5_sleep_gate.h",
+        "headers/private/kernel/r5_sleep_idle.h",
         "headers/private/kernel/r5_usb.h",
         "headers/private/kernel/r5_sleep_order.h",
         "headers/private/kernel/r5_sleep_worker.h",
         "headers/private/kernel/r5_rtc.h",
         "src/add-ons/kernel/drivers/power/acpi_button/acpi_button.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp",
         "headers/private/kernel/kdevice_manager.h",
         "headers/private/kernel/real_time_clock.h",
         "headers/private/kernel/arch/x86/arch_kernel_args.h",
@@ -1200,6 +1202,8 @@ def install_sleep() -> None:
         "src/add-ons/kernel/busses/scsi/ahci/ahci_sim.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci_module.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci_root.cpp",
+        "src/system/kernel/arch/x86/r5_rtc_alarm.h",
+        "src/system/kernel/arch/x86/r5_s2idle.cpp",
         "src/system/kernel/arch/x86/r5_suspend.cpp",
         "src/system/kernel/arch/x86/64/r5_suspend_asm.S",
         "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
@@ -1212,6 +1216,7 @@ def install_sleep() -> None:
     for anchor, line in (
         ("\t\tstubs.S\n", "\t\tr5_suspend.cpp\n"),
         ("\t\tr5_suspend.cpp\n", "\t\tr5_suspend_asm.S\n"),
+        ("\t\tr5_suspend_asm.S\n", "\t\tr5_s2idle.cpp\n"),
     ):
         insert_once(jam, anchor, anchor + line, line, "sleep jam")
     insert_once(HAIKU / "src/system/kernel/Jamfile", "\tshutdown.cpp\n",

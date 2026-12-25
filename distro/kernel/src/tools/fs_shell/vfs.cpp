@@ -3089,6 +3089,14 @@ open_vnode(struct vnode *vnode, int openMode, bool kernel)
 	void *cookie;
 	int status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As open_vnode() of the kernel.
+	if ((openMode & FSSH_O_TRUNC) != 0 && FSSH_S_ISLNK(vnode->type))
+		return FSSH_B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	status = FS_CALL(vnode, open, openMode, &cookie);
 	if (status < 0)
 		return status;
@@ -3293,6 +3301,12 @@ file_write(struct file_descriptor *descriptor, fssh_off_t pos, const void *buffe
 	struct vnode *vnode = descriptor->u.vnode;
 
 	FUNCTION(("file_write: buf %p, pos %lld, len %p\n", buffer, pos, length));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (FSSH_S_ISLNK(vnode->type))
+		return FSSH_B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	return FS_CALL(vnode, write, descriptor->cookie, pos, buffer, length);
 }
 
@@ -3979,6 +3993,13 @@ common_write_stat(struct file_descriptor *descriptor,
 	struct vnode *vnode = descriptor->u.vnode;
 
 	FUNCTION(("common_write_stat(vnode = %p, stat = %p, statMask = %d)\n", vnode, stat, statMask));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size of a symlink is that of its target.
+	if ((statMask & FSSH_B_STAT_SIZE) != 0 && FSSH_S_ISLNK(vnode->type))
+		return FSSH_B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	if (!HAS_FS_CALL(vnode, write_stat))
 		return FSSH_EROFS;
 
@@ -4025,10 +4046,16 @@ common_path_write_stat(int fd, char *path, bool traverseLeafLink,
 	if (status < 0)
 		return status;
 
-	if (HAS_FS_CALL(vnode, write_stat))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((statMask & FSSH_B_STAT_SIZE) != 0 && FSSH_S_ISLNK(vnode->type))
+		status = FSSH_B_BAD_VALUE;
+	else if (HAS_FS_CALL(vnode, write_stat))
 		status = FS_CALL(vnode, write_stat, stat, statMask);
 	else
 		status = FSSH_EROFS;
+	// SPDX-SnippetEnd
 
 	put_vnode(vnode);
 

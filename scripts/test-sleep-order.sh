@@ -7,7 +7,8 @@
 # the clock, the gate in front of a disk, what the programs hear, which
 # drivers of the device tree can sleep, the way to the PCI configuration, what
 # usb_disk decides after a wake, what HD Audio sends its codecs again, the
-# firmware's memory and the power resources of the wake devices, the NVMe
+# firmware's memory and the power resources of the wake devices, what the
+# firmware hears of S0ix and in which order, the NVMe
 # controller code with a controller that is played, the clock of the sound
 # cards, and the mixer after a stop (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
@@ -25,6 +26,7 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_worker.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_drivers.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_idle.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
 	"$root/distro/kernel/headers/private/kernel/boot/r5_acpi_nvs.h" \
 	"$root/distro/kernel/src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h" \

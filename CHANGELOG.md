@@ -76,9 +76,39 @@ For the last review: links on all eight volumes, one with a target that is the n
 
 For the third review: `r5number` also lets the other thread go on right after the vnode is published, reads the new file, and looks for ".." in a new folder. There are four new cases in the group `ext2`. Nine parts of this were taken back one at a time, and each time a test fails. Without the wait and the check for a file cache, the test program stops at the same place as the kernel would.
 
-**Tested in QEMU** (25 Dec 2026, by the lead session), before the fix of the last block: all 75 checks of `scripts/ext2-rename-guest.sh` pass on ext4 with blocks of 4, 2 and 1 KB and on ext3, but `e2fsck` was not clean afterwards. A volume of 24 MB was filled until it refused more files, folders and symlinks: nothing was half made, and `e2fsck` was clean. **Not tested:** what came after that run (the last block and the third review) in QEMU, a real disk, and attributes that are read while the file is being made.
+**Tested in QEMU** (25 Dec 2026, by the lead session), before the fix of the last block: all 75 checks of `scripts/ext2-rename-guest.sh` pass on ext4 with blocks of 4, 2 and 1 KB and on ext3, but `e2fsck` was not clean afterwards. A volume of 24 MB was filled until it refused more files, folders and symlinks: nothing was half made, and `e2fsck` was clean. After all fixes, with the symlink checks of the VFS: the same 75 checks pass and `e2fsck` is clean on all four volumes and on the full one. A link of 1023 characters is followed; 1024 and 4023 give "File name too long". **Not tested:** a real disk, and attributes that are read while the file is being made.
 
 **Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there. A damaged file that points to a bitmap, a table of nodes, the descriptors or the log is not refused, because only the limits of the volume are checked. The driver writes no revoke records in the log, so after a power failure the replay can put an old block, now also that of a long symlink, over a newer file ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). It does not use `orphan_file`: an empty one is left alone, and a volume that Linux did not unmount cleanly can only be mounted read-only.
+
+## 2026-12-25 - Nobody can change a symlink by writing to it
+
+**Problem.** The VFS did not stop a program that tried to cut or write a symlink itself, and the permissions of a link do not protect it. All of it is Haiku code. A review of the ext2 fixes found it.
+
+- **ext2, ext3 and ext4** keep a target of up to 59 characters in the node, where a file has its block numbers. The driver could take the text for block numbers and damage the volume. The driver itself is repaired in [#5971](https://github.com/r5-operating-system/r5os/pull/5971).
+- **BFS** could lose or change the target of a long link. A short one is in the inode as well, but its text can never be a valid block run, so the link and the volume stayed whole.
+- `ramfs` could make the target shorter. NTFS refused all of this already. FAT and exFAT have no symlinks in R5.
+
+**What changed.** The VFS refuses `O_TRUNC`, `write()`, `writev()` and a new size for a symlink with "Invalid argument", for every file system. `mmap()` refuses a shared mapping of a symlink that is open for writing. `preallocate()` refused it already. The VFS of fs_shell does the same. BFS checks `O_TRUNC` itself too, in `bfs_open()` and `Inode::Create()`, and `Inode::SetFileSize()` refuses a link that has its target in the inode. The attributes of a link can still be written and cut.
+
+**Tested.** New in the group `bfs` of `scripts/quality/host-tests.py`: links with targets of 5, 135, 136, 137, 143, 144 and 1000 characters. Each is opened with `O_TRUNC`, written and given a new size, through the VFS and directly in BFS. Every call has to fail, the target has to stay the same, and `checkfs` has to find nothing. An attribute of the link is written and cut. Without all of the checks for `O_TRUNC` five of the seven links fail: the calls succeed, and the target of the two long ones is gone. The three checks in BFS were also taken back one at a time, and each time a link fails. All 163 checks of the group `bfs` and all 410 cases of the group `ext2` pass. The checks for `write()` and a new size in the VFS are not proven by this, because BFS refuses those itself. The kernel's `vfs.cpp` and `vm.cpp` and all of BFS compile with the cross compiler. In QEMU (25 Dec 2026, by the lead session) a program in R5 tried `O_TRUNC`, `write()`, `writev()`, `ftruncate()` and a shared `mmap()` on symlinks with targets of 3 to 1000 characters, nine lengths, on BFS and on ext4. Every call was refused and every target stayed whole. On BFS the link still took an attribute. The tests for writing, cutting and attributes on NTFS, FAT, ext4 and BFS passed too, and 48 more rounds on BFS in three guests. **Not tested:** ramfs. The tests for ext2 are in #5971.
+
+## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
+
+**Problem.** Newer laptops have no S3. They sleep while they stay on (S0ix, "Modern Standby"): everything rests, and the firmware is told so. R5 could not do that.
+
+**What changed.**
+
+- The generic path (`r5_s2idle.cpp`), based on air/OS's `arch_s2idle.cpp`. The programs, disks and devices stop as for S3. Then every processor rests in its deepest idle state without a timer, until something wakes it. This uses the idle loop, `x86_acpi_cstates`, `x86_cstates` and the scheduler that were there.
+- The firmware calls of Intel and Microsoft (`_DSM` of the LPS0 device), in the order that Linux 7.3 used on a computer with an Intel processor.
+- The power button, the sleep button, opening the lid, a key on a PS/2 keyboard and the clock wake the computer. Anything else, such as a message about the battery, lets it sleep on.
+- After every wake the syslog says how long it rested, what woke it, and how often something else came by.
+- **Fix for S3:** preparing the lid and the buttons for the wake turned off their events for as long as the computer runs, when the firmware has a method for them. After the first sleep a lid or button could then have been silent. Found by reading ACPICA; it does not show in QEMU.
+
+**Choosing it.** The line `s0ix true` in the settings file of the sleep, next to `s3 true`. Without it nothing changes. The firmware has to offer S0ix, and the processor has to be from Intel.
+
+**Limits.** The AMD part, the low power states of PCI devices and disks, and the counters that show whether the deepest state was reached are not built. A USB keyboard does not wake the computer yet. `system_time()` goes on during S0ix, unlike in S3. A computer whose graphics card or another device cannot sleep still stays awake and says why.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` tests which state is chosen, the order of the firmware calls against the Linux recording, and the line in the syslog. The made-up firmware device for QEMU was built with `iasl` and tried in `acpiexec`. In QEMU (25 Dec 2026, `STAB_SLEEP_SETTINGS="s0ix test"`): 1 processor, 4 processors, and 4 processors with UEFI, 17 sleeps each. The power button, a key and the clock woke the computer; a mouse movement and a new PCI device did not. The firmware got its calls in the right order every time, and disks, network, USB and sound worked after each wake. S3 with 1 and 4 processors and with UEFI passed too. Two faults showed up once. With S0ix and 4 processors a mounted archive could not be unmounted at the end; two more runs did not show it. In an extra S3 run the sound card did not answer after any wake; that code was in R5 before this change. The cause of both is not known yet. **Not tested:** a real computer, a lid, and whether a processor reaches its deepest state.
 
 ## 2026-12-24 - Tools: the Linux stick records what sleep needs on real computers
 
