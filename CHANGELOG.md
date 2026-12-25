@@ -28,7 +28,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not fixed.** vkQuake2 has the same fault, SDL reports the window size in units, and Godot probably has it too. They need new packages ([#6014](https://github.com/r5-operating-system/r5os/issues/6014)).
 
-**Tested.** The host tests of the three games now also run at the seven steps from 100 to 300 %: the scale that is read from the images, the size of every quad, pictures on whole pixels, a click on every card, square and digit, and the icons of a whole Memory board in the atlas. At 100 % the list of quads is the same, byte for byte. The changed files pass a syntax check with the cross compiler. Nothing was seen on a screen yet, and the pictures at 100 % were not compared.
+**Tested.** The host tests of the three games now also run at the seven steps from 100 to 300 %: the scale that is read from the images, the size of every quad, pictures on whole pixels, a click on every card, square and digit, and the icons of a whole Memory board in the atlas. At 100 % the list of quads is the same, byte for byte. The changed files pass a syntax check with the cross compiler. Seen in QEMU with Lavapipe: Doubles at 100 % is as before; Doubles, Memory, Sudoku and Patience fill their window at 125 %, and Doubles, Memory and Sudoku at 200 %, with clicks on the corner cards of Memory and on a square and a digit in Sudoku. A game that is open follows a new scale at once, and Memory follows a resize at 200 %. Not run: without Vulkan above 100 %, two screens with different scales, and a real GPU. Found and not changed: the zoom button makes Memory and Doubles higher than a wide screen, also at 100 % (#6020).
+
+## 2026-12-25 - Games, Aomi, Sendan and Writan use their translations
+
+**Why.** With Dutch, German or French chosen, Doubles, Memory, Patience, Aomi, Sendan and Writan stayed in English, although their translations are in the image. Seen while testing Red Rocks, which had copied the mistake.
+
+**Cause.** `DoCatalogs` in their Jamfiles had `application/x-vnd.R5-...`. The build uses that text as the folder, so the catalogs went to `locale/catalogs/application/x-vnd.R5-...`. The Locale Kit takes `application/` off (`DefaultCatalog.cpp`) and looks in `locale/catalogs/x-vnd.R5-...`.
+
+**What changed.** The six Jamfiles have the signature without `application/`, as every other program. `scripts/catalogs.py apply`, which every build runs, stops with a message when a Jamfile under `distro/` has it again.
+
+**Limits.** Writan's menus and toolbar are still English: 763 of its texts are not translated yet.
+
+**Tested.** In QEMU, build 10122, with Dutch chosen: the menus of Patience, Memory and Doubles and the first page of Aomi are in Dutch. The new check stops on a Jamfile with the old line and passes without it. German, French and Sendan were not looked at.
 
 ## 2026-12-25 - Touch screen: two fingers scroll and pinch, on the touchpad too
 

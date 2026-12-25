@@ -48,7 +48,7 @@ ObjectC++Flags VulkanRenderer.cpp :
 	;
 
 DoCatalogs Doubles :
-	application/x-vnd.R5-Doubles
+	x-vnd.R5-Doubles
 	:
 	$(sources)
 	;
