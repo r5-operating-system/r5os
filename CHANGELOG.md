@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: real data for R5's own apps
+
+**Problem.** The source "R5 apps" has real packages since today, but the store showed them with the names of their packages ("bemines"), without texts, icons or screenshots. The data online were test data for eight apps with made-up versions and ratings.
+
+**What changed.** `distro/appsolutely/apps.json` describes the apps that are really there: Godot, its export templates, BeShare, BeMines and FilWip, with their own screenshots. `scripts/appsolutely-pages.py` (from #5733, which had the test data) turns it into the files the store fetches. It takes version and size from the package, after checking its sha256, and stops when the list differs from the `app` lines of `packages.sha256`. There are no ratings, because nobody has rated them. The export templates are not listed as an app to open. Red Rocks is not in the store.
+
+**Limits.** English only. The icons of BeShare, BeMines and FilWip come from their upstream archives, which are not in git, so the script needs a folder with them.
+
+**Tested.** In QEMU, build 10123, with a copy of Appsolutely that reads the data from a local server: the banner, the row "Enhanced for R5 Operating System", the pages of Godot, BeShare and FilWip, and the list behind "See all". BeMines was installed with "Get" from the real package source and opened with "Open".
+
 ## 2026-12-25 - The source of R5's apps is called "R5 apps"
 
 **Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
