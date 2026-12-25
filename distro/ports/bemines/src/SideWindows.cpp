@@ -13,6 +13,7 @@
 #include <Catalog.h>
 #include <GroupView.h>
 #include <LayoutBuilder.h>
+#include <SpaceLayoutItem.h>
 #include <Spinner.h>
 #include <StringView.h>
 #include <TextView.h>
@@ -214,13 +215,20 @@ AchievementsWindow::AchievementsWindow(BWindow* game,
 		B_TITLED_WINDOW, kSideWindowFlags),
 	fGame(game)
 {
-	BGroupView* list = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
+	// Two columns, so that the window fits a small screen.
+	BGroupView* list = new BGroupView(B_HORIZONTAL, B_USE_WINDOW_SPACING);
+	BGroupView* columns[2];
+	for (int32 i = 0; i < 2; i++) {
+		columns[i] = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
+		list->GroupLayout()->AddView(columns[i]);
+	}
 	const int32 kOrder[Achievements::kGroupCount] = {
 		Achievements::kAnyLevel, kLevelBeginner, kLevelIntermediate,
 		kLevelExpert };
 	for (int32 i = 0; i < Achievements::kGroupCount; i++) {
 		const int32 group = kOrder[i];
-		BLayoutBuilder::Group<> rows(list->GroupLayout());
+		BLayoutBuilder::Group<> rows(
+			columns[i * 2 / Achievements::kGroupCount]->GroupLayout());
 		BLayoutBuilder::Group<>::GroupBuilder box
 			= rows.AddGroup(B_VERTICAL, B_USE_HALF_ITEM_SPACING);
 		box.Add(make_title(Achievements::GroupTitle(group)));
@@ -308,25 +316,33 @@ HelpWindow::HelpWindow(BWindow* game)
 				"times and the achievements.") }
 	};
 
-	const float width = roundf(be_plain_font->Size() * 38);
-	BGroupView* list = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
-	BLayoutBuilder::Group<> rows(list->GroupLayout());
-	rows.Add(make_text(B_TRANSLATE("The goal of the game is to flag all "
+	// Two columns, so that the window fits a small screen.
+	const float width = roundf(be_plain_font->Size() * 32);
+	BGroupView* columns[2];
+	for (int32 i = 0; i < 2; i++)
+		columns[i] = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	columns[0]->GroupLayout()->AddView(make_text(B_TRANSLATE("The goal of the game is to flag all "
 		"mines that are hidden on the board. The counter on the top left "
 		"shows the number of still hidden mines, the one on the right "
 		"counts up the seconds."), width));
 	for (size_t i = 0; i < sizeof(kTexts) / sizeof(kTexts[0]); i++) {
-		rows.AddGroup(B_VERTICAL, 0)
-			.Add(make_title(kTexts[i][0]))
-			.Add(make_text(kTexts[i][1], width))
-			.End();
+		BLayoutBuilder::Group<>(columns[i < 3 ? 0 : 1]->GroupLayout())
+			.AddGroup(B_VERTICAL, 0)
+				.Add(make_title(kTexts[i][0]))
+				.Add(make_text(kTexts[i][1], width))
+				.End();
 	}
+	for (int32 i = 0; i < 2; i++)
+		columns[i]->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 
 	BButton* close = new BButton("ok", B_TRANSLATE("OK"),
 		new BMessage(B_QUIT_REQUESTED));
 	BLayoutBuilder::Group<>(this, B_VERTICAL)
 		.SetInsets(B_USE_WINDOW_INSETS)
-		.Add(list)
+		.AddGroup(B_HORIZONTAL, B_USE_WINDOW_SPACING)
+			.Add(columns[0])
+			.Add(columns[1])
+			.End()
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(close)

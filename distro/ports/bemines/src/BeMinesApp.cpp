@@ -50,9 +50,10 @@ public:
 			"on one."));
 		about->AddInfo("BeMines", B_TRANSLATE("DarkWyrm "
 			"(original author)"));
-		about->AddInfo("HaikuArchives", "Adrien Destugues, "
-			"Diver, Humdinger, Janus, Johan Wagenheim, Justin Stressman, "
-			"Kevin Adams, Raheem Idowu");
+		about->AddInfo("HaikuArchives", "Adrien Destugues, Diver,\n"
+			"Humdinger, Janus, Johan Wagenheim,\n"
+			"Justin Stressman, Kevin Adams,\n"
+			"Raheem Idowu");
 		about->AddInfo(B_TRANSLATE("The version for R5"),
 			"R5 Operating System Contributors");
 		about->AddInfo(B_TRANSLATE("Sounds (CC BY 3.0)"),
