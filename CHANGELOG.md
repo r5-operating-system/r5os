@@ -24,7 +24,7 @@ The computer now also stays awake when the virtual memory is on a USB disk, and 
 
 When programs do not stop within 20 seconds, the syslog now names each thread that still runs, the command line of its program, and what it waits for.
 
-**Tested.** The changed files compile. The sleep test (`scripts/sleep-root.sh`) reads from an archive inside another archive during its ten rounds. **Lead's QEMU runs (build b45, one and four processors, still running when this was written):** the computer slept with both archives mounted, and they were read again after every wake in the logs so far (6 in each run). In one round with four processors the computer stayed awake, because "the thread dd (4715) did not stop" in 20 seconds. It is one of the programs that keep the disks busy. The cause is not known; the new lines in the syslog are for that. **Not tested:** those new lines. A network share needs a server and was not tried.
+**Tested.** The changed files compile. The sleep test (`scripts/sleep-root.sh`) reads from an archive inside another archive during its ten rounds. **Lead's QEMU runs (builds b45 and b46, one and four processors, UEFI, and SeaBIOS with `acpi_nvs true`, ten rounds each):** the computer slept with both archives mounted, and they were read again after every wake. In one round of b45 with four processors the computer stayed awake, because "the thread dd (4715) did not stop" in 20 seconds. It is one of the programs that keep the disks busy. It did not come back in the 40 rounds of b46. The cause is not known; the new lines in the syslog are for that. **Not tested:** those new lines. A network share needs a server and was not tried.
 
 ## 2026-12-25 - Power: sleep with Wi-Fi cards (round 2, off by default)
 
