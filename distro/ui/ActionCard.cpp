@@ -35,6 +35,7 @@
 #include <LayoutUtils.h>
 #include <Message.h>
 #include <Picture.h>
+#include <Region.h>
 #include <String.h>
 #include <Window.h>
 
@@ -276,8 +277,6 @@ BActionCard::Draw(BRect updateRect)
 		base = mix_color(r5ui_card_face(), accent, 23);
 		SetLowColor(base);
 	}
-	if ((flags & BControlLook::B_FOCUSED) != 0)
-		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
 	// The border and the ring are filled, so their arcs match the sides.
 	if ((flags & (BControlLook::B_HOVER | BControlLook::B_ACTIVATED)) != 0) {
 		r5ui_fill_round_rect(this, Bounds(), radius, border);
@@ -285,6 +284,11 @@ BActionCard::Draw(BRect updateRect)
 			std::max(radius - 1, 0.0f), mix_color(base, accent, 70), base);
 	} else
 		r5ui_fill_framed(this, Bounds(), radius, border, base);
+	// The keyboard focus: the ring inside the card, as BChoiceCard (#5810).
+	bool focused = (flags & BControlLook::B_FOCUSED) != 0;
+	BRect focusInside;
+	if (focused)
+		focusInside = r5ui_draw_card_focus(this, Bounds(), radius, base);
 
 	// Padding is u*10 by u*14. The icon is roundf(u*44), then a gap of u*12.
 	float u = unit();
@@ -301,16 +305,24 @@ BActionCard::Draw(BRect updateRect)
 		// title, one line and the tags beside it.
 		BRect bounds = Bounds();
 		BRect frame = picture_frame(bounds);
+		// With the focus the picture keeps its place and size, and is cut
+		// off inside the ring.
+		BRect shown = focused ? frame & focusInside : frame;
+		float shownRadius = focused ? r5ui_card_focus_radius(radius)
+			: radius - 1;
 		PushState();
-		if (radius > 1) {
+		if (shownRadius > 0) {
 			// R5 Modern: the top corners follow the card's
 			BPicture clip;
 			BeginPicture(&clip);
 			SetHighColor(0, 0, 0, 255);
-			FillRoundRect(BRect(frame.left, frame.top, frame.right,
-				frame.bottom + radius), radius - 1, radius - 1);
+			FillRoundRect(BRect(shown.left, shown.top, shown.right,
+				shown.bottom + radius), shownRadius, shownRadius);
 			EndPicture();
 			ClipToPicture(&clip);
+		} else if (focused) {
+			BRegion visible(shown);
+			ConstrainClippingRegion(&visible);
 		}
 		// a quiet face while the picture loads
 		SetHighColor(mix_color(base, ui_color(B_STATUS_BAR_COLOR), 45));
@@ -323,8 +335,8 @@ BActionCard::Draw(BRect updateRect)
 		}
 		PopState();
 		SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
-		StrokeLine(BPoint(frame.left, frame.bottom + 1),
-			BPoint(frame.right, frame.bottom + 1));
+		StrokeLine(BPoint(shown.left, frame.bottom + 1),
+			BPoint(shown.right, frame.bottom + 1));
 		SetDrawingMode(B_OP_OVER);
 		padX = u * 10.0f;
 		padY = picture_text_top();
