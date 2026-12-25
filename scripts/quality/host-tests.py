@@ -1357,8 +1357,8 @@ def build_ext2(build: pathlib.Path, cxx: str, workers: int,
     parts = [*objects.glob("*.o"), *bfs_objects.glob("fs_*.o"),
         *bfs_objects.glob("libroot_*.o")]
     status, output = run_compile([cxx, *SANITIZE,
-        *sorted(str(o) for o in parts), "-Wl,--wrap=fssh_file_cache_write",
-        "-o", str(binary), "-lpthread"], folder)
+        *sorted(str(o) for o in parts), "-Wl,--wrap=fssh_file_cache_write,"
+        "--wrap=_ZN11Transaction4DoneEb", "-o", str(binary), "-lpthread"], folder)
     if status != 0:
         print(output)
         result.fail("link ext2_shell", "see the linker error above")

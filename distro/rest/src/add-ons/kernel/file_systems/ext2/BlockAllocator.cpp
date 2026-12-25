@@ -342,8 +342,15 @@ AllocationBlockGroup::Free(Transaction& transaction, uint32 start,
 		return B_BAD_VALUE;
 
 	_LockInTransaction(transaction);
-	if (fGroupDescriptor->Flags() & EXT2_BLOCK_GROUP_BLOCK_UNINIT)
-		panic("AllocationBlockGroup::Free() can't free blocks if uninit\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fGroupDescriptor->Flags() & EXT2_BLOCK_GROUP_BLOCK_UNINIT) {
+		ERROR("AllocationBlockGroup::Free(): no block of group %" B_PRIu32
+			" is in use\n", fBlockGroup);
+		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
 
 	BitmapBlock block(fVolume, fNumBits);
 
@@ -949,15 +956,20 @@ BlockAllocator::Free(Transaction& transaction, fsblock_t start, uint32 length)
 		length);
 	MutexLocker lock(fLock);
 
-	if (start <= fFirstBlock) {
-		panic("Trying to free superblock!\n");
-		return B_BAD_VALUE;
-	}
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (length == 0)
 		return B_OK;
-	if (start > fNumBlocks || length > fNumBlocks)
-		return B_BAD_VALUE;
+
+	// The numbers come from the disk. (the first block has the super block)
+	if (start <= fFirstBlock || start >= fNumBlocks
+		|| length > fNumBlocks - start) {
+		ERROR("BlockAllocator::Free(): the blocks from %" B_PRIu64 " on, %"
+			B_PRIu32 " of them, are not all on the volume\n", start, length);
+		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("BlockAllocator::Free(): first block: %" B_PRIu64
 		", blocks per group: %" B_PRIu32 "\n", fFirstBlock, fBlocksPerGroup);
@@ -966,11 +978,13 @@ BlockAllocator::Free(Transaction& transaction, fsblock_t start, uint32 length)
 	off_t end = start + length - 1;
 
 	uint32 group = start / fBlocksPerGroup;
-	if (group >= fNumGroups) {
-		panic("BlockAllocator::Free() group %" B_PRIu32 " too big (fNumGroups "
-			"%" B_PRIu32 ")\n", group, fNumGroups);
-	}
 	uint32 lastGroup = end / fBlocksPerGroup;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (lastGroup >= fNumGroups)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 	start = start % fBlocksPerGroup;
 
 	if (group == lastGroup)

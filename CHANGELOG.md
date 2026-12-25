@@ -12,6 +12,74 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - ext2, ext3 and ext4: long symlinks work, and a damaged disk no longer stops the computer
+
+**Problem.** A review of the ext2 code found faults that are older than the changes below. All of it is Haiku code.
+
+- A symlink with a target of 60 characters or more stopped the system in a panic, on a healthy disk. Its target needs a file cache, and that needs a node the kernel knows already.
+- The same panic came when making a file, folder or symlink failed late, for example on a full disk.
+- A new file could get the extended attributes and access list of a removed file. Only the first part of its place on the disk was written.
+- A damaged list of blocks (extents) could cause a panic, reading behind a block, or a loop that never ended. Damaged block numbers did the same when a file was read or removed.
+- A symlink of exactly 60 characters was read as if its target was in the node.
+
+The tests for these showed more:
+
+- A file that starts with a hole and has more than seven pieces: its first piece read as zeros.
+- The first new file in an unused group could make the count of unused nodes wrap around. The count of free ones went down even when marking the node had failed. The end of a new node bitmap was not filled in.
+- Removing something from a group that the disk calls unused was a panic.
+- A hole of 2^32 blocks had length 0 in the file map, which then never got past it.
+- When a file could not be published, its memory was lost. `create()` kept a reference to the file after a late error.
+
+An independent review of this change found more, also from before it:
+
+- Looking for a name did not lock the folder. Another program could find a file that was just being made. Then making it failed with "Invalid argument" on a healthy disk, or the name stayed known after a failure and could later open another file.
+- With checksums for block groups (`uninit_bg`), using one file while another was removed could give "Bad data" on a healthy disk.
+- A file with one bad piece could not be read just before that piece either.
+- Opening a folder whose first block cannot be found gave no error, and reading it used a random block number.
+- Removing a file left its block of extended attributes in use, or did not lower the count when files share one.
+
+A second review found these:
+
+- A thread that had looked up a file could still have its number after the file was removed. When a new file got that number, the thread could open it half made. Making the file then failed, and the thread kept a file that is not on the disk and could write over it.
+- The checksums of the block groups were only checked with `uninit_bg`, and not with `metadata_csum`, which `mke2fs` turns on for ext4 today.
+- Looking for a file that was just being removed could give "Device/File/Resource busy".
+- Giving the volume a name while something was written could stop both for good.
+
+A test in QEMU found one more. The driver wrote only the bytes of a file, and what the disk held before stayed behind them in the last block. After a symlink of 60 characters or more, `e2fsck` said "Symlink is invalid" and wanted to remove it. `e2fsck` does not mind it for an ordinary file, but there the old data of another file could be read on another system. The host tests missed it, because `mke2fs` had made all free blocks zero. A comment in them even said that the kernel clears that part, which was wrong.
+
+A third review looked at the way a new file is published, and found these:
+
+- A thread with the number of a removed file could open the new file before it had a file cache, and reading it was then a panic. When the cache could not be made, that stayed so.
+- In the same way it could look for ".." in a new folder that was still empty. The entry cache then kept that there is none, and paths through that folder failed.
+- When the bitmap of a damaged volume says that the number of a file is free, a new file got it and overwrote the old one. This is older than the change.
+- Opening a folder with `O_NOCACHE` was a panic, on a healthy disk. This is older as well.
+
+A review after that found three more:
+
+- The driver could take the target of a short symlink for block numbers and damage the volume, when a program tried to cut the link itself. This is older. [#5988](https://github.com/r5-operating-system/r5os/pull/5988) refuses that for every file system; the driver now refuses it too.
+- When making a file failed while somebody still had its number, the next file got the number after it. The first one then no longer counted as never used, but the disk could still have old contents there. Later the driver could refuse to make files on that healthy volume. The node is cleared on the disk now.
+- A group can be marked as having no used nodes while its count of unused nodes is 0. Linux then ignores the count. The driver did not, and could refuse to make a file there.
+
+**What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". Lookup and reading a folder lock it for reading, and only lookup fills the entry cache. The checksum of a block group is checked when it comes from the disk. A new node is published before anything of it is written. When its transaction is aborted, whoever still has it cannot change the disk with it, and its number is not used again until it is closed. The node is locked before it is published, until the transaction is over, and opening it waits for that. The target of a long symlink is written and read through the block cache, as folders are, so a symlink has no file cache any more. A target that does not fit in one block is "File name too long", as on Linux. A number whose node still has links is refused: folders in that group get no new files until `e2fsck` has repaired the volume. A new name for the volume takes the journal before the lock of the volume. `docs/KERNEL.md` describes the rules.
+
+**Tested.** On the host with AddressSanitizer and UBSan: all 732 cases of the group `ext2` pass, and all 186 checks of the group `bfs`. Of the first 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that.
+
+For what the review found there are 15 more cases, and three tests with several threads (`r5lookup`, `r5names`, `r5group` in `scripts/quality/ext2-sync.cpp`). One thread makes a file, folder or symlink, which succeeds or is made to fail at a chosen call, while others look for it, list the folder and read it. The entry cache is a copy in the test, because fs_shell has none. The tests with threads fail with the change as it was before the review, and so do 12 of the 15 cases; the other three open a folder with a bad first block, where reading it gave an error before. Eight parts of the locking and the checksum were taken back one at a time, and each time a test fails.
+
+For the second review: `r5number` and `r5label` in the same file, and the case `group-checksum`. They run on volumes with and without `metadata_csum`, and with descriptors of 32 and 64 bytes. All cases also run on two more volumes made by `mke2fs`: one with blocks of 2 KB and everything `mke2fs` turns on by itself, `orphan_file` included, and one with `metadata_csum` and descriptors of 32 bytes. Seven parts of this were taken back one at a time, and each time a test fails.
+
+The changed files compile with the cross compiler.
+
+For the last block: the free blocks of the test volumes hold a pattern now, and after every case the end of the last block of every file and long symlink is read from the disk. The case `last-block` writes small, longer and large files, and whole pages as the page writer does. Without the fix, the cases `symlinks` and `last-block` fail on all eight volumes, with the same words of `e2fsck` as in QEMU. The fix has two parts, for pages and for writes without the file cache. Without either of them a case fails.
+
+For the last review: links on all eight volumes, one with a target that is the number of a block in use, are cut, written and resized, through the VFS and directly in the driver. Every call has to fail, the block has to stay in use and the links have to stay whole. `r5never` makes a file fail on a table that was never cleared while somebody has its number. A new case has a group with the mark and the count 0. The checks in `ext2_open()`, `Inode::Create()` and `Inode::Resize()`, the clearing and the mark were taken back, and each time a test fails. The check in `Resize()` only shows without the one in `ext2_open()`. `write()` already failed before this, because a symlink has no file cache.
+
+For the third review: `r5number` also lets the other thread go on right after the vnode is published, reads the new file, and looks for ".." in a new folder. There are four new cases in the group `ext2`. Nine parts of this were taken back one at a time, and each time a test fails. Without the wait and the check for a file cache, the test program stops at the same place as the kernel would.
+
+**Tested in QEMU** (25 Dec 2026, by the lead session), before the fix of the last block: all 75 checks of `scripts/ext2-rename-guest.sh` pass on ext4 with blocks of 4, 2 and 1 KB and on ext3, but `e2fsck` was not clean afterwards. A volume of 24 MB was filled until it refused more files, folders and symlinks: nothing was half made, and `e2fsck` was clean. After all fixes, with the symlink checks of the VFS: the same 75 checks pass and `e2fsck` is clean on all four volumes and on the full one. A link of 1023 characters is followed; 1024 and 4023 give "File name too long". **Not tested:** a real disk, and attributes that are read while the file is being made.
+
+**Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there. A damaged file that points to a bitmap, a table of nodes, the descriptors or the log is not refused, because only the limits of the volume are checked. The driver writes no revoke records in the log, so after a power failure the replay can put an old block, now also that of a long symlink, over a newer file ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). It does not use `orphan_file`: an empty one is left alone, and a volume that Linux did not unmount cleanly can only be mounted read-only.
+
 ## 2026-12-25 - Nobody can change a symlink by writing to it
 
 **Problem.** The VFS did not stop a program that tried to cut or write a symlink itself, and the permissions of a link do not protect it. All of it is Haiku code. A review of the ext2 fixes found it.
