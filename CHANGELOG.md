@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: BeShare, BeMines, FilWip and Red Rocks are published
+
+**What changed.** The four packages are GitHub Releases of this repository and have the role `app` in `distro/packages/packages.sha256`: `beshare-3.04.r5.1-1`, `bemines-1.2.1.r5.1-1`, `filwip-2.0.0.r5.1-1` and `redrocks-1.0.0-1`. The store's server reads that list from `main` and takes the packages over by itself, as it did with Godot. None of them is on the image.
+
+**Checked.** All four were built again from `main` and compared with the packages that were tested. BeMines, FilWip and Red Rocks have the same files. BeShare differs in six bytes, the time it was compiled, which MUSCLE puts in a text. The tested packages are the ones published. After the upload each was downloaded again and its sha256 is right.
+
+**Limits.** BeShare, BeMines and FilWip need build 10121 or later, and Red Rocks build 10123.
+
 ## 2026-12-25 - Red Rocks: play the first Commander Keen episode with your own files
 
 **Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.
