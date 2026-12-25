@@ -769,40 +769,137 @@ def check_disk_h(disk, lines):
 def check_free_list(bfs_path, disk):
     """In the host's bfs_shell: a folder whose list of free nodes runs in a
     circle, on a volume with a block marked free that is in use. No entry of
-    the folder is hidden, so the bitmap must be repaired; the folder is not,
-    and that must be said."""
+    the folder is hidden, so the bitmap must be repaired and the list
+    dropped; a second repair must find nothing."""
     failures = []
     copy = disk + ".freelist"
     shutil.copy(disk, copy)
     bfs = Bfs(copy)
     deep = Tree(bfs, lookup(bfs, "deep"))
     if deep.free == BPLUSTREE_NULL:
-        WARNINGS.append("deep has no free nodes: a broken free list is not "
-                        "tested")
+        # Without the names of two leaves, at least one node is free.
+        keys = [key for leaf in deep.leaves()[1:3] for key in leaf["keys"]]
         bfs.file.close()
-        os.remove(copy)
-        return failures
+        bfs_shell(bfs_path, copy, ["rm myfs/deep/" + key.decode()
+                                   for key in keys], timeout=300)
+        bfs = Bfs(copy)
+        deep = Tree(bfs, lookup(bfs, "deep"))
+    if deep.free == BPLUSTREE_NULL:
+        bfs.file.close()
+        return ["free list: NOT TESTED, deep has no free nodes"]
     deep.write_node_link({"offset": deep.free}, "left", deep.free)
+    names = [leaf["keys"] for leaf in deep.leaves()]
     runs = bfs.stream_runs(lookup(bfs, "phase0_small"))
     for start, length in runs:
         mark_blocks(bfs, start, length, False)
+    tree_runs = [(deep.block, 1)] + bfs.stream_runs(deep.block)
     bfs.file.close()
+
     _, text = bfs_shell(bfs_path, copy, ["checkfs"], timeout=300)
     if not any(line.startswith("deep (inode = ") and "invalid b+tree" in line
                for line in text.splitlines()):
         failures.append("free list: checkfs did not report deep")
-    if "Not every file or folder could be read" in text:
-        failures.append("free list: checkfs says it missed files")
-    if "Not everything could be repaired" not in text:
-        failures.append("free list: checkfs does not say that deep is still "
-                        "broken")
+    for said in ("Not every file or folder could be read",
+                 "Not everything could be repaired"):
+        if said in text:
+            failures.append("free list: checkfs says \"%s\"" % said)
     bfs = Bfs(copy)
-    used, total = used_blocks(bfs, runs)
-    if used != total:
-        failures.append("free list: the block bitmap was not repaired")
+    deep = Tree(bfs, lookup(bfs, "deep"))
+    if deep.free != BPLUSTREE_NULL:
+        failures.append("free list: the damaged list is still there")
+    if [leaf["keys"] for leaf in deep.leaves()] != names:
+        failures.append("free list: the names in deep changed")
+    for what, checked in (("phase0_small", runs), ("deep", tree_runs)):
+        used, total = used_blocks(bfs, checked)
+        if used != total:
+            failures.append("free list: %d of %d blocks of %s are marked "
+                            "free after the repair" % (total - used, total,
+                                                       what))
+    bfs.file.close()
+
+    _, text = bfs_shell(bfs_path, copy, ["checkfs"], timeout=300)
+    if "nodes checked" not in text or "(inode = " in text \
+            or "Not every" in text:
+        failures.append("free list: the second repair is not clean: %s"
+                        % text[-400:])
+    if not failures:
+        os.remove(copy)
+    return failures
+
+
+def remove_key(tree, key):
+    """Takes an entry out of its leaf."""
+    node, index = tree.find(key)
+    if not node["leaf"] or len(node["keys"]) < 2:
+        raise SystemExit("cannot take %r out of its leaf" % key)
+    keys = node["keys"][:index] + node["keys"][index + 1:]
+    values = node["values"][:index] + node["values"][index + 1:]
+    data = struct.pack("<qqqHH", node["left"], node["right"],
+                       node["overflow"], len(keys), len(b"".join(keys)))
+    data += b"".join(keys)
+    data += bytes(-len(data) % 8)
+    end = 0
+    for left in keys:
+        end += len(left)
+        data += struct.pack("<H", end)
+    data += struct.pack("<%dq" % len(values), *values)
+    at = node_bytes(tree, node["offset"])[0]
+    tree.bfs.write(at, data.ljust(tree.node_size, b"\0"))
+
+
+def check_lost_files(bfs_path, disk):
+    """In the host's bfs_shell: files that the indices know, but no folder.
+    keepdir's entry is gone, as after a delete by hand of a damaged folder:
+    checkfs must report it and all in it, and leave the bitmap alone, every
+    time. gone_del's entry is gone and its inode deleted, only the index
+    entries are left: its blocks must be freed, and nothing is reported the
+    next time."""
+    failures = []
+    copy = disk + ".lost"
+    shutil.copy(disk, copy)
+    bfs = Bfs(copy)
+    remove_key(Tree(bfs, bfs.root), b"keepdir")
+    bfs.file.close()
+    bitmap = bitmap_bytes(copy)
+    for command in ("checkfs -c", "checkfs", "checkfs"):
+        _, text = bfs_shell(bfs_path, copy, [command], timeout=300)
+        for name in ("keepdir", "sub", "k0", "s0"):
+            if not any(line.startswith("%s (inode = " % name)
+                       and "left alone" in line
+                       for line in text.splitlines()):
+                failures.append("lost files: %s does not report %s"
+                                % (command, name))
+        if "Not every file or folder could be read" not in text:
+            failures.append("lost files: %s calls itself complete" % command)
+        if bitmap_bytes(copy) != bitmap:
+            failures.append("lost files: %s changed the block bitmap"
+                            % command)
+
+    gone = disk + ".gone"
+    shutil.copy(disk, gone)
+    bfs = Bfs(gone)
+    block = lookup(bfs, "gone_del")
+    runs = [(block, 1)] + bfs.stream_runs(block)
+    remove_key(Tree(bfs, bfs.root), b"gone_del")
+    delete_inode(bfs, block)
+    bfs.file.close()
+    for number in (1, 2):
+        _, text = bfs_shell(bfs_path, gone, ["checkfs"], timeout=300)
+        if "left alone" in text or "Not every" in text:
+            failures.append("lost files: repair %d keeps a deleted file: %s"
+                            % (number, text[-400:]))
+    if "nodes checked" not in text or "(inode = " in text:
+        failures.append("lost files: the second repair is not clean: %s"
+                        % text[-400:])
+    bfs = Bfs(gone)
+    used, _ = used_blocks(bfs, runs)
+    if used != 0:
+        failures.append("lost files: %d blocks of a deleted file are still "
+                        "in use" % used)
     bfs.file.close()
     if not failures:
         os.remove(copy)
+        os.remove(gone)
     return failures
 
 
@@ -836,11 +933,9 @@ def check_index_parent(bfs_path, disk):
                 found = parent, leaf, key_length
                 break
     if found is None:
-        WARNINGS.append("no leaf of the name index can be emptied: deletes "
-                        "under a damaged parent of an index are not tested")
         bfs.file.close()
-        os.remove(copy)
-        return failures
+        return ["index parent: NOT TESTED, no leaf of the name index can be "
+                "emptied"]
     parent, leaf, key_length = found
     bfs.write(bfs.disk_offset(names.block, parent["offset"] + 26),
               struct.pack("<H", key_length - 1))
@@ -1626,6 +1721,7 @@ def main():
     # Without a boot, in the host's bfs_shell: the same BFS code.
     failures += check_free_list(bfs_path, disk)
     failures += check_index_parent(bfs_path, disk)
+    failures += check_lost_files(bfs_path, disk)
 
     # Crash boots.
     disk_c = os.path.join(out, "bfs0-c.img")
