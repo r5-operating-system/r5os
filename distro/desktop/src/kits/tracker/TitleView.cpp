@@ -142,6 +142,12 @@ BTitleView::BTitleView(BPoseView* view)
 }
 
 
+BTitleView::~BTitleView()
+{
+	delete fTrackingState;
+}
+
+
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -169,12 +175,6 @@ BTitleView::MessageReceived(BMessage* message)
 	_inherited::MessageReceived(message);
 }
 // SPDX-SnippetEnd
-
-
-BTitleView::~BTitleView()
-{
-	delete fTrackingState;
-}
 
 
 void
