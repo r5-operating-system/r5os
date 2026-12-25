@@ -37,7 +37,8 @@ struct r5_touchscreen_choice {
 	BPoint	size;
 		// in millimeters, 0 when not known
 	char	key[64];
-		// r5_monitor_key() of the screen
+		// r5_monitor_key() of the screen; "" to find it by itself, for one of
+		// two touch screens of the same size
 	char	screen[128];
 		// its name, to show while it is not connected
 };
@@ -120,6 +121,44 @@ r5_copy_touch_string(char* to, const char* from, size_t size)
 }
 
 
+/*!	Chooses the screen with \a key for a touch screen, or with "" that R5
+	finds it. "connected" are the names of the touch screens that are there:
+	one of the same size that is not had this one's name before.
+*/
+inline void
+r5_set_touch_choice(r5_touchscreen_settings& settings, const char* device,
+	BPoint size, const char* key, const char* screen,
+	const char* const* connected, int32 connectedCount)
+{
+	int32 left = 0;
+	for (int32 i = 0; i < settings.choiceCount; i++) {
+		const r5_touchscreen_choice& choice = settings.choices[i];
+		bool there = false;
+		for (int32 j = 0; j < connectedCount; j++)
+			there = there || strcmp(connected[j], choice.device) == 0;
+		bool same = strcmp(choice.device, device) == 0;
+		if (same || (!there && r5_touch_same_size(choice.size, size)))
+			continue;
+		settings.choices[left++] = choice;
+	}
+	settings.choiceCount = left;
+
+	if (key[0] == '\0' && r5_find_touch_choice(settings, device, size) < 0)
+		return;
+	if (settings.choiceCount == settings.kMaxChoices) {
+		// the oldest one
+		settings.choiceCount--;
+		for (int32 i = 0; i < settings.choiceCount; i++)
+			settings.choices[i] = settings.choices[i + 1];
+	}
+	r5_touchscreen_choice& choice = settings.choices[settings.choiceCount++];
+	r5_copy_touch_string(choice.device, device, sizeof(choice.device));
+	r5_copy_touch_string(choice.key, key, sizeof(choice.key));
+	r5_copy_touch_string(choice.screen, screen, sizeof(choice.screen));
+	choice.size = size;
+}
+
+
 /*!	What is missing keeps its default, and what cannot be is not taken. */
 inline void
 r5_read_touchscreen_settings(const BMessage& message,
@@ -144,7 +183,7 @@ r5_read_touchscreen_settings(const BMessage& message,
 	for (int32 i = 0; settings.choiceCount < settings.kMaxChoices
 			&& message.FindString("screen:device", i, &device) == B_OK
 			&& message.FindString("screen:key", i, &key) == B_OK; i++) {
-		if (device[0] == '\0' || key[0] == '\0')
+		if (device[0] == '\0')
 			continue;
 		r5_touchscreen_choice& choice
 			= settings.choices[settings.choiceCount++];

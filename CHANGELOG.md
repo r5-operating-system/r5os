@@ -23,6 +23,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** Writan's menus and toolbar are still English: 763 of its texts are not translated yet.
 
 **Tested.** In QEMU, build 10122, with Dutch chosen: the menus of Patience, Memory and Doubles and the first page of Aomi are in Dutch. The new check stops on a Jamfile with the old line and passes without it. German, French and Sendan were not looked at.
+## 2026-12-25 - Settings: a page for the touch screen
+
+**Why.** Nothing about a touch screen could be chosen, and the Mouse page listed it as a mouse. Step 4 of `docs/design/TOUCH.md` ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)).
+
+**What the page does.** Settings > Devices > Touch screen, only on a computer with a touch screen or a pen for its display. Fingers: use the touch screen, which screen it belongs to, how long to press and hold, and the circle where you touch. Pen, only with a pen: ignore fingers while it is near, and what its button does. "Try it" names what a finger did. Everything is per person and works at once, without the lock.
+
+**The screen of a USB touch screen.** R5 finds it by its size, as before. The page can choose another one, kept by the monitor key that Display uses. When that monitor is not connected, R5 finds a screen by itself. The touch screen of a laptop always belongs to its own screen.
+
+**Turning it off without a mouse.** The page then asks, and the touch screen works again after 12 seconds without an answer. Closing Settings counts as no answer.
+
+**How.** `touchscreen_settings.h` holds the values and reads and writes them. The page writes `Touchscreen_settings` and sends the values to input_server (`IS_R5_SET_TOUCHSCREEN_SETTINGS`), which reads the file when another person comes on screen and uses the defaults on Sign in. A touch screen and the pen of a display are no longer on the Mouse page. The icon is the flat screen with a hand, without the wrench (the owner's choice), from `scripts/generate-screen-icons.py`.
+
+**Limits.** The boxes for a folded computer, turning the screen and the on-screen keyboard come with those steps. A monitor that does not say what it is cannot be chosen. A touch screen that is plugged in while Settings is open shows the page the next time Settings starts, as with a touchpad. The translations (nl, de, fr) wait for a check in Weblate.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-gestures.cpp` now covers the settings (values out of range, the choice of a screen, two touch screens of one size, a missing monitor). The changed files compile with the cross compiler, without warnings. Not built into an image yet. `scripts/touch-guest.sh` has a part for the page. QEMU has no pen and its screens have no monitor key, so the Pen box and the choice of a screen need real hardware.
 
 ## 2026-12-25 - Touch screen: two fingers scroll and pinch, on the touchpad too
 

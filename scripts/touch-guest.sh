@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Fingers on a touch screen in QEMU, the guest side (docs/design/TOUCH.md,
-# steps 1 to 3). On a private copy of r5-os.image, in WSL, after
+# steps 1 to 4). On a private copy of r5-os.image, in WSL, after
 # scripts/build-stability-tests.sh OUT-OF-TESTS:
 #
 #   R5_MS_TOUCH=1 R5_MS_GUEST=scripts/touch-guest.sh \
@@ -284,7 +284,73 @@ note "unlock after: $after"
 # The page the lock opened comes back: the prompt is gone.
 say "differs prompt unlocked 0 0 1279 799 100000"
 
-# 10. At 125 % the finger still lands where it is: the same place in the window
+# 10. The Touch screen page. "Try it" is the right half of the page and names
+# what the finger did; a change reaches input_server (its line in the syslog)
+# and is written for the person. QEMU's touch screen has no pen and its
+# screens have no monitor key, so there is no Pen box and only "Automatic".
+hey Settings quit > /dev/null 2>&1
+sleep 3
+/boot/system/preferences/Settings --page touchscreen > /dev/null 2>&1 &
+sleep 10
+shot touchpage
+# A box set over scripting says nothing to its page: the message does.
+set_box() {
+	hey Settings set Value of View "$1" of Window 0 to "$2" > /dev/null 2>&1
+	hey Settings "$3" of View touchscreen of Window 0 > /dev/null 2>&1
+}
+touched() { grep -a "input_server: touch screens" /var/log/syslog | tail -n 1; }
+set -- $(hey Settings get Frame of View try of Window 0 2>/dev/null \
+	| sed -n 's/.*BRect(\([-0-9]*\)[.0-9]*, *\([-0-9]*\)[.0-9]*, *\([-0-9]*\)[.0-9]*, *\([-0-9]*\).*/\1 \2 \3 \4/p')
+note "try: $*"
+if [ $# -ne 4 ]; then
+	fail "touch page: no field to try it"
+else
+	finger 950,420 60 up
+	shot trytap
+	say "differs touchpage trytap 720 220 1140 640 150"
+	finger 950,420 900 up
+	shot tryhold
+	say "differs trytap tryhold 720 220 1140 640 150"
+	finger 950,460 60 ">950,360,400" 300 up
+	shot tryscroll
+	say "differs tryhold tryscroll 720 220 1140 640 150"
+	finger 920,420+980,420 60 ">860,420+1040,420,500" 100 up
+	shot trypinch
+	say "differs tryscroll trypinch 720 220 1140 640 150"
+fi
+settings=/boot/home/users/user/config/settings/Touchscreen_settings
+set_box circle 0 tsCi
+sleep 2
+note "circle off: $(touched)"
+case "$(touched)" in
+	*"on, hold 500 ms, no circle"*) ok "touch page: no circle" ;;
+	*) fail "touch page: no circle: $(touched)" ;;
+esac
+[ -s "$settings" ] && ok "touch page: the settings are written" \
+	|| fail "touch page: no $settings"
+# Off: a tap does nothing. There is a mouse, so the page does not ask.
+set_box use 0 tsUs
+sleep 2
+shot touchoff
+finger 950,420 60 up
+shot touchoff2
+say "same touchoff touchoff2 720 220 1140 640 0"
+case "$(touched)" in
+	*"touch screens off"*) ok "touch page: off" ;;
+	*) fail "touch page: off: $(touched)" ;;
+esac
+set_box use 1 tsUs
+set_box circle 1 tsCi
+sleep 2
+finger 950,420 60 up
+shot touchon
+say "differs touchoff2 touchon 720 220 1140 640 150"
+hey Settings quit > /dev/null 2>&1
+sleep 3
+/boot/system/preferences/Settings --page display > /dev/null 2>&1 &
+sleep 8
+
+# 11. At 125 % the finger still lands where it is: the same place in the window
 # is the same line, and a window follows the finger.
 hey Settings dscl of View display of Window 0 with "scale=float(1.25)" \
 	>> "$out/notes.txt" 2>&1

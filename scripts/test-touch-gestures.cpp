@@ -970,6 +970,35 @@ test_settings()
 	add_choice(settings, "I2C Tablet 1", BPoint(0, 0), "C");
 	CHECK(r5_find_touch_choice(settings, "I2C Tablet 1", BPoint(0, 0)) == 2);
 
+	// chosen on the page: two of the same size, one after the other
+	r5_touchscreen_settings chosen;
+	const char* const both[] = { "USB Tablet 1", "USB Tablet 2" };
+	r5_set_touch_choice(chosen, both[0], size, "A", "Screen A", both, 2);
+	r5_set_touch_choice(chosen, both[1], size, "B", "Screen B", both, 2);
+	CHECK(chosen.choiceCount == 2);
+	CHECK(r5_find_touch_choice(chosen, both[0], size) == 0
+		&& r5_find_touch_choice(chosen, both[1], size) == 1);
+	// the second one finds its own again, and does not follow the first
+	r5_set_touch_choice(chosen, both[1], size, "", "", both, 2);
+	CHECK(chosen.choiceCount == 2 && chosen.choices[1].key[0] == '\0'
+		&& r5_find_touch_choice(chosen, both[1], size) == 1);
+	// one that has another name now
+	r5_touchscreen_settings again;
+	r5_set_touch_choice(again, both[0], size, "A", "Screen A", both, 1);
+	r5_set_touch_choice(again, both[1], size, "B", "Screen B", both + 1, 1);
+	CHECK(again.choiceCount == 1 && strcmp(again.choices[0].key, "B") == 0);
+	r5_set_touch_choice(again, both[1], size, "", "", both + 1, 1);
+	CHECK(again.choiceCount == 0);
+	// more than there is room for: the oldest goes
+	for (int32 i = 0; i < 10; i++) {
+		char name[] = "Tablet 0";
+		name[7] += i;
+		r5_set_touch_choice(again, name, BPoint(0, 0), "A", "", NULL, 0);
+	}
+	CHECK(again.choiceCount == again.kMaxChoices
+		&& strcmp(again.choices[0].device, "Tablet 2") == 0
+		&& strcmp(again.choices[7].device, "Tablet 9") == 0);
+
 	settings.enabled = false;
 	settings.holdTime = 300;
 	settings.showCircle = false;
