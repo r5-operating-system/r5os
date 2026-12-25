@@ -6127,6 +6127,16 @@ open_vnode(struct vnode* vnode, int openMode, bool kernel)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With O_NOTRAVERSE this can be a symlink. It has no contents to cut, and a
+	// file system can have its target where a file has its block numbers. (Not
+	// in check_open_mode(): the attributes of a symlink can be cut.)
+	if ((openMode & O_TRUNC) != 0 && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	void* cookie;
 	status = FS_CALL(vnode, open, openMode, &cookie);
 	if (status != B_OK)
@@ -6499,6 +6509,12 @@ file_write(struct file_descriptor* descriptor, off_t pos, const void* buffer,
 
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	if (pos != -1 && descriptor->pos == -1)
 		return ESPIPE;
 
@@ -6518,6 +6534,12 @@ file_vector_io(struct file_descriptor* descriptor, off_t pos,
 		return ESPIPE;
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (write && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (pos == -1)
 		return B_UNSUPPORTED;
@@ -7595,6 +7617,13 @@ common_write_stat(struct file_descriptor* descriptor, const struct stat* stat,
 		&& (statMask & B_STAT_SIZE) != 0) {
 		return B_BAD_VALUE;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size of a symlink is that of its target.
+	if ((statMask & B_STAT_SIZE) != 0 && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (!HAS_FS_CALL(vnode, write_stat))
 		return B_READ_ONLY_DEVICE;
@@ -7634,6 +7663,13 @@ common_path_write_stat(int fd, char* path, bool traverseLeafLink,
 		NULL, kernel);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size of a symlink is that of its target.
+	if ((statMask & B_STAT_SIZE) != 0 && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (HAS_FS_CALL(vnode, write_stat))
 		status = FS_CALL(vnode.Get(), write_stat, stat, statMask);

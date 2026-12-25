@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Nobody can change a symlink by writing to it
+
+**Problem.** The VFS did not stop a program that tried to cut or write a symlink itself, and the permissions of a link do not protect it. All of it is Haiku code. A review of the ext2 fixes found it.
+
+- **ext2, ext3 and ext4** keep a target of up to 59 characters in the node, where a file has its block numbers. The driver could take the text for block numbers and damage the volume. The driver itself is repaired in [#5971](https://github.com/r5-operating-system/r5os/pull/5971).
+- **BFS** could lose or change the target of a long link. A short one is in the inode as well, but its text can never be a valid block run, so the link and the volume stayed whole.
+- `ramfs` could make the target shorter. NTFS refused all of this already. FAT and exFAT have no symlinks in R5.
+
+**What changed.** The VFS refuses `O_TRUNC`, `write()`, `writev()` and a new size for a symlink with "Invalid argument", for every file system. `mmap()` refuses a shared mapping of a symlink that is open for writing. `preallocate()` refused it already. The VFS of fs_shell does the same. BFS checks `O_TRUNC` itself too, in `bfs_open()` and `Inode::Create()`, and `Inode::SetFileSize()` refuses a link that has its target in the inode. The attributes of a link can still be written and cut.
+
+**Tested.** New in the group `bfs` of `scripts/quality/host-tests.py`: links with targets of 5, 135, 136, 137, 143, 144 and 1000 characters. Each is opened with `O_TRUNC`, written and given a new size, through the VFS and directly in BFS. Every call has to fail, the target has to stay the same, and `checkfs` has to find nothing. An attribute of the link is written and cut. Without all of the checks for `O_TRUNC` five of the seven links fail: the calls succeed, and the target of the two long ones is gone. The three checks in BFS were also taken back one at a time, and each time a link fails. All 163 checks of the group `bfs` and all 410 cases of the group `ext2` pass. The checks for `write()` and a new size in the VFS are not proven by this, because BFS refuses those itself. The kernel's `vfs.cpp` and `vm.cpp` and all of BFS compile with the cross compiler. In QEMU (25 Dec 2026, by the lead session) a program in R5 tried `O_TRUNC`, `write()`, `writev()`, `ftruncate()` and a shared `mmap()` on symlinks with targets of 3 to 1000 characters, nine lengths, on BFS and on ext4. Every call was refused and every target stayed whole. On BFS the link still took an attribute. The tests for writing, cutting and attributes on NTFS, FAT, ext4 and BFS passed too, and 48 more rounds on BFS in three guests. **Not tested:** ramfs. The tests for ext2 are in #5971.
+
 ## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
 
 **Problem.** Newer laptops have no S3. They sleep while they stay on (S0ix, "Modern Standby"): everything rests, and the firmware is told so. R5 could not do that.
