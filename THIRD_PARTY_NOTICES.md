@@ -178,6 +178,12 @@ Location: `distro/kernel/src/add-ons/kernel/drivers/display/acpi_video/acpi_vide
 
 The volume icon is Haiku's Speaker icon, unchanged (`distro/rest/src/servers/osd/icons/haiku-speaker.svg`, MIT, the Haiku project), written into the rdef by `scripts/generate-level-icons.py`.
 
+### Accelerometer interface from air/OS
+
+Location: `distro/kernel/headers/private/drivers/accelerometer.h`, and the read and ioctl hooks in `distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh/amd_sfh.cpp`.
+
+Both are from air/OS (airos-works/haiku) as of commit `184d47e7ada`, MIT. `accelerometer.h` is unchanged except for two empty lines, with its header "Copyright 2026, air/OS", written by jmgasper. The hooks follow `kionix_accel.cpp`, copyright 2026 Akakor, and are marked in an SPDX snippet. The rest of the driver is R5's own, MIT; `docs/LICENSING.md`, "Clean room: the AMD Sensor Fusion Hub", says how it was written. `scripts/apply-kernel-bugs.py` copies the files.
+
 ### Security hardening from air/OS
 
 Location: `distro/rest/headers/posix/fortify/` (`fortify.h`, `stdio.h`, `stdlib.h`, `string.h`, `unistd.h`) and `distro/rest/src/system/libroot/posix/fortify.c` (new files); `distro/rest/headers/posix/stdio.h`, `string.h`, `unistd.h`, `stdlib.h`, `distro/rest/src/system/libroot/posix/Jamfile`, `distro/rest/src/system/libroot/stubbed/libroot_stubs.c` and `libroot_stubs_legacy.c`, `distro/rest/src/system/libroot/os/stack_protector.cpp`; `distro/kernel/src/system/runtime_loader/images.cpp`, `images.h`, `elf_load_image.cpp` and `distro/kernel/headers/private/runtime_loader/runtime_loader.h`.
@@ -503,6 +509,12 @@ The FreeBSD network and wireless layers Haiku runs these drivers on (`src/libs/c
 Location: `distro/kernel/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp` and `usb_raw.h`, `distro/media/headers/os/device/USBKit.h` `distro/media/src/kits/device/USBEndpoint.cpp` and `distro/kernel/src/add-ons/kernel/drivers/input/hid_shared/JoystickProtocolHandler.cpp`; `distro/rest/src/add-ons/kernel/drivers/common/usb_modeswitch.cpp`, `distro/rest/src/add-ons/kernel/drivers/input/wacom/wacom.c` and `distro/rest/src/add-ons/input_server/devices/wacom/MasterServerDevice.cpp` (new copies).
 
 The files are Haiku's, MIT. Copyright the Haiku authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `226e5d4` (bulk and interrupt transfers with a timeout, fitted into R5's usb_raw wait), `518a982` (Realtek Wi-Fi dongles out of driver CD mode, IDs from usb-modeswitch-data) `dbdef53` (each Wacom tablet opened once) and, of `38afc26`, only the joystick lock fix (rewritten by R5 to copy before locking; R5's game controllers already handle Xbox pads and rumble). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `scripts/apply-media.py` and `scripts/apply-rest-native.py` copy the files.
+
+### Touch screens from air/OS, Renku Mobile and RenkuOS
+
+Location: `distro/rest/src/add-ons/kernel/drivers/input/hid_shared/` (`TabletProtocolHandler.cpp`, `TabletProtocolHandler.h`, `HIDFinger.h`), `distro/rest/src/add-ons/input_server/devices/tablet/TabletInputDevice.cpp`, `distro/rest/src/add-ons/input_server/filters/touch/` and `distro/desktop/src/servers/app/EventDispatcher.cpp`.
+
+The files outside `filters/touch` are Haiku's, MIT. Copyright the Haiku authors named in each file; the headers stay. `HIDFinger.h` is an air/OS file, copyright 2026 Haiku, Inc., MIT, with its header as written. From air/OS (airos-works/haiku), copyright jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets: `26d5c5d716` (all fingers of a report), `6f4b03b4d7` and `7bcc8da1a3` (which digitizers are part of a display), `8898940e35` (a double tap is a double click) and `048d8b30af` (the move before a press). The touch filter follows the press that is held back, the axis lock and the glide of air/OS' `MobileTouchFilter.cpp` (`184d47e7ad`), copyright 2026 air/OS and 2026 Renku Mobile contributors, MIT; no word list or emoji of its keyboard is in R5. From RenkuOS (RenkuOS/Source), copyright idumych, MIT, signed off by the author (DCO): `22b395157537` takes the place of the pointer from a press and a release too. The R5 parts are MIT. `scripts/apply-rest-native.py` and `scripts/apply-desktop-native.py` copy the files.
 
 ### Network fixes from air/OS
 

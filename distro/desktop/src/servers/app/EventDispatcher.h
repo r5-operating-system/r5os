@@ -135,6 +135,11 @@ class EventDispatcher : public BLocker {
 
 		void _EventLoop();
 		void _CursorLoop();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void _R5TouchPointer(const BMessage* event, BPoint realWhere);
+		// SPDX-SnippetEnd
 
 		static status_t _event_looper(void* dispatcher);
 		static status_t _cursor_looper(void* dispatcher);

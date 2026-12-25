@@ -43,7 +43,121 @@ The window is R5's: `BChromeMenuBar` and `BChromeView` bars that are glass with 
 
 **Licences.** MUSCLE in BeShare is BSD-3-Clause and zlib has its own licence; HaikuPorts' package names neither. The R5 package has both texts. Report: `docs/LICENSING.md`, "BeShare".
 
-**Tested.** Used in QEMU with a local server: two people, sharing 85 files, search, four downloads, chat, the settings pages, About, and the themes R5 light and Modern dark. That run found the last five bugs of the list. Their fixes compile and the package builds, but they have not been tried yet. The package is not published and not in the image.
+**Tested.** Used in QEMU with a local server: two people, sharing 85 files, search, four downloads, chat, the settings pages, About, and the themes R5 light and Modern dark. That run found the last five bugs of the list. A second run on build 10121, with the package linked to that build's own libr5ui, showed the fixes: the first server that is left is filled in, the sizes fit, a connection that cannot be made ends after a minute, and no wrong message about the shared folder when the server goes away. The waiting download went on by itself after both had connected again. Private chat works and a changed setting is still there after a restart. The words "Couldn't connect" on the row were put right after that run and have not been seen. The package is not published and not in the image.
+
+## 2026-12-25 - A driver for the motion sensor of AMD convertibles (#5818)
+
+**Why.** To turn the picture by itself, R5 has to know how the screen is held. On convertibles with an AMD processor that sensor is behind the AMD Sensor Fusion Hub (PCI `1022:15e4`), for which R5 had no driver.
+
+**What changed.**
+
+- `amd_sfh` publishes the accelerometer as `/dev/sensor/accelerometer/<n>`, with the interface of air/OS (`accelerometer.h`, MIT). It is written clean room: from `docs/specs/AMD-SFH-SPEC.md`, without a look at Linux's GPL driver (`docs/LICENSING.md`).
+- The sensor only runs while a program has it open. At the start of the computer the driver reads one register and waits for nothing.
+- The hub writes into memory by itself. That page is never freed while the hub may still use it, and the hub is stopped at the last close, before a sleep and at a shutdown.
+- `r5accel` in the Terminal shows the values and which edge of the screen is down; `r5accel --watch` keeps going.
+- The driver is found when the input server looks for input devices: that search covers PCI devices of this class too.
+- The person whose desktop is shown can open the accelerometer (`kR5DeviceModes` in devfs), like a joystick. Other accounts cannot.
+
+**Limits.** Nothing uses the sensor yet: the picture does not turn. One accelerometer cannot say that the computer is folded. Whether 1 g is 9,807 or 10,000 in the numbers of the hub is not known; the driver takes 9,807, and `r5accel` shows the raw numbers. The older protocol of the hub (V1) has never been tested and is off, unless a driver setting turns it on. Chromebooks and the HP ProBook x360 435 G7 are not supported. `docs/design/TOUCH.md`, 4.4, has the details.
+
+**Tested.** `scripts/test-amd-sfh.sh` on the host: the commands and answers, starting and stopping with a hub that is played (no answer, an old answer, a signal, a hub that is gone), the values, and all positions of the facts. The changed files compile with the cross compiler. In QEMU, which has no such sensor, build 10121 starts as before and `r5accel` says that the computer has no accelerometer that R5 knows. Not run on a computer with this sensor.
+
+## 2026-12-25 - Scale: open windows follow the new size of the text
+
+**Problem.** On a screen above 1920x1080, a change between 100 % and a larger scale also changes the default font size. Settings pages that were opened before the change kept their old sizes until Settings was opened again. So did an open Info window and an open progress window in Tracker. A font size chosen on Fonts did the same. [#5977](https://github.com/r5-operating-system/r5os/issues/5977).
+
+**What changed.**
+
+- Settings makes such a page again: at once when it is shown, else the next time it is shown. The tab, "More", the chosen row and what Revert puts back stay. While the page is in use it waits: somebody types, holds the mouse button, has a menu or another window of Settings open, or the page is busy (a search, a sign-in, a test sound, joining a network, pairing a device). A page also gets sharp pictures for a new scale this way.
+- The Fonts page follows as it stands, because the font changes while its own size field is clicked.
+- Tracker: the Info window places its first tab and header again and makes Permissions and Attributes again. The progress window gets the width and height the new font needs. The icon in an open Find window is sharp again after a change of the scale.
+- For other pages: a second base class, `SettingsRemadePage` (`distro/settings/ModuleAPI.md`). `WiFiView::IsJoining()` and `BluetoothView::IsPairing()` are new.
+
+**Limits.** A list that is filled later (networks, devices) or that has columns (Keyboard shortcuts, Repositories) starts without its chosen row, and folded rows are as on a page that was just opened. The Info window keeps its size, so with a larger font the lower lines may need a larger window. An item that a program put in the Deskbar tray itself keeps its size until the program adds it again: the Deskbar has only a copy of it. No program of R5 does that. A program that works out its sizes once does so again when it is started again.
+
+**Tested.** In QEMU at 2560x1440 the scale went from 100 to 150, 125 and 175 % with Settings and a Tracker Info window open: the pages, Fonts and the Info window follow, and Revert on Theme brings back the theme from before. Two faults came out and are fixed: a gap under Scale on Display in a large window, and remains of round corners in R5 Modern after a box had grown. Not run: Connections with a half-typed address, a progress window and a Find window during a change, and a real screen.
+
+## 2026-12-25 - Appsolutely: an app's page says what it requires, and installing asks less
+
+**Why.** The window "Package changes" came up for most installs and for every update. The owner wants to see it as little as possible: say beforehand which packages an app requires, and install them.
+
+**Cause of the many windows.** `PackageManager::ConfirmChanges()` left only one solver package out of the list of "other changes". With an update that was the installed one, so the new version counted as another change, and the window came for every update. Update all runs one job per app, so it came once for each.
+
+**What changed.**
+
+- The app's page has a card "This app requires the following packages", with names and sizes. With more than fifteen there is "Show all". The line under Install says "Requires 13 packages, 18 MB". A category's list has "+13 packages" under the size, and that column is 110 wide instead of 80.
+- These packages are installed without a question, and so are newer versions of packages that are there already. An older version, or one from another source, is marked on the card.
+- There is a question only when another package goes away, also when others require the app that is being uninstalled. It is a `BAlert` with the names. Update all asks once for all apps.
+- `InstallPlanner` (new) works this out on a low priority thread, with the solver of the Package Kit and the repository files on the disk. `ResultWindow` is no longer in Appsolutely. The package daemon keeps it, and the window for real conflicts and the administrator prompt stay.
+
+**Measured.** On the build computer, with the list of HaikuPorts of today and the packages of the R5 image as installed: 9814 packages, one plan 0.2 ms in the middle and 10.6 ms at most. 9687 could be solved, 4624 of them require other packages. None removed another package or went back to an older version. In R5 in QEMU, reading the packages and building the pool took about 350 ms together (21 Dec 2026).
+
+**Limits.** Sizes come from the depot server; when one is not known, only the number is shown. "Install other version…" does not show what that version requires. The question is translated with the rest of Appsolutely later.
+
+**Tested.** In QEMU on build 10121: Koder names 3 packages and C-Dogs SDL 16, with "Show all 16"; Chex Quest was installed with 17 packages and Koder with 3, with only the administrator prompt; uninstalling `fluidsynth2` names the three apps that need it; "Update all" ran 30 updates without a question or an error. That last run first failed on updates that an earlier one had already brought along; those are skipped now. Without a network the store opens as usual. Build 10121 also showed the first page wrong for a few seconds: a narrow page while loading, the Get button over the text, and half a hint in the search field. That is fixed. The card was seen in R5 and R5 Modern, light and dark. Not run: a real computer.
+
+## 2026-12-25 - Tools: the Linux recording of the sleeps gets a start of its own
+
+**Problem.** The first full recording on an AMD laptop stopped in the third sleep of the `sleep` step: the laptop did not come back. The recording also had gaps: the lists of events ended halfway, one register file was empty, and two sleeps seemed not to reach the deepest state.
+
+**Cause.**
+
+- The event lists: `grep` stops at the first byte that is not text, and the trace has such bytes.
+- The empty file: `mask-capture.py` puts a new file in the place of each text file, and took a file that was still empty for text. `zstd` went on writing to the old one.
+- The two sleeps: mmiotrace of Linux 7.3.6 puts old page table entries back when it stops. After that the PMC driver's counters came from other memory. Whether those sleeps reached the deepest state is not known.
+- The laptop that did not come back: not known. The same fault of mmiotrace is a possible cause.
+- The check of the firmware's list of device states was never on. The script looked for it in the module `acpi`; it is in `acpi_x86`.
+
+**What changed** (`scripts/hw-trace/capture-laptop.sh`, `mask-capture.py`). The four mistakes are fixed. The `sleep` and `long` steps no longer run in a start in which `fold` or `gpu` used mmiotrace; the script says what to type for the second start. It saves right before each sleep, before the countdown. The keyboard test is left out where the kernel does not let the keyboard wake the computer.
+
+**Limits.** Each laptop now needs two starts instead of one.
+
+**Tested.** On a PC with stand-ins for the tracer, `zstd` and the sleep: a trace with bytes that are not text is saved whole, a save right after the reader's start keeps the file, each sleep is saved once before it starts, and the steps are refused after the tracer. The new version has not run on a laptop yet.
+
+## 2026-12-25 - Tools: the Linux recording also wakes the laptop with the touchpad
+
+**Problem.** The Power page has a choice for waking with the mouse or touchpad, which does not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)). The recording of what Linux does (`scripts/hw-trace/capture-laptop.sh`) had sleeps that end with the clock, the lid, the power button, a key and the charger, and none that ends with the touchpad.
+
+**What changed.** After the keyboard test the script turns on waking for every I2C touchpad and touch screen, sleeps, asks the person to stroke the touchpad, and puts the old settings back. It saves the setting before and after, and which interrupt woke the computer. Without such a device it writes a note and goes on. A person is needed for about 2 minutes more (`docs/design/SLEEP-LINUX-CAPTURE.md`).
+
+**Limits.** A mouse on USB and a touchpad on PS/2 are not tested. On a laptop whose touch screen uses I2C and whose touchpad does not, only the touch screen can end this sleep, although the script asks for the touchpad.
+
+**Tested.** `bash -n`, and saving and restoring the settings with stand-in files. Not run on a laptop yet.
+
+## 2026-12-25 - Apps: which HaikuPorts apps use the old folders, and how they get an R5 version (list and design)
+
+**Problem.** People live in `/boot/home/users/<name>`, but some HaikuPorts apps still use `/boot/home`, or put a person's files in root's folder with an install script. BeShare is the case that was seen in R5.
+
+**What changed.** Only a document: `docs/design/APPS-R5-VERSIONS.md`. It has the list of apps with what goes wrong, the licence and the smallest fix, the design for R5's own versions, the alternative of running scripts for each account, and the four apps to do first.
+
+**Correction.** An inventory quoted in the changelog of week 50 estimated "0 to 5 packages" without searching HaikuPorts. There are far more: 101 of the 286 unpacked packages contain `/boot/home`. Part of those are harmless.
+
+**Limits.** All recipes and patches were searched, but only 286 of 4478 packages were unpacked. What goes wrong is read from code; none of the apps was started in R5 for this. R5's online package repository, which these versions need, does not exist yet.
+
+**Tested.** Nothing was built or run.
+
+## 2026-12-25 - Touch screen: a finger scrolls, and press and hold opens the menu
+
+**Why.** A finger was a mouse with the button held down. A tap was a click, but moving over a list selected or dragged, and there was no way to the menu of the secondary button. Steps 1 and 2 of `docs/design/TOUCH.md` (#5812).
+
+**What a finger does now.** A tap clicks and two taps are a double click. Sliding scrolls, and a flick glides on until it stops or is touched. A finger held for half a second gets a larger circle, and the menu opens when it is lifted; moved after that, it drags. On a tab or an edge of a window, a scroll bar or a slider it drags at once. The mouse arrow goes away at the first touch and comes back with the mouse or the touchpad. Programs do not have to change.
+
+**How.** A new filter in input_server, `filters/touch`, holds a press back until it is clear what the finger does. It asks app_server what is under the finger. A view that wants a drag at once has the new flag `B_TOUCH_DRAGS`; Haiku's own controls have it, and so do the R5 programs and pages where something is drawn or dragged. A page follows the finger exactly through the new fields `be:wheel_pixel_delta_x` and `_y`, which `BScrollBar` reads. The gestures are after air/OS and Renku Mobile (MIT, `THIRD_PARTY_NOTICES.md`). The distances are in millimetres when the glass says how large it is.
+
+**The right screen.** A finger on the built-in panel lands on the built-in panel, also when another monitor is the main screen, and does nothing while the panel is off. A touch screen on USB belongs to the screen of its size, or else to the main one. It works with a different scale for each screen.
+
+**Faults repaired on the way.**
+
+- The touch screen driver (`TabletProtocolHandler`) gave a tap click count 0, sent the press before the move, and wrote past an array with more than five tip switches in one report. The first seven writes past it did no harm, so this probably does not explain #2576.
+- app_server told a window the place of the last move for a press, not that of the press itself (fix from RenkuOS).
+- A report that came in while nobody waited for it was lost. When that was "lifted", the button stayed down. Touch screens, pens and the I2C touchpad keep them now. The mouse and keyboard handlers wait in the same way and were left alone; a mouse says in each report which buttons are down.
+- `virtio_input` read a touch screen as nothing at all. It is a touch screen now, so all of this can be tested in QEMU.
+- A page that hands the wheel to its scroll bar scrolled twice for each step (a missing `break` in `BScrollBar`). Settings pages, the strip of cards and Game controllers did their own wheel; they use the scroll bar now. One step on the Game controllers page is 60 units, as on the other pages, and no longer 40.
+- A touch screen is no longer in the list on the Mouse page.
+
+**Limits.** One finger. The other fingers, pinch, palms and the pen button are step 3 (#5813), the Settings page is step 4 (#5671). A program that knows only whole wheel steps, such as WebPositive, scrolls in steps. Text is selected with press and hold, then moving; there are no handles yet.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: five fingers in one, eight in two, a pen in between, more reports than are kept, a palm) and `scripts/test-touch-gestures.cpp` (every gesture against a clock, the messages of a touch, the choice of the screen). The driver test fails on a copy of the driver without the bounds, without the kept reports and with a second finger taking over. All changed files compile with the cross compiler, without warnings. In QEMU `scripts/touch-guest.sh` passes: tap, double tap, slide, flick, hold and drag, moving a window by its tab, press and hold with its menu, the Deskbar menu, a mouse after a finger, and the same at 125 %. The tap on Yes in the administrator prompt failed once in that run, because the script on the host read half a line (fixed); run alone it works. The first run showed the circle in the wrong colour: its pixels were not multiplied by their alpha. Not run: a real touch screen.
 
 ## 2026-12-25 - Scale: four more pictures are sharp
 

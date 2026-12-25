@@ -282,12 +282,14 @@ r5_shortcut_modifiers_for_index(uint32 index)
 #define kR5WheelSpeedMax				400
 #define kR5DefaultWheelSpeed			100
 #define kR5DefaultWheelReverse			false
-// BInputDevice::Control() codes the mouse add-on answers. The first fills
-// the message with "be:device_subtype" (int32, input_pointing_device_subtype
-// of Input.h): B_TOUCHPAD_POINTING_DEVICE for a device that answers
-// MS_IS_TOUCHPAD, else B_MOUSE_POINTING_DEVICE. A device of another add-on
-// (a tablet, a touch screen) leaves the message empty. The second tells a
-// mouse that its wheel settings changed; only input_server sends it.
+// BInputDevice::Control() codes the pointing device add-ons answer. The first
+// fills the message with "be:device_subtype" (int32,
+// input_pointing_device_subtype of Input.h): B_TOUCHPAD_POINTING_DEVICE for a
+// device that answers MS_IS_TOUCHPAD, else B_MOUSE_POINTING_DEVICE. A tablet,
+// a pen and a touch screen say B_TABLET_POINTING_DEVICE; a touch screen adds
+// "be:touch_screen" (bool). Any other device leaves the message empty. The
+// second tells a mouse that its wheel settings changed; only input_server
+// sends it.
 #define B_R5_GET_POINTING_DEVICE_SUBTYPE	'R5ps'
 #define B_R5_MOUSE_WHEEL_CHANGED			'R5mw'
 // SPDX-SnippetEnd

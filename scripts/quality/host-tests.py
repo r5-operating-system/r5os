@@ -94,6 +94,10 @@ SANITIZE = [
 # arguments to run it with. They run from the repository root, because some
 # read files of the tree.
 HOST_TESTS = [
+    ("scripts/amd-sfh-host/amd_sfh_test.cpp", [
+        "scripts/amd-sfh-host/include",
+        "distro/kernel/headers/private/drivers",
+        "distro/kernel/src/add-ons/kernel/drivers/sensor/amd_sfh"]),
     ("scripts/check-copy-bands.cpp", ["distro/app_server"]),
     ("scripts/check-pm4-emit.cpp", [
         "scripts",
@@ -166,6 +170,19 @@ HOST_TESTS = [
         "distro/rest/headers/private/system"]),
     ("scripts/test-tls-slot-table.cpp", []),
     ("scripts/test-tls-static-space.cpp", []),
+    ("scripts/test-touch-gestures.cpp", [
+        "scripts/touch-host",
+        "distro/rest/headers/private/input",
+        "distro/rest/src/add-ons/input_server/filters/touch",
+        "distro/rest/src/servers/input"]),
+    ("scripts/test-touch-hid.cpp", [
+        "scripts/touch-host",
+        "distro/rest/src/add-ons/kernel/drivers/input/hid_shared",
+        "distro/kernel/src/add-ons/kernel/drivers/input/hid_shared",
+        "haiku/src/add-ons/kernel/drivers/input/hid_shared",
+        "distro/rest/headers/private/input",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/drivers"]),
     ("scripts/test-tpoff-offset.cpp", ["."]),
     ("scripts/test-usb-audio-packets.cpp", [
         "distro/media/src/add-ons/kernel/drivers/audio/usb"]),

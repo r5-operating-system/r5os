@@ -473,7 +473,8 @@ private:
 // #pragma mark - FileTypesModule
 
 
-class FileTypesModule : public SettingsModule {
+class FileTypesModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								FileTypesModule();
 	virtual						~FileTypesModule();

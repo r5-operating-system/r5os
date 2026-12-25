@@ -774,7 +774,8 @@ SoftwareUpdateView::_UpdateControls()
 //	#pragma mark - the module
 
 
-class SoftwareUpdateModule : public SettingsModule {
+class SoftwareUpdateModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								SoftwareUpdateModule()
 									:
@@ -842,6 +843,25 @@ public:
 		if (fView == NULL)
 			return B_OK;
 		return fView->Repositories()->ApplyDefaults();
+	}
+	virtual	bool				CanRemakePage(BView* page) const
+	{
+		(void)page;
+		return fView == NULL || !fView->Repositories()->IsBusy();
+	}
+	virtual	void				SavePageState(BView* page,
+									BMessage* state) const
+	{
+		(void)page;
+		if (fView != NULL)
+			fView->Repositories()->SaveOpened(state);
+	}
+	virtual	void				RestorePageState(BView* page,
+									const BMessage& state)
+	{
+		(void)page;
+		if (fView != NULL)
+			fView->Repositories()->RestoreOpened(state);
 	}
 
 private:

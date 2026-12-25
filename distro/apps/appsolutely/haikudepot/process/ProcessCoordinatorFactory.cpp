@@ -204,8 +204,11 @@ ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(Model* model,
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	InstallPackageProcess* process
+		= new InstallPackageProcess(action.PackageName(), action.DepotName(), model);
+	process->SetApprovedRemovals(action.ApprovedRemovals());
 	return _CreateSingleProcessCoordinator("InstallPackage", new BMessage(MSG_PACKAGE_ACTION_DONE),
-		new InstallPackageProcess(action.PackageName(), action.DepotName(), model));
+		process);
 // SPDX-SnippetEnd
 }
 

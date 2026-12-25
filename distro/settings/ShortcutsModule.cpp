@@ -908,7 +908,8 @@ private:
 };
 
 
-class ShortcutsModule : public SettingsModule {
+class ShortcutsModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ShortcutsModule();
 

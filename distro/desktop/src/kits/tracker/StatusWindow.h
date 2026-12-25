@@ -109,8 +109,20 @@ public:
 									// cancel.
 protected:
 	virtual	void				WindowActivated(bool state);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual	void				MessageReceived(BMessage* message);
+// SPDX-SnippetEnd
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static	float				_Width();
+			void				_ApplySizes();
+
+// SPDX-SnippetEnd
 			BObjectList<BStatusView> fViewList;
 			BMessageFilter*		fMouseDownFilter;
 
@@ -153,6 +165,13 @@ public:
 
 			void				SetWasCanceled();
 									// called by AboutToQuit
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				ApplySizes(float width);
+									// the view as wide as this, as high as
+									// the font needs, and its parts placed
+// SPDX-SnippetEnd
 
 private:
 			BString				_DestinationString(float* _width);

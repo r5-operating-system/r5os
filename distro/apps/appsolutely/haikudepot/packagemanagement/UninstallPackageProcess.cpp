@@ -106,6 +106,11 @@ UninstallPackageProcess::RunInternal()
 	PackageState state = PackageUtils::State(package);
 
 	packageManager->SetCurrentActionPackage(package, false);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	packageManager->SetQuestion(fModel, package, PackageManager::QUESTION_UNINSTALL);
+// SPDX-SnippetEnd
 	packageManager->AddProgressListener(this);
 
 	const char* packageNameString = package->Name().String();
