@@ -194,6 +194,13 @@ BSidebarItem::Archive(BMessage* archive, bool deep) const
 }
 
 
+static void
+fade_lock(uint8* pixel, void*)
+{
+	pixel[3] = (uint8)((pixel[3] * 60) / 100);
+}
+
+
 void
 BSidebarItem::Update(BView* owner, const BFont* font)
 {
@@ -212,13 +219,9 @@ BSidebarItem::Update(BView* owner, const BFont* font)
 			B_MINI_ICON).IntegerWidth() + 1;
 		if (fLock == NULL || fLock->Bounds().IntegerWidth() + 1 != side) {
 			delete fLock;
-			fLock = r5_icon_bitmap(R5_ICON_LOCKED, (float)side);
-			if (fLock != NULL) {
-				uint8* bits = (uint8*)fLock->Bits();
-				int32 length = fLock->BitsLength();
-				for (int32 i = 3; i < length; i += 4)
-					bits[i] = (uint8)((bits[i] * 60) / 100);
-			}
+			BBitmap* lock = r5_icon_bitmap(R5_ICON_LOCKED, (float)side);
+			fLock = r5_bitmap_copy_changed(lock, fade_lock, NULL);
+			delete lock;
 		}
 	}
 }
@@ -460,16 +463,7 @@ BSidebarItem::_SetHovered(bool hovered)
 BBitmap*
 BSidebarItem::_Copy(const BBitmap* icon) const
 {
-	if (icon == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(icon->Bounds(), 0,
-		icon->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), icon->Bits(), icon->BitsLength());
-	return copy;
+	return r5_bitmap_copy(icon);
 }
 
 

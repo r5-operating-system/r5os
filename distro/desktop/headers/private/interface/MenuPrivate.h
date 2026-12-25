@@ -97,6 +97,13 @@ public:
 	static	rgb_color			R5SeparatorColor(
 									const rgb_color& background);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The system fonts changed since the menu was made (Menu.cpp).
+			bool				R5UsesMenuFont() const;
+			void				R5FollowFonts();
+// SPDX-SnippetEnd
 
 private:
 			BMenu*				fMenu;

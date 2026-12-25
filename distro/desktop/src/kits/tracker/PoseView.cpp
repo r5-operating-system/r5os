@@ -1176,14 +1176,7 @@ BPoseView::AttachedToWindow()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// Row height must cover the whole glyph or the date column overlaps
-	// (Haiku #16853).
-	font_height listHeight;
-	GetFontHeight(&listHeight);
-	fListElemHeight = ceilf(listHeight.ascent + listHeight.descent
-		+ listHeight.leading);
-	if (fListElemHeight < 1)
-		fListElemHeight = 1;
+	_MeasureListRow();
 
 // SPDX-SnippetEnd
 	AddFilter(new ShortcutFilter(B_RETURN, B_OPTION_KEY, kOpenSelection, this));
@@ -1220,6 +1213,89 @@ BPoseView::AttachedToWindow()
 
 	_inherited::AttachedToWindow();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::_MeasureListRow()
+{
+	// Row height must cover the whole glyph or the date column overlaps
+	// (Haiku #16853).
+	font_height listHeight;
+	GetFontHeight(&listHeight);
+	fListElemHeight = ceilf(listHeight.ascent + listHeight.descent
+		+ listHeight.leading);
+	if (fListElemHeight < 1)
+		fListElemHeight = 1;
+}
+
+
+/*!	The plain font is another one; it had the size \a before. Everything this
+	view made from it once is made again, so that the window looks as it would
+	when it is opened now: the rows, the columns, the icons and their grid. An
+	icon keeps its place in the view, as it does over a restart.
+*/
+void
+BPoseView::_PlainFontChanged(float before)
+{
+	CommitActivePose();
+
+	const bool listMode = ViewMode() == kListMode;
+	const int32 poseCount = fPoseList->CountItems();
+	std::vector<BPoint> places;
+	if (!listMode) {
+		places.reserve(poseCount);
+		for (int32 index = 0; index < poseCount; index++)
+			places.push_back(fPoseList->ItemAt(index)->Location(this));
+	}
+	const float rowBefore = fListElemHeight;
+
+	be_plain_font->GetHeight(&sFontInfo);
+	sFontHeight = ceilf(sFontInfo.ascent + sFontInfo.descent) + 1;
+	_MeasureListRow();
+	fListOffset = ceilf(be_control_look->DefaultLabelSpacing() * 3.3f);
+	fCachedIconSizeFrom = 0;
+
+	// the columns, as AddColumnList() places them
+	float left = StartOffset();
+	for (int32 index = 0; index < fColumnList->CountItems(); index++) {
+		BColumn* column = fColumnList->ItemAt(index);
+		column->FontSizeChanged(before);
+		column->SetOffset(left);
+		left = column->Offset() + column->Width() - kRoomForLine / 2.0f
+			+ kTitleColumnExtraMargin;
+	}
+
+	SetIconPoseHeight();
+	GetLayoutInfo(ViewMode(), &fGrid, &fOffset);
+
+	BPoint origin(LeftTop());
+	if (listMode)
+		origin.y = floorf(origin.y / rowBefore) * fListElemHeight;
+	else {
+		for (int32 index = 0; index < poseCount; index++) {
+			BPose* pose = fPoseList->ItemAt(index);
+			if (pose->HasLocation())
+				pose->SetLocation(places[index], this);
+		}
+		RecalcExtent();
+	}
+
+	Invalidate();
+	DisableScrollBars();
+	ScrollTo(origin);
+	ResetPosePlacementHint();
+	UpdateScrollRange();
+	SetScrollBarsTo(origin);
+	EnableScrollBars();
+
+	if (IsDesktopView() && !listMode)
+		CheckPoseVisibility();
+	_ArrangeSoon();
+}
+// SPDX-SnippetEnd
 
 
 BSize
@@ -2597,6 +2673,16 @@ BPoseView::MessageReceived(BMessage* message)
 		return;
 
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_PlainFontChanged(message->GetFloat("r5:old plain size",
+				be_plain_font->Size()));
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT

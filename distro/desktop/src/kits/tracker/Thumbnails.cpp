@@ -249,6 +249,8 @@ GetThumbnailFromCache(Model* model, BBitmap* icon)
 	if (cached == NULL)
 		return B_ENTRY_NOT_FOUND;
 	status_t result = icon->ImportBits(cached);
+	if (result == B_OK)
+		r5_bitmap_copy_sharp(cached, icon);
 	delete cached;
 	if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
 		result = B_BAD_DATA;
@@ -393,6 +395,8 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 					}
 					result = scaled != NULL ? icon->ImportBits(scaled)
 						: B_BAD_DATA;
+					if (result == B_OK)
+						r5_bitmap_copy_sharp(scaled, icon);
 					delete scaled;
 // SPDX-SnippetEnd
 					// we found a thumbnail

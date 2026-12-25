@@ -255,7 +255,7 @@ BAppearanceKit::set_window_transition(window, BAppearanceKit::B_SLIDE_FROM_RIGHT
 			</table>
 
 			<p>A person can have the desktop drawn larger, up to 300 %, with Scale on the Display page of Settings. A program does not have to do anything for that. A window of 400 by 300 stays 400 by 300, a font of 12 stays 12, and <code class="inline">BScreen::Frame()</code> gives the screen in the same units. <code class="inline">app_server</code> draws text, lines and shapes at their real size, so they stay sharp.</p>
-			<p>A bitmap is the exception. One of 32 by 32 pixels, shown at 200 %, is enlarged. If your program makes its own bitmaps, ask for the scale, make the bitmap that much larger, and draw it into a rectangle of the size it had before.</p>
+			<p>Icons stay sharp too, as long as you make them again after a change (<a href="icons-kit.html#sharp-pictures">Sharp pictures</a>). Any other bitmap is the exception. One of 32 by 32 pixels, shown at 200 %, is enlarged. If your program makes its own bitmaps, ask for the scale, make the bitmap that much larger, and draw it into a rectangle of the size it had before.</p>
 
 <pre class="code"><span class="k">#include</span> &lt;R5UI.h&gt;
 

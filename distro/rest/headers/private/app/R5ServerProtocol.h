@@ -74,7 +74,26 @@ enum {
 	// Program -> app_server: int32 screen id, int32 percent (0 forgets the
 	// choice). B_BAD_VALUE: no such screen, or not a step it may have;
 	// B_NOT_SUPPORTED: the desktop cannot be scaled. 'r5Sc' as a number.
-	AS_R5_SET_SCREEN_SCALE = 0x72355363
+	AS_R5_SET_SCREEN_SCALE = 0x72355363,
+	// Display scaling: gives a bitmap a sharp picture, the same picture made
+	// larger, with a reply. Program -> app_server: int32 token of the
+	// bitmap, int32 token of the sharp one (-1 takes it away). app_server
+	// keeps the pixels the bitmap has now, and draws the sharp one on a
+	// scaled screen as long as the bitmap still has exactly those pixels.
+	// B_BAD_VALUE: no such bitmap, another colour space, a smaller picture,
+	// or a bitmap that takes views. An older app_server answers B_ERROR.
+	// 'r5Bs' as a number.
+	AS_R5_SET_SHARP_BITMAP = 0x72354273,
+	// Whether a bitmap still has the pixels it had when it got its sharp
+	// picture, with a reply. Program -> app_server: int32 token. B_OK: it
+	// has; B_ENTRY_NOT_FOUND: it has not, or it has no sharp picture.
+	// 'r5Bc' as a number.
+	AS_R5_CHECK_SHARP_BITMAP = 0x72354263,
+	// Display scaling: the default fonts took another size with the scale.
+	// Only from the Desktop to itself, no data that counts, no reply: it
+	// tells the windows and the programs once no lock is held. 'r5Df' as a
+	// number.
+	AS_R5_DEFAULT_FONTS_CHANGED = 0x72354466
 };
 
 

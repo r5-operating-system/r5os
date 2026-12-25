@@ -45,6 +45,7 @@
 #include <Mime.h>
 #include <OverlayScrollView.h>
 #include <PageHeader.h>
+#include <Screen.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
 #include <MimeType.h>
@@ -549,7 +550,8 @@ SearchField::MessageReceived(BMessage* message)
 		_SyncHint();
 		return;
 	}
-	if (message->what == B_COLORS_UPDATED) {
+	if (message->what == B_COLORS_UPDATED
+		|| message->what == B_FONTS_UPDATED) {
 		BTextControl::MessageReceived(message);
 		DoLayout();
 		Invalidate();
@@ -818,6 +820,15 @@ PageScroller::DoLayout()
 }
 
 
+// The list is 200 wide and a home card at least 280 (AGENTS.md, "Settings
+// window").
+static const float kWindowWidth = 1030.0f;
+static const float kSidebarWidth = 200.0f;
+static const float kWindowHeight = 610.0f;
+static const float kMinWindowWidth = 910.0f;
+static const float kMinWindowHeight = 560.0f;
+
+
 SettingsWindow::SettingsWindow(SettingsManager* manager,
 	SettingsStorage* storage)
 	:
@@ -844,7 +855,14 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLockHint(NULL),
 	fLockAdmin(false),
 	fLockOpen(false),
-	fLockButtonHeight(0)
+	fLockButtonHeight(0),
+	fRootLayout(NULL),
+	fColumnsLayout(NULL),
+	fListLayout(NULL),
+	fPageLayout(NULL),
+	fButtonsLayout(NULL),
+	fWantedSize(kWindowWidth, kWindowHeight),
+	fFittedSize(kWindowWidth, kWindowHeight)
 {
 	fTileFill = r5_settings_tile_fill();
 	fQuietText = r5_settings_quiet_text();
@@ -882,29 +900,27 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 		new BMessage(kMsgDefaults));
 
 	// The list is 200 wide. Search sits under it. The lock, Revert,
-	// and Defaults sit on the bottom row of the right column. Both
-	// columns leave u*12 above their bottom row, so the list and the
-	// page end on the same line, as in the mockup.
-	float u = be_plain_font->Size() / 13.0f;
-	const float sidebarWidth = 200;
-	scroll->SetExplicitMinSize(BSize(sidebarWidth, 160));
-	scroll->SetExplicitMaxSize(BSize(sidebarWidth, B_SIZE_UNLIMITED));
-	fSearch->SetExplicitMinSize(BSize(sidebarWidth, u * 34.0f));
-	fSearch->SetExplicitMaxSize(BSize(sidebarWidth, u * 34.0f));
-	fSearch->SetExplicitPreferredSize(BSize(sidebarWidth, u * 34.0f));
+	// and Defaults sit on the bottom row of the right column.
+	// _ApplySizes() sets the room between them.
+	scroll->SetExplicitMinSize(BSize(kSidebarWidth, 160));
+	scroll->SetExplicitMaxSize(BSize(kSidebarWidth, B_SIZE_UNLIMITED));
 
 	fDeck->SetExplicitMinSize(BSize(560, 160));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 12.0f)
-		.SetInsets(u * 12.0f)
-		.AddGroup(B_HORIZONTAL, u * 14.0f, 1)
-			.AddGroup(B_VERTICAL, u * 12.0f, 1)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.GetLayout(&fRootLayout)
+		.AddGroup(B_HORIZONTAL, 0, 1)
+			.GetLayout(&fColumnsLayout)
+			.AddGroup(B_VERTICAL, 0, 1)
+				.GetLayout(&fListLayout)
 				.Add(scroll, 1)
 				.Add(fSearch)
 				.End()
-			.AddGroup(B_VERTICAL, u * 12.0f, 1)
+			.AddGroup(B_VERTICAL, 0, 1)
+				.GetLayout(&fPageLayout)
 				.Add(fHeader)
 				.Add(fDeck, 1)
-				.AddGroup(B_HORIZONTAL, u * 6.0f, 0)
+				.AddGroup(B_HORIZONTAL, 0, 0)
+					.GetLayout(&fButtonsLayout)
 					.Add(fLock)
 					.Add(fLockHint)
 					.AddGlue()
@@ -915,19 +931,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 			.End();
 	for (int32 i = 0; i < CountChildren(); i++)
 		r5_settings_apply_plain(ChildAt(i));
-	if (fSearch->TextView() != NULL)
-		fSearch->TextView()->SetFontAndColor(r5_settings_plain_font());
-
-	float buttonHeight = u * 34.0f;
-	fLockButtonHeight = buttonHeight;
-	r5_button_set_lock(fLock, true, buttonHeight);
-	fLock->SetExplicitMinSize(BSize(u * 38.0f, buttonHeight));
-	fLock->SetExplicitMaxSize(BSize(u * 38.0f, buttonHeight));
-	fLock->SetExplicitPreferredSize(BSize(u * 38.0f, buttonHeight));
-	fRevert->SetExplicitMinSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fRevert->SetExplicitMaxSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fDefaults->SetExplicitMinSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fDefaults->SetExplicitMaxSize(BSize(B_SIZE_UNSET, buttonHeight));
+	_ApplySizes();
 	fLock->SetToolTip(B_TRANSLATE("Unlock"));
 	_ReloadLock(false);
 	fLockRunner = new BMessageRunner(BMessenger(this),
@@ -935,11 +939,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 
 	fRevert->SetEnabled(false);
 	fDefaults->SetEnabled(false);
-	// Opens at 1030 by 610. The list is 200. A home card is at
-	// least 280. 910 is the shortest width. 560 is the shortest
-	// height.
-	SetSizeLimits(910, 4096, 560, 4096);
-	ResizeTo(1030, 610);
+	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
+	ResizeTo(kWindowWidth, kWindowHeight);
 	CenterOnScreen();
 }
 
@@ -994,8 +995,9 @@ SettingsWindow::ModulesLoaded()
 	_ShowRecent();
 	_BuildSidebar();
 	_ShowHome();
-	SetSizeLimits(910, 4096, 560, 4096);
-	ResizeTo(1030, 610);
+	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
+	ResizeTo(kWindowWidth, kWindowHeight);
+	_FitOnScreen();
 }
 
 
@@ -1147,6 +1149,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case B_FONTS_UPDATED:
+			_ApplySizes();
 			_ReloadIcons();
 			BWindow::MessageReceived(message);
 			break;
@@ -1982,6 +1985,96 @@ SettingsWindow::_SelectSidebar(const char* moduleId)
 }
 
 
+/*!	The desktop may have another scale: the icons of the window are made
+	again, sharp for it. The page hears B_SCREEN_CHANGED itself.
+*/
+void
+SettingsWindow::ScreenChanged(BRect frame, color_space space)
+{
+	BWindow::ScreenChanged(frame, space);
+	_ReloadIcons();
+	r5_button_set_lock(fLock, !fLockOpen, fLockButtonHeight);
+	_FitOnScreen();
+}
+
+
+/*!	A larger scale leaves fewer units on the screen (docs/design/SCALING.md):
+	the window gets no larger than there is room beside the Deskbar, and not
+	smaller than its smallest size. When there is room again it gets back the
+	size it had. A window that keeps its size is not moved.
+*/
+void
+SettingsWindow::_FitOnScreen()
+{
+	BScreen screen(this);
+	BRect room = screen.Frame();
+	r5_screen_work_area(screen.ID(), &room);
+
+	const BSize before = Frame().Size();
+	if (before != fFittedSize) {
+		// the person's own choice since the last time
+		fWantedSize = before;
+	}
+	BRect outer = DecoratorFrame();
+	const float sides = outer.Width() - before.width;
+	const float ends = outer.Height() - before.height;
+	ResizeTo(std::min(fWantedSize.width, room.Width() - sides),
+		std::min(fWantedSize.height, room.Height() - ends));
+	fFittedSize = Frame().Size();
+	if (fFittedSize == before)
+		return;
+
+	// With its tab and border inside that room. The smallest size may need
+	// the part along the Deskbar too.
+	outer = DecoratorFrame();
+	if (outer.Width() > room.Width() || outer.Height() > room.Height())
+		room = screen.Frame();
+	const float left = std::max(room.left,
+		std::min(outer.left, room.right - outer.Width()));
+	const float top = std::max(room.top,
+		std::min(outer.top, room.bottom - outer.Height()));
+	MoveBy(left - outer.left, top - outer.top);
+}
+
+
+/*!	The sizes that go with the font: when the window is made, and again when
+	the font changes, by the person or with the scale (docs/design/SCALING.md).
+*/
+void
+SettingsWindow::_ApplySizes()
+{
+	const float u = be_plain_font->Size() / 13.0f;
+	// Both columns leave u*12 above their bottom row, so the list and the
+	// page end on the same line, as in the mockup.
+	fRootLayout->SetSpacing(u * 12.0f);
+	fRootLayout->SetInsets(u * 12.0f);
+	fColumnsLayout->SetSpacing(u * 14.0f);
+	fListLayout->SetSpacing(u * 12.0f);
+	fPageLayout->SetSpacing(u * 12.0f);
+	fButtonsLayout->SetSpacing(u * 6.0f);
+
+	const float height = u * 34.0f;
+	const BSize search(kSidebarWidth, height);
+	fSearch->SetExplicitMinSize(search);
+	fSearch->SetExplicitMaxSize(search);
+	fSearch->SetExplicitPreferredSize(search);
+	if (fSearch->TextView() != NULL)
+		fSearch->TextView()->SetFontAndColor(r5_settings_plain_font());
+
+	fLockButtonHeight = height;
+	r5_button_set_lock(fLock, !fLockOpen, height);
+	const BSize lock(u * 38.0f, height);
+	fLock->SetExplicitMinSize(lock);
+	fLock->SetExplicitMaxSize(lock);
+	fLock->SetExplicitPreferredSize(lock);
+	const BSize button(B_SIZE_UNSET, height);
+	fRevert->SetExplicitMinSize(button);
+	fRevert->SetExplicitMaxSize(button);
+	fDefaults->SetExplicitMinSize(button);
+	fDefaults->SetExplicitMaxSize(button);
+}
+
+
 void
 SettingsWindow::_ReloadIcons()
 {
@@ -2022,6 +2115,30 @@ SettingsWindow::_ReloadIcons()
 				cardSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
+			card->SetIcon(icon);
+			delete icon;
+		}
+	}
+
+	// the category pages that were opened
+	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
+		BString name("category:");
+		name << kCategories[i].id;
+		BView* page = fDeck->FindView(name.String());
+		if (page == NULL)
+			continue;
+		SettingsModule* modules[16];
+		int32 count = modules_in_category(fManager, kCategories[i].id,
+			modules, 16);
+		float cardSide = roundf(be_plain_font->Size() / 13.0f * 44.0f);
+		for (int32 m = 0; m < count; m++) {
+			BAppearanceKit::BActionCard* card
+				= dynamic_cast<BAppearanceKit::BActionCard*>(
+					page->FindView(modules[m]->Identifier()));
+			if (card == NULL)
+				continue;
+			BBitmap* icon = module_page_icon(modules[m]->Identifier(),
+				cardSide);
 			card->SetIcon(icon);
 			delete icon;
 		}

@@ -845,6 +845,10 @@ LoginView::MessageReceived(BMessage* message)
 			_ApplyGlyphs();
 			BView::MessageReceived(message);
 			break;
+		case B_SCREEN_CHANGED:
+			_RenewIcons();
+			BView::MessageReceived(message);
+			break;
 		default:
 			BView::MessageReceived(message);
 			break;
@@ -1262,6 +1266,34 @@ LoginView::_ApplyGlyphs()
 	delete clock;
 	r5_button_set_glyph(fRebootButton, R5_GLYPH_RESTART);
 	r5_button_set_glyph(fHaltButton, R5_GLYPH_POWER);
+}
+
+
+void
+LoginView::_RenewIcons()
+{
+	delete fCardAvatar;
+	delete fListAvatar;
+	delete fBannerIcon;
+	fCardAvatar = person_icon(r5_avatar_icon_side(px_side(38)));
+	fListAvatar = person_icon(r5_avatar_icon_side(px_side(32)));
+	fBannerIcon = person_icon(r5_avatar_icon_side(px_side(44)));
+	fBannerAvatar->Invalidate();
+	for (int32 i = 0; i < fUserCardsGrid->CountChildren(); i++) {
+		BUserCard* card = dynamic_cast<BUserCard*>(
+			fUserCardsGrid->ChildAt(i));
+		if (card != NULL)
+			card->SetAvatar(fCardAvatar);
+	}
+	for (int32 i = 0; i < fUserList->CountItems(); i++) {
+		BUserListItem* item = dynamic_cast<BUserListItem*>(
+			fUserList->ItemAt(i));
+		if (item != NULL)
+			item->SetAvatar(fListAvatar);
+	}
+	fUserList->Invalidate();
+	renew_logo(FindView("logo"));
+	_ApplyGlyphs();
 }
 
 

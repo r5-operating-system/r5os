@@ -83,6 +83,15 @@ public:
 								{ return fSerial; }
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	//! The same picture, larger, for a scaled screen (docs/design/SCALING.md)
+			status_t		SetSharp(ServerBitmap* sharp);
+			BReference<ServerBitmap>
+							Sharp() const;
+// SPDX-SnippetEnd
+
 	//! Does a shallow copy of the bitmap passed to it
 	inline	void			ShallowCopy(const ServerBitmap *from);
 
@@ -126,6 +135,13 @@ protected:
 // SPDX-License-Identifier: MIT
 			uint32			fGeneration;
 			uint64			fSerial;
+
+private:
+			struct SharpPicture;
+
+			BReference<SharpPicture>
+							fSharp;
+								// guarded by sSharpLock
 // SPDX-SnippetEnd
 };
 

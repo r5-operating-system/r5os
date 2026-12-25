@@ -251,6 +251,19 @@ TWindowMenuItem::SetTo(const char* name, int32 id, bool minimized,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The icon and the sizes of the label for the fonts as they are now.
+void
+TWindowMenuItem::FontsChanged()
+{
+	BString name(Label());
+	_Init(name.String());
+}
+// SPDX-SnippetEnd
+
+
 /*static*/ int32
 TWindowMenuItem::InsertIndexFor(BMenu* menu, int32 startIndex,
 	TWindowMenuItem* newItem)
@@ -272,12 +285,14 @@ TWindowMenuItem::InsertIndexFor(BMenu* menu, int32 startIndex,
 void
 TWindowMenuItem::_Init(const char* name)
 {
-	if (sHPad == 0.0f) {
-		// Initialize the padding values.
-		sHPad = be_control_look->ComposeSpacing(B_USE_ITEM_SPACING) - 1.0f;
-		sVPad = ceilf(be_control_look->ComposeSpacing(B_USE_SMALL_SPACING) / 4.0f);
-		sLabelOffset = ceilf((be_control_look->DefaultLabelSpacing() / 3.0f) * 4.0f);
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The padding, each time: the size of the plain font can change.
+	sHPad = be_control_look->ComposeSpacing(B_USE_ITEM_SPACING) - 1.0f;
+	sVPad = ceilf(be_control_look->ComposeSpacing(B_USE_SMALL_SPACING) / 4.0f);
+	sLabelOffset = ceilf((be_control_look->DefaultLabelSpacing() / 3.0f) * 4.0f);
+// SPDX-SnippetEnd
 
 	TBarApp* app = static_cast<TBarApp*>(be_app);
 	fBitmap = app->FetchWindowIcon(fIsLocal, fIsMinimized);

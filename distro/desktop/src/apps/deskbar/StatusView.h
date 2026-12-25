@@ -96,6 +96,11 @@ public:
 		virtual	void				Draw(BRect updateRect);
 				void				ApplyStyle();
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				void				FontsChanged();
+// SPDX-SnippetEnd
 
 				void				AdjustPlacement();
 				void				ShowReplicantMenu(BPoint);
@@ -147,6 +152,15 @@ private:
 										const char* name);
 
 				void				RealReplicantAdjustment(int32 startindex);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				void				_InitSizes();
+				void				_InitPadding();
+#ifdef DB_ADDONS
+				void				_ReloadAddOns();
+#endif
+// SPDX-SnippetEnd
 
 #ifdef DB_ADDONS
 				void				InitAddOnSupport();
@@ -223,6 +237,12 @@ private:
 				float				fMaxReplicantWidth;
 				float				fMaxReplicantHeight;
 				float				fMinTrayHeight;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				float				fPlainFontSize;
+					// the one the tray items were made for
+// SPDX-SnippetEnd
 
 				float				fMinimumTrayWidth;
 				float				fTrayPadding;

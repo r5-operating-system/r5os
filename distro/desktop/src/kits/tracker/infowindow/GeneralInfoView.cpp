@@ -203,10 +203,13 @@ GeneralInfoView::GeneralInfoView(Model* model)
 		NULL
 	};
 
-	if (sDrawMargin == 0.0f) {
-		sDrawMargin = be_control_look->DefaultLabelSpacing() / 2.0f;
-		sBorderMargin = sDrawMargin * 5.0f;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// each time: the size of the plain font can change
+	sDrawMargin = be_control_look->DefaultLabelSpacing() / 2.0f;
+	sBorderMargin = sDrawMargin * 5.0f;
+// SPDX-SnippetEnd
 
 	SetFlags(Flags() | B_WILL_DRAW | B_PULSE_NEEDED | B_FRAME_EVENTS);
 	SetName(B_TRANSLATE("Information"));

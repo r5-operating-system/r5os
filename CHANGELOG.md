@@ -12,6 +12,66 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Scale: Settings and Tracker's folder icon take the new size in an open window
+
+**Problem.** Three things kept the size from before in a window that was open while the scale changed between 100 % and 150 % (2560x1600, QEMU, by the lead session). The bottom row of Settings stayed too tall, so the Display page got a scroll bar. The folder icon at the right of Tracker's menu bar hung over the edge. Back at 100 % the screen on the Display page was drawn small, with its name cut off.
+
+**Cause.** Settings worked out the heights of the lock, Revert, Defaults and Search, and the room between them, once, when the window was made. Tracker gives the folder icon its size when it is made. The picture of the screens was placed when the new font arrived, before the view had its new size.
+
+**What changed.**
+
+- Settings sets those sizes again for a new font, and also the room between the cards on Home and the icons on the category pages. Its own fonts follow, so a page that is opened later has the new size too.
+- Tracker makes the folder icon again.
+- `BScreenArrangement` places its screens again when its size changed.
+
+**Limits.** A Settings page other than Display that was opened before the change keeps its heights until Settings is opened again. So does the icon in an open Find window of Tracker.
+
+**Tested in QEMU** (25 Dec 2026), from 200 to 100 % with Settings open on Display. Tracker's folder icon was not looked at again after this fix.
+
+## 2026-12-25 - Settings: the window fits the screen at a large Scale
+
+**Problem.** At 200 % on 1920x1200 the desktop is 960 by 600 units and Settings opened at 1030 by 610, so its right side and the row with the lock were off the screen (QEMU, by the lead session). An open window had the same after a change to 200 %.
+
+**What changed.** The window is no larger than the room beside the Deskbar, and no smaller than 910 by 560. An open window follows a change of the scale and gets its size back afterwards. Where 1030 by 610 fits nothing changes.
+
+**Limits.** At the smallest size the window can lie under the Deskbar, because there is no more room.
+
+**Tested in QEMU** (25 Dec 2026) at 200 % on 1920x1200, and back at 100 %.
+
+## 2026-12-24 - Scale: clicks in Aomi and text sizes after a change
+
+**Problem.** Two faults in the first image of phase 3 (2560x1600, QEMU, by the lead session). At 200 % a click in a web page landed in the wrong place. After 100 % to 200 % with windows open, menu bars and menu fields kept font 18, Tracker's column titles and count line kept their size, and the tray in the Deskbar got an empty strip under it.
+
+**Cause.** Servo takes the place from the event itself, in units of the view, not in pixels. The amounts of the wheel were wrong in the same way. On a screen above 1920x1080 the default font goes from 18 to 12 with the scale; nobody told the menus, and Tracker and the Deskbar kept sizes they had made from the font once. The Deskbar's largest tray item stayed 30 or more high, which made a second row.
+
+**What changed.**
+
+- Aomi gives Servo a copy of the event with the place and the wheel in pixels.
+- app_server changes the default fonts wherever the scale changes, also for another first screen or the GPU mode, and sends `B_MENU_INFO_UPDATED` as well as `B_FONTS_UPDATED`.
+- libbe: menu margins, menus with a system font and menus that were closed follow the fonts.
+- Tracker, its file panel and the Deskbar with its tray and the Twitcher make what they keep again. This also helps after a change on Appearance, Fonts.
+
+**Limits.** An open Info or progress window of Tracker keeps its sizes until it is opened again, and a tray item a program added keeps its size until that program adds it again. Other programs that compute sizes from the font once need a restart, as before. A mode change that stays at 100 % does not change the fonts of running programs, as before.
+
+**Tested in QEMU** (25 Dec 2026): menus, Tracker, the Deskbar and its tray from 100 to 150 % and back on 2560x1600, and clicks, a list and typing in Aomi at 200 %.
+
+## 2026-12-24 - Icons are sharp on a larger desktop (phase 3 of scaling)
+
+**Problem.** With Scale above 100 %, icons and the pebble were the pictures for 100 %, enlarged.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 3 as built").
+
+- A bitmap can have a second picture with more pixels, the sharp picture. app_server draws it in the bitmap's place while the desktop is scaled. The bitmap keeps its size, so programs do not change. This differs from the first design, which made the bitmap itself larger; the document says why.
+- `BIconUtils::GetVectorIcon()` makes the sharp picture, so the icons of Haiku programs have it too. `libr5icons` and `BIcon` carry it along where they copy or change a bitmap.
+- When a program writes into the bitmap, its own pixels are shown. app_server compares all pixels with the copy it took, at every drawing above 100 %. At 100 % nothing is made or compared.
+- After a change of the scale Tracker, the Deskbar and its tray, Settings, Sign in, the lock screen, the administrator question, the installer and `BSettingsWindow` make their icons again. Other programs show resized icons until they make them again.
+- Aomi draws web pages with the pixels of the screen. Servo gets the scale together with the font size.
+- Six calls at the end of `<R5Icons.h>`: `r5_sharp_scale()`, `r5_bitmap_set_sharp()`, `r5_bitmap_sharp()`, `r5_bitmap_copy_sharp()`, `r5_bitmap_copy()` and `r5_bitmap_copy_changed()`. libbe has no new public call.
+
+**Limits.** Still enlarged: page icons in the Deskbar menu's search, web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the shutdown window (#5960). An icon of 32 takes 24 KB at 200 % instead of 4.
+
+**Tested in QEMU** (25 Dec 2026) on 2560x1600. At 100 % a desktop with Tracker, Settings and the Deskbar is the same per pixel as before, apart from dates and meters. At 200 % the icons there are sharp. **Not tested:** the installer at another scale, a restart of app_server while the desktop is scaled, and a real screen. Time and memory were not measured.
+
 ## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
 
 **Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.

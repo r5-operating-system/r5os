@@ -147,6 +147,18 @@ HomeView::~HomeView()
 
 
 void
+HomeView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		float u = be_plain_font->Size() / 13.0f;
+		fGrid->SetSpacing(u * 10.0f, u * 10.0f);
+		InvalidateLayout();
+	}
+	BView::MessageReceived(message);
+}
+
+
+void
 HomeView::AddCard(BView* card)
 {
 	if (card == NULL || fGrid == NULL)

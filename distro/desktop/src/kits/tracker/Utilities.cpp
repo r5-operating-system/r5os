@@ -1413,9 +1413,12 @@ StringToScalar(const char* text)
 int32
 ListIconSize()
 {
-	static int32 sIconSize = be_control_look->ComposeIconSize(B_MINI_ICON)
-		.IntegerWidth() + 1;
-	return sIconSize;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not kept: the size of the plain font can change
+	return be_control_look->ComposeIconSize(B_MINI_ICON).IntegerWidth() + 1;
+// SPDX-SnippetEnd
 }
 
 

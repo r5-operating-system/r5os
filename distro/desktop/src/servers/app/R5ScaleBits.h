@@ -103,6 +103,12 @@ r5_scaled_bitmap(const ServerBitmap* bitmap, int32 width, int32 height)
 {
 	if (bitmap == NULL || bitmap->Bits() == NULL || width <= 0 || height <= 0)
 		return NULL;
+	// larger: from the bitmap's sharp picture when it has one
+	BReference<ServerBitmap> sharp;
+	if (width > bitmap->Width())
+		sharp = bitmap->Sharp();
+	if (sharp.IsSet())
+		bitmap = sharp;
 	color_space space = bitmap->ColorSpace() == B_RGB32 ? B_RGB32 : B_RGBA32;
 	BReference<UtilityBitmap> converted;
 	const ServerBitmap* source = bitmap;

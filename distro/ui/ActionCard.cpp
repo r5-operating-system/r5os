@@ -35,6 +35,7 @@
 #include <LayoutUtils.h>
 #include <Message.h>
 #include <Picture.h>
+#include <R5Icons.h>
 #include <Region.h>
 #include <String.h>
 #include <Window.h>
@@ -729,14 +730,7 @@ BActionCard::SetPicture(const BBitmap* picture)
 	if (fData == NULL)
 		return;
 	delete fData->picture;
-	fData->picture = NULL;
-	if (picture != NULL && picture->IsValid()) {
-		fData->picture = new(std::nothrow) BBitmap(*picture, (uint32)0);
-		if (fData->picture != NULL && !fData->picture->IsValid()) {
-			delete fData->picture;
-			fData->picture = NULL;
-		}
-	}
+	fData->picture = r5_bitmap_copy(picture);
 	InvalidateLayout();
 	Invalidate();
 }
@@ -869,16 +863,7 @@ BActionCard::_TagAt(BPoint where) const
 BBitmap*
 BActionCard::_Copy(const BBitmap* icon) const
 {
-	if (icon == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(icon->Bounds(),
-		0, icon->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), icon->Bits(), icon->BitsLength());
-	return copy;
+	return r5_bitmap_copy(icon);
 }
 
 

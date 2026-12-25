@@ -34,6 +34,7 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <StringList.h>
 #include <Window.h>
 
@@ -411,14 +412,7 @@ BChoiceCard::SetPicture(const BBitmap* picture)
 	if (fData == NULL)
 		return;
 	delete fData->picture;
-	fData->picture = NULL;
-	if (picture != NULL && picture->IsValid()) {
-		fData->picture = new(std::nothrow) BBitmap(*picture, (uint32)0);
-		if (fData->picture != NULL && !fData->picture->IsValid()) {
-			delete fData->picture;
-			fData->picture = NULL;
-		}
-	}
+	fData->picture = r5_bitmap_copy(picture);
 	InvalidateLayout();
 	Invalidate();
 }

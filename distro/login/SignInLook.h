@@ -11,7 +11,9 @@
 
 #include <Bitmap.h>
 #include <Font.h>
+#include <R5IconView.h>
 #include <R5Icons.h>
+#include <R5Pebble.h>
 #include <R5UI.h>
 #include <StringView.h>
 #include <View.h>
@@ -75,6 +77,20 @@ person_icon(float side)
 }
 
 
+// The pebble of the header card, made for the scale the desktop has now.
+static inline void
+renew_logo(BView* view)
+{
+	BAppearanceKit::BIconView* logo
+		= dynamic_cast<BAppearanceKit::BIconView*>(view);
+	if (logo == NULL)
+		return;
+	BBitmap* pebble = r5_pebble_bitmap(px_side(44));
+	logo->SetIcon(pebble);
+	delete pebble;
+}
+
+
 // The round account picture beside a name.
 class AvatarView : public BView {
 public:
@@ -84,6 +100,7 @@ public:
 		fIcon(icon),
 		fPicture(NULL),
 		fRound(NULL),
+		fRoundScale(1),
 		fHighlighted(true)
 	{
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
@@ -111,8 +128,7 @@ public:
 		delete fPicture;
 		delete fRound;
 		fRound = NULL;
-		fPicture = picture != NULL && picture->IsValid()
-			? new(std::nothrow) BBitmap(picture) : NULL;
+		fPicture = r5_bitmap_copy(picture);
 		Invalidate();
 	}
 
@@ -120,10 +136,12 @@ public:
 	{
 		(void)updateRect;
 		BRect bounds = Bounds();
-		// cut once for the size it is shown at
+		// cut once for the size it is shown at and the scale of the desktop
 		if (fPicture != NULL && (fRound == NULL
+				|| fRoundScale != r5_sharp_scale()
 				|| fRound->Bounds().IntegerWidth() != bounds.IntegerWidth())) {
 			delete fRound;
+			fRoundScale = r5_sharp_scale();
 			fRound = r5_account_picture_round(fPicture,
 				bounds.IntegerWidth() + 1);
 		}
@@ -135,6 +153,7 @@ private:
 	const BBitmap**	fIcon;
 	BBitmap*		fPicture;
 	BBitmap*		fRound;
+	float			fRoundScale;
 	bool			fHighlighted;
 };
 

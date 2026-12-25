@@ -206,6 +206,28 @@ TBarMenuBar::~TBarMenuBar()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The pebble and the team icon, sharp for the scale the desktop has now.
+void
+TBarMenuBar::RenewIcons()
+{
+	// the same size as in the constructor
+	BBitmap* icon = r5_pebble_bitmap(R5Deskbar::Size(22));
+	if (icon != NULL)
+		fSymbolWidth = icon->Bounds().Width() + 1 + 2 * R5Deskbar::Size(3);
+	if (fDeskbarMenuItem != NULL)
+		fDeskbarMenuItem->RenewIcon(icon);
+	else
+		delete icon;
+	if (fAppListMenuItem != NULL)
+		fAppListMenuItem->RenewIcon(FetchTeamIcon());
+	Invalidate();
+}
+// SPDX-SnippetEnd
+
+
 void
 TBarMenuBar::SmartResize(float width, float height)
 {

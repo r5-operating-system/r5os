@@ -62,6 +62,7 @@ private:
 			BView*				_BuildAdd();
 			BMenuField*			_SecurityField(const char* name);
 
+			void				_SetProviderIcons();
 			void				_Reload();
 			void				_ShowSelected();
 			BString				_SelectedID() const;

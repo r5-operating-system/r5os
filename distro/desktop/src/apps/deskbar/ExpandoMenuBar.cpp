@@ -627,6 +627,27 @@ TExpandoMenuBar::BuildItems()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The items measured their labels when they were made.
+void
+TExpandoMenuBar::FontsChanged()
+{
+	for (int32 i = 0; i < CountItems(); i++) {
+		BMenuItem* item = ItemAt(i);
+		if (TTeamMenuItem* team = dynamic_cast<TTeamMenuItem*>(item))
+			team->FontsChanged();
+		else if (TWindowMenuItem* window
+				= dynamic_cast<TWindowMenuItem*>(item)) {
+			window->FontsChanged();
+		}
+	}
+	InvalidateLayout();
+}
+// SPDX-SnippetEnd
+
+
 bool
 TExpandoMenuBar::InDeskbarMenu(BPoint loc) const
 {

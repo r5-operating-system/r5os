@@ -4633,6 +4633,39 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		case AS_R5_SET_SHARP_BITMAP:
+		{
+			int32 token = -1;
+			int32 sharpToken = -1;
+			link.Read<int32>(&token);
+			status_t status = link.Read<int32>(&sharpToken);
+			if (status == B_OK) {
+				BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+				BReference<ServerBitmap> sharp(GetBitmap(sharpToken), true);
+				if (!bitmap.IsSet() || (sharpToken >= 0 && !sharp.IsSet()))
+					status = B_BAD_VALUE;
+				else
+					status = bitmap->SetSharp(sharp);
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_CHECK_SHARP_BITMAP:
+		{
+			int32 token = -1;
+			status_t status = link.Read<int32>(&token);
+			if (status == B_OK) {
+				BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+				if (!bitmap.IsSet() || !bitmap->Sharp().IsSet())
+					status = B_ENTRY_NOT_FOUND;
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
 		// #5613: a see-through shared view (R5ServerProtocol.h,
 		// Compositor::ShareAlpha)
 		case AS_R5_SHARE_ALPHA:

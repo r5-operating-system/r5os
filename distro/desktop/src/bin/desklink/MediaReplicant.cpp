@@ -523,6 +523,17 @@ MediaReplicant::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_SCREEN_CHANGED:
+			// sharp for the scale the desktop has now
+			_Init();
+			Invalidate();
+			BView::MessageReceived(message);
+			break;
+// SPDX-SnippetEnd
+
 		default:
 			BView::MessageReceived(message);
 			break;
@@ -603,6 +614,12 @@ MediaReplicant::_Init()
 		BFile file(info.name, B_READ_ONLY);
 		if (file.InitCheck() == B_OK) {
 			BResources resources(&file);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			delete fIcon;
+			delete fMutedIcon;
+// SPDX-SnippetEnd
 			fIcon = _LoadIcon(resources, "SpeakerBox");
 			fMutedIcon = _LoadIcon(resources, "SpeakerBoxMuted");
 		}

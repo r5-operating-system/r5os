@@ -109,6 +109,12 @@ private:
 			TBarApp*			fBarApp;
 			TBarView*			fBarView;
 			int32				fMenusShown;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			float				fIconScale;
+				// the scale of the desktop the icons were made for
+// SPDX-SnippetEnd
 };
 
 

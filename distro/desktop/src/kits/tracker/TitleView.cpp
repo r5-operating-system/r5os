@@ -132,15 +132,11 @@ BTitleView::BTitleView(BPoseView* view)
 	SetViewColor(B_TRANSPARENT_COLOR);
 #endif
 
-	float fontSize = std::max(kMinFontSize,
-		floorf(be_plain_font->Size() * 0.75f));
-
-	BFont font(be_plain_font);
-	font.SetSize(fontSize);
-	SetFont(&font);
-
-	fPreferredHeight = std::max(kMinTitleHeight,
-		ceilf(fontSize * kTitleSpacing));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_FollowPlainFont();
+// SPDX-SnippetEnd
 
 	Reset();
 }
@@ -150,6 +146,35 @@ BTitleView::~BTitleView()
 {
 	delete fTrackingState;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The titles are smaller than the plain font, and the row is as high as they.
+void
+BTitleView::_FollowPlainFont()
+{
+	const float size
+		= std::max(kMinFontSize, floorf(be_plain_font->Size() * 0.75f));
+	BFont titleFont(be_plain_font);
+	titleFont.SetSize(size);
+	SetFont(&titleFont);
+	fPreferredHeight = std::max(kMinTitleHeight, ceilf(size * kTitleSpacing));
+}
+
+
+void
+BTitleView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_FollowPlainFont();
+		InvalidateLayout();
+		Invalidate();
+	}
+	_inherited::MessageReceived(message);
+}
+// SPDX-SnippetEnd
 
 
 void

@@ -44,11 +44,19 @@ load_face(BFont& font, const char* fileName)
 static void
 ensure_fonts()
 {
-	if (sPlain != NULL)
-		return;
-
 	float plainSize = be_plain_font->Size();
 	float boldSize = be_bold_font->Size();
+	if (sPlain != NULL) {
+		// The size may have changed since, by the person or with the scale.
+		if (sPlain->Size() != plainSize)
+			sPlain->SetSize(plainSize);
+		if (sBold->Size() != boldSize) {
+			sBold->SetSize(boldSize);
+			sTitle->SetSize(boldSize + 8);
+		}
+		return;
+	}
+
 	sPlain = new BFont(be_plain_font);
 	sBold = new BFont(be_bold_font);
 
