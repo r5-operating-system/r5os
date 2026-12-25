@@ -117,7 +117,7 @@ sleep_reason_fits(const char* pattern, const char* text, char* name,
 			strlcpy(name, text, size);
 		text = end;
 	}
-	return *text == '\0';
+	return text[0] == '\0';
 }
 
 
