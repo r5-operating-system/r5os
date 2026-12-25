@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The line wraps, like the hint under Scale on the same page. In a wider window the Workspaces box is narrower than before for the same reason.
 
-**Also seen.** In QEMU (build b45, by the lead session) the folder icon in an open Tracker window was sharp after a change from 100 to 200 %. The entry about sharp icons said that had not been looked at again.
+**Also seen in QEMU** (25 Dec 2026, by the lead session): in an open Tracker window the folder icon in the list was sharp after a change from 100 to 200 %. The size of the folder icon in the menu bar, which was fixed on the same day, was not looked at on its own.
 
 **Tested.** A syntax check with the cross compiler, and the widths worked out from the font. Not built or started yet.
 
