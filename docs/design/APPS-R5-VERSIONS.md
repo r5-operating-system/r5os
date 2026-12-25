@@ -221,3 +221,4 @@ I found no written ban at HaikuPorts, but the first line of the template is clea
 2. First: BeShare, LibreSprite, FilWip and BeMines.
 3. An app gets an R5 version when a person loses something and somebody asks for it or uses it. The list is not a list of work to do.
 4. Build and test the first four now. Publish them when R5's online package repository exists.
+5. The next ones, on the same day: Lights Off, TakeNotes and LibreSprite. Butterfly was on that list too and falls off, because its source has no licence. Another app comes in its place.

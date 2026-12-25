@@ -12,6 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - TakeNotes: an R5 version that saves by itself and rings on time
+
+**Problem.** TakeNotes 1.5 (HaikuPorts' `takenotes-1.0.1~git-2`) keeps its settings in the fixed file `/boot/home/config/settings/TakeNotes/config`. In R5 that folder belongs to the system, so a person's choices and links to programs were not kept. The program itself also lost text and missed alarms.
+
+**What changed.** `distro/ports/takenotes` builds the package `takenotes-1.5.0.r5.1-1`. The program is written again for R5, not patched. The name, the idea and the icons are TakeNotes'.
+
+A note is now a sticky note, the layout the owner chose: coloured paper without a menu bar, and a bar at the bottom with a new note, six colours, bold, the alarm, and a menu for the rest. The alarm and the tags are labels on the note. A note is saved while you type, in the folder Notes in your own Documents, under the name of its first line. "Save as" puts it anywhere else. Notes on the desktop, notes that belong to a program, tags, links, fonts and the item in the Deskbar are still there. Dutch, German and French are included.
+
+Old notes open, and old settings are taken over. A note gets the new file format when it changes, and TakeNotes 1.5 cannot read that one.
+
+**Faults of 1.5 that are gone.**
+
+- Closing a window threw away text that was not saved, without a question.
+- An alarm was only in memory and only rang while the note was open. An alarm at hour 0 or minute 0 was refused.
+- "Insert date and time" wrote 22 bytes into a space of 2.
+- "Open link" gave the selected text to a shell, so a selected command was run. Now only a web or e-mail address opens, and no shell is used.
+- Saving wrote over the settings file and lost the links to programs. A path with ":" in it broke that file.
+- Files named on the command line used memory that was gone.
+- Dragging a note to the desktop wrote the file as a side effect.
+
+**Shared code.** The calendar with the time of Sendan's "Send later" is now a view of its own, `distro/apps/sendan/DateTimeView`, and TakeNotes uses it. Nothing should look different in Sendan.
+
+**The package has a post-install script**, the first one in `distro/ports`. It makes three disk indexes for the tags with `mkindex`, because Tracker cannot search for a tag without one and only root can make it.
+
+**Limits.** Alarms need the item in the Deskbar; setting one puts it there, and removing it warns. A tag from before the package was installed is found only after the tags are set again.
+
+**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses and the old settings file, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. The program has not been started in R5 yet. The package is not published.
+
 ## 2026-12-25 - Red Rocks: play the first Commander Keen episode with your own files
 
 **Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.

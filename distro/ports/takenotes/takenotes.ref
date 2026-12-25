@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# What R5's TakeNotes is built from (distro/ports/takenotes/build-takenotes.sh).
+TAKENOTES_VERSION=1.5.0
+TAKENOTES_COMMIT=4955f6636a40caab6cb461e5d2d714a6343b012a
+TAKENOTES_URL=https://github.com/HaikuArchives/TakeNotes/archive/4955f6636a40caab6cb461e5d2d714a6343b012a.tar.gz
+TAKENOTES_SHA256=19e74148c479e86b8ebcb18e5a900a79d2b014e54c114d2383a254114f609b4b
+# The HaikuPorts recipe (MIT) that the package text comes from, and the
+# version that R5's package takes the place of.
+HAIKUPORTS_RECIPE=haiku-apps/takenotes/takenotes-1.0.1~git.recipe
+HAIKUPORTS_COMMIT=ae9548de5093d36d6f795ef276b6209b4d213ae3
+HAIKUPORTS_VERSION=1.0.1~git-2
