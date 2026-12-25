@@ -27,7 +27,17 @@ The two have different causes. Both show up when BFS copies data in the transact
 
 **What changed.** The volume keeps a list of inodes that were undone and still have a vnode, and no new inode gets such a block. The block can be used again when the last reference is gone. The list of blocks of such an inode is emptied before anyone else can get them. While data is copied, a transaction lets go of the locks that writing pages needs. Found on the way: when the VFS refused a new inode, `Inode::Create()` freed it and still returned it as if all was well. It returns the error now.
 
-**Tested.** On the host with AddressSanitizer and UBSan, BFS runs in fs_shell with a stand-in for the page writer. Six new cases: the first attribute whose data or inode cannot be written, a long symbolic link that fails, a file that the VFS refuses, and the page writer at work during a first attribute and during a rename over another file. With the BFS of `main` all six fail: three with the same panic, one with a crash and two because the page writer cannot go on. All 153 checks of the group `bfs` pass now, and all 409 cases of the group `ext2`. With one part of the fix taken back at a time a case fails, except for the check that keeps an undone inode from reading or writing its old block: the tests have no way to get there. The BFS files compile with the cross compiler.
+**After a review**, more was fixed:
+
+- Another program can open a new file just before its transaction fails. It could then write to it. The first write failed, but left the blocks in the inode, and the second write went to blocks that can belong to another file. Closing the file changed the disk as well. Such an inode now refuses writes, a new size and trimming, and closing it changes nothing.
+- A failed look for an attribute kept a lock of the file.
+- When the VFS cannot make a FIFO, it removes the vnode itself. BFS put it once more, which is a panic in a debug kernel.
+- A long symbolic link without memory for its file cache used a NULL pointer ([#5979](https://github.com/r5-operating-system/r5os/issues/5979)).
+- When a file could not be made, `bfs_create()` still put its name in the entry cache, with a number that was never set.
+
+**Not fixed here:** BFS does not take its number of used blocks back when a transaction is aborted, so the free space is wrong until the next mount ([#5983](https://github.com/r5-operating-system/r5os/issues/5983)). The bitmap is right.
+
+**Tested.** On the host with AddressSanitizer and UBSan, BFS runs in fs_shell with a stand-in for the page writer. Six new cases: the first attribute whose data or inode cannot be written, a long symbolic link that fails, a file that the VFS refuses, and the page writer at work during a first attribute and during a rename over another file. With the BFS of `main` all six fail: three with the same panic, one with a crash and two because the page writer cannot go on. Two more cases came after the review: a second user of a file whose transaction fails, and the link without memory. `checkfs` now runs after every case. All 155 checks of the group `bfs` pass now, and all 409 cases of the group `ext2`. With one part of the fix taken back at a time a case fails, with four exceptions. The tests cannot reach the check that keeps an undone inode from reading or writing its old block. The checks in `bfs_write_stat()` and when closing, and the second emptying of the inode, are a second line of defence: the refused writes already stop what they are for. The BFS files compile with the cross compiler.
 
 **Not tested:** R5 itself, in QEMU or on a disk.
 

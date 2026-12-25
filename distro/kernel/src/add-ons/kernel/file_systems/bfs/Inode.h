@@ -58,7 +58,8 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bool				IsAborted() const { return fAborted; }
-				// the transaction that created it was aborted
+				// The transaction that created it was aborted. This does not change
+				// any more once somebody else gets the lock.
 			Inode*&				NextAborted() { return fNextAborted; }
 				// only for the list of the volume
 			// SPDX-SnippetEnd
@@ -341,8 +342,11 @@ private:
 			// SPDX-License-Identifier: MIT
 			bool				fCreatedInTransaction;
 				// by the transaction that has it locked now
+			void				_AbortCreation();
 			bool				fAborted;
 			bool				fReleasedForPageWriter;
+			bool				fVnodeGone;
+				// the VFS removed it when it could not be published
 			Inode*				fNextAborted;
 			uint32				fRemovedPages;
 			uint32				fWaitedForRemovedPages;

@@ -393,9 +393,16 @@ InodeAllocator::Keep(fs_vnode_ops* vnodeOps, uint32 publishFlags)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Else the destructor cleans up, as after any other error.
-	if (status != B_OK)
+	// Else the destructor cleans up, as after any other error. The VFS can have
+	// removed the vnode already, when it could not make a FIFO of it.
+	if (status != B_OK) {
+		bool removed;
+		fInode->fVnodeGone = !volume->IsInitializing()
+			&& (publishFlags & BFS_DO_NOT_PUBLISH_VNODE) == 0
+			&& get_vnode_removed(volume->FSVolume(), fInode->ID(), &removed)
+				!= B_OK;
 		return status;
+	}
 
 	// SPDX-SnippetEnd
 	fTransaction = NULL;
@@ -581,6 +588,7 @@ Inode::Inode(Volume* volume, ino_t id)
 	fCreatedInTransaction = false;
 	fAborted = false;
 	fReleasedForPageWriter = false;
+	fVnodeGone = false;
 	fNextAborted = NULL;
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
@@ -630,6 +638,7 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	fCreatedInTransaction = false;
 	fAborted = false;
 	fReleasedForPageWriter = false;
+	fVnodeGone = false;
 	fNextAborted = NULL;
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
@@ -1888,6 +1897,15 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 {
 	InodeReadLocker locker(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (IsAborted()) {
+		*_length = 0;
+		return B_ENTRY_NOT_FOUND;
+	}
+	// SPDX-SnippetEnd
+
 	// update the last modification time in memory, it will be written
 	// back to the inode, and the index when the file is closed
 	// TODO: should update the internal last modified time only at this point!
@@ -1974,6 +1992,17 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			transaction.Start(fVolume, BlockNumber());
 			writeLocker.Lock();
 		}
+	}
+
+	// It had no lock for a while.
+	if (IsAborted()) {
+		writeLocker.Unlock();
+		if (gapLockedExclusively)
+			rw_lock_write_unlock(&fGapLock);
+		else
+			rw_lock_read_unlock(&fGapLock);
+		*_length = 0;
+		return B_ENTRY_NOT_FOUND;
 	}
 
 	off_t oldSize = Size();
@@ -2846,6 +2875,15 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	if (size < 0)
 		return B_BAD_VALUE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It is not on the disk, so blocks that it gets would never be freed, or be
+	// freed when they belong to another file.
+	if (IsAborted())
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+
 	off_t oldSize = Size();
 
 	if (size == oldSize)
@@ -3003,6 +3041,13 @@ Inode::NeedsTrimming() const
 		return false;
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (IsAborted())
+		return false;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	const data_stream& data = Node().data;
@@ -3029,6 +3074,13 @@ Inode::NeedsTrimming() const
 status_t
 Inode::TrimPreallocation(Transaction& transaction)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (IsAborted())
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+
 	T(Resize(this, max_c(Node().data.MaxDirectRange(),
 		Node().data.MaxIndirectRange()), Size(), true));
 
@@ -3562,30 +3614,11 @@ Inode::TransactionDone(bool success)
 	bool created = fCreatedInTransaction;
 	fCreatedInTransaction = false;
 
-	if (success || fAborted)
+	if (success)
 		return;
 
-	if (created) {
-		// This inode does not exist, and its blocks are free. Others may still
-		// have the vnode: it goes with the last reference, and must not free
-		// any blocks then. If it was removed again in the same transaction,
-		// that is undone, too: it must not get into the list of removed
-		// inodes, which are still on the disk.
-		// The journal is still locked, so nobody could allocate its block yet.
-		// From here on, no other inode gets it while the vnode is there.
-		fAborted = true;
-		fVolume->AddAbortedInode(this);
-		Node().flags &= ~HOST_ENDIAN_TO_BFS_INT32(INODE_DELETED);
-
-		// The other blocks can get new data at once: nothing may lead there.
-		// (This has fLock, so bfs_io() is not using them now.) The file cache
-		// is left alone, as making it smaller waits for the page writer.
-		memset(&Node().data, 0, sizeof(data_stream));
-		Node().attributes.SetTo(0, 0, 0);
-		if (fMap != NULL)
-			file_map_set_size(fMap, 0);
-
-		remove_vnode(fVolume->FSVolume(), ID());
+	if (created || fAborted) {
+		_AbortCreation();
 		return;
 	}
 
@@ -3606,6 +3639,40 @@ Inode::TransactionDone(bool success)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	The transaction that created this inode was aborted, or a later one that it
+	was in after that. It does not exist, and its blocks are free. Others may
+	still have the vnode: it goes with the last reference, and must not free any
+	blocks then. What they do with it fails: see the callers of IsAborted().
+*/
+void
+Inode::_AbortCreation()
+{
+	const bool first = !fAborted;
+	if (first) {
+		// The journal is still locked, so nobody could allocate its block yet.
+		// From here on, no other inode gets it while the vnode is there.
+		fAborted = true;
+		fVolume->AddAbortedInode(this);
+	}
+
+	// If it was removed again in the same transaction, that is undone, too: it
+	// must not get into the list of removed inodes, which are still on the disk.
+	Node().flags &= ~HOST_ENDIAN_TO_BFS_INT32(INODE_DELETED);
+
+	// The other blocks can get new data at once: nothing may lead there. (This
+	// has fLock, so bfs_io() is not using them now.) The file cache is left
+	// alone: making it smaller can wait for a page that a program is reading or
+	// writing.
+	memset(&Node().data, 0, sizeof(data_stream));
+	Node().attributes.SetTo(0, 0, 0);
+	if (fMap != NULL)
+		file_map_set_size(fMap, 0);
+
+	if (first)
+		remove_vnode(fVolume->FSVolume(), ID());
+}
+
+
 void
 Inode::ReleaseForPageWriter()
 {
@@ -3642,8 +3709,13 @@ Inode::RemovedFromTransaction()
 
 	rw_lock_write_unlock(&Lock());
 
-	if (!fVolume->IsInitializing() && this != fVolume->IndicesNode())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fVolume->IsInitializing() && this != fVolume->IndicesNode()
+		&& !fVnodeGone)
 		put_vnode(fVolume->FSVolume(), ID());
+	// SPDX-SnippetEnd
 }
 
 

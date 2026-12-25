@@ -93,7 +93,15 @@
 				another file has that name and goes
 
 	With "publish", the VFS does not take the node of a new file. There may be
-	nothing left of it then.
+	nothing left of it then. The first time the VFS has removed the node itself,
+	as the one of R5 does when it cannot make a FIFO, the second time it has not.
+
+	With "second", another thread opens a new file in the moment that its name is
+	known and its transaction has not ended, which then fails. It writes twice,
+	with a new size and without, sets a size and closes the file, while its blocks
+	get to another file. Nothing on the disk may change, and that file has to
+	keep its data. With "nocache" there is no memory for the file cache of a long
+	symbolic link.
 
 	fsync and sync are not about old pages. While the file system writes the pages
 	of the file, the other thread takes the locks to set a size and waits for the
@@ -220,6 +228,18 @@ static bool sFailBlocksAfterWrite;
 static bool sForgetDuringWrite;
 	// the page writer is done during the next one
 static bool sFailPublish;
+static bool sRemoveUnpublished;
+	// and the node is gone when it returns
+static bool sNoFileCache;
+static bool sFailEndOfTransaction;
+	// the next one that should be written: its owner has to abort it
+static std::function<void()> sWhenNameIsKnown;
+	// what another thread does when the name of a new file is in the entry cache
+static int sNamesAdded;
+static bool sInCommand;
+static int sBlocksChanged;
+static fssh_fs_volume* sNewVolume;
+static fssh_fs_vnode sNewVnode;
 static fssh_vnode_id sNewNode;
 	// the last inode that was made
 static fssh_uid_t sUser;
@@ -750,6 +770,74 @@ __wrap_fssh_new_vnode(fssh_fs_volume* volume, fssh_vnode_id id, void* node,
 }
 
 
+extern "C" fssh_status_t __real_fssh_put_vnode(fssh_fs_volume* volume,
+	fssh_vnode_id id);
+extern "C" void* __real_fssh_file_cache_create(fssh_mount_id mountID,
+	fssh_vnode_id vnodeID, fssh_off_t size);
+extern "C" fssh_status_t __real_fssh_entry_cache_add(fssh_dev_t mountID,
+	fssh_ino_t folder, const char* name, fssh_ino_t node);
+
+/*!	The VFS of R5 panics when there is no such node. (This shell lets BFS put
+	the root folder too late when it unmounts, which is not about this.)
+*/
+extern "C" fssh_status_t
+__wrap_fssh_put_vnode(fssh_fs_volume* volume, fssh_vnode_id id)
+{
+	fssh_status_t status = __real_fssh_put_vnode(volume, id);
+	if (status != FSSH_B_OK && sInCommand)
+		printf("r5cut: a node that is gone was put\n");
+	return status;
+}
+
+
+extern "C" void*
+__wrap_fssh_file_cache_create(fssh_mount_id mountID, fssh_vnode_id vnodeID,
+	fssh_off_t size)
+{
+	if (sNoFileCache)
+		return NULL;
+	return __real_fssh_file_cache_create(mountID, vnodeID, size);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_entry_cache_add(fssh_dev_t mountID, fssh_ino_t folder,
+	const char* name, fssh_ino_t node)
+{
+	// The file system that holds the mount points adds names, too.
+	const std::string end = "-new";
+	const std::string whole = name;
+	if (whole.size() > end.size()
+		&& whole.compare(whole.size() - end.size(), end.size(), end) == 0) {
+		sNamesAdded++;
+		if (sWhenNameIsKnown) {
+			sWhenNameIsKnown();
+			sWhenNameIsKnown = nullptr;
+		}
+	}
+	return __real_fssh_entry_cache_add(mountID, folder, name, node);
+}
+
+
+/*!	Journal::Unlock() of BFS, which ends a transaction. Only the shell for BFS
+	has it.
+*/
+extern "C" fssh_status_t __real__ZN7Journal6UnlockEP11Transactionb(
+	void* journal, void* owner, bool success) __attribute__((weak));
+
+extern "C" fssh_status_t
+__wrap__ZN7Journal6UnlockEP11Transactionb(void* journal, void* owner,
+	bool success)
+{
+	if (sFailEndOfTransaction && owner != NULL && success) {
+		// as when there is no memory to write the log
+		sFailEndOfTransaction = false;
+		return FSSH_B_NO_MEMORY;
+	}
+	return __real__ZN7Journal6UnlockEP11Transactionb(journal, owner, success);
+}
+
+
 extern "C" fssh_status_t __real_fssh_publish_vnode(fssh_fs_volume* volume,
 	fssh_vnode_id id, void* node, fssh_fs_vnode_ops* ops, int type,
 	uint32_t flags);
@@ -758,8 +846,14 @@ extern "C" fssh_status_t
 __wrap_fssh_publish_vnode(fssh_fs_volume* volume, fssh_vnode_id id, void* node,
 	fssh_fs_vnode_ops* ops, int type, uint32_t flags)
 {
-	if (sFailPublish)
+	sNewVolume = volume;
+	sNewVnode.private_node = node;
+	sNewVnode.ops = ops;
+	if (sFailPublish) {
+		if (sRemoveUnpublished)
+			fssh_remove_vnode(volume, id);
 		return FSSH_B_NO_MEMORY;
+	}
 	return __real_fssh_publish_vnode(volume, id, node, ops, type, flags);
 }
 
@@ -792,6 +886,7 @@ __wrap_fssh_block_cache_get_writable_etc(void* cache, fssh_off_t blockNumber,
 {
 	if (sFailBlocks)
 		return FSSH_B_IO_ERROR;
+	sBlocksChanged++;
 	return __real_fssh_block_cache_get_writable_etc(cache, blockNumber,
 		transaction, _block);
 }
@@ -1415,20 +1510,138 @@ static fssh_status_t
 check_publish()
 {
 	const std::string path = sPath + "-new";
-	for (int i = 0; i < 3; i++) {
-		sFailPublish = i == 0;
+	for (int i = 0; i < 4; i++) {
+		sFailPublish = i < 2;
+		sRemoveUnpublished = i == 0;
+		sNamesAdded = 0;
 		int fd = FSShell::_kern_open(-1, path.c_str(),
-			FSSH_O_RDWR | FSSH_O_CREAT | (i < 2 ? FSSH_O_EXCL : 0), 0644);
+			FSSH_O_RDWR | FSSH_O_CREAT | (i < 3 ? FSSH_O_EXCL : 0), 0644);
 		sFailPublish = false;
 		if (fd >= 0)
 			FSShell::_kern_close(fd);
-		if ((fd >= 0) != (i > 0)) {
+		if ((fd >= 0) != (i > 1)) {
 			printf("r5cut: making a file, try %d: %s\n", i + 1,
 				fssh_strerror(fd < 0 ? fd : FSSH_B_OK));
 			return FSSH_B_ERROR;
 		}
+		if (fd < 0 && sNamesAdded != 0) {
+			printf("r5cut: the entry cache got a file that is not there\n");
+			return FSSH_B_ERROR;
+		}
 	}
 	return FSSH_B_OK;
+}
+
+
+/*!	See "nocache" above. */
+static fssh_status_t
+check_no_file_cache()
+{
+	const std::string path = sPath + "-link";
+	std::string target;
+	while (target.size() < 500)
+		target += "folder/";
+	for (bool fails : { true, false }) {
+		sNoFileCache = fails;
+		fssh_status_t status = FSShell::_kern_create_symlink(-1, path.c_str(),
+			target.c_str(), 0777);
+		sNoFileCache = false;
+		if (status != (fails ? FSSH_B_NO_MEMORY : FSSH_B_OK)) {
+			printf("r5cut: making the link %s: %s\n",
+				fails ? "without memory" : "again", fssh_strerror(status));
+			return FSSH_B_ERROR;
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
+/*!	See "second" above. */
+static fssh_status_t
+check_second()
+{
+	const std::string path = sPath + "-new";
+	fssh_fs_volume* volume = NULL;
+	fssh_fs_vnode node = {};
+	void* cookie = NULL;
+	fssh_status_t status = FSSH_B_ERROR;
+	sWhenNameIsKnown = [&] {
+		// The shell has no entry cache, so this goes past its VFS.
+		volume = sNewVolume;
+		node = sNewVnode;
+		void* privateNode;
+		status = fssh_get_vnode(volume, sNewNode, &privateNode);
+		if (status == FSSH_B_OK)
+			status = (node.ops->open)(volume, &node, FSSH_O_RDWR, &cookie);
+				// (open and close are macros)
+		sFailEndOfTransaction = true;
+	};
+	int fd = FSShell::_kern_open(-1, path.c_str(),
+		FSSH_O_RDWR | FSSH_O_CREAT | FSSH_O_EXCL, 0644);
+	const fssh_vnode_id id = sNewNode;
+	if (fd != FSSH_B_NO_MEMORY || status != FSSH_B_OK) {
+		printf("r5cut: a file whose transaction fails: %s, opened: %s\n",
+			fssh_strerror(fd < 0 ? fd : FSSH_B_OK), fssh_strerror(status));
+		return FSSH_B_ERROR;
+	}
+
+	sBlocksChanged = 0;
+	std::vector<char> old(kFileSize, 'O');
+	for (const char* what : { "first", "second" }) {
+		fssh_size_t length = kFileSize;
+		if (node.ops->write(volume, &node, cookie, 0, old.data(), &length)
+				== FSSH_B_OK || length != 0) {
+			printf("r5cut: the %s write to a file that does not exist\n", what);
+			status = FSSH_B_BAD_DATA;
+		}
+	}
+	struct fssh_stat stat = {};
+	stat.fssh_st_size = 2 * kFileSize;
+	if (node.ops->write_stat(volume, &node, &stat, FSSH_B_STAT_SIZE)
+			== FSSH_B_OK) {
+		printf("r5cut: a file that does not exist got a size\n");
+		status = FSSH_B_BAD_DATA;
+	}
+
+	void* attribute;
+	if (node.ops->open_attr(volume, &node, "R5:none", FSSH_O_RDONLY,
+			&attribute) == FSSH_B_OK) {
+		printf("r5cut: a file that does not exist has an attribute\n");
+		status = FSSH_B_BAD_DATA;
+	}
+	run_or_stop([&] {
+		void* other;
+		node.ops->open_attr(volume, &node, "R5:none", FSSH_O_RDONLY, &other);
+	}, "a failed look for an attribute keeps a lock");
+	if (sBlocksChanged != 0) {
+		printf("r5cut: %d blocks were changed for a file that does not exist\n",
+			sBlocksChanged);
+		status = FSSH_B_BAD_DATA;
+	}
+
+	// This one gets the blocks.
+	const std::string nextPath = sPath + "-next";
+	fd = FSShell::_kern_open(-1, nextPath.c_str(), FSSH_O_RDWR | FSSH_O_CREAT,
+		0644);
+	fssh_status_t nextStatus = fd < 0 ? fd
+		: write_stream(fd, 'N', 0, kFileSize);
+	if (nextStatus == FSSH_B_OK)
+		nextStatus = FSShell::_kern_fsync(fd);
+
+	sBlocksChanged = 0;
+	(node.ops->close)(volume, &node, cookie);
+	node.ops->free_cookie(volume, &node, cookie);
+	fssh_put_vnode(volume, id);
+	if (sBlocksChanged != 0) {
+		printf("r5cut: closing a file that does not exist changed %d blocks\n",
+			sBlocksChanged);
+		status = FSSH_B_BAD_DATA;
+	}
+	if (nextStatus == FSSH_B_OK)
+		nextStatus = check_content(fd, 'N', kFileSize, "next file");
+	if (fd >= 0)
+		FSShell::_kern_close(fd);
+	return status != FSSH_B_OK ? status : nextStatus;
 }
 
 
@@ -1438,6 +1651,7 @@ command_cut(int argc, const char* const* argv)
 	if (argc != 5)
 		return FSSH_B_BAD_VALUE;
 
+	sInCommand = true;
 	sPath = argv[1];
 	sAttribute = argv[2];
 	const std::string how = argv[3];
@@ -1478,6 +1692,10 @@ command_cut(int argc, const char* const* argv)
 			status = check_writer(how);
 		else if (how == "publish")
 			status = check_publish();
+		else if (how == "nocache")
+			status = check_no_file_cache();
+		else if (how == "second")
+			status = check_second();
 		else if (how == "denied")
 			status = check_denied();
 		else if (how == "times")
@@ -1510,6 +1728,7 @@ command_cut(int argc, const char* const* argv)
 		if (fd >= 0)
 			FSShell::_kern_close(fd);
 	}
+	sInCommand = false;
 	return status;
 }
 
