@@ -136,7 +136,7 @@ CheckVisitor::StartBitmapPass()
 	if (GetVolume()->IsReadOnly())
 		Control().flags = 0;
 	fUnreadFolders.MakeEmpty();
-	fUnreadCount = 0;
+	fIncompleteCount = 0;
 	fNameFixes.MakeEmpty();
 	fBitmapReady = false;
 	fRepairFailed = false;
@@ -197,12 +197,14 @@ CheckVisitor::WriteBackCheckBitmap()
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// The check bitmap lacks the blocks of every file behind a folder that
-	// could not be read: written back, it would free them.
-	if (fUnreadCount > 0) {
-		FATAL(("check: %" B_PRId32 " folders could not be read to their "
-			"end: the block bitmap is not repaired in this run\n",
-			fUnreadCount));
+	// The check bitmap lacks the blocks of every node that could not be
+	// visited: written back, it would free them.
+	if (fIncompleteCount > 0) {
+		if ((Control().flags & BFS_FIX_BITMAP_ERRORS) != 0) {
+			FATAL(("check: not every node could be visited (%" B_PRId32
+				" errors): the block bitmap is not repaired in this run\n",
+				fIncompleteCount));
+		}
 		Control().stats.freed = 0;
 		return B_OK;
 	}
@@ -325,12 +327,13 @@ CheckVisitor::StartIndexPass()
 	Control().pass = BFS_CHECK_PASS_INDEX;
 
 	// A rebuild empties the index and adds the files the walk sees: the
-	// files behind a folder that could not be read would drop out. Marking
-	// an index changed nothing on the disk yet.
-	if (fUnreadCount > 0) {
-		FATAL(("check: %" B_PRId32 " folders could not be read to their "
-			"end: names and indices are not repaired in this run\n",
-			fUnreadCount));
+	// files that could not be visited would drop out. Marking an index
+	// changed nothing on the disk yet.
+	if (fIncompleteCount > 0) {
+		if (_HasDeferredRepairs() || !indices.IsEmpty()) {
+			FATAL(("check: not every node could be visited: names and "
+				"indices are not repaired in this run\n"));
+		}
 		return B_ENTRY_NOT_FOUND;
 	}
 	// Every repair below may need new blocks.
@@ -373,10 +376,10 @@ CheckVisitor::StopChecking()
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	if (Control().status == B_ENTRY_NOT_FOUND && fUnreadCount > 0) {
-		FATAL(("CheckVisitor ran through, but %" B_PRId32 " folders could "
-			"not be read to their end: the block bitmap and the indices "
-			"were left as they are\n", fUnreadCount));
+	if (Control().status == B_ENTRY_NOT_FOUND && fIncompleteCount > 0) {
+		FATAL(("CheckVisitor ran through, but could not visit every node (%"
+			B_PRId32 " errors): the block bitmap was left as it is\n",
+			fIncompleteCount));
 	}
 	// SPDX-SnippetEnd
 
@@ -506,6 +509,11 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Which blocks an invalid run stands for is not known, so they
+			// are missing from the check bitmap.
+			if ((Control().errors & BFS_INVALID_BLOCK_RUN) != 0)
+				_WalkIncomplete(inode, "it has an invalid block run");
+
 			// Nodes without a directory entry had no VisitDirectoryEntry():
 			// the root, the index directory and attribute directories.
 			if (treeName == NULL
@@ -523,6 +531,19 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 				bool errorsFound = false;
 
 				status = inode->Tree()->Validate(repairErrors, errorsFound);
+
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// The entries of a folder are reached along the links of its
+				// leaves. When one of those is wrong, the walk can end early
+				// without an error. (The nodes in an index are reached through
+				// their folders.)
+				if ((errorsFound || status != B_OK)
+					&& (!inode->IsIndex() || treeName == NULL)) {
+					_WalkIncomplete(inode, "its tree is damaged");
+				}
+				// SPDX-SnippetEnd
 
 				if (errorsFound) {
 					Control().errors |= BFS_INVALID_BPLUSTREE;
@@ -608,23 +629,42 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 		strcpy(Control().name, "(node has no name)");
 
 	Control().inode = id;
-	Control().errors = BFS_COULD_NOT_OPEN;
+	Control().errors |= BFS_COULD_NOT_OPEN;
 
-	// TODO: check other error codes; B_IO_ERROR might be a temporary
-	// issue, so it should be guarded by a force mode
-	if (reason == B_BAD_VALUE || reason == B_BAD_DATA || reason == B_IO_ERROR) {
+	// TODO: check other error codes
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// In the index pass the node is missing from the indices that are being
+	// rebuilt. Nothing is removed any more.
+	if (Pass() != BFS_CHECK_PASS_BITMAP) {
+		fRepairFailed = true;
+		Control().status = B_OK;
+		return B_OK;
+	}
+
+	// Only a node that is damaged is removed. A read error, like a node that
+	// is busy or for which there is no memory, may pass.
+	bool removed = false;
+	if (reason == B_BAD_VALUE || reason == B_BAD_DATA) {
 		// Remove inode from the tree if we can
 		if (parent != NULL && iterator != NULL
 			&& (Control().flags & BFS_REMOVE_INVALID) != 0) {
 			Control().status = _RemoveInvalidNode(parent, iterator->Tree(),
 				NULL, treeName);
+			removed = Control().status == B_OK;
 		} else
 			Control().status = B_ERROR;
-	} else {
+	} else
 		Control().status = B_OK;
-	}
+
+	// A node that stays, but was not visited: its blocks, and those of all
+	// that is below it, are missing from the check bitmap.
+	if (!removed)
+		fIncompleteCount++;
 
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -633,7 +673,11 @@ CheckVisitor::OpenBPlusTreeFailed(Inode* inode)
 {
 	FATAL(("Could not open b+tree from inode at %" B_PRIdOFF "\n",
 		inode->ID()));
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	return TreeIterationFailed(B_BAD_DATA, inode);
+	// SPDX-SnippetEnd
 }
 
 
@@ -664,7 +708,7 @@ CheckVisitor::TreeIterationFailed(status_t reason, Inode* parent)
 		strcpy(folder.name, "(dir has no name)");
 	if (fUnreadFolders.Push(folder) != B_OK)
 		return reason;
-	fUnreadCount++;
+	fIncompleteCount++;
 
 	FATAL(("check: the tree of folder %" B_PRIdINO " (\"%s\") could not be "
 		"read to its end: %s; the rest of it is skipped\n", folder.id,
@@ -687,9 +731,16 @@ CheckVisitor::Next()
 {
 	if (fUnreadFolders.IsEmpty()) {
 		status_t status = FileSystemVisitor::Next();
-		if (status == B_OK || fUnreadFolders.IsEmpty())
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+			// The node that failed was not visited in full, whether or not
+			// the caller goes on.
+			if (Pass() == BFS_CHECK_PASS_BITMAP)
+				fIncompleteCount++;
+			else
+				fRepairFailed = true;
 			return status;
-		if (status != B_ENTRY_NOT_FOUND)
+		}
+		if (status == B_OK || fUnreadFolders.IsEmpty())
 			return status;
 		// The walk ended in the call that found the folder: report it
 		// first; the next call ends the walk again.
@@ -703,6 +754,18 @@ CheckVisitor::Next()
 	Control().errors |= BFS_INVALID_BPLUSTREE;
 	Control().status = B_OK;
 	return B_OK;
+}
+
+
+/*!	Notes that \a inode was visited, but that something it leads to was not:
+	the check bitmap lacks blocks that are in use, and must not be written.
+*/
+void
+CheckVisitor::_WalkIncomplete(Inode* inode, const char* reason)
+{
+	FATAL(("check: not all of node %" B_PRIdINO " could be visited: %s\n",
+		inode->ID(), reason));
+	fIncompleteCount++;
 }
 // SPDX-SnippetEnd
 
@@ -732,10 +795,14 @@ CheckVisitor::_RemoveInvalidNode(Inode* parent, BPlusTree* tree,
 			status = tree->Remove(transaction, name, id);
 	}
 
-	if (status == B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (status == B_OK)
+		status = transaction.Done();
+	if (status == B_OK)
 		entry_cache_remove(GetVolume()->ID(), parent->ID(), name);
-		transaction.Done();
-	}
+	// SPDX-SnippetEnd
 
 	return status;
 }

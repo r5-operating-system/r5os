@@ -978,8 +978,19 @@ BPlusTree::SetTo(Inode* stream)
 	fAllowDuplicates = stream->IsIndex()
 		|| (stream->Mode() & S_ALLOW_DUPS) != 0;
 
-	cached.SetTo(fHeader.RootNode());
-	RETURN_ERROR(fStatus = cached.Node() ? B_OK : B_BAD_DATA);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// As with the header: a root node that could not be read, or for which
+	// there is no memory, says nothing about the folder.
+	const bplustree_node* root;
+	status_t rootStatus = cached.SetTo(fHeader.RootNode(), &root, true);
+	if (rootStatus != B_OK && rootStatus != B_IO_ERROR
+		&& rootStatus != B_NO_MEMORY) {
+		rootStatus = B_BAD_DATA;
+	}
+	RETURN_ERROR(fStatus = rootStatus);
+	// SPDX-SnippetEnd
 }
 
 

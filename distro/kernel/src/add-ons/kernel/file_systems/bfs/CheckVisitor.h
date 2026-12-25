@@ -115,6 +115,8 @@ private:
 			status_t			_CheckIndexEntries(index_check* check,
 									Inode* indexInode, bool* _again);
 			status_t			_CheckIndexMembership(Inode* inode);
+			void				_WalkIncomplete(Inode* inode,
+									const char* reason);
 			void				_DeferNameFix(Inode* inode,
 									const char* treeName);
 			bool				_HasDeferredRepairs();
@@ -147,9 +149,9 @@ private:
 			};
 			Stack<unread_folder> fUnreadFolders;
 				// folders not reported yet whose tree could not be read
-			int32				fUnreadCount = 0;
-				// folders of this run whose tree could not be read to its
-				// end: the walk did not see every file
+			int32				fIncompleteCount = 0;
+				// how often this run could not visit a node, or all that a
+				// node leads to: what it knows of the volume is incomplete
 
 			Stack<name_fix>		fNameFixes;
 			bool				fBitmapReady = false;
