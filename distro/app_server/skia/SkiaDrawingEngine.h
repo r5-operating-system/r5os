@@ -119,6 +119,10 @@ public:
 	virtual	void				DrawBitmap(ServerBitmap* bitmap,
 									const BRect& bitmapRect,
 									const BRect& viewRect, uint32 options = 0);
+	virtual	void				R5DrawBitmap(ServerBitmap* bitmap,
+									const BRect& bitmapRect,
+									const BRect& viewRect,
+									const BRect& realRect, uint32 options);
 	virtual	void				DrawArc(BRect r, const float& angle,
 									const float& span, bool filled);
 	virtual	void				DrawArc(BRect r, const float& angle,

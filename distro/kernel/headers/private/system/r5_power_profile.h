@@ -47,9 +47,12 @@ enum {
 		// the firmware offers suspend to idle (FADT low-power S0 + LPS0)
 	R5_POWER_F_S3					= 1u << 2,
 		// the firmware offers suspend to RAM (_S3_)
-	R5_POWER_F_SLEEP_WORKS			= 1u << 3
+	R5_POWER_F_SLEEP_WORKS			= 1u << 3,
 		// the offered state passed its test on R5 (docs/POWER.md,
 		// section 6); not set before step 4
+	R5_POWER_F_WAKE_FAILED			= 1u << 4
+		// the computer did not wake up the last time: it does not sleep
+		// until an administrator turns sleep on again
 };
 
 typedef struct r5_power_info {

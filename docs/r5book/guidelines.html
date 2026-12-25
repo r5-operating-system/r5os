@@ -127,6 +127,9 @@
 				<li>Use Haiku's own icons. Draw a glyph only for a small symbol that Haiku has no icon for.</li>
 				<li>Render an icon at the size it is shown, and draw it pixel for pixel, because a stretched bitmap gets
 				jagged edges. <a href="appearance-controls.html#BIconView">BIconView</a> does this for you.</li>
+				<li>Someone can have the desktop drawn larger. Make your icons again on
+				<code class="inline">B_SCREEN_CHANGED</code> and they stay sharp. Do not make your sizes larger yourself:
+				see <a href="appearance-effects.html#scaling">Scaling</a>.</li>
 				<li>The preferences wrench is only for the Settings application and the pages inside it.</li>
 			</ul>
 		</section>

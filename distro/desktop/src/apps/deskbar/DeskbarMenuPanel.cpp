@@ -59,6 +59,7 @@
 #include <TextField.h>
 #include <TextView.h>
 #include <ToolTip.h>
+#include <ToolTipManager.h>
 #include <View.h>
 #include <Window.h>
 
@@ -73,6 +74,7 @@
 #include "DeskbarMenu.h"
 #include "DeskbarStyle.h"
 #include "DeskbarUtils.h"
+#include "SleepItems.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -611,6 +613,8 @@ private:
 			Target				fSelected;
 			Target				fTipTarget;
 			BToolTip*			fTip;
+			bool				fClosing;
+				// asked to quit: no tip any more
 			float				fScroll;
 
 			std::vector<PanelItem*> fPinned;
@@ -757,6 +761,7 @@ TMenuPanelView::TMenuPanelView(BRect frame, BRect barFrame, bool barLeft,
 	fMode(kModeHome),
 	fModeBeforeSearch(kModeHome),
 	fTip(NULL),
+	fClosing(false),
 	fScroll(0),
 	fAppsLoaded(false),
 	fShowRecent(false),
@@ -1569,6 +1574,7 @@ TMenuPanelView::_ItemFor(const Target& target) const
 void
 TMenuPanelView::_Close()
 {
+	fClosing = true;
 	if (Window() != NULL)
 		Window()->PostMessage(B_QUIT_REQUESTED);
 }
@@ -1638,6 +1644,7 @@ TMenuPanelView::_PowerMenu(BPoint where)
 		new BMessage(kShutdownSystem)));
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Restart"),
 		new BMessage(kRebootSystem)));
+	AddSleepItem(menu);
 	BMenuItem* chosen = menu->Go(where, false, true);
 	if (chosen != NULL && chosen->Message() != NULL) {
 		be_app->PostMessage(chosen->Message());
@@ -1909,6 +1916,9 @@ TMenuPanelView::MouseDown(BPoint where)
 	if (Window()->CurrentMessage() != NULL)
 		Window()->CurrentMessage()->FindInt32("buttons", &buttons);
 	Target target = _TargetAt(where);
+	// A click ends the tip. HideToolTip() does nothing here: it only knows a
+	// tip of SetToolTip().
+	BToolTipManager::Manager()->HideTip();
 	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
 		// right-click an app to pin or unpin it (owner's choice 3)
 		_PinMenu(_ItemFor(target), ConvertToScreen(where));
@@ -1993,7 +2003,18 @@ TMenuPanelView::_Truncated(const char* text, float width,
 bool
 TMenuPanelView::GetToolTipAt(BPoint point, BToolTip** _tip)
 {
+	// While a pop-up menu of the panel is open its window handles no messages.
+	// The one that asks for the tip of the button, sent when the mouse rested
+	// there, then comes after the choice: the panel is closing, or the mouse is
+	// somewhere else.
+	if (fClosing)
+		return false;
 	Target target = _TargetAt(point);
+	BPoint now;
+	uint32 buttons;
+	GetMouse(&now, &buttons, false);
+	if (target != _TargetAt(now))
+		return false;
 	BString text;
 	switch (target.what) {
 		case kTargetLock:
@@ -2008,7 +2029,7 @@ TMenuPanelView::GetToolTipAt(BPoint point, BToolTip** _tip)
 				: B_TRANSLATE("Log out");
 			break;
 		case kTargetPower:
-			text = B_TRANSLATE("Shut down" B_UTF8_ELLIPSIS);
+			text = B_TRANSLATE("Power");
 			break;
 		case kTargetName:
 		{

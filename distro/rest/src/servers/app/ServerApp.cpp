@@ -560,6 +560,60 @@ ServerApp::Workspaces() const
 static const int32 kR5MaxShotScreens = 16;
 
 
+/*!	Pixels of the screens (\a real, in desktop coordinates) as width by height
+	at \a to in \a bitmap. The caller has exclusive access.
+*/
+static bool
+r5_read_pixels(Desktop* desktop, ServerBitmap* bitmap, bool drawCursor,
+	BRect real, BPoint to, int32 width, int32 height)
+{
+	::HWInterface* interface = desktop->HWInterface();
+	if (interface->R5CountOutputs() > 0) {
+		RenderingBuffer* back = interface->BackBuffer();
+		return back != NULL && r5_import_scaled(bitmap, back, real, to, width,
+			height) == B_OK;
+	}
+	RenderingBuffer* front = interface->FrontBuffer();
+	if (front == NULL)
+		return false;
+	BRect part = real & BRect(0, 0, front->Width() - 1, front->Height() - 1);
+	if (!part.IsValid())
+		return true;
+	// as many pixels as units: nothing to scale
+	if (to == B_ORIGIN && part.IntegerWidth() + 1 == width
+		&& part.IntegerHeight() + 1 == height) {
+		return desktop->GetDrawingEngine()->ReadBitmap(bitmap, drawCursor,
+			part) == B_OK;
+	}
+	BReference<UtilityBitmap> pixels(new(std::nothrow) UtilityBitmap(
+		part.OffsetToCopy(B_ORIGIN), B_RGB32, 0), true);
+	BReference<UtilityBitmap> scaled;
+	if (pixels.IsSet() && pixels->IsValid()
+		&& desktop->GetDrawingEngine()->ReadBitmap(pixels.Get(), drawCursor,
+			part) == B_OK)
+		scaled.SetTo(r5_scaled_bitmap(pixels.Get(), width, height), true);
+	return scaled.IsSet() && bitmap->ImportBits(scaled->Bits(),
+		scaled->BitsLength(), scaled->BytesPerRow(), scaled->ColorSpace(),
+		B_ORIGIN, to, width, height) == B_OK;
+}
+
+
+bool
+r5_read_desktop_pixels(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect real, int32 width, int32 height)
+{
+	if (desktop->HWInterface() == NULL || bitmap->Bits() == NULL)
+		return false;
+	memset(bitmap->Bits(), 0, bitmap->BitsLength());
+	if (!desktop->GetDrawingEngine()->LockExclusiveAccess())
+		return false;
+	bool success = r5_read_pixels(desktop, bitmap, drawCursor, real, B_ORIGIN,
+		width, height);
+	desktop->GetDrawingEngine()->UnlockExclusiveAccess();
+	return success;
+}
+
+
 /*!	r5_read_desktop_screen() with display scaling: each screen's pixels, made
 	as small as the logical units of bounds (desktop coordinates).
 */
@@ -567,10 +621,8 @@ static bool
 r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
 	bool drawCursor, BRect bounds)
 {
-	::HWInterface* interface = desktop->HWInterface();
-	if (interface == NULL || bitmap->Bits() == NULL)
+	if (desktop->HWInterface() == NULL || bitmap->Bits() == NULL)
 		return false;
-	bool outputs = interface->R5CountOutputs() > 0;
 	BRect logical[kR5MaxShotScreens];
 	BRect real[kR5MaxShotScreens];
 	int32 count = 0;
@@ -592,34 +644,10 @@ r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
 		return false;
 	bool success = count > 0;
 	for (int32 i = 0; i < count; i++) {
-		int32 width = logical[i].IntegerWidth() + 1;
-		int32 height = logical[i].IntegerHeight() + 1;
-		BPoint to = logical[i].LeftTop() - bounds.LeftTop();
-		if (outputs) {
-			RenderingBuffer* back = interface->BackBuffer();
-			success = back != NULL && r5_import_scaled(bitmap, back, real[i],
-				to, width, height) == B_OK && success;
-			continue;
-		}
-		RenderingBuffer* front = interface->FrontBuffer();
-		if (front == NULL) {
-			success = false;
-			break;
-		}
-		BRect part = real[i] & BRect(0, 0, front->Width() - 1,
-			front->Height() - 1);
-		if (!part.IsValid())
-			continue;
-		BReference<UtilityBitmap> pixels(new(std::nothrow) UtilityBitmap(
-			part.OffsetToCopy(B_ORIGIN), B_RGB32, 0), true);
-		BReference<UtilityBitmap> scaled;
-		if (pixels.IsSet() && pixels->IsValid()
-			&& desktop->GetDrawingEngine()->ReadBitmap(pixels.Get(),
-				drawCursor, part) == B_OK)
-			scaled.SetTo(r5_scaled_bitmap(pixels.Get(), width, height), true);
-		success = scaled.IsSet() && bitmap->ImportBits(scaled->Bits(),
-			scaled->BitsLength(), scaled->BytesPerRow(), scaled->ColorSpace(),
-			B_ORIGIN, to, width, height) == B_OK && success;
+		success = r5_read_pixels(desktop, bitmap, drawCursor, real[i],
+			logical[i].LeftTop() - bounds.LeftTop(),
+			logical[i].IntegerWidth() + 1, logical[i].IntegerHeight() + 1)
+			&& success;
 	}
 	desktop->GetDrawingEngine()->UnlockExclusiveAccess();
 	return success;
@@ -627,16 +655,16 @@ r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
 
 
 // AS_READ_BITMAP for one desktop; moved here from ServerApp::_DispatchMessage
-// so Sign in can read the shown desktop (AppServer::R5ReadShownScreen()).
+// (Sign in reads the shown desktop with AppServer::R5ReadShownScreen()).
 // The area is in client coordinates (main screen at (0, 0)).
-bool
+static bool
 r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
 	bool drawCursor, BRect bounds)
 {
 	bounds = desktop->VirtualScreen().R5FromClient(bounds);
 
 	// Display scaling: the picture has the logical size (owner, 24 Dec 2026)
-	if (desktop->VirtualScreen().R5Scale() != 1.0f)
+	if (desktop->VirtualScreen().R5IsScaled())
 		return r5_read_scaled_screen(desktop, bitmap, drawCursor, bounds);
 
 	bool success = false;
@@ -4080,8 +4108,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// (only programs of uid 0 are on that desktop).
 			if (bitmap != NULL && fDesktop->UserID() == 0
 				&& !fDesktop->IsShown()) {
-				success = AppServer::R5ReadShownScreen(bitmap, drawCursor,
-					bounds);
+				success = AppServer::R5ReadShownScreen(fDesktop, bitmap,
+					drawCursor, bounds);
 			} else if (bitmap != NULL) {
 				success = r5_read_desktop_screen(fDesktop, bitmap, drawCursor,
 					bounds);
@@ -4572,8 +4600,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					status = B_BAD_VALUE;
 				} else if (!view->Window()->IsOffscreenWindow()) {
 					// as Compositor::_ShareShape() places the images
-					r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
-						view->Window()->Frame().LeftTop());
+					r5_scale_map map = view->Window()->R5Map();
 					IntPoint origin(view->Bounds().left, view->Bounds().top);
 					view->LocalToScreenTransform().Apply(&origin);
 					BRect real = map.ToReal(BRect(origin.x, origin.y,

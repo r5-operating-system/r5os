@@ -113,5 +113,27 @@ grants
 hey -s $S quit > /dev/null 2>&1
 sleep 2
 
+# 7. The person's desktop at 125 %, Sign in's at 100 %: the picture behind the
+# prompt is still the whole desktop. DriveSetup asks when it starts. The host
+# reads in the syslog whether there was a picture.
+/boot/system/preferences/Settings --page display > /dev/null 2>&1 &
+sleep 10
+hey Settings dscl of View display of Window 0 with "scale=float(1.25)" \
+	>> "$out/notes.txt" 2>&1
+sleep 5
+shot 10-scaled
+/boot/system/apps/DriveSetup > /dev/null 2>&1 &
+sleep 8
+shot 11-prompt-scaled
+say "key ret"
+sleep 4
+hey DriveSetup quit > /dev/null 2>&1
+sleep 2
+hey Settings dscl of View display of Window 0 with "scale=float(1.0)" \
+	>> "$out/notes.txt" 2>&1
+sleep 5
+hey -s $S quit > /dev/null 2>&1
+sleep 2
+
 note "end $(date)"
 say "done"

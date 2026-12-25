@@ -387,6 +387,9 @@ static const uint32 kEffectPremultiplied = 0x400;
 // Display scaling, with kEffectEnlarge in kEffectOver: the shared view's
 // pixel replaces what is below
 static const uint32 kEffectOpaque = 0x800;
+// Display scaling, the same mode: the pixel with its alpha, for a window's
+// picture at another scale (_RecordParts())
+static const uint32 kEffectKeepAlpha = 0x1000;
 
 
 struct compose_rect {
@@ -583,7 +586,10 @@ struct Compositor::Entry : public BReferenceable {
 		animSlide(false),
 		transition(false),
 		transitionHide(0),
-		hadPixels(false)
+		hadPixels(false),
+		partDrawn(false),
+		partUsed(false),
+		partLogged(false)
 	{
 	}
 
@@ -661,6 +667,26 @@ struct Compositor::Entry : public BReferenceable {
 	// drawing damages only its own pixels (22 Nov 2026).
 	bool				hadPixels;
 	BRegion				animArea;
+
+	// Display scaling, a scale per screen: the window on each screen with
+	// another grid than its own (Compositor::_AddParts()), entries without
+	// a window and an interface. Under fEntryLock.
+	std::vector<BReference<Entry> > parts;
+	// Of such a part: its screen in pixels, the window's pixels resampled
+	// for it, and which of them are still to be made (screen coordinates,
+	// the compose thread's).
+	BRect				partScreen;
+	BReference<WindowBuffer> partBuffer;
+	BRegion				partStale;
+	// partBuffer was drawn for this screen (Compositor::_DrawPart()), not
+	// resampled: which pixels of the screen it has, with which grid, and the
+	// screen in units.
+	bool				partDrawn;
+	clipping_rect		partPixels;
+	r5_scale_map		partGrid;
+	BRect				partFrame;
+	bool				partUsed;
+	bool				partLogged;
 };
 
 
@@ -712,6 +738,10 @@ struct Compositor::Ghost {
 	// set_window_transition(): its length, and a fade without the shrink
 	bigtime_t					length;
 	bool						slide;
+	// Display scaling: Layer::clip
+	bool						clipped;
+	BRegion						clip;
+	BRegion						whole;
 };
 
 
@@ -848,7 +878,16 @@ struct Compositor::Layer {
 		visible(-1),
 		animScale(1.0f),
 		shiftX(0),
-		shiftY(0)
+		shiftY(0),
+		scale(1.0f),
+		clipped(false),
+		partRatio(1.0f),
+		partX(0),
+		partY(0),
+		baseX(0),
+		baseY(0),
+		partDrawn(false),
+		partFresh(false)
 	{
 		imageX = 0;
 		imageY = 0;
@@ -879,6 +918,59 @@ struct Compositor::Layer {
 		animatable = source.animatable;
 		round = source.round;
 		seams = source.seams;
+		scale = source.scale;
+		clipped = source.clipped;
+		clip = source.clip;
+		whole = source.whole;
+		base = source.base;
+		partRatio = source.partRatio;
+		partX = source.partX;
+		partY = source.partY;
+		baseX = source.baseX;
+		baseY = source.baseY;
+		partDrawn = source.partDrawn;
+	}
+
+	//! The window's entry, also of a part.
+	Entry* Owner() const { return base.IsSet() ? base.Get() : entry.Get(); }
+
+	//! The footprint of all of the window, for its shadow and animation.
+	const BRegion& Whole() const { return clipped ? whole : shape; }
+
+	//! Display scaling: only \a area of the screen shows this layer.
+	void ClipTo(const BRegion& area)
+	{
+		whole = shape;
+		clipped = true;
+		clip = area;
+		shape.IntersectWith(&clip);
+		shadowArea.IntersectWith(&clip);
+		shadow = shadow && shadowArea.CountRects() > 0;
+		outline.IntersectWith(&clip);
+		glassFixed.IntersectWith(&clip);
+		glassAlpha.IntersectWith(&clip);
+		round.edge.IntersectWith(&clip);
+		round.area.IntersectWith(&clip);
+		grid.IntersectWith(&clip);
+	}
+
+	//! Every pixel of a part that \a region of the window's own layer
+	//! touches, one more on each side for the filter.
+	BRegion FromBase(const BRegion& region) const
+	{
+		BRegion result;
+		for (int32 i = 0; i < region.CountRects(); i++) {
+			clipping_rect r = region.RectAtInt(i);
+			r.left = partX + (int32)floorf((r.left - baseX - 1) * partRatio)
+				- 1;
+			r.top = partY + (int32)floorf((r.top - baseY - 1) * partRatio) - 1;
+			r.right = partX + (int32)ceilf((r.right - baseX + 2) * partRatio)
+				+ 1;
+			r.bottom = partY + (int32)ceilf((r.bottom - baseY + 2) * partRatio)
+				+ 1;
+			result.Include(r);
+		}
+		return result;
 	}
 
 	BReference<Entry>			entry;
@@ -964,6 +1056,29 @@ struct Compositor::Layer {
 	// clipping rebuild that finds them.
 	std::vector<r5_seam>		seams;
 	BRegion						grid;
+
+	// Display scaling, a scale per screen (_AddParts()): the pixels per
+	// unit, and where the layer shows when the window lies on screens with
+	// different grids. shape and the regions above are inside clip then;
+	// whole is the footprint before.
+	float						scale;
+	bool						clipped;
+	BRegion						clip;
+	BRegion						whole;
+	// A part: the window's own entry, whose layer is before this one in the
+	// list; one pixel of that layer is partRatio pixels here, and the
+	// window's left top corner is at (baseX, baseY) there, at (partX,
+	// partY) here.
+	BReference<Entry>			base;
+	float						partRatio;
+	int32						partX;
+	int32						partY;
+	int32						baseX;
+	int32						baseY;
+	// the part has its own picture, nothing is resampled (Entry::partDrawn)
+	bool						partDrawn;
+	// in fLayers: no frame has taken this part yet
+	bool						partFresh;
 };
 
 

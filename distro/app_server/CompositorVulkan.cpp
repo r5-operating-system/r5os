@@ -1391,11 +1391,11 @@ Compositor::ReturnBackBytes(uint64 bytes)
 	no bits; it counts in the window memory as the others.
 */
 WindowBuffer*
-Compositor::_AllocateDeviceBuffer(uint32 pixels)
+Compositor::_AllocateDeviceBuffer(uint32 width, uint32 height)
 {
-	if (fVulkan == NULL || pixels == 0)
+	if (fVulkan == NULL || width == 0 || height == 0)
 		return NULL;
-	uint64 bytes = (uint64)pixels * 4;
+	uint64 bytes = (uint64)width * height * 4;
 	if ((uint64)atomic_get64(&gCompositorTotalWindowBytes) + bytes > fBudget)
 		return NULL;
 	VkBuffer buffer;
@@ -1403,7 +1403,7 @@ Compositor::_AllocateDeviceBuffer(uint32 pixels)
 	if (!compositor_allocate_device_buffer(fVulkan, bytes, &buffer, &memory))
 		return NULL;
 	WindowBuffer* windowBuffer = new(std::nothrow) WindowBuffer(this, NULL,
-		pixels, 1, (uint64)buffer, (uint64)memory, fGeneration);
+		width, height, (uint64)buffer, (uint64)memory, fGeneration);
 	if (windowBuffer == NULL) {
 		fVulkan->vkDestroyBuffer(fVulkan->device, buffer, NULL);
 		fVulkan->vkFreeMemory(fVulkan->device, memory, NULL);
@@ -1479,7 +1479,7 @@ Compositor::_AllocateOrMakeRoom(uint32 width, uint32 height,
 			BAutolock layerLock(fLayerLock);
 			for (int32 i = 0; i < fLayers->CountItems(); i++) {
 				Layer* layer = fLayers->ItemAt(i);
-				if (layer->entry.Get() == oldest)
+				if (layer->Owner() == oldest)
 					layer->buffer.Unset();
 			}
 		}

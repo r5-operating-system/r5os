@@ -1291,6 +1291,22 @@ SkiaDrawingEngine::DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
 
 
 void
+SkiaDrawingEngine::R5DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
+	const BRect& viewRect, const BRect& realRect, uint32 options)
+{
+	skia_offscreen_sync(bitmap);
+	if (!_Gpu()) {
+		CpuTimer cpuTimer(this);
+		DrawingEngine::DrawBitmap(bitmap, bitmapRect, viewRect, options);
+		return;
+	}
+	Draw draw(this, fSkia->TransformAndClipRect(viewRect));
+	if (draw.IsDirty())
+		fSkia->R5DrawBitmap(bitmap, bitmapRect, viewRect, realRect, options);
+}
+
+
+void
 SkiaDrawingEngine::DrawArc(BRect r, const float& angle, const float& span,
 	bool filled)
 {

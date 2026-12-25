@@ -137,8 +137,13 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 				<tr><td>The view changed size</td><td><code>VK_SUBOPTIMAL_KHR</code>, then <code>VK_ERROR_OUT_OF_DATE_KHR</code></td><td>Build a new swapchain at the new size.</td></tr>
 				<tr><td>The window closed, or the view was removed</td><td><code>VK_ERROR_SURFACE_LOST_KHR</code></td><td>Destroy the swapchain and the surface.</td></tr>
 			</table>
-			<p>The size in pixels is <code class="inline">IntegerWidth() + 1</code> by
-			<code class="inline">IntegerHeight() + 1</code> of the view.</p>
+			<p>Take the size from <code class="inline">currentExtent</code> of
+			<code class="inline">vkGetPhysicalDeviceSurfaceCapabilitiesKHR</code>. At 100 % it is
+			<code class="inline">IntegerWidth() + 1</code> by <code class="inline">IntegerHeight() + 1</code> of the
+			view. On a desktop that is drawn larger (<a href="appearance-effects.html#scaling">Scaling</a>) it has
+			more pixels than the view has units, and images of that size are shown sharp. Images made with the
+			size of the view still work, but they are enlarged. Another scale, or a screen with another scale,
+			counts as a change of size.</p>
 		</section>
 
 		<section class="entry" id="modes">

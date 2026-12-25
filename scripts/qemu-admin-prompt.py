@@ -220,8 +220,14 @@ def main():
                 if ("Login:" in line or "crash" in line
                         or "debugger" in line or "password" in line.lower()):
                     print("syslog:", line.rstrip())
+                # the desktop behind the prompt (read_screen_picture())
+                if ("no picture of the screen" in line
+                        or "picture of the screen is black" in line):
+                    print("FAIL the prompt has no picture of the desktop")
+                    result = 1
     except OSError:
         print("no syslog")
+        result = 1
     return result
 
 

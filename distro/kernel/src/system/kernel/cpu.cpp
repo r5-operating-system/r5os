@@ -568,6 +568,8 @@ _user_r5_get_power_info(r5_power_info* userInfo, size_t size)
 	info.flags |= cpu_sleep_flags();
 	if (r5_sleep_is_automatic())
 		info.flags |= R5_POWER_F_SLEEP_WORKS;
+	if (r5_sleep_wake_failed())
+		info.flags |= R5_POWER_F_WAKE_FAILED;
 
 	return user_memcpy(userInfo, &info, info.size);
 }

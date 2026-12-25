@@ -52,7 +52,8 @@ const uint32 kMsgPowerGetHolds		= 'r5pl';
 	// sender's account (every account for uid 0)
 
 // Sleep (docs/POWER.md, section 6; added 24 Dec 2026), to the admin port,
-// administrator or grant
+// administrator or grant; kMsgPowerSleep without "wake after" also from the
+// person on screen
 const uint32 kMsgPowerSleep			= 'r5pz';
 	// int32 "wake after", seconds, 0 for never; reply: int32 "status",
 	// string "reason". B_OK: under way, the watchers hear how it ends
@@ -94,6 +95,7 @@ const uint32 kMsgPowerHoldsChanged	= 'r5pc';
 #define R5_POWER_WAKE_LID			"wake_lid"
 #define R5_POWER_WAKE_KEYBOARD		"wake_keyboard"
 #define R5_POWER_WAKE_MOUSE			"wake_mouse"
+#define R5_POWER_PASSWORD			"password_after_sleep"
 	// bool
 
 // The display-off and sleep choices of the page, in minutes
@@ -122,6 +124,7 @@ power_default_settings(BMessage& settings, bool sleepWorks)
 	settings.AddBool(R5_POWER_WAKE_LID, true);
 	settings.AddBool(R5_POWER_WAKE_KEYBOARD, true);
 	settings.AddBool(R5_POWER_WAKE_MOUSE, false);
+	settings.AddBool(R5_POWER_PASSWORD, true);
 }
 
 
