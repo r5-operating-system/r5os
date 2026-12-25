@@ -51,7 +51,8 @@ and UBSan and runs it:
   for the order in which the log writes and flushes the drive. While a file, folder or
   symlink is made, renamed or removed, other threads look for it: they may not find
   anything unfinished, and the entry cache may not know a wrong name. One of them
-  has the number of a removed file while a new file gets it. On NTFS symlinks
+  has the number of a removed file while a new file gets it, and one that of a
+  new file that fails. On NTFS symlinks
   with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
@@ -59,7 +60,8 @@ and UBSan and runs it:
   files and folders in every combination on ext2, ext3 and ext4 volumes,
   each case on a fresh one. It also writes and shortens files, fills the
   disk, makes calls of the kernel fail while something is created, and damages
-  folders, lists of blocks and bitmaps first. `e2fsck` may not find anything wrong afterwards,
+  folders, lists of blocks and bitmaps first. Symlinks may not change when a
+  program tries to write to them. `e2fsck` may not find anything wrong afterwards,
   and `debugfs` reads the files back. The free blocks hold a pattern before the
   test starts, and none of it may be behind the end of a file in its last block.
   Skipped without `e2fsprogs`, or without
