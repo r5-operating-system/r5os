@@ -8886,7 +8886,14 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 				refCount--;
 
 			if (refCount != 0) {
-				dprintf("fs_unmount(): inode %" B_PRIdINO " is still referenced\n", vnode->id);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				dprintf("fs_unmount(): inode %" B_PRIdINO " is still referenced "
+					"(volume %" B_PRIdDEV "%s, %" B_PRId32 " too many)\n",
+					vnode->id, mount->id,
+					vnode == mount->root_vnode ? ", its root" : "", refCount);
+				// SPDX-SnippetEnd
 				// there are still vnodes in use on this mount, so we cannot
 				// unmount yet
 				busy = true;

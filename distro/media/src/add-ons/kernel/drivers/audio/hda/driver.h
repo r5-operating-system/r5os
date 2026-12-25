@@ -34,6 +34,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "r5_hda_commands.h"
 #include "r5_hda_settings.h"
 // SPDX-SnippetEnd
 
@@ -137,8 +138,12 @@ struct hda_controller {
 		// one caller at a time talks to the codecs
 	int32			power;
 		// HDA_AWAKE, HDA_SWITCHING, HDA_ASLEEP
+	bool			was_playing;
+		// when the sleep began
 	bool			report_playing;
 		// the first buffer after a wake gets a line in the syslog
+	uint32			silences;
+		// lines about commands without an answer since the last reset
 // SPDX-SnippetEnd
 
 	uint8 Read8(uint32 reg)
