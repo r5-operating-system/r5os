@@ -176,7 +176,8 @@ mtk_send_frame(struct mtk_softc* sc, struct mbuf* m)
 	int error;
 
 	mtx_lock(&sc->sc_txmtx);
-	error = mtk_send_frame_locked(sc, m);
+	/* R5 (MIT): not while the card sleeps. */
+	error = sc->sc_asleep != 0 ? ENETDOWN : mtk_send_frame_locked(sc, m);
 	mtx_unlock(&sc->sc_txmtx);
 
 	return error;

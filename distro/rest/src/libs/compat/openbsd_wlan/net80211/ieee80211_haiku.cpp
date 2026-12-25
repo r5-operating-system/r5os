@@ -31,6 +31,12 @@ extern "C" {
 #include <netinet/in.h>
 #include <netinet/if_ether.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <dev/pci/pcivar.h>
+// SPDX-SnippetEnd
+
 #include <net80211/ieee80211_var.h>
 #include <net80211/ieee80211_node.h>
 #include <net80211/ieee80211_ioctl.h>
@@ -227,6 +233,32 @@ obsd_ciphers_from_haiku(uint32 ciphers)
 		obsd_ciphers |= IEEE80211_WPA_CIPHER_CCMP;
 	return obsd_ciphers;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the sleep hook in driver.c. When the interface goes down the driver has
+	stopped the card before it returns, and going up starts one that lost its
+	power. What is left of the drivers' wakeup functions is this, in all three
+	(iwm, iwx and wpi): without it, "PCI retry timeout" keeps the processor out
+	of its deeper idle states.
+*/
+extern "C" status_t
+wlan_sleep(void* cookie, bool resume)
+{
+	if (!resume)
+		return B_OK;
+
+	struct ifnet* ifp = (struct ifnet*)cookie;
+	device_t child = NULL;
+	while ((child = (device_t)list_get_next_item(&ifp->root_device->children,
+			child)) != NULL) {
+		pci_write_config(child, 0x41, 0, 1);
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t

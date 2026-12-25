@@ -256,6 +256,32 @@ wlan_close(void* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the sleep hook in driver.c. The interface went down, but the stack does
+	the rest in tasks of its own: it leaves the network, ends a scan and stops
+	the card. All of that comes before the card loses its power.
+*/
+extern "C" status_t
+wlan_sleep(void* cookie, bool resume)
+{
+	if (resume)
+		return B_OK;
+
+	struct ifnet* ifp = (struct ifnet*)cookie;
+	struct ieee80211vap* vap = (struct ieee80211vap*)ifp->if_softc;
+	struct ieee80211com* ic = vap->iv_ic;
+
+	// twice: such a task can start another one
+	taskqueue_drain_all(ic->ic_tq);
+	taskqueue_drain_all(ic->ic_tq);
+	ieee80211_waitfor_parent(ic);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 {
