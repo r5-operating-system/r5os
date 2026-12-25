@@ -1086,9 +1086,10 @@ enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _state,
 		return AE_OK;
 
 	wake_device& device = sWakeDevices[sWakeDeviceCount];
+	// Not AcpiSetupGpeForWake(): that turns a GPE with a method off for good
+	// while the computer is on, and refuses one without at the second sleep.
 	if (!get_wake_device(handle, state, device)
-		|| AcpiSetupGpeForWake(handle, device.gpe_device, device.gpe)
-			!= AE_OK) {
+		|| AcpiMarkGpeForWake(device.gpe_device, device.gpe) != AE_OK) {
 		return AE_OK;
 	}
 
