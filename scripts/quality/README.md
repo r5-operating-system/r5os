@@ -51,7 +51,8 @@ and UBSan and runs it:
   for the order in which the log writes and flushes the drive. While a file, folder or
   symlink is made, renamed or removed, other threads look for it: they may not find
   anything unfinished, and the entry cache may not know a wrong name. One of them
-  has the number of a removed file while a new file gets it. ext2 needs
+  has the number of a removed file while a new file gets it. On NTFS symlinks
+  with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes

@@ -191,6 +191,13 @@ CASES = {
     "symlink": ([("rename link p2/link", 0)],
         {},
         ["link"]),
+    # Linux allows a target of 4095 characters, R5 a path of 1023. One that is
+    # longer may not lead to the file that its first part names.
+    "link-long": ([("write /myfs/fits 0 1", 0),
+        ("write /myfs/one-more 0 1", errno.ENAMETOOLONG),
+        ("write /myfs/cut 0 1", errno.ENAMETOOLONG)],
+        {"f": "W", "g": "g"},
+        []),
     "big-move": ([("rename big p2/big", 0)],
         {"p2/big/a_rather_long_file_name_0399": ""},
         ["big"]),
@@ -614,6 +621,7 @@ ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
     "link-too-long": [volume for volume, options in VOLUMES.items()
         if "1024" in options],
     "index-full": INDEXED_SMALL_BLOCKS,
+    "link-long": ["ext4"],
     "holes-page": [*INDEXED_SMALL_BLOCKS, "ext4-no-index"],
     "long-extent": ["ext4-long"],
     "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"],
@@ -944,7 +952,9 @@ UNDO = {}
 def put_in_use(image: pathlib.Path) -> tuple[dict, list]:
     inode = Node(image, "p1").inode
     debugfs(image, [f"freei <{inode}>"], write=True)
-    UNDO[image] = lambda: debugfs(image, [f"seti <{inode}>"], write=True)
+    # (it complains when the driver has used the number after all)
+    UNDO[image] = lambda: debugfs(image, [f"seti <{inode}>"], write=True,
+        may_fail=True)
     return {}, []
 
 
@@ -1237,8 +1247,18 @@ def add_most(image: pathlib.Path) -> tuple[dict, list]:
 
 
 # Each returns more files that must be there and names that must be gone.
+def add_long_links(image: pathlib.Path) -> tuple[dict, list]:
+    targets = {"fits": "./" * 511 + "f", "one-more": "./" * 511 + "/g",
+        "cut": "./" * 511 + "g" + "x" * 3000}
+    assert [len(target) for target in targets.values()] == [1023, 1024, 4023]
+    debugfs(image, [f"symlink {name} {target}"
+        for name, target in targets.items()], write=True)
+    return {}, []
+
+
 PREPARE = {
     "group-checksum": spoil_group,
+    "link-long": add_long_links,
     "dead-first": lambda image: remove_first_entries(image, False),
     "dead-first-no-name": lambda image: remove_first_entries(image, True),
     "first-split": lambda image: first_of_few(image, True),

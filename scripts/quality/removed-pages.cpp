@@ -1770,11 +1770,35 @@ command_cut(int argc, const char* const* argv)
 }
 
 
+/*!	Reads the target of a file on NTFS that only seems to be a link. The driver
+	finds out without a call that sets errno, and still has to give an error.
+*/
+static fssh_status_t
+command_no_link(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+
+	sIsLink = true;
+	struct fssh_stat stat;
+	fssh_status_t status = FSShell::_kern_read_stat(-1, argv[1], false, &stat,
+		sizeof(stat));
+	char buffer[FSSH_B_PATH_NAME_LENGTH];
+	fssh_size_t size = sizeof(buffer);
+	errno = 0;
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_read_link(-1, argv[1], buffer, &size);
+	sIsLink = false;
+	return status;
+}
+
+
 static struct RegisterCutCommand {
 	RegisterCutCommand()
 	{
 		FSShell::CommandManager::Default()->AddCommands(
 			command_cut, "r5cut", "cut a file with old pages on their way",
+			command_no_link, "r5nolink", "read the target of a file",
 			NULL);
 	}
 } sRegisterCutCommand;

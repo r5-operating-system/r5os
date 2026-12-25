@@ -82,7 +82,7 @@ check_unused(Volume* volume, ext2_block_group* group, uint32 pos, ino_t id)
 		return B_OK;
 
 	ERROR("The volume is damaged: inode %" B_PRIdINO " is marked as free, but a "
-		"file has it. Nothing can be made until e2fsck has repaired it.\n", id);
+		"file has it. Run e2fsck.\n", id);
 	return kNodeRefused;
 }
 // SPDX-SnippetEnd
