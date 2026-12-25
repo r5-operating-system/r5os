@@ -17,6 +17,7 @@ Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md
 | HaikuDepot | Removed from R5 once Appsolutely works |
 | Source of an app | R5 remembers which source an installed package came from (`PackageSource`, CHANGELOG 22 Dec 2026). Updates come from that source; moving to R5 only happens with "Switch to R5" (owner, 22 Dec 2026) |
 | Category page scroll | The header with the category stays in place and only the app table scrolls. The mockup scrolls the whole page; this one difference is kept on purpose (owner, 22 Dec 2026) |
+| Way back from an app | The app page has the category page's back button, at the same place (owner, 25 Dec 2026). It names where it goes and does not scroll away. From a card under "More like this" it goes to the app before, at the same tab and place; Escape does the same |
 
 ## Icon (chosen: G2, owner, 23 Nov 2026)
 
