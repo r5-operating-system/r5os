@@ -1225,7 +1225,8 @@ EventDispatcher::_R5TouchPointer(const BMessage* event, BPoint realWhere)
 	}
 
 	BPoint where = event->GetPoint("where", BPoint());
-	fDesktop->R5Touch(state, where, realWhere);
+	fDesktop->R5Touch(state, where, realWhere,
+		event->GetBool("circle", true));
 	if (state == R5_TOUCH_DOWN) {
 		fStream->R5TouchTarget(event->GetInt32("serial", 0),
 			fDesktop->R5TouchTarget(where, true, fR5FingerWindow,

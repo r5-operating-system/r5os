@@ -900,6 +900,11 @@ TouchScreenHandler::TouchScreenHandler(VirtioInputDevice* dev, const char* name)
 	fSlot(0),
 	fTouch(*dev)
 {
+	fInfo.onDisplay = true;
+	fInfo.builtIn = false;
+	fInfo.width = 0;
+	fInfo.height = 0;
+	fInfo.name = Ref()->name;
 	memset(fSlots, 0, sizeof(fSlots));
 }
 
@@ -914,12 +919,9 @@ TouchScreenHandler::Reset()
 	fXAxis = _ReadAxis(kVirtioInputAbsMtPositionX);
 	fYAxis = _ReadAxis(kVirtioInputAbsMtPositionY);
 
-	r5_digitizer_info info;
-	info.onDisplay = true;
-	info.builtIn = false;
-	info.width = fXAxis.millimeters;
-	info.height = fYAxis.millimeters;
-	fTouch.SetTo(info);
+	fInfo.width = fXAxis.millimeters;
+	fInfo.height = fYAxis.millimeters;
+	fTouch.SetTo(fInfo);
 	_ReadClickSpeed();
 }
 
@@ -941,6 +943,7 @@ TouchScreenHandler::Control(uint32 command, BMessage* message)
 			return B_BAD_VALUE;
 		message->AddInt32("be:device_subtype", B_TABLET_POINTING_DEVICE);
 		message->AddBool("be:touch_screen", true);
+		r5_add_digitizer_fields(message, fInfo);
 		return B_OK;
 	}
 	if (command == B_CLICK_SPEED_CHANGED) {
