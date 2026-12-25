@@ -10,6 +10,11 @@
 
 
 #define private public
+// R5's headers first: Haiku's HIDCollection.h includes the ones beside it.
+#include "Driver.h"
+#include "HIDParser.h"
+#include "HIDReport.h"
+#include "HIDReportItem.h"
 #include "HIDParser.cpp"
 #include "HIDCollection.cpp"
 #include "HIDReportItem.cpp"
