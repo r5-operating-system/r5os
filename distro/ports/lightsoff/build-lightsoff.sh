@@ -190,8 +190,8 @@ summary			"Turn all the lights off, enhanced for R5"
 description		"Lights Off is a puzzle with a field of lights. Press a light and it goes on or off, and so do the lights beside it. Turn them all off in as few moves as you can. There are 1050 puzzles in eleven packs, and random puzzles on fields from 3 by 3 to 8 by 8.
 
 This version is enhanced for R5 Operating System. It has the look of R5's own games."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2005 DarkWyrm"
 	"2018 Owen Pan"
