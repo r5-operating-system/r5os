@@ -31,7 +31,7 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 VER=${BESHARE_VERSION}.r5.1
 REV=1
 # The first R5 build whose libr5ui has BAboutPanel::SetVersionNote().
-HAIKU_REQUIRES='haiku >= r1~beta6_r5_10120'
+HAIKU_REQUIRES='haiku >= r1~beta6_r5_10121'
 
 GEN="$HAIKU/generated.x86_64"
 CROSS="$GEN/cross-tools-x86_64"
