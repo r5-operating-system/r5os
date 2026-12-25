@@ -35,7 +35,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <DataIO.h>
+#include <PowerRoster.h>
 #include <R5Admin.h>
+#include <new>
 #include <math.h>
 // SPDX-SnippetEnd
 
@@ -141,6 +143,9 @@ MixerCore::MixerCore(AudioMixer *node)
 // SPDX-License-Identifier: MIT
 	fOutputPeak[0] = 0;
 	fOutputPeak[1] = 0;
+	fLastHeard = 0;
+	fAwakeThread = -1;
+	fAwakeSem = -1;
 // SPDX-SnippetEnd
 }
 
@@ -396,6 +401,39 @@ MixerCore::TakeOutputPeaks(float* peaks)
 {
 	mixer_take_peaks(fOutputPeak, peaks);
 }
+
+
+int32
+MixerCore::_AwakeThreadEntry(void* arg)
+{
+	static_cast<MixerCore*>(arg)->_AwakeThread();
+	return 0;
+}
+
+
+/*!	Keeps the computer awake while sound plays (BPowerKit::BPowerHold). Apart
+	from the mix thread, which cannot wait for another program.
+*/
+void
+MixerCore::_AwakeThread()
+{
+	BPowerKit::BPowerHold* hold = NULL;
+	status_t status;
+	do {
+		status = acquire_sem_etc(fAwakeSem, 1, B_RELATIVE_TIMEOUT, kSoundCheck);
+		bool plays = mixer_sound_plays(atomic_get64(&fLastHeard),
+			system_time());
+		if (plays && hold == NULL && BPowerRoster().CanSleep()) {
+			hold = new(std::nothrow) BPowerKit::BPowerHold(
+				B_HOLD_SYSTEM_AWAKE, "Playing sound");
+		}
+		if (hold != NULL && (!plays || hold->InitCheck() != B_OK)) {
+			delete hold;
+			hold = NULL;
+		}
+	} while (status == B_TIMED_OUT || status == B_INTERRUPTED);
+	delete hold;
+}
 // SPDX-SnippetEnd
 
 
@@ -448,6 +486,15 @@ MixerCore::_StartMixThread()
 	fMixThread = spawn_thread(_MixThreadEntry, "Yeah baby, very shagadelic",
 		120, this);
 	resume_thread(fMixThread);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fAwakeSem = create_sem(0, "mixer awake");
+	fAwakeThread = spawn_thread(_AwakeThreadEntry, "sound keeps awake",
+		B_LOW_PRIORITY, this);
+	if (fAwakeThread >= 0)
+		resume_thread(fAwakeThread);
+	// SPDX-SnippetEnd
 }
 
 
@@ -465,6 +512,15 @@ MixerCore::_StopMixThread()
 
 	fMixThread = -1;
 	fMixThreadWaitSem = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete_sem(fAwakeSem);
+	if (fAwakeThread >= 0)
+		wait_for_thread(fAwakeThread, &unused);
+	fAwakeThread = -1;
+	fAwakeSem = -1;
+	// SPDX-SnippetEnd
 }
 
 
@@ -823,7 +879,8 @@ MixerCore::_MixThread()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// The level of the master output after its gain, for Media's meters.
+		// The level of the master output after its gain, for Media's meters,
+		// and to know whether anything is heard.
 		for (int channel = 0; channel < fMixBufferChannelCount; channel++) {
 			float peak = 0.0f;
 			const float* sample = &fMixBuffer[channel];
@@ -834,6 +891,8 @@ MixerCore::_MixThread()
 				sample += fMixBufferChannelCount;
 			}
 			peak *= fOutputGain * fOutput->GetOutputChannelGain(channel);
+			if (peak > kAudiblePeak)
+				atomic_set64(&fLastHeard, system_time());
 			if (fMixBufferChannelCount == 1) {
 				mixer_add_peak(&fOutputPeak[0], peak);
 				mixer_add_peak(&fOutputPeak[1], peak);

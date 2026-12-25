@@ -1,0 +1,246 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * When the computer goes to sleep by itself (docs/POWER.md, section 6, "When it
+ * sleeps"): after a time without use, when the lid closes, and with the power
+ * button. It only decides: it asks no device and calls no service, so that
+ * scripts/test-sleep-order.sh can play a whole day in a moment.
+ */
+#ifndef _SLEEP_DECISION_H
+#define _SLEEP_DECISION_H
+
+
+#include <SupportDefs.h>
+
+
+enum sleep_cause {
+	kSleepAsked = 0,
+		// a program of an administrator, the power button or the sleep button
+	kSleepUnused,
+	kSleepLid
+};
+
+enum lid_action {
+	kLidNothing,
+	kLidDisplayOff,
+	kLidSleep
+};
+
+enum sleep_step {
+	kStepNone,
+	kStepSleep,
+	kStepDisplayOff
+};
+
+
+/*!	What the service knows when it asks. */
+struct sleep_facts {
+	bigtime_t	now;
+	bigtime_t	idle;
+		// since the last key, click or movement
+	bool		sleepWorks;
+	int32		minutes;
+		// "Put the computer to sleep after", for the power source; 0 is never
+	bool		held;
+		// a program keeps the computer awake, sound plays, files are copied
+	lid_action	lid;
+	bool		externalDisplay;
+		// the lid may be closed: "Keep working with an external display" is on,
+		// and there is one. Only looked at while NeedsDisplays()
+};
+
+
+class SleepDecision {
+public:
+	static const bigtime_t	kMinute = 60000000;
+	static const bigtime_t	kLidAgain = 30000000;
+		// awake with the lid closed and nobody there: it was woken in a bag
+	static const bigtime_t	kWakeInput = 2000000;
+		// input this soon after a wake is what woke it, not somebody who
+		// works, and so is a press of the button
+
+	SleepDecision()
+		:
+		fQuietSince(0),
+		fWokeAt(0),
+		fCauseAt(0),
+		fLidClosed(false),
+		fLidPending(false),
+		fLidAgain(false),
+		fAsleep(false),
+		fSaidHeld(false)
+	{
+	}
+
+	/*!	Something other than input starts the time again: the plug was put in or
+		pulled out.
+	*/
+	void Used(bigtime_t now)
+	{
+		fQuietSince = now;
+	}
+
+	bool LidClosed() const
+	{
+		return fLidClosed;
+	}
+
+	/*!	Whether the next answer depends on the displays. The service asks
+		app_server only then.
+	*/
+	bool NeedsDisplays() const
+	{
+		return fLidPending || fLidAgain;
+	}
+
+	//!	The lid at the start. A computer that starts with it closed stays on.
+	void SetLid(bool closed)
+	{
+		fLidClosed = closed;
+	}
+
+	sleep_step CloseLid(const sleep_facts& facts)
+	{
+		fLidClosed = true;
+		fLidPending = true;
+		return _Lid(facts);
+	}
+
+	void OpenLid()
+	{
+		fLidClosed = false;
+		fLidPending = false;
+		fLidAgain = false;
+	}
+
+	/*!	Every few seconds. "_cause" is set with kStepSleep. */
+	sleep_step Tick(const sleep_facts& facts, sleep_cause* _cause)
+	{
+		if (fAsleep)
+			return kStepNone;
+
+		if (fLidPending && facts.lid == kLidSleep && facts.sleepWorks) {
+			// The external display was pulled out with the lid closed.
+			sleep_step step = _Lid(facts);
+			if (step != kStepNone) {
+				*_cause = kSleepLid;
+				return step;
+			}
+		}
+
+		if (fLidAgain) {
+			bigtime_t awake = facts.now - fWokeAt;
+			if (facts.idle + kWakeInput < awake || facts.externalDisplay) {
+				// Somebody uses it like this.
+				fLidAgain = false;
+			} else if (awake >= kLidAgain) {
+				fLidAgain = false;
+				if (facts.lid == kLidSleep && facts.sleepWorks) {
+					*_cause = kSleepLid;
+					return kStepSleep;
+				}
+			}
+		}
+
+		if (facts.held)
+			fQuietSince = facts.now;
+		bigtime_t quiet = facts.now - fQuietSince;
+		if (facts.idle < quiet)
+			quiet = facts.idle;
+		if (!facts.sleepWorks || facts.minutes <= 0
+			|| quiet < (bigtime_t)facts.minutes * kMinute)
+			return kStepNone;
+
+		*_cause = kSleepUnused;
+		return kStepSleep;
+	}
+
+	/*!	Whether the hold is the reason that it does not sleep. True once for each
+		time, for the syslog.
+	*/
+	bool HeldBack(const sleep_facts& facts)
+	{
+		bool held = facts.held && facts.sleepWorks && facts.minutes > 0
+			&& facts.idle >= (bigtime_t)facts.minutes * kMinute;
+		bool first = held && !fSaidHeld;
+		fSaidHeld = held;
+		return first;
+	}
+
+	//!	A press of the power button that is not the one that woke it.
+	bool IsPress(bigtime_t now) const
+	{
+		return !fAsleep && (fWokeAt == 0 || now - fWokeAt >= kWakeInput);
+	}
+
+	//!	The programs are told now.
+	void Started(bigtime_t now)
+	{
+		fAsleep = true;
+		fCauseAt = now;
+	}
+
+	/*!	Whether the reason is still there after the programs had their time:
+		somebody touched the computer, or opened the lid. A hold that began
+		meanwhile does not count: a program cannot refuse a sleep.
+	*/
+	bool StillWanted(sleep_cause cause, bigtime_t now, bigtime_t idle) const
+	{
+		switch (cause) {
+			case kSleepUnused:
+				return idle >= now - fCauseAt;
+			case kSleepLid:
+				return fLidClosed;
+			default:
+				return true;
+		}
+	}
+
+	/*!	It is over. "slept": it did sleep and woke. Otherwise it stayed awake,
+		and the time starts again: a driver that cannot sleep is not asked every
+		few seconds.
+	*/
+	void Ended(bigtime_t now, bool slept, lid_action lid)
+	{
+		fAsleep = false;
+		fQuietSince = now;
+		if (!slept)
+			return;
+		fWokeAt = now;
+		fLidPending = false;
+		fLidAgain = fLidClosed && lid == kLidSleep;
+	}
+
+private:
+	sleep_step _Lid(const sleep_facts& facts)
+	{
+		if (facts.lid == kLidNothing) {
+			fLidPending = false;
+			return kStepNone;
+		}
+		if (facts.externalDisplay)
+			return kStepNone;
+				// asked again on every tick
+		if (fAsleep)
+			return kStepNone;
+		fLidPending = false;
+		return facts.lid == kLidSleep && facts.sleepWorks
+			? kStepSleep : kStepDisplayOff;
+	}
+
+	bigtime_t	fQuietSince;
+		// the time without use counts from here at the earliest
+	bigtime_t	fWokeAt;
+	bigtime_t	fCauseAt;
+	bool		fLidClosed;
+	bool		fLidPending;
+		// it closed, and what that does still waits for the displays
+	bool		fLidAgain;
+		// the computer woke with the lid closed
+	bool		fAsleep;
+	bool		fSaidHeld;
+};
+
+
+#endif	// _SLEEP_DECISION_H

@@ -136,6 +136,15 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			int32				fOutputPeak[2];
+
+	static	int32				_AwakeThreadEntry(void* arg);
+			void				_AwakeThread();
+
+			int64				fLastHeard;
+									// when the output was last audible
+			thread_id			fAwakeThread;
+			sem_id				fAwakeSem;
+									// deleted to end the thread
 // SPDX-SnippetEnd
 
 	friend class MixerInput;

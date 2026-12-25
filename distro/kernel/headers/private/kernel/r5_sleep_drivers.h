@@ -49,7 +49,6 @@ static const char* const kR5SleepStatelessDrivers[] = {
 	"drivers/power/acpi_ac/driver_v1",
 	"drivers/power/acpi_battery/driver_v1",
 	"drivers/power/acpi_embedded_controller/driver_v1",
-	"drivers/power/acpi_lid/driver_v1",
 	"drivers/power/acpi_thermal/driver_v1",
 	"drivers/sensor/acpi_als/driver_v1",
 	// It writes the number of the register before each read, and nothing else.

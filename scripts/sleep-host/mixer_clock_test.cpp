@@ -119,6 +119,12 @@ main()
 		printf("FAIL the number of buffers to skip\n");
 		failures++;
 	}
+	if (mixer_sound_plays(0, 5000000)
+		|| !mixer_sound_plays(100000000, 100000000 + kSoundPause - 1)
+		|| mixer_sound_plays(100000000, 100000000 + kSoundPause)) {
+		printf("FAIL whether sound plays\n");
+		failures++;
+	}
 	if (failures == 0)
 		printf("the mixer after a stop: all passed\n");
 	return failures == 0 ? 0 : 1;

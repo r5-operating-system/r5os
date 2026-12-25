@@ -27,4 +27,19 @@ mixer_buffers_to_skip(bigtime_t late, bigtime_t bufferDuration)
 }
 
 
+// The computer does not go to sleep by itself while sound plays. Louder than
+// this (-60 dB) counts; a program that only keeps its sound open does not.
+static const float kAudiblePeak = 0.001f;
+// Between two songs, or in a quiet passage, it still plays.
+static const bigtime_t kSoundPause = 60000000;
+static const bigtime_t kSoundCheck = 10000000;
+
+
+static inline bool
+mixer_sound_plays(bigtime_t lastHeard, bigtime_t now)
+{
+	return lastHeard > 0 && now - lastHeard < kSoundPause;
+}
+
+
 #endif	/* _MIXER_CLOCK_H */

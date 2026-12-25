@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
+
+**Problem.** R5 could only sleep when an administrator started `r5sleep`. The Power page has settings for the time, the lid and the power button, and the power service saved them without using them for a sleep.
+
+**What changed.**
+
+- The power service puts the computer to sleep after the time on the Power page, when the lid closes, and with the power button or a sleep button. What it decides is in one file without system calls (`sleep_decision.h`), so the host test can play a whole day.
+- Sound that plays, a copy in Tracker and the installation of software keep the computer awake, and so does every program that asks for it with `BPowerHold`. The lid and the buttons work anyway.
+- Somebody who touches the computer in the 5 seconds before a sleep stops it, unless the sleep was asked for.
+- A computer that wakes with its lid closed, for example in a bag, sleeps again after 30 seconds.
+- **Fix, also without sleep:** the first time that the lid closed after a start did nothing. The ACPI lid driver said "closed" until the first message of the firmware. It now asks at the start.
+- **Fix:** the power service read its settings before it knew whether the computer can sleep, so the defaults for a computer that can were never used.
+
+**Choosing it.** The line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`, and a restart. Without it nothing changes except the lid fix.
+
+**Limits.** The choices under Wake on the Power page do not reach the kernel yet. Why a sleep was refused is only in the syslog. The Deskbar has no Sleep item.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. Not linked, not started in QEMU, and not tried on a computer: no real lid, no sound, copy or update that holds a sleep back.
+
 ## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
 
 **Problem.** Newer laptops have no S3. They sleep while they stay on (S0ix, "Modern Standby"): everything rests, and the firmware is told so. R5 could not do that.

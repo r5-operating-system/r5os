@@ -123,6 +123,12 @@ PowerManagementDaemon::PowerManagementDaemon()
 	fMonitorCount(0),
 	fQuitRequested(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPolicy.SetSleep(&fSleep);
+	// SPDX-SnippetEnd
+
 	PowerMonitor* powerButtonMonitor = new PowerButtonMonitor(&fPolicy);
 	if (powerButtonMonitor->FDs().size() > 0)
 		fPowerMonitors[fMonitorCount++] = powerButtonMonitor;
@@ -322,7 +328,7 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 		status = B_PERMISSION_DENIED;
 	} else if (request->what == kMsgPowerSleep) {
 		BString reason;
-		status = self->fSleep.Start(
+		status = self->fSleep.Start(kSleepAsked,
 			(uint32)request->GetInt32("wake after", 0), reason);
 		if (status != B_OK)
 			reply->AddString("reason", reason);

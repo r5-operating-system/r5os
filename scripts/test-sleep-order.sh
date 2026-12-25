@@ -10,7 +10,8 @@
 # firmware's memory and the power resources of the wake devices, what the
 # firmware hears of S0ix and in which order, the NVMe
 # controller code with a controller that is played, the clock of the sound
-# cards, and the mixer after a stop (docs/POWER.md, section 6). What it does not run is in
+# cards, the mixer after a stop, and when the computer goes to sleep by itself
+# (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
 # HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
@@ -37,6 +38,7 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/power/lib/PowerTell.h" \
 	"$root/distro/power/server/power_sleep.h" \
 	"$root/distro/power/server/power_sleep.cpp" \
+	"$root/distro/power/server/sleep_decision.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_usb.h" \
 	"$root/distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h" \
 	"$out/include"
