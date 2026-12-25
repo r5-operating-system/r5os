@@ -49,6 +49,44 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). **Lead's QEMU runs (build b44, one and four processors):** the card slept and woke without an error in each round, and got its 11 settings back. The test still failed in each round, on "no sound after the wake". That was a mistake in the test. It took for granted that the media server always plays, silence too. The lead read the card's registers: its stream stands still until a program plays something. The test now plays a sound, and listens to what QEMU writes to a file for the card: the sound has to go on after each wake, and one that starts after a sleep without any sound has to be heard. **Build b45, one and four processors,** ran that test. A sound that started after the wake was heard with four processors, and one that was playing went on after the first wake with one processor. Then the media server stopped as described above, in both runs in the second round. The test passed that round all the same: it took the two repeated buffers for a sound. It now fails when the sound only repeats, and when any program enters the debugger. With one processor the first sound took longer than the 10 s that the test waited; it now waits for the card to start. The clock has a host test (`scripts/sleep-host/time_computer_test.cpp`): a count that starts again, a gap, both, and 2000 random runs. The old code fails it with a speed down to -12 and a time that jumps back 14 s, the new code passes. **Not tested:** the fixed media server has not run in QEMU yet, and nothing of this has run on a computer.
 
+## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
+
+**Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.
+
+**Cause.** app_server keeps every desktop window at the top left of the whole desktop, so that Tracker can put a wallpaper on each screen. Sign in's window has that type too, but it kept the size of the main screen, so it began on the left screen.
+
+**What changed.** The window covers all screens, as Tracker's desktop and the installer's backdrop do. The background is on the main screen, the other screens keep the plain desktop colour, and it follows when screens come, go or move.
+
+**Also checked.** The covers of the lock screen and the administrator question are not desktop windows. app_server puts them where they ask, on the main screen, and the frame in `B_SCREEN_CHANGED` is already relative to the main screen. They need no change by reading the code.
+
+**Tested in QEMU** (25 Dec 2026): a main screen of 1920x1200 on the right and one of 2560x1440 on the left, after a restart, and the administrator question there; one screen of 2560x1600. **Not tested:** the main screen above or below the other one, Sign in after a log out, the lock screen, and real screens.
+
+## 2026-12-24 - Mail: a message that was only moved is no longer deleted on the server
+
+**Problem ([#5878](https://github.com/r5-operating-system/r5os/issues/5878)).** `mail_daemon` took every message whose file was gone for deleted, and moved it to the Trash on the server. A file is also gone when it was moved to another folder while `mail_daemon` did not run, or when it has a new name that `mail_daemon` was not told about yet. POP3 had the same fault, and a POP3 server removes a message for good.
+
+**Owner's choice (24 Dec 2026).** While the mail service is off, only a message in R5's Trash counts as deleted. Every other missing one is downloaded again. This replaces the choice of 9 December for that case. What happens while the service runs stays as it was.
+
+**What changed for IMAP**, by the cases of the issue:
+
+- **1, moved while the service was off.** For the stored messages without a file, the add-on looks in R5's Trash. Only a file there with the same UID, UIDVALIDITY, folder and account sends the message to the server's Trash. That it was deleted is written down at once, so emptying the Trash after that does not bring it back.
+- **2, the same number in another folder or account.** The folder's name was compared already. The account is now too, because two accounts can both have an Inbox with the same UIDVALIDITY. Files of an account that was removed and added again get the number of the new one.
+- **3, renamed at the wrong moment.** When one file was removed, the add-on looked at all files of the folder, and took one whose rename was still to come for removed as well. Now only the file that the node monitor names is looked at, by its name and its node. A program that saves a message as a new file no longer deletes it.
+- **4, put in the Trash and restored while the service was off.** The add-on keeps the UID that a message got in the server's Trash (`IMAP:trashed`). A restored message is found by it, also without a Message-ID. A move to the Trash that was not sent yet is called off when the message is restored.
+
+**Also changed:**
+
+- Moved to another disk while the service runs is a copy and a removal. When the message is found on another disk, the server keeps it.
+- A move to the server's Trash that failed is remembered as such, also after a restart.
+- A new message whose file is gone right after it came in only counts as deleted when a rule deleted it.
+- **POP3** deletes a message on the server only after it was seen in R5's Trash, and is gone from there and from every disk. When a disk or a file cannot be read, nothing is deleted.
+
+**Limits.** A message removed without the Trash, or whose Trash was emptied, while the service was off comes back. With POP3 also one that was removed without the Trash, or put in it and emptied between two checks, stays on the server; it is not downloaded again. A message moved to another folder while the service was off stays there as a file on this computer, and comes back in its old folder too. One in a folder that was put in the Trash comes back. A disk without attributes, such as FAT, does not show that a message was moved to it. When the server says no new UID and the message has no Message-ID, a restored message is sent again and its old copy stays in the server's Trash.
+
+**Not proven:** why the old copy of case 4 stayed in the server's Trash in QEMU on 23 December. The likely cause is a message without a Message-ID, which could not be found there.
+
+**Tested** on the host. `scripts/test-imap-deleted.cpp` runs the real `IMAPFolder.cpp` on a disk in memory, 62 checks named after the cases, and they fail when a fix is taken out. `scripts/test-pop3-deleted.cpp` has 10 checks. Both run on every pull request. The changed files pass the cross compiler's syntax check. **Tested in QEMU** (25 Dec 2026), IMAP against `scripts/imap-test-server.py` and POP3 against a small test server: the four cases, a move to another disk, a normal delete, move and restore, and an image with mail from the version before. After each step the server had the messages it should have. **Not tested:** a real mail server, and the same steps in Tracker instead of with `mv`, `trash` and `rm`.
+
 ## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
 
 **Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.
