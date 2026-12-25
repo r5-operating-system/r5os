@@ -362,6 +362,48 @@ ext2_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes zeros behind the end of the file, up to the end of its last block.
+	Otherwise that part keeps what another file had there, and e2fsck finds no
+	valid target in a symlink. The inode has to be locked.
+*/
+static status_t
+clear_end_of_last_block(Volume* volume, Inode* inode)
+{
+	const off_t size = inode->Size();
+	size_t left = -size & (volume->BlockSize() - 1);
+	if (size == 0 || left == 0)
+		return B_OK;
+
+	file_io_vec last;
+	size_t count = 1;
+	status_t status = file_map_translate(inode->Map(), size - 1, 1, &last,
+		&count, 0);
+	if (status != B_OK)
+		return status;
+	if (count == 0 || last.offset == -1)
+		return B_OK;
+
+	static const uint8 kZeros[512] = {};
+	off_t offset = last.offset + 1;
+	while (left > 0) {
+		const size_t bytes = min_c(left, sizeof(kZeros));
+		const ssize_t written = write_pos(volume->Device(), offset, kZeros,
+			bytes);
+		if (written < 0)
+			return written;
+		if ((size_t)written != bytes)
+			return B_IO_ERROR;
+		offset += bytes;
+		left -= bytes;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 ext2_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	off_t pos, const iovec* vecs, size_t count, size_t* _numBytes)
@@ -381,13 +423,24 @@ ext2_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	size_t vecOffset = 0;
 	size_t bytesLeft = *_numBytes;
 	status_t status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const off_t end = pos + (off_t)*_numBytes;
+	// SPDX-SnippetEnd
 
 	while (true) {
 		file_io_vec fileVecs[8];
 		size_t fileVecCount = 8;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A page goes to the disk up to the end of the last block, with the
+		// zeros that the file cache has behind the end of the file.
 		status = file_map_translate(inode->Map(), pos, bytesLeft, fileVecs,
-			&fileVecCount, 0);
+			&fileVecCount, volume->BlockSize());
+		// SPDX-SnippetEnd
 		if (status != B_OK && status != B_BUFFER_OVERFLOW)
 			break;
 
@@ -416,6 +469,16 @@ ext2_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 		pos += bytes;
 		bytesLeft -= bytes;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without the file cache, only the bytes of the file come here.
+	const off_t size = inode->Size();
+	if (status == B_OK && end >= size
+		&& end < ROUNDUP(size, (off_t)volume->BlockSize()))
+		status = clear_end_of_last_block(volume, inode);
+	// SPDX-SnippetEnd
 
 	rw_lock_read_unlock(inode->Lock());
 

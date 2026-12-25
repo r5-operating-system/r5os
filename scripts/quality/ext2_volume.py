@@ -52,6 +52,10 @@ LARGE_VOLUMES = {
     "ext4-groups": ["-t", "ext4", "-b", "1024", "-O",
         "^orphan_file,^resize_inode,sparse_super2"],
 }
+# What the disk held before, and the options that make mke2fs leave it there. It
+# still writes the inodes: those that it leaves out are cleared by Linux later.
+DISK_HELD = b"Z"
+KEEP_DISK = "nodiscard,lazy_itable_init=0"
 SIZES = {"ext4-long": "512M", "ext4-backups": "80M", "ext4-groups": "128M"}
 EXTENTS = ["ext4-no-checksums", "ext4", "ext4-small-blocks", "ext4-2k-blocks"]
 INDEXED_SMALL_BLOCKS = ["ext2", "ext3", "ext4-no-checksums",
@@ -449,8 +453,7 @@ CASES = {
         {"bigempty": None, "src/f1": "f1"},
         []) for fault in ("zero-length", "too-long", "no-name", "hole")},
     # From 60 characters on, the target has a block of its own. "present" has
-    # the length of a target here. (The file cache of the shell leaves what was in
-    # the block behind the target, and e2fsck sees that. The kernel's clears it.)
+    # the length of a target here. e2fsck wants zeros behind it.
     "symlinks": ([(f"{call} /myfs/s{length} {length}", 0)
             for call in ("symlink", "readlink")
             for length in (1, 59, 60, 61, 1000, 1023)]
@@ -463,6 +466,18 @@ CASES = {
             ("readlink /myfs/n 61", 0), ("readlink /myfs/p2/s61 61", 0)],
         {"s1": 1, "s1000": 1000, "n": 61, "p2/s61": 61},
         ["s59", "s60", "s1023", "s61"]),
+    # Behind the end of a file, its last block gets zeros.
+    "last-block": ([("create /myfs/n", 0), ("write /myfs/n 0 100", 0),
+            ("create /myfs/longer", 0), ("write /myfs/longer 0 100", 0),
+            ("write /myfs/longer 5000 100", 0),
+            ("create /myfs/large", 0), ("write /myfs/large 0 200001", 0),
+            ("create /myfs/first", 0), ("write /myfs/first 0 100", 0),
+            ("page /myfs/first", 0),
+            ("create /myfs/later", 0), ("write /myfs/later 0 9000", 0),
+            ("page /myfs/later", 0)],
+        {"n": "W" * 100, "longer": "W" * 100 + "\0" * 4900 + "W" * 100,
+            "large": "W" * 200001, "first": "W" * 100, "later": "W" * 9000},
+        []),
     "create-disk-full": ([("symlink /myfs/n 60", errno.ENOSPC),
         ("symlink /myfs/n 1000", errno.ENOSPC),
         ("mkdir /myfs/n", errno.ENOSPC),
@@ -573,6 +588,8 @@ CASES = {
         {},
         []),
 }
+# The files of last-block that are written as whole pages.
+PAGED = ("first", "later")
 ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
     "holes-page": [*INDEXED_SMALL_BLOCKS, "ext4-no-index"],
     "long-extent": ["ext4-long"],
@@ -1014,6 +1031,41 @@ def check_padding(image: pathlib.Path) -> list[str]:
     return problems
 
 
+def check_last_blocks(image: pathlib.Path, files: pathlib.Path,
+        paged: tuple = ()) -> list[str]:
+    """Behind the end of a file, its last block has nothing that the disk held
+    before. The files of paged were written as whole pages, with a P there."""
+    problems = []
+    with open(image, "rb") as file:
+        file.seek(1024 + 24)
+        block_size = 1024 << struct.unpack("<I", file.read(4))[0]
+        found = {}
+        for path in files.rglob("*"):
+            size = path.lstat().st_size
+            if (path.is_symlink() and size >= 60 or not path.is_symlink()
+                    and path.is_file()) and size % block_size != 0:
+                found[path.relative_to(files).as_posix()] = size
+        if not found:
+            return []
+        output = debugfs(image, [f'bmap "/{path}" {size // block_size}'
+            for path, size in found.items()], may_fail=True)
+        blocks = [int(line) for line in output.splitlines() if line.isdigit()]
+        if len(blocks) != len(found):
+            return ["debugfs does not find the last block of every file"]
+        for (path, size), block in zip(found.items(), blocks):
+            if block == 0:
+                continue
+            file.seek(block * block_size + size % block_size)
+            rest = file.read(block_size - size % block_size)
+            if path in paged:
+                if set(rest) != set(b"P"):
+                    problems.append(f"{path}: a page stops at the end of the "
+                        "file, not of the block")
+            elif DISK_HELD in rest:
+                problems.append(f"{path} has old data behind its end")
+    return problems[:5]
+
+
 def unused_group(image: pathlib.Path) -> tuple[dict, list]:
     node = Node(image, "f")
     assert node.first_block == 1
@@ -1241,7 +1293,10 @@ def make_files(base: pathlib.Path) -> None:
 
 def make_volume(work: pathlib.Path, volume: str) -> None:
     image = work / f"{volume}.img"
-    options = f"hash_seed={HASH_SEED}"
+    # Not zeros, to see when something shows what the disk held. (The large
+    # volumes have only their start like that: they are copied a lot.)
+    image.write_bytes(DISK_HELD * (24 * 1024 * 1024))
+    options = f"hash_seed={HASH_SEED},{KEEP_DISK}"
     if "sparse_super2" in "".join(LARGE_VOLUMES.get(volume, [])):
         options += ",num_backup_sb=0"
     subprocess.run(["mke2fs", "-q", "-F", *(VOLUMES | LARGE_VOLUMES)[volume],
@@ -1379,6 +1434,10 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
 
     subprocess.run(["debugfs", "-R", f"rdump / {files}", str(image)],
         capture_output=True, timeout=TIMEOUT)
+    # (the files of these cases have a damaged map)
+    if not name.startswith(("hollow", "extents-")):
+        problems += check_last_blocks(image, files,
+            PAGED if name == "last-block" else ())
     for path, content in present.items():
         if not os.path.lexists(files / path):
             problems.append(f"{path} is lost")

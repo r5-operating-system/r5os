@@ -22,7 +22,9 @@
 #include "fssh_fcntl.h"
 #include "fssh_node_monitor.h"
 #include "fssh_stat.h"
+#include "fssh_uio.h"
 #include "syscalls.h"
+#include "vfs.h"
 
 
 extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
@@ -227,6 +229,40 @@ command_write(int argc, const char* const* argv)
 }
 
 
+/*!	Writes the last page of a file, as the page writer of the kernel does: the
+	whole page, also what is behind the end of the file. That is a P here.
+*/
+static fssh_status_t
+command_page(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	int fd = _kern_open(-1, argv[1], FSSH_O_RDWR, 0);
+	if (fd < 0)
+		return fd;
+
+	const fssh_size_t kPageSize = 4096;
+	struct fssh_stat stat = {};
+	void* node = NULL;
+	fssh_status_t status = _kern_read_stat(fd, NULL, false, &stat,
+		sizeof(stat));
+	if (status == FSSH_B_OK)
+		status = vfs_get_vnode_from_fd(fd, true, &node);
+	if (status == FSSH_B_OK) {
+		std::vector<char> page(kPageSize, 'P');
+		const fssh_size_t inPage = stat.fssh_st_size % kPageSize;
+		std::fill_n(page.begin(), inPage, 'W');
+		fssh_iovec vec = { page.data(), kPageSize };
+		fssh_size_t bytes = kPageSize;
+		status = vfs_write_pages(node, NULL, stat.fssh_st_size - inPage, &vec,
+			1, &bytes);
+		vfs_put_vnode(node);
+	}
+	_kern_close(fd);
+	return status;
+}
+
+
 /*!	Appends COUNT blocks of 1 KB to two files in turn, so that the blocks of each
 	are all apart. Every block holds its own number.
 */
@@ -311,6 +347,8 @@ register_additional_commands()
 		"check that a part of a file is zeros");
 	CommandManager::Default()->AddCommand(command_write, "write",
 		"write into a file");
+	CommandManager::Default()->AddCommand(command_page, "page",
+		"write the last page of a file");
 	CommandManager::Default()->AddCommand(command_fail, "fail",
 		"let a call of the file system fail");
 	CommandManager::Default()->AddCommand(command_create, "create",

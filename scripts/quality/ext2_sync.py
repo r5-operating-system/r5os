@@ -149,7 +149,8 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     with open(image, "wb") as file:
         # not zeros, to see when a file shows what the disk held
         file.write(b"Z" * (megabytes * 1024 * 1024))
-    subprocess.run(["mkfs.ext4", "-q", "-F", *options, image.name], cwd=work,
+    subprocess.run(["mkfs.ext4", "-q", "-F", "-E",
+        "nodiscard,lazy_itable_init=0", *options, image.name], cwd=work,
         env=env, check=True, capture_output=True)
     if extents and ("reserved" in files or "scattered" in files):
         (work / "reserve").write_text("\n".join(SCATTER

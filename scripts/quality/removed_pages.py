@@ -266,7 +266,8 @@ def make_volume(host, name: str, binary: pathlib.Path, work: pathlib.Path,
     if name == "bfs":
         command.append("block_size 2048")
     elif name == "ext2":
-        command = ["mkfs.ext4", "-q", "-F", "-O", "^metadata_csum",
+        command = ["mkfs.ext4", "-q", "-F", "-E",
+            "nodiscard,lazy_itable_init=0", "-O", "^metadata_csum",
             "volume.img"]
     process = subprocess.run(command, cwd=work, env=env, capture_output=True,
         text=True, timeout=host.BFS_TIMEOUT)

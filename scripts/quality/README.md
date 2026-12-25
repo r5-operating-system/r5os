@@ -59,7 +59,9 @@ and UBSan and runs it:
   each case on a fresh one. It also writes and shortens files, fills the
   disk, makes calls of the kernel fail while something is created, and damages
   folders, lists of blocks and bitmaps first. `e2fsck` may not find anything wrong afterwards,
-  and `debugfs` reads the files back. Skipped without `e2fsprogs`, or without
+  and `debugfs` reads the files back. The free blocks hold a pattern before the
+  test starts, and none of it may be behind the end of a file in its last block.
+  Skipped without `e2fsprogs`, or without
   `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. The GitHub
   workflow does not check that folder out yet, so there it is skipped.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
