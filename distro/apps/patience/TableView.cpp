@@ -114,7 +114,8 @@ top_row_slot(Pile pile)
 
 TableView::TableView(TableListener* listener)
 	:
-	BView("table", B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE),
+	BView("table", B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE
+		| B_TOUCH_DRAGS),
 	fListener(listener),
 	fGame(NULL),
 	fDark(false),

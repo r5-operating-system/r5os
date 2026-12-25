@@ -33,6 +33,11 @@ TrackSlider::TrackSlider(BRect rect, const char *title, BMessage *msg,
 	fBitmap(NULL),
 	fBitmapView(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 	fFont.SetSize(8.0);
 	fFont.SetFlags(B_DISABLE_ANTIALIASING);
 	

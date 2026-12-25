@@ -24,6 +24,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "R5ScaleBits.h"
+#include <R5TouchEvents.h>
 // SPDX-SnippetEnd
 #include "ServerBitmap.h"
 
@@ -901,7 +902,13 @@ EventDispatcher::_EventLoop()
 		BPoint realWhere;
 		if (event->what == B_MOUSE_MOVED || event->what == B_MOUSE_DOWN
 			|| event->what == B_MOUSE_UP
-			|| event->what == B_MOUSE_WHEEL_CHANGED) {
+			|| event->what == B_MOUSE_WHEEL_CHANGED
+			|| event->what == B_R5_TOUCH_POINTER) {
+			// The arrow is back with the first event of another device.
+			if (event->what != B_R5_TOUCH_POINTER && fDesktop != NULL
+				&& !event->HasInt32(R5_TOUCH_FIELD))
+				fDesktop->R5LeaveTouch();
+
 			BPoint clientWhere;
 			if (event->FindPoint("where", &clientWhere) == B_OK) {
 				BPoint where = r5_from_input(fDesktop, clientWhere);
@@ -928,6 +935,13 @@ EventDispatcher::_EventLoop()
 			case kFakeMouseMoved:
 				_SendFakeMouseMoved(event);
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case B_R5_TOUCH_POINTER:
+				_R5TouchPointer(event, realWhere);
+				break;
+			// SPDX-SnippetEnd
 			case B_MOUSE_MOVED:
 			{
 				BPoint where;
@@ -987,6 +1001,15 @@ EventDispatcher::_EventLoop()
 					printf("mouse up/down event, previous target = %p\n", fPreviousMouseTarget);
 #endif
 				pointerEvent = true;
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 idumych
+				// SPDX-License-Identifier: MIT
+				// A press or a release has its own place: with a tablet or a
+				// touch screen no move need come before it, and "screen_where"
+				// was that of the last move.
+				event->FindPoint("where", &fLastCursorPosition);
+				// SPDX-SnippetEnd
 
 				if (!fMouseFilter.IsSet())
 					break;
@@ -1174,6 +1197,34 @@ EventDispatcher::_EventLoop()
 	if (fDesktop)
 		fDesktop->PostMessage(AS_EVENT_STREAM_CLOSED);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A finger on a touch screen, from input_server's touch filter: the circle
+	around it, and what is under it.
+*/
+void
+EventDispatcher::_R5TouchPointer(const BMessage* event, BPoint realWhere)
+{
+	if (fDesktop == NULL)
+		return;
+
+	int32 state = event->GetInt32("state", R5_TOUCH_UP);
+	if (state == R5_TOUCH_MOVED) {
+		BAutolock _(fCursorLock);
+		if (fHWInterface != NULL)
+			fHWInterface->MoveCursorTo(realWhere.x, realWhere.y);
+		return;
+	}
+
+	int32 target = fDesktop->R5Touch(state, event->GetPoint("where", BPoint()),
+		realWhere);
+	if (state == R5_TOUCH_DOWN)
+		fStream->R5TouchTarget(event->GetInt32("serial", 0), target);
+}
+// SPDX-SnippetEnd
 
 
 void

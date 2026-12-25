@@ -23,9 +23,8 @@ enum pointing_kind {
 // The running pointing devices of one kind, by name, in input_server's
 // order. A touchpad is a device that says so (the mouse add-on answers
 // B_R5_GET_POINTING_DEVICE_SUBTYPE from MS_IS_TOUCHPAD); every other
-// pointing device, a tablet or a touch screen included, is not one. The Mouse
-// page lists every pointing device that is not a touchpad, as Haiku's Input
-// did.
+// pointing device is not one. The Mouse page lists those, a tablet included,
+// as Haiku's Input did, but not a touch screen: it has nothing to set there.
 status_t	r5_list_pointing_devices(pointing_kind kind, BStringList& names);
 
 // The wheel of one mouse (IS_R5_GET_MOUSE_WHEEL): percent of a step, and

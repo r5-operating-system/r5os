@@ -18,6 +18,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef USERLAND_HID
+#	include <util/AutoLock.h>
+#endif
+// SPDX-SnippetEnd
+
 
 HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	:	fParser(parser),
@@ -30,6 +38,15 @@ HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 {
 #ifndef USERLAND_HID
 	fConditionVariable.Init(this, "hid report");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	B_INITIALIZE_SPINLOCK(&fKeptLock);
+	fKept = NULL;
+	fKeptSize = 0;
+	fKeptFirst = 0;
+	fKeptCount = 0;
+	// SPDX-SnippetEnd
 #endif
 }
 
@@ -43,6 +60,13 @@ HIDReport::~HIDReport()
 	for (int32 i = 0; i < fItems.Count(); i++)
 		delete fItems[i];
 	// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef USERLAND_HID
+	free(fKept);
+#endif
+// SPDX-SnippetEnd
 }
 
 
@@ -192,7 +216,16 @@ HIDReport::AddMainItem(global_item_state &globalState,
 			TRACE_ALWAYS("no memory when creating report item\n");
 			return B_NO_MEMORY;
 		}
-
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		item->SetPhysicalRange(physicalMinimum, physicalMaximum,
+			globalState.unit, globalState.unit_exponent);
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (fItems.PushBack(item) != B_OK) {
 			TRACE_ALWAYS("no memory when growing report item list\n");
 			delete item;
@@ -220,7 +253,14 @@ void
 HIDReport::SetReport(status_t status, uint8 *report, size_t length)
 {
 	fReportStatus = status;
-	fCurrentReport = report;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifndef USERLAND_HID
+	if (fKept == NULL)
+#endif
+		fCurrentReport = report;
+	// SPDX-SnippetEnd
 	if (status == B_OK && length * 8 < fReportSize) {
 		TRACE_ALWAYS("report of %lu bits too small, expected %" B_PRIu32
 			" bits\n", length * 8, fReportSize);
@@ -228,6 +268,12 @@ HIDReport::SetReport(status_t status, uint8 *report, size_t length)
 	}
 
 #ifndef USERLAND_HID
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fKept != NULL && fReportStatus == B_OK)
+		_KeepReport(report);
+	// SPDX-SnippetEnd
 	fConditionVariable.NotifyAll();
 #endif
 }
@@ -305,6 +351,14 @@ HIDReport::WaitForReport(bigtime_t timeout)
 	ConditionVariableEntry conditionVariableEntry;
 	fConditionVariable.Add(&conditionVariableEntry);
 	status_t result = fParser->Device()->MaybeScheduleTransfer(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The entry was added first: a report that comes in after this look
+	// ends the wait below.
+	if (_TakeReport())
+		return B_OK;
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		TRACE_ALWAYS("scheduling transfer failed\n");
 		return result;
@@ -314,6 +368,15 @@ HIDReport::WaitForReport(bigtime_t timeout)
 	TRACE("waiting for report returned with result: %s\n", strerror(result));
 	if (result != B_OK)
 		return result;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The status is the one of the last report on this input, which can be
+	// one for another handler by now; what is kept is ours.
+	if (fKept != NULL)
+		return _TakeReport() ? B_OK : fReportStatus == B_OK ? B_BUSY : fReportStatus;
+	// SPDX-SnippetEnd
 
 	if (fReportStatus != B_OK)
 		return fReportStatus;
@@ -328,6 +391,75 @@ HIDReport::DoneProcessing()
 {
 	atomic_add(&fBusyCount, -1);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+HIDReport::KeepReports(uint32 count)
+{
+	size_t size = ReportSize();
+	if (fKept != NULL || count == 0 || size == 0)
+		return B_BAD_VALUE;
+
+	uint8* kept = (uint8*)malloc(size * (count + 1));
+	if (kept == NULL)
+		return B_NO_MEMORY;
+
+	InterruptsSpinLocker locker(fKeptLock);
+	fKeptSize = count;
+	fKept = kept;
+	return B_OK;
+}
+
+
+void
+HIDReport::ForgetReports()
+{
+	InterruptsSpinLocker locker(fKeptLock);
+	fKeptFirst = 0;
+	fKeptCount = 0;
+}
+
+
+void
+HIDReport::_KeepReport(const uint8* report)
+{
+	InterruptsSpinLocker locker(fKeptLock);
+	if (fKeptCount == fKeptSize) {
+		// The oldest one goes: the last state is the one that counts.
+		fKeptFirst = (fKeptFirst + 1) % fKeptSize;
+		fKeptCount--;
+	}
+
+	uint32 slot = (fKeptFirst + fKeptCount) % fKeptSize;
+	memcpy(fKept + slot * ReportSize(), report, ReportSize());
+	fKeptCount++;
+}
+
+
+/*!	Makes the oldest kept report the current one. Like the device's own
+	buffer it is in use until DoneProcessing().
+*/
+bool
+HIDReport::_TakeReport()
+{
+	if (fKept == NULL)
+		return false;
+
+	InterruptsSpinLocker locker(fKeptLock);
+	if (fKeptCount == 0 || atomic_test_and_set(&fBusyCount, 1, 0) != 0)
+		return false;
+
+	uint8* current = fKept + fKeptSize * ReportSize();
+	memcpy(current, fKept + fKeptFirst * ReportSize(), ReportSize());
+	fKeptFirst = (fKeptFirst + 1) % fKeptSize;
+	fKeptCount--;
+	fCurrentReport = current;
+	return true;
+}
+// SPDX-SnippetEnd
 #endif // !USERLAND_HID
 
 

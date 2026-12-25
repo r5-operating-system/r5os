@@ -47,7 +47,9 @@ r5_list_pointing_devices(pointing_kind kind, BStringList& names)
 					B_UNKNOWN_POINTING_DEVICE);
 			}
 			bool touchpad = subtype == B_TOUCHPAD_POINTING_DEVICE;
-			if (touchpad == (kind == kPointingTouchpad))
+			// a finger has no buttons, no wheel and no pointer to set up
+			bool touchScreen = answer.GetBool("be:touch_screen", false);
+			if (!touchScreen && touchpad == (kind == kPointingTouchpad))
 				names.Add(device->Name());
 		}
 		delete device;

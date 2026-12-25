@@ -36,6 +36,13 @@ class EventStream {
 		// bounds through UpdateScreenBounds().
 		virtual void R5UpdateScreens(const BMessage& update);
 // SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Tells input_server's touch filter what is under the finger of
+		// this touch (r5_touch_target, R5TouchEvents.h).
+		virtual void R5TouchTarget(int32 serial, int32 target);
+		// SPDX-SnippetEnd
 
 		virtual bool GetNextEvent(BMessage** _event) = 0;
 		virtual status_t GetNextCursorPosition(BPoint& where,
@@ -67,6 +74,11 @@ class InputServerStream : public EventStream {
 // SPDX-License-Identifier: MIT
 		virtual void R5UpdateScreens(const BMessage& update);
 // SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		virtual void R5TouchTarget(int32 serial, int32 target);
+		// SPDX-SnippetEnd
 
 		virtual bool GetNextEvent(BMessage** _event);
 		virtual status_t GetNextCursorPosition(BPoint& where,

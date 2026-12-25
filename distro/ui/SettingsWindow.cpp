@@ -150,9 +150,7 @@ public:
 	{
 		// The mouse wheel over a page moves the page, as in Settings.
 		if (message->what == B_MOUSE_WHEEL_CHANGED && !fBar->IsHidden()) {
-			float delta = 0;
-			if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
-				ScrollWithMouseWheelDelta(fBar, delta);
+			fBar->MessageReceived(message);
 			return;
 		}
 		BView::MessageReceived(message);

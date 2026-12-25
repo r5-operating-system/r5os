@@ -35,8 +35,42 @@ HIDReportItem::HIDReportItem(HIDReport *report, uint32 bitOffset,
 		fMaximum(maximum),
 		fUsage(usage),
 		fData(0),
-		fValid(false)
+		fValid(false),
+		fMillimeters(0)
 {
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The physical range of the descriptor with its unit and exponent (HID 1.11,
+	6.2.2.7): a length in centimeters (0x11) or in inches (0x13). Anything
+	else is not a length.
+*/
+void
+HIDReportItem::SetPhysicalRange(uint32 minimum, uint32 maximum, uint8 unit,
+	uint8 unitExponent)
+{
+	float millimeters;
+	if (unit == 0x11)
+		millimeters = 10;
+	else if (unit == 0x13)
+		millimeters = 25.4;
+	else
+		return;
+
+	// a signed nibble
+	int32 exponent = ((unitExponent & 0xf) ^ 8) - 8;
+	for (; exponent < 0; exponent++)
+		millimeters /= 10;
+	for (; exponent > 0; exponent--)
+		millimeters *= 10;
+
+	int64 range = minimum > maximum
+		? (int64)(int32)maximum - (int32)minimum : (int64)maximum - minimum;
+	fMillimeters = range * millimeters;
 }
 // SPDX-SnippetEnd
 

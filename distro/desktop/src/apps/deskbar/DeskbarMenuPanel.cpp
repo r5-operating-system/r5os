@@ -1985,10 +1985,13 @@ TMenuPanelView::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float delta = 0;
-			if (fMode != kModeHome
-				&& message->FindFloat("be:wheel_delta_y", &delta) == B_OK) {
+			if (fMode == kModeHome)
+				break;
+			// a finger on a touch screen says how far it moved
+			if (message->FindFloat("be:wheel_pixel_delta_y", &delta) == B_OK)
+				_ScrollBy(delta);
+			else if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
 				_ScrollBy(delta * _RowHeight() * 3);
-			}
 			break;
 		}
 		default:

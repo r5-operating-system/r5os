@@ -5843,6 +5843,25 @@ BView::MessageReceived(BMessage* message)
 					break;
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// A finger on a touch screen says how far it moved; the
+				// steps of a wheel in the same message are for views that
+				// only know those.
+				float distance;
+				if (message->FindFloat("be:wheel_pixel_delta_y", &distance)
+						== B_OK) {
+					if (vertical != NULL && distance != 0)
+						vertical->SetValue(vertical->Value() + distance);
+					if (horizontal != NULL
+						&& message->FindFloat("be:wheel_pixel_delta_x",
+							&distance) == B_OK && distance != 0) {
+						horizontal->SetValue(horizontal->Value() + distance);
+					}
+					break;
+				}
+				// SPDX-SnippetEnd
 				float deltaX = 0.0f;
 				float deltaY = 0.0f;
 

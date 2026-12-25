@@ -240,6 +240,11 @@ class InputServer : public BApplication {
 
 		void _UpdateMouseAndKeys(EventList& events);
 		bool _SanitizeEvents(EventList& events);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool _R5DigitizerScreen(BMessage* event, BRect& _screen);
+		// SPDX-SnippetEnd
 		bool _MethodizeEvents(EventList& events);
 		bool _FilterEvents(EventList& events);
 		void _DispatchEvents(EventList& events);

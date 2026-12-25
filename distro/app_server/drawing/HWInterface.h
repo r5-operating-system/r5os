@@ -213,6 +213,10 @@ public:
 	// #5609: the accelerant output this further screen drives (its index
 	// for the R5 output hooks), -1 for a screen without one.
 	virtual	int32				R5HeadIndex() const { return -1; }
+	// Whether this screen is part of the computer: 1, 0, or -1 when the
+	// graphics driver does not say what it is connected to. For the finger
+	// on a built-in touch screen (docs/design/TOUCH.md, 2).
+	virtual	int32				R5BuiltIn() const { return -1; }
 // SPDX-SnippetEnd
 
 protected:

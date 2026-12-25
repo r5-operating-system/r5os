@@ -217,10 +217,9 @@ public:
 	virtual void MessageReceived(BMessage* message)
 	{
 		if (message->what == B_MOUSE_WHEEL_CHANGED && !fBar->IsHidden()) {
-			float delta = 0;
-			message->FindFloat("be:wheel_delta_y", &delta);
-			fBar->SetValue(fBar->Value()
-				+ delta * roundf(40 * network_unit()));
+			// The bar's steps, and for a finger on a touch screen the
+			// distance it moved.
+			fBar->MessageReceived(message);
 			return;
 		}
 		BView::MessageReceived(message);

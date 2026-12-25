@@ -396,6 +396,16 @@ R5OutputHWInterface::R5MonitorKey(char* key, size_t size) const
 }
 
 
+int32
+R5OutputHWInterface::R5BuiltIn() const
+{
+	if (!fHardware)
+		return -1;
+	// "eDP-1": the panel, when it is not the main screen of the accelerant
+	return strncmp(fName, "eDP", 3) == 0 ? 1 : 0;
+}
+
+
 // Round 10: hot plug. The accelerant bumps its generation when an output
 // is plugged in, unplugged, started or stopped; the placement on the
 // Display page is in the settings file. Either one hands this screen to

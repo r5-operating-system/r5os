@@ -138,7 +138,8 @@ picture_border()
 BScreenArrangement::BScreenArrangement(const char* name,
 	BMessage* selectionMessage)
 	:
-	BView(name, B_WILL_DRAW | B_NAVIGABLE | B_FULL_UPDATE_ON_RESIZE),
+	BView(name, B_WILL_DRAW | B_NAVIGABLE | B_FULL_UPDATE_ON_RESIZE
+		| B_TOUCH_DRAGS),
 	BInvoker(selectionMessage, NULL),
 	fData(NULL)
 {

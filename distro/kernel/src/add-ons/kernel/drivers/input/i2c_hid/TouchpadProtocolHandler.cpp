@@ -32,6 +32,14 @@ static const uint32 kInputModeTouchpad = 3;
 static const uint8 kContactPressure = 50;
 static const uint8 kContactWidth = 4;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Reports that are kept while nobody waits for one: a frame of five fingers
+// takes up to five, one about every 8 ms.
+static const uint32 kKeptReports = 16;
+// SPDX-SnippetEnd
+
 
 TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 	HIDCollection& collection)
@@ -111,6 +119,15 @@ TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 			fButtons[fButtonCount++] = item;
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The pad shares its input with its mouse mode: without this a report
+	// that comes in while nobody waits is lost, such as the last one, which
+	// says the fingers were lifted.
+	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
 
 	memset(&fSpecs, 0, sizeof(fSpecs));
 	fSpecs.areaStartX = fMinX;
@@ -197,6 +214,11 @@ TouchpadProtocolHandler::Open(uint32 flags, uint32* cookie)
 	_SetFeature(B_HID_UID_DIG_SURFACE_SWITCH, 1);
 
 	fFrameExpected = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fReport.ForgetReports();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

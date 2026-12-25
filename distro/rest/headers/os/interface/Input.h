@@ -33,7 +33,10 @@ enum input_pointing_device_subtype {
 };
 
 
-// "be:wheel_phase" of a B_MOUSE_WHEEL_CHANGED message from a touchpad.
+// "be:wheel_phase" of a B_MOUSE_WHEEL_CHANGED message from a touchpad or a
+// touch screen. One from a touch screen also has "be:wheel_pixel_delta_x" and
+// "be:wheel_pixel_delta_y", the distance to scroll in view coordinates, so
+// that what is under the finger stays under it.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
