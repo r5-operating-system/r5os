@@ -194,7 +194,7 @@ The owner chose R5 versions for apps that keep their files in a fixed home folde
 4. **What it forbids.** Selling it, or putting it on a medium that is sold, without an agreement with the author (2.2.2, 3.1.1). Bundling it in a free distribution without the author's permission (3.1.2). **So it must not go into the image or an installer.** It can only be a package that a person downloads by itself, for free.
 5. **Copyright holders.** Ramshankar (2002-2003), and the people of HaikuArchives who are named in About. R5 Operating System Contributors (2026).
 6. **What R5 uses.** The name, the icon and the manual. The program is written again and has no code of FilWip in it; those files are MIT. We still treat the package as a changed version under the SPL, because that is the careful reading.
-7. **Dependencies.** libbe, libroot, `libr5ui.so`, and Haiku's static `liblocalestub.a` and `libshared.a` (MIT). The script stops at any other library.
+7. **Dependencies.** libbe, libroot, `libr5ui.so`, `libr5icons.so`, and Haiku's static `liblocalestub.a` and `libshared.a` (MIT). The script stops at any other library.
 8. **Integration.** `distro/ports/filwip`: R5's own program and a build script. The archive is fetched by sha256, not stored in git.
 9. **Patents, trademarks.** None known. The name FilWip is kept.
 10. **What a binary release must ship.** The SPL text, the manual of 2.0.0 unchanged, the credit in About and the statement that it is changed. No source offer.

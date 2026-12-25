@@ -14,7 +14,6 @@ FilWip erases files, so the part that does it is written again from the start an
 | `src/` (the rest) | the window and the thread that does the work |
 | `tests/run.sh` | tests `Eraser.cpp` on the build computer |
 | `locales/` | the translations |
-| `LICENSE.filwip` | goes into the package |
 | `build-filwip.sh` | builds the package, in WSL, after a Haiku build |
 
 ## What it never touches

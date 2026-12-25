@@ -169,7 +169,7 @@ for lib in $needed; do
 done
 
 # --- package ---
-tr -d '\r' < "$HERE/LICENSE.filwip" > "$STAGE/data/licenses/FilWip"
+cp "$UPSTREAM/License.txt" "$STAGE/data/licenses/FilWip"
 # The licence wants the documentation kept as it is.
 cp -R "$UPSTREAM/Docs" "$STAGE/documentation/packages/filwip/FilWip 2.0.0"
 cat > "$STAGE/documentation/packages/filwip/SOURCE.txt" <<TEXT
