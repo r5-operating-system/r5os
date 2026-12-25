@@ -225,7 +225,7 @@ TEST=/dev/misc/r5_sleep_test
 if [ -e "$TEST" ]; then
 	# The driver counts from the start, so also the sleeps of part 1.
 	set -- $(cat "$TEST")
-	want="hook $(($2 + 3)) $(($3 + 3)) tree $(($5 + 2)) $(($6 + 2))"
+	expected="hook $(($2 + 3)) $(($3 + 3)) tree $(($5 + 2)) $(($6 + 2))"
 	say "sleep counts before the stopped ones: $*"
 	stopped_sleep refuse "the test driver refuses"
 	stopped_sleep hook "the test hook did not go to sleep"
@@ -239,7 +239,8 @@ if [ -e "$TEST" ]; then
 	networks_work "after the stopped ones"
 	# hook: asleep for tree and late and the last one; tree: for the last two
 	counts=$(cat "$TEST")
-	[ "$counts" = "$want" ] || bad "slept and woke: $counts, not $want"
+	[ "$counts" = "$expected" ] \
+		|| bad "slept and woke: $counts, not $expected"
 else
 	bad "the driver r5_sleep_test is not there"
 fi
