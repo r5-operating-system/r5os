@@ -161,10 +161,8 @@ store_capitals(const char* text)
 float
 store_pill_radius(float height)
 {
-	// R5 Modern rounds what is round in the mockup; R5 and Classic are
-	// square (owner, docs/LIBR5.md "Following the controls").
-	if (BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CONTROL) <= 0)
-		return 0;
+	// Labels and dots are round in every theme, unlike buttons and cards
+	// (owner, 25 Dec 2026; docs/LIBR5.md "Following the controls").
 	return floorf(height / 2);
 }
 

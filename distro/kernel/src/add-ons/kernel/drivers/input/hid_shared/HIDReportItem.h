@@ -29,6 +29,14 @@ public:
 		// SPDX-License-Identifier: MIT
 		uint32					Maximum() { return fMaximum; }
 		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// How long the axis is on the device, 0 when it does not say
+		void					SetPhysicalRange(uint32 minimum, uint32 maximum,
+									uint8 unit, uint8 unitExponent);
+		float					Millimeters() { return fMillimeters; }
+		// SPDX-SnippetEnd
 
 		uint16					UsagePage();
 		uint16					UsageID();
@@ -64,6 +72,11 @@ private:
 
 		uint32					fData;
 		bool					fValid;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		float					fMillimeters;
+		// SPDX-SnippetEnd
 };
 
 #endif // HID_REPORT_ITEM_H

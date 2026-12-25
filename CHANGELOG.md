@@ -24,6 +24,76 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Nothing was built or run.
 
+## 2026-12-25 - Touch screen: a finger scrolls, and press and hold opens the menu
+
+**Why.** A finger was a mouse with the button held down. A tap was a click, but moving over a list selected or dragged, and there was no way to the menu of the secondary button. Steps 1 and 2 of `docs/design/TOUCH.md` (#5812).
+
+**What a finger does now.** A tap clicks and two taps are a double click. Sliding scrolls, and a flick glides on until it stops or is touched. A finger held for half a second gets a larger circle, and the menu opens when it is lifted; moved after that, it drags. On a tab or an edge of a window, a scroll bar or a slider it drags at once. The mouse arrow goes away at the first touch and comes back with the mouse or the touchpad. Programs do not have to change.
+
+**How.** A new filter in input_server, `filters/touch`, holds a press back until it is clear what the finger does. It asks app_server what is under the finger. A view that wants a drag at once has the new flag `B_TOUCH_DRAGS`; Haiku's own controls have it, and so do the R5 programs and pages where something is drawn or dragged. A page follows the finger exactly through the new fields `be:wheel_pixel_delta_x` and `_y`, which `BScrollBar` reads. The gestures are after air/OS and Renku Mobile (MIT, `THIRD_PARTY_NOTICES.md`). The distances are in millimetres when the glass says how large it is.
+
+**The right screen.** A finger on the built-in panel lands on the built-in panel, also when another monitor is the main screen, and does nothing while the panel is off. A touch screen on USB belongs to the screen of its size, or else to the main one. It works with a different scale for each screen.
+
+**Faults repaired on the way.**
+
+- The touch screen driver (`TabletProtocolHandler`) gave a tap click count 0, sent the press before the move, and wrote past an array with more than five tip switches in one report. The first seven writes past it did no harm, so this probably does not explain #2576.
+- app_server told a window the place of the last move for a press, not that of the press itself (fix from RenkuOS).
+- A report that came in while nobody waited for it was lost. When that was "lifted", the button stayed down. Touch screens, pens and the I2C touchpad keep them now. The mouse and keyboard handlers wait in the same way and were left alone; a mouse says in each report which buttons are down.
+- `virtio_input` read a touch screen as nothing at all. It is a touch screen now, so all of this can be tested in QEMU.
+- A page that hands the wheel to its scroll bar scrolled twice for each step (a missing `break` in `BScrollBar`). Settings pages, the strip of cards and Game controllers did their own wheel; they use the scroll bar now. One step on the Game controllers page is 60 units, as on the other pages, and no longer 40.
+- A touch screen is no longer in the list on the Mouse page.
+
+**Limits.** One finger. The other fingers, pinch, palms and the pen button are step 3 (#5813), the Settings page is step 4 (#5671). A program that knows only whole wheel steps, such as WebPositive, scrolls in steps. Text is selected with press and hold, then moving; there are no handles yet.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: five fingers in one, eight in two, a pen in between, more reports than are kept, a palm) and `scripts/test-touch-gestures.cpp` (every gesture against a clock, the messages of a touch, the choice of the screen). The driver test fails on a copy of the driver without the bounds, without the kept reports and with a second finger taking over. All changed files compile with the cross compiler, without warnings. In QEMU `scripts/touch-guest.sh` passes: tap, double tap, slide, flick, hold and drag, moving a window by its tab, press and hold with its menu, the Deskbar menu, a mouse after a finger, and the same at 125 %. The tap on Yes in the administrator prompt failed once in that run, because the script on the host read half a line (fixed); run alone it works. The first run showed the circle in the wrong colour: its pixels were not multiplied by their alpha. Not run: a real touch screen.
+
+## 2026-12-25 - Scale: four more pictures are sharp
+
+**Problem.** Above 100 % a few pictures were still enlarged ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)): the cards of Patience, the icons of Settings pages in the search of the Deskbar menu, the picture of a game controller, and the icons in the window that ends the programs at shutdown.
+
+**What changed.** They are drawn with the pixels of the screen. How each one works is in `docs/design/SCALING.md`, "The last pictures". The index of Settings pages has a new number, the scale its icons were made for, so it is written again after a change of scale. The registrar links `libr5icons.so` for the shutdown window. At 100 % the pictures are made as before.
+
+**Limits.** Web pages in WebPositive are still enlarged. They are drawn inside the WebKit package, which R5 takes ready made. The pictures of the cards are 240 pixels wide, so a very large card is still enlarged.
+
+**Tested.** In QEMU at 2560x1440 and 150 %: the cards of Patience are sharp and a click lands on the right card, the icons in the Deskbar menu's search are sharp, and so is the icon in the shutdown window while its colour changes. **Not seen:** a change of scale with Patience open, and the example of Game controllers.
+
+## 2026-12-25 - Power: the choices under Wake work ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), off by default like sleep itself)
+
+**Problem.** The Power page has three check boxes under Wake: the lid, the keyboard, and the mouse or touchpad. The power service saved them, and the kernel never heard of them. The lid and a PS/2 keyboard always woke the computer from S0ix, and a mouse never did.
+
+**What changed.**
+
+- The power service gives the three choices with every sleep, in a new parameter of the private call `_kern_r5_sleep()`. The power button, the sleep button and the clock always wake the computer.
+- S0ix: the kernel ignores what a source that is off reports. A key that is pressed then is not typed after the wake either. A mouse, touchpad or pointing stick on PS/2 now reports itself.
+- S3: the lid, the keyboard and the mouse are prepared for the wake only when they may do it, and are told not to otherwise. A PS/2 keyboard or mouse was never prepared before.
+- The page shows a check box only when the computer has that source and R5 can turn it off. `BPowerRoster::WakeSources()` says which (`docs/LIBR5.md`). So on a computer without any, the Wake box has only the kind of sleep and the password.
+- In the driver interface of ACPI, `enable_wake_devices()` has one more parameter, and `get_wake_sources()` is new at the end.
+
+**Limits.** USB, and touchpads and touch screens on I2C, do not wake the computer yet: the first needs the wake signals of PCI, and there is no driver support for a sleep of the second. From S3, some firmware lets the keyboard wake the computer without telling the system; R5 cannot turn that off and shows no line for it.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes, with new tests for what may wake the computer, which devices the IDs stand for, and what the power service gives the kernel. The changed files of the kernel, the ACPI and PS/2 bus managers, the lid driver, the power service, the Power Kit and the Power page compile for AMD64. In QEMU with `s3 true`: the power menu has Sleep, the computer sleeps and wakes in about a second, every device wakes without an error and the screen is locked; the Wake box has the password choice and no lines for the keyboard and mouse. On a computer that cannot sleep, the menu has no Sleep. **Not run:** the keyboard and mouse choices with `s0ix test`, and a real computer.
+
+## 2026-12-25 - Appsolutely: a back button on an app's page
+
+**Problem.** An app's page had no visible way back; only Escape went back. From a card under "More like this", Escape skipped the app in between and went to the page before both. Found by the owner on a laptop.
+
+**What changed.**
+
+- The app page has the back button of the category page, at the same place. It names where it goes: Discover, Categories, the category, Search, Installed, Updates, or the app before this one. It stays in sight when the page scrolls. Escape does the same.
+- The store remembers every app opened from another app's page, with its tab, its large screenshot and how far it was scrolled. An app that is gone meanwhile is skipped.
+- **Fix:** the category page, Search, Installed, Updates and the Versions of an app went back to the top, without the chosen row, whenever a package changed. Opening an app from HaikuPorts was enough, because its reviews change it. Those lists now keep the chosen row and their place. A new search, filter or sort order still starts at the top.
+- An app that is opened from a list starts at About. The last app shown used to open at the tab it was left at.
+
+**Tested.** In QEMU, in R5 light and R5 Modern dark: from a category, scrolled down, to an app, from there to an app under "More like this", and back twice with Escape. Each page was where it was left, with the row still chosen in the list. Installing from the page works. **Not tested:** the arrow after a change of theme with the page open, and hardware.
+
+## 2026-12-25 - Labels are round again in every theme
+
+**Problem.** Under the R5 and Classic looks the labels in Appsolutely were square: "Made for R5", "Editor's pick", the tags on the cards, the count on Updates and the small dots. My mistake of 21 Dec 2026: the rule that controls are square there was used for labels too, as it was for the tabs, which were put back the same day. The owner saw it on a laptop.
+
+**What changed.** Tags, count badges and dots are round in every theme. That is in the shared code of libr5ui (`BActionCard`, `BChoiceCard`, `BToolButton`), so it counts for every program with these cards, and in Appsolutely's own labels. Buttons, fields, cards and pictures still follow the theme. The rule is in `docs/LIBR5.md`, "Following the controls".
+
+**Tested.** Not seen on a screen yet. Under R5 Modern the labels were already drawn this way.
+
 ## 2026-12-25 - Scale: a smaller recommended step
 
 **Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.

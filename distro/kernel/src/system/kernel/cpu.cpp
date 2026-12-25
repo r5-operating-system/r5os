@@ -22,6 +22,7 @@
 #include <kernel.h>
 #include <lock.h>
 #include <r5_power_profile.h>
+#include <r5_sleep_request.h>
 // SPDX-SnippetEnd
 #include <arch/cpu.h>
 #include <arch/system_info.h>
@@ -570,6 +571,13 @@ _user_r5_get_power_info(r5_power_info* userInfo, size_t size)
 		info.flags |= R5_POWER_F_SLEEP_WORKS;
 	if (r5_sleep_wake_failed())
 		info.flags |= R5_POWER_F_WAKE_FAILED;
+	uint32 wakeSources = r5_sleep_wake_sources();
+	if ((wakeSources & R5_WAKE_LID) != 0)
+		info.flags |= R5_POWER_F_WAKE_LID;
+	if ((wakeSources & R5_WAKE_KEYBOARD) != 0)
+		info.flags |= R5_POWER_F_WAKE_KEYBOARD;
+	if ((wakeSources & R5_WAKE_POINTER) != 0)
+		info.flags |= R5_POWER_F_WAKE_POINTER;
 
 	return user_memcpy(userInfo, &info, info.size);
 }
