@@ -1794,7 +1794,11 @@ Transaction::MoveListenersTo(Transaction* transaction)
 	hands. The journal stays locked, so no other transaction can start, and the
 	directories stay locked, so nobody finds what was put in them.
 
-	The caller may not hold the fLock of an inode besides these.
+	The caller may not hold the fLock of an inode besides these. It also has to
+	call this for the outermost transaction, or for one with a parent: a nested
+	one that just joined the running transaction (see Journal::Lock()) does not
+	know the others, so their inodes would stay locked. Nobody writes data in
+	such a transaction.
 */
 void
 Transaction::ReleaseForPageWriter()

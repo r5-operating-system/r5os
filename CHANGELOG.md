@@ -31,7 +31,7 @@ The two have different causes. Both show up when BFS copies data in the transact
 
 - Another program can open a new file just before its transaction fails. It could then write to it. The first write failed, but left the blocks in the inode, and the second write went to blocks that can belong to another file. Closing the file changed the disk as well. Such an inode now refuses writes, a new size and trimming, and closing it changes nothing.
 - A failed look for an attribute kept a lock of the file.
-- When the VFS cannot make a FIFO, it removes the vnode itself. BFS put it once more, which is a panic in a debug kernel.
+- When the VFS cannot make a FIFO, it removes the vnode itself. BFS put it once more, for a folder even twice, which is a panic in a debug kernel.
 - A long symbolic link without memory for its file cache used a NULL pointer ([#5979](https://github.com/r5-operating-system/r5os/issues/5979)).
 - When a file could not be made, `bfs_create()` still put its name in the entry cache, with a number that was never set.
 

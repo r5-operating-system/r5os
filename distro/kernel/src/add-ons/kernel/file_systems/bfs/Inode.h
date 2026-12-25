@@ -58,8 +58,11 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bool				IsAborted() const { return fAborted; }
-				// The transaction that created it was aborted. This does not change
-				// any more once somebody else gets the lock.
+				// The transaction that created it was aborted. With fLock held this
+				// does not change any more, with one exception: while the creator
+				// lets go of the lock for the page writer, the transaction can still
+				// fail afterwards. (Blocks need the journal, which it keeps.)
+			bool				IsVnodeGone() const { return fVnodeGone; }
 			Inode*&				NextAborted() { return fNextAborted; }
 				// only for the list of the volume
 			// SPDX-SnippetEnd

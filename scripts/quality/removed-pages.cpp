@@ -1432,11 +1432,24 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	forget_old_pages();
 	sPlaying = false;
 
-	// Now the block of the old inode can be used.
+	// Now the block of the old inode can be used. BFS has to look for it again,
+	// see above. Other free blocks can come first: that depends on what the
+	// cases before this one left.
 	if (status == FSSH_B_OK)
-		status = addFile("-reuse");
+		status = addFile("-last");
+	if (status == FSSH_B_OK) {
+		FSShell::_kern_close(files.back());
+		files.pop_back();
+		status = FSShell::_kern_unlink(-1, (sPath + "-last").c_str());
+	}
 	if (status == FSSH_B_OK)
-		status = write_stream(files.back(), 'N', 0, kPageSize);
+		status = FSShell::_kern_unlink(-1, (lowerPath + "2").c_str());
+	int reuseFiles = 0;
+	while (status == FSSH_B_OK && !isReused && reuseFiles < 50) {
+		status = addFile("-reuse" + std::to_string(reuseFiles++));
+		if (status == FSSH_B_OK)
+			status = write_stream(files.back(), 'N', 0, kPageSize);
+	}
 	if (status == FSSH_B_OK && !isReused) {
 		printf("r5cut: the block of the old inode was not used again\n");
 		status = FSSH_B_BAD_DATA;
@@ -1526,6 +1539,21 @@ check_publish()
 		}
 		if (fd < 0 && sNamesAdded != 0) {
 			printf("r5cut: the entry cache got a file that is not there\n");
+			return FSSH_B_ERROR;
+		}
+	}
+
+	// A folder has a tree that holds the node as well.
+	const std::string folder = sPath + "-folder";
+	for (int i = 0; i < 3; i++) {
+		sFailPublish = i < 2;
+		sRemoveUnpublished = i == 0;
+		fssh_status_t status = FSShell::_kern_create_dir(-1, folder.c_str(),
+			0755);
+		sFailPublish = false;
+		if ((status == FSSH_B_OK) != (i == 2)) {
+			printf("r5cut: making a folder, try %d: %s\n", i + 1,
+				fssh_strerror(status));
 			return FSSH_B_ERROR;
 		}
 	}
@@ -1663,8 +1691,10 @@ command_cut(int argc, const char* const* argv)
 		|| (how == "link" && newSize == 0);
 	const bool isWriter = how == "writer" || how == "rename";
 	fssh_status_t status = FSSH_B_OK;
-	if (isAborted) {
-		int lower = FSShell::_kern_open(-1, lowerPath.c_str(),
+	for (const char* end : { "", "2" }) {
+		if (!isAborted || status != FSSH_B_OK)
+			break;
+		int lower = FSShell::_kern_open(-1, (lowerPath + end).c_str(),
 			FSSH_O_RDWR | FSSH_O_CREAT, 0644);
 		status = lower < 0 ? lower : FSSH_B_OK;
 		if (lower >= 0)
