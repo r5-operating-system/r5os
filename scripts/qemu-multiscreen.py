@@ -176,6 +176,11 @@ class Qmp:
                     "type": "begin", "slot": slot,
                     "tracking-id": self.tracking, "axis": "x", "value": 0}})
             number = self.down.get(slot, (self.tracking,))[0]
+            # QEMU sends a place without its slot, so this names the finger:
+            # without it, every place goes to the finger that was named last.
+            events.append({"type": "mtt", "data": {
+                "type": "update", "slot": slot, "tracking-id": number,
+                "axis": "x", "value": 0}})
             for axis, value in (("x", x * 32767 // (width - 1)),
                                 ("y", y * 32767 // (height - 1))):
                 events.append({"type": "mtt", "data": {
