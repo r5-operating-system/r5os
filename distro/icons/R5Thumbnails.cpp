@@ -202,6 +202,24 @@ scale_rgba32(const BBitmap* source, int32 side, bool square)
 }
 
 
+// `source` as an icon of `side` pixels, with the sharp picture for a scaled
+// desktop when `source` has more pixels than the icon.
+static BBitmap*
+icon_from_rgba32(const BBitmap* source, int32 side)
+{
+	BBitmap* icon = scale_rgba32(source, side, true);
+	int32 longer = std::max(source->Bounds().IntegerWidth(),
+		source->Bounds().IntegerHeight()) + 1;
+	int32 sharpSide = std::min(longer, (int32)(side * r5_sharp_scale()));
+	if (icon == NULL || sharpSide <= side)
+		return icon;
+	BBitmap* sharp = scale_rgba32(source, sharpSide, true);
+	if (sharp != NULL)
+		r5_bitmap_set_sharp(icon, sharp);
+	return icon;
+}
+
+
 static BBitmap*
 decode(const void* data, size_t size)
 {
@@ -331,7 +349,7 @@ r5_file_thumbnail_bitmap(const char* path, float side)
 			rgba = NULL;
 		}
 		if (rgba != NULL) {
-			BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
+			BBitmap* scaled = icon_from_rgba32(rgba, (int32)side);
 			delete rgba;
 			if (scaled != NULL)
 				return scaled;
@@ -443,7 +461,7 @@ r5_bitmap_icon_scaled(const BBitmap* bitmap, float side)
 	BBitmap* rgba = to_rgba32(bitmap);
 	if (rgba == NULL)
 		return NULL;
-	BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
+	BBitmap* scaled = icon_from_rgba32(rgba, (int32)side);
 	delete rgba;
 	return scaled;
 }

@@ -810,7 +810,7 @@ NotificationView::_SetIcon(const BBitmap* icon)
 	delete fBitmap;
 	fBitmap = NULL;
 	if (icon != NULL)
-		fBitmap = new BBitmap(icon);
+		fBitmap = r5_bitmap_copy(icon);
 	else if (fNotification->SourceSignature() != NULL) {
 		// no icon in the message: the application's, as BNotification
 		// takes it from a running program
