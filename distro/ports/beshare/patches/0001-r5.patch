@@ -2608,8 +2608,8 @@ index c8d4210..c7e97f6 100644
 +         int32 count;
 +         if ((_isConnecting)&&(msg->FindInt32("count", &count) == B_NO_ERROR)&&(count == _connectCount))
 +         {
++            _connectFailed = true;  // first: the row takes its text while the session ends
 +            AbortSession(true, true);
-+            _connectFailed = true;
 +         }
 +      }
 +      break;
