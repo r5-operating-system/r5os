@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Appsolutely: a back button on an app's page
+
+**Problem.** An app's page had no visible way back; only Escape went back. From a card under "More like this", Escape skipped the app in between and went to the page before both. Found by the owner on a laptop.
+
+**What changed.**
+
+- The app page has the back button of the category page, at the same place. It names where it goes: Discover, Categories, the category, Search, Installed, Updates, or the app before this one. It stays in sight when the page scrolls. Escape does the same.
+- The store remembers every app opened from another app's page, with its tab, its large screenshot and how far it was scrolled. An app that is gone meanwhile is skipped.
+- **Fix:** the category page, Search, Installed, Updates and the Versions of an app went back to the top, without the chosen row, whenever a package changed. Opening an app from HaikuPorts was enough, because its reviews change it. Those lists now keep the chosen row and their place. A new search, filter or sort order still starts at the top.
+- An app that is opened from a list starts at About. The last app shown used to open at the tab it was left at.
+
+**Tested.** The changed files pass the cross compiler's check (`-fsyntax-only`, AMD64). **Not tested:** nothing was built or run yet.
+
 ## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
 
 **Problem.** R5 could only sleep when an administrator started `r5sleep`. The Power page has settings for the time, the lid and the power button, and the power service saved them without using them for a sleep.
