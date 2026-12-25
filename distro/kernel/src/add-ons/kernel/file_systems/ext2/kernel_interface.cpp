@@ -182,15 +182,21 @@ ext2_write_fs_info(fs_volume* _volume, const struct fs_info* info, uint32 mask)
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
 
-	MutexLocker locker(volume->Lock());
-
 	status_t status = B_BAD_VALUE;
 
 	if (mask & FS_WRITE_FSINFO_NAME) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The lock of the journal is enough: whoever changes the super block has
+		// it. A transaction takes that of the volume after it, and also at its
+		// end, when it is aborted.
 		Transaction transaction(volume->GetJournal());
 		volume->SetName(info->volume_name);
 		status = volume->WriteSuperBlock(transaction);
-		transaction.Done();
+		if (status == B_OK)
+			status = transaction.Done();
+		// SPDX-SnippetEnd
 	}
 	return status;
 }
@@ -553,9 +559,11 @@ ext2_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// get_vnode() can wait for a node that somebody else is working on, and who
 	// has the journal can be waiting for this directory. So without the lock.
 	locker.Unlock();
-	// SPDX-SnippetEnd
 
-	return get_vnode(volume->FSVolume(), *_vnodeID, NULL);
+	status = get_vnode(volume->FSVolume(), *_vnodeID, NULL);
+	// It was removed after we found its name, and is not gone completely.
+	return status == B_BUSY ? B_ENTRY_NOT_FOUND : status;
+	// SPDX-SnippetEnd
 }
 
 

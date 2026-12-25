@@ -35,6 +35,10 @@ VOLUMES = {
     "ext4-small-blocks": ["-t", "ext4", "-b", "1024", "-O", "^orphan_file"],
     "ext4-no-index": ["-t", "ext4", "-b", "1024",
         "-O", "^dir_index,^orphan_file"],
+    # As mke2fs makes them, with an empty orphan file.
+    "ext4-2k-blocks": ["-t", "ext4", "-b", "2048"],
+    # The descriptor of a block group has 32 bytes, and not 64.
+    "ext4-32-bit": ["-t", "ext4", "-b", "1024", "-O", "^orphan_file,^64bit"],
 }
 # Only the cases for them run on these.
 LARGE_VOLUMES = {
@@ -49,7 +53,7 @@ LARGE_VOLUMES = {
         "^orphan_file,^resize_inode,sparse_super2"],
 }
 SIZES = {"ext4-long": "512M", "ext4-backups": "80M", "ext4-groups": "128M"}
-EXTENTS = ["ext4-no-checksums", "ext4", "ext4-small-blocks"]
+EXTENTS = ["ext4-no-checksums", "ext4", "ext4-small-blocks", "ext4-2k-blocks"]
 INDEXED_SMALL_BLOCKS = ["ext2", "ext3", "ext4-no-checksums",
     "ext4-small-blocks"]
 # The hash of a name depends on this. With it, the names in SAME_HASH all have
@@ -560,6 +564,10 @@ CASES = {
     **{f"free-{fault}": ([("truncate /myfs/f 0", ANY_ERROR)],
         {},
         []) for fault in ("low", "far", "uninit")},
+    # The driver does not trust the group, and so writes nothing at all.
+    "group-checksum": ([("create /myfs/new", errno.EROFS)],
+        {},
+        ["new"]),
     # A hole of 2^32 blocks.
     "hole-most": ([("zeros /myfs/huge 0 65536", 0)],
         {},
@@ -581,6 +589,8 @@ ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
     "extents-leaf-checksum": ["ext4", "ext4-small-blocks"],
     "free-far": ["ext4-no-checksums", "ext4-small-blocks"],
     "free-uninit": ["ext4-backups"],
+    "group-checksum": ["ext4-no-checksums", "ext4-small-blocks",
+        "ext4-32-bit"],
     "hole-most": ["ext4-no-checksums", "ext4-small-blocks"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before
@@ -945,6 +955,27 @@ def check_shared_attributes(image: pathlib.Path) -> list[str]:
     return [] if "ggggg" in output else ["a/f lost its attributes"]
 
 
+def spoil_group(image: pathlib.Path) -> tuple[dict, list]:
+    """By hand: debugfs does not repair a group that it does not trust."""
+    with open(image, "rb") as file:
+        superblock = file.read(2048)[1024:]
+    first, shift = struct.unpack_from("<II", superblock, 20)
+    has_64_bit = struct.unpack_from("<I", superblock, 96)[0] & 0x80
+    size = struct.unpack_from("<H", superblock, 254)[0] if has_64_bit else 32
+    # of group 1
+    position = (first + 1) * (1024 << shift) + size + 30
+
+    def flip() -> None:
+        with open(image, "r+b") as file:
+            file.seek(position)
+            old = file.read(2)
+            file.seek(position)
+            file.write(bytes(255 - byte for byte in old))
+    flip()
+    UNDO[image] = flip
+    return {}, []
+
+
 def damage_folder(image: pathlib.Path) -> tuple[dict, list]:
     node = Node(image, "few")
     old = node.stream()
@@ -1114,6 +1145,7 @@ def add_most(image: pathlib.Path) -> tuple[dict, list]:
 
 # Each returns more files that must be there and names that must be gone.
 PREPARE = {
+    "group-checksum": spoil_group,
     "dead-first": lambda image: remove_first_entries(image, False),
     "dead-first-no-name": lambda image: remove_first_entries(image, True),
     "first-split": lambda image: first_of_few(image, True),

@@ -60,6 +60,7 @@ Inode::Inode(Volume* volume, ino_t id)
 	fSyncedSizeChanges = 0;
 	fCreationListener.fInode = this;
 	fIsUncommitted = false;
+	fIsAborted = false;
 	fClearOnDisk = false;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
@@ -105,6 +106,7 @@ Inode::Inode(Volume* volume)
 	fSyncedSizeChanges = 0;
 	fCreationListener.fInode = this;
 	fIsUncommitted = true;
+	fIsAborted = false;
 	fClearOnDisk = true;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
@@ -132,6 +134,8 @@ Inode::~Inode()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fIsAborted)
+		fVolume->RemoveAbortedInode(this);
 	mutex_destroy(&fSizeLock);
 	// SPDX-SnippetEnd
 
@@ -180,6 +184,10 @@ Inode::CreationListener::TransactionDone(bool success)
 		return;
 	}
 
+	// Others can have the vnode already, and keep it for as long as they like.
+	fInode->fIsAborted = true;
+	fInode->fVolume->AddAbortedInode(fInode);
+
 	// ext2_remove_vnode() leaves the disk alone, as this node is not deleted.
 	remove_vnode(fInode->fVolume->FSVolume(), fInode->ID());
 }
@@ -196,6 +204,15 @@ Inode::CreationListener::RemovedFromTransaction()
 status_t
 Inode::WriteBack(Transaction& transaction)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The number is free on the disk, or belongs to another file by now. Every
+	// change of a node ends here, and the error takes back the rest of it.
+	if (fIsAborted)
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+
 	off_t blockNum;
 
 	status_t status = fVolume->GetInodeBlock(fID, blockNum);
@@ -318,6 +335,10 @@ Inode::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// Its blocks are free again.
+	if (fIsAborted)
+		return B_ENTRY_NOT_FOUND;
+
 	status_t status;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
@@ -986,15 +1007,35 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 	TRACE("Inode::Create(): Updating ID\n");
 	inode->fID = id;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before anything of the node is written. Somebody can still have this number
+	// from the file that had it before: get_vnode() must find this vnode, or a
+	// node without links on the disk. It must never read a file that is only half
+	// made. (Not new_vnode(), which panics when a damaged volume has a file with a
+	// number that is marked as free. publish_vnode() just fails.)
+	TRACE("Inode::Create(): Creating vnode\n");
+	Vnode vnode;
+	status = vnode.Publish(transaction, inode, vnodeOps, publishFlags);
+	if (status != B_OK) {
+		delete inode;
+		return status;
+	}
+
+	// (the caller still has to write a symlink, and that locks it)
+	if (!inode->IsSymLink())
+		inode->WriteLockInTransaction(transaction);
+
 	if (inode->IsDirectory()) {
 		TRACE("Inode::Create(): Initializing directory\n");
 		status = inode->InitDirectory(transaction, parent);
 		if (status != B_OK) {
 			ERROR("Inode::Create(): InitDirectory() failed\n");
-			delete inode;
 			return status;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	// TODO: Maybe it can be better
 	/*if (volume->HasExtendedAttributes()) {
@@ -1019,32 +1060,16 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 	TRACE("Inode::Create(): Saving inode\n");
 	status = inode->WriteBack(transaction);
-	if (status != B_OK) {
-		delete inode;
-		return status;
-	}
-
-	TRACE("Inode::Create(): Creating vnode\n");
-
-	Vnode vnode;
-	status = vnode.Publish(transaction, inode, vnodeOps, publishFlags);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (status != B_OK) {
-		delete inode;
+	if (status != B_OK)
 		return status;
-	}
 
-	// (the caller still has to write a symlink, and that locks it)
-	if (!inode->IsSymLink()) {
-		if (!inode->IsDirectory()) {
-			status = inode->CreateFileCache();
-			if (status != B_OK)
-				return status;
-		}
-
-		inode->WriteLockInTransaction(transaction);
+	if (!inode->IsSymLink() && !inode->IsDirectory()) {
+		status = inode->CreateFileCache();
+		if (status != B_OK)
+			return status;
 	}
 	// SPDX-SnippetEnd
 

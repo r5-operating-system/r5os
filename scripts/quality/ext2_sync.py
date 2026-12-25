@@ -80,6 +80,8 @@ CASES = [
     ("a hole of 4 GB", ["r5far /myfs/far"], "quit", []),
     ("names of unfinished files", ["r5lookup /myfs"], "quit", []),
     ("names that come and go", ["r5names /myfs"], "quit", []),
+    ("the number of a removed file", ["r5number /myfs"], "quit", []),
+    ("a name for the volume during a write", ["r5label /myfs/a"], "quit", []),
 ]
 # The descriptor of a block group has a checksum, also without metadata_csum.
 GROUP_CHECKSUMS = ["-O", "^metadata_csum,uninit_bg"]
@@ -87,6 +89,15 @@ GROUP_CASES = [
     ("a node is freed, others are read", ["r5group /myfs make"], "quit",
         ["r5group /myfs"]),
 ]
+# With metadata_csum, everything has one.
+CHECKSUMS = {
+    "ext4, all checksums": ["-O", "^orphan_file"],
+    "ext4, all checksums, 32 bit": ["-O", "^orphan_file,^64bit"],
+}
+CHECKSUM_CASES = [*GROUP_CASES, *(case for case in CASES if case[0] in (
+    "a change after sync(), then unmount", "fsync(), then no unmount",
+    "files cut during sync(), no unmount", "names of unfinished files",
+    "the number of a removed file", "a name for the volume during a write"))]
 # only for SMALL_BLOCKS
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
@@ -174,6 +185,8 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     volumes = [(kind, options, CASES) for kind, options in VOLUMES.items()]
     volumes.append(("ext3, blocks of 1 KB", SMALL_BLOCKS, SMALL_CASES))
     volumes.append(("ext4, checksums of groups", GROUP_CHECKSUMS, GROUP_CASES))
+    volumes += [(kind, options, CHECKSUM_CASES)
+        for kind, options in CHECKSUMS.items()]
     for volume, (kind, options, cases) in enumerate(volumes):
         for number, case in enumerate(cases):
             label = f"ext2, sync: {kind}: {case[0]}"

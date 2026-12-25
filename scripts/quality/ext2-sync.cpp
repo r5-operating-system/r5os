@@ -47,6 +47,11 @@
 							before it is complete, and nothing when it fails. Then
 							one is removed again before the call has returned, or
 							while another thread looks for it.
+		r5number <folder>	a thread found the number of a file, which is then
+							removed. A new file gets that number, or fails to. The
+							thread may not get a file that is not there in the end,
+							and one that it did get may not change the disk.
+		r5label <file>		another thread gives the volume a name during a write
 		r5names <folder>	two threads make, rename and remove files while others
 							look for them
 		r5group <folder> [make]
@@ -62,6 +67,7 @@
 
 #include "fssh_dirent.h"
 #include "fssh_fcntl.h"
+#include "fssh_fs_info.h"
 #include "fssh_node_monitor.h"
 #include "fssh_os.h"
 #include "fssh_stat.h"
@@ -813,8 +819,11 @@ at_call(const char* call)
 	if (!sIsMaker || sCall != call)
 		return false;
 	sCall = "";
-	sMeanwhile();
-	return sCallFails;
+	const bool fails = sCallFails;
+	// (this can set the next one)
+	const std::function<void()> meanwhile = sMeanwhile;
+	meanwhile();
+	return fails;
 }
 
 
@@ -845,7 +854,8 @@ fssh_status_t
 __wrap_fssh_get_vnode(fssh_fs_volume* volume, fssh_ino_t vnodeID,
 	void** privateNode)
 {
-	at_call("get");
+	if (at_call("get"))
+		return FSSH_B_BUSY;
 	return __real_fssh_get_vnode(volume, vnodeID, privateNode);
 }
 
@@ -1103,6 +1113,196 @@ remove_meanwhile(const std::string& folder, const std::string& kind,
 }
 
 
+/*!	The other thread looks for a file and has its number. Then the file is removed,
+	and a new one of the \a kind gets the number. At the \a call in that, the other
+	thread goes on.
+*/
+static fssh_status_t
+reuse_number(const std::string& folder, const std::string& kind,
+	const std::string& call, bool fails)
+{
+	const std::string what = "the number of a " + kind + (fails
+		? " that fails at " : " at ") + call;
+	const std::string old = folder + "/old-" + kind + "-" + call
+		+ (fails ? "-fails" : "");
+	const std::string path = folder + "/new-" + kind + "-" + call
+		+ (fails ? "-fails" : "");
+	fssh_status_t status = make(old, "file");
+	fssh_ino_t oldNode;
+	if (status == FSSH_B_OK)
+		status = node_of(old, oldNode);
+	if (status != FSSH_B_OK)
+		return fail(what, status);
+
+	std::promise<void> reached, opened;
+	std::future<fssh_status_t> made;
+	std::future<void> wasOpened = opened.get_future();
+	bool early = false, reachedCall = false;
+	fssh_status_t removed = FSSH_B_ERROR;
+
+	sMeanwhile = [&] {
+		removed = FSShell::_kern_unlink(-1, old.c_str());
+		std::future<void> wasReached = reached.get_future();
+		sMeanwhile = [&] {
+			reachedCall = true;
+			reached.set_value();
+			early = wasOpened.wait_for(std::chrono::milliseconds(300))
+				== std::future_status::ready;
+		};
+		sCallFails = fails;
+		sCall = call;
+		made = std::async(std::launch::async, [&] {
+			sIsMaker = true;
+			fssh_status_t status = make(path, kind);
+			sIsMaker = false;
+			return status;
+		});
+		wasReached.wait_for(std::chrono::seconds(5));
+	};
+	sCallFails = false;
+	sCall = old.substr(old.rfind('/') + 1);
+	sIsMaker = true;
+	int fd = kind == "folder" ? FSShell::_kern_open_dir(-1, old.c_str())
+		: open_file(old, FSSH_O_RDWR);
+	sIsMaker = false;
+	opened.set_value();
+	if (!made.valid())
+		return fail(what + ": the file was not looked for");
+	status = made.get();
+	sCall = "";
+
+	std::string problem;
+	fssh_ino_t node = -1;
+	if (removed != FSSH_B_OK)
+		problem = "the old file was not removed";
+	else if (!reachedCall)
+		problem = "that call never came";
+	else if ((status != FSSH_B_OK) != fails)
+		problem = std::string("it was made with: ") + fssh_strerror(status);
+	else if (!fails && (node_of(path, node) != FSSH_B_OK || node != oldNode))
+		problem = "it has another number";
+	else if (call == "publish" && early && fd >= 0)
+		problem = "the other thread got a file that was not made yet";
+
+	if (fails && problem.empty()) {
+		// Others need a number, also when the first free one is still open.
+		for (int i = 0; i < 2 && problem.empty(); i++) {
+			const std::string next = path + std::to_string(i);
+			status = make(next, "file");
+			if (status == FSSH_B_OK)
+				status = node_of(next, node);
+			if (status != FSSH_B_OK) {
+				problem = std::string("the next file was made with: ")
+					+ fssh_strerror(status);
+			} else if (fd >= 0 && node == oldNode)
+				problem = "two files have the same number";
+		}
+		if (fd >= 0 && kind != "folder") {
+			if (FSShell::_kern_write(fd, 0, "lost", 4) >= 0)
+				problem = "a file that was never made can be written";
+			if (set_size(fd, 100000) == FSSH_B_OK)
+				problem = "a file that was never made can grow";
+		}
+	}
+	if (fd >= 0)
+		FSShell::_kern_close(fd);
+	if (fails && problem.empty()) {
+		// Now that nobody has it any more, the number can be used.
+		status = make(path + "2", "file");
+		if (status == FSSH_B_OK)
+			status = node_of(path + "2", node);
+		if (status != FSSH_B_OK || (fd >= 0 && node != oldNode))
+			problem = "the number did not come back";
+	}
+	return problem.empty() ? FSSH_B_OK : fail(what + ": " + problem);
+}
+
+
+static fssh_status_t
+command_number(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	alarm(kTimeout);
+	const std::string folder = argv[1];
+	fssh_status_t status = FSSH_B_OK;
+	for (const char* kind : { "file", "link", "folder" }) {
+		for (const char* call : { "publish", "cache", "done" }) {
+			if (kind == std::string("folder") && call == std::string("cache"))
+				continue;
+			for (bool fails : { false, true }) {
+				if (reuse_number(folder, kind, call, fails) != FSSH_B_OK)
+					status = FSSH_B_ERROR;
+			}
+		}
+	}
+
+	// The VFS says this of a vnode that is just being removed.
+	const std::string path = folder + "/busy";
+	fssh_ino_t node;
+	if (make(path, "file") != FSSH_B_OK)
+		return fail(path);
+	sMeanwhile = [] {};
+	sCallFails = true;
+	sCall = "busy";
+	sIsMaker = true;
+	const fssh_status_t busy = node_of(path, node);
+	sIsMaker = false;
+	sCall = "";
+	if (busy != FSSH_B_ENTRY_NOT_FOUND)
+		status = fail("a file that is being removed", busy);
+	alarm(0);
+	return status;
+}
+
+
+static fssh_status_t
+command_label(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	struct fssh_stat stat;
+	fssh_status_t status = FSShell::_kern_read_stat(-1, "/myfs", false, &stat,
+		sizeof(stat));
+	if (status != FSSH_B_OK)
+		return fail("/myfs", status);
+	const fssh_dev_t device = stat.fssh_st_dev;
+
+	// A thread that waits for a lock forever ends the program.
+	alarm(kTimeout);
+	std::future<fssh_status_t> named;
+	gBeforeBlockChange = [&] {
+		if (!sIsMaker || named.valid())
+			return;
+		named = std::async(std::launch::async, [device] {
+			struct fssh_fs_info info;
+			memset(&info, 0, sizeof(info));
+			strcpy(info.volume_name, "New name");
+			return FSShell::_kern_write_fs_info(device, &info,
+				FSSH_FS_WRITE_FSINFO_NAME);
+		});
+		named.wait_for(std::chrono::milliseconds(200));
+	};
+	sIsMaker = true;
+	status = make(argv[1], "file");
+	sIsMaker = false;
+	gBeforeBlockChange = nullptr;
+	if (status != FSSH_B_OK || !named.valid())
+		status = fail("making a file", status);
+	if (named.valid()) {
+		const fssh_status_t nameStatus = named.get();
+		if (nameStatus != FSSH_B_OK)
+			status = fail("the name of the volume", nameStatus);
+	}
+	struct fssh_fs_info info;
+	if (FSShell::_kern_read_fs_info(device, &info) != FSSH_B_OK
+		|| strcmp(info.volume_name, "New name") != 0)
+		status = fail("the volume has another name");
+	alarm(0);
+	return status;
+}
+
+
 static fssh_status_t
 command_lookup(int argc, const char* const* argv)
 {
@@ -1264,6 +1464,8 @@ static struct RegisterCommands {
 			command_extend, "r5extend", "add blocks to a file",
 			command_logfail, "r5logfail", "an error while the log is written",
 			command_lookup, "r5lookup", "look for what is just being made",
+			command_number, "r5number", "use the number of a removed file",
+			command_label, "r5label", "name the volume during a write",
 			command_names, "r5names", "look for names that come and go",
 			command_group, "r5group", "free a node, and read others",
 			command_stop, "r5stop", "end without an unmount",

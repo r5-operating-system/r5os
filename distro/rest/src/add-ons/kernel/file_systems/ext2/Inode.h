@@ -43,6 +43,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void		RemoveIfAborted(Transaction& transaction);
+			Inode*&		NextAborted() { return fNextAborted; }
 			// SPDX-SnippetEnd
 
 			status_t	UpdateNodeFromDisk();
@@ -224,6 +225,10 @@ private:
 			CreationListener fCreationListener;
 			bool		fIsUncommitted;
 				// The disk has no such node (yet).
+			bool		fIsAborted;
+				// It will never have one: the transaction that made it failed.
+			Inode*		fNextAborted;
+				// for the list of the volume
 			bool		fClearOnDisk;
 				// The first WriteBack() of a new node.
 			// SPDX-SnippetEnd
