@@ -88,7 +88,8 @@ class PebbleView : public BView {
 public:
 	PebbleView(BRect frame, InputQueue& queue, std::atomic<uint32>& resized)
 		:
-		BView(frame, "pebbles", B_FOLLOW_ALL, B_WILL_DRAW | B_FRAME_EVENTS),
+		BView(frame, "pebbles", B_FOLLOW_ALL,
+			B_WILL_DRAW | B_FRAME_EVENTS | B_TOUCH_DRAGS),
 		fQueue(queue),
 		fResized(resized),
 		fPressed(false)

@@ -178,7 +178,10 @@ CardArt::CardArt()
 	fBack(NULL),
 	fPebble(NULL),
 	fWidth(0),
-	fHeight(0)
+	fHeight(0),
+	fScale(1),
+	fPixelWidth(0),
+	fPixelHeight(0)
 {
 	for (int32 i = 0; i < 16; i++)
 		fFadedPebbles[i] = NULL;
@@ -295,13 +298,16 @@ CardArt::RadiusFor(float width)
 
 
 void
-CardArt::SetWidth(float width)
+CardArt::SetWidth(float width, float scale)
 {
 	width = WidthFor(width);
-	if (width == fWidth)
+	if (width == fWidth && scale == fScale)
 		return;
 	fWidth = width;
 	fHeight = HeightFor(width);
+	fScale = scale;
+	fPixelWidth = floorf(fWidth * scale);
+	fPixelHeight = floorf(fHeight * scale);
 	_MakeFaces();
 	_MakeBack();
 	_MakePebble();
@@ -344,7 +350,8 @@ CardArt::_MakePebble()
 		delete fFadedPebbles[i];
 		fFadedPebbles[i] = NULL;
 	}
-	BBitmap* pebble = r5_pebble_bitmap(roundf(fWidth * kPebbleShare));
+	BBitmap* pebble = r5_pebble_bitmap(
+		roundf(fPixelWidth * kPebbleShare));
 	if (pebble == NULL || pebble->ColorSpace() != B_RGBA32) {
 		delete pebble;
 		return;
@@ -358,8 +365,8 @@ CardArt::FaceFrame(int32 card) const
 {
 	int32 column = card % kColumns;
 	int32 row = card / kColumns;
-	return BRect(column * fWidth, row * fHeight,
-		(column + 1) * fWidth - 1, (row + 1) * fHeight - 1);
+	return BRect(column * fPixelWidth, row * fPixelHeight,
+		(column + 1) * fPixelWidth - 1, (row + 1) * fPixelHeight - 1);
 }
 
 
@@ -377,8 +384,8 @@ CardArt::_MakeFaces()
 		deck = _ReadSource();
 	if (deck == NULL)
 		return;
-	int32 width = (int32)fWidth * kColumns;
-	int32 height = (int32)fHeight * kRows;
+	int32 width = (int32)fPixelWidth * kColumns;
+	int32 height = (int32)fPixelHeight * kRows;
 	BBitmap* faces = new(std::nothrow) BBitmap(
 		BRect(0, 0, width - 1, height - 1), 0, B_RGBA32);
 	if (faces == NULL || faces->InitCheck() != B_OK) {
@@ -400,7 +407,7 @@ CardArt::_MakeBack()
 {
 	delete fBack;
 	fBack = NULL;
-	BRect bounds(0, 0, fWidth - 1, fHeight - 1);
+	BRect bounds(0, 0, fPixelWidth - 1, fPixelHeight - 1);
 	BBitmap* back = new(std::nothrow) BBitmap(bounds,
 		B_BITMAP_ACCEPTS_VIEWS, B_RGBA32);
 	if (back == NULL || back->InitCheck() != B_OK) {
@@ -414,8 +421,9 @@ CardArt::_MakeBack()
 		return;
 	}
 
-	float w = fWidth;
-	float h = fHeight;
+	// Everything is a share of the card, so in pixels too.
+	float w = fPixelWidth;
+	float h = fPixelHeight;
 	// R5 blue glass: sky blue at the top left, deeper at the bottom right.
 	BGradientLinear blue(BPoint(0, 0), BPoint(w, h));
 	blue.AddColor(make_color(0x38, 0x98, 0xff), 0);
@@ -427,12 +435,12 @@ CardArt::_MakeBack()
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 
 	// Thin white wave lines over the whole back.
-	float period = std::max(8.0f, roundf(w * 0.4f));
+	float period = std::max(8.0f * fScale, roundf(w * 0.4f));
 	BShape waves;
 	for (float y = period * 0.2f; y < h + period; y += period * 0.4f)
 		add_wave(waves, y, w, period);
 	view->SetHighColor(255, 255, 255, 56);
-	view->SetPenSize(std::max(1.0f, w / 90));
+	view->SetPenSize(std::max(fScale, w / 90));
 	// A shape is drawn from the pen location.
 	view->MovePenTo(B_ORIGIN);
 	view->StrokeShape(&waves);
@@ -448,12 +456,12 @@ CardArt::_MakeBack()
 
 	// The white inner edge.
 	float inset = roundf(w * 0.06f);
-	float radius = Radius();
+	float radius = Radius() * fScale;
 	BRect inner = bounds.InsetByCopy(inset, inset);
-	view->SetPenSize(std::max(1.5f, w / 70));
+	view->SetPenSize(std::max(1.5f * fScale, w / 70));
 	view->SetHighColor(255, 255, 255, 150);
-	view->StrokeRoundRect(inner, std::max(2.0f, radius - inset / 2),
-		std::max(2.0f, radius - inset / 2));
+	view->StrokeRoundRect(inner, std::max(2.0f * fScale, radius - inset / 2),
+		std::max(2.0f * fScale, radius - inset / 2));
 
 	// A white disc in the middle, so the pebble's blue reads against the
 	// blue glass. The pebble itself is not part of the back: TableView

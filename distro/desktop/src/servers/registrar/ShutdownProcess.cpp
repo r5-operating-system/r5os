@@ -45,6 +45,7 @@
 #include <syslog.h>
 
 #include <R5Admin.h>
+#include <R5Icons.h>
 // SPDX-SnippetEnd
 
 #include "AppInfoListMessagingTargetSet.h"
@@ -497,14 +498,14 @@ private:
 
 		if (info != NULL && info->appIcon != NULL
 			&& info->appIcon->IsValid()) {
-			fCurrentIconBitmap = new BBitmap(info->appIcon->Bounds(), B_RGBA32);
-
-			if (fCurrentIconBitmap == NULL
-				|| fCurrentIconBitmap->ImportBits(info->appIcon) != B_OK) {
-				delete fCurrentIconBitmap;
-				fCurrentIconBitmap = NULL;
-			} else
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// with its sharp picture (docs/design/SCALING.md)
+			fCurrentIconBitmap = r5_bitmap_copy(info->appIcon);
+			if (fCurrentIconBitmap != NULL)
 				SetIcon(fCurrentIconBitmap);
+// SPDX-SnippetEnd
 		} else
 			SetIcon(NULL);
 	}
@@ -526,63 +527,26 @@ private:
 			if (fNormalIconBitmap == NULL
 				|| !fNormalIconBitmap->IsValid()) {
 				delete fNormalIconBitmap;
-				fNormalIconBitmap = NULL;
-
-				fNormalIconBitmap = new BBitmap(fCurrentIconBitmap->Bounds(),
-					B_BITMAP_NO_SERVER_LINK, B_RGBA32);
-
-				if (fNormalIconBitmap == NULL
-					|| fNormalIconBitmap->ImportBits(fCurrentIconBitmap)
-						!= B_OK) {
-					delete fNormalIconBitmap;
-					fNormalIconBitmap = NULL;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				fNormalIconBitmap = r5_bitmap_copy(fCurrentIconBitmap);
+				if (fNormalIconBitmap == NULL)
 					return;
-				}
+// SPDX-SnippetEnd
 			}
 
 			if (fTintedIconBitmap == NULL
 				|| !fTintedIconBitmap->IsValid()) {
 				delete fTintedIconBitmap;
-				fTintedIconBitmap = NULL;
-
-				fTintedIconBitmap = new BBitmap(fNormalIconBitmap->Bounds(),
-					B_BITMAP_NO_SERVER_LINK, B_RGBA32);
-
-				if (fTintedIconBitmap == NULL
-					|| fTintedIconBitmap->ImportBits(fNormalIconBitmap)
-						!= B_OK) {
-					delete fTintedIconBitmap;
-					fTintedIconBitmap = NULL;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				fTintedIconBitmap = r5_bitmap_copy_changed(fNormalIconBitmap,
+					&_DarkenPixel, NULL);
+				if (fTintedIconBitmap == NULL)
 					return;
-				}
-
-				int32 width =
-					fTintedIconBitmap->Bounds().IntegerWidth() + 1;
-				int32 height =
-					fTintedIconBitmap->Bounds().IntegerHeight() + 1;
-				int32 rowLength = fTintedIconBitmap->BytesPerRow();
-
-				uint8* iconBits = (uint8*)fTintedIconBitmap->Bits();
-
-				for (int32 y = 0; y < height; y++) {
-					for (int32 x = 0; x < width; x++) {
-						int32 offset = (y * rowLength) + (x * 4);
-
-						rgb_color pixelColor = make_color(iconBits[offset],
-							iconBits[offset + 1], iconBits[offset + 2],
-							iconBits[offset + 3]);
-
-						pixelColor = tint_color(pixelColor,
-							B_DARKEN_2_TINT);
-
-						iconBits[offset] = pixelColor.red;
-						iconBits[offset + 1] = pixelColor.green;
-						iconBits[offset + 2] = pixelColor.blue;
-						iconBits[offset + 3] = pixelColor.alpha;
-					}
-				}
+// SPDX-SnippetEnd
 			}
 
 			fAnimationWorker = spawn_thread(&_AnimateWaitIconWorker,
@@ -603,6 +567,12 @@ private:
 
 			if (fCurrentIconBitmap != NULL && fNormalIconBitmap != NULL)
 				fCurrentIconBitmap->ImportBits(fNormalIconBitmap);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (r5_sharp_scale() != 1.0f)
+				r5_bitmap_copy_sharp(fNormalIconBitmap, fCurrentIconBitmap);
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -623,10 +593,22 @@ private:
 			BBitmap* sourceBitmap = fAnimationLightenPhase ?
 				fNormalIconBitmap : fTintedIconBitmap;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// before the row changes: the sharp picture goes with the pixels
+			BBitmap* sharp = _SharpWithRow(sourceBitmap, fCurrentAnimationRow);
+// SPDX-SnippetEnd
 			fCurrentIconBitmap->ImportBits(sourceBitmap,
 				BPoint(0, fCurrentAnimationRow),
 				BPoint(0, fCurrentAnimationRow),
 				BSize(sourceBitmap->Bounds().IntegerWidth() - 1, 0));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (sharp != NULL)
+				r5_bitmap_set_sharp(fCurrentIconBitmap, sharp);
+// SPDX-SnippetEnd
 
 			fCurrentAnimationRow--;
 
@@ -644,6 +626,48 @@ private:
 		ShutdownWindow* ourView = (ShutdownWindow*)cookie;
 		return ourView->_AnimateWaitIcon();
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static void _DarkenPixel(uint8* pixel, void*)
+	{
+		rgb_color color = tint_color(make_color(pixel[2], pixel[1], pixel[0],
+			pixel[3]), B_DARKEN_2_TINT);
+		pixel[0] = color.blue;
+		pixel[1] = color.green;
+		pixel[2] = color.red;
+		pixel[3] = color.alpha;
+	}
+
+	/*!	A copy of the sharp picture of the icon that is shown, with the rows
+		of `source` that lie on `row`. NULL when there is none, as at 100 %.
+	*/
+	BBitmap* _SharpWithRow(const BBitmap* source, int32 row)
+	{
+		if (r5_sharp_scale() == 1.0f)
+			return NULL;
+		const BBitmap* shown = r5_bitmap_sharp(fCurrentIconBitmap);
+		const BBitmap* from = r5_bitmap_sharp(source);
+		if (shown == NULL || from == NULL
+			|| shown->BitsLength() != from->BitsLength())
+			return NULL;
+		BBitmap* sharp = new(nothrow) BBitmap(*shown);
+		if (sharp == NULL || !sharp->IsValid()) {
+			delete sharp;
+			return NULL;
+		}
+		const int32 rows = source->Bounds().IntegerHeight() + 1;
+		const int32 sharpRows = sharp->Bounds().IntegerHeight() + 1;
+		const int32 first = row * sharpRows / rows;
+		const int32 end = (row + 1) * sharpRows / rows;
+		const int32 rowLength = sharp->BytesPerRow();
+		memcpy((uint8*)sharp->Bits() + first * rowLength,
+			(const uint8*)from->Bits() + first * rowLength,
+			(end - first) * rowLength);
+		return sharp;
+	}
+// SPDX-SnippetEnd
 
 private:
 	BList				fAppInfos;
@@ -1167,9 +1191,15 @@ ShutdownProcess::_AddShutdownWindowApps(AppInfoList& infos)
 		}
 
 		// get the application icon
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// known to app_server, so that it gets a sharp picture on a scaled
+		// desktop
 		BBitmap* appIcon = new(nothrow) BBitmap(
 			BRect(BPoint(0, 0), be_control_look->ComposeIconSize(B_LARGE_ICON)),
-			B_BITMAP_NO_SERVER_LINK, B_RGBA32);
+			B_RGBA32);
+// SPDX-SnippetEnd
 		if (appIcon != NULL) {
 			error = appIcon->InitCheck();
 			if (error == B_OK) {

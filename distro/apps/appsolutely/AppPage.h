@@ -49,8 +49,15 @@ public:
 								AppPage(Model* model, StoreCatalog* catalog);
 	virtual						~AppPage();
 
+			// Starts at About and the first screenshot.
 			void				SetApp(const BString& packageName);
 			const BString&		PackageName() const;
+			// The tab and the large screenshot: what the way back to this
+			// page puts back (StoreWindow).
+			int32				Tab() const;
+			void				SetTab(int32 tab);
+			int32				ScreenshotIndex() const;
+			void				SetScreenshotIndex(int32 index);
 
 			// Called by the window when the model or the catalog changed.
 			void				Refresh();
