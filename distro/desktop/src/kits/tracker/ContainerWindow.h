@@ -378,7 +378,7 @@ private:
 	friend class BackgroundView;
 
 	void _UpdateSelectionMIMEInfo();
-	void _AddFolderIcon(bool newFont = false);
+	void _AddFolderIcon();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
