@@ -300,11 +300,18 @@ LightsScene::_Build(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 				add_tile(quads, frames[i], unlit, alpha, corner);
 		}
 		// The light falls on the dark ones beside it, so all halos come
-		// before the lit ones themselves.
+		// before the lit ones themselves. A halo ends at the edge of the
+		// board. kQuadGlow never quite ends: it went past the round corners
+		// and was cut off square at the edge of the view. kQuadShadow ends
+		// where its blur ends.
+		const float used = fLightSide * fSide + fGap * (fSide - 1);
+		const float reach = floorf((fBoard.Width() - used) / 2) / 2;
 		for (int32 i = 0; i < count; i++) {
 			if (glow[i] > 0) {
-				quads.push_back(make_quad(kQuadGlow, frames[i], kHalo,
-					0.6f * glow[i] * alpha, corner, fLightSide * 0.22f));
+				BRect halo(frames[i]);
+				halo.InsetBy(-reach, -reach);
+				quads.push_back(make_quad(kQuadShadow, halo, kHalo,
+					0.6f * glow[i] * alpha, corner + reach, reach));
 			}
 		}
 		TileLook lit = { kLit, 1, kDarkSlate };
