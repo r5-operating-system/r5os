@@ -159,8 +159,8 @@ to your Pictures. You can:
 - Delete photos from the camera
 
 This version is enhanced for R5 Operating System."
-packager		"R5OS <r5os@localhost>"
-vendor			"R5OS"
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
 copyrights {
 	"2010 Jan-Rixt Van Hoye"
 	"Haiku, Inc."
