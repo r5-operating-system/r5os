@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
+
+**Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.
+
+**Cause.** app_server keeps every desktop window at the top left of the whole desktop, so that Tracker can put a wallpaper on each screen. Sign in's window has that type too, but it kept the size of the main screen, so it began on the left screen.
+
+**What changed.** The window covers all screens, as Tracker's desktop and the installer's backdrop do. The background is on the main screen, the other screens keep the plain desktop colour, and it follows when screens come, go or move.
+
+**Also checked.** The covers of the lock screen and the administrator question are not desktop windows. app_server puts them where they ask, on the main screen, and the frame in `B_SCREEN_CHANGED` is already relative to the main screen. They need no change by reading the code.
+
+**Tested in QEMU** (25 Dec 2026): a main screen of 1920x1200 on the right and one of 2560x1440 on the left, after a restart, and the administrator question there; one screen of 2560x1600. **Not tested:** the main screen above or below the other one, Sign in after a log out, the lock screen, and real screens.
+
 ## 2026-12-24 - Mail: a message that was only moved is no longer deleted on the server
 
 **Problem ([#5878](https://github.com/r5-operating-system/r5os/issues/5878)).** `mail_daemon` took every message whose file was gone for deleted, and moved it to the Trash on the server. A file is also gone when it was moved to another folder while `mail_daemon` did not run, or when it has a new name that `mail_daemon` was not told about yet. POP3 had the same fault, and a POP3 server removes a message for good.
