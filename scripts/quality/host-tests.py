@@ -468,6 +468,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     bfs_sources += [tree / "src/tools/bfs_shell" / f"{n}.cpp"
         for n in ("additional_commands", "command_checkfs",
             "command_resizefs")]
+    bfs_sources.append(QUALITY / "bfs-links.cpp")
     for source in bfs_sources:
         jobs.append((base + ["-std=c++11", "-fno-rtti", *fs_defines,
             *defines, *flags_for(source), *bfs_includes, str(source),
@@ -1076,6 +1077,42 @@ def run_bfs_cut_and_stopped(binary: pathlib.Path, work: pathlib.Path,
             result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_links(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Nobody can cut or write a symbolic link itself, and its attributes can
+    still be written and cut."""
+    hint = "look at open_vnode() and file_write() in vfs.cpp, and at " \
+        "Inode::SetFileSize() and bfs_open() in bfs"
+    image = "links.img"
+    shutil.copy2(work / "volume.img", work / image)
+    # 144 characters do not fit in the inode. From 136 on, the text reaches
+    # where a file has its size.
+    for length in (5, 135, 136, 137, 143, 144, 1000):
+        name = f"a link with a target of {length} characters"
+        print(f"== bfs: {name}")
+        link = f"/myfs/link{length}"
+        check = (f"r5link check {link} {length}", False)
+        commands = [(f"r5link make {link} {length}", False), check]
+        for how in ("open", "write", "size", "sizepath", "create", "hook") \
+                + (("resize",) if length < 144 else ()):
+            commands += [(f"r5link {how} {link} {length}", True), check]
+        for size in (3000, 0, 10):
+            commands.append((f"r5link attribute {link} {size}", False))
+        commands += [check, ("sync", False), ("checkfs", False),
+            ("quit", False)]
+        problems, output = fssh_session(binary, work, env, name, commands,
+            image)
+        more, output2 = fssh_session(binary, work, env, name + " again",
+            [check, (f"rm {link}", False), ("sync", False),
+                ("checkfs", False), ("quit", False)], image)
+        problems += more + checkfs_damage(output + output2, 2)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """An inode that goes away without its blocks being freed must leave the
@@ -1243,6 +1280,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_short_writes(binary, work, env, result)
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
+    run_bfs_links(binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 

@@ -2878,6 +2878,10 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// It has its target where a file has its data stream, so what looks like
+	// block runs and a size is text.
+	if (IsSymLink() && (Flags() & INODE_LONG_SYMLINK) == 0)
+		return B_BAD_VALUE;
 	// It is not on the disk, so blocks that it gets would never be freed, or be
 	// freed when they belong to another file.
 	if (IsAborted())
@@ -3890,6 +3894,13 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			// we want to open the file, so we should have the rights to do so
 			if (inode->CheckPermissions(open_mode_to_access(openMode)) != B_OK)
 				return B_NOT_ALLOWED;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if ((openMode & O_TRUNC) != 0 && inode->IsSymLink())
+				return B_BAD_VALUE;
+			// SPDX-SnippetEnd
 
 			if ((openMode & O_TRUNC) != 0) {
 				// truncate the existing file
