@@ -288,7 +288,11 @@ body[data-list="0"] .al{display:none!important}
 .modern .alert .awin{border-radius:14px;position:relative}
 .alert .ai{width:32px;height:32px;flex:none;background:#ffd633;border:1px solid #1b1b1b;display:grid;place-items:center;font-weight:800;color:#111}
 .alert .ax{flex:1;display:flex;flex-direction:column}.alert p{margin:0 0 6px}.alert .abt{margin-top:auto;display:flex;justify-content:flex-end;gap:8px;padding-top:10px}
-.alert .tab{width:190px}.cap{color:var(--ink);font-weight:700;margin:0 0 6px}
+.alert .tab{width:190px}/* labels, tags, count badges, dots and tabs are round in every theme (owner, 25 Dec 2026) */
+body:not(.modern) main .pills:not(.lens):not(.rad){border-radius:8px!important}body:not(.modern) main .pills span:not(.lens):not(.rad){border-radius:6px!important}
+body:not(.modern) main .made:not(.lens):not(.rad),body:not(.modern) main .tag:not(.lens):not(.rad),body:not(.modern) main .pick:not(.lens):not(.rad){border-radius:9px!important}
+body:not(.modern) .chrome .cnt:not(.lens){border-radius:8px!important}
+.cap{color:var(--ink);font-weight:700;margin:0 0 6px}
 .dark .btn{background:linear-gradient(#444d5f,#3a4252);color:#e8ecf2;border-color:#5a6478}
 .dark .crow .act .btn{color:#e8ecf2}
 </style></head>
