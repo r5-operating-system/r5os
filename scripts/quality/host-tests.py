@@ -90,10 +90,17 @@ SANITIZE = [
     "-fsanitize=address,undefined",
 ]
 
-# Each host test: source, include folders, extra sources or flags, the
-# arguments to run it with. They run from the repository root, because some
-# read files of the tree.
+RED_ROCKS = ["distro/apps/redrocks/engine/*.cpp",
+    "distro/apps/redrocks/tests/MadeUpFiles.cpp"]
+
+# Each host test: source, include folders, the arguments to run it with, and
+# patterns of other source files that belong to it. They run from the
+# repository root, because some read files of the tree.
 HOST_TESTS = [
+    ("distro/apps/redrocks/tests/files_test.cpp",
+        ["distro/apps/redrocks/engine"], [], RED_ROCKS),
+    ("distro/apps/redrocks/tests/play_test.cpp",
+        ["distro/apps/redrocks/engine"], [], RED_ROCKS),
     ("distro/ports/filwip/tests/eraser_test.cpp", [
         "distro/ports/filwip/src"]),
     ("distro/ports/bemines/tests/mine_game_test.cpp", [
@@ -1503,12 +1510,14 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
     for entry in HOST_TESTS:
         source, includes = entry[0], entry[1]
         args = entry[2] if len(entry) > 2 else []
+        others = [str(path.relative_to(ROOT)) for pattern in entry[3:4]
+            for part in pattern for path in sorted(ROOT.glob(part))]
         is_c = source.endswith(".c")
         binary = objects / pathlib.Path(source).stem
         command = [cc if is_c else cxx,
             "-std=gnu11" if is_c else "-std=gnu++17", *SANITIZE,
             *warning_flags(True, is_c), *[f"-I{i}" for i in includes],
-            source, "-o", str(binary), "-lpthread", "-lm"]
+            source, *others, "-o", str(binary), "-lpthread", "-lm"]
         jobs.append((command, ROOT, source))
         plan.append((binary, args, source))
     print(f"== scripts: compiling {len(jobs)} host tests")

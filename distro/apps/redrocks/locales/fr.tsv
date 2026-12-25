@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Red Rocks	Red Rocks
+Plays the first Commander Keen episode with your own files.	Joue le premier épisode de Commander Keen avec vos propres fichiers.
+Cancel	Annuler
+Choose the folder with your game files	Choisissez le dossier de vos fichiers du jeu
+It has KEEN1.EXE and the files that end in .CK1. You can also drop the folder here.	Il contient KEEN1.EXE et les fichiers qui se terminent par .CK1. Vous pouvez aussi déposer le dossier ici.
+These files are not in the folder %folder%: %files%	Ces fichiers ne sont pas dans le dossier %folder% : %files%
+These files in the folder %folder% cannot be read. They may be damaged: %files%	Ces fichiers du dossier %folder% sont illisibles. Ils sont peut-être endommagés : %files%
+The files in the folder %folder% are of another version of the game. Red Rocks plays version 1.34 of the first episode.	Les fichiers du dossier %folder% viennent d’une autre version du jeu. Red Rocks joue la version 1.34 du premier épisode.
+%files% and %count% more	%files% et %count% autres
+Plays the first Commander Keen episode with your own files. Red Rocks itself has no pictures, levels, sounds or texts of the game.	Joue le premier épisode de Commander Keen avec vos propres fichiers. Red Rocks ne contient lui-même ni images, ni niveaux, ni sons, ni textes du jeu.
+Program	Programme
+License	Licence
+Score %score%, lives %lives%, shots %shots%	Score %score%, vies %lives%, tirs %shots%
+Continue	Continuer
+New game	Nouvelle partie
+Pause	Pause
+Start a new game?	Commencer une nouvelle partie ?
+The game you are in ends.\nWith Save game in the menu you can keep it.	La partie en cours se termine.\nEnregistrer la partie, dans le menu, permet de la garder.
+Keep playing	Continuer à jouer
+The statue speaks	La statue parle
+Joystick	Joystick
+Battery	Batterie
+Vacuum cleaner	Aspirateur
+Everclear	Everclear
+Your ship still needs:	Il manque encore à votre vaisseau :
+You made it home!	Vous voilà rentré !
+Game over	Partie terminée
+Score: %score%\nLevels done: %levels%	Score : %score%\nNiveaux terminés : %levels%
+HIGH SCORES	MEILLEURS SCORES
+LEVELS	NIVEAUX
+New game (Alt+N)	Nouvelle partie (Alt+N)
+High scores (Alt+H)	Meilleurs scores (Alt+H)
+More: full screen, saved games, sound, help	Plus : plein écran, parties enregistrées, son, aide
+Full screen	Plein écran
+Save game	Enregistrer la partie
+Open game	Ouvrir une partie
+%number%. %score% points, %date%	%number%. %score% points, %date%
+%number%. Empty	%number%. Vide
+Sound	Son
+Story	Histoire
+Help	Aide
+Choose other game files…	Choisir d’autres fichiers du jeu…
+About Red Rocks…	À propos de Red Rocks…

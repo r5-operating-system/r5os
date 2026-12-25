@@ -301,15 +301,15 @@ The DesignWare I2C controller work and the I2C HID start-up for #5450 (`distro/r
 
 On 16 Dec 2026 the owner had RenkuOS fixes added to the same driver: the P-Unit semaphore of Bay Trail and Cherry Trail (`pch_i2c.cpp`, `pch_i2c_acpi.cpp`), the check for disabled controllers, and the idea of recovering a stuck bus (`pch_i2c_transfer.cpp`). RenkuOS's driver is Haiku's MIT code, not Linux code. Its lines are MIT snippets copyright Akakor; the recovery is written for R5's transfer code. The session that ported them did not open Linux source or #5577.
 
-### Not clean room: Red Rocks
+### Clean room: Red Rocks
 
-Red Rocks (`distro/apps/redrocks`, MIT) plays the first Commander Keen episode with the person's own files. Its code is new, but it was **not** written clean room, and should not be called that.
+Red Rocks (`distro/apps/redrocks`, MIT) plays the first Commander Keen episode with the person's own files. Version 1.0 was not written clean room. It was removed, and version 1.1.0 was written again on 25 and 26 Dec 2026, clean room, after the owner chose that.
 
-- **What was read.** The builder (Claude) had read the owner's own rebuild of the game, in C++ and Python and marked MIT, with its notes and a list of 87 values. That rebuild was made by a tool that had read 59 decompiled results of the original program; its own records say it is not clean room. The builder also opened two of those results, about gravity and the jump, on 25 Dec 2026 before writing any code for R5. The other 57 were not opened.
-- **What was taken over.** Facts: file layouts, tile, sprite and sound numbers, and speeds and times. No text of the C++ or Python, and nothing written after the decompiled code. A rule about a short jump was seen only in a decompiled result and was left out.
-- **What comes from the person's files.** The tile table, the points, the texts of the statues, and every picture, level and sound are read when the program runs. Nothing of the original is in this repository, and the tests make up their own files.
+- A reader wrote a document with facts only: the layout of the files and what the game does. It is not in this repository.
+- The author (Claude) had that document, the owner's choices about the windows (`docs/design/RED-ROCKS.md`) and R5's own MIT code. The author did not open version 1.0, a disassembled or decompiled program, the source of a Commander Keen game or of a remake, or the game's files. The first commit of the new version removes the old one unread.
+- A fact that was missing was not looked up. The author's own choices are listed in `docs/design/RED-ROCKS.md`.
 
-The game and its name belong to their owners. Red Rocks is a package that a person installs from Appsolutely, and not part of the image (owner, 25 Dec 2026).
+The repository, the package and the tests have no file of the game and nothing made from one. The tests make their own files. The program needs no entry in `THIRD_PARTY_NOTICES.md`, because it has no code or data from someone else.
 
 ### Clean room: the AMD Sensor Fusion Hub
 
