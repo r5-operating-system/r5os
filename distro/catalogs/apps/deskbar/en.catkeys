@@ -1,4 +1,4 @@
-1	english	x-vnd.Be-TSKB	2071404165
+1	english	x-vnd.Be-TSKB	1361828886
 Menu	PreferencesWindow		Menu
 Location	PreferencesWindow		Location
 Show desktop	DeskbarMenu		Show desktop
@@ -19,6 +19,7 @@ About Haiku	DeskbarMenu		About Haiku
 Small	PreferencesWindow		Small
 A network share or an archive is still busy.	SleepItems		A network share or an archive is still busy.
 Show calendar…	TimeView		Show calendar…
+Power	DeskbarMenu		Power
 Back	DeskbarMenu		Back
 Shut down	InstallerItems		Shut down
 No windows	WindowMenu		No windows

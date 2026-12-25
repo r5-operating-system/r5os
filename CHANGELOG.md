@@ -26,6 +26,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `BPowerRoster::WakeFailed()`, and two new changes for `StartWatching()` (`docs/LIBR5.md`).
 - **Fix:** a program that watched the power service heard nothing any more after that service was started again.
 - **Fix, also without sleep:** a tooltip of the Deskbar menu panel could appear after the panel had closed, and stayed until the mouse moved, also through a sleep. The mouse had rested on the button when its pop-up menu opened. The panel handles no messages while that menu is open, so the request for the tip was carried out after the choice. The panel now shows no tip while it closes, or when the pointer is no longer on that button, and a click takes away a tip that is there.
+- The tooltip of the power button in the Deskbar menu panel is "Power" (before: "Shut down…"), because the button opens a menu.
 - Clearer texts on the Power page, chosen by the owner: the three profiles, the check boxes for the keyboard, the mouse and the external display, the kind of sleep ("Sleep type: S3 (suspend to RAM)"), and the line for a processor whose speed R5 cannot change.
 - "Stay awake when an external display is connected" (before: "Keep working with an external display") is hidden on a computer without a lid, like "When the lid is closed".
 

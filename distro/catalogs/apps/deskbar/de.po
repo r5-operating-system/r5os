@@ -85,6 +85,11 @@ msgctxt "TimeView"
 msgid "Show calendar…"
 msgstr "Kalender anzeigen …"
 
+#, fuzzy
+msgctxt "DeskbarMenu"
+msgid "Power"
+msgstr "Ein/Aus"
+
 msgctxt "DeskbarMenu"
 msgid "Back"
 msgstr "Zurück"

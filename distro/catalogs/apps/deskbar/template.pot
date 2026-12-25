@@ -82,6 +82,10 @@ msgid "Show calendar…"
 msgstr ""
 
 msgctxt "DeskbarMenu"
+msgid "Power"
+msgstr ""
+
+msgctxt "DeskbarMenu"
 msgid "Back"
 msgstr ""
 

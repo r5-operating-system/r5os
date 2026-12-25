@@ -2029,7 +2029,7 @@ TMenuPanelView::GetToolTipAt(BPoint point, BToolTip** _tip)
 				: B_TRANSLATE("Log out");
 			break;
 		case kTargetPower:
-			text = B_TRANSLATE("Shut down" B_UTF8_ELLIPSIS);
+			text = B_TRANSLATE("Power");
 			break;
 		case kTargetName:
 		{
