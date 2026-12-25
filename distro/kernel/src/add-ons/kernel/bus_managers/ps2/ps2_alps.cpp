@@ -132,7 +132,12 @@ static status_t
 get_alps_movment(alps_cookie *cookie, touchpad_read *_read)
 {
 	status_t status;
-	touchpad_movement event;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what this touchpad does not report is 0, not what was on the stack
+	touchpad_movement event = {};
+	// SPDX-SnippetEnd
 	uint8 event_buffer[PS2_PACKET_ALPS];
 
 	status = acquire_sem_etc(cookie->sem, 1, B_CAN_INTERRUPT | B_RELATIVE_TIMEOUT,

@@ -246,9 +246,15 @@ MouseProtocolHandler::_ReadReport(void *buffer, uint32 *cookie)
 				fClickCount++;
 			else
 				fClickCount = 1;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only when it goes down: a click right after a long press is not
+			// a double click.
+			fLastClickTime = timestamp;
+			// SPDX-SnippetEnd
 		}
 
-		fLastClickTime = timestamp;
 		clicks = fClickCount;
 	}
 

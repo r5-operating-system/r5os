@@ -370,6 +370,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Jamfile",
+        "src/add-ons/kernel/bus_managers/ps2/ps2_alps.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_dev.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_dev.h",
         "src/add-ons/kernel/bus_managers/ps2/ps2_service.cpp",
