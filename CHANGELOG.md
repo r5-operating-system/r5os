@@ -27,7 +27,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** `.ase` files have no file type of their own yet, so a double click does not open them. Open them from the File menu. SDL2_image, pixman and tinyxml2 come from HaikuPorts. HaikuPorts drops a version when a newer one is there, and then the list in `libresprite.ref` has to follow.
 
-**Tested.** The package builds in WSL; the script checks the libraries it links and that no fixed home folder or path of the build computer is in it. It has not been started in R5 yet. The package is not published.
+**Tested.** The package builds in WSL; the script checks the libraries it links and that no fixed home folder or path of the build computer is in it. In QEMU it starts, draws, saves a PNG file and asks about unsaved changes when it quits. The first package did not start: it was linked with a static `libgcc`, and then every C++ exception ended the program. The package is not published.
 
 ## 2026-12-25 - BeShare: the list keeps its columns
 

@@ -143,7 +143,9 @@ g++ -std=c++17 -O1 -w -I"$WORK/gen" -I"$SOURCE/src" -I"$WORK/tinyxml2-$TINYXML2_
 	-DCMAKE_TOOLCHAIN_FILE="$WORK/haiku.cmake" -DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_SKIP_RPATH=ON -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
 	-DHOST_GEN="$WORK/gen/gen" \
-	-DCMAKE_EXE_LINKER_FLAGS="-lnetwork"
+	-DCMAKE_EXE_LINKER_FLAGS="-lgcc_s -lnetwork"
+	# -lgcc_s: with a static libgcc the libgcc_s.so.1 of libstdc++ does not
+	# know this program's frames, and every exception ends it.
 "$NINJA" -C "$WORK/build" libresprite
 
 APPDIR="$STAGE/apps/LibreSprite"
@@ -175,6 +177,8 @@ if grep -qaF -e "$HOME/" -e "$WORK" "$APP"; then
 	exit 1
 fi
 needed="$("$READELF" -d "$APP" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+[[ $'\n'"$needed"$'\n' == *$'\n'libgcc_s.so.1$'\n'* ]] \
+	|| { echo "ERROR: the program does not link libgcc_s.so.1" >&2; exit 1; }
 for lib in $needed; do
 	case "$lib" in
 		libbe.so|libroot.so|libnetwork.so|libstdc++.so.*|libgcc_s.so.*) ;;
