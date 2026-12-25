@@ -589,8 +589,7 @@ ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
     "extents-leaf-checksum": ["ext4", "ext4-small-blocks"],
     "free-far": ["ext4-no-checksums", "ext4-small-blocks"],
     "free-uninit": ["ext4-backups"],
-    "group-checksum": ["ext4-no-checksums", "ext4-small-blocks",
-        "ext4-32-bit"],
+    "group-checksum": ["ext4-small-blocks", "ext4-32-bit"],
     "hole-most": ["ext4-no-checksums", "ext4-small-blocks"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before

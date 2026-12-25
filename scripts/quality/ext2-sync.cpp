@@ -1203,6 +1203,13 @@ reuse_number(const std::string& folder, const std::string& kind,
 			if (set_size(fd, 100000) == FSSH_B_OK)
 				problem = "a file that was never made can grow";
 		}
+		if (fd >= 0 && kind == "folder") {
+			alignas(struct fssh_dirent) char entry[sizeof(struct fssh_dirent)
+				+ FSSH_B_FILE_NAME_LENGTH];
+			if (FSShell::_kern_read_dir(fd, (struct fssh_dirent*)entry,
+					sizeof(entry), 1) > 0)
+				problem = "a folder that was never made can be read";
+		}
 	}
 	if (fd >= 0)
 		FSShell::_kern_close(fd);
