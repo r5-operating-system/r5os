@@ -8,8 +8,8 @@
  * the glide, with their numbers, are those of air/OS'
  * src/add-ons/input_server/filters/mobile_touch/MobileTouchFilter.cpp
  * (184d47e7ad). R5's own: the distances in millimeters, the secondary click
- * on lifting, the drag after a hold, what is under the finger, and the
- * double tap at one place.
+ * on lifting, the drag after a hold, what is under the finger, the double
+ * tap at one place, two fingers, palms and the pen.
  */
 
 
@@ -77,6 +77,18 @@ TouchGestures::TouchGestures()
 	fGlideStart(0),
 	fGlideNext(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fWaiting = false;
+	fPensNear = 0;
+	fFirst = 0;
+	fPinches = false;
+	fPair = false;
+	fSecond = 0;
+	fSpread = 0;
+	fPairSpread = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -87,16 +99,116 @@ TouchGestures::SetClickSpeed(bigtime_t speed)
 }
 
 
-// #pragma mark - the finger
+// #pragma mark - the fingers
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TouchGestures::Frame(const TouchContacts& contacts, bigtime_t when,
+	float unitsPerMM, bool canceled, TouchActions& actions)
+{
+	// Once a palm, always a palm: a hand that rolls over the glass is one
+	// moment this and the next that.
+	TouchContacts fingers;
+	TouchContacts palms;
+	for (const TouchContact& contact : contacts) {
+		if (contact.palm || _Find(fPalms, contact.id) != NULL)
+			palms.push_back(contact);
+		else
+			fingers.push_back(contact);
+	}
+	fPalms.swap(palms);
+
+	if (canceled || fPensNear > 0) {
+		_Cancel(when, actions);
+		fWaiting = !fingers.empty();
+		return;
+	}
+	if (fWaiting) {
+		// The rest of a touch that is over: another finger does not take the
+		// place of the one that was lifted.
+		fWaiting = !fingers.empty();
+		return;
+	}
+
+	if (fState == RAW) {
+		_RawFrame(fingers, false, actions);
+		return;
+	}
+
+	if (fState == IDLE) {
+		if (fingers.empty())
+			return;
+		_Down(fingers[0], when, unitsPerMM, actions);
+	}
+
+	const TouchContact* first = _Find(fingers, fFirst);
+	const TouchContact* second = fPair ? _Find(fingers, fSecond) : NULL;
+	if (first == NULL || (fPair && second == NULL)) {
+		// One is lifted, or it is a palm: then the touch did nothing.
+		_Up(when, (first == NULL && _Find(fPalms, fFirst) != NULL)
+			|| (fPair && second == NULL && _Find(fPalms, fSecond) != NULL),
+			actions);
+		fWaiting = !fingers.empty();
+		return;
+	}
+
+	fFingers = fingers;
+	if (!fPair && fingers.size() > 1) {
+		second = fingers[0].id == fFirst ? &fingers[1] : &fingers[0];
+		_StartPair(*second, when, actions);
+	}
+	if (fPair)
+		_PairMoved(first->where, second->where, when, actions);
+	else
+		_Moved(first->where, first->where, when, actions);
+}
 
 
 void
-TouchGestures::Down(BPoint where, bigtime_t when, float unitsPerMM,
-	TouchActions& actions)
+TouchGestures::SetPenNear(bool isNear, bigtime_t when, TouchActions& actions)
 {
-	if (fState != IDLE)
-		Up(when, true, actions);
+	if (!isNear) {
+		if (fPensNear > 0)
+			fPensNear--;
+		return;
+	}
 
+	fPensNear++;
+	if (fState != IDLE) {
+		_Cancel(when, actions);
+		fWaiting = true;
+	}
+}
+
+
+void
+TouchGestures::_Cancel(bigtime_t when, TouchActions& actions)
+{
+	if (fState == RAW)
+		_RawFrame(TouchContacts(), true, actions);
+	else
+		_Up(when, true, actions);
+}
+
+
+/*static*/ const TouchContact*
+TouchGestures::_Find(const TouchContacts& contacts, int32 id)
+{
+	for (const TouchContact& contact : contacts) {
+		if (contact.id == id)
+			return &contact;
+	}
+	return NULL;
+}
+
+
+void
+TouchGestures::_Down(const TouchContact& finger, bigtime_t when,
+	float unitsPerMM, TouchActions& actions)
+{
 	// the tap before this one is over
 	_FlushRelease(actions);
 	fStoppedGlide = fGliding;
@@ -104,33 +216,53 @@ TouchGestures::Down(BPoint where, bigtime_t when, float unitsPerMM,
 
 	fState = PENDING;
 	fSerial++;
-	fOrigin = where;
-	fWhere = where;
+	fFirst = finger.id;
+	fFinger = finger.where;
+	fOrigin = finger.where;
+	fWhere = finger.where;
+	fPair = false;
 	fDownTime = when;
 	fSlop = unitsPerMM > 0 ? unitsPerMM * kSlopMillimeters : kSlopUnits;
 	fTargetKnown = false;
 	fDrags = false;
+	fPinches = false;
 	fDragOffset = BPoint(0, 0);
 	fSampleCount = 0;
-	_AddSample(where, when);
+	_AddSample(fWhere, when);
 
-	_Add(actions, TouchAction::POINTER, where, R5_TOUCH_DOWN);
+	_Add(actions, TouchAction::POINTER, fWhere, R5_TOUCH_DOWN);
 }
 
 
+/*!	\a finger is where the first one is, \a where what is followed: that, or
+	the point between two.
+*/
 void
-TouchGestures::Moved(BPoint where, bigtime_t when, TouchActions& actions)
+TouchGestures::_Moved(BPoint finger, BPoint where, bigtime_t when,
+	TouchActions& actions)
 {
-	if (fState == IDLE)
-		return;
+	if (finger != fFinger) {
+		fFinger = finger;
+		_Add(actions, TouchAction::POINTER, finger, R5_TOUCH_MOVED);
+	}
 
+	_AddSample(where, when);
+	if (where == fWhere && fState != PAIR && fState != PINCHING)
+		return;
 	BPoint last = fWhere;
 	fWhere = where;
-	_AddSample(where, when);
-	_Add(actions, TouchAction::POINTER, where, R5_TOUCH_MOVED);
 
 	switch (fState) {
 		case IDLE:
+		case RAW:
+			break;
+
+		case PAIR:
+			_DecidePair(actions);
+			break;
+
+		case PINCHING:
+			_Pinch(actions, B_WHEEL_PHASE_CHANGED);
 			break;
 
 		case PENDING:
@@ -161,21 +293,32 @@ TouchGestures::Moved(BPoint where, bigtime_t when, TouchActions& actions)
 
 
 void
-TouchGestures::Up(bigtime_t when, bool canceled, TouchActions& actions)
+TouchGestures::_Up(bigtime_t when, bool canceled, TouchActions& actions)
 {
 	if (fState == IDLE)
 		return;
 
 	// A flick that was over before app_server answered: what it did is clear.
-	if (fState == PENDING && !canceled && _Beyond(fOrigin))
-		_StartScroll(actions);
+	if (!canceled && fState == PENDING && _Beyond(fOrigin))
+		_StartScroll(fOrigin, actions);
+	else if (!canceled && fState == PAIR && !fTargetKnown) {
+		fTargetKnown = true;
+		_DecidePair(actions);
+	}
 
 	State state = fState;
 	fState = IDLE;
-	_Add(actions, TouchAction::POINTER, fWhere, R5_TOUCH_UP);
+	fFingers.clear();
+	_Add(actions, TouchAction::POINTER, fFinger, R5_TOUCH_UP);
 
 	switch (state) {
 		case IDLE:
+		case PAIR:
+		case RAW:
+			break;
+
+		case PINCHING:
+			_Pinch(actions, B_WHEEL_PHASE_ENDED);
 			break;
 
 		case PENDING:
@@ -227,10 +370,28 @@ void
 TouchGestures::SetTarget(int32 serial, int32 target, bigtime_t now,
 	TouchActions& actions)
 {
-	if (fState != PENDING || serial != fSerial || fTargetKnown)
+	if ((fState != PENDING && fState != PAIR) || serial != fSerial
+		|| fTargetKnown) {
 		return;
+	}
 	fTargetKnown = true;
-	fDrags = target == R5_TOUCH_DRAGS;
+	fDrags = (target & R5_TOUCH_DRAGS) != 0;
+	fPinches = (target & R5_TOUCH_PINCHES) != 0;
+
+	if ((target & R5_TOUCH_RAW) != 0) {
+		_StartRaw(actions);
+		return;
+	}
+	if (fState == PAIR) {
+		if (!fDrags) {
+			_DecidePair(actions);
+			return;
+		}
+		// The first finger drags, and the second was not needed.
+		fState = PENDING;
+		fPair = false;
+		fWhere = fFinger;
+	}
 	_Decide(now, actions);
 }
 
@@ -242,6 +403,10 @@ TouchGestures::Tick(bigtime_t now, TouchActions& actions)
 		_FlushRelease(actions);
 	if (fState == PENDING)
 		_Decide(now, actions);
+	if (fState == PAIR && !fTargetKnown && now - fDownTime >= kTargetTimeout) {
+		fTargetKnown = true;
+		_DecidePair(actions);
+	}
 	if (fGliding && now >= fGlideNext)
 		_Glide(now, actions);
 }
@@ -259,10 +424,13 @@ TouchGestures::NextDeadline() const
 		else if (!fStoppedGlide)
 			next = min_c(next, fDownTime + kHoldTime);
 	}
+	if (fState == PAIR && !fTargetKnown)
+		next = min_c(next, fDownTime + kTargetTimeout);
 	if (fGliding)
 		next = min_c(next, fGlideNext);
 	return next;
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -272,6 +440,144 @@ TouchGestures::StopGliding(TouchActions& actions)
 		return;
 	fGliding = false;
 	_Wheel(actions, B_WHEEL_PHASE_ENDED, BPoint(0, 0));
+}
+
+
+// #pragma mark - two fingers
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A second finger came down. While the first one drags it means nothing, and
+	while the first one scrolls only something for a view that can pinch.
+*/
+void
+TouchGestures::_StartPair(const TouchContact& second, bigtime_t when,
+	TouchActions& actions)
+{
+	if (fState == SCROLLING && fPinches)
+		_Wheel(actions, B_WHEEL_PHASE_ENDED, BPoint(0, 0));
+	else if (fState != PENDING && fState != HELD)
+		return;
+
+	fState = PAIR;
+	fPair = true;
+	fSecond = second.id;
+	fTapClicks = 0;
+
+	const TouchContact* first = _Find(fFingers, fFirst);
+	fPairMiddle = BPoint((first->where.x + second.where.x) / 2,
+		(first->where.y + second.where.y) / 2);
+	fPairSpread = hypotf(first->where.x - second.where.x,
+		first->where.y - second.where.y);
+	fWhere = fPairMiddle;
+	fSampleCount = 0;
+	_AddSample(fWhere, when);
+}
+
+
+void
+TouchGestures::_PairMoved(BPoint first, BPoint second, bigtime_t when,
+	TouchActions& actions)
+{
+	fSpread = hypotf(first.x - second.x, first.y - second.y);
+	_Moved(first, BPoint((first.x + second.x) / 2, (first.y + second.y) / 2),
+		when, actions);
+}
+
+
+/*!	Do the two fingers scroll or pinch? What moved most, once it is more than
+	a finger rolls, and it stays that until one is lifted.
+*/
+void
+TouchGestures::_DecidePair(TouchActions& actions)
+{
+	if (!fTargetKnown)
+		return;
+
+	float spread = fabsf(fSpread - fPairSpread);
+	float shift = hypotf(fWhere.x - fPairMiddle.x, fWhere.y - fPairMiddle.y);
+	if (fPinches && spread > fSlop && spread >= shift) {
+		fState = PINCHING;
+		// from here on, so that the picture does not jump
+		fPairSpread = max_c(fSpread, 1.0f);
+		_Pinch(actions, B_WHEEL_PHASE_BEGAN);
+	} else if (shift > fSlop)
+		_StartScroll(fPairMiddle, actions);
+}
+
+
+void
+TouchGestures::_Pinch(TouchActions& actions, int32 phase)
+{
+	_Add(actions, TouchAction::PINCH, fWhere, phase);
+	actions.back().scale = phase == B_WHEEL_PHASE_BEGAN
+		? 1 : max_c(fSpread, 1.0f) / fPairSpread;
+}
+
+
+// #pragma mark - a view that asks for the fingers
+
+
+void
+TouchGestures::_StartRaw(TouchActions& actions)
+{
+	TouchContacts fingers;
+	fingers.swap(fFingers);
+	fState = RAW;
+	fPair = false;
+	_RawFrame(fingers, false, actions);
+}
+
+
+void
+TouchGestures::_RawFrame(const TouchContacts& fingers, bool canceled,
+	TouchActions& actions)
+{
+	std::vector<TouchAction::Finger> changes;
+	bool changed = false;
+	for (const TouchContact& old : fFingers) {
+		const TouchContact* now = _Find(fingers, old.id);
+		TouchAction::Finger finger = { old.id, B_TOUCH_PHASE_ENDED, old.where };
+		if (now != NULL) {
+			finger.phase = now->where != old.where
+				? B_TOUCH_PHASE_MOVED : B_TOUCH_PHASE_STATIONARY;
+			finger.where = now->where;
+		} else if (canceled || _Find(fPalms, old.id) != NULL)
+			finger.phase = B_TOUCH_PHASE_CANCELED;
+		changed = changed || finger.phase != B_TOUCH_PHASE_STATIONARY;
+		changes.push_back(finger);
+	}
+	for (const TouchContact& now : fingers) {
+		if (_Find(fFingers, now.id) == NULL) {
+			TouchAction::Finger finger
+				= { now.id, B_TOUCH_PHASE_BEGAN, now.where };
+			changes.push_back(finger);
+			changed = true;
+		}
+	}
+	fFingers = fingers;
+
+	if (changed) {
+		_Add(actions, TouchAction::FINGERS, fFinger);
+		actions.back().fingers.swap(changes);
+	}
+
+	// the circle stays with one of them
+	if (fingers.empty()) {
+		fState = IDLE;
+		_Add(actions, TouchAction::POINTER, fFinger, R5_TOUCH_UP);
+		return;
+	}
+	const TouchContact* first = _Find(fingers, fFirst);
+	if (first == NULL)
+		first = &fingers[0];
+	fFirst = first->id;
+	if (first->where != fFinger) {
+		fFinger = first->where;
+		_Add(actions, TouchAction::POINTER, fFinger, R5_TOUCH_MOVED);
+	}
 }
 
 
@@ -290,8 +596,10 @@ TouchGestures::_Add(TouchActions& actions, TouchAction::Kind kind,
 	action.clicks = clicks;
 	action.serial = fSerial;
 	action.distance = BPoint(0, 0);
+	action.scale = 1;
 	actions.push_back(action);
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -386,13 +694,17 @@ TouchGestures::_StartDrag(TouchActions& actions, bool countClicks)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	\a from is where what is followed was when it came down. */
 void
-TouchGestures::_StartScroll(TouchActions& actions)
+TouchGestures::_StartScroll(BPoint from, TouchActions& actions)
 {
 	fState = SCROLLING;
 	fTapClicks = 0;
-	float x = fabsf(fWhere.x - fOrigin.x);
-	float y = fabsf(fWhere.y - fOrigin.y);
+	float x = fabsf(fWhere.x - from.x);
+	float y = fabsf(fWhere.y - from.y);
 	fHorizontal = y <= x * kAxisLock;
 	fVertical = x <= y * kAxisLock;
 
@@ -401,6 +713,7 @@ TouchGestures::_StartScroll(TouchActions& actions)
 	_Add(actions, TouchAction::MOVE, fOrigin);
 	_Wheel(actions, B_WHEEL_PHASE_BEGAN, BPoint(0, 0));
 }
+// SPDX-SnippetEnd
 
 
 /*!	A finger is down: does it scroll, drag, or was it held long enough? */
@@ -412,11 +725,15 @@ TouchGestures::_Decide(bigtime_t now, TouchActions& actions)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (_Beyond(fOrigin)) {
 		if (fTargetKnown || now - fDownTime >= kTargetTimeout)
-			_StartScroll(actions);
+			_StartScroll(fOrigin, actions);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	if (!fStoppedGlide && now - fDownTime >= kHoldTime) {
 		fState = HELD;
