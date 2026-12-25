@@ -283,7 +283,7 @@ AchievementsWindow::MessageReceived(BMessage* message)
 HelpWindow::HelpWindow(BWindow* game)
 	:
 	BWindow(BRect(0, 0, 10, 10), B_TRANSLATE("Help"), B_TITLED_WINDOW,
-		kSideWindowFlags)
+		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_CLOSE_ON_ESCAPE)
 {
 	const char* const kTexts[][2] = {
 		{ B_TRANSLATE("Left click:"),
@@ -324,10 +324,10 @@ HelpWindow::HelpWindow(BWindow* game)
 	columns[0]->GroupLayout()->AddView(make_text(B_TRANSLATE("The goal of the game is to flag all "
 		"mines that are hidden on the board. The counter on the top left "
 		"shows the number of still hidden mines, the one on the right "
-		"counts up the seconds."), width));
+		"counts up the seconds."), width), 0);
 	for (size_t i = 0; i < sizeof(kTexts) / sizeof(kTexts[0]); i++) {
 		BLayoutBuilder::Group<>(columns[i < 3 ? 0 : 1]->GroupLayout())
-			.AddGroup(B_VERTICAL, 0)
+			.AddGroup(B_VERTICAL, 0, 0)
 				.Add(make_title(kTexts[i][0]))
 				.Add(make_text(kTexts[i][1], width))
 				.End();
@@ -348,5 +348,16 @@ HelpWindow::HelpWindow(BWindow* game)
 			.Add(close)
 			.End();
 	SetDefaultButton(close);
+	// The height follows the wrapped text, which the smallest size of the
+	// layout does not know (as in BFirstStartWindow::FitHeight()).
+	BLayout* layout = GetLayout();
+	const float windowWidth = layout->MinSize().width;
+	float height = layout->PreferredSize().height;
+	if (layout->HasHeightForWidth()) {
+		float minimum;
+		float maximum;
+		layout->GetHeightForWidth(windowWidth, &minimum, &maximum, &height);
+	}
+	ResizeTo(windowWidth, ceilf(height));
 	CenterIn(game->Frame());
 }
