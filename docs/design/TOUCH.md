@@ -361,7 +361,7 @@ Steps 4, 5, 6 and 8 do not wait for the sensors. To save the owner's time the re
 
 ### The one Linux capture (step 0)
 
-All in one session on the reference convertible, by a script, so nothing has to be typed:
+All in one session on the reference convertible, by a script, so nothing has to be typed. The script is `scripts/hw-trace/capture-laptop.sh`, steps `fold` and `touch`, in the same start as the recording for sleep; `docs/design/SLEEP-LINUX-CAPTURE.md`, "Folding", says where each of these is saved:
 
 1. The HID report descriptors, and raw reports of one finger, five fingers and a palm.
 2. `evtest` of the touch screen, the keyboard, the touchpad and the tablet switch, while folding to tent, stand and tablet, and back.
