@@ -95,6 +95,7 @@ FILES = (
     "src/add-ons/kernel/drivers/audio/hda/driver.cpp",
     "src/add-ons/kernel/drivers/audio/hda/device.cpp",
     "src/add-ons/kernel/drivers/audio/hda/r5_hda_settings.h",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_commands.h",
     "headers/os/drivers/AudioAmp.h",
     "src/add-ons/kernel/generic/audio_amp/Jamfile",
     "src/add-ons/kernel/generic/audio_amp/audio_amp.cpp",

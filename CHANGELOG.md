@@ -25,7 +25,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - When a thread still runs after five passes (about 50 ms), the sleep looks whether the registrar has the lock, and lets it go on.
 - "still runs" names the semaphore, its team and who took it last. When a thread waits for the end of another one, that one gets a line too. A last line says whether the lock of the messages is taken.
 
-**Tested.** The changed file compiles. **Not tested:** no image was built, and nothing ran in QEMU or on a computer. The host tests do not run this file.
+**Tested.** The changed file compiles. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. In none of them a thread kept running. In one S3 run the registrar had the lock and was let go, and that sleep went on; the log does not say whether it was the old case or the new one. The fault came once in about twenty runs before, so this does not prove that it is gone. **Not tested:** a computer. The host tests do not run this file.
+
+## 2026-12-25 - HD Audio: a reset no longer leaves the sound card silent in QEMU
+
+**Problem.** In one run of the sleep test (S3, four processors, build with #5987) the sound card did not answer after any wake: "hda: codec 0: 11 settings after the sleep: Operation timed out", seven times, until the end of the session.
+
+**What the code shows.** The driver reset the controller without clearing the report of an answer that was not handled yet. QEMU 10.2.1 counts the answers until that report is cleared (`rirb_count` in `hw/audio/intel-hda.c`). A reset clears the report but not the count, so the controller waits for ever for something that cannot come, and reads no command any more. S3 and the next resets do not change that. This fits the log: the first command of every wake got no answer.
+
+**Not known:** why a report was still open at the first sleep of that run. The driver did not log a command without an answer, so the log does not show it.
+
+**What changed.**
+
+- Before every reset the driver stops both rings and then clears their reports (`r5_hda_commands.h`), as Linux does.
+- An answer that comes after its time limit is thrown away before the next command. It would have counted as the answer to that one.
+- A command without an answer gives a line in the syslog with the state of both rings, at most four after each reset. It shows whether the controller stands still or its interrupt did not come.
+- The line "the sound runs again after the sleep" now always comes after the wake. A buffer that was ready while the driver was stopping the sound wrote it too early, and the sleep test then missed it (twice in the runs of build b52). The streams had started again after those wakes.
+- `fs_unmount()` says which volume is still in use, whether it is about its root folder, and how many references there are.
+- The sleep test tries an unmount again for 10 seconds. In one run the outer archive was busy right after the inner one was unmounted. A call of `fs_stat_dev()` holds the root folder of a volume until its file system answers, and Tracker makes that call for every volume when one is unmounted. The log does not show who it was. A reference that a sleep leaves behind would stay, and still fails the test.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` has a played controller with the count of QEMU: without the change it is silent after a reset, with it it answers. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. No command to the sound card stayed without an answer, and no volume was busy. The fault came in one of seven S3 runs before, so this does not prove that it is gone. **Not tested:** a computer.
 
 ## 2026-12-25 - ext2, ext3 and ext4: long symlinks work, and a damaged disk no longer stops the computer
 
