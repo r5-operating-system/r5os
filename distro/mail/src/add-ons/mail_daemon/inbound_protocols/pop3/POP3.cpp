@@ -63,6 +63,11 @@
 #include <StartTLSSocket.h>
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DeletedMessages.h"
+// SPDX-SnippetEnd
 #include "crypt.h"
 #include "MailSettings.h"
 #include "MessageIO.h"
@@ -719,6 +724,122 @@ POP3Protocol::MailDropSize()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	UIDs in an attribute of the account's folder, as the manifest.
+static void
+read_uid_strings(BNode& node, const BString& attribute, UIDStrings& uids)
+{
+	attr_info info;
+	if (node.GetAttrInfo(attribute.String(), &info) != B_OK || info.size <= 0)
+		return;
+	void* buffer = malloc(info.size);
+	if (buffer == NULL)
+		return;
+	BStringList list;
+	if (node.ReadAttr(attribute.String(), list.TypeCode(), 0, buffer,
+			info.size) == info.size
+		&& list.Unflatten(list.TypeCode(), buffer, info.size) == B_OK) {
+		for (int32 i = 0; i < list.CountStrings(); i++)
+			uids.insert(list.StringAt(i).String());
+	}
+	free(buffer);
+}
+
+
+/*!	When it cannot be written, a message that was in the Trash stays on the
+	server.
+*/
+static void
+write_uid_strings(BNode& node, const BString& attribute,
+	const UIDStrings& uids)
+{
+	node.RemoveAttr(attribute.String());
+	if (uids.empty())
+		return;
+	BStringList list;
+	UIDStrings::const_iterator iterator = uids.begin();
+	for (; iterator != uids.end(); iterator++)
+		list.Add(iterator->c_str());
+
+	ssize_t size = list.FlattenedSize();
+	void* buffer = malloc(size);
+	if (buffer == NULL)
+		return;
+	ssize_t written = list.Flatten(buffer, size);
+	if (written == B_OK) {
+		written = node.WriteAttr(attribute.String(), list.TypeCode(), 0,
+			buffer, size);
+	}
+	if (written != size) {
+		node.RemoveAttr(attribute.String());
+		fprintf(stderr, "POP3: Could not write the messages in the Trash: "
+			"%s\n", strerror(written < 0 ? written : B_IO_ERROR));
+	}
+	free(buffer);
+}
+
+
+/*!	Finds the files of the account's messages on every disk. Only the Trash
+	itself counts as the Trash, not a folder in it.
+*/
+static void
+find_local_messages(int32 account, LocalMessages& local)
+{
+	BVolumeRoster volumes;
+	BVolume volume;
+	while (volumes.GetNextVolume(&volume) == B_OK) {
+		if (!volume.KnowsQuery())
+			continue;
+
+		node_ref trash;
+		BPath path;
+		bool hasTrash = find_directory(B_TRASH_DIRECTORY, &path, false,
+				&volume) == B_OK
+			&& BNode(path.Path()).GetNodeRef(&trash) == B_OK;
+
+		BQuery query;
+		query.SetVolume(&volume);
+		query.PushAttr(B_MAIL_ATTR_ACCOUNT_ID);
+		query.PushInt32(account);
+		query.PushOp(B_EQ);
+		status_t status = query.Fetch();
+
+		entry_ref ref;
+		while (status == B_OK
+			&& (status = query.GetNextRef(&ref)) == B_OK) {
+			// Only this person's own mail: another person's copy does not
+			// keep a message here (code review P4, Dec 2026).
+			BNode node(&ref);
+			struct stat info;
+			status_t error = node.InitCheck();
+			if (error == B_OK)
+				error = node.GetStat(&info);
+			if (error == B_OK
+				&& (!S_ISREG(info.st_mode) || info.st_uid != geteuid()))
+				continue;
+			BString uid;
+			if (error == B_OK)
+				error = node.ReadAttrString("MAIL:unique_id", &uid);
+			if (error == B_OK) {
+				bool inTrash = hasTrash && ref.device == trash.device
+					&& ref.directory == trash.node;
+				(inTrash ? local.trashed : local.kept).insert(uid.String());
+			} else if (error != B_ENTRY_NOT_FOUND
+				&& error != B_PERMISSION_DENIED) {
+				// Mail that was sent has no UID, and what is not allowed is
+				// another person's. Anything else may be one of them.
+				local.complete = false;
+			}
+		}
+		if (status != B_ENTRY_NOT_FOUND)
+			local.complete = false;
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 POP3Protocol::CheckForDeletedMessages()
 {
@@ -733,41 +854,33 @@ POP3Protocol::CheckForDeletedMessages()
 		|| fManifest.CountStrings() == 0)
 		return;
 
-	BStringList toDelete;
-
-	BStringList queryContents;
-	BVolumeRoster volumes;
-	BVolume volume;
-
-	while (volumes.GetNextVolume(&volume) == B_OK) {
-		BQuery fido;
-		entry_ref entry;
-
-		fido.SetVolume(&volume);
-		fido.PushAttr(B_MAIL_ATTR_ACCOUNT_ID);
-		fido.PushInt32(fAccountSettings.AccountID());
-		fido.PushOp(B_EQ);
-
-		fido.Fetch();
-
-		BString uid;
-		while (fido.GetNextRef(&entry) == B_OK) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// Only this person's own mail: another person's copy does not
-			// keep a message here (code review P4, Dec 2026).
-			BNode node(&entry);
-			struct stat info;
-			if (node.GetStat(&info) != B_OK || !S_ISREG(info.st_mode)
-				|| info.st_uid != geteuid())
-				continue;
-			node.ReadAttrString("MAIL:unique_id", &uid);
+	// A message without a file may have been moved, and DELE is for good:
+	// see DeletedMessages.h (#5878).
+	BString attribute("MAIL:");
+	attribute << fAccountSettings.AccountID() << ":trashed";
+	BNode destination(fDestinationDir);
+	UIDStrings seen;
+	read_uid_strings(destination, attribute, seen);
+
+	LocalMessages local;
+	find_local_messages(fAccountSettings.AccountID(), local);
+
+	std::vector<std::string> stored;
+	for (int32 i = 0; i < fManifest.CountStrings(); i++)
+		stored.push_back(fManifest.StringAt(i).String());
+	UIDStrings seenBefore = seen;
+	std::vector<std::string> deleted = find_deleted_messages(stored, local,
+		seen);
+	if (seen != seenBefore)
+		write_uid_strings(destination, attribute, seen);
+
+	BStringList toDelete;
+	for (size_t i = 0; i < deleted.size(); i++)
+		toDelete.Add(deleted[i].c_str());
 // SPDX-SnippetEnd
-			queryContents.Add(uid);
-		}
-	}
-	NotHere(queryContents, fManifest, &toDelete);
 
 	for (int32 i = 0; i < toDelete.CountStrings(); i++) {
 		printf("delete mail on server uid %s\n", toDelete.StringAt(i).String());
