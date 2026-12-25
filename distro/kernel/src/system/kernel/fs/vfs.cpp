@@ -9356,27 +9356,6 @@ vfs_sync_volume(dev_t device)
 {
 	return fs_sync(device);
 }
-
-
-/*!	Whether a volume of the file system \a name is mounted, on its own or as a
-	layer of another one.
-*/
-bool
-vfs_has_volume_of(const char* name)
-{
-	ReadLocker locker(sMountLock);
-	MountTable::Iterator iterator(sMountsTable);
-	while (iterator.HasNext()) {
-		fs_volume* volume = iterator.Next()->volume;
-		for (; volume != NULL; volume = volume->super_volume) {
-			if (volume->file_system_name != NULL
-				&& strcmp(volume->file_system_name, name) == 0) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
 // SPDX-SnippetEnd
 
 
