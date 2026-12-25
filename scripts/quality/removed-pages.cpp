@@ -792,7 +792,10 @@ __wrap_fssh_put_vnode(fssh_fs_volume* volume, fssh_vnode_id id)
 }
 
 
-extern "C" void*
+/*	In the shell for ext2, ext2-sync.cpp has its own of the three that are weak.
+	What they do here is only for the cases of BFS.
+*/
+extern "C" __attribute__((weak)) void*
 __wrap_fssh_file_cache_create(fssh_mount_id mountID, fssh_vnode_id vnodeID,
 	fssh_off_t size)
 {
@@ -802,7 +805,7 @@ __wrap_fssh_file_cache_create(fssh_mount_id mountID, fssh_vnode_id vnodeID,
 }
 
 
-extern "C" fssh_status_t
+extern "C" __attribute__((weak)) fssh_status_t
 __wrap_fssh_entry_cache_add(fssh_dev_t mountID, fssh_ino_t folder,
 	const char* name, fssh_ino_t node)
 {
@@ -844,7 +847,7 @@ extern "C" fssh_status_t __real_fssh_publish_vnode(fssh_fs_volume* volume,
 	fssh_vnode_id id, void* node, fssh_fs_vnode_ops* ops, int type,
 	uint32_t flags);
 
-extern "C" fssh_status_t
+extern "C" __attribute__((weak)) fssh_status_t
 __wrap_fssh_publish_vnode(fssh_fs_volume* volume, fssh_vnode_id id, void* node,
 	fssh_fs_vnode_ops* ops, int type, uint32_t flags)
 {
