@@ -31,6 +31,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <String.h>
 
 #include <algorithm>
@@ -78,6 +79,7 @@ struct BUserCard::Data {
 	BBitmap*	avatar;
 	BBitmap*	picture;
 	BBitmap*	round;
+	float		roundScale;
 	bool		selected;
 	bool		hover;
 	bool		signedIn;
@@ -87,6 +89,7 @@ struct BUserCard::Data {
 		avatar(NULL),
 		picture(NULL),
 		round(NULL),
+		roundScale(1),
 		selected(false),
 		hover(false),
 		signedIn(false)
@@ -100,14 +103,16 @@ struct BUserCard::Data {
 		delete round;
 	}
 
-	//! The photo cut for \a circle, cut again only when its size changes.
+	//! The photo cut for \a circle, cut again only when its size or the scale of the
+	//! desktop changes.
 	const BBitmap* Round(BRect circle)
 	{
 		if (picture == NULL)
 			return NULL;
-		if (round == NULL
+		if (round == NULL || roundScale != r5_sharp_scale()
 			|| round->Bounds().IntegerWidth() != circle.IntegerWidth()) {
 			delete round;
+			roundScale = r5_sharp_scale();
 			round = r5_account_picture_round(picture,
 				circle.IntegerWidth() + 1);
 		}
@@ -136,8 +141,7 @@ BUserCard::BUserCard(const char* name, const char* login,
 		? displayName : fData->login.String();
 	fData->role = role != NULL ? role : "";
 
-	if (avatar != NULL)
-		fData->avatar = new(std::nothrow) BBitmap(avatar);
+	fData->avatar = r5_bitmap_copy(avatar);
 }
 
 
@@ -266,8 +270,7 @@ BUserCard::SetAvatar(const BBitmap* avatar)
 	if (fData == NULL)
 		return;
 	delete fData->avatar;
-	fData->avatar = avatar != NULL
-		? new(std::nothrow) BBitmap(avatar) : NULL;
+	fData->avatar = r5_bitmap_copy(avatar);
 	Invalidate();
 }
 

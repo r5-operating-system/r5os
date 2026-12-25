@@ -19,6 +19,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <Picture.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <Region.h>
 #include <StringView.h>
@@ -56,14 +57,7 @@ unit()
 BBitmap*
 store_copy_bitmap(const BBitmap* bitmap)
 {
-	if (bitmap == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(bitmap);
-	if (copy != NULL && copy->InitCheck() != B_OK) {
-		delete copy;
-		return NULL;
-	}
-	return copy;
+	return r5_bitmap_copy(bitmap);
 }
 
 

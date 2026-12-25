@@ -228,11 +228,13 @@ public:
 
 		BRect frame = Bounds().InsetByCopy(1, 1);
 		float side = floorf(std::min(frame.Width(), frame.Height())) + 1;
-		if (fGlyph == NULL || fGlyphColor != color || fGlyphSide != side) {
+		if (fGlyph == NULL || fGlyphColor != color || fGlyphSide != side
+			|| fGlyphScale != r5_sharp_scale()) {
 			delete fGlyph;
 			fGlyph = r5_glyph_bitmap(R5_GLYPH_BLUETOOTH, side, color);
 			fGlyphColor = color;
 			fGlyphSide = side;
+			fGlyphScale = r5_sharp_scale();
 		}
 		if (fGlyph == NULL)
 			return;
@@ -367,6 +369,7 @@ private:
 		fLogged = false;
 		fGlyph = NULL;
 		fGlyphSide = 0;
+		fGlyphScale = 1;
 		fGlyphColor = make_color(0, 0, 0);
 		// An item from an archive gets the flag too.
 		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
@@ -413,6 +416,7 @@ private:
 	BBitmap*		fGlyph;
 	rgb_color		fGlyphColor;
 	float			fGlyphSide;
+	float			fGlyphScale;
 	BMessage		fPaired;
 	// the tray look, its own copy (external review, 23 Nov 2026)
 	struct r5_tray_look	fTrayLook;
