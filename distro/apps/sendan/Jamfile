@@ -53,7 +53,7 @@ Application Sendan :
 	;
 
 DoCatalogs Sendan :
-	application/x-vnd.R5-Sendan
+	x-vnd.R5-Sendan
 	:
 	$(sources)
 	;

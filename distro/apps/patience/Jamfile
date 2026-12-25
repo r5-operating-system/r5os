@@ -48,7 +48,7 @@ Application Patience :
 	;
 
 DoCatalogs Patience :
-	application/x-vnd.R5-Patience
+	x-vnd.R5-Patience
 	:
 	$(sources)
 	;
