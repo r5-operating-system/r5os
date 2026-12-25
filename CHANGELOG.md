@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Apps: which HaikuPorts apps use the old folders, and how they get an R5 version (list and design)
+
+**Problem.** People live in `/boot/home/users/<name>`, but some HaikuPorts apps still use `/boot/home`, or put a person's files in root's folder with an install script. BeShare is the case that was seen in R5.
+
+**What changed.** Only a document: `docs/design/APPS-R5-VERSIONS.md`. It has the list of apps with what goes wrong, the licence and the smallest fix, the design for R5's own versions, the alternative of running scripts for each account, and the four apps to do first.
+
+**Correction.** An inventory quoted in the changelog of week 50 estimated "0 to 5 packages" without searching HaikuPorts. There are far more: 101 of the 286 unpacked packages contain `/boot/home`. Part of those are harmless.
+
+**Limits.** All recipes and patches were searched, but only 286 of 4478 packages were unpacked. What goes wrong is read from code; none of the apps was started in R5 for this. R5's online package repository, which these versions need, does not exist yet.
+
+**Tested.** Nothing was built or run.
+
 ## 2026-12-25 - Touch screen: a finger scrolls, and press and hold opens the menu
 
 **Why.** A finger was a mouse with the button held down. A tap was a click, but moving over a list selected or dragged, and there was no way to the menu of the secondary button. Steps 1 and 2 of `docs/design/TOUCH.md` (#5812).
