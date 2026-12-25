@@ -567,6 +567,8 @@ DiscoverPage::_FillRails()
 	if (fRails->CountChildren() == 0) {
 		BStringView* empty = new BStringView(NULL, apps.empty()
 			? B_TRANSLATE("Loading apps…") : B_TRANSLATE("Nothing here yet."));
+		// a string view is at most as wide as its text, and so would be the page
+		empty->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		fRails->AddChild(empty);
 	}
 }
