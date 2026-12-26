@@ -14,11 +14,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
 
-**Problem ([#6104](https://github.com/r5-operating-system/r5os/issues/6104)).** After a choice in a menu field, a window could ignore every click until it was closed. A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. Found by reading the code: the field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skipped every click. Haiku has this as well.
+**Problem.** Found by reading the code for [#6104](https://github.com/r5-operating-system/r5os/issues/6104). A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. The field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skips every click until it is closed. Haiku has this as well.
 
 **What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
 
-**Limits.** Not proven to be what happened in the runs of #6104: it needs a click on the label, because a click on the button part does not make the window skip anything. That the clock on the page stood still in one of those runs is not explained. Only checked by reading.
+**Limits.** This is not what happened in the runs of #6104. Those clicked the button part of the field, and that does not make the window skip anything. The cause of #6104 is not known yet. Only checked by reading.
 
 ## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
 

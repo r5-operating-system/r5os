@@ -209,7 +209,7 @@ MouseDownFilter::Filter(BMessage* message, BHandler** target)
 	// Only while the menu is open. The menu field does not always get the
 	// release of the button that takes this filter off again: with a short click
 	// the menu's thread can take it out of the window's queue. The window then
-	// lost every click until it was closed (#6104).
+	// lost every click until it was closed.
 	return message->what == B_MOUSE_DOWN && fTracking != NULL && *fTracking
 		? B_SKIP_MESSAGE : B_DISPATCH_MESSAGE;
 }
