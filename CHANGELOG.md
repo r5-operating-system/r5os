@@ -20,9 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - Whoever clears a ring holds the doorbell (`doorbell_holds`). Transfers can still be queued, and the endpoint starts when the ring is ready. It is a count, because two threads can cancel at the same time.
 - The doorbell is rung with the endpoint locked. Before, a thread could check that it was allowed, and ring after another thread had stopped the endpoint.
-- When the controller refuses the new start, the driver stops the endpoint and tries once more. If that fails too, the descriptors are not freed. They stay with the endpoint until the next cancel, or until the endpoint is removed.
-- The reset of a halted isochronous endpoint had the same fault, and so had removing an endpoint. Both hold the doorbell now.
-- When transfers are cancelled during the recovery of a stalled endpoint, the recovery no longer sends the controller to the old place in the ring.
+- While the driver waits for the controller, the ring stays as it is. Transfers that are queued then get their place on it after the command has succeeded. The controller goes on at the first free place, not at the start.
+- When the controller refuses that, the driver stops the endpoint, resets it if it is halted, and tries once more. If that fails too, the descriptors are not freed, the transfers that were queued get an error, and new ones are refused until a cancel succeeds. Before, they could wait for ever.
+- The reset of a halted isochronous endpoint had the same fault. It uses the same code now.
+- Removing an endpoint frees its descriptors after the controller has let go of the endpoint. If the controller refuses, they are kept until the slot is disabled.
+- A descriptor knows for which ring it was made (`ring_clears`). The recovery of a stalled endpoint no longer sends the controller to a place from before a cancel. If the recovery fails, what is queued gets an error.
+- The kernel debugger does not start a transfer on an endpoint that is held. It would wait for ever.
+
+**Mistake.** The first version of this change cleared the ring before the command, and wrote new transfers on it during the command. An independent review found that such a transfer could be reported as done without being carried out. It was never built.
 
 **Limits.** Found by reading, not reproduced. Not built or started yet.
 
