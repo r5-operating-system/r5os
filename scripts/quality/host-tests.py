@@ -30,6 +30,11 @@ its old warnings do not hide the new ones.
 A compile_commands.json is written to the build folder; static-check.py hands
 it to clang-tidy.
 
+With --apps the current folder is a checkout of r5-apps. Only its own host
+tests run then: the list in its host-tests.json, where each test has "source",
+"includes" and, when it has more than one source, "others" (patterns). An
+include folder that starts with "r5os:" is a folder of this repository.
+
 Exit status: 0 when everything built and passed, 1 otherwise. The last lines
 say what failed and what to do.
 """
@@ -52,7 +57,8 @@ import sys
 import ext2_volume
 import removed_pages
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+R5OS = pathlib.Path(__file__).resolve().parents[2]
+ROOT = R5OS
 QUALITY = ROOT / "scripts" / "quality"
 
 # Warnings that point at a real bug, not at style. -Werror=<name> also turns
@@ -1559,23 +1565,42 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
     for binary, args, source in plan:
         if binary.exists():
             run_one(binary, args, source, build, result)
-    print("== scripts: not run")
+    if NOT_RUN:
+        print("== scripts: not run")
     for source, why in NOT_RUN:
         print(f"   {source}: {why}")
 
 
+def apps_tests() -> list[tuple]:
+    """The tests of the r5-apps checkout at ROOT, as in HOST_TESTS."""
+    tests = []
+    for test in json.loads((ROOT / "host-tests.json").read_text("utf-8")):
+        includes = [str(R5OS / i[5:]) if i.startswith("r5os:") else i
+            for i in test["includes"]]
+        tests.append((test["source"], includes, [], test.get("others", [])))
+    return tests
+
+
 def main() -> int:
+    global ROOT, HOST_TESTS, NOT_RUN
     parser = argparse.ArgumentParser(description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", default="bfs,ext2,installcore,scripts",
         help="comma-separated groups (default: all)")
-    parser.add_argument("--build-dir", default=str(ROOT / "generated" / "quality"))
+    parser.add_argument("--apps", action="store_true",
+        help="the current folder is a checkout of r5-apps")
+    parser.add_argument("--build-dir", default=None)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args()
+    if args.apps:
+        ROOT = pathlib.Path.cwd().resolve()
+        HOST_TESTS, NOT_RUN = apps_tests(), []
+        args.only = "scripts"
 
     cc = os.environ.get("CC", "gcc")
     cxx = os.environ.get("CXX", "g++")
-    build = pathlib.Path(args.build_dir).resolve()
+    build = pathlib.Path(args.build_dir
+        or ROOT / "generated" / "quality").resolve()
     build.mkdir(parents=True, exist_ok=True)
     result = Result()
     groups = [g.strip() for g in args.only.split(",") if g.strip()]

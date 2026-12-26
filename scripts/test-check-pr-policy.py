@@ -16,6 +16,7 @@ change on top. Only the findings of the check under test are looked at
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -1105,6 +1106,60 @@ class FormatSuggestions(unittest.TestCase):
 	def test_escaping(self):
 		self.assertEqual(self.format.escape_property("a,b:c%"),
 			"a%2Cb%3Ac%25")
+
+
+class AppsRepository(unittest.TestCase):
+	"""--apps: a checkout of r5-apps, which has no distro/ and no haiku/."""
+
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		write(self.root, "README.md", ["apps"])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_policy(self, *args):
+		environment = dict(os.environ, PR_TITLE="Apps - a demo",
+			PR_BODY="## How this was tested\n\nHere.")
+		result = subprocess.run([sys.executable,
+			os.path.join(HERE, "check-pr-policy.py"), *args, "HEAD~1", "HEAD"],
+			cwd=self.root, env=environment, capture_output=True, text=True,
+			encoding="utf-8")
+		return result.returncode, result.stdout
+
+	def test_good_file_passes(self):
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "", "int gDemo = 1;"])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 0, output)
+		self.assertIn("PASS haiku-style: 1 files checked", output)
+		self.assertNotIn("pebble-one-source", output)
+		# Without --apps the files of r5os are missing.
+		self.assertEqual(self.run_policy()[0], 1)
+
+	def test_style_and_name_are_checked(self):
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "", "int gDemo[] = {",
+			"    1", "};", 'const char* kText = "Welcome to Haiku";'])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 1, output)
+		self.assertIn("FAIL indent-tabs demo/src/Demo.cpp:4", output)
+		self.assertIn("FAIL product-name demo/src/Demo.cpp:6", output)
+
+	def test_own_exceptions(self):
+		write(self.root, "scripts/check-product-name-allow.tsv",
+			["demo/src/Demo.cpp\tWelcome to Haiku\ta quote"])
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "",
+			'const char* kText = "Welcome to Haiku";'])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 0, output)
 
 
 if __name__ == "__main__":
