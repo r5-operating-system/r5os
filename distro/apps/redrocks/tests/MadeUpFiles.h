@@ -2,80 +2,82 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Files in the layout of the game's, with made-up contents, for the host
- * tests of Red Rocks. Nothing in them comes from the game.
+ * Files of a game that does not exist, for the tests: the right formats
+ * with contents of our own. Nothing here comes from the real files.
  */
-#ifndef MADE_UP_FILES_H
-#define MADE_UP_FILES_H
+#ifndef REDROCKS_MADE_UP_FILES_H
+#define REDROCKS_MADE_UP_FILES_H
 
 
-#include "GameTypes.h"
-
+#include <map>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string>
-#include <vector>
+
+#include "GameData.h"
 
 
-namespace MadeUp {
+#define CHECK(condition) \
+	do { \
+		if (!(condition)) { \
+			fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, \
+				#condition); \
+			exit(1); \
+		} \
+	} while (false)
 
 
-using RedRocks::ByteVector;
-
-
-// The tiles of the made-up program.
-enum Tile {
-	kEmpty		= 0,
-	kSolid		= 1,
-	kPlatform	= 2,
-		// solid on top only
-	kDeadly		= 3,
-	kDoor		= 4,
-	kKey		= 5,
-	kPoints		= 6,
-	kPart		= 7,
-	kRaygun		= 8,
-	kPogo		= 9,
-	kExit		= 10,
-	kStatue		= 11,
-	kSecret		= 12,
-	kIce		= 13,
-	kInFront	= 14,
-	kMoving		= 16
-		// to 19
+// What the tiles of the made-up game do.
+enum {
+	kSolid = 1,
+	kPlatform = 2,
+		// closed at the top only
+	kSlipperyFloor = 3,
+	kSlidingFloor = 4,
+	kSpikes = 5,
+	kYellowDoor = 6,
+	kYellowDoorLow = 7,
+	kPoints1000 = 8,
+	kJoystick = 9,
+	kBattery = 10,
+	kVacuum = 11,
+	kEverclear = 12,
+	kRaygunTile = 13,
+	kPogoTile = 14,
+	kExitTile = 15,
+	kYellowKey = 16,
+	kStatueTile = 17,
+	kSecretTile = 18,
+	kFrontTile = 19,
+	kMovingTile = 20,
+		// four pictures
+	kDarkPoints = 305
 };
 
 
-void add_word(ByteVector& bytes, uint32_t value);
-void set_word(ByteVector& bytes, size_t offset, uint32_t value);
+void					put16(Bytes& out, int value);
+void					put32(Bytes& out, uint32_t value);
 
-ByteVector program();
-	// not packed
-ByteVector packed_program();
-	// unpacked by a stub of its own, as PKLITE does
-ByteVector sounds();
+Bytes					pack_lzw(const Bytes& data);
+Bytes					pack_words(const Bytes& data);
+Bytes					pack_runs(const Bytes& data);
+Bytes					pack_program(const Bytes& data);
 
-struct PictureFiles {
-			ByteVector			head;
-			ByteVector			tiles;
-			ByteVector			sprites;
+// Two tiles of wall round a room, with a floor at row `height` - 3.
+Level					make_room(int width, int height);
+Bytes					level_file(const Level& level);
+
+
+class MadeUpFiles : public FileSource {
+public:
+							MadeUpFiles();
+
+	virtual	bool			Read(const std::string& name, Bytes& data);
+
+			std::map<std::string, Bytes> files;
+			Bytes			program;
+				// unpacked
 };
-PictureFiles pictures(bool packed);
-
-// A map out of lines of characters:
-//   # solid, = platform, ! deadly, D door, k key, $ points, p part,
-//   r raygun, o pogo, E exit, S statue, X secret, i ice, f in front,
-//   H the hero (P on the world map), y yorp, g garg, v vorticon, b butler, t tank, c cannon,
-//   j chain, 1 to 9 a level (on the world map), R the ship, T a teleporter,
-//   B closed until level 1 is done
-ByteVector map(const std::vector<std::string>& lines);
-// The same map of `width` by `height` out of any two numbers.
-ByteVector raw_map(int32_t width, int32_t height,
-	const std::vector<uint16_t>& tiles, const std::vector<uint16_t>& objects);
-
-// Everything above, read. The levels and maps are left empty.
-bool load(RedRocks::GameData& data);
 
 
-}	// namespace MadeUp
-
-
-#endif	// MADE_UP_FILES_H
+#endif	// REDROCKS_MADE_UP_FILES_H

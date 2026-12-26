@@ -1,79 +1,92 @@
-<!-- SPDX-License-Identifier: MIT -->
-<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+# Red Rocks
 
-# Red Rocks: the first Commander Keen episode with your own files
+Red Rocks plays the first Commander Keen episode for a person who has the game. The program is R5's own code (MIT). It has no pictures, levels, sounds or texts of the game, and About says so. They come from the person's own files each time it starts.
 
-Status: built on 25 Dec 2026 as a package for Appsolutely. Sketch: `platform-game-mockup/index.html`.
-
-## What it is
-
-Red Rocks plays the first Commander Keen episode for a person who has the game. The program is new R5 code (MIT). It has no pictures, levels, sounds or texts of the game, and says so in About. They come from the person's own files every time it starts.
+Version 1.1.0 is a new program. The first version (1.0) was removed without being read by the author of this one, and nothing of it was used.
 
 ## Owner's choices (25 Dec 2026)
 
-1. **New code.** Only facts about the files and the rules are used: the layout of a file, a number, a speed. No code or text was taken over. It is not clean room work: what was read before is in `docs/LICENSING.md`, "Not clean room: Red Rocks".
-2. **Name and icon.** The name is Red Rocks and the icon is our own drawing of a small rocket between red rocks. The first name was Tin Rocket; a company that makes apps has Tinrocket as a registered trademark. One web search found no game or trademark called Red Rocks, which is not a full trademark search. No name, logo or character of the game is in the name or the icon. The description may say which game it plays.
-3. **The files stay where they are.** Nothing is copied and nothing of them is written to disk. Settings keep the path of the folder, for each account.
+1. **New code, clean room.** See below.
+2. **Name and icon.** The name is Red Rocks and the icon is R5's own drawing of a small rocket between red rocks (`scripts/generate-redrocks-icon.py`, `docs/ICONS.md`). No name, logo or character of the game is in the name or the icon. The description may say which game it plays.
+3. **The files stay where they are.** Nothing is copied, and nothing of them is written to disk. The settings keep the path of the folder, for each account.
 4. **The first episode only.**
-5. **The first window looks like that of vkQuake2**: glass, the header, one card to choose the folder, a note when something is wrong, and Cancel. Both programs use `BFirstStartWindow` of libr5ui (`docs/LIBR5.md`).
+5. **The first window** is `BFirstStartWindow` of libr5ui, as for vkQuake2.
 6. **Only in the store.** Red Rocks is a package that a person installs from Appsolutely. It is not on the image. Its link is in Games in the Deskbar menu.
 
-## The rule for this repository
+No file of the game, and nothing made from one, goes into git, an issue, a pull request, a package or a public screenshot. Red Rocks does not say where the files can be downloaded.
 
-No file of the game, and nothing made from one, goes into git, an issue, a pull request, a package or a public screenshot. The tests make their own files (`distro/apps/redrocks/tests/MadeUpFiles.cpp`). Red Rocks does not say where the files can be downloaded.
+## Clean room
 
-## The windows
+Two sessions did the work, and they did not share code.
 
-- **First start.** The card says that the folder has KEEN1.EXE and the .CK1 files, and opens the file panel for folders. The folder, or one of its files, can also be dropped on the window. Red Rocks then names the files that are missing or damaged, or says that this is another version. The same window comes when the folder is gone, and from "Choose other game files…" in the menu. A game in progress is saved first.
-- **The game.** The score, lives, shots, ship parts and keys are in a row over the picture. Under it are the glyph buttons of Doubles: New game, High scores and More. More has Pause, Full screen, Save game and Open game (five places), Sound, Choose other game files… and About.
-- **The picture** is 320 x 200 and is drawn a whole number of times as large, in the pixels of the screen, so it is sharp at every Scale (`SCALING.md`). The rest of the room is black.
-- **The size.** The first time the window fits the picture without a border: a whole number of times its size in the pixels of the screen, twice its size or the nearest below that, and smaller when the screen has no room. At 125 % that is 2 times in pixels, at 150 % 3 and at 200 % 4. After that it keeps the size the person gave it.
-- **The cards.** At the start, in a pause, when a statue speaks, at the ship and at the end of a game, the game stands still and a card (`BCard`) lies over the picture.
-- **Pause** also comes by itself when another window is used or the menu is opened.
-- **High scores** are the list of the Game Kit (`BHighScoreList`, `BHighScoreView`), with the number of levels done as the second column.
-- **Saved games.** The game that goes on is saved on the map after each level and when Red Rocks closes. Inside a level, the state from before that level is saved.
+- **The reader** wrote a document with facts: how the files are laid out, and what the game does. A second document answered eight questions of the author. Both stay out of the repository.
+- **The author** (Claude, 25 and 26 Dec 2026) wrote this program from those documents, this list of the owner's choices, the sketch in `platform-game-mockup/`, and R5's own MIT code. The author did not open the first version, any disassembled or decompiled program, the source of any Commander Keen game or of a remake, or the game's files.
 
-Keys: the arrows walk, Z or Ctrl jumps, X is the pogo stick, Space shoots, P or Escape pauses, Alt+Enter is full screen, Alt+N a new game, Alt+H the high scores. Controller: the d-pad or left stick walks, A jumps, B is the pogo stick, X shoots, Start pauses.
+Where the documents did not have a fact, the author did not look for it elsewhere. The choice is in "Own choices" below.
 
 ## The parts
 
-| Files | Task |
-| --- | --- |
-| `ByteReader`, `Unpack`, `LevelMap`, `PictureSet`, `ToneSet` | Read the files. Every length and index is checked. |
-| `StubMachine`, `StubInstructions`, `ProgramFile` | Unpack the program file in memory by running its own small unpacker on a tiny 8086, and read the tile table, points and statue texts from it. The machine has its own 1 MB, no system calls and a limit on its steps. |
-| `Field`, `HeroMoves`, `Creatures`, `Shots`, `LevelPlay` | A level |
-| `MapPlay`, `Game` | The map, and the game from the title to its end |
-| `Canvas`, `ToneMixer` | Picture and sound, without the system |
-| `GameView`, `StatusView`, `MessageCard`, `SoundOutput`, `SavedGames`, `FolderWindow`, `RedRocksWindow`, `RedRocksApp` | The R5 side |
+| Folder | What | Depends on |
+| --- | --- | --- |
+| `engine/` | The files, the picture, the sound, a level, the map, the ending, the buttons for fingers | only the C++ library |
+| `src/` | The window, the cards, the keys, the controller, the sound output, the settings | R5 |
+| `tests/` | Host tests, with files that they make themselves | `engine/` |
+| `locales/` | Dutch, German and French | |
 
-Everything but the last row builds without R5, for the host tests. The settings file, the controller and the high scores after a fade are the shared pieces of Doubles. About is `BAboutPanel` of libr5ui, because the About window of Doubles shows the build of R5 it was made with, and a package has a version of its own.
+`Session` is the engine's front: the window gives it what is held (`Input`), calls `Update()` 24 times a second, and shows its picture, its sounds and its cards.
 
-## The package
+The game files are untrusted. The program file is unpacked by reading its compressed data directly. Nothing of it is run, and there is no model of a processor. Every length, offset and index is checked, and a file that is wrong gives a message, not a crash.
 
-`distro/apps/redrocks/build-redrocks.sh` builds `redrocks-<version>` in WSL, after an image build that has this repository's libr5ui. The version is in the script and in `RedRocks.rdef`. The translations are in `locales/`; `make-catalogs.py` puts them in the package. The script stops when anything but the program is in the package's `apps` folder. The package gets the role `app` in `distro/packages/packages.sha256`, and the store's server takes it from there.
+## The windows
 
-## How close it is
+- **First start.** One card opens the file panel for folders. The folder, or one of the files in it, can also be dropped on the window. A note names the files that are missing or damaged, or says that this is another version. The same window comes when the folder is gone, and from "Choose other game files…". The game in progress is saved first, and Cancel then goes back to it.
+- **The game.** The score, lives, shots, pogo stick, ship parts and keys are in a row over the picture, with the pictures of the person's own files. They have no background there (`engine/WindowPicture.cpp`). A part that is not found yet is drawn in a mix of the panel's own two colours, so that it can be read on a light and a dark window. Under it are New game, High scores and More. More has Pause, Full screen, Save game and Open game (five places), Sound, Story, Help, Choose other game files… and About.
+- **The picture** is 320 x 200 and is drawn a whole number of times as large in the pixels of the screen, so it is sharp at every Scale (`SCALING.md`). The room round it is black, or the border colour of the game.
+- **The size.** The first time the window fits the picture at twice its size, or the nearest whole number below that in pixels of the screen, and smaller when the screen has no room. After that it keeps the size the person gave it.
+- **The cards.** At the start, in a pause, when a statue speaks, at the ship and at the end of a game, the game stands still and a card lies over the picture. When a card does not fit, its letters become smaller.
+- **Pause** also comes by itself when another window is used or the menu is opened.
+- **High scores** are the list of the Game Kit, with the number of levels done as the second column. A score is in the list as soon as the game is over; the name can be typed after the card.
+- **Saved games.** The game that goes on is saved after each level and when Red Rocks closes. Inside a level, the state from before that level is saved.
 
-Known, because it is in the files: the pictures, the levels, the title, what each tile does, the points, the sounds and the statue texts.
+| | Keyboard | Controller | Finger |
+| --- | --- | --- | --- |
+| Walk, climb the map, scroll a text | arrows, keypad | d-pad, left stick | circle at the left |
+| Jump | Z or Ctrl | A | arrow up |
+| Pogo stick | X | B | stick |
+| Shoot | Space | X | dot |
+| Pause | P or Escape | Start | the More button |
+| Card | Enter, Escape | A for the main button, B for the other | tap |
 
-Numbers taken over from the notes of the rebuild (`docs/LICENSING.md`): 140 ticks in a second, how fast things fall, the speed and the wait of a jump, 5 shots in a raygun, and 10000 points for a ship part.
+Alt+Enter is the full screen, Alt+N a new game, Alt+H the high scores and Alt+S the sound. The buttons for fingers come at the first touch and go when a key or a controller is used. The mouse never shows them.
 
-**Guessed** from how the game looks when it is played: how fast he walks and slows down, sliding on ice, the height of the pogo stick, the speed of a shot, the speeds and habits of all creatures, how much the last guard can take, how the stone over it falls, how long he is frozen, and the speed on the map. It will feel close, and not the same.
+## Own choices
 
-Known to be different or missing:
+The reader answered eight questions of the author in a second document. A few small points are still the author's choice. The first four are in one file, `engine/Choices.h`, so that they are easy to change when a fact becomes known.
 
-- A short press of the jump key does not make a lower jump.
-- The story, the help pages and the pictures of the ending are not shown. The end of a game is a card.
-- The original's saved games and high scores are not read.
-- The row with the score replaces the original's score window.
-- There is no recorded demo on the title.
-- One version of the game is known. Another one is refused with a message.
+- The flash of the border is cyan and brown. What a player saw for the second colour depended on the video card; it can also have been bright yellow.
+- In the flight of the ending the view starts at the left top of the world inside its border.
+- How long each picture of a robot that turns, and of a stunned creature, stays.
+- He is not seen while a teleporter works, and the map has the sound of a wall only when he stands still.
+- In the ending a key ends the present step: the text is complete, or the wait is over. In the first flight it goes on to the picture at home.
 
-## Icon
+Chosen differently from the game on purpose:
 
-`scripts/generate-redrocks-icon.py` draws it with `scripts/floor_icon.py` (`docs/ICONS.md`).
+- A saved game that has all four parts goes on at the ending.
+- Shooting has a key of its own, Space.
+- Left out: the cheats, the fades, the demo, the previews of the other episodes, and the game's own files for scores and saved games. The status window of the game is the row over the picture.
+
+## Buttons for fingers
+
+To be shown to the owner. A finger that touches the picture brings four round, see-through buttons: a large circle with the four directions at the lower left, and shoot, pogo and jump at the lower right. A key or a controller takes them away, and the mouse never shows them.
+
+A button is at least 44 units wide at 100 % (`TOUCH.md`, part 6) and grows with the picture. The buttons stay inside the picture's view, so they never cover the row with the score or the buttons under the picture. The fill is the panel colour, the lines are the text colour and a pressed button has the highlight colour of the system. The arrows are R5's own glyph (`r5_glyph_bitmap()`), turned. R5 has no glyph for a pogo stick or a shot, so those two are lines on the same grid.
 
 ## Tests
 
-- `scripts/test-redrocks.sh` builds two host tests with the address and undefined-behaviour sanitizers and runs them on made-up files. The first reads whole, cut off and randomly damaged files. The second plays the rules: walking, jumping, doors, points, dying, the exit, the ship and the end of a game.
-- By hand on R5: the first window with a wrong, an incomplete and a right folder; a level; pause; full screen; Scale 100, 125 and 200 %; sound; a saved game; the high scores; a controller; R5 and R5 Modern, light and dark.
+`scripts/test-redrocks.sh` runs `files_test` and `play_test` in WSL with AddressSanitizer and UBSan; `scripts/quality/host-tests.py` runs them too. They pack and unpack their own files, damage them in 150 rounds, and play made-up levels: walking, jumping, the pogo stick, ice, doors, exits, each creature, the map, five lives, the ending and saved games. `LONG_TEST=1` plays 600 rounds of random keys instead of 40.
+
+Whether the game plays like the original can only be seen with the person's own files.
+
+## The package
+
+`distro/apps/redrocks/build-redrocks.sh` makes `redrocks-1.1.0-1-x86_64.hpkg`. It stops when a translation is missing, or when a file is in the package that it did not make.
