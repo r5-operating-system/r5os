@@ -18,6 +18,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** A virtual disk remembers which file it was made for. Another file with the same path gets a disk of its own, and the old one is removed. If a volume on the old one is still mounted, both stay: the mounted volume works on the old file.
 
+**Limits.** That is only so when the new file is there at once. The kernel looks every second whether the file of a virtual disk is still at its path. When it is not, a volume on it is unmounted, also when it is in use. That was so before.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
