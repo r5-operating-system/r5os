@@ -37,6 +37,59 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** The 6 minutes are for each request, so a file with several of them can take longer. When a "soft" volume gives up while a file is closed, the data stays in memory and a normal unmount fails. A forced unmount loses it. Unmounting the last volume of a server that is gone can still wait until a connection attempt ends. A file that has to wait still holds up the other files on the same volume. When R5 used the new server already, open files of a volume that moves there keep the old client ID, and its lease is not renewed.
 
 **Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6117: 40 mounts and unmounts in a row; one server that kept asking for more time did not hold up a second one (a copy of 3 MB in under 1 s); with `timeo=5 retrans=1` a request to a stopped server gives an error after about 10 s, and the data is stored when the server is back; an unmount with the server stopped fails, and works after it is back; delegations that the server asks back; the 21 steps of the general NFS test on two servers. A copy in Python of the new way to remove a server kept the right servers in 20,000 random runs. A move to another server was only read. An unmount without a server took 56 s with 8 small files and `timeo=3 retrans=1`, as each file waits.
+## 2026-12-26 - NFS keeps what a server has not stored yet (#6115)
+
+**Problem.** R5 sends most data with an unstable WRITE, which the server may keep in memory until a COMMIT. Both answers have a write verifier that changes when the server restarts (RFC 7530, 16.3 and 16.36). R5 read that number and threw it away. After a restart between the two, the data was gone, the cache counted it as written, and `fsync()` reported success. A COMMIT that ran at the same time as a WRITE could also clear the mark that something had to be committed.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- `Inode` keeps a copy of every unstable WRITE, with its verifier, until a COMMIT with the same verifier. The page in the cache is no help: it counts as clean and can be gone. With another verifier, `_ResendWrites()` sends the copy again, and asks the server to store it at once.
+- The list of copies takes the place of `fWriteDirty`. A WRITE is in it only after its answer, so a COMMIT covers just what came before it.
+- A newer WRITE to the same place also changes the older copy, so sending again never brings old data back. Making the file shorter shortens the copies.
+- One COMMIT at a time for a file. Before, `fsync()` could return while the COMMIT of another thread was still on its way.
+- From 4 MB of copies in one file, R5 sends a COMMIT itself. When that is not possible, above 32 MB for all files, or when memory is low, the server has to store the data at once, and no copy is needed.
+- Reading and writing with `O_NOCACHE`, and attributes, used `memcpy()` on the memory of the program. With SMAP that stops the kernel. They go through a kernel buffer and `user_memcpy()` now (#6116), outside the locks, because that memory can be a mapped file of the same volume.
+- `ReadDirect()` puts the copies over what the server answers, also when the file is shorter there. Without that, a page that had left the cache came back with the old contents after a restart. A change of a few bytes in it then wrote the old data over the good copy, and `fsync()` reported success.
+- A new size is set with `fWriteLock` write-locked, so no WRITE is on its way. A WRITE that has to be tried again looks at the size first. Before, a file that was made shorter while the server answered DELAY could become long again. `fsync()` now returns `B_BUSY` when it had to leave out a part, instead of success.
+- Copies of a closed file are sent again too, with the anonymous state ID. If the server refuses that, they are stored when the file is opened for writing. When the node leaves memory, the copies stay (`UnstableFile`) and go back to it when it is loaded again.
+- Data that was still in the cache when a file was closed can be written now. `WriteDirect()` always needed an open file, so after a refused WRITE and a `close()` it returned `B_FILE_ERROR` for ever, and a normal unmount failed until the file was opened for writing again. When the file is not open, or only for reading, `_GetWriteState()` lets it use the anonymous state ID, as the user who had it open for writing last. The same goes for a file that the server dropped, for example after a restart, once no program has it open for writing. Until then the program that writes still gets the error, because its locks are gone too.
+- A delegation for reading that is in the way of such data is given back.
+- The volume has a `sync` hook that stores the copies of all files. A normal unmount fails while something is left, as it does for dirty pages. With `unmount -f` and at shutdown it goes on, and the syslog names the files.
+- Copies of a file that was deleted on the server are dropped, with a line in the syslog. R5 asks for the root of the volume in the same request, because a server that has just started can say that every file is gone. Saving by renaming a new file over the old one does this too.
+- After an error that is not about the file itself, `sync` and unmount do not try the other files. With a dead server each one took minutes.
+- Renaming an attribute on an NFS volume used a null pointer (`Inode::Rename()`).
+- A failed `close()` is logged with the node and the error, as nobody gets its result.
+- `EndAIOOp()` took `fAIOLock` and `fStateLock` in another order than `ReleaseOpenState()`, and gave back only one of several references. Both are repaired, because the `sync` hook uses it too.
+
+`restart` in `scripts/nfs-test-server.py` now also loses what was not committed.
+
+**Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. Copies win over what another client wrote to the same place meanwhile, as dirty pages do. A server that gives a file another handle after a restart (volatile handles) does not get the copies of a file that had left memory. The volume can then only be unmounted with `-f`. When memory gets low, no new copies are made, but those of open files stay until the next `fsync()`, `sync` or `close()`. When they add up to 32 MB, every NFS volume writes stable, which is slower.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6120, against `scripts/nfs-test-server.py` and nfs-ganesha. The server refused every WRITE while a file was closed, and took the data after that: `sync`, a normal unmount, and the same file after a new mount, also with a reader and with a delegation. A restart between WRITE and COMMIT, inside and outside the grace period, with the file open and closed: the same file. A file replaced by a rename while it had unsaved data, attributes, `O_NOCACHE`, making a file shorter: good. The 21 steps of the general NFS test pass on both servers. The first test found the data that stayed in the cache after `close()`; that repair is in this change. While a replaced file still has data on its way, the log gets lines such as "Stream GetInt != op!". They are harmless.
+
+**Mistake.** The first version did not look at the copies when it read, and lost them without an error when a closed file left memory. Found in an independent review, before it was built.
+
+## 2026-12-26 - USB: an endpoint stays stopped while its transfers are cancelled (#6098)
+
+**Problem.** To cancel transfers, the xHCI driver stops the endpoint and unlocks it while it waits. A transfer that another thread queued in that time rang the doorbell, and that starts a stopped endpoint again (xHCI 1.2, 4.6.9). The driver then cleared the ring and freed descriptors that the controller could still be using. It did not look at the result of the command that moves the controller to the new start of the ring.
+
+**What changed.** In `distro/kernel/src/add-ons/kernel/busses/usb/xhci.cpp` and `xhci.h`:
+
+- Whoever clears a ring holds the doorbell (`doorbell_holds`). Transfers can still be queued, and the endpoint starts when the ring is ready. It is a count, because two threads can cancel at the same time.
+- The doorbell is rung with the endpoint locked. Before, a thread could check that it was allowed, and ring after another thread had stopped the endpoint.
+- While the driver waits for the controller, the ring stays as it is. Transfers that are queued then get their place on it after the command has succeeded. The controller goes on at the first free place, not at the start.
+- When the controller refuses that, the driver stops the endpoint, resets it if it is halted, and tries once more. If that fails too, the descriptors are not freed, and the transfers that were queued get an error. The next transfer tries the restart again first (`_RepairEndpoint()`). Without that, the default pipe of a device could refuse everything until the device was plugged in again, because nobody cancels there. A cancel that cannot stop the endpoint leaves it to the next transfer in the same way. Before, transfers could wait for ever.
+- The reset of a halted isochronous endpoint had the same fault. It uses the same code now.
+- Removing an endpoint frees its descriptors after the controller has let go of the endpoint. If the controller refuses, they are kept until the slot is disabled.
+- A descriptor knows for which ring it was made (`ring_clears`). The recovery of a stalled endpoint no longer sends the controller to a place from before a cancel. If the recovery fails, what is queued gets an error.
+- When the computer sleeps and wakes while the driver waits for the controller, the queued transfers get their place on the new ring only after the controller has its new start. They are carried out, and not ended with an error.
+- The kernel debugger does not start a transfer on an endpoint that is held. It would wait for ever.
+
+**Mistake.** The first version of this change cleared the ring before the command, and wrote new transfers on it during the command. An independent review found that such a transfer could be reported as done without being carried out. It was never built.
+
+**Tested.** In QEMU (AMD64, xHCI), 26 Dec 2026, in a full build with #6117 and #6120: 300 MB to a USB stick and back, the same, also after S3; the stick unplugged seven times while the raw device was written and read; a tone over USB sound ten times after the wake, as much sound as without this change. After the wake eight needless errors about the old sound device are in the log (#6129). Unplugging a stick with FAT while it is written still goes wrong (#6127), also without this change.
+
+**Limits.** Found by reading, not reproduced. Not tested on a real computer, nor with a controller that refuses the new start.
 
 ## 2026-12-26 - A small NFS server to test with
 

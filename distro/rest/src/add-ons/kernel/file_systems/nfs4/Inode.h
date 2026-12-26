@@ -9,6 +9,12 @@
 #define INODE_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/DoublyLinkedList.h>
+// SPDX-SnippetEnd
+
 #include "DirectoryCache.h"
 #include "MetadataCache.h"
 #include "NFS4Inode.h"
@@ -16,6 +22,47 @@
 
 
 class Delegation;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A copy of data that the server has in memory only. It is lost there when the
+	server restarts, and then has to be sent again.
+*/
+struct UnstableWrite : DoublyLinkedListLinkImpl<UnstableWrite> {
+	static	status_t			Create(const void* buffer, uint32 length,
+									UnstableWrite** _write);
+								~UnstableWrite();
+
+			uint64				fOffset;
+			uint32				fLength;
+			uint32				fAllocated;
+			uint64				fVerifier;
+			uint64				fSequence;
+			char*				fData;
+
+private:
+								UnstableWrite();
+};
+
+
+/*!	A file with such copies. It stays when the node leaves memory with copies
+	that could not be stored, and gives them back when the node is loaded again.
+*/
+struct UnstableFile : DoublyLinkedListLinkImpl<UnstableFile> {
+			FileSystem*			fFileSystem;
+			ino_t				fNode;
+			bool				fEvicted;
+
+			// only while fEvicted is set
+			FileInfo			fInfo;
+			DoublyLinkedList<UnstableWrite> fWrites;
+			uint32				fSize;
+			uint64				fSequence;
+			uid_t				fUid;
+			gid_t				fGid;
+};
+// SPDX-SnippetEnd
 
 class Inode : public NFS4Inode {
 public:
@@ -59,6 +106,8 @@ public:
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
 					void		UnlockAndRelockDelegationLock();
+					void		UnlockAndRelockDelegationAndWriteLock();
+					void		UnlockAndRelockSizeLocks();
 					// SPDX-SnippetEnd
 					void		UnlockAndRelockWriteLock();
 
@@ -68,6 +117,22 @@ public:
 
 					status_t	Sync(bool force = false, bool wait = true);
 					status_t	Commit(uid_t uid, gid_t gid);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					status_t	CommitUnstable();
+	inline			bool		CanWriteUnopened() const;
+					void		WriterOpened();
+	inline			void		CacheWriteFailed();
+					void		DiscardUnstable();
+	static			status_t	CommitAllUnstable(FileSystem* fileSystem,
+									fs_volume* volume);
+	static			void		ForgetAllUnstable(FileSystem* fileSystem);
+	static			bool		DropUnstableIfGone(FileSystem* fileSystem,
+									ino_t id);
+
+					bool		CanStillWrite(uint64 end, bool resend);
+					// SPDX-SnippetEnd
 					status_t	SyncAndCommit(bool force = false, OpenStateCookie* cookie = NULL);
 
 					status_t	CreateObject(const char* name, const char* path,
@@ -171,6 +236,33 @@ protected:
 	static inline	status_t	CheckLockType(short ltype, uint32 mode);
 
 private:
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					void		_AddWrite(uint64 offset, uint32 length,
+									const char* data, UnstableWrite* unstable);
+					void		_RemoveUnstableWrite(UnstableWrite* unstable);
+					void		_TruncateUnstableWrites(uint64 size);
+					uint64		_UnstableEnd();
+					void		_ReadUnstable(uint64 offset, uint32 requested,
+									char* buffer, uint32* _length, bool* _eof);
+					bool		_PrepareUnstable();
+					bool		_HasWriteState() const;
+					status_t	_GetWriteState(OpenState** _state);
+					void		_KeepUnstable();
+					void		_AdoptUnstable();
+	static			status_t	_CommitNode(FileSystem* fileSystem,
+									fs_volume* volume, ino_t id);
+	static			status_t	_TryCommitNode(FileSystem* fileSystem,
+									fs_volume* volume, ino_t id);
+	static			UnstableFile* _FindUnstable(FileSystem* fileSystem,
+									ino_t id, bool evicted);
+	static			bool		_IsGone(FileSystem* fileSystem,
+									const FileHandle& handle);
+					status_t	_CommitLocked(uid_t uid, gid_t gid);
+					status_t	_ResendWrites(uint64 verifier,
+									uint64 lastSequence);
+					// SPDX-SnippetEnd
 					void		_DumpLocked(void (*xprintf)(const char*, ...), bool dumpDelegation,
 									bool dumpAIO) const;
 private:
@@ -191,15 +283,39 @@ private:
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
 					// The new end while the server is asked to make the file
-					// shorter, UINT64_MAX otherwise.
+					// shorter, UINT64_MAX otherwise. Changed with fWriteLock
+					// write-locked.
 					uint64		fWriteLimit;
 					// SPDX-SnippetEnd
 
 					OpenState*	fOpenState;
 					mutex		fStateLock;
 
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// Whoever needs more of these locks takes them in this order,
+					// and after fDelegationLock:
+					// - one COMMIT at a time, and what follows from it. Only its
+					//   owner removes from fUnstableWrites.
+					// - read-locked for a READ or WRITE, write-locked to send
+					//   data again and to change the size. fStateLock can follow.
+					// - fUnstableWrites, never during a request to the server
+					mutex		fCommitLock;
 					rw_lock		fWriteLock;
-					bool		fWriteDirty;
+					mutex		fUnstableLock;
+					DoublyLinkedList<UnstableWrite> fUnstableWrites;
+					uint32		fUnstableSize;
+					uint64		fUnstableSequence;
+					UnstableFile* fUnstableFile;
+					// what _ResendWrites() is sending
+					UnstableWrite* fResending;
+
+					// how often the file is open for writing here
+					int32		fWriterCount;
+					// The cache can have data that the server did not take.
+					bool		fCacheWriteFailed;
+					// SPDX-SnippetEnd
 
 					sem_id		fAIOWait;
 					uint32		fAIOCount;
@@ -295,8 +411,35 @@ Inode::Change()
 inline bool
 Inode::Dirty()
 {
-	return fWriteDirty;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return !fUnstableWrites.IsEmpty();
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the server takes data for this file that is sent without an open
+	file. With a delegation it would ask for that back first, as it cannot see
+	who sends the data. A lost open file has lost its delegation too.
+	@pre fDelegationLock is locked.
+*/
+inline bool
+Inode::CanWriteUnopened() const
+{
+	return fDelegation == NULL || fOpenState->fStateLost;
+}
+
+
+inline void
+Inode::CacheWriteFailed()
+{
+	fCacheWriteFailed = true;
+}
+// SPDX-SnippetEnd
 
 
 inline OpenState*
