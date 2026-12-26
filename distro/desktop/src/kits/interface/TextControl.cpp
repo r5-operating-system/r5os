@@ -376,8 +376,7 @@ BTextControl::AttachedToWindow()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (!IsEnabled())
-		fText->MakeSelectable(false);
+	fText->SetSelectableForState(IsEnabled());
 	// SPDX-SnippetEnd
 }
 
@@ -757,8 +756,7 @@ BTextControl::SetEnabled(bool enable)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// #5921: a selection is inverted, and black on black in a gray field
-		fText->MakeSelectable(enable);
+		fText->SetSelectableForState(enable);
 		// SPDX-SnippetEnd
 		if (enable)
 			fText->SetFlags(fText->Flags() | B_NAVIGABLE);
