@@ -1480,12 +1480,10 @@ nvme_disk_write(void* cookie, off_t pos, const void* buffer, size_t* length)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Haiku's nvme_disk_flush(). Not through the gate: the suspend hook has closed
-	that.
-*/
+// Not through the gate: the suspend hook calls this when it has closed that.
 // SPDX-SnippetEnd
 static status_t
-nvme_disk_flush_now(nvme_disk_driver_info* info)
+nvme_disk_flush(nvme_disk_driver_info* info)
 {
 	CALLED();
 	status_t status = EINPROGRESS;
@@ -1510,10 +1508,10 @@ nvme_disk_flush_now(nvme_disk_driver_info* info)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static status_t
-nvme_disk_flush(nvme_disk_driver_info* info)
+nvme_disk_gated_flush(nvme_disk_driver_info* info)
 {
 	R5SleepGateLocker sleepLocker(info->sleep_gate);
-	return nvme_disk_flush_now(info);
+	return nvme_disk_flush(info);
 }
 // SPDX-SnippetEnd
 
@@ -1682,7 +1680,11 @@ nvme_disk_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 
 		case B_FLUSH_DRIVE_CACHE:
-			return nvme_disk_flush(info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			return nvme_disk_gated_flush(info);
+			// SPDX-SnippetEnd
 
 		case B_TRIM_DEVICE:
 			ASSERT(IS_KERNEL_ADDRESS(buffer));
@@ -1860,7 +1862,7 @@ struct nvme_sleeping_disk {
 
 	bool Flush()
 	{
-		const status_t status = nvme_disk_flush_now(info);
+		const status_t status = nvme_disk_flush(info);
 		if (status != B_OK) {
 			TRACE_ERROR("the cache is not written: %s, shutting down\n",
 				strerror(status));
