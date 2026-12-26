@@ -645,13 +645,20 @@ AHCIPort::Interrupt()
 		return;
 	}
 
-	uint32 ci = fRegs->ci;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	acquire_spinlock(&fSpinlock);
+
+	// Read with the lock held: a command that another CPU starts after this was
+	// read would look like it was done already.
+	const uint32 ci = fRegs->ci;
+	// SPDX-SnippetEnd
 
 	RWTRACE("[%lld] %ld AHCIPort::Interrupt port %d, fCommandsActive 0x%08"
 		B_PRIx32 ", is 0x%08" B_PRIx32 ", ci 0x%08" B_PRIx32 "\n",
 		system_time(), find_thread(NULL), fIndex, fCommandsActive, is, ci);
 
-	acquire_spinlock(&fSpinlock);
 	if ((fCommandsActive & 1) && !(ci & 1)) {
 		fCommandsActive &= ~1;
 		release_sem_etc(fResponseSem, 1, B_DO_NOT_RESCHEDULE);
@@ -1254,7 +1261,28 @@ AHCIPort::ScsiReadWrite(scsi_ccb* request, uint64 lba, size_t sectorCount,
 	}
 #endif
 
-	ASSERT(request->data_length == sectorCount * 512);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A larger buffer is fine, data_resid tells what is left of it. The panic()
+	// calls below cannot be reached any more.
+	const uint64 maxLBA = fUse48BitCommands
+		? MAX_SECTOR_LBA_48 : MAX_SECTOR_LBA_28;
+	if (fSectorSize == 0 || sectorCount == 0
+		|| sectorCount > (fUse48BitCommands ? 65536u : 256u)
+		|| request->data_length < (uint64)sectorCount * fSectorSize
+		|| lba > maxLBA || sectorCount - 1 > maxLBA - lba) {
+		ERROR("ScsiReadWrite port %d: invalid request: lba %" B_PRIu64 ", %"
+			B_PRIuSIZE " sectors, %" B_PRIu32 " bytes\n", fIndex, lba,
+			sectorCount, request->data_length);
+		request->subsys_status = SCSI_REQ_INVALID;
+		gSCSI->finished(request, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	sata_request* sreq = new(std::nothrow) sata_request(request);
 	if (sreq == NULL) {
 		TRACE("out of memory when allocating read/write request\n");
@@ -1544,6 +1572,14 @@ void
 AHCIPort::ScsiExecuteRequest(scsi_ccb* request)
 {
 //	TRACE("AHCIPort::ScsiExecuteRequest port %d, opcode 0x%02x, length %u\n", fIndex, request->cdb[0], request->cdb_length);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing is transferred yet. This is what a request that is refused
+	// reports, and one that is done sets its own value.
+	request->data_resid = request->data_length;
+	// SPDX-SnippetEnd
 
 	if (fIsATAPI) {
 		bool isWrite = false;
