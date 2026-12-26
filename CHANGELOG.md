@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
+
+Three faults in shared controls that the tests of the app versions for old programs showed.
+
+- **BTextField** answered `MinSize()`, `MaxSize()` and `PreferredSize()` with its own sizes only, so an address field that asked for 340 stayed 140 wide. It now combines them with the explicit sizes, like the controls of `libbe`. Read for this: every program in `distro/` with a `BTextField`; none of the sizes they ask for makes a field smaller than it was meant to be.
+- **BCalendarView** kept today as the selected day when `SetDate()` came before the window was shown. An alarm for tomorrow then opened on today, and a click on the day that looked selected chose another one. Without a window the new day is now stored at once. The same is in Haiku's file.
+- **BToolButton** showed its tool tip over the menu that a press had just opened. After a press there is no tip until the pointer has left the button.
+
+**Tested** in QEMU: the address fields of Pogger and A-Book, an alarm for tomorrow in TakeNotes (the calendar shows tomorrow when it opens again), and its menu button. `BCalendarView` is in the static `libshared.a`: a package outside the image has the fix after its next build. Sendan's "Send later" uses the same calendar and was not opened.
 ## 2026-12-26 - File system: BFS survives broken directories, checkfs checks indices, rename a volume (BFS NeXTgen phase 0, round A)
 
 - **Problem:** a broken BFS directory or index could hang or crash the system (Haiku #11399, a page fault in `BPlusTree::Find`; loops in a B+tree walk had no bound). Queries could run into "inode at ... is already deleted!" (#19746): an index entry for a file that is gone, which `checkfs` neither found nor repaired, because it did not look at indices or at the attributes kept in an inode (#15609). A B+tree never gave back nearly empty leaves after many deletes. An unmounted BFS volume could not be renamed (#20390).
