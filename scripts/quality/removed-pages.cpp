@@ -107,6 +107,11 @@
 	of the file, the other thread takes the locks to set a size and waits for the
 	next one. Then a page is written, which has to work. Nobody may write the
 	pages of a file with a lock held that one of the two needs.
+
+		r5append <file>
+
+	Two threads append records to the file, each through its own open file. All of
+	them have to be in it.
 */
 
 
@@ -135,6 +140,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -1819,12 +1825,52 @@ command_no_link(int argc, const char* const* argv)
 }
 
 
+static fssh_status_t
+command_append(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+
+	static const int kCount = 300;
+	static const size_t kRecord = 100;
+	int fd = FSShell::_kern_open(-1, argv[1], FSSH_O_RDWR | FSSH_O_CREAT, 0644);
+	if (fd < 0)
+		return fd;
+
+	std::vector<std::thread> threads;
+	for (char letter : { 'A', 'B' }) {
+		threads.emplace_back([argv, letter] {
+			int fd = FSShell::_kern_open(-1, argv[1],
+				FSSH_O_WRONLY | FSSH_O_APPEND, 0);
+			const std::vector<char> record(kRecord, letter);
+			for (int i = 0; fd >= 0 && i < kCount; i++)
+				FSShell::_kern_write(fd, 0, &record[0], kRecord);
+			if (fd >= 0)
+				FSShell::_kern_close(fd);
+		});
+	}
+	for (std::thread& thread : threads)
+		thread.join();
+
+	std::vector<char> data(2 * kCount * kRecord + 1);
+	const long long bytes = FSShell::_kern_read(fd, 0, &data[0], data.size());
+	FSShell::_kern_close(fd);
+	const long first = std::count(data.begin(), data.end(), 'A');
+	if (bytes == (long long)data.size() - 1 && first == bytes / 2)
+		return FSSH_B_OK;
+	printf("r5cut: two threads appended %lld bytes, %ld from the first\n", bytes,
+		first);
+	return FSSH_B_ERROR;
+}
+
+
 static struct RegisterCutCommand {
 	RegisterCutCommand()
 	{
 		FSShell::CommandManager::Default()->AddCommands(
 			command_cut, "r5cut", "cut a file with old pages on their way",
 			command_no_link, "r5nolink", "read the target of a file",
+			command_append, "r5append", "append with two threads",
 			NULL);
 	}
 } sRegisterCutCommand;

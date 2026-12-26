@@ -63,7 +63,9 @@ and UBSan and runs it:
   block cache of fs_shell, and with the one of the kernel, which is compiled for
   the host (`kernel_block_cache.h`). Two of the cases are about the blocks of
   removed files, on a nearly full volume. After it, the volume is made smaller
-  with `resizefs`.
+  with `resizefs`. `bfs-stopped.cpp` stops a change inside BFS: an index refuses a
+  number, or there is no memory to start a transaction. On all four file systems
+  two threads append to one file, and nothing may be missing.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
   files and folders in every combination on ext2, ext3 and ext4 volumes,

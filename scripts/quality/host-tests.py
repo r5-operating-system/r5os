@@ -496,7 +496,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-stopped"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -553,6 +553,8 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_cache_start_transaction",
+            "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -1296,6 +1298,65 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_stopped_changes(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A change that stops inside BFS (bfs-stopped.cpp) is not written half."""
+    def finish(name: str, problems: list[str], hint: str) -> None:
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    image = "stopped.img"
+
+    # The old number goes out of the index, and the new one does not get in. The
+    # file still gets its size, and the index has to keep the old number.
+    for name, change, refused, size in (
+            ("the index refuses a new size", "r5size /myfs/f 1000 all 0", 2,
+                1000),
+            ("the index refuses the size after a write",
+                "r5write /myfs/f - n 5000 2000 all 0", 1, 7000)):
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
+            (f"r5fail insert {refused}", False), (change, False),
+            ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
+            # (first the query: checkfs puts back what is missing)
+            ("query size==5000", False), ("sync", False), ("checkfs", False),
+            ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        if (work / "stopped.bin").stat().st_size != size:
+            problems.append("the file has another size")
+        if "  /myfs/f\n" not in output or "missing from index" in output:
+            problems.append("the file is not in the index any more")
+        finish(name, problems, "look at is_index_incomplete() in bfs")
+
+    # No memory for the transaction of a command. After the sync there is no
+    # open one that it could join.
+    for command in ("mkdir /myfs/new", "touch /myfs/new",
+            "ln -s target /myfs/new", "r5write /myfs/f - n 5000 2000 all 0",
+            "r5write /myfs/f long n 0 9000 all 0",
+            "r5write /myfs/f -cut n 0 10 all 0", "r5size /myfs/f 100 all 0",
+            "r5size /myfs/f 9000 all 0", "r5rename /myfs/f /myfs/new all 0",
+            "rm /myfs/f", "mkindex -t int32 r5new"):
+        name = f"no memory to start '{command.split(' all')[0]}'"
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
+            ("r5fail start 0", False), (command, True),
+            ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
+            # (only works when there is nothing with that name)
+            ("mkdir /myfs/new", False),
+            ("sync", False), ("checkfs", False), ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        if (work / "stopped.bin").read_bytes() != b"o" * 5000:
+            problems.append("the file has changed")
+        finish(name, problems, "look for a Transaction without IsStarted()")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -1372,6 +1433,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
+    run_bfs_stopped_changes(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
