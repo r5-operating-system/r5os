@@ -1925,11 +1925,11 @@ common_file_io_vec_pages(int fd, const fssh_file_io_vec *fileVecs,
 	have got it already. The kernel waits, too (retry_busy_vnode()).
 	The caller has sVnodeMutex, and does not have it for a moment.
 */
-static struct vnode *
+static struct vnode*
 lookup_vnode_not_removed(fssh_dev_t mountID, fssh_vnode_id vnodeID)
 {
 	for (int32_t tries = 0; ; tries++) {
-		struct vnode *vnode = lookup_vnode(mountID, vnodeID);
+		struct vnode* vnode = lookup_vnode(mountID, vnodeID);
 		if (vnode == NULL || !vnode->busy || !vnode->remove || tries == 1000)
 			return vnode;
 
@@ -1962,7 +1962,7 @@ fssh_new_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	struct vnode *vnode = lookup_vnode_not_removed(volume->id, vnodeID);
+	struct vnode* vnode = lookup_vnode_not_removed(volume->id, vnodeID);
 	// SPDX-SnippetEnd
 	if (vnode != NULL) {
 		fssh_panic("vnode %d:%" FSSH_B_PRIdINO " already exists (node = %p, "
@@ -1996,7 +1996,7 @@ fssh_publish_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	struct vnode *vnode = lookup_vnode_not_removed(volume->id, vnodeID);
+	struct vnode* vnode = lookup_vnode_not_removed(volume->id, vnodeID);
 	// SPDX-SnippetEnd
 	fssh_status_t status = FSSH_B_OK;
 
