@@ -98,6 +98,8 @@ private:
 			void			_Abort(status_t status, const char* reason);
 			status_t		_MakeSpaceInLog(uint32 length);
 			void			_LetGoOfCache();
+			status_t		_FlushDriveCache();
+	inline	uint32			_FreeLogBlocks(off_t logStart) const;
 			// SPDX-SnippetEnd
 
 private:
@@ -126,6 +128,14 @@ private:
 			// SPDX-License-Identifier: MIT
 			int32			fAbortStatus;
 				// why the journal was aborted, B_OK as long as it works
+
+			// The log start in the superblock moves in three steps: in memory,
+			// written (Volume::LogStart()), and out of the cache of the drive.
+			// These count the moves. All are guarded by fEntriesLock.
+			int64			fLogStartChange;
+			int64			fWrittenLogStartChange;
+			int64			fFlushedLogStartChange;
+			off_t			fFlushedLogStart;
 			// SPDX-SnippetEnd
 
 			thread_id		fLogFlusher;
@@ -136,10 +146,25 @@ private:
 inline uint32
 Journal::FreeLogBlocks() const
 {
-	return fVolume->LogStart() <= fVolume->LogEnd()
-		? fLogSize - fVolume->LogEnd() + fVolume->LogStart()
-		: fVolume->LogStart() - fVolume->LogEnd();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return _FreeLogBlocks(fVolume->LogStart());
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+inline uint32
+Journal::_FreeLogBlocks(off_t logStart) const
+{
+	return logStart <= fVolume->LogEnd()
+		? fLogSize - fVolume->LogEnd() + logStart
+		: logStart - fVolume->LogEnd();
+}
+// SPDX-SnippetEnd
 
 
 class TransactionListener

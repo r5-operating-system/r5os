@@ -11,8 +11,8 @@
 		r5fdatasync <file>				fdatasync()
 		r5batch <folder> <name> <count> [<first>]	makes the files <name><first>
 										(or 0) up to <count> in one transaction
-		r5chmods <folder> <name> <count>	makes them read-only, in one
-										transaction
+		r5chmods <folder> <name> <count> [<mode>]	gives them other permissions
+										(or 0400), in one transaction
 */
 
 
@@ -41,6 +41,7 @@ extern fs_vnode_ops gBFSVnodeOps;
 static const char* sName;
 static int sFirst;
 static int sCount;
+static int sMode;
 static status_t (*sOpenDir)(fs_volume* volume, fs_vnode* node, void** _cookie);
 
 
@@ -82,7 +83,7 @@ change_files(fs_volume* _volume, fs_vnode* node, void** _cookie)
 		if (status != B_OK)
 			return status;
 		inode->WriteLockInTransaction(transaction);
-		inode->Node().mode = HOST_ENDIAN_TO_BFS_INT32(S_FILE | 0400);
+		inode->Node().mode = HOST_ENDIAN_TO_BFS_INT32(S_FILE | sMode);
 		status = inode->WriteBack(transaction);
 		if (status != B_OK)
 			return status;
@@ -122,6 +123,7 @@ command_batch(int argc, const char* const* argv)
 	sName = argv[2];
 	sCount = atoi(argv[3]);
 	sFirst = argc > 4 ? atoi(argv[4]) : 0;
+	sMode = argc > 4 ? strtol(argv[4], NULL, 8) : 0400;
 	sOpenDir = gBFSVnodeOps.open_dir;
 	gBFSVnodeOps.open_dir = strcmp(argv[0], "r5chmods") == 0
 		? &change_files : &create_files;

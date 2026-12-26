@@ -568,7 +568,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
                 *(part for part in parts if part != own_cache)])):
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
-            "-Wl,--wrap=fssh_file_cache_write",
+            "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -735,7 +735,8 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for name, kind, first, last in (
             ("write error in the log", "error", *log),
             ("short write in the log", "short", *log),
-            ("write error in the superblock", "error", 512, 1023)):
+            ("write error in the superblock", "error", 512, 1023),
+            ("the drive cannot write its cache", "flush-error", 0, 0)):
         print(f"== bfs: {name}")
         image = "fault.img"
         shutil.copy2(work / "volume.img", work / image)
@@ -747,6 +748,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
             ("sync", False),
             ("mkdir /myfs/refused", True),
             ("ls /myfs/before", False),
+            ("r5fsync /myfs/before", True),
             ("sync", False),
             ("quit", False),
         ], image)
@@ -763,6 +765,31 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         ], image)
         finish(name, problems + again + checkfs_damage(output2, 1), output,
             output2)
+
+    # Many drives have no such command, and that is no error.
+    name = "the drive does not know how to flush its cache"
+    print(f"== bfs: {name}")
+    image = "fault.img"
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        (arm("flush-unknown", 0, 0), None),
+        ("mkdir /myfs/before", False),
+        ("sync", False),
+        ("mkdir /myfs/after", False),
+        ("r5fsync /myfs/after", False),
+        ("quit", False),
+    ], image)
+    for text in (READ_ONLY, SYNC_FAILED):
+        if text in output:
+            problems.append(f'"{text}" in the output')
+    again, output2 = session(name + ", mount again", [
+        ("mkdir /myfs/before", True),
+        ("mkdir /myfs/after", True),
+        ("checkfs", False),
+        ("quit", False),
+    ], image)
+    finish(name, problems + again + checkfs_damage(output2, 1), output,
+        output2)
 
     # The log refuses a change while it is made: with no sync in between, the
     # folder or file that fills the batch writes the log itself.
