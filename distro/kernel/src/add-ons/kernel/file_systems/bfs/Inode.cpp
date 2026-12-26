@@ -550,6 +550,20 @@ bfs_inode::InitCheck(Volume* volume) const
 		|| attributes.Start() > (1L << volume->AllocationGroupShift()))
 		RETURN_ERROR(B_BAD_DATA);
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Groups count from 0 and blocks in a group from 0: the group count and
+	// the group size themselves are already outside the volume, and the
+	// checks above let them through.
+	if (parent.AllocationGroup() == int32(volume->AllocationGroups())
+		|| parent.Start() == (1L << volume->AllocationGroupShift())
+		|| attributes.AllocationGroup() == int32(volume->AllocationGroups())
+		|| attributes.Start() == (1L << volume->AllocationGroupShift())) {
+		RETURN_ERROR(B_BAD_DATA);
+	}
+	// SPDX-SnippetEnd
+
 	if (Flags() & INODE_DELETED)
 		return B_NOT_ALLOWED;
 
@@ -720,6 +734,17 @@ Inode::InitCheck(bool checkNode) const
 			RETURN_ERROR(B_NO_MEMORY);
 
 		status_t status = fTree->InitCheck();
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A header that could not be read (BPlusTree::SetTo(): B_IO_ERROR)
+		// or not set up (B_NO_INIT, B_NO_MEMORY) says nothing about the
+		// disk: pass that on, so that checkfs does not take a passing
+		// error for a broken node.
+		if (status == B_IO_ERROR || status == B_NO_INIT
+			|| status == B_NO_MEMORY)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			FATAL(("inode tree at block %" B_PRIdOFF " corrupt!\n",
 				BlockNumber()));
@@ -924,6 +949,22 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 	}
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Removes an attribute stored in the inode that checkfs found damaged
+	(its name has no null byte), as _RemoveSmallData() removes any other:
+	the items after it move up and open attribute iterators are updated.
+	You need to hold the fSmallDataLock, and \a node must be writable.
+*/
+status_t
+Inode::RemoveDamagedSmallData(bfs_inode* node, small_data* item, int32 index)
+{
+	return _RemoveSmallData(node, item, index);
+}
+// SPDX-SnippetEnd
 
 
 /*!	Private function which removes the given attribute from the small_data
@@ -1157,8 +1198,14 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 
 	// correctly terminate the small_data section
 	item = item->Next();
-	if (!item->IsLast(node))
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// IsLast() also ends the list at an item that runs past the inode;
+	// that leftover must be cleared as well, or an older driver reads it.
+	if ((uint8*)item < (uint8*)node + fVolume->InodeSize())
 		memset(item, 0, (uint8*)node + fVolume->InodeSize() - (uint8*)item);
+	// SPDX-SnippetEnd
 
 	// update all current iterators
 	SinglyLinkedList<AttributeIterator>::ConstIterator iterator
