@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: without memory a command fails, and the system goes on
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 3).** Every change on a BFS volume is a transaction. When there is no memory to start one, most callers did not look, and the next line stopped the whole system in the kernel debugger ("Transaction is not running!"). That was so for making, removing and renaming files, folders, links, attributes and indices, for opening a file to write it anew, for a write that makes a file larger, and in `resizefs`. This comes from Haiku.
+
+**What changed.** All of these look first, and return "no memory" with nothing changed. Two calls cannot fail, because the file is out of use by then: preallocated blocks of a folder, and the blocks of a removed file, stay in use until the next `checkfs`. An error when an attribute is made empty is no longer ignored. Changing the size, owner or times of a file, and closing one, are in the pull request for #6149.
+
+**Tested.** A new host test, `bfs-no-memory.cpp`, lets the transaction of ten commands not start. Each fails, changes nothing, and the volume works on. Without the change `bfs_shell` stops at all ten. The paths of `resizefs`, attributes, removed files and new volumes were only read. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

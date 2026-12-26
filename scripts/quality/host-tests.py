@@ -504,7 +504,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-memory"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -561,6 +561,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_cache_start_transaction",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -1380,6 +1381,43 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_no_memory(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """No memory for the transaction of a command (bfs-no-memory.cpp): it fails,
+    changes nothing, and the next one works (#6040)."""
+    image = "nomemory.img"
+    # After the sync there is no open transaction that the command could join.
+    for command in ("mkdir /myfs/new", "touch /myfs/new",
+            "ln -s target /myfs/new", "r5write /myfs/f - n 5000 2000 all 0",
+            "r5write /myfs/f long n 0 9000 all 0",
+            "r5write /myfs/f -cut n 0 10 all 0",
+            "r5rename /myfs/f /myfs/new all 0", "rm /myfs/f",
+            "rm -r /myfs/folder", "mkindex -t int32 r5new"):
+        name = f"no memory to start '{command.split(' all')[0]}'"
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        (work / "nomemory.bin").unlink(missing_ok=True)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("r5write /myfs/f - o 0 5000 all 0", False),
+            ("mkdir /myfs/folder", False), ("sync", False),
+            ("r5nomem 0", False), (command, True),
+            ("r5nomem used", False), ("r5read /myfs/f - nomemory.bin", False),
+            # (these only work when the command has done nothing)
+            ("mkdir /myfs/new", False), ("rm -r /myfs/folder", False),
+            ("mkindex -t int32 r5new", False),
+            ("sync", False), ("checkfs", False), ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        copy = work / "nomemory.bin"
+        if not copy.exists() or copy.read_bytes() != b"o" * 5000:
+            problems.append("the file has changed")
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look for a Transaction without IsStarted() in bfs")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -1455,6 +1493,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_short_writes(binary, work, env, result)
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
+    run_bfs_no_memory(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)

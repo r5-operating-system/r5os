@@ -2282,6 +2282,12 @@ BlockAllocator::Fragment()
 
 		for (uint32 block = 0; block < group.NumBlocks(); block++) {
 			Transaction transaction(fVolume, 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!transaction.IsStarted())
+				return;
+			// SPDX-SnippetEnd
 
 			if (cached.SetToWritable(transaction, group, block) != B_OK)
 				return;

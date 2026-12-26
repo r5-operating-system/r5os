@@ -2044,14 +2044,17 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	}
 
 	// It had no lock for a while.
-	if (IsAborted()) {
+	const bool aborted = IsAborted();
+	if (aborted || (!transaction.IsStarted()
+			&& (uint64)pos + (uint64)length > (uint64)Size())) {
+		// (without memory, the transaction cannot start)
 		writeLocker.Unlock();
 		if (gapLockedExclusively)
 			rw_lock_write_unlock(&fGapLock);
 		else
 			rw_lock_read_unlock(&fGapLock);
 		*_length = 0;
-		return B_ENTRY_NOT_FOUND;
+		return aborted ? B_ENTRY_NOT_FOUND : B_NO_MEMORY;
 	}
 
 	off_t oldSize = Size();
@@ -3564,6 +3567,12 @@ Inode::MoveStream()
 		// store block_run's in
 
 	Transaction transaction(fVolume, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	WriteLockInTransaction(transaction);
 
 	off_t position = 0;
