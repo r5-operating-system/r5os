@@ -106,6 +106,11 @@ struct fs_volume_ops;
 struct msdosfsmount;
 struct winentry;
 struct mbnambuf;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct denode;
+// SPDX-SnippetEnd
 
 enum FatType { fat12, fat16, fat32 };
 
@@ -129,6 +134,12 @@ status_t assign_inode(struct mount* volume, ino_t* inode);
 bool node_exists(struct mount* bsdVolume, uint64_t inode);
 status_t discard_clusters(struct vnode* bsdNode, off_t newLength);
 bool is_filename_legal(const char* name, bool permissive, bool* strictlyLegal);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int r5_good_chain_length(struct denode* dep, u_long* _count, bool* _damaged);
+bool r5_is_volume_dirty(struct msdosfsmount* pmp);
+// SPDX-SnippetEnd
 #ifdef __cplusplus
 }
 #endif
