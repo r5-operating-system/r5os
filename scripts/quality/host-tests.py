@@ -115,6 +115,13 @@ HOST_TESTS = [
         "distro/graphics/src/bin/r5-gpu-isolation",
         "distro/graphics/src/bin/r5-gpu-selftest"]),
     ("scripts/test-compose-period.cpp", []),
+    ("scripts/test-disk-errors.cpp", [
+        ".",
+        "scripts/disk-host",
+        "distro/kernel/src/add-ons/kernel/generic/scsi_periph",
+        "haiku/src/add-ons/kernel/busses/scsi/ahci",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),

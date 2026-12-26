@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Disks: a read, a write or a flush that failed is reported
+
+**Problem.** Found by reading the code, in a review of #6052. Haiku has all of it.
+
+- **SATA.** When a disk refused a command or could not carry it out, the driver passed that on without a reason, and the SCSI layer took it for a command that worked. A bad sector gave a program the wrong contents instead of an error, and a failed write or flush counted as saved.
+- **SCSI.** A drive can say afterwards that an earlier write failed. It does not carry out the request that gets this answer. R5 took that answer for "fine", so two writes were lost and nobody heard of it.
+- **USB.** After five failed flushes in a row, or one refused one, a USB disk counted as a disk without a cache, also when it had flushed before.
+
+**What changed.** The SATA driver says what went wrong, with the same codes as the driver for older ATA disks. A request that the bus calls failed is never fine anymore. After "an earlier write failed" the request is sent again, and the next flush gives an error. A USB disk that did one flush keeps its errors.
+
+**Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 28 of its checks fail. The USB part is compiled with the compiler of R5, and only checked by reading.
+
+**Limits.** "An earlier write failed" is told to one flush only, so with two volumes on a disk one of them does not hear it. Such a disk can now show errors that were hidden before. Not built into an image, and not tried with a disk that really fails.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.

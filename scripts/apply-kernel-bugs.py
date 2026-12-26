@@ -191,6 +191,12 @@ def install_kernel_sources() -> None:
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
         "src/add-ons/kernel/busses/scsi/ahci/ahci_port.cpp",
+        # R5: a command that the disk refused or could not carry out is an
+        # error, also a flush of its cache
+        "src/add-ons/kernel/busses/scsi/ahci/sata_request.cpp",
+        "src/add-ons/kernel/generic/scsi_periph/error_handling.cpp",
+        "src/add-ons/kernel/generic/scsi_periph/scsi_periph_int.h",
+        "src/add-ons/kernel/generic/scsi_periph/sync.cpp",
         # R5: no USB modules in the BIOS CD floppy archive (size limit)
         "build/jam/images/FloppyBootImage",
         # R5: the AMD CPPC values stay per CPU (no shared globals)

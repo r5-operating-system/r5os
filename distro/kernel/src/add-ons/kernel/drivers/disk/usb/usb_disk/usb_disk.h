@@ -69,6 +69,12 @@ typedef struct disk_device_s {
 	uint8			interface;
 	uint32			current_tag;
 	uint8			sync_support;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			sync_worked;
+		// it did a flush, so it knows the command
+	// SPDX-SnippetEnd
 	bool			tur_supported;
 	bool			is_atapi;
 	bool			is_ufi;

@@ -1277,10 +1277,27 @@ usb_disk_synchronize(device_lun* lun, bool force)
 
 	if (result == B_OK) {
 		lun->device->sync_support = SYNC_SUPPORT_RELOAD;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		lun->device->sync_worked = true;
+		// SPDX-SnippetEnd
 		lun->should_sync = false;
 
 		return B_OK;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (lun->device->sync_worked) {
+		// It is not that it has no cache: what is in there is not on the disk.
+		TRACE_ALWAYS("%s did not write its cache: %s\n", lun->name,
+			strerror(result));
+		return result == B_DEV_INVALID_IOCTL || result == B_UNSUPPORTED
+			? B_IO_ERROR : result;
+	}
+	// SPDX-SnippetEnd
 
 	if (result == B_DEV_INVALID_IOCTL)
 		lun->device->sync_support = 0;
@@ -1323,6 +1340,11 @@ usb_disk_attach(device_node* node, usb_device newDevice, void** cookie)
 	device->interface = 0xff;
 	device->current_tag = 0;
 	device->sync_support = SYNC_SUPPORT_RELOAD;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->sync_worked = false;
+	// SPDX-SnippetEnd
 	device->tur_supported = true;
 	device->is_atapi = false;
 	device->is_ufi = false;
