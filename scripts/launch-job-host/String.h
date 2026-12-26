@@ -5,6 +5,9 @@
 /* Host stand-in for scripts/test-launch-job.cpp: only what Job.cpp uses. */
 #pragma once
 
+// On a disk that ignores case, <string.h> finds this file.
+#include_next <string.h>
+
 #include <string>
 
 #include <OS.h>
