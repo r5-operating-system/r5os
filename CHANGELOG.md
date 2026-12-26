@@ -32,6 +32,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
 
+## 2026-12-26 - Sleep: the AMD part of S0ix, and how deep the sleep was (#4669)
+
+**Problem.** S0ix refused every computer with an AMD processor. An AMD processor only goes into its deepest state when its power controller hears that the system is ready, and R5 did not tell it. On no computer could you see whether the deepest state was reached.
+
+**What changed.** All of it only with `s0ix true` in the settings of the sleep, which is off by default; only the changes in the temperature driver are always there. S3 is the same as before.
+
+- First a comparison of everything Linux does with everything R5 does, on the same two computers: `docs/design/SLEEP-S0IX-DIFF.md`, more than 40 lines. The code follows from that.
+- The firmware calls of AMD, next to those of Intel and Microsoft, in the order that was recorded. Some firmware forgets to count function 0 when it says what it has; R5 sees that from the answer, without a list of computers.
+- The message to AMD's power controller, before the rest and after it, with the alarm of the clock. `r5_s0ix_vendor.cpp` and `r5_amd_pmc.h`. The registers and the messages are those of FreeBSD's `amdsmu` (BSD-2-Clause) and of our recording. A controller that answers too late still hears after the wake that the computer is on again.
+- The counters: on Intel the two of the firmware's LPIT table. On AMD the log of that controller, as numbers.
+- What kept the computer out: the PCI devices of the firmware's own list that are more awake than it wants. In the one line of the syslog after a wake.
+- The temperature driver of AMD (`amd_thermal`) and S0ix read through the same two registers, so they now take one lock. Without it, S0ix could have taken a temperature for an address. An address in the computer's memory is refused as well. That driver also wrote straight into the memory of the program that asks for the temperature by `ioctl()`, which the processor does not allow the kernel (SMAP); it uses `user_memcpy()` now.
+- The interrupt of AMD's GPIO controller is heard in every such sleep, also without an alarm: firmware can report a wake by USB there.
+- `docs/GRAPHICS.md` has the design for the GPU and the display around such a sleep. No code.
+
+**A mistake that was corrected before the build.** The first version took the layout of the controller's log, the names of its blocks, the times of the chipset, a pause of 2.5 seconds and one more processor from air/OS. That file is MIT, but it says itself that Linux (GPL) is where they come from. They are out: what is left has a source that R5 can use (`docs/design/SLEEP-S0IX-DIFF.md`, the last table), and the rest is in #6157 and #6158.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet, and says so. So do some smaller drivers (`docs/POWER.md`, section 6), and R5 that was started from a USB disk. The controller of one kind of AMD processor was recorded by us; the values of the others come from FreeBSD. On AMD the syslog does not say yet how long the processor was in its deepest state, only the numbers from which that can be found (#6158). For Intel, which blocks kept the chipset awake is not shown: that is only known from Linux, which is GPL. Why Linux did not wake once on the AMD computer (step 5-keyboard of the recording) is not known.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played (also one that answers too late or not at all), and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. In QEMU: S3 with one and with four processors, and S0ix (`s0ix test`), with ten sleeps in a row while disks, network and sound work. **Not tested:** no computer. QEMU has no AMD firmware for S0ix, no counters and no power controller.
+
 ## 2026-12-26 - BFS: a search does not find files that do not match
 
 **Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.

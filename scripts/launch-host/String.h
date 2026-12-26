@@ -5,6 +5,9 @@
 /* Host stand-in for scripts/test-launch-log.cpp: only what Log.cpp uses. */
 #pragma once
 
+// On a disk that ignores case, <string.h> finds this file.
+#include_next <string.h>
+
 #include <stdarg.h>
 #include <stdio.h>
 

@@ -215,6 +215,43 @@ An addition after the reset; it changes no step above. Haiku's `system_shutdown(
 
 Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from R5 without the caps lock blinking, and the next start's `GFX9 scratch 0xdeadbeef`.
 
+## GPU and display around S0ix (design)
+
+**The design (26 Dec 2026, #4669). Steps 1 and 2 are built in pull requests of their own, #6160 and #6161, and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
+
+**Until this is built the computer stays awake.** `radeon_hd` and `intel_extreme` have no sleep hook, so the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
+
+### What Linux does
+
+- **No register of the graphics engine (GC) is read or written**, not on the way in and not on the way out. During the start there are 789 such accesses, so the trace does see them. Linux turns GFXOFF on during its start (message 7 to the SMU): the engine is then switched off by the firmware whenever it has nothing to do, and the firmware saves and restores it.
+- **Going to sleep, in order:** cursor and planes to a black pattern, planes off, power of HUBP and DPP off, backlight off (through DMUB), DisplayPort stream off, the panel to its sleep state over AUX, panel power off, PHY off, OTG off, watermarks, "no display" to the SMU, hot plug interrupts off. Then SDMA off, the interrupt ring off with its pointers at 0, all contexts of the MMHUB off, its TLB and L2 off, doorbells off.
+- **Waking, in order:** the MSI-X vector, HDP and doorbells, the whole MMHUB (149 writes), the interrupt ring, the messages of the SMU that give it its table and turn the video blocks on and off, SDMA (without new firmware), the display engine with its power domains, backlight, hot plug, clocks, PHY, link training over AUX, planes. The picture is back 0.65 s after the first write. DMUB goes on where it was: it kept its memory.
+- **PSP** gets one command before and three after the sleep. A register trace does not say which. Not known.
+
+### What R5 does then
+
+One sleep hook for the whole driver, in the order of Linux, that only runs for S0ix. S3 is another design: there everything is lost, also the firmware in the PSP and the TMR.
+
+1. **No new work.** The compositor and every program are stopped by then (step "programs"), so no new submission comes. The hook closes the render node's gate (`R5SleepGate`), waits for the last fence of each ring with the limit that the hang policy has, and stays awake when one does not come. It never resets a ring to be able to sleep.
+2. **Display off** with Display Core's own calls for a sleep, asked by the power service through app_server before the programs stop. The mode, the scale and the place of every screen stay in memory. (An earlier version of this text named the path of the lid and the timer. That path does nothing on these chips: `radeon_dpms_set()` only remembers it.)
+3. **SDMA, interrupt ring, MMHUB off,** each with what the driver has now for its stop, and their settings kept.
+4. **The graphics engine is left alone**, as in Linux: no CP halt, no RLC halt, no PSP command, no change of the ring. The stop at shutdown (above) is *not* used for a sleep: it takes the TMR and the PSP ring away, and the only way back from that is the whole start.
+5. **PCI:** the function stays in D0. Linux does not put it in D3hot in S0ix either. The core of `docs/POWER.md` leaves display devices alone for that reason.
+6. **Wake:** MMHUB, interrupt ring, SDMA, display engine, link training, planes; then the gate opens. The first frame is the lock screen, because Login locked before the sleep.
+7. **Is it still alive?** The first thing after the MMHUB is one fence on the graphics ring, with the limit of the hang policy. When it does not land, the existing reset (`GFX9 reset on GC 9.3`) runs. When that fails too, drawing goes on without the GPU, as after a failed reset.
+
+### Decisions for the owner
+
+1. **GFXOFF.** Linux counts on it, and R5 never sends that message (`gfx9_start.cpp`). Whether the processor reaches S0i3 with the graphics engine on is not known. Proposal: first measure without it, with steps 1 to 7. The log of the power controller shows whether the processor got there (#6158). Only then add GFXOFF, sent right before the sleep and taken back right after it, so that nothing changes while the computer is on. It needs its own go and boots on the test computer, because it touches the fixed GFX9 path.
+2. **What to do when the picture does not come back.** Proposal: restart the computer when neither the fence nor the reset works *and* the display engine does not answer, because a computer without a picture cannot be used. Open files were written before the sleep.
+
+### Order of the work
+
+1. Display off and on around a sleep, with the engine idle. No GFX9 code. Test: `r5sleep --wake 30`, the picture is back, the log says what the deepest state was.
+2. MMHUB, SDMA and the interrupt ring.
+3. GFXOFF, only after decision 1 and only when step 2 shows that it is needed.
+4. Intel: display off and on through the same path of Display Core or `intel_extreme`, then the render engine. Linux lets the engine go by itself (RC6) there. A register recording of a sleep on the Intel computer does not exist yet, and has to come first.
+
 ## GFX9 user address space (draft)
 
 This section is still a draft. Stick 19 did not draw the teapot without SAM (`pixels MISMATCH`). The register list is what the code programs. The stick lines below are what booted. The K sections above are not part of this draft.
