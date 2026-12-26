@@ -12,7 +12,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-26 - Unplugging a busy USB device leaves no transfer behind (#6080)
+## 2026-12-26 - Unplugging a busy USB device: one way to lose a transfer is gone (#6080)
 
 **Problem.** `XHCI::CancelQueuedTransfers()` takes the transfers of an endpoint, unlocks it for the stop command, and then takes all descriptors off it. A transfer that another thread queued in between was never finished and never deleted. Its pipe kept waiting for it, and unplugging the device could end in "USB object did not become idle!". RenkuOS saw that about once in 100 attempts in QEMU.
 
@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 The part of that commit about recovering an endpoint is not needed: R5's `RecoverHaltedEndpoint()` collects the transfers and takes the descriptors under one lock.
 
-**Limits.** Not built or started yet, and the panic was not reproduced in R5.
+**Limits.** This closes one cause, not every one. A transfer can still be added after the cancel has finished, by a thread that already had the pipe, or as the next part of a large transfer. A transfer queued during the cancel also starts the endpoint again (#6098). Not built or started yet, and the panic was not reproduced in R5.
 
 ## 2026-12-26 - The website's address is www.r5os.org
 
