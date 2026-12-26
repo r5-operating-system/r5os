@@ -1920,18 +1920,24 @@ common_file_io_vec_pages(int fd, const fssh_file_io_vec *fileVecs,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	As lookup_vnode(), but waits as long as the node that had this ID is being
-	freed. Its file system has given the ID back by then, and another thread can
-	have got it already. The kernel waits, too (retry_busy_vnode()).
-	The caller has sVnodeMutex, and does not have it for a moment.
+/*!	As lookup_vnode(), but waits while the vnode is busy with something else, as
+	the kernel does (retry_busy_vnode()). The file system gives out the ID of a
+	removed file again, and that file's vnode can still be on its way out. Or
+	somebody found the old name, and is just reading the node.
+	A vnode that is not published yet and has \a privateNode is the caller's own.
+	The caller has sVnodeMutex, and does not have it while this waits.
 */
 static struct vnode*
-lookup_vnode_not_removed(fssh_dev_t mountID, fssh_vnode_id vnodeID)
+lookup_vnode_wait(fssh_dev_t mountID, fssh_vnode_id vnodeID,
+	const void* privateNode)
 {
 	for (int32_t tries = 0; ; tries++) {
 		struct vnode* vnode = lookup_vnode(mountID, vnodeID);
-		if (vnode == NULL || !vnode->busy || !vnode->remove || tries == 1000)
+		if (vnode == NULL || !vnode->busy || tries == 2000
+			|| (vnode->unpublished && privateNode != NULL
+				&& vnode->private_node == privateNode)) {
 			return vnode;
+		}
 
 		fssh_mutex_unlock(&sVnodeMutex);
 		fssh_snooze(5000);
@@ -1962,7 +1968,7 @@ fssh_new_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	struct vnode* vnode = lookup_vnode_not_removed(volume->id, vnodeID);
+	struct vnode* vnode = lookup_vnode_wait(volume->id, vnodeID, NULL);
 	// SPDX-SnippetEnd
 	if (vnode != NULL) {
 		fssh_panic("vnode %d:%" FSSH_B_PRIdINO " already exists (node = %p, "
@@ -1996,7 +2002,7 @@ fssh_publish_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	struct vnode* vnode = lookup_vnode_not_removed(volume->id, vnodeID);
+	struct vnode* vnode = lookup_vnode_wait(volume->id, vnodeID, privateNode);
 	// SPDX-SnippetEnd
 	fssh_status_t status = FSSH_B_OK;
 
