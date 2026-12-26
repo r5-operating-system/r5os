@@ -27,6 +27,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <ACPI.h>
+#include <r5_sleep.h>
+#include <r5_sleep_power.h>
 // SPDX-SnippetEnd
 
 #include <ByteOrder.h>
@@ -463,6 +465,7 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	// SPDX-License-Identifier: MIT
 	memset(fPortLost, 0, sizeof(fPortLost));
 	fAsleep = false;
+	fPoweredDown = false;
 	fSwitchedPorts = false;
 	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
@@ -1285,6 +1288,102 @@ XHCI::_SetInterruptModeration()
 }
 
 
+/*!	R5_WAKE_* for a keyboard or mouse that can signal a wake, or 0. */
+static uint32
+wake_sources_of(Device* device)
+{
+	const usb_configuration_info* configuration = device->Configuration();
+	if (configuration == NULL
+		|| (configuration->descr->attributes & 0x20) == 0) {
+		return 0;
+			// no remote wakeup
+	}
+	uint32 sources = 0;
+	for (size_t i = 0; i < configuration->interface_count; i++) {
+		const usb_interface_info* active = configuration->interface[i].active;
+		if (active != NULL) {
+			sources |= r5_usb_wake_source(active->descr->interface_class,
+				active->descr->interface_subclass,
+				active->descr->interface_protocol);
+		}
+	}
+	return sources;
+}
+
+
+/*!	Tells the keyboards and mice that may wake the computer to do so, and the
+	hubs in front of them to pass it on. Returns R5_WAKE_* for all of them
+	together; the controller does not say which one it was.
+*/
+uint32
+XHCI::_EnableWakeDevices()
+{
+	const r5_sleep_pci_device controller = { fPCIInfo->bus, fPCIInfo->device,
+		fPCIInfo->function };
+	if (!r5_sleep_can_wake_by(&controller))
+		return 0;
+
+	const uint32 allowed = r5_sleep_allowed_sources();
+	uint32 result = 0;
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		Device* device = fDevices[slot].slot != 0
+			? fDevices[slot].usb_device : NULL;
+		const uint32 sources = device != NULL
+			? wake_sources_of(device) & allowed : 0;
+		if (sources == 0)
+			continue;
+
+		status_t status = B_OK;
+		for (Device* part = device;
+				status == B_OK && part != NULL && part != fRootHub;
+				part = (Device*)part->Parent()) {
+			status = part->SetFeature(USB_FEATURE_DEVICE_REMOTE_WAKEUP);
+		}
+		TRACE_ALWAYS("slot %u may wake the computer: %s\n",
+			fDevices[slot].slot, strerror(status));
+		if (status == B_OK)
+			result |= sources;
+	}
+	return result;
+}
+
+
+/*!	Suspends every port with a device (U3), while the controller still runs. A
+	device then uses little power, and can signal that it wants to wake.
+*/
+void
+XHCI::_SuspendPorts()
+{
+	for (uint32 i = 0; i < fPortCount; i++) {
+		const uint32 status = ReadOpReg(XHCI_PORTSC(i));
+		if ((status & PS_CCS) == 0 || (status & PS_PED) == 0
+			|| (status & PS_PLS_MASK) >= PS_XDEV_U3) {
+			continue;
+		}
+		WriteOpReg(XHCI_PORTSC(i),
+			(status & ~PS_CLEAR) | PS_LWS | PS_XDEV_U3);
+	}
+
+	const bigtime_t end = system_time() + 200000;
+	for (uint32 i = 0; i < fPortCount; i++) {
+		uint32 status;
+		while ((status = ReadOpReg(XHCI_PORTSC(i))) != 0xffffffff
+			&& (status & PS_CCS) != 0 && (status & PS_PED) != 0
+			&& (status & PS_PLS_MASK) < PS_XDEV_U3) {
+			if (system_time() > end) {
+				TRACE_ALWAYS("port %" B_PRIu32 " is not suspended: %#010"
+					B_PRIx32 "\n", i, status);
+				break;
+			}
+			snooze(5000);
+		}
+		// Only a new change of the link is a signal.
+		if (status != 0xffffffff && (status & PS_PLC) != 0)
+			WriteOpReg(XHCI_PORTSC(i), (status & ~PS_CLEAR) | PS_PLC);
+	}
+}
+
+
 /*!	Before the computer sleeps. The controller loses its state, but the
 	devices stay attached: they are reset and set up again on resume (Linux'
 	reset-resume), so that a disk with mounted volumes comes back as the same
@@ -1321,7 +1420,11 @@ XHCI::Suspend()
 		}
 	}
 
+	const bool powersDown = r5_sleep_powers_down();
+	const uint32 sources = powersDown ? _EnableWakeDevices() : 0;
 	_StopEndpoints();
+	if (powersDown)
+		_SuspendPorts();
 
 	// (a command that is on its way still finishes)
 	Lock();
@@ -1332,6 +1435,15 @@ XHCI::Suspend()
 	if (status != B_OK) {
 		Resume();
 		return status;
+	}
+	if (powersDown) {
+		if (sources != 0) {
+			const r5_sleep_pci_device device = { fPCIInfo->bus,
+				fPCIInfo->device, fPCIInfo->function };
+			r5_sleep_wakes_by(&device, sources);
+		}
+		InterruptsSpinLocker _(fSpinlock);
+		fPoweredDown = true;
 	}
 	return B_OK;
 }
@@ -1361,6 +1473,10 @@ status_t
 XHCI::Resume()
 {
 	TRACE_ALWAYS("resuming\n");
+	{
+		InterruptsSpinLocker _(fSpinlock);
+		fPoweredDown = false;
+	}
 
 	// A register that reads as 0 looks like a reset that is done and like a
 	// controller that runs. These two are never 0.
@@ -3123,6 +3239,21 @@ XHCI::NotifyPipeChange(Pipe* pipe, usb_change change)
 
 	switch (change) {
 		case USB_CHANGE_CREATED:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The Power page and a sleep want to know what can wake the
+			// computer (S0ix). Only noted: with sleep off nobody asks.
+			if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0
+				&& pipe->Parent() != fRootHub) {
+				const uint32 sources = wake_sources_of((Device*)pipe->Parent());
+				if (sources != 0) {
+					const r5_sleep_pci_device controller = { fPCIInfo->bus,
+						fPCIInfo->device, fPCIInfo->function };
+					r5_sleep_add_wake_controller(&controller, sources);
+				}
+			}
+			// SPDX-SnippetEnd
 			return _InsertEndpointForPipe(pipe);
 		case USB_CHANGE_DESTROYED:
 			return _RemoveEndpointForPipe(pipe);
@@ -4755,6 +4886,14 @@ int32
 XHCI::Interrupt()
 {
 	SpinLocker _(&fSpinlock);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPoweredDown)
+		return B_UNHANDLED_INTERRUPT;
+			// another device on the same line
+	// SPDX-SnippetEnd
 
 	uint32 status = ReadOpReg(XHCI_STS);
 	uint32 temp = ReadRunReg32(XHCI_IMAN(0));

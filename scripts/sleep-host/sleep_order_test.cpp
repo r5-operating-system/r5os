@@ -1836,9 +1836,9 @@ test_idle_sleep()
 	const uint8 microsoft[] = { 0xf9, 0x01 };
 	const uint8 none[] = { 0xf8, 0x01 };
 	uint32 masks[R5_LPS0_INTERFACE_COUNT] = {
-		r5_lps0_functions(intel, sizeof(intel)),
+		r5_lps0_functions(intel, sizeof(intel)), 0,
 		r5_lps0_functions(microsoft, sizeof(microsoft)) };
-	check(masks[0] == 0x7f && masks[1] == 0x1f9
+	check(masks[R5_LPS0_INTEL] == 0x7f && masks[R5_LPS0_MICROSOFT] == 0x1f9
 			&& r5_lps0_functions(none, sizeof(none)) == 0
 			&& r5_lps0_functions(NULL, 0) == 0,
 		"idle: the functions the firmware reports");
@@ -1852,15 +1852,17 @@ test_idle_sleep()
 			&& firmware.log == "gGIEe",
 		"idle: the calls on the way out");
 	firmware.log = "";
-	masks[1] = 0x19;
+	masks[R5_LPS0_MICROSOFT] = 0x19;
 	r5_lps0_run(firmware, masks, kR5LPS0Enter);
-	masks[0] = 0;
+	masks[R5_LPS0_INTEL] = 0;
 	r5_lps0_run(firmware, masks, kR5LPS0Leave);
 	check(firmware.log == "dDfE", "idle: only functions that are there");
 
 	check(strcmp(r5_wake_name(R5_WAKE_CLOCK), "the clock") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_CLOCK | R5_WAKE_LID), "the lid") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD), "the keyboard") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD | R5_WAKE_POINTER),
+				"the keyboard or mouse") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_POINTER), "the mouse or touchpad")
 				== 0,
 		"idle: what woke it");
@@ -1884,12 +1886,13 @@ test_idle_sleep()
 			&& r5_wake_source_for_id("") == 0
 			&& r5_wake_source_for_id(NULL) == 0,
 		"wake: no other device");
-	char text[256];
+	char text[512];
+	const r5_sleep_depth depth = { NULL, -1, -1, "" };
 	r5_format_idle_sleep(text, sizeof(text), 5012345, R5_WAKE_POWER_BUTTON, 2,
-		false);
+		false, depth);
 	check(strcmp(text, "S0ix: rested 5012 ms, woken by the power button, back "
 			"to sleep after 2 other events, processors free to use their "
-			"deepest state") == 0,
+			"deepest state; nothing here counts how deep it was") == 0,
 		"idle: the line in the syslog");
 }
 
