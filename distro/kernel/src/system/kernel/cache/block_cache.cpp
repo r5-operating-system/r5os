@@ -2531,6 +2531,13 @@ retry:
 
 		rw_lock_write_lock(&cache->lock);
 		if (bytesRead < blockSize) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Without this, others wait for this block for ever, and
+			// block_cache_delete() waits for a read that is over.
+			mark_block_unbusy_reading(cache, block);
+			// SPDX-SnippetEnd
 			cache->RemoveBlock(block);
 			TB(Error(cache, blockNumber, "read failed", bytesRead));
 

@@ -38,6 +38,7 @@ There was a second way to the same end. `fs_mount()` and `fs_unmount()` take `sM
 - FAT, rename: the result of two lookups was not looked at. After a read error, the wrong entry could be removed. A read error also no longer counts as "the target does not exist".
 - FAT: a volume that was dirty at mount stays marked as dirty, and so does one where a FAT copy was skipped, an entry could not be written, or the root folder could not be read. Before, an unmount in R5 marked it as clean, and no other system offered a check.
 - FAT: a rename could keep a reference to the target, `readdir` with a small buffer kept a block, and a mount that failed on the volume label kept the block cache.
+- Block cache: when a block could not be read, it stayed counted as "being read". The unmount then waited for it for ever, with every file system. This was found in QEMU with the first build of these repairs: the stack of the hanging thread showed `block_cache_delete()`. Haiku has it as well.
 
 All other calls of `getblk()` and `bread()` in FAT were read. They check the result.
 
