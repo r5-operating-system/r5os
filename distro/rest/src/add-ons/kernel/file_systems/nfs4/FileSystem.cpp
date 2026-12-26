@@ -279,6 +279,15 @@ FileSystem::GetInode(ino_t id, Inode** _inode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// One move at a time. No other lock may be held when this one is taken: a move
+// takes that of the server and that of the open files, one after the other.
+static mutex sMigrateLock = MUTEX_INITIALIZER("nfs4 migrate");
+// SPDX-SnippetEnd
+
+
 status_t
 FileSystem::Migrate(const RPC::Server* serv)
 {
@@ -286,9 +295,13 @@ FileSystem::Migrate(const RPC::Server* serv)
 
 	ASSERT(serv != NULL);
 
-	MutexLocker _(fOpenLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker _(sMigrateLock);
 	if (serv != fServer)
 		return B_OK;
+	// SPDX-SnippetEnd
 
 	if (!fRoot->ProbeMigration())
 		return B_OK;
@@ -339,6 +352,10 @@ FileSystem::Migrate(const RPC::Server* serv)
 	if (newServer == NULL)
 		return B_ERROR;
 
+	NFS4Server* old = reinterpret_cast<NFS4Server*>(server->PrivateData());
+	old->RemoveFileSystem(this);
+
+	MutexLocker openLocker(fOpenLock);
 	if (fPath != NULL) {
 		for (uint32 i = 0; fPath[i] != NULL; i++)
 			free(const_cast<char*>(fPath[i]));
@@ -346,10 +363,9 @@ FileSystem::Migrate(const RPC::Server* serv)
 	delete[] fPath;
 	fPath = newPath;
 	fServer = newServer;
+	openLocker.Unlock();
 	// SPDX-SnippetEnd
 
-	NFS4Server* old = reinterpret_cast<NFS4Server*>(server->PrivateData());
-	old->RemoveFileSystem(this);
 	NFSServer()->AddFileSystem(this);
 
 	gRPCServerManager->Release(server);

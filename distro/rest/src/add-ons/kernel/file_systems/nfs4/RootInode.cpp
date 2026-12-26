@@ -164,7 +164,7 @@ RootInode::ProbeMigration()
 		// SPDX-License-Identifier: MIT
 		if (result != B_OK) {
 			// no answer: that is not a server that moved, and asking for ever
-			// would hold the lock of the open files
+			// would hold up every other volume that moves
 			return false;
 		}
 		// SPDX-SnippetEnd

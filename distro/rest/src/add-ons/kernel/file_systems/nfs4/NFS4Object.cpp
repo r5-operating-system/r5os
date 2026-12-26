@@ -49,6 +49,15 @@ RetryDelay(uint32 attempt, uint32 leaseTime = 0)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Waits before the next try. Returns false when the thread is killed. */
+static bool
+Pause(bigtime_t delay)
+{
+	return snooze_etc(delay, B_SYSTEM_TIMEBASE,
+		B_RELATIVE_TIMEOUT | B_KILL_CAN_INTERRUPT) == B_OK;
+}
+
+
 /*!	Counts a repair after which the request is sent again. Returns false when
 	that was done often enough, then the error goes to the caller. The first
 	repair is at once, before each next one is a longer pause.
@@ -62,11 +71,7 @@ MayRepair(uint32& attempt)
 		return false;
 
 	attempt += 1 << kRepairsShift;
-	if (repairs > 0) {
-		snooze_etc(RetryDelay(repairs), B_SYSTEM_TIMEBASE,
-			B_RELATIVE_TIMEOUT);
-	}
-	return true;
+	return repairs == 0 || Pause(RetryDelay(repairs));
 }
 // SPDX-SnippetEnd
 
@@ -126,8 +131,13 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 			if (sequence != NULL)
 				fFileSystem->OpenOwnerSequenceUnlock(*sequence);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			result = acquire_sem_etc(cookie->fSnoozeCancel, 1,
-				B_RELATIVE_TIMEOUT, RetryDelay(attempt));
+				B_RELATIVE_TIMEOUT | B_KILL_CAN_INTERRUPT,
+				RetryDelay(attempt));
+			// SPDX-SnippetEnd
 
 			if (sequence != NULL)
 				*sequence = fFileSystem->OpenOwnerSequenceLock();
@@ -145,20 +155,27 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 			if (sequence != NULL)
 				fFileSystem->OpenOwnerSequenceUnlock(*sequence);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (cookie == NULL) {
-				snooze_etc(RetryDelay(attempt), B_SYSTEM_TIMEBASE,
-					B_RELATIVE_TIMEOUT);
-				
+				retry = Pause(RetryDelay(attempt));
 
 				if (sequence != NULL)
 					*sequence = fFileSystem->OpenOwnerSequenceLock();
 
-				return true;
+				return retry;
 			}
+			// SPDX-SnippetEnd
 
 			if ((cookie->fMode & O_NONBLOCK) == 0) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				result = acquire_sem_etc(cookie->fSnoozeCancel, 1,
-					B_RELATIVE_TIMEOUT, RetryDelay(attempt));
+					B_RELATIVE_TIMEOUT | B_KILL_CAN_INTERRUPT,
+					RetryDelay(attempt));
+				// SPDX-SnippetEnd
 
 				if (sequence != NULL)
 					*sequence = fFileSystem->OpenOwnerSequenceLock();
@@ -181,17 +198,25 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 			if (sequence != NULL)
 				fFileSystem->OpenOwnerSequenceUnlock(*sequence);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (cookie == NULL) {
-				snooze_etc(RetryDelay(attempt, leaseTime), B_SYSTEM_TIMEBASE,
-					B_RELATIVE_TIMEOUT);
+				retry = Pause(RetryDelay(attempt, leaseTime));
 				if (sequence != NULL)
 					*sequence = fFileSystem->OpenOwnerSequenceLock();
-				return true;
+				return retry;
 			}
+			// SPDX-SnippetEnd
 
 			if ((cookie->fMode & O_NONBLOCK) == 0) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				result = acquire_sem_etc(cookie->fSnoozeCancel, 1,
-					B_RELATIVE_TIMEOUT, RetryDelay(attempt, leaseTime));
+					B_RELATIVE_TIMEOUT | B_KILL_CAN_INTERRUPT,
+					RetryDelay(attempt, leaseTime));
+				// SPDX-SnippetEnd
 
 				if (sequence != NULL)
 					*sequence = fFileSystem->OpenOwnerSequenceLock();
@@ -365,8 +390,12 @@ NFS4Object::ConfirmOpen(const FileHandle& fh, OpenState* state,
 		// SPDX-License-Identifier: MIT
 		// Without the state: when the server has restarted there is nothing
 		// left to confirm, and reclaiming the open files from here would wait
-		// for the sequence lock that this thread holds.
-		if (HandleErrors(attempt, reply.NFS4Error(), serv, NULL, NULL,
+		// for the sequence lock that this thread holds. When the volume moved,
+		// the new server does not know this open file, and Migrate() would wait
+		// for the list of open files, which Reclaim() holds.
+		if (reply.NFS4Error() != NFS4ERR_MOVED
+			&& reply.NFS4Error() != NFS4ERR_LEASE_MOVED
+			&& HandleErrors(attempt, reply.NFS4Error(), serv, NULL, NULL,
 				sequence)) {
 			continue;
 		}

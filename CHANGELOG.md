@@ -33,11 +33,15 @@ R5's own, after an independent review:
 - A file counts as open only after a confirm that succeeded. Without an open state, reading and writing return an error.
 - A repair (new client ID, file handle or server) is tried at most 8 times, in about 13 seconds, with growing pauses. Waiting for a busy server or a lock still has no limit.
 - A file whose lease expired, or that a restarted server does not give back, returns errors until a program opens it again. It is not reclaimed, because somebody else can have changed it.
-- A delegation that is reclaimed gets its new state ID everywhere. One that the server does not give again is dropped. It is queued for its recall only once.
-- `fsync()` and opening with `O_TRUNC` return the server's error. The local size changes after the server agreed.
+- A delegation that is reclaimed gets its new state ID everywhere. One that the server does not give again is dropped, after what is in the cache was written, and the cache is then checked for changes. It is queued for its recall only once.
+- `fsync()` writes to the server also under a write delegation. `fsync()` and opening with `O_TRUNC` return the server's error. The local size changes after the server agreed.
 - Moving to another server no longer gives back a reference it did not take, and takes only one new server. Reclaiming a file no longer waits for a lock that its own thread holds.
+- Giving a delegation back has a thread of its own. It finds the file again by its number instead of keeping a pointer to a delegation that can be deleted meanwhile, writes the cache first, and only then returns the delegation. Before, a server that asked for all delegations could get them while changed data of a closed file was still only in the cache, and that data was lost.
+- The locks of the server, the open files, the open owner and the lock owners are always taken in the same order. A move that the renewal thread notices is done by the other thread.
+- While a truncate waits for the server, a program that appends uses the real size of the file.
+- Killing a program ends the pauses before a new try.
 
-**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. A move that is noticed by the thread that renews the lease still waits for its own lock. A recall that is under way while the same delegation is given up for another reason is not safe yet. Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
+**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. One thread does the reading and writing of all NFS volumes, so a file whose server keeps sending errors holds up the others during the pauses (#6103). A move to another server does not carry over the count of open files. Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
 
 ## 2026-12-26 - The website's address is www.r5os.org
 

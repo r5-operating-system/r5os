@@ -155,7 +155,11 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 			fOpenState->fMode = allModes;
 			oldMode = allModes;
 			RevalidateFileCache();
-		}
+
+			// what could not be written while the state was lost
+			SyncAndCommit(true);
+		} else
+			DropLostDelegation();
 		// SPDX-SnippetEnd
 		if (oldMode != newMode && oldMode != O_RDWR) {
 			if (oldMode == O_RDONLY)
@@ -354,7 +358,16 @@ Inode::CloseAttr(OpenAttrCookie* cookie)
 		fFileSystem->RemoveDelegation(cookie->fOpenState->fDelegation);
 	}
 
-	delete cookie->fOpenState->fDelegation;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// OpenState::Reclaim() uses the delegation while it holds this lock
+	mutex_lock(&cookie->fOpenState->fLock);
+	Delegation* delegation = cookie->fOpenState->fDelegation;
+	cookie->fOpenState->fDelegation = NULL;
+	mutex_unlock(&cookie->fOpenState->fLock);
+	delete delegation;
+	// SPDX-SnippetEnd
 	delete cookie->fOpenState;
 	return B_OK;
 }

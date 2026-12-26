@@ -34,6 +34,11 @@ public:
 					status_t	RevalidateFileCache();
 
 	inline			uint64		MaxFileSize();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inline			uint64		WritableSize();
+	// SPDX-SnippetEnd
 
 	inline			uint64		Change();
 	inline			bool		Dirty();
@@ -43,9 +48,12 @@ public:
 	inline			Delegation*	GetDelegation() const;
 					void		SetDelegation(Delegation* delegation);
 					void		RecallDelegation(bool truncate = false);
-					void		PrepareDelegationRecall(bool truncate = false);
-					void		RecallDelegationAsync(bool truncate = false);
 					void		RecallReadDelegation();
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					void		DropLostDelegation();
+					// SPDX-SnippetEnd
 					void		UnlockAndRelockStateLocks();
 					// SPDX-SnippetBegin
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -179,6 +187,13 @@ private:
 					void*		fFileCache;
 					mutex		fFileCacheLock;
 					uint64		fMaxFileSize;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// The new end while the server is asked to make the file
+					// shorter, UINT64_MAX otherwise.
+					uint64		fWriteLimit;
+					// SPDX-SnippetEnd
 
 					OpenState*	fOpenState;
 					mutex		fStateLock;
@@ -256,6 +271,18 @@ Inode::MaxFileSize()
 {
 	return fMaxFileSize;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Data behind this is not written to the server. */
+inline uint64
+Inode::WritableSize()
+{
+	return min_c(fMaxFileSize, fWriteLimit);
+}
+// SPDX-SnippetEnd
 
 
 inline uint64

@@ -42,6 +42,12 @@ Inode::Inode()
 	mutex_init(&fFileCacheLock, "nfs4 Inode::fFileCacheLock");
 	rw_lock_init(&fWriteLock, "nfs4 Inode::fWriteLock");
 	mutex_init(&fAIOLock, "nfs4 Inode::fAIOLock");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fWriteLimit = UINT64_MAX;
+	// SPDX-SnippetEnd
 }
 
 
@@ -139,8 +145,14 @@ Inode::CreateInode(FileSystem* fs, const FileInfo& fi, Inode** _inode)
 
 Inode::~Inode()
 {
-	if (fDelegation != NULL)
-		RecallDelegation();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDelegation != NULL) {
+		// The kernel has written the cache already, or the file is deleted.
+		RecallDelegation(true);
+	}
+	// SPDX-SnippetEnd
 
 	if (fFileCache != NULL)
 		file_cache_delete(fFileCache);
@@ -660,7 +672,6 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 	status_t result;
 	// The size of the file itself, not that of one of its attributes.
 	const bool setFileSize = (mask & B_STAT_SIZE) != 0 && cookie == NULL;
-	const uint64 oldFileSize = fMaxFileSize;
 	AttrValue attr[6];
 	// SPDX-SnippetEnd
 	uint32 i = 0;
@@ -672,8 +683,8 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		// The server decides, so the cached data stays until it has agreed.
 		// Until then nothing is written behind the new end: that would make
 		// the file longer again. See WorkQueue::JobIO().
-		if (setFileSize && static_cast<uint64>(st->st_size) < oldFileSize)
-			fMaxFileSize = st->st_size;
+		if (setFileSize && static_cast<uint64>(st->st_size) < fMaxFileSize)
+			fWriteLimit = st->st_size;
 		// SPDX-SnippetEnd
 
 		attr[i].fAttribute = FATTR4_SIZE;
@@ -738,8 +749,8 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		if (result == B_OK) {
 			fMaxFileSize = st->st_size;
 			file_cache_set_size(fFileCache, st->st_size);
-		} else
-			fMaxFileSize = max_c(fMaxFileSize, oldFileSize);
+		}
+		fWriteLimit = UINT64_MAX;
 	}
 	// SPDX-SnippetEnd
 
@@ -996,70 +1007,64 @@ Inode::SetDelegation(Delegation* delegation)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes what is in the cache and gives the delegation back.
+	@pre The caller does not hold fDelegationLock: the writing is done by
+	another thread, which needs it.
+*/
 void
 Inode::RecallDelegation(bool truncate)
 {
-	WriteLocker _(fDelegationLock);
+	WriteLocker locker(fDelegationLock);
 	if (fDelegation == NULL)
 		return;
-	ReturnDelegation(truncate);
-}
 
-
-/*! Flush write data to the server if needed before returning the delegation.
-	@post If data needs to be flushed, an IO job is enqueued but may not be complete.
-*/
-void
-Inode::PrepareDelegationRecall(bool truncate)
-{
-	rw_lock_write_lock(&fDelegationLock);
+	// from now on Sync() writes, also when a program closes the file
 	fDelegation->MarkRecalled();
-	rw_lock_write_unlock(&fDelegationLock);
+	locker.Unlock();
 
-	ReadLocker _(fDelegationLock);
-	if (fDelegation == NULL)
-		return;
+	if (!truncate)
+		Sync(true, true);
 
-	fDelegation->PrepareGiveUp(truncate);
-
-	return;
-}
-
-
-/*! Return the delegation after data has been flushed to the server.
-	@pre RecallDelegationAsyncPrep has been called.
-*/
-void
-Inode::RecallDelegationAsync(bool truncate)
-{
-	WriteLocker _(fDelegationLock);
-	if (fDelegation == NULL)
-		return;
-
-	fDelegation->DoGiveUp(truncate, false);
-
-	fMetaCache.UnlockValid();
-	fFileSystem->RemoveDelegation(fDelegation);
-
-	MutexLocker stateLocker(fStateLock);
-	fOpenState->fDelegation = NULL;
-	ReleaseOpenState();
-
-	delete fDelegation;
-	fDelegation = NULL;
-
-	return;
+	locker.Lock();
+	if (fDelegation != NULL)
+		ReturnDelegation(truncate);
 }
 
 
 void
 Inode::RecallReadDelegation()
 {
-	WriteLocker _(fDelegationLock);
-	if (fDelegation == NULL || fDelegation->Type() != OPEN_DELEGATE_READ)
-		return;
-	ReturnDelegation(false);
+	ReadLocker locker(fDelegationLock);
+	const bool recall = fDelegation != NULL
+		&& fDelegation->Type() == OPEN_DELEGATE_READ;
+	locker.Unlock();
+
+	if (recall)
+		RecallDelegation(false);
 }
+
+
+/*!	Drops the delegation if the server restarted and did not give it again.
+	Others can then have changed the file, so the cache is checked too.
+	@pre The caller does not hold fDelegationLock.
+*/
+void
+Inode::DropLostDelegation()
+{
+	ReadLocker locker(fDelegationLock);
+	const bool lost = fDelegation != NULL
+		&& fDelegation->Type() == OPEN_DELEGATE_NONE;
+	locker.Unlock();
+
+	if (lost) {
+		RecallDelegation(false);
+		RevalidateFileCache();
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1067,13 +1072,25 @@ Inode::ReturnDelegation(bool truncate)
 {
 	ASSERT(fDelegation != NULL);
 
-	fDelegation->GiveUp(truncate);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// RecallDelegation() has written the cache
+	fDelegation->DoGiveUp(truncate, false);
+	// SPDX-SnippetEnd
 
 	fMetaCache.UnlockValid();
 	fFileSystem->RemoveDelegation(fDelegation);
 
 	MutexLocker stateLocker(fStateLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// OpenState::Reclaim() uses the delegation while it holds this lock
+	mutex_lock(&fOpenState->fLock);
 	fOpenState->fDelegation = NULL;
+	mutex_unlock(&fOpenState->fLock);
+	// SPDX-SnippetEnd
 	ReleaseOpenState();
 
 	delete fDelegation;
@@ -1152,8 +1169,11 @@ status_t
 Inode::Sync(bool force, bool wait)
 {
 	ReadLocker locker(fDelegationLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!force && fDelegation != NULL && fDelegation->Type() == OPEN_DELEGATE_WRITE
-		&& !fDelegation->RecallInitiated()) {
+		&& !fDelegation->RecallInitiated() && !fOpenState->fStateLost) {
 		locker.Unlock();
 		if (wait == true) {
 			// Wait for any IO jobs that may already be enqueued.
@@ -1161,6 +1181,7 @@ Inode::Sync(bool force, bool wait)
 		}
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
 	locker.Unlock();
 
 	// SPDX-SnippetBegin

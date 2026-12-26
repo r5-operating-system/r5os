@@ -182,8 +182,13 @@ OpenState::Reclaim(uint64 newClientID)
 		return B_OK;
 	fClientID = newClientID;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	_ReclaimOpen(newClientID);
-	_ReclaimLocks(newClientID);
+	if (!fStateLost)
+		_ReclaimLocks(newClientID);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -260,22 +265,26 @@ OpenState::_ReclaimOpen(uint64 newClientID)
 
 		// Give it up when the server wants it back, and also when the server
 		// did not give it again: the file must then be checked for changes.
+		// Another thread does that, and writes what is in the cache first.
 		if ((delegation.fRecall || delegation.fType == OPEN_DELEGATE_NONE)
 			&& fDelegation->StartRecall()) {
-			DelegationRecallArgs* args
-				= new(std::nothrow) DelegationRecallArgs;
-			if (args != NULL) {
-				args->fDelegation = fDelegation;
-				args->fTruncate = false;
-				if (gWorkQueue->EnqueueJob(DelegationRecall, args) != B_OK)
-					delete args;
-			}
+			gRecallQueue->EnqueueNodeJob(DelegationRecall, fFileSystem->DevId(),
+				fDelegation->GetInode()->ID());
 		}
 	}
 	// SPDX-SnippetEnd
 
-	if (confirm)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (confirm) {
 		result = ConfirmOpen(fInfo.fHandle, this, &sequence);
+		if (result != B_OK) {
+			// the server does not accept an open file that is not confirmed
+			fStateLost = true;
+		}
+	}
+	// SPDX-SnippetEnd
 
  	fFileSystem->OpenOwnerSequenceUnlock(sequence);
 	return result;
@@ -288,16 +297,21 @@ OpenState::_ReclaimLocks(uint64 newClientID)
 	MutexLocker _(fLocksLock);
 	LockInfo* linfo = fLocks;
 	while (linfo != NULL) {
-		MutexLocker locker(linfo->fOwner->fLock);
-
-		if (linfo->fOwner->fClientId != newClientID) {
-			memset(linfo->fOwner->fStateId, 0, sizeof(linfo->fOwner->fStateId));
-			linfo->fOwner->fClientId = newClientID;
-		}
-
 		uint32 attempt = 0;
 		uint32 sequence = fFileSystem->OpenOwnerSequenceLock();
 		do {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Always after the lock of the sequence, as in AcquireLock(), and
+			// not while waiting in HandleErrors(), which takes that one again.
+			MutexLocker locker(linfo->fOwner->fLock);
+			if (linfo->fOwner->fClientId != newClientID) {
+				memset(linfo->fOwner->fStateId, 0, sizeof(linfo->fOwner->fStateId));
+				linfo->fOwner->fClientId = newClientID;
+			}
+			// SPDX-SnippetEnd
+
 			RPC::Server* server = fFileSystem->Server();
 			Request request(server, fFileSystem, fUid, fGid);
 			RequestBuilder& req = request.Builder();
@@ -329,6 +343,9 @@ OpenState::_ReclaimLocks(uint64 newClientID)
 				linfo->fOwner->fSequence += increment;
 			}
 
+			reply.Lock(linfo);
+			locker.Unlock();
+
 			// see _ReclaimOpen() for NFS4ERR_MOVED
 			if (reply.NFS4Error() != NFS4ERR_STALE_CLIENTID
 				&& reply.NFS4Error() != NFS4ERR_STALE_STATEID
@@ -341,12 +358,9 @@ OpenState::_ReclaimLocks(uint64 newClientID)
 			}
 			// SPDX-SnippetEnd
 
-			reply.Lock(linfo);
-
 			fFileSystem->OpenOwnerSequenceUnlock(sequence);
 			break;
 		} while (true);
-		locker.Unlock();
 
 		linfo = linfo->fNext;
 	}
