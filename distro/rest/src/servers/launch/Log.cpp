@@ -12,6 +12,12 @@
 
 #include "Log.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+// SPDX-SnippetEnd
+
 #include <OS.h>
 
 #include "Events.h"
