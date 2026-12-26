@@ -2664,9 +2664,9 @@ Inode::_GrowStream(Transaction& transaction, off_t size)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			// (nothing was written to them)
-			status = fVolume->Free(transaction,
+			status = fVolume->Allocator().FreeUnused(transaction,
 				block_run::Run(run.AllocationGroup(),
-				run.Start() + run.Length(), rest), false);
+				run.Start() + run.Length(), rest));
 			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
@@ -2857,7 +2857,8 @@ Inode::_FreeStreamArray(Transaction& transaction, block_run* array,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		status_t status = fVolume->Free(transaction, run, hold);
+		status_t status = hold ? fVolume->Free(transaction, run)
+			: fVolume->Allocator().FreeUnused(transaction, run);
 		if (status != B_OK)
 			return status;
 		// SPDX-SnippetEnd
@@ -3373,8 +3374,12 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 				break;
 			}
 
-			status = fVolume->Allocator().AllocateBlocks(transaction, 0, 0,
-					buffer.NumBlocks(), doubleIndirectBlockLength, run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
+				buffer.NumBlocks(), doubleIndirectBlockLength, run);
+			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
 
@@ -3386,8 +3391,12 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			else
 				blocksToWrite = run.Length();
 		} else {
-			status = fVolume->Allocator().AllocateBlocks(transaction, 0, 0,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
 				buffer.NumBlocks(), 1, run);
+			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
 
@@ -3410,7 +3419,7 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			// (nothing was written to it)
-			status = fVolume->Free(transaction, run, false);
+			status = fVolume->Allocator().FreeUnused(transaction, run);
 			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;

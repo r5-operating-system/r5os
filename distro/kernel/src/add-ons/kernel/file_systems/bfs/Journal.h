@@ -69,6 +69,11 @@ public:
 
 	inline	uint32			FreeLogBlocks() const;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		EmptyLog();
+			// SPDX-SnippetEnd
 			status_t		MoveLog(block_run newLog);
 
 #ifdef BFS_DEBUGGER_COMMANDS

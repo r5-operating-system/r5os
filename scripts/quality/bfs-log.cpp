@@ -26,6 +26,8 @@
 		r5free <folder> [same|<count>]	remembers how many blocks are free, or
 										fails when it is another number now, or
 										more than <count>
+		r5cachesplit <image>			splits a transaction of the block cache, with
+										that file as the disk
 */
 
 
@@ -350,6 +352,63 @@ command_free(int argc, const char* const* argv)
 }
 
 
+/*!	The block cache alone, with \a argv[1] as the disk. A block that a finished
+	change wrote to is given back in the change that is split off, and that one is
+	aborted. The disk has to have what the finished change wrote, from the split
+	on: nobody else will write it, and the block is in use again.
+*/
+static status_t
+command_cache_split(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return B_BAD_VALUE;
+
+	const size_t size = 2048;
+	const off_t number = 3;
+	int fd = open(argv[1], O_RDWR);
+	if (fd < 0)
+		return errno;
+	void* cache = block_cache_create(fd, 16, size, false);
+	if (cache == NULL) {
+		close(fd);
+		return B_NO_MEMORY;
+	}
+
+	int32 id = cache_start_transaction(cache);
+	void* block = block_cache_get_writable(cache, number, id);
+	if (block != NULL) {
+		memset(block, 'p', size);
+		block_cache_put(cache, number);
+	}
+	cache_start_sub_transaction(cache, id);
+	block_cache_discard(cache, number, 1);
+	// (a split needs something that is left in the new one)
+	block = block_cache_get_writable(cache, number + 1, id);
+	if (block != NULL) {
+		memset(block, 's', size);
+		block_cache_put(cache, number + 1);
+	}
+	int32 newID = cache_detach_sub_transaction(cache, id, NULL, NULL);
+
+	char atSplit = 0;
+	char atEnd = 0;
+	char aborted = 0;
+	read_pos(fd, number * size, &atSplit, 1);
+	if (newID >= 0)
+		cache_abort_transaction(cache, newID);
+	block_cache_sync(cache);
+	block_cache_delete(cache, true);
+	read_pos(fd, number * size, &atEnd, 1);
+	read_pos(fd, (number + 1) * size, &aborted, 1);
+	close(fd);
+
+	printf("r5cachesplit: %d, %d at the split, %d after it, %d aborted\n",
+		(int)newID, atSplit, atEnd, aborted);
+	return newID >= 0 && atSplit == 'p' && atEnd == 'p' && aborted == 0
+		? B_OK : B_BAD_DATA;
+}
+
+
 static struct RegisterLogCommands {
 	RegisterLogCommands()
 	{
@@ -364,6 +423,7 @@ static struct RegisterLogCommands {
 			command_fill, "r5fill", "write a file, and leave some blocks",
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
+			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
 	}
 } sRegisterLogCommands;

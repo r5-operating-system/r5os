@@ -50,6 +50,11 @@ public:
 			void			TransactionLogged(bool detached,
 								int64 logEntry);
 			bool			HasHeldBlocks();
+			status_t		AllocateAnyBlocks(Transaction& transaction,
+								int32 group, uint16 start, uint16 numBlocks,
+								uint16 minimum, block_run& run);
+			status_t		FreeUnused(Transaction& transaction,
+								block_run run);
 			// SPDX-SnippetEnd
 
 			void			Uninitialize();
@@ -72,12 +77,7 @@ public:
 									  block_run run);
 			status_t		AllocateBlocks(Transaction& transaction, off_t start, off_t length);
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			status_t		Free(Transaction& transaction, block_run run,
-								bool hold = true);
-			// SPDX-SnippetEnd
+			status_t		Free(Transaction& transaction, block_run run);
 			status_t		Free(Transaction& transaction, off_t start, off_t length);
 
 			status_t		Trim(uint64 offset, uint64 size,
@@ -116,9 +116,6 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			_SaveGroup(int32 group);
-			status_t		_FindBlocks(Transaction& transaction,
-								int32 group, uint16 start, uint16 maximum,
-								uint16 minimum, block_run& run);
 			bool			_IsAnyHeld(off_t start, off_t length);
 			void			_LetGoOfHeldBlocks();
 			status_t		_WriteOutHeldBlocks(Transaction& transaction,

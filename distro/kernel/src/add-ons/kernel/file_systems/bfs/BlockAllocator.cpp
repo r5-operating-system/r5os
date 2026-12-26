@@ -248,6 +248,7 @@ public:
 	void Add(int32 group, uint16 start, uint16 length, int64 firstMergeable);
 	void RemoveFirst() { fFirst++; }
 	void RemoveLast() { fEnd--; }
+	void TakeBack(uint16 start, uint16 length);
 	void FreeUnused();
 
 private:
@@ -279,17 +280,16 @@ public:
 	status_t RangeHasUsedBlocks(Volume* volume, uint16 start, int32 length, bool& _used) const;
 
 	status_t Allocate(Transaction& transaction, uint16 start, int32 length);
+	status_t Free(Transaction& transaction, uint16 start, int32 length);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	status_t Free(Transaction& transaction, uint16 start, int32 length,
-		bool hold);
-
 	status_t ReserveHeld();
 	void Hold(uint16 start, int32 length) { _SetHeld(start, length, true); }
 	void DropHeld(uint16 start, int32 length)
 		{ _SetHeld(start, length, false); }
 	void LetGo(uint16 start, int32 length, uint32 transaction);
+	void LetGoOfUnused(uint16 start, int32 length);
 	const uint32* HeldBits() const { return fHeld; }
 	int32 NumHeldBits() const { return fHeldBits; }
 	// SPDX-SnippetEnd
@@ -601,6 +601,21 @@ HeldRuns::FreeUnused()
 }
 
 
+/*!	Takes the blocks out again that were the last ones to be added. */
+void
+HeldRuns::TakeBack(uint16 start, uint16 length)
+{
+	held_run& last = At(fEnd - 1);
+	if (last.length == length) {
+		fEnd--;
+		return;
+	}
+	if (last.start == start)
+		last.start += length;
+	last.length -= length;
+}
+
+
 /*!	Adds a run; Reserve() has to be called before. It can become part of the one
 	before it, if that is not older than \a firstMergeable.
 */
@@ -833,30 +848,18 @@ AllocationGroup::Allocate(Transaction& transaction, uint16 start, int32 length)
 	It only does the low-level work of freeing some bits in the block bitmap.
 	Assumes that the block bitmap lock is hold.
 */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*	With \a hold, the blocks cannot be used before LetGo() is called;
-	ReserveHeld() has to be called before.
-*/
 status_t
-AllocationGroup::Free(Transaction& transaction, uint16 start, int32 length,
-	bool hold)
-// SPDX-SnippetEnd
+AllocationGroup::Free(Transaction& transaction, uint16 start, int32 length)
 {
 	ASSERT(start + length <= (int32)fNumBits);
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Update the allocation group info
+	// They cannot be used before LetGo() or DropHeld() is called, so the hints
+	// do not change yet. ReserveHeld() has to be called before.
 	// TODO: this info will be incorrect if something goes wrong later
-	if (hold)
-		Hold(start, length);
-	else {
-		_AddToHints(fNumBits, start, length, fFirstFree, fFreeBits,
-			fLargestStart, fLargestLength, fLargestValid);
-	}
+	Hold(start, length);
 	// SPDX-SnippetEnd
 
 	Volume* volume = transaction.GetVolume();
@@ -958,6 +961,18 @@ AllocationGroup::LetGo(uint16 start, int32 length, uint32 transaction)
 		_AddToHints(fNumBits, start, length, fSavedFirstFree, fSavedFreeBits,
 			fSavedLargestStart, fSavedLargestLength, fSavedLargestValid);
 	}
+}
+
+
+/*!	The same for blocks that the current transaction has just freed. When it is
+	aborted, they are in use again, so the saved hints stay as they are.
+*/
+void
+AllocationGroup::LetGoOfUnused(uint16 start, int32 length)
+{
+	DropHeld(start, length);
+	_AddToHints(fNumBits, start, length, fFirstFree, fFreeBits, fLargestStart,
+		fLargestLength, fLargestValid);
 }
 
 
@@ -1172,6 +1187,15 @@ BlockAllocator::Reinitialize()
 	// need to write back any pending changes to the block bitmap
 	// TODO: shall we read through the cache in _Initialize instead?
 	status_t status = fVolume->GetJournal(0)->FlushLogAndLockJournal();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The superblock has the new size already. With the old groups a file could
+	// get blocks after the end of the volume, so an error stops the journal.
+	const char* const reason = "the block bitmap does not fit the new size";
+	if (status != B_OK)
+		fVolume->GetJournal(0)->Abort(status, reason);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -1193,11 +1217,15 @@ BlockAllocator::Reinitialize()
 
 	if (status != B_OK) {
 		recursive_lock_unlock(&fLock);
+		fVolume->GetJournal(0)->Abort(status, reason);
 		return status;
 	}
 
 	delete[] fGroups;
-	return Initialize(true, true);
+	status = Initialize(true, true);
+	if (status != B_OK)
+		fVolume->GetJournal(0)->Abort(status, reason);
+	return status;
 	// SPDX-SnippetEnd
 }
 
@@ -1640,24 +1668,20 @@ BlockAllocator::IsCompletelyOutsideAllowedRange(block_run run) const
 }
 
 
-/*!	Tries to allocate between \a minimum, and \a maximum blocks, starting at
-	group \a groupIndex with offset \a start. The resulting allocation is put
-	into \a run.
-
-	The number of allocated blocks is always a multiple of \a minimum which
-	has to be a power of two value.
-*/
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	As AllocateBlocks(), but when there are only blocks left that are held, the
+	log is written so that they can be used.
+*/
 status_t
-BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
+BlockAllocator::AllocateAnyBlocks(Transaction& transaction, int32 groupIndex,
 	uint16 start, uint16 maximum, uint16 minimum, block_run& run)
 {
 	while (true) {
 		RecursiveLocker locker(fLock);
-		status_t status = _FindBlocks(transaction, groupIndex, start, maximum,
-			minimum, run);
+		status_t status = AllocateBlocks(transaction, groupIndex, start,
+			maximum, minimum, run);
 		if (status != B_DEVICE_FULL)
 			return status;
 
@@ -1669,13 +1693,19 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
 			return status;
 	}
 }
-
-
-/*!	Does the work of AllocateBlocks(), without the blocks that are held. */
-status_t
-BlockAllocator::_FindBlocks(Transaction& transaction, int32 groupIndex,
-	uint16 start, uint16 maximum, uint16 minimum, block_run& run)
 // SPDX-SnippetEnd
+
+
+/*!	Tries to allocate between \a minimum, and \a maximum blocks, starting at
+	group \a groupIndex with offset \a start. The resulting allocation is put
+	into \a run.
+
+	The number of allocated blocks is always a multiple of \a minimum which
+	has to be a power of two value.
+*/
+status_t
+BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
+	uint16 start, uint16 maximum, uint16 minimum, block_run& run)
 {
 	if (maximum == 0)
 		return B_BAD_VALUE;
@@ -1944,7 +1974,11 @@ BlockAllocator::AllocateForInode(Transaction& transaction,
 	if ((type & (S_DIRECTORY | S_INDEX_DIR | S_ATTR_DIR)) == S_DIRECTORY)
 		group += 8;
 
-	return AllocateBlocks(transaction, group, 0, 1, 1, run);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return AllocateAnyBlocks(transaction, group, 0, 1, 1, run);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2003,7 +2037,12 @@ BlockAllocator::Allocate(Transaction& transaction, Inode* inode,
 		group = inode->BlockRun().AllocationGroup() + 1;
 	}
 
-	return AllocateBlocks(transaction, group, start, numBlocks, minimum, run);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return AllocateAnyBlocks(transaction, group, start, numBlocks, minimum,
+		run);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2097,13 +2136,26 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, off_t start, off_t leng
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Frees the blocks. They can be used again once the log on the disk does not
-	need them anymore, see HeldRuns. Only blocks that never were inside the size
-	of a file, and never had anything written to them, can do without \a hold.
+/*!	As Free(), but the blocks can be used again at once. Only for blocks that
+	never were inside the size of a file, and never had anything written to them.
 */
 status_t
-BlockAllocator::Free(Transaction& transaction, block_run run, bool hold)
+BlockAllocator::FreeUnused(Transaction& transaction, block_run run)
+{
+	RecursiveLocker locker(fLock);
+	status_t status = Free(transaction, run);
+	if (status != B_OK)
+		return status;
+
+	fHeldRuns->TakeBack(run.Start(), run.Length());
+	fGroups[run.AllocationGroup()].LetGoOfUnused(run.Start(), run.Length());
+	return B_OK;
+}
 // SPDX-SnippetEnd
+
+
+status_t
+BlockAllocator::Free(Transaction& transaction, block_run run)
 {
 	int32 group = run.AllocationGroup();
 	uint16 start = run.Start();
@@ -2148,24 +2200,23 @@ BlockAllocator::Free(Transaction& transaction, block_run run, bool hold)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (hold) {
-		// Deleting many files may be all that happens for a long time, and the
-		// list would only grow.
-		_LetGoOfHeldBlocks();
+	// The blocks can be used again once the log on the disk does not need them
+	// anymore, see HeldRuns.
+	// Deleting many files may be all that happens for a long time, and the list
+	// would only grow.
+	_LetGoOfHeldBlocks();
 
-		// get the memory before anything is changed
-		status_t status = fHeldRuns->Reserve();
-		if (status == B_OK)
-			status = fGroups[group].ReserveHeld();
-		if (status != B_OK)
-			RETURN_ERROR(status);
-	}
+	// get the memory before anything is changed
+	status_t status = fHeldRuns->Reserve();
+	if (status == B_OK)
+		status = fGroups[group].ReserveHeld();
+	if (status != B_OK)
+		RETURN_ERROR(status);
 
 	_SaveGroup(group);
-	if (fGroups[group].Free(transaction, start, length, hold) != B_OK)
+	if (fGroups[group].Free(transaction, start, length) != B_OK)
 		RETURN_ERROR(B_IO_ERROR);
-	if (hold)
-		fHeldRuns->Add(group, start, length, fFirstCurrentRun);
+	fHeldRuns->Add(group, start, length, fFirstCurrentRun);
 	// SPDX-SnippetEnd
 
 	CHECK_ALLOCATION_GROUP(group);

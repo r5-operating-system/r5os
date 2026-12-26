@@ -1653,8 +1653,14 @@ Journal::WriteOutFreedBlocks()
 	if (fUnwrittenTransactions != 0) {
 		const bool split = fOwner != NULL;
 		status_t status = _WriteTransactionToLog(split);
+		if (AbortStatus() != B_OK)
+			return AbortStatus();
+		if (status == B_BUFFER_OVERFLOW) {
+			// It does not fit in the log, so there is no way to get the blocks.
+			return B_DEVICE_FULL;
+		}
 		if (status != B_OK)
-			return AbortStatus() != B_OK ? AbortStatus() : B_DEVICE_FULL;
+			return status;
 
 		if (split) {
 			// What is left has only the current transaction in it, as if it
@@ -1936,6 +1942,31 @@ Journal::_SetEmptyLogPosition(off_t position)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits until there is no entry in the log anymore, on the disk itself. The
+	journal must be locked, and have nothing left to write: a block that the block
+	writer had at hand when the blocks were flushed was not waited for.
+*/
+status_t
+Journal::EmptyLog()
+{
+	AssertLocked();
+
+	// (the log is never full)
+	status_t status = _MakeSpaceInLog(fLogSize - 1);
+	mutex_lock(&fEntriesLock);
+	const bool isEmpty = fEntries.IsEmpty();
+	mutex_unlock(&fEntriesLock);
+	if (!isEmpty)
+		return status != B_OK ? status : B_BUSY;
+
+	return _FlushDriveCache();
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Journal::MoveLog(block_run newLog)
 {
@@ -1993,18 +2024,13 @@ Journal::MoveLog(block_run newLog)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The next mount only looks at the new place. A block that the block writer
-	// had at hand just now is not waited for above, so wait until no entry is
-	// left (the log is never full).
-	status = _MakeSpaceInLog(fLogSize - 1);
-	mutex_lock(&fEntriesLock);
-	const bool isEmpty = fEntries.IsEmpty();
-	const off_t oldPosition = fVolume->LogEnd();
-	mutex_unlock(&fEntriesLock);
-	if (!isEmpty) {
+	// the next mount only looks at the new place
+	status = EmptyLog();
+	if (status != B_OK) {
 		Unlock(NULL, true);
-		return status != B_OK ? status : B_BUSY;
+		return status;
 	}
+	const off_t oldPosition = fVolume->LogEnd();
 
 	// The position has to be in the new log as well: FreeLogBlocks() compares it.
 	const off_t newPosition = oldPosition % newLog.Length();

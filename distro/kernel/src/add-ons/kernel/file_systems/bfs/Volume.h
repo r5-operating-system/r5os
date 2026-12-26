@@ -135,12 +135,7 @@ public:
 			status_t		Allocate(Transaction& transaction, Inode* inode,
 								off_t numBlocks, block_run& run,
 								uint16 minimum = 1);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			status_t		Free(Transaction& transaction, block_run run,
-								bool hold = true);
-			// SPDX-SnippetEnd
+			status_t		Free(Transaction& transaction, block_run run);
 			void			SetCheckingThread(thread_id thread)
 								{ fCheckingThread = thread; }
 			bool			IsCheckingThread() const
@@ -283,15 +278,11 @@ Volume::Allocate(Transaction& transaction, Inode* inode, off_t numBlocks,
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 inline status_t
-Volume::Free(Transaction& transaction, block_run run, bool hold)
+Volume::Free(Transaction& transaction, block_run run)
 {
-	return fBlockAllocator.Free(transaction, run, hold);
+	return fBlockAllocator.Free(transaction, run);
 }
-// SPDX-SnippetEnd
 
 
 inline status_t

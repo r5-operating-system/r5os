@@ -509,6 +509,20 @@ TESTS = (
 )
 
 
+def cache_split(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """The block cache alone: BFS holds the blocks that it frees, so it does not
+    give one back any more that a waiting change has written. ext2 does."""
+    work = work / f"cache-split-{binary.name}"
+    work.mkdir()
+    shutil.copy2(work.parent / "small.img", work / "volume.img")
+    with open(work / "disk.img", "wb") as image:
+        image.truncate(16 * BLOCK_SIZE)
+    problems, _ = host.fssh_session(binary, work, env, "split",
+        [("r5cachesplit disk.img", False), ("quit", False)])
+    return problems
+
+
 def shrink(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
         -> list[str]:
     """Freed blocks that wait for the log, and then a smaller volume: the
@@ -564,6 +578,18 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
             print("   " + "\n   ".join(problems))
             result.fail(f"{label}: " + "; ".join(problems),
                 hint + "; the logs are in generated/quality/bfs/run/log")
+        else:
+            result.passed.append(label)
+
+    for cache, shell in (("fs_shell", binary),
+            ("kernel", host.kernel_cache_shell(binary))):
+        label = f"block cache of {cache}: a block given back in a split"
+        print(f"== {label}")
+        problems = cache_split(host, shell, work, env)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"{label}: " + "; ".join(problems[:4]),
+                "look at write_discarded_blocks_of_parent()")
         else:
             result.passed.append(label)
 
