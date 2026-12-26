@@ -306,6 +306,8 @@ do_iterative_fd_io_rounds(iterative_io_cookie* cookie, io_request* request)
 		ConditionVariableEntry entry;
 		if (!last) {
 			cookie->round_condition.Add(&entry);
+			// (reset below, or the cookie is gone, before this round ends)
+			// cppcheck-suppress autoVariables
 			cookie->round_finished_request = &requestFinished;
 		}
 
