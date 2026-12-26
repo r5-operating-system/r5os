@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - The apps by other makers and Red Rocks have a repository of their own
+
+**Why.** The owner wants the apps that people install from Appsolutely, but that are not part of R5, in their own repository with their licences.
+
+**What changed.** The ten apps of `distro/ports` and `distro/apps/redrocks` are in https://github.com/r5-operating-system/r5-apps, with their mockups, tests, licence reports and notices. Their old folders have a README with the new address and the last commit that has the files, because `SOURCE.txt` of the published packages names those folders. The code that the apps share with R5's own programs stays here, and so does the test of Sendan's text filter, now in `distro/apps/sendan/tests`. The packages, their pins and the store's data stay here too. No package changes.
+
+**Tested.** `check-license-info.py` and the host test of the text filter. Nothing was built: no program of the image changes.
+
 ## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
 
 **Problem.** The first version of Red Rocks was not written clean room, and the owner chose a new one.
