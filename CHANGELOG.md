@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Language and time settings survive an interrupted save (#6078)
+
+**Problem.** The Locale Kit emptied "Locale settings" and "Time settings" and then wrote the new contents. With a full disk, or when the power went in between, the file was left empty or cut short. Applications then start in US English and GMT.
+
+**What changed.** `write_settings_file()` in `LocaleRosterData.cpp` writes a new file beside the old one, syncs it and renames it over the old one. If that fails, the old settings stay as they were. From RenkuOS `8ed3ee1e94`, with two changes: the name of the new file has the team ID, so that two programs that save at the same time do not touch each other's file, and "Time settings" creates the settings folder too, as "Locale settings" did already.
+
+`DefaultCatalog::WriteToFile()` erased a catalog before it had the new contents. It works the same way now; RenkuOS only makes the contents first. `DefaultCatalog.cpp` is new in `distro/desktop`.
+
+**Limits.** Not built or started yet, and nobody pulled the plug during a save. Many other programs still erase their settings before they write them.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.

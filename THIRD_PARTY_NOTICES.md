@@ -92,9 +92,9 @@ The files stay Haiku's, MIT, copyright the authors named in each file. The added
 
 ### Desktop font and text fixes from RenkuOS
 
-Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`, `DesktopSettings.h`), `distro/app_server/font/FontCacheEntry.cpp`, and `distro/desktop/src/kits/interface` (`Window.cpp`, `TextView.cpp`, `textview_support/UndoBuffer.cpp`).
+Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`, `DesktopSettings.h`), `distro/app_server/font/FontCacheEntry.cpp`, and `distro/desktop/src/kits/interface` (`Window.cpp`, `TextView.cpp`, `textview_support/UndoBuffer.cpp`), and `distro/desktop/src/kits/locale` (`LocaleRosterData.cpp`, `DefaultCatalog.cpp`).
 
-The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`). Those lines are in SPDX snippets with that copyright, MIT.
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`), and `8ed3ee1e94`, copyright 2026 Ian Dumych. Those lines are in SPDX snippets with that copyright, MIT.
 
 ### ActivityMonitor temperatures from RenkuOS
 
