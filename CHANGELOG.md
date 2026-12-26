@@ -20,7 +20,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `set_window_glass()` in `distro/ui/WindowEffects.cpp` waits for app_server first with `BWindow::Sync()`, as `set_view_glass()` already did.
 
-**Tested.** On build 10123 in QEMU, with a test program that makes 300 windows: without the `Sync()` 35 requests were refused, and 245 with two busy programs beside it. With a `Sync()` before the call none were refused in either case.
+**Tested.** On build 10123 in QEMU, with a test program that makes 300 windows: without the `Sync()` 35 requests were refused, and 245 with two busy programs beside it. With the changed library in an image none were refused in either case, and the first start of the seven small games and Lights Off had glass up to the edge.
+
+## 2026-12-26 - Seven small games for the store
+
+**Problem.** The owner asked for more small games in R5's look for the store, with an MIT licence.
+
+**What changed.** `distro/ports/games` has seven games, each a package of its own: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle. The programs are written for R5. The code of Simon Tatham's puzzle collection makes the puzzles of the last three. Peggy and HexVexed keep the name, the signature and the icon of the originals.
+
+- One window for all seven (`GameWindow`, `GameField`): the numbers at the top, buttons under the field, Help, About, best results, a game that is still there the next time, keyboard, finger and game controller. The renderer and the rest are the code that R5's own games share.
+- Snake and Rockfall wait with a "Ready?" sign, and pause when another window comes in front.
+- In HexVexed, fewer numbers in the tiles make an easier puzzle. Every size and every set of numbers has its own list of best times.
+- Dutch, German and French.
+- Lights Off uses the same card, numbers at the top and Help window from there. Nothing in it looks or works differently, so its package stays as it is.
+- `scripts/generate-store-game-icons.py` writes the icons of the five games that have none of their own.
+
+**Mistakes on the way.** A rock that broke at the edge could give pieces outside the field; the test found it. The ship of Rockfall was not in the middle when the window had another shape; everything on the field now keeps its part of the width.
+
+**Limits.** No sounds: the games they come from have none. Flood, Nonogram and Untangle keep no list of best results.
+
+**Tested.** The rules of all seven pass on the build computer with AddressSanitizer and UBSan, and so do those of Lights Off. All eight packages build. The fields were drawn on the build computer by the real drawing code with stand-ins for the Haiku classes, in a normal and a small window. In QEMU on build 10123, in light and dark and in the themes R5 and R5 Modern: all seven installed together, started and were played. Checked were moving, pausing and the pause when another window comes in front (Snake), shooting, a lost game, a high score with a name (Rockfall), a turn with Check (Peggy), dragging a tile (HexVexed), full squares and crosses (Nonogram), running out of moves and trying again (Flood), dragging a point (Untangle), Help, About, and an unfinished puzzle after a new start. Not tested: a solved puzzle, larger sizes, an egg in Snake, a game controller, a finger, a real GPU.
 
 ## 2026-12-26 - The checks can also read the repository r5-apps
 
