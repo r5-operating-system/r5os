@@ -664,6 +664,18 @@ Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program besid
 
 FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `License.txt` in the archive. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
 
+### Seven small games: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle
+
+Location: built by `distro/ports/games/build-game.sh` from R5's programs beside it. Seven packages that a person installs, and not part of the image: `snake-1.0-1`, `rockfall-1.0-1`, `peggy-0.7.5.r5.1-1`, `hexvexed-1.8.r5.1-1`, `nonogram-1.0-1`, `flood-1.0-1` and `untangle-1.0-1`. The programs are written for R5: MIT, copyright 2026 R5 Operating System Contributors.
+
+- Nonogram, Flood and Untangle contain unchanged code of Simon Tatham's Portable Puzzle Collection (`pattern.c`, `flood.c`, `untangle.c` and what they need), https://git.tartarus.org/simon/puzzles.git, commit `8291b0109dbc5d67042dea5b280dbb9905466bc1`. License: MIT. Copyright 2004-2024 Simon Tatham, with portions by the people named in its `LICENCE`.
+- Peggy has the name, the rules and the icon of Peggy 0.7.5, https://codeberg.org/andimachovec/Peggy, commit `1be59ef6002ca1201bf2e1f962c669157a7616d2`. License: MIT, by the headers of its files. Copyright 2021 Andi Machovec.
+- HexVexed has the name, the rules and the icon of HexVexed 1.8, https://github.com/HaikuArchives/HexVexed, commit `de0ccc04fdc622d46a400c08a8c22c327c5f2dff`. License: MIT. Copyright 2007-2018 HaikuArchives.
+- Snake comes from smooth-snake, https://github.com/tsoding/smooth-snake, commit `c3cf4a23ce173684fd75d9903befc233fa286b5b`. License: MIT. Copyright 2022 Alexey Kutepov.
+- Rockfall comes from asteroids, https://github.com/tsotchke/asteroids, commit `a84fa1602f905914f03351c032b99c1f19b337aa`. License: MIT. Copyright 2024 Tsotchke.
+
+Each package has the licence text in `data/licenses`.
+
 ### Lights Off
 
 Location: built by `distro/ports/lightsoff/build-lightsoff.sh` from R5's program beside it and the Lights Off 1.1 archive. It is a package that a person installs, `lightsoff-1.1.r5.1-1`, and not part of the image.
