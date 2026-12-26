@@ -1067,6 +1067,21 @@ private:
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a change of an index can be there in part: the old key is gone
+	without the new one, or a node of the tree was split and its parent does not
+	know. That may not be written. (Without the index nothing was changed.)
+*/
+static inline bool
+is_index_incomplete(status_t status)
+{
+	return status != B_OK && status != B_BAD_INDEX;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	uint32 mask)
@@ -1105,8 +1120,17 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	off_t gapEnd = 0;
 	status_t status;
 
-	{
+	// When an index cannot be updated, the end of the transaction takes all of
+	// it back, and the change is made again without the indices. They keep the
+	// old size and time, and closing the file tries it again. A damaged index or
+	// a full disk may not keep anybody from making a file shorter.
+	bool updateIndices = true;
+	bool again;
+	do {
+		again = false;
 		Transaction transaction(volume, inode->BlockNumber());
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
 		inode->WriteLockInTransaction(transaction);
 		if (inode->IsAborted())
 			return B_ENTRY_NOT_FOUND;
@@ -1138,7 +1162,12 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 
 			if (!inode->IsDeleted()) {
 				Index index(volume);
-				index.UpdateSize(transaction, inode);
+				if (updateIndices && is_index_incomplete(
+						index.UpdateSize(transaction, inode))) {
+					updateIndices = false;
+					again = true;
+					continue;
+				}
 
 				updateChangeTime = updateModificationTime = true;
 			}
@@ -1181,7 +1210,7 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 			else
 				newTime = bfs_inode::ToInode(stat->st_mtim);
 
-			if (!inode->InLastModifiedIndex()) {
+			if (!inode->InLastModifiedIndex() || !updateIndices) {
 				// directory modification times are not part of the index
 				node.last_modified_time
 					= HOST_ENDIAN_TO_BFS_INT64(newTime);
@@ -1189,7 +1218,12 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 				// Index::UpdateLastModified() will set the new time in the
 				// inode
 				Index index(volume);
-				index.UpdateLastModified(transaction, inode, newTime);
+				if (is_index_incomplete(index.UpdateLastModified(transaction,
+						inode, newTime))) {
+					updateIndices = false;
+					again = true;
+					continue;
+				}
 			}
 		}
 
@@ -1206,7 +1240,7 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		status = inode->WriteBack(transaction);
 		if (status == B_OK)
 			status = transaction.Done();
-	}
+	} while (again);
 
 	// The transaction has ended and with it the hold on the inode's lock,
 	// which a write operation must not keep anyway. If it failed, the file has
@@ -1898,89 +1932,98 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 		// SPDX-SnippetEnd
 	}
 
-	status_t status = transaction.IsStarted() ? B_OK : B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool updateIndices = true;
+	bool firstTry = true;
+	int64 modifiedTime = 0;
+	int64 statusTime = 0;
 
-	if (status == B_OK) {
+	// This is made again without the part that failed: first all of it is taken
+	// back. An index that is not updated keeps the old size or time, and closing
+	// the file later tries it again.
+	while (transaction.IsStarted()) {
 		inode->WriteLockInTransaction(transaction);
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// The file can have been removed before it was locked here. unlink() took
 		// it out of the indices then, and it must not get back in: queries would
-		// find whatever file gets the same inode later.
-		needsTrimming = needsTrimming && inode->NeedsTrimming();
-		const bool updateIndices = !inode->IsDeleted() && !inode->IsAborted();
-		// SPDX-SnippetEnd
+		// find whatever file gets the same inode later. Its blocks go with it.
+		if (inode->IsDeleted() || inode->IsAborted()) {
+			transaction.Abort();
+			break;
+		}
+
+		// These times can be only in memory, and an aborted transaction reads
+		// the inode from the disk.
+		if (firstTry) {
+			modifiedTime = inode->Node().last_modified_time;
+			statusTime = inode->Node().status_change_time;
+			firstTry = false;
+		} else {
+			inode->Node().last_modified_time = modifiedTime;
+			inode->Node().status_change_time = statusTime;
+		}
 
 		// trim the preallocated blocks and update the size,
 		// and last_modified indices if needed
-		bool changedSize = false, changedTime = false;
-		Index index(volume);
-
-		if (needsTrimming) {
-			status = inode->TrimPreallocation(transaction);
-			if (status < B_OK) {
+		if (needsTrimming && inode->NeedsTrimming()) {
+			status_t status = inode->TrimPreallocation(transaction);
+			if (status != B_OK) {
 				FATAL(("Could not trim preallocated blocks: inode %" B_PRIdINO
 					", transaction %d: %s!\n", inode->ID(),
 					(int)transaction.ID(), strerror(status)));
 
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				// The blocks that were freed so far belong to the file again,
-				// and the rest is done without that. The times were only in
-				// memory.
-				const int64 modifiedTime = inode->Node().last_modified_time;
-				const int64 statusTime = inode->Node().status_change_time;
+				needsTrimming = false;
 				transaction.Abort();
-				status = transaction.Start(volume, inode->BlockNumber());
-				if (status == B_OK) {
-					inode->WriteLockInTransaction(transaction);
-					if (inode->IsDeleted() || inode->IsAborted()) {
-						// somebody removed it while it had no lock
-						transaction.Abort();
-						status = B_ENTRY_NOT_FOUND;
-					} else {
-						inode->Node().last_modified_time = modifiedTime;
-						inode->Node().status_change_time = statusTime;
-					}
-				}
-				// SPDX-SnippetEnd
+				transaction.Start(volume, inode->BlockNumber());
+				continue;
 			}
 		}
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (status == B_OK && updateIndices
-			&& inode->OldSize() != inode->Size()) {
-			if (inode->InSizeIndex())
-				index.UpdateSize(transaction, inode);
-			changedSize = true;
-		}
-		if (status == B_OK && updateIndices
-			&& inode->OldLastModified() != inode->LastModified()) {
-			if (inode->InLastModifiedIndex()) {
-				index.UpdateLastModified(transaction, inode,
-					inode->LastModified());
-			}
-			changedTime = true;
 
-			// updating the index doesn't write back the inode
-			inode->WriteBack(transaction);
-		}
-		// SPDX-SnippetEnd
+		const bool changedSize = inode->OldSize() != inode->Size();
+		const bool changedTime
+			= inode->OldLastModified() != inode->LastModified();
 
+		Index index(volume);
+		status_t indexStatus = B_OK;
+		if (updateIndices && changedSize && inode->InSizeIndex())
+			indexStatus = index.UpdateSize(transaction, inode);
+		if (updateIndices && changedTime && !is_index_incomplete(indexStatus)
+			&& inode->InLastModifiedIndex()) {
+			indexStatus = index.UpdateLastModified(transaction, inode,
+				inode->LastModified());
+		}
+		if (is_index_incomplete(indexStatus)) {
+			FATAL(("Could not update the indices for inode %" B_PRIdINO
+				": %s!\n", inode->ID(), strerror(indexStatus)));
+
+			updateIndices = false;
+			transaction.Abort();
+			transaction.Start(volume, inode->BlockNumber());
+			continue;
+		}
+
+		// updating the index doesn't write back the inode
+		status_t status = B_OK;
+		if (changedTime)
+			status = inode->WriteBack(transaction);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status != B_OK) {
+			transaction.Abort();
+			break;
+		}
+
+		// (now it is certain)
 		if (changedSize || changedTime) {
 			notify_stat_changed(volume->ID(), inode->ParentID(), inode->ID(),
 				(changedTime ? B_STAT_MODIFICATION_TIME : 0)
 				| (changedSize ? B_STAT_SIZE : 0));
 		}
 	}
-	if (status == B_OK)
-		transaction.Done();
+	// SPDX-SnippetEnd
 
 	if ((cookie->open_mode & BFS_OPEN_MODE_CHECKING) != 0) {
 		// "chkbfs" exited abnormally, so we have to stop it here...

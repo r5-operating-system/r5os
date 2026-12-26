@@ -362,6 +362,10 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			off_t				fIndexedSize;
+			off_t				fIndexedLastModified;
+				// fOldSize and fOldLastModified when the transaction locked
+				// it: what the indices have again when it is aborted
 			bool				fCreatedInTransaction;
 				// by the transaction that has it locked now
 			void				_AbortCreation();
