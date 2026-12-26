@@ -1672,6 +1672,23 @@ err1:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Waits for \a waiter, which lives on the caller's stack, as does its
+	condition variable: VMArea::Unwire() holds that one's spinlock when it wakes
+	us, and still has to release it. Returning before that, we would have it
+	write a zero to whatever is on the stack at that place by then.
+*/
+static inline void
+wait_until_unwired(VMAreaUnwiredWaiter& waiter)
+{
+	waiter.waitEntry.Wait();
+	waiter.condition.WaitForNotifications();
+}
+// SPDX-SnippetEnd
+
+
 /*!	Equivalent to wait_if_area_range_is_wired(area, area->Base(), area->Size(),
 	  locker1, locker2).
 */
@@ -1691,7 +1708,11 @@ wait_if_area_is_wired(VMArea* area, LockerType1* locker1, LockerType2* locker2)
 	if (locker2 != NULL)
 		locker2->Unlock();
 
-	waiter.waitEntry.Wait();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_until_unwired(waiter);
+	// SPDX-SnippetEnd
 
 	return true;
 }
@@ -1734,7 +1755,11 @@ wait_if_area_range_is_wired(VMArea* area, addr_t base, size_t size,
 	if (locker2 != NULL)
 		locker2->Unlock();
 
-	waiter.waitEntry.Wait();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_until_unwired(waiter);
+	// SPDX-SnippetEnd
 
 	return true;
 }
@@ -2949,22 +2974,34 @@ _vm_map_file(team_id team, const char* name, void** _address,
 
 	cache->Unlock();
 
-	if (status == B_OK) {
-		// TODO: this probably deserves a smarter solution, e.g. probably
-		// trigger prefetch somewhere else.
-
-		// Prefetch at most 10MB starting from "offset", but only if the cache
-		// doesn't already contain more pages than the prefetch size.
-		const size_t prefetch = min_c(size, 10LL * 1024 * 1024);
-		if (cache->page_count < (prefetch / B_PAGE_SIZE))
-			cache_prefetch_vnode(vnode, offset, prefetch);
-	}
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
 
 	area->cache_type = CACHE_TYPE_VNODE;
-	return area->id;
+	const area_id id = area->id;
+
+	// TODO: this probably deserves a smarter solution, e.g. probably
+	// trigger prefetch somewhere else.
+
+	// Prefetch at most 10MB starting from "offset", but only if the cache
+	// doesn't already contain more pages than the prefetch size.
+	const size_t prefetch = min_c(size, 10LL * 1024 * 1024);
+	const bool doPrefetch = cache->page_count < (prefetch / B_PAGE_SIZE);
+
+	// The prefetch can wait for the disk. The thread that reports finished
+	// transfers may need this very address space to get there, to unlock the
+	// memory another thread of the team reads into (IOBuffer::UnlockMemory()).
+	// (area and cache may be gone from here on)
+	locker.Unlock();
+
+	if (doPrefetch)
+		cache_prefetch_vnode(vnode, offset, prefetch);
+
+	return id;
+	// SPDX-SnippetEnd
 }
 
 
@@ -5220,8 +5257,7 @@ r5_oom_wait_for_memory(bigtime_t deadline, bool killable, bool failWhenHeld)
 
 	// lets the low resource handlers free caches, then try again
 	const bigtime_t wait = std::min(deadline - now, kR5OomPollInterval);
-	low_resource(B_KERNEL_RESOURCE_MEMORY, B_PAGE_SIZE, B_RELATIVE_TIMEOUT,
-		(uint32)wait);
+	low_resource(B_KERNEL_RESOURCE_MEMORY, B_PAGE_SIZE, B_RELATIVE_TIMEOUT, wait);
 	const bigtime_t minimumWait = std::min(deadline, now + 50000);
 	if (system_time() < minimumWait)
 		snooze_until(minimumWait, B_SYSTEM_TIMEBASE);
@@ -5892,7 +5928,11 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 					DEBUG_PAGE_ACCESS_END(context.page);
 
 				context.UnlockAll();
-				waiter.waitEntry.Wait();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				wait_until_unwired(waiter);
+				// SPDX-SnippetEnd
 				continue;
 			}
 
