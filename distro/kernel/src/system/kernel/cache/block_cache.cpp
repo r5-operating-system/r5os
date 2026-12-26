@@ -2111,20 +2111,16 @@ block_cache::NewBlock(off_t blockNumber)
 	}
 	if (block == NULL) {
 		block = (cached_block*)object_cache_alloc(sBlockCache, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (block != NULL) {
 			block->current_data = Allocate();
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (block->current_data == NULL) {
 				object_cache_free(sBlockCache, block, 0);
 				block = NULL;
 			}
-			// SPDX-SnippetEnd
 		}
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		if (block == NULL) {
 			TB(Error(this, blockNumber, "allocation failed"));
 			TRACE_ALWAYS("block allocation failed, unused list is %sempty.\n",
