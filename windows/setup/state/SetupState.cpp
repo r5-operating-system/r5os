@@ -1,0 +1,419 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#ifndef _WIN32_WINNT
+#	define _WIN32_WINNT 0x0A00
+#endif
+
+#include "SetupState.h"
+
+#include <windows.h>
+#include <sddl.h>
+#include <shlobj.h>
+
+#include <io.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+
+static const wchar_t* kRunOnceKey
+	= L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+static const wchar_t* kRunOnceValue = L"R5 Setup";
+// Owned by the administrators (an elevated administrator may give that
+// owner; Windows would otherwise make the signed-in account the owner), and
+// protected, not inherited: full access for SYSTEM and the administrators,
+// for the folder and what is made in it; nobody else can open it.
+static const wchar_t* kFolderSecurity
+	= L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+static const char* kStateName = "state";
+static const wchar_t* kProgramPattern = L"R5Setup*.exe";
+// Copies of R5 Setup that still wait for a restart to be deleted.
+static const int kMostPrograms = 100;
+static const int kStateVersion = 1;
+
+
+static std::wstring
+widen(const std::string& text)
+{
+	int length = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, NULL, 0);
+	std::wstring result(length > 0 ? length - 1 : 0, L'\0');
+	if (length > 1) {
+		MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, &result[0],
+			length);
+	}
+	return result;
+}
+
+
+static std::string
+narrow(const wchar_t* text)
+{
+	int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL,
+		NULL);
+	std::string result(length > 0 ? length - 1 : 0, '\0');
+	if (length > 1) {
+		WideCharToMultiByte(CP_UTF8, 0, text, -1, &result[0], length, NULL,
+			NULL);
+	}
+	return result;
+}
+
+
+SetupState::SetupState()
+	:
+	fInitStatus(-1),
+	fStep(0)
+{
+	fInitStatus = _Read();
+}
+
+
+std::string
+SetupState::Folder()
+{
+	PWSTR programData = NULL;
+	std::string folder;
+	if (SHGetKnownFolderPath(FOLDERID_ProgramData, 0, NULL, &programData)
+			== S_OK) {
+		folder = narrow(programData) + "\\R5 Setup";
+	}
+	CoTaskMemFree(programData);
+	return folder;
+}
+
+
+std::string
+SetupState::DownloadFolder()
+{
+	return Folder() + "\\download";
+}
+
+
+std::string
+SetupState::RoomJournal()
+{
+	return Folder() + "\\room.journal";
+}
+
+
+std::string
+SetupState::StartJournal()
+{
+	return Folder() + "\\start.journal";
+}
+
+
+/*!	Deletes the files in \a folder that match \a pattern, and with
+	\a remove the folder too. Folders in it stay: R5 Setup makes none. A
+	link in the folder's place is removed, not followed. A program that still
+	runs goes at the next restart, and with it the folder. True when
+	everything is gone, or will be.
+*/
+static bool
+delete_files(const std::wstring& folder, const wchar_t* pattern, bool remove)
+{
+	DWORD attributes = GetFileAttributesW(folder.c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES)
+		return true;
+	if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+		return RemoveDirectoryW(folder.c_str()) != 0;
+
+	bool ok = true;
+	bool later = false;
+	WIN32_FIND_DATAW entry;
+	HANDLE find = FindFirstFileW((folder + L"\\" + pattern).c_str(), &entry);
+	if (find != INVALID_HANDLE_VALUE) {
+		do {
+			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+				continue;
+			std::wstring path = folder + L"\\" + entry.cFileName;
+			if (DeleteFileW(path.c_str()))
+				continue;
+			if (MoveFileExW(path.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT))
+				later = true;
+			else
+				ok = false;
+		} while (FindNextFileW(find, &entry));
+		FindClose(find);
+	}
+	if (!remove || !ok)
+		return ok;
+	if (later) {
+		return MoveFileExW(folder.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT)
+			!= 0;
+	}
+	return RemoveDirectoryW(folder.c_str()) != 0;
+}
+
+
+int
+SetupState::Begin(const std::string& program, const std::string& arguments)
+{
+	if (fInitStatus == 0) {
+		fLastError = "an install is already in the journal";
+		return -1;
+	}
+	std::string folder = Folder();
+	if (folder.empty()) {
+		fLastError = "ProgramData was not found";
+		return -1;
+	}
+	SECURITY_ATTRIBUTES attributes;
+	attributes.nLength = sizeof(attributes);
+	attributes.bInheritHandle = FALSE;
+	if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(kFolderSecurity,
+			SDDL_REVISION_1, &attributes.lpSecurityDescriptor, NULL)) {
+		return _SetError("the folder's security", GetLastError());
+	}
+	BOOL ok = CreateDirectoryW(widen(folder).c_str(), &attributes);
+	DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+	bool foreign = false;
+	if (error == ERROR_ALREADY_EXISTS) {
+		// An earlier R5 Setup left it: used again, with only the rights R5
+		// Setup gives it. Someone else may have made it, with their own
+		// rights on it: that one is not used.
+		foreign = !_FolderTrusted();
+		ok = !foreign && SetFileSecurityW(widen(folder).c_str(),
+			DACL_SECURITY_INFORMATION, attributes.lpSecurityDescriptor);
+		error = ok ? ERROR_SUCCESS : GetLastError();
+	}
+	LocalFree(attributes.lpSecurityDescriptor);
+	if (foreign) {
+		fLastError = "\"" + folder + "\" was not made by R5 Setup; remove "
+			"it and start R5 Setup again";
+		return -1;
+	}
+	if (!ok)
+		return _SetError("the journal's folder", error);
+	// Old journals say nothing about this install.
+	if (!_Empty(true))
+		return _SetError("the journal's folder", GetLastError());
+
+	std::string copy;
+	if (_CopyProgram(program, copy) != 0)
+		return -1;
+	fStep = STEP_JOURNAL;
+	fCommand = "\"" + copy + "\" " + arguments;
+	if (_Write() != 0 || KeepResume() != 0)
+		return -1;
+	fInitStatus = 0;
+	return 0;
+}
+
+
+/*!	RunOnce starts this copy with an administrator's rights. The program
+	itself is often in Downloads, where every program of that person can
+	replace it. An earlier copy may still wait for the restart that deletes
+	it, so the copy gets a name that is not in use.
+*/
+int
+SetupState::_CopyProgram(const std::string& program, std::string& copy)
+{
+	for (int i = 1; i <= kMostPrograms; i++) {
+		char name[32];
+		snprintf(name, sizeof(name), "\\R5Setup%d.exe", i);
+		copy = Folder() + name;
+		if (CopyFileW(widen(program).c_str(), widen(copy).c_str(), TRUE))
+			return 0;
+		if (GetLastError() != ERROR_FILE_EXISTS)
+			break;
+	}
+	return _SetError("the copy of R5 Setup", GetLastError());
+}
+
+
+/*!	Empties the folder: the download, the journals and the copies of R5
+	Setup. The folder itself stays.
+*/
+bool
+SetupState::_Empty(bool keepDownload)
+{
+	std::wstring folder = widen(Folder());
+	return (keepDownload
+			|| delete_files(widen(DownloadFolder()), L"*", true))
+		&& delete_files(folder, kProgramPattern, false)
+		&& delete_files(folder, L"*.journal*", false)
+		&& delete_files(folder, L"state*", false);
+}
+
+
+bool
+SetupState::_FolderTrusted()
+{
+	// The folder Begin() made belongs to the administrators (or to SYSTEM);
+	// a folder of anyone else is not read.
+	std::wstring folder = widen(Folder());
+	DWORD attributes = GetFileAttributesW(folder.c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES
+		|| (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0
+		|| (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+		return false;
+	}
+	DWORD size = 0;
+	GetFileSecurityW(folder.c_str(), OWNER_SECURITY_INFORMATION, NULL, 0,
+		&size);
+	if (size == 0)
+		return false;
+	std::string buffer(size, '\0');
+	PSECURITY_DESCRIPTOR descriptor = (PSECURITY_DESCRIPTOR)&buffer[0];
+	PSID owner = NULL;
+	BOOL defaulted = FALSE;
+	if (!GetFileSecurityW(folder.c_str(), OWNER_SECURITY_INFORMATION,
+			descriptor, size, &size)
+		|| !GetSecurityDescriptorOwner(descriptor, &owner, &defaulted)
+		|| owner == NULL) {
+		return false;
+	}
+	return IsWellKnownSid(owner, WinBuiltinAdministratorsSid)
+		|| IsWellKnownSid(owner, WinLocalSystemSid);
+}
+
+
+int
+SetupState::SetStep(int step)
+{
+	if (fInitStatus != 0) {
+		fLastError = "no install in the journal";
+		return -1;
+	}
+	if (step < STEP_JOURNAL || step > STEP_DONE) {
+		fLastError = "not a step";
+		return -1;
+	}
+	fStep = step;
+	return _Write();
+}
+
+
+int
+SetupState::KeepResume()
+{
+	std::wstring command = widen(fCommand);
+	LSTATUS status = RegSetKeyValueW(HKEY_LOCAL_MACHINE, kRunOnceKey,
+		kRunOnceValue, REG_SZ, command.c_str(),
+		(DWORD)((command.size() + 1) * sizeof(wchar_t)));
+	if (status != ERROR_SUCCESS)
+		return _SetError("the RunOnce entry", status);
+	return 0;
+}
+
+
+bool
+SetupState::HasResume() const
+{
+	return RegGetValueW(HKEY_LOCAL_MACHINE, kRunOnceKey, kRunOnceValue,
+		RRF_RT_REG_SZ, NULL, NULL, NULL) == ERROR_SUCCESS;
+}
+
+
+int
+SetupState::Finish(bool keepDownload)
+{
+	LSTATUS status = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRunOnceKey,
+		kRunOnceValue);
+	if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND)
+		return _SetError("the RunOnce entry", status);
+	// The state first: without it there is no install to undo, whatever
+	// else stays behind.
+	std::string state = Folder() + "\\" + kStateName;
+	if (!DeleteFileW(widen(state).c_str())
+		&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+		return _SetError("the journal", GetLastError());
+	}
+	fInitStatus = 1;
+	fStep = 0;
+	if (!_Empty(keepDownload)
+		|| (!keepDownload
+			&& !delete_files(widen(Folder()), kProgramPattern, true))) {
+		return _SetError("the journal's folder", GetLastError());
+	}
+	return 0;
+}
+
+
+void
+SetupState::CleanUp()
+{
+	SetupState state;
+	if (state.InitCheck() == 1 && _FolderTrusted())
+		state.Finish();
+}
+
+
+int
+SetupState::_Read()
+{
+	std::string path = Folder() + "\\" + kStateName;
+	if (GetFileAttributesW(widen(Folder()).c_str())
+			== INVALID_FILE_ATTRIBUTES) {
+		return 1;
+	}
+	if (!_FolderTrusted()) {
+		fLastError = "the journal's folder does not belong to the "
+			"administrators";
+		return -1;
+	}
+	FILE* file = _wfopen(widen(path).c_str(), L"rb");
+	if (file == NULL)
+		return 1;
+	char line[1024];
+	int version = 0;
+	while (fgets(line, sizeof(line), file) != NULL) {
+		line[strcspn(line, "\r\n")] = '\0';
+		char* equals = strchr(line, '=');
+		if (equals == NULL)
+			continue;
+		*equals = '\0';
+		const char* value = equals + 1;
+		if (strcmp(line, "version") == 0)
+			version = atoi(value);
+		else if (strcmp(line, "step") == 0)
+			fStep = atoi(value);
+		else if (strcmp(line, "command") == 0)
+			fCommand = value;
+	}
+	fclose(file);
+	if (version != kStateVersion || fStep < STEP_JOURNAL
+		|| fStep > STEP_DONE) {
+		fLastError = "the journal is not one of this R5 Setup";
+		return -1;
+	}
+	return 0;
+}
+
+
+int
+SetupState::_Write()
+{
+	// Written under another name and moved over the old one, so a power
+	// cut leaves the old state or the new one, never half of one.
+	std::string path = Folder() + "\\" + kStateName;
+	std::string temporary = path + ".new";
+	FILE* file = _wfopen(widen(temporary).c_str(), L"wb");
+	if (file == NULL)
+		return _SetError("the journal", GetLastError());
+	fprintf(file, "version=%d\nstep=%d\ncommand=%s\n", kStateVersion, fStep,
+		fCommand.c_str());
+	bool ok = fflush(file) == 0
+		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
+	fclose(file);
+	if (!ok || !MoveFileExW(widen(temporary).c_str(), widen(path).c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		return _SetError("the journal", GetLastError());
+	}
+	return 0;
+}
+
+
+int
+SetupState::_SetError(const char* what, unsigned long error)
+{
+	char message[256];
+	snprintf(message, sizeof(message), "%s: Windows error %lu", what, error);
+	fLastError = message;
+	return -1;
+}
