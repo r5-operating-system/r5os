@@ -186,6 +186,9 @@ EXCLUDED = {
         "licence, and Haiku has the text.",
     "FilWip": "not on the image, and its licence does not allow that; the "
         "filwip package carries the licence itself.",
+    "Seven small games: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood "
+        "and Untangle": "not on the image; each package carries its licence "
+        "itself.",
     "Lights Off": "not on the image; the lightsoff package carries its "
         "licence itself.",
     "BeMines": "not on the image; the bemines package carries the licences "

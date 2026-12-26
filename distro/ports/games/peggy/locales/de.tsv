@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Best times	Bestzeiten
+Four colors are hidden at the top. Find them in nine turns. A color can be there more than once.	Oben sind vier Farben versteckt. Finde sie in neun Runden. Eine Farbe kann mehrmals vorkommen.
+TIME	ZEIT
+time	Zeit
+TURNS	RUNDEN
+A turn	Eine Runde
+New game	Neues Spiel
+Check	Prüfen
+Found it!	Gefunden!
+The hidden row is at the top.	Die versteckte Reihe steht oben.
+No turns left	Keine Runden mehr
+Click a color, or drag it to a hole. Drag a peg to another hole to change places. The right button takes a peg out. Click \"Check\" when the row is full.	Klicke auf eine Farbe oder ziehe sie in ein Loch. Ziehe einen Stift in ein anderes Loch, um zu tauschen. Die rechte Taste nimmt einen Stift heraus. Klicke auf \"Prüfen\", wenn die Reihe voll ist.
+The game	Das Spiel
+The answer	Die Antwort
+Andi Machovec (original author)	Andi Machovec (ursprünglicher Autor)
+Check this row	Diese Reihe prüfen
+Turn %turn%	Runde %turn%
+Find the hidden row of colors.	Finde die versteckte Farbreihe.
+The keys 1 to 6 put a color in the row, Backspace takes one out, and Enter checks the row. With the arrow keys you choose a hole and its color.	Die Tasten 1 bis 6 setzen eine Farbe in die Reihe, die Rücktaste nimmt eine heraus und Enter prüft die Reihe. Mit den Pfeiltasten wählst du ein Loch und seine Farbe.
+Keyboard	Tastatur
+Game controller	Gamecontroller
+of %turns%	von %turns%
+Left and right choose a hole, up and down its color. A checks the row, B takes a peg out and Y shows the best times.	Links und rechts wählen ein Loch, hoch und runter seine Farbe. A prüft die Reihe, B nimmt einen Stift heraus und Y zeigt die Bestzeiten.
+Peggy	Peggy
+In turn %turn%, after %time%	In Runde %turn%, nach %time%
+A gold dot is a right color in the right hole. A white dot is a right color in another hole. The dots do not say which peg they are for.	Ein goldener Punkt ist eine richtige Farbe im richtigen Loch. Ein weißer Punkt ist eine richtige Farbe in einem anderen Loch. Die Punkte sagen nicht, zu welchem Stift sie gehören.
+Take the last peg out	Letzten Stift herausnehmen
+BEST TIMES	BESTZEITEN

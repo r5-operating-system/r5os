@@ -31,10 +31,10 @@
 #include <algorithm>
 
 #include <GameSettings.h>
+#include <HelpWindow.h>
+#include <TopView.h>
 
-#include "HelpWindow.h"
 #include "LevelsView.h"
-#include "TopView.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -591,6 +591,39 @@ LightsOffWindow::_ShowMoreMenu()
 }
 
 
+void
+LightsOffWindow::_ShowHelp()
+{
+	const HelpText kTexts[] = {
+		{ B_TRANSLATE("The game"),
+			B_TRANSLATE("Turn all the lights off. A light that you press "
+				"goes on or off, and so do the lights above, below and "
+				"beside it. The order does not matter.") },
+		{ B_TRANSLATE("Puzzle packs"),
+			B_TRANSLATE("Solve a puzzle with at most ten moves more than "
+				"it needs, and the next level opens. Every pack keeps its "
+				"own place. Classic is a good one to begin with.") },
+		{ B_TRANSLATE("Random puzzles"),
+			B_TRANSLATE("New puzzles, on a field from 3 by 3 to 8 by 8. "
+				"The level is the number of moves that the puzzle needs.") },
+		{ B_TRANSLATE("Going back"),
+			B_TRANSLATE("Press the last light again, or use the buttons "
+				"under the field. A move that you take back does not "
+				"count.") },
+		{ B_TRANSLATE("Keyboard"),
+			B_TRANSLATE("The arrow keys move the ring and the space bar "
+				"presses the light. Backspace takes a move back. Home goes "
+				"to the start and End to your last move.") },
+		{ B_TRANSLATE("Game controller"),
+			B_TRANSLATE("The stick moves the ring and A presses the light. "
+				"B takes a move back, X makes it again and Y shows the "
+				"levels.") }
+	};
+	(new HelpWindow(Frame(), kTexts, sizeof(kTexts) / sizeof(kTexts[0])))
+		->Show();
+}
+
+
 // #pragma mark - settings
 
 
@@ -858,7 +891,7 @@ LightsOffWindow::MessageReceived(BMessage* message)
 			_SaveSoon();
 			break;
 		case kMsgHelp:
-			(new HelpWindow(Frame()))->Show();
+			_ShowHelp();
 			break;
 		case B_ABOUT_REQUESTED:
 			be_app->PostMessage(B_ABOUT_REQUESTED);

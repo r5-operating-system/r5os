@@ -142,6 +142,15 @@ build goes to `generated/quality/`, which git ignores; delete it when done. Do n
 run it inside the shared WSL Haiku tree: copy your branch's files elsewhere,
 or use your own worktree.
 
+## The repository r5-apps
+
+The apps that people install from Appsolutely are in
+https://github.com/r5-operating-system/r5-apps. Its workflows check out this
+repository and run the same scripts from the folder of r5-apps, with `--apps`:
+`host-tests.py`, `static-check.py`, `scripts/check-pr-policy.py` and
+`scripts/check-format.py`. Its host tests are listed in its own
+`host-tests.json`.
+
 ## What is not covered
 
 - The checks test the pull request's own commit, not its merge with `main`,

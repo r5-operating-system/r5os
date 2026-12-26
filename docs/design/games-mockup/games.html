@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Seven small games for R5, the windows (26 Dec 2026). -->
+<html lang="en"><head><meta charset="utf-8"><title>Seven games - mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+body.light {
+	--panel:#eef1f5; --text:#141414; --doc:#ffffff; --list:#ffffff; --control:#f7f8fa;
+	--border:#b4bcc8; --menu:#f7f8fa; --thumb:#b6bec9; --accent:#0084ff; --muted:#6b7380;
+	--tab:#ffcb00; --tabtext:#000000; --tabtop:#ffdb45; --tabbot:#ffcf1f; --tabflat:#ffd21f;
+	--line:#e6e9ee; --hot:#f1f5fb;
+	--glass: rgba(238,241,245,.72); --edge-fx: rgba(255,255,255,.75); --edge-flat:#9fb0c8;
+	--r5frame:#8f97a3;
+}
+body.dark {
+	--panel:#2c323e; --text:#eaf0f7; --doc:#222732; --list:#272c37; --control:#3d4556;
+	--border:#535c70; --menu:#333a48; --thumb:#5f697d; --accent:#287fda; --muted:#a3abb8;
+	--tab:#e8b923; --tabtext:#1a1a1a; --tabtop:#efc94e; --tabbot:#e8b923; --tabflat:#e8b923;
+	--line:#323947; --hot:#303746;
+	--glass: rgba(22,26,34,.80); --edge-fx: rgba(255,255,255,.10); --edge-flat:#4a515e;
+	--r5frame:#565f73;
+}
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; }
+body { font:12px/1.35 'Manrope',system-ui,sans-serif; color:var(--text); background:#0e1116; overflow:hidden; }
+
+/* control bar of the mockup itself (not part of R5) */
+#ctl { position:fixed; top:0; left:0; right:0; z-index:50; display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+	padding:7px 14px; background:#1f232b; color:#e6e9ef; font-size:12px; }
+#ctl b { margin-right:6px; }
+.seg { display:inline-flex; border:1px solid #454c59; border-radius:6px; overflow:hidden; }
+.seg button { font:inherit; color:inherit; background:none; border:0; padding:3px 10px; cursor:pointer; }
+.seg button.on { background:#0084ff; color:#fff; }
+
+/* the screen, 1280 by 1040, scaled to the browser */
+#stage { position:absolute; top:40px; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; }
+#screen { width:1280px; height:1040px; position:relative; overflow:hidden; flex:none; transform-origin:center;
+	background:url(../../../distro/artwork/r5-wallpaper.jpg) center/cover, #9cc0ee; }
+body.dark #screen { background:linear-gradient(rgba(5,10,20,.45),rgba(5,10,20,.45)), url(../../../distro/artwork/r5-wallpaper.jpg) center/cover, #1b2a44; }
+
+/* ---- the window ---- */
+.win { position:absolute; }
+.tab { position:absolute; left:0; display:flex; align-items:center; font-weight:700; color:var(--tabtext); }
+.frame { position:absolute; left:0; right:0; bottom:0; top:23px; background:var(--panel); display:flex; flex-direction:column; overflow:hidden; }
+
+/* R5: R5Decorator, Haiku's tab and buttons, a 1 px line (R5Decorator.cpp kFrameWidth) */
+body.r5 .tab { top:0; height:24px; width:300px; padding:0 8px 0 6px; gap:8px;
+	background:linear-gradient(var(--tabtop), var(--tab)); border:1px solid var(--r5frame); border-bottom:0; }
+body.r5 .tab .close { width:13px; height:13px; border:1px solid #9a7a00; background:linear-gradient(135deg,#fff6c8,#ffd21f); flex:none; }
+body.r5 .tab .zoom { margin-left:auto; width:15px; height:15px; position:relative; flex:none; }
+body.r5 .tab .zoom::before, body.r5 .tab .zoom::after { content:""; position:absolute; border:1px solid #9a7a00; background:linear-gradient(135deg,#fff6c8,#ffd21f); }
+body.r5 .tab .zoom::before { left:0; top:0; width:9px; height:9px; }
+body.r5 .tab .zoom::after { right:0; bottom:0; width:11px; height:11px; }
+body.r5 .frame { border:1px solid var(--r5frame); }
+body.r5.gpu .frame, body.r5.gpu .tab { box-shadow:0 10px 30px rgba(0,0,0,.28); }
+
+/* R5 Modern: R5ModernDecorator, board 4 "Soft": radius 18, tab card 32 visible + 14 under,
+   min width 250, close 15 left, zoom 16 right, gradient with effects, #ffd21f without */
+body.modern .tab { top:-9px; height:46px; width:300px; padding:0 8px 14px 10px; gap:10px; border-radius:18px 18px 0 0;
+	background:linear-gradient(var(--tabtop), var(--tabbot)); }
+body.modern:not(.gpu) .tab { background:var(--tabflat); }
+body.modern .tab .close { width:15px; height:15px; border:1px solid rgba(0,0,0,.35); background:linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.2)); flex:none; }
+body.modern .tab .zoom { margin-left:auto; width:16px; height:16px; position:relative; flex:none; }
+body.modern .tab .zoom::before, body.modern .tab .zoom::after { content:""; position:absolute; border:1px solid rgba(0,0,0,.35); background:linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.2)); }
+body.modern .tab .zoom::before { left:0; top:0; width:9px; height:9px; }
+body.modern .tab .zoom::after { right:0; bottom:0; width:12px; height:12px; }
+body.modern .frame { border-radius:18px; border:1px solid var(--edge-flat); }
+body.modern.gpu .frame { border-color:var(--edge-fx); box-shadow:0 18px 48px rgba(0,0,0,.32); }
+body.modern.gpu .tab { box-shadow:0 6px 18px rgba(0,0,0,.18); }
+
+/* menu bar: R5 Haiku height; R5 Modern 28 and the first title 8 further in (THEMING.md, menu bar) */
+.menubar { display:flex; align-items:center; height:21px; padding-left:2px; background:var(--menu); border-bottom:1px solid var(--border); flex:none; }
+body.modern .menubar { height:28px; padding-left:10px; }
+.menubar span { padding:0 8px; }
+
+/* toolbar: BChromeView with BToolButton, BTextField and a menu field */
+.toolbar { display:flex; align-items:center; gap:2px; padding:3px 6px; border-bottom:1px solid var(--border); flex:none; background:var(--panel); }
+body.gpu .toolbar, body.gpu .folders { background:transparent; }
+.tb { display:inline-flex; align-items:center; gap:5px; padding:3px 7px 3px 5px; border-radius:0; }
+body.modern .tb { border-radius:7px; }
+.tb img { width:22px; height:22px; }
+.tb.hot { background:var(--control); box-shadow:inset 0 0 0 1px var(--border); }
+.tbsep { width:1px; align-self:stretch; margin:3px 6px; background:var(--border); }
+
+/* glass: menu bar, toolbar, side column and status line; lists and chat stay opaque */
+.glasswrap { position:absolute; inset:0; pointer-events:none; }
+.body { flex:1; display:flex; min-height:0; }
+.chrome { display:flex; flex-direction:column; }
+body.gpu .frame { background:transparent; }
+body.gpu .frame::before { content:""; position:absolute; inset:0; z-index:-1; background:var(--glass); backdrop-filter:blur(22px) saturate(1.25); }
+body.gpu .frame { isolation:isolate; }
+body.gpu .menubar { background:transparent; }
+
+
+
+.toolbar { gap:4px; padding:5px 10px; }
+.lab { color:var(--muted); }
+.grow { flex:1; }
+.field { height:26px; display:flex; align-items:center; padding:0 8px; background:var(--doc); border:1px solid var(--border); white-space:nowrap; }
+.field.menu::after { content:""; margin-left:auto; width:6px; height:6px; border-right:1.6px solid var(--text); border-bottom:1.6px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+body.modern .field { border-radius:7px; }
+.go { height:28px; padding:0 16px; display:flex; align-items:center; background:var(--accent); color:#fff; font-weight:700; }
+.go.red { background:#d63b40; }
+body.modern .go { border-radius:7px; }
+.cap { position:absolute; top:22px; padding:3px 10px; background:rgba(20,26,36,.75); color:#fff; font-weight:700; border-radius:99px; }
+.glyphs { display:flex; justify-content:center; gap:10px; }
+.glyphs svg, .toolbar svg { width:22px; height:22px; fill:none; stroke:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.glyphs span { width:34px; height:34px; display:grid; place-items:center; }
+
+.field2 { display:grid; padding:8px; border-radius:0; background:rgba(40,70,120,.14); gap:2px; }
+body.dark .field2 { background:rgba(0,0,0,.30); }
+body.modern .field2 { border-radius:10px; }
+.t { display:grid; place-items:center; font-weight:800; }
+.t.u { background:linear-gradient(#8ec2fb,#6eaef5); box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 1px 2px rgba(15,23,42,.25); }
+body.dark .t.u { background:linear-gradient(#4a78b3,#3c659b); box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.4); }
+.t.o { background:rgba(255,255,255,.55); } body.dark .t.o { background:rgba(255,255,255,.07); }
+body.modern .t { border-radius:5px; }
+.t svg { width:62%; height:62%; }
+.n1{color:#1769d2}.n2{color:#2a8a3a}.n3{color:#d4572a}.n4{color:#6b3fb5}
+body.dark .n1{color:#7db7ff}body.dark .n2{color:#79d68a}body.dark .n3{color:#ff9d73}body.dark .n4{color:#c3a2ff}
+.top { display:flex; align-items:center; justify-content:space-between; }
+.cnt { font-weight:800; font-size:24px; min-width:74px; height:36px; display:flex; align-items:center; justify-content:center; gap:6px; background:rgba(15,23,42,.86); color:#8fc4ff; font-variant-numeric:tabular-nums; letter-spacing:1px; }
+body.modern .cnt { border-radius:7px; }
+.face { width:40px; height:40px; display:grid; place-items:center; background:var(--control); border:1px solid var(--border); } body.modern .face { border-radius:7px; }
+.big { font-size:28px; font-weight:800; letter-spacing:-1px; line-height:1; display:flex; align-items:center; gap:6px; }
+.sub { font-size:13px; font-weight:700; opacity:.75; display:flex; align-items:center; gap:4px; justify-content:flex-end; margin-top:4px; }
+
+.lights { display:grid; padding:10px; gap:5px; background:rgba(12,22,48,.62); width:max-content; }
+body.dark .lights { background:rgba(0,0,0,.42); }
+body.modern .lights { border-radius:12px; }
+.l { background:linear-gradient(#3b5f96,#2c4a7a); box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 1px 2px rgba(0,0,0,.35); }
+.l.on { background:radial-gradient(circle at 50% 42%,#fff7d0,#ffd84a 55%,#ffc21a); }
+body.gpu .l.on { box-shadow:0 0 16px rgba(255,205,60,.75), inset 0 1px 0 rgba(255,255,255,.8); }
+body:not(.gpu) .l.on { box-shadow:inset 0 0 0 1px #fff0b0; }
+body.modern .l { border-radius:8px; }
+.lv { display:grid; grid-template-columns:repeat(5,44px); gap:6px; }
+.lv div { height:36px; display:grid; place-items:center; font-weight:700; background:var(--control); border:1px solid var(--border); }
+body.modern .lv div { border-radius:7px; }
+.lv .done { background:var(--accent); color:#fff; border-color:transparent; } .lv .now { box-shadow:0 0 0 2px var(--accent); } .lv .lock { opacity:.38; }
+
+
+.board { position:relative; background:rgba(12,22,48,.62); overflow:hidden; }
+body.dark .board { background:rgba(0,0,0,.42); }
+body.modern .board { border-radius:12px; }
+.board svg { display:block; }
+.col { padding:14px; display:flex; flex-direction:column; gap:12px; align-items:center; }
+.num { font-weight:800; fill:var(--text); }
+body:not(.gpu) .glow { filter:none !important; }
+</style></head>
+<body class="light modern gpu">
+<div id="ctl">
+<span><b>Page</b><span class="seg"><button onclick="location.hash='action';location.reload()">Action</button><button onclick="location.hash='puzzles';location.reload()">Puzzles</button></span></span>
+<span><b>Theme</b><span class="seg" id="s-theme"><button data-v="r5">R5</button><button data-v="modern" class="on">R5 Modern</button></span></span>
+<span><b>Mode</b><span class="seg" id="s-mode"><button data-v="light" class="on">Light</button><button data-v="dark">Dark</button></span></span>
+<span><b>GPU</b><span class="seg" id="s-gpu"><button data-v="gpu" class="on">Glass</button><button data-v="flat">No GPU</button></span></span>
+</div>
+<div id="stage"><div id="screen"></div></div>
+<script>
+
+const G={undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',reload:'<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 3v5h-5"/>',trophy:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',flag:'<path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/>',check:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m8 12 3 3 5-6"/>',box:'<rect x="4" y="4" width="16" height="16" rx="2"/>',star:'<path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2L6.400 20l1.300-6.200L3 9.500l6.300-.7z"/>',save:'<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 17h.01"/>'};
+const g=n=>`<svg viewBox="0 0 24 24">${G[n]}</svg>`;
+const win=(x,y,w,h,name,menus,inner)=>`<div class="win" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="tab" style="width:${Math.min(w,250)}px"><span class="close"></span>${name}<span class="zoom"></span></div><div class="frame">${menus.length?`<div class="menubar">${menus.map(m=>`<span>${m}</span>`).join('')}</div>`:''}${inner}</div></div>`;
+
+
+Object.assign(G,{levels:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',plus:'<path d="M12 5v14M5 12h14"/>',bell:'<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>',tag:'<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.500" cy="8.500" r="1"/>',bold:'<path d="M7 5h6a3.500 3.500 0 0 1 0 7H7zM7 12h7a3.500 3.500 0 0 1 0 7H7z"/>',italic:'<path d="M10 5h7M7 19h7M14 5l-4 14"/>',under:'<path d="M7 4v7a5 5 0 0 0 10 0V4M6 20h12"/>',size:'<path d="M3 19 8 6l5 13M5 15h6M15 19l3-8 3 8M16 16.500h4"/>'});
+
+const bar=n=>`<div class="glyphs">${n.map(x=>`<span>${g(x)}</span>`).join('')}</div>`;
+const top2=(a,b,c,d)=>`<div class="top" style="width:100%;align-items:flex-start"><div><div class="big">${a}</div><div class="sub" style="justify-content:flex-start">${b}</div></div><div style="text-align:right"><div class="big" style="justify-content:flex-end">${c}</div><div class="sub">${d}</div></div></div>`;
+const game=(x,y,w,h,name,t,board,b)=>win(x,y,w,h+26,name,[],`<div class="col">${t}<div class="board">${board}</div>${bar(b)}</div>`);
+const cap=(x,y,t)=>`<div class="cap" style="left:${x}px;top:${y}px">${t}</div>`;
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const svg=(w,h,s)=>`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
+const DEFS=`<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="gl" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<linearGradient id="sn" gradientUnits="userSpaceOnUse" x1="60" y1="0" x2="420" y2="0"><stop offset="0" stop-color="#65B891"/><stop offset=".5" stop-color="#3898FF"/><stop offset="1" stop-color="#0084FF"/></linearGradient>
+<radialGradient id="shine" cx=".35" cy=".28" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></radialGradient>
+<linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+</defs></svg>`;
+const cells=(c,r,s)=>{let o='';for(let y=0;y<r;y++)for(let x=0;x<c;x++)if((x+y)%2)o+=`<rect x="${x*s}" y="${y*s}" width="${s}" height="${s}" fill="#fff" opacity=".045"/>`;return o};
+const path=[[3,7],[3,6],[3,5],[4,5],[5,5],[6,5],[6,4],[6,3],[6,2],[7,2],[8,2],[9,2],[10,2],[10,3],[10,4],[11,4],[12,4]];
+const ball=(x,y,r,c)=>`<circle class="glow" cx="${x}" cy="${y}" r="${r}" fill="${c}" filter="url(#gl)"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#shine)"/>`;
+function snake(k){const s=30,c=p=>[p[0]*s+s/2,p[1]*s+s/2];let o=cells(16,10,s);
+ const h=c(path[path.length-1]);
+ if(k=='A'){const d='M'+path.map(p=>c(p).join(' ')).join('L');
+  o+=`<path class="glow" d="${d}" fill="none" stroke="url(#sn)" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" filter="url(#gl)"/><path d="${d}" transform="translate(0,-4)" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  o+=`<circle cx="${h[0]+4}" cy="${h[1]-5}" r="3.600" fill="#fff"/><circle cx="${h[0]+4}" cy="${h[1]+5}" r="3.600" fill="#fff"/><circle cx="${h[0]+5}" cy="${h[1]-5}" r="1.800" fill="#0f172a"/><circle cx="${h[0]+5}" cy="${h[1]+5}" r="1.800" fill="#0f172a"/>`;
+ }else{const w=['#65B891','#3898FF','#0084FF'];path.forEach((p,i)=>{const last=i==path.length-1;const col=last?'#FFB800':w[Math.floor(i/path.length*3)];o+=`<rect class="glow" x="${p[0]*s+2}" y="${p[1]*s+2}" width="${s-4}" height="${s-4}" rx="6" fill="${col}" ${last?'filter="url(#gl)"':''}/><rect x="${p[0]*s+2}" y="${p[1]*s+2}" width="${s-4}" height="${s-4}" rx="6" fill="url(#top)"/>`})}
+ o+=k=='A'?ball(14*s+15,7*s+15,10,'#FFB800'):`<rect class="glow" x="${14*s+6}" y="${7*s+6}" width="18" height="18" rx="5" fill="#ff6a5e" filter="url(#gl)"/><rect x="${14*s+6}" y="${7*s+6}" width="18" height="18" rx="5" fill="url(#top)"/>`;
+ return svg(480,300,o)}
+function rock(x,y,r,k){const n=10,p=[];for(let i=0;i<n;i++){const a=i/n*6.283,q=r*(.74+rnd()*.32);p.push([x+Math.cos(a)*q,y+Math.sin(a)*q])}const pts=p.map(v=>v.map(z=>z.toFixed(1)).join(',')).join(' ');
+ if(k=='A')return `<polygon class="glow" points="${pts}" fill="#3898FF" fill-opacity=".07" stroke="#8fc8ff" stroke-width="2" stroke-linejoin="round" filter="url(#gl)"/>`;
+ let o='';const m=[x-r*.12,y-r*.16];p.forEach((v,i)=>{const w=p[(i+1)%n];const a=(i+.5)/n*6.283;const l=Math.round(62-22*Math.sin(a)-12*Math.cos(a));o+=`<polygon points="${m} ${v} ${w}" fill="hsl(211 42% ${l}%)" fill-opacity=".82" stroke="#fff" stroke-opacity=".22" stroke-width=".8"/>`});return o}
+function space(k){seed=11;let o='';for(let i=0;i<70;i++)o+=`<circle cx="${rnd()*480}" cy="${rnd()*300}" r="${.5+rnd()*.8}" fill="#fff" opacity="${.25+rnd()*.5}"/>`;
+ [[90,75,42],[390,70,32],[410,225,46],[70,235,26],[215,45,17],[300,255,15]].forEach(v=>o+=rock(...v,k));
+ const ship=k=='A'?`<polygon class="glow" points="20,0 -13,-12 -7,0 -13,12" fill="none" stroke="#FFD21F" stroke-width="2.200" stroke-linejoin="round" filter="url(#gl)"/><polyline class="glow" points="-9,-5 -24,0 -9,5" fill="none" stroke="#ff8a4a" stroke-width="2" filter="url(#gl)"/>`
+ :`<polygon points="-8,-6 -30,0 -8,6" fill="#ff9a4a" opacity=".85" class="glow" filter="url(#gl)"/><polygon points="20,0 -13,-13 -7,0" fill="#ffe27a"/><polygon points="20,0 -7,0 -13,13" fill="#e8a800"/>`;
+ o+=`<g transform="translate(225 165) rotate(-28)">${ship}</g>`;
+ [[272,140],[296,127],[320,114]].forEach(v=>o+=`<circle class="glow" cx="${v[0]}" cy="${v[1]}" r="2.600" fill="${k=='A'?'#fff':'#FFD21F'}" filter="url(#gl)"/>`);
+ return svg(480,300,o)}
+const PC={R:'#e5484d',G:'#46a758',B:'#0084FF',Y:'#FFC21A',P:'#a45fe0',O:'#ff8a3d'};
+function code(){const secret='YBGR',rows=['RRBB','GBYY','YBRO','YBGP'];let o='';
+ for(let r=0;r<9;r++){const y=268-r*31+14;if(r==4)o+=`<rect x="6" y="${y-15}" width="196" height="30" rx="8" fill="#fff" opacity=".12"/>`;
+  for(let i=0;i<4;i++){const x=28+i*34;const v=(rows[r]||(r==4?'YB  ':''))[i];o+=v&&v!=' '?`<circle cx="${x}" cy="${y}" r="12" fill="${PC[v]}"/><circle cx="${x}" cy="${y}" r="12" fill="url(#shine)"/>`:`<circle cx="${x}" cy="${y}" r="${r==4?11:6}" fill="#fff" opacity="${r==4?.16:.12}"/>`}
+  let ex=0,al=0;if(rows[r]){for(let i=0;i<4;i++)if(rows[r][i]==secret[i])ex++;for(const c of 'RGBYPO')al+=Math.min([...rows[r]].filter(z=>z==c).length,[...secret].filter(z=>z==c).length)}
+  for(let i=0;i<4;i++)o+=`<circle cx="${168+(i%2)*15}" cy="${y-7+(i>>1)*14}" r="4.500" fill="${i<ex?'#FFB800':i<al?'#fff':'#fff'}" opacity="${i<al?1:.13}"/>`}
+ Object.values(PC).forEach((c,i)=>o+=`<circle cx="236" cy="${40+i*44}" r="15" fill="${c}"/><circle cx="236" cy="${40+i*44}" r="15" fill="url(#shine)"/>`);
+ return svg(262,300,o)}
+const HC=['#334155','#e5484d','#ff8a3d','#d9a400','#46a758','#1ba8a0','#0084FF','#5b5bd6','#a45fe0','#d6499a'];
+function hexes(){const R=33,H=R*.866;let o='';const v={};
+ const pos=(c,r)=>[46+c*R*1.62,48+r*H*2.1+(c%2)*H*1.05];
+ // the sides, clockwise from the lower right; the neighbour's side is (i + 3) % 6
+ const nb=(c,r,i)=>{const e=c%2;return[[c+1,r+(e?1:0)],[c,r+1],[c-1,r+(e?1:0)],[c-1,r-(e?0:1)],[c,r-1],[c+1,r-(e?0:1)]][i]};
+ seed=23;for(let c=0;c<3;c++)for(let r=0;r<3;r++){v[c+','+r]=[];for(let i=0;i<6;i++){const q=v[nb(c,r,i).join()];v[c+','+r][i]=q?q[(i+3)%6]:Math.floor(rnd()*10)}}
+ const tile=(x,y,t)=>{let s='';const p=a=>[x+R*Math.cos(a*Math.PI/3),y+R*Math.sin(a*Math.PI/3)];for(let i=0;i<6;i++){s+=`<polygon points="${x},${y} ${p(i)} ${p(i+1)}" fill="${HC[t[i]]}" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>`;const a=(i+.5)*Math.PI/3;s+=`<text x="${x+Math.cos(a)*19}" y="${y+Math.sin(a)*19+4.500}" text-anchor="middle" font-weight="800" font-size="12.500" fill="#fff">${t[i]}</text>`}
+  return s+`<polygon points="${[0,1,2,3,4,5].map(p).join(' ')}" fill="url(#top)" stroke="#fff" stroke-opacity=".5"/>`};
+ const empty=(x,y)=>`<polygon points="${[0,1,2,3,4,5].map(a=>[x+R*Math.cos(a*Math.PI/3),y+R*Math.sin(a*Math.PI/3)]).join(' ')}" fill="#fff" fill-opacity=".07" stroke="#fff" stroke-opacity=".25"/>`;
+ const placed=['0,0','0,1','1,0','1,1','2,0'],left=['2,2','0,2','1,2','2,1'];let n=0;
+ for(let r=0;r<3;r++)for(let c=0;c<3;c++){const [x,y]=pos(c,r),k=c+','+r;o+=placed.includes(k)?tile(x,y,v[k]):empty(x,y);const q=[3,0,8,1,99,2,6,99,99][r*3+c];o+=n<4&&(r*3+c)%2==0?tile(x+196,y,v[left[n++]]):empty(x+196,y)}
+ return svg(396,232,o)}
+const PIC=['.##....##.','####..####','##########','##########','##########','.########.','..######..','...####...','....##....','..........'];
+function nono(){const s=22,L=62,T=62;const runs=l=>(l.match(/#+/g)||['']).map(x=>x.length);let o='';
+ for(let i=0;i<10;i++){const rr=runs(PIC[i]),cc=runs(PIC.map(x=>x[i]).join(''));const done=i<5;
+  o+=`<text x="${L-8}" y="${T+i*s+15}" text-anchor="end" font-size="12.500" font-weight="700" fill="#fff" opacity="${done?.45:1}">${rr.join('  ')}</text>`;
+  cc.forEach((n,j)=>o+=`<text x="${L+i*s+11}" y="${T-9-(cc.length-1-j)*15}" text-anchor="middle" font-size="12.500" font-weight="700" fill="#fff">${n}</text>`);
+  for(let x=0;x<10;x++){const on=PIC[i][x]=='#',X=L+x*s+(x>4?2:0),Y=T+i*s+(i>4?2:0);const show=i<5||(i==5&&x<5);
+   o+=show&&on?`<rect x="${X+1}" y="${Y+1}" width="20" height="20" rx="4" fill="#0084FF"/><rect x="${X+1}" y="${Y+1}" width="20" height="20" rx="4" fill="url(#top)"/>`:`<rect x="${X+1}" y="${Y+1}" width="20" height="20" rx="4" fill="#fff" opacity=".11"/>`+(show?`<path d="M${X+7.500} ${Y+7.500}l7 7m0-7l-7 7" stroke="#fff" stroke-opacity=".45" stroke-width="1.600"/>`:'')}}
+ return svg(294,294,o)}
+function flood(){seed=5;const F=['#e5484d','#FFC21A','#46a758','#0084FF','#a45fe0','#ff8a3d'],n=12,s=24;const b=[];for(let y=0;y<n;y++){b.push([]);for(let x=0;x<n;x++){const q=rnd();b[y].push(q<.2&&x?b[y][x-1]:q<.4&&y?b[y-1][x]:Math.floor(rnd()*6))}}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(x+y<8||(x<5&&y<6))b[y][x]=3;
+ const seen={},st=[[0,0]];while(st.length){const[x,y]=st.pop();if(x<0||y<0||x>=n||y>=n||seen[x+','+y]||b[y][x]!=3)continue;seen[x+','+y]=1;st.push([x+1,y],[x-1,y],[x,y+1],[x,y-1])}
+ let o='';for(let y=0;y<n;y++)for(let x=0;x<n;x++){const f=seen[x+','+y];o+=f?`<rect x="${x*s}" y="${y*s}" width="${s+.5}" height="${s+.5}" fill="${F[3]}"/>`:`<rect x="${x*s+1}" y="${y*s+1}" width="${s-2}" height="${s-2}" rx="5" fill="${F[b[y][x]]}"/><rect x="${x*s+1}" y="${y*s+1}" width="${s-2}" height="${s-2}" rx="5" fill="url(#top)"/>`}
+ o+=`<rect width="288" height="288" fill="url(#top)" opacity=".35"/>`;return svg(288,288,o)}
+let crossings=0;const UT=untangle();
+function untangle(){const p=[[60,60],[150,30],[260,55],[350,40],[80,150],[180,120],[250,165],[350,140],[50,240],[150,215],[250,255],[345,235]];
+ const e=[[0,1],[1,2],[2,3],[3,7],[0,4],[4,5],[1,5],[5,6],[2,7],[4,9],[8,9],[9,6],[8,4],[10,7],[7,11],[10,11],[6,10],[9,10]];
+ [p[6],p[2]]=[p[2],p[6]];
+ const X=(a,b,c,d)=>{const q=(p,r,s)=>(r[0]-p[0])*(s[1]-p[1])-(r[1]-p[1])*(s[0]-p[0]);return q(a,b,c)*q(a,b,d)<0&&q(c,d,a)*q(c,d,b)<0};
+ let o='';crossings=0;e.forEach((l,i)=>e.forEach((m,j)=>{if(j>i&&!l.some(z=>m.includes(z))&&X(p[l[0]],p[l[1]],p[m[0]],p[m[1]]))crossings++}));e.forEach((l,i)=>{const bad=e.some((m,j)=>j!=i&&!l.some(z=>m.includes(z))&&X(p[l[0]],p[l[1]],p[m[0]],p[m[1]]));o+=`<line class="glow" x1="${p[l[0]][0]}" y1="${p[l[0]][1]}" x2="${p[l[1]][0]}" y2="${p[l[1]][1]}" stroke="${bad?'#ff8a3d':'#7dd3a8'}" stroke-width="2.400" filter="url(#gl)"/>`});
+ p.forEach((v,i)=>o+=ball(v[0],v[1],i==6?12:9,i==6?'#FFB800':'#3898FF'));return svg(400,288,o)}
+const PAGES={
+ action:()=>cap(80,14,'Snake A: one smooth glass snake')+game(80,50,510,440-8,'Snake',top2(14,'eggs','31','best'),snake('A'),['reload','trophy','more'])
+  +cap(690,14,'Snake B: glass blocks')+game(690,50,510,432,'Snake',top2(14,'eggs','31','best'),snake('B'),['reload','trophy','more'])
+  +cap(80,528,'Space A: lines of light')+game(80,564,510,432,'Rockfall',top2('2 450','points','Wave 3','3 ships left'),space('A'),['reload','trophy','more'])
+  +cap(690,528,'Space B: glass rocks')+game(690,564,510,432,'Rockfall',top2('2 450','points','Wave 3','3 ships left'),space('B'),['reload','trophy','more']),
+ puzzles:()=>cap(30,14,'Peggy')+game(30,50,320,432,'Peggy',top2('Turn 5','of 9','1:42','time'),code(),['undo','check','reload','trophy','more'])
+  +cap(400,14,'HexVexed')+game(400,50,440,364,'HexVexed',top2('5','of 9 in place','0:47','time'),hexes(),['undo','reload','levels','trophy','more'])
+  +cap(890,14,'Nonogram')+game(890,50,340,426,'Nonogram',top2('10 x 10','size','3:05','time'),nono(),['undo','redo','reload','levels','more'])
+  +cap(180,528,'Flood')+game(180,564,340,420,'Flood',top2('9','of 22 moves','12 x 12','size'),flood(),['undo','redo','reload','levels','more'])
+  +cap(640,528,'Untangle')+game(640,564,440,420,'Untangle',top2(crossings,'crossings left','12','points'),UT,['undo','redo','reload','levels','more'])};
+const PG=location.hash.includes('puzzles')?'puzzles':'action';
+document.getElementById('screen').innerHTML=DEFS+PAGES[PG]();
+const B=document.body.classList;
+function seg(id,fn){document.querySelectorAll(`#${id} button`).forEach(b=>b.onclick=()=>{document.querySelectorAll(`#${id} button`).forEach(x=>x.classList.toggle('on',x===b));fn(b.dataset.v);});}
+seg('s-theme',v=>{B.toggle('r5',v=='r5');B.toggle('modern',v=='modern')});seg('s-mode',v=>{B.toggle('light',v=='light');B.toggle('dark',v=='dark')});seg('s-gpu',v=>B.toggle('gpu',v=='gpu'));
+function fit(){const s=document.getElementById('stage');document.getElementById('screen').style.transform=`scale(${Math.min(s.clientWidth/1280,s.clientHeight/1040,1)})`}
+addEventListener('resize',fit);fit();
+location.hash.slice(1).split('-').forEach(v=>{const b=document.querySelector(`#ctl button[data-v="${v}"]`);if(b)b.click()});
+</script></body></html>
