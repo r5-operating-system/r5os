@@ -11,7 +11,7 @@
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-25T23:30:00Z",
+	"timestamp": "2026-12-26T09:00:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -91,6 +91,118 @@
 			"desktop": true,
 			"prominence": 320,
 			"released": "2026-12-25"
+		},
+		{
+			"name": "a_book",
+			"title": "A-Book",
+			"summary": "A calendar that reminds you",
+			"description": "A-Book keeps your appointments. You see a whole month at once, with what is planned on each day. It can repeat an appointment every week, month or year, and remind you from some minutes to a week before.\n\nThis version is enhanced for R5 Operating System. It has the look of R5, and each appointment can have its own color.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:a_book",
+			"screenshots": [
+				"distro/appsolutely/screenshots/a_book-1.png"
+			],
+			"desktop": true,
+			"prominence": 330,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "mrpeeps",
+			"title": "Mr. Peeps",
+			"summary": "The people you know, on cards",
+			"description": "Mr. Peeps is an address book. You see a card of each person with only what is filled in, and you can put people in groups and search. From the card you write a mail or open a website, and you can save people as vCard for your phone.\n\nThis version is enhanced for R5 Operating System. It uses the same People files as the rest of the system.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:mrpeeps",
+			"screenshots": [
+				"distro/appsolutely/screenshots/mrpeeps-1.png"
+			],
+			"desktop": true,
+			"prominence": 340,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "photograbber",
+			"title": "PhotoGrabber",
+			"summary": "Get the photos off your memory card",
+			"description": "PhotoGrabber copies photos and films from a memory card to your Pictures. You see them per day, with the new ones already selected, so you do not copy a photo twice by accident.\n\nThis version is enhanced for R5 Operating System. It has the look of R5, and it can also delete the photos from the card.",
+			"categories": [
+				"graphics"
+			],
+			"icon": "archive:photograbber",
+			"screenshots": [
+				"distro/appsolutely/screenshots/photograbber-1.png"
+			],
+			"desktop": true,
+			"prominence": 350,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "pogger",
+			"title": "Pogger",
+			"summary": "Read the news of your favorite websites",
+			"description": "Pogger gets the news of websites that have an RSS or Atom feed. You add a site by its address, and then read the articles in the window or open them in your browser.\n\nThis version is enhanced for R5 Operating System. Every article is a file, so you can find it with Tracker as well.",
+			"categories": [
+				"internetandnetwork"
+			],
+			"icon": "archive:pogger",
+			"screenshots": [
+				"distro/appsolutely/screenshots/pogger-1.png"
+			],
+			"desktop": true,
+			"prominence": 360,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "takenotes",
+			"title": "TakeNotes",
+			"summary": "Sticky notes for your desktop",
+			"description": "With TakeNotes you write something down before you forget it. It is saved while you type. You can give a note a color, make lists, and leave it on the desktop.\n\nThis version is enhanced for R5 Operating System. A note can also belong to a program, and tags help you find it again.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:takenotes",
+			"screenshots": [
+				"distro/appsolutely/screenshots/takenotes-1.png"
+			],
+			"desktop": true,
+			"prominence": 370,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "lightsoff",
+			"title": "Lights Off",
+			"summary": "Turn all the lights off",
+			"description": "Lights Off is a puzzle with a field of lights. Press a light and it goes on or off, and so do the lights beside it. Turn them all off in as few moves as you can. There are 1050 puzzles in eleven packs, and random puzzles on fields from 3 by 3 to 8 by 8.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games.",
+			"categories": [
+				"games"
+			],
+			"icon": "distro/ports/lightsoff/src/LightsOffIcon.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/lightsoff-1.png"
+			],
+			"desktop": true,
+			"prominence": 380,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "libresprite",
+			"title": "LibreSprite",
+			"summary": "Draw pixel art and small animations",
+			"description": "With LibreSprite you draw pixel art and make small animations. It works with layers and frames, and opens and saves PNG, GIF and Aseprite files.\n\nThis version is enhanced for R5 Operating System. You can open your drawings with it from Tracker.",
+			"categories": [
+				"graphics"
+			],
+			"icon": "archive:libresprite",
+			"screenshots": [
+				"distro/appsolutely/screenshots/libresprite-1.png"
+			],
+			"desktop": true,
+			"prominence": 390,
+			"released": "2026-12-26"
 		}
 	]
 }
