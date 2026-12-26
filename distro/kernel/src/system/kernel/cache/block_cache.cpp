@@ -2169,57 +2169,39 @@ block_cache::FreeBlockParentData(cached_block* block)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Frees up to \a count blocks that nobody uses, the oldest first.
-	Without transactions, such a block can still have changes. Those are only
-	written when there is nothing else to free, and a few at a time: the lock is
-	held for it. Otherwise somebody else could start to use the block, or change
-	the list, and it would be gone under them.
+	Without transactions, such a block can still have changes. It stays: the
+	block writer writes it within seconds, and then it can go. Writing it here
+	would be under the lock, or somebody else could start to use the block. And
+	the disk can be an image in a file: when memory is low, that write can wait
+	for the page writer, which can wait for this lock.
 */
 void
 block_cache::RemoveUnusedBlocks(int32 count, int32 minSecondsOld)
 {
 	TRACE("block_cache: remove up to %" B_PRId32 " unused blocks\n", count);
 
-	const int32 kMaxWrites = 16;
-	bool foundDirty = false;
-	bool removed = false;
-
-	for (int32 pass = 0; pass < 2; pass++) {
-		for (block_list::Iterator iterator = unused_blocks.GetIterator();
-				cached_block* block = iterator.Next();) {
-			if (minSecondsOld >= block->LastAccess()) {
-				// The list is sorted by last access
-				break;
-			}
-			if (block->busy_reading || block->busy_writing)
-				continue;
-
-			if (block->is_dirty && !block->discard) {
-				if (pass == 0) {
-					foundDirty = true;
-					continue;
-				}
-				// The only copy of the changes stays when this fails.
-				if (BlockWriter::WriteBlock(this, block) != B_OK)
-					return;
-			}
-
-			TB(Flush(this, block));
-			TRACE("  remove block %" B_PRIdOFF ", last accessed %" B_PRId32
-				"\n", block->block_number, block->last_accessed);
-
-			// remove block from lists
-			iterator.Remove();
-			unused_block_count--;
-			RemoveBlock(block);
-			removed = true;
-
-			if (--count <= 0)
-				return;
+	for (block_list::Iterator iterator = unused_blocks.GetIterator();
+			cached_block* block = iterator.Next();) {
+		if (minSecondsOld >= block->LastAccess()) {
+			// The list is sorted by last access
+			break;
+		}
+		if (block->busy_reading || block->busy_writing
+			|| (block->is_dirty && !block->discard)) {
+			continue;
 		}
 
-		if (removed || !foundDirty)
-			return;
-		count = min_c(count, kMaxWrites);
+		TB(Flush(this, block));
+		TRACE("  remove block %" B_PRIdOFF ", last accessed %" B_PRId32 "\n",
+			block->block_number, block->last_accessed);
+
+		// remove block from lists
+		iterator.Remove();
+		unused_block_count--;
+		RemoveBlock(block);
+
+		if (--count <= 0)
+			break;
 	}
 }
 // SPDX-SnippetEnd
@@ -2309,7 +2291,8 @@ block_cache::_LowMemoryHandler(void* data, uint32 resources, int32 level)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Takes a block that nobody uses out of the cache, a clean one if there is
-	any. See RemoveUnusedBlocks() for the others.
+	any. For when there is no memory for a new one: only then a block with
+	changes is written here, with the lock held (RemoveUnusedBlocks()).
 */
 cached_block*
 block_cache::_GetUnusedBlock()
@@ -2330,6 +2313,7 @@ block_cache::_GetUnusedBlock()
 					foundDirty = true;
 					continue;
 				}
+				// The only copy of the changes stays when this fails.
 				if (BlockWriter::WriteBlock(this, block) != B_OK)
 					return NULL;
 			}
