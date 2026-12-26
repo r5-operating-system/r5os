@@ -1380,6 +1380,69 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_two_names(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An entry leads to nothing, and a file has that name in its inode. checkfs
+    removes the entry only when the file is there under another name (#6040)."""
+    image = "names.img"
+    for name, lost in (("a file has the name of an entry without a file", False),
+            ("a lost file has the name of an entry without a file", True)):
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, _ = fssh_session(binary, work, env, name + ", prepare", [
+            ("mkdir /myfs/t", False), ("mkdir /myfs/u", False),
+            ("r5write /myfs/t/r5-name-aa - a 0 5000 all 0", False),
+            ("r5write /myfs/t/r5-name-bb - b 0 5000 all 0", False),
+            ("sync", False), ("quit", False)], image)
+        with open(work / image, "r+b") as file:
+            data = file.read()
+            first = bfs_inode_offset(work / image, "r5-name-aa")
+            second = bfs_inode_offset(work / image, "r5-name-bb")
+            file.seek(first)
+            file.write(bytes(2048))
+            inode = data[second:second + 2048]
+            file.seek(second)
+            file.write(inode.replace(b"r5-name-bb\0", b"r5-name-aa\0"))
+            if lost:
+                # its entry leads to the block without an inode as well
+                log_first, log_last = bfs_log_range(work / image)
+                nodes = [at for at in range(0, len(data), 1024)
+                    if not log_first <= at <= log_last
+                    and b"r5-name-aar5-name-bb" in data[at:at + 1024]
+                    and struct.pack("<q", second // 2048) in data[at:at + 1024]]
+                # (a block that is free can have an older copy)
+                if not nodes:
+                    problems.append("the node of the folder was not found")
+                for at in nodes:
+                    file.seek(at)
+                    file.write(data[at:at + 1024].replace(
+                        struct.pack("<q", second // 2048),
+                        struct.pack("<q", first // 2048)))
+        more, output = fssh_session(binary, work, env, name, [
+            ("checkfs", None), ("ls /myfs/t", False), ("checkfs", None),
+            ("quit", False)], image)
+        problems += more
+        kept = output.count('"r5-name-aa" is left alone')
+        if kept != (2 if lost else 0):
+            problems.append(f"{kept} of 2 runs left the entry alone")
+        if (" r5-name-bb\n" in output) == lost:
+            problems.append("the file is " + ("" if lost else "not ")
+                + "in the folder")
+        if not lost:
+            # (the second run finds nothing to do any more)
+            problems += checkfs_damage(output.split("r5-name-bb\n")[-1], 1)
+        if (work / image).read_bytes()[second + 24:second + 1024].count(
+                b"r5-name-") != 1:
+            problems.append("the inode of the file is gone")
+        if problems:
+            print(output[-6000:])
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at CheckVisitor::_MayRemoveEntry()")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -1455,6 +1518,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_short_writes(binary, work, env, result)
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
+    run_bfs_two_names(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
