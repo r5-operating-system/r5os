@@ -112,6 +112,7 @@ SECTIONS = {
     "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
     "Fragmented files and the disk, from air/OS": ["air/OS", "Haiku"],
+    "BFS indices when a file is removed, from air/OS": ["air/OS", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],
     "Runtime-loader TLS generation": ["haiku-pi", "Haiku"],
