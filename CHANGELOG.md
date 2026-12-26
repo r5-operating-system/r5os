@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - The blue button is as high as the button beside it
+
+**Problem.** The owner saw it in Randomizer and in the games: the blue button was higher than the plain button next to it (34 and 29 pixels). On 7 Dec 2026 the owner had already asked for the same height. That change measured the height with the label font of the blue button, which is one step larger, so the button stayed 5 pixels higher.
+
+**What changed.** `BAppearanceKit::BAccentButton` (`distro/ui/AccentButton.cpp`) takes its height from a plain `BButton`. This changes every program that uses it, also those from the store, without a new package. On Sign in and on the lock screen the blue button now has the 32 pixels of the other buttons there.
+
+**Tested (QEMU, 26 Dec 2026).** In Randomizer, Copy and New password are both 29 pixels high and start on the same row. Sign in and the lock screen look right, and the lock screen opens with Unlock. Theme R5, light, 100 percent. Not looked at: R5 Modern, larger text, the installer.
+
 ## 2026-12-26 - Seven small games in Appsolutely
 
 **What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
