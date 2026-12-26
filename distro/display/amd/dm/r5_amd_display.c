@@ -406,7 +406,7 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
  * infoframe, and DisplayPort and the panel are not television.
  */
 static enum dc_color_space
-output_color_space(const struct dc_stream_state *stream)
+output_color_space(const struct dc_stream_state* stream)
 {
 	if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A && stream->timing.vic > 1
 		&& stream->qs_bit == 0)

@@ -190,7 +190,7 @@ static const struct {
 
 /* The video code of a mode, 0 when it is not a format of a television. */
 static uint8_t
-cta_video_code(const struct r5_display_mode *mode, bool wide)
+cta_video_code(const struct r5_display_mode* mode, bool wide)
 {
 	bool interlaced = (mode->flags & R5_DISPLAY_MODE_INTERLACED) != 0;
 	for (size_t i = 0; i < sizeof(kVideoFormats) / sizeof(kVideoFormats[0]);
