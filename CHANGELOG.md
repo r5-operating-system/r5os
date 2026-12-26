@@ -27,6 +27,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
+## 2026-12-26 - Glass windows: no opaque edge any more
+
+**Problem.** A window with glass sometimes opened with an opaque edge around its glass parts, and kept it until it was closed. Seen with Snake, Peggy and Lights Off.
+
+**Cause.** `set_window_glass()` marks the window's top view as glass. That view is made on the window's own link, but the request goes over the application's link. When the request came first, app_server did not know the view and answered `B_BAD_VALUE`, which no program looks at.
+
+**What changed.** `set_window_glass()` in `distro/ui/WindowEffects.cpp` waits for app_server first with `BWindow::Sync()`, as `set_view_glass()` already did.
+
+**Tested.** On build 10123 in QEMU, with a test program that makes 300 windows: without the `Sync()` 35 requests were refused, and 245 with two busy programs beside it. With the changed library in an image none were refused in either case, and the first start of the seven small games and Lights Off had glass up to the edge.
+
 ## 2026-12-26 - Seven small games for the store
 
 **Problem.** The owner asked for more small games in R5's look for the store, with an MIT licence.
