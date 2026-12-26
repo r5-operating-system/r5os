@@ -77,7 +77,7 @@ void
 aomi_prefs_defaults(AomiPrefs* prefs)
 {
 	prefs->start = 0;
-	prefs->home = "https://r5-operating-system.github.io/";
+	prefs->home = "https://www.r5os.org/";
 	prefs->search = "https://duckduckgo.com/?q=%s";
 	prefs->showHome = false;
 	prefs->showBookmarks = false;
