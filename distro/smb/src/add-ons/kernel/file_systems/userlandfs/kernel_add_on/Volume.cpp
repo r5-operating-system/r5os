@@ -19,12 +19,12 @@
 
 #include <fs/fd.h>	// kernel private
 #include <io_requests.h>
+#include <thread.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <ksyscalls.h>
+#include <syscall_restart.h>
 // SPDX-SnippetEnd
-#include <thread.h>
 
 #include "IORequest.h"	// kernel internal
 
