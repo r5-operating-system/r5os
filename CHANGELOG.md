@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - PhotoGrabber: the photos of your memory card, day by day
+
+**Problem.** PhotoGrabber 2.3.4 (HaikuPorts' `photograbber-2.3.4-2`) copies photos to the fixed folder `/boot/home/Pictures/PhotoGrabber`. In R5 that folder belongs to the system, so nothing could be copied. A part of its code has a GPL licence or no clear origin.
+
+**What changed.** `distro/ports/photograbber` builds the package `photograbber-2.3.4.r5.1-1`. The program is written again for R5, and copies from a memory card or another disk with photos in a folder `DCIM`.
+
+The window has the layout the owner chose: the photos of each day, the new ones selected, and the ones that were copied before lighter. Photos go to `Pictures` in your own home, in a folder for each day. Dutch, German and French are included.
+
+A photo only gets its name when all of it is on the disk. An existing file is never replaced.
+
+**Limits.**
+
+- A camera on USB cannot be read yet. `usb_raw` allows transfers only to root, since the audit of the installer, and nobody works as root in R5. The code for it (PTP) is in the program, and waits for a change in the system.
+- Small pictures are not turned when the camera was held upright.
+
+**Tested.** `distro/ports/photograbber/tests/run.sh`: the protocol against a camera made in the test (15 sizes around the packet limits, with and without the empty packet at the end, and nonsense), names, times and small pictures, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU it reads a disk with a `DCIM` folder, copies to the days and asks before it deletes. A card that was mounted while the window was open did not appear, and a film was counted as a photo; both are right now. No real camera was used. The package is not published.
+
 ## 2026-12-25 - A-Book: your month, and a reminder in time
 
 **Problem.** A-Book 1.1 (HaikuPorts' `a_book-1.1-5`) uses the fixed files `/boot/home/config/settings/dates.a-book` and `a-book.settings`. In R5 that folder belongs to the system, so no appointment could be saved.
