@@ -24,7 +24,8 @@ import subprocess
 
 from shell_pipe import shell_pipe
 
-TIMEOUT = 30
+# (debugfs reads files of gigabytes; 30 seconds was too short on a busy machine)
+TIMEOUT = 120
 TOOLS = ["mke2fs", "e2fsck", "debugfs"]
 SHELL = pathlib.Path(__file__).resolve().parent / "ext2_shell"
 
