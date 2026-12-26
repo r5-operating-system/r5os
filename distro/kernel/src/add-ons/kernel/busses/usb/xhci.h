@@ -18,6 +18,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <DMA.h>
+#include <util/AutoLock.h>
 // SPDX-SnippetEnd
 
 #include "usb_private.h"
@@ -123,6 +124,11 @@ struct xhci_endpoint {
 	// The computer sleeps: transfers are queued and not started, and a
 	// transfer the controller stopped stays queued.
 	bool			asleep;
+	// Not 0: the endpoint has to stay stopped, because its ring is being
+	// cleared. Transfers are queued, and _ReleaseDoorbell() starts them.
+	uint8			doorbell_holds;
+	// How often the ring was cleared.
+	uint32			ring_clears;
 	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -255,6 +261,12 @@ private:
 			status_t			_ReadSerial(Device* device, uint64& serial);
 			void				_RebuildRing(xhci_endpoint* endpoint);
 			void				_WakeEndpoint(xhci_endpoint* endpoint);
+			void				_RingIfAllowed(xhci_endpoint* endpoint);
+			void				_ReleaseDoorbell(xhci_endpoint* endpoint,
+									bool ring);
+			status_t			_RestartRing(xhci_endpoint* endpoint,
+									MutexLocker& endpointLocker,
+									DoublyLinkedList<xhci_td>& tdList);
 			void				_LosePort(uint32 rootPort);
 			// SPDX-SnippetEnd
 

@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - USB: an endpoint stays stopped while its transfers are cancelled (#6098)
+
+**Problem.** To cancel transfers, the xHCI driver stops the endpoint and unlocks it while it waits. A transfer that another thread queued in that time rang the doorbell, and that starts a stopped endpoint again (xHCI 1.2, 4.6.9). The driver then cleared the ring and freed descriptors that the controller could still be using. It did not look at the result of the command that moves the controller to the new start of the ring.
+
+**What changed.** In `distro/kernel/src/add-ons/kernel/busses/usb/xhci.cpp` and `xhci.h`:
+
+- Whoever clears a ring holds the doorbell (`doorbell_holds`). Transfers can still be queued, and the endpoint starts when the ring is ready. It is a count, because two threads can cancel at the same time.
+- The doorbell is rung with the endpoint locked. Before, a thread could check that it was allowed, and ring after another thread had stopped the endpoint.
+- When the controller refuses the new start, the driver stops the endpoint and tries once more. If that fails too, the descriptors are not freed. They stay with the endpoint until the next cancel, or until the endpoint is removed.
+- The reset of a halted isochronous endpoint had the same fault, and so had removing an endpoint. Both hold the doorbell now.
+- When transfers are cancelled during the recovery of a stalled endpoint, the recovery no longer sends the controller to the old place in the ring.
+
+**Limits.** Found by reading, not reproduced. Not built or started yet.
+
 ## 2026-12-26 - A program that is started twice at once no longer hangs (#6079)
 
 **Problem.** The registrar held back its answer to `IsAppRegistered()` while another launcher was starting the same program, and did not always give it later. A program started from Terminal while Tracker was starting the same file waited under its own team ID, and nobody ever answered that: it hung in the constructor of `BApplication`. When the other launch failed, whoever waited for it got no answer either.

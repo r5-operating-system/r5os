@@ -1784,6 +1784,7 @@ XHCI::_RebuildRing(xhci_endpoint* endpoint)
 	memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
 	endpoint->used = 0;
 	endpoint->next = 0;
+	endpoint->ring_clears++;
 	endpoint->status = 0;
 	while (xhci_td* td = queued.RemoveHead()) {
 		// (without a transfer it was canceled)
@@ -1814,11 +1815,85 @@ XHCI::_WakeEndpoint(xhci_endpoint* endpoint)
 
 	MutexLocker locker(endpoint->lock);
 	endpoint->asleep = false;
-	const bool ring = !endpoint->td_list.IsEmpty();
-	locker.Unlock();
+	if (!endpoint->td_list.IsEmpty())
+		_RingIfAllowed(endpoint);
+}
 
-	if (ring)
+
+/*!	Tells the controller that the endpoint has work, which also starts an
+	endpoint that is stopped. The endpoint is locked, so that nobody stops it
+	between the check and the doorbell.
+*/
+void
+XHCI::_RingIfAllowed(xhci_endpoint* endpoint)
+{
+	if (!endpoint->recovering && !endpoint->asleep
+		&& endpoint->doorbell_holds == 0) {
 		Ring(endpoint->device->slot, endpoint->id + 1);
+	}
+}
+
+
+/*!	The counterpart of doorbell_holds++. The endpoint is locked. With \a ring,
+	the transfers that were queued meanwhile start.
+*/
+void
+XHCI::_ReleaseDoorbell(xhci_endpoint* endpoint, bool ring)
+{
+	// (it is 0 when the endpoint was removed meanwhile)
+	if (endpoint->doorbell_holds > 0)
+		endpoint->doorbell_holds--;
+
+	if (ring && endpoint->device != NULL && !endpoint->td_list.IsEmpty())
+		_RingIfAllowed(endpoint);
+}
+
+
+/*!	Clears the ring of a stopped endpoint and lets it start at the beginning.
+	The caller has the lock and holds the doorbell. The lock is released for the
+	command: transfers that are queued then are on the new ring already.
+	On success \a tdList has the descriptors that were on the ring, and they can
+	be freed. If the controller refuses, it may still use them, so they stay
+	with the endpoint.
+*/
+status_t
+XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
+	DoublyLinkedList<xhci_td>& tdList)
+{
+	const uint8 slot = endpoint->device->slot;
+	const uint8 id = endpoint->id;
+	const phys_addr_t ring = endpoint->trb_addr;
+	const uint8 used = endpoint->used;
+	tdList.TakeFrom(&endpoint->td_list);
+	memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
+	endpoint->used = 0;
+	endpoint->next = 0;
+	endpoint->ring_clears++;
+	endpointLocker.Unlock();
+
+	status_t status = SetTRDequeue(ring, 0, id + 1, slot);
+	if (status != B_OK && endpoint->device != NULL) {
+		// Most likely it runs after all.
+		status = StopEndpoint(false, endpoint);
+		if (status == B_OK)
+			status = SetTRDequeue(ring, 0, id + 1, slot);
+	}
+
+	endpointLocker.Lock();
+	if (endpoint->trbs == NULL) {
+		// removed meanwhile, so nothing uses the descriptors any more
+		return B_OK;
+	}
+	if (status != B_OK) {
+		TRACE_ERROR("endpoint %u of slot %u: could not restart the ring: %s\n",
+			id, slot, strerror(status));
+
+		// in front of what was queued meanwhile
+		tdList.TakeFrom(&endpoint->td_list);
+		endpoint->td_list.TakeFrom(&tdList);
+		endpoint->used += used;
+	}
+	return status;
 }
 
 
@@ -2414,6 +2489,13 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 		td->transfer = NULL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The doorbell would start the endpoint again.
+	endpoint->doorbell_holds++;
+	// SPDX-SnippetEnd
+
 	// It is possible that while waiting for the stop-endpoint command to
 	// complete, one of the queued transfers posts a completion event, so in
 	// order to avoid a deadlock, we must unlock the endpoint.
@@ -2430,6 +2512,14 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 		// Only exit from a Halted state is a RESET. (XHCI 1.2 § 4.8.3 p163.)
 		TRACE_ERROR("cancel queued transfers: halted endpoint, reset!\n");
 		status = ResetEndpoint(false, endpoint);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// _RecoverHaltedEndpoint() can have been first. Then it is stopped.
+			status = StopEndpoint(false, endpoint);
+		}
+		// SPDX-SnippetEnd
 	}
 	endpointLocker.Lock();
 
@@ -2452,22 +2542,13 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	}
 	// SPDX-SnippetEnd
 
-	// Remove all TDs from the endpoint.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	DoublyLinkedList<xhci_td> tdList;
-	tdList.TakeFrom(&endpoint->td_list);
-
 	if (status == B_OK) {
-		// Clear the endpoint's TRBs.
-		memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
-		endpoint->used = 0;
-		endpoint->next = 0;
-
-		// Set dequeue pointer location to the beginning of the ring.
-		SetTRDequeue(endpoint->trb_addr, 0, endpoint->id + 1,
-			endpoint->device->slot);
-
-		// We don't need to do anything else to restart the ring, as it will resume
-		// operation as normal upon the next doorbell. (XHCI 1.2 § 4.6.9 p136.)
+		// When this fails, the TDs stay with the endpoint, as below.
+		status = _RestartRing(endpoint, endpointLocker, tdList);
 	} else {
 		// We couldn't stop the endpoint. Most likely the device has been
 		// removed and the endpoint was stopped by the hardware, or is
@@ -2479,9 +2560,10 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 		// so that when/if the hardware returns, they can be properly unlinked,
 		// as otherwise the endpoint could get "stuck" by having the "used"
 		// slowly accumulate due to "dead" transfers.
-		endpoint->td_list.TakeFrom(&tdList);
 	}
 
+	_ReleaseDoorbell(endpoint, status == B_OK);
+	// SPDX-SnippetEnd
 	endpointLocker.Unlock();
 
 	for (int32 i = 0; i < transfersCount; i++) {
@@ -3369,6 +3451,7 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	endpoint0->asleep = false;
+	endpoint0->doorbell_holds = 0;
 	// SPDX-SnippetEnd
 	endpoint0->trbs = device->trbs;
 	endpoint0->trb_addr = device->trb_addr;
@@ -3569,6 +3652,15 @@ XHCI::CleanupDevice(xhci_device* device)
 		_FreeDMAArea(device->device_ctx_area, device->device_ctx_addr);
 		// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What a cancel had to leave with the default endpoint. The other endpoints
+	// were removed with their pipes.
+	while (xhci_td* td = device->endpoints[0].td_list.RemoveHead())
+		FreeDescriptor(td);
+	// SPDX-SnippetEnd
+
 	memset((void*)device, 0, sizeof(xhci_device));
 }
 
@@ -3673,6 +3765,7 @@ XHCI::_InsertEndpointForPipe(Pipe* pipe)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		endpoint->asleep = false;
+		endpoint->doorbell_holds = 0;
 		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
@@ -3762,9 +3855,19 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 	if (endpoint->id > 0) {
 		xhci_device* device = endpoint->device;
 		uint8 epNumber = endpoint->id + 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Nothing starts it again: a thread that got the endpoint before it was
+		// taken from the pipe can still queue a transfer.
+		mutex_lock(&endpoint->lock);
+		endpoint->doorbell_holds++;
+		mutex_unlock(&endpoint->lock);
+
 		StopEndpoint(true, endpoint);
 
 		mutex_lock(&endpoint->lock);
+		// SPDX-SnippetEnd
 
 		xhci_td* td;
 		while ((td = endpoint->td_list.RemoveHead()) != NULL)
@@ -3914,16 +4017,12 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 	if (status != B_OK)
 		return status;
 
-	const bool ring = !endpoint->recovering && !endpoint->asleep;
-	endpointLocker.Unlock();
-
 	TRACE("Endpoint status 0x%08" B_PRIx32 " 0x%08" B_PRIx32 " 0x%016" B_PRIx64 "\n",
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint0),
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint1),
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].qwendpoint2));
 
-	if (ring)
-		Ring(endpoint->device->slot, endpoint->id + 1);
+	_RingIfAllowed(endpoint);
 
 	TRACE("Endpoint status 0x%08" B_PRIx32 " 0x%08" B_PRIx32 " 0x%016" B_PRIx64 "\n",
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint0),
@@ -5113,9 +5212,12 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		td->trbs[td->trb_used].address) + sizeof(xhci_trb);
 
 	MutexLocker endpointLocker(endpoint->lock);
-	if (endpoint->recovering)
+	if (endpoint->recovering || endpoint->doorbell_holds > 0) {
+		// Whoever holds the doorbell resets a halted endpoint too.
 		return;
+	}
 	endpoint->recovering = true;
+	const uint32 ringClears = endpoint->ring_clears;
 	endpointLocker.Unlock();
 
 	TRACE("recovering halted endpoint %" B_PRIu8 " of slot %" B_PRIu8 "\n",
@@ -5123,7 +5225,11 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 	status_t status = ResetEndpoint(false, endpoint);
 
 	endpointLocker.Lock();
-	if (status == B_OK && endpoint->td_list.IsEmpty()) {
+	if (endpoint->ring_clears != ringClears) {
+		// The transfers were cancelled meanwhile. The ring starts at its
+		// beginning now, and not at the TRB after this descriptor.
+		status = B_OK;
+	} else if (status == B_OK && endpoint->td_list.IsEmpty()) {
 		memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
 		endpoint->used = 0;
 		endpoint->next = 0;
@@ -5139,11 +5245,8 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 			strerror(status));
 	}
 	endpoint->recovering = false;
-	const bool ring = !endpoint->td_list.IsEmpty() && !endpoint->asleep;
-	endpointLocker.Unlock();
-
-	if (ring)
-		Ring(endpoint->device->slot, endpoint->id + 1);
+	if (!endpoint->td_list.IsEmpty())
+		_RingIfAllowed(endpoint);
 }
 // SPDX-SnippetEnd
 
@@ -5164,14 +5267,25 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 
 	TRACE_ERROR("reset halted endpoint %u slot %u\n",
 		endpoint->id, endpoint->device->slot);
-	if (ResetEndpoint(false, endpoint) != B_OK)
+
+	MutexLocker endpointLocker(endpoint->lock);
+	if (endpoint->doorbell_holds > 0) {
+		// Whoever holds the doorbell resets a halted endpoint too.
 		return;
+	}
+	endpoint->doorbell_holds++;
+	endpointLocker.Unlock();
+	const status_t resetStatus = ResetEndpoint(false, endpoint);
+	endpointLocker.Lock();
+	if (resetStatus != B_OK) {
+		_ReleaseDoorbell(endpoint, false);
+		return;
+	}
 
 	Transfer* transfers[XHCI_MAX_TRANSFERS];
 	int32 transfersCount = 0;
 	DoublyLinkedList<xhci_td> tdList;
 
-	MutexLocker endpointLocker(endpoint->lock);
 	for (xhci_td* queued = endpoint->td_list.Head(); queued != NULL;
 			queued = endpoint->td_list.GetNext(queued)) {
 		if (queued->transfer == NULL)
@@ -5182,14 +5296,10 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 		transfersCount++;
 		queued->transfer = NULL;
 	}
-	tdList.TakeFrom(&endpoint->td_list);
-	memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
-	endpoint->used = 0;
-	endpoint->next = 0;
 	endpoint->status = 0;
+	const status_t status = _RestartRing(endpoint, endpointLocker, tdList);
+	_ReleaseDoorbell(endpoint, status == B_OK);
 	endpointLocker.Unlock();
-
-	SetTRDequeue(endpoint->trb_addr, 0, endpoint->id + 1, endpoint->device->slot);
 
 	for (int32 i = 0; i < transfersCount; i++) {
 		transfers[i]->Finished(B_CANCELED, 0);
