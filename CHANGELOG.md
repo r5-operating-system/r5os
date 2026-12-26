@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Deskbar: search finds a program by its English name in every language (#6110)
+
+**Problem.** With another language, the search in the Deskbar menu only knew the translated name of a program. In Lithuanian, "StyledEdit" gave no results.
+
+**What changed.** The search looks at both: the name that is shown and the name of the file. The result shows the translated name, as before.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
