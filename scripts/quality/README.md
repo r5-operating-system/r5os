@@ -56,6 +56,7 @@ and UBSan and runs it:
   new file that fails. On NTFS symlinks
   with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
+  `bfs-no-block.cpp` refuses each block in turn that a new folder or index needs.
   Also last, a power cut (`bfs_log.py`, `bfs-log.cpp`): every write of
   `bfs_shell` is written down, and after each block of them (about 90 places per
   test) the volume is mounted, checked and read back. The same with a part of the
