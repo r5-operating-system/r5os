@@ -359,9 +359,20 @@ private:
 static uint32
 rest(bigtime_t* _rested)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_sleep_check_devices();
+		// a signal from before the computer listened
+	// SPDX-SnippetEnd
 	stop_timers();
 	bigtime_t start = system_time();
 	acquire_sem(sEventSem);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_sleep_check_devices();
+	// SPDX-SnippetEnd
 	*_rested += system_time() - start;
 	start_timers();
 	atomic_set(&sEventPending, 0);
@@ -417,9 +428,15 @@ arch_sleep_idle_check(bool test, char* reason, size_t size)
 status_t
 arch_sleep_idle_enter(uint32 wakeAfter)
 {
-	acpi_module_info* acpi;
-	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Its reference is the kernel's: the lock of the modules can be with a
+	// thread that waits for a disk, and the disks sleep.
+	acpi_module_info* acpi = r5_sleep_acpi();
+	if (acpi == NULL)
 		return B_NOT_SUPPORTED;
+	// SPDX-SnippetEnd
 
 	lps0_device device;
 	if (device.Find(acpi)) {
@@ -564,7 +581,6 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		delete_sem(sEventSem);
 	sEventSem = -1;
 
-	put_module(B_ACPI_MODULE_NAME);
 	INFO("%s\n", slept ? "awake again after S0ix" : "did not sleep");
 	return status;
 }

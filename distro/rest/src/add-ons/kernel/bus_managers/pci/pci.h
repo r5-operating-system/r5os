@@ -12,6 +12,11 @@
 #include <VectorMap.h>
 
 #include "pci_msi.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_pci_extended.h>
+// SPDX-SnippetEnd
 
 
 #define TRACE_PCI
@@ -72,7 +77,13 @@ struct PCIDev {
 	bool				used_by_old_module = false;
 		// an old-style driver programs it
 	bool				config_saved = false;
+	bool				powered_down = false;
+		// R5 put it into D3hot
+	uint32				wake_sources = 0;
+		// R5_WAKE_*, while its PME is on for a sleep
 	uint32				saved_config[64];
+	r5_pci_extended_state	extended = {};
+		// only for a sleep in which R5 powers the devices down
 	// SPDX-SnippetEnd
 };
 
@@ -186,6 +197,9 @@ public:
 			// SPDX-License-Identifier: MIT
 			void			SaveConfiguration();
 			status_t		RestoreConfiguration();
+			void			PowerDown(PCIBus* bus);
+			bool			PowerDownDevice(PCIDev* device);
+			void			CheckWakeDevices();
 			status_t		CheckSleep(char* reason, size_t size);
 			void			NoteOldModuleUse(uint8 domain, uint8 bus,
 								uint8 device, uint8 function);
@@ -235,6 +249,10 @@ private:
 			bool			_RestoreConfig(PCIDev* device, uint16 offset,
 								uint8 size, uint32 value);
 			void			_RestoreMSIX(PCIDev* device, uint8 capability);
+			void			_RestoreLink(PCIDev* port);
+			void			_PowerUp(PCIDev* device);
+			void			_StopWake(PCIDev* device);
+			void			_CheckWakeDevices(PCIBus* bus);
 			bool			_GetVirtualBus(PCIDev* device,
 								uint8& virtualBus);
 			status_t		_CheckSleep(PCIBus* bus, device_node* root,
