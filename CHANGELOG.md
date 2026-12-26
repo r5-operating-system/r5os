@@ -12,6 +12,43 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - exFAT: moving and renaming files and folders
+
+**Problem.** Found in the review of #5703 after it was merged, and in two reviews of this change. All but the volume label are older than #5703. Nobody has reported them.
+
+- A file moved to the folder above it could disappear, when that folder had to grow for it (#6060). `exfat_rename_vnode()` had two copies of that folder, and put the one with the old size back last. No second program was needed.
+- A rename gave the lock of the volume back in the middle. When another thread changed the size of the file at that moment, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. A folder could lose files that were made in it (#6057).
+- With a new name, or when the file was deleted, a `write()`, `fsync()` or change of the time in that moment failed.
+- A file made in an empty folder that was being replaced was lost.
+- Two renames at once could wait for each other for ever, or put two folders inside each other.
+- A file or folder could be made in, or moved into, a folder that was just removed. A temporary file that was deleted, and whose folder was removed too, could not be written any more.
+- An error of the disk half way could leave a file with two entries, or hide it behind the file it replaced, and the volume stayed writable.
+- The same when a file was made shorter: its free clusters could go to another file while the first could still write to them. An entry in two sectors could be left half written, and then the file was gone at the next mount. This can also happen without a new name, when the size or the time changes.
+- A `write()`, `fsync()` or `ftruncate()` failed when the file moved to another folder at that moment and its old folder was removed, or when it moved more than twice.
+- `open()` could say that a name does not exist while another file took that name.
+- A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703). A damaged entry of a contiguous file could let a transfer run past the last cluster (#6058).
+
+
+- `Volume::RenameLock()` is new: one rename at a time on a volume. The order is that lock, the locks of the two folders, `MetaLock()` of what is renamed, `AllocLock()`.
+- `exfat_rename_vnode()` gets all inodes first. From reading the folders to the new entry in the inode it keeps `AllocLock()`. It does not touch the folders one level up any more.
+- `exfat_rename()` removes the entry of a replaced file itself, before that of the source: whatever error the driver gets during the rename, the file is found under one of its names. When an old entry cannot be removed, the volume becomes read-only. It does not see an error that comes later, when the block cache writes a block, and the cache can write these blocks in any order: then, or when the stick is pulled out, the file can still be lost (#6082).
+- A new entry in a deleted folder is refused with `B_ENTRY_NOT_FOUND`. `hold_parent()` does not need the folder of a deleted file. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back.
+- When something fails after a folder has grown, the inode of the folder gets its new size too.
+- `replace_set()` puts the old entry back when it cannot write all of the new one. The volume becomes read-only then, and also when an entry is only half removed, when the new place of an entry is not known, and when clusters cannot all be freed after a file became shorter. Before that the block cache is written once: an unmount throws away what a read-only volume still has there, also of files that were closed earlier.
+- `write_set()` gives its entries free again when it cannot write all of them. They stayed in use for ever. When the disk refuses that as well, they still do; no file or cluster is affected.
+- `exfat_lookup_id()` reads the disk with `AllocLock()`. `open()` could fail with `B_BAD_DATA` while another thread changed the entry of the file.
+- `hold_parent()` and `rehold_parent()` look for the folder again as long as a rename has changed it.
+- `exfat_lookup()` gets the vnode before it gives back the lock of the folder.
+- Making, removing and renaming ask `CheckPermissions(W_OK)` of the folder, as BFS and FAT do. Every folder on a writable exFAT volume has mode 0777, so nobody is refused who was not before.
+- What cannot be loaded is not renamed or replaced any more.
+- `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster, and reads the start of the file once.
+
+**Correction.** The entry of 24 Dec about #5703 says that a stick pulled out half way never shows old data. That only holds for a file after `fsync()`. After `close()` or `sync()` it can still happen; #5922 is open for that.
+
+**Tested.** Twenty-two new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, with AddressSanitizer and UBSan. Twenty-one fail without the fix they belong to. `unlink-stat-race` passes without it too, because the simulated thread cannot come between the check and the lock. All 44 tests pass. The tests with errors let the disk fail at the first block that is changed, then at the second, and so on. The other thread runs where a lock is given back or a vnode is looked for; these are not real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap).
+
+**Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
+
 ## 2026-12-26 - CD drives and raw disk commands: no kernel memory for a program
 
 **Problem.** Found in the review of #6087, in Haiku code that R5 had unchanged. `raw_command()` (`scsi_periph/io.cpp`) copied its whole buffer back to the program, also when the command had failed or the device had sent less. The rest of that buffer was old kernel memory. `scsi_cd` did the same with the table of contents, the position and the volume. Two faults next to it are worse:
