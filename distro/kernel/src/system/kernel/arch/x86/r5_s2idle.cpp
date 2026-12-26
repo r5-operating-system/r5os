@@ -288,9 +288,20 @@ private:
 static uint32
 rest(bigtime_t* _rested)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_sleep_check_devices();
+		// a signal from before the computer listened
+	// SPDX-SnippetEnd
 	stop_timers();
 	bigtime_t start = system_time();
 	acquire_sem(sEventSem);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_sleep_check_devices();
+	// SPDX-SnippetEnd
 	*_rested += system_time() - start;
 	start_timers();
 	atomic_set(&sEventPending, 0);

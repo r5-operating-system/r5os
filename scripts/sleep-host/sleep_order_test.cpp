@@ -1861,6 +1861,8 @@ test_idle_sleep()
 	check(strcmp(r5_wake_name(R5_WAKE_CLOCK), "the clock") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_CLOCK | R5_WAKE_LID), "the lid") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD), "the keyboard") == 0
+			&& strcmp(r5_wake_name(R5_WAKE_KEYBOARD | R5_WAKE_POINTER),
+				"the keyboard or mouse") == 0
 			&& strcmp(r5_wake_name(R5_WAKE_POINTER), "the mouse or touchpad")
 				== 0,
 		"idle: what woke it");

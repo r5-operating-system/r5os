@@ -100,6 +100,8 @@ static const char* const kBusyReason
 static const char* const kSettingsName = "sleep";
 	// The driver settings file. "s3 true" turns S3 on, "s0ix true" turns S0ix
 	// on where the firmware offers it. "s0ix test" uses it everywhere.
+	// "s0ix_devices false" leaves the devices in D0 during S0ix, "true" also
+	// powers them down with "s0ix test".
 
 static const bigtime_t kSyncLimit = 60000000;
 static const bigtime_t kUnmarkLimit = 5000000;
@@ -181,6 +183,20 @@ static int32 sAllowedSources;
 	// R5_WAKE_* that may wake the computer in this sleep
 static R5SleepWorkers sWorkers;
 	// only for the thread "r5 sleep"
+
+// What the drivers said about the power of their devices in this sleep
+struct device_power {
+	r5_sleep_pci_device	device;
+	bool				keep;
+	uint32				source;
+};
+
+static mutex sPowerLock = MUTEX_INITIALIZER("r5 sleep device power");
+static device_power sDevicePower[32];
+static int32 sDevicePowerCount;
+static bool sPowersDown;
+static void (*sDeviceCheck)(void);
+	// of the PCI bus manager, which is never unloaded
 static bool sWakeFailed;
 
 static ConditionVariable sThawCondition;
@@ -429,6 +445,22 @@ sleep_state(bool* _test)
 	*_test = test;
 	return r5_choose_sleep_state(s3, s0ix, test,
 		(cpu_sleep_flags() & R5_POWER_F_S0IX) != 0);
+}
+
+
+static bool
+devices_power_down(r5_sleep_state state)
+{
+	void* settings = state == R5_SLEEP_STATE_S0IX
+		? load_driver_settings(kSettingsName) : NULL;
+	if (settings == NULL)
+		return false;
+	const char* value = get_driver_parameter(settings, "s0ix", NULL, NULL);
+	const bool test = value != NULL && strcmp(value, "test") == 0;
+	const bool down = get_driver_boolean_parameter(settings, "s0ix_devices",
+		!test, true);
+	unload_driver_settings(settings);
+	return down;
 }
 
 
@@ -1296,6 +1328,11 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 				? ", the mouse or touchpad" : "");
 		request->state = state;
 		request->caller = thread_get_current_thread_id();
+		const bool powersDown = devices_power_down(state);
+		mutex_lock(&sPowerLock);
+		sPowersDown = powersDown;
+		sDevicePowerCount = 0;
+		mutex_unlock(&sPowerLock);
 
 		rw_lock_write_lock(&sSleepLock);
 		thread_id thread = spawn_kernel_thread(&sleep_thread, "r5 sleep",
@@ -1307,6 +1344,9 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 				status = request->status;
 		} else
 			status = thread;
+		mutex_lock(&sPowerLock);
+		sPowersDown = false;
+		mutex_unlock(&sPowerLock);
 		rw_lock_write_unlock(&sSleepLock);
 
 		// Only now: this waits for the device manager's lock, and whoever has
@@ -1517,6 +1557,107 @@ void
 r5_sleep_add_wake_source(uint32 source)
 {
 	atomic_or(&sWakeSources, source);
+}
+
+
+bool
+r5_sleep_powers_down(void)
+{
+	MutexLocker _(sPowerLock);
+	return sPowersDown;
+}
+
+
+static bool
+is_device(const r5_sleep_pci_device& a, const r5_sleep_pci_device& b)
+{
+	return a.bus == b.bus && a.device == b.device && a.function == b.function;
+}
+
+
+static void
+note_device_power(const r5_sleep_pci_device* device, bool keep, uint32 source)
+{
+	MutexLocker _(sPowerLock);
+	if (!sPowersDown)
+		return;
+	int32 i = 0;
+	while (i < sDevicePowerCount
+		&& !is_device(sDevicePower[i].device, *device)) {
+		i++;
+	}
+	if (i == (int32)B_COUNT_OF(sDevicePower)) {
+		// Then none of them: one that has to stay on could not say so.
+		INFO("too many devices have a wish, all of them stay on\n");
+		sPowersDown = false;
+		return;
+	}
+	if (i == sDevicePowerCount) {
+		sDevicePower[i] = { *device, false, 0 };
+		sDevicePowerCount++;
+	}
+	sDevicePower[i].keep |= keep;
+	sDevicePower[i].source |= source;
+}
+
+
+void
+r5_sleep_keep_power(const r5_sleep_pci_device* device)
+{
+	note_device_power(device, true, 0);
+}
+
+
+void
+r5_sleep_wakes_by(const r5_sleep_pci_device* device, uint32 source)
+{
+	note_device_power(device, false, source);
+}
+
+
+uint32
+r5_sleep_device_power(const r5_sleep_pci_device* device, bool* _keep)
+{
+	MutexLocker _(sPowerLock);
+	*_keep = false;
+	for (int32 i = 0; i < sDevicePowerCount; i++) {
+		if (is_device(sDevicePower[i].device, *device)) {
+			*_keep = sDevicePower[i].keep;
+			return sDevicePower[i].source;
+		}
+	}
+	return 0;
+}
+
+
+bool
+r5_sleep_note_device_wake(uint32 source)
+{
+#ifdef __x86_64__
+	if (!arch_sleep_is_idle())
+		return false;
+#endif
+	r5_sleep_note_wake(source);
+	return true;
+}
+
+
+void
+r5_sleep_set_device_check(void (*check)(void))
+{
+	MutexLocker _(sPowerLock);
+	sDeviceCheck = check;
+}
+
+
+void
+r5_sleep_check_devices(void)
+{
+	mutex_lock(&sPowerLock);
+	void (*check)(void) = sPowersDown ? sDeviceCheck : NULL;
+	mutex_unlock(&sPowerLock);
+	if (check != NULL)
+		check();
 }
 
 

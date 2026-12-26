@@ -1317,6 +1317,8 @@ def install_sleep() -> None:
         "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
         "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
         "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
+        "src/add-ons/kernel/bus_managers/acpi/r5_device_power.h",
+        "headers/private/kernel/r5_sleep_power.h",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "sleep")

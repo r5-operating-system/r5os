@@ -17,6 +17,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ACPI.h>
+#include <r5_sleep.h>
 #include <r5_sleep_gate.h>
 // SPDX-SnippetEnd
 #include <smp.h>
@@ -1795,6 +1797,43 @@ nvme_disk_resume(void* _cookie)
 }
 
 
+/*!	Whether the firmware wants the disk shut down in S0ix, because it takes the
+	power away. Without that it saves power best by itself, in D0.
+*/
+static bool
+nvme_disk_loses_power(nvme_disk_driver_info* info)
+{
+	acpi_module_info* acpi;
+	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
+		return true;
+	const uint32 flags = acpi->get_pci_power_flags(info->info.bus,
+		info->info.device, info->info.function);
+	put_module(B_ACPI_MODULE_NAME);
+	return (flags & R5_ACPI_PCI_STORAGE_D3) != 0;
+}
+
+
+/*!	Puts the controller into its deepest power state, and keeps the function in
+	D0. The gate is closed. False when it has to be shut down instead.
+*/
+static bool
+nvme_disk_rest(nvme_disk_driver_info* info)
+{
+	const uint8 deepest = info->ctrlr->cdata.npss;
+	if (deepest == 0 || deepest > 31
+		|| nvme_ctrlr_set_feature(info->ctrlr, false,
+			NVME_FEAT_POWER_MANAGEMENT, deepest, 0, 0, 0, 0, NULL, 0, NULL)
+				!= 0) {
+		return false;
+	}
+	TRACE_ALWAYS("rests in power state %u\n", deepest);
+	const r5_sleep_pci_device device = { info->info.bus, info->info.device,
+		info->info.function };
+	r5_sleep_keep_power(&device);
+	return true;
+}
+
+
 /*!	Before the computer sleeps. Waits for the commands that run; await_status()
 	gives each of them at most 20 seconds. New ones wait at the gate until
 	nvme_disk_resume(). The interrupt handler only reads the queues in memory,
@@ -1807,7 +1846,13 @@ nvme_disk_suspend(void* _cookie, int32 /*state*/)
 	if (info->ctrlr == NULL)
 		return B_OK;
 
+	// The resume hook resets the controller, so what is in its cache has to be
+	// on the disk. A shutdown does that by itself.
+	const bool rest = r5_sleep_powers_down() && !nvme_disk_loses_power(info)
+		&& nvme_disk_flush(info) == B_OK;
 	info->sleep_gate.Close();
+	if (rest && nvme_disk_rest(info))
+		return B_OK;
 
 	// The shutdown also writes the controller's cache.
 	if (nvme_ctrlr_suspend(info->ctrlr) != 0) {

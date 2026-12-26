@@ -102,6 +102,28 @@ void r5_sleep_add_wake_source(uint32 source);
 	// This computer has a device whose driver reports the source with
 	// r5_sleep_note_wake(). It stays known until the next start.
 
+bool r5_sleep_powers_down(void);
+	// For a suspend hook: the computer goes into S0ix, and afterwards the PCI
+	// bus manager puts the devices into their lowest power state (D3hot). They
+	// keep their settings there, or lose them: a resume hook sets up its
+	// device as after S3. False for S3, where the firmware does that.
+void r5_sleep_keep_power(const r5_sleep_pci_device* device);
+	// Called by the suspend hook of a device that has to stay in D0: it saves
+	// power by itself, or loses more than its driver can set up again.
+void r5_sleep_wakes_by(const r5_sleep_pci_device* device, uint32 source);
+	// Called by the suspend hook of a device that may wake the computer with
+	// its PME: R5_WAKE_* of r5_sleep_request.h.
+uint32 r5_sleep_device_power(const r5_sleep_pci_device* device, bool* _keep);
+	// For the PCI bus manager: what the two calls above said in this sleep.
+bool r5_sleep_note_device_wake(uint32 source);
+	// For the PCI bus manager: as r5_sleep_note_wake(). False when the
+	// computer does not rest yet: the signal is then left for the next check.
+void r5_sleep_set_device_check(void (*check)(void));
+void r5_sleep_check_devices(void);
+	// The PCI bus manager's look at the devices that may wake the computer.
+	// It is called before each rest and after each event, because it depends
+	// on the firmware how their signal arrives.
+
 typedef status_t (*r5_early_sleep_hook)(void* cookie, bool resume,
 			const char** message);
 void r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie);

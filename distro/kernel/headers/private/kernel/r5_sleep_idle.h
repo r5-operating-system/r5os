@@ -163,8 +163,11 @@ r5_wake_name(uint32 reasons)
 		return "the power button";
 	if ((reasons & R5_WAKE_SLEEP_BUTTON) != 0)
 		return "the sleep button";
-	if ((reasons & R5_WAKE_KEYBOARD) != 0)
-		return "the keyboard";
+	if ((reasons & R5_WAKE_KEYBOARD) != 0) {
+		// a USB controller does not say which of the two it was
+		return (reasons & R5_WAKE_POINTER) != 0
+			? "the keyboard or mouse" : "the keyboard";
+	}
 	if ((reasons & R5_WAKE_POINTER) != 0)
 		return "the mouse or touchpad";
 	if ((reasons & R5_WAKE_CLOCK) != 0)
