@@ -4,8 +4,9 @@
 """Check that every file of distro/kernel is in the Haiku tree.
 
 apply-kernel-bugs.py has a list of the files that it copies. A file that is
-not in that list was left out of the build without a word: five files were,
-one of them for a month. This runs after all apply scripts. Usage:
+not in that list was left out of the build without a word: files of three pull
+requests were, and one older file for a month. This runs after all apply
+scripts. Usage:
 
     check-applied.py [HAIKU TREE]
 """
@@ -21,6 +22,10 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / "distro" / "kernel"
 FOLDERS = ("build", "headers", "src")
 # file: why it is not installed
 NOT_INSTALLED = {
+    "src/add-ons/kernel/file_systems/exfat/exfat_host.cpp":
+        "only for scripts/exfat-write-test.sh",
+    "src/bin/Jamfile":
+        "installed, and other apply scripts add their programs to it",
     "src/kits/package/hpkg/PackageFileHeapAccessorBase.cpp":
         "never built, has to be measured first (#6212)",
 }
