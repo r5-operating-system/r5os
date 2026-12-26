@@ -1008,9 +1008,15 @@ dosfs_release_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 		WriteLocker locker(bsdNode->v_vnlock->haikuRW);
 			// needed only in this block
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		status = B_FROM_POSIX_ERROR(deupdat(fatNode, 0));
+		// The VFS forgets the node, whatever we return. So go on: a node that stays in the
+		// vcache as constructed could not be opened again.
 		if (status != B_OK)
-			RETURN_ERROR(status);
+			REPORT_ERROR(status);
+		// SPDX-SnippetEnd
 
 		if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
 			_dosfs_fsync(bsdNode);
@@ -1873,6 +1879,11 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			&toOffset, toStoredName, sizeof(toStoredName));
 		// SPDX-SnippetEnd
 		if (status != 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			put_vnode(volume, reinterpret_cast<denode*>(toBsdNode->v_data)->de_inode);
+			// SPDX-SnippetEnd
 			toBsdNode = NULL;
 			status = B_OK;
 		} else {
@@ -3681,6 +3692,11 @@ dosfs_readdir(fs_volume* volume, fs_vnode* vnode, void* cookie, struct dirent* b
 
 			if (bufferSize < dirBuf->d_reclen) {
 				if (*_num == 0) {
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					brelse(entriesBuf);
+					// SPDX-SnippetEnd
 					RETURN_ERROR(B_BUFFER_OVERFLOW);
 				} else {
 					done = true;
@@ -4331,8 +4347,16 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 	fatVolume->pm_flags |= fatFlags;
 
 	status = read_label(fatVolume, dev->si_fd, bootsectorBuffer, dev->si_name);
-	if (status != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		rw_lock_destroy(&fatVolume->pm_fatlock.haikuRW);
+		block_cache_delete(bsdVolume->mnt_cache, false);
+		bsdVolume->mnt_data = NULL;
 		RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	if (readOnly == true) {
 		fatVolume->pm_flags |= MSDOSFSMNT_RONLY;

@@ -1186,13 +1186,23 @@ removede(struct denode *pdep, struct denode *dep)
 	offset += sizeof(struct direntry);
 	do {
 		offset -= sizeof(struct direntry);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		error = pcbmap(pdep, de_cluster(pmp, offset), &bn, 0, &blsize);
-		if (error)
-			return error;
-		error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
+		if (error == 0)
+			error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
 		if (error) {
+			/*
+			 * Haiku: when nothing was removed yet, the file stays.
+			 * Without its reference, deupdat() would not write its
+			 * size any more.
+			 */
+			if (offset == pdep->de_fndoffset)
+				dep->de_refcnt++;
 			return error;
 		}
+		// SPDX-SnippetEnd
 		ep = bptoep(pmp, bp, offset);
 		/*
 		 * Check whether, if we came here the second time, i.e.

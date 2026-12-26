@@ -370,6 +370,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
         # R5: a disk that is erased gets its own sector size back
         "src/system/kernel/disk_device_manager/KPartition.cpp",
+        # R5 (#6127): a disk that is pulled out is unmounted without its lock
+        "src/system/kernel/disk_device_manager/KDiskDeviceManager.cpp",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
@@ -880,6 +882,8 @@ def install_fat() -> None:
         # R5 (#4950): the lookup also gives the name as it is stored, so the
         # entry cache only holds that name.
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_lookup.c",
+        # R5 (#6127): a block that cannot be read gives the others back
+        "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_bio.c",
         # R5: a lock per file for changes of its size
         "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_subr.c",
         "src/add-ons/kernel/file_systems/fat/bsd/sys/vnode.h",

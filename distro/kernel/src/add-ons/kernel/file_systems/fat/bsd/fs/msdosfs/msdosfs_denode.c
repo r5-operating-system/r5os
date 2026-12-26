@@ -87,6 +87,27 @@ de_vncmpf(struct vnode *vp, void *arg)
 	return (de->de_inode != *a) || (de->de_refcnt <= 0);
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * Haiku: let go of a node that deget() could not finish. In FreeBSD, vput()
+ * frees it later. Here, nobody else knows it yet.
+ */
+static void
+r5_discard_new_node(struct vnode *nvp)
+{
+	struct denode *ldep = VTODE(nvp);
+
+	vgone(nvp);
+	vput(nvp);
+	rw_lock_destroy(&nvp->v_vnlock->haikuRW);
+	mutex_destroy(&nvp->v_size_lock);
+	free(ldep, M_MSDOSFSNODE);
+	free(nvp, 0);
+}
+// SPDX-SnippetEnd
+
 /*
  * If deget() succeeds it returns with the gotten denode locked().
  *
@@ -260,10 +281,12 @@ badoff:
 			 * it would be wrong to leave it on its hash chain.
 			 * Arrange for vput() to just forget about it.
 			 */
-			ldep->de_Name[0] = SLOT_DELETED;
-			vgone(nvp);
-			vput(nvp);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_discard_new_node(nvp);
 			*depp = NULL;
+			// SPDX-SnippetEnd
 			return (error);
 		}
 		(void)DE_INTERNALIZE(ldep, direntptr);
@@ -303,6 +326,21 @@ badoff:
 				ldep->de_FileSize = de_cn2off(pmp, size);
 				error = 0;
 			} else {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * Haiku: the FAT cannot be read, or the chain leads
+				 * out of the volume. With a size of 0 the folder would
+				 * look empty, and a new file could overwrite the first
+				 * entries in it.
+				 */
+				if (error != 0) {
+					r5_discard_new_node(nvp);
+					*depp = NULL;
+					return (error);
+				}
+				// SPDX-SnippetEnd
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT

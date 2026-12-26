@@ -8778,12 +8778,27 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (path != NULL) {
+		// Do not keep the reference while waiting for sMountOpLock. When a stick
+		// is pulled out, the system unmounts the volume itself. It holds that
+		// lock, and waits until nobody has a reference to the root (#6127).
+		const bool isMountPoint
+			= pathVnode->mount->root_vnode == pathVnode.Get();
+		mountID = pathVnode->device;
+		pathVnode.Unset();
+		if (!isMountPoint)
+			return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// A file system that is read-only already, because its disk refused writes,
 	// cannot write what is left, now or later. Refusing the unmount would not
 	// save anything. A damaged FAT volume is read-only too, but can still write.
 	struct fs_info info;
-	const bool readOnly = fs_read_info(
-			path != NULL ? pathVnode->device : mountID, &info) == B_OK
+	const bool readOnly = fs_read_info(mountID, &info) == B_OK
 		&& (info.flags & B_FS_IS_READONLY) != 0
 		&& (info.flags & R5_FS_STILL_WRITES_BACK) == 0;
 	// SPDX-SnippetEnd
@@ -8799,7 +8814,7 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	PageWriteFailures failures;
-	err = fs_sync(path != NULL ? pathVnode->device : mountID, &failures);
+	err = fs_sync(mountID, &failures);
 	const bool syncFailed = err != B_OK;
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
@@ -8813,30 +8828,25 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-License-Identifier: MIT
 	if (err != B_OK) {
 		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
-			" (%s), unmounting anyway\n",
-			path != NULL ? pathVnode->device : mountID, strerror(err));
+			" (%s), unmounting anyway\n", mountID, strerror(err));
 	}
 	// SPDX-SnippetEnd
 
 	RecursiveLocker mountOpLocker(sMountOpLock);
 	ReadLocker mountLocker(sMountLock);
 
-	mount = find_mount(path != NULL ? pathVnode->device : mountID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mount = find_mount(mountID);
 	if (mount == NULL) {
-		panic("fs_unmount: find_mount() failed on root vnode @%p of mount\n",
-			pathVnode.Get());
+		// Somebody else unmounted it while we waited. With a path, we know that
+		// it was mounted before.
+		return path != NULL ? B_OK : B_BAD_VALUE;
 	}
 
 	mountLocker.Unlock();
-
-	if (path != NULL) {
-		if (mount->root_vnode != pathVnode.Get()) {
-			// not mountpoint
-			return B_BAD_VALUE;
-		}
-
-		pathVnode.Unset();
-	}
+	// SPDX-SnippetEnd
 
 	// if the volume is associated with a partition, lock the device of the
 	// partition as long as we are unmounting

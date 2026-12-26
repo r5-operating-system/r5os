@@ -12,6 +12,35 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Pulling out a FAT stick while it is written (#6127)
+
+**Problem.** Two faults, both seen in QEMU with a FAT32 stick that was removed during a write.
+
+1. `updatefats()` copies a FAT block to the other copies of the FAT. It said "getblk() never fails" and used the result without a check. In R5, `getblk()` reads the block, and gives nothing when the disk is gone. The system stopped in the kernel debugger.
+2. `unmount -f` never ended. `fs_unmount()` kept saying that the root folder had one reference too many.
+
+**Who kept that reference.** Another `fs_unmount()`. When a disk goes away, the disk device manager unmounts its volumes itself. That thread holds `sMountOpLock` and waits until nobody uses the volume. A program that calls `unmount` with a path takes a reference to the root folder, and kept it while it waited for `sMountOpLock`. Each waited for the other. This was found by reading the code. The two threads were not looked at in the debugger.
+
+There was a second way to the same end. `fs_mount()` and `fs_unmount()` take `sMountOpLock` first and then the lock of the disk device. The disk device manager held the lock of the device, and that of the manager for a partition, and then called `vfs_unmount()`.
+
+**What changed.**
+
+- `fs_unmount()` only keeps the number of the volume while it waits. When somebody else has unmounted the volume meanwhile, a call with a path returns without an error. Before, that was a panic. A path that is not a mount point is refused before the volume is synced.
+- `KDiskDeviceManager` unmounts the volumes of a disk before it removes the disk, one at a time and without holding the device: for a disk that is pulled out, for a card that is taken out of a reader, and for a disk image. `KDiskDeviceManager.cpp` is now in `distro/`.
+- FAT, `updatefats()`: a copy that cannot be read is skipped, with a line in the syslog. The other copies are written.
+- FAT, `extendfile()`: two more `getblk()` calls without a check, and a panic when the FAT could not be read. They return an error now, and the caller takes the new clusters off the file again.
+- FAT, `getblkx()`: when one block of a cluster could not be read, the blocks before it stayed in use for ever, and the next user of the buffer found old pointers. `malloc()` was not checked. `bdwrite()` lost the buffer after an error. `vfs_bio.c` is now in `distro/`.
+- FAT, `deget()`: when the FAT could not be read, a folder got size 0 and looked empty. A new file could then overwrite its first entries. Opening such a folder is an error now. The memory of a node that could not be read is freed.
+- FAT, `dosfs_release_vnode()`: after an error it stopped half way. The file cache stayed, and the file could not be opened again until the next mount.
+- FAT, `removede()`: after a failed delete, the size of the file was not written any more.
+- FAT: a rename could keep a reference to the target, `readdir` with a small buffer kept a block, and a mount that failed on the volume label kept the block cache.
+
+All other calls of `getblk()` and `bread()` in FAT were read. They check the result.
+
+**Limits.** Data that was not on the stick yet is lost, and the stick has to be checked afterwards. With a bad block in the second FAT, that copy is older than the first. A FAT32 volume with a damaged root folder is no longer mounted. Before, it could show up as empty. Between the moment a card leaves its reader and the end of the unmount by the system, `unmount` can say that the volume is busy.
+
+**Tested.** Not built or started yet.
+
 ## 2026-12-26 - NFS keeps what a server has not stored yet (#6115)
 
 **Problem.** R5 sends most data with an unstable WRITE, which the server may keep in memory until a COMMIT. Both answers have a write verifier that changes when the server restarts (RFC 7530, 16.3 and 16.36). R5 read that number and threw it away. After a restart between the two, the data was gone, the cache counted it as written, and `fsync()` reported success. A COMMIT that ran at the same time as a WRITE could also clear the mark that something had to be committed.
