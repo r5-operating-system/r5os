@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+The same puzzle can still be done.	Ce puzzle est toujours possible.
+The top of the window shows how many moves you have. A move that you take back does not count.	Le haut de la fenêtre montre combien de coups vous avez. Un coup annulé ne compte pas.
+size	taille
+New game	Nouvelle partie
+Give the whole field one color. The area in the left top corner is yours. Click any square, and your area takes its color. Squares of that color beside it join in.	Donnez une seule couleur à tout le terrain. La zone en haut à gauche est à vous. Cliquez sur une case et votre zone prend sa couleur. Les cases voisines de cette couleur la rejoignent.
+Take the last move back	Annuler le dernier coup
+of %limit% moves	sur %limit% coups
+%moves% of %limit% moves used	%moves% coups sur %limit%
+Make the move again	Rejouer le coup
+One color!	Une seule couleur !
+The game	Le jeu
+Give the field one color.	Donnez une seule couleur au terrain.
+The moves	Les coups
+The arrow keys move the ring and the space bar takes that color. The keys 1 to 6 are the colors red, yellow, green, blue, purple and orange. Backspace takes a move back.	Les flèches déplacent l'anneau et la barre d'espace prend cette couleur. Les touches 1 à 6 sont les couleurs rouge, jaune, vert, bleu, violet et orange. Retour arrière annule un coup.
+The puzzles	Les puzzles
+Try again	Réessayer
+Size	Taille
+Keyboard	Clavier
+No moves left	Plus de coups
+Game controller	Manette
+Flood	Flood
+The stick moves the ring and A takes the color. B takes a move back and X makes it again.	Le stick déplace l'anneau et A prend la couleur. B annule un coup et X le rejoue.
