@@ -77,6 +77,13 @@ struct mount {
 	int32 mnt_integrity_error;
 		// set once the volume is found to be damaged; no new changes are accepted then
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 mnt_needs_check;
+		// set when the volume must stay marked as dirty at unmount: it was dirty before, or
+		// something on it could not be read or written. Changes are still accepted.
+	// SPDX-SnippetEnd
 	struct {
 		rw_lock lock;
 		ino_t cur_vnid;

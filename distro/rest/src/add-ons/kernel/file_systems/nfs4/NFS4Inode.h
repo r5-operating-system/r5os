@@ -31,8 +31,8 @@ protected:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			status_t	CommitWrites(bool retryFailedSend, uid_t uid, gid_t gid,
-							uint64* verifier);
+			status_t	CommitWrites(bool retryFailedSend,
+							const RPC::Credentials& user, uint64* verifier);
 			// SPDX-SnippetEnd
 
 			status_t	LookUp(const char* name, uint64* change, uint64* fileID,
@@ -77,10 +77,15 @@ protected:
 							const void* buffer, bool* stable,
 							uint64* verifier, bool resend = false);
 
-			// Who opened the file for writing last, for when it is not open any
-			// more.
-			uid_t		fWriterUid;
-			gid_t		fWriterGid;
+			RPC::Credentials Writer();
+
+			// Who opened the file last, for requests that no program sends
+			// itself, and for when the file is not open any more.
+			mutex		fUserLock;
+			bool		fHasReader;
+			RPC::Credentials fReader;
+			bool		fHasWriter;
+			RPC::Credentials fWriter;
 			// SPDX-SnippetEnd
 
 			status_t	CreateObject(const char* name, const char* path,
@@ -102,6 +107,14 @@ protected:
 			status_t	AcquireLock(OpenFileCookie* cookie, LockInfo* lockInfo,
 							bool wait);
 			status_t	ReleaseLock(OpenFileCookie* cookie, LockInfo* lockInfo);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+private:
+			uint32		_GetCacheReaders(const OpenState* state,
+							RPC::Credentials* users);
+			// SPDX-SnippetEnd
 };
 
 
