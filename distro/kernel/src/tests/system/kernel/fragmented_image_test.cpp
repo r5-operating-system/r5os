@@ -24,7 +24,9 @@
 	FAIL, exits 0 on PASS.
 
 	fragmented_image_test [directory [seconds]]
-		The directory needs 64 MiB.
+		The directory needs 64 MiB, on a SATA, USB or IDE disk (or an SD card or
+		a virtio disk): those go through the I/O scheduler, whose thread reports
+		the transfers. An NVMe disk does not.
 */
 
 

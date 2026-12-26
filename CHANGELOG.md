@@ -33,6 +33,8 @@ R5's own part: the condition variable the sending thread waits for is in the coo
 
 **Limits.** Found by reading. Nothing was built or started yet, the tests did not run, and the hang was not reproduced in R5.
 
+On a disk that uses the I/O scheduler (SATA, USB, IDE, SD, virtio), `mmap()` of a file in very many pieces can now wait for almost the whole read-ahead of 10 MiB: at 4 KiB a piece that is 2560 parts in 40 rounds, and it returns after sending the last one. Before, it returned after the first eight parts. A file in at most 64 parts does not wait.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.

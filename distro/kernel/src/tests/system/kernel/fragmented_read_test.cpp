@@ -7,16 +7,18 @@
 
 /*!	Cold reads of badly fragmented files from several threads.
 
-	A read of a file in more than eight extents is sent in parts: the disk
-	driver's report of one part maps and starts the next
-	(do_iterative_fd_io_iterate()), which takes the lock of the file's map.
-	Mapping a part of a fragmented file that was not read before has the file
-	system read a block of the file's extent list, synchronously and with
-	that lock held. nvme_disk had the thread that waits for such a block
-	report whatever else had finished on its queue: the report of a part of
-	the same file then waited, on that thread, for the lock the thread held.
-	Nothing reads that file any more after that, and what was left to report
-	on the queue never is.
+	A read of a file in many extents is sent in parts (do_iterative_fd_io()).
+	The thread that reports finished transfers used to map and send the next
+	parts, which takes the lock of the file's map. Mapping a part of a
+	fragmented file that was not read before has the file system read a block
+	of the file's extent list, synchronously and with that lock held. If the
+	reporting thread waits for that lock, or for such a block, it cannot
+	report the transfer that would end the wait, and nothing uses the disk
+	any more. Now the thread that asked for the read sends all parts.
+
+	The disk has to be a SATA, USB or IDE one (an SD card or a virtio disk will
+	do too): those go through the I/O scheduler, whose thread reports the
+	transfers. An NVMe disk does not.
 
 	The test interleaves the blocks of a few files (a piece appended to each
 	in turn, closed every time), large enough for their extent lists to take

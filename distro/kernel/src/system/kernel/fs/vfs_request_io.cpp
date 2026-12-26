@@ -171,7 +171,8 @@ do_iterative_fd_io_create_round(iterative_io_cookie* cookie,
 	static const size_t kMinSubRequests = 8;
 	static const size_t kMaxSubRequests = 64;
 		// enough for the 128 kB the file cache reads or writes at once, down
-		// to blocks of 2 kB; read-ahead and the page writer send up to 1 MB
+		// to blocks of 2 kB; the page writer sends up to 1 MB, and the
+		// read-ahead of mmap() up to 10 MB, so those can take many rounds
 	static const size_t kMaxVIPSubRequests = 16;
 		// the page writer's: nobody waits for those, but others wait behind
 		// them for a slow disk

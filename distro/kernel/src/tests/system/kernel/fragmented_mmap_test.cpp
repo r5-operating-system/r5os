@@ -8,8 +8,9 @@
 /*!	Maps badly fragmented files while other threads of the team read past the
 	file cache.
 
-	mmap() starts to read the first MiB of the file. If that is in more than
-	64 parts, it waits for the disk before it can send the last of them
+	mmap() starts to read the file, up to the first 10 MiB; the files here have
+	1 MiB. If that is in more than 64 parts, it waits for the disk before it
+	can send the last of them
 	(do_iterative_fd_io()). It must not have the address space locked then:
 	the thread that reports a disk's finished transfers unlocks the memory of
 	those that read directly into a program's buffer, and needs the address
@@ -24,7 +25,9 @@
 	FAIL, exits 0 on PASS.
 
 	fragmented_mmap_test [directory [seconds]]
-		The directory needs 48 MiB.
+		The directory needs 48 MiB, on a SATA, USB or IDE disk (or an SD card or
+		a virtio disk): those go through the I/O scheduler, whose thread reports
+		the transfers. An NVMe disk does not.
 */
 
 
