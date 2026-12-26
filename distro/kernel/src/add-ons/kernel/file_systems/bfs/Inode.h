@@ -65,6 +65,9 @@ public:
 			bool				IsVnodeGone() const { return fVnodeGone; }
 			Inode*&				NextAborted() { return fNextAborted; }
 				// only for the list of the volume
+			void				Opened() { atomic_add(&fOpenCount, 1); }
+			void				Closed() { atomic_add(&fOpenCount, -1); }
+			bool				IsOpen() { return atomic_get(&fOpenCount) != 0; }
 			// SPDX-SnippetEnd
 
 			recursive_lock&		SmallDataLock() { return fSmallDataLock; }
@@ -296,16 +299,25 @@ private:
 			status_t			_FreeStaticStreamArray(Transaction& transaction,
 									int32 level, block_run run, off_t size,
 									off_t offset, off_t& max);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			_FreeStreamArray(Transaction& transaction,
 									block_run* array, uint32 arrayLength,
-									off_t size, off_t& offset, off_t& max);
+									off_t size, off_t& offset, off_t& max,
+									bool hold);
+			// SPDX-SnippetEnd
 			status_t			_AllocateBlockArray(Transaction& transaction,
 									block_run& run, size_t length,
 									bool variableSize = false);
 			status_t			_GrowStream(Transaction& transaction,
 									off_t size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			_ShrinkStream(Transaction& transaction,
-									off_t size);
+									off_t size, bool hold = true);
+			// SPDX-SnippetEnd
 			status_t			_AddBlockRun(Transaction& transaction,
 									data_stream* dataStream, block_run run,
 									off_t targetSize, int32* rest = NULL);
@@ -363,6 +375,7 @@ private:
 				// how often the inode got shorter, and the number up to which
 				// StartAttributeWrite() has waited; only with the journal
 				// locked
+			int32				fOpenCount;
 			// SPDX-SnippetEnd
 
 			mutable recursive_lock fSmallDataLock;

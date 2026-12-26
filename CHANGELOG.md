@@ -31,7 +31,70 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 30 of its checks failed in the first version. What the USB driver and devfs decide after a flush is in headers of their own, and the test runs those too. With one fix at a time taken out it fails every time. The drivers around it are compiled with the compiler of R5, and only checked by reading.
 
-**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A slow USB disk whose very first flush takes longer than 20 seconds gives an error. A disk with bad sectors can now show errors that were hidden before. Not built into an image, and not tried with a disk that really fails.
+**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A slow USB disk whose very first flush takes longer than 20 seconds gives an error. A disk with bad sectors can now show errors that were hidden before. Not tried with a real disk that fails.
+
+## 2026-12-26 - close() and sync() tell when data can be lost
+
+**Problem.** Found while reading the code for the BFS round. When a volume stops after a disk error, `close()` of a file on it still said that all was well. The kernel threw away what the file system returned, for every file system. Haiku does the same. The kernel call behind `sync()` also returned no error. When the close hook of a file system failed, the locks that a program had on the file stayed.
+
+**What changed.** `close()` returns the error for a regular file that was open for writing. BFS and ext2 now report a volume that has stopped; exFAT already returned its errors, but nobody saw them. FUSE errors have the right sign, and a FUSE file system that has no flush gives no error. Everything else, such as devices and sockets, answers as before, because several drivers return an error for a `close()` that went well. `sync()` in the kernel tries every volume and returns the first error. Locks are always released. See `docs/KERNEL.md`.
+
+**Tests.** The host tests stop a BFS volume while a file is open twice: `sync` and the writer get the error, the reader does not. A test of ext2 failed now and then with "Invalid argument" (#6051). That was `fs_shell`, the program that runs the tests: a new file gets the number of a removed one, and somebody else can still be looking at the old file. The kernel waits then, but `fs_shell` did not. Now it does. With 12 of these tests at once, 23 of 60 failed on `main`; now one does, for another reason (#6130).
+
+**Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. Only the last `close()` of a file that is open more than once through `dup()` or `fork()` gives the error, and after a forced unmount none does. A BFS volume that stops because its data is damaged says so together with #6052. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
+
+## 2026-12-26 - Appsolutely: TowerUp, ClipUp, Randomizer, PecoBeat and R5 ToDo
+
+**What changed.** The five are in the source R5 apps (owner, 26 Dec 2026). They are built from the r5-apps repository and released here as `pkg-*`, with their lines in `distro/packages/packages.sha256`, and texts, icons and screenshots in `distro/appsolutely`. All five are MIT. The shapes of the people in TowerUp come from MakeHuman (CC0).
+
+**Tested.** In QEMU: the five packages install together, start and work. Each package was downloaded again after the upload and has the same sha256. `appsolutely-pages.py` makes the pages for 25 apps. **Not tested:** a real GPU, larger text, TowerUp in French.
+
+## 2026-12-26 - BFS: a deleted file does not come back with the contents of another
+
+**Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
+
+- the deleted file was back, with the contents of the new one. A program that saves with "write a new file, rename it over the old one" could lose both.
+- the log still had an old inode or a part of a folder for such a block. The next mount wrote that over the contents of the new file, also when it was saved with `fsync()`.
+
+**What changed.** A freed block waits until the log on the disk does not need it anymore. When the disk is nearly full and only such blocks are left, BFS writes its log first and then goes on. TRIM leaves these blocks alone as well; it writes the log first, so that what was just deleted is trimmed too. Making a volume smaller with `resizefs` crashed, because it released a lock that it had never taken; that works now. If it fails while the new size or the new place of the log is written, or after that, the volume becomes read-only. A file whose preallocated blocks cannot be given back at the close keeps them all; before, a part could be gone while the file still counted on it. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** Two new cases in `scripts/quality/bfs_log.py`, both on a nearly full volume and with both block caches. With blocks free at once, 178 of 187 disks had a deleted file with the contents of another one, and 13 or 14 of 191 a damaged file after `fsync()`. With this change none has. A change that runs out of space after the log was written in its middle is taken back completely, and the free space is the same as before. A link and an attribute are made while only freed blocks are left. The volume is also made smaller, and read back, also when files have to move, when another program fills it in the meantime, and when any write of the superblock fails.
+
+**Limits.** Space that was just freed can take a moment to be usable, and on a nearly full disk that costs a write of the log. TRIM and everything with two threads are only checked by reading: `bfs_shell` has no TRIM. A new file that was not saved with `fsync()` can still show old contents of the deleted file after a crash, because its size goes to the disk before its contents. When a computer stops while a file is being deleted, its blocks can stay in use until the next `checkfs`; it was like that before. Making a volume larger fails, as before (#6102), and a volume where `resizefs` moved files cannot be unmounted (#6132). Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() writes the log
+
+**Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
+
+- BFS writes finished changes to its log in batches. When the last change did not fit, the batch was split, but the log also got a part of that unfinished change. After a crash at that moment 50 of 500 changed files had the new permissions, or the volume could not be checked anymore. The block cache also counted new blocks more than once, so a large change after a split failed, and it lost new blocks of that change. A block that was freed around a split could be written over the file that had it by then.
+- `fsync()` wrote the contents of a file, but not its size, its blocks or its name. After a crash a new file was gone.
+- After a change that failed, the free space of the volume was wrong until the next mount.
+- A drive writes its own cache in any order. BFS flushed that cache after the superblock, but not between the log and the superblock, and not before the superblock let go of the log. After a power cut the log could then have a hole, or blocks that were only in the log could be gone.
+
+**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The cache of the drive is flushed around every write of the superblock. When the drive cannot write its cache, the volume becomes read-only and `fsync()` gives the error. Once a flush worked on a volume every error counts, also a time-out; a drive that never knew the command works as before. The same happens when BFS finds that a volume is damaged: nothing is written after that, and `fsync()` gives an error. A time-out is not tried again, because a drive that was reset would say that all is well without what it lost. An unmount shows the error of its last flush, and a change of almost exactly the size of the log is refused at once; before, it was accepted and then nothing after it could be written. ext2 had the same mistake with an unfinished change in the log, and that is fixed too. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), also with a part of the writes since the last flush left out, mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
+
+**A mistake on the way.** The first version flushed the drive in a callback of the block cache, with a lock held that is for all volumes. A slow drive would have stopped every volume, and a BFS image in a file on a BFS disk could wait for itself. The log flusher does it now, and a test fails when a flush or a write is done with that lock held.
+
+**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - No needless USB errors after a wake (#6129)
+
+**Problem.** After a sleep, some USB devices are added again as new ones, for example a sound device. The old one is removed first, and what was queued on it is cancelled. After that cancel, the driver told the controller where to go on in the ring. The controller had been reset and did not know the endpoint, so the syslog showed "Endpoint not enabled" and "could not restart the ring", eight times for one sound device. The device itself worked.
+
+**Cause.** The contexts in memory still said "stopped", from before the sleep. Only a device that is set up again got new ones. For the others, the driver believed that the controller still had their endpoints.
+
+**What changed.** In the xHCI driver:
+
+- `Resume()` clears the contexts of all devices after the reset of the controller, so every endpoint counts as disabled until it is set up again.
+- Stopping or resetting a disabled endpoint sends no command.
+- When something is cancelled on an endpoint that sleeps, only the ring in memory is written anew. The controller starts at the beginning of the ring after the wake, or the device is added as a new one. This also holds for a cancel during the sleep itself.
+- Removing an endpoint that the controller does not have sends no command.
+
+**Limits.** Real errors are still logged.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026: a sound device behind a hub, a USB disk, a keyboard and a tablet through a sleep (S3). None of the errors came back, and all four worked after the wake: a file copied to the disk was the same, and sound was recorded. The sound device was also unplugged and plugged in again after the wake.
 
 ## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
 

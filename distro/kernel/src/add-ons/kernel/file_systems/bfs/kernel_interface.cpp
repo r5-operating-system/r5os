@@ -763,6 +763,16 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 			trimData->trimmed_size = 0;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// So that what was deleted just now is trimmed, too: the allocator
+			// skips blocks that the log on the disk may still need.
+			status = volume->Sync();
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
+
 			for (uint32 i = 0; i < trimData->range_count; i++) {
 				uint64 trimmedSize = 0;
 				status_t status = volume->Allocator().Trim(
@@ -993,12 +1003,20 @@ bfs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 
 	status_t status = inode->Sync();
 
-	// After an abort nobody knows if the file itself is on the disk: it may
-	// have been made by a transaction that was lost.
 	Journal* journal = volume->GetJournal(inode->BlockNumber());
-	if (status == B_OK && journal != NULL)
-		status = journal->AbortStatus();
-	return status;
+	if (status != B_OK || journal == NULL)
+		return status;
+
+	// With dataOnly this is a program that calls fdatasync(), or free_vnode(),
+	// for every node that it throws out. The second may not cost a write of the
+	// log each time, or wait for the lock of the journal. Only then nobody has
+	// the file open (as in ext2).
+	if (volume->IsReadOnly() || (dataOnly && !inode->IsOpen()))
+		return journal->AbortStatus();
+
+	// The size of the file, where its blocks are and its name can still be in a
+	// transaction that is only in memory. fdatasync() needs those, too.
+	return journal->FlushLogForInode(inode);
 	// SPDX-SnippetEnd
 }
 
@@ -1277,6 +1295,11 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status == B_OK) {
 		// register the cookie
 		*_cookie = cookie;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		inode->Opened();
+		// SPDX-SnippetEnd
 
 		if (created) {
 			notify_entry_created(volume->ID(), directory->ID(), name,
@@ -1748,6 +1771,11 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	fileCacheEnabler.Detach();
 	cookieDeleter.Detach();
 	*_cookie = cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1821,6 +1849,17 @@ static status_t
 bfs_close(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 {
 	FUNCTION();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This writes nothing, that is what fsync() is for. But when the volume has
+	// stopped after an error, what was written to the file can be lost. The
+	// VFS only passes that on for a file that was open for writing.
+	Volume* volume = (Volume*)_volume->private_volume;
+	Journal* journal = volume->GetJournal(0);
+	if (journal != NULL)
+		return journal->AbortStatus();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1876,16 +1915,40 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 					", transaction %d: %s!\n", inode->ID(),
 					(int)transaction.ID(), strerror(status)));
 
-				// we still want this transaction to succeed
-				status = B_OK;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The blocks that were freed so far belong to the file again,
+				// and the rest is done without that. The times were only in
+				// memory.
+				const int64 modifiedTime = inode->Node().last_modified_time;
+				const int64 statusTime = inode->Node().status_change_time;
+				transaction.Abort();
+				status = transaction.Start(volume, inode->BlockNumber());
+				if (status == B_OK) {
+					inode->WriteLockInTransaction(transaction);
+					if (inode->IsDeleted() || inode->IsAborted()) {
+						// somebody removed it while it had no lock
+						transaction.Abort();
+						status = B_ENTRY_NOT_FOUND;
+					} else {
+						inode->Node().last_modified_time = modifiedTime;
+						inode->Node().status_change_time = statusTime;
+					}
+				}
+				// SPDX-SnippetEnd
 			}
 		}
-		if (inode->OldSize() != inode->Size()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && inode->OldSize() != inode->Size()) {
 			if (inode->InSizeIndex())
 				index.UpdateSize(transaction, inode);
 			changedSize = true;
 		}
-		if (inode->OldLastModified() != inode->LastModified()) {
+		if (status == B_OK
+			&& inode->OldLastModified() != inode->LastModified()) {
 			if (inode->InLastModifiedIndex()) {
 				index.UpdateLastModified(transaction, inode,
 					inode->LastModified());
@@ -1895,6 +1958,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 			// updating the index doesn't write back the inode
 			inode->WriteBack(transaction);
 		}
+		// SPDX-SnippetEnd
 
 		if (changedSize || changedTime) {
 			notify_stat_changed(volume->ID(), inode->ParentID(), inode->ID(),
@@ -1916,6 +1980,11 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 		file_cache_enable(inode->FileCache());
 
 	delete cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Closed();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -2096,6 +2165,11 @@ bfs_open_dir(fs_volume* _volume, fs_vnode* _node, void** _cookie)
 		RETURN_ERROR(B_NO_MEMORY);
 
 	*_cookie = iterator;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -2168,6 +2242,11 @@ static status_t
 bfs_free_dir_cookie(fs_volume* _volume, fs_vnode* node, void* _cookie)
 {
 	delete (TreeIterator*)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	((Inode*)node->private_node)->Closed();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
