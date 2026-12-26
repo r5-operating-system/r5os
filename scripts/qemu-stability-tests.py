@@ -354,8 +354,9 @@ def is_suspended(qmp):
 
 
 # What the firmware has to hear at each sleep in S0ix and at the wake after it:
-# the letters of scripts/sleep-host/lps0.asl.
-LPS0_ENTER = "dDHFf"
+# the letters of scripts/sleep-host/lps0.asl. The "b" is the question which
+# devices have to sleep.
+LPS0_ENTER = "bdDHFf"
 LPS0_LEAVE = "gGIEe"
 
 
