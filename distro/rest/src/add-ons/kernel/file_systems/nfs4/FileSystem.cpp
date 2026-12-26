@@ -180,6 +180,21 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	ASSERT(serv != NULL);
 	ASSERT(fsPath != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without "." and "..", as the names are also kept to look up the files
+	// again. On the server a path has no links in it: LOOKUP does not follow one.
+	char* path = strdup(fsPath);
+	if (path == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter pathDeleter(path);
+	status_t pathResult = _NormalizePath(path);
+	if (pathResult != B_OK)
+		return pathResult;
+	fsPath = path;
+	// SPDX-SnippetEnd
+
 	FileSystem* fs = new(std::nothrow) FileSystem(configuration);
 	if (fs == NULL)
 		return B_NO_MEMORY;
@@ -763,6 +778,46 @@ FileSystem::Dump(void (*xprintf)(const char*, ...))
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the parts "." and ".." and double slashes out of \a path. */
+status_t
+FileSystem::_NormalizePath(char* path)
+{
+	char* end = path;
+	if (*path == '/')
+		end++;
+	char* const start = end;
+
+	const char* part = start;
+	while (*part != '\0') {
+		const size_t length = strcspn(part, "/");
+		if (length == 2 && part[0] == '.' && part[1] == '.') {
+			if (end == start) {
+				// above the root of the server
+				return B_ENTRY_NOT_FOUND;
+			}
+			while (end > start && *--end != '/')
+				;
+		} else if (length > 0 && (length != 1 || part[0] != '.')) {
+			if (end > start)
+				*end++ = '/';
+			memmove(end, part, length);
+			end += length;
+		}
+
+		part += length;
+		if (*part == '/')
+			part++;
+	}
+
+	*end = '\0';
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 FileSystem::_ParsePath(RequestBuilder& req, uint32& count, const char* _path)
 {
@@ -782,15 +837,15 @@ FileSystem::_ParsePath(RequestBuilder& req, uint32& count, const char* _path)
 		if (pathEnd != NULL)
 			*pathEnd = '\0';
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Mount() has taken out "." and ".."
 		if (pathEnd != pathStart) {
-			if (!strcmp(pathStart, "..")) {
-				req.LookUpUp();
-				count++;
-			} else if (strcmp(pathStart, ".")) {
-				req.LookUp(pathStart);
-				count++;
-			}
+			req.LookUp(pathStart);
+			count++;
 		}
+		// SPDX-SnippetEnd
 
 		if (pathEnd != NULL && pathEnd[1] != '\0')
 			pathStart = pathEnd + 1;
