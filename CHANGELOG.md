@@ -28,6 +28,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Nothing on the screen says why the stick is read-only, only the syslog. Nothing was built or started yet, and no damaged stick was tried.
 
+## 2026-12-26 - The website's address is www.r5os.org
+
+**Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
+
+**What changed.** Links to the website say `https://www.r5os.org/`: the home page and first tile of Aomi, the start page and two bookmarks of WebPositive, `welcome`, `userguide`, `quicktour`, PoorMan, the README on the boot volume, the page of the update site, the brand kit and the documents. A home page that a person already saved stays as it is.
+
+**Not changed, on purpose.** The update channel (`distro/update/product-channel.json`): the update service refuses a redirect and Alpha 1 has that address built in. The identifier of the source "R5 apps", which is a fixed name and not a link. Older changelog entries. `distro/appsolutely/apps.json`, which moves to r5-apps in #6050.
+
+**Limits.** The new address needs both R5's server and GitHub Pages.
+
+**Tested.** The addresses used here answer 200. In QEMU (26 Dec 2026) a new account opens WebPositive on https://www.r5os.org/, the first tile of Aomi opens that address, and both bookmarks have it. The other links were not opened there.
+
 ## 2026-12-26 - The blue button is as high as the button beside it
 
 **Problem.** The owner saw it in Randomizer and in the games: the blue button was higher than the plain button next to it (34 and 29 pixels). On 7 Dec 2026 the owner had already asked for the same height. That change measured the height with the label font of the blue button, which is one step larger, so the button stayed 5 pixels higher.

@@ -100,7 +100,7 @@ function settingsWin() {
   const cb = (on, t) => `<span class="cb"><i class="${on ? 'on' : ''}"></i>${t}</span>`;
   const form = `<div class="form">
 <label>Start with:</label><span><span class="mf">New tab page</span></span>
-<label>Home page:</label><span class="f">https://r5-operating-system.github.io/</span>
+<label>Home page:</label><span class="f">https://www.r5os.org/</span>
 <label>Search engine:</label><span><span class="mf">DuckDuckGo</span></span>
 <label>Search address:</label><span class="f">https://duckduckgo.com/?q=%s</span>
 <label></label>${cb(OPT === 'a', 'Show home button')}

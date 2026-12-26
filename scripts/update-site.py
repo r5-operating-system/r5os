@@ -153,7 +153,7 @@ def main() -> int:
     (out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>R5 updates</title>"
         "<p>This is where R5 Operating System looks for its updates. "
-        "Downloads are on <a href=\"https://r5-operating-system.github.io/"
+        "Downloads are on <a href=\"https://www.r5os.org/"
         "download/\">the R5 website</a>.</p>\n", encoding="utf-8")
 
     chosen = releases()[:KEEP]
