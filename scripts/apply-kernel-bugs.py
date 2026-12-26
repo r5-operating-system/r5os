@@ -111,6 +111,8 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/disk/nvme/compat/libnvme_haiku.cpp",
         "src/add-ons/kernel/drivers/disk/nvme/compat/nvme_mem.h",
         "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_ctrlr.c",
+        # R5: a VMBus request is not freed while it is being notified (#6068)
+        "src/add-ons/kernel/bus_managers/hyperv/VMBus.cpp",
         # R5: the AC state is read at start and on every read (stick 74)
         "src/add-ons/kernel/drivers/power/acpi_ac/acpi_ac.cpp",
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",

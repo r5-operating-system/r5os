@@ -25,6 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The three places in `vm.cpp` that wait for a wired area call it too (air/OS `c2dd932ed2`).
 - `low_resource()` takes a `bigtime_t` (air/OS `7463e507af`), and R5's own call in the out-of-memory wait lost its cast.
 - Found while looking for the same mistake elsewhere: `DPCQueue::Cancel()` waited with a condition variable on its stack that was never initialized, and returned in the same way. Both are fixed. The other condition variables on a stack in the kernel are safe: the thread that waited takes the lock the notifier holds, or the notifier owns the variable.
+- The Hyper-V bus driver (`VMBus.cpp`) had it with a request on the heap. It let go of the lock of its request list before it notified the request, and the thread that waited could free the request meanwhile. It could also do that before the notification began, when its 20 seconds ran out just as the response came. `WaitForNotifications()` covers only the first case, so the driver now notifies with that lock held, and the waiting thread takes the lock before the request is freed.
 
 **Limits.** All found by reading; none was seen in R5. Nothing was built or started yet.
 
