@@ -31,6 +31,7 @@
 										with that file and deletes it
 		r5hold <file>					opens a file and keeps it open
 		r5hold							writes 3000 h to the end of it, and closes it
+		r5hold - write					the same, and it stays open
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -401,7 +402,8 @@ command_hold(int argc, const char* const* argv)
 		sHeld = FSShell::_kern_open(-1, argv[1], O_RDWR, 0);
 		return sHeld < 0 ? sHeld : B_OK;
 	}
-	if (argc != 1 || sHeld < 0)
+	const bool stays = argc == 3 && strcmp(argv[2], "write") == 0;
+	if ((argc != 1 && !stays) || sHeld < 0)
 		return B_BAD_VALUE;
 
 	struct stat stat;
@@ -412,6 +414,8 @@ command_hold(int argc, const char* const* argv)
 	if (status == B_OK && FSShell::_kern_write(sHeld, stat.st_size, data,
 			sizeof(data)) != (ssize_t)sizeof(data))
 		status = B_IO_ERROR;
+	if (stays)
+		return status;
 	status_t closed = FSShell::_kern_close(sHeld);
 	sHeld = -1;
 	return status != B_OK ? status : closed;

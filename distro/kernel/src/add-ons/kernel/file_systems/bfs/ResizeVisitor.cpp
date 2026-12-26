@@ -156,6 +156,10 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 			if (status != B_OK) {
 				FATAL(("Resize: Failed to change the ID in vnode, inode %"
 					B_PRIdINO ", \"%s\"!\n", inode->ID(), name));
+				// The inode is at its new place on the disk already, and
+				// would be written to the old one, which is free.
+				GetVolume()->GetJournal(0)->Abort(status,
+					"a moved inode cannot be found under its new number");
 				fError = true;
 				return status;
 			}
@@ -518,7 +522,13 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 		if (status != B_OK)
 			return status;
 
-		off_t size = inode->Size();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The index has the size of the last update. The one of a file that
+		// was written and is still open is newer.
+		off_t size = inode->OldSize();
+		// SPDX-SnippetEnd
 		status = index.UpdateNodeID(transaction, (uint8*)&size, sizeof(int64),
 			inode->ID(), newInodeID);
 		if (status != B_OK)
@@ -529,7 +539,11 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 		if (status != B_OK)
 			return status;
 
-		off_t modified = inode->LastModified();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		off_t modified = inode->OldLastModified();
+		// SPDX-SnippetEnd
 		status = index.UpdateNodeID(transaction, (uint8*)&modified,
 			sizeof(int64), inode->ID(), newInodeID);
 		if (status != B_OK)

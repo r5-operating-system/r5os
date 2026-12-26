@@ -16,9 +16,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem ([#6132](https://github.com/r5-operating-system/r5os/issues/6132)).** The number of a BFS file is its place on the disk. When `resizefs` in `bfs_shell` makes a volume smaller, files behind the new end move and get another number. The rest of `bfs_shell` still knew them under the old one, so BFS could not let them go, and the volume could not be unmounted. Haiku has this as well: the call that was meant for it was never written.
 
-**What changed.** The VFS of `bfs_shell` has that call now, `fssh_change_vnode_id()`. A file that is open during the resize keeps working under its new number. The kernel of R5 cannot do this yet, and `resizefs` never worked there. It now refuses `BFS_IOCTL_RESIZE`, which nothing in R5 uses, before anything is changed. Asking whether a resize is possible still works.
+**What changed.** The VFS of `bfs_shell` has that call now, `fssh_change_vnode_id()`. A file that is open during the resize keeps working under its new number. The kernel of R5 cannot do this yet, and `resizefs` never worked there. It now refuses `BFS_IOCTL_RESIZE`, which nothing in R5 uses, before anything is changed. The question whether a resize is possible is refused as well, because it limited for a moment where other programs could write.
 
-**Tested.** The host test for a smaller volume no longer accepts that the unmount fails. It also moves a folder, an attribute with its own inode, and a file that is open and gets data after the move. It fails without the change. In R5 itself nothing was run.
+A file that was written and is still open has its old size and time in the indices. The resize looked for the new ones, did not find them, and left entries with the old number behind. That is fixed too.
+
+**Tested.** The host test for a smaller volume no longer accepts that the unmount fails. It also moves a folder, an attribute with its own inode, and a file that is open and gets data before and after the move. It fails without the change. In R5 itself nothing was run.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 

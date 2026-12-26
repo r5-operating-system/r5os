@@ -607,6 +607,8 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
         # (blocks that nobody has are no damage after an error)
         more += [p for p in host.checkfs_damage(after, 1)
             if "could be freed" not in p]
+        more += re.findall(r'index "\w+": \d+ entries .*|.*missing from .*'
+            r"|.*invalid b\+tree.*", after)
         return [f"{name}: {p}" for p in problems + more], output, statuses
 
     # Another program fills the volume and deletes that again just before the
@@ -619,12 +621,15 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
         problems.append("no inode was moved in a full volume")
 
     # A file that is open keeps working under its new number. When the volume
-    # was unmounted, nobody has the old one anymore (#6132).
+    # was unmounted, nobody has the old one anymore (#6132). It was written to
+    # before, so the indices still have its old size and time: checkfs would
+    # find those under the old number.
     more, _, _ = smaller("open file", "inodes.img", [
-        ("r5hold /myfs/t/f38", False), (f"r5shrink /myfs {size}", False),
+        ("r5hold /myfs/t/f38", False), ("r5hold - write", False),
+        (f"r5shrink /myfs {size}", False),
         ("r5hold", False), ("r5read /myfs/t/f38 - held.bin", False), *inside])
     problems += more
-    if (work / "held.bin").read_bytes() != b"h" * 3000:
+    if (work / "held.bin").read_bytes() != b"h" * 6000:
         problems.append("a write to an open file went somewhere else")
 
     for image, size, last in (("inodes.img", size, "the new size"),
