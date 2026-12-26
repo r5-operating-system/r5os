@@ -27,7 +27,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Real errors are still logged.
 
-**Tested.** Not built or started yet.
+**Tested.** In QEMU (AMD64), 26 Dec 2026: a sound device behind a hub, a USB disk, a keyboard and a tablet through a sleep (S3). None of the errors came back, and all four worked after the wake: a file copied to the disk was the same, and sound was recorded. The sound device was also unplugged and plugged in again after the wake.
 
 ## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
 
