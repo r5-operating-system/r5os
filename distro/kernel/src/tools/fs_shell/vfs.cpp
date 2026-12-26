@@ -1917,6 +1917,30 @@ common_file_io_vec_pages(int fd, const fssh_file_io_vec *fileVecs,
 //	#pragma mark - public VFS API
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	As lookup_vnode(), but waits as long as the node that had this ID is being
+	freed. Its file system has given the ID back by then, and another thread can
+	have got it already. The kernel waits, too (retry_busy_vnode()).
+	The caller has sVnodeMutex, and does not have it for a moment.
+*/
+static struct vnode *
+lookup_vnode_not_removed(fssh_dev_t mountID, fssh_vnode_id vnodeID)
+{
+	for (int32_t tries = 0; ; tries++) {
+		struct vnode *vnode = lookup_vnode(mountID, vnodeID);
+		if (vnode == NULL || !vnode->busy || !vnode->remove || tries == 1000)
+			return vnode;
+
+		fssh_mutex_unlock(&sVnodeMutex);
+		fssh_snooze(5000);
+		fssh_mutex_lock(&sVnodeMutex);
+	}
+}
+// SPDX-SnippetEnd
+
+
 extern "C" fssh_status_t
 fssh_new_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	void *privateNode, fssh_fs_vnode_ops *ops)
@@ -1935,7 +1959,11 @@ fssh_new_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	// ToDo: the R5 implementation obviously checks for a different cookie
 	//	and doesn't panic if they are equal
 
-	struct vnode *vnode = lookup_vnode(volume->id, vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct vnode *vnode = lookup_vnode_not_removed(volume->id, vnodeID);
+	// SPDX-SnippetEnd
 	if (vnode != NULL) {
 		fssh_panic("vnode %d:%" FSSH_B_PRIdINO " already exists (node = %p, "
 			"vnode->node = %p)!", (int)volume->id, vnodeID, privateNode,
@@ -1965,7 +1993,11 @@ fssh_publish_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 
 	MutexLocker locker(sVnodeMutex);
 
-	struct vnode *vnode = lookup_vnode(volume->id, vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct vnode *vnode = lookup_vnode_not_removed(volume->id, vnodeID);
+	// SPDX-SnippetEnd
 	fssh_status_t status = FSSH_B_OK;
 
 	if (vnode != NULL && vnode->busy && vnode->unpublished
