@@ -85,7 +85,7 @@ extern file_descriptor*	get_fd(struct io_context *, int);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-extern fssh_status_t	close_fd(struct file_descriptor *descriptor);
+extern fssh_status_t	close_fd(struct file_descriptor* descriptor);
 // SPDX-SnippetEnd
 extern void				put_fd(struct file_descriptor *descriptor);
 extern void				disconnect_fd(struct file_descriptor *descriptor);

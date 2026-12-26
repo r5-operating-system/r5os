@@ -191,12 +191,12 @@ close_fd(struct file_descriptor *descriptor)
 	if (fssh_atomic_add(&descriptor->open_count, -1) == 1) {
 		vfs_unlock_vnode_if_locked(descriptor);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (descriptor->ops != NULL && descriptor->ops->fd_close != NULL)
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			status = descriptor->ops->fd_close(descriptor);
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

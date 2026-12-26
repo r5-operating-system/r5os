@@ -100,8 +100,8 @@ extern struct file_descriptor *get_open_fd(const struct io_context *, int);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-extern status_t close_fd(struct io_context *context,
-	struct file_descriptor *descriptor);
+extern status_t close_fd(struct io_context* context,
+	struct file_descriptor* descriptor);
 // SPDX-SnippetEnd
 extern status_t close_fd_index(struct io_context *context, int fd);
 extern void put_fd(struct file_descriptor *descriptor);
