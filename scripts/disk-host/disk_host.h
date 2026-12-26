@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -55,6 +56,7 @@ struct physical_entry {
 };
 
 struct mutex {
+	bool	locked = false;
 };
 
 struct ConditionVariable {
@@ -77,11 +79,25 @@ struct IOOperation;
 struct device_manager_info;
 
 
+static bigtime_t sHostTime;
+	// only goes on when the test, or a snooze(), says so
+static inline bigtime_t system_time() { return sHostTime; }
+static inline void snooze(bigtime_t time) { sHostTime += time; }
 static inline void mutex_init(mutex*, const char*) {}
 static inline void mutex_destroy(mutex*) {}
-static inline void mutex_lock(mutex*) {}
-static inline void mutex_unlock(mutex*) {}
-static inline void snooze(bigtime_t) {}
+
+static inline void
+mutex_lock(mutex* lock)
+{
+	if (lock->locked) {
+		printf("deadlock\n");
+		abort();
+	}
+	lock->locked = true;
+}
+
+
+static inline void mutex_unlock(mutex* lock) { lock->locked = false; }
 static inline sem_id create_sem(int32, const char*) { return 1; }
 static inline status_t delete_sem(sem_id) { return B_OK; }
 static inline status_t acquire_sem(sem_id) { return B_OK; }

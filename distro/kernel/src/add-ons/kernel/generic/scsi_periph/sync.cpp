@@ -21,13 +21,20 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// In seconds. A slow drive with a full cache can need a minute to write it.
+// Linux waits that long as well: SD_TIMEOUT times SD_FLUSH_TIMEOUT_MULTIPLIER.
+static const int kFlushTimeout = 60;
+
+
 /*!	Whether the drive did not carry out the flush for a reason that goes away.
 	Not after an error of the medium or of the drive itself: the next flush can
 	work without the blocks that this one could not write. A SATA disk may say
-	"aborted" for that, so the same goes for an aborted command (B_ERROR).
+	"aborted" for that, so the same goes for an aborted command (B_ERROR). A
+	drive that was silent for a long time is not asked again: \a spent is the
+	time since the first try.
 */
 static bool
-flush_again(const err_res& result, int32 tries)
+flush_again(const err_res& result, int32 tries, bigtime_t spent)
 {
 	if (result.error_code == B_DEV_RECALIBRATE_ERROR
 		|| result.error_code == B_DEV_SEEK_ERROR
@@ -35,8 +42,9 @@ flush_again(const err_res& result, int32 tries)
 		return false;
 	}
 	return ((result.action == err_act_retry || result.action == err_act_start)
-			&& tries < 3)
-		|| (result.action == err_act_many_retries && tries < 30);
+			&& tries < 3 && spent < 10000000)
+		|| (result.action == err_act_many_retries && tries < 30
+			&& spent < kFlushTimeout * 1000000LL);
 }
 // SPDX-SnippetEnd
 
@@ -58,7 +66,11 @@ periph_synchronize_cache(scsi_periph_device_info *device, scsi_ccb *request)
 	request->data = NULL;
 	request->sg_list = NULL;
 	request->data_length = 0;
-	request->timeout = device->std_timeout;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	request->timeout = kFlushTimeout;
+	// SPDX-SnippetEnd
 	request->sort = -1;
 	
 	memset(cmd, 0, sizeof(*cmd));
@@ -71,13 +83,19 @@ periph_synchronize_cache(scsi_periph_device_info *device, scsi_ccb *request)
 	
 	request->cdb_length = sizeof(*cmd);
 	
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bigtime_t start = system_time();
+	// SPDX-SnippetEnd
 	device->scsi->sync_io(request);
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	err_res result = periph_check_error(device, request);
-	for (int32 tries = 1; flush_again(result, tries); tries++) {
+	for (int32 tries = 1;
+			flush_again(result, tries, system_time() - start); tries++) {
 		if (result.action == err_act_start) {
 			// it is spun down
 			uint8 cdb[SCSI_MAX_CDB_SIZE];
@@ -87,6 +105,7 @@ periph_synchronize_cache(scsi_periph_device_info *device, scsi_ccb *request)
 			memcpy(request->cdb, cdb, sizeof(cdb));
 			request->cdb_length = sizeof(*cmd);
 			request->flags = SCSI_DIR_NONE;
+			request->timeout = kFlushTimeout;
 			if (result.action != err_act_ok)
 				continue;
 		}

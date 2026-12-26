@@ -19,11 +19,14 @@
 struct FlushErrors {
 	mutex	lock;
 	int32	count;
+	bool	changed;
+		// the last one failed because there is another medium in the drive
 
 	void Init()
 	{
 		mutex_init(&lock, "device flush");
 		count = 0;
+		changed = false;
 	}
 
 	void Uninit()
@@ -31,13 +34,13 @@ struct FlushErrors {
 		mutex_destroy(&lock);
 	}
 
-	/*!	For a file that is being opened. */
+	/*!	For a file that is being opened. It does not wait for a flush that runs:
+		that can take a minute, and a mount would hold up all other mounts. When
+		that flush fails, this file hears of it as well.
+	*/
 	int32 Seen()
 	{
-		mutex_lock(&lock);
-		int32 seen = count;
-		mutex_unlock(&lock);
-		return seen;
+		return atomic_get(&count);
 	}
 
 	/*!	One flush at a time: a second one that works must not end before the
@@ -48,11 +51,16 @@ struct FlushErrors {
 	{
 		mutex_lock(&lock);
 		status_t status = send();
-		if (_IsLoss(status))
-			seen = ++count;
-		else if (status == B_OK && seen != count) {
+		if (_IsLoss(status)) {
+			changed = status == B_DEV_MEDIA_CHANGED;
+			atomic_add(&count, 1);
 			seen = count;
-			status = B_IO_ERROR;
+		} else if (status == B_OK && seen != count) {
+			// A volume on the old medium has to stop. The file of the disk
+			// device manager stays open for the new one, and fs_sync() does
+			// not take this error for a loss.
+			seen = count;
+			status = changed ? B_DEV_MEDIA_CHANGED : B_IO_ERROR;
 		}
 		mutex_unlock(&lock);
 		return status;

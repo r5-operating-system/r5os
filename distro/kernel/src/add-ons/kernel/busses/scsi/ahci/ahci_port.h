@@ -9,6 +9,11 @@
 #include <ATAInfoBlock.h>
 
 #include "ahci_defs.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ahci_flush.h"
+// SPDX-SnippetEnd
 
 
 class AHCIController;
@@ -106,7 +111,12 @@ private:
 		// at Suspend(), and no flush has reported it yet
 	// SPDX-SnippetEnd
 	spinlock						fSpinlock;
-	volatile uint32					fCommandsActive;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ahci_command					fCommand;
+		// belongs to fSpinlock
+	// SPDX-SnippetEnd
 	sem_id							fRequestSem;
 	sem_id							fResponseSem;
 	bool							fDevicePresent;
@@ -117,7 +127,6 @@ private:
 	bool							fIsATAPI;
 	bool							fTestUnitReadyActive;
 	bool							fPortReset;
-	bool							fError;
 	bool							fTrimSupported;
 	bool							fTrimReturnsZeros;
 	uint32							fMaxTrimRangeBlocks;

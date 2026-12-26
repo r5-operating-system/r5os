@@ -24,12 +24,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **No flush is no error.** A SATA disk that does not have the command is not asked, and a disk that refuses it counts as one without a cache.
 - **A lost write is told to everybody.** A drive may say only once that it could not write its cache. When `sync()`, another volume or the `close()` of a program got that answer, the next flush worked, and BFS went on as if its log was on the disk. devfs now counts the failed flushes of a disk, and every open file of that disk and its partitions hears of each one once. `sync()` returns the error too.
-- **A flush is tried again** after a reset, a time limit or "becoming ready", three times, as Linux does, and it can take a minute; it was 20 seconds for SATA and 10 for USB. When something was written since the last flush and the drive says that it was reset, the flush works and still gives an error, because the cache of the drive can be empty.
-- **An error of the SATA link** without a word of the disk no longer counts as success: the command is sent again.
+- **A flush is tried again** after a reset or "becoming ready", and it can take a minute, as in Linux; it was 20 seconds for SATA and 10 for USB and other SCSI disks. A disk that stays silent is not asked again, because everything that uses it waits, and the shutdown too. A USB disk that never did a flush gets 20 seconds, as before. When something was written since the last flush and the drive says that it was reset, the flush works and still gives an error, because the cache of the drive can be empty.
+- **An error of the SATA link** without a word of the disk no longer counts as success: the command is sent again. An error from a moment when the port had nothing to do no longer counts for the next command.
+- **Another card in a reader** does not get the error of the old one. A volume that was on the old card hears that it is gone.
+- **A USB disk that is "becoming ready"** stays in use. The driver took that answer for "no disk", and refused every read and write after it.
 
 **Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 30 of its checks failed in the first version. What the USB driver and devfs decide after a flush is in headers of their own, and the test runs those too. With one fix at a time taken out it fails every time. The drivers around it are compiled with the compiler of R5, and only checked by reading.
 
-**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A disk with bad sectors can now show errors that were hidden before. Not built into an image, and not tried with a disk that really fails.
+**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A slow USB disk whose very first flush takes longer than 20 seconds gives an error. A disk with bad sectors can now show errors that were hidden before. Not built into an image, and not tried with a disk that really fails.
 
 ## 2026-12-26 - USB: an endpoint stays stopped while its transfers are cancelled (#6098)
 

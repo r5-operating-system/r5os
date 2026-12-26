@@ -27,6 +27,11 @@
 #include "distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_flush.h"
 #include "distro/kernel/src/system/kernel/device_manager/flush_errors.h"
 
+namespace usb {
+// the table of usb_disk; it has an err_act of its own
+#include "scsi_sense.h"
+}
+
 
 static int sFailures;
 static scsi_ccb sAnswer;
@@ -36,6 +41,8 @@ static std::vector<scsi_ccb> sFirst;
 static int sSent;
 	// how often it was called
 static int sStarted;
+static bigtime_t sTakes;
+	// how long the disk needs for an answer
 
 
 static void
@@ -63,7 +70,9 @@ sync_io(scsi_ccb* ccb)
 {
 	check("the request is a flush", ccb->cdb[0] == SCSI_OP_SYNCHRONIZE_CACHE
 		&& ccb->cdb_length == sizeof(scsi_cmd_sync_cache));
+	check("it gets a minute", ccb->timeout == 60);
 	sSent++;
+	sHostTime += sTakes;
 	scsi_ccb answer = sAnswer;
 	if (!sFirst.empty()) {
 		answer = sFirst.front();
@@ -82,6 +91,7 @@ periph_send_start_stop(scsi_periph_device_info*, scsi_ccb* ccb, bool, bool)
 	sStarted++;
 	memset(ccb->cdb, 0xff, sizeof(ccb->cdb));
 	ccb->cdb_length = 6;
+	ccb->timeout = 10;
 	return MK_ERROR(err_act_ok, B_OK);
 }
 
@@ -186,6 +196,15 @@ test_scsi_flush(scsi_device_interface* interface)
 		{sense(kCurrent, SCSIS_KEY_NOT_READY, 0, 0x0402)}).error_code == B_OK
 		&& sSent == 2 && sStarted == 1);
 
+	sTakes = 60000000;
+	check("a disk that was silent for a minute is not asked again",
+		flush(&device, {aborted}).error_code != B_OK && sSent == 1);
+	sTakes = 25000000;
+	check("one that becomes ready slowly is, but not for ever", flush(&device,
+		std::vector<scsi_ccb>(20, sense(kCurrent, SCSIS_KEY_NOT_READY, 0,
+			0x0401))).error_code != B_OK && sSent == 3);
+	sTakes = 0;
+
 	// The second one would work without the block that is lost.
 	for (uint8 key : {SCSIS_KEY_MEDIUM_ERROR, SCSIS_KEY_HARDWARE_ERROR,
 			SCSIS_KEY_ABORTED_COMMAND}) {
@@ -267,6 +286,35 @@ test_ahci_flush()
 		ahci_link_failed(B_ERROR, 0x50));
 	check("an error of the disk itself", !ahci_link_failed(B_ERROR, 0x4051));
 	check("no error", !ahci_link_failed(B_OK, 0x50));
+
+	sata_request request;
+	request.Finish(0x4051, 0);
+	check("an error of the disk is no abort",
+		!ahci_was_aborted(request.CompletionStatus()));
+	request.Finish(0x50, 0);
+	check("a command that worked is none",
+		!ahci_was_aborted(request.CompletionStatus()));
+	request.Abort();
+	check("a command that was given up is one",
+		ahci_was_aborted(request.CompletionStatus()));
+
+	ahci_command command;
+	check("an error of an idle port tells nobody", !command.End(true));
+	command.Start();
+	check("and does not fail the next command",
+		command.End(false) && !command.failed);
+	command.Start();
+	check("an error of the command fails it",
+		command.End(true) && command.failed);
+	check("which ends once", !command.End(false) && command.failed);
+	command.Start();
+	check("the next one starts clean", command.active && !command.failed);
+	check("a command that is given up", !command.GiveUp() && !command.active);
+	check("has no end after that", !command.End(false));
+	command.Start();
+	command.End(false);
+	check("one that ends just then released the semaphore", command.GiveUp());
+
 	check("a minute for a flush",
 		ahci_time_limit(ATA_COMMAND_FLUSH_CACHE_EXT) == 60000000
 		&& ahci_time_limit(ATA_COMMAND_FLUSH_CACHE) == 60000000
@@ -280,6 +328,7 @@ struct usb_unit {
 	bool					unflushed = false;
 	int						sent = 0;
 	int						waited = 0;
+	bigtime_t				takes = 0;
 
 	status_t Send(std::vector<std::pair<status_t, usb_disk_flush_again>> answers)
 	{
@@ -288,6 +337,7 @@ struct usb_unit {
 			[&](usb_disk_flush_again& again) -> status_t {
 				size_t index = min_c((size_t)sent, answers.size() - 1);
 				sent++;
+				sHostTime += takes;
 				again = answers[index].second;
 				return answers[index].first;
 			},
@@ -333,11 +383,53 @@ test_usb_flush()
 			{B_DEV_NOT_READY, USB_DISK_FLUSH_AGAIN}, {B_OK, USB_DISK_FLUSH_DONE}})
 		== B_OK && first.sent == 2);
 	check("three times at most", first.Send({
-			{B_TIMED_OUT, USB_DISK_FLUSH_AGAIN}}) == B_TIMED_OUT
+			{B_DEV_NOT_READY, USB_DISK_FLUSH_AGAIN}}) == B_DEV_NOT_READY
 		&& first.sent == 3);
 	check("longer when it is becoming ready", first.Send({
 			{B_DEV_NOT_READY, USB_DISK_FLUSH_WAIT}}) == B_DEV_NOT_READY
 		&& first.sent == 30 && first.waited == 29);
+
+
+	// A disk that does not answer
+	usb_unit unknown;
+	check("a disk that never did a flush gets ten seconds",
+		usb_disk_answer_timeout(unknown.state, true) == 10000000);
+	check("one that did gets a minute",
+		usb_disk_answer_timeout(first.state, true) == 60000000);
+	check("but not for other commands",
+		usb_disk_answer_timeout(first.state, false) == 10000000);
+	for (status_t status : {(status_t)B_TIMED_OUT, (status_t)B_ERROR}) {
+		first.takes = 70000000;
+		first.Send({{status, USB_DISK_FLUSH_AGAIN}});
+		check("after a minute it is not asked again", first.sent == 1);
+		unknown.takes = 20000000;
+		unknown.Send({{status, USB_DISK_FLUSH_AGAIN}});
+		check("nor is a new one after ten seconds", unknown.sent == 1);
+	}
+	first.takes = 25000000;
+	first.Send({{B_DEV_NOT_READY, USB_DISK_FLUSH_WAIT}});
+	check("a disk that becomes ready has a minute", first.sent == 3);
+	first.takes = 0;
+
+	// Another card
+	usb_disk_keep_lost(first.state, B_DEV_MEDIA_CHANGED);
+	check("a new card does not get the error of the old one",
+		first.Flush(B_OK) == B_OK);
+
+	// What the driver makes of "becoming ready" and "no medium"
+	const char* label = NULL;
+	usb::err_act action = usb::err_act_ok;
+	status_t status = B_OK;
+	usb::scsi_get_sense_asc_info(0x0401, &label, &action, &status);
+	check("a disk that is becoming ready keeps its size",
+		usb_disk_becoming_ready(status,
+			action == usb::err_act_many_retries));
+	for (uint16 code : {0x0403, 0x3a00, 0x2800, 0x2900}) {
+		usb::scsi_get_sense_asc_info(code, &label, &action, &status);
+		check("the others do not count as that",
+			!usb_disk_becoming_ready(status,
+				action == usb::err_act_many_retries));
+	}
 
 	// A reset
 	first.unflushed = true;
@@ -378,6 +470,35 @@ test_flush_errors()
 			errors.Flush(other, answer(status)) == status);
 		check("and are no loss", errors.Flush(volume, answer(B_OK)) == B_OK);
 	}
+
+	// Another medium
+	int32 onOld = errors.Seen();
+	int32 manager = errors.Seen();
+	int32 asks = errors.Seen();
+	check("who asked hears of the new medium", errors.Flush(asks,
+		answer(B_DEV_MEDIA_CHANGED)) == B_DEV_MEDIA_CHANGED);
+	int32 onNew = errors.Seen();
+	check("a volume on the old one hears it too",
+		errors.Flush(onOld, answer(B_OK)) == B_DEV_MEDIA_CHANGED);
+	check("one on the new one has nothing to do with it",
+		errors.Flush(onNew, answer(B_OK)) == B_OK);
+	check("the disk device manager does not take it for a loss",
+		errors.Flush(manager, answer(B_OK)) == B_DEV_MEDIA_CHANGED);
+	errors.Flush(asks, answer(B_IO_ERROR));
+	check("an error after that is one",
+		errors.Flush(onNew, answer(B_OK)) == B_IO_ERROR);
+
+	// A file that is opened during a flush
+	int32 opened = 0;
+	bool locked = true;
+	errors.Flush(asks, [&]() -> status_t {
+		opened = errors.Seen();
+		locked = errors.lock.locked;
+		return B_IO_ERROR;
+	});
+	check("the flush has the lock", locked);
+	check("opening did not wait, and hears when that flush fails",
+		errors.Flush(opened, answer(B_OK)) == B_IO_ERROR);
 	errors.Uninit();
 }
 

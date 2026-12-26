@@ -57,4 +57,50 @@ ahci_link_failed(status_t status, int tfd)
 }
 
 
+/*!	Whether a request of the driver itself was given up, by
+	sata_request::Abort(). A disk that reports an error also says which one.
+*/
+static inline bool
+ahci_was_aborted(int completionStatus)
+{
+	return completionStatus == ATA_STATUS_ERROR;
+}
+
+
+/*!	The command that a port carries out: one at a time. Everything here is done
+	with the lock of the port. An error of the port only counts for a command
+	that runs: one that was left from before would fail the next, good command.
+*/
+struct ahci_command {
+	bool	active = false;
+	bool	failed = false;
+
+	void Start()
+	{
+		active = true;
+		failed = false;
+	}
+
+	/*!	Returns whether somebody waits for this. */
+	bool End(bool error)
+	{
+		if (!active)
+			return false;
+		active = false;
+		failed = error;
+		return true;
+	}
+
+	/*!	Nobody waits any longer. Returns whether it has ended just now: then the
+		semaphore was released, and that is not for the next command.
+	*/
+	bool GiveUp()
+	{
+		const bool ended = !active;
+		active = false;
+		return ended;
+	}
+};
+
+
 #endif	// _AHCI_FLUSH_H

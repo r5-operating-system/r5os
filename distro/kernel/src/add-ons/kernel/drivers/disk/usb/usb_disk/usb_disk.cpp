@@ -576,7 +576,18 @@ usb_disk_operation_bulk(device_lun* lun, uint8* operation, size_t operationLengt
 	}
 
 	usb_massbulk_command_status_wrapper status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->transfer_timeout = usb_disk_answer_timeout(lun->flush,
+		operation[0] == SCSI_SYNCHRONIZE_CACHE_10);
+	// SPDX-SnippetEnd
 	result = receive_csw_bulk(device, &status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->transfer_timeout = USB_DISK_TIMEOUT;
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		// in case of a stall or error clear the stall and try again
 		usb_disk_clear_halt(device->bulk_in);
@@ -840,7 +851,6 @@ usb_disk_request_sense(device_lun* lun, err_act* _action)
 		lun->flush.lost = false;
 		lun->should_sync = false;
 	}
-	// SPDX-SnippetEnd
 
 	if (status == B_DEV_MEDIA_CHANGED) {
 		lun->media_changed = true;
@@ -848,12 +858,15 @@ usb_disk_request_sense(device_lun* lun, err_act* _action)
 	} else if (parameter.sense_key == SCSI_SENSE_KEY_UNIT_ATTENTION
 		&& status != B_DEV_NO_MEDIA) {
 		lun->media_present = true;
+	} else if (usb_disk_becoming_ready(status, action == err_act_many_retries)) {
+		// the medium is still there
 	} else if (status == B_DEV_NOT_READY || status == B_DEV_NO_MEDIA) {
 		lun->media_present = false;
 		usb_disk_reset_capacity(lun);
 	} else if (status == B_READ_ONLY_DEVICE) {
 		lun->write_protected = true;
 	}
+	// SPDX-SnippetEnd
 
 	if (_action != NULL)
 		*_action = action;
@@ -1076,8 +1089,15 @@ usb_disk_update_capacity_16(device_lun* lun)
 
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
-		lun->media_present = false;
-		lun->media_changed = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!usb_disk_becoming_ready(result, action == err_act_many_retries)) {
+			// (otherwise the next one who wants to know asks again)
+			lun->media_present = false;
+			lun->media_changed = false;
+		}
+		// SPDX-SnippetEnd
 		usb_disk_reset_capacity(lun);
 		return result;
 	}
@@ -1174,8 +1194,15 @@ usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
 
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
-		lun->media_present = false;
-		lun->media_changed = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!usb_disk_becoming_ready(result, action == err_act_many_retries)) {
+			// (otherwise the next one who wants to know asks again)
+			lun->media_present = false;
+			lun->media_changed = false;
+		}
+		// SPDX-SnippetEnd
 		usb_disk_reset_capacity(lun);
 		return result;
 	}
@@ -1305,11 +1332,8 @@ usb_disk_flush(device_lun* lun, bool force)
 
 			err_act action = err_act_ok;
 			lun->unit_attention = false;
-			// A slow disk with a full cache can need a minute, as in Linux.
-			lun->device->transfer_timeout = USB_DISK_FLUSH_TIMEOUT;
 			status_t result = usb_disk_operation(lun, commandBlock, 10, NULL,
 				NULL, false, &action);
-			lun->device->transfer_timeout = USB_DISK_TIMEOUT;
 			if (action == err_act_many_retries)
 				again = USB_DISK_FLUSH_WAIT;
 			else if (action == err_act_retry || lun->unit_attention)
