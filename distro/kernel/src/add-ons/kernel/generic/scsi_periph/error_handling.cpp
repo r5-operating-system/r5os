@@ -43,12 +43,29 @@ err_res check_sense(scsi_periph_device_info *device, scsi_ccb *request)
 			// SPDX-License-Identifier: MIT
 			// The drive did not carry out this request: it has to be sent again.
 			// The next flush reports the write that is lost, see
-			// periph_synchronize_cache().
-			atomic_set(&device->deferred_error, 1);
+			// periph_synchronize_cache(). With these keys nothing is.
+			if (sense->sense_key != SCSIS_KEY_NO_SENSE
+				&& sense->sense_key != SCSIS_KEY_RECOVERED_ERROR
+				&& sense->sense_key != SCSIS_KEY_UNIT_ATTENTION) {
+				atomic_set(&device->deferred_error, 1);
+			}
 			return MK_ERROR(err_act_retry, B_IO_ERROR);
 			// SPDX-SnippetEnd
 
 		case SCSIS_CURR_ERROR:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// After a power up or a reset (29/00 to 29/04) the cache of the
+			// drive can be empty. What was written since the last flush may be
+			// lost, and only the next flush can tell.
+			if (sense->asc == SCSIS_ASC_WAS_RESET >> 8 && sense->ascq <= 0x04
+				&& atomic_get(&device->writes)
+					!= atomic_get(&device->flushed_writes)) {
+				atomic_set(&device->deferred_error, 1);
+			}
+
+			// SPDX-SnippetEnd
 			// we start with very specific and finish very general error infos
 			switch ((sense->asc << 8) | sense->ascq) {
 				case SCSIS_ASC_AUDIO_PLAYING:
@@ -79,6 +96,16 @@ err_res check_sense(scsi_periph_device_info *device, scsi_ccb *request)
 				case SCSIS_ASC_MEDIUM_CHANGED:
 					SHOW_FLOW0(3, "Medium changed");
 					periph_media_changed(device, request);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					if (device->removable) {
+						// what was lost was on the old one
+						atomic_set(&device->flushed_writes,
+							atomic_get(&device->writes));
+						atomic_set(&device->deferred_error, 0);
+					}
+					// SPDX-SnippetEnd
 					return MK_ERROR(err_act_fail, B_DEV_MEDIA_CHANGED);
 
 				case SCSIS_ASC_WRITE_ERR_AUTOREALLOC:
@@ -247,6 +274,18 @@ check_scsi_status(scsi_periph_device_info *device, scsi_ccb *request)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+note_write(scsi_periph_device_info* device, scsi_ccb* request)
+{
+	if ((request->flags & SCSI_DIR_MASK) == SCSI_DIR_OUT)
+		atomic_add(&device->writes, 1);
+}
+// SPDX-SnippetEnd
+
+
 /*!	Check result of request
  *	1. check SCSI subsystem problems
  *	2. if request hit device, check SCSI status
@@ -260,6 +299,11 @@ periph_check_error(scsi_periph_device_info *device, scsi_ccb *request)
 	switch (request->subsys_status & SCSI_SUBSYS_STATUS_MASK) {
 		// everything is ok
 		case SCSI_REQ_CMP:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			note_write(device, request);
+			// SPDX-SnippetEnd
 			return MK_ERROR(err_act_ok, B_OK);
 
 		// no device
@@ -313,7 +357,16 @@ periph_check_error(scsi_periph_device_info *device, scsi_ccb *request)
 
 		// device error
 		case SCSI_REQ_CMP_ERR:
-			return check_scsi_status(device, request);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+			err_res result = check_scsi_status(device, request);
+			if (result.action == err_act_ok)
+				note_write(device, request);
+			return result;
+		}
+		// SPDX-SnippetEnd
 
 		// device error, but we don't know what happened
 		case SCSI_AUTOSENSE_FAIL:

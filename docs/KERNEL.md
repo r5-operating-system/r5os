@@ -421,6 +421,17 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
 
 The rules have a host test, `scripts/test-page-write-retry.cpp`.
 
+## When a disk cannot write its cache
+
+`B_FLUSH_DRIVE_CACHE` returns `B_OK` when everything that was written before is on the disk. BFS, ext2 and exFAT order their writes with it. A drive may say only once that it could not write its cache, so an answer that somebody drops is gone.
+
+- **devfs** (`device_manager/flush_errors.h`) lets one flush at a time through to a disk and counts the ones that failed. Every open file of the raw device or a partition knows the count that it has seen. When its own flush works and the count is higher, it gets `B_IO_ERROR`, once. Answers that only say "there is no such command", "no medium" or "no memory" are not counted. A file that is opened later starts at the count of that moment.
+- **The drivers** (`scsi_periph`, `usb_disk`) keep an error that did not come from a flush: a deferred error, and a reset (sense 29/00 to 29/04) after a write that no flush followed. The next flush reports it. The USB driver also keeps the error of the flushes that it does itself, at a `close()` and before a sleep; the AHCI driver the one before a sleep.
+- **Trying again** is done in the drivers, three times, or thirty when the drive is becoming ready. Not after an error of the medium or the hardware: the next flush can work without the blocks that this one could not write. A SATA disk can say "aborted" for that, so an aborted flush is not tried again either.
+- **No cache.** A disk that refuses the command gives `B_UNSUPPORTED`. A SATA disk without FLUSH CACHE in its IDENTIFY data is not asked. One that has a write cache and does not list the command is asked once.
+
+`sync()` and an unmount return the error of the flush at the end of `fs_sync()`. That one uses the file that the disk device manager keeps open, one for all volumes of the disk, so only the first of them reports it. `scripts/test-disk-errors.cpp` tests these rules.
+
 ## Ports
 
 Accounts audit P2 (December 2026, `docs/reviews/AUDIT-ACCOUNTS-PRIVILEGE-2026-12.md` on the audit branch). Until then any program could read the messages of any port, close or delete it, or give it to another team. A standard account could read a password from the port of Login, take down a system server, or take a uid 0 request off an admin port in the moment between the service looking at the sender and reading the message.

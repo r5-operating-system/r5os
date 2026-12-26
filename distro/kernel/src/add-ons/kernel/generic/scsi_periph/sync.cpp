@@ -18,9 +18,39 @@
 #include <string.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the drive did not carry out the flush for a reason that goes away.
+	Not after an error of the medium or of the drive itself: the next flush can
+	work without the blocks that this one could not write. A SATA disk may say
+	"aborted" for that, so the same goes for an aborted command (B_ERROR).
+*/
+static bool
+flush_again(const err_res& result, int32 tries)
+{
+	if (result.error_code == B_DEV_RECALIBRATE_ERROR
+		|| result.error_code == B_DEV_SEEK_ERROR
+		|| result.error_code == B_ERROR) {
+		return false;
+	}
+	return ((result.action == err_act_retry || result.action == err_act_start)
+			&& tries < 3)
+		|| (result.action == err_act_many_retries && tries < 30);
+}
+// SPDX-SnippetEnd
+
+
 err_res
 periph_synchronize_cache(scsi_periph_device_info *device, scsi_ccb *request)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (a write that ends while the flush runs may not be part of it)
+	const int32 writes = atomic_get(&device->writes);
+	// SPDX-SnippetEnd
+
 	scsi_cmd_sync_cache* cmd = (scsi_cmd_sync_cache*)request->cdb;
 	
 	request->flags = SCSI_DIR_NONE;
@@ -47,9 +77,39 @@ periph_synchronize_cache(scsi_periph_device_info *device, scsi_ccb *request)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	err_res result = periph_check_error(device, request);
+	for (int32 tries = 1; flush_again(result, tries); tries++) {
+		if (result.action == err_act_start) {
+			// it is spun down
+			uint8 cdb[SCSI_MAX_CDB_SIZE];
+			memcpy(cdb, request->cdb, sizeof(cdb));
+			result = periph_send_start_stop(device, request, true,
+				device->removable);
+			memcpy(request->cdb, cdb, sizeof(cdb));
+			request->cdb_length = sizeof(*cmd);
+			request->flags = SCSI_DIR_NONE;
+			if (result.action != err_act_ok)
+				continue;
+		}
+		device->scsi->sync_io(request);
+		result = periph_check_error(device, request);
+	}
+
+	if (result.action == err_act_invalid_req) {
+		// It does not know the command, so it has no cache.
+		return MK_ERROR(err_act_invalid_req, B_UNSUPPORTED);
+	}
+	if (result.error_code == B_OK) {
+		atomic_set(&device->flushed_writes, writes);
+		atomic_set(&device->flush_worked, 1);
+	} else if (result.error_code == B_ERROR
+		&& atomic_get(&device->flush_worked) != 0) {
+		// (for a file system B_ERROR can be a drive that knows no flush)
+		result = MK_ERROR(err_act_fail, B_IO_ERROR);
+	}
+
 	if (atomic_get_and_set(&device->deferred_error, 0) != 0) {
-		// The drive said of an earlier write that it failed after all. Whoever
-		// wants to know whether that is on the disk asks here.
+		// An earlier write is not on the disk after all. Whoever wants to know
+		// that asks here.
 		return MK_ERROR(err_act_fail, B_IO_ERROR);
 	}
 	return result;

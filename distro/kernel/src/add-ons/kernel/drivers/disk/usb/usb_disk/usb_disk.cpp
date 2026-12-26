@@ -819,6 +819,23 @@ usb_disk_request_sense(device_lun* lun, err_act* _action)
 		scsi_get_sense_key_info(parameter.sense_key, &label, &action, &status);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (parameter.sense_key == SCSI_SENSE_KEY_UNIT_ATTENTION) {
+		usb_disk_note_reset(lun->flush, lun->should_sync,
+			parameter.additional_sense_code,
+			parameter.additional_sense_code_qualifier);
+		lun->unit_attention = status != B_DEV_MEDIA_CHANGED
+			&& status != B_DEV_NO_MEDIA;
+	}
+	if (status == B_DEV_MEDIA_CHANGED) {
+		// what was lost was on the old one
+		lun->flush.lost = false;
+		lun->should_sync = false;
+	}
+	// SPDX-SnippetEnd
+
 	if (status == B_DEV_MEDIA_CHANGED) {
 		lun->media_changed = true;
 		lun->media_present = true;
@@ -1245,8 +1262,14 @@ usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
 }
 
 
-status_t
-usb_disk_synchronize(device_lun* lun, bool force)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Sends SYNCHRONIZE CACHE. For those who do not pass an error on:
+	usb_disk_synchronize() then still reports it.
+*/
+static status_t
+usb_disk_flush(device_lun* lun, bool force)
 {
 	if (lun->device->is_ufi) {
 		// UFI use interrupt because it runs all commands immediately, and
@@ -1255,11 +1278,8 @@ usb_disk_synchronize(device_lun* lun, bool force)
 		return B_UNSUPPORTED;
 	}
 
-	if (lun->device->sync_support == 0) {
-		// this device reported an illegal request when syncing or repeatedly
-		// returned an other error, it apparently does not support syncing...
+	if (lun->flush.support == 0)
 		return B_UNSUPPORTED;
-	}
 
 	if (!lun->should_sync && !force)
 		return B_OK;
@@ -1267,45 +1287,46 @@ usb_disk_synchronize(device_lun* lun, bool force)
 	if (!lun->media_present)
 		return B_DEV_NO_MEDIA;
 
-	uint8 commandBlock[12];
-	memset(commandBlock, 0, sizeof(commandBlock));
+	status_t status = usb_disk_empty_cache(lun->flush, lun->should_sync,
+		[lun](usb_disk_flush_again& again) -> status_t {
+			if (lun->device->removed)
+				return B_DEV_NOT_READY;
 
-	commandBlock[0] = SCSI_SYNCHRONIZE_CACHE_10;
-	commandBlock[1] = lun->logical_unit_number << 5;
+			uint8 commandBlock[12];
+			memset(commandBlock, 0, sizeof(commandBlock));
+			commandBlock[0] = SCSI_SYNCHRONIZE_CACHE_10;
+			commandBlock[1] = lun->logical_unit_number << 5;
 
-	status_t result = usb_disk_operation(lun, commandBlock, 10, NULL, NULL, false);
-
-	if (result == B_OK) {
-		lun->device->sync_support = SYNC_SUPPORT_RELOAD;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		lun->device->sync_worked = true;
-		// SPDX-SnippetEnd
-		lun->should_sync = false;
-
-		return B_OK;
-	}
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (lun->device->sync_worked) {
-		// It is not that it has no cache: what is in there is not on the disk.
+			err_act action = err_act_ok;
+			lun->unit_attention = false;
+			status_t result = usb_disk_operation(lun, commandBlock, 10, NULL,
+				NULL, false, &action);
+			if (action == err_act_many_retries)
+				again = USB_DISK_FLUSH_WAIT;
+			else if (action == err_act_retry || lun->unit_attention)
+				again = USB_DISK_FLUSH_AGAIN;
+			return result;
+		},
+		[lun]() {
+			// (unlocked, so that it can be taken away)
+			mutex_unlock(&lun->device->lock);
+			snooze(100000);
+			mutex_lock(&lun->device->lock);
+		});
+	if (status != B_OK && lun->flush.worked) {
 		TRACE_ALWAYS("%s did not write its cache: %s\n", lun->name,
-			strerror(result));
-		return result == B_DEV_INVALID_IOCTL || result == B_UNSUPPORTED
-			? B_IO_ERROR : result;
+			strerror(status));
 	}
-	// SPDX-SnippetEnd
-
-	if (result == B_DEV_INVALID_IOCTL)
-		lun->device->sync_support = 0;
-	else
-		lun->device->sync_support--;
-
-	return result;
+	return status;
 }
+
+
+status_t
+usb_disk_synchronize(device_lun* lun, bool force)
+{
+	return usb_disk_report_lost(lun->flush, usb_disk_flush(lun, force));
+}
+// SPDX-SnippetEnd
 
 
 //
@@ -1339,12 +1360,6 @@ usb_disk_attach(device_node* node, usb_device newDevice, void** cookie)
 	device->open_count = 0;
 	device->interface = 0xff;
 	device->current_tag = 0;
-	device->sync_support = SYNC_SUPPORT_RELOAD;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	device->sync_worked = false;
-	// SPDX-SnippetEnd
 	device->tur_supported = true;
 	device->is_atapi = false;
 	device->is_ufi = false;
@@ -1471,6 +1486,12 @@ usb_disk_attach(device_node* node, usb_device newDevice, void** cookie)
 		lun->media_present = true;
 		lun->media_changed = true;
 		lun->io_scheduler = NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		lun->flush = usb_disk_flush_state();
+		lun->unit_attention = false;
+		// SPDX-SnippetEnd
 
 		memset(lun->vendor_name, 0, sizeof(lun->vendor_name));
 		memset(lun->product_name, 0, sizeof(lun->product_name));
@@ -1771,8 +1792,12 @@ usb_disk_close(void* cookie)
 	// SPDX-SnippetEnd
 	MutexLocker deviceLocker(device->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!device->removed)
-		usb_disk_synchronize(lun, false);
+		usb_disk_keep_lost(lun->flush, usb_disk_flush(lun, false));
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -2450,18 +2475,16 @@ usb_disk_prepare_sleep(device_lun* lun)
 	if (!lun->had_media)
 		return B_OK;
 
-	const uint8 syncSupport = lun->device->sync_support;
-	status_t status = B_ERROR;
-	for (int32 tries = 0; tries < 3 && status != B_OK; tries++) {
-		status = usb_disk_synchronize(lun, false);
-		if (status == B_UNSUPPORTED || status == B_DEV_INVALID_IOCTL) {
-			// it has no cache
-			status = B_OK;
-		}
+	const uint8 syncSupport = lun->flush.support;
+	status_t status = usb_disk_flush(lun, false);
+	if (status == B_UNSUPPORTED || status == B_DEV_INVALID_IOCTL) {
+		// it has no cache
+		status = B_OK;
 	}
 	if (status != B_OK) {
 		// The next attempt must not take these errors for a missing cache.
-		lun->device->sync_support = syncSupport;
+		lun->flush.support = syncSupport;
+		usb_disk_keep_lost(lun->flush, status);
 		TRACE_ALWAYS("%s did not empty its cache, not sleeping: %s\n",
 			lun->name, strerror(status));
 		return status;

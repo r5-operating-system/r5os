@@ -98,6 +98,12 @@ private:
 	bigtime_t				fLinkStart;
 	bool					fAwake;
 	bool					fMessageRetried;
+	uint8					fFlushCommand;
+		// 0: the disk has no cache to flush
+	bool					fFlushPromised;
+		// see ahci_flush_command()
+	bool					fFlushFailed;
+		// at Suspend(), and no flush has reported it yet
 	// SPDX-SnippetEnd
 	spinlock						fSpinlock;
 	volatile uint32					fCommandsActive;

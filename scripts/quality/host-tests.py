@@ -120,6 +120,7 @@ HOST_TESTS = [
         "scripts/disk-host",
         "distro/kernel/src/add-ons/kernel/generic/scsi_periph",
         "haiku/src/add-ons/kernel/busses/scsi/ahci",
+        "haiku/src/add-ons/kernel/bus_managers/ata",
         "haiku/headers/os/drivers",
         "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),

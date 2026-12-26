@@ -50,6 +50,9 @@ typedef struct scsi_periph_device_info {
 	// SPDX-License-Identifier: MIT
 	int32 deferred_error;	// an earlier write failed, and no flush reported it yet;
 							// access must be atomic
+	int32 writes;			// counts the writes that worked
+	int32 flushed_writes;	// "writes" at the start of the last flush that worked
+	int32 flush_worked;		// it did a flush, so it knows the command
 	// SPDX-SnippetEnd
 
 	struct mutex mutex;

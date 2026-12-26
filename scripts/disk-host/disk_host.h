@@ -77,6 +77,8 @@ struct IOOperation;
 struct device_manager_info;
 
 
+static inline void mutex_init(mutex*, const char*) {}
+static inline void mutex_destroy(mutex*) {}
 static inline void mutex_lock(mutex*) {}
 static inline void mutex_unlock(mutex*) {}
 static inline void snooze(bigtime_t) {}
@@ -90,6 +92,22 @@ static inline void
 atomic_set(int32* value, int32 newValue)
 {
 	*value = newValue;
+}
+
+
+static inline int32
+atomic_get(int32* value)
+{
+	return *value;
+}
+
+
+static inline int32
+atomic_add(int32* value, int32 add)
+{
+	int32 oldValue = *value;
+	*value += add;
+	return oldValue;
 }
 
 
