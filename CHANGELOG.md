@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - SATA: a command that was just started is not taken for finished (#6070)
+
+**Problem.** `AHCIPort::Interrupt()` read the register with the running commands before it took the lock. If another CPU started a command in between, the handler thought it was done. The driver then resets the port and reports the command as failed.
+
+**What changed.** The register is read with the lock held (air/OS `10e693cdd3`). R5 sends one command at a time, so this takes an interrupt that has nothing to report, and is rarer than in air/OS.
+
+**Limits.** Found by reading, not seen in R5. Nothing was built or started yet.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
