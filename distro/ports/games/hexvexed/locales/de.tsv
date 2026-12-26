@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Heximal (0 to 5)	Senär (0 bis 5)
+A tile that does not fit	Eine Kachel, die nicht passt
+BEST TIMES	BESTZEITEN
+The arrow keys go to a tile. The space bar picks a tile up and puts it down. Backspace takes a move back.	Mit den Pfeiltasten gehst du zu einer Kachel. Die Leertaste nimmt eine Kachel auf und legt sie ab. Die Rücktaste nimmt einen Zug zurück.
+New game	Neues Spiel
+Lay the tiles so that the numbers match.	Lege die Kacheln so, dass die Zahlen passen.
+Sizes and numbers	Größen und Zahlen
+Numbers	Zahlen
+Decimal (0 to 9)	Dezimal (0 bis 9)
+Your time is %time%.	Deine Zeit ist %time%.
+Solved!	Gelöst!
+Game controller	Gamecontroller
+time	Zeit
+Hexadecimal (0 to F)	Hexadezimal (0 bis F)
+Scott McCreary, Luke (noryb009) and Puck Meerburg\nDarkWyrm (BeVexed, the game it comes from)	Scott McCreary, Luke (noryb009) und Puck Meerburg\nDarkWyrm (BeVexed, das Spiel, von dem es stammt)
+Keyboard	Tastatur
+The game	Das Spiel
+Binary (0 and 1)	Binär (0 und 1)
+Make the move again	Zug wiederholen
+Choose a grid from 3 by 3 to 7 by 7. In the menu you can also choose other numbers. Each choice has its own best times.	Wähle ein Feld von 3 mal 3 bis 7 mal 7. Im Menü kannst du auch andere Zahlen wählen. Jede Wahl hat eigene Bestzeiten.
+of %count% in place	von %count% am Platz
+The outline under a tile is green when it fits there and red when it does not. A tile that fits can still be the wrong one. The right button puts a tile back with the others.	Der Rand unter einer Kachel ist grün, wenn sie dort passt, und rot, wenn nicht. Eine Kachel, die passt, kann trotzdem die falsche sein. Die rechte Taste legt eine Kachel zu den anderen zurück.
+The stick goes to a tile, and A picks it up and puts it down. B takes a move back, X makes it again and Y shows the best times.	Mit dem Stick gehst du zu einer Kachel, und A nimmt sie auf und legt sie ab. B nimmt einen Zug zurück, X wiederholt ihn und Y zeigt die Bestzeiten.
+Size	Größe
+Best times	Bestzeiten
+Drag the tiles from the right to the grid at the left. Where two tiles touch, both sides must have the same number. All tiles have a place.	Ziehe die Kacheln von rechts in das Feld links. Wo sich zwei Kacheln berühren, müssen beide Seiten dieselbe Zahl haben. Alle Kacheln haben einen Platz.
+TIME	ZEIT
+Octal (0 to 7)	Oktal (0 bis 7)
+HexVexed	HexVexed
+Take the last move back	Letzten Zug zurücknehmen

@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Keyboard	Clavier
+Game controller	Manette
+The arrow keys steer. Two quick turns after each other both count. The space bar pauses the game. It also pauses when you go to another window.	Les flèches dirigent le serpent. Deux virages rapides à la suite comptent tous les deux. La barre d'espace met le jeu en pause. Il se met aussi en pause quand vous allez dans une autre fenêtre.
+Eat the golden eggs. The snake grows with every egg. Do not bite yourself.	Mangez les œufs d'or. Le serpent grandit à chaque œuf. Ne vous mordez pas.
+HIGH SCORES	MEILLEURS SCORES
+High scores	Meilleurs scores
+Press an arrow key	Appuyez sur une flèche
+Ready?	Prêt ?
+The edges	Les bords
+New game	Nouvelle partie
+Alexey Kutepov (the game it comes from)	Alexey Kutepov (le jeu d'origine)
+EGGS	OEUFS
+Ouch!	Aïe !
+Slow	Lent
+eggs	œufs
+best	record
+Snake	Snake
+Paused	En pause
+Fast	Rapide
+Eggs: %count%	Œufs : %count%
+The stick steers and A pauses the game. Y shows the high scores.	Le stick dirige et A met le jeu en pause. Y montre les meilleurs scores.
+The snake may leave the field. It comes back on the other side.	Le serpent peut quitter le terrain. Il revient de l'autre côté.
+The game	Le jeu
+Eat the eggs and grow.	Mangez les œufs et grandissez.
+Normal	Normal
+The field is full!	Le terrain est plein !
+A new record!	Un nouveau record !
+The menu has three speeds. Each has its own high scores.	Le menu propose trois vitesses. Chacune a ses propres meilleurs scores.
+Speed	Vitesse
+Press the space bar to go on	Appuyez sur la barre d'espace pour continuer

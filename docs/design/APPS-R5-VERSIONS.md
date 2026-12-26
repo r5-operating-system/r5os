@@ -223,3 +223,4 @@ I found no written ban at HaikuPorts, but the first line of the template is clea
 4. Build and test the first four now. Publish them when R5's online package repository exists.
 5. Then Pogger, Mr. Peeps, A-Book and PhotoGrabber. The owner chose layout B of each mockup (`docs/design/pogger-mockup` and so on).
 5. The next ones, on the same day: Lights Off, TakeNotes and LibreSprite. Butterfly was on that list too and falls off, because its source has no licence. Another app comes in its place.
+6. On 26 Dec 2026: seven small games with an MIT licence for the store, each a package of its own: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle (`distro/ports/games`). Sudoku, Spider and FreeCell were offered too and fall off.

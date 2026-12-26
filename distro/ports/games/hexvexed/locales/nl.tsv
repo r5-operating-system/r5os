@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Heximal (0 to 5)	Zestallig (0 tot en met 5)
+A tile that does not fit	Een tegel die niet past
+BEST TIMES	BESTE TIJDEN
+The arrow keys go to a tile. The space bar picks a tile up and puts it down. Backspace takes a move back.	Met de pijltjestoetsen ga je naar een tegel. De spatiebalk pakt een tegel op en legt hem neer. Backspace neemt een zet terug.
+New game	Nieuw spel
+Lay the tiles so that the numbers match.	Leg de tegels zo dat de getallen kloppen.
+Sizes and numbers	Groottes en getallen
+Numbers	Getallen
+Decimal (0 to 9)	Tientallig (0 tot en met 9)
+Your time is %time%.	Je tijd is %time%.
+Solved!	Opgelost!
+Game controller	Gamecontroller
+time	tijd
+Hexadecimal (0 to F)	Zestientallig (0 tot en met F)
+Scott McCreary, Luke (noryb009) and Puck Meerburg\nDarkWyrm (BeVexed, the game it comes from)	Scott McCreary, Luke (noryb009) en Puck Meerburg\nDarkWyrm (BeVexed, het spel waar het van komt)
+Keyboard	Toetsenbord
+The game	Het spel
+Binary (0 and 1)	Tweetallig (0 en 1)
+Make the move again	Zet opnieuw doen
+Choose a grid from 3 by 3 to 7 by 7. In the menu you can also choose other numbers. Each choice has its own best times.	Kies een veld van 3 bij 3 tot 7 bij 7. In het menu kun je ook andere getallen kiezen. Elke keuze heeft eigen beste tijden.
+of %count% in place	van %count% op hun plek
+The outline under a tile is green when it fits there and red when it does not. A tile that fits can still be the wrong one. The right button puts a tile back with the others.	De rand onder een tegel is groen als hij daar past en rood als hij niet past. Een tegel die past kan toch de verkeerde zijn. De rechterknop legt een tegel terug bij de andere.
+The stick goes to a tile, and A picks it up and puts it down. B takes a move back, X makes it again and Y shows the best times.	Met de stick ga je naar een tegel, en A pakt hem op en legt hem neer. B neemt een zet terug, X doet hem opnieuw en Y toont de beste tijden.
+Size	Grootte
+Best times	Beste tijden
+Drag the tiles from the right to the grid at the left. Where two tiles touch, both sides must have the same number. All tiles have a place.	Sleep de tegels van rechts naar het veld links. Waar twee tegels elkaar raken, moeten beide kanten hetzelfde getal hebben. Alle tegels hebben een plek.
+TIME	TIJD
+Octal (0 to 7)	Achttallig (0 tot en met 7)
+HexVexed	HexVexed
+Take the last move back	Laatste zet terugnemen
