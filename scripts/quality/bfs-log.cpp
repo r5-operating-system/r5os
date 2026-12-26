@@ -29,6 +29,7 @@
 		r5shrink <folder> <size> [<file>]	resizefs. Before the first inode is
 										moved, another program fills the volume
 										with that file and deletes it
+		r5badcheck						starts checkfs in a way that BFS refuses
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -42,6 +43,7 @@
 #include "Journal.h"
 #include "ResizeVisitor.h"
 #include "Volume.h"
+#include "bfs_control.h"
 
 #include "syscalls.h"
 
@@ -489,6 +491,23 @@ command_cache_split(int argc, const char* const* argv)
 }
 
 
+static status_t
+command_bad_check(int argc, const char* const* argv)
+{
+	int fd = FSShell::_kern_open_dir(-1, "/myfs");
+	if (fd < 0)
+		return fd;
+
+	// (without BFS_IOCTL_CHECK_MAGIC)
+	check_control control;
+	memset(&control, 0, sizeof(control));
+	status_t status = FSShell::_kern_ioctl(fd, BFS_IOCTL_START_CHECKING,
+		&control, sizeof(control));
+	FSShell::_kern_close(fd);
+	return status == B_BAD_VALUE ? B_OK : B_ERROR;
+}
+
+
 static struct RegisterLogCommands {
 	RegisterLogCommands()
 	{
@@ -504,6 +523,7 @@ static struct RegisterLogCommands {
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
 			command_shrink, "r5shrink", "make the volume smaller",
+			command_bad_check, "r5badcheck", "start a check that is refused",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
 	}

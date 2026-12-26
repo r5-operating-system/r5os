@@ -1493,6 +1493,66 @@ def run_bfs_repairs(binary: pathlib.Path, work: pathlib.Path,
     problems += checkfs_damage(output3, 1)
     finish(name, problems)
 
+    # A check that cannot start may not keep the next one from starting.
+    name = "checkfs after a check that could not start"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output, _ = session(name, [("r5badcheck", False),
+        ("checkfs", False), ("quit", False)])
+    finish(name, problems + checkfs_damage(output, 1))
+
+    # A node of a folder that lost its keys still has its last child. The leaf
+    # before that child has to lead to it.
+    name = "a leaf that does not lead to the only child of a node without keys"
+    problems = prepare(name, count)
+    data = bytearray((work / image).read_bytes())
+    ag_shift = struct.unpack_from("<i", data, 512 + 76)[0]
+    file = next(at for at in range(0, len(data), 2048)
+        if data[at:at + 4] == b"\xd9\x0a\xbe\x3b"
+        and b"r5-gone-" in data[at + 72:at + 2048])
+    group, start = struct.unpack_from("<iH", data, file + 44)
+    folder = ((group << ag_shift) + start) * 2048
+
+    def blocks(at: int, count: int) -> list[int]:
+        """Where the nodes are that these block runs hold."""
+        places: list[int] = []
+        for group, start, length in struct.iter_unpack("<iHH",
+                data[at:at + count * 8]):
+            first = ((group << ag_shift) + start) * 2048
+            places += range(first, first + length * 2048, 1024)
+        return places
+
+    # (the direct runs, and the indirect ones)
+    tree = blocks(folder + 72, 12)
+    for at in blocks(folder + 176, 1):
+        tree += blocks(at, 128)
+
+    def links(offset: int) -> tuple:
+        """Left, right and overflow link, number of keys and their length."""
+        return struct.unpack_from("<qqqHH", data, tree[offset // 1024])
+
+    def children(offset: int) -> list[int]:
+        _, _, overflow, keys, length = links(offset)
+        at = tree[offset // 1024] + (28 + length + 7) // 8 * 8 + keys * 2
+        return [*struct.unpack_from(f"<{keys}q", data, at), overflow]
+
+    root = struct.unpack_from("<q", data, tree[0] + 16)[0]
+    before, node = children(root)[:2]
+    last, child = children(before)[-1], children(node)[-1]
+    if links(child)[2] != -1 or links(last)[1] != children(node)[0]:
+        problems.append("the tree of the folder looks different")
+    # Only the right link of the leaf before it is wrong then.
+    struct.pack_into("<HH", data, tree[node // 1024] + 24, 0, 0)
+    struct.pack_into("<q", data, tree[child // 1024], last)
+    (work / image).write_bytes(data)
+    more, output, _ = session(name, [("checkfs -c", None), ("quit", False)])
+    problems += more
+    # (it can look at a folder twice)
+    wrong = set(re.findall(r"node at (\d+) has wrong (\w+) link", output))
+    if wrong != {(str(last), "right")}:
+        problems.append(f"checkfs found {wrong}, not the leaf at {last}")
+    finish(name, problems)
+
 
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
