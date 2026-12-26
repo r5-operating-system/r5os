@@ -4969,7 +4969,11 @@ fs_unmount(char *path, uint32_t flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetEnd
 
 	// release the file system
 	put_file_system(mount->fs);
@@ -4985,7 +4989,11 @@ fs_unmount(char *path, uint32_t flags, bool kernel)
 	// SPDX-SnippetEnd
 	free(mount);
 
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return err;
+	// SPDX-SnippetEnd
 }
 
 

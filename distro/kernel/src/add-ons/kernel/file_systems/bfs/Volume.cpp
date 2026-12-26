@@ -402,6 +402,11 @@ Volume::Unmount()
 	fBlockAllocator.Uninitialize();
 
 	// This will also flush the log & all blocks to disk
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = fJournal->Stop();
+	// SPDX-SnippetEnd
 	delete fJournal;
 	fJournal = NULL;
 
@@ -410,7 +415,11 @@ Volume::Unmount()
 	block_cache_delete(fBlockCache, !IsReadOnly());
 	close(fDevice);
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -580,11 +589,13 @@ Volume::FlushDriveCache()
 			return B_OK;
 		}
 
-		// These can be over in a moment
+		// The flush was not done, and can be a moment later. Not after a
+		// time-out or "not ready": the drive may have been reset, and then the
+		// next one works without what was in its cache. The drivers know the
+		// difference, and try again themselves.
 		status = errno;
-		if (status != B_TIMED_OUT && status != B_DEV_TIMEOUT
-			&& status != B_DEV_NOT_READY && status != B_NO_MEMORY
-			&& status != B_BUSY && status != B_INTERRUPTED) {
+		if (status != B_NO_MEMORY && status != B_BUSY
+			&& status != B_INTERRUPTED) {
 			break;
 		}
 	}

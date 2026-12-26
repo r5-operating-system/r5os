@@ -23,6 +23,11 @@ public:
 							Journal(Volume* volume);
 							~Journal();
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		Stop();
+			// SPDX-SnippetEnd
 			status_t		InitCheck();
 
 			// SPDX-SnippetBegin
@@ -137,6 +142,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			int32			fAbortStatus;
 				// why the journal was aborted, B_OK as long as it works
+			bool			fIsStopped;
 
 			// The log start in the superblock moves in three steps: in memory,
 			// written (Volume::LogStart()), and out of the cache of the drive.

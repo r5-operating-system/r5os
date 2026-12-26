@@ -8780,11 +8780,12 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-License-Identifier: MIT
 	// A file system that is read-only already, because its disk refused writes,
 	// cannot write what is left, now or later. Refusing the unmount would not
-	// save anything.
+	// save anything. A damaged FAT volume is read-only too, but can still write.
 	struct fs_info info;
 	const bool readOnly = fs_read_info(
 			path != NULL ? pathVnode->device : mountID, &info) == B_OK
-		&& (info.flags & B_FS_IS_READONLY) != 0;
+		&& (info.flags & B_FS_IS_READONLY) != 0
+		&& (info.flags & R5_FS_STILL_WRITES_BACK) == 0;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -9033,7 +9034,18 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The volume is gone after this, whatever the file system says. An error is
+	// not returned, because the caller would take the volume for mounted. What
+	// was written before is safe: fs_sync() above said so.
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	if (err != B_OK && !syncFailed) {
+		dprintf("fs_unmount(): the last writes to dev %" B_PRId32 " failed: "
+			"%s\n", mount->id, strerror(err));
+	}
+	// SPDX-SnippetEnd
 	notify_unmount(mount->id);
 
 	// dereference the partition and mark it unmounted

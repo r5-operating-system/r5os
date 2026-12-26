@@ -34,14 +34,194 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - After a change that failed, the free space of the volume was wrong until the next mount.
 - A drive writes its own cache in any order. BFS flushed that cache after the superblock, but not between the log and the superblock, and not before the superblock let go of the log. After a power cut the log could then have a hole, or blocks that were only in the log could be gone.
 
-**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The cache of the drive is flushed around every write of the superblock. When the drive cannot write its cache, the volume becomes read-only and `fsync()` gives the error. Once a flush worked on a volume every error counts, also a time-out; a drive that never knew the command works as before. The same happens when BFS finds that a volume is damaged: nothing is written after that, and `fsync()` gives an error. ext2 had the same mistake with an unfinished change in the log, and that is fixed too. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The cache of the drive is flushed around every write of the superblock. When the drive cannot write its cache, the volume becomes read-only and `fsync()` gives the error. Once a flush worked on a volume every error counts, also a time-out; a drive that never knew the command works as before. The same happens when BFS finds that a volume is damaged: nothing is written after that, and `fsync()` gives an error. A time-out is not tried again, because a drive that was reset would say that all is well without what it lost. An unmount shows the error of its last flush, and a change of almost exactly the size of the log is refused at once; before, it was accepted and then nothing after it could be written. ext2 had the same mistake with an unfinished change in the log, and that is fixed too. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
 
 **Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), also with a part of the writes since the last flush left out, mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
 
 **A mistake on the way.** The first version flushed the drive in a callback of the block cache, with a lock held that is for all volumes. A slow drive would have stopped every volume, and a BFS image in a file on a BFS disk could wait for itself. The log flusher does it now, and a test fails when a flush or a write is done with that lock held.
 
-**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
+**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
+## 2026-12-26 - A small NFS server to test with
+
+**Why.** The repairs for #6074 are about answers that a normal NFS server gives only at rare moments, such as an expired open file or a server that has just restarted.
+
+**What changed.** `scripts/nfs-test-server.py` is a small NFSv4.0 server in Python. It keeps its files in memory. Typed commands make it refuse the next request with a chosen error, forget all clients as after a restart, or ask for a file back. It listens on this computer only, unless `--listen` says otherwise.
+
+**Limits.** TCP only, no permissions, and no NFS 4.1. It is a test tool, not a server for files.
+
+**Tested.** On Windows with a small client script: open, read, write, lock, close, list and remove, a refused READ, OPEN and GETFH, a sequence number that is wrong, and a restart. R5 itself has not been connected to it yet.
+## 2026-12-26 - NFS checks what a server sends before it is used
+
+**Problem.** The NFSv4 file system trusted the sizes, counts and attributes in an answer. An answer that was cut short, or that left out an attribute R5 had asked for, could crash the system or keep it busy for ever. Found while reading the code for #6074.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Reading a number, a text or a list stops at the end of the message (`XDR.cpp`, `ReplyInterpreter.cpp`, `RequestInterpreter.cpp`). A read never returns more than was asked for. A message has a largest size: 4 MB of data plus 64 KB, or 64 KB for a request from the server.
+- Every attribute is checked with `sHasAttribute()` before its value is used.
+- A directory leaves out names that R5 cannot use: empty, too long, with a slash, or "." and "..".
+- The port on which a server can reach R5 accepts only computers of which a folder is mounted, and a request only for a mount of that same computer. Before, it accepted every connection.
+- Plain mistakes found on the way: a read larger than the buffer in `WorkQueue.cpp` never ended, a message that was sent in parts continued at the wrong place, group names were always looked up as user names, and the two parts of `fs_locations` were read in the wrong order (RFC 7531).
+- A mount that fails for lack of memory no longer takes the volume out of a list that it is not in, which could crash.
+
+**Limits.** A server that calls back from another address than the mounted one is no longer heard. It then stops giving out delegations, and everything else keeps working.
+
+**Tested.** Read only. Not built, not started, and no NFS server was used.
+
+## 2026-12-26 - NFS: an error from the server no longer crashes the system (#6074)
+
+**Problem.** `NFS4Object::HandleErrors()` and its callers trusted what the server sent.
+
+- `NFS4ERR_BAD_SEQID` led to `(*sequence)++`. Most operations pass no sequence, so that wrote to a null pointer.
+- `NFS4ERR_OPENMODE` read `state->fDelegation`, also when there was no state. With a delegation it returned "try again" every time, without a limit.
+- `NFS4ERR_BAD_STATEID` and four other errors were asserted never to come. R5 builds with `KDEBUG_LEVEL` 0, where `ASSERT()` does nothing, so only a debug kernel stopped there. In a normal build the read or write failed, although `NFS4ERR_BAD_STATEID` is normal just after a delegation was recalled.
+- After an error on OPEN_CONFIRM the file counted as open already. Deleting its state then used a null pointer. A restarted server at that moment made the thread wait for a lock it held itself.
+- Data that the server refused stays in the cache. Written again after the file was closed, it used the open state that was gone: a null pointer.
+- An expired lease, a restarted server that gave no file back, an expired file handle and a failed move to another server were tried again for ever.
+- While a delegation was recalled, reading and writing released a lock that they did not hold.
+- `fsync()` hid a failed write. Truncating a file changed the local size and dropped the cached data before the server had agreed. Creating an attribute set the cached size of the file itself to 0.
+- Sequence numbers of lock owners went on after errors that must not count (RFC 7530, 9.1.7).
+
+**What changed.** From RenkuOS `dddc0d8918` and `6d88a5fbb4`: `NFS4ERR_BAD_SEQID` is retried only when there is a sequence. The asserts are gone. Reading, writing and changing attributes try once more without the delegation after `NFS4ERR_OPENMODE` or `NFS4ERR_BAD_STATEID`, and then return the error.
+
+R5's own, after an independent review:
+
+- A file counts as open only after a confirm that succeeded. Without an open state, reading and writing return an error.
+- A repair (new client ID, file handle or server) is tried at most 8 times, in about 13 seconds, with growing pauses. Waiting for a busy server or a lock still has no limit.
+- A file whose lease expired, or that a restarted server does not give back, returns errors until a program opens it again. It is not reclaimed, because somebody else can have changed it.
+- A delegation that is reclaimed gets its new state ID everywhere. One that the server does not give again is dropped, after what is in the cache was written, and the cache is then checked for changes. It is queued for its recall only once.
+- `fsync()` writes to the server also under a write delegation. `fsync()` and opening with `O_TRUNC` return the server's error. The local size changes after the server agreed.
+- Moving to another server no longer gives back a reference it did not take, and takes only one new server. Reclaiming a file no longer waits for a lock that its own thread holds.
+- Giving a delegation back has a thread of its own. It finds the file again by its number instead of keeping a pointer to a delegation that can be deleted meanwhile, writes the cache first, and only then returns the delegation. Before, a server that asked for all delegations could get them while changed data of a closed file was still only in the cache, and that data was lost. When the server refuses the data, that is in the syslog. A job that cannot be queued for lack of memory can be queued again later.
+- The locks of the server, the open files, the open owner and the lock owners are always taken in the same order. A move that the renewal thread notices is done by the other thread.
+- While a truncate waits for the server, a program that appends uses the real size of the file.
+- Killing a program ends the pauses before a new try.
+
+**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. When a server refuses the data of a file that is already closed, no program hears of it: there is no place that keeps such an error, and only the syslog has it. An unmount can say that the volume is busy while a delegation is being given back; a second try works. One thread does the reading and writing of all NFS volumes, so a server that keeps answering "try later" stops the others too, and changes that were not written yet can be lost (#6103). A move to another server does not carry over the count of open files, with the same risk (#6103). Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
+
+## 2026-12-26 - exFAT: moving and renaming files and folders
+
+**Problem.** Found in the review of #5703 after it was merged, and in two reviews of this change. All but the volume label are older than #5703. Nobody has reported them.
+
+- A file moved to the folder above it could disappear, when that folder had to grow for it (#6060). `exfat_rename_vnode()` had two copies of that folder, and put the one with the old size back last. No second program was needed.
+- A rename gave the lock of the volume back in the middle. When another thread changed the size of the file at that moment, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. A folder could lose files that were made in it (#6057).
+- With a new name, or when the file was deleted, a `write()`, `fsync()` or change of the time in that moment failed.
+- A file made in an empty folder that was being replaced was lost.
+- Two renames at once could wait for each other for ever, or put two folders inside each other.
+- A file or folder could be made in, or moved into, a folder that was just removed. A temporary file that was deleted, and whose folder was removed too, could not be written any more.
+- An error of the disk half way could leave a file with two entries, or hide it behind the file it replaced, and the volume stayed writable.
+- The same when a file was made shorter: its free clusters could go to another file while the first could still write to them. An entry in two sectors could be left half written, and then the file was gone at the next mount. This can also happen without a new name, when the size or the time changes.
+- A `write()`, `fsync()` or `ftruncate()` failed when the file moved to another folder at that moment and its old folder was removed, or when it moved more than twice.
+- `open()` could say that a name does not exist while another file took that name.
+- A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703). A damaged entry of a contiguous file could let a transfer run past the last cluster (#6058).
+
+
+- `Volume::RenameLock()` is new: one rename at a time on a volume. The order is that lock, the locks of the two folders, `MetaLock()` of what is renamed, `AllocLock()`.
+- `exfat_rename_vnode()` gets all inodes first. From reading the folders to the new entry in the inode it keeps `AllocLock()`. It does not touch the folders one level up any more.
+- `exfat_rename()` removes the entry of a replaced file itself, before that of the source: whatever error the driver gets during the rename, the file is found under one of its names. When an old entry cannot be removed, the volume becomes read-only. It does not see an error that comes later, when the block cache writes a block, and the cache can write these blocks in any order: then, or when the stick is pulled out, the file can still be lost (#6082).
+- A new entry in a deleted folder is refused with `B_ENTRY_NOT_FOUND`. `hold_parent()` does not need the folder of a deleted file. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back.
+- When something fails after a folder has grown, the inode of the folder gets its new size too.
+- `replace_set()` puts the old entry back when it cannot write all of the new one. The volume becomes read-only then, and also when an entry is only half removed, when the new place of an entry is not known, and when clusters cannot all be freed after a file became shorter. Before that the block cache is written once: an unmount throws away what a read-only volume still has there, also of files that were closed earlier.
+- `write_set()` gives its entries free again when it cannot write all of them. They stayed in use for ever. When the disk refuses that as well, they still do; no file or cluster is affected.
+- `exfat_lookup_id()` reads the disk with `AllocLock()`. `open()` could fail with `B_BAD_DATA` while another thread changed the entry of the file.
+- `hold_parent()` and `rehold_parent()` look for the folder again as long as a rename has changed it.
+- `exfat_lookup()` gets the vnode before it gives back the lock of the folder.
+- Making, removing and renaming ask `CheckPermissions(W_OK)` of the folder, as BFS and FAT do. Every folder on a writable exFAT volume has mode 0777, so nobody is refused who was not before.
+- What cannot be loaded is not renamed or replaced any more.
+- `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster, and reads the start of the file once.
+
+**Correction.** The entry of 24 Dec about #5703 says that a stick pulled out half way never shows old data. That only holds for a file after `fsync()`. After `close()` or `sync()` it can still happen; #5922 is open for that.
+
+**Tested.** Twenty-two new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, with AddressSanitizer and UBSan. Twenty-one fail without the fix they belong to. `unlink-stat-race` passes without it too, because the simulated thread cannot come between the check and the lock. All 44 tests pass. The tests with errors let the disk fail at the first block that is changed, then at the second, and so on. The other thread runs where a lock is given back or a vnode is looked for; these are not real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap).
+
+**Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
+
+## 2026-12-26 - CD drives and raw disk commands: no kernel memory for a program
+
+**Problem.** Found in the review of #6087, in Haiku code that R5 had unchanged. `raw_command()` (`scsi_periph/io.cpp`) copied its whole buffer back to the program, also when the command had failed or the device had sent less. The rest of that buffer was old kernel memory. `scsi_cd` did the same with the table of contents, the position and the volume. Two faults next to it are worse:
+
+- `B_SCSI_INQUIRY` copied the answer over the kernel stack instead of into the buffer of the program.
+- `B_SCSI_READ_CD` did not check the address the program gave, and the drive writes straight to it.
+
+Disks are `0600` root in R5, so only uid 0 can open those. A built-in (SATA or IDE) CD, DVD or Blu-ray drive belongs to the account whose desktop is shown (`docs/MULTIUSER.md`, "Devices"), so that account could reach all of this on a computer with such a drive.
+
+**What changed.** The buffers are cleared before they are used. A raw command that is refused reports that nothing was transferred, and no sense data, instead of values from an earlier command. The inquiry goes to the program's buffer. `B_SCSI_READ_CD` refuses a buffer that is not entirely the program's own; the kernel's own audio CD file system may still pass one of its own. `usb_raw` was read too: it copies back only the length that was transferred.
+
+The independent review found more in the same path, all from Haiku. `copy_sg_data()` (`scsi/emulation.cpp`) followed a list that is not there for a command without data, and could copy up to 4 bytes past the end of a piece of the buffer. `MODE SENSE(6)` reported 4 bytes too many, because it took the size of two pointers instead of the two headers. `play_track_index()` used track numbers from the disc without a check. A USB CD drive goes through `usb_disk` and has none of these calls.
+
+**Limits.** After a DMA transfer, the ATA driver says that all data arrived, also when the drive sent less: the IDE controllers do not report the length. The cleared buffer makes the rest zeros. Found by reading. Nothing was built or started yet, and none of it was tried in R5.
+## 2026-12-26 - FAT: a damaged USB stick no longer stops the system (#6066)
+
+**Problem.** When the FAT driver found damage on a volume, `msdosfs_integrity_error()` called `panic()`. Deleting a file on a damaged stick could be enough. After the panic it started a thread that unmounted the volume by force and mounted it read-only, without a reference to the volume.
+
+**What changed.** The volume stays mounted and refuses new changes, as in RenkuOS `0771f9c27d`.
+
+- Files can still be read. What was accepted before is still written, and an operation that has started is finished.
+- The clusters of deleted files are not freed any more, because another file may use them.
+- The volume reports itself as read-only, and stays marked as dirty after the unmount, so that other systems offer to check it. FAT12, on very small volumes, has no such mark.
+- Opening a file with `O_TRUNC` on a read-only volume, or a read-only file, is refused. It was opened for reading and still cut to zero.
+- An operation that was already running when the damage was found does not free clusters any more either (`freeclusterchain()`). Those clusters stay in use until a disk check.
+- `dosfs_mkdir()` freed the cluster of a new folder when an error came after its entry was written. The entry then pointed to a cluster that another file could get. It keeps the cluster now.
+- `dosfs_create()` refuses to empty an existing read-only file, like `dosfs_open()`. R5's kernel never asks it to do that; only the file system tools on the build computer can.
+- Giving the volume to the person who signs in (R5's change of the owner of the root folder) still works on a damaged volume. It is only kept in memory.
+
+An independent review found four more points:
+
+- Sleep skipped a volume that says it is read-only, and an unmount went on after a failed write on one. A damaged FAT volume says so while accepted data still waits. It now also sets `R5_FS_STILL_WRITES_BACK` (`vfs.h`, only for the kernel), and is treated as a writable volume there: it is written before the sleep, and the sleep or the unmount is refused when that fails. A volume that is really read-only is skipped as before.
+- When `createde()` failed after it had placed the short entry, that entry could still get to the disk. `dosfs_mkdir()` freed its cluster, and after a rename two entries could point to one file. Such an error now counts as damage, and the cluster is kept.
+- A folder whose clusters run in a circle hung `fsync()`, the release of the folder and the unmount. The search for a name, for a free short name and for an empty folder, the walk up along the `..` entries and `FAT_IOCTL_GET_UTF16_LONGNAME` had the same fault. All stop now, after 65535 clusters or levels at most.
+- `unlink()` on a damaged volume returns `B_READ_ONLY_DEVICE`, like `rmdir()`. When the kernel cannot take a new file or folder (`publish_vnode()`), the driver lets go of it, so that it can be opened later. For a file, `dosfs_create()` did not look at that error at all.
+
+A second review found two more:
+
+- Adding to a large file lost the new data while the program was told that it was saved. `extendfile()` looked for the last cluster at position 65535, and took a cluster that it found there for success without adding any. A file has more clusters than that from 256 MB on, with clusters of 4 KB. It happened when the driver did not know the end of the file yet, such as after a new mount. It now looks past the last cluster the volume can have. The fault is from FreeBSD and is also in Haiku. A file that was damaged by it keeps its wrong size. Adding to it now returns an error when that needs new clusters. A write that needs none, within the last cluster or in the part that is missing, does not go through this check. Two older faults that the review found are in #6112.
+- When the kernel cannot take a new folder, its first cluster is written before the driver lets go of it. It was dropped from the cache, so the folder could show old data later.
+
+Finding the end reads the FAT entries of the whole file, 4 bytes for each cluster on FAT32: 2 MB for a file of 2 GB with clusters of 4 KB. This happens once, at the first change that makes the file longer after it is opened, as long as the file stays in memory.
+
+**The fault before the fix (QEMU, build 10123 without this change, 26 Dec 2026, by the lead).** FAT32, 2 GB, clusters of 4 KB: a file of 300 MB, a new mount, then 50 MB added. The command ended without an error and the size was right, but nothing was allocated. Reading the file and the unmount then gave "I/O error".
+
+`msdosfs_vfsops.c`, `sys/mount.h` and `dosfs.h` are new in `distro/`; `scripts/apply-kernel-bugs.py` copies them.
+
+**Limits.** Nothing on the screen says why the stick is read-only, only the syslog. Nothing was built or started yet, and no damaged stick was tried. On a large folder that runs in a circle, a search can take some seconds.
+## 2026-12-26 - A program that is started twice at once no longer hangs (#6079)
+
+**Problem.** The registrar held back its answer to `IsAppRegistered()` while another launcher was starting the same program, and did not always give it later. A program started from Terminal while Tracker was starting the same file waited under its own team ID, and nobody ever answered that: it hung in the constructor of `BApplication`. When the other launch failed, whoever waited for it got no answer either.
+
+**What changed.** From RenkuOS `602a10be67`. A program that asks about itself gets the answer "not registered" at once: a team that a launcher made only runs after the registrar knows it, so a team it does not know was not made by that launcher. Requests that wait for a launch are answered when it succeeds, fails, is taken back, or expires after 60 seconds.
+
+R5's checks on the user in these functions stay as they were. The branch that went away only decided who had to wait; it gave no information about another person's program.
+
+The test `is_app_registered_test` comes with it, in `distro/desktop/src/tests/servers/registrar`.
+
+**Limits.** Not built or started yet. The hang was not reproduced in R5, and the test did not run.
+## 2026-12-26 - Unplugging a busy USB device: one way to lose a transfer is gone (#6080)
+
+**Problem.** `XHCI::CancelQueuedTransfers()` takes the transfers of an endpoint, unlocks it for the stop command, and then takes all descriptors off it. A transfer that another thread queued in between was never finished and never deleted. Its pipe kept waiting for it, and unplugging the device could end in "USB object did not become idle!". RenkuOS saw that about once in 100 attempts in QEMU.
+
+**What changed.** After the endpoint is locked again, the transfers that came in meanwhile are collected and cancelled like the others. The idea is RenkuOS `79c7f0dfd9`. That fix looks at the descriptors it is about to free, so it misses the case where the endpoint could not be stopped and the descriptors stay on it. R5 covers that too, since an unplugged device is just when stopping fails.
+
+The part of that commit about recovering an endpoint is not needed: R5's `RecoverHaltedEndpoint()` collects the transfers and takes the descriptors under one lock.
+
+**Limits.** This closes one cause, not every one. A transfer can still be added after the cancel has finished, by a thread that already had the pipe, or as the next part of a large transfer. A transfer queued during the cancel also starts the endpoint again (#6098). Not built or started yet, and the panic was not reproduced in R5.
+## 2026-12-26 - Language and time settings survive an interrupted save (#6078)
+
+**Problem.** The Locale Kit emptied "Locale settings" and "Time settings" and then wrote the new contents. With a full disk, or when the power went in between, the file was left empty or cut short. Applications then start in US English and GMT.
+
+**What changed.** `write_settings_file()` in `LocaleRosterData.cpp` writes a new file beside the old one, syncs it and renames it over the old one. If that fails, the old settings stay as they were. From RenkuOS `8ed3ee1e94`, with two changes: the name of the new file has the team ID, so that two programs that save at the same time do not touch each other's file, and "Time settings" creates the settings folder too, as "Locale settings" did already.
+
+`DefaultCatalog::WriteToFile()` erased a catalog before it had the new contents. It works the same way now; RenkuOS only makes the contents first. `DefaultCatalog.cpp` is new in `distro/desktop`.
+
+**Limits.** Not built or started yet, and nobody pulled the plug during a save. Many other programs still erase their settings before they write them.
+## 2026-12-26 - Packages: a failed update never deletes the last copy of a package (#6073)
+
+**Problem.** When a change to the packages failed, `CommitTransactionHandler::Revert()` moved the old packages from the old state directory back to `packages/`. A move that failed was only logged. After that `FSTransaction::RollBack()` undid the creation of the old state directory. The issue left open what that does with a directory that is not empty. It calls `BRemoveEngine::RemoveEntry()`, and `_RemoveEntry()` empties a directory before it removes it. So the package that could not be moved back was deleted, and it was the only copy.
+
+**What changed.** From RenkuOS `3d56d16814`: the moves are part of the `FSTransaction` and name the creation of the old state directory as the operation they modify. A move that cannot be undone keeps the directory. Undoing a move no longer overwrites a file that took the old place.
+
+R5's own part: `FSTransaction::RemoveOperationAt()` read one element past the end of its list after removing an operation.
+
+**Limits.** Found by reading. Nothing was built or started yet, and the loss was not reproduced in R5.
 ## 2026-12-26 - Kernel: files in many pieces no longer hang the disk (#6072)
 
 **Problem.** `do_iterative_fd_io()` sent a transfer of a file in more than eight pieces in groups of eight. The next group was sent from the iteration callback, on the thread that reports finished transfers (the I/O scheduler's notifier for SATA, USB and IDE disks). Followed through in R5, that thread can wait there for a transfer it has to report itself:

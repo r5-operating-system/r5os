@@ -173,6 +173,8 @@ public:
 			exfat_store*		Store() { return &fStore; }
 			exfat_disk*			Disk() { return &fDisk; }
 			mutex*				AllocLock() { return &fAllocLock; }
+			// Taken before all other locks: one rename at a time.
+			mutex&				RenameLock() { return fRenameLock; }
 			status_t			MoveNode(ino_t ino, cluster_t cluster,
 									uint32 offset, ino_t parent);
 			void				ForgetIno(ino_t ino);
@@ -225,6 +227,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			mutex				fAllocLock;
+			mutex				fRenameLock;
 			exfat_store			fStore;
 			exfat_disk			fDisk;
 			uid_t				fOwnerUID;
