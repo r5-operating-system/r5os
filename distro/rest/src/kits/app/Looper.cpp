@@ -19,6 +19,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+#include <typeinfo>
+// SPDX-SnippetEnd
 
 #include <Autolock.h>
 #include <Message.h>
@@ -1312,6 +1318,17 @@ BLooper::_TopLevelFilter(BMessage* message, BHandler* target)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only to find the cause of #6104, not for main.
+	if (message->what == B_MOUSE_DOWN) {
+		syslog(LOG_INFO, "click6104: \"%s\" click for %s \"%s\"\n", Name(),
+			target != NULL ? typeid(*target).name() : "nobody",
+			target != NULL && target->Name() != NULL ? target->Name() : "");
+	}
+	// SPDX-SnippetEnd
+
 	return target;
 }
 
@@ -1374,6 +1391,16 @@ BLooper::_ApplyFilters(BList* list, BMessage* message, BHandler* target)
 
 					// Is further processing allowed?
 					if (result == B_SKIP_MESSAGE) {
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// Only to find the cause of #6104, not for main.
+						if (message->what == B_MOUSE_DOWN) {
+							syslog(LOG_INFO, "click6104: \"%s\" filter %s (%p)"
+								" skips the click\n", Name(),
+								typeid(*filter).name(), filter);
+						}
+						// SPDX-SnippetEnd
 						// no, time to bail out
 						return NULL;
 					}
