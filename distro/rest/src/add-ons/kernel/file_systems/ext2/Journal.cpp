@@ -353,8 +353,7 @@ Journal::TransactionID() const
 status_t
 Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 	bool detached, uint8** _escapedData, uint32 &logBlock, off_t& blockNumber,
-	void*& blockContents, long& cookie,
-	ArrayDeleter<uint8>& escapedDataDeleter, uint32& blockCount,
+	long& cookie, ArrayDeleter<uint8>& escapedDataDeleter, uint32& blockCount,
 	bool& finished)
 {
 	TRACE("Journal::_WritePartialTransactionToLog()\n");
@@ -379,7 +378,7 @@ Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 		// Not from the block cache: when only the main part is written, that has
 		// the changes of the sub transaction already, and those are not complete
 		// in this entry.
-		const JournalHeader* blockData = (const JournalHeader*)blockContents;
+		const JournalHeader* blockData = (const JournalHeader*)fBlockContents;
 		// SPDX-SnippetEnd
 
 		void* finalData;
@@ -441,8 +440,8 @@ Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		status = cache_next_block_in_transaction(fFilesystemBlockCache,
-			fTransactionID, detached, &cookie, &blockNumber, &blockContents,
-			NULL);
+			fTransactionID, detached, &cookie, &blockNumber,
+			&fBlockContents, NULL);
 		// SPDX-SnippetEnd
 	}
 
@@ -571,9 +570,8 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	void* blockContents;
 	status_t status = cache_next_block_in_transaction(fFilesystemBlockCache,
-		fTransactionID, detached, &cookie, &blockNumber, &blockContents, NULL);
+		fTransactionID, detached, &cookie, &blockNumber, &fBlockContents, NULL);
 	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		TRACE("Journal::_WriteTransactionToLog(): Transaction has no blocks to "
@@ -587,13 +585,9 @@ Journal::_WriteTransactionToLog()
 
 	bool finished = false;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	status = _WritePartialTransactionToLog(descriptorBlock, detached,
-		&escapedData, logBlock, blockNumber, blockContents, cookie,
-		escapedDataDeleter, blockCount, finished);
-	// SPDX-SnippetEnd
+		&escapedData, logBlock, blockNumber, cookie, escapedDataDeleter,
+		blockCount, finished);
 	if (!finished && status != B_OK)
 		return status;
 
@@ -602,13 +596,9 @@ Journal::_WriteTransactionToLog()
 	while (!finished) {
 		descriptorBlock->IncrementSequence();
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status = _WritePartialTransactionToLog(descriptorBlock, detached,
-			&escapedData, logBlock, blockNumber, blockContents, cookie,
-			escapedDataDeleter, blockCount, finished);
-		// SPDX-SnippetEnd
+			&escapedData, logBlock, blockNumber, cookie, escapedDataDeleter,
+			blockCount, finished);
 		if (!finished && status != B_OK)
 			return status;
 

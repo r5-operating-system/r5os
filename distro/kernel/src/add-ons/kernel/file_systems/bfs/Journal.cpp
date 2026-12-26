@@ -801,43 +801,6 @@ Journal::CurrentTransactionTooLarge() const
 }
 
 
-/*!	This is a callback function that is called by the cache, whenever
-	all blocks of a transaction have been flushed to disk.
-	This lets us keep track of completed transactions, and update
-	the log start pointer as needed. Note, the transactions may not be
-	completed in the order they were written.
-*/
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// The block cache holds a lock that it has for all volumes when it calls this.
-// So this may not wait for a drive, least of all one that is a file on another
-// BFS volume. The log flusher does the rest, or who waits for space in the log.
-// SPDX-SnippetEnd
-/*static*/ void
-Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
-{
-	LogEntry* logEntry = (LogEntry*)_logEntry;
-
-	PRINT(("Log entry %p has been finished, transaction ID = %" B_PRId32 "\n",
-		logEntry, transactionID));
-
-	Journal* journal = logEntry->GetJournal();
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	mutex_lock(&journal->fEntriesLock);
-	logEntry->SetFinished();
-	mutex_unlock(&journal->fEntriesLock);
-		// (from here on the entry can be deleted)
-
-	if (atomic_get_and_set(&journal->fEntriesFinished, 1) == 0)
-		release_sem_etc(journal->fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
-	// SPDX-SnippetEnd
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -918,6 +881,43 @@ Journal::_MoveLogStart()
 // SPDX-SnippetEnd
 
 
+/*!	This is a callback function that is called by the cache, whenever
+	all blocks of a transaction have been flushed to disk.
+	This lets us keep track of completed transactions, and update
+	the log start pointer as needed. Note, the transactions may not be
+	completed in the order they were written.
+*/
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The block cache holds a lock that it has for all volumes when it calls this.
+// So this may not wait for a drive, least of all one that is a file on another
+// BFS volume. The log flusher does the rest, or who waits for space in the log.
+// SPDX-SnippetEnd
+/*static*/ void
+Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
+{
+	LogEntry* logEntry = (LogEntry*)_logEntry;
+
+	PRINT(("Log entry %p has been finished, transaction ID = %" B_PRId32 "\n",
+		logEntry, transactionID));
+
+	Journal* journal = logEntry->GetJournal();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_lock(&journal->fEntriesLock);
+	logEntry->SetFinished();
+	mutex_unlock(&journal->fEntriesLock);
+		// (from here on the entry can be deleted)
+
+	if (atomic_get_and_set(&journal->fEntriesFinished, 1) == 0)
+		release_sem_etc(journal->fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetEnd
+}
+
+
 /*!	Listens to TRANSACTION_IDLE events, and flushes the log when that happens */
 /*static*/ void
 Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
@@ -936,9 +936,11 @@ Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Writes the log when the current transaction is idle, and when finished
-	transactions have waited in memory for kMaxUnwrittenTime.
+	transactions have waited in memory for kMaxUnwrittenTime. Moves the start of
+	the log when the block cache has written what is in an entry.
 */
 /*static*/ status_t
 Journal::_LogFlusher(void* _journal)
@@ -969,12 +971,8 @@ Journal::_LogFlusher(void* _journal)
 			// a deadline
 			if (atomic_get_and_set(&journal->fIdleFlushRequested, 0) != 0)
 				journal->_FlushLog(false, false);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (atomic_get(&journal->fEntriesFinished) != 0)
 				journal->_MoveLogStart();
-			// SPDX-SnippetEnd
 		} else if (status == B_TIMED_OUT) {
 			since = atomic_get64(&journal->fUnwrittenSince);
 			if (since != 0 && system_time() >= since + kMaxUnwrittenTime) {
@@ -1542,23 +1540,6 @@ Journal::_FlushLog(bool canWait, bool flushBlocks, bool alreadyLocked)
 }
 
 
-/*!	Flushes the current log entry to disk, and also writes back all dirty
-	blocks for this volume (completing all open transactions).
-*/
-status_t
-Journal::FlushLogAndBlocks()
-{
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	status_t status = _FlushLog(true, true);
-	if (status == B_OK)
-		status = _FlushDriveCache();
-	return status;
-	// SPDX-SnippetEnd
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -1601,6 +1582,23 @@ Journal::FlushLogForInode(Inode* inode)
 	return _FlushDriveCache();
 }
 // SPDX-SnippetEnd
+
+
+/*!	Flushes the current log entry to disk, and also writes back all dirty
+	blocks for this volume (completing all open transactions).
+*/
+status_t
+Journal::FlushLogAndBlocks()
+{
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _FlushLog(true, true);
+	if (status == B_OK)
+		status = _FlushDriveCache();
+	return status;
+	// SPDX-SnippetEnd
+}
 
 
 /*!	Locks the journal, in addition to flushing the log and blocks. A return
