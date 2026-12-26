@@ -580,6 +580,7 @@ private:
 
 			Target				_TargetAt(BPoint where) const;
 			PanelItem*			_ItemFor(const Target& target) const;
+			void				_Search();
 			void				_Invoke(const Target& target);
 			void				_Open(PanelItem* item);
 			void				_PowerMenu(BPoint where);
@@ -610,6 +611,8 @@ private:
 			BAppearanceKit::BTextField* fSearch;
 			int32				fMode;
 			int32				fModeBeforeSearch;
+			BString				fSearched;
+				// the text that the rows are for
 			Target				fSelected;
 			Target				fTipTarget;
 			BToolTip*			fTip;
@@ -1136,6 +1139,25 @@ TMenuPanelView::_SetMode(int32 mode)
 	_BuildRows();
 	_Layout();
 	Invalidate();
+}
+
+
+/*!	Shows the rows for the text in the field. The field tells of a change
+	with a message, and a key pressed right after the text is handled before
+	that message: Enter then started what the older text had found. So a key
+	that uses the rows calls this first.
+*/
+void
+TMenuPanelView::_Search()
+{
+	if (fSearched == fSearch->Text())
+		return;
+	fSearched = fSearch->Text();
+	const int32 mode = fSearched.IsEmpty() ? fModeBeforeSearch : kModeSearch;
+	const int32 before = fMode;
+	_SetMode(mode);
+	if ((before == kModeHome) != (mode == kModeHome))
+		Place();
 }
 
 
@@ -1833,9 +1855,11 @@ TMenuPanelView::HandleKey(const char* bytes)
 			_Close();
 			return true;
 		case B_DOWN_ARROW:
+			_Search();
 			_MoveSelection(1);
 			return true;
 		case B_UP_ARROW:
+			_Search();
 			_MoveSelection(-1);
 			return true;
 		case B_LEFT_ARROW:
@@ -1850,6 +1874,7 @@ TMenuPanelView::HandleKey(const char* bytes)
 			}
 			return false;
 		case B_ENTER:
+			_Search();
 			if (fSelected.what != kTargetNone) {
 				_Invoke(fSelected);
 				return true;
@@ -1965,15 +1990,8 @@ TMenuPanelView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgSearch:
-		{
-			bool empty = fSearch->Text() == NULL || fSearch->Text()[0] == '\0';
-			int32 mode = empty ? fModeBeforeSearch : kModeSearch;
-			int32 before = fMode;
-			_SetMode(mode);
-			if ((before == kModeHome) != (mode == kModeHome))
-				Place();
+			_Search();
 			break;
-		}
 		case B_NODE_MONITOR:
 			// a new page index: the current search again
 			if (fMode == kModeSearch) {
