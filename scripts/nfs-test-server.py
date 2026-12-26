@@ -574,7 +574,9 @@ class Server:
         node = self.current(context)
         asked = reader.uint()
         mode = self.allowed(node, context["user"])
-        granted = (0x12 | (0x01 if mode & 4 else 0) | (0x0C if mode & 2 else 0)
+        # LOOKUP and DELETE are about what is in a folder
+        granted = ((0x12 if node.kind in (DIR, ATTRDIR) else 0)
+                   | (0x01 if mode & 4 else 0) | (0x0C if mode & 2 else 0)
                    | (0x20 if mode & 1 else 0))
         return uint(asked) + uint(asked & granted)
 
