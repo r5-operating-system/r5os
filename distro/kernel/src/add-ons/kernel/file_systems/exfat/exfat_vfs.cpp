@@ -125,6 +125,27 @@ release_parent(Volume* volume, held_parent* held)
 }
 
 
+/*!	Gets the folder above \a child. A rename can give it another one at any time,
+	and the old one can be removed before it is found here.
+*/
+static status_t
+get_parent(Volume* volume, Inode* child, held_parent* parent)
+{
+	while (true) {
+		const ino_t id = child->Parent();
+		status_t status = get_vnode(volume->FSVolume(), id,
+			(void**)&parent->inode);
+		if (status == B_OK) {
+			parent->held = true;
+			return B_OK;
+		}
+		parent->inode = NULL;
+		if (child->Parent() == id)
+			return status;
+	}
+}
+
+
 /*!	A file that is deleted has no entry in its folder, and is written without
 	one: that folder can be gone, too.
 */
@@ -134,23 +155,23 @@ hold_parent(Volume* volume, Inode* child, held_parent* parent,
 {
 	memset(parent, 0, sizeof(*parent));
 	memset(grand, 0, sizeof(*grand));
-	if (child->ID() == 1 || child->IsDeleted())
-		return B_OK;
-	status_t status = get_vnode(volume->FSVolume(), child->Parent(),
-		(void**)&parent->inode);
-	if (status != B_OK)
-		return child->IsDeleted() ? B_OK : status;
-	parent->held = true;
-	if (parent->inode->ID() != 1) {
-		status = get_vnode(volume->FSVolume(), parent->inode->Parent(),
-			(void**)&grand->inode);
-		if (status != B_OK) {
-			release_parent(volume, parent);
+	while (true) {
+		if (child->ID() == 1 || child->IsDeleted())
+			return B_OK;
+		status_t status = get_parent(volume, child, parent);
+		if (status != B_OK)
 			return child->IsDeleted() ? B_OK : status;
-		}
-		grand->held = true;
+		if (parent->inode->ID() == 1)
+			return B_OK;
+		status = get_parent(volume, parent->inode, grand);
+		if (status == B_OK)
+			return B_OK;
+		// This folder can be removed, too, when the child is not in it any more.
+		const bool moved = child->Parent() != parent->inode->ID();
+		release_parent(volume, parent);
+		if (!moved)
+			return child->IsDeleted() ? B_OK : status;
 	}
-	return B_OK;
 }
 
 
@@ -167,11 +188,14 @@ parents_current(Inode* child, const held_parent* parent,
 }
 
 
+/*!	Gets the folders again, and the locks, when parents_current() said no. Each
+	new attempt means that another rename was done, so this comes to an end.
+*/
 static status_t
 rehold_parent(Volume* volume, Inode* child, held_parent* parent,
 	held_parent* grand, MutexLocker& allocation)
 {
-	for (int attempt = 0; attempt < 2; attempt++) {
+	while (true) {
 		status_t status = hold_parent(volume, child, parent, grand);
 		if (status != B_OK)
 			return status;
@@ -184,7 +208,6 @@ rehold_parent(Volume* volume, Inode* child, held_parent* parent,
 		release_parent(volume, grand);
 		release_parent(volume, parent);
 	}
-	return B_BUSY;
 }
 
 
@@ -282,8 +305,9 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 	bool asDirectory, uint16 attributes, int openMode, void** _cookie,
 	ino_t* _id)
 {
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
+	status_t allowed = directory->CheckPermissions(W_OK);
+	if (allowed != B_OK)
+		return allowed;
 	if (strchr(name, '/') != NULL)
 		return B_BAD_VALUE;
 	status_t chain = directory->CheckChain();
@@ -381,8 +405,9 @@ exfat_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 static status_t
 unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOnly)
 {
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
+	status_t allowed = directory->CheckPermissions(W_OK);
+	if (allowed != B_OK)
+		return allowed;
 	if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
 		return B_NOT_ALLOWED;
 	status_t chain = directory->CheckChain();
@@ -561,8 +586,11 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* fromDir = (Inode*)_fromDir->private_node;
 	Inode* toDir = (Inode*)_toDir->private_node;
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
+	status_t allowed = fromDir->CheckPermissions(W_OK);
+	if (allowed == B_OK)
+		allowed = toDir->CheckPermissions(W_OK);
+	if (allowed != B_OK)
+		return allowed;
 	if (strcmp(fromName, ".") == 0 || strcmp(fromName, "..") == 0
 		|| strcmp(toName, ".") == 0 || strcmp(toName, "..") == 0) {
 		return B_NOT_ALLOWED;

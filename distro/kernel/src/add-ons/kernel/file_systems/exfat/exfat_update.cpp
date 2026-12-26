@@ -933,6 +933,11 @@ deactivate_set(work* job, const exfat_node* directory, uint32 index,
 				status = dir_transfer(job, directory,
 					(uint64)(index + entry) * 32, NULL, bytes + entry * 32, 1,
 					false);
+				if (status != B_OK) {
+					// Without its first entry the name is gone from the disk,
+					// but the caller will keep the file.
+					job->disk->can_write = false;
+				}
 			}
 		}
 	}
@@ -1023,6 +1028,38 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 }
 
 
+/*!	Writes a set of entries that is in more than one block over the old one. The
+	first entry has the checksum, and goes last.
+*/
+static status_t
+replace_set(work* job, const exfat_node* directory, uint32 index,
+	const uint8* bytes, uint32 entries)
+{
+	uint8* old = (uint8*)malloc(entries * 32);
+	if (old == NULL)
+		return B_NO_MEMORY;
+	status_t status = read_set(job, directory, index, old, entries);
+	uint32 entry = entries;
+	while (status == B_OK && entry > 0) {
+		status = dir_transfer(job, directory, (uint64)(index + entry - 1) * 32,
+			NULL, bytes + (entry - 1) * 32, 32, false);
+		if (status == B_OK)
+			entry--;
+	}
+	if (status != B_OK && entry < entries) {
+		// With half of the new set the checksum is wrong, and the file cannot
+		// be found any more: put back what was there.
+		for (; entry < entries; entry++) {
+			dir_transfer(job, directory, (uint64)(index + entry) * 32, NULL,
+				old + entry * 32, 32, false);
+		}
+		job->disk->can_write = false;
+	}
+	free(old);
+	return status;
+}
+
+
 static status_t
 place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	uint32 oldEntries, const uint8* bytes, uint32 entries, bool* relocated)
@@ -1037,14 +1074,7 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 			return dir_transfer(job, directory, offset, NULL, bytes,
 				entries * 32, false);
 		}
-		for (uint32 entry = entries; entry > 0; entry--) {
-			status_t status = dir_transfer(job, directory,
-				(uint64)(*index + entry - 1) * 32, NULL,
-				bytes + (entry - 1) * 32, 32, false);
-			if (status != B_OK)
-				return status;
-		}
-		return B_OK;
+		return replace_set(job, directory, *index, bytes, entries);
 	}
 	uint32 avoidIndex = *index;
 	uint32 avoidCount = oldEntries;
@@ -2116,6 +2146,10 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 		if (relocated) {
 			uint32 cluster = 0;
 			status = remember_cluster(job, parent, index, &cluster);
+			if (status != B_OK) {
+				// The entry has moved, and the caller will not know where to.
+				job->disk->can_write = false;
+			}
 			node->entry_index = index;
 			node->entry_cluster = cluster;
 		}
@@ -2283,6 +2317,43 @@ exfat_free_allocation(exfat_store* store, exfat_disk* disk, uint32 first,
 }
 
 
+static status_t
+free_tail(work* job, uint32 tailCluster, uint32 freeStart, uint32 newCount,
+	uint32 toFree, uint8 flags)
+{
+	status_t status = B_OK;
+	if ((flags & kFlagNoFat) == 0 && newCount > 0) {
+		status = fat_set(job, tailCluster, kClusterEnd);
+		if (status != B_OK)
+			return status;
+	}
+	if (toFree == 0)
+		return B_OK;
+	if ((flags & kFlagNoFat) != 0)
+		return bitmap_give(job, freeStart, toFree);
+
+	uint32 cluster = freeStart;
+	for (uint32 index = 0; index < toFree; index++) {
+		if (!cluster_ok(job->disk, cluster))
+			return B_BAD_DATA;
+		uint32 next = 0;
+		if (index + 1 < toFree) {
+			status = fat_get(job, cluster, &next);
+			if (status != B_OK || !cluster_ok(job->disk, next))
+				return status != B_OK ? status : B_BAD_DATA;
+		}
+		status = fat_set(job, cluster, 0);
+		if (status != B_OK)
+			return status;
+		status = bitmap_give(job, cluster, 1);
+		if (status != B_OK)
+			return status;
+		cluster = next;
+	}
+	return B_OK;
+}
+
+
 /* Shrink without freeing the clusters that the shorter file still names.
    The directory entry is updated first, then the tail is unlinked. */
 static status_t
@@ -2354,40 +2425,14 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 		node->last_cluster = tailCluster;
 		node->last_index = newCount - 1;
 	}
-	if ((oldFlags & kFlagNoFat) == 0 && newCount > 0) {
-		status = fat_set(job, tailCluster, kClusterEnd);
-		if (status != B_OK)
-			return status;
+	status = free_tail(job, tailCluster, freeStart, newCount,
+		oldCount - newCount, oldFlags);
+	if (status != B_OK) {
+		// The caller keeps the old size, and some of the clusters can be free:
+		// no other file may get them.
+		job->disk->can_write = false;
 	}
-	uint32 toFree = oldCount - newCount;
-	if (toFree == 0)
-		return B_OK;
-	if ((oldFlags & kFlagNoFat) != 0)
-		return bitmap_give(job, freeStart, toFree);
-
-	uint32 cluster = freeStart;
-	for (uint32 index = 0; index < toFree; index++) {
-		if (!cluster_ok(job->disk, cluster)) {
-			job->disk->can_write = false;
-			return B_BAD_DATA;
-		}
-		uint32 next = 0;
-		if (index + 1 < toFree) {
-			status = fat_get(job, cluster, &next);
-			if (status != B_OK || !cluster_ok(job->disk, next)) {
-				job->disk->can_write = false;
-				return status != B_OK ? status : B_BAD_DATA;
-			}
-		}
-		status = fat_set(job, cluster, 0);
-		if (status != B_OK)
-			return status;
-		status = bitmap_give(job, cluster, 1);
-		if (status != B_OK)
-			return status;
-		cluster = next;
-	}
-	return B_OK;
+	return status;
 }
 
 
@@ -2619,8 +2664,8 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	if (status == B_OK)
 		status = publish_new(&job, toParent, toDir, bytes, entries, &published);
 	if (status == B_OK) {
-		// The source goes last: whatever fails, the file is found under one of
-		// its two names.
+		// The source goes last: whatever error the disk gives, the file is
+		// found under one of its two names.
 		if (replacing) {
 			status = deactivate_set(&job, toDir, dest.entry_index,
 				(uint32)dest.secondary_count + 1);

@@ -210,6 +210,8 @@ struct Block {
 static std::map<off_t, Block> sBlocks;
 static int sBlockWrites = INT_MAX;
 	// so many blocks can still be changed, the next ones fail
+static bool sOnlyNewBlocksFail = false;
+	// but one that was changed before can be changed again
 
 
 const void*
@@ -232,9 +234,13 @@ block_cache_get(void*, off_t block)
 void*
 block_cache_get_writable(void* cache, off_t block, int32)
 {
-	if (sBlockWrites <= 0)
-		return NULL;
-	sBlockWrites--;
+	const auto found = sBlocks.find(block);
+	const bool changed = found != sBlocks.end() && found->second.dirty;
+	if (!sOnlyNewBlocksFail || !changed) {
+		if (sBlockWrites <= 0)
+			return NULL;
+		sBlockWrites--;
+	}
 	return (void*)block_cache_get(cache, block);
 }
 
@@ -333,6 +339,7 @@ free_vnode(ino_t id)
 status_t
 get_vnode(fs_volume* volume, ino_t id, void** _node)
 {
+	test_unlocked("get_vnode");
 	if (sNodes.count(id) == 0) {
 		fs_vnode node;
 		int type;
@@ -850,6 +857,8 @@ test_unlocked(const char* name)
 
 
 static uid_t sUser_ID = 0;
+static bool sFoldersRefuse = false;
+	// nobody may write to a folder
 static time_t sClock = 1766000000;
 
 
@@ -881,6 +890,8 @@ r5_strlcpy(char* to, const char* from, size_t size)
 status_t
 check_access_permissions(int accessMode, mode_t mode, gid_t, uid_t uid)
 {
+	if (sFoldersRefuse && S_ISDIR(mode) && (accessMode & W_OK) != 0)
+		return B_NOT_ALLOWED;
 	if (test_euid() == 0)
 		return B_OK;
 	int allowed = test_euid() == uid ? (mode >> 6) & 7 : mode & 7;
@@ -1081,16 +1092,19 @@ cut_power()
 
 class File {
 public:
-	File(const char* name, int mode = O_RDWR, int perms = 0644)
+	File(const char* name, int mode = O_RDWR, int perms = 0644,
+		fs_vnode* folder = NULL)
 	{
+		if (folder == NULL)
+			folder = root();
 		fs_vnode_ops* ops = root()->ops;
-		fStatus = ops->lookup(&sVolume, root(), name, &fID);
+		fStatus = ops->lookup(&sVolume, folder, name, &fID);
 		if (fStatus == B_OK) {
 			fStatus = ops->open(&sVolume, Node(), mode, &fCookie);
 			if (fStatus != B_OK)
 				put_vnode(&sVolume, fID);
 		} else if ((mode & O_CREAT) != 0) {
-			fStatus = ops->create(&sVolume, root(), name, mode, perms,
+			fStatus = ops->create(&sVolume, folder, name, mode, perms,
 				&fCookie, &fID);
 		}
 	}
@@ -2016,13 +2030,14 @@ test_forced_unmount()
 }
 
 
-/*!	Does \a operation, and what another thread does when the AllocLock() is
-	given back for the \a step-th time. The other one waits as long as \a waits
-	says that a lock it needs is taken.
+/*!	Does \a operation, and what another thread does when the AllocLock(), or
+	what \a lock names, is given back for the \a step-th time. The other one
+	waits as long as \a waits says that a lock it needs is taken.
 */
 static void
 race(const std::function<bool()>& waits, int step,
-	const std::function<void()>& operation, const std::function<void()>& other)
+	const std::function<void()>& operation, const std::function<void()>& other,
+	const char* lock = "exfat allocation")
 {
 	bool done = false;
 	std::function<void()> attempt = [&] {
@@ -2033,7 +2048,7 @@ race(const std::function<bool()>& waits, int step,
 		done = true;
 		other();
 	};
-	sOtherLock = "exfat allocation";
+	sOtherLock = lock;
 	sOther = attempt;
 	operation();
 	sOther = NULL;
@@ -2687,7 +2702,7 @@ test_unlink_stat_race()
 static void
 test_rename_error()
 {
-	const std::string longName(100, 'n');
+	const std::string longName(200, 'n');
 		// more than one sector
 	for (int kind = 0; kind < 3; kind++) {
 		bool done = false;
@@ -2772,6 +2787,344 @@ test_rename_error()
 }
 
 
+/*!	Does \a operation on the disk as it is now, again and again: the first time
+	no block can be changed, then one, and so on until nothing fails. \a now looks
+	at the result, and \a later does that after the next mount.
+
+	All of that twice. The second time the blocks that were changed before the
+	error cannot be changed back either (sOnlyNewBlocksFail). What is on the disk
+	then can be half of it, and the volume must be read-only.
+*/
+static void
+each_write_fails(const std::function<status_t()>& operation,
+	const std::function<void(bool done, bool readOnly)>& now,
+	const std::function<void(bool done, bool readOnly)>& later)
+{
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	sOnlyNewBlocksFail = true;
+	for (int writes = 0;; writes++) {
+		if (writes > 500)
+			test_panic("it does not end");
+		sDisk = disk;
+		mount_disk();
+		sBlockWrites = writes;
+		const bool done = operation() == B_OK;
+		const bool nothingFailed = done && sBlockWrites > 0;
+		sBlockWrites = INT_MAX;
+		const bool readOnly
+			= ((Volume*)sVolume.private_volume)->IsReadOnly();
+		now(done, readOnly);
+		if (readOnly) {
+			// what is in the block cache gets to the disk
+			cut_power();
+		} else
+			remount();
+		later(done, readOnly);
+		if (nothingFailed) {
+			if (!sOnlyNewBlocksFail)
+				return;
+			sOnlyNewBlocksFail = false;
+			writes = -1;
+		}
+		unmount_disk();
+	}
+}
+
+
+// The disk fails while an entry is changed that is in two sectors.
+static void
+test_entry_error()
+{
+	const std::string name(200, 'n');
+	const std::string capitals(200, 'N');
+	Folder* root = new Folder;
+	check(root->MakeFile(name, "text") == B_OK, "make a file");
+	delete root;
+	for (int kind = 0; kind < 2; kind++) {
+		each_write_fails([&] {
+			if (kind == 0) {
+				Folder folder;
+				return folder.Rename(name.c_str(), folder, capitals.c_str());
+			}
+			return File(name.c_str()).SetTime(1700000000);
+		}, [&](bool, bool readOnly) {
+			check((readOnly && !sOnlyNewBlocksFail)
+				|| read_file(name.c_str()) == "text", "it can be read");
+		}, [&](bool done, bool readOnly) {
+			if (readOnly && !sOnlyNewBlocksFail)
+				return;
+			check(read_file(name.c_str()) == "text", "it is on the disk");
+			status_t status;
+			const bool renamed = list_root(&status).back() == capitals;
+			check(readOnly || renamed == (done || kind == 1),
+				"under the name that rename() said");
+		});
+	}
+}
+
+
+// The disk fails while a file is made shorter. Its clusters must not go to
+// another file while this one can still write to them.
+static void
+test_cut_error()
+{
+	const std::string name(200, 'n');
+	const std::string text(40 * B_PAGE_SIZE, 't');
+	const std::string otherText(60 * B_PAGE_SIZE, 'z');
+	for (bool chained : { false, true }) {
+		{
+			File file(name.c_str(), O_RDWR | O_CREAT);
+			File between("between", O_RDWR | O_CREAT);
+			for (int i = 0; i < 4; i++) {
+				const off_t size = 10 * B_PAGE_SIZE;
+				check(file.Write(i * size, text.substr(0, size)) == size,
+					"write a part");
+				if (chained) {
+					check(between.Write(i * size, text.substr(0, size))
+						== size, "and one of another file");
+				}
+			}
+			check(file.Private()->IsContiguous() != chained,
+				"in one piece or not");
+		}
+		for (off_t size : { 0, 100, 20 * B_PAGE_SIZE }) {
+			// each time with the whole file again
+			std::vector<uint8> disk;
+			check(sync_disk() == B_OK, "sync");
+			disk = sDisk;
+			each_write_fails([&] {
+				return File(name.c_str()).SetSize(size);
+			}, [&](bool done, bool readOnly) {
+				if (readOnly || done)
+					return;
+				File file(name.c_str());
+				check(file.Status() == B_OK, "open it");
+				if (file.Status() != B_OK)
+					return;
+				check(file.ReadAll() == text, "nothing is cut");
+				File other("other", O_RDWR | O_CREAT);
+				check(other.Write(0, otherText) == (ssize_t)otherText.size(),
+					"write another file");
+				check(other.Sync() == B_OK, "fsync");
+				check(file.Write(0, text) == (ssize_t)text.size(),
+					"write to this one");
+				check(file.Sync() == B_OK, "fsync of this one");
+			}, [&](bool done, bool readOnly) {
+				if (readOnly && !sOnlyNewBlocksFail)
+					return;
+				const std::string now = read_file(name.c_str());
+				check(now == text || (off_t)now.size() == size,
+					"the old size or the new one");
+				check(now == text.substr(0, now.size()), "and the data");
+				check(!done || (off_t)now.size() == size, "it is cut");
+				if (!done && !readOnly) {
+					check(now == text, "all of it");
+					check(read_file("other") == otherText,
+						"the other file is whole");
+				}
+			});
+			unmount_disk();
+			sDisk = disk;
+			mark_clean();
+			mount_disk();
+		}
+		check(root()->ops->unlink(&sVolume, root(), name.c_str()) == B_OK,
+			"unlink");
+	}
+}
+
+
+// The disk fails while a file or a folder is removed.
+static void
+test_unlink_error()
+{
+	const std::string file(200, 'f');
+	const std::string folder(200, 'd');
+	{
+		Folder root;
+		check(root.MakeFile(file, "text") == B_OK, "make a file");
+		check(root.MakeFolder(folder.c_str()) == B_OK, "make a folder");
+	}
+	for (bool isFolder : { false, true }) {
+		each_write_fails([&] {
+			Folder root;
+			return isFolder ? root.RemoveFolder(folder.c_str())
+				: root.Unlink(file.c_str());
+		}, [&](bool, bool) {
+		}, [&](bool done, bool readOnly) {
+			Folder root;
+			const bool there = isFolder ? root.Has(folder.c_str())
+				: root.ReadFile(file) == "text";
+			check(readOnly || there != done, "it is there, or removed");
+		});
+	}
+}
+
+
+// A file moves to another folder, or its folder does, while it is used. The
+// folder where it was is removed.
+static void
+test_move_in_use()
+{
+	const std::string text(5 * B_PAGE_SIZE, 't');
+	for (int level = 0; level < 2; level++) {
+		for (int use = 0; use < 4; use++) {
+			for (int step = 1; step <= kRaceSteps; step++) {
+				{
+					Folder root;
+					check(root.MakeFolder("old") == B_OK
+						&& root.MakeFolder("new") == B_OK, "make folders");
+					Folder old(root, "old");
+					check(old.MakeFolder("dir") == B_OK, "one in it");
+					check(Folder(old, "dir").MakeFile("file", "start") == B_OK,
+						"make a file");
+				}
+				File* file;
+				{
+					Folder root;
+					Folder old(root, "old");
+					Folder dir(old, "dir");
+					file = new File("file", O_RDWR, 0644, dir.Node());
+				}
+				Inode* inode = file->Private();
+				race([inode] { return inode->Lock()->writers > 0; }, step, [&] {
+					status_t status = B_OK;
+					if (use == 0) {
+						if (file->Write(5, text) != (ssize_t)text.size())
+							status = B_ERROR;
+					} else if (use == 1)
+						status = file->SetSize(2);
+					else if (use == 2)
+						status = file->SetTime(1700000000);
+					else {
+						file->Map(0, "S");
+						file->Write(0, "S");
+						status = file->Sync();
+					}
+					check(status == B_OK, "use it");
+				}, [&] {
+					Folder root;
+					{
+						Folder old(root, "old");
+						Folder target(root, "new");
+						if (level == 0) {
+							check(Folder(old, "dir").Rename("file", target,
+								"file") == B_OK, "move the file");
+						} else {
+							check(old.Rename("dir", target, "dir") == B_OK,
+								"move the folder");
+						}
+						if (level == 0) {
+							check(old.RemoveFolder("dir") == B_OK,
+								"remove the folder");
+						}
+					}
+					if (level == 1) {
+						check(root.RemoveFolder("old") == B_OK,
+							"remove the one above");
+					}
+				}, "get_vnode");
+				check(file->Close() == B_OK, "close");
+				delete file;
+				remount();
+				Folder root;
+				{
+					Folder target(root, "new");
+					std::string now;
+					if (level == 0)
+						now = target.ReadFile("file");
+					else
+						now = Folder(target, "dir").ReadFile("file");
+					const std::string expected = use == 0 ? "start" + text
+						: use == 1 ? "st" : use == 2 ? "start" : "Start";
+					check(now == expected, "the file");
+					if (level == 0)
+						check(target.Unlink("file") == B_OK, "unlink");
+					else {
+						check(Folder(target, "dir").Unlink("file") == B_OK
+							&& target.RemoveFolder("dir") == B_OK, "clean up");
+					}
+				}
+				check(root.RemoveFolder("new") == B_OK, "remove the folder");
+				if (level == 0)
+					check(root.RemoveFolder("old") == B_OK, "and the other");
+			}
+		}
+	}
+
+	// It goes to and fro, each time the driver has found its folder.
+	{
+		Folder root;
+		check(root.MakeFolder("x") == B_OK && root.MakeFolder("y") == B_OK,
+			"make two folders");
+		check(Folder(root, "x").MakeFile("file") == B_OK, "make a file");
+	}
+	Folder root;
+	Folder x(root, "x");
+	Folder y(root, "y");
+	File file("file", O_RDWR, 0644, x.Node());
+	int calls = 0;
+	std::function<void()> move = [&] {
+		// (every second call is for the folder above)
+		if (++calls % 2 == 1) {
+			const bool there = calls % 4 == 1;
+			check((there ? x : y).Rename("file", there ? y : x, "file")
+				== B_OK, "move it");
+		}
+		if (calls < 12)
+			sOther = move;
+	};
+	sOtherLock = "get_vnode";
+	sOther = move;
+	const ssize_t written = file.Write(0, text);
+	sOther = NULL;
+	sOtherLock = "exfat writer";
+	check(written == (ssize_t)text.size(), "write while it moves");
+	check(calls >= 12, "it did move");
+	check(file.ReadAll() == text, "all of it");
+}
+
+
+// A name that always exists is replaced while it is looked up.
+static void
+test_lookup_race()
+{
+	for (int step = 1; step <= 3; step++) {
+		Folder root;
+		check(root.MakeFile("name", "old") == B_OK
+			&& root.MakeFile("next", "new") == B_OK, "make two files");
+		bool found = false;
+		race([] { return false; }, step, [&] { found = root.Has("name"); },
+			[&] {
+				check(root.Rename("next", root, "name") == B_OK, "replace it");
+			}, "rw_lock read");
+		check(found, "the name is always there");
+		check(root.ReadFile("name") == "new", "the new file");
+		check(root.Unlink("name") == B_OK, "unlink");
+	}
+}
+
+
+// Without the right to write to a folder nothing in it can be changed.
+static void
+test_folder_rights()
+{
+	Folder root;
+	check(root.MakeFile("file", "text") == B_OK
+		&& root.MakeFolder("folder") == B_OK, "make a file and a folder");
+	sFoldersRefuse = true;
+	check(root.MakeFile("new") == B_NOT_ALLOWED, "no new file");
+	check(root.MakeFolder("new") == B_NOT_ALLOWED, "no new folder");
+	check(root.Unlink("file") == B_NOT_ALLOWED, "no unlink()");
+	check(root.RemoveFolder("folder") == B_NOT_ALLOWED, "no rmdir()");
+	check(root.Rename("file", root, "new") == B_NOT_ALLOWED, "no rename()");
+	sFoldersRefuse = false;
+	check(root.ReadFile("file") == "text" && root.Has("folder")
+		&& !root.Has("new"), "nothing changed");
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -2811,6 +3164,12 @@ static const struct {
 	{ "two-renames", test_two_renames },
 	{ "unlink-stat-race", test_unlink_stat_race },
 	{ "rename-error", test_rename_error },
+	{ "entry-error", test_entry_error },
+	{ "cut-error", test_cut_error },
+	{ "unlink-error", test_unlink_error },
+	{ "move-in-use", test_move_in_use },
+	{ "lookup-race", test_lookup_race },
+	{ "folder-rights", test_folder_rights },
 };
 
 

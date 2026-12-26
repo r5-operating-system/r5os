@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-26 - exFAT: moving and renaming files and folders
 
-**Problem.** Found in two reviews, of #5703 after it was merged and of this change. All but the volume label are older than #5703. Nobody has reported them.
+**Problem.** Found in the review of #5703 after it was merged, and in two reviews of this change. All but the volume label are older than #5703. Nobody has reported them.
 
 - A file moved to the folder above it could disappear, when that folder had to grow for it (#6060). `exfat_rename_vnode()` had two copies of that folder, and put the one with the old size back last. No second program was needed.
 - A rename gave the lock of the volume back in the middle. When another thread changed the size of the file at that moment, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. A folder could lose files that were made in it (#6057).
@@ -23,21 +23,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Two renames at once could wait for each other for ever, or put two folders inside each other.
 - A file or folder could be made in, or moved into, a folder that was just removed. A temporary file that was deleted, and whose folder was removed too, could not be written any more.
 - An error of the disk half way could leave a file with two entries, or hide it behind the file it replaced, and the volume stayed writable.
+- The same when a file was made shorter: its free clusters could go to another file while the first could still write to them. An entry in two sectors could be left half written, and then the file was gone at the next mount. This can also happen without a new name, when the size or the time changes.
+- A `write()`, `fsync()` or `ftruncate()` failed when the file moved to another folder at that moment and its old folder was removed, or when it moved more than twice.
+- `open()` could say that a name does not exist while another file took that name.
 - A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703). A damaged entry of a contiguous file could let a transfer run past the last cluster (#6058).
 
 **What changed.**
 
 - `Volume::RenameLock()` is new: one rename at a time on a volume. The order is that lock, the locks of the two folders, `MetaLock()` of what is renamed, `AllocLock()`.
 - `exfat_rename_vnode()` gets all inodes first. From reading the folders to the new entry in the inode it keeps `AllocLock()`. It does not touch the folders one level up any more.
-- `exfat_rename()` removes the entry of a replaced file itself, before that of the source: whatever fails, the file is found under one of its names. When an old entry cannot be removed, the volume becomes read-only.
+- `exfat_rename()` removes the entry of a replaced file itself, before that of the source: whatever error the disk gives, the file is found under one of its names. When an old entry cannot be removed, the volume becomes read-only. A stick that is pulled out is something else: the block cache can write these blocks in any order (#6082).
 - A new entry in a deleted folder is refused with `B_ENTRY_NOT_FOUND`. `hold_parent()` does not need the folder of a deleted file. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back.
 - When something fails after a folder has grown, the inode of the folder gets its new size too.
+- `replace_set()` puts the old entry back when it cannot write all of the new one. The volume becomes read-only then, and also when an entry is only half removed, when the new place of an entry is not known, and when clusters cannot all be freed after a file became shorter.
+- `hold_parent()` and `rehold_parent()` look for the folder again as long as a rename has changed it.
+- `exfat_lookup()` gets the vnode before it gives back the lock of the folder.
+- Making, removing and renaming ask `CheckPermissions(W_OK)` of the folder, as BFS and FAT do. Every folder on a writable exFAT volume has mode 0777, so nobody is refused who was not before.
 - What cannot be loaded is not renamed or replaced any more.
 - `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster, and reads the start of the file once.
 
 **Correction.** The entry of 24 Dec about #5703 says that a stick pulled out half way never shows old data. That only holds for a file after `fsync()`. After `close()` or `sync()` it can still happen; #5922 is open for that.
 
-**Tested.** Thirteen new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, with AddressSanitizer and UBSan. Twelve fail without the fix they belong to. `unlink-stat-race` passes without it too, because the simulated thread cannot come between the check and the lock. All 35 tests pass. The other thread runs each time the allocation lock is given back; these are not real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap).
+**Tested.** Nineteen new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, with AddressSanitizer and UBSan. Eighteen fail without the fix they belong to. `unlink-stat-race` passes without it too, because the simulated thread cannot come between the check and the lock. All 41 tests pass. The tests with errors let the disk fail at the first block that is changed, then at the second, and so on. The other thread runs where a lock is given back or a vnode is looked for; these are not real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap).
 
 **Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
 

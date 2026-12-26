@@ -460,20 +460,25 @@ exfat_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-License-Identifier: MIT
 	directory->ReadLock();
 	status = exfat_lookup_id(volume, directory, name, _vnodeID);
+	// Before the lock is given back: a rename can put another file in the place
+	// of this one, and the name must not look as if it is gone.
+	status_t found = status;
+	if (found == B_OK)
+		status = get_vnode(volume->FSVolume(), *_vnodeID, NULL);
 	directory->ReadUnlock();
 	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (status != B_ENTRY_NOT_FOUND)
+		if (found != B_ENTRY_NOT_FOUND)
 			ERROR("exfat_lookup: name %s (%s)\n", name, strerror(status));
 		// SPDX-SnippetEnd
 		return status;
 	}
 
 	TRACE("exfat_lookup: ID %" B_PRIdINO "\n", *_vnodeID);
-	return get_vnode(volume->FSVolume(), *_vnodeID, NULL);
+	return B_OK;
 }
 
 

@@ -164,6 +164,7 @@ enum {
 thread_id find_thread(const char* name);
 void test_unlocked(const char* name);
 	// the mutex of that name was given back: others can run now
+	// ("rw_lock read": nobody reads any more, "get_vnode": before it looks)
 
 struct mutex { bool held; const char* name; };
 struct rw_lock { int readers; int writers; thread_id writer; };
@@ -207,6 +208,8 @@ inline void rw_lock_read_unlock(rw_lock* lock)
 {
 	if (lock->readers-- == 0)
 		test_panic("rw_lock: not read locked");
+	if (lock->readers == 0)
+		test_unlocked("rw_lock read");
 }
 inline void rw_lock_write_lock(rw_lock* lock)
 {
