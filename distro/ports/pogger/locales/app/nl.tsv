@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+%name% (%number% of %total%)	%name% (%number% van %total%)
+%name% could not be updated.	%name% kon niet worden bijgewerkt.
+About Pogger…	Over Pogger…
+Add	Toevoegen
+Add feed	Feed toevoegen
+Add feed…	Feed toevoegen…
+Address of a website or a feed:	Adres van een website of een feed:
+Address:	Adres:
+All	Alles
+Another feed has this name already.	Een andere feed heeft deze naam al.
+Cancel	Annuleren
+Choose an article to read	Kies een artikel om te lezen
+Choose…	Kiezen…
+Copy address	Adres kopiëren
+Edit feed	Feed wijzigen
+Edit feed…	Feed wijzigen…
+Enhanced for R5 Operating System	Verbeterd voor R5 Operating System
+Every day	Elke dag
+Every half hour	Elk halfuur
+Feeds	Feeds
+Folder for the articles:	Map voor de artikelen:
+Keep articles	Artikelen houden
+License	Licentie
+Look for new articles	Zoek naar nieuwe artikelen
+Look for new articles:	Zoek naar nieuwe artikelen:
+Looking for the feed…	De feed wordt gezocht…
+Mark all as read	Alles als gelezen markeren
+Mark as read	Als gelezen markeren
+Mark as unread	Als ongelezen markeren
+More	Meer
+Move to Trash	Naar de prullenbak
+Name:	Naam:
+Never	Nooit
+Nothing found	Niets gevonden
+Nothing new	Niets nieuws
+OK	Oké
+Open in browser	Openen in browser
+Open the articles folder	Map met artikelen openen
+Pogger cannot look for feeds.	Pogger kan niet naar feeds zoeken.
+Read the news of websites that have a feed.	Lees het nieuws van websites met een feed.
+Remove \"%name%\"?\n\nYou can keep its articles, or move them to the Trash.	\"%name%\" verwijderen?\n\nJe kunt de artikelen houden of naar de prullenbak verplaatsen.
+Remove feed…	Feed verwijderen…
+Save	Opslaan
+Search	Zoeken
+Settings	Instellingen
+Settings…	Instellingen…
+Something went wrong. Try again.	Er ging iets mis. Probeer het opnieuw.
+Tell me about new articles	Meld nieuwe artikelen
+Tell me when a feed cannot be updated	Meld het als een feed niet bijgewerkt kan worden
+The article cannot go to the Trash.	Het artikel kan niet naar de prullenbak.
+The articles cannot be saved.	De artikelen kunnen niet worden opgeslagen.
+The feed cannot be changed.	De feed kan niet worden gewijzigd.
+The feed cannot be removed.	De feed kan niet worden verwijderd.
+The feeds cannot be updated.	De feeds kunnen niet worden bijgewerkt.
+The settings cannot be saved.	De instellingen kunnen niet worden opgeslagen.
+The version for R5	De versie voor R5
+There are no articles	Er zijn geen artikelen
+There are no feeds yet	Er zijn nog geen feeds
+This address does not answer.	Dit adres antwoordt niet.
+This article cannot be read.	Dit artikel kan niet worden gelezen.
+This article has no web page that can be opened.	Dit artikel heeft geen webpagina die kan worden geopend.
+This feed only gives the title.	Deze feed geeft alleen de titel.
+This website has no feed.	Deze website heeft geen feed.
+Today	Vandaag
+Type a name.	Typ een naam.
+Type an address such as haiku-os.org.	Typ een adres zoals haiku-os.org.
+Unread	Ongelezen
+Update	Bijwerken
+Updating…	Bijwerken…
+Yesterday	Gisteren
+You already have this feed: %name%.	Je hebt deze feed al: %name%.
+You have read everything	Je hebt alles gelezen
+{0, plural,one{Every hour}other{Every # hours}}	{0, plural,one{Elk uur}other{Elke # uur}}
+{0, plural,one{One new article}other{# new articles}}	{0, plural,one{Eén nieuw artikel}other{# nieuwe artikelen}}
+{0, plural,other{# feeds could not be updated.}}	{0, plural,other{# feeds konden niet worden bijgewerkt.}}
