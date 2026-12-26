@@ -1381,6 +1381,16 @@ XHCI::Resume()
 	if (status != B_OK)
 		return _GiveUpResume(status);
 
+	// The controller forgot all endpoints. Their contexts still have the state
+	// from before the sleep, also those of a device that is not set up again.
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		xhci_device* device = &fDevices[slot];
+		if (device->slot != 0 && device->device_ctx != NULL) {
+			memset(device->device_ctx, 0,
+				sizeof(*device->device_ctx) << fContextSizeShift);
+		}
+	}
+
 	WriteOpReg(XHCI_CONFIG, fSlotCount);
 	WriteOpReg(XHCI_STS, ReadOpReg(XHCI_STS));
 	WriteOpReg(XHCI_DNCTRL, 0);
@@ -1776,10 +1786,24 @@ XHCI::_ResetResumeDevice(xhci_device* device, Hub* hub, bigtime_t start)
 void
 XHCI::_RebuildRing(xhci_endpoint* endpoint)
 {
-	DoublyLinkedList<xhci_td> queued;
 	DoublyLinkedList<xhci_td> unused;
 
 	MutexLocker locker(endpoint->lock);
+	_RebuildRingLocked(endpoint, unused);
+	locker.Unlock();
+
+	_FreeDescriptors(unused);
+}
+
+
+/*!	The caller has the endpoint locked, and frees the descriptors in \a unused
+	after that.
+*/
+void
+XHCI::_RebuildRingLocked(xhci_endpoint* endpoint,
+	DoublyLinkedList<xhci_td>& unused)
+{
+	DoublyLinkedList<xhci_td> queued;
 	queued.TakeFrom(&endpoint->td_list);
 	memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
 	endpoint->used = 0;
@@ -1796,9 +1820,23 @@ XHCI::_RebuildRing(xhci_endpoint* endpoint)
 		// When _RestartRing() is waiting for the controller, it gives them their
 		// place on the ring after that.
 	}
-	locker.Unlock();
+}
 
-	_FreeDescriptors(unused);
+
+/*!	Whether the endpoint sleeps and the controller does not use its ring. Before
+	such an endpoint runs again, the controller is reset, and starts at the
+	beginning of the ring; or the device is added as a new one, and this
+	endpoint is removed. So there is nothing to tell the controller, and it would
+	refuse the command after the reset. The endpoint is locked.
+*/
+bool
+XHCI::_IsRingUnknown(xhci_endpoint* endpoint)
+{
+	if (!endpoint->asleep)
+		return false;
+
+	const uint8 state = _GetEndpointState(endpoint);
+	return state == ENDPOINT_STATE_STOPPED || state == ENDPOINT_STATE_DISABLED;
 }
 
 
@@ -1948,6 +1986,11 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 		return B_OK;
 	}
 
+	if (_IsRingUnknown(endpoint)) {
+		_RebuildRingLocked(endpoint, tdList);
+		return B_OK;
+	}
+
 	const uint8 slot = endpoint->device->slot;
 	const uint8 id = endpoint->id;
 	endpoint->restarting = true;
@@ -1980,6 +2023,12 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 		&& endpoint->ring_clears != ringClears);
 
 	endpoint->restarting = false;
+	if (_IsRingUnknown(endpoint)) {
+		// The computer went to sleep meanwhile.
+		_RebuildRingLocked(endpoint, tdList);
+		return B_OK;
+	}
+
 	const bool cleared = status == B_OK;
 	if (cleared) {
 		memset(endpoint->trbs, 0,
@@ -4016,8 +4065,12 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		const status_t status = ConfigureEndpoint(device->input_ctx_addr, false,
-			device->slot);
+		// (After a sleep, the controller does not have the endpoints of a device
+		// that is added as a new one.)
+		const status_t status
+			= _GetEndpointState(endpoint) == ENDPOINT_STATE_DISABLED ? B_OK
+				: ConfigureEndpoint(device->input_ctx_addr, false,
+					device->slot);
 
 		mutex_lock(&endpoint->lock);
 		DoublyLinkedList<xhci_td> tdList;
@@ -5190,6 +5243,13 @@ XHCI::ResetEndpoint(bool preserve, xhci_endpoint* endpoint)
 	TRACE("Reset Endpoint\n");
 
 	switch (_GetEndpointState(endpoint)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+		case ENDPOINT_STATE_DISABLED:
+			// The controller does not have it, see Resume().
+			return B_OK;
+			// SPDX-SnippetEnd
 		case ENDPOINT_STATE_STOPPED:
 			TRACE("Reset Endpoint: already stopped");
 			return B_OK;
@@ -5220,6 +5280,13 @@ XHCI::StopEndpoint(bool suspend, xhci_endpoint* endpoint)
 		case ENDPOINT_STATE_HALTED:
 			TRACE("Stop Endpoint: error, halted");
 			return B_DEV_STALLED;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+		case ENDPOINT_STATE_DISABLED:
+			// The controller does not have it, see Resume().
+			return B_OK;
+			// SPDX-SnippetEnd
 		case ENDPOINT_STATE_STOPPED:
 			TRACE("Stop Endpoint: already stopped");
 			return B_OK;

@@ -421,6 +421,20 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
 
 The rules have a host test, `scripts/test-page-write-retry.cpp`.
 
+## When a disk cannot write its cache
+
+`B_FLUSH_DRIVE_CACHE` returns `B_OK` when everything that was written before is on the disk. BFS, ext2 and exFAT order their writes with it. A drive may say only once that it could not write its cache, so an answer that somebody drops is gone.
+
+- **devfs** (`device_manager/flush_errors.h`) lets one flush at a time through to a disk and counts the ones that failed. Every open file of the raw device or a partition knows the count that it has seen. When its own flush works and the count is higher, it gets `B_IO_ERROR`, once. Answers that only say "there is no such command", "no medium" or "no memory" are not counted. A file that is opened later starts at the count of that moment, and does not wait for a flush that runs. When the medium was changed, the others get `B_DEV_MEDIA_CHANGED`: a volume on the old medium stops, and `sync()` of the new one does not call it a loss.
+- **The drivers** (`scsi_periph`, `usb_disk`) keep an error that did not come from a flush: a deferred error, and a reset (sense 29/00 to 29/04) after a write that no flush followed. The next flush reports it. The USB driver also keeps the error of the flushes that it does itself, at a `close()` and before a sleep; the AHCI driver the one before a sleep.
+- **Trying again** is done in the drivers, three times, or thirty when the drive is becoming ready. Not after an error of the medium or the hardware: the next flush can work without the blocks that this one could not write. A SATA disk can say "aborted" for that, so an aborted flush is not tried again either. And not when the drive was silent for ten seconds or more: everybody else who uses it waits, and so does the shutdown. Linux does try three times.
+- **Time.** A flush can take 60 seconds, as in Linux. On USB that is only the first wait for the answer, and only for a disk that did a flush before. The other steps have 10 seconds, so a silent stick costs 70 seconds, or 20 when it never did a flush. A drive that is becoming ready has a minute in all.
+- **"Becoming ready"** (sense 04/01) is not "no medium": `usb_disk` keeps the size of the disk, and does not refuse the next read or write.
+- **AHCI** counts an error of the port only for the command that runs (`ahci_command` in `ahci_flush.h`).
+- **No cache.** A disk that refuses the command gives `B_UNSUPPORTED`. A SATA disk without FLUSH CACHE in its IDENTIFY data is not asked. One that has a write cache and does not list the command is asked once.
+
+`sync()` and an unmount return the error of the flush at the end of `fs_sync()`. That one uses the file that the disk device manager keeps open, one for all volumes of the disk, so only the first of them reports it. `scripts/test-disk-errors.cpp` tests these rules.
+
 ## Ports
 
 Accounts audit P2 (December 2026, `docs/reviews/AUDIT-ACCOUNTS-PRIVILEGE-2026-12.md` on the audit branch). Until then any program could read the messages of any port, close or delete it, or give it to another team. A standard account could read a password from the port of Login, take down a system server, or take a uid 0 request off an admin port in the moment between the service looking at the sender and reading the message.
@@ -471,7 +485,9 @@ Added 23 Dec 2026 (#5847). BFS writes a change to its log first (`Journal::_Writ
 - **An unmount works without force** when the volume was read-only before it started (`fs_unmount()`): what is left cannot be written later either. When the journal stops during the unmount's own sync, that unmount returns the error, and the next one works. An error after that sync (`Journal::Stop()`) is only shown in the log, because the volume is gone by then.
 - **At an unmount** the journal takes its listeners back from the block cache (`Journal::_LetGoOfCache()`), because the cache is deleted later than the journal. The cache frees what it still has of changes that could not be written, also for a volume that became read-only.
 
-**Limits.** While a metadata block cannot be written and the volume is not read-only yet, an unmount without force is refused, because its sync fails. One bad block also fails the write of the blocks next to it, and nothing tries those one by one (#5877). When the bad block is still bad at the next mount, the replay fails and the volume is mounted read-only. `sync()` and `close()` do not pass errors on (#5864).
+**`close()` and `sync()`** give the error to the caller since 26 Dec 2026. `close_fd()` returns what the close hook says, but `file_close()` lets it through only for a regular file that was open for writing: several drivers return an error for a `close()` that went well. The descriptor is closed and its advisory locks are gone in any case. BFS and ext2 write nothing in that hook; they say whether the volume has stopped. A program that has to know that its data is on the disk still needs `fsync()`. `_kern_sync()` tries every volume and returns the first error. The C function `sync()` returns nothing, so a program does not see it there. Only the last `close()` of an open file gets the error: when there is a copy of the descriptor (`dup()`, `fork()`) or a `select()` that uses it, an earlier one returns `B_OK`. So does a `close()` after a forced unmount, because the file system is gone by then.
+
+**Limits.** While a metadata block cannot be written and the volume is not read-only yet, an unmount without force is refused, because its sync fails. One bad block also fails the write of the blocks next to it, and nothing tries those one by one (#5877). When the bad block is still bad at the next mount, the replay fails and the volume is mounted read-only.
 
 The host test (`scripts/quality/host-tests.py --only bfs`) runs `bfs_shell` on a disk that refuses writes to the log, the superblock and one metadata block, and mounts the volume again.
 
