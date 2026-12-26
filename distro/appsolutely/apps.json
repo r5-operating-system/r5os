@@ -11,7 +11,7 @@
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-26T14:00:00Z",
+	"timestamp": "2026-12-26T18:00:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -330,6 +330,86 @@
 			],
 			"desktop": true,
 			"prominence": 470,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "towerup",
+			"title": "TowerUp",
+			"summary": "Build a tower in the city and watch it live",
+			"description": "Start with a lobby and build up: flats, offices, shops, restaurants and hotel rooms. People move in, go to work, eat out and wait for the elevator. Look after them, earn stars and make the tower higher.\n\nTowerUp is made for R5. It has its own music and sounds, and it saves your tower by itself.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/towerup/TowerUp.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/towerup-1.png"
+			],
+			"desktop": true,
+			"prominence": 480,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "clipup",
+			"title": "ClipUp",
+			"summary": "Everything you copied, in one list",
+			"description": "Press Option and Space, and there is a list of what you copied: text, links, pictures and files. Choose one, and it is pasted in the window you came from. Pin what you need often. After you log out, only the pinned ones are still there.\n\nPasswords that a password app marks as secret are not kept. This version is written for R5 Operating System. The original is by Werner Freytag.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "r5-apps:clipup/src/ClipUp.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/clipup-1.png"
+			],
+			"desktop": true,
+			"prominence": 490,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "randomizer",
+			"title": "Randomizer",
+			"summary": "Make a password that nobody can guess",
+			"description": "Randomizer makes a new password when you open it. Choose how long it is and what is in it, and see how strong it is. One click copies it.\n\nThis version is written for R5 Operating System. The original is by Sergey S. Kazenyuk, Humdinger and others at HaikuArchives.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:randomizer",
+			"screenshots": [
+				"distro/appsolutely/screenshots/randomizer-1.png"
+			],
+			"desktop": true,
+			"prominence": 500,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "pecobeat",
+			"title": "PecoBeat",
+			"summary": "A drum machine for your own beats",
+			"description": "Click the squares to make a beat, and hear it at once. There are 47 drums. Make a few patterns, put them in order, and you have a song. Songs from the old PecoBeat open too.\n\nThis version is written for R5 Operating System. The original is by Werner Freytag.",
+			"categories": [
+				"audio"
+			],
+			"icon": "r5-apps:pecobeat/src/PecoBeat.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/pecobeat-1.png"
+			],
+			"desktop": true,
+			"prominence": 510,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "r5todo",
+			"title": "R5 ToDo",
+			"summary": "What you have to do, today first",
+			"description": "Write down what you have to do. Today comes first, and the rest waits under Coming up. Add a note, choose a day, and let R5 ToDo tell you when it is time. You can make lists of your own.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "r5-apps:todo/src/ToDo.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/r5todo-1.png"
+			],
+			"desktop": true,
+			"prominence": 520,
 			"released": "2026-12-26"
 		}
 	]
