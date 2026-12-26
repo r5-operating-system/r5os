@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Controls: text that is only read takes the color of its card
+
+On the dark theme a wrapped line of text on a card stood on a darker band (the title of an appointment in A-Book, a telephone number in Mr. Peeps). `BCard` gives its labels the color of the card, but left every `BTextView` alone, because the text of a field must keep its own. It now leaves alone only a text view to type in, or one in a scroll view.
+
+**Tested:** TESTLINE
+
 ## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
 
 Three faults in shared controls that the tests of the app versions for old programs showed.
