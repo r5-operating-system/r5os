@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - USB: a device that sends less than was asked for
+
+**Problem ([#5947](https://github.com/r5-operating-system/r5os/issues/5947)).** On an xHCI controller a control request that succeeded always returned the length that was asked for, also when the device sent less. A string descriptor of 20 bytes, asked for with 255, came back as 255 bytes, and the last 235 were old content of the driver's buffer. UHCI, OHCI and EHCI return the real length. Haiku has this as well.
+
+**Cause.** The stages of a control transfer are separate for the controller. The event at the end is about the status stage, which has no data, so the driver could not know the length and took the one that was asked for.
+
+**What changed.**
+
+- The data stage of a request that reads now reports a short packet, as in Linux (`xhci-ring.c`, `xhci_queue_ctrl_tx()` and `process_ctrl_td()`). The driver keeps the length from that event, and the transfer still ends with the status stage.
+- A request that fails before the data stage returns length 0. It was the length asked for, and `AllocateDevice()` looked at nothing else. It checks the error now.
+- Only what the device sent is copied to the caller, for control, bulk and interrupt transfers. Before, old content of the buffer came along.
+- A hub whose descriptor has 8 bytes is still accepted, as `Hub` does. The check in xHCI wanted 9, and never failed because the length was always 9.
+
+**Limits.** A driver that checks the length can now refuse a device that sends too little, as it already did on the other controllers. Reading the drivers that check it showed none that relied on the wrong length. The kernel debugger still copies the whole buffer.
+
+**Tested.** Read only, also against the xHCI controller of QEMU, which sends the short packet event before the one of the status stage. Not tested: QEMU, real hardware.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
