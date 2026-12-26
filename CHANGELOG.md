@@ -22,6 +22,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `scripts/bfs-sync-write-guest.sh` in QEMU: all 24 rounds passed. On the build without this change 13 of the 24 failed, and files written with these flags had 0 bytes after the crash. Of the 100 records of two threads on one descriptor, 8 were lost without the change and none with it, in one run. Not tested: the position after an error, a signal during the wait, a real disk.
 
+## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
+
+**Problem.** Found by reading the code for [#6104](https://github.com/r5-operating-system/r5os/issues/6104). A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. The field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skips every click until it is closed. Haiku has this as well.
+
+**What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
+
+**Limits.** This is not what happened in the runs of #6104. Those clicked the button part of the field, and that does not make the window skip anything. The cause of #6104 is not known yet.
+
+**Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
+
 ## 2026-12-26 - BFS: a search does not find files that do not match
 
 **Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.
