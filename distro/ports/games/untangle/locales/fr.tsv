@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+The stick goes to another point, and A picks it up and puts it down. B takes a move back and X makes it again.	Le stick va à un autre point, et A le prend et le pose. B annule un coup et X le rejoue.
+Size	Taille
+The puzzles	Les puzzles
+The buttons under the field take a move back or make it again. \"Start again\" in the menu puts all points back on the circle.	Les boutons sous le terrain annulent un coup ou le rejouent. \"Recommencer\" dans le menu remet tous les points sur le cercle.
+The arrow keys go to another point. The space bar picks it up, the arrow keys move it, and the space bar puts it down. Backspace takes a move back.	Les flèches vont à un autre point. La barre d'espace le prend, les flèches le déplacent et la barre d'espace le pose. Retour arrière annule un coup.
+Take the last move back	Annuler le dernier coup
+No lines cross any more.	Plus aucune ligne ne se croise.
+Drag the points until no lines cross. An orange line still crosses another one, a green line is free. There is always a way.	Faites glisser les points jusqu'à ce qu'aucune ligne ne se croise. Une ligne orange en croise encore une autre, une ligne verte est libre. C'est toujours possible.
+Untangle	Untangle
+New game	Nouvelle partie
+Going back	Revenir en arrière
+Untangled!	Démêlé !
+Move the points until no lines cross.	Déplacez les points jusqu'à ce qu'aucune ligne ne se croise.
+Game controller	Manette
+crossings left	croisements restants
+%count% points	%count% points
+Keyboard	Clavier
+The game	Le jeu
+points	points
+Make the move again	Rejouer le coup

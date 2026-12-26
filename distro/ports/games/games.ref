@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# What the games of R5's store are built from (build-game.sh).
+
+# Simon Tatham's Portable Puzzle Collection makes the puzzles of Flood,
+# Nonogram and Untangle: its code is compiled in unchanged.
+PUZZLES_URL=https://git.tartarus.org/simon/puzzles.git
+PUZZLES_COMMIT=8291b0109dbc5d67042dea5b280dbb9905466bc1
+
+# The games that the others come from. R5 wrote its programs again; only the
+# icons of Peggy and HexVexed are theirs.
+PEGGY_URL=https://codeberg.org/andimachovec/Peggy
+PEGGY_COMMIT=1be59ef6002ca1201bf2e1f962c669157a7616d2
+PEGGY_VERSION=0.7.5
+HEXVEXED_URL=https://github.com/HaikuArchives/HexVexed
+HEXVEXED_COMMIT=de0ccc04fdc622d46a400c08a8c22c327c5f2dff
+HEXVEXED_VERSION=1.8
+SNAKE_URL=https://github.com/tsoding/smooth-snake
+SNAKE_COMMIT=c3cf4a23ce173684fd75d9903befc233fa286b5b
+ROCKFALL_URL=https://github.com/tsotchke/asteroids
+ROCKFALL_COMMIT=a84fa1602f905914f03351c032b99c1f19b337aa
+
+# The packages of HaikuPorts that two of them take the place of.
+HAIKUPORTS_PEGGY=0.7.5-2
+HAIKUPORTS_HEXVEXED=1.8-1

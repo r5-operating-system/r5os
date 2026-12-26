@@ -31,24 +31,12 @@ const bigtime_t kOpeningStep = 22000;
 	// between two lights of a new puzzle
 const bigtime_t kFadeTime = 180000;
 	// as the other games
-const bigtime_t kCardTime = 200000;
 
 const rgb_color kLit = make_color(255, 212, 64);
 const rgb_color kLitCentre = make_color(255, 250, 222);
 const rgb_color kHalo = make_color(255, 200, 56);
 const rgb_color kUnlit = make_color(52, 84, 138);
 const rgb_color kUnlitDark = make_color(44, 68, 110);
-
-
-// `font`, smaller when `text` would be wider than `width`.
-BFont
-fitting_font(BFont font, const char* text, float width)
-{
-	const float needed = font.StringWidth(text);
-	if (needed > width && needed > 0)
-		font.SetSize(std::max(6.0f, floorf(font.Size() * width / needed)));
-	return font;
-}
 
 
 }	// namespace
@@ -68,7 +56,6 @@ LightsScene::LightsScene()
 	fPressed(-1),
 	fPressedAt(0),
 	fCursor(-1),
-	fCardStart(0),
 	fPartying(false),
 	fFadeOut(false),
 	fFadeStart(0)
@@ -93,6 +80,7 @@ LightsScene::SetLook(bool dark, float boardCorner, float lightCorner)
 	fDark = dark;
 	fBoardCorner = boardCorner;
 	fLightCorner = lightCorner;
+	fCard.SetLook(dark, boardCorner, lightCorner);
 }
 
 
@@ -195,31 +183,6 @@ LightsScene::StartParty(int32 index, bigtime_t now)
 
 
 void
-LightsScene::SetCard(const char* title, const char* text,
-	const char* action, bigtime_t start)
-{
-	fTitle = title;
-	fText = text;
-	fAction = action;
-	fCardStart = start;
-}
-
-
-void
-LightsScene::ClearCard()
-{
-	fCardStart = 0;
-}
-
-
-bool
-LightsScene::IsCardShown(bigtime_t now) const
-{
-	return fCardStart != 0 && now >= fCardStart;
-}
-
-
-void
 LightsScene::Fade(bool out, bigtime_t now)
 {
 	fFadeOut = out;
@@ -271,7 +234,6 @@ LightsScene::_Build(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 		if (t < 1)
 			state = kSceneMoving;
 	}
-	bool fits = true;
 	if (alpha > 0) {
 		// Darker than the board of the other games: the lights are what
 		// there is to see.
@@ -326,7 +288,7 @@ LightsScene::_Build(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 				fLightSide * 0.13f));
 		}
 
-		if (fCursor >= 0 && fCursor < count && fCardStart == 0) {
+		if (fCursor >= 0 && fCursor < count && !fCard.IsSet()) {
 			// White: the yellow ring of the other games would be lost on
 			// a yellow light.
 			BRect ring = _LightFrame(fCursor);
@@ -344,76 +306,5 @@ LightsScene::_Build(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 			fPartying = false;
 	}
 
-	if (fCardStart != 0 && alpha > 0) {
-		if (now < fCardStart + kCardTime)
-			state = kSceneMoving;
-		const float shown = ease_out(progress(now, fCardStart, kCardTime));
-		if (now >= fCardStart && shown > 0)
-			fits = _AddCard(shown * alpha, atlas, quads);
-	}
-	return fits;
-}
-
-
-bool
-LightsScene::_AddCard(float alpha, Atlas& atlas, std::vector<Quad>& quads)
-	const
-{
-	const float unit = be_plain_font->Size() / 12;
-	const float centreX = roundf((fBoard.left + fBoard.right) / 2);
-	const float width = std::min(roundf(300 * unit),
-		floorf(fBoard.Width() * 0.92f));
-	const float room = width - 32 * unit;
-
-	BFont title(be_bold_font);
-	title.SetSize(roundf(22 * unit));
-	title = fitting_font(title, fTitle, room);
-	const BFont text = fitting_font(*be_plain_font, fText, room);
-	const BFont action = fitting_font(*be_bold_font, fAction,
-		room - 32 * unit);
-
-	const rgb_color ink = fDark ? make_color(0xea, 0xf0, 0xf7)
-		: make_color(0x1c, 0x24, 0x30);
-	const rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
-	const rgb_color onAccent = accent.IsDark() ? kWhite : kDarkSlate;
-	const BRect titleSource = atlas.Text(fTitle, title, ink);
-	const BRect textSource = atlas.Text(fText, text, ink);
-	const BRect actionSource = atlas.Text(fAction, action, onAccent);
-	if (!titleSource.IsValid() || !textSource.IsValid()
-		|| !actionSource.IsValid())
-		return false;
-	const BSize titleSize = atlas.SizeOf(titleSource);
-	const BSize textSize = atlas.SizeOf(textSource);
-	const BSize actionSize = atlas.SizeOf(actionSource);
-
-	const float padding = roundf(16 * unit);
-	const float spacing = roundf(6 * unit);
-	const float buttonHeight = roundf(actionSize.height + 12 * unit);
-	const float height = 2 * padding + titleSize.height + spacing
-		+ textSize.height + 2 * spacing + buttonHeight;
-	BRect card(0, 0, width, roundf(height));
-	card.OffsetTo(roundf(centreX - width / 2),
-		roundf((fBoard.top + fBoard.bottom - height) / 2));
-
-	quads.push_back(make_quad(kQuadShadow, card.OffsetByCopy(0, 3),
-		kDarkSlate, 0.5f * alpha, fBoardCorner, 10));
-	quads.push_back(make_quad(kQuadFill, card,
-		fDark ? make_color(0x2c, 0x32, 0x3e) : make_color(0xf7, 0xf8, 0xfa),
-		0.96f * alpha, fBoardCorner));
-
-	float top = card.top + padding;
-	quads.push_back(image_quad(atlas, titleSource, centreX,
-		top + titleSize.height / 2, 1, alpha));
-	top += titleSize.height + spacing;
-	quads.push_back(image_quad(atlas, textSource, centreX,
-		top + textSize.height / 2, 1, alpha));
-	top += textSize.height + 2 * spacing;
-	const float buttonWidth = roundf(actionSize.width + 32 * unit);
-	BRect button(0, 0, buttonWidth, buttonHeight);
-	button.OffsetTo(roundf(centreX - buttonWidth / 2), roundf(top));
-	quads.push_back(make_quad(kQuadFill, button, accent, alpha,
-		fLightCorner));
-	quads.push_back(image_quad(atlas, actionSource, centreX,
-		(button.top + button.bottom) / 2, 1, alpha));
-	return true;
+	return fCard.Add(fBoard, now, alpha, atlas, quads, state);
 }

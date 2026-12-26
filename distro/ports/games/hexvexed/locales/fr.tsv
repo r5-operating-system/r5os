@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Heximal (0 to 5)	Sénaire (0 à 5)
+A tile that does not fit	Une tuile qui ne va pas
+BEST TIMES	MEILLEURS TEMPS
+The arrow keys go to a tile. The space bar picks a tile up and puts it down. Backspace takes a move back.	Les flèches vont à une tuile. La barre d'espace prend une tuile et la pose. Retour arrière annule un coup.
+New game	Nouvelle partie
+Lay the tiles so that the numbers match.	Posez les tuiles pour que les nombres correspondent.
+Sizes and numbers	Tailles et nombres
+Numbers	Nombres
+Decimal (0 to 9)	Décimal (0 à 9)
+Your time is %time%.	Votre temps est de %time%.
+Solved!	Résolu !
+Game controller	Manette
+time	temps
+Hexadecimal (0 to F)	Hexadécimal (0 à F)
+Scott McCreary, Luke (noryb009) and Puck Meerburg\nDarkWyrm (BeVexed, the game it comes from)	Scott McCreary, Luke (noryb009) et Puck Meerburg\nDarkWyrm (BeVexed, le jeu d'origine)
+Keyboard	Clavier
+The game	Le jeu
+Binary (0 and 1)	Binaire (0 et 1)
+Make the move again	Rejouer le coup
+Choose a grid from 3 by 3 to 7 by 7. In the menu you can also choose other numbers. Each choice has its own best times.	Choisissez une grille de 3 sur 3 à 7 sur 7. Le menu propose aussi d'autres nombres. Chaque choix a ses propres meilleurs temps.
+of %count% in place	sur %count% en place
+The outline under a tile is green when it fits there and red when it does not. A tile that fits can still be the wrong one. The right button puts a tile back with the others.	Le contour sous une tuile est vert si elle va à cet endroit et rouge sinon. Une tuile qui va peut quand même être la mauvaise. Le bouton droit remet une tuile avec les autres.
+The stick goes to a tile, and A picks it up and puts it down. B takes a move back, X makes it again and Y shows the best times.	Le stick va à une tuile, et A la prend et la pose. B annule un coup, X le rejoue et Y montre les meilleurs temps.
+Size	Taille
+Best times	Meilleurs temps
+Drag the tiles from the right to the grid at the left. Where two tiles touch, both sides must have the same number. All tiles have a place.	Faites glisser les tuiles de droite vers la grille de gauche. Là où deux tuiles se touchent, les deux côtés doivent avoir le même nombre. Toutes les tuiles ont une place.
+TIME	TEMPS
+Octal (0 to 7)	Octal (0 à 7)
+HexVexed	HexVexed
+Take the last move back	Annuler le dernier coup

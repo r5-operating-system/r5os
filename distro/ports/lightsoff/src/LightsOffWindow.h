@@ -79,6 +79,7 @@ private:
 			void				_FillSets(BMenu* menu, uint32 what,
 									int32 marked) const;
 			void				_ShowMoreMenu();
+			void				_ShowHelp();
 			void				_PollController();
 
 			bool				_LoadSettings();
