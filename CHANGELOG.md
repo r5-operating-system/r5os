@@ -14,15 +14,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-26 - NFS: an error from the server no longer crashes the system (#6074)
 
-**Problem.** `NFS4Object::HandleErrors()` trusted what the server sent.
+**Problem.** `NFS4Object::HandleErrors()` and its callers trusted what the server sent.
 
 - `NFS4ERR_BAD_SEQID` led to `(*sequence)++`. Most operations pass no sequence, so that wrote to a null pointer.
 - `NFS4ERR_OPENMODE` read `state->fDelegation`, also when there was no state. With a delegation it returned "try again" every time, without a limit.
 - `NFS4ERR_BAD_STATEID` and four other errors were asserted never to come. R5 builds with `KDEBUG_LEVEL` 0, where `ASSERT()` does nothing, so only a debug kernel stopped there. In a normal build the read or write failed, although `NFS4ERR_BAD_STATEID` is normal just after a delegation was recalled.
+- After an error on OPEN_CONFIRM the file counted as open already. Deleting its state then used a null pointer. A restarted server at that moment made the thread wait for a lock it held itself.
+- Data that the server refused stays in the cache. Written again after the file was closed, it used the open state that was gone: a null pointer.
+- An expired lease, a restarted server that gave no file back, an expired file handle and a failed move to another server were tried again for ever.
+- While a delegation was recalled, reading and writing released a lock that they did not hold.
+- `fsync()` hid a failed write. Truncating a file changed the local size and dropped the cached data before the server had agreed. Creating an attribute set the cached size of the file itself to 0.
+- Sequence numbers of lock owners went on after errors that must not count (RFC 7530, 9.1.7).
 
 **What changed.** From RenkuOS `dddc0d8918` and `6d88a5fbb4`: `NFS4ERR_BAD_SEQID` is retried only when there is a sequence. The asserts are gone. Reading, writing and changing attributes try once more without the delegation after `NFS4ERR_OPENMODE` or `NFS4ERR_BAD_STATEID`, and then return the error.
 
-**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. Three other asserts in nfs4 depend on what a server sends (`Connection.cpp`, `FileSystem.cpp`, `kernel_interface.cpp`); they only stop a debug kernel and are unchanged. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
+R5's own, after an independent review:
+
+- A file counts as open only after a confirm that succeeded. Without an open state, reading and writing return an error.
+- A repair (new client ID, file handle or server) is tried at most 8 times, in about 13 seconds, with growing pauses. Waiting for a busy server or a lock still has no limit.
+- A file whose lease expired, or that a restarted server does not give back, returns errors until a program opens it again. It is not reclaimed, because somebody else can have changed it.
+- A delegation that is reclaimed gets its new state ID everywhere. One that the server does not give again is dropped. It is queued for its recall only once.
+- `fsync()` and opening with `O_TRUNC` return the server's error. The local size changes after the server agreed.
+- Moving to another server no longer gives back a reference it did not take, and takes only one new server. Reclaiming a file no longer waits for a lock that its own thread holds.
+
+**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. A move that is noticed by the thread that renews the lease still waits for its own lock. A recall that is under way while the same delegation is given up for another reason is not safe yet. Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
 
 ## 2026-12-26 - The website's address is www.r5os.org
 
