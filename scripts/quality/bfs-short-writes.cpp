@@ -205,6 +205,33 @@ command_read(int argc, const char* const* argv)
 }
 
 
+/*!	A file is open twice, for writing and for reading, when the volume fails.
+	Only the first may say so when it is closed.
+*/
+static fssh_status_t
+command_close(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+
+	int writer = open_stream(argv[1], "-", FSSH_O_RDWR | FSSH_O_CREAT);
+	int reader = open_stream(argv[1], "-", FSSH_O_RDONLY);
+	if (writer < 0 || reader < 0)
+		return FSSH_B_ERROR;
+
+	fssh_size_t written = 1;
+	fssh_status_t status = FSShell::_kern_write(writer, 0, "x", written);
+	fssh_status_t synced = status < 0 ? status : FSShell::_kern_sync();
+	fssh_status_t readerClosed = FSShell::_kern_close(reader);
+	fssh_status_t writerClosed = FSShell::_kern_close(writer);
+	printf("r5close: sync: %s, reader: %s, writer: %s\n",
+		synced == FSSH_B_OK ? "ok" : "error",
+		readerClosed == FSSH_B_OK ? "ok" : "error",
+		writerClosed == FSSH_B_OK ? "ok" : "error");
+	return FSSH_B_OK;
+}
+
+
 static struct RegisterCommands {
 	RegisterCommands()
 	{
@@ -213,6 +240,7 @@ static struct RegisterCommands {
 			command_size, "r5size", "set the size, and stop early",
 			command_rename, "r5rename", "rename, and stop early",
 			command_read, "r5read", "copy a file or an attribute out",
+			command_close, "r5close", "close a file, and show the errors",
 			NULL);
 	}
 } sRegisterCommands;
