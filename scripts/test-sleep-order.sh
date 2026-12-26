@@ -8,7 +8,8 @@
 # drivers of the device tree can sleep, the way to the PCI configuration, what
 # usb_disk decides after a wake, what HD Audio sends its codecs again, the
 # firmware's memory and the power resources of the wake devices, what the
-# firmware hears of S0ix and in which order, the NVMe
+# firmware hears of S0ix and in which order, the power controller and the
+# counters of S0ix, the NVMe
 # controller code with a controller that is played, the clock of the sound
 # cards, the mixer after a stop, the commands of HD Audio at a reset, and when
 # the computer goes to sleep by itself (docs/POWER.md, section 6). What it does
@@ -29,6 +30,8 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_drivers.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_idle.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_amd_pmc.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_tables.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
 	"$root/distro/kernel/headers/private/kernel/boot/r5_acpi_nvs.h" \
 	"$root/distro/kernel/src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h" \
@@ -88,6 +91,9 @@ for sanitizer in address,undefined thread; do
 		"$out/include/power_sleep.cpp"
 	echo "-- $sanitizer"
 	"$out/test"
+	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
+		-o "$out/s0ix_test" "$root/scripts/sleep-host/s0ix_test.cpp"
+	"$out/s0ix_test"
 	flags="-std=gnu11 -Wall -Wno-unused -Wno-unknown-pragmas -g \
 		-fsanitize=$sanitizer -I$out/nvme -I$out/nvme/libnvme"
 	gcc $flags -Dmalloc=host_malloc -Dcalloc=host_calloc \
