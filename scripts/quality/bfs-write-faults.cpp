@@ -11,6 +11,7 @@
 	file exists, writes that touch the bytes it names fail:
 
 		error <first> <last>	the write fails, nothing is written
+		error:<n> <first> <last>	only the write number <n>, counted from 1
 		short <first> <last>	only the start is written
 
 		flush-error 0 0		the drive cannot write its cache
@@ -93,6 +94,10 @@ fault_for(fssh_off_t pos, fssh_size_t size)
 	if (!read_faults(kind, first, last) || strncmp(kind, "flush", 5) == 0
 		|| pos > last || pos + (fssh_off_t)size <= first) {
 		return NO_FAULT;
+	}
+	if (strncmp(kind, "error:", 6) == 0) {
+		static int sCount;
+		return ++sCount == atoi(kind + 6) ? WRITE_ERROR : NO_FAULT;
 	}
 	return strcmp(kind, "short") == 0 ? SHORT_WRITE : WRITE_ERROR;
 }

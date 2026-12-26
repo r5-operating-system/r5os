@@ -1405,7 +1405,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 
 	// BFS takes the first block of the largest free range, which it remembers.
 	// It forgets that when the block before it gets free, and then it starts
-	// at the lowest block that was freed.
+	// at the lowest block that was freed. A freed block can only be used once
+	// the log is past it, so there is a sync() first.
 	std::vector<int> files;
 	bool isReused = false;
 	auto addFile = [&](const std::string& name) {
@@ -1425,6 +1426,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	}
 	if (status == FSSH_B_OK)
 		status = FSShell::_kern_unlink(-1, lowerPath.c_str());
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_sync();
 	for (int i = 0; i < 20 && status == FSSH_B_OK; i++)
 		status = addFile("-new" + std::to_string(i));
 	for (int fd : files) {
@@ -1475,6 +1478,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	}
 	if (status == FSSH_B_OK)
 		status = FSShell::_kern_unlink(-1, (lowerPath + "2").c_str());
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_sync();
 	int reuseFiles = 0;
 	while (status == FSSH_B_OK && !isReused && reuseFiles < 50) {
 		status = addFile("-reuse" + std::to_string(reuseFiles++));

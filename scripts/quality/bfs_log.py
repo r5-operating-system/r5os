@@ -46,6 +46,9 @@ class Crash:
         self.env["R5_WRITE_RECORD"] = str(self.record)
         # label -> number of bytes in the record at that time
         self.marks: list[tuple[str, int]] = []
+        # A file is removed in two transactions, first its name and then its
+        # blocks. Stopped in between, they stay in use until the next checkfs.
+        self.removes_files = False
 
     def start(self) -> None:
         """From here on the writes are written down."""
@@ -145,13 +148,15 @@ class Crash:
         del env["R5_WRITE_RECORD"]
         commands = []
         for number, path in enumerate(files):
+            path, _, attribute = path.partition(" ")
             commands.append((f"ls {path}" if path.endswith("/")
-                else f"r5read {path} - {number}.bin", None))
+                else f"r5read {path} {attribute or '-'} {number}.bin", None))
         statuses: dict = {}
         problems, output = self.host.fssh_session(self.binary, work, env,
             "check", [*commands, ("checkfs", False), ("quit", False)],
             statuses=statuses)
-        problems += self.host.checkfs_damage(output, 1)
+        problems += [problem for problem in self.host.checkfs_damage(output, 1)
+            if not self.removes_files or "could be freed" not in problem]
         seen: dict = {}
         for number, path in enumerate(files):
             if statuses.get(commands[number][0]) != 0:
@@ -307,6 +312,65 @@ def fsync(crash: Crash) -> list[str]:
     ], ["/myfs/new", "/myfs/f/new", "/myfs/f/other"], judge)
 
 
+def freed(crash: Crash) -> list[str]:
+    """A nearly full volume: every file gets the blocks of the one that was
+    removed just before. A crash can bring that one back."""
+    letters = "abcd"
+    crash.removes_files = True
+
+    def judge(done, seen):
+        problems = []
+        for index, letter in enumerate(letters):
+            contents = seen[f"/myfs/{letter}"]
+            if contents is None:
+                continue
+            # (it can have old contents where its own were not written yet)
+            later = [other for other in letters[index + 1:]
+                if other.encode() in contents]
+            if later:
+                problems.append(f"{letter} is back, with contents of {later}")
+        if "all" in done:
+            problems += only("/myfs/d", seen["/myfs/d"],
+                b"d" * len(seen["/myfs/d"] or b"?"))
+            if len(seen["/myfs/d"] or b"") < 2000 * BLOCK_SIZE:
+                problems.append("d is too short")
+        return problems
+
+    commands = []
+    for old, new in itertools.pairwise(letters):
+        commands += [(f"rm /myfs/{old}", False),
+            (f"r5fill /myfs/{new} {new} 300", False)]
+    return crash.run([("r5fill /myfs/fill x 2500", False),
+            ("r5fill /myfs/a a 300", False)],
+        [*commands, ("sync", False), crash.mark("all")],
+        [f"/myfs/{letter}" for letter in letters], judge)
+
+
+def freed_metadata(crash: Crash) -> list[str]:
+    """The log has the inodes of files that are removed, and a new file gets
+    their blocks: replaying the log must not write over its contents."""
+    count = 400
+    crash.removes_files = True
+
+    def judge(done, seen):
+        if "file" in done:
+            return only("/myfs/new", seen["/myfs/new"],
+                b"n" * len(seen["/myfs/new"] or b"?"))
+        return []
+
+    return crash.run([("mkdir /myfs/d", False),
+            ("r5fill /myfs/fill x 1200", False),
+            (f"r5batch /myfs/d a {count}", False),
+            ("r5fill /myfs/fill2 x 100", False)],
+        [(f"r5chmods /myfs/d a {count // 2}", False),
+            ("r5fsync /myfs/d/a0", False),
+            *((f"rm /myfs/d/a{i}", False) for i in range(count)),
+            ("r5fsync /myfs/d", False),
+            ("r5fill /myfs/new n 80", False), ("r5fsync /myfs/new", False),
+            crash.mark("file")],
+        ["/myfs/new"], judge)
+
+
 def reused(crash: Crash, grows_in_split: bool) -> list[str]:
     """Files are removed from a full volume, and another file gets their blocks,
     all in one batch. The batch is split. What the block cache still had for
@@ -320,20 +384,18 @@ def reused(crash: Crash, grows_in_split: bool) -> list[str]:
         changes = [(f"r5growchmods /myfs/d b 400 large {len(large)}", False)]
     else:
         # Nothing may change between the split and fsync(): that would hide it.
-        changes = [write("/myfs/d/large", "x", 0, len(large)), ("r5chmods /myfs/d b 400", False)]
+        changes = [write("/myfs/d/large", "x", 0, len(large)),
+            ("r5chmods /myfs/d b 400", False)]
     return crash.run([
             ("mkdir /myfs/d", False), ("touch /myfs/d/large", False),
             ("r5batch /myfs/d b 200", False), ("sync", False),
             ("r5batch /myfs/d b 400 200", False), ("sync", False),
             ("mkdir /myfs/old", False), ("r5batch /myfs/old o 100", False),
-            ("sync", False), ("r5fill /myfs/fill", False)],
+            ("sync", False), ("r5full /myfs/fill", False)],
         [(f"rm /myfs/old/o{i}", False) for i in range(100)] + changes + [
             ("r5fsync /myfs/d/large", False), crash.mark("fsync"),
             ("sync", False), crash.mark("all")],
-        # Earlier the removed files can be damaged, and with grows_in_split the
-        # entry before the split has them as well, so that a replay puts them
-        # back. That is #5863, not this.
-        ["/myfs/d/large"], judge, "all" if grows_in_split else "fsync")
+        ["/myfs/d/large"], judge, "fsync")
 
 
 def reused_in_split(crash: Crash) -> list[str]:
@@ -342,6 +404,58 @@ def reused_in_split(crash: Crash) -> list[str]:
 
 def reused_before_split(crash: Crash) -> list[str]:
     return reused(crash, False)
+
+
+def full(crash: Crash) -> list[str]:
+    """Only the blocks of files that were just removed are left. A change needs
+    them, so the log is written in the middle of it, and then there is not
+    enough: all of it is taken back."""
+    crash.removes_files = True
+    grown = b"g" * (30 * BLOCK_SIZE)
+    attribute = b"t" * (20 * BLOCK_SIZE)
+    kept = b"k" * (50 * BLOCK_SIZE)
+
+    def judge(done, seen):
+        problems = []
+        if "grown" in done:
+            problems += only("/myfs/d/grow", seen["/myfs/d/grow"], grown)
+        problems += only("/myfs/d/kept", seen["/myfs/d/kept"], kept)
+        if "all" in done:
+            problems += only("the attribute", seen["/myfs/d/touched text"],
+                attribute)
+        return problems
+
+    def remove(first: int, end: int):
+        # every second one, so that no two free blocks are next to each other
+        return [(f"rm /myfs/old/o{i}", False) for i in range(first, end, 2)]
+
+    return crash.run([
+            ("mkdir /myfs/d", False), ("touch /myfs/d/grow", False),
+            ("touch /myfs/d/touched", False), ("mkdir /myfs/old", False),
+            write("/myfs/d/kept", "k", 0, len(kept)),
+            ("r5batch /myfs/old o 200", False), ("sync", False),
+            ("r5full /myfs/fill", False)],
+        [*remove(0, 200), ("r5free /myfs", False),
+            # there are 100 blocks, but it needs one more for the list of them
+            (f"r5size /myfs/d/grow {100 * BLOCK_SIZE} all 0", True),
+            ("r5free /myfs same", False),
+            # The same with a change that frees blocks as well: once without
+            # enough space, and once with it.
+            ("sync", False), ("r5full /myfs/fill1", False), *remove(1, 100),
+            ("r5free /myfs", False),
+            (f"r5takeback /myfs/d kept grow {90 * BLOCK_SIZE}", True),
+            ("r5free /myfs same", False),
+            ("chmod 600 /myfs/d/touched", None),
+            (f"r5takeback /myfs/d kept grow {40 * BLOCK_SIZE}", True),
+            ("r5free /myfs same", False),
+            write("/myfs/d/grow", "g", 0, len(grown)),
+            ("r5fsync /myfs/d/grow", False), crash.mark("grown"),
+            ("r5full /myfs/fill2", False), ("r5free /myfs 0", False),
+            ("sync", False), *remove(101, 200),
+            (f"ln -s {'long/' * 60} /myfs/d/link", False),
+            (f"r5write /myfs/d/touched text t 0 {len(attribute)} all 0", False),
+            ("sync", False), crash.mark("all")],
+        ["/myfs/d/grow", "/myfs/d/kept", "/myfs/d/touched text"], judge)
 
 
 def largest(crash: Crash) -> list[str]:
@@ -385,7 +499,135 @@ TESTS = (
         "look at Journal::_FlushDriveCache() and its callers"),
     ("fsync()", fsync,
         "look at bfs_fsync() and Journal::FlushLogForInode() (#5864)"),
+    ("blocks of a removed file", freed,
+        "look at HeldRuns in BlockAllocator.cpp (#5863)"),
+    ("blocks that are still in the log", freed_metadata,
+        "look at HeldRuns in BlockAllocator.cpp (#5863)"),
+    ("a change that runs out of space", full,
+        "look at BlockAllocator::TransactionAborted() and "
+        "_WriteOutHeldBlocks()"),
 )
+
+
+def cache_split(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """The block cache alone: BFS holds the blocks that it frees, so it does not
+    give one back any more that a waiting change has written. ext2 does."""
+    work = work / f"cache-split-{binary.name}"
+    work.mkdir()
+    shutil.copy2(work.parent / "small.img", work / "volume.img")
+    with open(work / "disk.img", "wb") as image:
+        image.truncate(16 * BLOCK_SIZE)
+    problems, _ = host.fssh_session(binary, work, env, "split",
+        [("r5cachesplit disk.img", False), ("quit", False)])
+    return problems
+
+
+def shrink(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """Freed blocks that wait for the log, and then a smaller volume: the
+    allocator is made anew."""
+    work = work / "shrink"
+    work.mkdir()
+    shutil.copy2(work.parent / "small.img", work / "volume.img")
+    kept = [f"/myfs/a{i}" for i in range(1, 40, 2)]
+    commands = [
+        *(write(f"/myfs/a{i}", "a", 0, 200000) for i in range(40)),
+        *((f"rm /myfs/a{i}", False) for i in range(0, 40, 2)),
+        (f"resizefs {VOLUME_SIZE * 3 // 4}", False),
+        write("/myfs/new", "n", 0, 500000), ("rm /myfs/a1", False),
+        ("quit", False)]
+    problems, _ = host.fssh_session(binary, work, env, "shrink", commands)
+    commands = [(f"r5read {path} - {number}.bin", False)
+        for number, path in enumerate([*kept[1:], "/myfs/new"])]
+    more, output = host.fssh_session(binary, work, env, "after",
+        [*commands, ("checkfs", False), ("quit", False)])
+    problems += more + host.checkfs_damage(output, 1)
+    for number in range(len(commands)):
+        file = work / f"{number}.bin"
+        want = b"a" * 200000 if number < len(kept) - 1 else b"n" * 500000
+        problems += only(file.name, file.read_bytes() if file.exists() else None,
+            want)
+    return problems
+
+
+def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """A smaller volume, with inodes behind the new end or with a log that has
+    to move. The superblock cannot be written once: every time that it is."""
+    work = work / "moving"
+    work.mkdir()
+    # The log is at another place, and smaller, in a volume of the usual size.
+    with open(work / "log.img", "wb") as image:
+        image.truncate(2 * VOLUME_SIZE)
+    subprocess.run([str(binary), "--initialize", "log.img", "R5 test",
+        f"block_size {BLOCK_SIZE}"], cwd=work, env=env, check=True,
+        capture_output=True, timeout=host.BFS_TIMEOUT)
+    shutil.copy2(work.parent / "small.img", work / "inodes.img")
+    files = [("r5batch /myfs/t f 40", False),
+        write("/myfs/t/f39", "z", 0, 9000), ("sync", False)]
+    problems, _ = host.fssh_session(binary, work, env, "log", [
+        ("mkdir /myfs/t", False), *files, ("quit", False)], "log.img")
+    # The files go to the end, and then there is room at the start again.
+    more, _ = host.fssh_session(binary, work, env, "inodes", [
+        ("mkdir /myfs/t", False), ("r5fill /myfs/big b 200", False), *files,
+        ("rm /myfs/big", False), ("quit", False)], "inodes.img")
+    problems += more
+    if problems:
+        return problems
+
+    faults = work / "faults.txt"
+    env = {**env, "R5_WRITE_FAULTS": str(faults)}
+
+    def smaller(name: str, image: str, commands: list) \
+            -> tuple[list[str], str, dict]:
+        shutil.copy2(work / image, work / "volume.img")
+        faults.unlink(missing_ok=True)
+        statuses = {}
+        problems, output = host.fssh_session(binary, work, env, name,
+            [*commands, ("quit", False)], statuses=statuses)
+        # (the unmount fails after inodes were moved, #6132)
+        if image == "inodes.img" and "Unmounting FS failed" in output:
+            problems = [p for p in problems if "exit status 1" not in p]
+        more, after = host.fssh_session(binary, work, env, f"after {name}",
+            [("r5read /myfs/t/f39 - last.bin", False), ("ls /myfs/t", False),
+                ("checkfs", False), ("quit", False)])
+        more += only("f39", (work / "last.bin").read_bytes(), b"z" * 9000)
+        more += [f"f{i} is gone" for i in range(40)
+            if not re.search(rf"\bf{i}\b", after)]
+        # (blocks that nobody has are no damage after an error)
+        more += [p for p in host.checkfs_damage(after, 1)
+            if "could be freed" not in p]
+        return [f"{name}: {p}" for p in problems + more], output, statuses
+
+    # Another program fills the volume and deletes that again just before the
+    # first inode is moved.
+    size = VOLUME_SIZE * 3 // 4
+    problems, output, _ = smaller("busy", "inodes.img",
+        [(f"r5shrink /myfs {size} /myfs/other", False)])
+    if "r5shrink: 40 inodes to move" not in output \
+            or "a full volume: Success" not in output:
+        problems.append("no inode was moved in a full volume")
+
+    for image, size, last in (("inodes.img", size, "the new size"),
+            ("log.img", VOLUME_SIZE, "the new place of the log")):
+        shrink = f"r5shrink /myfs {size}"
+        reasons = ""
+        for number in range(1, 100):
+            name = f"{image} superblock {number}"
+            more, output, statuses = smaller(name, image, [
+                (lambda: faults.write_text(f"error:{number} 512 1023\n"),
+                    None), (shrink, None), (faults.unlink, None),
+                ("mkdir /myfs/later", None)])
+            problems += more
+            if statuses.get(shrink) == 0:
+                break
+            reasons += output
+            if statuses.get("mkdir /myfs/later") == 0:
+                problems.append(f"{name}: the volume can still be changed")
+        if f"{last} cannot be written" not in reasons:
+            problems.append(f"{image}: {last} was never refused")
+    return problems
 
 
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
@@ -417,3 +659,34 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
                 hint + "; the logs are in generated/quality/bfs/run/log")
         else:
             result.passed.append(label)
+
+    for cache, shell in (("fs_shell", binary),
+            ("kernel", host.kernel_cache_shell(binary))):
+        label = f"block cache of {cache}: a block given back in a split"
+        print(f"== {label}")
+        problems = cache_split(host, shell, work, env)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"{label}: " + "; ".join(problems[:4]),
+                "look at write_discarded_blocks_of_parent()")
+        else:
+            result.passed.append(label)
+
+    print("== bfs: a smaller volume")
+    problems = shrink(host, binary, work, env)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail("bfs, shrink: " + "; ".join(problems[:4]),
+            "look at BlockAllocator::Reinitialize()")
+    else:
+        result.passed.append("bfs: a smaller volume")
+
+    print("== bfs: a smaller volume with inodes behind the new end")
+    problems = moving(host, binary, work, env)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail("bfs, moving: " + "; ".join(problems[:4]),
+            "look at ResizeVisitor.cpp; the logs are in "
+            "generated/quality/bfs/run/log/moving")
+    else:
+        result.passed.append("bfs: a smaller volume with inodes to move")

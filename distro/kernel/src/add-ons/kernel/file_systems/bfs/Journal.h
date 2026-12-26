@@ -59,6 +59,9 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t		FlushLogForInode(Inode* inode);
+			status_t		WriteOutFreedBlocks();
+			int64			PassedLogEntry()
+								{ return atomic_get64(&fPassedLogEntry); }
 			// SPDX-SnippetEnd
 
 			Volume*			GetVolume() const { return fVolume; }
@@ -66,6 +69,11 @@ public:
 
 	inline	uint32			FreeLogBlocks() const;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		EmptyLog();
+			// SPDX-SnippetEnd
 			status_t		MoveLog(block_run newLog);
 
 #ifdef BFS_DEBUGGER_COMMANDS
@@ -79,7 +87,11 @@ private:
 			status_t		_FlushLog(bool canWait, bool flushBlocks,
 								bool alreadyLocked = false);
 			uint32			_TransactionSize() const;
-			status_t		_WriteTransactionToLog();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		_WriteTransactionToLog(bool split = false);
+			// SPDX-SnippetEnd
 			status_t		_CheckRunArray(const run_array* array);
 			status_t		_ReplayRunArray(int32* start);
 			status_t		_TransactionDone(bool success);
@@ -137,6 +149,14 @@ private:
 				// why the journal was aborted, B_OK as long as it works
 			bool			fIsStopped;
 
+			// The log start in the superblock moves in three steps: in memory,
+			// written (Volume::LogStart()), and out of the cache of the drive.
+			// These are the numbers of the last log entry that it passed in the
+			// second and third step. All are guarded by fEntriesLock.
+			int64			fLastLogEntry;
+				// the newest one
+			int64			fWrittenPassedLogEntry;
+			int64			fPassedLogEntry;
 			// These are taken in this order, after fLock and before
 			// fEntriesLock, and held while the drive is busy.
 			mutex			fLogStartLock;
@@ -248,6 +268,18 @@ public:
 		}
 		return status;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*!	Takes back what was changed, and ends the transaction. */
+	void Abort()
+	{
+		if (fJournal != NULL)
+			fJournal->Unlock(this, false);
+		fJournal = NULL;
+	}
+	// SPDX-SnippetEnd
 
 	bool HasParent() const
 	{
