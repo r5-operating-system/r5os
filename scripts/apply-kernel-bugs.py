@@ -839,6 +839,7 @@ def install_bfs_phase0() -> None:
         "src/add-ons/kernel/file_systems/bfs/CheckVisitor.h",
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
+        "src/add-ons/kernel/file_systems/bfs/ResizeVisitor.cpp",
         "src/add-ons/disk_systems/bfs/BFSAddOn.cpp",
         "src/add-ons/disk_systems/bfs/BFSAddOn.h",
         "src/tools/bfs_shell/command_checkfs.cpp",

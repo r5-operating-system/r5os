@@ -30,7 +30,6 @@
 							last one of an indirect block: a little shorter, one
 							block shorter, longer again. All sizes after each other.
 		r5blocks			the number of indirect blocks, against a plain count
-		r5append <file>		two threads that append to a file
 		r5holes <folder> <reserved>
 							cuts, writes to and removes the files that ext2_sync.py
 							made with Linux tools (HOLES). reserved is 1 when there
@@ -561,42 +560,6 @@ command_blocks(int argc, const char* const* argv)
 			count += (index == 0) + (index % width == 0);
 		}
 	}
-	return FSSH_B_OK;
-}
-
-
-static fssh_status_t
-command_append(int argc, const char* const* argv)
-{
-	if (argc != 2)
-		return FSSH_B_BAD_VALUE;
-	static const int kCount = 300;
-	static const size_t kRecord = 100;
-	const std::string path = argv[1];
-	int fd = open_file(path, FSSH_O_RDWR | FSSH_O_CREAT);
-	if (fd < 0)
-		return fail(path, fd);
-
-	std::vector<std::thread> threads;
-	for (char letter : { 'A', 'B' }) {
-		threads.emplace_back([&path, letter] {
-			int fd = open_file(path, FSSH_O_WRONLY | FSSH_O_APPEND);
-			const std::vector<char> record(kRecord, letter);
-			for (int i = 0; fd >= 0 && i < kCount; i++)
-				FSShell::_kern_write(fd, 0, &record[0], kRecord);
-			if (fd >= 0)
-				FSShell::_kern_close(fd);
-		});
-	}
-	for (std::thread& thread : threads)
-		thread.join();
-
-	std::vector<char> data(2 * kCount * kRecord + 1);
-	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, &data[0], data.size());
-	FSShell::_kern_close(fd);
-	if (bytes != (fssh_ssize_t)(2 * kCount * kRecord)
-		|| std::count(data.begin(), data.end(), 'A') != kCount * (long)kRecord)
-		return fail("two threads appended " + std::to_string(bytes) + " bytes");
 	return FSSH_B_OK;
 }
 
@@ -1556,7 +1519,6 @@ static struct RegisterCommands {
 			command_full, "r5full", "fill the volume",
 			command_edge, "r5edge", "sizes around an indirect block",
 			command_blocks, "r5blocks", "count indirect blocks",
-			command_append, "r5append", "append with two threads",
 			command_holes, "r5holes", "files with holes",
 			command_far, "r5far", "a hole of 4 GB",
 			command_extend, "r5extend", "add blocks to a file",

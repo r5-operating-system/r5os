@@ -21,7 +21,11 @@ struct run_array {
 	block_run	runs[0];
 
 	void Init(int32 blockSize);
-	void Insert(block_run& run);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 Insert(block_run& run);
+	// SPDX-SnippetEnd
 
 	int32 CountRuns() const { return BFS_ENDIAN_TO_HOST_INT32(count); }
 	int32 MaxRuns() const { return BFS_ENDIAN_TO_HOST_INT32(max_runs) - 1; }
@@ -40,9 +44,19 @@ public:
 							RunArrays(Journal* journal);
 							~RunArrays();
 
-			status_t		Insert(off_t blockNumber);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		Insert(off_t blockNumber, const void* data);
+			// SPDX-SnippetEnd
 
 			run_array*		ArrayAt(int32 i) { return fArrays.Array()[i]; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const void**	DataAt(int32 i) { return fData.Array()[i]; }
+				// what goes to the log for each run of the array
+			// SPDX-SnippetEnd
 			int32			CountArrays() const { return fArrays.CountItems(); }
 
 			uint32			CountBlocks() const { return fBlockCount; }
@@ -54,12 +68,21 @@ public:
 private:
 			status_t		_AddArray();
 			bool			_ContainsRun(block_run& run);
-			bool			_AddRun(block_run& run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool			_AddRun(block_run& run, const void* data);
+			// SPDX-SnippetEnd
 
 			Journal*		fJournal;
 			uint32			fBlockCount;
 			Stack<run_array*> fArrays;
 			run_array*		fLastArray;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			Stack<const void**> fData;
+			// SPDX-SnippetEnd
 };
 
 class LogEntry : public DoublyLinkedListLinkImpl<LogEntry> {
@@ -76,6 +99,8 @@ public:
 			// SPDX-License-Identifier: MIT
 			void			SetTransactionID(int32 id) { fTransactionID = id; }
 			int32			TransactionID() const { return fTransactionID; }
+			void			SetNumber(int64 number) { fNumber = number; }
+			int64			Number() const { return fNumber; }
 			// SPDX-SnippetEnd
 
 			Journal*		GetJournal() { return fJournal; }
@@ -88,6 +113,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			int32			fTransactionID;
+			int64			fNumber;
 			// SPDX-SnippetEnd
 };
 
@@ -204,13 +230,18 @@ run_array::Init(int32 blockSize)
 /*!	Inserts the block_run into the array. You will have to make sure the
 	array is large enough to contain the entry before calling this function.
 */
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Returns the index of the new entry.
+int32
 run_array::Insert(block_run& run)
 {
 	int32 index = _FindInsertionIndex(run);
 	if (index == -1) {
 		// add to the end
-		runs[CountRuns()] = run;
+		index = CountRuns();
+		runs[index] = run;
 	} else {
 		// insert at index
 		memmove(&runs[index + 1], &runs[index],
@@ -219,7 +250,9 @@ run_array::Insert(block_run& run)
 	}
 
 	count = HOST_ENDIAN_TO_BFS_INT32(CountRuns() + 1);
+	return index;
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ int32
@@ -296,6 +329,13 @@ RunArrays::~RunArrays()
 	run_array* array;
 	while (fArrays.Pop(&array))
 		free(array);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const void** data;
+	while (fData.Pop(&data))
+		free(data);
+	// SPDX-SnippetEnd
 }
 
 
@@ -325,8 +365,11 @@ RunArrays::_ContainsRun(block_run& run)
 	Note: it doesn't support overlapping - it must only be used
 	with block_runs of length 1!
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
-RunArrays::_AddRun(block_run& run)
+RunArrays::_AddRun(block_run& run, const void* data)
 {
 	ASSERT(run.length == 1);
 
@@ -336,10 +379,16 @@ RunArrays::_AddRun(block_run& run)
 	if (fLastArray == NULL || fLastArray->CountRuns() == fLastArray->MaxRuns())
 		return false;
 
-	fLastArray->Insert(run);
+	const int32 count = fLastArray->CountRuns();
+	const int32 index = fLastArray->Insert(run);
+	const void** lastData = DataAt(CountArrays() - 1);
+	memmove(&lastData[index + 1], &lastData[index],
+		(count - index) * sizeof(void*));
+	lastData[index] = data;
 	fBlockCount++;
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -351,10 +400,22 @@ RunArrays::_AddArray()
 	if (array == NULL)
 		return B_NO_MEMORY;
 
-	if (fArrays.Push(array) != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const void** data = (const void**)malloc(
+		run_array::MaxRuns(blockSize) * sizeof(void*));
+	if (data == NULL || fData.Push(data) != B_OK) {
+		free(data);
 		free(array);
 		return B_NO_MEMORY;
 	}
+	if (fArrays.Push(array) != B_OK) {
+		// (the destructor frees data)
+		free(array);
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	array->Init(blockSize);
 	fLastArray = array;
@@ -362,8 +423,14 @@ RunArrays::_AddArray()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Adds a block to the log entry. \a data is what the log gets for it: it must
+	stay valid as long as this object is used.
+*/
 status_t
-RunArrays::Insert(off_t blockNumber)
+RunArrays::Insert(off_t blockNumber, const void* data)
 {
 	Volume* volume = fJournal->GetVolume();
 	block_run run = volume->ToBlockRun(blockNumber);
@@ -376,14 +443,15 @@ RunArrays::Insert(off_t blockNumber)
 
 	// insert block into array
 
-	if (!_AddRun(run)) {
+	if (!_AddRun(run, data)) {
 		// array is full
-		if (_AddArray() != B_OK || !_AddRun(run))
+		if (_AddArray() != B_OK || !_AddRun(run, data))
 			return B_NO_MEMORY;
 	}
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 int32
@@ -436,6 +504,11 @@ Journal::Journal(Volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fAbortStatus = B_OK;
+	fLastLogEntry = 0;
+	fWrittenPassedLogEntry = 0;
+	fPassedLogEntry = 0;
+	fFlushedLogStart = volume->LogStart();
+	fFinishedEntries = 0;
 	// SPDX-SnippetEnd
 
 	recursive_lock_init(&fLock, "bfs journal");
@@ -463,6 +536,10 @@ Journal::~Journal()
 	FlushLogAndBlocks();
 
 	_LetGoOfCache();
+
+	// The next mount takes it for granted that the log start it reads is on the
+	// disk, and not only in the cache of the drive.
+	_FlushDriveCache();
 
 	recursive_lock_destroy(&fLock);
 	mutex_destroy(&fEntriesLock);
@@ -659,6 +736,14 @@ Journal::ReplayLog()
 
 	PRINT(("replaying worked fine!\n"));
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The log is not needed anymore only when its blocks are in their place.
+	status_t status = _FlushDriveCache();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
 	fVolume->SuperBlock().log_start = HOST_ENDIAN_TO_BFS_INT64(logEnd);
@@ -669,7 +754,16 @@ Journal::ReplayLog()
 	fVolume->SuperBlock().flags = HOST_ENDIAN_TO_BFS_INT32(
 		SUPER_BLOCK_DISK_CLEAN);
 
-	return fVolume->WriteSuperBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = fVolume->WriteSuperBlock();
+	if (status == B_OK)
+		status = _FlushDriveCache();
+	if (status == B_OK)
+		fFlushedLogStart = logEnd;
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -730,18 +824,38 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The blocks of this entry, and of the ones after it that were finished
+	// earlier, must have left the cache of the drive before the superblock says
+	// that they are not in the log anymore. While the lock is free, another
+	// call can make this entry the first one, or finish a later entry whose
+	// blocks the flush may have missed.
+	int64 finishedEntries = -1;
+	off_t logStart = 0;
+	int64 passedEntry = 0;
+	while (!aborted && finishedEntries != journal->fFinishedEntries
+		&& logEntry == journal->fEntries.First()) {
+		finishedEntries = journal->fFinishedEntries;
+		mutex_unlock(&journal->fEntriesLock);
+		aborted = journal->_FlushDriveCache() != B_OK;
+		mutex_lock(&journal->fEntriesLock);
+	}
+
 	if (!aborted && logEntry == journal->fEntries.First()) {
 		LogEntry* next = journal->fEntries.GetNext(logEntry);
 		if (next != NULL) {
 			superBlock.log_start = HOST_ENDIAN_TO_BFS_INT64(next->Start()
 				% journal->fLogSize);
+			passedEntry = next->Number() - 1;
 		} else {
 			superBlock.log_start = HOST_ENDIAN_TO_BFS_INT64(
 				journal->fVolume->LogEnd());
+			passedEntry = journal->fLastLogEntry;
 		}
 
+		logStart = superBlock.LogStart();
 		update = true;
 	}
+	journal->fFinishedEntries++;
 	// SPDX-SnippetEnd
 
 	T(LogEntry(logEntry, superBlock.LogStart(), false));
@@ -772,7 +886,17 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 			// SPDX-SnippetEnd
 		}
 
-		journal->fVolume->LogStart() = superBlock.LogStart();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (another call can have written a later one already)
+		mutex_lock(&journal->fEntriesLock);
+		if (passedEntry > journal->fWrittenPassedLogEntry) {
+			journal->fWrittenPassedLogEntry = passedEntry;
+			journal->fVolume->LogStart() = logStart;
+		}
+		mutex_unlock(&journal->fEntriesLock);
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -953,6 +1077,40 @@ Journal::_Abort(status_t status, const char* reason)
 }
 
 
+/*!	Everything that was written until now is on the disk itself after this, and
+	not only in the cache of the drive. When that fails, nobody knows what the
+	drive has lost, and it may not fail a second time, so the journal stops.
+	May be called without the journal locked, but not with fEntriesLock.
+*/
+status_t
+Journal::_FlushDriveCache()
+{
+	if (fVolume->IsReadOnly()) {
+		// nothing was written, or the journal has stopped
+		return AbortStatus();
+	}
+
+	mutex_lock(&fEntriesLock);
+	off_t logStart = fVolume->LogStart();
+	int64 passedEntry = fWrittenPassedLogEntry;
+	mutex_unlock(&fEntriesLock);
+
+	status_t status = fVolume->FlushDriveCache();
+	if (status != B_OK) {
+		_Abort(status, "the drive could not write its cache");
+		return status;
+	}
+
+	mutex_lock(&fEntriesLock);
+	if (passedEntry > fPassedLogEntry) {
+		atomic_set64(&fPassedLogEntry, passedEntry);
+		fFlushedLogStart = logStart;
+	}
+	mutex_unlock(&fEntriesLock);
+	return B_OK;
+}
+
+
 /*!	Writes the blocks of older transactions to their real place, until an entry
 	of \a length blocks fits in the log. Returns the last error, also when there
 	is enough space: a block that cannot be written only keeps the log from its
@@ -1019,15 +1177,22 @@ Journal::_LetGoOfCache()
 	If the current transaction is too large to fit into the log, it will
 	try to detach an existing sub-transaction.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*	With \a split, it always does so: the sub transaction is not done yet, and
+	only the finished ones are written.
+*/
 status_t
-Journal::_WriteTransactionToLog()
+Journal::_WriteTransactionToLog(bool split)
+// SPDX-SnippetEnd
 {
 	bool detached = false;
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
-	if (_TransactionSize() >= fLogSize) {
+	if (split || _TransactionSize() >= fLogSize) {
 		// The current transaction won't fit into the log anymore (an entry
 		// must leave at least one block free, see below), try to
 		// detach the current sub-transaction
@@ -1055,21 +1220,32 @@ Journal::_WriteTransactionToLog()
 
 	off_t blockNumber;
 	long cookie = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The contents come from the transaction and not from block_cache_get(),
+	// which has the newest ones. When the sub transaction is detached, those
+	// have its changes, too, and only a later entry makes them complete.
+	// The blocks stay in the cache as long as the transaction is open, and
+	// nobody changes them with the journal locked.
+	void* data;
 	while (cache_next_block_in_transaction(fVolume->BlockCache(),
-			fTransactionID, detached, &cookie, &blockNumber, NULL,
+			fTransactionID, detached, &cookie, &blockNumber, &data,
 			NULL) == B_OK) {
-		status = runArrays.Insert(blockNumber);
+		status = runArrays.Insert(blockNumber, data);
 		if (status < B_OK) {
 			FATAL(("filling log entry failed!"));
 			return status;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (runArrays.CountBlocks() == 0) {
 		// nothing has changed during this transaction
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		fVolume->Allocator().TransactionLogged(detached, fLastLogEntry);
 		return _EndTransaction(detached, NULL);
 		// SPDX-SnippetEnd
 	}
@@ -1094,6 +1270,22 @@ Journal::_WriteTransactionToLog()
 			_Abort(status, "changes in the log could not be written back");
 			return status;
 		}
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After a power cut the log starts where the superblock on the disk itself
+	// says. So nothing can be written over the part from there on, also when the
+	// log start in the cache of the drive is further already.
+	mutex_lock(&fEntriesLock);
+	uint32 freeBlocks = _FreeLogBlocks(fFlushedLogStart);
+	mutex_unlock(&fEntriesLock);
+	if (runArrays.LogEntryLength() >= freeBlocks) {
+		status = _FlushDriveCache();
+		if (status != B_OK)
+			return status;
 	}
 	// SPDX-SnippetEnd
 
@@ -1127,7 +1319,6 @@ Journal::_WriteTransactionToLog()
 		run_array* array = runArrays.ArrayAt(k);
 		int32 index = 0, count = 1;
 		int32 wrap = fLogSize - logStart;
-		int32 blocksInUse = 0;
 
 		add_to_iovec(vecs, index, maxVecs, (void*)array, fVolume->BlockSize());
 
@@ -1150,16 +1341,8 @@ Journal::_WriteTransactionToLog()
 				index = 0;
 			}
 
-			// make blocks available in the cache
-			const void* data = block_cache_get(fVolume->BlockCache(),
-				fVolume->ToBlock(array->RunAt(i)));
-			if (data == NULL) {
-				status = B_IO_ERROR;
-				break;
-			}
-			blocksInUse++;
-
-			add_to_iovec(vecs, index, maxVecs, data, fVolume->BlockSize());
+			add_to_iovec(vecs, index, maxVecs, runArrays.DataAt(k)[i],
+				fVolume->BlockSize());
 			count++;
 		}
 
@@ -1168,12 +1351,6 @@ Journal::_WriteTransactionToLog()
 			logPosition = logStart + count;
 			status = _WriteLog(logStart, vecs, index);
 			logFailed = status != B_OK;
-		}
-
-		// release blocks again
-		for (int32 i = 0; i < blocksInUse; i++) {
-			block_cache_put(fVolume->BlockCache(),
-				fVolume->ToBlock(array->RunAt(i)));
 		}
 
 		logStart = logPosition % fLogSize;
@@ -1185,6 +1362,14 @@ Journal::_WriteTransactionToLog()
 		delete logEntry;
 		if (logFailed)
 			_Abort(status, "the log could not be written");
+		return status;
+	}
+
+	// The drive can write its cache in any order, and the superblock must not
+	// say that this entry is there before it is.
+	status = _FlushDriveCache();
+	if (status != B_OK) {
+		delete logEntry;
 		return status;
 	}
 	// SPDX-SnippetEnd
@@ -1211,10 +1396,16 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (status != B_OK)
+		_Abort(status, "the superblock could not be written");
+	else {
+		// Everybody who waits for the log takes the transaction for safe after
+		// this, and its blocks can go to their place.
+		status = _FlushDriveCache();
+	}
 	if (status != B_OK) {
 		// The disk has the old log end or the new one. Both are fine for the
 		// next mount, as long as nothing is written after this.
-		_Abort(status, "the superblock could not be written");
 		fVolume->SuperBlock().log_end = oldLogEnd;
 		delete logEntry;
 		return status;
@@ -1224,6 +1415,7 @@ Journal::_WriteTransactionToLog()
 	// is no entry left, so it must see both change at once.
 	mutex_lock(&fEntriesLock);
 	fVolume->LogEnd() = logPosition;
+	logEntry->SetNumber(++fLastLogEntry);
 	fEntries.Add(logEntry);
 	fUsed += logEntry->Length();
 	mutex_unlock(&fEntriesLock);
@@ -1231,18 +1423,16 @@ Journal::_WriteTransactionToLog()
 
 	T(LogEntry(logEntry, fVolume->LogEnd(), true));
 
-	// We need to flush the drives own cache here to ensure
-	// disk consistency.
-	// If that call fails, we can't do anything about it anyway
-	ioctl(fVolume->Device(), B_FLUSH_DRIVE_CACHE);
-
 	// at this point, we can finally end the transaction - we're in
 	// a guaranteed valid state
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fVolume->Allocator().TransactionLogged(detached, fLastLogEntry);
 	status = _EndTransaction(detached, logEntry);
+	if (split)
+		return status;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -1317,8 +1507,101 @@ Journal::_FlushLog(bool canWait, bool flushBlocks, bool alreadyLocked)
 status_t
 Journal::FlushLogAndBlocks()
 {
-	return _FlushLog(true, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _FlushLog(true, true);
+	if (status == B_OK)
+		status = _FlushDriveCache();
+	return status;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For fsync(): writes the log if a finished transaction that is only in
+	memory has changed \a inode, or the folder it is in. So the size of the
+	file, where its blocks are, and its name are on the disk. The caller has
+	written the contents of the file already.
+*/
+status_t
+Journal::FlushLogForInode(Inode* inode)
+{
+	// Without the lock: the changes that the caller asks for were finished
+	// before the call, and the number only gets 0 once they are in the log.
+	if (atomic_get(&fUnwrittenTransactions) != 0) {
+		status_t status = recursive_lock_lock(&fLock);
+		if (status != B_OK)
+			return status;
+
+		// (nobody moves the inode as long as we have the lock)
+		void* cache = fVolume->BlockCache();
+		if (recursive_lock_get_recursion(&fLock) == 1
+			&& fUnwrittenTransactions != 0
+			&& (cache_has_block_in_transaction(cache, fTransactionID,
+					inode->BlockNumber())
+				|| cache_has_block_in_transaction(cache, fTransactionID,
+					fVolume->ToBlock(inode->Parent())))) {
+			// this also flushes the cache of the drive
+			status = _FlushLog(true, false, true);
+			recursive_lock_unlock(&fLock);
+			return status;
+		}
+		recursive_lock_unlock(&fLock);
+	}
+
+	// After an abort nobody knows if the file itself is on the disk: it may
+	// have been made by a transaction that was lost.
+	if (AbortStatus() != B_OK)
+		return AbortStatus();
+
+	return _FlushDriveCache();
+}
+
+
+/*!	Writes all finished transactions to the log and their blocks to their place,
+	and moves the log start past them, on the disk itself. The block allocator
+	calls this when the blocks that they have freed are needed.
+	The caller has the journal locked, and can be inside a transaction. That one
+	stays open and can still be aborted, alone.
+	Returns an error only when the volume cannot go on; if a block could not be
+	written, the log start just did not get past it.
+*/
+status_t
+Journal::WriteOutFreedBlocks()
+{
+	AssertLocked();
+
+	if (AbortStatus() != B_OK)
+		return AbortStatus();
+
+	void* cache = fVolume->BlockCache();
+
+	if (fUnwrittenTransactions != 0) {
+		const bool split = fOwner != NULL;
+		status_t status = _WriteTransactionToLog(split);
+		if (status != B_OK)
+			return AbortStatus() != B_OK ? AbortStatus() : B_DEVICE_FULL;
+
+		if (split) {
+			// What is left has only the current transaction in it, as if it
+			// had been started with nothing unwritten
+			_SetUnwrittenTransactions(0);
+			cache_add_transaction_listener(cache, fTransactionID,
+				TRANSACTION_IDLE, _TransactionIdle, this);
+		}
+	}
+
+	if (cache_sync_transaction(cache, fTransactionID) != B_OK) {
+		// see _MakeSpaceInLog()
+		cache_sync_transaction(cache, -1);
+	}
+
+	return _FlushDriveCache();
+}
+// SPDX-SnippetEnd
 
 
 /*!	Locks the journal, in addition to flushing the log and blocks. A return
@@ -1400,6 +1683,7 @@ Journal::Lock(Transaction* owner, bool separateSubTransactions, bool canWait)
 			recursive_lock_unlock(&fLock);
 			return status;
 		}
+		fVolume->Allocator().TransactionStarted();
 		// SPDX-SnippetEnd
 
 		cache_add_transaction_listener(fVolume->BlockCache(), fTransactionID,
@@ -1484,10 +1768,16 @@ Journal::_TransactionDone(bool success)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			fHasSubtransaction = false;
+			fVolume->Allocator().TransactionAborted(false);
 			// SPDX-SnippetEnd
 			// We can continue to use the parent transaction afterwards
 		} else {
 			cache_abort_transaction(fVolume->BlockCache(), fTransactionID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fVolume->Allocator().TransactionAborted(fUnwrittenTransactions != 0);
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
@@ -1568,6 +1858,12 @@ Journal::MoveLog(block_run newLog)
 			allocatedRun = newLog;
 
 		Transaction transaction(fVolume, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 
 		status = allocator.AllocateBlockRun(transaction, allocatedRun);
 		if (status != B_OK) {
@@ -1589,6 +1885,15 @@ Journal::MoveLog(block_run newLog)
 	// update references to the log location and size
 	fVolume->SuperBlock().log_blocks = newLog;
 	status = fVolume->WriteSuperBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK) {
+		// Nothing goes to the new place, and the old one stays, before the
+		// superblock is on the disk itself.
+		status = _FlushDriveCache();
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		fVolume->SuperBlock().log_blocks = oldLog;
 
@@ -1597,7 +1902,12 @@ Journal::MoveLog(block_run newLog)
 		// if we had to allocate some blocks, try to free them
 		if (!allocatedRun.IsZero()) {
 			Transaction transaction(fVolume, 0);
-			status_t freeStatus = allocator.Free(transaction, allocatedRun);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t freeStatus = transaction.IsStarted()
+				? allocator.Free(transaction, allocatedRun) : B_NO_MEMORY;
+			// SPDX-SnippetEnd
 			if (freeStatus == B_OK)
 				freeStatus = transaction.Done();
 
@@ -1623,7 +1933,12 @@ Journal::MoveLog(block_run newLog)
 
 		Transaction transaction(fVolume, 0);
 
-		status = allocator.Free(transaction, runToFree);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = transaction.IsStarted()
+			? allocator.Free(transaction, runToFree) : B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		if (status == B_OK)
 			status = transaction.Done();
 

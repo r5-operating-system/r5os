@@ -638,8 +638,13 @@ free_vnode(struct vnode *vnode, bool reenter)
 	// if the vnode won't be deleted, in which case the changes
 	// will be discarded
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (only the data, as in the kernel)
 	if (!vnode->remove && HAS_FS_CALL(vnode, fsync))
-		FS_CALL(vnode, fsync, false);
+		FS_CALL(vnode, fsync, true);
+	// SPDX-SnippetEnd
 
 	if (!vnode->unpublished) {
 		if (vnode->remove)

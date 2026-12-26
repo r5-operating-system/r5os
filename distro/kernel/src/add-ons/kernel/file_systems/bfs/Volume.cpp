@@ -182,6 +182,8 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fAbortedInodesLock, "bfs aborted inodes");
+	mutex_init(&fSuperBlockLock, "bfs superblock");
+	fFlushErrorShown = false;
 	fAbortedInodes = NULL;
 	// SPDX-SnippetEnd
 }
@@ -193,6 +195,7 @@ Volume::~Volume()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_destroy(&fAbortedInodesLock);
+	mutex_destroy(&fSuperBlockLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -522,12 +525,67 @@ Volume::AllocateForInode(Transaction& transaction, const Inode* parent,
 status_t
 Volume::WriteSuperBlock()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The journal and the block notifier both write it. Without the lock an
+	// older copy, with an old log end, could reach the disk last.
+	MutexLocker locker(fSuperBlockLock);
+	// SPDX-SnippetEnd
+
 	if (write_pos(fDevice, 512, &fSuperBlock, sizeof(disk_super_block))
 			!= sizeof(disk_super_block))
 		return B_IO_ERROR;
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Tells the drive to write its own cache. As in ext2, a drive that does not
+	know this is no error; many do not. The SCSI layer says B_ERROR for a command
+	that the drive refuses, and a USB drive can have an answer of its own, so
+	only what surely means that the disk failed is an error. Another answer is
+	shown once.
+*/
+status_t
+Volume::FlushDriveCache()
+{
+	if (ioctl(fDevice, B_FLUSH_DRIVE_CACHE) == 0)
+		return B_OK;
+
+	status_t status = errno;
+	switch (status) {
+		case B_IO_ERROR:
+		case B_DEV_BAD_DRIVE_NUM:
+		case B_DEV_NO_MEDIA:
+		case B_DEV_UNREADABLE:
+		case B_DEV_RECALIBRATE_ERROR:
+		case B_DEV_SEEK_ERROR:
+		case B_DEV_READ_ERROR:
+		case B_DEV_WRITE_ERROR:
+		case B_DEV_CRC_ERROR:
+			return status;
+
+		case ENOTTY:
+		case B_DEV_INVALID_IOCTL:
+		case B_UNSUPPORTED:
+		case B_NOT_SUPPORTED:
+			break;
+
+		default:
+			if (!fFlushErrorShown) {
+				fFlushErrorShown = true;
+				INFORM(("volume \"%s\": the drive does not flush its cache: "
+					"%s\n", Name(), strerror(status)));
+			}
+			break;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 InodeList&
@@ -849,6 +907,12 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	// ready to write data to disk
 
 	Transaction transaction(this, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		RETURN_ERROR(B_NO_MEMORY);
+	// SPDX-SnippetEnd
 
 	if (fBlockAllocator.InitializeAndClearBitmap(transaction) < B_OK)
 		RETURN_ERROR(B_ERROR);

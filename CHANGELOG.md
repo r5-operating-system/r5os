@@ -12,6 +12,50 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: two programs can append to one file
+
+**Problem.** Found by reading the code (#5927, #5929, #6071, point 3 of #6040), and Haiku has them as well.
+
+- Two programs that added lines to the same file at the same moment wrote over each other. BFS looked up the end of the file before it had the lock that keeps it. In the test only 32,000 of 60,000 bytes were left.
+- When a program had a file mapped and another one made it shorter, both could wait for each other forever, and nothing could write to that volume anymore. Overwriting a program while it runs is enough. ext2 has the same fault.
+- When the index of sizes or times could not be changed, the half change was written.
+- A file that was removed at the moment it was closed came back in the indices, and nothing took it out again.
+- With no memory for a transaction, BFS stopped the computer with a kernel panic.
+
+**What changed.** BFS chooses the place of an append with the lock held. A page fault marks its page as the file cache does, so whoever makes the file shorter does not wait for it; that is one fix in the kernel for all file systems. A change that an index refuses is taken back and made again without the index. Closing a file looks again whether it was removed. Every transaction is checked before it is used. The disk format is the same. The rules are in `docs/KERNEL.md`, "Writes that fail".
+
+**Tests.** `scripts/quality/bfs-stopped.cpp` is new: it lets an index refuse a number, or a transaction not start, for 13 commands, and removes a file while it is closed. The append test that ext2 had now also runs on BFS, FAT and NTFS. With the old BFS code all 15 cases for BFS fail, and `bfs_shell` stops in 11 of them.
+
+**Limits.** The page fault is only checked by reading: the host tests have no page faults. A `read()` into memory that is the same file mapped can still wait forever when another thread cuts the file at that moment. Creating, removing and renaming a file, and changing an attribute, still write a half change when an index fails. Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - BFS: a crash does not mix up files anymore
+
+**Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
+
+- the deleted file was back, with the contents of the new one. A program that saves with "write a new file, rename it over the old one" could lose both.
+- the log still had an old inode or a part of a folder for such a block. The next mount wrote that over the contents of the new file, also when it was saved with `fsync()`.
+
+**What changed.** A freed block waits until the log on the disk does not need it anymore. When the disk is nearly full and only such blocks are left, BFS writes its log first and then goes on. TRIM leaves these blocks alone as well; it writes the log first, so that what was just deleted is trimmed too. Making a volume smaller with `resizefs` crashed, because it released a lock that it had never taken; that works now. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** Two new cases in `scripts/quality/bfs_log.py`, both on a nearly full volume and with both block caches. With blocks free at once, 178 of 187 disks had a deleted file with the contents of another one, and 13 or 14 of 191 a damaged file after `fsync()`. With this change none has. The volume is also made smaller, and read back.
+
+**Limits.** Space that was just freed can take a moment to be usable, and on a nearly full disk that costs a write of the log. TRIM and everything with two threads are only checked by reading: `bfs_shell` has no TRIM. When a computer stops while a file is being deleted, its blocks can stay in use until the next `checkfs`; it was like that before. Making a volume larger fails, as before. Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() keeps its promise
+
+**Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
+
+- BFS writes finished changes to its log in batches. When the last change did not fit, the batch was split, but the log also got a part of that unfinished change. After a crash at that moment 50 of 500 changed files had the new permissions, or the volume could not be checked anymore. The block cache also counted new blocks more than once, so a large change after a split failed, and it lost new blocks of that change.
+- `fsync()` wrote the contents of a file, but not its size, its blocks or its name. After a crash a new file was gone.
+- After a change that failed, the free space of the volume was wrong until the next mount.
+- A drive writes its own cache in any order. BFS flushed that cache after the superblock, but not between the log and the superblock, and not before the superblock let go of the log. After a power cut the log could then have a hole, or blocks that were only in the log could be gone.
+
+**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The cache of the drive is flushed around every write of the superblock. When the drive answers that it cannot write its cache, the volume becomes read-only and `fsync()` gives the error; a drive that does not know the command works as before. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), also with a part of the writes since the last flush left out, mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
+
+**Limits.** An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.

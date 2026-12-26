@@ -842,8 +842,13 @@ VMCache::InsertPage(vm_page* page, off_t offset)
 /*!	Frees a page that was removed by _FreePageRange(), but which was busy
 	and couldn't be freed then.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// (reservation: gets the page back, when it came from there)
 void
-VMCache::FreeRemovedPage(vm_page* page)
+VMCache::FreeRemovedPage(vm_page* page, vm_page_reservation* reservation)
+// SPDX-SnippetEnd
 {
 	AssertLocked();
 
@@ -853,8 +858,8 @@ VMCache::FreeRemovedPage(vm_page* page)
 	// SPDX-License-Identifier: MIT
 	NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
 		// for WaitForRemovedPages()
+	vm_page_free_etc(this, page, reservation);
 	// SPDX-SnippetEnd
-	vm_page_free(this, page);
 }
 
 

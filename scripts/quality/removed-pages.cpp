@@ -107,6 +107,11 @@
 	of the file, the other thread takes the locks to set a size and waits for the
 	next one. Then a page is written, which has to work. Nobody may write the
 	pages of a file with a lock held that one of the two needs.
+
+		r5append <file>
+
+	Two threads append records to the file, each through its own open file. All of
+	them have to be in it.
 */
 
 
@@ -135,6 +140,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -427,6 +433,7 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 		return __real_fssh_ioctl(fd, op, argument);
 	std::lock_guard<std::mutex> locker(io_lock());
 	gDiskEvents += 'F';
+	fssh_set_errno(FSSH_ENOTTY);
 	return -1;
 }
 
@@ -1348,6 +1355,25 @@ cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 }
 
 
+/*!	Whether the block bitmap on the disk has a block of BFS as used. */
+static bool
+is_block_used(fssh_vnode_id block)
+{
+	FSShell::_kern_sync();
+	unsigned char bits = 0;
+	FILE* image = fopen("volume.img", "rb");
+	if (image != NULL) {
+		// The bitmap starts in the second block, which has 2048 bytes
+		// (make_volume() in removed_pages.py).
+		fseek(image, 2048 + (long)(block / 8), SEEK_SET);
+		if (fread(&bits, 1, 1, image) != 1)
+			bits = 0;
+		fclose(image);
+	}
+	return (bits & (1 << (block % 8))) != 0;
+}
+
+
 /*!	See "aborted", "late" and "link" above. */
 static fssh_status_t
 check_aborted(const std::string& how, const std::string& lowerPath)
@@ -1381,7 +1407,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 
 	// BFS takes the first block of the largest free range, which it remembers.
 	// It forgets that when the block before it gets free, and then it starts
-	// at the lowest block that was freed.
+	// at the lowest block that was freed. A freed block can only be used once
+	// the log is past it, so there is a sync() first.
 	std::vector<int> files;
 	bool isReused = false;
 	auto addFile = [&](const std::string& name) {
@@ -1401,6 +1428,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	}
 	if (status == FSSH_B_OK)
 		status = FSShell::_kern_unlink(-1, lowerPath.c_str());
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_sync();
 	for (int i = 0; i < 20 && status == FSSH_B_OK; i++)
 		status = addFile("-new" + std::to_string(i));
 	for (int fd : files) {
@@ -1451,13 +1480,16 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	}
 	if (status == FSSH_B_OK)
 		status = FSShell::_kern_unlink(-1, (lowerPath + "2").c_str());
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_sync();
 	int reuseFiles = 0;
 	while (status == FSSH_B_OK && !isReused && reuseFiles < 50) {
 		status = addFile("-reuse" + std::to_string(reuseFiles++));
 		if (status == FSSH_B_OK)
 			status = write_stream(files.back(), 'N', 0, kPageSize);
 	}
-	if (status == FSSH_B_OK && !isReused) {
+	// (the folder or an attribute can have got it as well)
+	if (status == FSSH_B_OK && !isReused && !is_block_used(abortedNode)) {
 		printf("r5cut: the block of the old inode was not used again\n");
 		status = FSSH_B_BAD_DATA;
 	}
@@ -1793,12 +1825,52 @@ command_no_link(int argc, const char* const* argv)
 }
 
 
+static fssh_status_t
+command_append(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+
+	static const int kCount = 300;
+	static const size_t kRecord = 100;
+	int fd = FSShell::_kern_open(-1, argv[1], FSSH_O_RDWR | FSSH_O_CREAT, 0644);
+	if (fd < 0)
+		return fd;
+
+	std::vector<std::thread> threads;
+	for (char letter : { 'A', 'B' }) {
+		threads.emplace_back([argv, letter] {
+			int fd = FSShell::_kern_open(-1, argv[1],
+				FSSH_O_WRONLY | FSSH_O_APPEND, 0);
+			const std::vector<char> record(kRecord, letter);
+			for (int i = 0; fd >= 0 && i < kCount; i++)
+				FSShell::_kern_write(fd, 0, &record[0], kRecord);
+			if (fd >= 0)
+				FSShell::_kern_close(fd);
+		});
+	}
+	for (std::thread& thread : threads)
+		thread.join();
+
+	std::vector<char> data(2 * kCount * kRecord + 1);
+	const long long bytes = FSShell::_kern_read(fd, 0, &data[0], data.size());
+	FSShell::_kern_close(fd);
+	const long first = std::count(data.begin(), data.end(), 'A');
+	if (bytes == (long long)data.size() - 1 && first == bytes / 2)
+		return FSSH_B_OK;
+	printf("r5cut: two threads appended %lld bytes, %ld from the first\n", bytes,
+		first);
+	return FSSH_B_ERROR;
+}
+
+
 static struct RegisterCutCommand {
 	RegisterCutCommand()
 	{
 		FSShell::CommandManager::Default()->AddCommands(
 			command_cut, "r5cut", "cut a file with old pages on their way",
 			command_no_link, "r5nolink", "read the target of a file",
+			command_append, "r5append", "append with two threads",
 			NULL);
 	}
 } sRegisterCutCommand;

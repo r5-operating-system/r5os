@@ -125,7 +125,12 @@ public:
 			status_t		Allocate(Transaction& transaction, Inode* inode,
 								off_t numBlocks, block_run& run,
 								uint16 minimum = 1);
-			status_t		Free(Transaction& transaction, block_run run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		Free(Transaction& transaction, block_run run,
+								bool hold = true);
+			// SPDX-SnippetEnd
 			void			SetCheckingThread(thread_id thread)
 								{ fCheckingThread = thread; }
 			bool			IsCheckingThread() const
@@ -137,6 +142,11 @@ public:
 			// cache access
 			status_t		WriteSuperBlock();
 			status_t		FlushDevice();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		FlushDriveCache();
+			// SPDX-SnippetEnd
 
 			// queries
 			void			UpdateLiveQueries(Inode* inode,
@@ -200,6 +210,9 @@ protected:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			mutex			fAbortedInodesLock;
+			mutex			fSuperBlockLock;
+				// only held while it is written
+			bool			fFlushErrorShown;
 			Inode*			fAbortedInodes;
 				// see AddAbortedInode()
 			// SPDX-SnippetEnd
@@ -258,11 +271,15 @@ Volume::Allocate(Transaction& transaction, Inode* inode, off_t numBlocks,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 inline status_t
-Volume::Free(Transaction& transaction, block_run run)
+Volume::Free(Transaction& transaction, block_run run, bool hold)
 {
-	return fBlockAllocator.Free(transaction, run);
+	return fBlockAllocator.Free(transaction, run, hold);
 }
+// SPDX-SnippetEnd
 
 
 inline status_t

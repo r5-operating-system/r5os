@@ -54,6 +54,7 @@ import struct
 import subprocess
 import sys
 
+import bfs_log
 import ext2_volume
 import removed_pages
 
@@ -234,6 +235,7 @@ BFS_STAGE = [
     "src/add-ons/kernel/file_systems/bfs",
     "src/add-ons/kernel/file_systems/shared",
     "src/system/kernel/fs/rootfs.cpp",
+    "src/system/kernel/cache/block_cache.cpp",
     "src/system/kernel/cache/file_map.cpp",
     "src/build/libroot",
 ]
@@ -436,6 +438,12 @@ def stage_bfs(tree: pathlib.Path) -> dict[str, str]:
     return origin
 
 
+KERNEL_BLOCK_CACHE = "src/system/kernel/cache/block_cache.cpp"
+# The other headers that it includes are made empty, see kernel_block_cache.h.
+KERNEL_BLOCK_CACHE_KEEPS = ("unistd.h", "stdlib.h", "string.h", "errno.h",
+    "sys/uio.h", "StackOrHeapArray.h")
+
+
 def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         result: Result) -> pathlib.Path | None:
     tree = build / "bfs" / "tree"
@@ -488,7 +496,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-stopped"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -500,7 +508,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     bfs_sources += [tree / "src/tools/bfs_shell" / f"{n}.cpp"
         for n in ("additional_commands", "command_checkfs",
             "command_resizefs")]
-    bfs_sources.append(QUALITY / "bfs-links.cpp")
+    bfs_sources += [QUALITY / "bfs-links.cpp", QUALITY / "bfs-log.cpp"]
     for source in bfs_sources:
         jobs.append((base + ["-std=c++11", "-fno-rtti", *fs_defines,
             *defines, *flags_for(source), *bfs_includes, str(source),
@@ -517,20 +525,48 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-o", str(objects / f"libroot_{name}.o")], tree,
             path_map(str(source))))
 
+    # The block cache of the kernel, see kernel_block_cache.h.
+    stubs = build / "bfs" / "kernel-headers"
+    kernel_cache = tree / KERNEL_BLOCK_CACHE
+    clean(stubs)
+    for name in re.findall(r'^#include [<"](.*)[>"]', kernel_cache.read_text(),
+            re.MULTILINE):
+        if name not in KERNEL_BLOCK_CACHE_KEEPS:
+            (stubs / name).parent.mkdir(parents=True, exist_ok=True)
+            (stubs / name).write_text("")
+    kernel_object = build / "bfs" / "kernel_block_cache.o"
+    jobs.append((base + ["-std=gnu++14", *fs_defines, *defines,
+        *flags_for(kernel_cache), f"-I{stubs}", *fs_includes,
+        f"-I{h / 'private/shared'}",
+        "-include", str(QUALITY / "kernel_block_cache.h"), str(kernel_cache),
+        "-o", str(kernel_object)], tree, path_map(str(kernel_cache))))
+
     print(f"== bfs: compiling {len(jobs)} files")
     if not compile_all(jobs, result, path_map, workers):
         return None
     binary = build / "bfs" / "bfs_shell"
-    link = [cxx, *SANITIZE, *sorted(str(o) for o in objects.glob("*.o")),
-        "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
-        "-Wl,--wrap=fssh_file_cache_write",
-        "-o", str(binary), "-lpthread"]
-    status, output = run_compile(link, tree)
-    if status != 0:
-        print(output)
-        result.fail("link bfs_shell", "see the linker error above")
-        return None
+    parts = sorted(str(o) for o in objects.glob("*.o"))
+    own_cache = str(objects / "fs_block_cache.o")
+    for target, linked in ((binary, parts),
+            (kernel_cache_shell(binary), [str(kernel_object),
+                *(part for part in parts if part != own_cache)])):
+        status, output = run_compile([cxx, *SANITIZE, *linked,
+            "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
+            "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_cache_start_transaction",
+            "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
+            "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
+            "-o", str(target), "-lpthread"], tree)
+        if status != 0:
+            print(output)
+            result.fail(f"link {target.name}", "see the linker error above")
+            return None
     return binary
+
+
+def kernel_cache_shell(binary: pathlib.Path) -> pathlib.Path:
+    """The bfs_shell that has the block cache of the kernel."""
+    return binary.with_name("bfs_shell_kernel_cache")
 
 
 SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
@@ -686,7 +722,8 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for name, kind, first, last in (
             ("write error in the log", "error", *log),
             ("short write in the log", "short", *log),
-            ("write error in the superblock", "error", 512, 1023)):
+            ("write error in the superblock", "error", 512, 1023),
+            ("the drive cannot write its cache", "flush-error", 0, 0)):
         print(f"== bfs: {name}")
         image = "fault.img"
         shutil.copy2(work / "volume.img", work / image)
@@ -698,6 +735,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
             ("sync", False),
             ("mkdir /myfs/refused", True),
             ("ls /myfs/before", False),
+            ("r5fsync /myfs/before", True),
             ("sync", False),
             ("quit", False),
         ], image)
@@ -714,6 +752,31 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         ], image)
         finish(name, problems + again + checkfs_damage(output2, 1), output,
             output2)
+
+    # Many drives have no such command, and that is no error.
+    name = "the drive does not know how to flush its cache"
+    print(f"== bfs: {name}")
+    image = "fault.img"
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        (arm("flush-unknown", 0, 0), None),
+        ("mkdir /myfs/before", False),
+        ("sync", False),
+        ("mkdir /myfs/after", False),
+        ("r5fsync /myfs/after", False),
+        ("quit", False),
+    ], image)
+    for text in (READ_ONLY, SYNC_FAILED):
+        if text in output:
+            problems.append(f'"{text}" in the output')
+    again, output2 = session(name + ", mount again", [
+        ("mkdir /myfs/before", True),
+        ("mkdir /myfs/after", True),
+        ("checkfs", False),
+        ("quit", False),
+    ], image)
+    finish(name, problems + again + checkfs_damage(output2, 1), output,
+        output2)
 
     # The log refuses a change while it is made: with no sync in between, the
     # folder or file that fills the batch writes the log itself.
@@ -1179,10 +1242,9 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         commands += [("r5write /myfs/other - o 0 5000 all 0", False),
             (f"r5rename /myfs/moved {long_name} {how} {stop}", True),
             ("rm /myfs/other", False)] + read("/myfs/moved", f"{how}{stop}")
-    # (The count of used blocks in memory is only right again after a new mount:
-    # an aborted transaction does not put it back.)
-    problems, _ = fssh_session(binary, work, env, name,
-        commands + [("sync", False), ("quit", False)], image)
+    problems, before = fssh_session(binary, work, env, name,
+        commands + [("sync", False), ("checkfs", False), ("quit", False)],
+        image)
     more, output = fssh_session(binary, work, env, name + " again",
         [("checkfs", False),
         (f"r5rename /myfs/moved {long_name} all 0", False)]
@@ -1192,7 +1254,7 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
     for label, back, want in checks:
         if not back.is_file() or back.read_bytes() != want:
             problems.append(f"{label}: other contents")
-    problems += checkfs_damage(output, 2)
+    problems += checkfs_damage(before + output, 3)
     if problems:
         print("   " + "\n   ".join(problems))
         result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
@@ -1235,6 +1297,74 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
     else:
         result.passed.append(f"bfs: {name}")
+
+
+def run_bfs_stopped_changes(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A change that stops inside BFS (bfs-stopped.cpp) is not written half."""
+    def finish(name: str, problems: list[str], hint: str) -> None:
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    image = "stopped.img"
+
+    # The old number goes out of the index, and the new one does not get in. The
+    # file still gets its size, and the index has to keep the old number.
+    for name, change, refused, size in (
+            ("the index refuses a new size", "r5size /myfs/f 1000 all 0", 2,
+                1000),
+            ("the index refuses the size after a write",
+                "r5write /myfs/f - n 5000 2000 all 0", 1, 7000)):
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
+            (f"r5fail insert {refused}", False), (change, False),
+            ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
+            # (first the query: checkfs puts back what is missing)
+            ("query size==5000", False), ("sync", False), ("checkfs", False),
+            ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        if (work / "stopped.bin").stat().st_size != size:
+            problems.append("the file has another size")
+        if "  /myfs/f\n" not in output or "missing from index" in output:
+            problems.append("the file is not in the index any more")
+        finish(name, problems, "look at is_index_incomplete() in bfs")
+
+    name = "a file that is removed while it is closed"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = fssh_session(binary, work, env, name, [
+        ("r5removed /myfs/f", False), ("sync", False), ("checkfs", False),
+        ("quit", False)], image)
+    finish(name, problems + checkfs_damage(output, 1),
+        "look at IsDeleted() in bfs_free_cookie()")
+
+    # No memory for the transaction of a command. After the sync there is no
+    # open one that it could join.
+    for command in ("mkdir /myfs/new", "touch /myfs/new",
+            "ln -s target /myfs/new", "r5write /myfs/f - n 5000 2000 all 0",
+            "r5write /myfs/f long n 0 9000 all 0",
+            "r5write /myfs/f -cut n 0 10 all 0", "r5size /myfs/f 100 all 0",
+            "r5size /myfs/f 9000 all 0", "r5rename /myfs/f /myfs/new all 0",
+            "rm /myfs/f", "mkindex -t int32 r5new"):
+        name = f"no memory to start '{command.split(' all')[0]}'"
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
+            ("r5fail start 0", False), (command, True),
+            ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
+            # (only works when there is nothing with that name)
+            ("mkdir /myfs/new", False),
+            ("sync", False), ("checkfs", False), ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        if (work / "stopped.bin").read_bytes() != b"o" * 5000:
+            problems.append("the file has changed")
+        finish(name, problems, "look for a Transaction without IsStarted()")
 
 
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
@@ -1313,6 +1443,8 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
+    run_bfs_stopped_changes(binary, work, env, result)
+    bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 
