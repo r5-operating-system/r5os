@@ -52,7 +52,7 @@ const char* kSettingsKeySearchPageURL = "search page url";
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 const char* kDefaultDownloadPath = r5_default_download_path();
-const char* kDefaultStartPageURL = "https://r5-operating-system.github.io/";
+const char* kDefaultStartPageURL = "https://www.r5os.org/";
 // SPDX-SnippetEnd
 const char* kDefaultSearchPageURL = "https://noai.duckduckgo.com/?q=%s";
 

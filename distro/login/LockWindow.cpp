@@ -188,7 +188,8 @@ LockView::LockView(const char* name)
 
 	fUnlockButton = new BAccentButton("unlock", B_TRANSLATE("Unlock"),
 		login_local_message(kUnlockAction));
-	fUnlockButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fUnlockButton->SetExplicitMinSize(BSize(B_SIZE_UNSET, px_side(32) - 1));
+	fUnlockButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, px_side(32) - 1));
 
 	BFont switchFont = font_px(be_bold_font, 12.5f);
 	fSwitchButton = new BButton("switchUser", B_TRANSLATE("Other account"),
