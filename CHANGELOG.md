@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - FUSE and SMB: close() reports a lost connection
+
+**Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
+
+**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
+
+**Limits.** Not tested with a FUSE file system that keeps data itself; that one reports its own error in `flush()`.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
