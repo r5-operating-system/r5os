@@ -18,6 +18,144 @@ A name typed in the search field of the Deskbar menu, with Enter right after it,
 
 **Tested** in QEMU: a name typed in the menu with Enter right after it starts that program, three programs in a row.
 
+## 2026-12-26 - Controls: text that is only read takes the color of its card
+
+On the dark theme a wrapped line of text on a card stood on a darker band (the title of an appointment in A-Book, a telephone number in Mr. Peeps). `BCard` gives its labels the color of the card, but left every `BTextView` alone, because the text of a field must keep its own. It now leaves alone only a text view to type in, or one in a scroll view.
+
+`BFirstStartWindow`, the first window of a game that needs its own files, stayed light in the dark theme. It set its layout without the colors of the system, which `BLayoutBuilder` adds by itself for other windows.
+
+**Tested** in QEMU, R5 and R5 Modern: the cards of A-Book and Mr. Peeps, opened in the dark theme and through a change of theme, the page of an app in Appsolutely, and the first window of Red Rocks. The administrator prompt has the same kind of text and was not looked at.
+
+## 2026-12-25 - PhotoGrabber: the photos of your memory card, day by day
+
+**Problem.** PhotoGrabber 2.3.4 (HaikuPorts' `photograbber-2.3.4-2`) copies photos to the fixed folder `/boot/home/Pictures/PhotoGrabber`. In R5 that folder belongs to the system, so nothing could be copied. A part of its code has a GPL licence or no clear origin.
+
+**What changed.** `distro/ports/photograbber` builds the package `photograbber-2.3.4.r5.1-1`. The program is written again for R5, and copies from a memory card or another disk with photos in a folder `DCIM`.
+
+The window has the layout the owner chose: the photos of each day, the new ones selected, and the ones that were copied before lighter. Photos go to `Pictures` in your own home, in a folder for each day. Dutch, German and French are included.
+
+A photo only gets its name when all of it is on the disk. An existing file is never replaced.
+
+**Limits.**
+
+- A camera on USB cannot be read yet. `usb_raw` allows transfers only to root, since the audit of the installer, and nobody works as root in R5. The code for it (PTP) is in the program, and waits for a change in the system.
+- Small pictures are not turned when the camera was held upright.
+
+**Tested.** `distro/ports/photograbber/tests/run.sh`: the protocol against a camera made in the test (15 sizes around the packet limits, with and without the empty packet at the end, and nonsense), names, times and small pictures, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU it reads a disk with a `DCIM` folder, copies to the days and asks before it deletes. A card that was mounted while the window was open did not appear, and a film was counted as a photo; both are right now. No real camera was used. The package is not published.
+
+## 2026-12-25 - A-Book: your month, and a reminder in time
+
+**Problem.** A-Book 1.1 (HaikuPorts' `a_book-1.1-5`) uses the fixed files `/boot/home/config/settings/dates.a-book` and `a-book.settings`. In R5 that folder belongs to the system, so no appointment could be saved.
+
+**What changed.** `distro/ports/abook` builds the package `a_book-1.1.r5.1-1`. The programs are written again for R5, not patched.
+
+The window has the layout the owner chose: the month with the appointments in it, and the chosen day at the right. An appointment can take the whole day, repeat every week, month or year, and have a color and its own reminder. Reminders are notifications. The files are in your own settings folder and have the fields of A-Book 1.1, so an old file can be used. Dutch, German and French are included.
+
+**Faults of 1.1 that are gone.**
+
+- Appointments were only written when the program was closed. After a crash the new ones were gone.
+- Reminders only came while A-Book was running, and only in the exact minute. Now a small item in the Deskbar looks at the clock, and a reminder that was missed while the computer was off comes later.
+- A year that can be divided by 400 did not have 29 February, and only the years 2000 to 2100 could be shown.
+
+**Limits.** The sound of a reminder is that of the notifications; A-Book has no choice of its own. There is no exchange with calendars on the internet.
+
+**Tested.** `distro/ports/abook/tests/run.sh`: days, months, repeats and reminders, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the month, a new appointment and a reminder work. The cards of a day had their lines beside each other; that is right now. Their title stands on a darker band in the dark theme, which is a fault of the shared card (#6042). The package is not published.
+
+## 2026-12-25 - Mr. Peeps: a card for everyone you know
+
+**Problem.** Mr. Peeps! 1.2 (HaikuPorts' `mrpeeps-1.2-4`) uses the fixed folder `/boot/home/people`. In R5 that folder belongs to the system, so nobody could be saved. Its settings and its Trash had fixed folders too.
+
+**What changed.** `distro/ports/mrpeeps` builds the package `mrpeeps-1.2.r5.1-1`. The program is written again for R5, not patched.
+
+The window has the layout the owner chose: groups at the left, people in the middle, and a card at the right with only what is filled in. Edit shows all fields. There is a search field, a picture for each person, and saving as vCard. The files are those of Haiku's People and Sendan, in `people` in your own home. Dutch, German and French are included.
+
+**Faults of 1.2 that are gone.**
+
+- An e-mail or web address went into a shell command as it was. An address in a file that somebody sent you could run a program. Addresses now go to the mail program or the browser as data, and only `http`, `https` and plain mail addresses do.
+- It started `/boot/beos/apps/BeMail` and `NetPositive`, which do not exist.
+- A mobile number of Haiku's People was not shown, because the two programs use another name for it.
+- Phone numbers and dates were changed to the American way of writing.
+
+**In Sendan and Pogger too:** the numbers in the list at the left (`BSourceListView` in libr5ui) are drawn again when the list becomes wider or narrower. The old number stayed beside the new one.
+
+**Limits.** Reading a vCard is not there. Tracker has no columns for the fields that only Mr. Peeps knows, such as the birthday. A picture of more than 512 pixels is made smaller.
+
+**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the lines of a card stood beside each other, the columns moved with every person, the numbers were drawn twice after a resize and the Deskbar said "MrPeeps". All four are right now. The text on a card stands on a darker band in the dark theme, which is a fault of the shared card (#6042). A picture and vCard files on a phone were not tried. The package is not published.
+
+## 2026-12-25 - Pogger: read your feeds in one window
+
+**Problem.** Pogger 0.0.1 (HaikuPorts' `pogger-0.0.1~git-3`) saves articles in the fixed folder `/boot/home/feeds`. In R5 that folder belongs to the system, so nothing could be saved. Reading meant Tracker plus a web browser.
+
+**What changed.** `distro/ports/pogger` builds the package `pogger-0.0.1.r5.1-1`. The program is written again for R5, not patched. The name, the idea and the icons are Pogger's.
+
+The window has the layout the owner chose: feeds at the left with All and Unread, articles in the middle, the text at the right. There is a search field, and the address of a website is enough to add its feed. An article is still a file with attributes, so Tracker shows it too, now in `feeds` in your own home. Old feeds, articles and settings keep working. Dutch, German and French are included.
+
+The part that uses the network is a program of its own, `PoggerUpdater`, which only runs while it has work. The item in the Deskbar starts it when it is time. That item is a small file of its own, so Deskbar does not load the network and TLS code.
+
+**Faults of 0.0.1 that are gone.**
+
+- Feeds went from one thread to another as the raw memory of C++ objects.
+- An article with "/" in its title could not be saved, and one with the title of another wrote over it.
+- A feed without a link, a date or a title could crash the reader.
+- Time zones in dates were ignored.
+- New articles were found by date only. One with an old date was missed, and one without a date never came.
+- A download that took too long was ended by killing its thread.
+- A feed could name any kind of address to open. Now only `http` and `https` open.
+
+**A feed made to keep the reader busy** cannot do that. Megabytes of "<a" without ">" or of "&" without ";" are read in one pass. A thousand articles with the same title do not stop a feed either: from there on a part of the article's key is in the file name.
+
+**In Sendan too:** text after a list starts on a new line. Pogger and Sendan share the filter that makes text of HTML, and it put a paragraph right behind the last item. The same goes for a list of words with their meaning and for a block of code.
+
+**Limits.** The text is shown without pictures and without the layout of the page. A feed that needs a password does not work. The list of feeds cannot be imported or exported (OPML); 0.0.1 could not do that either.
+
+**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names, broken feeds and feeds of megabytes without an end, and the text of an article, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the feeds, the Deskbar item and the notification work; a paragraph after a list now starts on its own line. The package is not published.
+
+## 2026-12-25 - LibreSprite: an R5 version that finds its own data
+
+**Problem.** LibreSprite did not find its skins, menus and palettes in R5. HaikuPorts' package copies them to `/boot/home/config/settings` with an install script. In R5 that is not a person's folder. The cause is in the program: it asks `/proc/self/exe` where it is, and Haiku has no such file.
+
+**What changed.** `distro/ports/libresprite` builds the package `libresprite-1.1~git.r5.1-1`, in place of HaikuPorts' 1.1~git-7. It is LibreSprite with a patch, because it draws its own windows and works well as it is.
+
+- The program asks the system where it is and reads the data beside it. The install script is gone. Settings and a person's own skins, palettes and scripts are in their own settings folder.
+- Copy and paste use the system's clipboard, for text and for pictures with transparency. Before, it was the clipboard of X11. The package no longer needs X11.
+- Opening a file, a folder or a web page no longer goes through a shell. A quote in a file name could run a command.
+- It has its own icon in Tracker and the Deskbar, and is offered in "Open with" for PNG, GIF, JPEG, BMP, PCX and TGA.
+
+**Licences.** LibreSprite's default skin, "Neutral Dark", is under the GPL version 3 and the program under version 2 only. The package leaves that skin out and starts with the classic, light one. One point is open: curl uses OpenSSL. See `docs/LICENSING.md`.
+
+**Limits.** `.ase` files have no file type of their own yet, so a double click does not open them. Open them from the File menu. SDL2_image, pixman and tinyxml2 come from HaikuPorts. HaikuPorts drops a version when a newer one is there, and then the list in `libresprite.ref` has to follow.
+
+**Tested.** The package builds in WSL; the script checks the libraries it links and that no fixed home folder or path of the build computer is in it. In QEMU it starts, draws, saves a PNG file and asks about unsaved changes when it quits. The first package did not start: it was linked with a static `libgcc`, and then every C++ exception ended the program. The package is not published.
+
+## 2026-12-25 - TakeNotes: an R5 version that saves by itself and rings on time
+
+**Problem.** TakeNotes 1.5 (HaikuPorts' `takenotes-1.0.1~git-2`) keeps its settings in the fixed file `/boot/home/config/settings/TakeNotes/config`. In R5 that folder belongs to the system, so a person's choices and links to programs were not kept. The program itself also lost text and missed alarms.
+
+**What changed.** `distro/ports/takenotes` builds the package `takenotes-1.5.0.r5.1-1`. The program is written again for R5, not patched. The name, the idea and the icons are TakeNotes'.
+
+A note is now a sticky note, the layout the owner chose: coloured paper without a menu bar, and a bar at the bottom with a new note, six colours, bold, the alarm, and a menu for the rest. The alarm and the tags are labels on the note. A note is saved while you type, in the folder Notes in your own Documents, under the name of its first line. "Save as" puts it anywhere else. Notes on the desktop, notes that belong to a program, tags, links, fonts and the item in the Deskbar are still there. Dutch, German and French are included.
+
+Old notes open, and old settings are taken over. A note gets the new file format when it changes, and TakeNotes 1.5 cannot read that one.
+
+**Faults of 1.5 that are gone.**
+
+- Closing a window threw away text that was not saved, without a question.
+- An alarm was only in memory and only rang while the note was open. An alarm at hour 0 or minute 0 was refused.
+- "Insert date and time" wrote 22 bytes into a space of 2.
+- "Open link" gave the selected text to a shell, so a selected command was run. Now only a web or e-mail address opens, and no shell is used.
+- Saving wrote over the settings file and lost the links to programs. A path with ":" in it broke that file.
+- Files named on the command line used memory that was gone.
+- Dragging a note to the desktop wrote the file as a side effect.
+
+**Shared code.** The calendar with the time of Sendan's "Send later" is now a view of its own, `distro/apps/sendan/DateTimeView`, and TakeNotes uses it. Nothing should look different in Sendan.
+
+**The package has a post-install script**, the first one in `distro/ports`. It makes three disk indexes for the tags with `mkindex`, because Tracker cannot search for a tag without one and only root can make it. The script names the start disk (`-d /boot`): without that, `mkindex` takes the disk of the folder it is started in.
+
+**A tag changed in Tracker while the note is open** is taken over, and so is the alarm when another program changes it. A tag that was changed in the note and is not saved yet wins. The note compares the file with what it last read or wrote, also just before it saves, so its own writes are not seen as a change.
+
+**Limits.** Alarms need the item in the Deskbar; setting one puts it there, and removing it warns. A tag from before the package was installed is found only after the tags are set again.
+
+**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses, the old settings file and which side of a changed tag wins, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. In QEMU a note saves itself, an alarm opens the note in time while TakeNotes is closed, and an alarm for tomorrow opens on tomorrow. A full disk, notes of TakeNotes 1.5 and Sendan's "Send later" window were not tried. The package is not published.
 ## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
 
 Three faults in shared controls that the tests of the app versions for old programs showed.
@@ -121,6 +259,35 @@ Three faults in shared controls that the tests of the app versions for old progr
 **Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On R5 in QEMU, with the owner's own files: the first window with a wrong and with the right folder (read from a disk that is mounted read-only), the map, level 1, points, losing a life, game over, a high score, pause, full screen, saving and opening. At Scale 125 % the first window fits the picture exactly, and a folder dropped on the window works. The package on a clean image of this branch: it installs, is in Games and in the search of the Deskbar menu, plays, and after removing it nothing is left in `/boot/system`; a game goes on after installing it again. R5 light in English, and R5 Modern dark in Dutch, About included. **Not tested:** a finished level, shooting, the pogo stick, sound and the controller on R5, German and French, and installing from Appsolutely, because the package is not published yet.
 
 
+
+## 2026-12-25 - Lights Off: an R5 version, with the look of R5's games
+
+**Problem.** Lights Off 1.1 keeps its settings in the fixed file `/boot/home/config/settings/LightsOff`. In R5 that folder belongs to the system, so nobody's place in a puzzle pack was kept. The owner chose R5 versions for apps like this; Lights Off is the fourth, after BeShare, BeMines and FilWip.
+
+**What changed.** `distro/ports/lightsoff` builds the package `lightsoff-1.1.r5.1-1`, in place of HaikuPorts' 1.1-1. The program is written again for R5, not patched. The puzzles, the sounds and the names of the settings come from Lights Off 1.1, the icon from a later commit of its makers.
+
+The window has the frame of Patience, Sudoku and Doubles, and the field is drawn by the board those games share (`GlassBoardView`): with Vulkan the lights glow, without it the same field is drawn flat. A level is chosen from small boxes. A solved puzzle shows a card on the field. The keyboard, a finger and a game controller work. A puzzle that is not finished comes back.
+
+BeMines' sound class is now `GameSounds` in `distro/apps/doubles`, used by both.
+
+**Faults of 1.1 that are gone.**
+
+- After the last level of a pack it went on to one that is not there, and used memory outside the pack and the menu.
+- 36 of the 100 puzzles with seven moves were in the pack twice. A calculation of all 1050 puzzles found it; all can be solved in the number of moves they promise. The second ones are new puzzles.
+- The number of every message that the field did not know was cut down to eight bits and used as a light, so another message could press one.
+- The whole window waited while a new puzzle was shown.
+- Sounds were not found when the game was started with a double click (upstream issue 51).
+- The settings were only saved at quit, and were used unchecked.
+
+**Changed keys.** The arrow keys move the ring. In 1.1 left and right were undo and redo; those are now Backspace (or Alt+Z) and Alt+Shift+Z. Home and End still go to the start and to the last move.
+
+**Licences.** MIT. The origin of the puzzles and of the sounds is less certain than that sounds; report: `docs/LICENSING.md`, "Lights Off".
+
+**Tested.** `tests/run.sh` checks the rules on the build computer, with AddressSanitizer and UBSan: every puzzle of every pack for its fewest moves and for doubles, random puzzles of every side and level, undo and redo, and damaged saved games. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. BeMines builds again with the shared sound class. In QEMU the game and its levels work. There the glow of the lights went past the round corners of the board and ended in a square; it now ends at the edge of the board, in light and dark. A change from light to dark with Help open once left the outer edge of the window opaque (cause unknown). The sounds and a real controller are unproven.
+
+**Known fault.** After a change from light to dark while the game and its Help are open, the outer edge of the window is opaque until the next start. The cause has not been found; the window asks for its glass as Doubles does.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the authors.
 
 ## 2026-12-25 - FilWip: an R5 version that only erases what is yours
 

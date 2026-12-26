@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# What R5's PhotoGrabber comes from. Nothing of it is in the package.
+PHOTOGRABBER_VERSION=2.3.4
+PHOTOGRABBER_COMMIT=7d4ed31194dd2983ea2404f1333373a91cbec27c
+PHOTOGRABBER_URL=https://github.com/HaikuArchives/PhotoGrabber/archive/7d4ed31194dd2983ea2404f1333373a91cbec27c.tar.gz
+PHOTOGRABBER_SHA256=fc80d5d61aa7b2dca79a1c0c547976667a186b255e7aa9fccd612026349b1a3f
+# The HaikuPorts recipe (MIT) that R5's package takes the place of.
+HAIKUPORTS_RECIPE=haiku-apps/photograbber/photograbber-2.3.4.recipe
+HAIKUPORTS_VERSION=2.3.4-2
