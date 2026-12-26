@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon clipup, written by scripts/export-icons.py from icons/hvif/clipup.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.298 -0.298 0 32 34.954)"><stop offset="0" stop-color="#d2a371"/><stop offset="1" stop-color="#c68a4a"/></linearGradient><linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.221 -0.221 0 32 35.716)"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#fffbee"/></linearGradient><linearGradient id="g10" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.095 -0.095 0 32 29.873)"><stop offset="0" stop-color="#8c939c"/><stop offset="1" stop-color="#808791"/></linearGradient><linearGradient id="g11" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.08 -0.08 0 32 29.429)"><stop offset="0" stop-color="#e2e6ec"/><stop offset="1" stop-color="#b8c2d0"/></linearGradient></defs>
+<g opacity="0.408"><path d="M2.971 43.235L26.314 19.902L27.52 19.343L57.029 34.108L33.696 57.431L32.5 58L2.971 43.235Z" fill="#000000"/></g>
+<path d="M0.971 38.402L25.912 13.461L57.824 29.422L57.824 35.48L32.882 60.422L0.971 44.471L0.971 38.402Z" fill="#000000"/>
+<path d="M32.5 58L2.971 43.235L2.971 39.235L32.5 54L32.5 58Z" fill="#a8753e"/>
+<path d="M32.5 58L55.824 34.667L55.824 30.667L32.5 54L32.5 58Z" fill="#76522c"/>
+<path d="M32.5 54L2.971 39.235L26.314 15.902L55.824 30.667L32.5 54Z" fill="url(#g4)"/>
+<path d="M32.765 49.882L50.431 32.206L29.098 21.549L11.422 39.216L32.765 49.882Z" fill="url(#g5)"/>
+<path d="M17.725 39.196L31.176 25.745L32.951 26.637L19.51 40.088L17.725 39.196Z" fill="#9aa4b4"/>
+<path d="M22.294 41.48L33.745 30.039L35.529 30.922L24.078 42.373L22.294 41.48Z" fill="#9aa4b4"/>
+<path d="M26.863 43.775L40.324 30.314L42.108 31.206L28.647 44.667L26.863 43.775Z" fill="#9aa4b4"/>
+<path d="M31.441 46.059L38.873 38.627L40.647 39.52L33.216 46.941L31.441 46.059Z" fill="#9aa4b4"/>
+<path d="M16.961 35.951L26.608 26.314L21.529 23.775L11.882 33.412L16.961 35.951Z" fill="url(#g10)"/>
+<path d="M16.5 34.52L24.529 26.48L20.216 24.324L12.176 32.363L16.5 34.52Z" fill="url(#g11)"/>
+</svg>

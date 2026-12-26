@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Icons: all icons R5 drew are in icons/
+
+**Problem.** `icons/` had 22 icons, those of 19 and 20 December. The icons R5 made after that could only be taken from the source of each program.
+
+**What changed.** The folder now has 124 icons, each as HVIF and as SVG: 102 more programs, settings, disks, servers and daemons, file types, store apps, and the 23 icons for TowerUp. `scripts/export-icons.py` has them in its table, and `--apps <checkout of r5-apps>` reads the icons of the store apps. `icons/overview.png` shows all of them. `icons/LICENSE` now names every icon that has a part of a Haiku icon in it.
+
+**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. The TowerUp icons are not in the game yet. Nothing in R5 itself changes.
+
+**Tested.** `scripts/export-icons.py --check` passes, with and without `--apps`. All 124 SVG files were drawn in a browser at 96 pixels and compared with the HVIF files: at most 2 % of the pixels of an icon differ clearly. Not built, because no program changes.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

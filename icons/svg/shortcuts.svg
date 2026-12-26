@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon shortcuts, written by scripts/export-icons.py from icons/hvif/shortcuts.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.151 -0.151 0 28.98 25.229)"><stop offset="0" stop-color="#78b2f8"/><stop offset="1" stop-color="#3478dc"/></linearGradient><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.183 -0.183 0 28.98 23.196)"><stop offset="0" stop-color="#1448a0"/><stop offset="1" stop-color="#2c64c4"/></linearGradient><linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.111 -0.111 0 28.98 13.533)"><stop offset="0" stop-color="#c8e2ff"/><stop offset="1" stop-color="#96c4fa"/></linearGradient><linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0.104 0.147 -0.222 0.158 44.298 27.662)"><stop offset="0" stop-color="#e9e9e9"/><stop offset="1" stop-color="#b9b9b9"/></linearGradient><linearGradient id="g9" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(-0.079 -0.029 0.093 -0.256 48.055 41.096)"><stop offset="0" stop-color="#666666"/><stop offset="1" stop-color="#909090"/></linearGradient><radialGradient id="g10" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="64" gradientTransform="matrix(-0.303 0.038 -0.026 -0.207 51.8 22.625)"><stop offset="0" stop-color="#ffffff"/><stop offset="0.337" stop-color="#e5e5e5"/><stop offset="1" stop-color="#c1c1c1"/></radialGradient><linearGradient id="g13" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.167 -0.167 0 28.98 46.009)"><stop offset="0" stop-color="#78b2f8"/><stop offset="1" stop-color="#3478dc"/></linearGradient><linearGradient id="g14" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.183 -0.183 0 28.98 44.996)"><stop offset="0" stop-color="#1448a0"/><stop offset="1" stop-color="#2c64c4"/></linearGradient><linearGradient id="g15" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.127 -0.127 0 28.98 34.319)"><stop offset="0" stop-color="#c8e2ff"/><stop offset="1" stop-color="#96c4fa"/></linearGradient></defs>
+<g opacity="0.427"><path d="M23.53 58.73L34.43 56.539L45.33 45.639L36.61 38.02L23.53 58.73Z" fill="#000000"/></g>
+<g opacity="0.427"><path d="M42.06 46.74L52.96 44.549L63.86 33.649L55.14 26.03L42.06 46.74Z" fill="#000000"/></g>
+<path d="M11.131 15.567L7.044 26.755L23.393 34.893L35.654 22.687L33.61 11.498L21.349 6.412L11.131 15.567Z" fill="none" stroke="#000000" stroke-width="4.078" stroke-linejoin="miter" stroke-linecap="square"/>
+<path d="M7.041 26.757L11.134 15.557L23.38 20.655L23.38 34.889L7.041 26.757Z" fill="url(#g3)"/>
+<path d="M23.38 34.889L23.38 20.655L33.607 11.497L35.648 22.674L23.38 34.889Z" fill="url(#g4)"/>
+<path d="M11.134 15.557L23.38 20.655L33.607 11.497L21.35 6.41L11.134 15.557Z" fill="url(#g5)"/>
+<path d="M21.417 8.374L25.504 10.408L19.374 11.425L23.461 13.459" fill="none" stroke="#000000" stroke-width="1.019" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M28.98 23.85L24.62 35.84L42.06 44.56L55.14 31.48L52.96 19.49L39.88 14.04L28.98 23.85Z" fill="none" stroke="#000000" stroke-width="4.36" stroke-linejoin="miter" stroke-linecap="square"/>
+<path d="M24.62 35.84L28.98 23.85L42.06 29.3L42.06 44.56L24.62 35.84Z" fill="url(#g8)"/>
+<path d="M42.06 44.56L42.06 29.3L52.96 19.49L55.14 31.48L42.06 44.56Z" fill="url(#g9)"/>
+<path d="M28.98 23.85L42.06 29.3L52.96 19.49L39.88 14.04L28.98 23.85Z" fill="url(#g10)"/>
+<path d="M45.33 18.4L36.61 19.49M39.88 16.22L40.97 22.76" fill="none" stroke="#000000" stroke-width="1.09" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M7.044 35.332L2.957 46.521L23.393 56.693L35.654 44.487L33.61 33.298L17.262 26.178L7.044 35.332Z" fill="none" stroke="#000000" stroke-width="4.078" stroke-linejoin="miter" stroke-linecap="square"/>
+<path d="M2.959 46.515L7.041 35.327L23.38 42.455L23.38 56.689L2.959 46.515Z" fill="url(#g13)"/>
+<path d="M23.38 56.689L23.38 42.455L33.607 33.297L35.648 44.474L23.38 56.689Z" fill="url(#g14)"/>
+<path d="M7.041 35.327L23.38 42.455L33.607 33.297L17.257 26.18L7.041 35.327Z" fill="url(#g15)"/>
+</svg>

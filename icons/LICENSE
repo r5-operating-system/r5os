@@ -25,13 +25,33 @@ SOFTWARE.
 
 Every icon in this folder (hvif/, svg/ and overview.png) is under the MIT
 license above. They are drawn in the style of Haiku's icons, on Haiku's floor
-axes. Three of them contain a part of a Haiku icon, also MIT,
+axes. These contain a part of a Haiku icon, also MIT,
 Copyright Haiku, Inc. and its contributors:
 
-  login        the closed padlock (Haiku's Action_Logout icon)
-  aomi         Haiku's WebPositive icon (the surfer and the globe),
-               in other colours
-  appsolutely  the green check of HaikuDepot's icon
+  aomi             Haiku's WebPositive icon (the surfer and the globe),
+                   in other colours
+  app_server       the three blocks of Haiku's application icon
+  appsolutely      the green check of HaikuDepot's icon
+  archive-*        Haiku's folder (the icon of the folder file type)
+  backgrounds      the brush of Haiku's Backgrounds icon
+  deskbar          Haiku's Deskbar icon (the desk and the cubes)
+  disks            the drive of Haiku's mount_server icon
+  drivesetup       the drive of Haiku's mount_server icon
+  input            the mouse of Haiku's Input icon
+  input_server     the mouse of Haiku's Input icon
+  installer        the box of Haiku's Installer icon
+  keymap           Haiku's Keymap icon, with a wider line
+  keystore_server  the padlock of Haiku's keystore_server icon
+  login            the closed padlock (Haiku's Action_Logout icon)
+  net_server       the globe of Haiku's net_server icon
+  network          the globe of Haiku's net_server icon
+  networkstatus    the status light of Haiku's NetworkStatus icon
+  package-hpkg     the three blocks of Haiku's application icon
+  shortcuts        Haiku's Shortcuts icon, with blue keys
+  towerup-people   two people of Haiku's People icon, with a wider line
+  tracker          Haiku's Tracker icon (the dog)
 
 The R5 pebble (the R5 mark) is not in this folder and is not covered by this
-file; it is GPL-3.0-or-later, see distro/artwork.
+file; it is GPL-3.0-or-later, see distro/artwork. R5's System, Downloads,
+Videos and Shared folders are not here either: their folder comes from Open
+Tracker, which has its own license.
