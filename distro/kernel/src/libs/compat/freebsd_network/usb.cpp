@@ -655,8 +655,8 @@ usbd_invoker(void* arg, int pending)
 	// SPDX-License-Identifier: MIT
 	// Locked, as usbd_transfer_drain() may be followed by the end of xfer.
 	cv_signal(&xfer->condition);
-	// SPDX-SnippetEnd
 	mtx_unlock(xfer->mutex);
+	// SPDX-SnippetEnd
 }
 
 

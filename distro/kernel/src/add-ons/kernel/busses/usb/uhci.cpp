@@ -1091,6 +1091,9 @@ UHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 {
@@ -1195,7 +1198,7 @@ UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 		if (current == NULL)
 			break;
 
-		Transfer *transfer = current->transfer;
+		Transfer* transfer = current->transfer;
 		current->transfer = NULL;
 		current->is_active = false;
 		UnlockIsochronous();
@@ -1213,6 +1216,7 @@ UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 	UnlockIsochronous();
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1576,8 +1580,12 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 		*isochronousData->starting_frame_number = currentFrame;
 
 	// Add transfer to the list
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// (from then on a cancel can end it, and the finisher frees the descriptors)
 	const uint32 packetCount = isochronousData->packet_count;
+	// SPDX-SnippetEnd
 	status_t result = AddPendingIsochronousTransfer(transfer, isoRequest,
 		directionIn, currentFrame);
 	if (result < B_OK) {
@@ -1594,6 +1602,9 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 	// Insert the Transfer Descriptor by starting at
 	// the starting_frame_number entry
 	// TODO: We don't consider bInterval, and assume it's 1!
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	for (uint32 i = 0; i < packetCount; i++) {
 		result = LinkIsochronousDescriptor(isoRequest[i], currentFrame);
 		if (result < B_OK) {
@@ -1607,6 +1618,7 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 		fFrameBandwidth[currentFrame] -= bandwidth;
 		currentFrame = (currentFrame + 1) % NUMBER_OF_FRAMES;
 	}
+	// SPDX-SnippetEnd
 
 	// Wake up the isochronous finisher thread
 	release_sem_etc(fFinishIsochronousTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -1621,14 +1633,14 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 /*!	If this is the last descriptor of a transfer, takes that off the list. A
 	cancel does not find it any more then.
 */
-isochronous_transfer_data *
-UHCI::TakeIsochronousTransfer(uhci_td *descriptor)
+isochronous_transfer_data*
+UHCI::TakeIsochronousTransfer(uhci_td* descriptor)
 {
 	if (!LockIsochronous())
 		return NULL;
 
-	isochronous_transfer_data *previous = NULL;
-	isochronous_transfer_data *transfer = fFirstIsochronousTransfer;
+	isochronous_transfer_data* previous = NULL;
+	isochronous_transfer_data* transfer = fFirstIsochronousTransfer;
 	while (transfer != NULL
 		&& transfer->descriptors[transfer->last_to_process] != descriptor) {
 		previous = transfer;
@@ -1718,7 +1730,11 @@ UHCI::DetachIsochronousDescriptors(isochronous_transfer_data *transfer)
 	if (!LockIsochronous())
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	uint32 packetCount = transfer->last_to_process + 1;
+	// SPDX-SnippetEnd
 	int32 detached = 0;
 	for (uint32 i = 0; i < packetCount; i++) {
 		uhci_td *descriptor = transfer->descriptors[i];
@@ -2206,10 +2222,13 @@ UHCI::FinishIsochronousTransfers()
 			while (!(fFrameList[currentFrame] & FRAMELIST_NEXT_IS_QH)) {
 				uhci_td *current = UnlinkIsochronousDescriptor(currentFrame);
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// This is non-NULL only for a transfer's LAST descriptor;
 				// earlier descriptors are simply unlinked here and freed when
 				// their transfer completes.
-				isochronous_transfer_data *transfer
+				isochronous_transfer_data* transfer
 					= TakeIsochronousTransfer(current);
 				if (transfer == NULL)
 					continue;
@@ -2236,6 +2255,7 @@ UHCI::FinishIsochronousTransfers()
 
 				// One completion per wake-up keeps the rate real-time.
 				transferDone = true;
+				// SPDX-SnippetEnd
 			}
 
 			// Reset this frame's bandwidth and advance to the next one.

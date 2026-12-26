@@ -176,7 +176,11 @@ static	int32						CleanupThread(void *data);
 		// Isochronous transfer functions
 static int32						FinishIsochronousThread(void *data);
 		void						FinishIsochronousTransfers();
-		isochronous_transfer_data *	TakeIsochronousTransfer(uhci_td *descriptor);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		isochronous_transfer_data*	TakeIsochronousTransfer(uhci_td* descriptor);
+		// SPDX-SnippetEnd
 
 		status_t					LinkIsochronousDescriptor(
 										uhci_td *descriptor,
