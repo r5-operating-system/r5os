@@ -12,6 +12,11 @@
 
 
 #include <ctype.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+// SPDX-SnippetEnd
 #include <fcntl.h>
 #include <limits.h>
 #include <stddef.h>
@@ -6489,13 +6494,21 @@ file_close(struct file_descriptor* descriptor)
 		status = FS_CALL(vnode, close, descriptor->cookie);
 	}
 
-	if (status == B_OK) {
-		// remove all outstanding locks for this team
-		if (HAS_FS_CALL(vnode, release_lock))
-			status = FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
-		else
-			status = release_advisory_lock(vnode, NULL, descriptor, NULL);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Remove all outstanding locks for this team, also after an error: the
+	// descriptor is gone either way, and nobody else could remove them.
+	if (HAS_FS_CALL(vnode, release_lock))
+		FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
+	else
+		release_advisory_lock(vnode, NULL, descriptor, NULL);
+
+	// Only for a file that could be written the error says that data is lost.
+	// Several drivers return one for a close() that went well.
+	if (!S_ISREG(vnode->Type()) || (descriptor->open_mode & O_RWMASK) == O_RDONLY)
+		return B_OK;
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -9119,7 +9132,18 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The volume is gone after this, whatever the file system says. An error is
+	// not returned, because the caller would take the volume for mounted. What
+	// was written before is safe: fs_sync() above said so.
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	if (err != B_OK && !syncFailed) {
+		dprintf("fs_unmount(): the last writes to dev %" B_PRId32 " failed: "
+			"%s\n", mount->id, strerror(err));
+	}
+	// SPDX-SnippetEnd
 	notify_unmount(mount->id);
 
 	// dereference the partition and mark it unmounted
@@ -9262,8 +9286,32 @@ fs_sync(dev_t device, PageWriteFailures* failures)
 	// SPDX-SnippetEnd
 
 	// Finally, flush the underlying device's write cache (if possible.)
-	if (mount->partition != NULL && mount->partition->Device() != NULL)
-		ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mount->partition != NULL && mount->partition->Device() != NULL
+		&& ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE) != 0) {
+		// Only what says that data is lost. Many drives have no cache, and say
+		// that in all kinds of ways.
+		const status_t flushStatus = errno;
+		switch (flushStatus) {
+			case B_IO_ERROR:
+			case B_TIMED_OUT:
+			case B_DEV_TIMEOUT:
+			case B_DEV_NOT_READY:
+			case B_DEV_BAD_DRIVE_NUM:
+			case B_DEV_UNREADABLE:
+			case B_DEV_RECALIBRATE_ERROR:
+			case B_DEV_SEEK_ERROR:
+			case B_DEV_READ_ERROR:
+			case B_DEV_WRITE_ERROR:
+			case B_DEV_CRC_ERROR:
+				if (status == B_OK)
+					status = flushStatus;
+				break;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	put_mount(mount);
 	return status;
@@ -9507,6 +9555,11 @@ status_t
 _kern_sync(void)
 {
 	// Note: _kern_sync() is also called from _user_sync()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t firstError = B_OK;
+	// SPDX-SnippetEnd
 	int32 cookie = 0;
 	dev_t device;
 	while ((device = next_dev(&cookie)) >= 0) {
@@ -9514,10 +9567,20 @@ _kern_sync(void)
 		if (status != B_OK && status != B_BAD_VALUE) {
 			dprintf("sync: device %" B_PRIdDEV " couldn't sync: %s\n", device,
 				strerror(status));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (firstError == B_OK)
+				firstError = status;
+			// SPDX-SnippetEnd
 		}
 	}
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 

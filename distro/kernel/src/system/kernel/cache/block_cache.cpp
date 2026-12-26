@@ -1227,6 +1227,46 @@ write_blocks_in_previous_transaction(block_cache* cache,
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes what the parent transaction left in the blocks that its sub
+	transaction discarded. A discarded block can get the data of a file as soon
+	as the sub transaction is done, so nothing may be left to write then. The
+	parent has to be in the log already.
+	The cache must be locked, and is unlocked while a block is written: a block
+	of an open transaction is only changed by its owner.
+*/
+static status_t
+write_discarded_blocks_of_parent(block_cache* cache,
+	cache_transaction* transaction)
+{
+	cached_block* block = transaction->first_block;
+	for (; block != NULL; block = block->transaction_next) {
+		if (!block->discard || block->parent_data == NULL)
+			continue;
+
+		ASSERT(block->previous_transaction == NULL);
+
+		rw_lock_write_unlock(&cache->lock);
+		ssize_t written = write_pos(cache->fd,
+			block->block_number * cache->block_size, block->parent_data,
+			cache->block_size);
+		status_t error = errno;
+		rw_lock_write_lock(&cache->lock);
+
+		if (written != (ssize_t)cache->block_size) {
+			TRACE_ALWAYS("could not write back block %" B_PRIdOFF ": %s\n",
+				block->block_number, strerror(error));
+			return written < 0 && error != 0 ? error : B_IO_ERROR;
+		}
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 /*!	Takes the blocks of \a transaction out of the previous transactions they
@@ -2673,6 +2713,12 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		put_cached_block(cache, block);
 		return B_BAD_VALUE;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Every block counts once, also a new one, which has no original_data.
+	const bool wasUnchanged = transaction == NULL;
+	// SPDX-SnippetEnd
 	if (transaction == NULL && transactionID != -1) {
 		// get new transaction
 		transaction = lookup_transaction(cache, transactionID);
@@ -2697,9 +2743,6 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 	}
 	if (transaction != NULL)
 		transaction->last_used = system_time();
-
-	bool wasUnchanged = block->original_data == NULL
-		|| block->previous_transaction != NULL;
 
 	if (!(allocated && cleared) && block->original_data == NULL) {
 		// we already have data, so we need to preserve it
@@ -3678,6 +3721,12 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 	// iterate through all blocks and free the unchanged original contents
 
 	status_t status = write_blocks_in_previous_transaction(cache, transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK)
+		status = write_discarded_blocks_of_parent(cache, transaction);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -3699,22 +3748,41 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 
 	cached_block* last = NULL;
 	cached_block* next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// counted again here, as a block can be in both transactions
+	int32 mainBlocks = 0;
+	int32 subBlocks = 0;
+	// SPDX-SnippetEnd
 	for (cached_block* block = transaction->first_block; block != NULL;
 			block = next) {
 		next = block->transaction_next;
 		ASSERT(block->previous_transaction == NULL);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (block->discard) {
+			// The disk has what the parent wrote to it, in case the new
+			// transaction is aborted.
 			cache->DiscardBlock(block);
-			transaction->main_num_blocks--;
 			continue;
 		}
+
+		// Not original_data: a block that is new in the sub transaction has none.
+		const bool changedInSub = block->parent_data != block->current_data;
+		// SPDX-SnippetEnd
 
 		if (block->parent_data != NULL) {
 			// The block changed in the parent - free the original data, since
 			// they will be replaced by what is in current.
-			ASSERT(block->original_data != NULL);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (A block that is new in the parent has none.)
 			cache->Free(block->original_data);
+			// SPDX-SnippetEnd
 
 			if (block->parent_data != block->current_data) {
 				// The block had been changed in both transactions
@@ -3728,12 +3796,22 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 			// move the block to the previous transaction list
 			transaction->blocks.Add(block);
 			block->previous_transaction = transaction;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			mainBlocks++;
+			// SPDX-SnippetEnd
 		}
 
-		if (block->original_data != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (changedInSub) {
 			// This block had been changed in the current sub transaction,
 			// we need to move this block over to the new transaction.
 			ASSERT(block->parent_data == NULL);
+
+			subBlocks++;
 
 			if (last == NULL)
 				newTransaction->first_block = block;
@@ -3744,19 +3822,35 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 			last = block;
 		} else
 			block->transaction = NULL;
+		// SPDX-SnippetEnd
 
 		block->transaction_next = NULL;
 	}
 
-	newTransaction->num_blocks = transaction->sub_num_blocks;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	newTransaction->num_blocks = subBlocks;
 
 	transaction->open = false;
 	transaction->has_sub_transaction = false;
-	transaction->num_blocks = transaction->main_num_blocks;
+	transaction->num_blocks = mainBlocks;
 	transaction->sub_num_blocks = 0;
+	// SPDX-SnippetEnd
 
 	cache->transaction_hash.Insert(newTransaction);
 	cache->last_transaction = newTransaction;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mainBlocks == 0) {
+		// All that the parent changed was discarded, and is written already
+		notify_transaction_listeners(cache, transaction, TRANSACTION_WRITTEN);
+		cache->transaction_hash.Remove(transaction);
+		delete_transaction(cache, transaction);
+	}
+	// SPDX-SnippetEnd
 
 	return newTransaction->id;
 }
@@ -3994,17 +4088,20 @@ cache_next_block_in_transaction(void* _cache, int32 id, bool mainOnly,
 	else
 		block = block->transaction_next;
 
-	if (transaction->has_sub_transaction) {
-		if (mainOnly) {
-			// find next block that the parent changed
-			while (block != NULL && block->parent_data == NULL)
-				block = block->transaction_next;
-		} else {
-			// find next non-discarded block
-			while (block != NULL && block->discard)
-				block = block->transaction_next;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!mainOnly) {
+		// Find next non-discarded block, also without a sub transaction: the
+		// contents of a discarded block are old, and a file can have it by now.
+		while (block != NULL && block->discard)
+			block = block->transaction_next;
+	} else if (transaction->has_sub_transaction) {
+		// find next block that the parent changed
+		while (block != NULL && block->parent_data == NULL)
+			block = block->transaction_next;
 	}
+	// SPDX-SnippetEnd
 
 	if (block == NULL)
 		return B_ENTRY_NOT_FOUND;

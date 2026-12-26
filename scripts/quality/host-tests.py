@@ -54,6 +54,7 @@ import struct
 import subprocess
 import sys
 
+import bfs_log
 import ext2_volume
 import removed_pages
 
@@ -115,6 +116,14 @@ HOST_TESTS = [
         "distro/graphics/src/bin/r5-gpu-isolation",
         "distro/graphics/src/bin/r5-gpu-selftest"]),
     ("scripts/test-compose-period.cpp", []),
+    ("scripts/test-disk-errors.cpp", [
+        ".",
+        "scripts/disk-host",
+        "distro/kernel/src/add-ons/kernel/generic/scsi_periph",
+        "haiku/src/add-ons/kernel/busses/scsi/ahci",
+        "haiku/src/add-ons/kernel/bus_managers/ata",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
@@ -234,6 +243,7 @@ BFS_STAGE = [
     "src/add-ons/kernel/file_systems/bfs",
     "src/add-ons/kernel/file_systems/shared",
     "src/system/kernel/fs/rootfs.cpp",
+    "src/system/kernel/cache/block_cache.cpp",
     "src/system/kernel/cache/file_map.cpp",
     "src/build/libroot",
 ]
@@ -436,6 +446,12 @@ def stage_bfs(tree: pathlib.Path) -> dict[str, str]:
     return origin
 
 
+KERNEL_BLOCK_CACHE = "src/system/kernel/cache/block_cache.cpp"
+# The other headers that it includes are made empty, see kernel_block_cache.h.
+KERNEL_BLOCK_CACHE_KEEPS = ("unistd.h", "stdlib.h", "string.h", "errno.h",
+    "sys/uio.h", "StackOrHeapArray.h")
+
+
 def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         result: Result) -> pathlib.Path | None:
     tree = build / "bfs" / "tree"
@@ -500,7 +516,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     bfs_sources += [tree / "src/tools/bfs_shell" / f"{n}.cpp"
         for n in ("additional_commands", "command_checkfs",
             "command_resizefs")]
-    bfs_sources.append(QUALITY / "bfs-links.cpp")
+    bfs_sources += [QUALITY / "bfs-links.cpp", QUALITY / "bfs-log.cpp"]
     for source in bfs_sources:
         jobs.append((base + ["-std=c++11", "-fno-rtti", *fs_defines,
             *defines, *flags_for(source), *bfs_includes, str(source),
@@ -517,20 +533,45 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-o", str(objects / f"libroot_{name}.o")], tree,
             path_map(str(source))))
 
+    # The block cache of the kernel, see kernel_block_cache.h.
+    stubs = build / "bfs" / "kernel-headers"
+    kernel_cache = tree / KERNEL_BLOCK_CACHE
+    clean(stubs)
+    for name in re.findall(r'^#include [<"](.*)[>"]', kernel_cache.read_text(),
+            re.MULTILINE):
+        if name not in KERNEL_BLOCK_CACHE_KEEPS:
+            (stubs / name).parent.mkdir(parents=True, exist_ok=True)
+            (stubs / name).write_text("")
+    kernel_object = build / "bfs" / "kernel_block_cache.o"
+    jobs.append((base + ["-std=gnu++14", *fs_defines, *defines,
+        *flags_for(kernel_cache), f"-I{stubs}", *fs_includes,
+        f"-I{h / 'private/shared'}",
+        "-include", str(QUALITY / "kernel_block_cache.h"), str(kernel_cache),
+        "-o", str(kernel_object)], tree, path_map(str(kernel_cache))))
+
     print(f"== bfs: compiling {len(jobs)} files")
     if not compile_all(jobs, result, path_map, workers):
         return None
     binary = build / "bfs" / "bfs_shell"
-    link = [cxx, *SANITIZE, *sorted(str(o) for o in objects.glob("*.o")),
-        "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
-        "-Wl,--wrap=fssh_file_cache_write",
-        "-o", str(binary), "-lpthread"]
-    status, output = run_compile(link, tree)
-    if status != 0:
-        print(output)
-        result.fail("link bfs_shell", "see the linker error above")
-        return None
+    parts = sorted(str(o) for o in objects.glob("*.o"))
+    own_cache = str(objects / "fs_block_cache.o")
+    for target, linked in ((binary, parts),
+            (kernel_cache_shell(binary), [str(kernel_object),
+                *(part for part in parts if part != own_cache)])):
+        status, output = run_compile([cxx, *SANITIZE, *linked,
+            "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
+            "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-o", str(target), "-lpthread"], tree)
+        if status != 0:
+            print(output)
+            result.fail(f"link {target.name}", "see the linker error above")
+            return None
     return binary
+
+
+def kernel_cache_shell(binary: pathlib.Path) -> pathlib.Path:
+    """The bfs_shell that has the block cache of the kernel."""
+    return binary.with_name("bfs_shell_kernel_cache")
 
 
 SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
@@ -615,6 +656,7 @@ def checkfs_damage(output: str, runs: int) -> list[str]:
 
 
 READ_ONLY = "is read-only from now on"
+SYNC_ERROR = "Error: syncing"
 SYNC_FAILED = "couldn't sync"
 # More folders than fit in the log of the test volume (2048 blocks)
 FAULT_FOLDERS = 1000
@@ -686,21 +728,35 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for name, kind, first, last in (
             ("write error in the log", "error", *log),
             ("short write in the log", "short", *log),
-            ("write error in the superblock", "error", 512, 1023)):
+            ("write error in the superblock", "error", 512, 1023),
+            ("the drive cannot write its cache", "flush-error", 0, 0),
+            ("the drive does not answer anymore", "flush-timeout", 0, 0),
+            # The next flush works, but the cache was lost.
+            ("the drive was reset", "flush-reset", 0, 0),
+            # (it did the flush before)
+            ("the drive says that it cannot flush after it did",
+                "flush-unknown", 0, 0)):
         print(f"== bfs: {name}")
         image = "fault.img"
         shutil.copy2(work / "volume.img", work / image)
         problems, output = session(name, [
             ("mkdir /myfs/before", False),
             ("sync", False),
+            ("r5close /myfs/before/good", False),
             (arm(kind, first, last), None),
             ("mkdir /myfs/lost", False),
-            ("sync", False),
+            ("r5close /myfs/before/bad", False),
             ("mkdir /myfs/refused", True),
             ("ls /myfs/before", False),
-            ("sync", False),
+            ("r5fsync /myfs/before", True),
+            ("sync", True),
             ("quit", False),
         ], image)
+        # sync() and close() tell the program
+        closes = re.findall(r"^.*r5close: (.*)$", output, re.MULTILINE)
+        if closes != ["sync: ok, reader: ok, writer: ok",
+                "sync: error, reader: ok, writer: error"]:
+            problems.append(f"the errors of close: {closes}")
         if output.count(READ_ONLY) != 1:
             problems.append(f"{output.count(READ_ONLY)} read-only messages")
         if output.count(SYNC_FAILED) != 2:
@@ -714,6 +770,83 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         ], image)
         finish(name, problems + again + checkfs_damage(output2, 1), output,
             output2)
+
+    # Many drives have no such command, and that is no error.
+    name = "the drive does not know how to flush its cache"
+    print(f"== bfs: {name}")
+    image = "fault.img"
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        (arm("flush-unknown", 0, 0), None),
+        ("mkdir /myfs/before", False),
+        ("sync", False),
+        ("mkdir /myfs/after", False),
+        ("r5fsync /myfs/after", False),
+        ("quit", False),
+    ], image)
+    for text in (READ_ONLY, SYNC_FAILED):
+        if text in output:
+            problems.append(f'"{text}" in the output')
+    again, output2 = session(name + ", mount again", [
+        ("mkdir /myfs/before", True),
+        ("mkdir /myfs/after", True),
+        ("checkfs", False),
+        ("quit", False),
+    ], image)
+    finish(name, problems + again + checkfs_damage(output2, 1), output,
+        output2)
+
+    name = "the drive is busy for one flush"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        ("mkdir /myfs/before", False), ("sync", False),
+        (arm("flush-once", 0, 0), None),
+        ("mkdir /myfs/after", False), ("r5fsync /myfs/after", False),
+        ("sync", False), ("checkfs", False), ("quit", False),
+    ], image)
+    if READ_ONLY in output:
+        problems.append("the volume is read-only")
+    finish(name, problems + checkfs_damage(output, 1), output)
+
+    # Everything is written, and the last flush of the unmount fails.
+    name = "the drive cannot write its cache at the unmount"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        ("mkdir /myfs/before", False), ("sync", False),
+        (arm("flush-error", 0, 0), None), ("quit", False),
+    ], image)
+    if "Unmounting FS failed" not in output:
+        problems.append("the unmount gave no error")
+    else:
+        # (bfs_shell stops with an error because of it)
+        problems = [problem for problem in problems
+            if "exit status 1" not in problem]
+    finish(name, problems, output)
+
+    # BFS finds damage while it reads. What was not in the log yet is lost, so
+    # nothing may say that it is safe, and the disk stays as it is.
+    name = "the volume is found to be damaged"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        ("mkdir /myfs/before", False), ("sync", False),
+        ("mkdir /myfs/lost", False), ("r5panic /myfs", False),
+        (lambda: shutil.copy2(work / image, work / "stopped.img"), None),
+        ("r5fsync /myfs/lost", True), ("r5fsync /myfs/before", True),
+        ("sync", True), ("mkdir /myfs/refused", True), ("quit", False),
+    ], image)
+    if SYNC_FAILED not in output:
+        problems.append("sync did not fail")
+    if (work / image).read_bytes() != (work / "stopped.img").read_bytes():
+        problems.append("something was written after that")
+    again, output2 = session(name + ", mount again", [
+        ("mkdir /myfs/before", True), ("mkdir /myfs/lost", False),
+        ("checkfs", False), ("quit", False),
+    ], image)
+    finish(name, problems + again + checkfs_damage(output2, 1), output,
+        output2)
 
     # The log refuses a change while it is made: with no sync in between, the
     # folder or file that fills the batch writes the log itself.
@@ -767,10 +900,15 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     commands = [(arm("error", bad, bad + 2047), None),
         ("chmod 700 /myfs/r5-bad-sector", False)]
     for i in range(FAULT_FOLDERS):
-        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+        # (sync says that the bad block could not be written)
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", None)]
     statuses: dict = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
+    failed = output.count(SYNC_ERROR)
+    print(f"   {failed} of {FAULT_FOLDERS} calls of sync() failed")
+    if failed != FAULT_FOLDERS:
+        problems.append(f"only {failed} calls of sync() failed")
     made = [i for i in range(FAULT_FOLDERS)
         if statuses.get(f"mkdir /myfs/t/d{i}") == 0]
     if made != list(range(len(made))) or not 10 < len(made) < FAULT_FOLDERS:
@@ -801,10 +939,16 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for i in range(FAULT_FOLDERS):
         if i == older:
             commands += [("chmod 700 /myfs/r5-bad-sector", False)]
-        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+        # (sync says that the bad block could not be written)
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", None)]
     statuses = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
+    failed = output.count(SYNC_ERROR)
+    print(f"   {failed} of {FAULT_FOLDERS} calls of sync() failed")
+    if failed != FAULT_FOLDERS - older:
+        problems.append(f"{failed} calls of sync() failed, not "
+            f"{FAULT_FOLDERS - older}")
     count = sum(statuses.get(f"mkdir /myfs/t/d{i}") == 0
         for i in range(FAULT_FOLDERS))
     if not len(made) * 3 // 2 < count < FAULT_FOLDERS:
@@ -1179,10 +1323,9 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         commands += [("r5write /myfs/other - o 0 5000 all 0", False),
             (f"r5rename /myfs/moved {long_name} {how} {stop}", True),
             ("rm /myfs/other", False)] + read("/myfs/moved", f"{how}{stop}")
-    # (The count of used blocks in memory is only right again after a new mount:
-    # an aborted transaction does not put it back.)
-    problems, _ = fssh_session(binary, work, env, name,
-        commands + [("sync", False), ("quit", False)], image)
+    problems, before = fssh_session(binary, work, env, name,
+        commands + [("sync", False), ("checkfs", False), ("quit", False)],
+        image)
     more, output = fssh_session(binary, work, env, name + " again",
         [("checkfs", False),
         (f"r5rename /myfs/moved {long_name} all 0", False)]
@@ -1192,7 +1335,7 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
     for label, back, want in checks:
         if not back.is_file() or back.read_bytes() != want:
             problems.append(f"{label}: other contents")
-    problems += checkfs_damage(output, 2)
+    problems += checkfs_damage(before + output, 3)
     if problems:
         print("   " + "\n   ".join(problems))
         result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
@@ -1313,6 +1456,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
+    bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 

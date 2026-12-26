@@ -197,6 +197,13 @@ def install_kernel_sources() -> None:
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
         "src/add-ons/kernel/busses/scsi/ahci/ahci_port.cpp",
+        # R5: a command that the disk refused or could not carry out is an
+        # error, also a flush of its cache
+        "src/add-ons/kernel/busses/scsi/ahci/sata_request.cpp",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_flush.h",
+        "src/add-ons/kernel/generic/scsi_periph/error_handling.cpp",
+        "src/add-ons/kernel/generic/scsi_periph/scsi_periph_int.h",
+        "src/add-ons/kernel/generic/scsi_periph/sync.cpp",
         # R5: no USB modules in the BIOS CD floppy archive (size limit)
         "build/jam/images/FloppyBootImage",
         # R5: the AMD CPPC values stay per CPU (no shared globals)
@@ -337,6 +344,8 @@ def install_kernel_sources() -> None:
         # R5: a USB disk goes to sleep (docs/POWER.md, section 6)
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.h",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h",
+        # R5: a USB disk that lost a write says so once
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_flush.h",
         # R5: the icon of a USB floppy drive
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
@@ -366,6 +375,8 @@ def install_kernel_sources() -> None:
         # audit C1): devfs enforces node modes, the disk device manager's
         # changing calls need uid 0, the pty driver gives the slave itself
         "src/system/kernel/device_manager/devfs.cpp",
+        # R5: every open file of a disk hears of a flush that failed
+        "src/system/kernel/device_manager/flush_errors.h",
         "headers/private/kernel/fs/devfs.h",
         "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
         # R5: a disk that is erased gets its own sector size back
@@ -1012,11 +1023,15 @@ def install_airos_storage() -> None:
         "headers/private/fs_shell/fssh_api_wrapper.h",
         # R5: the wait for removed pages, for the host tests
         "headers/private/fs_shell/fssh_fs_cache.h",
+        "src/tools/fs_shell/fd.cpp",
+        "src/tools/fs_shell/fd.h",
         "src/tools/fs_shell/file_cache.cpp",
         # R5: a cut attribute waits for its removed pages
         "src/add-ons/kernel/file_systems/bfs/Attribute.cpp",
         "src/add-ons/kernel/file_systems/bfs/Inode.h",
         "src/add-ons/kernel/file_systems/bfs/Journal.h",
+        # R5: a resize that fails stops the volume
+        "src/add-ons/kernel/file_systems/bfs/ResizeVisitor.cpp",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
         "src/add-ons/kernel/partitioning_systems/gpt/Header.cpp",
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",

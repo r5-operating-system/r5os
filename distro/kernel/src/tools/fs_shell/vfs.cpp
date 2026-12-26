@@ -638,8 +638,13 @@ free_vnode(struct vnode *vnode, bool reenter)
 	// if the vnode won't be deleted, in which case the changes
 	// will be discarded
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (only the data, as in the kernel)
 	if (!vnode->remove && HAS_FS_CALL(vnode, fsync))
-		FS_CALL(vnode, fsync, false);
+		FS_CALL(vnode, fsync, true);
+	// SPDX-SnippetEnd
 
 	if (!vnode->unpublished) {
 		if (vnode->remove)
@@ -1917,6 +1922,36 @@ common_file_io_vec_pages(int fd, const fssh_file_io_vec *fileVecs,
 //	#pragma mark - public VFS API
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	As lookup_vnode(), but waits while the vnode is busy with something else, as
+	the kernel does (retry_busy_vnode()). The file system gives out the ID of a
+	removed file again, and that file's vnode can still be on its way out. Or
+	somebody found the old name, and is just reading the node.
+	A vnode that is not published yet and has \a privateNode is the caller's own.
+	The caller has sVnodeMutex, and does not have it while this waits.
+*/
+static struct vnode*
+lookup_vnode_wait(fssh_dev_t mountID, fssh_vnode_id vnodeID,
+	const void* privateNode)
+{
+	for (int32_t tries = 0; ; tries++) {
+		struct vnode* vnode = lookup_vnode(mountID, vnodeID);
+		if (vnode == NULL || !vnode->busy || tries == 2000
+			|| (vnode->unpublished && privateNode != NULL
+				&& vnode->private_node == privateNode)) {
+			return vnode;
+		}
+
+		fssh_mutex_unlock(&sVnodeMutex);
+		fssh_snooze(5000);
+		fssh_mutex_lock(&sVnodeMutex);
+	}
+}
+// SPDX-SnippetEnd
+
+
 extern "C" fssh_status_t
 fssh_new_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	void *privateNode, fssh_fs_vnode_ops *ops)
@@ -1935,7 +1970,11 @@ fssh_new_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 	// ToDo: the R5 implementation obviously checks for a different cookie
 	//	and doesn't panic if they are equal
 
-	struct vnode *vnode = lookup_vnode(volume->id, vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct vnode* vnode = lookup_vnode_wait(volume->id, vnodeID, NULL);
+	// SPDX-SnippetEnd
 	if (vnode != NULL) {
 		fssh_panic("vnode %d:%" FSSH_B_PRIdINO " already exists (node = %p, "
 			"vnode->node = %p)!", (int)volume->id, vnodeID, privateNode,
@@ -1965,7 +2004,11 @@ fssh_publish_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID,
 
 	MutexLocker locker(sVnodeMutex);
 
-	struct vnode *vnode = lookup_vnode(volume->id, vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct vnode* vnode = lookup_vnode_wait(volume->id, vnodeID, privateNode);
+	// SPDX-SnippetEnd
 	fssh_status_t status = FSSH_B_OK;
 
 	if (vnode != NULL && vnode->busy && vnode->unpublished
@@ -3269,6 +3312,15 @@ file_close(struct file_descriptor *descriptor)
 	if (HAS_FS_CALL(vnode, close))
 		status = FS_CALL(vnode, close, descriptor->cookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (as in the kernel)
+	if (!FSSH_S_ISREG(vnode->type)
+		|| (descriptor->open_mode & FSSH_O_RWMASK) == FSSH_O_RDONLY) {
+		return FSSH_B_OK;
+	}
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -4964,7 +5016,11 @@ fs_unmount(char *path, uint32_t flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetEnd
 
 	// release the file system
 	put_file_system(mount->fs);
@@ -4980,7 +5036,11 @@ fs_unmount(char *path, uint32_t flags, bool kernel)
 	// SPDX-SnippetEnd
 	free(mount);
 
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return err;
+	// SPDX-SnippetEnd
 }
 
 
@@ -5246,15 +5306,30 @@ fssh_status_t
 _kern_sync(void)
 {
 	// Note: _kern_sync() is also called from _user_sync()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fssh_status_t firstError = FSSH_B_OK;
+	// SPDX-SnippetEnd
 	int32_t cookie = 0;
 	fssh_dev_t device;
 	while ((device = fs_next_device(&cookie)) >= 0) {
 		fssh_status_t status = fs_sync(device);
 		if (status != FSSH_B_OK && status != FSSH_B_BAD_VALUE)
 			fssh_dprintf("sync: device %d couldn't sync: %s\n", (int)device, fssh_strerror(status));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != FSSH_B_BAD_VALUE && firstError == FSSH_B_OK)
+			firstError = status;
+		// SPDX-SnippetEnd
 	}
 
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 
