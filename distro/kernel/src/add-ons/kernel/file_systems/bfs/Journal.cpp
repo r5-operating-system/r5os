@@ -92,6 +92,8 @@ public:
 			// SPDX-License-Identifier: MIT
 			void			SetTransactionID(int32 id) { fTransactionID = id; }
 			int32			TransactionID() const { return fTransactionID; }
+			void			SetNumber(int64 number) { fNumber = number; }
+			int64			Number() const { return fNumber; }
 
 			// All its blocks are written. Guarded by fEntriesLock.
 			void			SetFinished() { fFinished = true; }
@@ -108,6 +110,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			int32			fTransactionID;
+			int64			fNumber;
 			bool			fFinished;
 			// SPDX-SnippetEnd
 };
@@ -511,6 +514,9 @@ Journal::Journal(Volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fAbortStatus = B_OK;
+	fLastLogEntry = 0;
+	fWrittenPassedLogEntry = 0;
+	fPassedLogEntry = 0;
 	fIsStopped = false;
 	fEntriesFinished = 0;
 	fFlushedLogStart = volume->LogStart();
@@ -877,6 +883,8 @@ Journal::_MoveLogStart()
 		LogEntry* first = fEntries.First();
 		off_t logStart = first != NULL
 			? first->Start() % fLogSize : fVolume->LogEnd();
+		const int64 passedEntry = first != NULL
+			? first->Number() - 1 : fLastLogEntry;
 		superBlock.log_start = HOST_ENDIAN_TO_BFS_INT64(logStart);
 		if (superBlock.log_start == superBlock.log_end)
 			superBlock.flags = HOST_ENDIAN_TO_BFS_INT32(SUPER_BLOCK_DISK_CLEAN);
@@ -898,6 +906,7 @@ Journal::_MoveLogStart()
 
 		mutex_lock(&fEntriesLock);
 		fVolume->LogStart() = logStart;
+		fWrittenPassedLogEntry = passedEntry;
 		mutex_unlock(&fEntriesLock);
 	}
 }
@@ -1140,6 +1149,7 @@ Journal::_FlushDriveCache()
 
 	mutex_lock(&fEntriesLock);
 	off_t logStart = fVolume->LogStart();
+	int64 passedEntry = fWrittenPassedLogEntry;
 	mutex_unlock(&fEntriesLock);
 
 	status_t status = fVolume->FlushDriveCache();
@@ -1150,6 +1160,8 @@ Journal::_FlushDriveCache()
 
 	mutex_lock(&fEntriesLock);
 	fFlushedLogStart = logStart;
+	if (passedEntry > fPassedLogEntry)
+		atomic_set64(&fPassedLogEntry, passedEntry);
 	mutex_unlock(&fEntriesLock);
 	return AbortStatus();
 		// (the volume can have been stopped meanwhile)
@@ -1231,15 +1243,22 @@ Journal::_LetGoOfCache()
 	If the current transaction is too large to fit into the log, it will
 	try to detach an existing sub-transaction.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*	With \a split, it always does so: the sub transaction is not done yet, and
+	only the finished ones are written.
+*/
 status_t
-Journal::_WriteTransactionToLog()
+Journal::_WriteTransactionToLog(bool split)
+// SPDX-SnippetEnd
 {
 	bool detached = false;
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
-	if (_TransactionSize() >= fLogSize) {
+	if (split || _TransactionSize() >= fLogSize) {
 		// The current transaction won't fit into the log anymore (an entry
 		// must leave at least one block free, see below), try to
 		// detach the current sub-transaction
@@ -1292,6 +1311,7 @@ Journal::_WriteTransactionToLog()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		fVolume->Allocator().TransactionLogged(detached, fLastLogEntry);
 		return _EndTransaction(detached, NULL);
 		// SPDX-SnippetEnd
 	}
@@ -1477,6 +1497,7 @@ Journal::_WriteTransactionToLog()
 	// is no entry left, so it must see both change at once.
 	mutex_lock(&fEntriesLock);
 	fVolume->LogEnd() = logPosition;
+	logEntry->SetNumber(++fLastLogEntry);
 	fEntries.Add(logEntry);
 	fUsed += logEntry->Length();
 	mutex_unlock(&fEntriesLock);
@@ -1490,7 +1511,10 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fVolume->Allocator().TransactionLogged(detached, fLastLogEntry);
 	status = _EndTransaction(detached, logEntry);
+	if (split)
+		return status;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -1603,6 +1627,57 @@ Journal::FlushLogForInode(Inode* inode)
 		return AbortStatus();
 
 	return _FlushDriveCache();
+}
+
+
+/*!	Writes all finished transactions to the log and their blocks to their place,
+	and moves the log start past them, on the disk itself. The block allocator
+	calls this when the blocks that they have freed are needed.
+	The caller has the journal locked, and can be inside a transaction. That one
+	stays open and can still be aborted, alone.
+	Returns an error only when the volume cannot go on; if a block could not be
+	written, the log start just did not get past it.
+*/
+status_t
+Journal::WriteOutFreedBlocks()
+{
+	AssertLocked();
+
+	if (AbortStatus() != B_OK)
+		return AbortStatus();
+
+	void* cache = fVolume->BlockCache();
+
+	if (fUnwrittenTransactions != 0) {
+		const bool split = fOwner != NULL;
+		status_t status = _WriteTransactionToLog(split);
+		if (AbortStatus() != B_OK)
+			return AbortStatus();
+		if (status == B_BUFFER_OVERFLOW) {
+			// It does not fit in the log, so there is no way to get the blocks.
+			return B_DEVICE_FULL;
+		}
+		if (status != B_OK)
+			return status;
+
+		if (split) {
+			// What is left has only the current transaction in it, as if it
+			// had been started with nothing unwritten
+			_SetUnwrittenTransactions(0);
+			cache_add_transaction_listener(cache, fTransactionID,
+				TRANSACTION_IDLE, _TransactionIdle, this);
+		}
+	}
+
+	if (cache_sync_transaction(cache, fTransactionID) != B_OK) {
+		// see _MakeSpaceInLog()
+		cache_sync_transaction(cache, -1);
+	}
+
+	// The first flush is for the blocks, the second for the superblock that
+	// says that the log does not have them anymore.
+	status_t status = _MoveLogStart();
+	return status == B_OK ? _FlushDriveCache() : status;
 }
 // SPDX-SnippetEnd
 
@@ -1865,6 +1940,31 @@ Journal::_SetEmptyLogPosition(off_t position)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits until there is no entry in the log anymore, on the disk itself. The
+	journal must be locked, and have nothing left to write: a block that the block
+	writer had at hand when the blocks were flushed was not waited for.
+*/
+status_t
+Journal::EmptyLog()
+{
+	AssertLocked();
+
+	// (the log is never full)
+	status_t status = _MakeSpaceInLog(fLogSize - 1);
+	mutex_lock(&fEntriesLock);
+	const bool isEmpty = fEntries.IsEmpty();
+	mutex_unlock(&fEntriesLock);
+	if (!isEmpty)
+		return status != B_OK ? status : B_BUSY;
+
+	return _FlushDriveCache();
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Journal::MoveLog(block_run newLog)
 {
@@ -1922,18 +2022,13 @@ Journal::MoveLog(block_run newLog)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The next mount only looks at the new place. A block that the block writer
-	// had at hand just now is not waited for above, so wait until no entry is
-	// left (the log is never full).
-	status = _MakeSpaceInLog(fLogSize - 1);
-	mutex_lock(&fEntriesLock);
-	const bool isEmpty = fEntries.IsEmpty();
-	const off_t oldPosition = fVolume->LogEnd();
-	mutex_unlock(&fEntriesLock);
-	if (!isEmpty) {
+	// the next mount only looks at the new place
+	status = EmptyLog();
+	if (status != B_OK) {
 		Unlock(NULL, true);
-		return status != B_OK ? status : B_BUSY;
+		return status;
 	}
+	const off_t oldPosition = fVolume->LogEnd();
 
 	// The position has to be in the new log as well: FreeLogBlocks() compares it.
 	const off_t newPosition = oldPosition % newLog.Length();
@@ -1958,22 +2053,14 @@ Journal::MoveLog(block_run newLog)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		_SetEmptyLogPosition(oldPosition);
-		// SPDX-SnippetEnd
 
+		// The superblock on the disk can have the new place all the same, and
+		// the next mount would not replay what goes to the old one. So nothing
+		// may be written anymore, also not to free the blocks for the new log:
+		// checkfs finds those.
+		Abort(status, "the new place of the log cannot be written");
 		Unlock(NULL, true);
-
-		// if we had to allocate some blocks, try to free them
-		if (!allocatedRun.IsZero()) {
-			Transaction transaction(fVolume, 0);
-			status_t freeStatus = allocator.Free(transaction, allocatedRun);
-			if (freeStatus == B_OK)
-				freeStatus = transaction.Done();
-
-			// don't really care if we fail
-			if (freeStatus != B_OK)
-				REPORT_ERROR(freeStatus);
-		}
-
+		// SPDX-SnippetEnd
 		return status;
 	}
 

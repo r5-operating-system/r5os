@@ -2660,9 +2660,14 @@ Inode::_GrowStream(Transaction& transaction, off_t size)
 			// Free the remaining blocks that don't fit into this multiple.
 			run.length = HOST_ENDIAN_TO_BFS_INT16(run.Length() - rest);
 
-			status = fVolume->Free(transaction,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (nothing was written to them)
+			status = fVolume->Allocator().FreeUnused(transaction,
 				block_run::Run(run.AllocationGroup(),
 				run.Start() + run.Length(), rest));
+			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
 
@@ -2799,9 +2804,13 @@ Inode::_FreeStaticStreamArray(Transaction& transaction, int32 level,
 	will still assure correct function for all subsequent calls.
 	"max" is considered to be in file system byte order.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 Inode::_FreeStreamArray(Transaction& transaction, block_run* array,
-	uint32 arrayLength, off_t size, off_t& offset, off_t& max)
+	uint32 arrayLength, off_t size, off_t& offset, off_t& max, bool hold)
+// SPDX-SnippetEnd
 {
 	PRINT(("FreeStreamArray: arrayLength %" B_PRId32 ", size %" B_PRIdOFF
 		", offset %" B_PRIdOFF ", max %" B_PRIdOFF "\n", arrayLength, size,
@@ -2845,15 +2854,32 @@ Inode::_FreeStreamArray(Transaction& transaction, block_run* array,
 				max = HOST_ENDIAN_TO_BFS_INT64(offset);
 		}
 
-		if (fVolume->Free(transaction, run) < B_OK)
-			return B_IO_ERROR;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = hold ? fVolume->Free(transaction, run)
+			: fVolume->Allocator().FreeUnused(transaction, run);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 	return B_OK;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Frees everything after \a size. \a hold may only be \c false when these are
+	preallocated blocks: they were found by the allocator, so the log does not
+	have older contents of them, and nobody wrote to them, as they never were
+	inside the size of the file: what is cut off when a file gets shorter is freed
+	at once. The blocks with the arrays of runs are always held, and so is all of
+	the double indirect range.
+*/
 status_t
-Inode::_ShrinkStream(Transaction& transaction, off_t size)
+Inode::_ShrinkStream(Transaction& transaction, off_t size, bool hold)
+// SPDX-SnippetEnd
 {
 	data_stream* data = &Node().data;
 	status_t status;
@@ -2864,13 +2890,23 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size)
 			// 'data->data_stream::max_double_indirect_range' to 'off_t&'"
 		status = _FreeStaticStreamArray(transaction, 0, data->double_indirect,
 			size, data->MaxIndirectRange(), maxDoubleIndirect);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (also after an error: the runs before it are gone)
+		data->max_double_indirect_range = maxDoubleIndirect;
 		if (status != B_OK)
 			return status;
-
-		data->max_double_indirect_range = maxDoubleIndirect;
+		// SPDX-SnippetEnd
 
 		if (size <= data->MaxIndirectRange()) {
-			fVolume->Free(transaction, data->double_indirect);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Free(transaction, data->double_indirect);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 			data->double_indirect.SetTo(0, 0, 0);
 			data->max_double_indirect_range = 0;
 		}
@@ -2889,14 +2925,24 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size)
 			block_run* array = (block_run*)cached.WritableBlock();
 
 			off_t maxIndirect = data->max_indirect_range;
-			if (_FreeStreamArray(transaction, array, fVolume->BlockSize()
-					/ sizeof(block_run), size, offset, maxIndirect) != B_OK)
-				return B_IO_ERROR;
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = _FreeStreamArray(transaction, array, fVolume->BlockSize()
+				/ sizeof(block_run), size, offset, maxIndirect, hold);
 			data->max_indirect_range = maxIndirect;
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 		}
 		if (data->max_direct_range == data->max_indirect_range) {
-			fVolume->Free(transaction, data->indirect);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Free(transaction, data->indirect);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 			data->indirect.SetTo(0, 0, 0);
 			data->max_indirect_range = 0;
 		}
@@ -2905,12 +2951,15 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size)
 	if (data->MaxDirectRange() > size) {
 		off_t offset = 0;
 		off_t maxDirect = data->max_direct_range;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		status = _FreeStreamArray(transaction, data->direct, NUM_DIRECT_BLOCKS,
-			size, offset, maxDirect);
+			size, offset, maxDirect, hold);
+		data->max_direct_range = maxDirect;
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
-
-		data->max_direct_range = maxDirect;
 	}
 
 	data->size = HOST_ENDIAN_TO_BFS_INT64(size);
@@ -2951,7 +3000,12 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 		if (status < B_OK) {
 			// if the growing of the stream fails, the whole operation
 			// fails, so we should shrink the stream to its former size
-			_ShrinkStream(transaction, oldSize);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (nothing was written to what it got)
+			_ShrinkStream(transaction, oldSize, false);
+			// SPDX-SnippetEnd
 		}
 	} else
 		status = _ShrinkStream(transaction, size);
@@ -3137,11 +3191,15 @@ Inode::TrimPreallocation(Transaction& transaction)
 	T(Resize(this, max_c(Node().data.MaxDirectRange(),
 		Node().data.MaxIndirectRange()), Size(), true));
 
-	status_t status = _ShrinkStream(transaction, Size());
-	if (status < B_OK)
-		return status;
-
-	return WriteBack(transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Written also after an error: a caller with a parent transaction keeps what
+	// was freed so far.
+	status_t status = _ShrinkStream(transaction, Size(), false);
+	status_t writeStatus = WriteBack(transaction);
+	return status != B_OK ? status : writeStatus;
+	// SPDX-SnippetEnd
 }
 
 
@@ -3316,8 +3374,12 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 				break;
 			}
 
-			status = fVolume->Allocator().AllocateBlocks(transaction, 0, 0,
-					buffer.NumBlocks(), doubleIndirectBlockLength, run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
+				buffer.NumBlocks(), doubleIndirectBlockLength, run);
+			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
 
@@ -3329,8 +3391,12 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			else
 				blocksToWrite = run.Length();
 		} else {
-			status = fVolume->Allocator().AllocateBlocks(transaction, 0, 0,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
 				buffer.NumBlocks(), 1, run);
+			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
 
@@ -3349,7 +3415,12 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			ASSERT(inDoubleIndirect == false);
 			inDoubleIndirect = true;
 
-			status = fVolume->Free(transaction, run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (nothing was written to it)
+			status = fVolume->Allocator().FreeUnused(transaction, run);
+			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
 

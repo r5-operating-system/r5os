@@ -437,6 +437,21 @@ Volume::ResizeBlockCache(off_t numBlocks)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The old cache still tells the journal what it has written, and the held
+	// blocks wait for that. The new one never would, and the allocator could not
+	// be made anew after the new size is in the superblock.
+	status = fJournal->EmptyLog();
+	if (status == B_OK && fBlockAllocator.HasHeldBlocks())
+		status = B_BUSY;
+	if (status != B_OK) {
+		fJournal->Unlock(NULL, true);
+		return status;
+	}
+	// SPDX-SnippetEnd
+
 	void* newBlockCache = block_cache_create(fDevice, numBlocks, fBlockSize,
 		IsReadOnly());
 
