@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** `AHCIPort::ScsiReadWrite()` only had an `ASSERT` that the buffer is as long as the transfer, which checks nothing in a normal build. A raw SCSI command that asked for more sectors than its buffer holds still went to the drive. A position too large for the drive's commands reached a `panic()` in every build.
 
-**What changed.** Such a request now ends with `SCSI_REQ_INVALID` before anything is sent: a buffer that is too small, no sectors or too many for one command, or a position or an end past the last sector that the commands can address. The size of a sector is the one the drive reports, not always 512 bytes. From RenkuOS `511e7b2c8f`, which took it from air/OS `9287b70490`; the check of the end is R5's. A buffer that is larger than the transfer is still accepted, and `data_resid` tells what is left.
+**What changed.** Such a request now ends with `SCSI_REQ_INVALID` before anything is sent: a buffer that is too small, no sectors or too many for one command, or a position or an end past the last sector that the commands can address. The size of a sector is the one the drive reports, not always 512 bytes. From RenkuOS `511e7b2c8f`, which took it from air/OS `9287b70490`; the check of the end is R5's. A buffer that is larger than the transfer is still accepted, and `data_resid` tells what is left. Every request now starts with `data_resid` at its full length, so one that is refused no longer reports an old value.
 
 **Limits.** Found by reading, not seen in R5. Nothing was built or started yet. The IDE driver does not check this up front either; without DMA it stops at the end of the buffer. It was not changed.
 

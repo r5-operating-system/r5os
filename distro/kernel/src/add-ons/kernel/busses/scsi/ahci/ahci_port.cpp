@@ -1573,6 +1573,14 @@ AHCIPort::ScsiExecuteRequest(scsi_ccb* request)
 {
 //	TRACE("AHCIPort::ScsiExecuteRequest port %d, opcode 0x%02x, length %u\n", fIndex, request->cdb[0], request->cdb_length);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing is transferred yet. This is what a request that is refused
+	// reports, and one that is done sets its own value.
+	request->data_resid = request->data_length;
+	// SPDX-SnippetEnd
+
 	if (fIsATAPI) {
 		bool isWrite = false;
 		switch (request->flags & SCSI_DIR_MASK) {
