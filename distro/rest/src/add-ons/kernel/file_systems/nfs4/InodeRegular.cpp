@@ -1145,6 +1145,30 @@ Inode::CommitUnstable()
 }
 
 
+/*!	Whether the error is about one file, so that others can still work. Errors
+	of the server that R5 does not know are B_ERROR.
+*/
+static bool
+IsFileError(status_t status)
+{
+	switch (status) {
+		case B_ERROR:
+		case B_ENTRY_NOT_FOUND:
+		case B_NOT_ALLOWED:
+		case B_PERMISSION_DENIED:
+		case B_READ_ONLY_DEVICE:
+		case B_FILE_TOO_LARGE:
+		case B_FILE_ERROR:
+		case B_BAD_VALUE:
+		case B_IO_ERROR:
+		case B_BUSY:
+			return true;
+		default:
+			return false;
+	}
+}
+
+
 /*!	Stores the copies of all files of the volume, also of files that are closed
 	or not in memory any more. Returns the first error.
 */
@@ -1186,8 +1210,9 @@ Inode::CommitAllUnstable(FileSystem* fileSystem, fs_volume* volume)
 			strerror(status));
 		if (firstError == B_OK)
 			firstError = status;
-		if (status == B_TIMED_OUT) {
-			// The server is gone, and each of the others would take as long.
+		if (!IsFileError(status)) {
+			// The server does not answer or is not ready, and each of the
+			// others would take as long.
 			break;
 		}
 	}
@@ -1198,20 +1223,32 @@ Inode::CommitAllUnstable(FileSystem* fileSystem, fs_volume* volume)
 /*static*/ status_t
 Inode::_CommitNode(FileSystem* fileSystem, fs_volume* volume, ino_t id)
 {
+	// When the node is just leaving memory, its entry in the map goes last. Then
+	// it cannot be loaded the first time.
+	status_t status = B_ENTRY_NOT_FOUND;
+	for (int32 i = 0; i < 2 && status == B_ENTRY_NOT_FOUND; i++)
+		status = _TryCommitNode(fileSystem, volume, id);
+
+	if (status == B_ENTRY_NOT_FOUND && DropUnstableIfGone(fileSystem, id))
+		return B_OK;
+	return status;
+}
+
+
+/*static*/ status_t
+Inode::_TryCommitNode(FileSystem* fileSystem, fs_volume* volume, ino_t id)
+{
 	// A node that is not in memory has no entry in the map any more, and cannot
 	// be loaded without one.
 	FileInfo info;
-	bool evicted = false;
 	MutexLocker locker(sUnstableFilesLock);
-	DoublyLinkedList<UnstableFile>::Iterator iterator
-		= sUnstableFiles.GetIterator();
-	while (UnstableFile* file = iterator.Next()) {
-		if (file->fFileSystem == fileSystem && file->fNode == id
-			&& file->fEvicted) {
-			info = file->fInfo;
-			evicted = true;
-			break;
-		}
+	const UnstableFile* file = _FindUnstable(fileSystem, id, true);
+	const bool evicted = file != NULL;
+	if (evicted)
+		info = file->fInfo;
+	else if (_FindUnstable(fileSystem, id, false) == NULL) {
+		// stored or deleted meanwhile
+		return B_OK;
 	}
 	locker.Unlock();
 
@@ -1254,10 +1291,96 @@ Inode::_CommitNode(FileSystem* fileSystem, fs_volume* volume, ino_t id)
 	VnodeToInodeLocker nodeLocker(vti);
 	Inode* inode = vti->Get();
 	status = inode != NULL ? inode->CommitUnstable() : B_ENTRY_NOT_FOUND;
+	if (status == B_ENTRY_NOT_FOUND && inode != NULL
+		&& inode->fOpenState == NULL
+		&& _IsGone(fileSystem, inode->fInfo.fHandle)) {
+		// (a program that has it open must still get the error)
+		INFORM("node %" B_PRIdDEV ":%" B_PRIdINO " was deleted on the server, "
+			"dropping what was not stored\n", fileSystem->DevId(), id);
+		inode->DiscardUnstable();
+		status = B_OK;
+	}
 	nodeLocker.Unlock();
 
 	put_vnode(volume, id);
 	return status;
+}
+
+
+/*!	@pre sUnstableFilesLock is locked. */
+/*static*/ UnstableFile*
+Inode::_FindUnstable(FileSystem* fileSystem, ino_t id, bool evicted)
+{
+	DoublyLinkedList<UnstableFile>::Iterator iterator
+		= sUnstableFiles.GetIterator();
+	while (UnstableFile* file = iterator.Next()) {
+		if (file->fFileSystem == fileSystem && file->fNode == id
+			&& file->fEvicted == evicted) {
+			return file;
+		}
+	}
+	return NULL;
+}
+
+
+/*!	Whether the server says that the file does not exist any more. After a
+	restart a server can say that about all files, until it has its disks. So the
+	root of the volume has to be there, in the same request.
+*/
+/*static*/ bool
+Inode::_IsGone(FileSystem* fileSystem, const FileHandle& handle)
+{
+	Request request(fileSystem->Server(), fileSystem, geteuid(), getegid());
+	RequestBuilder& req = request.Builder();
+
+	Attribute attr[] = { FATTR4_TYPE };
+	req.PutFH(fileSystem->Root()->fInfo.fHandle);
+	req.GetAttr(attr, sizeof(attr) / sizeof(Attribute));
+	req.PutFH(handle);
+	req.GetAttr(attr, sizeof(attr) / sizeof(Attribute));
+
+	if (request.Send() != B_OK)
+		return false;
+
+	ReplyInterpreter& reply = request.Reply();
+	AttrValue* values;
+	uint32 count;
+	if (reply.PutFH() != B_OK || reply.GetAttr(&values, &count) != B_OK)
+		return false;
+	delete[] values;
+
+	return reply.NFS4Error() == NFS4ERR_STALE;
+}
+
+
+/*!	Drops the copies of a file that is not in memory, when it does not exist on
+	the server any more. It can still have another name.
+*/
+/*static*/ bool
+Inode::DropUnstableIfGone(FileSystem* fileSystem, ino_t id)
+{
+	MutexLocker locker(sUnstableFilesLock);
+	UnstableFile* file = _FindUnstable(fileSystem, id, true);
+	if (file == NULL)
+		return false;
+	const FileHandle handle = file->fInfo.fHandle;
+	locker.Unlock();
+
+	if (!_IsGone(fileSystem, handle))
+		return false;
+
+	locker.Lock();
+	file = _FindUnstable(fileSystem, id, true);
+	if (file == NULL || file->fInfo.fHandle != handle)
+		return false;
+
+	INFORM("node %" B_PRIdDEV ":%" B_PRIdINO " was deleted on the server, "
+		"dropping what was not stored\n", fileSystem->DevId(), id);
+	while (UnstableWrite* unstable = file->fWrites.RemoveHead())
+		delete unstable;
+	sUnstableFiles.Remove(file);
+	delete file;
+	return true;
 }
 
 

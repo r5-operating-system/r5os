@@ -646,6 +646,13 @@ nfs4_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName,
 				remove_vnode(volume, oldID);
 			put_vnode(volume, oldID);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// It cannot be loaded without a file, but copies of it can be left.
+		if (result != B_OK)
+			Inode::DropUnstableIfGone(fs, oldID);
+		// SPDX-SnippetEnd
 	}
 
 	result = get_vnode(volume, id, reinterpret_cast<void**>(&vti));

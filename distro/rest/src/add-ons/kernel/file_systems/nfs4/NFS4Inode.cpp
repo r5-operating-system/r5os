@@ -1094,7 +1094,7 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		if (state == NULL && reply.NFS4Error() == NFS4ERR_LOCKED) {
 			// Somebody else has it locked, or open so that others cannot write.
 			// That can take for ever.
-			return B_WOULD_BLOCK;
+			return B_NOT_ALLOWED;
 		}
 		// SPDX-SnippetEnd
 

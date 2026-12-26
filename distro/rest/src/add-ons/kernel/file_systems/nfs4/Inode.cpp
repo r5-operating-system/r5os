@@ -485,7 +485,11 @@ Inode::Rename(Inode* from, Inode* to, const char* fromName, const char* toName,
 		*oldID = FileIdToInoT(oldFileID);
 
 	DirectoryCache* cache = NULL;
-	if (*oldID != 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (oldID != NULL && *oldID != 0) {
+	// SPDX-SnippetEnd
 		// If we overwrote an existing file, remove the DirectoryCache entry of
 		// the overwritten file, which now contains an incorrect inode value.
 		cache = attribute ? to->fAttrCache : to->fCache;

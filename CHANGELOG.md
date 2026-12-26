@@ -28,15 +28,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A new size is set with `fWriteLock` write-locked, so no WRITE is on its way. A WRITE that has to be tried again looks at the size first. Before, a file that was made shorter while the server answered DELAY could become long again. `fsync()` now returns `B_BUSY` when it had to leave out a part, instead of success.
 - Copies of a closed file are sent again too, with the anonymous state ID. If the server refuses that, they are stored when the file is opened for writing. When the node leaves memory, the copies stay (`UnstableFile`) and go back to it when it is loaded again.
 - The volume has a `sync` hook that stores the copies of all files. A normal unmount fails while something is left, as it does for dirty pages. With `unmount -f` and at shutdown it goes on, and the syslog names the files.
+- Copies of a file that was deleted on the server are dropped, with a line in the syslog. R5 asks for the root of the volume in the same request, because a server that has just started can say that every file is gone. Saving by renaming a new file over the old one does this too.
+- After an error that is not about the file itself, `sync` and unmount do not try the other files. With a dead server each one took minutes.
+- Renaming an attribute on an NFS volume used a null pointer (`Inode::Rename()`).
 - A failed `close()` is logged with the node and the error, as nobody gets its result.
 - `EndAIOOp()` took `fAIOLock` and `fStateLock` in another order than `ReleaseOpenState()`, and gave back only one of several references. Both are repaired, because the `sync` hook uses it too.
 
 `restart` in `scripts/nfs-test-server.py` now also loses what was not committed.
 
-**Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. Copies win over what another client wrote to the same place meanwhile, as dirty pages do. A file that somebody else deleted keeps its copies, and then the volume can only be unmounted with `-f`. When memory gets low, no new copies are made, but those of open files stay until the next `fsync()`, `sync` or `close()`. When they add up to 32 MB, every NFS volume writes stable, which is slower.
+**Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. Copies win over what another client wrote to the same place meanwhile, as dirty pages do. A server that gives a file another handle after a restart (volatile handles) does not get the copies of a file that had left memory. The volume can then only be unmounted with `-f`. When memory gets low, no new copies are made, but those of open files stay until the next `fsync()`, `sync` or `close()`. When they add up to 32 MB, every NFS volume writes stable, which is slower.
 
 **Tested.** The test server alone, on Windows. The file system was not built or started yet.
-
 
 **Mistake.** The first version did not look at the copies when it read, and lost them without an error when a closed file left memory. Found in an independent review, before it was built.
 

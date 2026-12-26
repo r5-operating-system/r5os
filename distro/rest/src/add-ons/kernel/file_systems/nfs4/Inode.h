@@ -125,6 +125,8 @@ public:
 	static			status_t	CommitAllUnstable(FileSystem* fileSystem,
 									fs_volume* volume);
 	static			void		ForgetAllUnstable(FileSystem* fileSystem);
+	static			bool		DropUnstableIfGone(FileSystem* fileSystem,
+									ino_t id);
 
 					bool		CanStillWrite(uint64 end, bool resend);
 					// SPDX-SnippetEnd
@@ -246,6 +248,12 @@ private:
 					void		_AdoptUnstable();
 	static			status_t	_CommitNode(FileSystem* fileSystem,
 									fs_volume* volume, ino_t id);
+	static			status_t	_TryCommitNode(FileSystem* fileSystem,
+									fs_volume* volume, ino_t id);
+	static			UnstableFile* _FindUnstable(FileSystem* fileSystem,
+									ino_t id, bool evicted);
+	static			bool		_IsGone(FileSystem* fileSystem,
+									const FileHandle& handle);
 					status_t	_CommitLocked(uid_t uid, gid_t gid);
 					status_t	_ResendWrites(uint64 verifier,
 									uint64 lastSequence);
