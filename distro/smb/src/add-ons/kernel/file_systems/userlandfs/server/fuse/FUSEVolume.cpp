@@ -915,8 +915,12 @@ FUSEVolume::Sync()
 
 		int fuseError;
 		if (fOps != NULL) {
-			fuse_file_info cookie;
-			fuseError = fuse_ll_open(fOps, node->id, &cookie);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			FileCookie cookie(O_RDONLY);
+			fuseError = _OpenForSync(node, NULL, &cookie);
+			// SPDX-SnippetEnd
 			if (fuseError == 0) {
 				fuse_ll_fsync(fOps, node->id, 0, &cookie);
 					// full sync, not only data
@@ -933,7 +937,11 @@ FUSEVolume::Sync()
 
 			// open, sync, and close the node
 			FileCookie cookie(O_RDONLY);
-			fuseError = fuse_fs_open(fFS, path, &cookie);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fuseError = _OpenForSync(node, path, &cookie);
+			// SPDX-SnippetEnd
 			if (fuseError == 0) {
 				fuseError = fuse_fs_fsync(fFS, path, 0, &cookie);
 					// full sync, not only data
@@ -1210,8 +1218,12 @@ FUSEVolume::FSync(void* _node)
 
 		locker.Unlock();
 
-		fuse_file_info cookie;
-		fuseError = fuse_ll_open(fOps, node->id, &cookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		FileCookie cookie(O_RDONLY);
+		fuseError = _OpenForSync(node, NULL, &cookie);
+		// SPDX-SnippetEnd
 		if (fuseError == 0) {
 			fuseError = fuse_ll_fsync(fOps, node->id, 0, &cookie);
 				// full sync, not only data
@@ -1234,7 +1246,11 @@ FUSEVolume::FSync(void* _node)
 
 		// open, sync, and close the node
 		FileCookie cookie(O_RDONLY);
-		fuseError = fuse_fs_open(fFS, path, &cookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fuseError = _OpenForSync(node, path, &cookie);
+		// SPDX-SnippetEnd
 		if (fuseError == 0) {
 			fuseError = fuse_fs_fsync(fFS, path, 0, &cookie);
 				// full sync, not only data
@@ -3721,6 +3737,33 @@ FUSEVolume::_AddReadDirEntry(ReadDirBuffer* buffer, const char* name,
 
 	return 0;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Opens the file for fsync(). A server only puts something on its disk for a
+	handle that may write. A file that may not be written, or is on a share for
+	reading only, is opened for reading, as there is little to sync.
+	\param path The path of the node. Not used by a low-level file system.
+*/
+int
+FUSEVolume::_OpenForSync(FUSENode* node, const char* path, FileCookie* cookie)
+{
+	if (S_ISREG(node->type)) {
+		cookie->flags = O_WRONLY;
+		int fuseError = fOps != NULL ? fuse_ll_open(fOps, node->id, cookie)
+			: fuse_fs_open(fFS, path, cookie);
+		if (fuseError == 0)
+			return 0;
+	}
+
+	cookie->flags = O_RDONLY;
+	cookie->fh = 0;
+	return fOps != NULL ? fuse_ll_open(fOps, node->id, cookie)
+		: fuse_fs_open(fFS, path, cookie);
+}
+// SPDX-SnippetEnd
 
 
 status_t

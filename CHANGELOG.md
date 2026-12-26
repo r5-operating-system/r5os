@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - fsync() now empties the cache of the drive on FAT, NTFS, SMB and disks (#6145, #6150, #6151, #6152)
+
+**Problem.** `fsync()` promises that data is safe when the power goes. In four places it said so too early.
+
+- FAT and NTFS wrote everything to the drive, but never told it to empty its own write cache.
+- `fsync()` on a disk itself (`/dev/disk/.../raw`), as `dd conv=fsync` does, was empty.
+- On an SMB share the file was opened for reading to do the sync. The server only takes the request for a file that is open for writing, so `smbfs` did not send it.
+
+**What changed.**
+
+- FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
+- `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
+- The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
+
+**Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

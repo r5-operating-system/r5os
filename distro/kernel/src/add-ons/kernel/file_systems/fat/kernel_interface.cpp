@@ -1563,6 +1563,31 @@ dosfs_fsync(fs_volume* volume, fs_vnode* vnode, bool dataOnly)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*! Tell the drive to empty its write cache. Many drives have none, and say that in several ways.
+*/
+static status_t
+flush_drive_cache(int device)
+{
+	if (ioctl(device, B_FLUSH_DRIVE_CACHE) == 0)
+		return B_OK;
+
+	status_t error = errno;
+	switch (error) {
+		case B_DEV_INVALID_IOCTL:
+		case ENOTTY:
+		case B_UNSUPPORTED:
+		case B_NOT_SUPPORTED:
+		case B_BAD_VALUE:
+			return B_OK;
+	}
+	return error != B_OK ? error : B_ERROR;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 _dosfs_fsync(struct vnode* bsdNode)
 {
@@ -1625,6 +1650,21 @@ _dosfs_fsync(struct vnode* bsdNode)
 
 	if (status == B_OK)
 		status = externStatus;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The disk has it all now, but the drive may still have it in its own memory.
+	locker.Unlock();
+	if ((bsdVolume->mnt_flag & MNT_RDONLY) == 0) {
+		status_t flushStatus = flush_drive_cache(fatVolume->pm_dev->si_fd);
+		if (flushStatus != B_OK) {
+			REPORT_ERROR(flushStatus);
+			if (status == B_OK)
+				status = flushStatus;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	RETURN_ERROR(status);
 }

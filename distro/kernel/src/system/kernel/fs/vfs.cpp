@@ -7360,6 +7360,53 @@ write_back_vnode(struct vnode* vnode, bool useHook, bool dataOnly,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_unknown_ioctl(status_t status)
+{
+	return status == B_DEV_INVALID_IOCTL || status == ENOTTY
+		|| status == B_UNSUPPORTED || status == B_NOT_SUPPORTED
+		|| status == B_BAD_VALUE;
+}
+
+
+static bool
+is_device(struct vnode* vnode)
+{
+	return S_ISCHR(vnode->Type()) || S_ISBLK(vnode->Type());
+}
+
+
+/*!	fsync() for a device. What was written to a disk is there already, or in the
+	write cache of the drive. The file system that has the device cannot do
+	this in its fsync() hook, as that does not get the cookie.
+*/
+static status_t
+sync_device(struct file_descriptor* descriptor)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+	if (!HAS_FS_CALL(vnode, ioctl))
+		return B_OK;
+
+	status_t status = FS_CALL(vnode, ioctl, descriptor->cookie,
+		B_FLUSH_DRIVE_CACHE, NULL, 0);
+	if (status == B_OK || is_unknown_ioctl(status))
+		return B_OK;
+
+	// Some drivers of other devices have an answer of their own for a call
+	// they do not know. Only what is a disk has a geometry.
+	device_geometry geometry;
+	status_t geometryStatus = FS_CALL(vnode, ioctl, descriptor->cookie,
+		B_GET_GEOMETRY, &geometry, sizeof(geometry));
+	if (geometryStatus == B_ERROR || is_unknown_ioctl(geometryStatus))
+		return B_OK;
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 common_sync(int fd, bool dataOnly, bool kernel)
 {
@@ -7374,7 +7421,9 @@ common_sync(int fd, bool dataOnly, bool kernel)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (HAS_FS_CALL(vnode, fsync))
+	if (descriptor->ops == &sFileOps && is_device(vnode))
+		status = sync_device(descriptor.Get());
+	else if (HAS_FS_CALL(vnode, fsync))
 		status = write_back_vnode(vnode, true, dataOnly, NULL);
 	else
 		status = B_UNSUPPORTED;
@@ -7425,6 +7474,11 @@ vfs_sync_after_write(struct file_descriptor* descriptor, off_t pos,
 	}
 
 	struct vnode* vnode = descriptor->u.vnode;
+	if (is_device(vnode)) {
+		status_t status = sync_device(descriptor);
+		// the write is done, see below
+		return status == B_INTERRUPTED ? B_IO_ERROR : status;
+	}
 	if (!S_ISREG(vnode->Type()))
 		return B_OK;
 

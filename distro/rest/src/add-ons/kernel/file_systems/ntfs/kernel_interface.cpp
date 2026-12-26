@@ -1233,7 +1233,36 @@ fs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 	CALLED();
 	vnode* node = (vnode*)_node->private_node;
 
-	return file_cache_sync(node->file_cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = file_cache_sync(node->file_cache);
+
+	// libntfs wrote the file record when the write was done. What is left is
+	// the write cache of the drive.
+	volume* volume = (struct volume*)_volume->private_volume;
+	if ((volume->fs_info_flags & B_FS_IS_READONLY) != 0)
+		return status;
+
+	struct ntfs_device* device = volume->ntfs->dev;
+	if (device->d_ops->control(device, B_FLUSH_DRIVE_CACHE, NULL) != 0) {
+		status_t flushStatus = errno;
+		switch (flushStatus) {
+			case B_DEV_INVALID_IOCTL:
+			case ENOTTY:
+			case B_UNSUPPORTED:
+			case B_NOT_SUPPORTED:
+			case B_BAD_VALUE:
+				// The drive has no such cache.
+				break;
+			default:
+				if (status == B_OK)
+					status = flushStatus != B_OK ? flushStatus : B_ERROR;
+				break;
+		}
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
