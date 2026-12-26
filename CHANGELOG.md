@@ -51,7 +51,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet, and says so. So do some smaller drivers (`docs/POWER.md`, section 6), and R5 that was started from a USB disk. The controller of one kind of AMD processor was recorded by us; the values of the others come from FreeBSD. On AMD the syslog does not say yet how long the processor was in its deepest state, only the numbers from which that can be found (#6158). For Intel, which blocks kept the chipset awake is not shown: that is only known from Linux, which is GPL. Why Linux did not wake once on the AMD computer (step 5-keyboard of the recording) is not known.
 
-**Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played (also one that answers too late or not at all), and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. **Not tested:** no build, not in QEMU, not on a computer.
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played (also one that answers too late or not at all), and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. In QEMU: S3 with one and with four processors, and S0ix (`s0ix test`), with ten sleeps in a row while disks, network and sound work. **Not tested:** no computer. QEMU has no AMD firmware for S0ix, no counters and no power controller.
 
 ## 2026-12-26 - BFS: a search does not find files that do not match
 
