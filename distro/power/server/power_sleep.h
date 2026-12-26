@@ -32,7 +32,7 @@ public:
 									// all screens off, and on again.
 									// B_NOT_SUPPORTED: not with this
 									// graphics card. B_DEV_NOT_READY:
-									// they stay dark, tried twice
+									// they stay dark, whatever was tried
 	virtual	uint32				WakeSources() = 0;
 									// what may wake the computer:
 									// R5_WAKE_CHOICES

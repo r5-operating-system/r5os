@@ -712,6 +712,29 @@ main(int argc, char **argv)
 			on = r5_display_power(display, true);
 			printf("screens on, second time: %d\n", on);
 		}
+		if (getenv("BOX_SLEEP_SECOND") != NULL && count > 1) {
+			/* a second screen that fails: twice all of them, then the first
+			 * alone, and the second one again when it works */
+			struct r5_display_mode good = out[count - 1].mode;
+			out[count - 1].mode.pixelClockKHz = 9000000;
+			for (int i = 0; i < 2; i++) {
+				int both = r5_display_commit(display, out, count);
+				printf("commit with a screen that fails: %d\n", both);
+				if (both == 0)
+					status = -1;
+			}
+			int alone = r5_display_commit(display, out, 1);
+			printf("the first screen alone: %d\n", alone);
+			if (alone != 0 || r5_display_scanout_position(display,
+					out[0].connector, &where) != 0
+				|| r5_display_flip_pending(display,
+					out[count - 1].connector) >= 0) {
+				status = -1;
+			}
+			snprintf(path, sizeof(path), "%s/state-alone.txt", argv[2]);
+			write_state(c, path);
+			out[count - 1].mode = good;
+		}
 		chip_log(c, "=== commit after the sleep");
 		int again = r5_display_commit(display, out, count);
 		printf("commit after the sleep: %d\n", again);

@@ -399,7 +399,9 @@ What only Linux writes:
 
 **A chip that is gone** (`BOX_SLEEP_DEAD=1`: every read gives ones): `r5_display_power()` fails and says why, and works when it is called again with the chip back.
 
-**When the picture does not come back** after two tries, the screens count as off: the pointer, new pictures and hot plug leave the engine alone, and the next call tries it again. What the computer then does: `docs/POWER.md`, "The screens".
+**A second screen that fails** (`BOX_SLEEP_SECOND=1`: the HDMI screen gets a mode that is not possible): the commit of both screens fails each time, the panel alone works after it, and so does a commit of both once the mode is right again. The accelerant does the same after two tries (`commit_main_alone()`), so that a monitor does not take the picture of the panel with it.
+
+**When the main screen does not come back either,** the screens count as off: the pointer, new pictures and hot plug leave the engine alone, and the next call tries it again. What the computer then does: `docs/POWER.md`, "The screens".
 
 **Not checked:** a monitor that is plugged in or pulled out during the sleep, DisplayPort over USB-C, and how long the picture takes to come back. In Linux it was 0.65 seconds with the panel.
 

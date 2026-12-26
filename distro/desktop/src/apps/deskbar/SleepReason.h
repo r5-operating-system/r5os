@@ -29,7 +29,7 @@ struct sleep_reason {
 };
 
 
-// In this order: the first that fits. The first two are of a wake that failed
+// In this order: the first that fits. The first two are of a sleep that failed
 // (sleep_off_text()).
 static const sleep_reason kSleepReasons[] = {
 	{ "the computer did not wake up the last time; an administrator has to "
@@ -37,11 +37,11 @@ static const sleep_reason kSleepReasons[] = {
 		B_TRANSLATE_MARK("The computer did not wake up the last time. An "
 			"administrator can turn sleep on again on the Power page in "
 			"Settings.") },
-	{ "after the last sleep %x, so the computer restarted; an administrator "
-		"has to turn sleep on again",
-		B_TRANSLATE_MARK("There was no picture after the last sleep, so the "
-			"computer restarted. An administrator can turn sleep on again on "
-			"the Power page in Settings.") },
+	{ "%x, so the computer restarted; an administrator has to turn sleep on "
+		"again",
+		B_TRANSLATE_MARK("The picture did not come back, so the computer "
+			"restarted. An administrator can turn sleep on again on the Power "
+			"page in Settings.") },
 	{ "R5 was started from a USB disk",
 		B_TRANSLATE_MARK("R5 was started from a USB disk.") },
 	{ "the virtual memory is on the disk \"%n\"",

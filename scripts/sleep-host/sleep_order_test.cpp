@@ -504,6 +504,12 @@ _kern_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 		case R5_SLEEP_RESTART:
 			note("restart ");
 			return B_OK;
+		case R5_SLEEP_SCREENS_OFF:
+			note("off ");
+			return B_OK;
+		case R5_SLEEP_SCREENS_ON:
+			note("on ");
+			return B_OK;
 	}
 	return B_ERROR;
 }
@@ -655,7 +661,7 @@ test_screens()
 	sCalls = "";
 	sEnterStatus = B_OK;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(1)
-		&& sCalls == "check lock dark enter light wake "
+		&& sCalls == "check lock off dark enter light on wake "
 		&& listener.last.GetInt32("status", 1) == B_OK
 		&& listener.last.strings.count("reason") == 0,
 		"S0ix: the screens go off after the lock screen, and on after the wake");
@@ -663,7 +669,7 @@ test_screens()
 	sCalls = "";
 	sEnterStatus = B_BUSY;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(2)
-		&& sCalls == "check lock dark enter light wake "
+		&& sCalls == "check lock off dark enter light on wake "
 		&& listener.last.GetInt32("status", 1) == B_BUSY
 		&& listener.last.strings["reason"] == "a disk is busy",
 		"S0ix, a driver refuses: the screens go on again, and its reason");
@@ -672,7 +678,7 @@ test_screens()
 	sEnterStatus = B_OK;
 	listener.dark = B_ERROR;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(3)
-		&& sCalls == "check lock dark light wake "
+		&& sCalls == "check lock off dark light on wake "
 		&& listener.last.GetInt32("status", 1) == B_ERROR
 		&& listener.last.strings["reason"] == "the screens do not turn off",
 		"S0ix, the screens stay on: no sleep, and it says why");
@@ -680,7 +686,7 @@ test_screens()
 	sCalls = "";
 	listener.dark = B_NOT_SUPPORTED;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(4)
-		&& sCalls == "check lock dark enter wake "
+		&& sCalls == "check lock off dark on enter wake "
 		&& listener.last.GetInt32("status", 1) == B_OK,
 		"S0ix, a graphics driver without this: the kernel decides");
 
@@ -688,7 +694,7 @@ test_screens()
 	listener.dark = B_OK;
 	listener.light = B_ERROR;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(5)
-		&& sCalls == "check lock dark enter light wake "
+		&& sCalls == "check lock off dark enter light wake "
 		&& listener.last.GetInt32("status", 1) == B_OK
 		&& listener.last.strings["reason"] == "the screens did not come back",
 		"S0ix, an error after the wake: it slept, and it says so");
@@ -697,27 +703,27 @@ test_screens()
 	sCalls = "";
 	listener.light = B_DEV_NOT_READY;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(6)
-		&& sCalls == "check lock dark enter light restart wake ",
-		"S0ix, the driver has no picture after two tries: a restart, once");
+		&& sCalls == "check lock off dark enter light restart wake ",
+		"S0ix, the driver has no picture: a restart, once");
 
 	sCalls = "";
 	listener.once = true;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(7)
-		&& sCalls == "check lock dark enter light light restart wake ",
+		&& sCalls == "check lock off dark enter light light restart wake ",
 		"no answer in time, and then no picture: a restart");
 
 	sCalls = "";
 	listener.once = true;
 	listener.light = B_OK;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(8)
-		&& sCalls == "check lock dark enter light light wake "
+		&& sCalls == "check lock off dark enter light light on wake "
 		&& listener.last.strings.count("reason") == 0,
 		"no answer in time, and then a picture: no restart");
 
 	sCalls = "";
 	listener.light = B_TIMED_OUT;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(9)
-		&& sCalls == "check lock dark enter light light wake "
+		&& sCalls == "check lock off dark enter light light wake "
 		&& listener.last.strings["reason"] == "the screens did not come back",
 		"twice no answer in time: the screens may be on, so no restart");
 
@@ -726,8 +732,27 @@ test_screens()
 	listener.light = B_DEV_NOT_READY;
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK
 		&& listener.WaitForWake(10)
-		&& sCalls == "check lock dark light wake ",
-		"no picture on the way to sleep: no restart, it never slept");
+		&& sCalls == "check lock off dark light restart wake "
+		&& listener.last.strings["reason"] == "the screens do not turn off",
+		"no picture after a failure on the way to sleep: a restart, too");
+
+	sCalls = "";
+	listener.dark = B_OK;
+	sEnterStatus = B_BUSY;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK
+		&& listener.WaitForWake(11)
+		&& sCalls == "check lock off dark enter light restart wake "
+		&& listener.last.GetInt32("status", 1) == B_BUSY
+		&& listener.last.strings["reason"] == "a disk is busy",
+		"a driver refuses and there is no picture: a restart, too");
+
+	sCalls = "";
+	listener.light = B_ERROR;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK
+		&& listener.WaitForWake(12)
+		&& sCalls == "check lock off dark enter light wake ",
+		"a driver refuses, and another error of the screens: no restart");
+	sEnterStatus = B_OK;
 	sIsS0ix = false;
 }
 
@@ -747,10 +772,12 @@ test_recover()
 			PowerSleep sleep(&listener);
 			sleep.Recover();
 		}
-		check(sCalls == (i == 0 ? "" : "light "), i == 0
+		check(sCalls == (i == 0 ? "" : i == 1 ? "light on " : "light restart "),
+			i == 0
 			? "the service starts without S0ix: the screens are left alone"
 			: i == 1 ? "the service starts with S0ix: screens on, once"
-			: "no picture then: no restart, this was no wake");
+			: "no picture then: it asks, and the kernel knows whether the "
+				"service before it turned the screens off");
 	}
 
 	sIsS0ix = true;
@@ -759,14 +786,14 @@ test_recover()
 	PowerSleep sleep(&listener);
 	sleep.Recover();
 	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(1)
-		&& (sCalls == "light check lock dark enter light wake "
-			|| sCalls == "check light lock dark enter light wake "),
+		&& (sCalls == "light on check lock off dark enter light on wake "
+			|| sCalls == "check light on lock off dark enter light on wake "),
 		"a sleep right after the start waits until the screens are on");
 	sIsS0ix = false;
 }
 
 
-//	#pragma mark - the mark, and a restart after a wake
+//	#pragma mark - the mark, and a restart without a picture
 
 
 static void
@@ -801,26 +828,43 @@ test_mark()
 	check(r5_sleep_mark_reason("abcdef", 3, reason, sizeof(reason))
 		&& strcmp(reason, "abc") == 0, "it stops at the end of what was read");
 
-	r5_sleep_wake wake = {};
-	check(!r5_sleep_take_restart(&wake, 0, 0), "no sleep yet: no restart");
-	wake = { true, 12, 1000000 };
-	check(!r5_sleep_take_restart(&wake, 13, 2000000),
-		"another program asks: no restart");
-	check(r5_sleep_take_restart(&wake, 12, 2000000),
-		"the one that asked for the sleep: a restart");
-	check(!r5_sleep_take_restart(&wake, 12, 2000000), "but only once");
-	wake = { true, 12, 1000000 };
-	check(r5_sleep_take_restart(&wake, 12, 1000000 + kSleepRestartLimit),
-		"until a minute after the wake");
-	wake = { true, 12, 1000000 };
-	check(!r5_sleep_take_restart(&wake, 12, 1000001 + kSleepRestartLimit)
-		&& !r5_sleep_take_restart(&wake, 12, 1000001),
+	r5_sleep_screens screens = {};
+	check(!r5_sleep_take_restart(&screens, 0, true, 0),
+		"the screens were not turned off: no restart, for nobody");
+	r5_sleep_note_over(&screens, 12, 1000000);
+	check(!screens.off, "a sleep with the screens on changes nothing");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(!r5_sleep_take_restart(&screens, 13, false, 2000000)
+		&& screens.off, "another program asks: no restart");
+	check(r5_sleep_take_restart(&screens, 12, false, 2000000),
+		"the one that turned them off: a restart, also without a sleep");
+	check(!r5_sleep_take_restart(&screens, 12, false, 2000000),
+		"but only once");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(r5_sleep_take_restart(&screens, 13, true, 2000000),
+		"its successor, when it is gone: a restart");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	r5_sleep_note_over(&screens, 13, 500000000);
+	check(screens.time == 1000000, "the sleep of another program");
+	r5_sleep_note_over(&screens, 12, 500000000);
+	check(r5_sleep_take_restart(&screens, 12, false,
+		500000000 + kSleepRestartLimit),
+		"the time counts from the end of the sleep, however long that was");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(!r5_sleep_take_restart(&screens, 12, false,
+			1000001 + kSleepRestartLimit)
+		&& !r5_sleep_take_restart(&screens, 12, false, 1000001),
 		"later than that: no restart, and no second chance");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(r5_sleep_owns_screens(&screens, 12, false)
+		&& r5_sleep_owns_screens(&screens, 13, true)
+		&& !r5_sleep_owns_screens(&screens, 13, false),
+		"who may say that they are on again");
 
 	// what the person reads after it
-	static const char* const kPicture = "There was no picture after the last "
-		"sleep, so the computer restarted. An administrator can turn sleep on "
-		"again on the Power page in Settings.";
+	static const char* const kPicture = "The picture did not come back, so the "
+		"computer restarted. An administrator can turn sleep on again on the "
+		"Power page in Settings.";
 	char refusal[R5_SLEEP_REASON_LENGTH];
 	snprintf(refusal, sizeof(refusal), R5_SLEEP_RESTARTED_REASON,
 		"the screens did not come back");
