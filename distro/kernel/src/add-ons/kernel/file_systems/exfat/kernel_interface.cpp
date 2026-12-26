@@ -478,7 +478,11 @@ exfat_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	}
 
 	TRACE("exfat_lookup: ID %" B_PRIdINO "\n", *_vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
