@@ -14,7 +14,41 @@
 #include "FileSystem.h"
 #include "Inode.h"
 #include "Request.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "RootInode.h"
+// SPDX-SnippetEnd
 #include "WorkQueue.h"
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Finds the delegation for \a handle. It can be given up and deleted as soon
+	as the lock of its list is released, so that is still held when one is
+	found: the caller calls DelegationsUnlock() of \a fileSystem.
+*/
+static Delegation*
+FindDelegationAndLock(DoublyLinkedList<FileSystem>& fileSystems,
+	const FileHandle& handle, FileSystem*& fileSystem)
+{
+	fileSystem = fileSystems.Head();
+	while (fileSystem != NULL) {
+		DoublyLinkedList<Delegation>::Iterator iterator
+			= fileSystem->DelegationsLock().GetIterator();
+		while (Delegation* delegation = iterator.Next()) {
+			if (delegation->fListedHandle == handle)
+				return delegation;
+		}
+		fileSystem->DelegationsUnlock();
+
+		fileSystem = fileSystems.GetNext(fileSystem);
+	}
+
+	return NULL;
+}
+// SPDX-SnippetEnd
 
 
 NFS4Server::NFS4Server(RPC::Server* serv)
@@ -53,14 +87,20 @@ NFS4Server::~NFS4Server()
 uint64
 NFS4Server::ServerRebooted(uint64 clientId)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// First the lock: who comes second must wait until everything is reclaimed,
+	// or it sends its request again with the old state.
+	MutexLocker _(fFSLock);
 	if (clientId != fClientId)
 		return fClientId;
 
 	fClientId = ClientId(clientId, true);
 
 	// reclaim all opened files and held locks from all filesystems
-	MutexLocker _(fFSLock);
 	FileSystem* fs = fFileSystems.Head();
+	// SPDX-SnippetEnd
 	while (fs != NULL) {
 		DoublyLinkedList<OpenState>::Iterator iterator
 			= fs->OpenFilesLock().GetIterator();
@@ -147,7 +187,13 @@ NFS4Server::FileSystemMigrated()
 	MutexLocker _(fFSLock);
 	FileSystem* fs = fFileSystems.Head();
 	while (fs != NULL) {
-		fs->Migrate(fServer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// not from here: see WorkQueue::JobMigrate()
+		gRecallQueue->EnqueueNodeJob(FileSystemMigration, fs->DevId(),
+			fs->Root()->ID());
+		// SPDX-SnippetEnd
 		fs = fFileSystems.GetNext(fs);
 	}
 
@@ -340,33 +386,27 @@ NFS4Server::CallbackRecall(RequestInterpreter* request, ReplyBuilder* reply)
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	MutexLocker locker(fFSLock);
-
-	Delegation* delegation = NULL;
-	FileSystem* current = fFileSystems.Head();
-	while (current != NULL) {
-		delegation = current->GetDelegation(handle);
-		if (delegation != NULL)
-			break;
-
-		current = fFileSystems.GetNext(current);
-	}
-	locker.Unlock();
-
+	FileSystem* fileSystem;
+	Delegation* delegation = FindDelegationAndLock(fFileSystems, handle,
+		fileSystem);
 	if (delegation == NULL) {
 		reply->Recall(B_ENTRY_NOT_FOUND);
 		return B_ENTRY_NOT_FOUND;
 	}
 
-	DelegationRecallArgs* args = new(std::nothrow) DelegationRecallArgs;
-	args->fDelegation = delegation;
-	args->fTruncate = truncate;
+	result = delegation->QueueRecall(truncate);
+	fileSystem->DelegationsUnlock();
+	locker.Unlock();
 
-	// If an IORequest job is needed, we should enqueue it before enqueueing
-	// the DelegationRecall job.
-	delegation->GetInode()->PrepareDelegationRecall(truncate);
-
-	gWorkQueue->EnqueueJob(DelegationRecall, args);
+	if (result != B_OK) {
+		reply->Recall(result);
+		return result;
+	}
+	// SPDX-SnippetEnd
 
 	reply->Recall(B_OK);
 
@@ -387,31 +427,37 @@ NFS4Server::CallbackGetAttr(RequestInterpreter* request, ReplyBuilder* reply)
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	MutexLocker locker(fFSLock);
-
-	Delegation* delegation = NULL;
-	FileSystem* current = fFileSystems.Head();
-	while (current != NULL) {
-		delegation = current->GetDelegation(handle);
-		if (delegation != NULL)
-			break;
-
-		current = fFileSystems.GetNext(current);
-	}
-	locker.Unlock();
-
+	FileSystem* fileSystem;
+	Delegation* delegation = FindDelegationAndLock(fFileSystems, handle,
+		fileSystem);
 	if (delegation == NULL) {
 		reply->GetAttr(B_ENTRY_NOT_FOUND, 0, 0, 0);
 		return B_ENTRY_NOT_FOUND;
 	}
 
-	struct stat st;
-	delegation->GetInode()->Stat(&st);
+	const dev_t device = fileSystem->DevId();
+	const ino_t node = delegation->GetInode()->ID();
+	fileSystem->DelegationsUnlock();
+	locker.Unlock();
 
-	uint64 change;
-	change = delegation->GetInode()->Change();
-	if (delegation->GetInode()->Dirty())
+	NodeReference reference(device, node);
+	Inode* inode = reference.Get();
+	if (inode == NULL) {
+		reply->GetAttr(B_ENTRY_NOT_FOUND, 0, 0, 0);
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	struct stat st;
+	inode->Stat(&st);
+
+	uint64 change = inode->Change();
+	if (inode->Dirty())
 		change++;
+	// SPDX-SnippetEnd
 	reply->GetAttr(B_OK, mask, st.st_size, change);
 
 	return B_OK;
@@ -429,10 +475,11 @@ NFS4Server::RecallAll()
 
 		Delegation* current = iterator.Next();
 		while (current != NULL) {
-			DelegationRecallArgs* args = new(std::nothrow) DelegationRecallArgs;
-			args->fDelegation = current;
-			args->fTruncate = false;
-			gWorkQueue->EnqueueJob(DelegationRecall, args);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			current->QueueRecall();
+			// SPDX-SnippetEnd
 
 			current = iterator.Next();
 		}	

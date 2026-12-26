@@ -42,6 +42,12 @@ Inode::Inode()
 	mutex_init(&fFileCacheLock, "nfs4 Inode::fFileCacheLock");
 	rw_lock_init(&fWriteLock, "nfs4 Inode::fWriteLock");
 	mutex_init(&fAIOLock, "nfs4 Inode::fAIOLock");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fWriteLimit = UINT64_MAX;
+	// SPDX-SnippetEnd
 }
 
 
@@ -165,8 +171,14 @@ Inode::CreateInode(FileSystem* fs, const FileInfo& fi, Inode** _inode)
 
 Inode::~Inode()
 {
-	if (fDelegation != NULL)
-		RecallDelegation();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDelegation != NULL) {
+		// The kernel has written the cache already, or the file is deleted.
+		RecallDelegation(true);
+	}
+	// SPDX-SnippetEnd
 
 	if (fFileCache != NULL)
 		file_cache_delete(fFileCache);
@@ -725,13 +737,26 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 {
 	ASSERT(st != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result;
+	// The size of the file itself, not that of one of its attributes.
+	const bool setFileSize = (mask & B_STAT_SIZE) != 0 && cookie == NULL;
 	AttrValue attr[6];
+	// SPDX-SnippetEnd
 	uint32 i = 0;
 
 	if ((mask & B_STAT_SIZE) != 0) {
-		fMaxFileSize = st->st_size;
-		file_cache_set_size(fFileCache, st->st_size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The server decides, so the cached data stays until it has agreed.
+		// Until then nothing is written behind the new end: that would make
+		// the file longer again. See WorkQueue::JobIO().
+		if (setFileSize && static_cast<uint64>(st->st_size) < fMaxFileSize)
+			fWriteLimit = st->st_size;
+		// SPDX-SnippetEnd
 
 		attr[i].fAttribute = FATTR4_SIZE;
 		attr[i].fFreePointer = false;
@@ -785,6 +810,20 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		ASSERT(cookie->fOpenState->fDelegation == fDelegation);
 		result = NFS4Inode::WriteStat(cookie->fOpenState, NULL, attr, i);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delegationLocker.Unlock();
+
+	if (setFileSize) {
+		if (result == B_OK) {
+			fMaxFileSize = st->st_size;
+			file_cache_set_size(fFileCache, st->st_size);
+		}
+		fWriteLimit = UINT64_MAX;
+	}
+	// SPDX-SnippetEnd
 
 	fMetaCache.InvalidateStat();
 
@@ -1039,76 +1078,72 @@ Inode::SetDelegation(Delegation* delegation)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes what is in the cache and gives the delegation back.
+	@pre The caller does not hold fDelegationLock: the writing is done by
+	another thread, which needs it.
+*/
 void
 Inode::RecallDelegation(bool truncate)
 {
-	WriteLocker _(fDelegationLock);
+	WriteLocker locker(fDelegationLock);
 	if (fDelegation == NULL)
 		return;
-	ReturnDelegation(truncate);
-}
 
+	// from now on Sync() writes, also when a program closes the file
+	fDelegation->MarkRecalled();
+	locker.Unlock();
 
-/*! Flush write data to the server if needed before returning the delegation.
-	@post If data needs to be flushed, an IO job is enqueued but may not be complete.
-*/
-void
-Inode::PrepareDelegationRecall(bool truncate)
-{
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// it may have been returned since the server asked for it
-	rw_lock_write_lock(&fDelegationLock);
+	if (!truncate) {
+		const status_t status = Sync(true, true);
+		if (status != B_OK) {
+			// The data stays in the cache, and fsync() tries it again if the
+			// file is open. If it is closed, nobody can be told.
+			INFORM("changes of node %" B_PRIdDEV ":%" B_PRIdINO " are not "
+				"written, the delegation goes back: %s\n",
+				fFileSystem->DevId(), ID(), strerror(status));
+		}
+	}
+
+	locker.Lock();
 	if (fDelegation != NULL)
-		fDelegation->MarkRecalled();
-	rw_lock_write_unlock(&fDelegationLock);
-	// SPDX-SnippetEnd
-
-	ReadLocker _(fDelegationLock);
-	if (fDelegation == NULL)
-		return;
-
-	fDelegation->PrepareGiveUp(truncate);
-
-	return;
-}
-
-
-/*! Return the delegation after data has been flushed to the server.
-	@pre RecallDelegationAsyncPrep has been called.
-*/
-void
-Inode::RecallDelegationAsync(bool truncate)
-{
-	WriteLocker _(fDelegationLock);
-	if (fDelegation == NULL)
-		return;
-
-	fDelegation->DoGiveUp(truncate, false);
-
-	fMetaCache.UnlockValid();
-	fFileSystem->RemoveDelegation(fDelegation);
-
-	MutexLocker stateLocker(fStateLock);
-	fOpenState->fDelegation = NULL;
-	ReleaseOpenState();
-
-	delete fDelegation;
-	fDelegation = NULL;
-
-	return;
+		ReturnDelegation(truncate);
 }
 
 
 void
 Inode::RecallReadDelegation()
 {
-	WriteLocker _(fDelegationLock);
-	if (fDelegation == NULL || fDelegation->Type() != OPEN_DELEGATE_READ)
-		return;
-	ReturnDelegation(false);
+	ReadLocker locker(fDelegationLock);
+	const bool recall = fDelegation != NULL
+		&& fDelegation->Type() == OPEN_DELEGATE_READ;
+	locker.Unlock();
+
+	if (recall)
+		RecallDelegation(false);
 }
+
+
+/*!	Drops the delegation if the server restarted and did not give it again.
+	Others can then have changed the file, so the cache is checked too.
+	@pre The caller does not hold fDelegationLock.
+*/
+void
+Inode::DropLostDelegation()
+{
+	ReadLocker locker(fDelegationLock);
+	const bool lost = fDelegation != NULL
+		&& fDelegation->Type() == OPEN_DELEGATE_NONE;
+	locker.Unlock();
+
+	if (lost) {
+		RecallDelegation(false);
+		RevalidateFileCache();
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1116,13 +1151,25 @@ Inode::ReturnDelegation(bool truncate)
 {
 	ASSERT(fDelegation != NULL);
 
-	fDelegation->GiveUp(truncate);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// RecallDelegation() has written the cache
+	fDelegation->DoGiveUp(truncate, false);
+	// SPDX-SnippetEnd
 
 	fMetaCache.UnlockValid();
 	fFileSystem->RemoveDelegation(fDelegation);
 
 	MutexLocker stateLocker(fStateLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// OpenState::Reclaim() uses the delegation while it holds this lock
+	mutex_lock(&fOpenState->fLock);
 	fOpenState->fDelegation = NULL;
+	mutex_unlock(&fOpenState->fLock);
+	// SPDX-SnippetEnd
 	ReleaseOpenState();
 
 	delete fDelegation;
@@ -1142,6 +1189,22 @@ Inode::UnlockAndRelockStateLocks()
 	rw_lock_read_lock(&fDelegationLock);
 	mutex_lock(&fStateLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Like UnlockAndRelockStateLocks(), for a thread that holds only the
+	delegation lock.
+	@pre fDelegationLock is read-locked.
+*/
+void
+Inode::UnlockAndRelockDelegationLock()
+{
+	rw_lock_read_unlock(&fDelegationLock);
+	rw_lock_read_lock(&fDelegationLock);
+}
+// SPDX-SnippetEnd
 
 
 /*! Temporarily unlock fWriteLock.  Useful for allowing an IO job to complete.
@@ -1185,8 +1248,11 @@ status_t
 Inode::Sync(bool force, bool wait)
 {
 	ReadLocker locker(fDelegationLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!force && fDelegation != NULL && fDelegation->Type() == OPEN_DELEGATE_WRITE
-		&& !fDelegation->RecallInitiated()) {
+		&& !fDelegation->RecallInitiated() && !fOpenState->fStateLost) {
 		locker.Unlock();
 		if (wait == true) {
 			// Wait for any IO jobs that may already be enqueued.
@@ -1194,26 +1260,52 @@ Inode::Sync(bool force, bool wait)
 		}
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
 	locker.Unlock();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFileCache == NULL) {
+		// only a regular file has one
+		return B_OK;
+	}
+
 	status_t status = file_cache_sync(fFileCache);
-	if (wait == true)
+	if (wait == true) {
 		WaitAIOComplete();
 
+		// What somebody else was writing meanwhile can have failed, and is then
+		// still in the cache.
+		if (status == B_OK)
+			status = file_cache_sync(fFileCache);
+	}
+
 	return status;
+	// SPDX-SnippetEnd
 }
 
 
 status_t
 Inode::SyncAndCommit(bool force, OpenStateCookie* cookie)
 {
-	Sync(force, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What was written is committed also when something else was not.
+	const status_t syncStatus = Sync(force, true);
+	// SPDX-SnippetEnd
 
 	// The server is liable to deny a commit request that does not come from a user who
 	// opened the file.
 	uid_t uid = cookie != NULL ? cookie->fUid : geteuid();
 	gid_t gid = cookie != NULL ? cookie->fGid : getegid();
-	return Commit(uid, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t commitStatus = Commit(uid, gid);
+	return syncStatus != B_OK ? syncStatus : commitStatus;
+	// SPDX-SnippetEnd
 }
 
 

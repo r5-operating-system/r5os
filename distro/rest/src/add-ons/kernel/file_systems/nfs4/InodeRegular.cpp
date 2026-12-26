@@ -149,8 +149,34 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 		cookie->fOpenState = fOpenState;
 		locker.Unlock();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		int newMode = mode & O_RWMASK;
 		int oldMode = fOpenState->fMode & O_RWMASK;
+
+		if (fOpenState->fStateLost) {
+			// The server dropped the open file. Open it again, so that it can
+			// also be used by the programs that still have it open. A
+			// delegation went with it; what is in the cache stays there.
+			RecallDelegation(true);
+
+			const int allModes = oldMode == newMode ? oldMode : O_RDWR;
+			status_t result = OpenFile(fOpenState, allModes, &data);
+			if (result != B_OK) {
+				locker.Lock();
+				ReleaseOpenState();
+				return result;
+			}
+			fOpenState->fMode = allModes;
+			oldMode = allModes;
+			RevalidateFileCache();
+
+			// what could not be written while the state was lost
+			SyncAndCommit(true);
+		} else
+			DropLostDelegation();
+		// SPDX-SnippetEnd
 		if (oldMode != newMode && oldMode != O_RDWR) {
 			if (oldMode == O_RDONLY)
 				RecallReadDelegation();
@@ -182,12 +208,16 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t truncateResult = B_OK;
 	if ((mode & O_TRUNC) == O_TRUNC) {
 		struct stat st;
 		st.st_size = 0;
-		WriteStat(&st, B_STAT_SIZE);
-		file_cache_set_size(fFileCache, 0);
+		truncateResult = WriteStat(&st, B_STAT_SIZE);
 	}
+	// SPDX-SnippetEnd
 
 	cookie->fMode = mode;
 	cookie->fLocks = NULL;
@@ -202,6 +232,18 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (truncateResult != B_OK) {
+		// The file still has its old contents, a program that writes a shorter
+		// one must not think it is empty.
+		locker.Lock();
+		ReleaseOpenState();
+		return truncateResult;
+	}
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -212,14 +254,21 @@ Inode::Close(OpenFileCookie* cookie)
 	ASSERT(cookie != NULL);
 	ASSERT(fOpenState == cookie->fOpenState);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The file is closed also when not everything could be written. That then
+	// stays in the cache, and is written after the file is opened again.
+	status_t result = B_OK;
 	int mode = cookie->fMode & O_RWMASK;
 	if (mode == O_RDWR || mode == O_WRONLY)
-		SyncAndCommit(false, cookie);
+		result = SyncAndCommit(false, cookie);
 
 	MutexLocker _(fStateLock);
 	ReleaseOpenState();
 
-	return B_OK;
+	return result;
+	// SPDX-SnippetEnd
 }
 
 
@@ -303,7 +352,15 @@ Inode::OpenAttr(const char* _name, int mode, OpenAttrCookie* cookie,
 	if (create || (mode & O_TRUNC) == O_TRUNC) {
 		struct stat st;
 		st.st_size = 0;
-		WriteStat(&st, B_STAT_SIZE, cookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = WriteStat(&st, B_STAT_SIZE, cookie);
+		if (result != B_OK) {
+			CloseAttr(cookie);
+			return result;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -320,7 +377,16 @@ Inode::CloseAttr(OpenAttrCookie* cookie)
 		fFileSystem->RemoveDelegation(cookie->fOpenState->fDelegation);
 	}
 
-	delete cookie->fOpenState->fDelegation;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// OpenState::Reclaim() uses the delegation while it holds this lock
+	mutex_lock(&cookie->fOpenState->fLock);
+	Delegation* delegation = cookie->fOpenState->fDelegation;
+	cookie->fOpenState->fDelegation = NULL;
+	mutex_unlock(&cookie->fOpenState->fLock);
+	delete delegation;
+	// SPDX-SnippetEnd
 	delete cookie->fOpenState;
 	return B_OK;
 }
@@ -343,6 +409,15 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 
 	status_t result;
 	OpenState* state = cookie != NULL ? cookie->fOpenState : fOpenState;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (state == NULL) {
+		// Somebody still uses the cached data (the page writer, mmap()), but
+		// the file is closed on the server.
+		return B_FILE_ERROR;
+	}
+	// SPDX-SnippetEnd
 	ReadLocker delegationLocker(fDelegationLock);
 	ASSERT(state->fDelegation == fDelegation);
 	while (size < *_length && !*eof) {
@@ -410,6 +485,16 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 		attribute = cookie->fOpenState->fInfo.fHandle != fInfo.fHandle;
 		state = cookie->fOpenState;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (state == NULL) {
+		// Somebody still uses the cached data (the page writer, mmap()), but
+		// the file is closed on the server.
+		return B_FILE_ERROR;
+	}
+	// SPDX-SnippetEnd
 
 	if (!attribute) {
 		ReadLocker _(fWriteLock);
@@ -486,8 +571,15 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 	}
 
 	if ((cookie->fMode & O_NOCACHE) != 0) {
-		WriteDirect(cookie, pos, _buffer, _length);
-		Commit(cookie->fUid, cookie->fGid);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t result = WriteDirect(cookie, pos, _buffer, _length);
+		if (result == B_OK)
+			result = Commit(cookie->fUid, cookie->fGid);
+		if (result != B_OK)
+			return result;
+		// SPDX-SnippetEnd
 	}
 
 	return file_cache_write(fFileCache, pos, _buffer, _length);

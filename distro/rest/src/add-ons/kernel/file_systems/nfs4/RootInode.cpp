@@ -164,13 +164,29 @@ RootInode::ProbeMigration()
 		req.Access();
 
 		status_t result = request.Send();
-		if (result != B_OK)
-			continue;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (result != B_OK) {
+			// no answer: that is not a server that moved, and asking for ever
+			// would hold up every other volume that moves
+			return false;
+		}
+		// SPDX-SnippetEnd
 
 		ReplyInterpreter& reply = request.Reply();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (reply.NFS4Error() == NFS4ERR_MOVED)
 			return true;
+		if (reply.NFS4Error() == NFS4ERR_LEASE_MOVED) {
+			// another volume moved. HandleErrors() would call Migrate(), which
+			// is what called this.
+			return false;
+		}
+		// SPDX-SnippetEnd
 
 		if (HandleErrors(attempt, reply.NFS4Error(), server))
 			continue;
@@ -201,8 +217,16 @@ RootInode::GetLocations(AttrValue** attrv)
 
 		ReplyInterpreter& reply = request.Reply();
 
-		if (HandleErrors(attempt, reply.NFS4Error(), server))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// not back into Migrate(), which holds a lock while it calls this
+		if (reply.NFS4Error() != NFS4ERR_MOVED
+			&& reply.NFS4Error() != NFS4ERR_LEASE_MOVED
+			&& HandleErrors(attempt, reply.NFS4Error(), server)) {
 			continue;
+		}
+		// SPDX-SnippetEnd
 
 		reply.PutFH();
 

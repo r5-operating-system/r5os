@@ -79,6 +79,13 @@ NFS4Inode::CommitWrites(bool unlockBetweenAttempts, uid_t uid, gid_t gid)
 		hard = fFileSystem->GetConfiguration().fHard;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// HandleErrors() keeps more in this than a number, see NFS4Object.cpp
+	uint32 errorAttempt = 0;
+	// SPDX-SnippetEnd
+
 	do {
 		RPC::Server* serv = fFileSystem->Server();
 		Request request(serv, fFileSystem, uid, gid, unlockBetweenAttempts);
@@ -104,8 +111,12 @@ NFS4Inode::CommitWrites(bool unlockBetweenAttempts, uid_t uid, gid_t gid)
 
 		ReplyInterpreter& reply = request.Reply();
 
-		if (HandleErrors(attempt, reply.NFS4Error(), serv))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (HandleErrors(errorAttempt, reply.NFS4Error(), serv))
 			continue;
+		// SPDX-SnippetEnd
 
 		reply.PutFH();
 		return reply.Commit();
@@ -385,20 +396,30 @@ NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs,
 		uint32 stateSeq = 0;
 
 		if (state != NULL) {
-			if (state->fDelegation != NULL && useDelegationStateID) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (state->fDelegation != NULL && useDelegationStateID
+				&& state->fDelegation->Type() != OPEN_DELEGATE_NONE) {
 				delegation = state->fDelegation;
 				delegation->GetStateIDandSeq(stateID, stateSeq);
 			} else {
 				memcpy(stateID, state->fStateID, sizeof(stateID));
 				stateSeq = state->fStateSeq;
 			}
+			// SPDX-SnippetEnd
 			req.PutFH(state->fInfo.fHandle);
 			req.SetAttr(stateID, stateSeq, attrs, attrCount);
 		} else {
-			if (delegation != NULL && useDelegationStateID) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (delegation != NULL && useDelegationStateID
+				&& delegation->Type() != OPEN_DELEGATE_NONE) {
 				// We might have a delegation regardless of whether the file is open.
 				delegation->GetStateIDandSeq(stateID, stateSeq);
 			}
+			// SPDX-SnippetEnd
 			req.PutFH(fInfo.fHandle);
 			req.SetAttr(stateID, stateSeq, attrs, attrCount);
 		}
@@ -409,16 +430,39 @@ NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs,
 
 		ReplyInterpreter& reply = request.Reply();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		// The delegation might have just been recalled: try once more without
+		// it. That is before HandleErrors(), and useDelegationStateID is never
+		// set again, so there is one retry at most.
+		if ((reply.NFS4Error() == NFS4ERR_OPENMODE
+				|| reply.NFS4Error() == NFS4ERR_BAD_STATEID)
+			&& useDelegationStateID
+			&& (state != NULL ? state->fDelegation : delegation) != NULL) {
+			useDelegationStateID = false;
+			continue;
+		}
+		// SPDX-SnippetEnd
+
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, NULL, state)) {
 			if (reply.NFS4Error() == NFS4ERR_DELAY && delegation != NULL) {
-				delegation->GetInode()->UnlockAndRelockStateLocks();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if (inode != NULL) {
+					inode->UnlockAndRelockStateLocks();
 					// The OpenState and Delegation pointers might be invalid now.
 					state = inode->GetOpenState();
 					delegation = inode->GetDelegation();
+				} else {
+					// The delegation of a named attribute: the caller holds
+					// only the delegation lock. The pointer is taken from the
+					// state again.
+					delegation->GetInode()->UnlockAndRelockDelegationLock();
+					delegation = NULL;
 				}
-			} else if (reply.NFS4Error() == NFS4ERR_OPENMODE && state->fDelegation != NULL) {
-				useDelegationStateID = false;
+				// SPDX-SnippetEnd
 			}
 			continue;
 		}
@@ -630,10 +674,19 @@ NFS4Inode::CreateFile(const char* name, int mode, int perms, OpenState* state,
 		break;
 	} while (true);
 
-	state->fOpened = true;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only an open that is confirmed is one: the caller deletes the state after
+	// an error, and an opened state would then be closed and taken out of a
+	// list that it is not in yet.
 	if (confirm)
 		result = ConfirmOpen(*handle, state, &sequence);
+	if (result == B_OK) {
+		state->fOpened = true;
+		state->StateRenewed();
+	}
+	// SPDX-SnippetEnd
 
 	fFileSystem->OpenOwnerSequenceUnlock(sequence);
 	return result;
@@ -737,10 +790,19 @@ NFS4Inode::OpenFile(OpenState* state, int mode, OpenDelegationData* delegation)
 		break;
 	} while (true);
 
-	state->fOpened = true;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only an open that is confirmed is one: the caller deletes the state after
+	// an error, and an opened state would then be closed and taken out of a
+	// list that it is not in yet.
 	if (confirm)
 		result = ConfirmOpen(fInfo.fHandle, state, &sequence);
+	if (result == B_OK) {
+		state->fOpened = true;
+		state->StateRenewed();
+	}
+	// SPDX-SnippetEnd
 
 	fFileSystem->OpenOwnerSequenceUnlock(sequence);
 	return result;
@@ -808,10 +870,19 @@ NFS4Inode::OpenAttr(OpenState* state, const char* name, int mode,
 		break;
 	} while (true);
 
-	state->fOpened = true;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only an open that is confirmed is one: the caller deletes the state after
+	// an error, and an opened state would then be closed and taken out of a
+	// list that it is not in yet.
 	if (confirm)
 		result = ConfirmOpen(state->fInfo.fHandle, state, &sequence);
+	if (result == B_OK) {
+		state->fOpened = true;
+		state->StateRenewed();
+	}
+	// SPDX-SnippetEnd
 
 	fFileSystem->OpenOwnerSequenceUnlock(sequence);
 	return result;
@@ -837,12 +908,17 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		uint32 stateID[3];
 		memset(stateID, 0, sizeof(stateID));
 		uint32 stateSeq = 0;
-		if (state->fDelegation != NULL && useDelegationStateID) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (state->fDelegation != NULL && useDelegationStateID
+			&& state->fDelegation->Type() != OPEN_DELEGATE_NONE) {
 			state->fDelegation->GetStateIDandSeq(stateID, stateSeq);
 		} else {
 			memcpy(stateID, state->fStateID, sizeof(stateID));
 			stateSeq = state->fStateSeq;
 		}
+		// SPDX-SnippetEnd
 
 		req.PutFH(state->fInfo.fHandle);
 		req.Read(stateID, stateSeq, position, *length);
@@ -853,11 +929,29 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 
 		ReplyInterpreter& reply = request.Reply();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		// one retry without the delegation, see WriteStat()
+		if ((reply.NFS4Error() == NFS4ERR_OPENMODE
+				|| reply.NFS4Error() == NFS4ERR_BAD_STATEID)
+			&& useDelegationStateID && state->fDelegation != NULL) {
+			useDelegationStateID = false;
+			continue;
+		}
+		// SPDX-SnippetEnd
+
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state)) {
-			if (reply.NFS4Error() == NFS4ERR_DELAY && state->fDelegation != NULL)
-				state->fDelegation->GetInode()->UnlockAndRelockStateLocks();
-			else if (reply.NFS4Error() == NFS4ERR_OPENMODE && state->fDelegation != NULL)
-				useDelegationStateID = false;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// This thread holds only the delegation lock, not fStateLock:
+			// see Inode::ReadDirect() and WriteDirect().
+			if (reply.NFS4Error() == NFS4ERR_DELAY
+				&& state->fDelegation != NULL) {
+				state->fDelegation->GetInode()->UnlockAndRelockDelegationLock();
+			}
+			// SPDX-SnippetEnd
 			continue;
 		}
 
@@ -889,12 +983,17 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		uint32 stateID[3];
 		memset(stateID, 0, sizeof(stateID));
 		uint32 stateSeq = 0;
-		if (state->fDelegation != NULL && useDelegationStateID) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (state->fDelegation != NULL && useDelegationStateID
+			&& state->fDelegation->Type() != OPEN_DELEGATE_NONE) {
 			state->fDelegation->GetStateIDandSeq(stateID, stateSeq);
 		} else {
 			memcpy(stateID, state->fStateID, sizeof(stateID));
 			stateSeq = state->fStateSeq;
 		}
+		// SPDX-SnippetEnd
 
 		req.PutFH(state->fInfo.fHandle);
 
@@ -907,11 +1006,29 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 
 		ReplyInterpreter& reply = request.Reply();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		// one retry without the delegation, see WriteStat()
+		if ((reply.NFS4Error() == NFS4ERR_OPENMODE
+				|| reply.NFS4Error() == NFS4ERR_BAD_STATEID)
+			&& useDelegationStateID && state->fDelegation != NULL) {
+			useDelegationStateID = false;
+			continue;
+		}
+		// SPDX-SnippetEnd
+
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state)) {
-			if (reply.NFS4Error() == NFS4ERR_DELAY && state->fDelegation != NULL)
-				state->fDelegation->GetInode()->UnlockAndRelockStateLocks();
-			else if (reply.NFS4Error() == NFS4ERR_OPENMODE && state->fDelegation != NULL)
-				useDelegationStateID = false;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// This thread holds only the delegation lock, not fStateLock:
+			// see Inode::ReadDirect() and WriteDirect().
+			if (reply.NFS4Error() == NFS4ERR_DELAY
+				&& state->fDelegation != NULL) {
+				state->fDelegation->GetInode()->UnlockAndRelockDelegationLock();
+			}
+			// SPDX-SnippetEnd
 			continue;
 		}
 
@@ -1266,10 +1383,25 @@ NFS4Inode::AcquireLock(OpenFileCookie* cookie, LockInfo* lockInfo, bool wait)
 	ASSERT(cookie != NULL);
 	ASSERT(lockInfo != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// first the file has to be opened again
+	if (cookie->fOpenState->fStateLost)
+		return B_FILE_ERROR;
+
+	bool ownerSequenceCorrected = false;
+	// SPDX-SnippetEnd
+
 	uint32 attempt = 0;
 	uint32 sequence = fFileSystem->OpenOwnerSequenceLock();
 	do {
 		MutexLocker ownerLocker(lockInfo->fOwner->fLock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const bool newOwner = lockInfo->fOwner->IsNew();
+		// SPDX-SnippetEnd
 
 		RPC::Server* serv = fFileSystem->Server();
 		Request request(serv, fFileSystem, geteuid(), getegid());
@@ -1287,12 +1419,33 @@ NFS4Inode::AcquireLock(OpenFileCookie* cookie, LockInfo* lockInfo, bool wait)
 		ReplyInterpreter& reply = request.Reply();
 
 		result = reply.PutFH();
-		if (result == B_OK)
-			sequence += IncrementSequence(reply.NFS4Error());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (result == B_OK) {
+			// Only the LOCK of a new lock owner uses the open owner's sequence.
+			const uint32 increment = IncrementSequence(reply.NFS4Error());
+			if (newOwner)
+				sequence += increment;
+			lockInfo->fOwner->fSequence += increment;
+		}
 
 		result = reply.Lock(lockInfo);
 
+		if (reply.NFS4Error() == NFS4ERR_BAD_SEQID && !newOwner) {
+			// It is the lock owner's sequence that is wrong. The server is one
+			// ahead when it never got its answer through; try that once.
+			if (!ownerSequenceCorrected) {
+				ownerSequenceCorrected = true;
+				lockInfo->fOwner->fSequence++;
+				continue;
+			}
+			fFileSystem->OpenOwnerSequenceUnlock(sequence);
+			return result;
+		}
+
 		ownerLocker.Unlock();
+		// SPDX-SnippetEnd
 
 		if (reply.NFS4Error() != NFS4ERR_DENIED || wait) {
 			if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, NULL,
@@ -1316,9 +1469,23 @@ NFS4Inode::ReleaseLock(OpenFileCookie* cookie, LockInfo* lockInfo)
 	ASSERT(cookie != NULL);
 	ASSERT(lockInfo != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool ownerSequenceCorrected = false;
+	// SPDX-SnippetEnd
 	uint32 attempt = 0;
 	do {
 		MutexLocker ownerLocker(lockInfo->fOwner->fLock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (lockInfo->fOwner->IsNew()) {
+			// The state was lost or could not be reclaimed: the server has no
+			// lock of this owner.
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
 
 		RPC::Server* serv = fFileSystem->Server();
 		Request request(serv, fFileSystem, geteuid(), getegid());
@@ -1333,10 +1500,36 @@ NFS4Inode::ReleaseLock(OpenFileCookie* cookie, LockInfo* lockInfo)
 
 		ReplyInterpreter& reply = request.Reply();
 
-		reply.PutFH();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = reply.PutFH();
+		if (result == B_OK) {
+			lockInfo->fOwner->fSequence
+				+= IncrementSequence(reply.NFS4Error());
+		}
 		result = reply.LockU(lockInfo);
 
+		switch (reply.NFS4Error()) {
+			case NFS4ERR_BAD_SEQID:
+				// see AcquireLock()
+				if (ownerSequenceCorrected)
+					return result;
+				ownerSequenceCorrected = true;
+				lockInfo->fOwner->fSequence++;
+				continue;
+
+			case NFS4ERR_STALE_CLIENTID:
+			case NFS4ERR_STALE_STATEID:
+			case NFS4ERR_EXPIRED:
+				// The server has restarted or dropped the state, so the lock
+				// is gone. Reclaiming from here would wait for fLocksLock,
+				// which ReleaseAllLocks() holds.
+				return B_OK;
+		}
+
 		ownerLocker.Unlock();
+		// SPDX-SnippetEnd
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie))
 			continue;
 

@@ -23,10 +23,42 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A directory leaves out names that R5 cannot use: empty, too long, with a slash, or "." and "..".
 - The port on which a server can reach R5 accepts only computers of which a folder is mounted, and a request only for a mount of that same computer. Before, it accepted every connection.
 - Plain mistakes found on the way: a read larger than the buffer in `WorkQueue.cpp` never ended, a message that was sent in parts continued at the wrong place, group names were always looked up as user names, and the two parts of `fs_locations` were read in the wrong order (RFC 7531).
+- A mount that fails for lack of memory no longer takes the volume out of a list that it is not in, which could crash.
 
-**Limits.** A server that calls back from another address than the mounted one is no longer heard. It then stops giving out delegations, and everything else keeps working. A delegation that is given back at the same moment as the server asks for it is not safe yet.
+**Limits.** A server that calls back from another address than the mounted one is no longer heard. It then stops giving out delegations, and everything else keeps working.
 
 **Tested.** Read only. Not built, not started, and no NFS server was used.
+
+## 2026-12-26 - NFS: an error from the server no longer crashes the system (#6074)
+
+**Problem.** `NFS4Object::HandleErrors()` and its callers trusted what the server sent.
+
+- `NFS4ERR_BAD_SEQID` led to `(*sequence)++`. Most operations pass no sequence, so that wrote to a null pointer.
+- `NFS4ERR_OPENMODE` read `state->fDelegation`, also when there was no state. With a delegation it returned "try again" every time, without a limit.
+- `NFS4ERR_BAD_STATEID` and four other errors were asserted never to come. R5 builds with `KDEBUG_LEVEL` 0, where `ASSERT()` does nothing, so only a debug kernel stopped there. In a normal build the read or write failed, although `NFS4ERR_BAD_STATEID` is normal just after a delegation was recalled.
+- After an error on OPEN_CONFIRM the file counted as open already. Deleting its state then used a null pointer. A restarted server at that moment made the thread wait for a lock it held itself.
+- Data that the server refused stays in the cache. Written again after the file was closed, it used the open state that was gone: a null pointer.
+- An expired lease, a restarted server that gave no file back, an expired file handle and a failed move to another server were tried again for ever.
+- While a delegation was recalled, reading and writing released a lock that they did not hold.
+- `fsync()` hid a failed write. Truncating a file changed the local size and dropped the cached data before the server had agreed. Creating an attribute set the cached size of the file itself to 0.
+- Sequence numbers of lock owners went on after errors that must not count (RFC 7530, 9.1.7).
+
+**What changed.** From RenkuOS `dddc0d8918` and `6d88a5fbb4`: `NFS4ERR_BAD_SEQID` is retried only when there is a sequence. The asserts are gone. Reading, writing and changing attributes try once more without the delegation after `NFS4ERR_OPENMODE` or `NFS4ERR_BAD_STATEID`, and then return the error.
+
+R5's own, after an independent review:
+
+- A file counts as open only after a confirm that succeeded. Without an open state, reading and writing return an error.
+- A repair (new client ID, file handle or server) is tried at most 8 times, in about 13 seconds, with growing pauses. Waiting for a busy server or a lock still has no limit.
+- A file whose lease expired, or that a restarted server does not give back, returns errors until a program opens it again. It is not reclaimed, because somebody else can have changed it.
+- A delegation that is reclaimed gets its new state ID everywhere. One that the server does not give again is dropped, after what is in the cache was written, and the cache is then checked for changes. It is queued for its recall only once.
+- `fsync()` writes to the server also under a write delegation. `fsync()` and opening with `O_TRUNC` return the server's error. The local size changes after the server agreed.
+- Moving to another server no longer gives back a reference it did not take, and takes only one new server. Reclaiming a file no longer waits for a lock that its own thread holds.
+- Giving a delegation back has a thread of its own. It finds the file again by its number instead of keeping a pointer to a delegation that can be deleted meanwhile, writes the cache first, and only then returns the delegation. Before, a server that asked for all delegations could get them while changed data of a closed file was still only in the cache, and that data was lost. When the server refuses the data, that is in the syslog. A job that cannot be queued for lack of memory can be queued again later.
+- The locks of the server, the open files, the open owner and the lock owners are always taken in the same order. A move that the renewal thread notices is done by the other thread.
+- While a truncate waits for the server, a program that appends uses the real size of the file.
+- Killing a program ends the pauses before a new try.
+
+**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. When a server refuses the data of a file that is already closed, no program hears of it: there is no place that keeps such an error, and only the syslog has it. An unmount can say that the volume is busy while a delegation is being given back; a second try works. One thread does the reading and writing of all NFS volumes, so a server that keeps answering "try later" stops the others too, and changes that were not written yet can be lost (#6103). A move to another server does not carry over the count of open files, with the same risk (#6103). Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
 
 ## 2026-12-26 - The website's address is www.r5os.org
 

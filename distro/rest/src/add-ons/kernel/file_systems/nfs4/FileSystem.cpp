@@ -317,6 +317,15 @@ FileSystem::GetInode(ino_t id, Inode** _inode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// One move at a time. No other lock may be held when this one is taken: a move
+// takes that of the server and that of the open files, one after the other.
+static mutex sMigrateLock = MUTEX_INITIALIZER("nfs4 migrate");
+// SPDX-SnippetEnd
+
+
 status_t
 FileSystem::Migrate(const RPC::Server* serv)
 {
@@ -324,9 +333,13 @@ FileSystem::Migrate(const RPC::Server* serv)
 
 	ASSERT(serv != NULL);
 
-	MutexLocker _(fOpenLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker _(sMigrateLock);
 	if (serv != fServer)
 		return B_OK;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -348,45 +361,58 @@ FileSystem::Migrate(const RPC::Server* serv)
 	FSLocations* locs
 		= reinterpret_cast<FSLocations*>(values[0].fData.fLocations);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Take the first server that answers, and only that one. When there is
+	// none, or it is the one we have, everything stays as it was: the reference
+	// to our own server belongs to the mounted volume.
 	RPC::Server* server = fServer;
-	for (uint32 i = 0; i < locs->fCount; i++) {
+	RPC::Server* newServer = NULL;
+	const char** newPath = NULL;
+	for (uint32 i = 0; i < locs->fCount && newServer == NULL; i++) {
+		if (locs->fLocations[i].fRootPath == NULL)
+			continue;
+
 		for (uint32 j = 0; j < locs->fLocations[i].fCount; j++) {
 			AddressResolver resolver(locs->fLocations[i].fLocations[j]);
 
-			if (gRPCServerManager->Acquire(&fServer, &resolver,
-					CreateNFS4Server) == B_OK) {
-
-				if (fPath != NULL) {
-					for (uint32 i = 0; fPath[i] != NULL; i++)
-						free(const_cast<char*>(fPath[i]));
-				}
-				delete[] fPath;
-
-				fPath = locs->fLocations[i].fRootPath;
-				locs->fLocations[i].fRootPath = NULL;
-
-				if (fPath == NULL) {
-					gRPCServerManager->Release(fServer);
-					fServer = server;
-
-					delete[] values;
-					return B_NO_MEMORY;
-				}
-
-				break;
+			RPC::Server* candidate;
+			if (gRPCServerManager->Acquire(&candidate, &resolver,
+					CreateNFS4Server) != B_OK) {
+				continue;
 			}
+			if (candidate == server) {
+				gRPCServerManager->Release(candidate);
+				continue;
+			}
+
+			newServer = candidate;
+			newPath = locs->fLocations[i].fRootPath;
+			locs->fLocations[i].fRootPath = NULL;
+			break;
 		}
 	}
 
 	delete[] values;
 
-	if (server == fServer) {
-		gRPCServerManager->Release(server);
+	if (newServer == NULL)
 		return B_ERROR;
-	}
 
 	NFS4Server* old = reinterpret_cast<NFS4Server*>(server->PrivateData());
 	old->RemoveFileSystem(this);
+
+	MutexLocker openLocker(fOpenLock);
+	if (fPath != NULL) {
+		for (uint32 i = 0; fPath[i] != NULL; i++)
+			free(const_cast<char*>(fPath[i]));
+	}
+	delete[] fPath;
+	fPath = newPath;
+	fServer = newServer;
+	openLocker.Unlock();
+	// SPDX-SnippetEnd
+
 	NFSServer()->AddFileSystem(this);
 
 	gRPCServerManager->Release(server);
@@ -421,11 +447,18 @@ FileSystem::AddOpenFile(OpenState* state)
 
 	ASSERT(state != NULL);
 
-	MutexLocker _(fOpenLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fOpenLock);
 
 	fOpenFiles.InsertBefore(fOpenFiles.Head(), state);
 
+	// NFS4Server::ServerRebooted() takes the lock of the server first and this
+	// one second.
+	locker.Unlock();
 	NFSServer()->IncUsage();
+	// SPDX-SnippetEnd
 }
 
 
@@ -436,11 +469,18 @@ FileSystem::RemoveOpenFile(OpenState* state)
 
 	ASSERT(state != NULL);
 
-	MutexLocker _(fOpenLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fOpenLock);
 
 	fOpenFiles.Remove(state);
 
+	// NFS4Server::ServerRebooted() takes the lock of the server first and this
+	// one second.
+	locker.Unlock();
 	NFSServer()->DecUsage();
+	// SPDX-SnippetEnd
 }
 
 
@@ -474,8 +514,13 @@ FileSystem::AddDelegation(Delegation* delegation)
 
 	fDelegationList.InsertBefore(fDelegationList.Head(), delegation);
 
-	fHandleToDelegation.Remove(delegation->fInfo.fHandle);
-	fHandleToDelegation.Insert(delegation->fInfo.fHandle, delegation);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delegation->fListedHandle = delegation->fInfo.fHandle;
+	fHandleToDelegation.Remove(delegation->fListedHandle);
+	fHandleToDelegation.Insert(delegation->fListedHandle, delegation);
+	// SPDX-SnippetEnd
 }
 
 
@@ -488,8 +533,12 @@ FileSystem::RemoveDelegation(Delegation* delegation)
 
 	MutexLocker _(fDelegationLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fDelegationList.Remove(delegation);
-	fHandleToDelegation.Remove(delegation->fInfo.fHandle);
+	fHandleToDelegation.Remove(delegation->fListedHandle);
+	// SPDX-SnippetEnd
 }
 
 
