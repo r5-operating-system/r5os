@@ -737,7 +737,7 @@ if want programs; then
 
 	# Aomi with the R5 website (QEMU usernet reaches the internet).
 	expect application/x-vnd.R5-Aomi
-	if start /boot/system/apps/Aomi https://r5-operating-system.github.io/; then
+	if start /boot/system/apps/Aomi https://www.r5os.org/; then
 		sleep 20
 		place application/x-vnd.R5-Aomi 260 80 1660 1000
 		both aomi
