@@ -20,6 +20,11 @@
 #include <VectorSet.h>
 
 #include <DiskDeviceRoster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fs_volume.h>
+// SPDX-SnippetEnd
 #include <KernelExport.h>
 #include <NodeMonitor.h>
 
