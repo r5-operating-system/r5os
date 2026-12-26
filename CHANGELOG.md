@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Games, About windows and gray fields: three small layout faults
+
+- **Memory and Doubles** ([#6020](https://github.com/r5-operating-system/r5os/issues/6020)). The board asked for a height equal to its width as the smallest height, so a zoomed window on a wide screen was higher than the screen. Square is now what it prefers, not what it must have; the scene already keeps the board square in the middle.
+- **About windows** ([#6024](https://github.com/r5-operating-system/r5os/issues/6024)). In `BAboutPanel` a cell with one line next to a cell with more lines was stretched, with the label far above its value. The spare height now goes below the text. The icon no longer takes half of the spare width.
+- **A gray text field** ([#5921](https://github.com/r5-operating-system/r5os/issues/5921), first point). A click in a disabled `BTextControl` selected its text, black on black, and a selection stayed when the field was disabled. The text of a disabled field can no longer be selected. That also means it can no longer be copied from there, in any program.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

@@ -270,11 +270,13 @@ void
 MemoryView::GetHeightForWidth(float width, float* min, float* max,
 	float* preferred)
 {
-	// The board stays square.
+	// Square is what the window asks for, not what it must be: on a wide
+	// screen the zoomed window is lower. The scene then keeps the board square
+	// in the middle, with room at the sides.
 	if (min != NULL)
-		*min = width;
+		*min = MinSize().height;
 	if (max != NULL)
-		*max = width;
+		*max = B_SIZE_UNLIMITED;
 	if (preferred != NULL)
 		*preferred = width;
 }
