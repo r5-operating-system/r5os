@@ -104,6 +104,9 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	// length in its last cluster. A FAT chain stops at the requested
 	// length (at most 1 MiB) instead of walking the rest of the file.
 	uint64 lastIndex = (uint64)(fSize - 1) / kClusterSize;
+	// A damaged entry can claim more clusters than there are behind the first.
+	if (fInode->IsContiguous() && lastIndex > heap - fInode->StartCluster())
+		lastIndex = heap - fInode->StartCluster();
 	off_t clusterRest = (off_t)(kClusterSize - within);
 	off_t limit = maxRun;
 	if (limit <= 0 || limit > (off_t)(1024 * 1024))

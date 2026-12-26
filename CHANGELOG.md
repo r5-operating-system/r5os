@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - exFAT: renaming a file or folder that another program is using
+
+**Problem.** Found in a review of #5703 after it was merged. The first two faults are older than that change, and nobody has reported them.
+
+- A rename read the entry of the file, let other threads go on, and only then gave the open file its new entry. When another thread made the file shorter or longer in between, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. The same happened to a folder in which files were made meanwhile.
+- With a new name, or when the file was deleted, a `write()`, `fsync()` or change of the time in that moment failed.
+- A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703).
+- A damaged entry of a contiguous file could let a transfer run past the last cluster of the volume.
+
+**What changed.** `exfat_rename_vnode()` takes `MetaLock()` of the file or folder before `AllocLock()`, and gives it the new entry before other threads can go on. A file or folder that cannot be loaded is not renamed any more. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back. `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster.
+
+**Tested.** Five new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, `rename-race`, `rename-folder-race`, `unlink-race`, `label` and `heap-end`, fail on the old driver and pass on the new one, with AddressSanitizer and UBSan. The other 22 pass as before. The race tests run the other thread each time the allocation lock is given back; they do not use real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap). `fsck.exfat`, an image, QEMU and a real stick were not tried.
+
 ## 2026-12-26 - The checks can also read the repository r5-apps
 
 **Why.** The apps that people install from Appsolutely get a repository of their own, `r5-operating-system/r5-apps` (owner, 26 Dec 2026). It uses the checks of this repository instead of copies.

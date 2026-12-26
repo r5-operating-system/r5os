@@ -816,8 +816,10 @@ vm_page_has_unwritten_pages(VMCache* cache, uint32 first, uint32 end)
 
 
 static bool sInterrupted = false;
-// What another thread does as soon as nobody has the WriteLock() of an inode.
+// What another thread does as soon as nobody has the WriteLock() of an inode,
+// or the other lock that is named here.
 static std::function<void()> sOther;
+static const char* sOtherLock = "exfat writer";
 
 
 thread_id find_thread(const char*) { return sThread; }
@@ -828,7 +830,7 @@ bool thread_is_interrupted(Thread*, uint32) { return sInterrupted; }
 void
 test_unlocked(const char* name)
 {
-	if (!sOther || strcmp(name, "exfat writer") != 0)
+	if (!sOther || strcmp(name, sOtherLock) != 0)
 		return;
 	std::function<void()> other = sOther;
 	sOther = NULL;
@@ -2009,6 +2011,254 @@ test_forced_unmount()
 }
 
 
+/*!	Does \a operation, and what another thread does with \a inode when the
+	AllocLock() is given back for the \a step-th time. The other one waits as
+	long as the inode is locked.
+*/
+static void
+race(Inode* inode, int step, const std::function<void()>& operation,
+	const std::function<void()>& other)
+{
+	bool done = false;
+	std::function<void()> attempt = [&] {
+		if (--step > 0 || inode->Lock()->writers > 0) {
+			sOther = attempt;
+			return;
+		}
+		done = true;
+		other();
+	};
+	sOtherLock = "exfat allocation";
+	sOther = attempt;
+	operation();
+	sOther = NULL;
+	sOtherLock = "exfat writer";
+	if (!done)
+		other();
+}
+
+
+static const int kRaceSteps = 5;
+	// more often than one operation gives the lock back
+
+
+// Another thread uses a file while it gets another name.
+static void
+test_rename_race()
+{
+	dirty_free_space();
+	const std::string longText(8 * B_PAGE_SIZE, 'a');
+	const std::string otherText(8 * B_PAGE_SIZE, 'z');
+	// only the capitals change, a new name, and the name of another file
+	for (const char* newName : { "FILE", "moved", "taken" }) {
+		for (int step = 1; step <= kRaceSteps; step++) {
+			auto rename = [&] {
+				check(root()->ops->rename(&sVolume, root(), "file", root(),
+					newName) == B_OK, "rename");
+			};
+			auto start = [&] {
+				File taken("taken", O_RDWR | O_CREAT);
+				taken.Write(0, "taken");
+			};
+			auto finish = [&](const std::string& expected, const char* what) {
+				remount();
+				check(read_file(newName) == expected, what);
+				unlink_root(newName);
+				if (strcmp(newName, "taken") != 0)
+					unlink_root("taken");
+			};
+
+			start();
+			{
+				File file("file", O_RDWR | O_CREAT);
+				file.Write(0, longText);
+				check(file.Sync() == B_OK, "fsync");
+				race(file.Private(), step, rename, [&] {
+					check(file.SetSize(100) == B_OK, "cut it meanwhile");
+				});
+				check(file.GetStat().st_size == 100, "it stays cut");
+				// This takes the clusters that are free now.
+				File other("other", O_RDWR | O_CREAT);
+				other.Write(0, otherText);
+				check(other.Sync() == B_OK, "fsync of the other file");
+				file.Write(5000, "tail");
+			}
+			check(read_file("other") == otherText, "the other file is whole");
+			finish(longText.substr(0, 100) + std::string(4900, '\0') + "tail",
+				"the file that was cut");
+			unlink_root("other");
+
+			start();
+			{
+				File file("file", O_RDWR | O_CREAT);
+				file.Write(0, "start");
+				check(file.Sync() == B_OK, "fsync");
+				race(file.Private(), step, rename, [&] {
+					check(file.Write(5, longText) == (ssize_t)longText.size(),
+						"write meanwhile");
+				});
+				check(file.ReadAll() == "start" + longText, "all of it");
+			}
+			finish("start" + longText, "the file that grew");
+
+			start();
+			{
+				File file("file", O_RDWR | O_CREAT);
+				file.Write(0, longText);
+				race(file.Private(), step, rename, [&] {
+					check(file.Sync() == B_OK, "fsync meanwhile");
+					check(file.SetTime(1700000000) == B_OK,
+						"set the time meanwhile");
+				});
+				check(file.GetStat().st_mtim.tv_sec == 1700000000,
+					"the time stays");
+			}
+			finish(longText, "the file that was saved");
+		}
+	}
+}
+
+
+// Another thread makes files in a folder while that gets another name.
+static void
+test_rename_folder_race()
+{
+	for (const char* newName : { "FOLDER", "moved" }) {
+		for (int step = 1; step <= kRaceSteps; step++) {
+			fs_vnode_ops* ops = root()->ops;
+			check(ops->create_dir(&sVolume, root(), "folder", 0755) == B_OK,
+				"make the folder");
+			ino_t id;
+			if (ops->lookup(&sVolume, root(), "folder", &id) != B_OK)
+				test_panic("no folder");
+			fs_vnode* node = &sNodes[id].node;
+			// More than fit into one cluster.
+			const int kFiles = 100;
+			race((Inode*)node->private_node, step, [&] {
+				check(ops->rename(&sVolume, root(), "folder", root(), newName)
+					== B_OK, "rename");
+			}, [&] {
+				for (int i = 0; i < kFiles; i++) {
+					void* cookie;
+					ino_t file;
+					status_t status = ops->create(&sVolume, node,
+						("file" + std::to_string(i)).c_str(), O_RDWR, 0644,
+						&cookie, &file);
+					check(status == B_OK, "make a file meanwhile");
+					if (status != B_OK)
+						return;
+					fs_vnode* created = &sNodes[file].node;
+					ops->close(&sVolume, created, cookie);
+					ops->free_cookie(&sVolume, created, cookie);
+					put_vnode(&sVolume, file);
+				}
+			});
+			put_vnode(&sVolume, id);
+			remount();
+
+			ops = root()->ops;
+			if (ops->lookup(&sVolume, root(), newName, &id) != B_OK)
+				test_panic("the folder is gone");
+			node = &sNodes[id].node;
+			for (int i = 0; i < kFiles; i++) {
+				const std::string name = "file" + std::to_string(i);
+				if (ops->unlink(&sVolume, node, name.c_str()) != B_OK) {
+					check(false, "a file of the folder is there");
+					break;
+				}
+			}
+			put_vnode(&sVolume, id);
+			check(ops->remove_dir(&sVolume, root(), newName) == B_OK,
+				"remove the folder");
+		}
+	}
+}
+
+
+static void
+test_unlink_race()
+{
+	const std::string text(8 * B_PAGE_SIZE, 'u');
+	for (int step = 1; step <= kRaceSteps; step++) {
+		File file("file", O_RDWR | O_CREAT);
+		file.Write(0, "start");
+		race(file.Private(), step, [] { unlink_root("file"); }, [&] {
+			check(file.Write(5, text) == (ssize_t)text.size(),
+				"write meanwhile");
+		});
+		check(file.ReadAll() == "start" + text, "a deleted file can be used");
+		check(file.Close() == B_OK, "close");
+	}
+}
+
+
+// A label with half a surrogate pair is only repaired for the person who reads
+// it, not on the disk.
+static void
+test_label()
+{
+	unmount_disk();
+	uint32 heap;
+	uint32 rootCluster;
+	memcpy(&heap, &sDisk[88], 4);
+	memcpy(&rootCluster, &sDisk[96], 4);
+	const size_t at = ((size_t)heap << sDisk[108])
+		+ ((size_t)(rootCluster - 2) << (sDisk[108] + sDisk[109]));
+	if ((sDisk[at] & 0x7f) != 3)
+		test_panic("no label");
+	const std::vector<uint8> before(&sDisk[at], &sDisk[at] + 32);
+	const uint8 kLabel[32] = { 0x83, 3, 'a', 0, 0x01, 0xd8, 'b', 0 };
+	memcpy(&sDisk[at], kLabel, sizeof(kLabel));
+	mount_disk();
+	fs_info info;
+	sVolume.ops->read_fs_info(&sVolume, &info);
+	check(strcmp(info.volume_name, "a\xef\xbf\xbd" "b") == 0,
+		"the label can be read");
+	{
+		File file("file", O_RDWR | O_CREAT);
+		file.Write(0, "data");
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	check(memcmp(&sDisk[at], kLabel, sizeof(kLabel)) == 0,
+		"the label on the disk is as it was");
+	std::copy(before.begin(), before.end(), sDisk.begin() + at);
+}
+
+
+// A damaged entry: the file claims more clusters than there are behind its
+// first one.
+static void
+test_heap_end()
+{
+	File file("file", O_RDWR | O_CREAT);
+	file.Write(0, "data");
+	check(file.Sync() == B_OK, "fsync");
+	Inode* inode = file.Private();
+	Volume* volume = (Volume*)sVolume.private_volume;
+	const uint32 cluster = volume->ClusterSize();
+	const uint32 last = volume->Disk()->cluster_count + 1;
+	const uint32 first = inode->StartCluster();
+	const off_t size = inode->Size();
+	const uint8 flags = inode->StreamFlags();
+	auto set = [&](uint32 start, off_t length, uint8 streamFlags) {
+		inode->AdoptStream(start, length, 0, streamFlags, inode->Attributes(),
+			inode->ChunkCount(), inode->Cluster(), inode->Offset(),
+			inode->NameHash(), true);
+	};
+	set(last - 1, 100 * (off_t)cluster, 3);
+	off_t physical;
+	off_t run = 0;
+	check(inode->FindBlock(0, physical, &run, kMiB) == B_OK, "find it");
+	check(run == 2 * (off_t)cluster, "the run ends with the last cluster");
+	check(inode->FindBlock(cluster + 512, physical, &run, kMiB) == B_OK,
+		"find the last cluster");
+	check(run == (off_t)cluster - 512, "the rest of the last cluster");
+	check(inode->FindBlock(2 * (off_t)cluster, physical, &run, kMiB)
+		== B_BAD_DATA, "nothing behind it");
+	set(first, size, flags);
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -2035,6 +2285,11 @@ static const struct {
 	{ "grow-error", test_grow_error },
 	{ "sync-ends", test_sync_ends },
 	{ "forced-unmount", test_forced_unmount },
+	{ "rename-race", test_rename_race },
+	{ "rename-folder-race", test_rename_folder_race },
+	{ "unlink-race", test_unlink_race },
+	{ "label", test_label },
+	{ "heap-end", test_heap_end },
 };
 
 
