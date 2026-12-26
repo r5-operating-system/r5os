@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: a crash does not mix up files anymore
+
+**Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
+
+- the deleted file was back, with the contents of the new one. A program that saves with "write a new file, rename it over the old one" could lose both.
+- the log still had an old inode or a part of a folder for such a block. The next mount wrote that over the contents of the new file, also when it was saved with `fsync()`.
+
+**What changed.** A freed block waits until the log on the disk does not need it anymore. When the disk is nearly full and only such blocks are left, BFS writes its log first and then goes on. TRIM leaves these blocks alone as well; it writes the log first, so that what was just deleted is trimmed too. Making a volume smaller with `resizefs` crashed, because it released a lock that it had never taken; that works now. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** Two new cases in `scripts/quality/bfs_log.py`, both on a nearly full volume and with both block caches. With blocks free at once, 178 of 187 disks had a deleted file with the contents of another one, and 13 or 14 of 191 a damaged file after `fsync()`. With this change none has. The volume is also made smaller, and read back.
+
+**Limits.** Space that was just freed can take a moment to be usable, and on a nearly full disk that costs a write of the log. TRIM and everything with two threads are only checked by reading: `bfs_shell` has no TRIM. When a computer stops while a file is being deleted, its blocks can stay in use until the next `checkfs`; it was like that before. Making a volume larger fails, as before. Not built into an image yet, and not run in QEMU.
+
 ## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() keeps its promise
 
 **Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
