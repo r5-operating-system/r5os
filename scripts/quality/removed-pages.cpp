@@ -467,6 +467,64 @@ __wrap_fssh_find_thread(const char* name)
 }
 
 
+// #pragma mark - the thread of a driver (only for ext2)
+
+
+struct DriverThread {
+	fssh_thread_func	function;
+	void*				argument;
+	std::thread			thread;
+};
+
+static std::mutex sThreadsLock;
+static std::map<fssh_thread_id, DriverThread> sThreads;
+
+
+extern "C" fssh_thread_id
+__wrap_fssh_spawn_kernel_thread(fssh_thread_func function, const char* name,
+	int32_t priority, void* argument)
+{
+	static fssh_thread_id sNextThread = 200000;
+	std::lock_guard<std::mutex> locker(sThreadsLock);
+	DriverThread& thread = sThreads[sNextThread];
+	thread.function = function;
+	thread.argument = argument;
+	return sNextThread++;
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_resume_thread(fssh_thread_id id)
+{
+	std::lock_guard<std::mutex> locker(sThreadsLock);
+	auto found = sThreads.find(id);
+	if (found == sThreads.end())
+		return FSSH_B_BAD_THREAD_ID;
+	DriverThread& thread = found->second;
+	thread.thread = std::thread(thread.function, thread.argument);
+	return FSSH_B_OK;
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_wait_for_thread(fssh_thread_id id, fssh_status_t* _result)
+{
+	std::thread thread;
+	{
+		std::lock_guard<std::mutex> locker(sThreadsLock);
+		auto found = sThreads.find(id);
+		if (found == sThreads.end())
+			return FSSH_B_BAD_THREAD_ID;
+		thread = std::move(found->second.thread);
+		sThreads.erase(found);
+	}
+	thread.join();
+	if (_result != NULL)
+		*_result = FSSH_B_OK;
+	return FSSH_B_OK;
+}
+
+
 // #pragma mark - the page writer
 
 

@@ -246,6 +246,9 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
         wraps += ",--wrap=ntfs_fuse_getstat"
     if name == "ext2":
         wraps += "".join(f",--wrap={call}" for call in ext2_sync.WRAPPED_CALLS)
+        # The shell has no threads, and the log of ext2 has one.
+        wraps += ",--wrap=fssh_spawn_kernel_thread,--wrap=fssh_resume_thread" \
+            ",--wrap=fssh_wait_for_thread"
     if name == "bfs":
         wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb"
     status, output = host.run_compile([cxx, *host.SANITIZE,

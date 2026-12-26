@@ -199,6 +199,11 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     # r5stop and r5split have no answer.
     if end != "quit":
         problems = [p for p in problems if f"'{end}'" not in p]
+    if commands[0].startswith("r5flushfail"):
+        if "Unmounting FS failed" not in output:
+            problems.append("the unmount gave no error")
+        else:
+            problems = [p for p in problems if "exit status 1" not in p]
     said = [line for line in output.splitlines()
         if line.startswith("r5ext2: ")]
     if problems or said:
