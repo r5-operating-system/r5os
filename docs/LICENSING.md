@@ -212,6 +212,88 @@ The owner chose R5 versions for apps that keep their files in a fixed home folde
 8. **Patents, trademarks.** None known. The name PhotoGrabber is kept. About says who made it and that R5 enhanced it.
 9. **What a binary release must ship.** The MIT text (Haiku has it, the package names it) and the credit in About.
 
+### A-Book, report of 25 Dec 2026
+
+1. **Project and source.** A-Book 1.1, https://github.com/HaikuArchives/A-Book, commit `b52be13bbf3f236fd10c5053b8ecf11c8211ce7e`, archive sha256 `fa2ee3f6a7fe08f8a67c3d9ce0574e54def68d0bbc7e9950c4826bd50f4dd46a` (the hash of HaikuPorts' recipe).
+2. **Licence.** The MIT text is at the top of the source files; there is no separate licence file. R5's programs and translations: MIT.
+3. **Copyright holders.** Maurice Michalski (2002). Haiku, Inc. for the icon. R5 Operating System Contributors (2026).
+4. **What R5 uses.** The name, the signature and the names of the fields in the two files, so that appointments stay. No code, text or picture of the archive is in the package. The icon is the one of Haiku's Clock, which the build script takes from the Haiku source.
+5. **Combination.** Everything is MIT. No conflict.
+6. **Dependencies.** libbe, libroot, `libr5ui.so`, `libr5icons.so`, and Haiku's static `liblocalestub.a` and `libshared.a` (MIT). The script stops at any other library.
+7. **Integration.** `distro/ports/abook`: R5's own programs and a build script.
+8. **Patents, trademarks.** None known. The name A-Book is kept. About says who made it and that R5 enhanced it.
+9. **What a binary release must ship.** The MIT text (Haiku has it, the package names it) and the credit in About.
+
+### Mr. Peeps, report of 25 Dec 2026
+
+1. **Project and source.** Mr. Peeps! 1.2, https://github.com/HaikuArchives/MrPeeps, commit `7b136f1d5b6bc2ba4bf90d379d9376d39f37fc4e`, archive sha256 `001e1bf4ee04bb7e7e40945ae8da37f6692d3188b2bf08f52f987f90ed4641d6` (the hash of HaikuPorts' recipe).
+2. **Licence.** `LICENSE` in the archive is the MIT text. `PersonIcons.h` there is under the Be Sample Code License; R5 does not use it. R5's program and translations: MIT.
+3. **Copyright holders.** DarkWyrm (Jon Yoder, 2003). Haiku, Inc. (2005-2012) for the icon. R5 Operating System Contributors (2026).
+4. **What R5 uses.** The name and the names of the attributes, many of which are those of Haiku's People. No code, text or picture of the archive is in the package. The icon is the one of Haiku's People, which the build script takes from the Haiku source.
+5. **Combination.** Everything is MIT. No conflict.
+6. **Dependencies.** libbe, libroot, libtracker, libtranslation, `libr5ui.so`, `libr5icons.so`, and Haiku's static `liblocalestub.a` and `libshared.a` (MIT). The script stops at any other library.
+7. **Integration.** `distro/ports/mrpeeps`: R5's own program and a build script.
+8. **Patents, trademarks.** None known. The name Mr. Peeps is kept. About says who made it and that R5 enhanced it.
+9. **What a binary release must ship.** The MIT text (Haiku has it, the package names it) and the credit in About.
+
+### Pogger, report of 25 Dec 2026
+
+1. **Project and source.** Pogger 0.0.1, https://github.com/JadedCtrl/Pogger, commit `eddbc45d987abe6524715a25ed56e09e8c349300`, archive sha256 `529079372b9e8363161682831bc350dacbd984d52399ec34b88168e55a93a580` (the hash of HaikuPorts' recipe). Package text after that recipe, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3` (MIT).
+2. **Licence.** The source files say "Distributed under the terms of the MIT license" and the README says MIT. R5's programs and translations: MIT. `HtmlToText.cpp`, from Haiku Mail by way of Sendan: Open Tracker License. pugixml: MIT.
+3. **Copyright holders.** Jaidyn Levesque (2020-2022). Be Incorporated (1991-2001) for the HTML reader. Arseny Kapoulkine (2006-2025) for pugixml. R5 Operating System Contributors (2026).
+4. **What R5 uses.** The name and three icons, which the build script takes from `img/icons` in the archive. The README there says that the icons of the file types are Haiku's (MIT) and that the program icon is made of two of those. The programs are written again and have no code of Pogger in them. The signatures, the file types and the names of the attributes are the same, so that feeds and articles keep working.
+5. **Combination.** Everything is MIT or the Open Tracker License, which is the MIT text with a line about the name of Be. No conflict.
+6. **Dependencies.** libbe, libroot, libtracker, libbnetapi, libnetwork, `libr5ui.so`, `libr5icons.so`, and Haiku's static `libnetservices.a`, `liblocalestub.a` and `libshared.a` (MIT). The script stops at any other library.
+7. **Integration.** `distro/ports/pogger`: R5's own programs and a build script. The archive is fetched by sha256, not stored in git.
+8. **Patents, trademarks.** None known. The name Pogger is kept. About says who made it and that R5 enhanced it.
+9. **What a binary release must ship.** The MIT text and the Open Tracker License (Haiku has both, the package names them), the licence of pugixml (in the package) and the credit in About. The archive goes next to the package.
+
+### LibreSprite, report of 25 Dec 2026
+
+The owner chose R5 versions for apps that keep their files in a fixed home folder. LibreSprite is one of them.
+
+1. **Project and source.** LibreSprite 1.1-dev, https://github.com/LibreSprite/LibreSprite, commit `c99d3666b17ff731824e3eccc79cf3ec48564ad5`, and six libraries that belong in its source. All archives with sha256 are in `distro/ports/libresprite/libresprite.ref`; they are those of HaikuPorts' recipe, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3` (MIT).
+2. **Licence.** GPL-2.0-only: the file headers say "version 2 as published by the Free Software Foundation", without "or later". Some parts of it (`base`, `clip`, `she`, `net`) are MIT.
+3. **Copyright holders.** David Capello and the Aseprite contributors (2001-2016), the LibreSprite contributors (since 2016). R5 Operating System Contributors (2026).
+4. **What R5 changes.** `patches/r5.patch` is GPL-2.0-only, because it changes GPL files. The new files `haiku_support.cpp` and `clip_haiku.cpp` are MIT.
+5. **Left out: the skin "Neutral Dark".** Its folder has the text of the GPL version 3. We do not combine GPL-2.0-only with GPL-3.0, so the package has LibreSprite's classic skin instead. HaikuPorts' package does have it.
+6. **Libraries in the source.** simpleini (MIT), duktape (MIT), clip, observable, undo and flic (MIT, David Capello), modp_b64 (BSD-3-Clause), qoi (MIT).
+7. **Libraries it links.** libarchive (BSD), curl (curl), FreeType (FTL or GPL-2.0), giflib (MIT), libjpeg-turbo (IJG, BSD), pixman (MIT), libpng, SDL2 and SDL2_image (Zlib), tinyxml2 (Zlib), zlib. They are packages of their own.
+8. **Open point.** curl uses OpenSSL 3 (Apache-2.0), which the FSF calls incompatible with GPL version 2. The program does not link OpenSSL itself, and HaikuPorts ships the same combination. Only scripts that fetch something from the internet use curl. Building without curl settles it, and takes that away.
+9. **Patents, trademarks.** Aseprite is a trademark of Igara Studio. The program and the package are called LibreSprite; Aseprite is only named as a file format and in the credits.
+10. **What a binary release must ship.** The GPL version 2 (Haiku has the text, the package names it), the credits in About and `CONTRIBUTORS.md`. Source: the seven archives next to the package, with `distro/ports/libresprite` of the same commit. `SOURCE.txt` in the package lists them.
+11. **Lawyer.** Not a legal review. Point 8 is the one to ask about.
+
+### TakeNotes, report of 25 Dec 2026
+
+The owner chose R5 versions for apps that keep their files in a fixed home folder. TakeNotes is the fifth.
+
+1. **Project and source.** TakeNotes 1.5, https://github.com/HaikuArchives/TakeNotes, commit `4955f6636a40caab6cb461e5d2d714a6343b012a`, archive sha256 `19e74148c479e86b8ebcb18e5a900a79d2b014e54c114d2383a254114f609b4b` (the hash of HaikuPorts' recipe, which calls it 1.0.1~git). Package text after that recipe, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3` (MIT).
+2. **Licence.** The headers of the source files say "Distribuited under the terms of the GPL v2 license", the README says "GPL v2", without "or later". We read that as `GPL-2.0-only`. R5's program and translations: MIT.
+3. **Copyright holders.** Ilio Catallo, Stefano Celentano, Eleonora Ciceri (2009), Florian Thaler. The icons are by Meanwhile. R5 Operating System Contributors (2026).
+4. **What R5 uses.** The name and the two icons, which the build script takes from `source/TakeNotes.rdef` in the archive. The program is written again and has no code of TakeNotes in it. The names of the attributes, of the file type and of the class of the desktop replicant are the same, so that old notes keep working.
+5. **Combination.** The icons are data in the resources of an MIT program. We still treat the package as a whole as GPL-2.0, because that is the careful reading. Everything it links is MIT, so there is no conflict, and nothing in it is GPL-3.0.
+6. **Dependencies.** libbe, libroot, libtracker, `libr5ui.so`, `libr5icons.so`, `libr5storage.so`, and Haiku's static `liblocalestub.a` and `libshared.a` (MIT). The script stops at any other library.
+7. **Integration.** `distro/ports/takenotes`: R5's own program and a build script. The archive is fetched by sha256, not stored in git. The calendar comes from `distro/apps/sendan` (MIT).
+8. **Patents, trademarks.** None known. The name TakeNotes is kept. About says who made it and that R5 enhanced it.
+9. **What a binary release must ship.** The GPL version 2 (Haiku has the text, the package names it) and the credit in About. Source: the archive has to be offered next to the package, together with `distro/ports/takenotes` of the same commit. `SOURCE.txt` in the package says where both are.
+### Lights Off, report of 25 Dec 2026
+
+The owner chose R5 versions for apps that keep their files in a fixed home folder. Lights Off is the fourth.
+
+1. **Project and source.** Lights Off 1.1, https://github.com/HaikuArchives/LightsOff, archive `v1.1.tar.gz`, sha256 `868f3d84562d51350338a708db7466d1ac40e883ccae237b3a383a411e8365e6` (the hash of HaikuPorts' recipe). The icon: commit `e50c0bcc9b1334068e0290da9174f1aaaa0bdb63` of the same project. Package text from HaikuPorts' recipe, commit `ae9548de5093d36d6f795ef276b6209b4d213ae3` (MIT).
+2. **Licence.** MIT, by its `LICENSE`. R5's program and translations: MIT.
+3. **Copyright holders.** DarkWyrm (2005), Owen Pan (2018), Humdinger (icon, 2018), R5 Operating System Contributors (2026).
+4. **What R5 uses.** The name, the 1050 puzzles, the three sounds, the icon and the names of the settings. The program is written again.
+5. **Dependencies.** libbe, libgame, libroot, `libr5ui.so`, `libr5icons.so`, `libr5game.so`, and Haiku's static `liblocalestub.a` (MIT). Vulkan is opened at run time. The script stops at any other library.
+6. **Integration.** `distro/ports/lightsoff`: R5's own program and a build script. The archive is fetched by sha256 for the sounds. The puzzles and the icon are in git, under the licence they came with.
+7. **Origin of the puzzles, uncertain.** The manual of 1.1 says that all puzzles come from the original handheld game, Lights Out! by Tiger Electronics, and from its manual. DarkWyrm published them under MIT in 2005; whether he could is not known. One puzzle is no more than which of 25 lights are on. A collection and its order can have protection of its own in some countries.
+8. **Origin of the sounds, uncertain.** `click.wav`, `fanfare.wav` and `altwin.wav` name no maker. Two of them carry the mark of the editor GoldWave. They have been in the project under MIT from the start.
+9. **The owner's choice, 25 Dec 2026.** Keep the puzzles and the sounds, and replace only the 36 puzzles that were in a pack twice. If somebody objects, both can be replaced without changing the program: `Puzzles::random_puzzle()` makes puzzles of any number of moves, and the sounds are three files.
+10. **Trademarks.** Lights Out! is a trademark of Tiger Electronics. R5 uses the name Lights Off and does not mention the other in the program or the package text.
+11. **What a binary release must ship.** The MIT text of Lights Off, in `data/licenses`, and the credit in About. No source offer.
+12. **Lawyer.** Not a legal review.
+
 ### BeMines, report of 25 Dec 2026
 
 The owner chose R5 versions for apps that keep their files in a fixed home folder. BeMines is the second.
@@ -402,6 +484,12 @@ Not a file-by-file audit. Read the header of the component you touch. Haiku itse
 | NTFS file system, NTFS-3G (originally Linux-NTFS) | yes, Haiku's `haiku/src/add-ons/kernel/file_systems/ntfs` (`libntfs/`, `utils/`, `lowntfs.c`), with R5's updated `libntfs` files and upstream-changed utility sources (`utils.c` and `mkntfs.c`) in `distro/rest/src/add-ons/kernel/file_systems/ntfs`; updated by R5 from 2021.8.22 to NTFS-3G 2026.11.30 (tarball sha256 `ef7162b8a94dc1a718d6e1e035345ae5ab96e8fa662b08ffccf06dd46baded43`) with Haiku's kernel adaptations carried over | GPL-2.0-or-later in each NTFS-3G-derived file header (Anton Altaparmakov, Szabolcs Szakacsits, Richard Russon, Yura Pakhuchiy, Jean-Pierre Andre and others, per file). Haiku's `kernel_interface.cpp` is MIT | Linked into the kernel add-on `file_systems/ntfs`, in the regular and the minimum image, so that add-on is GPL-2.0-or-later as shipped. Not in the R5 notices until 23 Nov 2026, found during the installer design (`generated/INSTALL-UPDATE-DESIGN.md`). GPL v2 text: Haiku's `data/licenses/GNU GPL v2` in the image. A release offers the add-on's source. The disk system add-on `disk_systems/ntfs` is MIT and does not link it. `boot.c` is Haiku's own boot-sector data file, not upstream's GPL-3.0-or-later `boot.c`; it stays local. Credited in `THIRD_PARTY_NOTICES.md` and on the Licenses tab of About |
 | GNU coreutils 9.11 | recipe `distro/coreutils/build-coreutils.sh` (MIT); the tarball and HaikuPorts' patchset are fetched by sha256, not stored in git. Package `coreutils-9.11.r5.1-1`, a GitHub Release asset with the tarball and the patchset beside it | GPL-3.0-or-later (Free Software Foundation, Inc.). Report above, "GNU coreutils" | `/boot/system/bin` commands, in place of HaikuPorts' coreutils-9.11-2. One configure cache variable differs: `uname -o` prints R5. Source offer: the tarball and the patchset in the same release. Credited in `THIRD_PARTY_NOTICES.md` and `distro/about/licenses.txt` |
 | PhotoGrabber 2.3.4 (name) | R5's program and build script in `distro/ports/photograbber`. Package `photograbber-2.3.4.r5.1-1`, not published yet | MIT (Jan-Rixt Van Hoye; icon from Haiku; R5's program). Report above, "PhotoGrabber" | An app that a person installs, in place of HaikuPorts' photograbber-2.3.4-2 |
+| A-Book 1.1 (name) | R5's programs and build script in `distro/ports/abook`. Package `a_book-1.1.r5.1-1`, not published yet | MIT (Maurice Michalski; icon from Haiku; R5's programs). Report above, "A-Book" | An app that a person installs, in place of HaikuPorts' a_book-1.1-5 |
+| Mr. Peeps! 1.2 (name) | R5's program and build script in `distro/ports/mrpeeps`. Package `mrpeeps-1.2.r5.1-1`, not published yet | MIT (DarkWyrm; icon from Haiku; R5's program). Report above, "Mr. Peeps" | An app that a person installs, in place of HaikuPorts' mrpeeps-1.2-4 |
+| Pogger 0.0.1 (name, icons) | R5's programs and build script in `distro/ports/pogger`; the archive is fetched by sha256, not stored in git. Package `pogger-0.0.1.r5.1-1`, not published yet | MIT (Jaidyn Levesque; icons from Haiku), Open Tracker License for the HTML reader, MIT for pugixml and R5's programs. Report above, "Pogger" | An app that a person installs, in place of HaikuPorts' pogger-0.0.1~git-3 |
+| LibreSprite 1.1-dev | R5's patch, two files and build script in `distro/ports/libresprite`; seven archives, fetched by sha256, not stored in git. Package `libresprite-1.1~git.r5.1-1`, not published yet | GPL-2.0-only (David Capello, Aseprite and LibreSprite contributors), MIT for R5's new files. Report above, "LibreSprite" | An app that a person installs, in place of HaikuPorts' libresprite-1.1~git-7. Offer the seven archives next to the package. Open point: OpenSSL through curl |
+| TakeNotes 1.5 (name, icons) | R5's program and build script in `distro/ports/takenotes`; the archive is fetched by sha256, not stored in git. Package `takenotes-1.5.0.r5.1-1`, not published yet | GPL-2.0-only for the icons (Meanwhile, for Ilio Catallo, Stefano Celentano and Eleonora Ciceri), MIT for R5's program. Report above, "TakeNotes" | An app that a person installs, in place of HaikuPorts' takenotes-1.0.1~git-2. Offer the source archive next to the package |
+| Lights Off 1.1 (puzzles, sounds, icon) | R5's program and build script in `distro/ports/lightsoff`; the puzzles and the icon are in git, the archive with the sounds is fetched by sha256. Package `lightsoff-1.1.r5.1-1`, not published yet | MIT (DarkWyrm, Owen Pan, Humdinger) and MIT for R5's parts. Report above, "Lights Off" | A game that a person installs, in place of HaikuPorts' lightsoff-1.1-1. Not in the image |
 | FilWip 2.0.0 (name, icon, manual) | R5's program and build script in `distro/ports/filwip`; the archive is fetched by sha256, not stored in git. Package `filwip-2.0.0.r5.1-2`, a GitHub Release asset | "Somebody Public License" (Ramshankar), not a free-software licence: free of charge only, and not bundled without permission. MIT for R5's program. Report above, "FilWip" | An app that a person installs, in place of HaikuPorts' filwip-2.0.0-3. **Must not go into the image** |
 | BeMines 1.2.1 (pictures, sounds, icon, translations) | R5's program and build script in `distro/ports/bemines`; the archive is fetched by sha256, not stored in git. Package `bemines-1.2.1.r5.1-2`, a GitHub Release asset | MIT (DarkWyrm, The HaikuArchives Team), CC-BY-3.0 (three sounds, Sebastian and Mike Koenig), and MIT for R5's parts. Report above, "BeMines" | A game that a person installs, in place of HaikuPorts' bemines-1.2.1-1. Not in the image |
 | BeShare 3.04 (with MUSCLE and zlib) | recipe, patch and new files in `distro/ports/beshare`; the archive is fetched by sha256, not stored in git. Package `beshare-3.04.r5.1-3`, a GitHub Release asset | Public domain (Jeremy Friesner, by HaikuPorts' recipe), BSD-3-Clause (MUSCLE, Level Control Systems), Zlib, and MIT for R5's parts. Report above, "BeShare" | An app that a person installs, in place of HaikuPorts' beshare-3.04-3. Not in the image |

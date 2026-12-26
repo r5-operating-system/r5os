@@ -60,6 +60,11 @@
 // SPDX-SnippetEnd
 
 #include "ChangeParametersPanel.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "RenameVolumePanel.h"
+// SPDX-SnippetEnd
 #include "ColumnListView.h"
 #include "CreateParametersPanel.h"
 #include "DiskView.h"
@@ -93,6 +98,15 @@ enum {
 
 	MSG_PARTITION_ROW_SELECTED	= 'prsl',
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Rename the file system of a partition that is not mounted (#20390).
+enum {
+	MSG_RENAME_VOLUME			= 'rnvl',
+};
+// SPDX-SnippetEnd
 
 
 class ListPopulatorVisitor : public BDiskDeviceVisitor {
@@ -282,6 +296,7 @@ r5_change_needs_administrator(uint32 what)
 		case MSG_CREATE:
 		case MSG_INITIALIZE:
 		case MSG_CHANGE:
+		case MSG_RENAME_VOLUME:
 		case MSG_DELETE:
 		case MSG_EJECT:
 		case MSG_REGISTER:
@@ -383,6 +398,13 @@ MainWindow::MainWindow()
 	fChangeMenuItem = new BMenuItem(
 		B_TRANSLATE("Change parameters" B_UTF8_ELLIPSIS),
 		new BMessage(MSG_CHANGE));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRenameMenuItem = new BMenuItem(
+		B_TRANSLATE("Rename volume" B_UTF8_ELLIPSIS),
+		new BMessage(MSG_RENAME_VOLUME));
+	// SPDX-SnippetEnd
 	fDeleteMenuItem = new BMenuItem(B_TRANSLATE("Delete"),
 		new BMessage(MSG_DELETE), 'D');
 
@@ -429,6 +451,11 @@ MainWindow::MainWindow()
 	fPartitionMenu->AddItem(fFormatMenu);
 
 	fPartitionMenu->AddItem(fChangeMenuItem);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPartitionMenu->AddItem(fRenameMenuItem);
+	// SPDX-SnippetEnd
 	fPartitionMenu->AddItem(fDeleteMenuItem);
 
 	fPartitionMenu->AddSeparatorItem();
@@ -470,6 +497,13 @@ MainWindow::MainWindow()
 	fChangeContextMenuItem = new BMenuItem(
 		B_TRANSLATE("Change parameters" B_UTF8_ELLIPSIS),
 		new BMessage(MSG_CHANGE));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRenameContextMenuItem = new BMenuItem(
+		B_TRANSLATE("Rename volume" B_UTF8_ELLIPSIS),
+		new BMessage(MSG_RENAME_VOLUME));
+	// SPDX-SnippetEnd
 	fDeleteContextMenuItem = new BMenuItem(B_TRANSLATE("Delete"),
 		new BMessage(MSG_DELETE), 'D');
 	fMountContextMenuItem = new BMenuItem(B_TRANSLATE("Mount"),
@@ -483,6 +517,11 @@ MainWindow::MainWindow()
 	fContextMenu->AddItem(fCreateContextMenuItem);
 	fContextMenu->AddItem(fFormatContextMenuItem);
 	fContextMenu->AddItem(fChangeContextMenuItem);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fContextMenu->AddItem(fRenameContextMenuItem);
+	// SPDX-SnippetEnd
 	fContextMenu->AddItem(fDeleteContextMenuItem);
 	fContextMenu->AddSeparatorItem();
 	fContextMenu->AddItem(fMountContextMenuItem);
@@ -611,6 +650,14 @@ MainWindow::MessageReceived(BMessage* message)
 		case MSG_CHANGE:
 			_ChangeParameters(fCurrentDisk, fCurrentPartitionID);
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case MSG_RENAME_VOLUME:
+			_RenameVolume(fCurrentDisk, fCurrentPartitionID);
+			break;
+		// SPDX-SnippetEnd
 
 		case MSG_DELETE:
 			_Delete(fCurrentDisk, fCurrentPartitionID);
@@ -1336,6 +1383,12 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 	fUnmountMenuItem->SetEnabled(false);
 	fDiskInitMenu->SetEnabled(false);
 	fFormatMenu->SetEnabled(false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRenameMenuItem->SetEnabled(false);
+	fRenameContextMenuItem->SetEnabled(false);
+	// SPDX-SnippetEnd
 
 	fCreateContextMenuItem->SetEnabled(false);
 	fUnmountContextMenuItem->SetEnabled(false);
@@ -1440,6 +1493,18 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 			fChangeMenuItem->SetEnabled(writable && canChangeParameters);
 			fChangeContextMenuItem->SetEnabled(writable && canChangeParameters);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The disk system decides: BFS renames a volume that is not
+			// mounted (a mounted one is renamed in Tracker).
+			bool canRename = notMountedAndWritable
+				&& partition->ContainsFileSystem()
+				&& partition->CanSetContentName();
+			fRenameMenuItem->SetEnabled(canRename);
+			fRenameContextMenuItem->SetEnabled(canRename);
+			// SPDX-SnippetEnd
+
 			fDeleteMenuItem->SetEnabled(notMountedAndWritable
 				&& !partition->IsDevice());
 			fDeleteContextMenuItem->SetEnabled(notMountedAndWritable
@@ -1475,6 +1540,8 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 				fFormatMenu->SetEnabled(false);
 				fChangeMenuItem->SetEnabled(false);
 				fChangeContextMenuItem->SetEnabled(false);
+				fRenameMenuItem->SetEnabled(false);
+				fRenameContextMenuItem->SetEnabled(false);
 				fDeleteMenuItem->SetEnabled(false);
 				fDeleteContextMenuItem->SetEnabled(false);
 				fMountMenuItem->SetEnabled(false);
@@ -1495,6 +1562,12 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 			fChangeContextMenuItem->SetEnabled(false);
 			fMountContextMenuItem->SetEnabled(false);
 			fFormatContextMenuItem->SetEnabled(false);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fRenameMenuItem->SetEnabled(false);
+			fRenameContextMenuItem->SetEnabled(false);
+			// SPDX-SnippetEnd
 		}
 
 		if (prepared)
@@ -1526,6 +1599,12 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 		fDeleteContextMenuItem->SetEnabled(false);
 		fChangeContextMenuItem->SetEnabled(false);
 		fMountContextMenuItem->SetEnabled(false);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fRenameMenuItem->SetEnabled(false);
+		fRenameContextMenuItem->SetEnabled(false);
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -2201,6 +2280,93 @@ MainWindow::_ChangeParameters(BDiskDevice* disk, partition_id selectedPartition)
 	_ScanDrives();
 	fDiskView->ForceUpdate();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Renames the file system on a partition that is not mounted, through
+	BPartition::SetContentName(); the disk system writes the new name.
+*/
+void
+MainWindow::_RenameVolume(BDiskDevice* disk, partition_id selectedPartition)
+{
+	if (disk == NULL || selectedPartition < 0) {
+		_DisplayPartitionError(B_TRANSLATE("You need to select a partition "
+			"entry from the list."));
+		return;
+	}
+
+	if (disk->IsReadOnly()) {
+		_DisplayPartitionError(B_TRANSLATE("The selected disk is read-only."));
+		return;
+	}
+
+	BPartition* partition = disk->FindDescendant(selectedPartition);
+	if (partition == NULL) {
+		_DisplayPartitionError(B_TRANSLATE("Unable to find the selected "
+			"partition by ID."));
+		return;
+	}
+
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		_DisplayPartitionError(B_TRANSLATE("The recovery partition cannot be "
+			"changed here."));
+		return;
+	}
+
+	if (partition->IsMounted()) {
+		_DisplayPartitionError(B_TRANSLATE("Unmount the volume before you "
+			"rename it here, or rename it in Tracker."));
+		return;
+	}
+
+	ModificationPreparer modificationPreparer(disk);
+	status_t status = modificationPreparer.ModificationStatus();
+	if (status != B_OK) {
+		_DisplayPartitionError(B_TRANSLATE("There was an error preparing the "
+			"disk for modifications."), NULL, status);
+		return;
+	}
+
+	if (!partition->CanSetContentName()) {
+		_DisplayPartitionError(B_TRANSLATE("The file system on this partition "
+			"cannot be renamed."));
+		return;
+	}
+
+	RenameVolumePanel* panel = new RenameVolumePanel(this, partition);
+
+	BString name;
+	status = panel->Go(name);
+	if (status != B_OK) {
+		if (status != B_CANCELED) {
+			_DisplayPartitionError(B_TRANSLATE("The panel experienced a "
+				"problem!"), NULL, status);
+		}
+		return;
+	}
+
+	status = partition->ValidateSetContentName(&name);
+	if (status == B_OK)
+		status = partition->SetContentName(name.String());
+	if (status != B_OK) {
+		_DisplayPartitionError(B_TRANSLATE("Could not rename the volume."),
+			NULL, status);
+		return;
+	}
+
+	status = modificationPreparer.CommitModifications();
+	if (status != B_OK) {
+		_DisplayPartitionError(B_TRANSLATE("Failed to rename the volume. No "
+			"changes have been written to disk."), NULL, status);
+		return;
+	}
+
+	_ScanDrives();
+	fDiskView->ForceUpdate();
+}
+// SPDX-SnippetEnd
 
 
 float

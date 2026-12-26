@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+%name% (%number% of %total%)	%name% (%number% sur %total%)
+%name% could not be updated.	%name% n’a pas pu être mis à jour.
+About Pogger…	À propos de Pogger…
+Add	Ajouter
+Add feed	Ajouter un flux
+Add feed…	Ajouter un flux…
+Address of a website or a feed:	Adresse d’un site web ou d’un flux :
+Address:	Adresse :
+All	Tout
+Another feed has this name already.	Un autre flux porte déjà ce nom.
+Cancel	Annuler
+Choose an article to read	Choisissez un article à lire
+Choose…	Choisir…
+Copy address	Copier l’adresse
+Edit feed	Modifier le flux
+Edit feed…	Modifier le flux…
+Enhanced for R5 Operating System	Amélioré pour R5 Operating System
+Every day	Chaque jour
+Every half hour	Toutes les demi-heures
+Feeds	Flux
+Folder for the articles:	Dossier des articles :
+Keep articles	Garder les articles
+License	Licence
+Look for new articles	Chercher de nouveaux articles
+Look for new articles:	Chercher de nouveaux articles :
+Looking for the feed…	Recherche du flux…
+Mark all as read	Tout marquer comme lu
+Mark as read	Marquer comme lu
+Mark as unread	Marquer comme non lu
+More	Plus
+Move to Trash	Mettre à la corbeille
+Name:	Nom :
+Never	Jamais
+Nothing found	Rien trouvé
+Nothing new	Rien de nouveau
+OK	OK
+Open in browser	Ouvrir dans le navigateur
+Open the articles folder	Ouvrir le dossier des articles
+Pogger cannot look for feeds.	Pogger ne peut pas chercher de flux.
+Read the news of websites that have a feed.	Lisez les nouvelles des sites web qui ont un flux.
+Remove \"%name%\"?\n\nYou can keep its articles, or move them to the Trash.	Supprimer \"%name%\" ?\n\nVous pouvez garder ses articles ou les mettre à la corbeille.
+Remove feed…	Supprimer le flux…
+Save	Enregistrer
+Search	Rechercher
+Settings	Réglages
+Settings…	Réglages…
+Something went wrong. Try again.	Une erreur s’est produite. Réessayez.
+Tell me about new articles	Signaler les nouveaux articles
+Tell me when a feed cannot be updated	Signaler quand un flux ne peut pas être mis à jour
+The article cannot go to the Trash.	L’article ne peut pas être mis à la corbeille.
+The articles cannot be saved.	Les articles ne peuvent pas être enregistrés.
+The feed cannot be changed.	Le flux ne peut pas être modifié.
+The feed cannot be removed.	Le flux ne peut pas être supprimé.
+The feeds cannot be updated.	Les flux ne peuvent pas être mis à jour.
+The settings cannot be saved.	Les réglages ne peuvent pas être enregistrés.
+The version for R5	La version pour R5
+There are no articles	Il n’y a pas d’articles
+There are no feeds yet	Il n’y a pas encore de flux
+This address does not answer.	Cette adresse ne répond pas.
+This article cannot be read.	Cet article ne peut pas être lu.
+This article has no web page that can be opened.	Cet article n’a pas de page web à ouvrir.
+This feed only gives the title.	Ce flux ne donne que le titre.
+This website has no feed.	Ce site web n’a pas de flux.
+Today	Aujourd’hui
+Type a name.	Saisissez un nom.
+Type an address such as haiku-os.org.	Saisissez une adresse comme haiku-os.org.
+Unread	Non lus
+Update	Actualiser
+Updating…	Mise à jour…
+Yesterday	Hier
+You already have this feed: %name%.	Vous avez déjà ce flux : %name%.
+You have read everything	Vous avez tout lu
+{0, plural,one{Every hour}other{Every # hours}}	{0, plural,one{Toutes les heures}other{Toutes les # heures}}
+{0, plural,one{One new article}other{# new articles}}	{0, plural,one{Un nouvel article}other{# nouveaux articles}}
+{0, plural,other{# feeds could not be updated.}}	{0, plural,other{# flux n’ont pas pu être mis à jour.}}
