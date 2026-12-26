@@ -66,6 +66,12 @@ NFS4Server::NFS4Server(RPC::Server* serv)
 	mutex_init(&fFSLock, NULL);
 	mutex_init(&fThreadStartLock, NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// there is no thread until a file is opened
+	fThread = -1;
+	// SPDX-SnippetEnd
 }
 
 
@@ -74,8 +80,14 @@ NFS4Server::~NFS4Server()
 	fThreadCancel = true;
 	fUseCount = 0;
 	release_sem(fWaitCancel);
-	status_t result;
-	wait_for_thread(fThread, &result);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+	}
+	// SPDX-SnippetEnd
 
 	delete_sem(fWaitCancel);
 	mutex_destroy(&fClientIdLock);
@@ -259,14 +271,23 @@ NFS4Server::_StartRenewing()
 	fThreadCancel = false;
 	fThread = spawn_kernel_thread(&NFS4Server::_RenewalThreadStart,
 		"NFSv4 Renewal", B_NORMAL_PRIORITY, this);
-	if (fThread < B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// without a thread, the next file that is opened has to try again
+	if (fThread < B_OK) {
+		fThreadCancel = true;
 		return fThread;
+	}
 
 	status_t result = resume_thread(fThread);
 	if (result != B_OK) {
 		kill_thread(fThread);
+		fThread = -1;
+		fThreadCancel = true;
 		return result;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
