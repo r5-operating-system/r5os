@@ -111,6 +111,8 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/disk/nvme/compat/libnvme_haiku.cpp",
         "src/add-ons/kernel/drivers/disk/nvme/compat/nvme_mem.h",
         "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_ctrlr.c",
+        # R5: a VMBus request is not freed while it is being notified (#6068)
+        "src/add-ons/kernel/bus_managers/hyperv/VMBus.cpp",
         # R5: the AC state is read at start and on every read (stick 74)
         "src/add-ons/kernel/drivers/power/acpi_ac/acpi_ac.cpp",
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",
@@ -1075,6 +1077,8 @@ def install_airos_kernel() -> None:
     files = (
         "headers/private/kernel/arch/arm64/arm_registers.h",
         "headers/private/kernel/arch/x86/arch_thread.h",
+        "headers/private/kernel/condition_variable.h",
+        "headers/private/kernel/low_resource_manager.h",
         "headers/private/kernel/vm/VMArea.h",
         "headers/private/kernel/vm/VMCache.h",
         "src/system/boot/platform/efi/arch/x86/arch_smp.cpp",
@@ -1084,15 +1088,25 @@ def install_airos_kernel() -> None:
         "src/system/kernel/arch/arm64/arch_thread.cpp",
         "src/system/kernel/arch/riscv64/arch_thread.cpp",
         "src/system/kernel/arch/x86/arch_user_debugger.cpp",
+        # R5: a cancelled callback waits with a condition that is initialized
+        "src/system/kernel/DPC.cpp",
+        "src/system/kernel/condition_variable.cpp",
         "src/system/kernel/device_manager/legacy_drivers.cpp",
         "src/system/kernel/events/event_queue.cpp",
         "src/system/kernel/events/wait_for_objects.cpp",
         "src/system/kernel/fs/fifo.cpp",
+        "src/system/kernel/fs/vfs_request_io.cpp",
         "src/system/kernel/locks/lock.cpp",
+        "src/system/kernel/low_resource_manager.cpp",
         "src/system/kernel/sem.cpp",
         "src/system/kernel/vm/VMAnonymousCache.cpp",
         "src/system/kernel/vm/VMArea.cpp",
         "src/system/kernel/vm/VMCache.cpp",
+        "src/tests/system/kernel/Jamfile",
+        "src/tests/system/kernel/fragmented_image_test.cpp",
+        "src/tests/system/kernel/fragmented_mmap_test.cpp",
+        "src/tests/system/kernel/fragmented_read_test.cpp",
+        "src/tests/add-ons/kernel/kernelland_emu/low_resource_manager.cpp",
     )
     for relative in files:
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
