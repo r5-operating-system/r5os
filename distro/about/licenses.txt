@@ -46,6 +46,12 @@ Register defaults for the radeon_hd accelerant, unmodified. Copyright 2012, 2017
 License: MIT
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
 
+# AMD power controller tables
+The registers and messages of the power controller of AMD processors, for sleep, from FreeBSD amdsmu. Copyright 2025 The FreeBSD Foundation, developed by Aymeric Wibo.
+
+License: BSD-2-Clause
+Source: https://www.freebsd.org
+
 # AMD Renoir graphics firmware
 Graphics firmware for AMD Renoir and Green Sardine, unmodified. Copyright 2024 Advanced Micro Devices, Inc.
 

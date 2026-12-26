@@ -28,6 +28,13 @@
 typedef int32_t int32;
 typedef uint64_t uint64;
 #define B_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+#ifndef min_c
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#endif
+#ifndef _PACKED
+#define _PACKED __attribute__((packed))
+#endif
+typedef uint64_t phys_addr_t;
 
 typedef uint8_t uint8;
 typedef uint16_t uint16;
@@ -41,7 +48,9 @@ static const int B_DEV_NOT_READY = -20;
 enum { B_OK = 0, B_ERROR = -1, B_BUSY = -2, B_TIMED_OUT = -3,
 	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_NOT_SUPPORTED = -30, B_BAD_PORT_ID = -6,
 	B_NO_MEMORY = -7, B_BAD_SEM_ID = -8, B_CANCELED = -9, B_IO_ERROR = -10,
-	B_DEV_NO_MEDIA = -11, B_DEV_MEDIA_CHANGED = -12 };
+	B_DEV_NO_MEDIA = -11, B_DEV_MEDIA_CHANGED = -12,
+	B_NO_INIT = -13 };
+#define B_PAGE_SIZE 4096
 enum { B_RELATIVE_TIMEOUT = 8 };
 enum { B_NORMAL_PRIORITY = 10 };
 #define B_PRId32 PRId32

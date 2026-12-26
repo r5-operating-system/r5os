@@ -58,6 +58,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
 
+## 2026-12-26 - Sleep: the AMD part of S0ix, and how deep the sleep was (#4669)
+
+**Problem.** S0ix refused every computer with an AMD processor. An AMD processor only goes into its deepest state when its power controller hears that the system is ready, and R5 did not tell it. On no computer could you see whether the deepest state was reached.
+
+**What changed.** All of it only with `s0ix true` in the settings of the sleep, which is off by default; only the changes in the temperature driver are always there. S3 is the same as before.
+
+- First a comparison of everything Linux does with everything R5 does, on the same two computers: `docs/design/SLEEP-S0IX-DIFF.md`, more than 40 lines. The code follows from that.
+- The firmware calls of AMD, next to those of Intel and Microsoft, in the order that was recorded. Some firmware forgets to count function 0 when it says what it has; R5 sees that from the answer, without a list of computers.
+- The message to AMD's power controller, before the rest and after it, with the alarm of the clock. `r5_s0ix_vendor.cpp` and `r5_amd_pmc.h`. The registers and the messages are those of FreeBSD's `amdsmu` (BSD-2-Clause) and of our recording. A controller that answers too late still hears after the wake that the computer is on again.
+- The counters: on Intel the two of the firmware's LPIT table. On AMD the log of that controller, as numbers.
+- What kept the computer out: the PCI devices of the firmware's own list that are more awake than it wants. In the one line of the syslog after a wake.
+- The temperature driver of AMD (`amd_thermal`) and S0ix read through the same two registers, so they now take one lock. Without it, S0ix could have taken a temperature for an address. An address in the computer's memory is refused as well. That driver also wrote straight into the memory of the program that asks for the temperature by `ioctl()`, which the processor does not allow the kernel (SMAP); it uses `user_memcpy()` now.
+- The interrupt of AMD's GPIO controller is heard in every such sleep, also without an alarm: firmware can report a wake by USB there.
+- `docs/GRAPHICS.md` has the design for the GPU and the display around such a sleep. No code.
+
+**A mistake that was corrected before the build.** The first version took the layout of the controller's log, the names of its blocks, the times of the chipset, a pause of 2.5 seconds and one more processor from air/OS. That file is MIT, but it says itself that Linux (GPL) is where they come from. They are out: what is left has a source that R5 can use (`docs/design/SLEEP-S0IX-DIFF.md`, the last table), and the rest is in #6157 and #6158.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet, and says so. So do some smaller drivers (`docs/POWER.md`, section 6), and R5 that was started from a USB disk. The controller of one kind of AMD processor was recorded by us; the values of the others come from FreeBSD. On AMD the syslog does not say yet how long the processor was in its deepest state, only the numbers from which that can be found (#6158). For Intel, which blocks kept the chipset awake is not shown: that is only known from Linux, which is GPL. Why Linux did not wake once on the AMD computer (step 5-keyboard of the recording) is not known.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played (also one that answers too late or not at all), and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. In QEMU: S3 with one and with four processors, and S0ix (`s0ix test`), with ten sleeps in a row while disks, network and sound work. **Not tested:** no computer. QEMU has no AMD firmware for S0ix, no counters and no power controller.
+
 ## 2026-12-26 - BFS: a search does not find files that do not match
 
 **Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.
@@ -71,6 +92,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
 
 **Tested.** In QEMU: an update from 1.0 with a saved tower, the names in English, Dutch, German and French, light and dark. The package was downloaded again after the upload and has the same sha256. **Not tested:** a real GPU, larger text.
+
+## 2026-12-26 - Sleep: devices go to their lowest power, and a USB keyboard wakes S0ix (#4669)
+
+**Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
+
+**What changed.** The devices only go to a lower power state with `s0ix true`, which is off by default. With sleep off, two things are new: the USB driver notes that there is a keyboard or mouse that could wake the computer, without asking the firmware, and the ACPI module has a lock around its lists of wake devices. S3 does the same steps as before, but the kernel now takes the ACPI module before the devices stop, and keeps it.
+
+- The PCI bus manager puts the devices into D3hot after their drivers have stopped them, and the firmware does its part (`_PR3`, `_PS3`, `_PR0`). Which ones stay on follows from their class and from what is behind a bridge (`r5_sleep_power.h`). No list of devices, and never D3cold.
+- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise its cache is written after the last write, it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
+- USB keyboards and mice wake the computer from S0ix when the Power page allows it. The wake signal is the PME bit of the controller.
+- The firmware is asked whether a controller may wake the computer when S0ix is on and somebody wants to know, once for each. The Power page has no choice for a USB keyboard while sleep is off.
+- A device that forgets its settings in D3hot also gets those of PCI Express back: LTR, ACS, the masks of AER, and the L1 substates of both ends of a link. The syslog says what was lost.
+- A message of the firmware that a device woke counts as a wake, when the firmware has a method for that event. Without one ACPICA sends the message itself for every signal on the event, and then the PME bit of the controller decides.
+- While the controller is in D3hot, its interrupt handler leaves its registers alone. They then read as all ones, which would have looked like an interrupt of its own.
+- Settings: `s0ix_devices false` leaves the devices in D0. With `s0ix test`, the test in QEMU, they stay there unless `s0ix_devices true` is set.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet. So do some smaller drivers, and R5 that was started from a USB disk. Only USB keyboards and mice with the boot protocol count, on an xHCI controller; Bluetooth ones do not. In S3 USB does not wake the computer. How the wake signal of the AMD laptop arrives is not known: its firmware has a GPE and a GPIO for it, so R5 looks after every event. PCI domains other than the first stay in D0.
+
+**Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep. The second version took every signal on an event without a method for the USB keyboard.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. In QEMU, 26 Dec 2026: the new `scripts/test-sleep-devices.sh` slept six times, with the network card and the NVMe disk in D3hot each time, and stopped four times as asked, without a panic. Sleep to memory and `s0ix test` still work with it. **Not tested:** not on a computer.
 
 ## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
 

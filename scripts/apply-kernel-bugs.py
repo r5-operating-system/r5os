@@ -106,6 +106,7 @@ def install_kernel_sources() -> None:
         # R5: the NVMe interrupt wakes only the threads of a queue with a
         # new completion (docs/KERNEL.md, "NVMe completions")
         "src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/r5_nvme_sleep.h",
         # R5: libnvme memory through the DMA layer, identify into DMA memory
         # (docs/KERNEL.md, "DMA mapping and the IOMMU", round 3)
         "src/add-ons/kernel/drivers/disk/nvme/compat/libnvme_haiku.cpp",
@@ -1275,6 +1276,8 @@ def install_sleep() -> None:
         "headers/private/kernel/r5_sleep_idle.h",
         "headers/private/kernel/r5_sleep_mark.h",
         "headers/private/kernel/r5_usb.h",
+        "headers/private/kernel/r5_amd_pmc.h",
+        "headers/private/kernel/r5_sleep_tables.h",
         "headers/private/kernel/r5_sleep_order.h",
         "headers/private/kernel/r5_sleep_worker.h",
         "headers/private/kernel/r5_rtc.h",
@@ -1285,6 +1288,8 @@ def install_sleep() -> None:
         "headers/private/kernel/arch/x86/arch_kernel_args.h",
         "headers/private/kernel/arch/x86/descriptors.h",
         "headers/private/kernel/arch/x86/ioapic.h",
+        "headers/private/kernel/arch/x86/r5_amd_smn.h",
+        "src/add-ons/kernel/drivers/power/amd_thermal/amd_thermal.cpp",
         "headers/private/system/r5_sleep_request.h",
         "headers/os/drivers/ACPI.h",
         "src/system/boot/platform/bios_ia32/mmu.cpp",
@@ -1312,12 +1317,17 @@ def install_sleep() -> None:
         "src/add-ons/kernel/bus_managers/pci/pci_module.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci_root.cpp",
         "src/system/kernel/arch/x86/r5_rtc_alarm.h",
+        "src/system/kernel/arch/x86/r5_s0ix_vendor.cpp",
+        "src/system/kernel/arch/x86/r5_s0ix_vendor.h",
         "src/system/kernel/arch/x86/r5_s2idle.cpp",
         "src/system/kernel/arch/x86/r5_suspend.cpp",
         "src/system/kernel/arch/x86/64/r5_suspend_asm.S",
         "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
         "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
         "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
+        "src/add-ons/kernel/bus_managers/acpi/r5_device_power.h",
+        "headers/private/kernel/r5_pci_extended.h",
+        "headers/private/kernel/r5_sleep_power.h",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "sleep")
@@ -1326,6 +1336,7 @@ def install_sleep() -> None:
         ("\t\tstubs.S\n", "\t\tr5_suspend.cpp\n"),
         ("\t\tr5_suspend.cpp\n", "\t\tr5_suspend_asm.S\n"),
         ("\t\tr5_suspend_asm.S\n", "\t\tr5_s2idle.cpp\n"),
+        ("\t\tr5_s2idle.cpp\n", "\t\tr5_s0ix_vendor.cpp\n"),
     ):
         insert_once(jam, anchor, anchor + line, line, "sleep jam")
     insert_once(HAIKU / "src/system/kernel/Jamfile", "\tshutdown.cpp\n",

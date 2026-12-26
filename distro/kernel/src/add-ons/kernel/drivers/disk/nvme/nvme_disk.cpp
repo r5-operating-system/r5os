@@ -17,7 +17,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ACPI.h>
+#include <r5_sleep.h>
 #include <r5_sleep_gate.h>
+#include "r5_nvme_sleep.h"
 // SPDX-SnippetEnd
 #include <smp.h>
 #include <thread.h>
@@ -1474,15 +1477,15 @@ nvme_disk_write(void* cookie, off_t pos, const void* buffer, size_t* length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Not through the gate: the suspend hook calls this when it has closed that.
+// SPDX-SnippetEnd
 static status_t
 nvme_disk_flush(nvme_disk_driver_info* info)
 {
 	CALLED();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	R5SleepGateLocker sleepLocker(info->sleep_gate);
-	// SPDX-SnippetEnd
 	status_t status = EINPROGRESS;
 
 	qpair_info* qpinfo = get_qpair(info);
@@ -1498,6 +1501,19 @@ nvme_disk_flush(nvme_disk_driver_info* info)
 	// SPDX-SnippetEnd
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nvme_disk_gated_flush(nvme_disk_driver_info* info)
+{
+	R5SleepGateLocker sleepLocker(info->sleep_gate);
+	return nvme_disk_flush(info);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1664,7 +1680,11 @@ nvme_disk_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 
 		case B_FLUSH_DRIVE_CACHE:
-			return nvme_disk_flush(info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			return nvme_disk_gated_flush(info);
+			// SPDX-SnippetEnd
 
 		case B_TRIM_DEVICE:
 			ASSERT(IS_KERNEL_ADDRESS(buffer));
@@ -1795,6 +1815,73 @@ nvme_disk_resume(void* _cookie)
 }
 
 
+/*!	Whether the firmware wants the disk shut down in S0ix, because it takes the
+	power away. Without that it saves power best by itself, in D0.
+*/
+static bool
+nvme_disk_loses_power(nvme_disk_driver_info* info)
+{
+	acpi_module_info* acpi = r5_sleep_acpi();
+	if (acpi == NULL)
+		return true;
+	const uint32 flags = acpi->get_pci_power_flags(info->info.bus,
+		info->info.device, info->info.function, R5_ACPI_PCI_STORAGE_D3);
+	return (flags & R5_ACPI_PCI_STORAGE_D3) != 0;
+}
+
+
+/*!	Puts the controller into its deepest power state, and keeps the function in
+	D0. The gate is closed. False when it has to be shut down instead.
+*/
+static bool
+nvme_disk_rest(nvme_disk_driver_info* info)
+{
+	const uint8 deepest = info->ctrlr->cdata.npss;
+	if (deepest == 0 || deepest > 31
+		|| nvme_ctrlr_set_feature(info->ctrlr, false,
+			NVME_FEAT_POWER_MANAGEMENT, deepest, 0, 0, 0, 0, NULL, 0, NULL)
+				!= 0) {
+		return false;
+	}
+	TRACE_ALWAYS("rests in power state %u\n", deepest);
+	const r5_sleep_pci_device device = { info->info.bus, info->info.device,
+		info->info.function };
+	r5_sleep_keep_power(&device);
+	return true;
+}
+
+
+// for r5_nvme_put_to_sleep()
+struct nvme_sleeping_disk {
+	nvme_disk_driver_info* info;
+
+	void CloseGate()
+	{
+		info->sleep_gate.Close();
+	}
+
+	bool Flush()
+	{
+		const status_t status = nvme_disk_flush(info);
+		if (status != B_OK) {
+			TRACE_ERROR("the cache is not written: %s, shutting down\n",
+				strerror(status));
+		}
+		return status == B_OK;
+	}
+
+	bool Rest()
+	{
+		return nvme_disk_rest(info);
+	}
+
+	bool Shutdown()
+	{
+		return nvme_ctrlr_suspend(info->ctrlr) == 0;
+	}
+};
+
+
 /*!	Before the computer sleeps. Waits for the commands that run; await_status()
 	gives each of them at most 20 seconds. New ones wait at the gate until
 	nvme_disk_resume(). The interrupt handler only reads the queues in memory,
@@ -1807,10 +1894,10 @@ nvme_disk_suspend(void* _cookie, int32 /*state*/)
 	if (info->ctrlr == NULL)
 		return B_OK;
 
-	info->sleep_gate.Close();
-
-	// The shutdown also writes the controller's cache.
-	if (nvme_ctrlr_suspend(info->ctrlr) != 0) {
+	const bool losesPower = !r5_sleep_powers_down()
+		|| nvme_disk_loses_power(info);
+	nvme_sleeping_disk disk = { info };
+	if (!r5_nvme_put_to_sleep(disk, losesPower)) {
 		TRACE_ERROR("the controller does not shut down, not sleeping\n");
 		nvme_disk_resume(info);
 		return B_TIMED_OUT;

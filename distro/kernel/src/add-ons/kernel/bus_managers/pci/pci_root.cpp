@@ -17,6 +17,11 @@
 
 #include "pci_private.h"
 #include "pci.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 
 #define CHECK_RET(err) {status_t _err = (err); if (_err < B_OK) return _err;}
 
@@ -128,11 +133,13 @@ pci_root_std_ops(int32 op, ...)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static status_t
-pci_root_suspend(void* /*cookie*/, int32 /*state*/)
+pci_root_suspend(void* cookie, int32 /*state*/)
 {
 	// Every device below sleeps. With more than one PCI domain this comes
 	// once for each; saving twice does no harm.
 	gPCI->SaveConfiguration();
+	if (r5_sleep_powers_down())
+		gPCI->PowerDown(((domain_data*)cookie)->bus);
 	return B_OK;
 }
 
