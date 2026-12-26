@@ -4120,13 +4120,15 @@ pci_check_wake()
 }
 
 
-/*!	The firmware's own message (Notify(device, 2)): that is a wake, also when its
-	method has cleared the device's signal already.
+/*!	A message that a device woke (Notify(device, 2)). From a method of the
+	firmware that is a wake, also when the method has cleared the device's signal
+	already. Without such a method \a wakeSources is 0, and the signal decides.
 */
 static void
 pci_device_woke(uint32 wakeSources)
 {
-	r5_sleep_note_device_wake(wakeSources);
+	if (wakeSources != 0)
+		r5_sleep_note_device_wake(wakeSources);
 	gPCI->CheckWakeDevices();
 }
 

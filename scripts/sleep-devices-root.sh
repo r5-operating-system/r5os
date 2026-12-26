@@ -10,7 +10,10 @@
 #     are written until the sleep stops the program that writes them; nothing
 #     calls sync. After the wake every file has to be whole, also when the disk
 #     was unmounted and mounted, so that it is read from the disk itself (not
-#     the boot disk). At least three devices have to have been in D3hot.
+#     the boot disk). The AHCI, the USB and the network controller each have to
+#     have been in D3hot. The NVMe disk has two ways: it rests in its deepest
+#     power state and stays in D0, or it is shut down and goes to D3hot. The log
+#     says which one it took.
 #  2. four sleeps that the driver r5_sleep_test stops. With "tree" and "late"
 #     every other device is asleep by then, the PCI devices in D3hot. The
 #     computer stays awake, says why, and the files are whole.
@@ -120,6 +123,53 @@ log() { cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
 	2> /dev/null; }
 count_lines() { log | grep -c "$1"; }
 
+# The syslog has every PCI device of the start, then its class. The address is
+# written as in "PCI: 0:0:31.2 in D3hot".
+# $1: base class, sub class and interface, $2: the vendor, or nothing for any
+address_of() {
+	log | awk -v class="$1" -v vendor="$2" '
+		/PCI: \[dom / {
+			sub(/.*\[dom */, "")
+			maker = $0
+			sub(/.*vendor /, "", maker)
+			split($0, n, /[^0-9]+/)
+			address = n[1] ":" n[2] ":" n[4] "." n[5]
+			known = vendor == "" || substr(maker, 1, 4) == vendor
+		}
+		/PCI:   class_base / {
+			sub(/.*class_base /, "")
+			gsub(/,/, "")
+			if (known && $1 $3 $5 == class)
+				print address
+		}' | sort -u
+}
+
+RESTS="rests in power state"
+count_down() { count_lines "PCI: $(cat /tmp/address-$1) in D3hot"; }
+
+# Before a sleep in which the devices go to D3hot
+note_devices() {
+	for name in ahci xhci e1000e nvme; do
+		count_down $name > /tmp/before-$name
+	done
+	count_lines "$RESTS" > /tmp/before-rests
+}
+
+# After it. $1: what that sleep was
+check_devices() {
+	for name in ahci xhci e1000e; do
+		[ "$(count_down $name)" -gt "$(cat /tmp/before-$name)" ] \
+			|| bad "$1: $name ($(cat /tmp/address-$name)) was not in D3hot"
+	done
+	if [ "$(count_down nvme)" -gt "$(cat /tmp/before-nvme)" ]; then
+		say "sleep $1: the NVMe disk was shut down and in D3hot"
+	elif [ "$(count_lines "$RESTS")" -gt "$(cat /tmp/before-rests)" ]; then
+		say "sleep $1: the NVMe disk rested in its own power state, in D0"
+	else
+		bad "$1: the NVMe disk did not rest and was not in D3hot"
+	fi
+}
+
 # $1: what this sleep is, $2: the reason it has to be refused for, or nothing
 sleep_once() {
 	rm -f /tmp/stop
@@ -161,13 +211,25 @@ sleep_once() {
 	say "sleep $1: $out"
 }
 
+# The other network card is a virtio one, of the same class.
+address_of 010601 > /tmp/address-ahci
+address_of 0c0330 > /tmp/address-xhci
+address_of 020000 8086 > /tmp/address-e1000e
+address_of 010802 > /tmp/address-nvme
+for name in ahci xhci e1000e nvme; do
+	say "sleep controller $name: $(cat /tmp/address-$name)"
+	[ "$(grep -c . /tmp/address-$name)" = 1 ] \
+		|| bad "not one $name controller: $(cat /tmp/address-$name)"
+done
+
 round=1
 while [ $round -le 5 ]; do
 	before=$(count_lines "PCI: .* in D3hot")
+	note_devices
 	sleep_once "round $round"
 	down=$(($(count_lines "PCI: .* in D3hot") - before))
 	say "sleep round $round: $down devices were in D3hot"
-	[ $down -ge 3 ] || bad "round $round: only $down devices in D3hot"
+	check_devices "round $round"
 	round=$((round + 1))
 done
 [ $fail = 0 ] && say "sleep devices rounds ok"
@@ -183,14 +245,13 @@ if [ -e $TEST ]; then
 		esac
 		echo $mode > $TEST || bad "$mode: the test driver does not take it"
 		before=$(count_lines "PCI: .* in D3hot")
+		note_devices
 		sleep_once "stopped by $mode" "$reason"
 		echo off > $TEST
 		down=$(($(count_lines "PCI: .* in D3hot") - before))
 		say "sleep stopped by $mode: $down devices were in D3hot"
 		case $mode in
-			tree|late)
-				[ $down -ge 3 ] || bad "$mode: only $down devices in D3hot"
-				;;
+			tree|late) check_devices "stopped by $mode" ;;
 		esac
 	done
 	sleep 5

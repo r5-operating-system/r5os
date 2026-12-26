@@ -1312,6 +1312,8 @@ struct sleeping_device {
 	void						(*woken)(uint32 wakeSources);
 	bool						hears;
 		// device_woke() is installed
+	bool						by_method;
+		// the message about a wake is the firmware's own
 	r5_device_resources_list	resources;
 };
 
@@ -1323,9 +1325,37 @@ static sleeping_device sSleepingDevices[48];
 	// has its address.
 
 
-/*!	The firmware says that this device woke. In a thread of ACPI, and without
-	sPowerLock: AcpiRemoveNotifyHandler() does not wait for a call that is on
-	its way, so the entry can be free by now.
+/*!	Whether the firmware has a method for the GPE that wakes the device: _Lxx or
+	_Exx. Without one, ACPICA itself sends the message about a wake, for every
+	signal on that GPE, whoever sent it (enable_wake_gpe()).
+*/
+static bool
+has_wake_method(ACPI_HANDLE handle)
+{
+	wake_device wake;
+	if (!read_wake_device(handle, ACPI_POWER_STATE_ON, wake)
+		|| wake.gpe > 0xff) {
+		return false;
+	}
+	const char* const kNames[] = { "_L%02" B_PRIX32, "_E%02" B_PRIX32 };
+	ACPI_HANDLE block = wake.gpe_device;
+	if (block == NULL && AcpiGetHandle(NULL, "\\_GPE", &block) != AE_OK)
+		return false;
+	for (uint32 i = 0; i < B_COUNT_OF(kNames); i++) {
+		char name[8];
+		snprintf(name, sizeof(name), kNames[i], wake.gpe);
+		ACPI_HANDLE method;
+		if (AcpiGetHandle(block, name, &method) == AE_OK)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	A message that this device woke. Without a method of the firmware it is only
+	a reason to look at the device: no source is passed on. In a thread of ACPI,
+	and without sPowerLock: AcpiRemoveNotifyHandler() does not wait for a call
+	that is on its way, so the entry can be free by now.
 */
 static void
 device_woke(ACPI_HANDLE handle, UINT32 value, void* _entry)
@@ -1336,7 +1366,7 @@ device_woke(ACPI_HANDLE handle, UINT32 value, void* _entry)
 	void (*woken)(uint32) = entry->woken;
 	const uint32 sources = entry->wake_sources;
 	if (woken != NULL && sources != 0)
-		woken(sources);
+		woken(entry->by_method ? sources : 0);
 }
 
 
@@ -1538,6 +1568,7 @@ set_pci_device_power(uint8 bus, uint8 device, uint8 function, bool on,
 		// manager look at the device.
 		entry.wake_sources = wakeSources;
 		entry.woken = woken;
+		entry.by_method = has_wake_method(handle);
 		const ACPI_STATUS status = AcpiInstallNotifyHandler(handle,
 			ACPI_DEVICE_NOTIFY, &device_woke, &entry);
 		entry.hears = status == AE_OK;
