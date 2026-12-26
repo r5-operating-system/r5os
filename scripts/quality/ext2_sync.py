@@ -131,13 +131,16 @@ def check_split(image: pathlib.Path) -> list[str]:
     data = image.read_bytes()
     size = 1024
 
+    def field(block: int, offset: int, length: int) -> bytes:
+        return data[block * size + offset:block * size + offset + length]
+
     def free(block: int) -> int:
-        return int.from_bytes(data[block * size + 12:][:4], "little")
+        return int.from_bytes(field(block, 12, 4), "little")
 
     # (the others are the copies at the start of a block group)
     logged = [block for block in range(2, len(data) // size)
-        if data[block * size + 56:][:2] == b"\x53\xef"
-        and data[block * size + 104:][:16] == data[size + 104:][:16]
+        if field(block, 56, 2) == b"\x53\xef"
+        and field(block, 104, 16) == field(1, 104, 16)
         and block % 8192 != 1]
     if not logged:
         return ["no super block in the log"]
