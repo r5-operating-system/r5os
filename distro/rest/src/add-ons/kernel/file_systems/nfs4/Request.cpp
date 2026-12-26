@@ -169,7 +169,11 @@ Request::_SendTCP(Cookie* cookie)
 void
 Request::Reset(uid_t uid, gid_t gid)
 {
-	fBuilder.Reset(uid, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBuilder.Reset(RPC::Credentials::Current(uid, gid));
+	// SPDX-SnippetEnd
 	fReply.Reset();
 }
 

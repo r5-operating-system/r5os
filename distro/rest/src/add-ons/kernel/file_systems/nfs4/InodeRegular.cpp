@@ -339,8 +339,7 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 		return truncateResult;
 	}
 
-	if ((mode & O_RWMASK) != O_RDONLY)
-		WriterOpened();
+	Opened(mode);
 	// SPDX-SnippetEnd
 
 	return B_OK;
@@ -503,7 +502,6 @@ status_t
 Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 	size_t* _length, bool* eof)
 {
-	ASSERT(cookie != NULL || fOpenState != NULL);
 	ASSERT(buffer != NULL);
 	ASSERT(_length != NULL);
 	ASSERT(eof != NULL);
@@ -515,16 +513,6 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 	*_length = min_c(ioSize, *_length);
 
 	status_t result;
-	OpenState* state = cookie != NULL ? cookie->fOpenState : fOpenState;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (state == NULL) {
-		// Somebody still uses the cached data (the page writer, mmap()), but
-		// the file is closed on the server.
-		return B_FILE_ERROR;
-	}
-	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -538,7 +526,8 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 			return B_NO_MEMORY;
 		dataDeleter.SetTo(data);
 	}
-	const bool attribute = state->fInfo.fHandle != fInfo.fHandle;
+	const bool attribute = cookie != NULL
+		&& cookie->fOpenState->fInfo.fHandle != fInfo.fHandle;
 	// SPDX-SnippetEnd
 	ReadLocker delegationLocker(fDelegationLock);
 	// SPDX-SnippetBegin
@@ -548,13 +537,16 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 	// READ missed, and remove the copy of it.
 	ReadLocker writeLocker(fWriteLock);
 	// SPDX-SnippetEnd
-	ASSERT(state->fDelegation == fDelegation);
 	while (size < *_length && !*eof) {
 		uint32 len = *_length - size;
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		const uint32 requested = len;
+		// Without a cookie this is for the cache. The file can be closed on the
+		// server, when somebody has it mapped.
+		OpenState* state = cookie != NULL ? cookie->fOpenState : fOpenState;
+		ASSERT(state == NULL || state->fDelegation == fDelegation);
 		result = ReadFile(cookie, state, pos + size, &len, data + size, eof);
 		// SPDX-SnippetEnd
 		if (result != B_OK) {
@@ -740,8 +732,7 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 		// first, and that needs this thread.
 		if (mutex_trylock(&fCommitLock) == B_OK) {
 			MutexLocker commitLocker(fCommitLock, true);
-			_CommitLocked(state != NULL ? state->fUid : fWriterUid,
-				state != NULL ? state->fGid : fWriterGid);
+			_CommitLocked(Writer());
 		}
 	}
 
@@ -800,7 +791,7 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 		// SPDX-License-Identifier: MIT
 		status_t result = WriteDirect(cookie, pos, _buffer, _length);
 		if (result == B_OK)
-			result = Commit(cookie->fUid, cookie->fGid);
+			result = Commit(cookie->fUser);
 		if (result != B_OK)
 			return result;
 		// SPDX-SnippetEnd
@@ -815,22 +806,19 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 // SPDX-License-Identifier: MIT
 /*!	Makes the server store everything that was written until now. */
 status_t
-Inode::Commit(uid_t uid, gid_t gid)
+Inode::Commit(const RPC::Credentials& user)
 {
 	MutexLocker _(fCommitLock);
-	return _CommitLocked(uid, gid);
+	return _CommitLocked(user);
 }
 
 
 /*!	@pre fCommitLock is locked. */
 status_t
-Inode::_CommitLocked(uid_t uid, gid_t gid)
+Inode::_CommitLocked(const RPC::Credentials& user)
 {
-	if (!_HasWriteState()) {
-		// The server can refuse a COMMIT from somebody else.
-		uid = fWriterUid;
-		gid = fWriterGid;
-	}
+	// The server can refuse a COMMIT from somebody who did not write.
+	const RPC::Credentials sender = _HasWriteState() ? user : Writer();
 
 	MutexLocker locker(fUnstableLock);
 	if (fUnstableWrites.IsEmpty())
@@ -839,7 +827,7 @@ Inode::_CommitLocked(uid_t uid, gid_t gid)
 	locker.Unlock();
 
 	uint64 verifier;
-	status_t result = CommitWrites(fDelegation != NULL, uid, gid, &verifier);
+	status_t result = CommitWrites(fDelegation != NULL, sender, &verifier);
 	if (result != B_OK)
 		return result;
 
@@ -1063,13 +1051,23 @@ Inode::_ReadUnstable(uint64 offset, uint32 requested, char* buffer,
 }
 
 
-/*!	Every successful open for writing calls this once, and Close() undoes it. */
+/*!	Every successful open calls this once. Close() takes the writer off again. */
 void
-Inode::WriterOpened()
+Inode::Opened(int mode)
 {
-	fWriterUid = geteuid();
-	fWriterGid = getegid();
-	atomic_add(&fWriterCount, 1);
+	mode &= O_RWMASK;
+	const RPC::Credentials user = RPC::Credentials::Current();
+
+	MutexLocker _(fUserLock);
+	if (mode != O_WRONLY) {
+		fReader = user;
+		fHasReader = true;
+	}
+	if (mode != O_RDONLY) {
+		fWriter = user;
+		fHasWriter = true;
+		atomic_add(&fWriterCount, 1);
+	}
 }
 
 
@@ -1150,8 +1148,7 @@ Inode::_KeepUnstable()
 	fUnstableFile->fWrites.TakeFrom(&fUnstableWrites);
 	fUnstableFile->fSize = fUnstableSize;
 	fUnstableFile->fSequence = fUnstableSequence;
-	fUnstableFile->fUid = fWriterUid;
-	fUnstableFile->fGid = fWriterGid;
+	fUnstableFile->fUser = fWriter;
 	fUnstableFile->fEvicted = true;
 }
 
@@ -1174,8 +1171,8 @@ Inode::_AdoptUnstable()
 		fUnstableWrites.TakeFrom(&file->fWrites);
 		fUnstableSize = file->fSize;
 		fUnstableSequence = file->fSequence;
-		fWriterUid = file->fUid;
-		fWriterGid = file->fGid;
+		fWriter = file->fUser;
+		fHasWriter = true;
 		file->fEvicted = false;
 		fUnstableFile = file;
 		return;
@@ -1203,7 +1200,7 @@ Inode::CommitUnstable()
 
 	// This keeps fOpenState when somebody closes the file meanwhile.
 	BeginAIOOp();
-	const status_t status = Commit(fWriterUid, fWriterGid);
+	const status_t status = Commit(Writer());
 	EndAIOOp();
 	return status;
 }

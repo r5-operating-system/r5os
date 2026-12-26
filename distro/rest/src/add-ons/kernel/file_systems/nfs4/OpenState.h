@@ -47,8 +47,12 @@ struct OpenState : public NFS4Object, public KernelReferenceable,
 			LockOwner*		fLockOwners;
 			mutex			fOwnerLock;
 
-			uid_t			fUid;
-			gid_t			fGid;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// who opened the file first
+			RPC::Credentials	fUser;
+			// SPDX-SnippetEnd
 
 			LockOwner*		GetLockOwner(uint32 owner);
 
