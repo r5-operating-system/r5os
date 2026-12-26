@@ -87,6 +87,13 @@ void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
 	// Writes a line to the syslog, and to reason when nothing is in it yet: the
 	// person sees the first one, the syslog has them all. The text is English
 	// and has no final period.
+bool r5_sleep_uses_s0ix(void);
+	// The settings choose S0ix on this computer. For a sleep check of a device
+	// that comes back from S0ix, not from S3.
+void r5_sleep_restart(const char* why);
+	// For a resume hook, when the computer cannot be used any more: there is no
+	// picture and nothing brings it back. The computer restarts as soon as the
+	// sleep is over, and then sleep is off, as after a wake that failed.
 
 void r5_sleep_note_wake(uint32 source);
 	// What wakes the computer from S0ix: R5_WAKE_* of r5_sleep_request.h. A

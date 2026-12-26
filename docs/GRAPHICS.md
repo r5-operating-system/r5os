@@ -193,6 +193,51 @@ Owner-approved change (21 Nov 2026, PR #4488, pending 5625U stick verification w
 
 Recorded on the stick (round 5). Boot 2 (`gpu_hang_test 1`): `gpu hang ring gfx seq 53661 after 10001 ms`, `reset psp ring stop ok 80030000`, `reset mode2 before 00000001 after 00000001`, `reset mode2 memsize ok after 0 steps`, `gpu reset mode2 ok`, then the restart with the second `GFX9 scratch 0xdeadbeef`, `fence landed` and `k2 ok gart`, `gpu selftest after reset ok`, and r5-gl-test (Zink on RADV) and VulkanTeapot (RADV) `pixels ok max 2` after the reset. Boot 3 (`gpu_hang_test 2`): two hang lines and `gpu off until reboot: second hang`; afterwards `egl: opengl llvmpipe: gpu not available`, r5-gl-test `pixels ok llvmpipe only`, VulkanTeapot `pixels ok lavapipe only`. Rounds 1 and 2, without the PSP ring stop, had `PSP ring init 0x80020115`, `k0 fail fence` and `gpu off until reboot: reset failed` after the same reset. Combined stick (13 Nov, image `d0856ac3bf`, syslog with time stamps), a hang in the middle of a session (the isolation test as standard account): `[125.799] gpu hang ring gfx seq 1662 after 10004 ms`, `[125.824] reset psp ring stop ok 80030000`, `[125.825] gpu reset mode2 ok`, `[125.944] gpu selftest after reset ok`: 0.15 s from the hang line to a working GPU, after the 10 s watchdog.
 
+## The GPU around S0ix
+
+**Built 26 Dec 2026, not tested on a computer (#4669).** Only for S0ix, which is off by default (`docs/POWER.md`, section 6), and only on GC 9.3 with the kernel stage, the interrupt and the GART on. From S3 the graphics card still says no. What Linux does comes from a register trace of a whole sleep on an AMD computer (25 Dec 2026, Linux 7.3.6).
+
+The function stays in D0. **No register of the graphics engine is touched for the sleep itself**, as in Linux: no CP or RLC halt, no PSP command, no change of the ring, of its fence or of the GFXHUB. The fixed sequences above are unchanged. GFXOFF is not sent; whether the processor gets to S0i3 without it is what the first test has to show.
+
+**Going to sleep** (`amd_sleep_hook()`, `r5_gpu_sleep()`, `r5_gfx9_sleep_off()`):
+
+1. Wait until every job on the ring has ended, with the watchdog's limit of 10 s. A job in a queue that waits for a stopped program stays in the queue. Then `sSleeping` keeps every path away from the chip, as `sResetting` does in a reset.
+2. The MMHUB answers, and no screen is drawn any more (`OTG_CONTROL` of the four timing generators). The screens go off before the programs stop, in app_server. Without that part the computer stays awake here.
+3. Keep the PCI header, the MSI capability and 169 registers: NBIO, HDP, MMHUB, interrupt ring, SDMA.
+4. SDMA off, interrupt ring off with its pointers at 0, the 16 contexts of the MMHUB off, its L1 and L2 off, doorbells off.
+
+An error in 1 or 2 changes nothing in the hardware: the GPU goes on, the computer stays awake, and the notification names the driver. The syslog has the reason.
+
+**Waking** (`r5_gfx9_sleep_on()`, `r5_gpu_wake()`):
+
+1. PCI values that are different go back. Then it waits until the MMHUB answers, at most 1 second, as long as the reset waits for the chip. When it does not answer, nothing is written to the chip and no reset is tried: the GPU is off until the next start, and step 5 decides.
+2. The registers go back with the values from before, in the order of Linux: NBIO and HDP, MMHUB, interrupt ring (empty, from 0), SDMA. The syslog says how many registers the sleep had lost, and how many are not back.
+3. One job of the kernel, the self-test that also runs after a reset. It has to end, and its interrupt has to come within 200 ms.
+4. When it does not, the hang policy decides, as for a job that never ends: the reset above, once for each start of the computer, or else the GPU off until the next start.
+5. When the GPU is off after that *and* the display engine does not answer (every read of DMCUB and of the timing generators is `0xffffffff`), the computer restarts as soon as the disks are awake. After the start sleep is off until an administrator turns it on again, as after any wake that failed. The mark on the disk has the reason, so the next start prints it, also when the syslog did not reach the disk before the restart. When the display engine does answer, drawing goes on without the GPU.
+
+### Compared with Linux
+
+`r5_s0ix_regs.h` has the registers. `scripts/test-r5-s0ix-regs.cpp` ran on registers with the values of the trace, and its writes were compared with those of Linux from the moment that SDMA goes off. **R5 writes no register that Linux does not write, and the first write to each comes in the same order.** Of the 171 registers that both write on the way back, the last value is the same in all.
+
+| Difference | Why |
+|---|---|
+| The contexts of the MMHUB: Linux writes `0x1` and `0x555487`, and `0x2aaa01` and `0x7ffe87` when the picture is back. R5 writes the last value at once | The bits in between report page faults. R5 has only one value, the one from before |
+| `VM_L2_CNTL2`: R5 writes it a second time | Its two bits empty the caches. The second time is after every other value of the hub |
+| The contexts off, on the way in: Linux writes 0 twice | The same value |
+| The page table of the GART, written again in memory | R5's table is in memory that the sleep keeps, and nothing changes it |
+| MSI-X vector | R5 uses MSI, which is in the PCI configuration space. It goes back when it is different |
+| SMU: address of the driver's table (`0x1a`, `0x1b`) | R5 sends it before the next sensor read |
+| SMU: messages for the video blocks, `0x3c`, `0x1c`, `0x15`, `0x2c`, `0x2d` | R5 does not use the video blocks and never sent one of these messages, so there is nothing to undo |
+| SMU: display clocks, and everything of the display engine (`0x000` to `0x6ff`, `0x14000` to `0x25fff`, VGA) | Display Core in app_server, not the kernel |
+| PSP: one command before the sleep, three after | The trace does not show which. R5 sends none: the PSP and its memory keep their power, and the ring does not change |
+| Clock gating of NBIO, HDP, OSS and the MMHUB off before the sleep and on after it (`0x38`/`0x3c`, `0x30a8`, `0x3fd0`, `0x45ec`, `0x586e8`, `0x6818c`, `0x6838c`, `0x69928`) | Linux turned these on at its start and takes them back for the change. R5 never turned them on |
+| `SDMA0_F32_CNTL`: Linux reads 0 and writes 0 | Nothing changes |
+| `0x3bcc`, the doorbells of the video blocks | Not used, and the read before the write gave the same value |
+| `0x3fc4`, empty the read cache of HDP | R5 does this before each read of the sensor table, the only thing it reads through it |
+
+Not known: whether the values of R5 differ from those of Linux where it matters for the sleep, because R5 leaves the MMHUB as the firmware set it up. They go back as they were in any case.
+
 ## GFX9 stop at shutdown on GC 9.3 (draft)
 
 An addition after the reset; it changes no step above. Haiku's `system_shutdown()` calls no driver: after `sync()` it restarts or powers off at once. The command processor, the PSP ring and the interrupts then ran on into the firmware's start (the 5625U's caps lock blinked after a restart from R5). Linux stops them in `amdgpu_pci_shutdown()` (`amdgpu_device_ip_suspend`).
