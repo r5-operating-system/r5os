@@ -339,8 +339,7 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 		return truncateResult;
 	}
 
-	if ((mode & O_RWMASK) != O_RDONLY)
-		WriterOpened();
+	Opened(mode);
 	// SPDX-SnippetEnd
 
 	return B_OK;
@@ -503,7 +502,6 @@ status_t
 Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 	size_t* _length, bool* eof)
 {
-	ASSERT(cookie != NULL || fOpenState != NULL);
 	ASSERT(buffer != NULL);
 	ASSERT(_length != NULL);
 	ASSERT(eof != NULL);
@@ -515,16 +513,6 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 	*_length = min_c(ioSize, *_length);
 
 	status_t result;
-	OpenState* state = cookie != NULL ? cookie->fOpenState : fOpenState;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (state == NULL) {
-		// Somebody still uses the cached data (the page writer, mmap()), but
-		// the file is closed on the server.
-		return B_FILE_ERROR;
-	}
-	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -538,7 +526,8 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 			return B_NO_MEMORY;
 		dataDeleter.SetTo(data);
 	}
-	const bool attribute = state->fInfo.fHandle != fInfo.fHandle;
+	const bool attribute = cookie != NULL
+		&& cookie->fOpenState->fInfo.fHandle != fInfo.fHandle;
 	// SPDX-SnippetEnd
 	ReadLocker delegationLocker(fDelegationLock);
 	// SPDX-SnippetBegin
@@ -548,13 +537,16 @@ Inode::ReadDirect(OpenStateCookie* cookie, off_t pos, void* buffer,
 	// READ missed, and remove the copy of it.
 	ReadLocker writeLocker(fWriteLock);
 	// SPDX-SnippetEnd
-	ASSERT(state->fDelegation == fDelegation);
 	while (size < *_length && !*eof) {
 		uint32 len = *_length - size;
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		const uint32 requested = len;
+		// Without a cookie this is for the cache. The file can be closed on the
+		// server, when somebody has it mapped.
+		OpenState* state = cookie != NULL ? cookie->fOpenState : fOpenState;
+		ASSERT(state == NULL || state->fDelegation == fDelegation);
 		result = ReadFile(cookie, state, pos + size, &len, data + size, eof);
 		// SPDX-SnippetEnd
 		if (result != B_OK) {
@@ -1063,10 +1055,19 @@ Inode::_ReadUnstable(uint64 offset, uint32 requested, char* buffer,
 }
 
 
-/*!	Every successful open for writing calls this once, and Close() undoes it. */
+/*!	Every successful open calls this once. Close() takes the writer off again. */
 void
-Inode::WriterOpened()
+Inode::Opened(int mode)
 {
+	mode &= O_RWMASK;
+	if (mode != O_WRONLY) {
+		fReaderUid = geteuid();
+		fReaderGid = getegid();
+		fHasReader = true;
+	}
+	if (mode == O_RDONLY)
+		return;
+
 	fWriterUid = geteuid();
 	fWriterGid = getegid();
 	atomic_add(&fWriterCount, 1);

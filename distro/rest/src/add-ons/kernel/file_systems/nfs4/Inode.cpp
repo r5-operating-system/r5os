@@ -55,6 +55,9 @@ Inode::Inode()
 	fResending = NULL;
 	fWriterUid = 0;
 	fWriterGid = 0;
+	fHasReader = false;
+	fReaderUid = 0;
+	fReaderGid = 0;
 	fWriterCount = 0;
 	fCacheWriteFailed = false;
 	// SPDX-SnippetEnd

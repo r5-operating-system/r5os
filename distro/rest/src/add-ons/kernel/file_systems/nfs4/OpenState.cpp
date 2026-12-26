@@ -129,6 +129,11 @@ OpenState::_ReleaseLockOwner(LockOwner* owner)
 		RequestBuilder& req = request.Builder();
 
 		req.ReleaseLockOwner(this, owner);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		request.SkipWhenSilent();
+		// SPDX-SnippetEnd
 
 		status_t result = request.Send();
 		if (result != B_OK)
@@ -384,6 +389,11 @@ OpenState::Close()
 
 		req.PutFH(fInfo.fHandle);
 		req.Close(sequence, fStateID, fStateSeq);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		request.SkipWhenSilent();
+		// SPDX-SnippetEnd
 
 		status_t result = request.Send();
 		if (result != B_OK) {

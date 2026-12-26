@@ -122,7 +122,7 @@ public:
 					// SPDX-License-Identifier: MIT
 					status_t	CommitUnstable();
 	inline			bool		CanWriteUnopened() const;
-					void		WriterOpened();
+					void		Opened(int mode);
 	inline			void		CacheWriteFailed();
 					void		DiscardUnstable();
 	static			status_t	CommitAllUnstable(FileSystem* fileSystem,

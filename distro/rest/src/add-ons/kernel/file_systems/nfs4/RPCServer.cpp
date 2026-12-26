@@ -173,6 +173,11 @@ Server::Server(Connection* connection, PeerAddress* address)
 {
 	ASSERT(connection != NULL);
 	ASSERT(address != NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSilentSince = 0;
+	// SPDX-SnippetEnd
 
 	mutex_init(&fCallbackLock, NULL);
 	mutex_init(&fRepairLock, NULL);
@@ -405,6 +410,7 @@ Server::_Listener()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		SetSilent(false);
 		if (!fRequests.FinishRequest(reply->GetXID(), reply, B_OK))
 			delete reply;
 		// SPDX-SnippetEnd

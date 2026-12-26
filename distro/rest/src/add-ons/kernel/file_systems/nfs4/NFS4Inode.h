@@ -81,6 +81,11 @@ protected:
 			// more.
 			uid_t		fWriterUid;
 			gid_t		fWriterGid;
+
+			// the same for reading
+			bool		fHasReader;
+			uid_t		fReaderUid;
+			gid_t		fReaderGid;
 			// SPDX-SnippetEnd
 
 			status_t	CreateObject(const char* name, const char* path,

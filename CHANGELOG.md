@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
+
+**Problem.** Three faults in the nfs4 file system.
+
+- A program can map a file with `mmap()` and then close it. A page that was not in memory yet could not be loaded any more, and the program crashed.
+- After a rename over a file whose data was still on its way, the log got about 60 lines "Stream GetInt != op!", and the error was "Invalid argument" instead of "No such file or directory".
+- When the server was gone, an unmount waited for each file with unsaved data: 56 s for 8 small files with `timeo=3 retrans=1`.
+
+**What changed.**
+
+- `ReadDirect()` and `ReadFile()` go on without an open file, with the anonymous state ID, as writing does since #6117. The same happens when the file is open for writing only by now and the server refuses the READ for that reason. When another program has the file locked, the read fails at once instead of waiting for ever.
+- Reading for the cache is done as the user who opened the file for reading last. It was done as user 0, because a kernel thread sends these requests. A server that does not trust user 0 (`root_squash`) can refuse that for a private file.
+- `ReplyInterpreter` keeps the first error of a reply. The server stops at the operation that fails, so there are no answers after it. That repairs all callers that did not look at the result of `PutFH()`, not only `WriteFile()`.
+- On a `soft` volume, when a request got no answer less than a second ago and nothing came from the server since, these requests fail at once: writing back the cache, COMMIT, CLOSE, giving back a delegation or a lock owner. What was not written stays in the cache and is tried again. The first answer of the server ends this.
+
+**Limits.** A server can refuse the anonymous state ID; then the read still fails. When the server dropped the open file while a program still has it open, reading fails until the file is opened again, as before. A `hard` volume still waits until the server is back, also at an unmount. An `fsync()` within one second after a request without an answer can fail although the server has just come back.
+
+**Tested.** Not built or started yet.
+
 ## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
 
 **Problem.** One thread did the reading and writing for all NFS volumes, and one gave back all delegations. When a server kept answering "try again later", both waited, and every other NFS volume waited too. There was no limit to that. The count of open files of a volume was always 0, so when a volume moved to another server, the new one did not start to renew the lease. Mounting the same server many times in a row sometimes failed with "Name not found".

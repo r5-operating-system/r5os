@@ -20,6 +20,14 @@
 
 namespace RPC {
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// For so long after a request without an answer, a request that can be left out
+// is not sent, see Request::SkipWhenSilent(). Short, as the server may be back.
+static const bigtime_t kSilentTime = 1000000;
+// SPDX-SnippetEnd
+
 struct Request {
 						Request();
 						~Request();
@@ -114,6 +122,15 @@ public:
 	inline	bool					IsClosing() const;
 			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Whether a request got no answer a moment ago, and nothing came from
+			// the server since.
+	inline	bool					IsSilent();
+	inline	void					SetSilent(bool silent);
+			// SPDX-SnippetEnd
+
 	inline	const PeerAddress&		ID() const;
 	inline	PeerAddress				LocalID() const;
 
@@ -146,7 +163,14 @@ private:
 			uint32					fRepairCount;
 			mutex					fRepairLock;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			int32					fXID;
+
+			// when the last request without an answer ended, or 0
+			int64					fSilentSince;
+			// SPDX-SnippetEnd
 };
 
 
@@ -169,6 +193,21 @@ inline bool
 Server::IsClosing() const
 {
 	return fRequests.IsClosed();
+}
+
+
+inline bool
+Server::IsSilent()
+{
+	const bigtime_t since = atomic_get64(&fSilentSince);
+	return since != 0 && system_time() - since < kSilentTime;
+}
+
+
+inline void
+Server::SetSilent(bool silent)
+{
+	atomic_set64(&fSilentSince, silent ? system_time() : 0);
 }
 // SPDX-SnippetEnd
 

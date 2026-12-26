@@ -97,6 +97,7 @@ NFS4Inode::CommitWrites(bool retryFailedSend, uid_t uid, gid_t gid,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		Request request(serv, fFileSystem, uid, gid, retryFailedSend);
+		request.SkipWhenSilent();
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -925,11 +926,20 @@ NFS4Inode::OpenAttr(OpenState* state, const char* name, int mode,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Without \a cookie this fills the cache, as the user who opened the file for
+	reading last: the thread that does it belongs to nobody. Without \a state too,
+	the file is not open, but a program still has it mapped. The READ then has the
+	anonymous state ID (RFC 7530, 9.1.4.3), which a server can refuse.
+	@pre fDelegationLock and fWriteLock are read-locked.
+*/
+// SPDX-SnippetEnd
 status_t
 NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	uint32* length, void* buffer, bool* eof)
 {
-	ASSERT(state != NULL);
 	ASSERT(length != NULL);
 	ASSERT(buffer != NULL);
 	ASSERT(eof != NULL);
@@ -938,7 +948,21 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	bool useDelegationStateID = true;
 	do {
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, geteuid(), getegid());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uid_t uid = geteuid();
+		gid_t gid = getegid();
+		if (cookie == NULL && (fHasReader || state == NULL)) {
+			uid = fReaderUid;
+			gid = fReaderGid;
+		} else if (cookie == NULL) {
+			// open for writing only, and a part of a page is written
+			uid = state->fUid;
+			gid = state->fGid;
+		}
+		Request request(serv, fFileSystem, uid, gid);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		uint32 stateID[3];
@@ -947,7 +971,9 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (state->fDelegation != NULL && useDelegationStateID
+		if (state == NULL) {
+			// the anonymous state ID is all zeros
+		} else if (state->fDelegation != NULL && useDelegationStateID
 			&& state->fDelegation->Type() != OPEN_DELEGATE_NONE) {
 			state->fDelegation->GetStateIDandSeq(stateID, stateSeq);
 		} else {
@@ -956,7 +982,11 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
-		req.PutFH(state->fInfo.fHandle);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		req.PutFH(state != NULL ? state->fInfo.fHandle : fInfo.fHandle);
+		// SPDX-SnippetEnd
 		req.Read(stateID, stateSeq, position, *length);
 
 		status_t result = request.Send(cookie);
@@ -971,9 +1001,27 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		// one retry without the delegation, see WriteStat()
 		if ((reply.NFS4Error() == NFS4ERR_OPENMODE
 				|| reply.NFS4Error() == NFS4ERR_BAD_STATEID)
-			&& useDelegationStateID && state->fDelegation != NULL) {
+			&& useDelegationStateID && state != NULL
+			&& state->fDelegation != NULL) {
 			useDelegationStateID = false;
 			continue;
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (reply.NFS4Error() == NFS4ERR_OPENMODE && cookie == NULL
+			&& state != NULL && state->fDelegation == NULL) {
+			// The file is open for writing only by now, and somebody still has
+			// it mapped.
+			state = NULL;
+			continue;
+		}
+		if (state == NULL && reply.NFS4Error() == NFS4ERR_LOCKED) {
+			// Somebody else has it locked, or open so that others cannot read.
+			// That can take for ever.
+			return B_NOT_ALLOWED;
 		}
 		// SPDX-SnippetEnd
 
@@ -986,6 +1034,11 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 			if (reply.NFS4Error() == NFS4ERR_DELAY) {
 				static_cast<Inode*>(this)
 					->UnlockAndRelockDelegationAndWriteLock();
+				if (state == NULL) {
+					// It can be open again, with a delegation that the server
+					// would wait for.
+					state = static_cast<Inode*>(this)->GetOpenState();
+				}
 			}
 			// SPDX-SnippetEnd
 			continue;
@@ -1038,6 +1091,8 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		Request request(serv, fFileSystem,
 			state != NULL ? state->fUid : fWriterUid,
 			state != NULL ? state->fGid : fWriterGid);
+		if (cookie == NULL)
+			request.SkipWhenSilent();
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
