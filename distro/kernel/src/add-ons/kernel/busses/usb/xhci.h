@@ -281,6 +281,9 @@ private:
 									bigtime_t connectUntil);
 			status_t			_ReadSerial(Device* device, uint64& serial);
 			void				_RebuildRing(xhci_endpoint* endpoint);
+			void				_RebuildRingLocked(xhci_endpoint* endpoint,
+									DoublyLinkedList<xhci_td>& unused);
+			bool				_IsRingUnknown(xhci_endpoint* endpoint);
 			void				_WakeEndpoint(xhci_endpoint* endpoint);
 			void				_RingIfAllowed(xhci_endpoint* endpoint);
 			void				_ReleaseDoorbell(xhci_endpoint* endpoint,
