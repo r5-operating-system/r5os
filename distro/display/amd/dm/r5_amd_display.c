@@ -18,6 +18,7 @@
 #include "dc_plane.h"
 #include "dc_state.h"
 #include "dal_asic_id.h"
+#include "mod_info_packet.h"
 
 #include <stdio.h>
 
@@ -369,6 +370,14 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->v_total = m->vTotal;
 	t->pix_clk_100hz = m->pixelClockKHz * 10;
 	t->vic = m->hdmiVic;
+	/* The four 4K formats that HDMI 1.4 has a code of its own for. Display
+	 * Core then leaves the video code out of the AVI infoframe. */
+	switch (m->hdmiVic) {
+		case 95: t->hdmi_vic = 1; break;
+		case 94: t->hdmi_vic = 2; break;
+		case 93: t->hdmi_vic = 3; break;
+		case 98: t->hdmi_vic = 4; break;
+	}
 	t->timing_3d_format = TIMING_3D_FORMAT_NONE;
 	switch (m->bitsPerColour) {
 		case 6: t->display_color_depth = COLOR_DEPTH_666; break;
@@ -385,6 +394,24 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->flags.VSYNC_POSITIVE_POLARITY
 		= (m->flags & R5_DISPLAY_MODE_VSYNC_POSITIVE) != 0;
 	t->flags.INTERLACE = (m->flags & R5_DISPLAY_MODE_INTERLACED) != 0;
+}
+
+
+/*
+ * Black is 0 and white 255 (full range), or 16 and 235 (limited). HDMI goes by
+ * CTA-861: a monitor takes RGB in a video format of a television as limited,
+ * except code 1 (640x480), and in any other mode as full. When its EDID says
+ * that the range can be chosen (qs_bit), full range keeps every step of the
+ * colours, and Display Core names it in the AVI infoframe. DVI has no
+ * infoframe, and DisplayPort and the panel are not television.
+ */
+static enum dc_color_space
+output_color_space(const struct dc_stream_state* stream)
+{
+	if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A && stream->timing.vic > 1
+		&& stream->qs_bit == 0)
+		return COLOR_SPACE_SRGB_LIMITED;
+	return COLOR_SPACE_SRGB;
 }
 
 
@@ -443,7 +470,17 @@ r5_amd_commit(void *engine, const struct r5_display_output *outputs,
 		if (stream == NULL)
 			return -ENOMEM;
 		fill_timing(&stream->timing, &o->mode);
-		stream->output_color_space = COLOR_SPACE_SRGB;
+		stream->output_color_space = output_color_space(stream);
+		if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A) {
+			/* The vendor infoframe for hdmi_vic, as amdgpu_dm. */
+			mod_build_hf_vsif_infopacket(stream, &stream->vsp_infopacket,
+				false, false);
+		}
+		r5_amd_log(amd, R5_DISPLAY_LOG_INFO,
+			"amd: connector %u video code %u, %s range%s", o->connector,
+			stream->timing.vic,
+			stream->output_color_space == COLOR_SPACE_SRGB ? "full" : "limited",
+			stream->qs_bit != 0 ? " (the monitor lets R5 choose)" : "");
 		stream->src.width = o->mode.hActive;
 		stream->src.height = o->mode.vActive;
 		stream->dst = stream->src;
