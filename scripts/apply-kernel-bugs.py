@@ -383,6 +383,7 @@ def install_kernel_sources() -> None:
         "src/system/kernel/disk_device_manager/KPartition.cpp",
         # R5 (#6127): a disk that is pulled out is unmounted without its lock
         "src/system/kernel/disk_device_manager/KDiskDeviceManager.cpp",
+        "src/add-ons/kernel/busses/scsi/virtio/VirtioSCSIRequest.cpp",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
