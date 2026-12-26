@@ -17,6 +17,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Problem.** When the file of a mounted image is deleted, the media check unmounts the volume within a second. If `mount` had registered the image itself, the unmount also removes the file's disk device, and that uninitializes the same partition. Back in the first call the disk system was `NULL`, and the kernel used it.
 
 **What changed.** `KPartition::UninitializeContents()` returns after the unmount when the disk system is gone; there is nothing left to do then (air/OS `1d1d53625e`). The partition object stays valid, because the media check holds a reference to it.
+## 2026-12-26 - Kernel: refused program arguments no longer crash the system (#6064)
+
+**Problem.** When the kernel refused the arguments of `exec()`, it freed a pointer that was never set. An ordinary program could crash the system that way.
+
+**What changed.** In `distro/kernel/src/system/kernel/team.cpp`:
+
+- `_user_exec()` starts with `flatArgs` at `NULL`, so there is nothing to free when the arguments are refused (air/OS `67c9b507cb`). `_user_load_image()` returns before its `free()` and did not have this fault.
+- `copy_user_process_args()` adds the number of arguments and environment variables as 64-bit numbers. As `int32` the sum could wrap around and pass the size check (air/OS `d677354d82`).
+- The same function took the start of the strings as a few bytes into the array of pointers, not behind it. A string that pointed into that array was accepted, and could show kernel addresses to the new program. It is refused now. libroot always puts the strings behind the array.
+- The up to seven bytes of padding behind the arguments are cleared before they go to the new program.
 
 **Limits.** Found by reading. The crash was not reproduced, and nothing was built or started yet.
 
