@@ -365,6 +365,23 @@ static spinlock sToBeFreedVnodesLock;
 static int32 sFreeUnusedVnodes;
 static ConditionVariable sVnodeUndertakerCondition;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The volumes that are no longer in sMountsTable, but whose file system can
+	still be writing. An entry is on the stack of the thread that unmounts.
+*/
+struct unfinished_unmount {
+	dev_t				volume;
+	unfinished_unmount*	next;
+};
+
+static mutex sUnfinishedUnmountsLock
+	= MUTEX_INITIALIZER("vfs unfinished unmounts");
+static unfinished_unmount* sUnfinishedUnmounts;
+static ConditionVariable sUnmountFinishedCondition;
+// SPDX-SnippetEnd
+
 #define MOUNTS_HASH_TABLE_SIZE 16
 static MountTable* sMountsTable;
 static dev_t sNextMountID = 1;
@@ -6031,6 +6048,11 @@ vfs_init(kernel_args* args)
 		panic("vfs_init: error creating vnode hash table\n");
 
 	sVnodeUndertakerCondition.Init(NULL, "vnode undertaker");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sUnmountFinishedCondition.Init(NULL, "unmount finished");
+	// SPDX-SnippetEnd
 	thread_id vnodeUndertaker = spawn_kernel_thread(vnode_undertaker, "vnode undertaker",
 		B_NORMAL_PRIORITY, NULL);
 	if (vnodeUndertaker < 0)
@@ -8759,6 +8781,53 @@ err1:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+add_unfinished_unmount(unfinished_unmount* unmount, dev_t volume)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	unmount->volume = volume;
+	unmount->next = sUnfinishedUnmounts;
+	sUnfinishedUnmounts = unmount;
+}
+
+
+static void
+remove_unfinished_unmount(unfinished_unmount* unmount)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	unfinished_unmount** link = &sUnfinishedUnmounts;
+	while (*link != unmount)
+		link = &(*link)->next;
+	*link = unmount->next;
+
+	sUnmountFinishedCondition.NotifyAll();
+}
+
+
+/*!	Waits until another thread that is unmounting \a volume is done, so that
+	its disk can be taken out. The caller must not hold sMountOpLock: the other
+	thread can need it once more.
+*/
+static void
+wait_for_unfinished_unmount(dev_t volume)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	while (true) {
+		unfinished_unmount* unmount = sUnfinishedUnmounts;
+		while (unmount != NULL && unmount->volume != volume)
+			unmount = unmount->next;
+		if (unmount == NULL)
+			return;
+
+		sUnmountFinishedCondition.Wait(&sUnfinishedUnmountsLock);
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 {
@@ -8817,20 +8886,6 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	err = fs_sync(mountID, &failures);
 	const bool syncFailed = err != B_OK;
 	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
-		return err;
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	if (err != B_OK) {
-		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
-			" (%s), unmounting anyway\n", mountID, strerror(err));
-	}
-	// SPDX-SnippetEnd
 
 	RecursiveLocker mountOpLocker(sMountOpLock);
 	ReadLocker mountLocker(sMountLock);
@@ -8840,12 +8895,25 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-License-Identifier: MIT
 	mount = find_mount(mountID);
 	if (mount == NULL) {
-		// Somebody else unmounted it while we waited. With a path, we know that
-		// it was mounted before.
-		return path != NULL ? B_OK : B_BAD_VALUE;
+		// Somebody else unmounted it while we waited, so the error of our sync
+		// says nothing. With a path, we know that it was mounted before. Its
+		// file system can still be writing, and the disk must stay until then.
+		mountLocker.Unlock();
+		mountOpLocker.Unlock();
+		if (path == NULL)
+			return B_BAD_VALUE;
+		wait_for_unfinished_unmount(mountID);
+		return B_OK;
 	}
 
 	mountLocker.Unlock();
+
+	if (syncFailed) {
+		if ((flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
+			return err;
+		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
+			" (%s), unmounting anyway\n", mountID, strerror(err));
+	}
 	// SPDX-SnippetEnd
 
 	// if the volume is associated with a partition, lock the device of the
@@ -9037,6 +9105,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	add_vnode_to_mount_list(mount->root_vnode, mount);
 	mount->root_vnode = NULL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	unfinished_unmount unfinished;
+	add_unfinished_unmount(&unfinished, mount->id);
+	// SPDX-SnippetEnd
+
 	// remove the mount structure from the hash table
 	rw_lock_write_lock(&sMountLock);
 	sMountsTable->Remove(mount);
@@ -9051,12 +9126,27 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	if (partition) {
 		partition->SetVolumeID(-1);
 
-		if (mount->owns_file_device)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (mount->owns_file_device) {
+			// This unmounts what else is mounted from the image, and must not
+			// do that with the device locked. Being busy, it is not mounted
+			// again meanwhile.
+			partition->SetBusy(true);
+			writeLocker.Unlock();
 			KDiskDeviceManager::Default()->DeleteFileDevice(partition->ID());
+		}
+		// SPDX-SnippetEnd
 		partition->Unregister();
 	}
 
 	delete mount;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	remove_unfinished_unmount(&unfinished);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

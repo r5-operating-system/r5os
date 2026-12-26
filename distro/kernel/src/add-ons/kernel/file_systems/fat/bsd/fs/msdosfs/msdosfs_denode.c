@@ -305,6 +305,11 @@ badoff:
 		 * the denode structure.
 		 */
 		u_long size;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool damaged = false;
+		// SPDX-SnippetEnd
 
 		/*
 		 * XXX it sometimes happens that the "." entry has cluster
@@ -332,20 +337,26 @@ badoff:
 				/*
 				 * Haiku: the FAT cannot be read, or the chain leads
 				 * out of the volume. With a size of 0 the folder would
-				 * look empty, and a new file could overwrite the first
-				 * entries in it.
+				 * look empty, and createde() could free its clusters
+				 * when a new file needs a place. In a damaged chain,
+				 * the clusters before the bad link are still good: the
+				 * folder gets their size, so that its files can be
+				 * copied. After a read error the folder is refused.
 				 */
 				if (error != 0) {
-					r5_discard_new_node(nvp);
-					*depp = NULL;
-					return (error);
+					error = r5_good_chain_length(ldep, &size,
+					    &damaged);
+					if (error != 0) {
+						r5_discard_new_node(nvp);
+						*depp = NULL;
+						return (error);
+					}
+					ldep->de_FileSize = de_cn2off(pmp, size);
+				} else {
+					/* the chain has no end, it runs in a circle */
+					damaged = true;
 				}
-				// SPDX-SnippetEnd
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				/* Haiku: the chain has no end, it runs in a circle */
-				if (error == 0)
+				if (damaged)
 					msdosfs_integrity_error(pmp);
 				// SPDX-SnippetEnd
 #ifdef MSDOSFS_DEBUG

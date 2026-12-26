@@ -68,24 +68,38 @@
 static void
 unmount_volumes(KDiskDevice* device, DeviceWriteLocker& locker)
 {
-	struct MountedVisitor : KPartitionVisitor {
+	// Volume numbers only go up. Trying each once, from low to high, goes on
+	// with the other volumes when one cannot be unmounted, and also finds one
+	// that was mounted meanwhile.
+	struct NextVolumeVisitor : KPartitionVisitor {
 		virtual bool VisitPre(KPartition* partition)
 		{
-			return partition->VolumeID() >= 0;
+			const dev_t volume = partition->VolumeID();
+			if (volume > last && (next < 0 || volume < next))
+				next = volume;
+			return false;
 		}
+
+		dev_t last;
+		dev_t next;
 	} visitor;
 
-	dev_t failedVolume = -1;
-	while (KPartition* partition = device->VisitEachDescendant(&visitor)) {
-		const dev_t volume = partition->VolumeID();
-		if (volume == failedVolume)
+	visitor.last = -1;
+	while (true) {
+		visitor.next = -1;
+		device->VisitEachDescendant(&visitor);
+		if (visitor.next < 0)
 			break;
+		visitor.last = visitor.next;
 
 		locker.Unlock();
-		status_t status = vfs_unmount(volume,
+		status_t status = vfs_unmount(visitor.last,
 			B_FORCE_UNMOUNT | B_UNMOUNT_BUSY_PARTITION);
-		if (status != B_OK)
-			failedVolume = volume;
+		if (status != B_OK) {
+			// Also when somebody else unmounted it first.
+			TRACE("unmount_volumes(): volume %" B_PRIdDEV ": %s\n",
+				visitor.last, strerror(status));
+		}
 		locker.Lock();
 	}
 }
@@ -773,17 +787,25 @@ KDiskDeviceManager::CreateDevice(const char* path, bool* newlyCreated)
 status_t
 KDiskDeviceManager::DeleteDevice(const char* path)
 {
-	KDiskDevice* device = FindDevice(path);
-	if (device == NULL)
-		return B_ENTRY_NOT_FOUND;
-
-	PartitionRegistrar _(device, false);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// Find and register it under one lock, so that nobody deletes the object in
+	// between. RegisterDevice() is not right here: it creates a missing device.
+	KDiskDevice* device = NULL;
+	if (ManagerLocker managerLocker = this) {
+		device = FindDevice(path);
+		if (device != NULL)
+			device->Register();
+	}
+	if (device == NULL)
+		return B_ENTRY_NOT_FOUND;
+
+	PartitionRegistrar _(device, true);
 	if (DeviceWriteLocker locker = device) {
 		unmount_volumes(device, locker);
-		if (_RemoveDevice(device))
+		// Somebody else can have removed the device during the unmount.
+		if (device->IsObsolete() || _RemoveDevice(device))
 			return B_OK;
 	}
 	// SPDX-SnippetEnd
@@ -1597,6 +1619,9 @@ KDiskDeviceManager::_CheckMediaStatus()
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			unmount_volumes(device, locker);
+			// The device itself can be gone now, not only its media.
+			if (device->IsObsolete())
+				continue;
 			// SPDX-SnippetEnd
 			device->UninitializeMedia();
 

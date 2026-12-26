@@ -291,6 +291,43 @@ hiteof:;
 	return (E2BIG);
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * Haiku: how many clusters of a file or folder can be used, when pcbmap() gave
+ * an error. *_damaged tells that the chain leads out of the volume after them.
+ * Returns an error when the FAT cannot be read, or when not even the first
+ * cluster is good.
+ */
+int
+r5_good_chain_length(struct denode *dep, u_long *_count, bool *_damaged)
+{
+	struct msdosfsmount *pmp = dep->de_pmp;
+	u_long cn = dep->de_StartCluster;
+	u_long count = 0;
+
+	*_damaged = false;
+	while (cn >= CLUST_FIRST && cn <= pmp->pm_maxcluster) {
+		int error;
+
+		if (++count > MAX_DIRECTORY_CLUSTERS)
+			return (EIO);
+		error = fatentry(FAT_GET, pmp, cn, &cn, 0);
+		if (error != 0)
+			return (error);
+	}
+	if (count == 0)
+		return (EIO);
+
+	/* fatentry() maps all reserved values, and they all count as the end */
+	if (cn < CLUST_RSRVD)
+		*_damaged = true;
+	*_count = count;
+	return (0);
+}
+// SPDX-SnippetEnd
+
 /*
  * Find the closest entry in the FAT cache to the cluster we are looking
  * for.
@@ -382,10 +419,12 @@ updatefats(struct msdosfsmount *pmp, struct buf *bp, u_long fatbn)
 			/*
 			 * Haiku: this reads the block, and fails when it is bad or
 			 * when the disk is gone. The other copies are still written.
+			 * The copies differ now, so the volume stays marked as dirty.
 			 */
 			if (bpn == NULL) {
 				printf("%s: FAT copy %d not updated: read error\n",
 				    pmp->pm_mountp->mnt_stat.f_mntonname, i);
+				pmp->pm_mountp->mnt_needs_check = 1;
 				continue;
 			}
 			// SPDX-SnippetEnd
@@ -1144,7 +1183,12 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 					 dep->de_fc[FC_LASTFC].fc_fsrcn,
 					 0, cn);
 			if (error) {
-				clusterfree(pmp, cn);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/* Haiku: all the new ones, not only the first */
+				(void)freeclusterchain(pmp, cn);
+				// SPDX-SnippetEnd
 				return (error);
 			}
 			frcn = dep->de_fc[FC_LASTFC].fc_frcn + 1;
@@ -1331,3 +1375,32 @@ markvoldirty_upgrade(struct msdosfsmount *pmp, bool dirty, bool rw_upgrade)
 	/* Write out the modified FAT block synchronously. */
 	return (bwrite(bp));
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * Haiku: whether the volume is marked as dirty: it was not unmounted, or a
+ * system found something wrong. FAT12 has no such mark.
+ */
+bool
+r5_is_volume_dirty(struct msdosfsmount *pmp)
+{
+	struct buf *bp;
+	u_long bn, bo, bsize;
+	bool dirty;
+
+	if (FAT12(pmp))
+		return (false);
+
+	fatblock(pmp, FATOFS(pmp, 1), &bn, &bsize, &bo);
+	if (bread(pmp->pm_devvp, bn, bsize, NOCRED, &bp) != 0)
+		return (true);
+	if (FAT32(pmp))
+		dirty = (getulong(&bp->b_data[bo]) & 0x08000000) == 0;
+	else
+		dirty = (getushort(&bp->b_data[bo]) & 0x8000) == 0;
+	brelse(bp);
+	return (dirty);
+}
+// SPDX-SnippetEnd

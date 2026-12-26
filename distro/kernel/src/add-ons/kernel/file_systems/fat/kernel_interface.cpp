@@ -432,8 +432,15 @@ dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* arg
 
 	vnode* bsdRootNode;
 	status = _dosfs_read_vnode(bsdVolume, rootInode, &bsdRootNode);
-	if (status != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		// do not mark the volume as clean when giving up
+		bsdVolume->mnt_needs_check = 1;
 		RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	bsdRootNode->v_parent = rootInode;
 
@@ -1877,6 +1884,11 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		// SPDX-License-Identifier: MIT
 		status = r5_msdosfs_lookup_ino_stored(toDirBsdNode, NULL, toBsdName.Data(), &toCluster,
 			&toOffset, toStoredName, sizeof(toStoredName));
+		if (status != 0 && status != ENOENT && status != EJUSTRETURN) {
+			// The folder cannot be read. The target can still be there.
+			put_vnode(volume, reinterpret_cast<denode*>(toBsdNode->v_data)->de_inode);
+			RETURN_ERROR(B_FROM_POSIX_ERROR(status));
+		}
 		// SPDX-SnippetEnd
 		if (status != 0) {
 			// SPDX-SnippetBegin
@@ -1970,8 +1982,15 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		// delete the file/directory that we are overwriting
 		daddr_t remCluster;
 		u_long remOffset;
-		status = msdosfs_lookup_ino(toDirBsdNode, NULL, toBsdName.Data(), &remCluster, &remOffset);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = B_FROM_POSIX_ERROR(
+			msdosfs_lookup_ino(toDirBsdNode, NULL, toBsdName.Data(), &remCluster, &remOffset));
 			// set de_fndoffset for use by removede
+		if (status != B_OK)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 		status = B_FROM_POSIX_ERROR(removede(toDirFatNode, toFatNode));
 		if (status != B_OK)
 			RETURN_ERROR(status);
@@ -2076,19 +2095,29 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
 	fromFatNode->de_refcnt++;
 		// offset the decrement that will occur in removede
-	daddr_t remFromCluster;
-	u_long remFromOffset;
-	status = msdosfs_lookup_ino(fromDirBsdNode, NULL, fromBsdName.Data(), &remFromCluster,
-		&remFromOffset);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (caseChange == false) {
-		status = B_FROM_POSIX_ERROR(removede(fromDirFatNode, fromFatNode));
+		daddr_t remFromCluster;
+		u_long remFromOffset;
+		status = B_FROM_POSIX_ERROR(msdosfs_lookup_ino(fromDirBsdNode, NULL, fromBsdName.Data(),
+			&remFromCluster, &remFromOffset));
+			// set de_fndoffset for use by removede
+		if (status == B_OK)
+			status = B_FROM_POSIX_ERROR(removede(fromDirFatNode, fromFatNode));
 		if (status != B_OK) {
+			// The old entry is still there, and the node still belongs to it. The new entry
+			// points to the same clusters, so nothing may be changed any more.
 			INFORM("rename removede error:  %" B_PRIu64 "/%" B_PRIu64 ": %s\n",
 				fromDirFatNode->de_inode, fromFatNode->de_inode, strerror(status));
 			msdosfs_integrity_error(fatVolume);
+			fromFatNode->de_refcnt--;
+			memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
 			RETURN_ERROR(status);
 		}
 	}
+	// SPDX-SnippetEnd
 	if (!doingDirectory) {
 		status = B_FROM_POSIX_ERROR(pcbmap(toDirFatNode, de_cluster(fatVolume, toDirOffset), 0,
 			&fromFatNode->de_dirclust, 0));
@@ -4019,6 +4048,11 @@ bsd_volume_init(fs_volume* fsVolume, const uint32 flags, mount** volume)
 	// SPDX-License-Identifier: MIT
 	bsdVolume->mnt_integrity_error = 0;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bsdVolume->mnt_needs_check = 0;
+	// SPDX-SnippetEnd
 
 	if (init_vcache(bsdVolume) != B_OK) {
 		mutex_destroy(&(bsdVolume)->mnt_mtx.haikuMutex);
@@ -4361,6 +4395,16 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 	if (readOnly == true) {
 		fatVolume->pm_flags |= MSDOSFSMNT_RONLY;
 	} else {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5 does not check the volume, so it stays dirty when it was dirty before. Other
+		// systems offer a check then.
+		if (r5_is_volume_dirty(fatVolume)) {
+			INFORM("%s was not unmounted cleanly, or needs a check\n", dev->si_device);
+			bsdVolume->mnt_needs_check = 1;
+		}
+		// SPDX-SnippetEnd
 		status = B_FROM_POSIX_ERROR(markvoldirty(fatVolume, 1));
 		if (status != B_OK) {
 			rw_lock_destroy(&fatVolume->pm_fatlock.haikuRW);
@@ -4403,7 +4447,8 @@ fat_volume_uninit(msdosfsmount* volume)
 	// SPDX-License-Identifier: MIT
 	// leave a damaged volume marked dirty, so that other systems can offer to check it
 	if (((volume)->pm_flags & MSDOSFSMNT_RONLY) == 0
-		&& volume->pm_mountp->mnt_integrity_error == 0) {
+		&& volume->pm_mountp->mnt_integrity_error == 0
+		&& volume->pm_mountp->mnt_needs_check == 0) {
 		rw_lock_write_lock(&volume->pm_fatlock.haikuRW);
 		status = B_FROM_POSIX_ERROR(markvoldirty((volume), 0));
 		rw_lock_write_unlock(&volume->pm_fatlock.haikuRW);

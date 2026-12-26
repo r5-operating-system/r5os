@@ -25,19 +25,23 @@ There was a second way to the same end. `fs_mount()` and `fs_unmount()` take `sM
 
 **What changed.**
 
-- `fs_unmount()` only keeps the number of the volume while it waits. When somebody else has unmounted the volume meanwhile, a call with a path returns without an error. Before, that was a panic. A path that is not a mount point is refused before the volume is synced.
-- `KDiskDeviceManager` unmounts the volumes of a disk before it removes the disk, one at a time and without holding the device: for a disk that is pulled out, for a card that is taken out of a reader, and for a disk image. `KDiskDeviceManager.cpp` is now in `distro/`.
-- FAT, `updatefats()`: a copy that cannot be read is skipped, with a line in the syslog. The other copies are written.
+- `fs_unmount()` only keeps the number of the volume while it waits. When somebody else has unmounted the volume meanwhile, a call with a path waits until that is really done, and then returns without an error: the file system of the other thread can still be writing. Before, that was a panic. A path that is not a mount point is refused before the volume is synced.
+- `KDiskDeviceManager` unmounts the volumes of a disk before it removes the disk, one at a time and without holding the device: for a disk that is pulled out, for a card that is taken out of a reader, and for a disk image. When one volume of a disk cannot be unmounted, the others still are. `KDiskDeviceManager.cpp` is now in `distro/`.
+- An image file that got its own disk device for a mount: the device is unlocked before it is deleted. Before, a second mounted partition of the same image could lock up.
+- A partition that is mounted can no longer be deleted. Uninitializing a mounted partition was refused already, but left it busy for ever.
+- FAT, `updatefats()`: a copy that cannot be read is skipped, with a line in the syslog. The other copies are written. When the link to new clusters could not be written, all of them are given back, not only the first.
 - FAT, `extendfile()`: two more `getblk()` calls without a check, and a panic when the FAT could not be read. They return an error now, and the caller takes the new clusters off the file again.
 - FAT, `getblkx()`: when one block of a cluster could not be read, the blocks before it stayed in use for ever, and the next user of the buffer found old pointers. `malloc()` was not checked. `bdwrite()` lost the buffer after an error. `vfs_bio.c` is now in `distro/`.
-- FAT, `deget()`: when the FAT could not be read, a folder got size 0 and looked empty. A new file could then overwrite its first entries. Opening such a folder is an error now. The memory of a node that could not be read is freed.
+- FAT, `deget()`: when the FAT could not be read, a folder got size 0 and looked empty. A new file could then make FAT free the clusters of that folder. After a read error, opening the folder is an error now. When its chain leads out of the volume, the folder shows the part before that, and the volume is read-only, so that the files can still be copied. The memory of a node that could not be read is freed.
 - FAT, `dosfs_release_vnode()`: after an error it stopped half way. The file cache stayed, and the file could not be opened again until the next mount.
-- FAT, `removede()`: after a failed delete, the size of the file was not written any more.
+- FAT, `removede()`: after a failed delete, the size of the file was not written any more. Once the entry of the file is gone, an error further on (the rest of a long name) no longer makes the whole delete fail, which left the file half deleted in memory.
+- FAT, rename: the result of two lookups was not looked at. After a read error, the wrong entry could be removed. A read error also no longer counts as "the target does not exist".
+- FAT: a volume that was dirty at mount stays marked as dirty, and so does one where a FAT copy was skipped, an entry could not be written, or the root folder could not be read. Before, an unmount in R5 marked it as clean, and no other system offered a check.
 - FAT: a rename could keep a reference to the target, `readdir` with a small buffer kept a block, and a mount that failed on the volume label kept the block cache.
 
 All other calls of `getblk()` and `bread()` in FAT were read. They check the result.
 
-**Limits.** Data that was not on the stick yet is lost, and the stick has to be checked afterwards. With a bad block in the second FAT, that copy is older than the first. A FAT32 volume with a damaged root folder is no longer mounted. Before, it could show up as empty. Between the moment a card leaves its reader and the end of the unmount by the system, `unmount` can say that the volume is busy.
+**Limits.** Data that was not on the stick yet is lost, and the stick has to be checked afterwards. With a bad block in the second FAT, that copy is older than the first. A FAT32 volume whose root folder cannot be read is no longer mounted. A folder whose chain runs in a circle still looks empty. A delete that cannot be written to the disk at once reports no error; the syslog has a line. R5 cannot check a FAT volume itself, so a dirty stick stays dirty until another system or `fsck.fat` checked it. Between the moment a card leaves its reader and the end of the unmount by the system, `unmount` can say that the volume is busy.
 
 **Tested.** Not built or started yet.
 
