@@ -38,7 +38,7 @@ The part that uses the network is a program of its own, `PoggerUpdater`, which o
 
 **Limits.** The text is shown without pictures and without the layout of the page. A feed that needs a password does not work. The list of feeds cannot be imported or exported (OPML); 0.0.1 could not do that either.
 
-**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names, broken feeds and feeds of megabytes without an end, and the text of an article, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the feeds, the Deskbar item and the notification work; the line after a list was changed after that. The package is not published.
+**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names, broken feeds and feeds of megabytes without an end, and the text of an article, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the feeds, the Deskbar item and the notification work; a paragraph after a list now starts on its own line. The package is not published.
 
 ## 2026-12-25 - LibreSprite: an R5 version that finds its own data
 
