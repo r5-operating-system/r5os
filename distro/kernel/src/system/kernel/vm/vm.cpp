@@ -2974,22 +2974,34 @@ _vm_map_file(team_id team, const char* name, void** _address,
 
 	cache->Unlock();
 
-	if (status == B_OK) {
-		// TODO: this probably deserves a smarter solution, e.g. probably
-		// trigger prefetch somewhere else.
-
-		// Prefetch at most 10MB starting from "offset", but only if the cache
-		// doesn't already contain more pages than the prefetch size.
-		const size_t prefetch = min_c(size, 10LL * 1024 * 1024);
-		if (cache->page_count < (prefetch / B_PAGE_SIZE))
-			cache_prefetch_vnode(vnode, offset, prefetch);
-	}
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
 
 	area->cache_type = CACHE_TYPE_VNODE;
-	return area->id;
+	const area_id id = area->id;
+
+	// TODO: this probably deserves a smarter solution, e.g. probably
+	// trigger prefetch somewhere else.
+
+	// Prefetch at most 10MB starting from "offset", but only if the cache
+	// doesn't already contain more pages than the prefetch size.
+	const size_t prefetch = min_c(size, 10LL * 1024 * 1024);
+	const bool doPrefetch = cache->page_count < (prefetch / B_PAGE_SIZE);
+
+	// The prefetch can wait for the disk. The thread that reports finished
+	// transfers may need this very address space to get there, to unlock the
+	// memory another thread of the team reads into (IOBuffer::UnlockMemory()).
+	// (area and cache may be gone from here on)
+	locker.Unlock();
+
+	if (doPrefetch)
+		cache_prefetch_vnode(vnode, offset, prefetch);
+
+	return id;
+	// SPDX-SnippetEnd
 }
 
 

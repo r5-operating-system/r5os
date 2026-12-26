@@ -108,6 +108,7 @@ SECTIONS = {
     "Memory given back, from air/OS": ["air/OS", "Haiku"],
     "Robustness from air/OS": ["air/OS", "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
+    "Fragmented files and the disk, from air/OS": ["air/OS", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],
     "Runtime-loader TLS generation": ["haiku-pi", "Haiku"],

@@ -76,6 +76,20 @@ struct virtual_vec_cookie {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static inline uint32
+allocation_flags(bool vip, bool dontWait)
+{
+	// (what the caller can do without is not taken from the reserve either)
+	if (dontWait)
+		return HEAP_DONT_WAIT_FOR_MEMORY;
+	return vip ? HEAP_PRIORITY_VIP : 0;
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark -
 
 
@@ -95,14 +109,22 @@ IORequestChunk::~IORequestChunk()
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 IOBuffer*
-IOBuffer::Create(size_t count, bool vip)
+IOBuffer::Create(size_t count, bool vip, bool dontWait)
+// SPDX-SnippetEnd
 {
 	ASSERT(count < (UINT32_MAX / sizeof(generic_io_vec)));
 
 	size_t size = sizeof(IOBuffer) + sizeof(generic_io_vec) * (count - 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	IOBuffer* buffer
-		= (IOBuffer*)(malloc_etc(size, vip ? HEAP_PRIORITY_VIP : 0));
+		= (IOBuffer*)(malloc_etc(size, allocation_flags(vip, dontWait)));
+	// SPDX-SnippetEnd
 	if (buffer == NULL)
 		return NULL;
 
@@ -774,13 +796,15 @@ IORequest::~IORequest()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /* static */ IORequest*
-IORequest::Create(bool vip)
+IORequest::Create(bool vip, bool dontWait)
 {
-	return vip
-		? new(malloc_flags(HEAP_PRIORITY_VIP)) IORequest
-		: new(std::nothrow) IORequest;
+	return new(malloc_flags(allocation_flags(vip, dontWait))) IORequest;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -796,14 +820,23 @@ IORequest::Init(off_t offset, generic_addr_t buffer, generic_size_t length,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 IORequest::Init(off_t offset, generic_size_t firstVecOffset,
 	generic_size_t lastVecSize, const generic_io_vec* vecs, size_t count,
-	generic_size_t length, bool write, uint32 flags)
+	generic_size_t length, bool write, uint32 flags, bool dontWait)
+// SPDX-SnippetEnd
 {
 	ASSERT(offset >= 0);
 
-	fBuffer = IOBuffer::Create(count, (flags & B_VIP_IO_REQUEST) != 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fBuffer = IOBuffer::Create(count, (flags & B_VIP_IO_REQUEST) != 0,
+		dontWait);
+	// SPDX-SnippetEnd
 	if (fBuffer == NULL)
 		return B_NO_MEMORY;
 
@@ -841,9 +874,13 @@ IORequest::Init(off_t offset, generic_size_t firstVecOffset,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 IORequest::CreateSubRequest(off_t parentOffset, off_t offset,
-	generic_size_t length, IORequest*& _subRequest)
+	generic_size_t length, IORequest*& _subRequest, bool dontWait)
+// SPDX-SnippetEnd
 {
 	ASSERT(parentOffset >= fOffset && length <= fLength
 		&& parentOffset - fOffset <= (off_t)(fLength - length));
@@ -875,13 +912,21 @@ IORequest::CreateSubRequest(off_t parentOffset, off_t offset,
 	}
 
 	// create subrequest
-	IORequest* subRequest = Create((fFlags & B_VIP_IO_REQUEST) != 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	IORequest* subRequest = Create((fFlags & B_VIP_IO_REQUEST) != 0, dontWait);
+	// SPDX-SnippetEnd
 	if (subRequest == NULL)
 		return B_NO_MEMORY;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	status_t error = subRequest->Init(offset, vecOffset, remainingLength,
 		vecs + startVec, endVec - startVec + 1, length, fIsWrite,
-		fFlags & ~B_DELETE_IO_REQUEST);
+		fFlags & ~B_DELETE_IO_REQUEST, dontWait);
+	// SPDX-SnippetEnd
 	if (error != B_OK) {
 		delete subRequest;
 		return error;
