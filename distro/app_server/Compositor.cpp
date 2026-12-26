@@ -1949,8 +1949,7 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 		// the areas _UpdateGlassTints() just took), not the whole
 		// content: the rest of the window is drawn with alpha 255 and
 		// got the blur for nothing. A glass view that moves or
-		// resizes comes through here again (ClippingChanged(), as the
-		// comment in View::Draw() says).
+		// resizes comes through here again (GlassAreaMoved()).
 		if (entry->hasGlassViews) {
 			BRegion content;
 			window->GetContentRegion(&content);
@@ -1961,6 +1960,7 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 					layer->glassAlpha.Include(
 						&entry->glassTints.ItemAt(i)->region);
 			}
+			entry->glassArea = layer->glassAlpha;
 			layer->glassAlpha.IntersectWith(&content);
 			layer->glassAlpha.IntersectWith(&full);
 			layer->glassAlpha.Exclude(&layer->glassFixed);
@@ -2885,7 +2885,14 @@ Compositor::SetChosenScale(float scale)
 void
 Compositor::SetDarkGlass(bool dark)
 {
-	atomic_set(&fDarkGlass, dark ? 1 : 0);
+	int32 value = dark ? 1 : 0;
+	if (atomic_get_and_set(&fDarkGlass, value) == value || !GlassActive())
+		return;
+
+	// #6044: the glass that is on screen now has the other blur
+	BRegion screen(BRect(0, 0, (float)fFrameWidth - 1,
+		(float)fFrameHeight - 1));
+	Damage(screen);
 }
 
 
@@ -2969,6 +2976,29 @@ Compositor::GlassViewChanged(Window* window, View* view)
 		window->ProcessDirtyRegion(content, content);
 	}
 	ClippingChanged();
+}
+
+
+/*!	#6055: a view of \a window was moved, resized, scrolled, shown, hidden or
+	removed. That changes no window's clipping, so ClippingChanged() does not
+	run by itself, and the glass stays where the view was.
+*/
+bool
+Compositor::GlassAreaMoved(Window* window)
+{
+	if (!GlassActive() || window == NULL)
+		return false;
+	BAutolock _(fEntryLock);
+	Entry* entry = _FindEntry(window);
+	if (entry == NULL || !entry->hasGlassViews)
+		return false;
+	_UpdateGlassTints(entry, window, entry->iface->Map());
+
+	BRegion area;
+	BAutolock tintLock(fTintLock);
+	for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
+		area.Include(&entry->glassTints.ItemAt(i)->region);
+	return !(area == entry->glassArea);
 }
 
 

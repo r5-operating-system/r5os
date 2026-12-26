@@ -4589,6 +4589,11 @@ ServerWindow::_MessageLooper()
 		int32 messagesProcessed = 0;
 		bigtime_t processingStart = system_time();
 		bool lockedDesktopSingleWindow = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool viewsMoved = false;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			if (code == AS_DELETE_WINDOW || code == kMsgQuitLooper) {
@@ -4652,6 +4657,13 @@ ServerWindow::_MessageLooper()
 			bigtime_t dispatchStart = system_time();
 #endif
 			_DispatchMessage(code, receiver);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			viewsMoved |= code == AS_VIEW_HIDE || code == AS_VIEW_SHOW
+				|| code == AS_VIEW_MOVE_TO || code == AS_VIEW_RESIZE_TO
+				|| code == AS_VIEW_SCROLL || code == AS_VIEW_DELETE;
+			// SPDX-SnippetEnd
 
 #ifdef PROFILE_MESSAGE_LOOP
 			if (code >= 0 && code < AS_LAST_CODE) {
@@ -4694,6 +4706,24 @@ ServerWindow::_MessageLooper()
 				break;
 			}
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// #6055: the glass follows its views. Once for all the messages above,
+		// as a layout moves many views, and only when an area changed.
+		Compositor* compositor = fDesktop->GetCompositor();
+		if (viewsMoved && !quitLoop && compositor != NULL) {
+			fDesktop->LockSingleWindow();
+			bool moved = compositor->GlassAreaMoved(fWindow.Get());
+			fDesktop->UnlockSingleWindow();
+			if (moved) {
+				fDesktop->LockAllWindows();
+				compositor->ClippingChanged();
+				fDesktop->UnlockAllWindows();
+			}
+		}
+		// SPDX-SnippetEnd
 
 		Unlock();
 

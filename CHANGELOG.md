@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Windows: glass follows its view, and changes with the theme
+
+**Problem.** When a view with glass moved or changed size inside its window, the compositor kept the glass where the view was, until something else rebuilt the clipping ([#6055](https://github.com/r5-operating-system/r5os/issues/6055)). And after a change between light and dark, the compositor learned about it last and drew nothing again, so a part of a window could keep the old glass ([#6044](https://github.com/r5-operating-system/r5os/issues/6044)).
+
+**What changed.** After a batch of messages that moved, resized, scrolled, showed, hid or removed a view, `ServerWindow` asks `Compositor::GlassAreaMoved()` whether the glass of the window is somewhere else. Only then all windows are locked and `ClippingChanged()` runs, once for the batch. `Desktop::_FlushPendingColors()` sets the dark glass before the programs hear about the new colours, and the compositor draws the screen again when it changes.
+
+**Limits.** The opaque edge of #6044 was seen once and not again, so it is not proven that this was its cause.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
