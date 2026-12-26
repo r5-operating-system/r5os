@@ -1828,6 +1828,12 @@ BlockPrefetcher::ReadAsync(WriteLocker& cacheLocker)
 
 		_RemoveAllocated(fNumAllocated, fNumAllocated);
 		delete request;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// the finished callback, which does this otherwise, is never called
+		delete this;
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -2238,6 +2244,13 @@ block_cache::_GetUnusedBlock()
 
 	for (block_list::Iterator iterator = unused_blocks.GetIterator();
 			cached_block* block = iterator.Next();) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The disk can still be writing into it, see BlockPrefetcher.
+		if (block->busy_reading || block->busy_writing)
+			continue;
+		// SPDX-SnippetEnd
 		TB(Flush(this, block, true));
 
 		// this can only happen if no transactions are used
@@ -2299,8 +2312,12 @@ mark_block_unbusy_reading(block_cache* cache, cached_block* block)
 static void
 wait_for_busy_reading_block(block_cache* cache, cached_block* block)
 {
-	while (block->busy_reading) {
-		// wait for at least the specified block to be read in
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This does not check again whether the block is read in: when the read
+	// failed, the block is gone. The caller has to look it up again.
+	if (block->busy_reading) {
 		ConditionVariableEntry entry;
 		cache->busy_reading_condition.Add(&entry);
 		block->busy_reading_waiters = true;
@@ -2309,6 +2326,7 @@ wait_for_busy_reading_block(block_cache* cache, cached_block* block)
 		entry.Wait();
 		rw_lock_write_lock(&cache->lock);
 	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -2528,6 +2546,13 @@ retry:
 
 		ssize_t bytesRead = read_pos(cache->fd, blockNumber * blockSize,
 			block->current_data, blockSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A short read does not set errno.
+		const status_t error = bytesRead < 0 && errno != B_OK
+			? errno : B_IO_ERROR;
+		// SPDX-SnippetEnd
 
 		rw_lock_write_lock(&cache->lock);
 		if (bytesRead < blockSize) {
@@ -2541,11 +2566,8 @@ retry:
 			cache->RemoveBlock(block);
 			TB(Error(cache, blockNumber, "read failed", bytesRead));
 
-			status_t error = errno;
 			TRACE_ALWAYS("could not read block %" B_PRIdOFF ": bytesRead: %zd,"
 				" error: %s\n", blockNumber, bytesRead, strerror(error));
-			if (error == B_OK)
-				return B_IO_ERROR;
 			return error;
 		}
 		TB(Read(cache, block));
@@ -4312,6 +4334,15 @@ block_cache_discard(void* _cache, off_t blockNumber, size_t numBlocks)
 			continue;
 
 		ASSERT(block->previous_transaction == NULL);
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Being read ahead, or written: it cannot be freed now. Nobody uses it,
+		// so it goes when memory is needed.
+		if (block->unused && (block->busy_reading || block->busy_writing))
+			continue;
+		// SPDX-SnippetEnd
 
 		if (block->unused) {
 			cache->unused_blocks.Remove(block);
