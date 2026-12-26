@@ -40,7 +40,7 @@ Old notes open, and old settings are taken over. A note gets the new file format
 
 **Limits.** Alarms need the item in the Deskbar; setting one puts it there, and removing it warns. A tag from before the package was installed is found only after the tags are set again.
 
-**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses, the old settings file and which side of a changed tag wins, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. The program has not been started in R5 yet. The package is not published.
+**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses, the old settings file and which side of a changed tag wins, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. In QEMU a note saves itself, an alarm opens the note in time while TakeNotes is closed, and an alarm for tomorrow opens on tomorrow. A full disk, notes of TakeNotes 1.5 and Sendan's "Send later" window were not tried. The package is not published.
 ## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
 
 Three faults in shared controls that the tests of the app versions for old programs showed.
