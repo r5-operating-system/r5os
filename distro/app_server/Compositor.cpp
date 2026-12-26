@@ -2986,7 +2986,9 @@ Compositor::GlassViewChanged(Window* window, View* view)
 bool
 Compositor::GlassAreaMoved(Window* window)
 {
-	if (!GlassActive() || window == NULL)
+	// A window that is not on the screen has no layer: the area is taken when
+	// it is shown.
+	if (!GlassActive() || window == NULL || !window->IsVisible())
 		return false;
 	BAutolock _(fEntryLock);
 	Entry* entry = _FindEntry(window);
