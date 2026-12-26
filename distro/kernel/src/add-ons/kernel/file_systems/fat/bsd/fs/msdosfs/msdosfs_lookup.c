@@ -813,6 +813,17 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 
 	DE_EXTERNALIZE(ndep, dep);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: from here on, the new entry with its start cluster can get to the
+	 * disk, also when an error follows. The caller must not free the cluster
+	 * then, and the old entry of a renamed file points to it as well. So each
+	 * error below is damage.
+	 */
+	// SPDX-SnippetEnd
+
 	/*
 	 * Now write the Win95 long name
 	 */
@@ -826,24 +837,37 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 
 		while (--ddep->de_fndcnt >= 0) {
 			if (!(ddep->de_fndoffset & pmp->pm_crbomask)) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if (DOINGASYNC(DETOV(ddep)))
 					bdwrite(bp);
-				else if ((error = bwrite(bp)) != 0)
+				else if ((error = bwrite(bp)) != 0) {
+					msdosfs_integrity_error(pmp);
 					return error;
+				}
+				// SPDX-SnippetEnd
 
 				ddep->de_fndoffset -= sizeof(struct direntry);
 				error = pcbmap(ddep,
 					       de_cluster(pmp,
 							  ddep->de_fndoffset),
 					       &bn, 0, &blsize);
-				if (error)
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (error) {
+					msdosfs_integrity_error(pmp);
 					return error;
+				}
 
 				error = bread(pmp->pm_devvp, bn, blsize,
 					      NOCRED, &bp);
 				if (error) {
+					msdosfs_integrity_error(pmp);
 					return error;
 				}
+				// SPDX-SnippetEnd
 				ndep = bptoep(pmp, bp, ddep->de_fndoffset);
 			} else {
 				ndep--;
@@ -857,10 +881,16 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (DOINGASYNC(DETOV(ddep)))
 		bdwrite(bp);
-	else if ((error = bwrite(bp)) != 0)
+	else if ((error = bwrite(bp)) != 0) {
+		msdosfs_integrity_error(pmp);
 		return error;
+	}
+	// SPDX-SnippetEnd
 
 	/*
 	 * If they want us to return with the denode gotten.
@@ -969,6 +999,11 @@ doscheckpath(struct denode *source, struct denode *target, daddr_t *wait_scn)
 	struct denode *dep;
 	struct buf *bp = NULL;
 	int error = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	u_long depth = 0;
+	// SPDX-SnippetEnd
 
 	*wait_scn = 0;
 
@@ -991,6 +1026,16 @@ doscheckpath(struct denode *source, struct denode *target, daddr_t *wait_scn)
 	dep = target;
 	vget(DETOV(dep), LK_EXCLUSIVE);
 	for (;;) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* Haiku: on a damaged volume, the ".." entries can form a circle */
+		if (depth++ > MAX_DIRECTORY_CLUSTERS) {
+			msdosfs_integrity_error(pmp);
+			error = EIO;
+			break;
+		}
+		// SPDX-SnippetEnd
 		if ((dep->de_Attributes & ATTR_DIRECTORY) == 0) {
 			error = ENOTDIR;
 			break;

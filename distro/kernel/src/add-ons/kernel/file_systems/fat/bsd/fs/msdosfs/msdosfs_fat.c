@@ -176,6 +176,20 @@ pcbmap(struct denode *dep, u_long findcn, daddr_t *bnp, u_long *cnp, int *sp)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: those who look through a folder go on until there is no next
+	 * cluster. In a damaged chain that runs in a circle there always is one.
+	 */
+	if ((dep->de_Attributes & ATTR_DIRECTORY) != 0
+	    && findcn > MAX_DIRECTORY_CLUSTERS) {
+		msdosfs_integrity_error(pmp);
+		return (EIO);
+	}
+	// SPDX-SnippetEnd
+
 	/*
 	 * All other files do I/O in cluster sized blocks
 	 */
@@ -861,7 +875,16 @@ freeclusterchain(struct msdosfsmount *pmp, u_long cluster)
 	u_long readcn, lbn = -1;
 
 	MSDOSFS_LOCK_MP(pmp);
-	while (cluster >= CLUST_FIRST && cluster <= pmp->pm_maxcluster) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: on a damaged volume, a chain can hold clusters of another file.
+	 * They stay in use then, and a disk check can give them back. This looks
+	 * again for every cluster, because the damage can be found meanwhile.
+	 */
+	while (cluster >= CLUST_FIRST && cluster <= pmp->pm_maxcluster &&
+	    pmp->pm_mountp->mnt_integrity_error == 0) {
 		byteoffset = FATOFS(pmp, cluster);
 		fatblock(pmp, byteoffset, &bn, &bsize, &bo);
 		if (lbn != bn) {
@@ -908,6 +931,7 @@ freeclusterchain(struct msdosfsmount *pmp, u_long cluster)
 		if ((cluster | ~pmp->pm_fatmask) >= CLUST_RSRVD)
 			cluster |= pmp->pm_fatmask;
 	}
+	// SPDX-SnippetEnd
 	if (bp)
 		updatefats(pmp, bp, bn);
 	MSDOSFS_UNLOCK_MP(pmp);
@@ -1032,13 +1056,40 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 	 * If the "file's last cluster" cache entry is empty, and the file
 	 * is not empty, then fill the cache entry by calling pcbmap().
 	 */
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (dep->de_fc[FC_LASTFC].fc_frcn == FCE_EMPTY &&
 	    dep->de_StartCluster != 0) {
-		error = pcbmap(dep, 0xffff, 0, &cn, 0);
+		/*
+		 * Haiku: look past the end of any chain. A file can have more than
+		 * 0xffff clusters, and then this found one in the middle of the
+		 * file. No chain can have more clusters than the volume.
+		 */
+		error = pcbmap(dep, (dep->de_Attributes & ATTR_DIRECTORY) != 0 ?
+		    MAX_DIRECTORY_CLUSTERS : pmp->pm_maxcluster, 0, &cn, 0);
 		/* we expect it to return E2BIG */
+		if (error == 0) {
+			/* the chain has no end, it runs in a circle */
+			msdosfs_integrity_error(pmp);
+			return (EIO);
+		}
 		if (error != E2BIG)
 			return (error);
 	}
+
+	/*
+	 * Haiku: a file with fewer clusters than its size needs is damaged. What
+	 * is added would end up in the part that is missing, not at the end.
+	 */
+	if ((dep->de_Attributes & ATTR_DIRECTORY) == 0) {
+		cn = 0;
+		if (dep->de_StartCluster != 0)
+			cn = dep->de_fc[FC_LASTFC].fc_frcn + 1;
+		if (cn < de_clcount(pmp, dep->de_FileSize))
+			return (EIO);
+	}
+	// SPDX-SnippetEnd
 
 	dep->de_fc[FC_NEXTTOLASTFC].fc_frcn =
 	    dep->de_fc[FC_LASTFC].fc_frcn;

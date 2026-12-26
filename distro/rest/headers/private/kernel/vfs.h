@@ -31,6 +31,15 @@
 
 #define B_UNMOUNT_BUSY_PARTITION	0x80000000
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// In fs_info::flags, next to B_FS_IS_READONLY: the volume refuses new changes, but it still writes
+// the ones it accepted before. So it must be written before a sleep, and an unmount must not drop
+// them. For the kernel only.
+#define R5_FS_STILL_WRITES_BACK		0x40000000
+// SPDX-SnippetEnd
+
 struct attr_info;
 struct file_descriptor;
 struct generic_io_vec;
