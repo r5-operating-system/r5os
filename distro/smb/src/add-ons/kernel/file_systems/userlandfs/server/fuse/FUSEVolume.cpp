@@ -51,6 +51,21 @@ fuse_xattr_result(int result)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The same for flush() and fsync(). ENOSYS is no error there: the file system
+	has nothing to do for it.
+*/
+static int
+fuse_sync_result(int result)
+{
+	result = fuse_xattr_result(result);
+	return result == ENOSYS ? 0 : result;
+}
+// SPDX-SnippetEnd
+
+
 struct FUSEVolume::DirEntryCache {
 	DirEntryCache()
 		:
@@ -1228,6 +1243,12 @@ FUSEVolume::FSync(void* _node)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fuseError = fuse_sync_result(fuseError);
+	// SPDX-SnippetEnd
+
 	if (fuseError != 0) {
 		// sync'ing failed -- mark the node dirty again
 		locker.Lock();
@@ -1960,7 +1981,7 @@ FUSEVolume::Close(void* _node, void* _cookie)
 	// SPDX-License-Identifier: MIT
 	// The file is closed also after an error. Since close() passes that on, it
 	// has to be one of ours.
-	return fuse_xattr_result(fuseError);
+	return fuse_sync_result(fuseError);
 	// SPDX-SnippetEnd
 }
 
