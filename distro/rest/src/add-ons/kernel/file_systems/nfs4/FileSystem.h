@@ -134,6 +134,11 @@ private:
 			// server. Take it before the lock of the server and fOpenLock.
 			mutex				fUsageLock;
 
+			// One move at a time. No other lock may be held when this one is
+			// taken: a move takes that of the server and that of the open
+			// files, one after the other.
+			mutex				fMigrateLock;
+
 			WorkQueue*			fIOQueue;
 			WorkQueue*			fRecallQueue;
 			// SPDX-SnippetEnd

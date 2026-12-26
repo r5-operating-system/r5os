@@ -91,6 +91,12 @@ WorkQueue::WorkQueue(const char* name)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fStopped = false;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fThread = spawn_kernel_thread(&WorkQueue::LaunchWorkingThread,
 		name, B_NORMAL_PRIORITY, this);
 	// SPDX-SnippetEnd
@@ -112,13 +118,10 @@ WorkQueue::WorkQueue(const char* name)
 
 WorkQueue::~WorkQueue()
 {
-	release_sem(fThreadCancel);
-
-	status_t result;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	wait_for_thread(fThread, &result);
+	Stop();
 
 	// All nodes of the volume are gone, so only jobs that would have found
 	// nothing are left.
@@ -136,6 +139,25 @@ WorkQueue::~WorkQueue()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+WorkQueue::Stop()
+{
+	MutexLocker locker(fQueueLock);
+	if (fStopped)
+		return;
+	fStopped = true;
+	locker.Unlock();
+
+	release_sem(fThreadCancel);
+	status_t result;
+	wait_for_thread(fThread, &result);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 WorkQueue::EnqueueJob(JobType type, void* args)
 {
@@ -149,6 +171,17 @@ WorkQueue::EnqueueJob(JobType type, void* args)
 		reinterpret_cast<IORequestArgs*>(args)->fInode->BeginAIOOp();
 
 	MutexLocker locker(fQueueLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fStopped) {
+		locker.Unlock();
+		if (type == IORequest)
+			reinterpret_cast<IORequestArgs*>(args)->fInode->EndAIOOp();
+		delete entry;
+		return B_CANCELED;
+	}
+	// SPDX-SnippetEnd
 	fQueue.InsertAfter(fQueue.Tail(), entry);
 	locker.Unlock();
 

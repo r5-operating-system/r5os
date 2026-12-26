@@ -112,7 +112,7 @@ ParseArguments(const char* _args, AddressResolver** address, char** _server,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			conf->fRetryLimit = max_c(atoi(options), 0);
+			conf->fRetryLimit = min_c(max_c(atoi(options), 0), 1000);
 			// SPDX-SnippetEnd
 		} else if (strncmp(options, "timeo=", 6) == 0) {
 			options += strlen("timeo=");
@@ -271,9 +271,15 @@ nfs4_unmount(fs_volume* volume)
 	TRACE("volume = %p\n", volume);
 
 	FileSystem* fs = reinterpret_cast<FileSystem*>(volume->private_volume);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After this the volume does not move to another server any more.
+	fs->RecallQueue()->Stop();
 	RPC::Server* server = fs->Server();
 
 	put_vnode(volume, fs->Root()->ID());
+	// SPDX-SnippetEnd
 
 	delete fs;
 	gRPCServerManager->Release(server);

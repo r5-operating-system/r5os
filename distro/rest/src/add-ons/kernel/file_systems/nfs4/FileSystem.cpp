@@ -47,6 +47,7 @@ FileSystem::FileSystem(const MountConfiguration& configuration)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fUsageLock, "nfs4 FileSystem::fUsageLock");
+	mutex_init(&fMigrateLock, "nfs4 FileSystem::fMigrateLock");
 	fIOQueue = NULL;
 	fRecallQueue = NULL;
 	// SPDX-SnippetEnd
@@ -55,6 +56,14 @@ FileSystem::FileSystem(const MountConfiguration& configuration)
 
 FileSystem::~FileSystem()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// First this one: a job can move the volume to another server.
+	if (fRecallQueue != NULL)
+		fRecallQueue->Stop();
+
+	// SPDX-SnippetEnd
 	if (fServer != NULL) {
 		NFS4Server* server
 			= reinterpret_cast<NFS4Server*>(fServer->PrivateData());
@@ -65,11 +74,11 @@ FileSystem::~FileSystem()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The server cannot find this volume any more to add a job. The jobs of the
-	// second queue wait for those of the first one.
+	// The server cannot find this volume any more, so nobody uses these.
 	delete fRecallQueue;
 	delete fIOQueue;
 	mutex_destroy(&fUsageLock);
+	mutex_destroy(&fMigrateLock);
 	// SPDX-SnippetEnd
 
 	mutex_destroy(&fDelegationLock);
@@ -348,15 +357,6 @@ FileSystem::GetInode(ino_t id, Inode** _inode)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// One move at a time. No other lock may be held when this one is taken: a move
-// takes that of the server and that of the open files, one after the other.
-static mutex sMigrateLock = MUTEX_INITIALIZER("nfs4 migrate");
-// SPDX-SnippetEnd
-
-
 status_t
 FileSystem::Migrate(const RPC::Server* serv)
 {
@@ -367,7 +367,7 @@ FileSystem::Migrate(const RPC::Server* serv)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	MutexLocker _(sMigrateLock);
+	MutexLocker _(fMigrateLock);
 	if (serv != fServer)
 		return B_OK;
 	// SPDX-SnippetEnd
@@ -727,6 +727,7 @@ FileSystem::Dump(void (*xprintf)(const char*, ...))
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fIOQueue->Dump(xprintf);
+	fRecallQueue->Dump(xprintf);
 	// SPDX-SnippetEnd
 
 	return;

@@ -71,6 +71,12 @@ public:
 						WorkQueue(const char* name);
 						// SPDX-SnippetEnd
 						~WorkQueue();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Finishes the job that is running, and accepts no new ones.
+			void		Stop();
+			// SPDX-SnippetEnd
 
 	inline	status_t	InitStatus();
 
@@ -110,6 +116,11 @@ private:
 
 			sem_id		fThreadCancel;
 			thread_id	fThread;	
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool		fStopped;
+			// SPDX-SnippetEnd
 };
 
 

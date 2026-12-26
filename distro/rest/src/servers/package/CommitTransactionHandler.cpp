@@ -582,6 +582,11 @@ CommitTransactionHandler::CommitTransactionHandler(Volume* volume,
 	fResult(result),
 	fCurrentPackage(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	fOldStateDirectoryOperation = -1;
+	// SPDX-SnippetEnd
 }
 
 
@@ -720,15 +725,20 @@ CommitTransactionHandler::Revert()
 	// move packages to activate back to transaction directory
 	_RevertAddPackagesToActivate();
 
-	// move packages to deactivate back to packages directory
-	_RevertRemovePackagesToDeactivate();
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+	// SPDX-License-Identifier: MIT
 	// revert user and group changes
 	_RevertUserGroupChanges();
 
-	// Revert all other FS operations, i.e. the writable files changes as
-	// well as the creation of the old state directory.
+	// Revert all other FS operations: the writable files changes, moving the
+	// packages to deactivate back to the packages directory and the creation
+	// of the old state directory. The latter is kept, if a package couldn't
+	// be moved back.
 	fFSTransaction.RollBack();
+
+	_RevertRemovePackagesToDeactivate();
+	// SPDX-SnippetEnd
 }
 
 
@@ -965,6 +975,11 @@ CommitTransactionHandler::_CreateOldStateDirectory()
 		&fOldStateDirectory);
 	if (error == B_OK) {
 		createOldStateDirectoryOperation.Finished();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		fOldStateDirectoryOperation = createOldStateDirectoryOperation.Index();
+		// SPDX-SnippetEnd
 
 		fOldStateDirectoryName = directoryName;
 
@@ -1025,8 +1040,18 @@ CommitTransactionHandler::_RemovePackagesToDeactivate()
 				.SetSystemError(error);
 		}
 
-		// move entry
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		// move entry; rolling it back undoes the move, and if that fails,
+		// keeps the old state directory, which then holds the only copy
+		FSTransaction::MoveOperation moveOperation(&fFSTransaction,
+			FSUtils::Entry(entryRef),
+			FSUtils::Entry(fOldStateDirectory, package->FileName().String()),
+			fOldStateDirectoryOperation);
+
 		fRemovedPackages.insert(package);
+		// SPDX-SnippetEnd
 
 		error = entry.MoveTo(&fOldStateDirectory);
 		if (error != B_OK) {
@@ -1041,6 +1066,11 @@ CommitTransactionHandler::_RemovePackagesToDeactivate()
 					fOldStateDirectoryName))
 				.SetSystemError(error);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		moveOperation.Finished();
+		// SPDX-SnippetEnd
 
 		fPackageFileManager->PackageFileMoved(package->File(),
 			fOldStateDirectoryRef);
@@ -1860,18 +1890,13 @@ CommitTransactionHandler::_RevertAddPackagesToActivate()
 void
 CommitTransactionHandler::_RevertRemovePackagesToDeactivate()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// The FSTransaction roll back has moved the packages back already.
 	if (fRemovedPackages.empty() || fFirstBootProcessing)
 		return;
-
-	// open packages directory
-	BDirectory packagesDirectory;
-	status_t error
-		= packagesDirectory.SetTo(&fVolume->PackagesDirectoryRef());
-	if (error != B_OK) {
-		throw Exception(B_TRANSACTION_FAILED_TO_OPEN_DIRECTORY)
-			.SetPath1("<packages>")
-			.SetSystemError(error);
-	}
+	// SPDX-SnippetEnd
 
 	for (PackageSet::iterator it = fRemovedPackages.begin();
 		it != fRemovedPackages.end(); ++it) {
@@ -1881,24 +1906,16 @@ CommitTransactionHandler::_RevertRemovePackagesToDeactivate()
 			continue;
 		}
 
-		// get a BEntry for the package
-		BEntry entry;
-		status_t error = entry.SetTo(&fOldStateDirectory,
-			package->FileName());
-		if (error != B_OK) {
-			ERROR("failed to get entry for package \"%s\": %s\n",
-				package->FileName().String(), strerror(error));
-			continue;
-		}
-
-		// move entry
-		error = entry.MoveTo(&packagesDirectory);
-		if (error != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		if (BEntry(&fOldStateDirectory, package->FileName()).Exists()) {
 			ERROR("failed to move old package \"%s\" back to packages "
-				"directory: %s\n", package->FileName().String(),
-				strerror(error));
+				"directory, it is left in \"%s\"\n",
+				package->FileName().String(), fOldStateDirectoryName.String());
 			continue;
 		}
+		// SPDX-SnippetEnd
 
 		fPackageFileManager->PackageFileMoved(package->File(),
 			fVolume->PackagesDirectoryRef());
