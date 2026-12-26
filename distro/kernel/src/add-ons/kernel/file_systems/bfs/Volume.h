@@ -200,6 +200,8 @@ protected:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			mutex			fAbortedInodesLock;
+			mutex			fSuperBlockLock;
+				// only held while it is written
 			Inode*			fAbortedInodes;
 				// see AddAbortedInode()
 			// SPDX-SnippetEnd

@@ -40,6 +40,8 @@ public:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t		BitmapChanged();
+			void			TransactionStarted();
+			void			TransactionAborted(bool all);
 			// SPDX-SnippetEnd
 
 			void			Uninitialize();
@@ -97,6 +99,11 @@ private:
 								uint64& trimmedSize);
 
 	static	status_t		_Initialize(BlockAllocator* self);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void			_SaveGroup(int32 group);
+			// SPDX-SnippetEnd
 
 private:
 			Volume*			fVolume;
@@ -108,6 +115,17 @@ private:
 
 			off_t			fAllowedBeginBlock;
 			off_t			fAllowedEndBlock;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32			fTransaction;
+				// number of the current transaction
+			uint32			fChangedTransaction;
+				// the last one that changed a group
+			int64			fSavedUsedBlocks;
+				// as in the superblock, before that
+			// SPDX-SnippetEnd
 };
 
 #ifdef BFS_DEBUGGER_COMMANDS

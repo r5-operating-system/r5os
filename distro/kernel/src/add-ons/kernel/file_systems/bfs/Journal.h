@@ -49,6 +49,11 @@ public:
 
 			status_t		FlushLogAndBlocks();
 			status_t		FlushLogAndLockJournal();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		FlushLogForInode(Inode* inode);
+			// SPDX-SnippetEnd
 
 			Volume*			GetVolume() const { return fVolume; }
 			int32			TransactionID() const { return fTransactionID; }

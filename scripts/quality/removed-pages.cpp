@@ -1348,6 +1348,25 @@ cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 }
 
 
+/*!	Whether the block bitmap on the disk has a block of BFS as used. */
+static bool
+is_block_used(fssh_vnode_id block)
+{
+	FSShell::_kern_sync();
+	unsigned char bits = 0;
+	FILE* image = fopen("volume.img", "rb");
+	if (image != NULL) {
+		// The bitmap starts in the second block, which has 2048 bytes
+		// (make_volume() in removed_pages.py).
+		fseek(image, 2048 + (long)(block / 8), SEEK_SET);
+		if (fread(&bits, 1, 1, image) != 1)
+			bits = 0;
+		fclose(image);
+	}
+	return (bits & (1 << (block % 8))) != 0;
+}
+
+
 /*!	See "aborted", "late" and "link" above. */
 static fssh_status_t
 check_aborted(const std::string& how, const std::string& lowerPath)
@@ -1457,7 +1476,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 		if (status == FSSH_B_OK)
 			status = write_stream(files.back(), 'N', 0, kPageSize);
 	}
-	if (status == FSSH_B_OK && !isReused) {
+	// (the folder or an attribute can have got it as well)
+	if (status == FSSH_B_OK && !isReused && !is_block_used(abortedNode)) {
 		printf("r5cut: the block of the old inode was not used again\n");
 		status = FSSH_B_BAD_DATA;
 	}

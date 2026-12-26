@@ -12,6 +12,9 @@
 
 		error <first> <last>	the write fails, nothing is written
 		short <first> <last>	only the start is written
+
+	R5_WRITE_RECORD names a file, too. While it exists, every write that worked is
+	added to it: the position, the number of bytes (64 bit each), and the bytes.
 */
 
 
@@ -62,6 +65,29 @@ fault_for(fssh_off_t pos, fssh_size_t size)
 }
 
 
+static fssh_ssize_t
+record(fssh_off_t pos, const struct fssh_iovec* vecs, int count,
+	fssh_ssize_t written)
+{
+	const char* path = getenv("R5_WRITE_RECORD");
+	FILE* file = path != NULL && written > 0 ? fopen(path, "r+b") : NULL;
+	if (file == NULL)
+		return written;
+
+	fseek(file, 0, SEEK_END);
+	const long long head[2] = {pos, written};
+	fwrite(head, sizeof(head), 1, file);
+	fssh_size_t left = written;
+	for (int i = 0; i < count && left > 0; i++) {
+		fssh_size_t bytes = left < vecs[i].iov_len ? left : vecs[i].iov_len;
+		fwrite(vecs[i].iov_base, 1, bytes, file);
+		left -= bytes;
+	}
+	fclose(file);
+	return written;
+}
+
+
 extern "C" fssh_ssize_t
 __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
@@ -76,7 +102,8 @@ __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 			count /= 2;
 			break;
 	}
-	return __real_fssh_write_pos(fd, pos, buffer, count);
+	fssh_iovec vec = {const_cast<void*>(buffer), count};
+	return record(pos, &vec, 1, __real_fssh_write_pos(fd, pos, buffer, count));
 }
 
 
@@ -98,8 +125,10 @@ __wrap_fssh_writev_pos(int fd, fssh_off_t pos, const struct fssh_iovec* vecs,
 		{
 			fssh_iovec half = vecs[0];
 			half.iov_len /= 2;
-			return __real_fssh_writev_pos(fd, pos, &half, 1);
+			return record(pos, &half, 1,
+				__real_fssh_writev_pos(fd, pos, &half, 1));
 		}
 	}
-	return __real_fssh_writev_pos(fd, pos, vecs, count);
+	return record(pos, vecs, count,
+		__real_fssh_writev_pos(fd, pos, vecs, count));
 }

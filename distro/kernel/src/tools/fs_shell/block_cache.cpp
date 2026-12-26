@@ -841,6 +841,12 @@ get_writable_cached_block(block_cache* cache, fssh_off_t blockNumber,
 		put_cached_block(cache, block);
 		return FSSH_B_BAD_VALUE;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Every block counts once, also a new one, which has no original_data.
+	const bool wasUnchanged = transaction == NULL;
+	// SPDX-SnippetEnd
 	if (transaction == NULL && transactionID != -1) {
 		// get new transaction
 		transaction = lookup_transaction(cache, transactionID);
@@ -863,9 +869,6 @@ get_writable_cached_block(block_cache* cache, fssh_off_t blockNumber,
 		transaction->first_block = block;
 		transaction->num_blocks++;
 	}
-
-	bool wasUnchanged = block->original_data == NULL
-		|| block->previous_transaction != NULL;
 
 	if (!(allocated && cleared) && block->original_data == NULL) {
 		// we already have data, so we need to preserve it
@@ -1232,17 +1235,19 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 	cached_block* block = transaction->first_block;
 	cached_block* last = NULL;
 	cached_block* next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// as in the kernel
+	int32_t mainBlocks = 0;
+	int32_t subBlocks = 0;
+	// SPDX-SnippetEnd
 	for (; block != NULL; block = next) {
 		next = block->transaction_next;
 
 		if (block->previous_transaction != NULL) {
 			// need to write back pending changes
 			write_cached_block(cache, block);
-		}
-		if (block->discard) {
-			cache->DiscardBlock(block);
-			transaction->main_num_blocks--;
-			continue;
 		}
 
 		if (block->original_data != NULL && block->parent_data != NULL) {
@@ -1251,10 +1256,16 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 			cache->Free(block->original_data);
 			block->original_data = NULL;
 		}
-		if (block->parent_data == NULL
-			|| block->parent_data != block->current_data) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (block->discard || block->parent_data != block->current_data) {
 			// we need to move this block over to the new transaction
-			block->original_data = block->parent_data;
+			// (what only the sub transaction changed keeps its original data)
+			if (block->parent_data != NULL
+				&& block->parent_data != block->current_data)
+				block->original_data = block->parent_data;
+			subBlocks++;
 			if (last == NULL)
 				newTransaction->first_block = block;
 			else
@@ -1264,23 +1275,33 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 			last = block;
 		} else
 			block->transaction = NULL;
+		// SPDX-SnippetEnd
 
 		if (block->parent_data != NULL) {
 			// move the block to the previous transaction list
 			transaction->blocks.Add(block);
 			block->previous_transaction = transaction;
 			block->parent_data = NULL;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			mainBlocks++;
+			// SPDX-SnippetEnd
 		}
 
 		block->transaction_next = NULL;
 	}
 
-	newTransaction->num_blocks = transaction->sub_num_blocks;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	newTransaction->num_blocks = subBlocks;
 
 	transaction->open = false;
 	transaction->has_sub_transaction = false;
-	transaction->num_blocks = transaction->main_num_blocks;
+	transaction->num_blocks = mainBlocks;
 	transaction->sub_num_blocks = 0;
+	// SPDX-SnippetEnd
 
 	hash_insert(cache->transaction_hash, newTransaction);
 	cache->last_transaction = newTransaction;
@@ -1410,6 +1431,13 @@ fssh_cache_start_sub_transaction(void* _cache, int32_t id)
 			else
 				transaction->first_block = next;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (from cache_detach_sub_transaction())
+			if (block->previous_transaction != NULL)
+				write_cached_block(cache, block);
+			// SPDX-SnippetEnd
 			cache->DiscardBlock(block);
 			transaction->num_blocks--;
 			continue;
