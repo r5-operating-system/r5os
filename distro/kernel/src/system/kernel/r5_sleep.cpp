@@ -181,8 +181,8 @@ static char sRestartReason[R5_SLEEP_REASON_LENGTH];
 	// for the mark; written before the restart thread runs
 static char sWakeFailedReason[R5_SLEEP_REASON_LENGTH];
 	// with sWakeFailed: why the computer restarted, or empty
-static r5_sleep_wake sLastWake;
-static mutex sLastWakeLock = MUTEX_INITIALIZER("r5 sleep wake");
+static r5_sleep_screens sScreens;
+static mutex sScreensLock = MUTEX_INITIALIZER("r5 sleep screens");
 static int32 sWakeSources;
 	// R5_WAKE_* that a driver of this computer reports
 static int32 sAllowedSources;
@@ -1320,16 +1320,12 @@ sleep_thread(void* _request)
 }
 
 
-/*!	For R5_SLEEP_RESTART. \a slept: the calling team asked for a sleep in S0ix,
-	and it is over.
-*/
-static void
-note_last_wake(bool slept)
+/*!	Whether the team that turned the screens off is gone. With sScreensLock. */
+static bool
+screens_team_gone()
 {
-	MutexLocker locker(sLastWakeLock);
-	sLastWake.slept = slept;
-	sLastWake.team = team_get_current_team_id();
-	sLastWake.time = system_time();
+	BReference<Team> team(Team::Get(sScreens.team), true);
+	return !team.IsSet();
 }
 
 
@@ -1340,8 +1336,6 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 		strlcpy(reason, kBusyReason, size);
 		return B_BUSY;
 	}
-
-	note_last_wake(false);
 
 	r5_sleep_state state;
 	status_t status = check_sleep(&state, reason, size);
@@ -1381,13 +1375,16 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 				request->driver_count);
 		}
 
-		if (request->slept && state == R5_SLEEP_STATE_S0IX)
-			note_last_wake(true);
 		strlcpy(reason, request->reason, size);
 		free(request);
 	} else
 		INFO("staying awake: %s\n", reason);
 
+	{
+		MutexLocker locker(sScreensLock);
+		r5_sleep_note_over(&sScreens, team_get_current_team_id(),
+			system_time());
+	}
 	atomic_set(&sBusy, 0);
 	return status;
 }
@@ -1403,10 +1400,9 @@ r5_sleep_init(struct kernel_args* args)
 
 	if (read_mark()) {
 		sWakeFailed = true;
-		INFO("the computer did not wake up the last time%s%s; sleep is off "
-			"until an administrator turns it on again\n",
-			sWakeFailedReason[0] != '\0' ? ", and restarted: " : "",
-			sWakeFailedReason);
+		INFO("the computer %s%s; sleep is off until an administrator turns it "
+			"on again\n", sWakeFailedReason[0] != '\0' ? "restarted by itself: "
+				: "did not wake up the last time", sWakeFailedReason);
 	}
 
 #ifdef __x86_64__
@@ -1707,13 +1703,35 @@ _user_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 			break;
 		case R5_SLEEP_RESTART:
 		{
-			MutexLocker locker(sLastWakeLock);
-			status = r5_sleep_take_restart(&sLastWake,
-				team_get_current_team_id(), system_time())
+			MutexLocker locker(sScreensLock);
+			status = r5_sleep_take_restart(&sScreens,
+				team_get_current_team_id(), screens_team_gone(), system_time())
 				? B_OK : B_NOT_ALLOWED;
 			locker.Unlock();
 			if (status == B_OK)
 				r5_sleep_restart("the screens did not come back");
+			break;
+		}
+		case R5_SLEEP_SCREENS_OFF:
+		{
+			if (!r5_sleep_uses_s0ix()) {
+				status = B_NOT_ALLOWED;
+				break;
+			}
+			MutexLocker locker(sScreensLock);
+			r5_sleep_note_off(&sScreens, team_get_current_team_id(),
+				system_time());
+			status = B_OK;
+			break;
+		}
+		case R5_SLEEP_SCREENS_ON:
+		{
+			MutexLocker locker(sScreensLock);
+			if (r5_sleep_owns_screens(&sScreens, team_get_current_team_id(),
+					screens_team_gone())) {
+				sScreens.off = false;
+			}
+			status = B_OK;
 			break;
 		}
 		case R5_SLEEP_ALLOW:
