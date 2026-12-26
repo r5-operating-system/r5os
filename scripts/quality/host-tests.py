@@ -94,6 +94,8 @@ SANITIZE = [
 # arguments to run it with. They run from the repository root, because some
 # read files of the tree.
 HOST_TESTS = [
+    ("distro/ports/mrpeeps/tests/person_fields_test.cpp", [
+        "distro/ports/mrpeeps/src"]),
     ("distro/ports/pogger/tests/feed_parser_test.cpp", [
         "distro/ports/pogger/src", "distro/third_party/pugixml"]),
     ("distro/ports/pogger/tests/html_to_text_test.cpp", [
