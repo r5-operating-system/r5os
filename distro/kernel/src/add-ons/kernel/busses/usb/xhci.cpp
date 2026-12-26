@@ -2433,6 +2433,25 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	}
 	endpointLocker.Lock();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Transfers can have been queued while the endpoint was unlocked. Nothing
+	// else finishes them once their TDs are gone, and their pipe would wait for
+	// them forever. There are never more TDs than fit in this array.
+	Transfer* lateTransfers[XHCI_MAX_TRANSFERS];
+	int32 lateTransfersCount = 0;
+	for (xhci_td* td = endpoint->td_list.Head(); td != NULL;
+			td = endpoint->td_list.GetNext(td)) {
+		if (td->transfer == NULL)
+			continue;
+
+		lateTransfers[lateTransfersCount++] = td->transfer;
+		td->transfer = NULL;
+	}
+	// SPDX-SnippetEnd
+
 	// Remove all TDs from the endpoint.
 	DoublyLinkedList<xhci_td> tdList;
 	tdList.TakeFrom(&endpoint->td_list);
@@ -2474,6 +2493,18 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 
 		delete transfers[i];
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int32 i = 0; i < lateTransfersCount; i++) {
+		if (!force)
+			lateTransfers[i]->Finished(B_CANCELED, 0);
+
+		delete lateTransfers[i];
+	}
+	// SPDX-SnippetEnd
 
 	xhci_td* td;
 	while ((td = tdList.RemoveHead()) != NULL)
