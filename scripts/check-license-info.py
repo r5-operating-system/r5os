@@ -175,6 +175,13 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "PhotoGrabber": "not on the image; the photograbber package names its licence.",
+    "A-Book": "not on the image; the a_book package names its licence.",
+    "Mr. Peeps": "not on the image; the mrpeeps package names its licence.",
+    "Pogger": "not on the image; the pogger package names its licences and "
+        "carries the one of pugixml.",
+    "LibreSprite": "not on the image; the libresprite package names its "
+        "licence, and Haiku has the text.",
     "TakeNotes": "not on the image; the takenotes package names its "
         "licence, and Haiku has the text.",
     "FilWip": "not on the image, and its licence does not allow that; the "

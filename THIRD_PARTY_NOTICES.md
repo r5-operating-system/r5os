@@ -622,6 +622,36 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
+### PhotoGrabber
+
+Location: built by `distro/ports/photograbber/build-photograbber.sh` from R5's program beside it. It is a package that a person installs, `photograbber-2.3.4.r5.1-1`, and not part of the image.
+
+PhotoGrabber by Jan-Rixt Van Hoye, copyright 2004-2010, https://github.com/HaikuArchives/PhotoGrabber, commit `7d4ed31194dd2983ea2404f1333373a91cbec27c`. License: MIT. The program is R5's own (MIT) and has no code of PhotoGrabber in it. The icon is the one of Haiku's CodyCam, copyright Haiku, Inc. (MIT).
+
+### A-Book
+
+Location: built by `distro/ports/abook/build-abook.sh` from R5's programs beside it. It is a package that a person installs, `a_book-1.1.r5.1-1`, and not part of the image.
+
+A-Book by Maurice Michalski, copyright 2002, https://github.com/HaikuArchives/A-Book, commit `b52be13bbf3f236fd10c5053b8ecf11c8211ce7e`. License: MIT. The programs are R5's own (MIT) and have no code of A-Book in them. The icon is the one of Haiku's Clock, copyright Haiku, Inc. (MIT).
+
+### Mr. Peeps
+
+Location: built by `distro/ports/mrpeeps/build-mrpeeps.sh` from R5's program beside it. It is a package that a person installs, `mrpeeps-1.2.r5.1-1`, and not part of the image.
+
+Mr. Peeps! by Jon Yoder (DarkWyrm), copyright 2003, https://github.com/HaikuArchives/MrPeeps, commit `7b136f1d5b6bc2ba4bf90d379d9376d39f37fc4e`. License: MIT. The program is R5's own (MIT) and has no code of Mr. Peeps! in it. The icon is the one of Haiku's People, copyright 2005-2012 Haiku, Inc. (MIT).
+
+### Pogger
+
+Location: built by `distro/ports/pogger/build-pogger.sh` from R5's programs beside it and the Pogger 0.0.1 archive. It is a package that a person installs, `pogger-0.0.1.r5.1-1`, and not part of the image.
+
+Pogger by Jaidyn Levesque, copyright 2020-2022, https://github.com/JadedCtrl/Pogger, commit `eddbc45d987abe6524715a25ed56e09e8c349300`, archive sha256 `529079372b9e8363161682831bc350dacbd984d52399ec34b88168e55a93a580`. License: MIT. The package has Pogger's icons, which come from Haiku. The programs are R5's own (MIT) and have no code of Pogger in them. They use pugixml, copyright 2006-2025 Arseny Kapoulkine (MIT), and Sendan's `HtmlToText.cpp`, copyright 1991-2001 Be Incorporated (Open Tracker License).
+
+### LibreSprite
+
+Location: built by `distro/ports/libresprite/build-libresprite.sh` from the archives in `libresprite.ref`, with R5's patch. It is a package that a person installs, `libresprite-1.1~git.r5.1-1`, and not part of the image.
+
+LibreSprite, https://github.com/LibreSprite/LibreSprite, commit `c99d3666b17ff731824e3eccc79cf3ec48564ad5`. Copyright 2001-2016 David Capello and Aseprite contributors, 2016-2024 LibreSprite contributors. License: GNU General Public License, version 2. It contains simpleini, duktape, clip, observable, undo, flic and qoi (MIT) and modp_b64 (BSD-3-Clause). The skin "Neutral Dark" (GPL version 3) is left out.
+
 ### TakeNotes
 
 Location: built by `distro/ports/takenotes/build-takenotes.sh` from R5's program beside it and the TakeNotes 1.5 archive. It is a package that a person installs, `takenotes-1.5.0.r5.1-1`, and not part of the image.

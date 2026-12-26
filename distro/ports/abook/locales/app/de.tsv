@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+A calendar that tells you in time what is coming.	Ein Kalender, der rechtzeitig sagt, was ansteht.
+About A-Book…	Über A-Book…
+Add	Hinzufügen
+All appointments	Alle Termine
+All appointments…	Alle Termine…
+All day	Ganztägig
+Appointment	Termin
+At the start	Zu Beginn
+Cancel	Abbrechen
+Color:	Farbe:
+Date:	Datum:
+Delete	Löschen
+Enhanced for R5 Operating System	Verbessert für R5 Operating System
+Every month	Jeden Monat
+Every week	Jede Woche
+Every year	Jedes Jahr
+License	Lizenz
+More	Mehr
+Never	Nie
+New appointment	Neuer Termin
+Next month	Nächster Monat
+No reminder	Keine Erinnerung
+Nothing planned	Nichts geplant
+OK	OK
+Previous month	Voriger Monat
+Reminder:	Erinnerung:
+Repeat:	Wiederholen:
+Save	Speichern
+Show reminders	Erinnerungen anzeigen
+The appointment cannot be saved.	Der Termin kann nicht gespeichert werden.
+The appointments cannot be read. The file is kept in your settings folder as \"dates.a-book.damaged\".	Die Termine können nicht gelesen werden. Die Datei bleibt als \"dates.a-book.damaged\" in Ihrem Einstellungsordner.
+The version for R5	Die Version für R5
+This date does not exist.	Dieses Datum gibt es nicht.
+Time:	Uhrzeit:
+Today	Heute
+Tomorrow	Morgen
+What is it?	Worum geht es?
+{0, plural,one{1 day before}other{# days before}}	{0, plural,one{1 Tag vorher}other{# Tage vorher}}
+{0, plural,one{1 hour before}other{# hours before}}	{0, plural,one{1 Stunde vorher}other{# Stunden vorher}}
+{0, plural,one{1 minute before}other{# minutes before}}	{0, plural,one{1 Minute vorher}other{# Minuten vorher}}

@@ -74,15 +74,16 @@ Unicode2UTF8(int32 c, char **out)
 static bool
 FilterHTMLTag(int32 &first, char **t, char *end)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Headings, lists and list items end a line too.
 	const char *newlineTags[] = {
 		"br", "/p", "/div", "/table", "/tr",
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// Headings and list items end a line too.
 		"/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "li", "/blockquote",
-		// SPDX-SnippetEnd
+		"/ul", "/ol", "/dt", "/dd", "/pre",
 		NULL};
+	// SPDX-SnippetEnd
 
 	char *a = *t;
 

@@ -86,6 +86,8 @@ BFirstStartWindow::BFirstStartWindow(const char* windowTitle,
 		new BMessage(kMsgCancel));
 	fData->layout = new BGroupLayout(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	SetLayout(fData->layout);
+	// SetLayout() alone keeps a fixed light color, also in the dark theme.
+	fData->layout->Owner()->AdoptSystemColors();
 	BLayoutBuilder::Group<>(fData->layout)
 		.SetInsets(B_USE_WINDOW_INSETS)
 		.Add(header)

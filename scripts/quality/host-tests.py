@@ -101,6 +101,15 @@ HOST_TESTS = [
         ["distro/apps/redrocks/engine"], [], RED_ROCKS),
     ("distro/apps/redrocks/tests/play_test.cpp",
         ["distro/apps/redrocks/engine"], [], RED_ROCKS),
+    ("distro/ports/photograbber/tests/ptp_test.cpp", [
+        "distro/ports/photograbber/src"]),
+    ("distro/ports/abook/tests/calendar_test.cpp", ["distro/ports/abook/src"]),
+    ("distro/ports/mrpeeps/tests/person_fields_test.cpp", [
+        "distro/ports/mrpeeps/src"]),
+    ("distro/ports/pogger/tests/feed_parser_test.cpp", [
+        "distro/ports/pogger/src", "distro/third_party/pugixml"]),
+    ("distro/ports/pogger/tests/html_to_text_test.cpp", [
+        "distro/ports/pogger/tests/host", "distro/apps/sendan"]),
     ("distro/ports/takenotes/tests/note_rules_test.cpp", [
         "distro/ports/takenotes/src"]),
     ("distro/ports/filwip/tests/eraser_test.cpp", [
