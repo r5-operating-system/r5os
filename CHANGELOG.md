@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Appsolutely: TowerUp, ClipUp, Randomizer, PecoBeat and R5 ToDo
+
+**What changed.** The five are in the source R5 apps (owner, 26 Dec 2026). They are built from the r5-apps repository and released here as `pkg-*`, with their lines in `distro/packages/packages.sha256`, and texts, icons and screenshots in `distro/appsolutely`. All five are MIT. The shapes of the people in TowerUp come from MakeHuman (CC0).
+
+**Tested.** In QEMU: the five packages install together, start and work. Each package was downloaded again after the upload and has the same sha256. `appsolutely-pages.py` makes the pages for 25 apps. **Not tested:** a real GPU, larger text, TowerUp in French.
+
 ## 2026-12-26 - BFS: a deleted file does not come back with the contents of another
 
 **Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
