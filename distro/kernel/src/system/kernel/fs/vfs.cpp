@@ -12,6 +12,11 @@
 
 
 #include <ctype.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+// SPDX-SnippetEnd
 #include <fcntl.h>
 #include <limits.h>
 #include <stddef.h>
@@ -9181,8 +9186,32 @@ fs_sync(dev_t device, PageWriteFailures* failures)
 	// SPDX-SnippetEnd
 
 	// Finally, flush the underlying device's write cache (if possible.)
-	if (mount->partition != NULL && mount->partition->Device() != NULL)
-		ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mount->partition != NULL && mount->partition->Device() != NULL
+		&& ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE) != 0) {
+		// Only what says that data is lost. Many drives have no cache, and say
+		// that in all kinds of ways.
+		const status_t flushStatus = errno;
+		switch (flushStatus) {
+			case B_IO_ERROR:
+			case B_TIMED_OUT:
+			case B_DEV_TIMEOUT:
+			case B_DEV_NOT_READY:
+			case B_DEV_BAD_DRIVE_NUM:
+			case B_DEV_UNREADABLE:
+			case B_DEV_RECALIBRATE_ERROR:
+			case B_DEV_SEEK_ERROR:
+			case B_DEV_READ_ERROR:
+			case B_DEV_WRITE_ERROR:
+			case B_DEV_CRC_ERROR:
+				if (status == B_OK)
+					status = flushStatus;
+				break;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	put_mount(mount);
 	return status;

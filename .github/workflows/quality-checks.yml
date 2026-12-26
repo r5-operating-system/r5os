@@ -48,6 +48,8 @@ jobs:
             haiku/headers
             haiku/src/tools/fs_shell
             haiku/src/tools/bfs_shell
+            haiku/src/add-ons/kernel/bus_managers/ata
+            haiku/src/add-ons/kernel/busses/scsi/ahci
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/fat
             haiku/src/add-ons/kernel/file_systems/shared
