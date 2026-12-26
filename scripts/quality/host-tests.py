@@ -49,6 +49,7 @@ import struct
 import subprocess
 import sys
 
+import bfs_log
 import ext2_volume
 import removed_pages
 
@@ -250,6 +251,7 @@ BFS_STAGE = [
     "src/add-ons/kernel/file_systems/bfs",
     "src/add-ons/kernel/file_systems/shared",
     "src/system/kernel/fs/rootfs.cpp",
+    "src/system/kernel/cache/block_cache.cpp",
     "src/system/kernel/cache/file_map.cpp",
     "src/build/libroot",
 ]
@@ -452,6 +454,12 @@ def stage_bfs(tree: pathlib.Path) -> dict[str, str]:
     return origin
 
 
+KERNEL_BLOCK_CACHE = "src/system/kernel/cache/block_cache.cpp"
+# The other headers that it includes are made empty, see kernel_block_cache.h.
+KERNEL_BLOCK_CACHE_KEEPS = ("unistd.h", "stdlib.h", "string.h", "errno.h",
+    "sys/uio.h", "StackOrHeapArray.h")
+
+
 def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         result: Result) -> pathlib.Path | None:
     tree = build / "bfs" / "tree"
@@ -516,7 +524,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     bfs_sources += [tree / "src/tools/bfs_shell" / f"{n}.cpp"
         for n in ("additional_commands", "command_checkfs",
             "command_resizefs")]
-    bfs_sources.append(QUALITY / "bfs-links.cpp")
+    bfs_sources += [QUALITY / "bfs-links.cpp", QUALITY / "bfs-log.cpp"]
     for source in bfs_sources:
         jobs.append((base + ["-std=c++11", "-fno-rtti", *fs_defines,
             *defines, *flags_for(source), *bfs_includes, str(source),
@@ -533,20 +541,45 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-o", str(objects / f"libroot_{name}.o")], tree,
             path_map(str(source))))
 
+    # The block cache of the kernel, see kernel_block_cache.h.
+    stubs = build / "bfs" / "kernel-headers"
+    kernel_cache = tree / KERNEL_BLOCK_CACHE
+    clean(stubs)
+    for name in re.findall(r'^#include [<"](.*)[>"]', kernel_cache.read_text(),
+            re.MULTILINE):
+        if name not in KERNEL_BLOCK_CACHE_KEEPS:
+            (stubs / name).parent.mkdir(parents=True, exist_ok=True)
+            (stubs / name).write_text("")
+    kernel_object = build / "bfs" / "kernel_block_cache.o"
+    jobs.append((base + ["-std=gnu++14", *fs_defines, *defines,
+        *flags_for(kernel_cache), f"-I{stubs}", *fs_includes,
+        f"-I{h / 'private/shared'}",
+        "-include", str(QUALITY / "kernel_block_cache.h"), str(kernel_cache),
+        "-o", str(kernel_object)], tree, path_map(str(kernel_cache))))
+
     print(f"== bfs: compiling {len(jobs)} files")
     if not compile_all(jobs, result, path_map, workers):
         return None
     binary = build / "bfs" / "bfs_shell"
-    link = [cxx, *SANITIZE, *sorted(str(o) for o in objects.glob("*.o")),
-        "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
-        "-Wl,--wrap=fssh_file_cache_write",
-        "-o", str(binary), "-lpthread"]
-    status, output = run_compile(link, tree)
-    if status != 0:
-        print(output)
-        result.fail("link bfs_shell", "see the linker error above")
-        return None
+    parts = sorted(str(o) for o in objects.glob("*.o"))
+    own_cache = str(objects / "fs_block_cache.o")
+    for target, linked in ((binary, parts),
+            (kernel_cache_shell(binary), [str(kernel_object),
+                *(part for part in parts if part != own_cache)])):
+        status, output = run_compile([cxx, *SANITIZE, *linked,
+            "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
+            "-Wl,--wrap=fssh_file_cache_write",
+            "-o", str(target), "-lpthread"], tree)
+        if status != 0:
+            print(output)
+            result.fail(f"link {target.name}", "see the linker error above")
+            return None
     return binary
+
+
+def kernel_cache_shell(binary: pathlib.Path) -> pathlib.Path:
+    """The bfs_shell that has the block cache of the kernel."""
+    return binary.with_name("bfs_shell_kernel_cache")
 
 
 SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
@@ -1195,10 +1228,9 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         commands += [("r5write /myfs/other - o 0 5000 all 0", False),
             (f"r5rename /myfs/moved {long_name} {how} {stop}", True),
             ("rm /myfs/other", False)] + read("/myfs/moved", f"{how}{stop}")
-    # (The count of used blocks in memory is only right again after a new mount:
-    # an aborted transaction does not put it back.)
-    problems, _ = fssh_session(binary, work, env, name,
-        commands + [("sync", False), ("quit", False)], image)
+    problems, before = fssh_session(binary, work, env, name,
+        commands + [("sync", False), ("checkfs", False), ("quit", False)],
+        image)
     more, output = fssh_session(binary, work, env, name + " again",
         [("checkfs", False),
         (f"r5rename /myfs/moved {long_name} all 0", False)]
@@ -1208,7 +1240,7 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
     for label, back, want in checks:
         if not back.is_file() or back.read_bytes() != want:
             problems.append(f"{label}: other contents")
-    problems += checkfs_damage(output, 2)
+    problems += checkfs_damage(before + output, 3)
     if problems:
         print("   " + "\n   ".join(problems))
         result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
@@ -1329,6 +1361,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
+    bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 

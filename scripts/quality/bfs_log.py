@@ -1,0 +1,282 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""What BFS leaves on the disk when the computer stops at any write, for
+host-tests.py.
+
+bfs_shell writes down every write to the volume (bfs-write-faults.cpp). Each
+start of that list, put on a copy of the volume from before, is a disk after a
+power cut at that point. (The writes arrive in their order: what a drive does
+with its own cache is not tested here.) Every one of them is mounted, which
+replays the log, then checkfs looks at it and all files are read back."""
+
+import concurrent.futures
+import itertools
+import os
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+
+# 16384 blocks. A volume this small gets a log of 512 blocks, and a batch of
+# transactions is written to it when it has more than 250.
+VOLUME_SIZE = 32 * 1024 * 1024
+BLOCK_SIZE = 2048
+# At most so many stops are tried per test, evenly spread, besides the ones
+# after a command.
+STOPS = 90
+
+
+class Crash:
+    """One test: commands, and what has to be on the disk at every stop."""
+
+    def __init__(self, host, binary, work: pathlib.Path, env: dict, name: str):
+        self.host = host
+        self.binary = binary
+        self.name = name
+        self.work = work / re.sub(r"\W+", "-", name)
+        host.clean(self.work)
+        self.work.mkdir()
+        shutil.copy2(work / "small.img", self.work / "volume.img")
+        self.record = self.work / "record.bin"
+        self.env = dict(env)
+        self.env["R5_WRITE_RECORD"] = str(self.record)
+        # label -> number of bytes in the record at that time
+        self.marks: list[tuple[str, int]] = []
+
+    def start(self) -> None:
+        """From here on the writes are written down."""
+        shutil.copy2(self.work / "volume.img", self.work / "before.img")
+        self.record.write_bytes(b"")
+
+    def mark(self, label: str):
+        return (lambda: self.marks.append((label, self.record.stat().st_size)),
+            None)
+
+    def run(self, before: list, commands: list, files: list[str], judge) \
+            -> list[str]:
+        """judge(done, seen) gets the labels of the marks that were passed, and
+        what is on the disk: path -> contents, None when it is not there,
+        and folder -> {name: permissions}. It returns what is wrong."""
+        problems, output = self.host.fssh_session(self.binary, self.work,
+            self.env, "commands", [*before, ("sync", False), (self.start, None),
+                *commands, ("quit", False)])
+        if problems:
+            # What is on the disk is looked at all the same: it says more.
+            print(output[-3000:])
+
+        data = self.record.read_bytes()
+        writes = []
+        offsets = [0]
+        at = 0
+        while at < len(data):
+            pos, size = struct.unpack_from("<qq", data, at)
+            at += 16
+            # The power can go in the middle of a write, after any block.
+            while size > 0:
+                length = min(size, BLOCK_SIZE)
+                writes.append((pos, data[at:at + length]))
+                pos += length
+                at += length
+                size -= length
+                offsets.append(at)
+
+        stops = {round(i * len(writes) / STOPS) for i in range(STOPS + 1)}
+        stops |= {offsets.index(size) for _, size in self.marks}
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+            found = list(pool.map(
+                lambda stop: self._stop(stop, writes, offsets[stop], files,
+                    judge), sorted(stops)))
+        bad = [problem for problem in found if problem]
+        print(f"   {len(stops)} stops in {len(writes)} writes, "
+            f"{len(bad)} bad")
+        return bad[:4] + problems
+
+    def _stop(self, stop: int, writes: list, offset: int, files: list[str],
+            judge) -> str:
+        work = self.work / f"stop{stop}"
+        work.mkdir()
+        image = work / "volume.img"
+        shutil.copy2(self.work / "before.img", image)
+        with open(image, "r+b") as file:
+            for pos, data in writes[:stop]:
+                file.seek(pos)
+                file.write(data)
+
+        env = dict(self.env)
+        del env["R5_WRITE_RECORD"]
+        commands = []
+        for number, path in enumerate(files):
+            commands.append((f"ls {path}" if path.endswith("/")
+                else f"r5read {path} - {number}.bin", None))
+        statuses: dict = {}
+        problems, output = self.host.fssh_session(self.binary, work, env,
+            "check", [*commands, ("checkfs", False), ("quit", False)],
+            statuses=statuses)
+        problems += self.host.checkfs_damage(output, 1)
+        seen: dict = {}
+        for number, path in enumerate(files):
+            if statuses.get(commands[number][0]) != 0:
+                seen[path] = None
+            elif path.endswith("/"):
+                seen[path] = {name: mode for mode, name in re.findall(
+                    r"^[-d](\S{9}).* (\S+)$", output, re.MULTILINE)}
+            else:
+                seen[path] = (work / f"{number}.bin").read_bytes()
+        done = {label for label, size in self.marks if size <= offset}
+        problems += judge(done, seen)
+        if not problems:
+            shutil.rmtree(work)
+            return ""
+        image.unlink()
+        return f"stop {stop} of {len(writes)}: " + ", ".join(problems[:4])
+
+
+def only(path: str, contents: bytes | None, *allowed: bytes | None) \
+        -> list[str]:
+    if any(contents == want for want in allowed):
+        return []
+    if contents is None:
+        return [f"{path} is gone"]
+    letters = {chr(letter): contents.count(letter) for letter in set(contents)}
+    return [f"{path} has {len(contents)} bytes: {letters}"]
+
+
+def write(path: str, letter: str, pos: int, length: int):
+    return (f"r5write {path} - {letter} {pos} {length} all 0", False)
+
+
+def split_changes(crash: Crash) -> list[str]:
+    """The same with files that exist, some of which are in both."""
+    names = [f"a{i}" for i in range(500)]
+    states = set()
+
+    def judge(done, seen):
+        modes = seen["/myfs/d/"] or {}
+        new = sum(modes.get(name) == "r--------" for name in names)
+        states.add((list(modes.values()).count("rwx------"), new))
+        if 0 < new < len(names) or ("all" in done and new == 0):
+            return [f"{new} of the {len(names)} files of one transaction"]
+        return []
+
+    problems = crash.run([("mkdir /myfs/d", False),
+            (f"r5batch /myfs/d a {len(names) // 2}", False), ("sync", False),
+            (f"r5batch /myfs/d a {len(names)} {len(names) // 2}", False),
+            ("r5batch /myfs/d b 50", False)],
+        [(f"chmod 700 /myfs/d/{name}{i}", False) for i in range(50)
+            for name in "ab"]
+        + [(f"r5chmods /myfs/d a {len(names)}", False), ("sync", False),
+            crash.mark("all")],
+        ["/myfs/d/"], judge)
+    if not problems and (100, 0) not in states:
+        problems = [f"the batch was not split: {sorted(states)}"]
+    return problems
+
+
+def split(crash: Crash) -> list[str]:
+    """A batch that does not fit in the log with the transaction after it: the
+    log gets the batch alone, without a change of that transaction."""
+    batch = {f"a{i}" for i in range(100)}
+    large = {f"b{i}" for i in range(400)}
+    states = set()
+
+    def judge(done, seen):
+        names = set(seen["/myfs/d/"] or {})
+        found = names & (batch | large)
+        states.add((len(found & batch), len(found & large)))
+        if found & large and found != batch | large:
+            return [f"{len(found & large)} of the {len(large)} files of one "
+                f"transaction, and {len(found & batch)} before it"]
+        if "all" in done and found != batch | large:
+            return ["files are gone after a sync"]
+        return []
+
+    problems = crash.run([("mkdir /myfs/d", False)],
+        [(f"touch /myfs/d/a{i}", False) for i in range(len(batch))]
+        + [(f"r5batch /myfs/d b {len(large)}", False), ("sync", False),
+            crash.mark("all")],
+        ["/myfs/d/"], judge)
+    if not problems and (len(batch), 0) not in states:
+        problems = [f"the batch was not split: {sorted(states)}"]
+    return problems
+
+
+def fsync(crash: Crash) -> list[str]:
+    """After fsync() the file is there, with its size, blocks and name."""
+    steps = {
+        "new": ("/myfs/new", [b"n" * 30000]),
+        "longer, fdatasync": ("/myfs/new", [b"n" * 30000 + b"m" * 9000]),
+        "folder": ("/myfs/f/new", [b"o" * 100]),
+        "renamed": ("/myfs/f/other", [b"o" * 100]),
+        "shorter": ("/myfs/new", [b"n" * 50]),
+    }
+
+    def judge(done, seen):
+        problems = []
+        for label, (path, contents) in steps.items():
+            if label not in done:
+                continue
+            later = [want for name, (other, wants) in steps.items()
+                if other == path and list(steps).index(name)
+                    > list(steps).index(label) for want in wants]
+            if label == "folder" and "/myfs/f/other" in seen \
+                    and seen["/myfs/f/other"] == contents[0]:
+                continue
+            problems += [f"after fsync() ({label}): {problem}" for problem in
+                only(path, seen[path], *contents, *later)]
+        return problems
+
+    return crash.run([], [
+        write("/myfs/new", "n", 0, 30000),
+        ("r5fsync /myfs/new", False), crash.mark("new"),
+        write("/myfs/new", "m", 30000, 9000),
+        ("r5fdatasync /myfs/new", False), crash.mark("longer, fdatasync"),
+        ("mkdir /myfs/f", False), write("/myfs/f/new", "o", 0, 100),
+        ("r5fsync /myfs/f/new", False), crash.mark("folder"),
+        ("r5rename /myfs/f/new /myfs/f/other all 0", False),
+        ("r5fsync /myfs/f/other", False), crash.mark("renamed"),
+        ("r5size /myfs/new 50 all 0", False),
+        ("r5fsync /myfs/new", False), crash.mark("shorter"),
+    ], ["/myfs/new", "/myfs/f/new", "/myfs/f/other"], judge)
+
+
+TESTS = (
+    ("a batch that is split, with changed files", split_changes,
+        "look at Journal::_WriteTransactionToLog() (#5862)"),
+    ("a batch that is split", split,
+        "look at Journal::_WriteTransactionToLog() and "
+        "cache_detach_sub_transaction() (#5862)"),
+    ("fsync()", fsync,
+        "look at bfs_fsync() and Journal::FlushLogForInode() (#5864)"),
+)
+
+
+def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
+        result) -> None:
+    work = work / "log"
+    host.clean(work)
+    work.mkdir()
+    with open(work / "small.img", "wb") as image:
+        image.truncate(VOLUME_SIZE)
+    process = subprocess.run([str(binary), "--initialize", "small.img",
+        "R5 test", f"block_size {BLOCK_SIZE}"], cwd=work, env=env,
+        capture_output=True, text=True, timeout=host.BFS_TIMEOUT)
+    if process.returncode != 0:
+        print(process.stdout + process.stderr)
+        result.fail("bfs, log: initialize", "see the output above")
+        return
+
+    # fs_shell has a block cache of its own, so the one of the kernel gets the
+    # same tests.
+    for (name, test, hint), cache in itertools.product(TESTS,
+            ("fs_shell", "kernel")):
+        label = f"bfs, power cut: {name}, block cache of {cache}"
+        print(f"== {label}")
+        shell = host.kernel_cache_shell(binary) if cache == "kernel" else binary
+        problems = test(Crash(host, shell, work, env, f"{name} {cache}"))
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"{label}: " + "; ".join(problems),
+                hint + "; the logs are in generated/quality/bfs/run/log")
+        else:
+            result.passed.append(label)

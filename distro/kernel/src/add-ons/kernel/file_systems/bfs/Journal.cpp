@@ -21,7 +21,11 @@ struct run_array {
 	block_run	runs[0];
 
 	void Init(int32 blockSize);
-	void Insert(block_run& run);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 Insert(block_run& run);
+	// SPDX-SnippetEnd
 
 	int32 CountRuns() const { return BFS_ENDIAN_TO_HOST_INT32(count); }
 	int32 MaxRuns() const { return BFS_ENDIAN_TO_HOST_INT32(max_runs) - 1; }
@@ -40,9 +44,19 @@ public:
 							RunArrays(Journal* journal);
 							~RunArrays();
 
-			status_t		Insert(off_t blockNumber);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		Insert(off_t blockNumber, const void* data);
+			// SPDX-SnippetEnd
 
 			run_array*		ArrayAt(int32 i) { return fArrays.Array()[i]; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const void**	DataAt(int32 i) { return fData.Array()[i]; }
+				// what goes to the log for each run of the array
+			// SPDX-SnippetEnd
 			int32			CountArrays() const { return fArrays.CountItems(); }
 
 			uint32			CountBlocks() const { return fBlockCount; }
@@ -54,12 +68,21 @@ public:
 private:
 			status_t		_AddArray();
 			bool			_ContainsRun(block_run& run);
-			bool			_AddRun(block_run& run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool			_AddRun(block_run& run, const void* data);
+			// SPDX-SnippetEnd
 
 			Journal*		fJournal;
 			uint32			fBlockCount;
 			Stack<run_array*> fArrays;
 			run_array*		fLastArray;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			Stack<const void**> fData;
+			// SPDX-SnippetEnd
 };
 
 class LogEntry : public DoublyLinkedListLinkImpl<LogEntry> {
@@ -204,13 +227,18 @@ run_array::Init(int32 blockSize)
 /*!	Inserts the block_run into the array. You will have to make sure the
 	array is large enough to contain the entry before calling this function.
 */
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Returns the index of the new entry.
+int32
 run_array::Insert(block_run& run)
 {
 	int32 index = _FindInsertionIndex(run);
 	if (index == -1) {
 		// add to the end
-		runs[CountRuns()] = run;
+		index = CountRuns();
+		runs[index] = run;
 	} else {
 		// insert at index
 		memmove(&runs[index + 1], &runs[index],
@@ -219,7 +247,9 @@ run_array::Insert(block_run& run)
 	}
 
 	count = HOST_ENDIAN_TO_BFS_INT32(CountRuns() + 1);
+	return index;
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ int32
@@ -296,6 +326,13 @@ RunArrays::~RunArrays()
 	run_array* array;
 	while (fArrays.Pop(&array))
 		free(array);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const void** data;
+	while (fData.Pop(&data))
+		free(data);
+	// SPDX-SnippetEnd
 }
 
 
@@ -325,8 +362,11 @@ RunArrays::_ContainsRun(block_run& run)
 	Note: it doesn't support overlapping - it must only be used
 	with block_runs of length 1!
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
-RunArrays::_AddRun(block_run& run)
+RunArrays::_AddRun(block_run& run, const void* data)
 {
 	ASSERT(run.length == 1);
 
@@ -336,10 +376,16 @@ RunArrays::_AddRun(block_run& run)
 	if (fLastArray == NULL || fLastArray->CountRuns() == fLastArray->MaxRuns())
 		return false;
 
-	fLastArray->Insert(run);
+	const int32 count = fLastArray->CountRuns();
+	const int32 index = fLastArray->Insert(run);
+	const void** lastData = DataAt(CountArrays() - 1);
+	memmove(&lastData[index + 1], &lastData[index],
+		(count - index) * sizeof(void*));
+	lastData[index] = data;
 	fBlockCount++;
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -351,10 +397,22 @@ RunArrays::_AddArray()
 	if (array == NULL)
 		return B_NO_MEMORY;
 
-	if (fArrays.Push(array) != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const void** data = (const void**)malloc(
+		run_array::MaxRuns(blockSize) * sizeof(void*));
+	if (data == NULL || fData.Push(data) != B_OK) {
+		free(data);
 		free(array);
 		return B_NO_MEMORY;
 	}
+	if (fArrays.Push(array) != B_OK) {
+		// (the destructor frees data)
+		free(array);
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	array->Init(blockSize);
 	fLastArray = array;
@@ -362,8 +420,14 @@ RunArrays::_AddArray()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Adds a block to the log entry. \a data is what the log gets for it: it must
+	stay valid as long as this object is used.
+*/
 status_t
-RunArrays::Insert(off_t blockNumber)
+RunArrays::Insert(off_t blockNumber, const void* data)
 {
 	Volume* volume = fJournal->GetVolume();
 	block_run run = volume->ToBlockRun(blockNumber);
@@ -376,14 +440,15 @@ RunArrays::Insert(off_t blockNumber)
 
 	// insert block into array
 
-	if (!_AddRun(run)) {
+	if (!_AddRun(run, data)) {
 		// array is full
-		if (_AddArray() != B_OK || !_AddRun(run))
+		if (_AddArray() != B_OK || !_AddRun(run, data))
 			return B_NO_MEMORY;
 	}
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 int32
@@ -1055,15 +1120,25 @@ Journal::_WriteTransactionToLog()
 
 	off_t blockNumber;
 	long cookie = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The contents come from the transaction and not from block_cache_get(),
+	// which has the newest ones. When the sub transaction is detached, those
+	// have its changes, too, and only a later entry makes them complete.
+	// The blocks stay in the cache as long as the transaction is open, and
+	// nobody changes them with the journal locked.
+	void* data;
 	while (cache_next_block_in_transaction(fVolume->BlockCache(),
-			fTransactionID, detached, &cookie, &blockNumber, NULL,
+			fTransactionID, detached, &cookie, &blockNumber, &data,
 			NULL) == B_OK) {
-		status = runArrays.Insert(blockNumber);
+		status = runArrays.Insert(blockNumber, data);
 		if (status < B_OK) {
 			FATAL(("filling log entry failed!"));
 			return status;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (runArrays.CountBlocks() == 0) {
 		// nothing has changed during this transaction
@@ -1127,7 +1202,6 @@ Journal::_WriteTransactionToLog()
 		run_array* array = runArrays.ArrayAt(k);
 		int32 index = 0, count = 1;
 		int32 wrap = fLogSize - logStart;
-		int32 blocksInUse = 0;
 
 		add_to_iovec(vecs, index, maxVecs, (void*)array, fVolume->BlockSize());
 
@@ -1150,16 +1224,8 @@ Journal::_WriteTransactionToLog()
 				index = 0;
 			}
 
-			// make blocks available in the cache
-			const void* data = block_cache_get(fVolume->BlockCache(),
-				fVolume->ToBlock(array->RunAt(i)));
-			if (data == NULL) {
-				status = B_IO_ERROR;
-				break;
-			}
-			blocksInUse++;
-
-			add_to_iovec(vecs, index, maxVecs, data, fVolume->BlockSize());
+			add_to_iovec(vecs, index, maxVecs, runArrays.DataAt(k)[i],
+				fVolume->BlockSize());
 			count++;
 		}
 
@@ -1168,12 +1234,6 @@ Journal::_WriteTransactionToLog()
 			logPosition = logStart + count;
 			status = _WriteLog(logStart, vecs, index);
 			logFailed = status != B_OK;
-		}
-
-		// release blocks again
-		for (int32 i = 0; i < blocksInUse; i++) {
-			block_cache_put(fVolume->BlockCache(),
-				fVolume->ToBlock(array->RunAt(i)));
 		}
 
 		logStart = logPosition % fLogSize;
@@ -1321,6 +1381,52 @@ Journal::FlushLogAndBlocks()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For fsync(): writes the log if a finished transaction that is only in
+	memory has changed \a inode, or the folder it is in. So the size of the
+	file, where its blocks are, and its name are on the disk. The caller has
+	written the contents of the file already.
+*/
+status_t
+Journal::FlushLogForInode(Inode* inode)
+{
+	// Without the lock: the changes that the caller asks for were finished
+	// before the call, and the number only gets 0 once they are in the log.
+	if (atomic_get(&fUnwrittenTransactions) != 0) {
+		status_t status = recursive_lock_lock(&fLock);
+		if (status != B_OK)
+			return status;
+
+		// (nobody moves the inode as long as we have the lock)
+		void* cache = fVolume->BlockCache();
+		if (recursive_lock_get_recursion(&fLock) == 1
+			&& fUnwrittenTransactions != 0
+			&& (cache_has_block_in_transaction(cache, fTransactionID,
+					inode->BlockNumber())
+				|| cache_has_block_in_transaction(cache, fTransactionID,
+					fVolume->ToBlock(inode->Parent())))) {
+			// this also flushes the cache of the drive
+			status = _FlushLog(true, false, true);
+			recursive_lock_unlock(&fLock);
+			return status;
+		}
+		recursive_lock_unlock(&fLock);
+	}
+
+	// After an abort nobody knows if the file itself is on the disk: it may
+	// have been made by a transaction that was lost.
+	if (AbortStatus() != B_OK)
+		return AbortStatus();
+
+	// A drive without this command is no error.
+	ioctl(fVolume->Device(), B_FLUSH_DRIVE_CACHE);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Locks the journal, in addition to flushing the log and blocks. A return
 	value of \c B_OK indicates that the operation was successful, and that
 	the journal is locked.
@@ -1400,6 +1506,7 @@ Journal::Lock(Transaction* owner, bool separateSubTransactions, bool canWait)
 			recursive_lock_unlock(&fLock);
 			return status;
 		}
+		fVolume->Allocator().TransactionStarted();
 		// SPDX-SnippetEnd
 
 		cache_add_transaction_listener(fVolume->BlockCache(), fTransactionID,
@@ -1484,10 +1591,16 @@ Journal::_TransactionDone(bool success)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			fHasSubtransaction = false;
+			fVolume->Allocator().TransactionAborted(false);
 			// SPDX-SnippetEnd
 			// We can continue to use the parent transaction afterwards
 		} else {
 			cache_abort_transaction(fVolume->BlockCache(), fTransactionID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fVolume->Allocator().TransactionAborted(fUnwrittenTransactions != 0);
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT

@@ -182,6 +182,7 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fAbortedInodesLock, "bfs aborted inodes");
+	mutex_init(&fSuperBlockLock, "bfs superblock");
 	fAbortedInodes = NULL;
 	// SPDX-SnippetEnd
 }
@@ -193,6 +194,7 @@ Volume::~Volume()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_destroy(&fAbortedInodesLock);
+	mutex_destroy(&fSuperBlockLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -522,6 +524,14 @@ Volume::AllocateForInode(Transaction& transaction, const Inode* parent,
 status_t
 Volume::WriteSuperBlock()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The journal and the block notifier both write it. Without the lock an
+	// older copy, with an old log end, could reach the disk last.
+	MutexLocker locker(fSuperBlockLock);
+	// SPDX-SnippetEnd
+
 	if (write_pos(fDevice, 512, &fSuperBlock, sizeof(disk_super_block))
 			!= sizeof(disk_super_block))
 		return B_IO_ERROR;

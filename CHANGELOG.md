@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() keeps its promise
+
+**Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
+
+- BFS writes finished changes to its log in batches. When the last change did not fit, the batch was split, but the log also got a part of that unfinished change. After a crash at that moment 50 of 500 changed files had the new permissions, or the volume could not be checked anymore. The block cache also counted new blocks more than once, so a large change after a split failed, and it lost new blocks of that change.
+- `fsync()` wrote the contents of a file, but not its size, its blocks or its name. After a crash a new file was gone.
+- After a change that failed, the free space of the volume was wrong until the next mount.
+
+**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
+
+**Limits.** An `fsync()` costs one write of the log now. Two threads that write the superblock at once, and the drive's own cache, are only checked by reading. Not built into an image yet, and not run in QEMU.
+
 ## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
 
 **Problem.** The first version of Red Rocks was not written clean room, and the owner chose a new one.

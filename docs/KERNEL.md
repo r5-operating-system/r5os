@@ -471,9 +471,20 @@ Added 23 Dec 2026 (#5847). BFS writes a change to its log first (`Journal::_Writ
 - **An unmount works without force** when the volume was read-only before it started (`fs_unmount()`): what is left cannot be written later either. When the journal stops during the unmount's own sync, that unmount returns the error, and the next one works.
 - **At an unmount** the journal takes its listeners back from the block cache (`Journal::_LetGoOfCache()`), because the cache is deleted later than the journal. The cache frees what it still has of changes that could not be written, also for a volume that became read-only.
 
-**Limits.** While a metadata block cannot be written and the volume is not read-only yet, an unmount without force is refused, because its sync fails. One bad block also fails the write of the blocks next to it, and nothing tries those one by one (#5877). When the bad block is still bad at the next mount, the replay fails and the volume is mounted read-only. An error of the drive's own write cache (`B_FLUSH_DRIVE_CACHE`) is still ignored. `fsync()` on BFS does not write the log, and `sync()` and `close()` do not pass errors on (#5864). A bad block keeps the start of the log in place, and a replay from there can write an old metadata block over a file that uses the block now (#5863). A batch that is split can log an unfinished change (#5862).
+**Limits.** While a metadata block cannot be written and the volume is not read-only yet, an unmount without force is refused, because its sync fails. One bad block also fails the write of the blocks next to it, and nothing tries those one by one (#5877). When the bad block is still bad at the next mount, the replay fails and the volume is mounted read-only. An error of the drive's own write cache (`B_FLUSH_DRIVE_CACHE`) is still ignored. `sync()` and `close()` do not pass errors on (#5864). A bad block keeps the start of the log in place, and a replay from there can write an old metadata block over a file that uses the block now (#5863).
 
 The host test (`scripts/quality/host-tests.py --only bfs`) runs `bfs_shell` on a disk that refuses writes to the log, the superblock and one metadata block, and mounts the volume again.
+
+### What a crash can lose
+
+Added 26 Dec 2026 (#5862, #5864, #5983). Finished transactions wait in memory, up to 5 seconds, and go to the log together as one entry.
+
+- **`fsync()` and `fdatasync()`** write the log when a waiting transaction has changed the file or the folder it is in (`Journal::FlushLogForInode()`). Otherwise they only flush the cache of the drive. The kernel makes the same call, with `dataOnly`, for every node that it throws out of memory. That one costs nothing: nobody has the file open then (`Inode::IsOpen()`).
+- **A batch that is too large with the last transaction** is split: the log gets the finished ones alone. The contents come from `cache_next_block_in_transaction()`, because `block_cache_get()` also has what the unfinished one changed. `cache_detach_sub_transaction()` keeps every block of the unfinished one in the new transaction, also the new and the freed ones, and counts the blocks of both.
+- **After an aborted transaction** the free space and the hints of the allocation groups are again what they were before it (`BlockAllocator::TransactionAborted()`). When finished transactions are lost with it, the bitmap is read again.
+- **The superblock** is written by the journal and by the notifier of the block cache, under one lock, so an older copy cannot come last.
+
+`scripts/quality/bfs_log.py` stops the volume at the writes of these cases, after each block, and mounts it again. It does that with the block cache of `bfs_shell` and with the one of the kernel. What a drive does with its own cache is not tested there.
 
 ## DMA mapping and the IOMMU
 
