@@ -1,6 +1,6 @@
 # Brand kit (the website moved)
 
-The R5 website is <https://r5-operating-system.github.io/>, built from its own repository
+The R5 website is <https://www.r5os.org/>, built from its own repository
 [r5-operating-system/r5-operating-system.github.io](https://github.com/r5-operating-system/r5-operating-system.github.io).
 Change the site there, not here. Its texts are in `content.toml`, its screenshots in `screenshots/`.
 

@@ -586,7 +586,8 @@ LoginView::LoginView()
 
 	fLoginButton = new BAccentButton("signin", B_TRANSLATE("Sign in"),
 		login_local_message(kAttemptLogin));
-	fLoginButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fLoginButton->SetExplicitMinSize(BSize(B_SIZE_UNSET, px_side(32) - 1));
+	fLoginButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, px_side(32) - 1));
 
 	fInfoView = make_label("info", "", font_px(be_plain_font, 12.5f),
 		document);
