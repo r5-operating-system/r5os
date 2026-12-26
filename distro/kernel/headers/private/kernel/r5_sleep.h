@@ -21,10 +21,12 @@
  * closed in one and opened in the other is an R5SleepGate (r5_sleep_gate.h),
  * not a lock.
  *
- * The calls that add or remove a hook or a check wait until a sleep that is
- * under way is over. A caller that holds the device manager's lock, as a
- * driver does while it is probed, keeps a sleep from starting: the sleep gives
- * up after five seconds and the computer stays awake.
+ * The calls that add or remove a hook or a check wait while the devices sleep.
+ * Before that they do not wait: a program that is loading a driver goes on
+ * until the driver is there, and the sleep then counts it. A caller that holds
+ * the device manager's lock, as a driver does while it is probed, keeps a sleep
+ * from starting: the sleep gives up after five seconds and the computer stays
+ * awake.
  */
 #ifndef _KERNEL_R5_SLEEP_H
 #define _KERNEL_R5_SLEEP_H

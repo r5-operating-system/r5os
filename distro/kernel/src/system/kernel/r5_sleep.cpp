@@ -173,8 +173,13 @@ static r5_early_sleep_hook sEarlyHook;
 static void* sEarlyHookCookie;
 static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
 	// Held while the lists are read or changed, never while a hook runs.
+static mutex sRunLock = MUTEX_INITIALIZER("r5 sleep run");
+	// The whole sleep, and whatever else uses sWorkers. Before sSleepLock.
 static rw_lock sSleepLock = RW_LOCK_INITIALIZER("r5 sleep");
-	// Write-locked by a sleep, so no hook goes away under it.
+	// Write-locked by the thread "r5 sleep" from just before the first device
+	// sleeps until the last one is awake, so no hook goes away under it. Not
+	// earlier: a program can be loading a driver, which registers its hook,
+	// and that program has to get out of the kernel before it can stop.
 static int32 sBusy;
 static int32 sRestarting;
 static char sRestartReason[R5_SLEEP_REASON_LENGTH];
@@ -655,8 +660,8 @@ check_sleep(r5_sleep_state* _state, char* reason, size_t size)
 		result = B_NOT_SUPPORTED;
 
 	// Read-locked, so that nobody takes a check away while it runs. A sleep
-	// holds it for writing: then there is nothing to check, and a program that
-	// waited here could not be stopped.
+	// holds it for writing while the devices sleep: then there is nothing to
+	// check.
 	if (rw_lock_read_lock_with_timeout(&sSleepLock, B_RELATIVE_TIMEOUT,
 			kCheckLimit) != B_OK) {
 		r5_sleep_refuse(reason, size, "%s", kBusyReason);
@@ -1160,13 +1165,12 @@ resume_hooks(sleep_request* request)
 }
 
 
+/*!	The caller has sSleepLock for writing. */
 static status_t
-suspend_devices(void* _request)
+suspend_locked_devices(sleep_request* request)
 {
-	sleep_request* request = (sleep_request*)_request;
-
 	// Everything is checked again: since the first check a device can have
-	// been plugged in.
+	// been plugged in, or a driver loaded.
 	status_t status = run_checks(request->reason, sizeof(request->reason));
 	if (status != B_OK)
 		return status;
@@ -1242,12 +1246,25 @@ suspend_devices(void* _request)
 }
 
 
+static status_t
+suspend_devices(void* _request)
+{
+	rw_lock_write_lock(&sSleepLock);
+		// The programs stand still: none of them has it or waits for it.
+	status_t status = suspend_locked_devices((sleep_request*)_request);
+	if (status != B_OK)
+		rw_lock_write_unlock(&sSleepLock);
+	return status;
+}
+
+
 static void
 resume_devices(void* _request)
 {
 	release_memory((sleep_request*)_request);
 	resume_drivers((sleep_request*)_request);
 	resume_hooks((sleep_request*)_request);
+	rw_lock_write_unlock(&sSleepLock);
 }
 
 
@@ -1356,7 +1373,7 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 		request->state = state;
 		request->caller = thread_get_current_thread_id();
 
-		rw_lock_write_lock(&sSleepLock);
+		MutexLocker runLocker(sRunLock);
 		thread_id thread = spawn_kernel_thread(&sleep_thread, "r5 sleep",
 			B_URGENT_DISPLAY_PRIORITY, request);
 		if (thread >= 0) {
@@ -1366,7 +1383,7 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 				status = request->status;
 		} else
 			status = thread;
-		rw_lock_write_unlock(&sSleepLock);
+		runLocker.Unlock();
 
 		// Only now: this waits for the device manager's lock, and whoever has
 		// that may have waited for sSleepLock to register a hook.
@@ -1518,7 +1535,7 @@ r5_unregister_sleep_file_server(void* cookie)
 static status_t
 restart_thread(void* /*data*/)
 {
-	WriteLocker sleepLocker(sSleepLock);
+	MutexLocker runLocker(sRunLock);
 		// The workers belong to whoever has this lock.
 	status_t status = sWorkers.Prepare(1);
 	if (status == B_OK) {
@@ -1526,7 +1543,7 @@ restart_thread(void* /*data*/)
 			false, false, kSyncLimit);
 	}
 	sWorkers.Retire();
-	sleepLocker.Unlock();
+	runLocker.Unlock();
 	if (status != B_OK)
 		INFO("the mark for the next start: %s\n", strerror(status));
 	return system_shutdown(true);
@@ -1558,7 +1575,7 @@ r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie)
 }
 
 
-/*!	The thread that asked for the sleep has sSleepLock. */
+/*!	The thread "r5 sleep" has sSleepLock. */
 status_t
 r5_call_early_sleep_hook(bool resume, const char** message)
 {
