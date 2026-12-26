@@ -99,6 +99,8 @@ public:
 			// SPDX-License-Identifier: MIT
 			void			SetTransactionID(int32 id) { fTransactionID = id; }
 			int32			TransactionID() const { return fTransactionID; }
+			void			SetNumber(int64 number) { fNumber = number; }
+			int64			Number() const { return fNumber; }
 			// SPDX-SnippetEnd
 
 			Journal*		GetJournal() { return fJournal; }
@@ -111,6 +113,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			int32			fTransactionID;
+			int64			fNumber;
 			// SPDX-SnippetEnd
 };
 
@@ -501,9 +504,9 @@ Journal::Journal(Volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fAbortStatus = B_OK;
-	fLogStartChange = 0;
-	fWrittenLogStartChange = 0;
-	fFlushedLogStartChange = 0;
+	fLastLogEntry = 0;
+	fWrittenPassedLogEntry = 0;
+	fPassedLogEntry = 0;
 	fFlushedLogStart = volume->LogStart();
 	fFinishedEntries = 0;
 	// SPDX-SnippetEnd
@@ -755,12 +758,10 @@ Journal::ReplayLog()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status = fVolume->WriteSuperBlock();
-	if (status == B_OK) {
-		mutex_lock(&fEntriesLock);
-		fWrittenLogStartChange = ++fLogStartChange;
-		mutex_unlock(&fEntriesLock);
+	if (status == B_OK)
 		status = _FlushDriveCache();
-	}
+	if (status == B_OK)
+		fFlushedLogStart = logEnd;
 	return status;
 	// SPDX-SnippetEnd
 }
@@ -830,7 +831,7 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 	// blocks the flush may have missed.
 	int64 finishedEntries = -1;
 	off_t logStart = 0;
-	int64 change = 0;
+	int64 passedEntry = 0;
 	while (!aborted && finishedEntries != journal->fFinishedEntries
 		&& logEntry == journal->fEntries.First()) {
 		finishedEntries = journal->fFinishedEntries;
@@ -844,13 +845,14 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 		if (next != NULL) {
 			superBlock.log_start = HOST_ENDIAN_TO_BFS_INT64(next->Start()
 				% journal->fLogSize);
+			passedEntry = next->Number() - 1;
 		} else {
 			superBlock.log_start = HOST_ENDIAN_TO_BFS_INT64(
 				journal->fVolume->LogEnd());
+			passedEntry = journal->fLastLogEntry;
 		}
 
 		logStart = superBlock.LogStart();
-		change = ++journal->fLogStartChange;
 		update = true;
 	}
 	journal->fFinishedEntries++;
@@ -889,8 +891,8 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 		// SPDX-License-Identifier: MIT
 		// (another call can have written a later one already)
 		mutex_lock(&journal->fEntriesLock);
-		if (change > journal->fWrittenLogStartChange) {
-			journal->fWrittenLogStartChange = change;
+		if (passedEntry > journal->fWrittenPassedLogEntry) {
+			journal->fWrittenPassedLogEntry = passedEntry;
 			journal->fVolume->LogStart() = logStart;
 		}
 		mutex_unlock(&journal->fEntriesLock);
@@ -1090,7 +1092,7 @@ Journal::_FlushDriveCache()
 
 	mutex_lock(&fEntriesLock);
 	off_t logStart = fVolume->LogStart();
-	int64 change = fWrittenLogStartChange;
+	int64 passedEntry = fWrittenPassedLogEntry;
 	mutex_unlock(&fEntriesLock);
 
 	status_t status = fVolume->FlushDriveCache();
@@ -1100,8 +1102,8 @@ Journal::_FlushDriveCache()
 	}
 
 	mutex_lock(&fEntriesLock);
-	if (change > fFlushedLogStartChange) {
-		fFlushedLogStartChange = change;
+	if (passedEntry > fPassedLogEntry) {
+		atomic_set64(&fPassedLogEntry, passedEntry);
 		fFlushedLogStart = logStart;
 	}
 	mutex_unlock(&fEntriesLock);
@@ -1175,15 +1177,22 @@ Journal::_LetGoOfCache()
 	If the current transaction is too large to fit into the log, it will
 	try to detach an existing sub-transaction.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*	With \a split, it always does so: the sub transaction is not done yet, and
+	only the finished ones are written.
+*/
 status_t
-Journal::_WriteTransactionToLog()
+Journal::_WriteTransactionToLog(bool split)
+// SPDX-SnippetEnd
 {
 	bool detached = false;
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
-	if (_TransactionSize() >= fLogSize) {
+	if (split || _TransactionSize() >= fLogSize) {
 		// The current transaction won't fit into the log anymore (an entry
 		// must leave at least one block free, see below), try to
 		// detach the current sub-transaction
@@ -1236,6 +1245,7 @@ Journal::_WriteTransactionToLog()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		fVolume->Allocator().TransactionLogged(detached, fLastLogEntry);
 		return _EndTransaction(detached, NULL);
 		// SPDX-SnippetEnd
 	}
@@ -1405,6 +1415,7 @@ Journal::_WriteTransactionToLog()
 	// is no entry left, so it must see both change at once.
 	mutex_lock(&fEntriesLock);
 	fVolume->LogEnd() = logPosition;
+	logEntry->SetNumber(++fLastLogEntry);
 	fEntries.Add(logEntry);
 	fUsed += logEntry->Length();
 	mutex_unlock(&fEntriesLock);
@@ -1418,7 +1429,10 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fVolume->Allocator().TransactionLogged(detached, fLastLogEntry);
 	status = _EndTransaction(detached, logEntry);
+	if (split)
+		return status;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -1542,6 +1556,48 @@ Journal::FlushLogForInode(Inode* inode)
 	// have been made by a transaction that was lost.
 	if (AbortStatus() != B_OK)
 		return AbortStatus();
+
+	return _FlushDriveCache();
+}
+
+
+/*!	Writes all finished transactions to the log and their blocks to their place,
+	and moves the log start past them, on the disk itself. The block allocator
+	calls this when the blocks that they have freed are needed.
+	The caller has the journal locked, and can be inside a transaction. That one
+	stays open and can still be aborted, alone.
+	Returns an error only when the volume cannot go on; if a block could not be
+	written, the log start just did not get past it.
+*/
+status_t
+Journal::WriteOutFreedBlocks()
+{
+	AssertLocked();
+
+	if (AbortStatus() != B_OK)
+		return AbortStatus();
+
+	void* cache = fVolume->BlockCache();
+
+	if (fUnwrittenTransactions != 0) {
+		const bool split = fOwner != NULL;
+		status_t status = _WriteTransactionToLog(split);
+		if (status != B_OK)
+			return AbortStatus() != B_OK ? AbortStatus() : B_DEVICE_FULL;
+
+		if (split) {
+			// What is left has only the current transaction in it, as if it
+			// had been started with nothing unwritten
+			_SetUnwrittenTransactions(0);
+			cache_add_transaction_listener(cache, fTransactionID,
+				TRANSACTION_IDLE, _TransactionIdle, this);
+		}
+	}
+
+	if (cache_sync_transaction(cache, fTransactionID) != B_OK) {
+		// see _MakeSpaceInLog()
+		cache_sync_transaction(cache, -1);
+	}
 
 	return _FlushDriveCache();
 }

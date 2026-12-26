@@ -763,6 +763,16 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 			trimData->trimmed_size = 0;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// So that what was deleted just now is trimmed, too: the allocator
+			// skips blocks that the log on the disk may still need.
+			status = volume->Sync();
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
+
 			for (uint32 i = 0; i < trimData->range_count; i++) {
 				uint64 trimmedSize = 0;
 				status_t status = volume->Allocator().Trim(

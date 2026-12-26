@@ -53,6 +53,9 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t		FlushLogForInode(Inode* inode);
+			status_t		WriteOutFreedBlocks();
+			int64			PassedLogEntry()
+								{ return atomic_get64(&fPassedLogEntry); }
 			// SPDX-SnippetEnd
 
 			Volume*			GetVolume() const { return fVolume; }
@@ -73,7 +76,11 @@ private:
 			status_t		_FlushLog(bool canWait, bool flushBlocks,
 								bool alreadyLocked = false);
 			uint32			_TransactionSize() const;
-			status_t		_WriteTransactionToLog();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		_WriteTransactionToLog(bool split = false);
+			// SPDX-SnippetEnd
 			status_t		_CheckRunArray(const run_array* array);
 			status_t		_ReplayRunArray(int32* start);
 			status_t		_TransactionDone(bool success);
@@ -131,10 +138,12 @@ private:
 
 			// The log start in the superblock moves in three steps: in memory,
 			// written (Volume::LogStart()), and out of the cache of the drive.
-			// These count the moves. All are guarded by fEntriesLock.
-			int64			fLogStartChange;
-			int64			fWrittenLogStartChange;
-			int64			fFlushedLogStartChange;
+			// These are the numbers of the last log entry that it passed in the
+			// second and third step. All are guarded by fEntriesLock.
+			int64			fLastLogEntry;
+				// the newest one
+			int64			fWrittenPassedLogEntry;
+			int64			fPassedLogEntry;
 			off_t			fFlushedLogStart;
 			int64			fFinishedEntries;
 				// entries whose blocks are all written, same lock

@@ -46,6 +46,9 @@ class Crash:
         self.env["R5_WRITE_RECORD"] = str(self.record)
         # label -> number of bytes in the record at that time
         self.marks: list[tuple[str, int]] = []
+        # A file is removed in two transactions, first its name and then its
+        # blocks. Stopped in between, they stay in use until the next checkfs.
+        self.removes_files = False
 
     def start(self) -> None:
         """From here on the writes are written down."""
@@ -148,7 +151,8 @@ class Crash:
         problems, output = self.host.fssh_session(self.binary, work, env,
             "check", [*commands, ("checkfs", False), ("quit", False)],
             statuses=statuses)
-        problems += self.host.checkfs_damage(output, 1)
+        problems += [problem for problem in self.host.checkfs_damage(output, 1)
+            if not self.removes_files or "could be freed" not in problem]
         seen: dict = {}
         for number, path in enumerate(files):
             if statuses.get(commands[number][0]) != 0:
@@ -304,6 +308,65 @@ def fsync(crash: Crash) -> list[str]:
     ], ["/myfs/new", "/myfs/f/new", "/myfs/f/other"], judge)
 
 
+def freed(crash: Crash) -> list[str]:
+    """A nearly full volume: every file gets the blocks of the one that was
+    removed just before. A crash can bring that one back."""
+    letters = "abcd"
+    crash.removes_files = True
+
+    def judge(done, seen):
+        problems = []
+        for index, letter in enumerate(letters):
+            contents = seen[f"/myfs/{letter}"]
+            if contents is None:
+                continue
+            # (it can have old contents where its own were not written yet)
+            later = [other for other in letters[index + 1:]
+                if other.encode() in contents]
+            if later:
+                problems.append(f"{letter} is back, with contents of {later}")
+        if "all" in done:
+            problems += only("/myfs/d", seen["/myfs/d"],
+                b"d" * len(seen["/myfs/d"] or b"?"))
+            if len(seen["/myfs/d"] or b"") < 2000 * BLOCK_SIZE:
+                problems.append("d is too short")
+        return problems
+
+    commands = []
+    for old, new in itertools.pairwise(letters):
+        commands += [(f"rm /myfs/{old}", False),
+            (f"r5fill /myfs/{new} {new} 300", False)]
+    return crash.run([("r5fill /myfs/fill x 2500", False),
+            ("r5fill /myfs/a a 300", False)],
+        [*commands, ("sync", False), crash.mark("all")],
+        [f"/myfs/{letter}" for letter in letters], judge)
+
+
+def freed_metadata(crash: Crash) -> list[str]:
+    """The log has the inodes of files that are removed, and a new file gets
+    their blocks: replaying the log must not write over its contents."""
+    count = 400
+    crash.removes_files = True
+
+    def judge(done, seen):
+        if "file" in done:
+            return only("/myfs/new", seen["/myfs/new"],
+                b"n" * len(seen["/myfs/new"] or b"?"))
+        return []
+
+    return crash.run([("mkdir /myfs/d", False),
+            ("r5fill /myfs/fill x 1200", False),
+            (f"r5batch /myfs/d a {count}", False),
+            ("r5fill /myfs/fill2 x 100", False)],
+        [(f"r5chmods /myfs/d a {count // 2}", False),
+            ("r5fsync /myfs/d/a0", False),
+            *((f"rm /myfs/d/a{i}", False) for i in range(count)),
+            ("r5fsync /myfs/d", False),
+            ("r5fill /myfs/new n 80", False), ("r5fsync /myfs/new", False),
+            crash.mark("file")],
+        ["/myfs/new"], judge)
+
+
 TESTS = (
     ("a batch that is split, with changed files", split_changes,
         "look at Journal::_WriteTransactionToLog() (#5862)"),
@@ -314,6 +377,10 @@ TESTS = (
         "look at Journal::_FlushDriveCache() and its callers"),
     ("fsync()", fsync,
         "look at bfs_fsync() and Journal::FlushLogForInode() (#5864)"),
+    ("blocks of a removed file", freed,
+        "look at HeldRuns in BlockAllocator.cpp (#5863)"),
+    ("blocks that are still in the log", freed_metadata,
+        "look at HeldRuns in BlockAllocator.cpp (#5863)"),
 )
 
 
