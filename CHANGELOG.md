@@ -42,6 +42,57 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
+## 2026-12-26 - Kernel: files in many pieces no longer hang the disk (#6072)
+
+**Problem.** `do_iterative_fd_io()` sent a transfer of a file in more than eight pieces in groups of eight. The next group was sent from the iteration callback, on the thread that reports finished transfers (the I/O scheduler's notifier for SATA, USB and IDE disks). Followed through in R5, that thread can wait there for a transfer it has to report itself:
+
+- For a file in a mounted disk image, sending a part runs `bfs_io()` of the image file, which locks its inode for reading until the transfer is done. A write to the image file that waits for that lock keeps the reporting thread out.
+- `get_vecs()` takes the lock of the file's map, and can read a block of the extent list from the same disk.
+- `_vm_map_file()` started its read-ahead with the address space locked for writing. The reporting thread needs that address space to unlock the buffer of a read past the file cache.
+- The finished hook of a file system puts the vnode. If that was the last reference to a deleted file, the reporting thread removed the file, and waited for the journal.
+
+**What changed.** From air/OS `bd9b4e9f04`, `0a02beee8b` and `4db9671882`:
+
+- The thread that asks for the transfer sends all parts, up to 64 at once (16 for the page writer), and waits between rounds. The iteration callback only wakes it up. Only the first eight parts of a round may wait for memory.
+- `do_iterative_fd_io()` no longer returns an error when the request already has it.
+- `mmap()` unlocks the address space before the read-ahead. R5 still reads ahead up to 10 MiB.
+- `put_vnode()` in a finished hook leaves the removal of a file to the vnode undertaker.
+- Tests: `fragmented_read_test`, `fragmented_image_test`, `fragmented_mmap_test`.
+
+R5's own part: the condition variable the sending thread waits for is in the cookie of the request, not on that thread's stack. The cookie stays until the callback has returned, because `NotifyFinished()` does not finish a request while its iteration callback runs.
+
+**Limits.** Found by reading. Nothing was built or started yet, the tests did not run, and the hang was not reproduced in R5.
+
+On a disk that uses the I/O scheduler (SATA, USB, IDE, SD, virtio), `mmap()` of a file in very many pieces can now wait for almost the whole read-ahead of 10 MiB: at 4 KiB a piece that is 2560 parts in 40 rounds, and it returns after sending the last one. Before, it returned after the first eight parts. A file in at most 64 parts does not wait.
+## 2026-12-26 - SATA: a read or write that does not fit its buffer is refused (#6076)
+
+**Problem.** `AHCIPort::ScsiReadWrite()` only had an `ASSERT` that the buffer is as long as the transfer, which checks nothing in a normal build. A raw SCSI command that asked for more sectors than its buffer holds still went to the drive. A position too large for the drive's commands reached a `panic()` in every build.
+
+**What changed.** Such a request now ends with `SCSI_REQ_INVALID` before anything is sent: a buffer that is too small, no sectors or too many for one command, or a position or an end past the last sector that the commands can address. The size of a sector is the one the drive reports, not always 512 bytes. From RenkuOS `511e7b2c8f`, which took it from air/OS `9287b70490`; the check of the end is R5's. A buffer that is larger than the transfer is still accepted, and `data_resid` tells what is left. Every request now starts with `data_resid` at its full length, so one that is refused no longer reports an old value.
+
+**Limits.** Found by reading, not seen in R5. Nothing was built or started yet. The IDE driver does not check this up front either; without DMA it stops at the end of the buffer. It was not changed.
+
+## 2026-12-26 - SATA: a command that was just started is not taken for finished (#6070)
+
+**Problem.** `AHCIPort::Interrupt()` read the register with the running commands before it took the lock. If another CPU started a command in between, the handler thought it was done. The driver then resets the port and reports the command as failed.
+
+**What changed.** The register is read with the lock held (air/OS `10e693cdd3`). R5 sends one command at a time, so this takes an interrupt that has nothing to report, and is rarer than in air/OS.
+
+**Limits.** Found by reading, not seen in R5. Nothing was built or started yet.
+## 2026-12-26 - Kernel: three rare faults while memory is written, waited for or short (#6067, #6068, #6069)
+
+
+- A thread that waits with a condition variable can run again while the thread that woke it still holds the spinlock of that variable. The page writer then started its next run with the same variable, or `vm_page_write_modified_page_range()` freed it (#6067). A thread that waited for a wired area returned, and the variable was on its stack (#6068). Releasing the spinlock then wrote into memory that was in use for something else.
+- `low_resource()` took its time limit as 32 bits. The memory reservation passes a time since the start, in microseconds. After 71.6 minutes the limit was in the past, and nobody waited for the caches to make room (#6069).
+
+
+- New `ConditionVariable::WaitForNotifications()` waits until the notifier has released the lock (air/OS `12c3b12979`). `PageWriterRun::Finish()` calls it. RenkuOS `3bfe317f07`, named in #6067, initializes the variable once for each page writer; that does not cover R5's runs that are freed after the last write.
+- The three places in `vm.cpp` that wait for a wired area call it too (air/OS `c2dd932ed2`).
+- `low_resource()` takes a `bigtime_t` (air/OS `7463e507af`), and R5's own call in the out-of-memory wait lost its cast.
+- Found while looking for the same mistake elsewhere: `DPCQueue::Cancel()` waited with a condition variable on its stack that was never initialized, and returned in the same way. Both are fixed. The other condition variables on a stack in the kernel are safe: the thread that waited takes the lock the notifier holds, or the notifier owns the variable.
+- The Hyper-V bus driver (`VMBus.cpp`) had it with a request on the heap. It let go of the lock of its request list before it notified the request, and the thread that waited could free the request meanwhile. It could also do that before the notification began, when its 20 seconds ran out just as the response came. `WaitForNotifications()` covers only the first case, so the driver now notifies with that lock held, and the waiting thread takes the lock before the request is freed.
+
+**Limits.** All found by reading; none was seen in R5. Nothing was built or started yet.
 ## 2026-12-26 - Disks: deleting the file of a mounted disk image no longer crashes the system (#6065)
 
 **Problem.** When the file of a mounted image is deleted, the media check unmounts the volume within a second. If `mount` had registered the image itself, the unmount also removes the file's disk device, and that uninitializes the same partition. Back in the first call the disk system was `NULL`, and the kernel used it.
