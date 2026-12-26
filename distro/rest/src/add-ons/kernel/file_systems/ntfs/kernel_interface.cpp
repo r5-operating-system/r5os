@@ -499,17 +499,17 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 
 	if ((node->mode & S_IFDIR) == 0) {
 		node->file_cache = file_cache_create(_volume->id, nid, node->size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (node->file_cache == NULL) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (publish) {
 				vnodeDeleter.Detach();
 				*_vnode = node;
 			}
-			// SPDX-SnippetEnd
 			return B_NO_INIT;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	vnodeDeleter.Detach();
@@ -1016,13 +1016,9 @@ fs_generic_create(fs_volume* _volume, vnode* directory, const char* name, int mo
 			0, (char*)NULL, &inode);
 	if (result != 0)
 		return ntfs_error(result);
-	// SPDX-SnippetEnd
 
 	vnode* node = NULL;
 	status_t status = fs_init_vnode(_volume, directory->inode, inode, &node, true);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
 		// The program gets an error, so the new file has to go again. Nobody has
 		// it open: the lock of the volume is held since it was made.
@@ -1074,11 +1070,11 @@ fs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	ObjectDeleter<file_cookie> cookieDeleter(cookie);
 
 	cookie->open_mode = openMode;
-	// SPDX-SnippetEnd
 
 	status = fs_generic_create(_volume, directory, name, S_IFREG | (mode & 07777), _vnodeID);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetEnd
 
 	cookieDeleter.Detach();
 	*_cookie = cookie;
