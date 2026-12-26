@@ -13,6 +13,11 @@
 #include <SupportDefs.h>
 
 #include "NFS4Object.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "RPCAuth.h"
+// SPDX-SnippetEnd
 
 
 class Inode;
@@ -62,8 +67,11 @@ private:
 	bool				fAttribute;
 	uint32				fStateID[3];
 	uint32				fStateSeq;
-	uid_t				fUid;
-	gid_t				fGid;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	RPC::Credentials	fUser;
+	// SPDX-SnippetEnd
 	bool				fRecalled;
 
 	// SPDX-SnippetBegin

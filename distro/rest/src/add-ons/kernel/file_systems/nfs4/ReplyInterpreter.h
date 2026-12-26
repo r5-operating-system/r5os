@@ -159,6 +159,13 @@ private:
 	static	status_t	_NFS4ErrorToHaiku(uint32 x);
 
 			uint32		fNFS4Error;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The first operation that failed. The server does not do the ones
+			// after it, so their answers are not there.
+			status_t	fOperationError;
+			// SPDX-SnippetEnd
 			bool		fDecodeError;
 			RPC::Reply*	fReply;
 };
@@ -172,6 +179,11 @@ ReplyInterpreter::SetTo(RPC::Reply* _reply)
 
 	fDecodeError = false;
 	fReply = _reply;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fOperationError = B_OK;
+	// SPDX-SnippetEnd
 
 	if (fReply != NULL)
 		_ParseHeader();
@@ -186,6 +198,11 @@ ReplyInterpreter::Reset()
 	delete fReply;
 	fReply = NULL;
 	fDecodeError = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fOperationError = B_OK;
+	// SPDX-SnippetEnd
 }
 
 

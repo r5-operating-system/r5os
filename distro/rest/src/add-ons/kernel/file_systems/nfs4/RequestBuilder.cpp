@@ -20,13 +20,21 @@
 #include "RPCCallbackServer.h"
 
 
-RequestBuilder::RequestBuilder(uid_t uid, gid_t gid, Procedure proc)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+RequestBuilder::RequestBuilder(const RPC::Credentials& user, Procedure proc)
+// SPDX-SnippetEnd
 	:
 	fOpCount(0),
 	fProcedure(proc),
 	fRequest(NULL)
 {
-	_InitHeader(uid, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_InitHeader(user);
+	// SPDX-SnippetEnd
 }
 
 
@@ -36,11 +44,19 @@ RequestBuilder::~RequestBuilder()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
-RequestBuilder::_InitHeader(uid_t uid, gid_t gid)
+RequestBuilder::_InitHeader(const RPC::Credentials& user)
+// SPDX-SnippetEnd
 {
-	fRequest = RPC::Call::Create(fProcedure, RPC::Auth::CreateSys(uid, gid),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRequest = RPC::Call::Create(fProcedure, RPC::Auth::CreateSys(user),
 		RPC::Auth::CreateNone());
+	// SPDX-SnippetEnd
 
 	if (fRequest == NULL)
 		return;

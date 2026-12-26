@@ -20,6 +20,63 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing. Only checked by reading: not run yet.
 
+## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
+
+**Problem.** Three faults in the nfs4 file system.
+
+- A program can map a file with `mmap()` and then close it. A page that was not in memory yet could not be loaded any more, and the program crashed.
+- Reading for the cache went out as user 0, because a kernel thread sends these requests. A server that does not trust user 0 (`root_squash`) can refuse that for a private file. Writing went out as the right user, but without the extra groups.
+- After a rename over a file whose data was still on its way, the log got about 60 lines "Stream GetInt != op!", and the error was "Invalid argument" instead of "No such file or directory".
+
+**What changed.**
+
+- `ReadDirect()` and `ReadFile()` go on without an open file, with the anonymous state ID, as writing does since #6117. The same happens when the file is open for writing only by now and the server refuses the READ for that reason. When another program has the file locked, the read fails at once instead of waiting for ever.
+- `RPC::Credentials` holds a user, a group and up to 16 extra groups. The open file, the delegation, the cookie and the node keep one, and every request that is sent for somebody else uses it. Before, the extra groups were those of the thread that sent the request.
+- Reading for the cache goes out as the user who opened the file for reading last. When the server refuses, it is tried as the user of the open file, and then as the user who opened it for writing last. For a file that is open for writing only, the user of the open file is first. Writing tries the user who opened the file for writing, when the first user is refused.
+- `ReplyInterpreter` keeps the first error of a reply. The server stops at the operation that fails, so there are no answers after it. That repairs all callers that did not look at the result of `PutFH()`, not only `WriteFile()`.
+- `scripts/nfs-test-server.py` has `--check-users`: it checks the user, the group and the extra groups at ACCESS, OPEN, READ and WRITE, and shows them. The command `owner` gives a file to a user and a group.
+
+**Limits.** A server can refuse the anonymous state ID; then the read still fails. When the server dropped the open file while a program still has it open, reading fails until the file is opened again, as before. A user with more than 16 extra groups sends the first 16, as before. With three users on one file, the writer who still has the right may not be among those that are tried; the data then stays in the cache. `fsync()` can report an error although the write went through, because COMMIT is not tried again as another user. Still open: the wait for each file at an unmount without a server (#6136), a wrong sequence number after a lock (#6137), and the user after a restart of the server (#6138).
+
+**Mistake.** The first version of this change also let some requests fail at once when the server did not answer. The review found that this could leave locks and open files behind on the server. It was taken out, see #6136.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, with NFS-Ganesha and with `nfs-test-server.py`: a file was mapped and closed after a new mount, and all its pages were right. With `--check-users`, a user with the extra group could read a private file, also through the cache, and a user without it could not. 15 renames over a file that was just written gave the right file on both servers, and no "Stream GetInt != op!" in the log. Copying, moving, links, small files and four copies at once passed as before. **Not tested:** a Linux server or a NAS.
+
+## 2026-12-26 - Pulling out a FAT stick while it is written (#6127)
+
+**Problem.** Two faults, both seen in QEMU with a FAT32 stick that was removed during a write.
+
+1. `updatefats()` copies a FAT block to the other copies of the FAT. It said "getblk() never fails" and used the result without a check. In R5, `getblk()` reads the block, and gives nothing when the disk is gone. The system stopped in the kernel debugger.
+2. `unmount -f` never ended. `fs_unmount()` kept saying that the root folder had one reference too many.
+
+**Who kept that reference.** Another `fs_unmount()`. When a disk goes away, the disk device manager unmounts its volumes itself. That thread holds `sMountOpLock` and waits until nobody uses the volume. A program that calls `unmount` with a path takes a reference to the root folder, and kept it while it waited for `sMountOpLock`. Each waited for the other. This was found by reading the code. The two threads were not looked at in the debugger.
+
+There was a second way to the same end. `fs_mount()` and `fs_unmount()` take `sMountOpLock` first and then the lock of the disk device. The disk device manager held the lock of the device, and that of the manager for a partition, and then called `vfs_unmount()`.
+
+**What changed.**
+
+- `fs_unmount()` only keeps the number of the volume while it waits. When somebody else has unmounted the volume meanwhile, a call with a path waits until that is really done, and then returns without an error: the file system of the other thread can still be writing. Before, that was a panic. A path that is not a mount point is refused before the volume is synced.
+- `KDiskDeviceManager` unmounts the volumes of a disk before it removes the disk, one at a time and without holding the device: for a disk that is pulled out, for a card that is taken out of a reader, and for a disk image. When one volume of a disk cannot be unmounted, the others still are. `KDiskDeviceManager.cpp` is now in `distro/`.
+- An image file that got its own disk device for a mount: the device is unlocked before it is deleted. Before, a second mounted partition of the same image could lock up.
+- A partition that is mounted can no longer be deleted. Uninitializing a mounted partition was refused already, but left it busy for ever.
+- FAT, `updatefats()`: a copy that cannot be read is skipped, with a line in the syslog. The other copies are written. When the link to new clusters could not be written, all of them are given back, not only the first.
+- FAT, `extendfile()`: two more `getblk()` calls without a check, and a panic when the FAT could not be read. They return an error now, and the caller takes the new clusters off the file again.
+- FAT, `getblkx()`: when one block of a cluster could not be read, the blocks before it stayed in use for ever, and the next user of the buffer found old pointers. `malloc()` was not checked. `bdwrite()` lost the buffer after an error. `vfs_bio.c` is now in `distro/`.
+- FAT, `deget()`: when the FAT could not be read, a folder got size 0 and looked empty. A new file could then make FAT free the clusters of that folder. After a read error, opening the folder is an error now. When its chain leads out of the volume, the folder shows the part before that, and the volume is read-only, so that the files can still be copied. The memory of a node that could not be read is freed.
+- FAT, `dosfs_release_vnode()`: after an error it stopped half way. The file cache stayed, and the file could not be opened again until the next mount.
+- FAT, `removede()`: after a failed delete, the size of the file was not written any more. Once the entry of the file is gone, an error further on (the rest of a long name) no longer makes the whole delete fail, which left the file half deleted in memory.
+- FAT, rename: the result of two lookups was not looked at. After a read error, the wrong entry could be removed. A read error also no longer counts as "the target does not exist".
+- FAT: a volume that was dirty at mount stays marked as dirty, and so does one where a FAT copy was skipped, an entry could not be written, or the root folder could not be read. Before, an unmount in R5 marked it as clean, and no other system offered a check.
+- FAT: a rename could keep a reference to the target, `readdir` with a small buffer kept a block, and a mount that failed on the volume label kept the block cache.
+- Block cache: when a block could not be read, it stayed counted as "being read". The unmount then waited for it for ever, with every file system. This was found in QEMU with the first build of these repairs: the stack of the hanging thread showed `block_cache_delete()`. Haiku has it as well.
+- Block cache, found in the review of that: a thread that waits for a block no longer looks at it when the read failed, because it is freed then. A block that is read ahead can no longer be used for something else, or freed, while the disk still writes into it.
+
+All other calls of `getblk()` and `bread()` in FAT were read. They check the result.
+
+**Limits.** Data that was not on the stick yet is lost, and the stick has to be checked afterwards. With a bad block in the second FAT, that copy is older than the first. A FAT32 volume whose root folder cannot be read is no longer mounted. A folder whose chain runs in a circle still looks empty. A delete that cannot be written to the disk at once reports no error; the syslog has a line. R5 cannot check a FAT volume itself, so a dirty stick stays dirty until another system or `fsck.fat` checked it. Between the moment a card leaves its reader and the end of the unmount by the system, `unmount` can say that the volume is busy.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026. A FAT32 stick was pulled out four times while files were copied to it: no panic, and `unmount -f` was done in at most 10 seconds. The stick was mounted again each time, and the files from before could be read. After more than one pull its FAT was damaged; the volume then became read-only by itself, as it should. Two unmounts at the same moment: one works, the other can say that the volume is busy, and nothing is lost. Also 300 long names, a rename, and a disk image that is mounted, written, unmounted and compared. **Not tested:** a real stick, a card reader, and a bad block in a FAT.
+
 ## 2026-12-26 - Disks: a read, a write or a flush that failed is reported
 
 **Problem.** Found by reading the code, in a review of #6052. Haiku has all of it.
