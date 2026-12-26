@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Files: O_SYNC and O_DSYNC work
+
+**Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
+
+**What changed.** After a write to a regular file with one of these flags, the kernel does the same as `fsync()`, or `fdatasync()` for `O_DSYNC`, once for each call. This goes for `write()`, `pwrite()`, `writev()` and `writev_pos()`. When it fails, the write returns the error and the position in the file goes back to where it was, unless another thread moved it since. So a program that tries again writes to the same place. The data can be in the file then, but maybe not on the disk. The kernel itself waits only for the pages of the write, and for the zeros in front of it when it lies behind the end of the file. A signal does not end the wait, unless it ends the thread. The change and the test `bfs_fdatasync_test` come from air/OS (`0ec682feb9` and `e97157b617`, by jmgasper). R5 uses its own way to write the pages, which also waits for pages that the page writer has at that moment.
+
+**Limits.** It is as good as `fsync()` is on that file system. That is not enough yet on SMB, where the server is not asked to write the data to its disk ([#6150](https://github.com/r5-operating-system/r5os/issues/6150)), and on FAT and NTFS, where the cache of the drive is not emptied ([#6151](https://github.com/r5-operating-system/r5os/issues/6151), [#6152](https://github.com/r5-operating-system/r5os/issues/6152)). The `fsync()` of the file system still goes through all pages of the file in memory and writes what is modified, so small writes to a large file are slow ([#6153](https://github.com/r5-operating-system/r5os/issues/6153)). Two threads that write to one descriptor without `O_APPEND` can still overwrite each other, as before ([#6156](https://github.com/r5-operating-system/r5os/issues/6156)). Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing.
+
+**Tested.** `scripts/bfs-sync-write-guest.sh` in QEMU: all 24 rounds passed. On the build without this change 13 of the 24 failed, and files written with these flags had 0 bytes after the crash. Of the 100 records of two threads on one descriptor, 8 were lost without the change and none with it, in one run. Not tested: the position after an error, a signal during the wait, a real disk.
+
+## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
+
+**Problem.** Found by reading the code for [#6104](https://github.com/r5-operating-system/r5os/issues/6104). A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. The field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skips every click until it is closed. Haiku has this as well.
+
+**What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
+
+**Limits.** This is not what happened in the runs of #6104. Those clicked the button part of the field, and that does not make the window skip anything. The cause of #6104 is not known yet.
+
+**Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
+
 ## 2026-12-26 - Sleep: the AMD part of S0ix, and how deep the sleep was (#4669)
 
 **Problem.** S0ix refused every computer with an AMD processor. An AMD processor only goes into its deepest state when its power controller hears that the system is ready, and R5 did not tell it. On no computer could you see whether the deepest state was reached.
