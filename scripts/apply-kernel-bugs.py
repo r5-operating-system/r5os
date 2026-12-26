@@ -1273,6 +1273,7 @@ def install_sleep() -> None:
         "headers/private/kernel/r5_sleep_drivers.h",
         "headers/private/kernel/r5_sleep_gate.h",
         "headers/private/kernel/r5_sleep_idle.h",
+        "headers/private/kernel/r5_sleep_mark.h",
         "headers/private/kernel/r5_usb.h",
         "headers/private/kernel/r5_sleep_order.h",
         "headers/private/kernel/r5_sleep_worker.h",

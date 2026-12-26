@@ -1489,7 +1489,9 @@ display_power(bool on)
 
 /*!	All screens off for a sleep, or on again as they were
 	(r5_display_outputs.h). Each way back is tried twice: without a picture the
-	computer is of no use to anybody.
+	computer is of no use to anybody. When both fail, the screens count as
+	asleep: the other hooks leave an engine alone that does not run, and the
+	next call for the screens tries it again.
 */
 static status_t
 display_sleep_hook(bool sleep)
@@ -1507,14 +1509,17 @@ display_sleep_hook(bool sleep)
 	}
 	if (back) {
 		sDisplayAsleep = false;
+			// or outputs_commit() does nothing
 		int status = -1;
 		for (int32 i = 0; i < 2 && status != 0; i++) {
 			status = display_power(true);
 			if (status == 0)
 				status = outputs_commit();
 		}
-		if (status != 0)
+		if (status != 0) {
+			sDisplayAsleep = true;
 			result = B_DEV_NOT_READY;
+		}
 	}
 	outputs_unlock();
 	return result;

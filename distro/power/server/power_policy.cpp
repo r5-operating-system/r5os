@@ -784,10 +784,15 @@ PowerPolicy::_TellPerson(bigtime_t idle)
 	if (!_AccountOnScreen(uid))
 		return;
 
+	BString offReason;
+	if (wakeFailed)
+		PowerSleep::GetOffReason(offReason);
+
 	BAutolock _(fLock);
 	if (wakeFailed && fToldSleepOff.count(uid) == 0) {
 		BMessage message(kMsgPowerChanged);
 		message.AddInt32("change", B_POWER_SLEEP_OFF);
+		message.AddString("reason", offReason);
 		if (_SendToAccount(uid, message) > 0)
 			fToldSleepOff.insert(uid);
 	}
@@ -1136,11 +1141,17 @@ PowerPolicy::AboutToSleep()
 status_t
 PowerPolicy::SleepScreens(bool sleep)
 {
+	BMessenger server(kAppServerSignature);
+	if (!sleep && !server.IsValid()) {
+		// At the start of the computer it may come after this service. Its
+		// screens are on then.
+		return B_NO_INIT;
+	}
 	BMessage request(AS_R5_SLEEP_SCREENS);
 	request.AddBool("sleep", sleep);
 	BMessage reply;
-	status_t status = r5_admin_send(BMessenger(kAppServerSignature), &request,
-		&reply, kScreensTimeout);
+	status_t status = r5_admin_send(server, &request, &reply,
+		kScreensTimeout);
 	if (status == B_OK)
 		status = (status_t)reply.what;
 	if (status != B_OK && status != B_NOT_SUPPORTED) {

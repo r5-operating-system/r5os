@@ -764,7 +764,14 @@ AppServer::_HandleAdminRequest(BMessage* request,
 				return;
 			}
 			// The hook turns every screen of the graphics card off, so any
-			// desktop that has the hardware now will do.
+			// desktop that has the hardware now will do. fDesktopLock is for
+			// the list and for which desktop is shown (_ActivateDesktop() has
+			// it for a whole switch), not for the hook, which can take
+			// seconds: a program that starts or a switch of desktops would
+			// wait. The hook stays there without the lock. It is a function
+			// of the accelerant, and ScreenManager keeps that one loaded for
+			// as long as app_server runs, whatever happens to the desktop.
+			// It has a lock of its own against the other hooks.
 			r5_display_sleep_hook hook = NULL;
 			BAutolock locker(fDesktopLock);
 			for (int32 i = 0; i < fDesktops.CountItems() && hook == NULL;
@@ -776,6 +783,7 @@ AppServer::_HandleAdminRequest(BMessage* request,
 						->R5AccelerantHook(R5_DISPLAY_SLEEP);
 				}
 			}
+			locker.Unlock();
 			reply->what = (uint32)(hook != NULL ? hook(sleep)
 				: B_NOT_SUPPORTED);
 			break;

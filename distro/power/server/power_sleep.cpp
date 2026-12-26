@@ -95,6 +95,48 @@ PowerSleep::Allow()
 }
 
 
+/*!	Once, when the service starts. The one before it may have ended while the
+	screens were off for a sleep, and then nobody else turns them on. They stay
+	as they are when they are on. In the thread of the sleeps: Start() waits for
+	it, so no sleep comes in between.
+*/
+void
+PowerSleep::Recover()
+{
+	if (_kern_r5_sleep(R5_SLEEP_IS_S0IX, 0, 0, NULL, 0) != 1)
+		return;
+	AutoLocker<BLocker> locker(fLock);
+	if (fThread >= 0)
+		return;
+	fThread = spawn_thread(&_RecoverThread, "power screens on",
+		B_NORMAL_PRIORITY, this);
+	if (fThread >= 0 && resume_thread(fThread) != B_OK) {
+		kill_thread(fThread);
+		fThread = -1;
+	}
+}
+
+
+/*!	Why sleep is off after a wake that failed, in the kernel's words. Only while
+	BPowerRoster::WakeFailed(): then the kernel asks no driver for this.
+*/
+/*static*/ void
+PowerSleep::GetOffReason(BString& reason)
+{
+	char text[R5_SLEEP_REASON_LENGTH] = "";
+	_kern_r5_sleep(R5_SLEEP_CHECK, 0, 0, text, sizeof(text));
+	reason = text;
+}
+
+
+/*static*/ status_t
+PowerSleep::_RecoverThread(void* self)
+{
+	((PowerSleep*)self)->_ScreensOn();
+	return B_OK;
+}
+
+
 /*static*/ status_t
 PowerSleep::_Thread(void* self)
 {
@@ -103,9 +145,24 @@ PowerSleep::_Thread(void* self)
 }
 
 
+/*!	B_TIMED_OUT: app_server may still be at it, so it is asked once more. When
+	it is done by then, this one does nothing.
+*/
+status_t
+PowerSleep::_ScreensOn()
+{
+	status_t status = fListener->SleepScreens(false);
+	if (status == B_TIMED_OUT)
+		status = fListener->SleepScreens(false);
+	return status;
+}
+
+
 /*!	The sleep itself. In S0ix nothing turns the screens off but their own
 	driver, which is a part of app_server: so they go off while the programs
 	still run, and on again once they run again, whatever came of the sleep.
+	Without a picture after a wake nobody can use the computer: it restarts. The
+	kernel only does that when it really slept, and says why after the start.
 	\a text: why it stayed awake, or what did not come back.
 */
 status_t
@@ -117,7 +174,7 @@ PowerSleep::_Enter(char* text, size_t size)
 		screens = status == B_OK;
 		if (status != B_OK && status != B_NOT_SUPPORTED) {
 			// It may have been too late to answer only: then they are off.
-			fListener->SleepScreens(false);
+			_ScreensOn();
 			strlcpy(text, "the screens do not turn off", size);
 			return status;
 		}
@@ -126,10 +183,20 @@ PowerSleep::_Enter(char* text, size_t size)
 	status_t status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter,
 		fListener->WakeSources(), text, size);
 
-	if (screens && fListener->SleepScreens(false) != B_OK) {
+	if (!screens)
+		return status;
+	status_t back = _ScreensOn();
+	if (back != B_OK) {
 		syslog(LOG_ERR, "power_daemon: the screens did not come back\n");
 		if (text[0] == '\0')
 			strlcpy(text, "the screens did not come back", size);
+	}
+	if (back == B_DEV_NOT_READY) {
+		// app_server's driver tried it twice. No other error is a reason: with
+		// no answer the screens may be on.
+		status_t restart = _kern_r5_sleep(R5_SLEEP_RESTART, 0, 0, NULL, 0);
+		syslog(LOG_ERR, "power_daemon: restarting the computer: %s\n",
+			strerror(restart));
 	}
 	return status;
 }

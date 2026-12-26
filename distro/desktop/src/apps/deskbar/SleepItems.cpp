@@ -117,7 +117,8 @@ ShowSleepNotice(const BMessage* message)
 			break;
 		case B_POWER_SLEEP_OFF:
 			title = B_TRANSLATE("Sleep is off");
-			text = B_TRANSLATE_NOCOLLECT(kSleepReasons[0].text);
+			text = B_TRANSLATE_NOCOLLECT(
+				sleep_off_text(message->GetString("reason", "")));
 			id = "r5-sleep-off";
 			off = true;
 			break;

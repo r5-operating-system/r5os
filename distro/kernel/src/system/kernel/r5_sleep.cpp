@@ -49,6 +49,7 @@
 
 #include <r5_sleep.h>
 #include <r5_sleep_idle.h>
+#include <r5_sleep_mark.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_worker.h>
 
@@ -175,6 +176,11 @@ static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
 static rw_lock sSleepLock = RW_LOCK_INITIALIZER("r5 sleep");
 	// Write-locked by a sleep, so no hook goes away under it.
 static int32 sBusy;
+static int32 sRestarting;
+static char sRestartReason[R5_SLEEP_REASON_LENGTH];
+	// for the mark; written before the restart thread runs
+static r5_sleep_wake sLastWake;
+static mutex sLastWakeLock = MUTEX_INITIALIZER("r5 sleep wake");
 static int32 sWakeSources;
 	// R5_WAKE_* that a driver of this computer reports
 static int32 sAllowedSources;
@@ -182,6 +188,8 @@ static int32 sAllowedSources;
 static R5SleepWorkers sWorkers;
 	// only for the thread "r5 sleep"
 static bool sWakeFailed;
+static char sWakeFailedReason[R5_SLEEP_REASON_LENGTH];
+	// why the computer restarted after that wake, or empty
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
@@ -406,7 +414,36 @@ remove_mark()
 static status_t
 do_mark(r5_sleep_call* call)
 {
-	return call->resume ? remove_mark() : write_mark("sleeping\n");
+	return call->resume ? remove_mark() : write_mark(R5_SLEEP_MARK_SLEEPING "\n");
+}
+
+
+/*!	The mark of a computer that restarts by itself: with the reason in it. */
+static status_t
+do_restart_mark(r5_sleep_call* /*call*/)
+{
+	char text[R5_SLEEP_REASON_LENGTH + 1];
+	snprintf(text, sizeof(text), "%s\n", sRestartReason);
+	return write_mark(text);
+}
+
+
+/*!	At the start: whether a mark is there, and what it says. */
+static bool
+read_mark()
+{
+	int fd = _kern_open(-1, kMarkPath, O_RDONLY, 0);
+	if (fd < 0)
+		return false;
+	char text[R5_SLEEP_REASON_LENGTH];
+	ssize_t length = _kern_read(fd, 0, text, sizeof(text));
+	_kern_close(fd);
+	if (length < 0
+		|| !r5_sleep_mark_reason(text, length, sWakeFailedReason,
+			sizeof(sWakeFailedReason))) {
+		sWakeFailedReason[0] = '\0';
+	}
+	return true;
 }
 
 
@@ -449,6 +486,14 @@ r5_sleep_is_automatic(void)
 		true);
 	unload_driver_settings(settings);
 	return automatic;
+}
+
+
+bool
+r5_sleep_uses_s0ix(void)
+{
+	bool test;
+	return sleep_state(&test) == R5_SLEEP_STATE_S0IX;
 }
 
 
@@ -573,8 +618,13 @@ check_sleep(r5_sleep_state* _state, char* reason, size_t size)
 		return B_NOT_ALLOWED;
 	}
 	if (sWakeFailed) {
-		strlcpy(reason, "the computer did not wake up the last time; an "
-			"administrator has to turn sleep on again", size);
+		if (sWakeFailedReason[0] != '\0') {
+			snprintf(reason, size, R5_SLEEP_RESTARTED_REASON,
+				sWakeFailedReason);
+		} else {
+			strlcpy(reason, "the computer did not wake up the last time; an "
+				"administrator has to turn sleep on again", size);
+		}
 		return B_NOT_ALLOWED;
 	}
 	if (gKernelShutdown) {
@@ -1270,6 +1320,19 @@ sleep_thread(void* _request)
 }
 
 
+/*!	For R5_SLEEP_RESTART. \a slept: the calling team asked for a sleep in S0ix,
+	and it is over.
+*/
+static void
+note_last_wake(bool slept)
+{
+	MutexLocker locker(sLastWakeLock);
+	sLastWake.slept = slept;
+	sLastWake.team = team_get_current_team_id();
+	sLastWake.time = system_time();
+}
+
+
 static status_t
 enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 {
@@ -1277,6 +1340,8 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 		strlcpy(reason, kBusyReason, size);
 		return B_BUSY;
 	}
+
+	note_last_wake(false);
 
 	r5_sleep_state state;
 	status_t status = check_sleep(&state, reason, size);
@@ -1316,6 +1381,8 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 				request->driver_count);
 		}
 
+		if (request->slept && state == R5_SLEEP_STATE_S0IX)
+			note_last_wake(true);
 		strlcpy(reason, request->reason, size);
 		free(request);
 	} else
@@ -1334,12 +1401,12 @@ r5_sleep_init(struct kernel_args* args)
 {
 	sThawCondition.Init(&sFrozen, "r5 sleep");
 
-	int fd = _kern_open(-1, kMarkPath, O_RDONLY, 0);
-	if (fd >= 0) {
-		_kern_close(fd);
+	if (read_mark()) {
 		sWakeFailed = true;
-		INFO("the computer did not wake up the last time; sleep is off until "
-			"an administrator turns it on again\n");
+		INFO("the computer did not wake up the last time%s%s; sleep is off "
+			"until an administrator turns it on again\n",
+			sWakeFailedReason[0] != '\0' ? ", and restarted: " : "",
+			sWakeFailedReason);
 	}
 
 #ifdef __x86_64__
@@ -1446,6 +1513,43 @@ r5_unregister_sleep_file_server(void* cookie)
 			return;
 		}
 	}
+}
+
+
+/*!	Waits until the sleep is over: the disks have to be awake for the mark and
+	for the shutdown. After the start the mark says that the wake failed, and why.
+*/
+static status_t
+restart_thread(void* /*data*/)
+{
+	WriteLocker sleepLocker(sSleepLock);
+		// The workers belong to whoever has this lock.
+	status_t status = sWorkers.Prepare(1);
+	if (status == B_OK) {
+		status = limited_call(&do_restart_mark, "writing the mark", NULL, NULL,
+			false, false, kSyncLimit);
+	}
+	sWorkers.Retire();
+	sleepLocker.Unlock();
+	if (status != B_OK)
+		INFO("the mark for the next start: %s\n", strerror(status));
+	return system_shutdown(true);
+}
+
+
+void
+r5_sleep_restart(const char* why)
+{
+	INFO("restarting the computer: %s\n", why);
+	if (atomic_test_and_set(&sRestarting, 1, 0) != 0)
+		return;
+	strlcpy(sRestartReason, why, sizeof(sRestartReason));
+	thread_id thread = spawn_kernel_thread(&restart_thread, "r5 sleep restart",
+		B_URGENT_DISPLAY_PRIORITY, NULL);
+	if (thread >= 0)
+		resume_thread(thread);
+	else
+		INFO("cannot restart: %s\n", strerror(thread));
 }
 
 
@@ -1599,9 +1703,17 @@ _user_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 				sizeof(reason));
 			break;
 		case R5_SLEEP_IS_S0IX:
+			status = r5_sleep_uses_s0ix() ? 1 : 0;
+			break;
+		case R5_SLEEP_RESTART:
 		{
-			bool test;
-			status = sleep_state(&test) == R5_SLEEP_STATE_S0IX ? 1 : 0;
+			MutexLocker locker(sLastWakeLock);
+			status = r5_sleep_take_restart(&sLastWake,
+				team_get_current_team_id(), system_time())
+				? B_OK : B_NOT_ALLOWED;
+			locker.Unlock();
+			if (status == B_OK)
+				r5_sleep_restart("the screens did not come back");
 			break;
 		}
 		case R5_SLEEP_ALLOW:

@@ -29,13 +29,19 @@ struct sleep_reason {
 };
 
 
-// In this order: the first that fits.
+// In this order: the first that fits. The first two are of a wake that failed
+// (sleep_off_text()).
 static const sleep_reason kSleepReasons[] = {
 	{ "the computer did not wake up the last time; an administrator has to "
 		"turn sleep on again",
 		B_TRANSLATE_MARK("The computer did not wake up the last time. An "
 			"administrator can turn sleep on again on the Power page in "
 			"Settings.") },
+	{ "after the last sleep %x, so the computer restarted; an administrator "
+		"has to turn sleep on again",
+		B_TRANSLATE_MARK("There was no picture after the last sleep, so the "
+			"computer restarted. An administrator can turn sleep on again on "
+			"the Power page in Settings.") },
 	{ "R5 was started from a USB disk",
 		B_TRANSLATE_MARK("R5 was started from a USB disk.") },
 	{ "the virtual memory is on the disk \"%n\"",
@@ -135,6 +141,18 @@ sleep_reason_text(const char* reason, char* name, size_t size)
 			return kSleepReasons[i].text;
 	}
 	return NULL;
+}
+
+
+/*!	The sentence for "Sleep is off" after a wake that failed. Any other reason,
+	for example that the settings turn sleep off as well: the general one.
+*/
+static inline const char*
+sleep_off_text(const char* reason)
+{
+	char name[128];
+	return sleep_reason_fits(kSleepReasons[1].kernel, reason, name,
+		sizeof(name)) ? kSleepReasons[1].text : kSleepReasons[0].text;
 }
 
 
