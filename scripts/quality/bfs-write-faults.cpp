@@ -138,7 +138,9 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 			errno = FSSH_B_DEV_TIMEOUT;
 		else if (strcmp(kind, "flush-once") == 0) {
 			errno = FSSH_B_DEV_NOT_READY;
-			unlink(getenv("R5_WRITE_FAULTS"));
+			const char* path = getenv("R5_WRITE_FAULTS");
+			if (path != NULL)
+				unlink(path);
 		}
 		return -1;
 	}
