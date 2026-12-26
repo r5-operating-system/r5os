@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
+
+**Problem.** One thread did the reading and writing for all NFS volumes, and one gave back all delegations. When a server kept answering "try again later", both waited, and every other NFS volume waited too. There was no limit to that. The count of open files of a volume was always 0, so when a volume moved to another server, the new one did not start to renew the lease. Mounting the same server many times in a row sometimes failed with "Name not found".
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Every volume has both queues, `FileSystem::IOQueue()` and `RecallQueue()`, with a thread for each. The global ones are gone.
+- A volume that is mounted "soft" (the default) stops asking a server that wants more time after `(retrans + 1) * timeo`, 6 minutes for each request by default. That is as long as it waits for a server that does not answer. "hard" still waits without end.
+- `fOpenCount` counts the open files. `fUsageLock` keeps that count and the count of the server the same while a volume moves. The new server also gets the client ID that the files were opened with, unless R5 has one for that server already.
+- `Connection::Connect()` tries another port when `connect()` says that the address is in use. After a failure it no longer closes the same socket number twice.
+- `ServerManager::Acquire()` returns the error of the connection when there is no other address.
+- Removing one server from the list of servers no longer forgets the others (#6118).
+- `ServerManager` connects to a server, and deletes one, without holding its lock. Before, one server that did not answer could stop every mount and unmount. When the last volume of a server is gone, its open requests end at once (`RequestManager::Close()`), so nobody waits for a lease that is being renewed.
+- Unmounting first stops the queue that can move the volume to another server. A move at that moment left freed memory in the list of the new server.
+- Moving a volume no longer waits for the move of another one (`fMigrateLock`).
+- A volume that moves keeps the old server until it is unmounted (`fFormerServers`). Before, a request that was still waiting there could use freed memory.
+- `~Server()` first stops the thread that renews the lease, and then deletes the callback and the locks that thread uses.
+- A request is finished under the lock of its list, so a thread that stops waiting cannot delete it meanwhile, and an answer that comes just before the wait is no longer missed.
+- `retrans` is at most 1000. A very large number made a "soft" volume give up at once.
+- The debugger shows both queues of a volume.
+- The mount option `timeo` counts in seconds, as described. It was used as microseconds (#6119).
+
+**Limits.** The 6 minutes are for each request, so a file with several of them can take longer. When a "soft" volume gives up while a file is closed, the data stays in memory and a normal unmount fails. A forced unmount loses it. Unmounting the last volume of a server that is gone can still wait until a connection attempt ends. A file that has to wait still holds up the other files on the same volume. When R5 used the new server already, open files of a volume that moves there keep the old client ID, and its lease is not renewed.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6117: 40 mounts and unmounts in a row; one server that kept asking for more time did not hold up a second one (a copy of 3 MB in under 1 s); with `timeo=5 retrans=1` a request to a stopped server gives an error after about 10 s, and the data is stored when the server is back; an unmount with the server stopped fails, and works after it is back; delegations that the server asks back; the 21 steps of the general NFS test on two servers. A copy in Python of the new way to remove a server kept the right servers in 20,000 random runs. A move to another server was only read. An unmount without a server took 56 s with 8 small files and `timeo=3 retrans=1`, as each file waits.
 ## 2026-12-26 - NFS keeps what a server has not stored yet (#6115)
 
 **Problem.** R5 sends most data with an unstable WRITE, which the server may keep in memory until a COMMIT. Both answers have a write verifier that changes when the server restarts (RFC 7530, 16.3 and 16.36). R5 read that number and threw it away. After a restart between the two, the data was gone, the cache counted it as written, and `fsync()` reported success. A COMMIT that ran at the same time as a WRITE could also clear the mark that something had to be committed.

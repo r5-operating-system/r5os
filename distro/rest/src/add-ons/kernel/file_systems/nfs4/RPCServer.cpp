@@ -40,6 +40,12 @@ RequestManager::RequestManager()
 	fQueueTail(NULL)
 {
 	mutex_init(&fLock, NULL);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fClosed = false;
+	// SPDX-SnippetEnd
 }
 
 
@@ -49,25 +55,35 @@ RequestManager::~RequestManager()
 }
 
 
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
 RequestManager::AddRequest(Request* request)
 {
 	ASSERT(request != NULL);
 
 	MutexLocker _(fLock);
+	if (fClosed)
+		return false;
 	if (fQueueTail != NULL)
 		fQueueTail->fNext = request;
-	else 
+	else
 		fQueueHead = request;
 	fQueueTail = request;
 	request->fNext = NULL;
+	return true;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 Request*
-RequestManager::FindRequest(uint32 xid)
+RequestManager::_RemoveRequest(uint32 xid)
+// SPDX-SnippetEnd
 {
-	MutexLocker _(fLock);
 	Request* req = fQueueHead;
 	Request* prev = NULL;
 	while (req != NULL) {
@@ -88,6 +104,62 @@ RequestManager::FindRequest(uint32 xid)
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+Request*
+RequestManager::FindRequest(uint32 xid)
+{
+	MutexLocker _(fLock);
+	return _RemoveRequest(xid);
+}
+
+
+/*!	Wakes the thread that waits for the request. This keeps the lock, because
+	that thread can stop waiting and delete the request: it calls
+	Server::CancelCall() first.
+*/
+bool
+RequestManager::FinishRequest(uint32 xid, Reply* reply, status_t error)
+{
+	MutexLocker _(fLock);
+	Request* request = _RemoveRequest(xid);
+	if (request == NULL)
+		return false;
+
+	_Finish(request, reply, error);
+	return true;
+}
+
+
+/*!	Ends all requests with an error, and accepts no new ones. */
+void
+RequestManager::Close()
+{
+	MutexLocker _(fLock);
+	fClosed = true;
+	while (Request* request = fQueueHead) {
+		_RemoveRequest(request->fXID);
+		_Finish(request, NULL, B_CANCELED);
+	}
+}
+
+
+/*static*/ void
+RequestManager::_Finish(Request* request, Reply* reply, status_t error)
+{
+	// The waiting thread deletes the request as soon as it is done. It needs
+	// this lock for that.
+	mutex_lock(&request->fEventLock);
+	*request->fReply = reply;
+	request->fError = error;
+	request->fDone = true;
+	request->fEvent.NotifyAll();
+	mutex_unlock(&request->fEventLock);
+}
+// SPDX-SnippetEnd
 
 
 Server::Server(Connection* connection, PeerAddress* address)
@@ -111,11 +183,20 @@ Server::Server(Connection* connection, PeerAddress* address)
 
 Server::~Server()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The thread that renews the lease can be waiting for a server that is
+	// gone, and a callback can be waiting for that thread. It uses the callback
+	// and the locks, so it ends first.
+	fRequests.Close();
+	if (fPrivateData != NULL)
+		fPrivateData->Stop();
+	// SPDX-SnippetEnd
+
 	if (fCallback != NULL)
 		fCallback->CBServer()->UnregisterCallback(fCallback);
 	delete fCallback;
-	mutex_destroy(&fCallbackLock);
-	mutex_destroy(&fRepairLock);
 
 	delete fPrivateData;
 
@@ -124,6 +205,13 @@ Server::~Server()
 
 	status_t result;
 	wait_for_thread(fThread, &result);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fCallbackLock);
+	mutex_destroy(&fRepairLock);
+	// SPDX-SnippetEnd
 
 	delete fConnection;
 }
@@ -172,8 +260,15 @@ Server::SendCallAsync(Call* call, Reply** reply, Request** request)
 	req->fError = B_OK;
 	req->fNext = NULL;
 
-	fRequests.AddRequest(req);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fRequests.AddRequest(req)) {
+		delete req;
+		return B_CANCELED;
+	}
 
+	// SPDX-SnippetEnd
 	*request = req;
 	status_t error = ResendCallAsync(call, req);
 	if (error != B_OK)
@@ -209,17 +304,11 @@ Server::WakeCall(Request* request)
 {
 	ASSERT(request != NULL);
 
-	Request* req = fRequests.FindRequest(request->fXID);
-	if (req == NULL)
-		return B_OK;
-
-	request->fError = B_IO_ERROR;
-	*request->fReply = NULL;
-	request->fDone = true;
-	mutex_lock(&request->fEventLock);
-		// don't let the sending thread free request->fEvent until NotifyAll returns
-	request->fEvent.NotifyAll();
-	mutex_unlock(&request->fEventLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRequests.FinishRequest(request->fXID, NULL, B_IO_ERROR);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -228,6 +317,13 @@ Server::WakeCall(Request* request)
 status_t
 Server::Repair()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (IsClosing())
+		return B_CANCELED;
+
+	// SPDX-SnippetEnd
 	uint32 thisRepair = fRepairCount;
 
 	MutexLocker _(fRepairLock);
@@ -306,16 +402,12 @@ Server::_Listener()
 			continue;
 		}
 
-		Request* req = fRequests.FindRequest(reply->GetXID());
-		if (req != NULL) {
-			*req->fReply = reply;
-			req->fDone = true;
-			mutex_lock(&req->fEventLock);
-				// don't let the sending thread free req->fEvent until NotifyAll returns
-			req->fEvent.NotifyAll();
-			mutex_unlock(&req->fEventLock);
-		} else
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!fRequests.FinishRequest(reply->GetXID(), reply, B_OK))
 			delete reply;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -350,19 +442,29 @@ status_t
 ServerManager::Acquire(Server** _server, AddressResolver* resolver,
 	ProgramData* (*createPrivateData)(Server*))
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	PeerAddress address;
 	status_t result;
+	status_t connectError = B_OK;
 
 	while ((result = resolver->GetNextAddress(&address)) == B_OK) {
 		result = _Acquire(_server, address, createPrivateData);
 		if (result == B_OK)
-			break;
+			return B_OK;
+		connectError = result;
 	}
 
-	return result;
+	// that there is no other address left is not why it failed
+	return connectError != B_OK ? connectError : result;
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 ServerManager::_Acquire(Server** _server, const PeerAddress& address,
 	ProgramData* (*createPrivateData)(Server*))
@@ -370,73 +472,76 @@ ServerManager::_Acquire(Server** _server, const PeerAddress& address,
 	ASSERT(_server != NULL);
 	ASSERT(createPrivateData != NULL);
 
-	status_t result;
-
 	MutexLocker locker(fLock);
 	ServerNode* node = _Find(address);
 	if (node != NULL) {
 		node->fRefCount++;
 		*_server = node->fServer;
-
 		return B_OK;
 	}
+	locker.Unlock();
 
+	// Connecting can take long, and the other servers do not wait for it.
 	node = new(std::nothrow) ServerNode;
 	if (node == NULL)
 		return B_NO_MEMORY;
 
 	node->fID = address;
+	node->fRefCount = 1;
+	node->fLeft = node->fRight = NULL;
 
-	Connection* conn;
-	result = Connection::Connect(&conn, address);
+	Connection* connection;
+	status_t result = Connection::Connect(&connection, address);
 	if (result != B_OK) {
 		delete node;
 		return result;
 	}
 
-	node->fServer = new Server(conn, &node->fID);
+	node->fServer = new(std::nothrow) Server(connection, &node->fID);
 	if (node->fServer == NULL) {
 		delete node;
-		delete conn;
+		delete connection;
 		return B_NO_MEMORY;
 	}
 	node->fServer->SetPrivateData(createPrivateData(node->fServer));
 
-	node->fRefCount = 1;
-	node->fLeft = node->fRight = NULL;
+	locker.Lock();
+	ServerNode* inserted = _Insert(node);
+	if (inserted != node)
+		inserted->fRefCount++;
+	*_server = inserted->fServer;
+	locker.Unlock();
 
-	ServerNode* nd = _Insert(node);
-	if (nd != node) {
-		nd->fRefCount++;
-
+	if (inserted != node) {
+		// somebody else connected to it meanwhile
 		delete node->fServer;
 		delete node;
-		*_server = nd->fServer;
-		return B_OK;
 	}
-
-	*_server = node->fServer;
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 ServerManager::Release(Server* server)
 {
 	ASSERT(server != NULL);
 
-	MutexLocker _(fLock);
+	MutexLocker locker(fLock);
 	ServerNode* node = _Find(server->ID());
-	if (node != NULL) {
-		node->fRefCount--;
+	if (node == NULL || --node->fRefCount > 0)
+		return;
+	_Delete(node);
+	locker.Unlock();
 
-		if (node->fRefCount == 0) {
-			_Delete(node);
-			delete node->fServer;
-			delete node;
-		}
-	}
+	// This waits for the threads of the server. The others do not wait for it.
+	delete node->fServer;
+	delete node;
 }
+// SPDX-SnippetEnd
 
 
 ServerNode*
@@ -461,61 +566,26 @@ ServerManager::_Delete(ServerNode* node)
 {
 	ASSERT(node != NULL);
 
-	bool found = false;
-	ServerNode* previous = NULL;
-	ServerNode* current = fRoot;
-	while (current != NULL) {
-		if (current->fID == node->fID) {
-			found = true;
-			break;
-		}
-
-		if (current->fID < node->fID) {
-			previous = current;
-			current = current->fRight;
-		} else {
-			previous = current;
-			current = current->fLeft;
-		}
-	}
-
-	if (!found)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ServerNode** link = &fRoot;
+	while (*link != NULL && *link != node)
+		link = (*link)->fID < node->fID ? &(*link)->fRight : &(*link)->fLeft;
+	if (*link == NULL)
 		return;
 
-	if (previous == NULL)
-		fRoot = NULL;
-	else if (current->fLeft == NULL && current->fRight == NULL) {
-		if (previous->fID < node->fID)
-			previous->fRight = NULL;
-		else
-			previous->fLeft = NULL;
-	} else if (current->fLeft != NULL && current->fRight == NULL) {
-		if (previous->fID < node->fID)
-			previous->fRight = current->fLeft;
-		else
-			previous->fLeft = current->fLeft;
-	} else if (current->fLeft == NULL && current->fRight != NULL) {
-		if (previous->fID < node->fID)
-			previous->fRight = current->fRight;
-		else
-			previous->fLeft = current->fRight;
-	} else {
-		ServerNode* left_prev = current;
-		ServerNode*	left = current->fLeft;
-
-		while (left->fLeft != NULL) {
-			left_prev = left;
-			left = left->fLeft;
-		}
-
-		if (previous->fID < node->fID)
-			previous->fRight = left;
-		else
-			previous->fLeft = left;
-
-
-		left_prev->fLeft = NULL;
+	if (node->fLeft == NULL)
+		*link = node->fRight;
+	else {
+		// everything on the right comes after the last one on the left
+		ServerNode* last = node->fLeft;
+		while (last->fRight != NULL)
+			last = last->fRight;
+		last->fRight = node->fRight;
+		*link = node->fLeft;
 	}
+	// SPDX-SnippetEnd
 }
 
 

@@ -21,13 +21,9 @@
 
 #define	MAX_BUFFER_SIZE			(1024 * 1024)
 
-WorkQueue*		gWorkQueue		= NULL;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-WorkQueue*		gRecallQueue	= NULL;
-
-
 NodeReference::NodeReference(dev_t device, ino_t node)
 	:
 	fVnode(NULL),
@@ -95,6 +91,12 @@ WorkQueue::WorkQueue(const char* name)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fStopped = false;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fThread = spawn_kernel_thread(&WorkQueue::LaunchWorkingThread,
 		name, B_NORMAL_PRIORITY, this);
 	// SPDX-SnippetEnd
@@ -116,15 +118,44 @@ WorkQueue::WorkQueue(const char* name)
 
 WorkQueue::~WorkQueue()
 {
-	release_sem(fThreadCancel);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Stop();
 
-	status_t result;
-	wait_for_thread(fThread, &result);
+	// All nodes of the volume are gone, so only jobs that would have found
+	// nothing are left.
+	while (WorkQueueEntry* entry = fQueue.RemoveHead()) {
+		ASSERT(entry->fType != IORequest);
+		if (entry->fType != IORequest)
+			delete reinterpret_cast<NodeJobArgs*>(entry->fArguments);
+		delete entry;
+	}
+	// SPDX-SnippetEnd
 
 	mutex_destroy(&fQueueLock);
 	delete_sem(fThreadCancel);
 	delete_sem(fQueueSemaphore);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+WorkQueue::Stop()
+{
+	MutexLocker locker(fQueueLock);
+	if (fStopped)
+		return;
+	fStopped = true;
+	locker.Unlock();
+
+	release_sem(fThreadCancel);
+	status_t result;
+	wait_for_thread(fThread, &result);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -140,6 +171,17 @@ WorkQueue::EnqueueJob(JobType type, void* args)
 		reinterpret_cast<IORequestArgs*>(args)->fInode->BeginAIOOp();
 
 	MutexLocker locker(fQueueLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fStopped) {
+		locker.Unlock();
+		if (type == IORequest)
+			reinterpret_cast<IORequestArgs*>(args)->fInode->EndAIOOp();
+		delete entry;
+		return B_CANCELED;
+	}
+	// SPDX-SnippetEnd
 	fQueue.InsertAfter(fQueue.Tail(), entry);
 	locker.Unlock();
 
@@ -265,7 +307,8 @@ WorkQueue::DequeueJob()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Gives a delegation back. That first writes what is in the cache, and waits
-	for it: the jobs of gWorkQueue do the writing, so this runs in gRecallQueue.
+	for it: the jobs of FileSystem::IOQueue() do the writing, so this runs in
+	FileSystem::RecallQueue().
 */
 void
 WorkQueue::JobRecall(NodeJobArgs* args)

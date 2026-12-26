@@ -42,17 +42,51 @@ FileSystem::FileSystem(const MountConfiguration& configuration)
 	mutex_init(&fOpenLock, "nfs4 FileSystem::fOpenLock");
 	mutex_init(&fDelegationLock, "nfs4 FileSystem::fDelegationLock");
 	mutex_init(&fCreateFileLock, "nfs4 FileSystem::fCreateFileLock");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fUsageLock, "nfs4 FileSystem::fUsageLock");
+	mutex_init(&fMigrateLock, "nfs4 FileSystem::fMigrateLock");
+	fFormerServers = NULL;
+	fIOQueue = NULL;
+	fRecallQueue = NULL;
+	// SPDX-SnippetEnd
 }
 
 
 FileSystem::~FileSystem()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// First this one: a job can move the volume to another server.
+	if (fRecallQueue != NULL)
+		fRecallQueue->Stop();
+
+	// SPDX-SnippetEnd
 	if (fServer != NULL) {
 		NFS4Server* server
 			= reinterpret_cast<NFS4Server*>(fServer->PrivateData());
 		if (server != NULL)
 			server->RemoveFileSystem(this);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The server cannot find this volume any more, so nobody uses these.
+	delete fRecallQueue;
+	delete fIOQueue;
+	mutex_destroy(&fUsageLock);
+	mutex_destroy(&fMigrateLock);
+
+	while (FormerServer* former = fFormerServers) {
+		fFormerServers = former->fNext;
+		gRPCServerManager->Release(former->fServer);
+		delete former;
+	}
+	// SPDX-SnippetEnd
 
 	mutex_destroy(&fDelegationLock);
 	mutex_destroy(&fOpenLock);
@@ -150,6 +184,19 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	if (fs == NULL)
 		return B_NO_MEMORY;
 	ObjectDeleter<FileSystem> fsDeleter(fs);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fs->fIOQueue = new(std::nothrow) WorkQueue("NFSv4 Work Queue");
+	fs->fRecallQueue = new(std::nothrow) WorkQueue("NFSv4 Recall Queue");
+	if (fs->fIOQueue == NULL || fs->fRecallQueue == NULL)
+		return B_NO_MEMORY;
+	if (fs->fIOQueue->InitStatus() != B_OK)
+		return fs->fIOQueue->InitStatus();
+	if (fs->fRecallQueue->InitStatus() != B_OK)
+		return fs->fRecallQueue->InitStatus();
+	// SPDX-SnippetEnd
 
 	Request request(serv, fs, geteuid(), getegid());
 	RequestBuilder& req = request.Builder();
@@ -323,15 +370,6 @@ FileSystem::GetInode(ino_t id, Inode** _inode)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// One move at a time. No other lock may be held when this one is taken: a move
-// takes that of the server and that of the open files, one after the other.
-static mutex sMigrateLock = MUTEX_INITIALIZER("nfs4 migrate");
-// SPDX-SnippetEnd
-
-
 status_t
 FileSystem::Migrate(const RPC::Server* serv)
 {
@@ -342,7 +380,7 @@ FileSystem::Migrate(const RPC::Server* serv)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	MutexLocker _(sMigrateLock);
+	MutexLocker _(fMigrateLock);
 	if (serv != fServer)
 		return B_OK;
 	// SPDX-SnippetEnd
@@ -358,6 +396,15 @@ FileSystem::Migrate(const RPC::Server* serv)
 
 	if (!fRoot->ProbeMigration())
 		return B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	FormerServer* former = new(std::nothrow) FormerServer;
+	if (former == NULL)
+		return B_NO_MEMORY;
+	ObjectDeleter<FormerServer> formerDeleter(former);
+	// SPDX-SnippetEnd
 
 	AttrValue* values;
 	status_t result = fRoot->GetLocations(&values);
@@ -406,7 +453,14 @@ FileSystem::Migrate(const RPC::Server* serv)
 		return B_ERROR;
 
 	NFS4Server* old = reinterpret_cast<NFS4Server*>(server->PrivateData());
+
+	// The open files are counted for the new server from here on.
+	MutexLocker usageLocker(fUsageLock);
 	old->RemoveFileSystem(this);
+	if (fOpenCount > 0) {
+		reinterpret_cast<NFS4Server*>(newServer->PrivateData())
+			->AdoptClientId(old);
+	}
 
 	MutexLocker openLocker(fOpenLock);
 	if (fPath != NULL) {
@@ -419,9 +473,21 @@ FileSystem::Migrate(const RPC::Server* serv)
 	openLocker.Unlock();
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	NFSServer()->AddFileSystem(this);
+	usageLocker.Unlock();
+	// SPDX-SnippetEnd
 
-	gRPCServerManager->Release(server);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	former->fServer = server;
+	former->fNext = fFormerServers;
+	fFormerServers = former;
+	formerDeleter.Detach();
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -456,9 +522,11 @@ FileSystem::AddOpenFile(OpenState* state)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	MutexLocker _(fUsageLock);
 	MutexLocker locker(fOpenLock);
 
 	fOpenFiles.InsertBefore(fOpenFiles.Head(), state);
+	fOpenCount++;
 
 	// NFS4Server::ServerRebooted() takes the lock of the server first and this
 	// one second.
@@ -478,9 +546,11 @@ FileSystem::RemoveOpenFile(OpenState* state)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	MutexLocker _(fUsageLock);
 	MutexLocker locker(fOpenLock);
 
 	fOpenFiles.Remove(state);
+	fOpenCount--;
 
 	// NFS4Server::ServerRebooted() takes the lock of the server first and this
 	// one second.
@@ -682,7 +752,12 @@ FileSystem::Dump(void (*xprintf)(const char*, ...))
 	fInoIdMap.Dump(xprintf);
 
 	xprintf("\n");
-	gWorkQueue->Dump(xprintf);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIOQueue->Dump(xprintf);
+	fRecallQueue->Dump(xprintf);
+	// SPDX-SnippetEnd
 
 	return;
 }

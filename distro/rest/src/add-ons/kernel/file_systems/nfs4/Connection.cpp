@@ -691,55 +691,66 @@ Connection::SetTo(Connection **_connection, int socket,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Many servers only accept a port below 1024. One that was used for the same
+	server a moment ago can still be closing: bind() accepts it, and connect()
+	then says that the address is in use.
+*/
 status_t
 Connection::Connect()
 {
+	int type;
 	switch (fPeerAddress.fProtocol) {
 		case IPPROTO_TCP:
-			fSocket = socket(fPeerAddress.Family(), SOCK_STREAM, IPPROTO_TCP);
+			type = SOCK_STREAM;
 			break;
 		case IPPROTO_UDP:
-			fSocket = socket(fPeerAddress.Family(), SOCK_DGRAM, IPPROTO_UDP);
+			type = SOCK_DGRAM;
 			break;
 		default:
 			return B_BAD_VALUE;
 	}
-	if (fSocket < 0)
-		return errno;
 
-	status_t result;
-	uint16 port, attempt = 0;
+	status_t result = B_ERROR;
+	for (int32 triesLeft = 20; triesLeft > 0; triesLeft--) {
+		// a socket keeps its port, so each try needs a new one
+		fSocket = socket(fPeerAddress.Family(), type, fPeerAddress.fProtocol);
+		if (fSocket < 0) {
+			fSocket = -1;
+			return errno;
+		}
 
-	PeerAddress address(fPeerAddress.Family());
+		// the last time any port will do
+		uint16 port = 0;
+		if (triesLeft > 1) {
+			port = NFS_MIN_PORT
+				+ get_random<uint16>() % (IPPORT_RESERVED - NFS_MIN_PORT);
+		}
 
-	do {
-		port = get_random<uint16>() % (IPPORT_RESERVED - NFS_MIN_PORT);
-		port += NFS_MIN_PORT;
-
-		if (attempt == 9)
-			port = 0;
-		attempt++;
-
+		PeerAddress address(fPeerAddress.Family());
 		address.SetPort(port);
-		result = bind(fSocket, (sockaddr*)&address.fAddress,
-			address.AddressSize());
-	} while (attempt <= 10 && result != B_OK);
+		bool bound = bind(fSocket, (sockaddr*)&address.fAddress,
+			address.AddressSize()) == 0;
+		if (bound && connect(fSocket, (sockaddr*)&fPeerAddress.fAddress,
+				fPeerAddress.AddressSize()) == 0) {
+			return B_OK;
+		}
 
-	if (attempt > 10) {
-		close(fSocket);
-		return result;
-	}
-
-	result = connect(fSocket, (sockaddr*)&fPeerAddress.fAddress,
-		fPeerAddress.AddressSize());
-	if (result != 0) {
 		result = errno;
+		// Not only for the next try: Reconnect() and the destructor close
+		// fSocket too, and the number can belong to another file by then.
 		close(fSocket);
-		return result;
+		fSocket = -1;
+
+		if (bound && result != EADDRINUSE)
+			break;
 	}
 
-	return B_OK;
+	return result;
 }
+// SPDX-SnippetEnd
 
 
 status_t
