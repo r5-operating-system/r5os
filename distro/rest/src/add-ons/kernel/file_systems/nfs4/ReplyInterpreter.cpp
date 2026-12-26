@@ -203,7 +203,12 @@ ReplyInterpreter::Commit()
 	if (res != B_OK)
 		return res;
 
-	fReply->Stream().GetOpaque(NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the write verifier: always eight bytes, without a length in front
+	fReply->Stream().GetUHyper();
+	// SPDX-SnippetEnd
 
 	return ProcessStream(fReply, __func__);
 }
