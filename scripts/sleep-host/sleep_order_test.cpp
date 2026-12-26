@@ -463,6 +463,7 @@ test_tell()
 static std::string sCalls;
 static status_t sCheckStatus;
 static status_t sEnterStatus;
+static bool sIsS0ix;
 static uint32 sWakeAfter;
 static uint32 sWakeSources;
 static std::mutex sCallLock;
@@ -496,6 +497,8 @@ _kern_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 		case R5_SLEEP_ALLOW:
 			note("allow ");
 			return B_OK;
+		case R5_SLEEP_IS_S0IX:
+			return sIsS0ix ? 1 : 0;
 	}
 	return B_ERROR;
 }
@@ -516,6 +519,12 @@ public:
 	virtual void AboutToSleep()
 	{
 		note("lock ");
+	}
+
+	virtual status_t SleepScreens(bool sleep)
+	{
+		note(sleep ? "dark " : "light ");
+		return sleep ? dark : light;
 	}
 
 	virtual uint32 WakeSources()
@@ -543,6 +552,8 @@ public:
 	std::vector<BMessenger> programs;
 	BMessage last;
 	int wakes = 0;
+	status_t dark = B_OK;
+	status_t light = B_OK;
 	bool touched = false;
 	sleep_cause lastCause = kSleepAsked;
 
@@ -616,6 +627,60 @@ test_service()
 		check(sleep.Allow() == B_OK, "allowed again");
 	}
 	snooze(900000);
+}
+
+
+//!	The screens in S0ix. With S3 test_service() sees no call for them at all.
+static void
+test_screens()
+{
+	Listener listener;
+	PowerSleep sleep(&listener);
+	BString reason;
+	sIsS0ix = true;
+	sCheckStatus = B_OK;
+
+	sCalls = "";
+	sEnterStatus = B_OK;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(1)
+		&& sCalls == "check lock dark enter light wake "
+		&& listener.last.GetInt32("status", 1) == B_OK
+		&& listener.last.strings.count("reason") == 0,
+		"S0ix: the screens go off after the lock screen, and on after the wake");
+
+	sCalls = "";
+	sEnterStatus = B_BUSY;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(2)
+		&& sCalls == "check lock dark enter light wake "
+		&& listener.last.GetInt32("status", 1) == B_BUSY
+		&& listener.last.strings["reason"] == "a disk is busy",
+		"S0ix, a driver refuses: the screens go on again, and its reason");
+
+	sCalls = "";
+	sEnterStatus = B_OK;
+	listener.dark = B_ERROR;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(3)
+		&& sCalls == "check lock dark light wake "
+		&& listener.last.GetInt32("status", 1) == B_ERROR
+		&& listener.last.strings["reason"] == "the screens do not turn off",
+		"S0ix, the screens stay on: no sleep, and it says why");
+
+	sCalls = "";
+	listener.dark = B_NOT_SUPPORTED;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(4)
+		&& sCalls == "check lock dark enter wake "
+		&& listener.last.GetInt32("status", 1) == B_OK,
+		"S0ix, a graphics driver without this: the kernel decides");
+
+	sCalls = "";
+	listener.dark = B_OK;
+	listener.light = B_ERROR;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(5)
+		&& sCalls == "check lock dark enter light wake "
+		&& listener.last.GetInt32("status", 1) == B_OK
+		&& listener.last.strings["reason"] == "the screens did not come back",
+		"S0ix, no picture after the wake: it slept, and it says so");
+	sIsS0ix = false;
 }
 
 
@@ -971,6 +1036,7 @@ test_reasons()
 			"A network share or an archive is still busy.", "" },
 		{ "the processor did not go to sleep: Operation timed out",
 			"The processor did not go to sleep.", "" },
+		{ "the screens do not turn off", "The screens do not turn off.", "" },
 		{ "nvme_disk did not go to sleep: Device timeout",
 			"The driver %name% did not go to sleep.", "nvme_disk" },
 		{ "no threads for the devices: No memory", NULL, "" },
@@ -1905,6 +1971,7 @@ main()
 	test_calls();
 	test_tell();
 	test_service();
+	test_screens();
 	test_decision();
 	test_notice();
 	test_reasons();

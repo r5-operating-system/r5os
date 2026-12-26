@@ -74,6 +74,8 @@ static const sleep_reason kSleepReasons[] = {
 		B_TRANSLATE_MARK("A network share or an archive is still busy.") },
 	{ "there is not enough free memory",
 		B_TRANSLATE_MARK("There is not enough free memory.") },
+	{ "the screens do not turn off",
+		B_TRANSLATE_MARK("The screens do not turn off.") },
 	{ "the processor did not go to sleep: %x",
 		B_TRANSLATE_MARK("The processor did not go to sleep.") },
 	{ "%n did not go to sleep: %x",

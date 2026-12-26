@@ -149,4 +149,16 @@ enum {
 };
 
 
+enum {
+	// Over app_server's admin port, from uid 0 only (AppServer.cpp), with a
+	// reply: bool "sleep". The power service turns every screen off right
+	// before a sleep in S0ix, and on again after it (docs/POWER.md, "The
+	// screens"). The reply's what: B_OK; B_NOT_SUPPORTED, nothing was done:
+	// the graphics driver has no such call (R5_DISPLAY_SLEEP); an error on
+	// the way to sleep: the screens are on; an error after it: they did not
+	// come back. 'r5Ds' as a number.
+	AS_R5_SLEEP_SCREENS = 0x72354473
+};
+
+
 #endif	// _R5_SERVER_PROTOCOL_H

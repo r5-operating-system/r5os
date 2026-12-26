@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here.
+
+**Limits.** The kernel still refuses to sleep because of the graphics card, so no computer does this yet; that needs the kernel's part of the driver. AMD with Display Core only. Not Intel.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. R5 wrote no register that Linux does not write too, and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails. **Not tested:** no build, not in QEMU, not on a computer.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

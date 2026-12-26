@@ -366,6 +366,20 @@ The part of S0ix that every computer shares, and what the firmware of a computer
 - **`system_time()` goes on** during S0ix. In S3 it stands still. To set the clock of every processor back would also set back times that the scheduler had just taken. The wall clock is compared with the hardware clock after the wake, as after S3.
 - **The syslog** has one line after every wake: how long it rested, what woke it, how often something else came by, and whether a driver kept the processors out of their deep states. Which state the computer reached is not in it until the counters are built.
 
+### The screens (26 Dec 2026)
+
+In S3 the firmware takes the power from the graphics card. In S0ix nothing does, so R5 turns the screens off itself, and only then: with sleep off, or with S3, none of this runs.
+
+- **Who.** The driver of the screens on an AMD card (Display Core) is a part of app_server, not of the kernel. So the screens go off while the programs still run, after the lock screen and right before `_kern_r5_sleep()`, and on again as soon as the programs run again, whatever came of the sleep. The power service asks for it (`AS_R5_SLEEP_SCREENS`, over app_server's admin port, only from uid 0), after it asked the kernel which kind of sleep this is (`R5_SLEEP_IS_S0IX`).
+- **What stays.** The mode, the place and the picture of every screen. What the programs draw in between is on the screens after the wake. The pointer comes back where it is by then.
+- **When the screens do not turn off,** they are turned on again, the computer stays awake, and the notification says "The screens do not turn off."
+- **When they do not come back** after the wake, it is tried once more. Then the syslog says so. The restart for a graphics card that does not answer any more belongs to the kernel's part of the graphics driver, which is not in yet.
+- **A graphics driver without this** (Intel, VESA, a virtual machine) answers `B_NOT_SUPPORTED`. Then the kernel decides alone, as before.
+- **It does not run on a computer yet.** `radeon_hd` has no sleep hook, so the kernel's check still refuses because of the graphics card, before any screen goes off.
+- **"Display off" by the timer or the lid** is something else, and does nothing on these AMD cards: `radeon_dpms_set()` only remembers it there.
+
+What it does to the hardware, next to a recording of Linux: `docs/DISPLAY-CORE.md`, "Around a sleep".
+
 ### When it sleeps by itself (round 5, 25 Dec 2026)
 
 Off by default: the line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`. With it `BPowerRoster::CanSleep()` is true, the values of section 7 count, and the Power page no longer shows Sleep in gray. The power service reads the file for the lid and the buttons when it starts, so restart after a change.

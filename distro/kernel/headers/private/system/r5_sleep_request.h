@@ -20,8 +20,12 @@ enum {
 		// sleep. Returns after the wake, or when the sleep did not happen.
 		// The reason then names the step or the driver. After a wake it names
 		// the first device that did not come back, or is empty.
-	R5_SLEEP_ALLOW	= 2
+	R5_SLEEP_ALLOW	= 2,
 		// an administrator turned sleep on again after a failed wake
+	R5_SLEEP_IS_S0IX	= 3
+		// 1 when the computer's sleep is suspend to idle: no firmware turns
+		// the devices off then, so the screens have to go off before it. 0
+		// with S3, and when sleep is off
 };
 
 #define R5_SLEEP_REASON_LENGTH	256

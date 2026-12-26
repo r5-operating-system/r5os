@@ -103,6 +103,38 @@ PowerSleep::_Thread(void* self)
 }
 
 
+/*!	The sleep itself. In S0ix nothing turns the screens off but their own
+	driver, which is a part of app_server: so they go off while the programs
+	still run, and on again once they run again, whatever came of the sleep.
+	\a text: why it stayed awake, or what did not come back.
+*/
+status_t
+PowerSleep::_Enter(char* text, size_t size)
+{
+	bool screens = false;
+	if (_kern_r5_sleep(R5_SLEEP_IS_S0IX, 0, 0, NULL, 0) == 1) {
+		status_t status = fListener->SleepScreens(true);
+		screens = status == B_OK;
+		if (status != B_OK && status != B_NOT_SUPPORTED) {
+			// It may have been too late to answer only: then they are off.
+			fListener->SleepScreens(false);
+			strlcpy(text, "the screens do not turn off", size);
+			return status;
+		}
+	}
+
+	status_t status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter,
+		fListener->WakeSources(), text, size);
+
+	if (screens && fListener->SleepScreens(false) != B_OK) {
+		syslog(LOG_ERR, "power_daemon: the screens did not come back\n");
+		if (text[0] == '\0')
+			strlcpy(text, "the screens did not come back", size);
+	}
+	return status;
+}
+
+
 void
 PowerSleep::_Sleep()
 {
@@ -127,8 +159,7 @@ PowerSleep::_Sleep()
 	status_t status = B_CANCELED;
 	if (fListener->SleepStillWanted(fCause)) {
 		fListener->AboutToSleep();
-		status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter,
-			fListener->WakeSources(), text, sizeof(text));
+		status = _Enter(text, sizeof(text));
 	} else
 		strlcpy(text, "somebody uses the computer", sizeof(text));
 	if (status == B_OK) {

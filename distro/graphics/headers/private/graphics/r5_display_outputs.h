@@ -130,4 +130,14 @@ typedef status_t (*r5_display_cursor_places_hook)(int32 mainLeft,
 typedef int32 (*r5_display_main_built_in_hook)(void);
 
 
+// All screens off (true) for a sleep in S0ix, and on again (false) with the
+// modes, buffers and places they had. While they are off the other hooks stay
+// allowed: what they change is on the screens after the wake. An error on the
+// way to sleep: the screens are on again. An error after the wake: the display
+// hardware did not come back. NULL: the accelerant cannot do it.
+#define R5_DISPLAY_SLEEP				0x52356f0a
+
+typedef status_t (*r5_display_sleep_hook)(bool sleep);
+
+
 #endif	// R5_DISPLAY_OUTPUTS_H

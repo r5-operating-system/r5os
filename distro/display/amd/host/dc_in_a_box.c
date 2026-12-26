@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define BAR_BASE 0xd0500000u	/* BAR 5 of the 5625U, as in the Linux trace */
 #define BAR_SIZE (1u << 20)
@@ -56,6 +57,7 @@ struct chip {
 	/* GPU memory: a bump allocator in the VRAM window */
 	uint64_t fbStart;
 	uint64_t nextVram;
+	bool dead;	/* the GPU fell off the bus (BOX_SLEEP_DEAD) */
 
 	const char *dataDir;
 	uint8_t vbios[1 << 17];
@@ -168,7 +170,7 @@ host_read32(void *cookie, uint32_t byte)
 {
 	struct chip *c = cookie;
 	c->timeNs += 1000;
-	if (byte >= BAR_SIZE)
+	if (byte >= BAR_SIZE || c->dead)
 		return 0xffffffff;
 	uint32_t v = model_read(c, byte, c->value[byte / 4]);
 	c->reads++;
@@ -182,7 +184,7 @@ host_write32(void *cookie, uint32_t byte, uint32_t value)
 {
 	struct chip *c = cookie;
 	c->timeNs += 1000;
-	if (byte >= BAR_SIZE)
+	if (byte >= BAR_SIZE || c->dead)
 		return;
 	c->value[byte / 4] = value;
 	c->known[byte / 4] = 2;
@@ -597,8 +599,8 @@ main(int argc, char **argv)
 		if (info.connected && info.type == R5_DISPLAY_CONNECTOR_EDP)
 			edp = (int)i;
 	}
-	if (hdmi < 0) {
-		fprintf(stderr, "no HDMI screen found\n");
+	if (hdmi < 0 && edp < 0) {
+		fprintf(stderr, "no screen found\n");
 		return 1;
 	}
 
@@ -625,10 +627,13 @@ main(int argc, char **argv)
 			count++;
 		}
 	}
-	out[count].connector = (uint32_t)hdmi;
-	out[count].mode = mode;
-	out[count].buffer = buffer;
-	count++;
+	/* BOX_PANEL_ONLY: as in the recording of a sleep in Linux */
+	if (hdmi >= 0 && (count == 0 || getenv("BOX_PANEL_ONLY") == NULL)) {
+		out[count].connector = (uint32_t)hdmi;
+		out[count].mode = mode;
+		out[count].buffer = buffer;
+		count++;
+	}
 
 	chip_log(c, "=== commit");
 	int status = r5_display_commit(display, out, count);
@@ -671,6 +676,47 @@ main(int argc, char **argv)
 			printf("HDMI off commit: %d, %u writes\n", status,
 				c->writes - writesBefore);
 		}
+	}
+	/*
+	 * BOX_SLEEP: all screens off for a sleep and on again, as the radeon_hd
+	 * accelerant does it. In between the registers get the values that Linux
+	 * found after the same sleep (linux-wake-reads.txt, when it is there).
+	 */
+	if (status == 0 && getenv("BOX_SLEEP") != NULL) {
+		chip_log(c, "=== screens off");
+		status = r5_display_power(display, false);
+		printf("screens off: %d\n", status);
+		struct r5_display_scanout where;
+		if (r5_display_scanout_position(display, out[0].connector, &where) == 0
+			|| r5_display_flip_pending(display, out[0].connector) >= 0) {
+			fprintf(stderr, "a screen still answers after power off\n");
+			status = -1;
+		}
+		snprintf(path, sizeof(path), "%s/state-asleep.txt", argv[2]);
+		write_state(c, path);
+		snprintf(path, sizeof(path), "%s/linux-wake-reads.txt", c->dataDir);
+		if (access(path, R_OK) == 0) {
+			memset(c->known, 0, sizeof(c->known));
+			load_state(c, path);
+		}
+		if (getenv("BOX_SLEEP_DEAD") != NULL)
+			c->dead = true;
+		chip_log(c, "=== screens on");
+		int on = r5_display_power(display, true);
+		printf("screens on: %d\n", on);
+		if (c->dead) {
+			/* a GPU that is gone reads as all ones; the call has to say so */
+			c->dead = false;
+			if (on == 0)
+				status = -1;
+			on = r5_display_power(display, true);
+			printf("screens on, second time: %d\n", on);
+		}
+		chip_log(c, "=== commit after the sleep");
+		int again = r5_display_commit(display, out, count);
+		printf("commit after the sleep: %d\n", again);
+		if (on != 0 || again != 0)
+			status = -1;
 	}
 	chip_log(c, "=== done: %u writes, %u reads, %u SMU messages", c->writes,
 		c->reads, c->smuMessages);

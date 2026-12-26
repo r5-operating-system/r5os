@@ -1598,6 +1598,12 @@ _user_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 			status = enter_sleep(wakeAfter, wakeSources, reason,
 				sizeof(reason));
 			break;
+		case R5_SLEEP_IS_S0IX:
+		{
+			bool test;
+			status = sleep_state(&test) == R5_SLEEP_STATE_S0IX ? 1 : 0;
+			break;
+		}
 		case R5_SLEEP_ALLOW:
 			status = B_OK;
 			if (sWakeFailed) {

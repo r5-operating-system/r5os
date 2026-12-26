@@ -28,6 +28,10 @@ public:
 									// after the programs had their time
 	virtual	void				AboutToSleep() = 0;
 									// the last thing before the kernel
+	virtual	status_t			SleepScreens(bool sleep) = 0;
+									// all screens off, and on again.
+									// B_NOT_SUPPORTED: not with this
+									// graphics card
 	virtual	uint32				WakeSources() = 0;
 									// what may wake the computer:
 									// R5_WAKE_CHOICES
@@ -60,6 +64,7 @@ public:
 private:
 	static	status_t			_Thread(void* self);
 			void				_Sleep();
+			status_t			_Enter(char* text, size_t size);
 
 			PowerSleepListener*	fListener;
 			BLocker				fLock;
