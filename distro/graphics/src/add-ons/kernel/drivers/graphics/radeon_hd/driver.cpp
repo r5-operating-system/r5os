@@ -44,6 +44,7 @@ extern "C" void r5_gpu_uninit();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+extern "C" void r5_gpu_sleep_unregister();
 extern "C" void r5_gpu_set_level(uint32_t level, int optOut);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 // SPDX-SnippetEnd
@@ -1060,6 +1061,11 @@ uninit_driver(void)
 {
 	TRACE("%s\n", __func__);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_gpu_sleep_unregister();
+// SPDX-SnippetEnd
 	r5_gpu_uninit();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

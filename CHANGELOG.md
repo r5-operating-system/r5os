@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** `radeon_hd` had no sleep hook, so a computer with an AMD graphics chip always stayed awake.
+
+**What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
+
+- Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
+- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs.
+- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`.
+- When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
+
+Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
+
+**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first, which is a change of its own. GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
+
+**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 48 checks. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

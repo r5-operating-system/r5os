@@ -206,6 +206,9 @@ bool sLost = false;
 gpu_client* sGuilty = NULL;
 bool sGpuOff = false;
 bool sResetting = false;
+/* The computer sleeps in S0ix: like sResetting, no path reaches the chip
+ * (gpu_wait_reset). Changed under the GPU lock. */
+bool sSleeping = false;
 uint32 sHangTest = 0;
 static r5_hang sHang;
 static bool sHangTestArmed = false;
@@ -2063,12 +2066,13 @@ gpu_defer_reclaim(uint64 seen)
 
 
 /* Called with the GPU lock, from every path except the thread
- * that runs the reset. Returns with the lock once no reset runs. The
- * end of a reset (REOPEN or OFF) notifies sEop. */
+ * that runs the reset. Returns with the lock once no reset runs and the
+ * computer does not sleep. The end of a reset (REOPEN or OFF) and the end
+ * of a sleep notify sEop. */
 void
 gpu_wait_reset()
 {
-	while (sResetting) {
+	while (sResetting || sSleeping) {
 		ConditionVariableEntry entry;
 		sEop.Add(&entry);
 		sEopWaiters++;
@@ -2269,6 +2273,113 @@ gpu_hang(gpu_job* job, gpu_client* guilty, bigtime_t now)
 		(unsigned long long)job->sequence,
 		(long long)((now - job->submitted) / 1000));
 	gpu_hang_start(guilty, "gpu lost watchdog");
+}
+
+
+/* Before a sleep in S0ix: waits until the GPU did everything it was given,
+ * with the watchdog's limit, and keeps new work away until r5_gpu_wake(). A
+ * job that is still in a queue, because it waits for a program that is
+ * stopped now, stays there. An error: nothing changed. */
+extern "C" status_t
+r5_gpu_sleep(void)
+{
+	if (!sReady || sInfo == NULL)
+		return B_NO_INIT;
+	status_t status = B_OK;
+	bigtime_t deadline = system_time() + kWatchdogUs;
+	gpu_lock();
+	while (true) {
+		bigtime_t left = deadline - system_time();
+		if (!gpu_wait_reset_timeout(left)) {
+			status = B_TIMED_OUT;
+			break;
+		}
+		if (sSleeping || sLost || sGpuOff) {
+			status = sSleeping ? B_BUSY : B_ERROR;
+			break;
+		}
+		r5_gpu_eop();
+		bool busy = false;
+		for (uint32 i = 0; i < kMaxJob && !busy; i++)
+			busy = sJobs[i].live && sJobs[i].written;
+		if (!busy)
+			break;
+		if (left <= 0) {
+			status = B_TIMED_OUT;
+			break;
+		}
+		ConditionVariableEntry entry;
+		sEop.Add(&entry);
+		sEopWaiters++;
+		gpu_unlock();
+		entry.Wait(B_RELATIVE_TIMEOUT, 10000);
+		gpu_lock();
+		sEopWaiters--;
+	}
+	if (status == B_OK)
+		sSleeping = true;
+	gpu_unlock();
+	return status;
+}
+
+
+/* The sleep did not happen: everything goes on, nothing is tried. */
+extern "C" void
+r5_gpu_sleep_cancel(void)
+{
+	gpu_lock();
+	sSleeping = false;
+	sEop.NotifyAll();
+	gpu_unlock();
+	r5_gpu_retire_wake();
+}
+
+
+/* After the wake, with the registers back: one job of the kernel shows
+ * whether the GPU works, and with interrupts whether they come. If not, the
+ * hang policy decides, as for a job that never ends. answers: the chip can be
+ * read at all. An error: the GPU is off until the next start. */
+extern "C" status_t
+r5_gpu_wake(bool answers, bool interrupts)
+{
+	gpu_lock();
+	if (!sSleeping) {
+		gpu_unlock();
+		return B_OK;
+	}
+	uint32 msi = 0;
+	uint32 early = 0;
+	uint32 before = 0;
+	interrupts = interrupts && gR5GpuOps.ih_counts != NULL;
+	if (interrupts)
+		gR5GpuOps.ih_counts(&msi, &early, &before);
+	bool landed = answers && gR5GpuOps.selftest != NULL
+		&& gR5GpuOps.selftest(sInfo) == B_OK && !sLost;
+	bool interrupted = !interrupts;
+	bigtime_t deadline = system_time() + kWakeInterruptUs;
+	while (landed && !interrupted) {
+		uint32 now = 0;
+		gR5GpuOps.ih_counts(&msi, &early, &now);
+		interrupted = now != before;
+		if (interrupted || system_time() >= deadline)
+			break;
+		gpu_unlock();
+		snooze(1000);
+		gpu_lock();
+	}
+	gpu_dprintf("gpu after sleep: %s\n", !answers ? "does not answer"
+		: !landed ? "the job did not end"
+		: !interrupted ? "no interrupt" : "ok");
+	/* The lock stays taken up to sResetting (gpu_hang_run). */
+	sSleeping = false;
+	if (!landed || !interrupted)
+		gpu_hang_start(NULL, "gpu lost sleep");
+	sFenceAllDirty = true;
+	sEop.NotifyAll();
+	status_t status = sGpuOff ? B_ERROR : B_OK;
+	gpu_unlock();
+	r5_gpu_retire_wake();
+	return status;
 }
 
 

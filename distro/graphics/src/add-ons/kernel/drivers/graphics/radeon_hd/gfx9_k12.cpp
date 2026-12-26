@@ -10,6 +10,7 @@
 #include "gfx9_start.h"
 #include "r5_agp.h"
 #include "r5_inv_range.h"
+#include "r5_s0ix_regs.h"
 #include "r5_vm_size.h"
 #include "r5_vm.h"
 #include "r5_vmid.h"
@@ -39,6 +40,7 @@ extern "C" status_t vm_set_area_memory_type(area_id id,
 #include <stdarg.h>
 
 extern "C" void r5_gpu_retire_wake();
+extern "C" void r5_gpu_sleep_register(radeon_info* info);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 extern "C" void r5_gpu_report_checks(int switchedOff, int firmwareOk,
 	int selftestOk);
@@ -2776,6 +2778,8 @@ r5_gfx9_kernel_start(radeon_info& info)
 	 * (the K0 fence and its readback, K1, K2), the same test as after a
 	 * reset (r5_gfx9_kernel_restart). */
 	report_checks(switchedOff, 1, ok && k1 && k2);
+	if (ok && k1 && k2)
+		r5_gpu_sleep_register(&info);
 	/* GPU sensors design: after everything above, so the start is
 	 * unchanged. The bump pool only grows, also across a restart. */
 	if (ok && sSensorTable == NULL) {
@@ -2952,6 +2956,173 @@ r5_gfx9_kernel_restart()
 	if (sStart.gart && sK2GartMc == 0)
 		return false;
 	return true;
+}
+
+
+/* The GPU around S0ix (docs/GRAPHICS.md, "The GPU around S0ix"). The function
+ * stays in D0, and no register of the graphics engine is touched: the ring,
+ * its fence and its page tables stay what they are. */
+static r5_s0ix_saved sSleepRegs;
+static r5_s0ix_saved sSleepOffRegs;
+	/* what they were when the sleep began: only to say in the log whether
+	 * the sleep lost them */
+static uint32 sSleepPci[kPciHeaderDwords];
+static uint32 sSleepMsi[6];
+static uint8 sSleepMsiAt = 0;
+static uint8 sSleepMsiDwords = 0;
+
+
+static r5_s0ix_io
+sleep_io()
+{
+	r5_s0ix_io io = { kread, kwrite, sInfo };
+	return io;
+}
+
+
+static bool
+sleep_registers_mapped()
+{
+	return sInfo != NULL && sGfx9Started && sInfo->registers_area >= 0
+		&& sInfo->registers != 0 && sInfo->pci != NULL && gPCI != NULL;
+}
+
+
+/* The PCI header and the MSI capability. Its length: one dword of control, two
+ * for a 64-bit address, one of data, two for a mask. */
+static void
+sleep_keep_pci()
+{
+	for (uint32 i = 0; i < kPciHeaderDwords; i++)
+		sSleepPci[i] = pci_dword((uint8)(i * 4));
+	sSleepMsiAt = 0;
+	sSleepMsiDwords = 0;
+	uint8 offset = 0;
+	if (!sMsi || gPCI->find_pci_capability(sInfo->pci->bus,
+			sInfo->pci->device, sInfo->pci->function, PCI_cap_id_msi, &offset)
+			!= B_OK)
+		return;
+	uint32 control = pci_dword(offset) >> 16;
+	sSleepMsiAt = offset;
+	sSleepMsiDwords = 3;
+	if ((control & PCI_msi_control_64bit) != 0)
+		sSleepMsiDwords++;
+	if ((control & PCI_msi_control_vector) != 0)
+		sSleepMsiDwords += 2;
+	for (uint32 i = 0; i < sSleepMsiDwords; i++)
+		sSleepMsi[i] = pci_dword((uint8)(offset + i * 4));
+}
+
+
+/* Only what is different, as after a reset. The command word and the control
+ * word of the MSI, which turn something on, go last. Returns the number. */
+static uint32
+sleep_restore_pci()
+{
+	uint32 written = 0;
+	for (int32 i = kPciHeaderDwords - 1; i >= 2; i--) {
+		if (pci_dword((uint8)(i * 4)) == sSleepPci[i])
+			continue;
+		gPCI->write_pci_config(sInfo->pci->bus, sInfo->pci->device,
+			sInfo->pci->function, (uint8)(i * 4), 4, sSleepPci[i]);
+		written++;
+	}
+	for (int32 i = (int32)sSleepMsiDwords - 1; i >= 0; i--) {
+		uint8 offset = (uint8)(sSleepMsiAt + i * 4);
+		if (pci_dword(offset) == sSleepMsi[i])
+			continue;
+		gPCI->write_pci_config(sInfo->pci->bus, sInfo->pci->device,
+			sInfo->pci->function, offset, 4, sSleepMsi[i]);
+		written++;
+	}
+	uint32 command = sSleepPci[1] & 0xffffu;
+	if ((pci_dword(PCI_command) & 0xffffu) != command) {
+		gPCI->write_pci_config(sInfo->pci->bus, sInfo->pci->device,
+			sInfo->pci->function, PCI_command, 2, command);
+		written++;
+	}
+	return written;
+}
+
+
+/* With gLock, after r5_gpu_sleep(): no job runs and none comes. An error:
+ * nothing changed. */
+status_t
+r5_gfx9_sleep_off()
+{
+	if (!sleep_registers_mapped())
+		return B_NO_INIT;
+	r5_s0ix_io io = sleep_io();
+	if (!r5_s0ix_hub_answers(&io)) {
+		dprintf("radeon_hd: sleep: the GPU does not answer\n");
+		return B_DEV_NOT_READY;
+	}
+	uint32 screens = r5_s0ix_screens_on(&io);
+	if (screens != 0) {
+		dprintf("radeon_hd: sleep: %" B_PRIu32 " screen(s) still on\n",
+			screens);
+		return B_NOT_ALLOWED;
+	}
+	sleep_keep_pci();
+	r5_s0ix_save(&io, &sSleepRegs);
+	/* The handler leaves the ring alone from here on. */
+	sIhWbReady = false;
+	r5_s0ix_off(&io, &sSleepRegs);
+	r5_s0ix_save(&io, &sSleepOffRegs);
+	return B_OK;
+}
+
+
+/* With gLock. False: the GPU does not answer, nothing was written to it.
+ * *_interrupts: the interrupt ring ran before the sleep. */
+bool
+r5_gfx9_sleep_on(bool* _interrupts)
+{
+	*_interrupts = false;
+	if (!sleep_registers_mapped())
+		return false;
+	uint32 written = sleep_restore_pci();
+	r5_s0ix_io io = sleep_io();
+	for (int32 step = 0; !r5_s0ix_hub_answers(&io); step++) {
+		/* 100 ms */
+		if (step == 100) {
+			dprintf("radeon_hd: sleep: the GPU does not answer\n");
+			return false;
+		}
+		snooze(1000);
+	}
+
+	uint32 first = 0;
+	uint32 lost = r5_s0ix_differs(&io, &sSleepOffRegs, &first);
+	/* The ring starts again at 0, with no old entry in it. */
+	bool ring = sIhRing != NULL && sIhInstalled
+		&& (r5_s0ix_value(&sSleepRegs, kS0ixIhRbCntl) & kS0ixIhEnable) != 0;
+	if (ring) {
+		memset(sIhRing, 0, kIhBytes + 4);
+		sIhRptr = 0;
+		asm volatile("sfence" ::: "memory");
+		sIhWbReady = true;
+	}
+	r5_s0ix_on(&io, &sSleepRegs);
+	uint32 wrong = 0;
+	uint32 differs = r5_s0ix_differs(&io, &sSleepRegs, &wrong);
+	dprintf("radeon_hd: sleep: lost in the sleep: %" B_PRIu32 " PCI values, %"
+		B_PRIu32 " of %" B_PRIu32 " registers (first %05" B_PRIx32 "); not "
+		"back: %" B_PRIu32 " (first %05" B_PRIx32 ")\n", written, lost,
+		sSleepRegs.count, first, differs, wrong);
+	*_interrupts = ring;
+	return true;
+}
+
+
+/* Whether the display engine can still be read. */
+bool
+r5_gfx9_display_answers()
+{
+	if (!sleep_registers_mapped())
+		return false;
+	r5_s0ix_io io = sleep_io();
+	return r5_s0ix_display_answers(&io);
 }
 
 

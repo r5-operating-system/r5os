@@ -182,6 +182,7 @@ static int32 sAllowedSources;
 static R5SleepWorkers sWorkers;
 	// only for the thread "r5 sleep"
 static bool sWakeFailed;
+static int32 sRestarting;
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
@@ -429,6 +430,14 @@ sleep_state(bool* _test)
 	*_test = test;
 	return r5_choose_sleep_state(s3, s0ix, test,
 		(cpu_sleep_flags() & R5_POWER_F_S0IX) != 0);
+}
+
+
+bool
+r5_sleep_uses_s0ix(void)
+{
+	bool test;
+	return sleep_state(&test) == R5_SLEEP_STATE_S0IX;
 }
 
 
@@ -1517,6 +1526,42 @@ void
 r5_sleep_add_wake_source(uint32 source)
 {
 	atomic_or(&sWakeSources, source);
+}
+
+
+/*!	Waits until the sleep is over: the disks have to be awake for the mark and
+	for the shutdown. After the start the mark says that the wake failed.
+*/
+static status_t
+restart_thread(void* /*data*/)
+{
+	WriteLocker sleepLocker(sSleepLock);
+		// The workers belong to whoever has this lock.
+	status_t status = sWorkers.Prepare(1);
+	if (status == B_OK) {
+		status = limited_call(&do_mark, "writing the mark", NULL, NULL, false,
+			false, kSyncLimit);
+	}
+	sWorkers.Retire();
+	sleepLocker.Unlock();
+	if (status != B_OK)
+		INFO("the mark for the next start: %s\n", strerror(status));
+	return system_shutdown(true);
+}
+
+
+void
+r5_sleep_restart(const char* why)
+{
+	INFO("restarting the computer: %s\n", why);
+	if (atomic_test_and_set(&sRestarting, 1, 0) != 0)
+		return;
+	thread_id thread = spawn_kernel_thread(&restart_thread, "r5 sleep restart",
+		B_URGENT_DISPLAY_PRIORITY, NULL);
+	if (thread >= 0)
+		resume_thread(thread);
+	else
+		INFO("cannot restart: %s\n", strerror(thread));
 }
 
 
