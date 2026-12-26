@@ -175,6 +175,7 @@ static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
 static rw_lock sSleepLock = RW_LOCK_INITIALIZER("r5 sleep");
 	// Write-locked by a sleep, so no hook goes away under it.
 static int32 sBusy;
+static int32 sRestarting;
 static int32 sWakeSources;
 	// R5_WAKE_* that a driver of this computer reports
 static int32 sAllowedSources;
@@ -182,7 +183,6 @@ static int32 sAllowedSources;
 static R5SleepWorkers sWorkers;
 	// only for the thread "r5 sleep"
 static bool sWakeFailed;
-static int32 sRestarting;
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
@@ -433,14 +433,6 @@ sleep_state(bool* _test)
 }
 
 
-bool
-r5_sleep_uses_s0ix(void)
-{
-	bool test;
-	return sleep_state(&test) == R5_SLEEP_STATE_S0IX;
-}
-
-
 /*!	A setting of its own while sleep is new: with it the time without use, the
 	lid and the power button can put the computer to sleep, and Settings offers
 	Sleep. Without it only an administrator's program does.
@@ -458,6 +450,14 @@ r5_sleep_is_automatic(void)
 		true);
 	unload_driver_settings(settings);
 	return automatic;
+}
+
+
+bool
+r5_sleep_uses_s0ix(void)
+{
+	bool test;
+	return sleep_state(&test) == R5_SLEEP_STATE_S0IX;
 }
 
 
@@ -1458,6 +1458,42 @@ r5_unregister_sleep_file_server(void* cookie)
 }
 
 
+/*!	Waits until the sleep is over: the disks have to be awake for the mark and
+	for the shutdown. After the start the mark says that the wake failed.
+*/
+static status_t
+restart_thread(void* /*data*/)
+{
+	WriteLocker sleepLocker(sSleepLock);
+		// The workers belong to whoever has this lock.
+	status_t status = sWorkers.Prepare(1);
+	if (status == B_OK) {
+		status = limited_call(&do_mark, "writing the mark", NULL, NULL, false,
+			false, kSyncLimit);
+	}
+	sWorkers.Retire();
+	sleepLocker.Unlock();
+	if (status != B_OK)
+		INFO("the mark for the next start: %s\n", strerror(status));
+	return system_shutdown(true);
+}
+
+
+void
+r5_sleep_restart(const char* why)
+{
+	INFO("restarting the computer: %s\n", why);
+	if (atomic_test_and_set(&sRestarting, 1, 0) != 0)
+		return;
+	thread_id thread = spawn_kernel_thread(&restart_thread, "r5 sleep restart",
+		B_URGENT_DISPLAY_PRIORITY, NULL);
+	if (thread >= 0)
+		resume_thread(thread);
+	else
+		INFO("cannot restart: %s\n", strerror(thread));
+}
+
+
 void
 r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie)
 {
@@ -1526,42 +1562,6 @@ void
 r5_sleep_add_wake_source(uint32 source)
 {
 	atomic_or(&sWakeSources, source);
-}
-
-
-/*!	Waits until the sleep is over: the disks have to be awake for the mark and
-	for the shutdown. After the start the mark says that the wake failed.
-*/
-static status_t
-restart_thread(void* /*data*/)
-{
-	WriteLocker sleepLocker(sSleepLock);
-		// The workers belong to whoever has this lock.
-	status_t status = sWorkers.Prepare(1);
-	if (status == B_OK) {
-		status = limited_call(&do_mark, "writing the mark", NULL, NULL, false,
-			false, kSyncLimit);
-	}
-	sWorkers.Retire();
-	sleepLocker.Unlock();
-	if (status != B_OK)
-		INFO("the mark for the next start: %s\n", strerror(status));
-	return system_shutdown(true);
-}
-
-
-void
-r5_sleep_restart(const char* why)
-{
-	INFO("restarting the computer: %s\n", why);
-	if (atomic_test_and_set(&sRestarting, 1, 0) != 0)
-		return;
-	thread_id thread = spawn_kernel_thread(&restart_thread, "r5 sleep restart",
-		B_URGENT_DISPLAY_PRIORITY, NULL);
-	if (thread >= 0)
-		resume_thread(thread);
-	else
-		INFO("cannot restart: %s\n", strerror(thread));
 }
 
 
