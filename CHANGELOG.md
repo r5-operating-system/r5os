@@ -36,7 +36,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The 6 minutes are for each request, so a file with several of them can take longer. When a "soft" volume gives up while a file is closed, the data stays in memory and a normal unmount fails. A forced unmount loses it. Unmounting the last volume of a server that is gone can still wait until a connection attempt ends. A file that has to wait still holds up the other files on the same volume. When R5 used the new server already, open files of a volume that moves there keep the old client ID, and its lease is not renewed.
 
-**Tested.** Read only, apart from the new way to remove a server: a copy of it in Python kept the right servers in 20,000 random runs. The file system was not built or started yet.
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6117: 40 mounts and unmounts in a row; one server that kept asking for more time did not hold up a second one (a copy of 3 MB in under 1 s); with `timeo=5 retrans=1` a request to a stopped server gives an error after about 10 s, and the data is stored when the server is back; an unmount with the server stopped fails, and works after it is back; delegations that the server asks back; the 21 steps of the general NFS test on two servers. A copy in Python of the new way to remove a server kept the right servers in 20,000 random runs. A move to another server was only read. An unmount without a server took 56 s with 8 small files and `timeo=3 retrans=1`, as each file waits.
 
 ## 2026-12-26 - A small NFS server to test with
 
