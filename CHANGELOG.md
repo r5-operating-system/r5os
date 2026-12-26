@@ -41,6 +41,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
 
+## 2026-12-26 - The store apps have a repository of their own
+
+**Why.** The owner wants the apps that people install from Appsolutely, but that are not part of R5, in their own repository with their licences.
+
+**What changed.** The ten apps and seven small games of `distro/ports`, and `distro/apps/redrocks`, are in https://github.com/r5-operating-system/r5-apps, with their mockups, tests, licence reports and notices. Their old folders have a README with the new address and the last commit that has the files, because `SOURCE.txt` of the published packages names those folders. The code that the apps share with R5's own programs stays here, and so does the test of Sendan's text filter, now in `distro/apps/sendan/tests`. The packages, their pins and the store's data stay here too. No package changes.
+
+**Tested.** `check-license-info.py` and the host test of the text filter. Nothing was built: no program of the image changes.
+
 ## 2026-12-26 - Glass windows: no opaque edge any more
 
 **Problem.** A window with glass sometimes opened with an opaque edge around its glass parts, and kept it until it was closed. Seen with Snake, Peggy and Lights Off.
