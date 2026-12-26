@@ -15,6 +15,8 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include <string>
+
 #define EXFAT_HOST_TEST 1
 #include "exfat.h"
 #include "exfat_update.h"
@@ -23,6 +25,9 @@ struct image {
 	int		fd;
 	uint32	block_size;
 	int		writes_left;
+	bool	flush_fails;
+	std::string	order;
+		// W for each block written, F for each flush
 };
 
 
@@ -55,6 +60,7 @@ image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 		return B_IO_ERROR;
 	if (disk->writes_left > 0)
 		disk->writes_left--;
+	disk->order += 'W';
 	uint64 offset = block * disk->block_size;
 	size_t length = (size_t)blocks * disk->block_size;
 	const uint8* in = (const uint8*)buffer;
@@ -78,6 +84,9 @@ image_flush(void* cookie, uint64 block, uint32 blocks)
 	(void)block;
 	(void)blocks;
 	image* disk = (image*)cookie;
+	if (disk->flush_fails)
+		return B_IO_ERROR;
+	disk->order += 'F';
 	if (fsync(disk->fd) != 0)
 		return B_IO_ERROR;
 	return B_OK;
@@ -128,6 +137,7 @@ run(const char* path, bool large)
 	media.fd = fd;
 	media.block_size = 1u << shift;
 	media.writes_left = -1;
+	media.flush_fails = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;
@@ -267,10 +277,28 @@ run(const char* path, bool large)
 		found.data_length, found.flags);
 	if (status != B_OK)
 		return fail("free renamed", status);
+	/* The new name has to be on the disk before the old one goes (#6082). When
+	   that fails, the file keeps its old name. */
+	media.flush_fails = true;
+	status = exfat_rename(&store, &disk, &root, &folder, "photo.bin", NULL,
+		&root, "moved.bin", &time, &renamed);
+	media.flush_fails = false;
+	if (status == B_OK || !disk.can_write)
+		return fail("rename without a flush", status);
+	if (exfat_lookup(&store, &disk, &folder, "photo.bin", &found) != B_OK
+		|| exfat_lookup(&store, &disk, &root, "moved.bin", &found)
+			!= B_ENTRY_NOT_FOUND)
+		return fail("the name after that", B_IO_ERROR);
+	media.order.clear();
 	status = exfat_rename(&store, &disk, &root, &folder, "photo.bin", NULL,
 		&root, "moved.bin", &time, &renamed);
 	if (status != B_OK)
 		return fail("rename across", status);
+	if (media.order.find("WFW") == std::string::npos
+		|| media.order.back() != 'W') {
+		fprintf(stderr, "the rename did %s\n", media.order.c_str());
+		return 1;
+	}
 	status = exfat_set_size(&store, &disk, &root, &renamed, 100, 100, &time,
 		true);
 	if (status != B_OK)
@@ -531,6 +559,7 @@ cut_power(const char* path)
 	}
 	media.fd = fd;
 	media.writes_left = -1;
+	media.flush_fails = false;
 	store.cookie = &media;
 	exfat_disk again;
 	status = exfat_disk_open(&store, boot, &again);
@@ -602,6 +631,7 @@ seed(const char* path)
 	media.fd = fd;
 	media.block_size = 1u << shift;
 	media.writes_left = -1;
+	media.flush_fails = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;
@@ -772,6 +802,7 @@ pull(const char* path)
 	media.fd = fd;
 	media.block_size = 1u << shift;
 	media.writes_left = -1;
+	media.flush_fails = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;

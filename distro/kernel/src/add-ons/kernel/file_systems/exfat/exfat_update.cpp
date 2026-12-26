@@ -1084,6 +1084,75 @@ replace_set(work* job, const exfat_node* directory, uint32 index,
 }
 
 
+struct entry_set {
+	const exfat_node*	directory;
+	uint32				index;
+	uint32				entries;
+};
+
+
+static status_t
+set_block(work* job, const entry_set& set, uint32 entry, uint64* block)
+{
+	uint32 cluster;
+	uint32 within;
+	status_t status = cluster_at(job, set.directory->first_cluster,
+		set.directory->data_length, set.directory->flags,
+		(uint64)(set.index + entry) * 32, &cluster, &within);
+	if (status == B_OK) {
+		*block = cluster_block(job->disk, cluster)
+			+ within / job->disk->block_size;
+	}
+	return status;
+}
+
+
+/*!	Writes the set \a added to the disk before the \a count sets of \a removed
+	go. The block cache writes in any order, and goes on after a block that it
+	cannot write: without this the old name could be gone from the disk while
+	the new one is not there. Nothing is needed when all of them are in one
+	block. After an error \a added is not in use any more, and the removed ones
+	still are.
+*/
+static status_t
+flush_before_removal(work* job, const entry_set& added,
+	const entry_set* removed, uint32 count)
+{
+	uint64 only = 0;
+	status_t status = set_block(job, added, 0, &only);
+	bool oneBlock = true;
+	for (uint32 i = 0; status == B_OK && i <= count; i++) {
+		const entry_set& set = i < count ? removed[i] : added;
+		uint64 first = 0;
+		uint64 last = 0;
+		status = set_block(job, set, 0, &first);
+		if (status == B_OK)
+			status = set_block(job, set, set.entries - 1, &last);
+		if (first != only || last != only)
+			oneBlock = false;
+	}
+	if (status == B_OK && oneBlock)
+		return B_OK;
+
+	uint64 flushed = ~(uint64)0;
+	for (uint32 entry = 0; status == B_OK && entry < added.entries; entry++) {
+		uint64 block = 0;
+		status = set_block(job, added, entry, &block);
+		if (status == B_OK && block != flushed) {
+			status = flush_blocks(job, block, 1);
+			flushed = block;
+		}
+	}
+	if (status != B_OK
+		&& deactivate_set(job, added.directory, added.index, added.entries)
+			!= B_OK) {
+		// Two entries have the same clusters now.
+		stop_writing(job);
+	}
+	return status;
+}
+
+
 static status_t
 place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	uint32 oldEntries, const uint8* bytes, uint32 entries, bool* relocated)
@@ -1115,6 +1184,11 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	if (status != B_OK)
 		return status;
 	if (*index != ~(uint32)0 && oldEntries != 0) {
+		const entry_set added = { directory, slot, entries };
+		const entry_set old = { directory, *index, oldEntries };
+		status = flush_before_removal(job, added, &old, 1);
+		if (status != B_OK)
+			return status;
 		status = deactivate_set(job, directory, *index, oldEntries);
 		if (status != B_OK) {
 			// Two entries have the same clusters now.
@@ -2688,9 +2762,17 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	if (status == B_OK)
 		status = publish_new(&job, toParent, toDir, bytes, entries, &published);
 	if (status == B_OK) {
+		const entry_set added = { toDir, published.entry_index, entries };
+		const entry_set removed[2] = {
+			{ fromDir, source.entry_index,
+				(uint32)source.secondary_count + 1 },
+			{ toDir, dest.entry_index, (uint32)dest.secondary_count + 1 }
+		};
+		status = flush_before_removal(&job, added, removed, replacing ? 2 : 1);
+	}
+	if (status == B_OK) {
 		// The source goes last: whatever error comes up here, the file is found
-		// under one of its two names. (Not when the block cache cannot write a
-		// block later: #6082.)
+		// under one of its two names.
 		if (replacing) {
 			status = deactivate_set(&job, toDir, dest.entry_index,
 				(uint32)dest.secondary_count + 1);
