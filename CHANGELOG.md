@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - The checks can also read the repository r5-apps
+
+**Why.** The apps that people install from Appsolutely get a repository of their own, `r5-operating-system/r5-apps` (owner, 26 Dec 2026). It uses the checks of this repository instead of copies.
+
+**What changed.** `check-pr-policy.py`, `check-format.py`, `quality/static-check.py` and `quality/host-tests.py` take `--apps`: the current folder is a checkout of r5-apps, and all its code is R5's. The checks of the pebble, License info, the GPU core and SMAP are left out there, because their files are only here. `host-tests.py --apps` reads its tests from `host-tests.json` in that repository. `appsolutely-pages.py` takes `--apps DIR` and icons written as `r5-apps:<path>`. Building haiku-format moved from the format workflow to `scripts/ci/build-haiku-format.sh`, so that r5-apps can use it too; the version and the cache stay the same. Without the new options nothing changes. No app has moved yet.
+
+**Tested.** `scripts/test-check-pr-policy.py`, with three new tests for `--apps`. Nothing was built: no program of the image changes.
+
 ## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
 
 **Problem.** The first version of Red Rocks was not written clean room, and the owner chose a new one.
