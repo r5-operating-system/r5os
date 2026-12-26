@@ -643,6 +643,15 @@ AllocationGroup::AllocationGroup()
 }
 
 
+void
+AllocationGroup::Initialize(uint32 start, uint32 numBits, uint32 numBitmapBlocks)
+{
+	fStart = start;
+	fNumBits = numBits;
+	fNumBitmapBlocks = numBitmapBlocks;
+}
+
+
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -651,15 +660,6 @@ AllocationGroup::~AllocationGroup()
 	free(fHeld);
 }
 // SPDX-SnippetEnd
-
-
-void
-AllocationGroup::Initialize(uint32 start, uint32 numBits, uint32 numBitmapBlocks)
-{
-	fStart = start;
-	fNumBits = numBits;
-	fNumBitmapBlocks = numBitmapBlocks;
-}
 
 
 void
