@@ -41,6 +41,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
 
+## 2026-12-26 - Seven small games in Appsolutely
+
+**What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
+
+**Tested.** Every package was downloaded again and has the same sha256. In QEMU on build 10123 plus #6053 and #6054, the same packages installed together and all seven started and were played; a Nonogram was solved to the end. Not tested: a solved puzzle in the other games, a game controller, a finger, a real GPU.
+
 ## 2026-12-26 - The store apps have a repository of their own
 
 **Why.** The owner wants the apps that people install from Appsolutely, but that are not part of R5, in their own repository with their licences.
