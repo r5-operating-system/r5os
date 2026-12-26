@@ -116,8 +116,12 @@ private:
 
 			void			_AddIARRequest(IARRequestMap& map, int32 key,
 								BMessage* request);
-			void			_ReplyToIARRequests(BMessageQueue* requests,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+			// SPDX-License-Identifier: MIT
+			void			_ReplyToIARRequests(uint32 token,
 								const RosterAppInfo* info);
+			// SPDX-SnippetEnd
 			void			_ReplyToIARRequest(BMessage* request,
 								const RosterAppInfo* info);
 
@@ -170,7 +174,6 @@ private:
 			BLocker			fLock;
 			AppInfoList		fRegisteredApps;
 			AppInfoList		fEarlyPreRegisteredApps;
-			IARRequestMap	fIARRequestsByID;
 			IARRequestMap	fIARRequestsByToken;
 			RosterAppInfo*	fActiveApp;
 // SPDX-SnippetBegin

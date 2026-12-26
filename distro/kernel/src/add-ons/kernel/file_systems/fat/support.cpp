@@ -1414,7 +1414,21 @@ sync_clusters(vnode* bsdNode)
 		status = block_cache_sync_etc(bsdVolume->mnt_cache, cachedBlock, numBlocks);
 	} else {
 		status_t fatStatus = B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 count = 0;
+		// SPDX-SnippetEnd
 		while ((IS_DATA_CLUSTER(cluster)) && status == B_OK && fatStatus == B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a damaged chain can run in a circle; all of it is written by then
+			if (count++ > MAX_DIRECTORY_CLUSTERS) {
+				msdosfs_integrity_error(fatVolume);
+				break;
+			}
+			// SPDX-SnippetEnd
 			off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, cntobn(fatVolume, cluster));
 				// changed from de_cn2bn
 			status = block_cache_sync_etc(bsdVolume->mnt_cache, cachedBlock,
@@ -1453,7 +1467,21 @@ discard_clusters(vnode* bsdNode, off_t newLength)
 		status = B_FROM_POSIX_ERROR(fatentry(FAT_GET, fatVolume, cluster, &cluster, 0));
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 count = 0;
+	// SPDX-SnippetEnd
 	while ((IS_DATA_CLUSTER(cluster)) && status == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// a damaged chain can run in a circle; all of it is discarded by then
+		if (count++ > MAX_DIRECTORY_CLUSTERS) {
+			msdosfs_integrity_error(fatVolume);
+			break;
+		}
+		// SPDX-SnippetEnd
 		off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, cntobn(fatVolume, cluster));
 		block_cache_discard(bsdVolume->mnt_cache, cachedBlock, SECTORS_PER_CLUSTER(fatVolume));
 		status = B_FROM_POSIX_ERROR(fatentry(FAT_GET, fatVolume, cluster, &cluster, 0));
