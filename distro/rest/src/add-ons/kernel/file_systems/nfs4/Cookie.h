@@ -13,6 +13,11 @@
 
 #include "DirectoryCache.h"
 #include "FileSystem.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "RPCAuth.h"
+// SPDX-SnippetEnd
 
 
 struct OpenState;
@@ -87,8 +92,11 @@ struct OpenStateCookie : public Cookie {
 			OpenState*		fOpenState;
 			uint32			fMode;
 
-			uid_t			fUid;
-			gid_t			fGid;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			RPC::Credentials	fUser;
+			// SPDX-SnippetEnd
 
 							OpenStateCookie(FileSystem* fileSystem);
 };

@@ -767,8 +767,7 @@ nfs4_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if ((openMode & O_RWMASK) != O_RDONLY)
-		child->WriterOpened();
+	child->Opened(openMode);
 	// SPDX-SnippetEnd
 
 	if (data.fType != OPEN_DELEGATE_NONE) {
