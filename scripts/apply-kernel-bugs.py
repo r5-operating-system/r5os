@@ -113,6 +113,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_ctrlr.c",
         # R5: a failed raw SCSI command returns no old kernel memory
         "src/add-ons/kernel/generic/scsi_periph/io.cpp",
+        "src/add-ons/kernel/bus_managers/scsi/emulation.cpp",
         "src/add-ons/kernel/drivers/disk/scsi/scsi_cd/scsi_cd.cpp",
         # R5: the AC state is read at start and on every read (stick 74)
         "src/add-ons/kernel/drivers/power/acpi_ac/acpi_ac.cpp",

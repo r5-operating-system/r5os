@@ -206,6 +206,7 @@ raw_command(scsi_periph_device_info *device, raw_device_command *cmd)
 	// nothing was transferred, and there is no status and no sense data.
 	request->device_status = SCSI_STATUS_GOOD;
 	request->data_resid = request->data_length;
+	request->sg_count = 0;
 	request->sense_resid = 0;
 	memset(request->sense, 0, sizeof(request->sense));
 

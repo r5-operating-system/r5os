@@ -485,6 +485,14 @@ play_track_index(cd_driver_info *info, const scsi_play_track *buf)
 
 	TRACE("play_track_index(): %d-%d\n", buf->start_track, buf->end_track);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const int kMaxTracks = (sizeof(generic_toc.toc_data)
+		- offsetof(scsi_toc_toc, tracks)) / sizeof(scsi_toc_track);
+	memset(&generic_toc, 0, sizeof(generic_toc));
+	// SPDX-SnippetEnd
+
 	// the corresponding command PLAY AUDIO TRACK/INDEX	is deprecated,
 	// so we have to simulate it by converting track to time via TOC
 	res = get_toc(info, &generic_toc);
@@ -508,8 +516,15 @@ play_track_index(cd_driver_info *info, const scsi_play_track *buf)
 	start_track -= toc->first_track;
 	end_track -= toc->first_track;
 
-	if (start_track < 0 || end_track < 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the first and the last track come from the disc
+	if (start_track < 0 || end_track < 0 || start_track >= kMaxTracks
+		|| end_track >= kMaxTracks) {
 		return B_BAD_INDEX;
+	}
+	// SPDX-SnippetEnd
 
 	position.start_m = toc->tracks[start_track].start.time.minute;
 	position.start_s = toc->tracks[start_track].start.time.second;
