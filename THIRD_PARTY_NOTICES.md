@@ -622,6 +622,12 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
+### Pogger
+
+Location: built by `distro/ports/pogger/build-pogger.sh` from R5's programs beside it and the Pogger 0.0.1 archive. It is a package that a person installs, `pogger-0.0.1.r5.1-1`, and not part of the image.
+
+Pogger by Jaidyn Levesque, copyright 2020-2022, https://github.com/JadedCtrl/Pogger, commit `eddbc45d987abe6524715a25ed56e09e8c349300`, archive sha256 `529079372b9e8363161682831bc350dacbd984d52399ec34b88168e55a93a580`. License: MIT. The package has Pogger's icons, which come from Haiku. The programs are R5's own (MIT) and have no code of Pogger in them. They use pugixml, copyright 2006-2025 Arseny Kapoulkine (MIT), and Sendan's `HtmlToText.cpp`, copyright 1991-2001 Be Incorporated (Open Tracker License).
+
 ### LibreSprite
 
 Location: built by `distro/ports/libresprite/build-libresprite.sh` from the archives in `libresprite.ref`, with R5's patch. It is a package that a person installs, `libresprite-1.1~git.r5.1-1`, and not part of the image.
