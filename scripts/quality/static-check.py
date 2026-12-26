@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Static analysis of the C and C++ lines a pull request adds or changes.
 
-  static-check.py BASE HEAD [--compile-db FOLDER]
+  static-check.py BASE HEAD [--apps] [--compile-db FOLDER]
 
 Looks at the C/C++ files under distro/, windows/ and scripts/ that changed
 between the merge base of BASE and HEAD, and reports only findings on lines
@@ -25,6 +25,9 @@ pass: the file was not analysed. A file cppcheck could only partly read
 
 Exit status 0 when there is nothing to report, 1 when there is, 2 when a tool
 is missing. The working tree must be HEAD.
+
+With --apps the current folder is a checkout of r5-apps, and all its C and C++
+files are looked at.
 """
 from __future__ import annotations
 
@@ -332,14 +335,20 @@ def run_clang_tidy(tool: str, folder: pathlib.Path, path: str) -> ToolResult:
 
 
 def main() -> int:
+    global ROOT, PATHS
     parser = argparse.ArgumentParser(description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("base")
     parser.add_argument("head")
-    parser.add_argument("--compile-db", default=str(ROOT / "generated" / "quality"),
+    parser.add_argument("--apps", action="store_true",
+        help="the current folder is a checkout of r5-apps")
+    parser.add_argument("--compile-db", default=None,
         help="folder with host-tests.py's compile_commands.json")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args()
+    if args.apps:
+        ROOT = pathlib.Path.cwd().resolve()
+        PATHS = (".",)
 
     if shutil.which("cppcheck") is None:
         print("error: cppcheck is not installed (apt install cppcheck)")
@@ -351,13 +360,14 @@ def main() -> int:
 
     changes = changed_lines(args.base, args.head)
     if not changes:
-        print("No C or C++ file under distro/, windows/ or scripts/ changed.")
+        print("No C or C++ file changed.")
         return 0
     print(f"Changed C/C++ files: {len(changes)}")
     for path in sorted(changes):
         print(f"   {path} ({len(changes[path])} lines)")
 
-    folder = pathlib.Path(args.compile_db).resolve()
+    folder = pathlib.Path(args.compile_db
+        or ROOT / "generated" / "quality").resolve()
     built = compile_db(folder) if tidy else []
     by_file = {u.file.resolve(): u for u in built}
     # A changed header is analysed through the first built file that

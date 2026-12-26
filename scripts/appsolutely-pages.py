@@ -22,12 +22,13 @@ The apps are those with the role "app" in distro/packages/packages.sha256; the
 script stops when distro/appsolutely/apps.json has another list. Version and
 size come from the package itself (--packages, checked against that sha256).
 
-An icon is an .hvif or .rdef file of this repository, or "archive:<name>": the
-icon a port keeps from its upstream archive, which this repository does not
+An icon is an .hvif or .rdef file of this repository, "r5-apps:<path>": such a
+file of the repository r5-apps, checked out at --apps DIR, or "archive:<name>":
+the icon a port keeps from its upstream archive, which this repository does not
 store. Its build script leaves it in WORK, and --icons DIR has it as
 <name>.rdef.
 
-Usage: scripts/appsolutely-pages.py --icons DIR [--packages DIR]
+Usage: scripts/appsolutely-pages.py --icons DIR [--apps DIR] [--packages DIR]
            [--input FILE] [--output DIR] [--check]
 """
 
@@ -130,7 +131,7 @@ def gzip_json(value):
 	return out.getvalue()
 
 
-def build(source, packages, icon_folder):
+def build(source, packages, icon_folder, apps_folder=None):
 	"""Return {relative path: bytes} for every output file."""
 	names = {app["name"] for app in source["apps"]}
 	if names != set(packages):
@@ -204,6 +205,11 @@ def build(source, packages, icon_folder):
 		icon = app["icon"]
 		if icon.startswith("archive:"):
 			icons[name] = hvif_bytes(icon_folder / (icon[8:] + ".rdef"))
+		elif icon.startswith("r5-apps:"):
+			if apps_folder is None:
+				raise SystemExit(f"{name}: its icon is in r5-apps; give a "
+					"checkout of it with --apps")
+			icons[name] = hvif_bytes(apps_folder / icon[8:])
 		else:
 			icons[name] = hvif_bytes(ROOT / icon)
 
@@ -231,12 +237,15 @@ def main():
 	parser.add_argument("--output", type=pathlib.Path, default=DEFAULT_OUTPUT)
 	parser.add_argument("--packages", type=pathlib.Path, default=DEFAULT_PACKAGES)
 	parser.add_argument("--icons", type=pathlib.Path, required=True)
+	parser.add_argument("--apps", type=pathlib.Path,
+		help="a checkout of r5-operating-system/r5-apps")
 	parser.add_argument("--check", action="store_true",
 		help="build in memory and report, write nothing")
 	args = parser.parse_args()
 
 	source = json.loads(args.input.read_text(encoding="utf-8"))
-	files = build(source, app_packages(args.packages), args.icons)
+	files = build(source, app_packages(args.packages), args.icons,
+		args.apps)
 	if args.check:
 		for path in sorted(files):
 			print(f"{len(files[path]):>9}  {path}")
