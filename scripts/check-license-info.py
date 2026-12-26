@@ -107,6 +107,7 @@ SECTIONS = {
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
     "Memory given back, from air/OS": ["air/OS", "Haiku"],
     "Robustness from air/OS": ["air/OS", "Haiku"],
+    "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],

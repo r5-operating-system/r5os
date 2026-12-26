@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Packages: a failed update never deletes the last copy of a package (#6073)
+
+**Problem.** When a change to the packages failed, `CommitTransactionHandler::Revert()` moved the old packages from the old state directory back to `packages/`. A move that failed was only logged. After that `FSTransaction::RollBack()` undid the creation of the old state directory. The issue left open what that does with a directory that is not empty. It calls `BRemoveEngine::RemoveEntry()`, and `_RemoveEntry()` empties a directory before it removes it. So the package that could not be moved back was deleted, and it was the only copy.
+
+**What changed.** From RenkuOS `3d56d16814`: the moves are part of the `FSTransaction` and name the creation of the old state directory as the operation they modify. A move that cannot be undone keeps the directory. Undoing a move no longer overwrites a file that took the old place.
+
+R5's own part: `FSTransaction::RemoveOperationAt()` read one element past the end of its list after removing an operation.
+
+**Limits.** Found by reading. Nothing was built or started yet, and the loss was not reproduced in R5.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
