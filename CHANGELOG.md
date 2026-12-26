@@ -36,7 +36,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. Copies win over what another client wrote to the same place meanwhile, as dirty pages do. A file that somebody else deleted keeps its copies, and then the volume can only be unmounted with `-f`. When memory gets low, no new copies are made, but those of open files stay until the next `fsync()`, `sync` or `close()`. When they add up to 32 MB, every NFS volume writes stable, which is slower.
 
 **Tested.** The test server alone, on Windows. The file system was not built or started yet.
-
+
 
 **Mistake.** The first version did not look at the copies when it read, and lost them without an error when a closed file left memory. Found in an independent review, before it was built.
 
