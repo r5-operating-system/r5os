@@ -217,6 +217,7 @@ static bool sOnlyNewBlocksFail = false;
 const void*
 block_cache_get(void*, off_t block)
 {
+	test_unlocked("block_cache_get");
 	auto found = sBlocks.find(block);
 	if (found != sBlocks.end())
 		return found->second.data.data();
@@ -2870,14 +2871,14 @@ static void
 test_cut_error()
 {
 	const std::string name(200, 'n');
-	const std::string text(40 * B_PAGE_SIZE, 't');
-	const std::string otherText(60 * B_PAGE_SIZE, 'z');
+	const std::string text(12 * B_PAGE_SIZE, 't');
+	const std::string otherText(20 * B_PAGE_SIZE, 'z');
 	for (bool chained : { false, true }) {
 		{
 			File file(name.c_str(), O_RDWR | O_CREAT);
 			File between("between", O_RDWR | O_CREAT);
 			for (int i = 0; i < 4; i++) {
-				const off_t size = 10 * B_PAGE_SIZE;
+				const off_t size = 3 * B_PAGE_SIZE;
 				check(file.Write(i * size, text.substr(0, size)) == size,
 					"write a part");
 				if (chained) {
@@ -2888,7 +2889,7 @@ test_cut_error()
 			check(file.Private()->IsContiguous() != chained,
 				"in one piece or not");
 		}
-		for (off_t size : { 0, 100, 20 * B_PAGE_SIZE }) {
+		for (off_t size : { 0, 100, 6 * B_PAGE_SIZE }) {
 			// each time with the whole file again
 			std::vector<uint8> disk;
 			check(sync_disk() == B_OK, "sync");
@@ -3106,6 +3107,139 @@ test_lookup_race()
 }
 
 
+// The disk fails in the middle of a change, and the volume is unmounted before
+// the block cache has written anything.
+static void
+test_error_unmount()
+{
+	const std::string name(200, 'n');
+	const std::string capitals(200, 'N');
+	{
+		Folder root;
+		check(root.MakeFile(name, "text") == B_OK, "make a file");
+		// so that the new file has an entry in another sector
+		check(root.MakeFile(std::string(200, 'z')) == B_OK, "another one");
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	for (int kind = 0; kind < 3; kind++) {
+		int stopped = 0;
+		for (int writes = 0; writes < 8; writes++) {
+			sDisk = disk;
+			mount_disk();
+			{
+				Folder root;
+				check(root.MakeFile("recent", "saved") == B_OK,
+					"make the recent file");
+				sOnlyNewBlocksFail = true;
+				sBlockWrites = writes;
+				if (kind == 0)
+					root.Rename(name.c_str(), root, capitals.c_str());
+				else if (kind == 1)
+					File(name.c_str()).SetTime(1700000000);
+				else
+					root.Unlink(name.c_str());
+				sBlockWrites = INT_MAX;
+				sOnlyNewBlocksFail = false;
+			}
+			const bool readOnly
+				= ((Volume*)sVolume.private_volume)->IsReadOnly();
+			unmount_disk();
+			mark_clean();
+			mount_disk();
+			if (readOnly) {
+				stopped++;
+				check(kind == 2 || read_file(name.c_str()) == "text",
+					"the file is on the disk");
+			}
+			check(read_file("recent") == "saved", "the recent file as well");
+			unmount_disk();
+		}
+		check(stopped > 0, "it failed in the middle");
+	}
+	mount_disk();
+}
+
+
+static int
+count_used_entries(const Folder& folder, int* _end = NULL)
+{
+	int used = 0;
+	int end = 0;
+	for (off_t pos = 0; pos < folder.Private()->Size(); pos += 32) {
+		off_t at;
+		if (folder.Private()->FindBlock(pos, at) != B_OK)
+			test_panic("a folder without blocks");
+		const uint8* block = (const uint8*)block_cache_get(NULL,
+			at / sBlockSize);
+		if (block[at % sBlockSize] >= 0x80) {
+			used++;
+			end = (int)(pos / 32) + 1;
+		}
+	}
+	if (_end != NULL)
+		*_end = end;
+	return used;
+}
+
+
+// A name is looked up while another thread changes the entry of the file.
+static void
+test_lookup_write_race()
+{
+	const std::string name(200, 'n');
+	Volume* volume = (Volume*)sVolume.private_volume;
+	Folder root;
+	// The first entry of the file, with the checksum, is the last one of a
+	// sector.
+	int end;
+	count_used_entries(root, &end);
+	while (end < 15) {
+		// a short name takes three entries, a longer one four
+		const bool longer = (15 - end) % 3 != 0;
+		check(root.MakeFile(std::string(longer ? 18 : 8, (char)('a' + end)))
+			== B_OK, "make a file before it");
+		end += longer ? 4 : 3;
+	}
+	count_used_entries(root, &end);
+	check(end == 15, "one entry is left in the sector");
+	File file(name.c_str(), O_RDWR | O_CREAT);
+	for (int step = 1; step <= 60; step++) {
+		bool found = false;
+		root.Private()->LookupCacheClear();
+		race([volume] { return volume->AllocLock()->held; }, step,
+			[&] { found = root.Has(name.c_str()); }, [&] {
+				check(file.Write(step, "more") == 4 && file.Sync() == B_OK,
+					"write to it");
+			}, "block_cache_get");
+		check(found, "the name is there");
+	}
+}
+
+
+// The disk fails while a new entry is written that is in two sectors.
+static void
+test_create_error()
+{
+	const std::string name(200, 'n');
+	int before;
+	{
+		Folder root;
+		before = count_used_entries(root);
+	}
+	each_write_fails([&] {
+		return Folder().MakeFile(name);
+	}, [&](bool done, bool readOnly) {
+		if (done || readOnly || !sOnlyNewBlocksFail)
+			return;
+		Folder root;
+		check(count_used_entries(root) == before, "no entry is left in use");
+		check(root.MakeFile(name) == B_OK, "make it after all");
+	}, [&](bool, bool) {
+	});
+}
+
+
 // Without the right to write to a folder nothing in it can be changed.
 static void
 test_folder_rights()
@@ -3170,6 +3304,9 @@ static const struct {
 	{ "move-in-use", test_move_in_use },
 	{ "lookup-race", test_lookup_race },
 	{ "folder-rights", test_folder_rights },
+	{ "error-unmount", test_error_unmount },
+	{ "lookup-write-race", test_lookup_write_race },
+	{ "create-error", test_create_error },
 };
 
 

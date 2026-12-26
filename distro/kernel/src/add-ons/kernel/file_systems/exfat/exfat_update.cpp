@@ -173,6 +173,19 @@ flush_blocks(work* job, uint64 block, uint32 count)
 }
 
 
+/*!	After an error that leaves a change half done. The blocks that are changed
+	already go to the disk first: an unmount drops what a read-only volume still
+	has in the block cache, and that can be of files that were closed long ago.
+*/
+static void
+stop_writing(work* job)
+{
+	if (job->disk->can_write)
+		flush_blocks(job, 0, 0);
+	job->disk->can_write = false;
+}
+
+
 static uint64
 cluster_block(const exfat_disk* disk, uint32 cluster)
 {
@@ -900,6 +913,12 @@ write_set(work* job, const exfat_node* directory, uint32 index,
 		copy[0] = type;
 		status = dir_transfer(job, directory, offset, NULL, copy, 1, false);
 	}
+	if (status != B_OK) {
+		// The part that was written must not keep these entries in use.
+		for (uint32 at = 0; at < length; at += 32)
+			copy[at] = (uint8)(copy[at] & (uint8)~EXFAT_ENTRY_TYPE_IN_USE);
+		dir_transfer(job, directory, offset, NULL, copy, length, false);
+	}
 	if (copy != stackCopy)
 		free(copy);
 	return status;
@@ -936,7 +955,7 @@ deactivate_set(work* job, const exfat_node* directory, uint32 index,
 				if (status != B_OK) {
 					// Without its first entry the name is gone from the disk,
 					// but the caller will keep the file.
-					job->disk->can_write = false;
+					stop_writing(job);
 				}
 			}
 		}
@@ -1049,11 +1068,16 @@ replace_set(work* job, const exfat_node* directory, uint32 index,
 	if (status != B_OK && entry < entries) {
 		// With half of the new set the checksum is wrong, and the file cannot
 		// be found any more: put back what was there.
-		for (; entry < entries; entry++) {
-			dir_transfer(job, directory, (uint64)(index + entry) * 32, NULL,
-				old + entry * 32, 32, false);
+		status_t restored = B_OK;
+		for (; restored == B_OK && entry < entries; entry++) {
+			restored = dir_transfer(job, directory,
+				(uint64)(index + entry) * 32, NULL, old + entry * 32, 32,
+				false);
 		}
-		job->disk->can_write = false;
+		if (restored == B_OK)
+			stop_writing(job);
+		else
+			job->disk->can_write = false;
 	}
 	free(old);
 	return status;
@@ -1094,7 +1118,7 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 		status = deactivate_set(job, directory, *index, oldEntries);
 		if (status != B_OK) {
 			// Two entries have the same clusters now.
-			job->disk->can_write = false;
+			stop_writing(job);
 			return status;
 		}
 	}
@@ -1772,7 +1796,7 @@ publish_new(work* job, exfat_node* parent, exfat_node* directory,
 		status = node_from_set(job->disk, bytes, index, cluster, created);
 	if (status != B_OK) {
 		// The entry is on the disk, and nobody will know of it.
-		job->disk->can_write = false;
+		stop_writing(job);
 	}
 	return status;
 }
@@ -2148,7 +2172,7 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 			status = remember_cluster(job, parent, index, &cluster);
 			if (status != B_OK) {
 				// The entry has moved, and the caller will not know where to.
-				job->disk->can_write = false;
+				stop_writing(job);
 			}
 			node->entry_index = index;
 			node->entry_cluster = cluster;
@@ -2430,7 +2454,7 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	if (status != B_OK) {
 		// The caller keeps the old size, and some of the clusters can be free:
 		// no other file may get them.
-		job->disk->can_write = false;
+		stop_writing(job);
 	}
 	return status;
 }
@@ -2664,8 +2688,9 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	if (status == B_OK)
 		status = publish_new(&job, toParent, toDir, bytes, entries, &published);
 	if (status == B_OK) {
-		// The source goes last: whatever error the disk gives, the file is
-		// found under one of its two names.
+		// The source goes last: whatever error comes up here, the file is found
+		// under one of its two names. (Not when the block cache cannot write a
+		// block later: #6082.)
 		if (replacing) {
 			status = deactivate_set(&job, toDir, dest.entry_index,
 				(uint32)dest.secondary_count + 1);
@@ -2676,7 +2701,7 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 		}
 		if (status != B_OK) {
 			// Two entries have the same clusters or the same name now.
-			disk->can_write = false;
+			stop_writing(&job);
 		}
 		published.first_cluster = source.first_cluster;
 		published.data_length = source.data_length;

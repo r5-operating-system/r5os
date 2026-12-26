@@ -235,10 +235,14 @@ exfat_lookup_id(Volume* volume, Inode* directory, const char* name, ino_t* _id)
 		}
 	}
 	exfat_node dir;
-	fill_node(directory, &dir, NULL);
 	exfat_node found;
+	// Whoever writes to a file changes its entry with AllocLock(), not with the
+	// lock of the folder. Half of that has a wrong checksum.
+	MutexLocker allocation(volume->AllocLock());
+	fill_node(directory, &dir, NULL);
 	status_t status = exfat_lookup(volume->Store(), volume->Disk(), &dir, name,
 		&found);
+	allocation.Unlock();
 	if (status != B_OK)
 		return status;
 	*_id = volume->GetIno(found.entry_cluster, found.entry_index,

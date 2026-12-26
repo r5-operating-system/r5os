@@ -164,7 +164,8 @@ enum {
 thread_id find_thread(const char* name);
 void test_unlocked(const char* name);
 	// the mutex of that name was given back: others can run now
-	// ("rw_lock read": nobody reads any more, "get_vnode": before it looks)
+	// ("rw_lock read": nobody reads any more; "get_vnode" and
+	// "block_cache_get": before those look)
 
 struct mutex { bool held; const char* name; };
 struct rw_lock { int readers; int writers; thread_id writer; };
