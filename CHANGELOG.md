@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Controls: text that is only read takes the color of its card
+
+On the dark theme a wrapped line of text on a card stood on a darker band (the title of an appointment in A-Book, a telephone number in Mr. Peeps). `BCard` gives its labels the color of the card, but left every `BTextView` alone, because the text of a field must keep its own. It now leaves alone only a text view to type in, or one in a scroll view.
+
+`BFirstStartWindow`, the first window of a game that needs its own files, stayed light in the dark theme. It set its layout without the colors of the system, which `BLayoutBuilder` adds by itself for other windows.
+
+**Tested** in QEMU, R5 and R5 Modern: the cards of A-Book and Mr. Peeps, opened in the dark theme and through a change of theme, the page of an app in Appsolutely, and the first window of Red Rocks. The administrator prompt has the same kind of text and was not looked at.
+
 ## 2026-12-25 - PhotoGrabber: the photos of your memory card, day by day
 
 **Problem.** PhotoGrabber 2.3.4 (HaikuPorts' `photograbber-2.3.4-2`) copies photos to the fixed folder `/boot/home/Pictures/PhotoGrabber`. In R5 that folder belongs to the system, so nothing could be copied. A part of its code has a GPL licence or no clear origin.
