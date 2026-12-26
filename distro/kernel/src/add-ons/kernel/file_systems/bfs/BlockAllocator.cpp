@@ -839,10 +839,10 @@ AllocationGroup::Allocate(Transaction& transaction, uint16 start, int32 length)
 /*	With \a hold, the blocks cannot be used before LetGo() is called;
 	ReserveHeld() has to be called before.
 */
-// SPDX-SnippetEnd
 status_t
 AllocationGroup::Free(Transaction& transaction, uint16 start, int32 length,
 	bool hold)
+// SPDX-SnippetEnd
 {
 	ASSERT(start + length <= (int32)fNumBits);
 
