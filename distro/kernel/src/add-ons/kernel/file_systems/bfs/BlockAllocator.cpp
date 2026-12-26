@@ -248,7 +248,6 @@ public:
 	void Add(int32 group, uint16 start, uint16 length, int64 firstMergeable);
 	void RemoveFirst() { fFirst++; }
 	void RemoveLast() { fEnd--; }
-	void MakeEmpty() { fFirst = fEnd; }
 
 private:
 	held_run*	fRuns;
@@ -2229,10 +2228,14 @@ BlockAllocator::_CheckGroup(int32 groupIndex) const
 	int32 currentBit = 0;
 
 	for (uint32 block = 0; block < group.NumBlocks(); block++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (cached.SetToAllocatable(group, block) < B_OK) {
 			panic("setting group block %d failed\n", (int)block);
 			return;
 		}
+		// SPDX-SnippetEnd
 
 		for (uint32 bit = 0; bit < cached.NumBlockBits(); bit++) {
 			if (!cached.IsUsed(bit)) {

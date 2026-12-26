@@ -296,12 +296,12 @@ private:
 			void				_RemoveIterator(AttributeIterator* iterator);
 
 			size_t				_DoubleIndirectBlockLength() const;
+			status_t			_FreeStaticStreamArray(Transaction& transaction,
+									int32 level, block_run run, off_t size,
+									off_t offset, off_t& max);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			status_t			_FreeStaticStreamArray(Transaction& transaction,
-									int32 level, block_run run, off_t size,
-									off_t offset, off_t& max, bool hold);
 			status_t			_FreeStreamArray(Transaction& transaction,
 									block_run* array, uint32 arrayLength,
 									off_t size, off_t& offset, off_t& max,

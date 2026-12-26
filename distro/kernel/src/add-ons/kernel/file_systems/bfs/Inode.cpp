@@ -2710,13 +2710,9 @@ Inode::_DoubleIndirectBlockLength() const
 /*!	Frees the statically sized array of the double indirect part of a data
 	stream.
 */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 status_t
 Inode::_FreeStaticStreamArray(Transaction& transaction, int32 level,
-	block_run run, off_t size, off_t offset, off_t& max, bool hold)
-// SPDX-SnippetEnd
+	block_run run, off_t size, off_t offset, off_t& max)
 {
 	int32 indirectSize;
 	if (level == 0) {
@@ -2760,12 +2756,8 @@ Inode::_FreeStaticStreamArray(Transaction& transaction, int32 level,
 
 			status_t status = B_OK;
 			if (level == 0) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				status = _FreeStaticStreamArray(transaction, 1, array[index],
-					size, offset, max, hold);
-				// SPDX-SnippetEnd
+					size, offset, max);
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 jmgasper
 				// SPDX-License-Identifier: MIT
@@ -2776,11 +2768,7 @@ Inode::_FreeStaticStreamArray(Transaction& transaction, int32 level,
 				}
 				// SPDX-SnippetEnd
 			} else if (offset >= size)
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				status = fVolume->Free(transaction, array[index], hold);
-				// SPDX-SnippetEnd
+				status = fVolume->Free(transaction, array[index]);
 			else
 				max = HOST_ENDIAN_TO_BFS_INT64(offset + indirectSize);
 
@@ -2884,7 +2872,8 @@ Inode::_FreeStreamArray(Transaction& transaction, block_run* array,
 	preallocated blocks: they were found by the allocator, so the log does not
 	have older contents of them, and nobody wrote to them, as they never were
 	inside the size of the file: what is cut off when a file gets shorter is freed
-	at once. The blocks with the arrays of runs are always held.
+	at once. The blocks with the arrays of runs are always held, and so is all of
+	the double indirect range.
 */
 status_t
 Inode::_ShrinkStream(Transaction& transaction, off_t size, bool hold)
@@ -2897,12 +2886,8 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size, bool hold)
 		off_t maxDoubleIndirect = data->max_double_indirect_range;
 			// gcc 4 work-around: "error: cannot bind packed field
 			// 'data->data_stream::max_double_indirect_range' to 'off_t&'"
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status = _FreeStaticStreamArray(transaction, 0, data->double_indirect,
-			size, data->MaxIndirectRange(), maxDoubleIndirect, hold);
-		// SPDX-SnippetEnd
+			size, data->MaxIndirectRange(), maxDoubleIndirect);
 		if (status != B_OK)
 			return status;
 
