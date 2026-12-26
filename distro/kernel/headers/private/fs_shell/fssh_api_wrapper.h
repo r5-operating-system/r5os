@@ -970,6 +970,14 @@
 #define acquire_vnode				fssh_acquire_vnode
 #define remove_vnode				fssh_remove_vnode
 #define unremove_vnode				fssh_unremove_vnode
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// (only here: the kernel has no such call)
+extern "C" fssh_status_t fssh_change_vnode_id(fssh_fs_volume* volume,
+	fssh_vnode_id oldID, fssh_vnode_id newID);
+#define change_vnode_id				fssh_change_vnode_id
+// SPDX-SnippetEnd
 #define get_vnode_removed			fssh_get_vnode_removed
 #define volume_for_vnode			fssh_volume_for_vnode
 #define check_access_permissions	fssh_check_access_permissions

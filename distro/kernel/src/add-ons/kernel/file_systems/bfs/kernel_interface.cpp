@@ -932,6 +932,17 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 			if (user_memcpy((uint8*)&control, buffer, sizeof(control)) != B_OK)
 				return B_BAD_ADDRESS;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+			// The kernel cannot give a vnode another number, and an inode that
+			// moves needs that (ResizeVisitor::VisitInode()).
+			if (!control.dry_run)
+				return B_NOT_SUPPORTED;
+#endif
+			// SPDX-SnippetEnd
+
 			ResizeVisitor resizer(volume);
 			return resizer.Resize(control.new_size, control.dry_run, -1);
 		}

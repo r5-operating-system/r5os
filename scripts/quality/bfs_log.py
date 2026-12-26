@@ -571,6 +571,10 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     # The files go to the end, and then there is room at the start again.
     more, _ = host.fssh_session(binary, work, env, "inodes", [
         ("mkdir /myfs/t", False), ("r5fill /myfs/big b 200", False), *files,
+        # a folder, a file in it, and its attribute with a folder of its own
+        ("mkdir /myfs/t/folder", False),
+        ("r5write /myfs/t/folder/in - i 0 5000 all 0", False),
+        ("r5write /myfs/t/folder/in R5:data a 0 5000 all 0", False),
         ("rm /myfs/big", False), ("quit", False)], "inodes.img")
     problems += more
     if problems:
@@ -579,6 +583,9 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     faults = work / "faults.txt"
     env = {**env, "R5_WRITE_FAULTS": str(faults)}
 
+    inside = [("r5read /myfs/t/folder/in - in.bin", False),
+        ("r5read /myfs/t/folder/in R5:data data.bin", False)]
+
     def smaller(name: str, image: str, commands: list) \
             -> tuple[list[str], str, dict]:
         shutil.copy2(work / image, work / "volume.img")
@@ -586,13 +593,15 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
         statuses = {}
         problems, output = host.fssh_session(binary, work, env, name,
             [*commands, ("quit", False)], statuses=statuses)
-        # (the unmount fails after inodes were moved, #6132)
-        if image == "inodes.img" and "Unmounting FS failed" in output:
-            problems = [p for p in problems if "exit status 1" not in p]
         more, after = host.fssh_session(binary, work, env, f"after {name}",
             [("r5read /myfs/t/f39 - last.bin", False), ("ls /myfs/t", False),
+                *(inside if image == "inodes.img" else []),
                 ("checkfs", False), ("quit", False)])
         more += only("f39", (work / "last.bin").read_bytes(), b"z" * 9000)
+        if image == "inodes.img":
+            more += only("in", (work / "in.bin").read_bytes(), b"i" * 5000)
+            more += only("its attribute", (work / "data.bin").read_bytes(),
+                b"a" * 5000)
         more += [f"f{i} is gone" for i in range(40)
             if not re.search(rf"\bf{i}\b", after)]
         # (blocks that nobody has are no damage after an error)
@@ -605,9 +614,18 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     size = VOLUME_SIZE * 3 // 4
     problems, output, _ = smaller("busy", "inodes.img",
         [(f"r5shrink /myfs {size} /myfs/other", False)])
-    if "r5shrink: 40 inodes to move" not in output \
+    if "r5shrink: 44 inodes to move" not in output \
             or "a full volume: Success" not in output:
         problems.append("no inode was moved in a full volume")
+
+    # A file that is open keeps working under its new number. When the volume
+    # was unmounted, nobody has the old one anymore (#6132).
+    more, _, _ = smaller("open file", "inodes.img", [
+        ("r5hold /myfs/t/f38", False), (f"r5shrink /myfs {size}", False),
+        ("r5hold", False), ("r5read /myfs/t/f38 - held.bin", False), *inside])
+    problems += more
+    if (work / "held.bin").read_bytes() != b"h" * 3000:
+        problems.append("a write to an open file went somewhere else")
 
     for image, size, last in (("inodes.img", size, "the new size"),
             ("log.img", VOLUME_SIZE, "the new place of the log")):

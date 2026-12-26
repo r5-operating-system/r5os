@@ -135,35 +135,33 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 	if (inodeBlock < fBeginBlock || inodeBlock >= fEndBlock) {
 		INFORM(("Need to move inode %" B_PRIdINO ": %s\n", inode->ID(), name));
 		if (!fDryRun) {
-//	 		TODO: this kernel API does not exist anymore/yet
-//			status_t status = mark_vnode_busy(GetVolume()->FSVolume(), inode->ID(), true);
-
-//			ino_t oldInodeID = inode->ID();
 			off_t newInodeID;
 
 			status_t status = _MoveInode(inode, newInodeID, treeName);
 			if (status != B_OK) {
-//				mark_vnode_busy(GetVolume()->FSVolume(), inode->ID(), false);
 				FATAL(("Resize: Failed to move inode %" B_PRIdINO ":%s: %s!\n", inode->ID(),
 					name, strerror(status)));
 				fError = true;
 				return status;
 			}
 
-//			status = change_vnode_id(GetVolume()->FSVolume(), oldInodeID,
-//				newInodeID);
-//			if (status != B_OK) {
-//				mark_vnode_busy(GetVolume()->FSVolume(), inode->ID(), false);
-//				FATAL(("Resize: Failed to change ID in vnode, inode %" B_PRIdINO
-//					", \"%s\"!\n", inode->ID(), name));
-//				fError = true;
-//				return status;
-//			}
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The number of the inode is its place on the disk. Everybody who
+			// has the vnode finds it with that number, also to let it go.
+#ifdef FS_SHELL
+			status = change_vnode_id(GetVolume()->FSVolume(), inode->ID(),
+				newInodeID);
+			if (status != B_OK) {
+				FATAL(("Resize: Failed to change the ID in vnode, inode %"
+					B_PRIdINO ", \"%s\"!\n", inode->ID(), name));
+				fError = true;
+				return status;
+			}
+#endif
+			// SPDX-SnippetEnd
 			inode->SetID(newInodeID);
-
-			// accessing the inode with the new ID
-//			mark_vnode_busy(GetVolume()->FSVolume(), inode->ID(), false);
 		}
 	}
 
