@@ -2815,6 +2815,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	const int32 transfersCount = _TakeTransfers(endpoint, transfers);
+	endpoint->cancels++;
 
 	// The doorbell would start the endpoint again.
 	endpoint->doorbell_holds++;
@@ -2840,6 +2841,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// them forever. There are never more TDs than fit in this array.
 	Transfer* lateTransfers[XHCI_MAX_TRANSFERS];
 	const int32 lateTransfersCount = _TakeTransfers(endpoint, lateTransfers);
+	endpoint->cancels++;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -4255,6 +4257,14 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 		TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
 		return B_DEV_RESOURCE_CONFLICT;
 	}
+
+	Transfer* transfer = descriptor->transfer;
+	if (transfer->QueuedAfter() >= 0
+		&& transfer->QueuedAfter() != endpoint->cancels) {
+		// It was cancelled between two fragments.
+		return B_CANCELED;
+	}
+	transfer->SetQueuedAfter(endpoint->cancels);
 
 	endpoint->used++;
 	endpoint->td_list.Add(descriptor);

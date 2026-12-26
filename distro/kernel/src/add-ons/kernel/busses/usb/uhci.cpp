@@ -1026,6 +1026,19 @@ UHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 	if (!Lock())
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wait for a transfer of this pipe that is being finished. It can have
+	// another fragment, and is on the list again after that.
+	while (fProcessingPipe == pipe) {
+		Unlock();
+		snooze(1000);
+		if (!Lock())
+			return B_ERROR;
+	}
+	// SPDX-SnippetEnd
+
 	struct transfer_entry {
 		Transfer *			transfer;
 		transfer_entry *	next;
@@ -1071,10 +1084,6 @@ UHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 		free(list);
 		list = next;
 	}
-
-	// wait for any transfers that might have made it before canceling
-	while (fProcessingPipe == pipe)
-		snooze(1000);
 
 	// notify the finisher so it can clean up the canceled transfers
 	release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -1970,8 +1979,15 @@ UHCI::FinishTransfers()
 							// resubmit the advanced transfer so the rest
 							// of the buffers are transmitted over the bus
 							resubmit->PrepareKernelAccess();
-							if (SubmitTransfer(resubmit) != B_OK)
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+							// SPDX-License-Identifier: MIT
+							if (SubmitTransfer(resubmit) != B_OK) {
 								resubmit->Finished(B_ERROR, 0);
+								delete resubmit;
+							}
+							fProcessingPipe = NULL;
+							// SPDX-SnippetEnd
 
 							transfer = next;
 							continue;

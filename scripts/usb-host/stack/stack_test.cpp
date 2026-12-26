@@ -1,0 +1,770 @@
+/*
+ * Copyright 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Host test of the USB bus manager when a device goes away, or changes its
+ * endpoints, while other threads use it (#6167). It runs the real files on
+ * threads, with a controller that waits at the places where a thread can be
+ * interrupted. Each test is a process of its own: a panic ends it.
+ */
+
+
+#include "usb_private.h"
+
+#include <r5_sleep.h>
+
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <list>
+#include <vector>
+
+
+extern Stack* gUSBStack;
+extern usb_module_info gModuleInfoV3;
+static usb_module_info* const sUSB = &gModuleInfoV3;
+
+static const bigtime_t kMillisecond = 1000;
+
+
+// #pragma mark - kernel
+
+
+struct semaphore {
+	int32			count;
+	int32			waiting;
+	bool			deleted;
+	pthread_cond_t	released;
+};
+
+static pthread_mutex_t sSemLock = PTHREAD_MUTEX_INITIALIZER;
+static std::vector<semaphore*> sSems;
+
+
+void
+panic(const char* format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	printf("  PANIC: ");
+	vprintf(format, args);
+	va_end(args);
+	printf("\n");
+	fflush(stdout);
+	_exit(2);
+}
+
+
+bigtime_t
+system_time()
+{
+	timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (bigtime_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+
+void
+snooze(bigtime_t time)
+{
+	usleep(time);
+}
+
+
+sem_id
+create_sem(int32 count, const char*)
+{
+	semaphore* sem = new semaphore;
+	sem->count = count;
+	sem->waiting = 0;
+	sem->deleted = false;
+	pthread_condattr_t attributes;
+	pthread_condattr_init(&attributes);
+	pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+	pthread_cond_init(&sem->released, &attributes);
+
+	pthread_mutex_lock(&sSemLock);
+	sSems.push_back(sem);
+	sem_id id = sSems.size();
+	pthread_mutex_unlock(&sSemLock);
+	return id;
+}
+
+
+status_t
+delete_sem(sem_id id)
+{
+	pthread_mutex_lock(&sSemLock);
+	sSems[id - 1]->deleted = true;
+	pthread_cond_broadcast(&sSems[id - 1]->released);
+	pthread_mutex_unlock(&sSemLock);
+	return B_OK;
+}
+
+
+status_t
+acquire_sem_etc(sem_id id, int32 count, uint32 flags, bigtime_t timeout)
+{
+	bigtime_t until = system_time() + timeout;
+	timespec time = { until / 1000000, (until % 1000000) * 1000 };
+	status_t status = B_OK;
+
+	pthread_mutex_lock(&sSemLock);
+	semaphore* sem = sSems[id - 1];
+	while (!sem->deleted && sem->count < count && status == B_OK) {
+		sem->waiting++;
+		if ((flags & B_RELATIVE_TIMEOUT) == 0)
+			pthread_cond_wait(&sem->released, &sSemLock);
+		else if (pthread_cond_timedwait(&sem->released, &sSemLock, &time)
+				== ETIMEDOUT)
+			status = B_TIMED_OUT;
+		sem->waiting--;
+	}
+	if (sem->deleted)
+		status = B_BAD_SEM_ID;
+	else if (sem->count >= count) {
+		sem->count -= count;
+		status = B_OK;
+	}
+	pthread_mutex_unlock(&sSemLock);
+	return status;
+}
+
+
+status_t
+acquire_sem(sem_id id)
+{
+	return acquire_sem_etc(id, 1, 0, 0);
+}
+
+
+status_t
+release_sem_etc(sem_id id, int32 count, uint32 flags)
+{
+	pthread_mutex_lock(&sSemLock);
+	semaphore* sem = sSems[id - 1];
+	if ((flags & B_RELEASE_IF_WAITING_ONLY) == 0 || sem->waiting > 0) {
+		sem->count += count;
+		pthread_cond_broadcast(&sem->released);
+	}
+	pthread_mutex_unlock(&sSemLock);
+	return B_OK;
+}
+
+
+status_t
+release_sem(sem_id id)
+{
+	return release_sem_etc(id, 1, 0);
+}
+
+
+status_t
+get_sem_count(sem_id id, int32* count)
+{
+	*count = sSems[id - 1]->count;
+	return B_OK;
+}
+
+
+static pthread_mutex_t sMutexLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sMutexReleased = PTHREAD_COND_INITIALIZER;
+
+
+void
+mutex_init(mutex* lock, const char*)
+{
+	lock->next = lock->serving = 0;
+}
+
+
+void
+mutex_destroy(mutex*)
+{
+}
+
+
+status_t
+mutex_lock(mutex* lock)
+{
+	pthread_mutex_lock(&sMutexLock);
+	uint32 ticket = lock->next++;
+	while (lock->serving != ticket)
+		pthread_cond_wait(&sMutexReleased, &sMutexLock);
+	pthread_mutex_unlock(&sMutexLock);
+	return B_OK;
+}
+
+
+void
+mutex_unlock(mutex* lock)
+{
+	pthread_mutex_lock(&sMutexLock);
+	lock->serving++;
+	pthread_cond_broadcast(&sMutexReleased);
+	pthread_mutex_unlock(&sMutexLock);
+}
+
+
+extern "C" status_t r5_register_sleep_check(r5_sleep_check, void*)
+	{ return B_OK; }
+extern "C" status_t r5_unregister_sleep_check(r5_sleep_check, void*)
+	{ return B_OK; }
+extern "C" void r5_sleep_refuse(char*, size_t, const char*, ...) {}
+
+
+// #pragma mark - controller
+
+
+static const uint8 kDeviceDescriptor[] = {
+	18, 1, 0x10, 0x01, 0, 0, 0, 64, 0x25, 0x05, 0xa1, 0xa4, 0, 1, 0, 0, 0, 1
+};
+
+#define ENDPOINTS \
+	7, 5, 0x81, 2, 64, 0, 0,	/* bulk in */ \
+	7, 5, 0x02, 2, 64, 0, 0		/* bulk out */
+
+static const uint8 kConfiguration[] = {
+	9, 2, 9 + 2 * (9 + 14), 0, 1, 1, 0, 0x80, 50,
+	9, 4, 0, 0, 2, 10, 0, 0, 0,
+	ENDPOINTS,
+	9, 4, 0, 1, 2, 10, 0, 0, 0,
+	ENDPOINTS
+};
+
+
+/*!	It answers control requests and keeps every other transfer until that is
+	cancelled. The cancel is what the real controllers do.
+*/
+class Controller : public BusManager {
+public:
+	Controller(Stack* stack)
+		: BusManager(stack, NULL), answerAfter(0), beforeAdding(0),
+			afterAdding(0), whileCanceling(0), whileRemoving(0)
+	{
+		mutex_init(&fListLock, "transfers");
+		pthread_t thread;
+		pthread_create(&thread, NULL, &_Finisher, this);
+	}
+
+	virtual status_t SubmitTransfer(Transfer* transfer)
+	{
+		snooze(beforeAdding);
+		mutex_lock(&fListLock);
+		fTransfers.push_back({ transfer, system_time() + answerAfter });
+		mutex_unlock(&fListLock);
+		snooze(afterAdding);
+		return B_OK;
+	}
+
+	virtual status_t CancelQueuedTransfers(Pipe* pipe, bool force)
+	{
+		std::list<entry> canceled;
+		mutex_lock(&fListLock);
+		std::list<entry>::iterator it = fTransfers.begin();
+		while (it != fTransfers.end()) {
+			std::list<entry>::iterator next = std::next(it);
+			if (it->transfer->TransferPipe() == pipe)
+				canceled.splice(canceled.end(), fTransfers, it);
+			it = next;
+		}
+		mutex_unlock(&fListLock);
+		snooze(whileCanceling);
+		for (entry& canceledEntry : canceled) {
+			if (!force)
+				canceledEntry.transfer->Finished(B_CANCELED, 0);
+			delete canceledEntry.transfer;
+		}
+		return B_OK;
+	}
+
+	virtual status_t NotifyPipeChange(Pipe* pipe, usb_change change)
+	{
+		if (change == USB_CHANGE_DESTROYED)
+			snooze(whileRemoving);
+		return B_OK;
+	}
+
+	virtual const char* TypeName() const { return "test"; }
+
+	int32 CountTransfers()
+	{
+		mutex_lock(&fListLock);
+		int32 count = fTransfers.size();
+		mutex_unlock(&fListLock);
+		return count;
+	}
+
+	bigtime_t	answerAfter;
+	bigtime_t	beforeAdding;
+	bigtime_t	afterAdding;
+	bigtime_t	whileCanceling;
+	bigtime_t	whileRemoving;
+
+private:
+	struct entry { Transfer* transfer; bigtime_t due; };
+
+	static void* _Finisher(void* self)
+	{
+		while (true) {
+			((Controller*)self)->_Answer();
+			snooze(200);
+		}
+		return NULL;
+	}
+
+	void _Answer()
+	{
+		Transfer* transfer = NULL;
+		mutex_lock(&fListLock);
+		std::list<entry>::iterator it = fTransfers.begin();
+		for (; it != fTransfers.end(); it++) {
+			if (it->transfer->RequestData() != NULL
+				&& it->due <= system_time()) {
+				transfer = it->transfer;
+				fTransfers.erase(it);
+				break;
+			}
+		}
+		mutex_unlock(&fListLock);
+		if (transfer == NULL)
+			return;
+
+		usb_request_data* request = transfer->RequestData();
+		size_t length = 0;
+		if (request->Request == USB_REQUEST_GET_DESCRIPTOR) {
+			bool device = request->Value >> 8 == USB_DESCRIPTOR_DEVICE;
+			length = min_c(request->Length, device
+				? sizeof(kDeviceDescriptor) : sizeof(kConfiguration));
+			memcpy(transfer->Data(),
+				device ? kDeviceDescriptor : kConfiguration, length);
+		}
+		transfer->Finished(B_OK, length);
+		delete transfer;
+	}
+
+	mutex		fListLock;
+	std::list<entry> fTransfers;
+};
+
+
+static Controller* sController;
+
+
+// #pragma mark - driver
+
+
+/*!	One thread of a driver, as ECMDevice::Read(): it queues a transfer and
+	waits for the callback, without a timeout.
+*/
+struct Worker {
+	Worker(void (*function)(Worker&), Device* device)
+		: function(function), device(device), id(device->USBID()),
+			done(create_sem(0, "done")), returned(false), callbacks(0),
+			status(B_OK), took(0)
+	{
+		const usb_interface_info* active
+			= device->Configuration()->interface[0].active;
+		in = active->endpoint[0].handle;
+		out = active->endpoint[1].handle;
+		pthread_create(&thread, NULL, &_Run, this);
+	}
+
+	static void* _Run(void* self)
+	{
+		Worker& worker = *(Worker*)self;
+		bigtime_t start = system_time();
+		worker.function(worker);
+		worker.took = system_time() - start;
+		worker.returned = true;
+		return NULL;
+	}
+
+	static void Callback(void* cookie, status_t status, void*, size_t)
+	{
+		Worker* worker = (Worker*)cookie;
+		worker->status = status;
+		atomic_add(&worker->callbacks, 1);
+		release_sem(worker->done);
+	}
+
+	bool IsDone(bigtime_t timeout = 1000 * kMillisecond)
+	{
+		bigtime_t until = system_time() + timeout;
+		while (!returned && system_time() < until)
+			snooze(kMillisecond);
+		return returned;
+	}
+
+	void		(*function)(Worker&);
+	Device*		device;
+	usb_device	id;
+	usb_pipe	in;
+	usb_pipe	out;
+	sem_id		done;
+	volatile bool returned;
+	int32		callbacks;
+	status_t	status;
+	bigtime_t	took;
+	uint8		buffer[64];
+	pthread_t	thread;
+};
+
+
+static void
+read_bulk(Worker& worker)
+{
+	status_t status = sUSB->queue_bulk(worker.in, worker.buffer, 64,
+		Worker::Callback, &worker);
+	if (status == B_OK)
+		acquire_sem(worker.done);
+	else
+		worker.status = status;
+}
+
+
+static void
+get_string(Worker& worker)
+{
+	size_t length;
+	worker.status = sUSB->get_descriptor(worker.id, USB_DESCRIPTOR_DEVICE, 0, 0,
+		worker.buffer, 18, &length);
+}
+
+
+static void
+clear_halt(Worker& worker)
+{
+	worker.status = sUSB->clear_feature(worker.in, USB_FEATURE_ENDPOINT_HALT);
+}
+
+
+static void
+set_alternate(Worker& worker)
+{
+	worker.status = sUSB->set_alt_interface(worker.id,
+		&worker.device->ConfigurationAt(0)->interface[0].alt[1]);
+}
+
+
+static void
+cancel_bulk(Worker& worker)
+{
+	worker.status = sUSB->cancel_queued_transfers(worker.in);
+}
+
+
+static Device*
+plug_in()
+{
+	usb_device_descriptor descriptor;
+	memcpy(&descriptor, kDeviceDescriptor, sizeof(descriptor));
+	Device* device = new Device(sController->RootObject(), 0, 0, descriptor, 2,
+		USB_SPEED_FULLSPEED, 0);
+	if (device->InitCheck() != B_OK) {
+		printf("  the device does not start\n");
+		_exit(1);
+	}
+	return device;
+}
+
+
+/*!	What Stack::Explore() does with a device that is gone. Nearly every driver
+	cancels its transfers when it is told, and \a removed comes after that.
+*/
+static void
+pull_out(Device* device, void (*removed)(Device*) = NULL,
+	bool driverCancels = true)
+{
+	const usb_interface_info* active
+		= device->Configuration()->interface[0].active;
+	usb_pipe pipes[2] = { active->endpoint[0].handle,
+		active->endpoint[1].handle };
+
+	change_item* change = NULL;
+	device->Changed(&change, false);
+	delete change;
+	for (int i = 0; driverCancels && i < 2; i++)
+		sUSB->cancel_queued_transfers(pipes[i]);
+	if (removed != NULL)
+		removed(device);
+	delete device;
+}
+
+
+static bool
+expect(bool ok, const char* what)
+{
+	if (!ok)
+		printf("  not true: %s\n", what);
+	return ok;
+}
+
+
+// #pragma mark - tests
+
+
+static bool
+idle_device()
+{
+	pull_out(plug_in());
+	return expect(sController->CountTransfers() == 0, "no transfer is left");
+}
+
+
+static bool
+waiting_reader()
+{
+	Device* device = plug_in();
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(reader.IsDone(), "the reader goes on")
+		&& expect(reader.status == B_CANCELED, "with B_CANCELED");
+}
+
+
+/*!	The driver leaves its transfer where it is (wacom, with the tablet open). */
+static bool
+driver_does_not_cancel()
+{
+	Device* device = plug_in();
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	pull_out(device, NULL, false);
+	return expect(reader.IsDone(), "the reader goes on")
+		&& expect(reader.callbacks == 1, "after one callback");
+}
+
+
+/*!	The reader was let into the endpoint, and is held up before its transfer
+	is on the controller's list, until after the last cancel.
+*/
+static bool
+transfer_after_cancel()
+{
+	Device* device = plug_in();
+	sController->beforeAdding = 200 * kMillisecond;
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(reader.IsDone(), "the reader goes on")
+		&& expect(sController->CountTransfers() == 0, "no transfer is left");
+}
+
+
+static Worker* sLateReader;
+
+
+/*!	The driver has cancelled its transfers. One more comes, and the end of the
+	endpoint throws that away without a callback.
+*/
+static bool
+transfer_after_removed_hook()
+{
+	Device* device = plug_in();
+	pull_out(device, [](Device* device) {
+		sLateReader = new Worker(read_bulk, device);
+		snooze(50 * kMillisecond);
+	});
+	return expect(sLateReader->IsDone(), "the reader goes on");
+}
+
+
+static bool
+waiting_request()
+{
+	Device* device = plug_in();
+	sController->answerAfter = 60000 * kMillisecond;
+	Worker request(get_string, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(request.IsDone(), "the request ends")
+		&& expect(request.status != B_OK, "with an error");
+}
+
+
+/*!	The request is on the list, and its thread does not wait yet. */
+static bool
+request_not_waiting_yet()
+{
+	Device* device = plug_in();
+	sController->answerAfter = 60000 * kMillisecond;
+	sController->afterAdding = 200 * kMillisecond;
+	Worker request(get_string, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(request.IsDone(), "the request ends")
+		&& expect(request.status != B_OK, "with an error");
+}
+
+
+static bool
+request_after_cancel()
+{
+	Device* device = plug_in();
+	sController->answerAfter = 60000 * kMillisecond;
+	sController->beforeAdding = 200 * kMillisecond;
+	Worker request(get_string, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(request.IsDone(), "the request ends")
+		&& expect(request.status != B_OK, "with an error");
+}
+
+
+static bool
+clear_halt_while_pulled_out()
+{
+	Device* device = plug_in();
+	sController->answerAfter = 60000 * kMillisecond;
+	Worker first(clear_halt, device);
+	Worker second(clear_halt, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(first.IsDone() && second.IsDone(), "both requests end");
+}
+
+
+/*!	Nothing is pulled out: the device only answers slowly. One thread clears a
+	halt while another changes the endpoints.
+*/
+static bool
+clear_halt_while_changing()
+{
+	Device* device = plug_in();
+	sController->answerAfter = 1800 * kMillisecond;
+	Worker change(set_alternate, device);
+	snooze(50 * kMillisecond);
+	Worker halt(clear_halt, device);
+	bool ok = expect(change.IsDone(5000 * kMillisecond), "the change ends")
+		&& expect(change.status == B_OK, "without an error")
+		&& expect(halt.IsDone(5000 * kMillisecond), "the request ends");
+	sController->answerAfter = 0;
+	pull_out(device);
+	return ok;
+}
+
+
+static bool
+reader_while_changing()
+{
+	Device* device = plug_in();
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	Worker change(set_alternate, device);
+	bool ok = expect(change.IsDone(), "the change ends")
+		&& expect(change.status == B_OK, "without an error")
+		&& expect(reader.IsDone(), "the reader goes on");
+
+	// the new endpoints work
+	Worker again(read_bulk, device);
+	snooze(50 * kMillisecond);
+	ok &= expect(sController->CountTransfers() == 1, "a new transfer is queued");
+	pull_out(device);
+	return ok && expect(again.IsDone(), "the second reader goes on");
+}
+
+
+/*!	A thread is at work on the endpoints when the device goes. */
+static bool
+change_while_pulled_out()
+{
+	Device* device = plug_in();
+	sController->whileRemoving = 200 * kMillisecond;
+	Worker change(set_alternate, device);
+	snooze(50 * kMillisecond);
+	pull_out(device);
+	return expect(change.IsDone(), "the change ends");
+}
+
+
+/*!	usb_disk and usb_raw cancel a transfer that takes too long. */
+static bool
+slow_cancel()
+{
+	Device* device = plug_in();
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	sController->whileCanceling = 1800 * kMillisecond;
+	Worker cancel(cancel_bulk, device);
+	snooze(50 * kMillisecond);
+	sController->whileCanceling = 0;
+	pull_out(device);
+	return expect(reader.IsDone(), "the reader goes on");
+}
+
+
+/*!	0 stands for an endpoint that is not there. So no object gets that ID, also
+	not after more than a thousand of them.
+*/
+static bool
+no_object_has_id_0()
+{
+	bool ok = true;
+	for (int i = 0; ok && i < 300; i++) {
+		Device* device = plug_in();
+		ok = expect(gUSBStack->GetObject(0) == NULL, "ID 0 is free");
+		if (ok)
+			pull_out(device);
+	}
+	return ok;
+}
+
+
+static const struct {
+	const char* name;
+	bool (*function)();
+} kTests[] = {
+	{ "a device that nobody uses", idle_device },
+	{ "a reader waits", waiting_reader },
+	{ "a reader waits, and its driver does not cancel",
+		driver_does_not_cancel },
+	{ "a transfer comes after the last cancel", transfer_after_cancel },
+	{ "a transfer comes after the driver was told",
+		transfer_after_removed_hook },
+	{ "a control request waits", waiting_request },
+	{ "a control request does not wait yet", request_not_waiting_yet },
+	{ "a control request comes after the last cancel", request_after_cancel },
+	{ "two threads clear a halt", clear_halt_while_pulled_out },
+	{ "a halt is cleared while the endpoints change",
+		clear_halt_while_changing },
+	{ "a reader waits while the endpoints change", reader_while_changing },
+	{ "the endpoints change while the device goes", change_while_pulled_out },
+	{ "another thread is slow to cancel", slow_cancel },
+	{ "ID 0 is never given to an object", no_object_has_id_0 }
+};
+
+
+int
+main()
+{
+	setvbuf(stdout, NULL, _IONBF, 0);
+	int failed = 0;
+	for (size_t i = 0; i < B_COUNT_OF(kTests); i++) {
+		pid_t child = fork();
+		if (child == 0) {
+			alarm(12);
+			gUSBStack = new Stack;
+			sController = new Controller(gUSBStack);
+			_exit(kTests[i].function() ? 0 : 1);
+		}
+		int status;
+		waitpid(child, &status, 0);
+		if (WIFSIGNALED(status)) {
+			printf("  %s\n", WTERMSIG(status) == SIGALRM
+				? "it hangs" : strsignal(WTERMSIG(status)));
+		}
+		bool ok = status == 0;
+		printf("%s: %s\n", ok ? "ok" : "FAIL", kTests[i].name);
+		if (!ok)
+			failed++;
+	}
+	printf("%d of %d tests failed\n", failed, (int)B_COUNT_OF(kTests));
+	return failed == 0 ? 0 : 1;
+}
