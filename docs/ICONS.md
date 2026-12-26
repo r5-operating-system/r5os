@@ -451,7 +451,7 @@ Both are drawn on Haiku's floor axes with the black line and the shadow straight
 
 ## The Red Rocks program icon
 
-A small rocket between two red rocks, with the black line and a shadow on the floor to the right. It is R5's own drawing: nothing in it comes from the game that Red Rocks plays (`docs/design/RED-ROCKS.md`). `scripts/generate-redrocks-icon.py` writes it with the helpers in `scripts/floor_icon.py`; `--check` compares. Do not edit the bytes by hand.
+It moved with the program to https://github.com/r5-operating-system/r5-apps: `redrocks/docs/RED-ROCKS.md`, "The icon". Its generator there uses `scripts/floor_icon.py` of this repository.
 
 ## The Login program icon
 

@@ -180,7 +180,7 @@
 			"categories": [
 				"games"
 			],
-			"icon": "distro/ports/lightsoff/src/LightsOffIcon.rdef",
+			"icon": "r5-apps:lightsoff/src/LightsOffIcon.rdef",
 			"screenshots": [
 				"distro/appsolutely/screenshots/lightsoff-1.png"
 			],
@@ -212,7 +212,7 @@
 			"categories": [
 				"games"
 			],
-			"icon": "distro/apps/redrocks/RedRocks.rdef",
+			"icon": "r5-apps:redrocks/RedRocks.rdef",
 			"screenshots": [
 				"distro/appsolutely/screenshots/redrocks-1.png"
 			],
