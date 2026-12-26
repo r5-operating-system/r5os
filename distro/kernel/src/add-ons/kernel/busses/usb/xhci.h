@@ -18,6 +18,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <DMA.h>
+#include <util/AutoLock.h>
 // SPDX-SnippetEnd
 
 #include "usb_private.h"
@@ -56,6 +57,14 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	// SPDX-License-Identifier: MIT
 	uint8		ring_link;
 	uint8		ring_event_data;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whether it has a place on the ring, and ring_clears of the endpoint when
+	// it got that.
+	bool		on_ring;
+	uint32		ring_clears;
 	// SPDX-SnippetEnd
 
 	void**		buffers;
@@ -123,6 +132,17 @@ struct xhci_endpoint {
 	// The computer sleeps: transfers are queued and not started, and a
 	// transfer the controller stopped stays queued.
 	bool			asleep;
+	// Not 0: the endpoint has to stay stopped, because its ring is being
+	// cleared. Transfers are queued, and _ReleaseDoorbell() starts them.
+	uint8			doorbell_holds;
+	// _RestartRing() waits for the controller. Transfers are only put on
+	// td_list, and get their place on the ring after that.
+	bool			restarting;
+	// The controller did not accept a new start, so where it is on the ring is
+	// not known. The next transfer tries it again, see _RepairEndpoint().
+	bool			needs_restart;
+	// How often the ring was cleared.
+	uint32			ring_clears;
 	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -173,6 +193,13 @@ struct xhci_device {
 	// SPDX-SnippetEnd
 
 	xhci_endpoint endpoints[XHCI_MAX_ENDPOINTS - 1];
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Of endpoints that the controller did not let go. Freed with the slot.
+	DoublyLinkedList<xhci_td> kept_tds;
+	// SPDX-SnippetEnd
 };
 
 
@@ -255,6 +282,22 @@ private:
 			status_t			_ReadSerial(Device* device, uint64& serial);
 			void				_RebuildRing(xhci_endpoint* endpoint);
 			void				_WakeEndpoint(xhci_endpoint* endpoint);
+			void				_RingIfAllowed(xhci_endpoint* endpoint);
+			void				_ReleaseDoorbell(xhci_endpoint* endpoint,
+									bool ring);
+			status_t			_RestartRing(xhci_endpoint* endpoint,
+									MutexLocker& endpointLocker,
+									DoublyLinkedList<xhci_td>& tdList);
+			status_t			_StopForRestart(xhci_endpoint* endpoint);
+			void				_RepairEndpoint(xhci_endpoint* endpoint);
+			int32				_TakeTransfers(xhci_endpoint* endpoint,
+									Transfer** transfers);
+			void				_EndTransfers(Transfer** transfers,
+									int32 count, status_t status,
+									bool force = false);
+			void				_FreeDescriptors(
+									DoublyLinkedList<xhci_td>& tdList,
+									bool force = false);
 			void				_LosePort(uint32 rootPort);
 			// SPDX-SnippetEnd
 
@@ -307,6 +350,8 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t			_LinkDescriptorLocked(xhci_td* descriptor,
+									xhci_endpoint* endpoint);
+			void				_WriteRingEntries(xhci_td* descriptor,
 									xhci_endpoint* endpoint);
 			// SPDX-SnippetEnd
 			status_t			_UnlinkDescriptorForPipe(xhci_td *descriptor,
