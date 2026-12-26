@@ -1273,6 +1273,17 @@ Window::MouseDown(BMessage* message, BPoint where,
 	bool eventEaten = fWindowBehaviour->MouseDown(message, where, lastHitRegion,
 		clickCount, hitRegion);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only to find the cause of #6104, not for main.
+	View* tracedView = ViewAt(where);
+	syslog(LOG_INFO, "click6104: app_server \"%s\" at %d,%d eaten %d modal %d"
+		" focus %d flags %#" B_PRIx32 " view %d\n", Title(), (int)where.x,
+		(int)where.y, eventEaten, HasModal(), IsFocus(), Flags(),
+		tracedView != NULL ? (int)tracedView->Token() : -1);
+	// SPDX-SnippetEnd
+
 	if (eventEaten) {
 		// click on the decorator (or equivalent)
 		_clickTarget = ClickTarget(ClickTarget::TYPE_WINDOW_DECORATOR,
