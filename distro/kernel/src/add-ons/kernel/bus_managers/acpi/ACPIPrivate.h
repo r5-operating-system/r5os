@@ -270,9 +270,10 @@ uint32 get_wake_sources(uint8 state);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-uint32 get_pci_power_flags(uint8 bus, uint8 device, uint8 function);
+uint32 get_pci_power_flags(uint8 bus, uint8 device, uint8 function,
+	uint32 asked);
 status_t set_pci_device_power(uint8 bus, uint8 device, uint8 function, bool on,
-	uint32 wakeSources, void (*woken)(void));
+	uint32 wakeSources, void (*woken)(uint32 wakeSources));
 // SPDX-SnippetEnd
 
 status_t reboot(void);

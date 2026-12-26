@@ -101,6 +101,14 @@ uint32 r5_sleep_allowed_sources(void);
 void r5_sleep_add_wake_source(uint32 source);
 	// This computer has a device whose driver reports the source with
 	// r5_sleep_note_wake(). It stays known until the next start.
+void r5_sleep_add_wake_controller(const r5_sleep_pci_device* controller,
+			uint32 source);
+	// The same for what can only wake the computer with the PME of its
+	// controller, such as a USB keyboard. This only notes it. Whether the
+	// firmware lets the controller do that is asked when S0ix is on and
+	// somebody wants to know, once for each controller.
+bool r5_sleep_can_wake_by(const r5_sleep_pci_device* controller);
+	// that answer, for the suspend hook of the controller
 
 bool r5_sleep_powers_down(void);
 	// For a suspend hook: the computer goes into S0ix, and afterwards the PCI
@@ -115,9 +123,14 @@ void r5_sleep_wakes_by(const r5_sleep_pci_device* device, uint32 source);
 	// its PME: R5_WAKE_* of r5_sleep_request.h.
 uint32 r5_sleep_device_power(const r5_sleep_pci_device* device, bool* _keep);
 	// For the PCI bus manager: what the two calls above said in this sleep.
-bool r5_sleep_note_device_wake(uint32 source);
-	// For the PCI bus manager: as r5_sleep_note_wake(). False when the
-	// computer does not rest yet: the signal is then left for the next check.
+struct acpi_module_info* r5_sleep_acpi(void);
+	// The ACPI module, for whoever needs it while devices sleep: get_module()
+	// waits for a lock, and a thread that loads a driver can hold that while it
+	// waits for a disk that sleeps. The kernel takes the module before the
+	// first device stops and keeps it. NULL when there was no sleep yet.
+void r5_sleep_note_device_wake(uint32 source);
+	// For the PCI bus manager: as r5_sleep_note_wake(). When the computer does
+	// not rest yet, it is remembered until r5_sleep_check_devices().
 void r5_sleep_set_device_check(void (*check)(void));
 void r5_sleep_check_devices(void);
 	// The PCI bus manager's look at the devices that may wake the computer.

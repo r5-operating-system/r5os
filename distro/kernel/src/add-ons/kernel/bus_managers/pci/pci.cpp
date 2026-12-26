@@ -3898,6 +3898,81 @@ saved_capability(PCIDev* device, uint8 capabilityID)
 }
 
 
+/*!	The type of a PCI Express function whose extended configuration was saved, 0
+	(an endpoint) for all others.
+*/
+static uint8
+saved_express_type(PCIDev* device)
+{
+	if (!device->extended.saved)
+		return 0;
+	return (saved_config16(device,
+		saved_capability(device, PCI_cap_id_pcie) + 2) >> 4) & 0xf;
+}
+
+
+static bool
+is_above_link(PCIDev* device)
+{
+	return r5_pci_is_above_link(saved_express_type(device));
+}
+
+
+/*!	Whether _RestoreLink() will come by for the link of \a device. */
+static bool
+is_link_restored(PCIDev* device)
+{
+	if (!device->extended.saved)
+		return false;
+	if (is_above_link(device))
+		return device->child != NULL;
+	PCIDev* above = device->parent->parent;
+	return above != NULL && is_above_link(above);
+}
+
+
+// for r5_pci_extended.h
+struct pci_extended_access {
+	uint32 Read(PCIDev* device, uint16 offset, uint8 size)
+	{
+		return gPCI->ReadConfig(device, offset, size);
+	}
+
+	void Write(PCIDev* device, uint16 offset, uint8 size, uint32 value)
+	{
+		gPCI->WriteConfig(device, offset, size, value);
+	}
+
+	r5_pci_extended_state& State(PCIDev* device)
+	{
+		return device->extended;
+	}
+
+	uint16 LinkControl(PCIDev* device)
+	{
+		return device->extended.saved
+			? saved_capability(device, PCI_cap_id_pcie) + 0x10 : 0;
+	}
+
+	uint16 SavedLinkControl(PCIDev* device)
+	{
+		return saved_config16(device, LinkControl(device));
+	}
+
+	PCIDev* First(PCIBus* bus) { return bus->child; }
+	PCIDev* Next(PCIDev* device) { return device->next; }
+
+	void Report(PCIDev* device, const char* name, uint32 found, uint32 saved,
+		bool isBack)
+	{
+		dprintf("PCI: %u:%u:%u.%u lost its settings in the sleep: %s was %#"
+			B_PRIx32 ", not %#" B_PRIx32 ", %s\n", device->domain,
+			device->bus, device->device, device->function, name, found, saved,
+			isBack ? "set again" : "and stays so");
+	}
+};
+
+
 void
 PCI::SaveConfiguration()
 {
@@ -3945,6 +4020,16 @@ PCI::_SaveDeviceConfiguration(PCIDev* device)
 	const uint16 vendor = device->saved_config[0] & 0xffff;
 	device->config_saved = vendor != 0xffff && vendor != 0;
 
+	// In S3 the firmware sets the rest up again, as it always did here.
+	memset(&device->extended, 0, sizeof(device->extended));
+	const uint8 express = device->config_saved && r5_sleep_powers_down()
+		? saved_capability(device, PCI_cap_id_pcie) : 0;
+	if (express != 0) {
+		pci_extended_access access;
+		r5_pci_save_extended(access, device,
+			((saved_config16(device, express + 2) >> 4) & 0xf) == 4);
+	}
+
 	// Stop the device from asserting PME while the system sleeps:
 	// waking from devices is not supported yet, and a device that keeps
 	// signalling wake-ups (a network card that was left in wake on LAN
@@ -3989,9 +4074,23 @@ PCI::_RestoreConfiguration(PCIBus* bus, bigtime_t end)
 			status = _RestoreConfiguration(device->child, end);
 			if (result == B_OK)
 				result = status;
+			_RestoreLink(device);
 		}
 	}
 	return result;
+}
+
+
+/*!	Both ends of the link below \a port have their configuration, but for the
+	power saving of the link.
+*/
+void
+PCI::_RestoreLink(PCIDev* port)
+{
+	if (!is_above_link(port))
+		return;
+	pci_extended_access access;
+	r5_pci_restore_link(access, port, port->child);
 }
 
 
@@ -4009,26 +4108,25 @@ struct pci_power_tree {
 };
 
 
-/*!	A module that is loaded already, so nothing is read from a disk that
-	sleeps: S0ix does not start without it.
-*/
-static acpi_module_info*
-get_acpi()
-{
-	acpi_module_info* acpi;
-	return get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) == B_OK
-		? acpi : NULL;
-}
-
-
 // While the state of a device that may wake the computer changes: the signal
 // comes in a thread of ACPI.
 static mutex sWakeLock = MUTEX_INITIALIZER("pci wake");
 
 
 static void
-pci_device_woke()
+pci_check_wake()
 {
+	gPCI->CheckWakeDevices();
+}
+
+
+/*!	The firmware's own message (Notify(device, 2)): that is a wake, also when its
+	method has cleared the device's signal already.
+*/
+static void
+pci_device_woke(uint32 wakeSources)
+{
+	r5_sleep_note_device_wake(wakeSources);
 	gPCI->CheckWakeDevices();
 }
 
@@ -4039,7 +4137,7 @@ pci_device_woke()
 void
 PCI::PowerDown(PCIBus* bus)
 {
-	r5_sleep_set_device_check(&pci_device_woke);
+	r5_sleep_set_device_check(&pci_check_wake);
 	pci_power_tree tree;
 	if (bus != NULL)
 		r5_sleep_power_down(tree, bus);
@@ -4089,11 +4187,10 @@ PCI::PowerDownDevice(PCIDev* device)
 	device->wake_sources = wakes ? sources : 0;
 
 	status_t result = B_ENTRY_NOT_FOUND;
-	acpi_module_info* acpi = get_acpi();
+	acpi_module_info* acpi = r5_sleep_acpi();
 	if (acpi != NULL) {
 		result = acpi->set_pci_device_power(address.bus, address.device,
 			address.function, false, device->wake_sources, &pci_device_woke);
-		put_module(B_ACPI_MODULE_NAME);
 	}
 	dprintf("PCI: %u:%u:%u.%u in D3hot%s, firmware: %s\n", device->domain,
 		device->bus, device->device, device->function,
@@ -4115,12 +4212,11 @@ PCI::_PowerUp(PCIDev* device)
 	mutex_lock(&sWakeLock);
 	device->powered_down = false;
 	mutex_unlock(&sWakeLock);
-	acpi_module_info* acpi = get_acpi();
+	acpi_module_info* acpi = r5_sleep_acpi();
 	if (acpi == NULL)
 		return;
 	const status_t status = acpi->set_pci_device_power(bus, device->device,
 		device->function, true, 0, NULL);
-	put_module(B_ACPI_MODULE_NAME);
 	if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
 		dprintf("PCI: %u:%u:%u.%u: the firmware did not switch it on: %s\n",
 			device->domain, device->bus, device->device, device->function,
@@ -4172,14 +4268,11 @@ PCI::_CheckWakeDevices(PCIBus* bus)
 				+ PCI_pm_status;
 			const uint16 state = ReadConfig(device, status, 2);
 			if (state != 0xffff && (state & kPMEStatus) != 0) {
-				// When it comes too early, only the event stops, and the
-				// status stays for the check before the computer rests.
-				const bool taken = r5_sleep_note_device_wake(sources);
-				WriteConfig(device, status, 2, state & ~(kPMEEnable
-					| (taken ? 0 : kPMEStatus)));
-				dprintf("PCI: %u:%u:%u.%u signals a wake%s\n",
-					device->domain, device->bus, device->device,
-					device->function, taken ? "" : ", too early");
+				WriteConfig(device, status, 2, state & ~kPMEEnable);
+					// (this also clears the status)
+				r5_sleep_note_device_wake(sources);
+				dprintf("PCI: %u:%u:%u.%u signals a wake\n", device->domain,
+					device->bus, device->device, device->function);
 			}
 		}
 		if (device->child != NULL)
@@ -4336,15 +4429,26 @@ PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
 	_RestoreConfig(device, PCI_interrupt_line, 1,
 		saved_config8(device, PCI_interrupt_line));
 
+	if (device->extended.saved) {
+		pci_extended_access access;
+		r5_pci_restore_extended(access, device);
+	}
+
 	capability = saved_capability(device, PCI_cap_id_pcie);
 	if (capability != 0) {
 		uint16 flags = saved_config16(device, capability + 2);
 		uint8 type = (flags >> 4) & 0xf;
 		_RestoreConfig(device, capability + 0x08, 2,
 			saved_config16(device, capability + 0x08));
-		_RestoreConfig(device, capability + 0x10, 2,
-			saved_config16(device, capability + 0x10) & ~(1 << 5));
+		const uint16 link = saved_config16(device, capability + 0x10)
+			& ~(1 << 5);
 			// without the retrain link bit
+		if (is_link_restored(device)
+			&& ReadConfig(device, capability + 0x10, 2) != link) {
+			// ASPM only when both ends of the link are ready: _RestoreLink()
+			WriteConfig(device, capability + 0x10, 2, link & ~kR5PCIASPM);
+		} else
+			_RestoreConfig(device, capability + 0x10, 2, link);
 		if ((flags & (1 << 8)) != 0) {
 			_RestoreConfig(device, capability + 0x18, 2,
 				saved_config16(device, capability + 0x18));

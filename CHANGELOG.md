@@ -30,17 +30,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
 
-**What changed.** All of it only with `s0ix true`, which is off by default. S3 is the same as before.
+**What changed.** The devices only go to a lower power state with `s0ix true`, which is off by default. With sleep off, two things are new: the USB driver notes that there is a keyboard or mouse that could wake the computer, without asking the firmware, and the ACPI module has a lock around its lists of wake devices. S3 does the same steps as before, but the kernel now takes the ACPI module before the devices stop, and keeps it.
 
 - The PCI bus manager puts the devices into D3hot after their drivers have stopped them, and the firmware does its part (`_PR3`, `_PS3`, `_PR0`). Which ones stay on follows from their class and from what is behind a bridge (`r5_sleep_power.h`). No list of devices, and never D3cold.
-- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
+- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise its cache is written after the last write, it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
 - USB keyboards and mice wake the computer from S0ix when the Power page allows it. The wake signal is the PME bit of the controller.
+- The firmware is asked whether a controller may wake the computer when S0ix is on and somebody wants to know, once for each. The Power page has no choice for a USB keyboard while sleep is off.
+- A device that forgets its settings in D3hot also gets those of PCI Express back: LTR, ACS, the masks of AER, and the L1 substates of both ends of a link. The syslog says what was lost.
+- The firmware's own message that a device woke counts as a wake.
 - While the controller is in D3hot, its interrupt handler leaves its registers alone. They then read as all ones, which would have looked like an interrupt of its own.
 - Settings: `s0ix_devices false` leaves the devices in D0. With `s0ix test`, the test in QEMU, they stay there unless `s0ix_devices true` is set.
 
 **Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet. So do some smaller drivers, and R5 that was started from a USB disk. Only USB keyboards and mice with the boot protocol count, on an xHCI controller; Bluetooth ones do not. In S3 USB does not wake the computer. How the wake signal of the AMD laptop arrives is not known: its firmware has a GPE and a GPIO for it, so R5 looks after every event. PCI domains other than the first stay in D0.
 
-**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. **Not tested:** no build, not in QEMU, not on a computer.
+**Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. New is `scripts/test-sleep-devices.sh` for QEMU, which has not run yet. **Not tested:** no build, not in QEMU, not on a computer.
 
 ## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
 

@@ -12,6 +12,11 @@
 #include <VectorMap.h>
 
 #include "pci_msi.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_pci_extended.h>
+// SPDX-SnippetEnd
 
 
 #define TRACE_PCI
@@ -77,6 +82,8 @@ struct PCIDev {
 	uint32				wake_sources = 0;
 		// R5_WAKE_*, while its PME is on for a sleep
 	uint32				saved_config[64];
+	r5_pci_extended_state	extended = {};
+		// only for a sleep in which R5 powers the devices down
 	// SPDX-SnippetEnd
 };
 
@@ -242,6 +249,7 @@ private:
 			bool			_RestoreConfig(PCIDev* device, uint16 offset,
 								uint8 size, uint32 value);
 			void			_RestoreMSIX(PCIDev* device, uint8 capability);
+			void			_RestoreLink(PCIDev* port);
 			void			_PowerUp(PCIDev* device);
 			void			_StopWake(PCIDev* device);
 			void			_CheckWakeDevices(PCIBus* bus);

@@ -1288,30 +1288,6 @@ XHCI::_SetInterruptModeration()
 }
 
 
-/*!	Whether the controller can signal a wake from D3hot, and the firmware has an
-	event for it.
-*/
-bool
-XHCI::_CanWake()
-{
-	const uint16 kPMEFromD3 = 0x4000;
-		// PCI Power Management 1.2, 3.2.3
-	uint8 capability;
-	if (fPci->find_pci_capability(fDevice, PCI_cap_id_pm, &capability) != B_OK
-		|| (fPci->read_pci_config(fDevice, capability + PCI_pm_ctrl, 2)
-			& kPMEFromD3) == 0) {
-		return false;
-	}
-	acpi_module_info* acpi;
-	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
-		return false;
-	const uint32 flags = acpi->get_pci_power_flags(fPCIInfo->bus,
-		fPCIInfo->device, fPCIInfo->function);
-	put_module(B_ACPI_MODULE_NAME);
-	return (flags & R5_ACPI_PCI_CAN_WAKE) != 0;
-}
-
-
 /*!	R5_WAKE_* for a keyboard or mouse that can signal a wake, or 0. */
 static uint32
 wake_sources_of(Device* device)
@@ -1342,7 +1318,9 @@ wake_sources_of(Device* device)
 uint32
 XHCI::_EnableWakeDevices()
 {
-	if (!_CanWake())
+	const r5_sleep_pci_device controller = { fPCIInfo->bus, fPCIInfo->device,
+		fPCIInfo->function };
+	if (!r5_sleep_can_wake_by(&controller))
 		return 0;
 
 	const uint32 allowed = r5_sleep_allowed_sources();
@@ -3262,12 +3240,16 @@ XHCI::NotifyPipeChange(Pipe* pipe, usb_change change)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// The Power page asks what can wake the computer (S0ix).
+			// The Power page and a sleep want to know what can wake the
+			// computer (S0ix). Only noted: with sleep off nobody asks.
 			if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0
 				&& pipe->Parent() != fRootHub) {
 				const uint32 sources = wake_sources_of((Device*)pipe->Parent());
-				if (sources != 0 && _CanWake())
-					r5_sleep_add_wake_source(sources);
+				if (sources != 0) {
+					const r5_sleep_pci_device controller = { fPCIInfo->bus,
+						fPCIInfo->device, fPCIInfo->function };
+					r5_sleep_add_wake_controller(&controller, sources);
+				}
 			}
 			// SPDX-SnippetEnd
 			return _InsertEndpointForPipe(pipe);

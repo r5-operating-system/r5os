@@ -20,6 +20,7 @@
 #include <ACPI.h>
 #include <r5_sleep.h>
 #include <r5_sleep_gate.h>
+#include "r5_nvme_sleep.h"
 // SPDX-SnippetEnd
 #include <smp.h>
 #include <thread.h>
@@ -1476,15 +1477,17 @@ nvme_disk_write(void* cookie, off_t pos, const void* buffer, size_t* length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Haiku's nvme_disk_flush(). Not through the gate: the suspend hook has closed
+	that.
+*/
+// SPDX-SnippetEnd
 static status_t
-nvme_disk_flush(nvme_disk_driver_info* info)
+nvme_disk_flush_now(nvme_disk_driver_info* info)
 {
 	CALLED();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	R5SleepGateLocker sleepLocker(info->sleep_gate);
-	// SPDX-SnippetEnd
 	status_t status = EINPROGRESS;
 
 	qpair_info* qpinfo = get_qpair(info);
@@ -1500,6 +1503,19 @@ nvme_disk_flush(nvme_disk_driver_info* info)
 	// SPDX-SnippetEnd
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nvme_disk_flush(nvme_disk_driver_info* info)
+{
+	R5SleepGateLocker sleepLocker(info->sleep_gate);
+	return nvme_disk_flush_now(info);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1803,12 +1819,11 @@ nvme_disk_resume(void* _cookie)
 static bool
 nvme_disk_loses_power(nvme_disk_driver_info* info)
 {
-	acpi_module_info* acpi;
-	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
+	acpi_module_info* acpi = r5_sleep_acpi();
+	if (acpi == NULL)
 		return true;
 	const uint32 flags = acpi->get_pci_power_flags(info->info.bus,
-		info->info.device, info->info.function);
-	put_module(B_ACPI_MODULE_NAME);
+		info->info.device, info->info.function, R5_ACPI_PCI_STORAGE_D3);
 	return (flags & R5_ACPI_PCI_STORAGE_D3) != 0;
 }
 
@@ -1834,6 +1849,37 @@ nvme_disk_rest(nvme_disk_driver_info* info)
 }
 
 
+// for r5_nvme_put_to_sleep()
+struct nvme_sleeping_disk {
+	nvme_disk_driver_info* info;
+
+	void CloseGate()
+	{
+		info->sleep_gate.Close();
+	}
+
+	bool Flush()
+	{
+		const status_t status = nvme_disk_flush_now(info);
+		if (status != B_OK) {
+			TRACE_ERROR("the cache is not written: %s, shutting down\n",
+				strerror(status));
+		}
+		return status == B_OK;
+	}
+
+	bool Rest()
+	{
+		return nvme_disk_rest(info);
+	}
+
+	bool Shutdown()
+	{
+		return nvme_ctrlr_suspend(info->ctrlr) == 0;
+	}
+};
+
+
 /*!	Before the computer sleeps. Waits for the commands that run; await_status()
 	gives each of them at most 20 seconds. New ones wait at the gate until
 	nvme_disk_resume(). The interrupt handler only reads the queues in memory,
@@ -1846,16 +1892,10 @@ nvme_disk_suspend(void* _cookie, int32 /*state*/)
 	if (info->ctrlr == NULL)
 		return B_OK;
 
-	// The resume hook resets the controller, so what is in its cache has to be
-	// on the disk. A shutdown does that by itself.
-	const bool rest = r5_sleep_powers_down() && !nvme_disk_loses_power(info)
-		&& nvme_disk_flush(info) == B_OK;
-	info->sleep_gate.Close();
-	if (rest && nvme_disk_rest(info))
-		return B_OK;
-
-	// The shutdown also writes the controller's cache.
-	if (nvme_ctrlr_suspend(info->ctrlr) != 0) {
+	const bool losesPower = !r5_sleep_powers_down()
+		|| nvme_disk_loses_power(info);
+	nvme_sleeping_disk disk = { info };
+	if (!r5_nvme_put_to_sleep(disk, losesPower)) {
 		TRACE_ERROR("the controller does not shut down, not sleeping\n");
 		nvme_disk_resume(info);
 		return B_TIMED_OUT;

@@ -3,17 +3,27 @@
 //
 // Which PCI devices go to D3hot in S0ix, the firmware's part of that, and which
 // USB devices may wake the computer: r5_sleep_power.h and r5_device_power.h.
-// scripts/test-sleep-order.sh runs it. Not here: the registers themselves.
+// What the PCI bus manager sets up again of the extended configuration
+// (r5_pci_extended.h), and in which order an NVMe disk goes to sleep
+// (r5_nvme_sleep.h), both with devices that are played.
+// scripts/test-sleep-order.sh runs it. Not here: registers of real devices.
 
+#include <atomic>
+#include <chrono>
 #include <map>
+#include <mutex>
 #include <stdint.h>
 #include <stdio.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <SupportDefs.h>
 
 #include <r5_device_power.h>
+#include <r5_nvme_sleep.h>
+#include <r5_pci_extended.h>
+#include <r5_sleep_gate.h>
 #include <r5_sleep_power.h>
 
 
@@ -257,6 +267,291 @@ test_firmware()
 }
 
 
+//	#pragma mark - the extended configuration
+
+
+struct link_bus;
+
+struct function {
+	std::string				name;
+	std::map<int, uint32>	config;
+		// by the offset of each register, whatever its size
+	r5_pci_extended_state	state;
+	uint16					savedLink;
+	link_bus*				below;
+	function*				next;
+};
+
+struct link_bus {
+	function*	child;
+};
+
+struct played_config {
+	std::string	log;
+	std::string	reports;
+
+	uint32 Read(function* of, uint16 offset, uint8 /*size*/)
+	{
+		return of->config.count(offset) != 0 ? of->config[offset] : 0;
+	}
+
+	void Write(function* of, uint16 offset, uint8 /*size*/, uint32 value)
+	{
+		of->config[offset] = value;
+		char text[32];
+		snprintf(text, sizeof(text), "%s%x=%x ", of->name.c_str(), offset,
+			(unsigned)value);
+		log += text;
+	}
+
+	r5_pci_extended_state& State(function* of) { return of->state; }
+	uint16 LinkControl(function* of) { return of->savedLink != 0 ? 0x50 : 0; }
+	uint16 SavedLinkControl(function* of) { return of->savedLink; }
+	function* First(link_bus* bus) { return bus->child; }
+	function* Next(function* of) { return of->next; }
+
+	void Report(function* of, const char* name, uint32, uint32, bool isBack)
+	{
+		reports += of->name + " " + name + (isBack ? "; " : " (lost); ");
+	}
+};
+
+
+/*!	AER at 0x100, L1 substates at 0x200, LTR at 0x300, ACS at 0x320, resizable
+	BAR at 0x340.
+*/
+static function
+make_function(const char* name, uint32 l1)
+{
+	function result = {};
+	result.name = name;
+	result.savedLink = 0x42;
+	result.config = {
+		{ 0x50, 0x42 },
+		{ 0x100, 0x20020001 }, { 0x108, 0x400000 }, { 0x10c, 0x62030 },
+		{ 0x114, 0x2000 }, { 0x118, 0x0 }, { 0x12c, 0x7 },
+		{ 0x200, 0x3001001e }, { 0x208, l1 }, { 0x20c, 0x28 },
+		{ 0x300, 0x32010018 }, { 0x304, 0x10031003 },
+		{ 0x320, 0x3401000d }, { 0x326, 0x1f },
+		{ 0x340, 0x00010015 }, { 0x348, 0x821 }
+	};
+	return result;
+}
+
+
+static void
+test_extended()
+{
+	{
+		function port = make_function("p", 0x40a0000f);
+		played_config access;
+		r5_pci_save_extended(access, &port, false);
+		const std::map<int, uint32> before = port.config;
+		port.config[0x12c] = 0;
+		port.config[0x118] = 0x14;
+			// (the number of the first error is not a setting)
+		r5_pci_restore_extended(access, &port);
+		check(access.log == "" && access.reports == "",
+			"extended: nothing was lost, so nothing is written");
+
+		// It resets: all settings are gone.
+		for (int offset : { 0x108, 0x10c, 0x114, 0x304, 0x326, 0x348 })
+			port.config[offset] = 0;
+		port.config[0x118] = 0;
+		r5_pci_restore_extended(access, &port);
+		port.config[0x12c] = 7;
+		port.config[0x348] = 0x821;
+		check(port.config == before
+				&& access.log.find("348=") == std::string::npos,
+			"extended: LTR, ACS and the masks of AER come back");
+		check(access.reports == "p LTR; p ACS; p AER, mask; p AER, severity; "
+				"p AER, corrected mask; p resizable BAR (lost); ",
+			"extended: what was lost is reported, also what stays lost");
+	}
+	{
+		function port = make_function("p", 0);
+		played_config access;
+		r5_pci_save_extended(access, &port, true);
+		port.config[0x12c] = 0;
+		r5_pci_restore_extended(access, &port);
+		check(access.log == "p12c=7 ", "extended: a root port also has more");
+
+		function loop = make_function("l", 0);
+		loop.config[0x340] = 0x10010015;
+		r5_pci_save_extended(access, &loop, true);
+		function none = {};
+		r5_pci_save_extended(access, &none, true);
+		none.config[0x100] = 0xffffffff;
+		r5_pci_save_extended(access, &none, true);
+		check(loop.state.offsets[2] == 0x304 && none.state.saved
+				&& none.state.offsets[0] == 0,
+			"extended: a list without an end, and none at all");
+	}
+}
+
+
+static void
+test_link()
+{
+	function second = make_function("e", 0);
+	second.config.erase(0x200);
+	function device = make_function("d", 0x40a0000f);
+	device.next = &second;
+	link_bus bus = { &device };
+	function port = make_function("p", 0x40a0000f);
+	port.below = &bus;
+	played_config access;
+	for (function* of : { &port, &device, &second })
+		r5_pci_save_extended(access, of, of == &port);
+	const std::map<int, uint32> before = device.config;
+
+	r5_pci_restore_link(access, &port, &bus);
+	check(access.log == "" && access.reports == "",
+		"link: nothing was lost, so nothing is written");
+
+	// the device resets, its port does not
+	device.config[0x50] = 0x40;
+	second.config[0x50] = 0x40;
+	device.config[0x208] = 0;
+	device.config[0x20c] = 0;
+	r5_pci_restore_link(access, &port, &bus);
+	check(access.log == "p50=40 d208=0 p208=40a00000 "
+			"p20c=28 p208=40a00000 d20c=28 d208=40a00000 "
+			"p208=40a0000f d208=40a0000f p50=42 d50=42 e50=42 ",
+		"link: all off at both ends, the values, on from the port, ASPM last");
+	check(device.config == before
+			&& access.reports == "d L1 substates; d L1 substates (time); ",
+		"link: everything is as before, and it is reported");
+
+	// only the link control register: the other end is left alone
+	access.log = "";
+	device.config[0x50] = 0x40;
+	r5_pci_restore_link(access, &port, &bus);
+	check(access.log == "d50=42 ", "link: ASPM alone");
+
+	// a device without the substates, and an empty slot
+	access.log = "";
+	port.config[0x50] = 0x40;
+	bus.child = NULL;
+	r5_pci_restore_link(access, &port, &bus);
+	check(access.log == "p50=42 ", "link: nothing in the slot");
+
+	check(r5_pci_is_above_link(4) && r5_pci_is_above_link(6)
+			&& !r5_pci_is_above_link(5) && !r5_pci_is_above_link(0),
+		"link: the upstream port of a switch is not above one");
+}
+
+
+//	#pragma mark - an NVMe disk
+
+
+/*!	The real gate, and a disk whose writes stay in its cache. */
+struct played_disk {
+	R5SleepGate			gate;
+	std::mutex			lock;
+	std::string			log;
+	int					cached = 0;
+	std::atomic<bool>	inside { false };
+	bool				flushes = true;
+	bool				rests = true;
+	bool				shutsDown = true;
+
+	played_disk() { gate.Init("disk"); }
+
+	void Log(const char* what)
+	{
+		std::lock_guard<std::mutex> _(lock);
+		log += what;
+	}
+
+	void Write(int milliseconds)
+	{
+		R5SleepGateLocker _(gate);
+		inside = true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+		std::lock_guard<std::mutex> locker(lock);
+		cached++;
+		log += "W";
+	}
+
+	void CloseGate() { gate.Close(); Log("c"); }
+
+	bool Flush()
+	{
+		std::lock_guard<std::mutex> _(lock);
+		log += "F";
+		if (flushes)
+			cached = 0;
+		return flushes;
+	}
+
+	bool Rest() { Log("R"); return rests; }
+
+	bool Shutdown()
+	{
+		std::lock_guard<std::mutex> _(lock);
+		log += "S";
+		if (shutsDown)
+			cached = 0;
+		return shutsDown;
+	}
+};
+
+
+static void
+test_nvme()
+{
+	{
+		// One write is on its way when the disk goes to sleep, one comes after.
+		played_disk disk;
+		std::thread first([&] { disk.Write(50); });
+		while (!disk.inside)
+			std::this_thread::yield();
+		bool slept = false;
+		std::thread sleep([&] { slept = r5_nvme_put_to_sleep(disk, false); });
+		sleep.join();
+		std::thread second([&] { disk.Write(0); });
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		int cached;
+		std::string log;
+		{
+			std::lock_guard<std::mutex> _(disk.lock);
+			cached = disk.cached;
+			log = disk.log;
+		}
+		check(slept && log == "WcFR" && cached == 0,
+			"nvme: the last write, the flush, the power state");
+		disk.gate.Open();
+		first.join();
+		second.join();
+		check(disk.log == "WcFRW", "nvme: what came later waits for the wake");
+	}
+	{
+		played_disk disk;
+		check(r5_nvme_put_to_sleep(disk, true) && disk.log == "cS",
+			"nvme: a disk that loses its power is shut down");
+	}
+	{
+		played_disk disk;
+		disk.flushes = false;
+		check(r5_nvme_put_to_sleep(disk, false) && disk.log == "cFS",
+			"nvme: a flush that fails: a shutdown");
+	}
+	{
+		played_disk disk;
+		disk.rests = false;
+		check(r5_nvme_put_to_sleep(disk, false) && disk.log == "cFRS",
+			"nvme: no deeper power state: a shutdown");
+		disk.log = "";
+		disk.shutsDown = false;
+		disk.gate.Open();
+		check(!r5_nvme_put_to_sleep(disk, false) && disk.log == "cFRS",
+			"nvme: nothing works: no sleep");
+		disk.gate.Open();
+	}
+}
+
+
 int
 main()
 {
@@ -264,5 +559,8 @@ main()
 	test_classes();
 	test_usb();
 	test_firmware();
+	test_extended();
+	test_link();
+	test_nvme();
 	return sFailures == 0 ? 0 : 1;
 }

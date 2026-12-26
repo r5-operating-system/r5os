@@ -302,7 +302,6 @@ private:
 									DoublyLinkedList<xhci_td>& tdList,
 									bool force = false);
 			void				_LosePort(uint32 rootPort);
-			bool				_CanWake();
 			uint32				_EnableWakeDevices();
 			void				_SuspendPorts();
 			// SPDX-SnippetEnd

@@ -61,6 +61,7 @@
 
 #include <new>
 
+#include <ACPI.h>
 #include <KernelExport.h>
 #include <driver_settings.h>
 #include <fs_info.h>
@@ -198,6 +199,24 @@ static bool sPowersDown;
 static void (*sDeviceCheck)(void);
 	// of the PCI bus manager, which is never unloaded
 static bool sWakeFailed;
+static int32 sDeviceWake;
+	// R5_WAKE_* of the PCI devices that signalled in this sleep, until the
+	// computer rests
+
+// A controller whose devices can only wake the computer with its PME
+struct wake_controller {
+	r5_sleep_pci_device	device;
+	uint32				sources;
+	bool				asked;
+		// the firmware
+	bool				can_wake;
+};
+
+static wake_controller sWakeControllers[16];
+static int32 sWakeControllerCount;
+	// Both with sPowerLock. An entry stays where it is.
+static acpi_module_info* sACPI;
+	// once it is there, it stays
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
@@ -491,9 +510,76 @@ r5_sleep_wake_failed(void)
 }
 
 
+/*!	Not while a device sleeps, unless it was called before that. */
+static acpi_module_info*
+keep_acpi()
+{
+	acpi_module_info* acpi = atomic_pointer_get(&sACPI);
+	if (acpi != NULL)
+		return acpi;
+	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
+		return NULL;
+	if (atomic_pointer_test_and_set(&sACPI, acpi, (acpi_module_info*)NULL)
+			!= NULL) {
+		put_module(B_ACPI_MODULE_NAME);
+			// Another thread was first.
+	}
+	return acpi;
+}
+
+
+/*!	Whether the firmware lets the controller wake the computer. Two threads that
+	ask at the same time get the same answer.
+*/
+static bool
+can_wake(int32 index)
+{
+	mutex_lock(&sPowerLock);
+	const wake_controller controller = sWakeControllers[index];
+	mutex_unlock(&sPowerLock);
+	if (controller.asked)
+		return controller.can_wake;
+
+	acpi_module_info* acpi = keep_acpi();
+	if (acpi == NULL)
+		return false;
+	const r5_sleep_pci_device& device = controller.device;
+	const bool canWake = (acpi->get_pci_power_flags(device.bus, device.device,
+		device.function, R5_ACPI_PCI_CAN_WAKE) & R5_ACPI_PCI_CAN_WAKE) != 0;
+	INFO("the firmware lets PCI %u:%u.%u wake the computer: %s\n", device.bus,
+		device.device, device.function, canWake ? "yes" : "no");
+
+	MutexLocker _(sPowerLock);
+	sWakeControllers[index].asked = true;
+	sWakeControllers[index].can_wake = canWake;
+	return canWake;
+}
+
+
+#ifdef __x86_64__
+/*!	What the devices of these controllers can be, R5_WAKE_*. */
+static uint32
+controller_wake_sources()
+{
+	mutex_lock(&sPowerLock);
+	const int32 count = sWakeControllerCount;
+	mutex_unlock(&sPowerLock);
+	uint32 sources = 0;
+	for (int32 i = 0; i < count; i++) {
+		if (can_wake(i)) {
+			MutexLocker _(sPowerLock);
+			sources |= sWakeControllers[i].sources;
+		}
+	}
+	return sources;
+}
+#endif
+
+
 /*!	In S0ix the drivers run and say what happened; from S3 the firmware wakes
 	the computer. While sleep is off: for the state that the firmware offers,
-	S0ix first, as in BPowerRoster::CanSleep().
+	S0ix first, as in BPowerRoster::CanSleep(). The firmware is not asked then,
+	so a USB keyboard only counts once S0ix is on.
 */
 uint32
 r5_sleep_wake_sources(void)
@@ -501,6 +587,7 @@ r5_sleep_wake_sources(void)
 #ifdef __x86_64__
 	bool test;
 	r5_sleep_state state = sleep_state(&test);
+	const bool powersDown = devices_power_down(state);
 	uint32 offered = cpu_sleep_flags();
 	if (state == R5_SLEEP_STATE_NONE) {
 		if ((offered & R5_POWER_F_S0IX) != 0)
@@ -508,8 +595,10 @@ r5_sleep_wake_sources(void)
 		else if ((offered & R5_POWER_F_S3) != 0)
 			state = R5_SLEEP_STATE_S3;
 	}
-	if (state == R5_SLEEP_STATE_S0IX)
-		return atomic_get(&sWakeSources) & R5_WAKE_CHOICES;
+	if (state == R5_SLEEP_STATE_S0IX) {
+		return (atomic_get(&sWakeSources)
+			| (powersDown ? controller_wake_sources() : 0)) & R5_WAKE_CHOICES;
+	}
 	if (state == R5_SLEEP_STATE_S3)
 		return arch_sleep_wake_sources();
 #endif
@@ -1313,6 +1402,11 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 	r5_sleep_state state;
 	status_t status = check_sleep(&state, reason, size);
 	sleep_request* request = NULL;
+	if (status == B_OK && keep_acpi() == NULL) {
+		// From here on nobody may wait for the lock of the modules.
+		strlcpy(reason, "there is no ACPI", size);
+		status = B_NOT_SUPPORTED;
+	}
 	if (status == B_OK) {
 		request = (sleep_request*)calloc(1, sizeof(sleep_request));
 		if (request == NULL)
@@ -1332,6 +1426,7 @@ enter_sleep(uint32 wakeAfter, uint32 wakeSources, char* reason, size_t size)
 		mutex_lock(&sPowerLock);
 		sPowersDown = powersDown;
 		sDevicePowerCount = 0;
+		atomic_set(&sDeviceWake, 0);
 		mutex_unlock(&sPowerLock);
 
 		rw_lock_write_lock(&sSleepLock);
@@ -1560,18 +1655,64 @@ r5_sleep_add_wake_source(uint32 source)
 }
 
 
+static bool
+is_device(const r5_sleep_pci_device& a, const r5_sleep_pci_device& b)
+{
+	return a.bus == b.bus && a.device == b.device && a.function == b.function;
+}
+
+
+/*!	No firmware and no allocation here: this runs whenever a USB keyboard is
+	plugged in, also with sleep off.
+*/
+void
+r5_sleep_add_wake_controller(const r5_sleep_pci_device* controller,
+	uint32 source)
+{
+	MutexLocker _(sPowerLock);
+	int32 i = 0;
+	while (i < sWakeControllerCount
+		&& !is_device(sWakeControllers[i].device, *controller)) {
+		i++;
+	}
+	if (i == (int32)B_COUNT_OF(sWakeControllers)) {
+		INFO("too many controllers, PCI %u:%u.%u does not wake the computer\n",
+			controller->bus, controller->device, controller->function);
+		return;
+	}
+	if (i == sWakeControllerCount) {
+		sWakeControllers[i] = { *controller, 0, false, false };
+		sWakeControllerCount++;
+	}
+	sWakeControllers[i].sources |= source;
+}
+
+
+bool
+r5_sleep_can_wake_by(const r5_sleep_pci_device* controller)
+{
+	mutex_lock(&sPowerLock);
+	const int32 count = sWakeControllerCount;
+	int32 i = 0;
+	while (i < count && !is_device(sWakeControllers[i].device, *controller))
+		i++;
+	mutex_unlock(&sPowerLock);
+	return i < count && can_wake(i);
+}
+
+
+acpi_module_info*
+r5_sleep_acpi(void)
+{
+	return atomic_pointer_get(&sACPI);
+}
+
+
 bool
 r5_sleep_powers_down(void)
 {
 	MutexLocker _(sPowerLock);
 	return sPowersDown;
-}
-
-
-static bool
-is_device(const r5_sleep_pci_device& a, const r5_sleep_pci_device& b)
-{
-	return a.bus == b.bus && a.device == b.device && a.function == b.function;
 }
 
 
@@ -1630,15 +1771,23 @@ r5_sleep_device_power(const r5_sleep_pci_device* device, bool* _keep)
 }
 
 
-bool
-r5_sleep_note_device_wake(uint32 source)
+static void
+deliver_device_wake()
 {
 #ifdef __x86_64__
-	if (!arch_sleep_is_idle())
-		return false;
+	if (arch_sleep_is_idle())
+		r5_sleep_note_wake(atomic_get_and_set(&sDeviceWake, 0));
 #endif
-	r5_sleep_note_wake(source);
-	return true;
+}
+
+
+void
+r5_sleep_note_device_wake(uint32 source)
+{
+	// Noted first: when the computer starts to rest right after the look at
+	// it, r5_sleep_check_devices() finds it.
+	atomic_or(&sDeviceWake, source);
+	deliver_device_wake();
 }
 
 
@@ -1656,8 +1805,10 @@ r5_sleep_check_devices(void)
 	mutex_lock(&sPowerLock);
 	void (*check)(void) = sPowersDown ? sDeviceCheck : NULL;
 	mutex_unlock(&sPowerLock);
-	if (check != NULL)
-		check();
+	if (check == NULL)
+		return;
+	check();
+	deliver_device_wake();
 }
 
 

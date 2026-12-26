@@ -106,6 +106,7 @@ def install_kernel_sources() -> None:
         # R5: the NVMe interrupt wakes only the threads of a queue with a
         # new completion (docs/KERNEL.md, "NVMe completions")
         "src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/r5_nvme_sleep.h",
         # R5: libnvme memory through the DMA layer, identify into DMA memory
         # (docs/KERNEL.md, "DMA mapping and the IOMMU", round 3)
         "src/add-ons/kernel/drivers/disk/nvme/compat/libnvme_haiku.cpp",
@@ -1318,6 +1319,7 @@ def install_sleep() -> None:
         "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
         "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
         "src/add-ons/kernel/bus_managers/acpi/r5_device_power.h",
+        "headers/private/kernel/r5_pci_extended.h",
         "headers/private/kernel/r5_sleep_power.h",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,

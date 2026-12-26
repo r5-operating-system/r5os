@@ -186,7 +186,7 @@ enum {
 	R5_ACPI_PCI_STORAGE_D3	= 0x02,
 		/* StorageD3Enable: a disk that is shut down and loses its power */
 	R5_ACPI_PCI_CAN_WAKE	= 0x04
-		/* it has a _PRW, and can wake the computer from D3hot */
+		/* it can signal from D3hot, and has a _PRW: an event for it */
 };
 // SPDX-SnippetEnd
 
@@ -336,19 +336,20 @@ struct acpi_module_info {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	/* What the firmware says about the power of a PCI function,
-	 * R5_ACPI_PCI_*. The bus is that of pci_info. Not while
-	 * enable_wake_devices() has anything on. */
+	 * R5_ACPI_PCI_FOUND and those of R5_ACPI_PCI_* that are \a asked for.
+	 * The bus is that of pci_info. */
 	uint32		(*get_pci_power_flags)(uint8 bus, uint8 device,
-					uint8 function);
+					uint8 function, uint32 asked);
 
 	/* The firmware's part of putting a PCI function into D3hot (\a on false)
 	 * and back, during S0ix: _PS3 or _PS0 and the power resources. With
 	 * \a wakeSources, R5_WAKE_*, the next enable_wake_devices() arms it, and
-	 * \a woken is called when the firmware says that it woke, in a thread of
-	 * ACPI. B_ENTRY_NOT_FOUND when the firmware does not know the device. */
+	 * \a woken is called with them when the firmware says that it woke, in a
+	 * thread of ACPI. B_ENTRY_NOT_FOUND when the firmware does not know the
+	 * device. */
 	status_t	(*set_pci_device_power)(uint8 bus, uint8 device,
 					uint8 function, bool on, uint32 wakeSources,
-					void (*woken)(void));
+					void (*woken)(uint32 wakeSources));
 	// SPDX-SnippetEnd
 };
 
