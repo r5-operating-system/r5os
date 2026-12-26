@@ -56,6 +56,7 @@ struct BToolButton::Data {
 	rgb_color	bar;
 	bool		hover;
 	bool		tracking;
+	bool		wasPressed;
 	bool		pressed;
 	int32		count;
 	bool		filledWhenOn;
@@ -68,6 +69,7 @@ struct BToolButton::Data {
 		bar(make_color(0, 0, 0, 255)),
 		hover(false),
 		tracking(false),
+		wasPressed(false),
 		pressed(false),
 		count(0),
 		filledWhenOn(false)
@@ -432,8 +434,10 @@ BToolButton::MouseDown(BPoint where)
 		Window()->CurrentMessage()->FindInt32("buttons", &buttons);
 	if (buttons != 0 && (buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
 		return;
+	HideToolTip();
 	fData->tracking = true;
 	fData->pressed = true;
+	fData->wasPressed = true;
 	SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
 	Invalidate();
 }
@@ -448,6 +452,8 @@ BToolButton::MouseMoved(BPoint where, uint32 transit,
 		return;
 	bool inside = Bounds().Contains(where)
 		&& transit != B_EXITED_VIEW && transit != B_OUTSIDE_VIEW;
+	if (!inside)
+		fData->wasPressed = false;
 	bool pressed = fData->tracking && inside;
 	if (inside != fData->hover || pressed != fData->pressed) {
 		fData->hover = inside;
@@ -472,6 +478,17 @@ BToolButton::MouseUp(BPoint where)
 		Invoke();
 	}
 	Invalidate();
+}
+
+
+bool
+BToolButton::GetToolTipAt(BPoint point, BToolTip** _tip)
+{
+	if (fData != NULL && fData->wasPressed) {
+		*_tip = NULL;
+		return false;
+	}
+	return BControl::GetToolTipAt(point, _tip);
 }
 
 

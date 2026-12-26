@@ -657,6 +657,17 @@ BCalendarView::SetDate(const BDate& date)
 		fDate = date;
 
 		_SetToDay();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (Window() == NULL) {
+			// Drawing takes over the new day, and without a window nothing is
+			// drawn: the view would open with the old day selected.
+			fSelectedDay = fNewSelectedDay;
+			fFocusedDay = fNewFocusedDay;
+			return true;
+		}
+// SPDX-SnippetEnd
 		// update focus
 		fFocusChanged = true;
 		Draw(_RectOfDay(fFocusedDay));
