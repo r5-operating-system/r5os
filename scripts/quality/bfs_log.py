@@ -384,6 +384,34 @@ TESTS = (
 )
 
 
+def shrink(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """Freed blocks that wait for the log, and then a smaller volume: the
+    allocator is made anew."""
+    work = work / "shrink"
+    work.mkdir()
+    shutil.copy2(work.parent / "small.img", work / "volume.img")
+    kept = [f"/myfs/a{i}" for i in range(1, 40, 2)]
+    commands = [
+        *(write(f"/myfs/a{i}", "a", 0, 200000) for i in range(40)),
+        *((f"rm /myfs/a{i}", False) for i in range(0, 40, 2)),
+        (f"resizefs {VOLUME_SIZE * 3 // 4}", False),
+        write("/myfs/new", "n", 0, 500000), ("rm /myfs/a1", False),
+        ("quit", False)]
+    problems, _ = host.fssh_session(binary, work, env, "shrink", commands)
+    commands = [(f"r5read {path} - {number}.bin", False)
+        for number, path in enumerate([*kept[1:], "/myfs/new"])]
+    more, output = host.fssh_session(binary, work, env, "after",
+        [*commands, ("checkfs", False), ("quit", False)])
+    problems += more + host.checkfs_damage(output, 1)
+    for number in range(len(commands)):
+        file = work / f"{number}.bin"
+        want = b"a" * 200000 if number < len(kept) - 1 else b"n" * 500000
+        problems += only(file.name, file.read_bytes() if file.exists() else None,
+            want)
+    return problems
+
+
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
     work = work / "log"
@@ -413,3 +441,12 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
                 hint + "; the logs are in generated/quality/bfs/run/log")
         else:
             result.passed.append(label)
+
+    print("== bfs: a smaller volume")
+    problems = shrink(host, binary, work, env)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail("bfs, shrink: " + "; ".join(problems[:4]),
+            "look at BlockAllocator::Reinitialize()")
+    else:
+        result.passed.append("bfs: a smaller volume")
