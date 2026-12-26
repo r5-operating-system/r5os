@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - USB: a controller that does not answer no longer stops R5
+
+**Problem ([#6122](https://github.com/r5-operating-system/r5os/issues/6122)).** When a USB device goes away, the stack waits until nobody uses it. After half a second it stopped the system with "USB object did not become idle!". One command to an xHCI controller that does not answer takes up to 0.8 seconds, and a cancel sends two. So a cancel in another thread could stop the system, although it would have ended by itself.
+
+**What changed.** `Object::WaitForIdle()` waits up to 10 seconds. That covers a request to a device (5 seconds) with its cancel, and a few cancels after each other. After half a second there is a line in the log. The wait ends as soon as the object is free, so nothing takes longer than before.
+
+**Limits.** The panic is still there for an object that is never let go. It only comes later. A note in the code said not to use a wait of 2 seconds, without a reason. The changelog of week 46 only says that it was not taken.
+
+**Tested.** On the host, with the stack test of #6174 and a controller thread that holds a transfer for 7 seconds while the device is pulled out. With #6174 alone that ends in the panic, with this change it does not. Not tested: QEMU, real hardware.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
