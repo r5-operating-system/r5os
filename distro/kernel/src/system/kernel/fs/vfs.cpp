@@ -4583,7 +4583,15 @@ put_vnode(fs_volume* volume, ino_t vnodeID)
 		return B_BAD_VALUE;
 	}
 
-	dec_vnode_ref_count(vnode, false, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The file system expects the vnode to be gone when this returns, if this was
+	// the last reference. Not so in the hook that is told about finished I/O,
+	// see do_iterative_fd_io_finish().
+	const bool reenter = thread_get_current_thread()->io_finished_hooks == 0;
+	dec_vnode_ref_count(vnode, false, reenter);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
