@@ -5,14 +5,16 @@ host-tests.py.
 
 bfs_shell writes down every write to the volume (bfs-write-faults.cpp). Each
 start of that list, put on a copy of the volume from before, is a disk after a
-power cut at that point. (The writes arrive in their order: what a drive does
-with its own cache is not tested here.) Every one of them is mounted, which
-replays the log, then checkfs looks at it and all files are read back."""
+power cut at that point. A drive can also keep writes in its cache, and write
+them in any order, until it is told to flush it. So there are disks as well that
+have only some of the writes since the last flush. Every one of them is mounted,
+which replays the log, then checkfs looks at it and all files are read back."""
 
 import concurrent.futures
 import itertools
 import os
 import pathlib
+import random
 import re
 import shutil
 import struct
@@ -23,8 +25,9 @@ import subprocess
 VOLUME_SIZE = 32 * 1024 * 1024
 BLOCK_SIZE = 2048
 # At most so many stops are tried per test, evenly spread, besides the ones
-# after a command.
+# after a command. The same for the ones with a drive that has a cache.
 STOPS = 90
+SUPER_BLOCK = 512
 
 
 class Crash:
@@ -67,11 +70,18 @@ class Crash:
 
         data = self.record.read_bytes()
         writes = []
+        flushes = [0]
+        # after so many writes, and the same with the flush after them
         offsets = [0]
+        flushed_offsets = [0]
         at = 0
         while at < len(data):
             pos, size = struct.unpack_from("<qq", data, at)
             at += 16
+            if pos < 0:
+                flushes.append(len(writes))
+                flushed_offsets[-1] = at
+                continue
             # The power can go in the middle of a write, after any block.
             while size > 0:
                 length = min(size, BLOCK_SIZE)
@@ -80,26 +90,51 @@ class Crash:
                 at += length
                 size -= length
                 offsets.append(at)
+                flushed_offsets.append(at)
 
         stops = {round(i * len(writes) / STOPS) for i in range(STOPS + 1)}
-        stops |= {offsets.index(size) for _, size in self.marks}
+        stops |= {next(i for i, offset in enumerate(flushed_offsets)
+            if offset >= size) for _, size in self.marks}
+        disks = [(stop, "all", range(stop), flushed_offsets[stop])
+            for stop in sorted(stops)]
+        # The worst that a cache can do: the superblock is on the disk, and what
+        # was written before it is not.
+        supers = [i + 1 for i, (pos, _) in enumerate(writes)
+            if pos == SUPER_BLOCK]
+        chance = random.Random(self.name)
+        for stop in supers[::len(supers) // STOPS + 1]:
+            disks.append((stop, "last", [*self._flushed(stop, flushes),
+                stop - 1], offsets[stop]))
+        for stop in sorted(stops - {0}):
+            flushed = self._flushed(stop, flushes)
+            disks.append((stop, "some", [*flushed, *(i for i in
+                range(len(flushed), stop) if chance.random() < 0.5)],
+                offsets[stop]))
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
             found = list(pool.map(
-                lambda stop: self._stop(stop, writes, offsets[stop], files,
-                    judge), sorted(stops)))
+                lambda disk: self._stop(disk[0], disk[1],
+                    [writes[i] for i in disk[2]], disk[3], files, judge),
+                disks))
         bad = [problem for problem in found if problem]
-        print(f"   {len(stops)} stops in {len(writes)} writes, "
-            f"{len(bad)} bad")
+        print(f"   {len(disks)} disks from {len(writes)} writes and "
+            f"{len(flushes) - 1} flushes, {len(bad)} bad")
         return bad[:4] + problems
 
-    def _stop(self, stop: int, writes: list, offset: int, files: list[str],
-            judge) -> str:
-        work = self.work / f"stop{stop}"
+    @staticmethod
+    def _flushed(stop: int, flushes: list[int]) -> range:
+        """What is on the disk for sure after so many writes, just before the
+        flush that may come next."""
+        return range(max((flush for flush in flushes if flush < stop),
+            default=0))
+
+    def _stop(self, stop: int, kind: str, writes: list, offset: int,
+            files: list[str], judge) -> str:
+        work = self.work / f"stop{stop}-{kind}"
         work.mkdir()
         image = work / "volume.img"
         shutil.copy2(self.work / "before.img", image)
         with open(image, "r+b") as file:
-            for pos, data in writes[:stop]:
+            for pos, data in writes:
                 file.seek(pos)
                 file.write(data)
 
@@ -129,7 +164,7 @@ class Crash:
             shutil.rmtree(work)
             return ""
         image.unlink()
-        return f"stop {stop} of {len(writes)}: " + ", ".join(problems[:4])
+        return f"stop {stop}, {kind} writes: " + ", ".join(problems[:4])
 
 
 def only(path: str, contents: bytes | None, *allowed: bytes | None) \
@@ -201,6 +236,35 @@ def split(crash: Crash) -> list[str]:
     return problems
 
 
+def around(crash: Crash) -> list[str]:
+    """Transactions of half the log, one after the other. Each needs the place
+    of an older one, whose blocks are not flushed by a sync."""
+    names = [f"a{i}" for i in range(200)]
+    modes = [f"{mode:03o}" for mode in range(0o400, 0o412)]
+    seen_modes = set()
+
+    def judge(done, seen):
+        found = seen["/myfs/d/"] or {}
+        states = {found.get(name) for name in names}
+        seen_modes.update(states)
+        if len(states) != 1:
+            return [f"the files have {len(states)} different permissions"]
+        if "all" in done and states != {"r----x--x"}:
+            return [f"after a sync the permissions are {states}"]
+        return []
+
+    problems = crash.run([("mkdir /myfs/d", False),
+            (f"r5batch /myfs/d a {len(names)}", False)],
+        # (fsync() writes the log, but not the blocks)
+        [(command, False) for mode in modes for command in
+            (f"r5chmods /myfs/d a {len(names)} {mode}", "r5fsync /myfs/d/a0")]
+        + [("sync", False), crash.mark("all")],
+        ["/myfs/d/"], judge)
+    if not problems and len(seen_modes) < len(modes) // 2:
+        problems = [f"only {len(seen_modes)} of the changes were seen"]
+    return problems
+
+
 def fsync(crash: Crash) -> list[str]:
     """After fsync() the file is there, with its size, blocks and name."""
     steps = {
@@ -246,6 +310,8 @@ TESTS = (
     ("a batch that is split", split,
         "look at Journal::_WriteTransactionToLog() and "
         "cache_detach_sub_transaction() (#5862)"),
+    ("the log goes around", around,
+        "look at Journal::_FlushDriveCache() and its callers"),
     ("fsync()", fsync,
         "look at bfs_fsync() and Journal::FlushLogForInode() (#5864)"),
 )

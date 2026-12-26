@@ -137,6 +137,11 @@ public:
 			// cache access
 			status_t		WriteSuperBlock();
 			status_t		FlushDevice();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		FlushDriveCache();
+			// SPDX-SnippetEnd
 
 			// queries
 			void			UpdateLiveQueries(Inode* inode,
@@ -202,6 +207,7 @@ protected:
 			mutex			fAbortedInodesLock;
 			mutex			fSuperBlockLock;
 				// only held while it is written
+			bool			fFlushErrorShown;
 			Inode*			fAbortedInodes;
 				// see AddAbortedInode()
 			// SPDX-SnippetEnd

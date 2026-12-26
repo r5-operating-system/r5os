@@ -501,6 +501,10 @@ Journal::Journal(Volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fAbortStatus = B_OK;
+	fLogStartChange = 0;
+	fWrittenLogStartChange = 0;
+	fFlushedLogStartChange = 0;
+	fFlushedLogStart = volume->LogStart();
 	// SPDX-SnippetEnd
 
 	recursive_lock_init(&fLock, "bfs journal");
@@ -528,6 +532,10 @@ Journal::~Journal()
 	FlushLogAndBlocks();
 
 	_LetGoOfCache();
+
+	// The next mount takes it for granted that the log start it reads is on the
+	// disk, and not only in the cache of the drive.
+	_FlushDriveCache();
 
 	recursive_lock_destroy(&fLock);
 	mutex_destroy(&fEntriesLock);
@@ -724,6 +732,14 @@ Journal::ReplayLog()
 
 	PRINT(("replaying worked fine!\n"));
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The log is not needed anymore only when its blocks are in their place.
+	status_t status = _FlushDriveCache();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
 	fVolume->SuperBlock().log_start = HOST_ENDIAN_TO_BFS_INT64(logEnd);
@@ -734,7 +750,18 @@ Journal::ReplayLog()
 	fVolume->SuperBlock().flags = HOST_ENDIAN_TO_BFS_INT32(
 		SUPER_BLOCK_DISK_CLEAN);
 
-	return fVolume->WriteSuperBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = fVolume->WriteSuperBlock();
+	if (status == B_OK) {
+		mutex_lock(&fEntriesLock);
+		fWrittenLogStartChange = ++fLogStartChange;
+		mutex_unlock(&fEntriesLock);
+		status = _FlushDriveCache();
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -795,6 +822,20 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The blocks of this entry, and of the ones after it that were finished
+	// earlier, must have left the cache of the drive before the superblock says
+	// that they are not in the log anymore. Another call can make this entry
+	// the first one while the lock is free.
+	bool flushed = false;
+	off_t logStart = 0;
+	int64 change = 0;
+	while (!aborted && !flushed && logEntry == journal->fEntries.First()) {
+		mutex_unlock(&journal->fEntriesLock);
+		aborted = journal->_FlushDriveCache() != B_OK;
+		flushed = true;
+		mutex_lock(&journal->fEntriesLock);
+	}
+
 	if (!aborted && logEntry == journal->fEntries.First()) {
 		LogEntry* next = journal->fEntries.GetNext(logEntry);
 		if (next != NULL) {
@@ -805,6 +846,8 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 				journal->fVolume->LogEnd());
 		}
 
+		logStart = superBlock.LogStart();
+		change = ++journal->fLogStartChange;
 		update = true;
 	}
 	// SPDX-SnippetEnd
@@ -837,7 +880,17 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 			// SPDX-SnippetEnd
 		}
 
-		journal->fVolume->LogStart() = superBlock.LogStart();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (another call can have written a later one already)
+		mutex_lock(&journal->fEntriesLock);
+		if (change > journal->fWrittenLogStartChange) {
+			journal->fWrittenLogStartChange = change;
+			journal->fVolume->LogStart() = logStart;
+		}
+		mutex_unlock(&journal->fEntriesLock);
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -1018,6 +1071,40 @@ Journal::_Abort(status_t status, const char* reason)
 }
 
 
+/*!	Everything that was written until now is on the disk itself after this, and
+	not only in the cache of the drive. When that fails, nobody knows what the
+	drive has lost, and it may not fail a second time, so the journal stops.
+	May be called without the journal locked, but not with fEntriesLock.
+*/
+status_t
+Journal::_FlushDriveCache()
+{
+	if (fVolume->IsReadOnly()) {
+		// nothing was written, or the journal has stopped
+		return AbortStatus();
+	}
+
+	mutex_lock(&fEntriesLock);
+	off_t logStart = fVolume->LogStart();
+	int64 change = fWrittenLogStartChange;
+	mutex_unlock(&fEntriesLock);
+
+	status_t status = fVolume->FlushDriveCache();
+	if (status != B_OK) {
+		_Abort(status, "the drive could not write its cache");
+		return status;
+	}
+
+	mutex_lock(&fEntriesLock);
+	if (change > fFlushedLogStartChange) {
+		fFlushedLogStartChange = change;
+		fFlushedLogStart = logStart;
+	}
+	mutex_unlock(&fEntriesLock);
+	return B_OK;
+}
+
+
 /*!	Writes the blocks of older transactions to their real place, until an entry
 	of \a length blocks fits in the log. Returns the last error, also when there
 	is enough space: a block that cannot be written only keeps the log from its
@@ -1172,6 +1259,22 @@ Journal::_WriteTransactionToLog()
 	}
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After a power cut the log starts where the superblock on the disk itself
+	// says. So nothing can be written over the part from there on, also when the
+	// log start in the cache of the drive is further already.
+	mutex_lock(&fEntriesLock);
+	uint32 freeBlocks = _FreeLogBlocks(fFlushedLogStart);
+	mutex_unlock(&fEntriesLock);
+	if (runArrays.LogEntryLength() >= freeBlocks) {
+		status = _FlushDriveCache();
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
+
 	// Write log entries to disk
 
 	int32 maxVecs = runArrays.MaxArrayLength() + 1;
@@ -1247,6 +1350,14 @@ Journal::_WriteTransactionToLog()
 			_Abort(status, "the log could not be written");
 		return status;
 	}
+
+	// The drive can write its cache in any order, and the superblock must not
+	// say that this entry is there before it is.
+	status = _FlushDriveCache();
+	if (status != B_OK) {
+		delete logEntry;
+		return status;
+	}
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -1271,10 +1382,16 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (status != B_OK)
+		_Abort(status, "the superblock could not be written");
+	else {
+		// Everybody who waits for the log takes the transaction for safe after
+		// this, and its blocks can go to their place.
+		status = _FlushDriveCache();
+	}
 	if (status != B_OK) {
 		// The disk has the old log end or the new one. Both are fine for the
 		// next mount, as long as nothing is written after this.
-		_Abort(status, "the superblock could not be written");
 		fVolume->SuperBlock().log_end = oldLogEnd;
 		delete logEntry;
 		return status;
@@ -1290,11 +1407,6 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetEnd
 
 	T(LogEntry(logEntry, fVolume->LogEnd(), true));
-
-	// We need to flush the drives own cache here to ensure
-	// disk consistency.
-	// If that call fails, we can't do anything about it anyway
-	ioctl(fVolume->Device(), B_FLUSH_DRIVE_CACHE);
 
 	// at this point, we can finally end the transaction - we're in
 	// a guaranteed valid state
@@ -1377,7 +1489,14 @@ Journal::_FlushLog(bool canWait, bool flushBlocks, bool alreadyLocked)
 status_t
 Journal::FlushLogAndBlocks()
 {
-	return _FlushLog(true, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _FlushLog(true, true);
+	if (status == B_OK)
+		status = _FlushDriveCache();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1420,9 +1539,7 @@ Journal::FlushLogForInode(Inode* inode)
 	if (AbortStatus() != B_OK)
 		return AbortStatus();
 
-	// A drive without this command is no error.
-	ioctl(fVolume->Device(), B_FLUSH_DRIVE_CACHE);
-	return B_OK;
+	return _FlushDriveCache();
 }
 // SPDX-SnippetEnd
 
@@ -1702,6 +1819,15 @@ Journal::MoveLog(block_run newLog)
 	// update references to the log location and size
 	fVolume->SuperBlock().log_blocks = newLog;
 	status = fVolume->WriteSuperBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK) {
+		// Nothing goes to the new place, and the old one stays, before the
+		// superblock is on the disk itself.
+		status = _FlushDriveCache();
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		fVolume->SuperBlock().log_blocks = oldLog;
 

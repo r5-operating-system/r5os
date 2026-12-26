@@ -427,6 +427,7 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 		return __real_fssh_ioctl(fd, op, argument);
 	std::lock_guard<std::mutex> locker(io_lock());
 	gDiskEvents += 'F';
+	fssh_set_errno(FSSH_ENOTTY);
 	return -1;
 }
 
