@@ -628,11 +628,29 @@ Location: built by `distro/ports/pogger/build-pogger.sh` from R5's programs besi
 
 Pogger by Jaidyn Levesque, copyright 2020-2022, https://github.com/JadedCtrl/Pogger, commit `eddbc45d987abe6524715a25ed56e09e8c349300`, archive sha256 `529079372b9e8363161682831bc350dacbd984d52399ec34b88168e55a93a580`. License: MIT. The package has Pogger's icons, which come from Haiku. The programs are R5's own (MIT) and have no code of Pogger in them. They use pugixml, copyright 2006-2025 Arseny Kapoulkine (MIT), and Sendan's `HtmlToText.cpp`, copyright 1991-2001 Be Incorporated (Open Tracker License).
 
+### LibreSprite
+
+Location: built by `distro/ports/libresprite/build-libresprite.sh` from the archives in `libresprite.ref`, with R5's patch. It is a package that a person installs, `libresprite-1.1~git.r5.1-1`, and not part of the image.
+
+LibreSprite, https://github.com/LibreSprite/LibreSprite, commit `c99d3666b17ff731824e3eccc79cf3ec48564ad5`. Copyright 2001-2016 David Capello and Aseprite contributors, 2016-2024 LibreSprite contributors. License: GNU General Public License, version 2. It contains simpleini, duktape, clip, observable, undo, flic and qoi (MIT) and modp_b64 (BSD-3-Clause). The skin "Neutral Dark" (GPL version 3) is left out.
+
+### TakeNotes
+
+Location: built by `distro/ports/takenotes/build-takenotes.sh` from R5's program beside it and the TakeNotes 1.5 archive. It is a package that a person installs, `takenotes-1.5.0.r5.1-1`, and not part of the image.
+
+TakeNotes by Ilio Catallo, Stefano Celentano and Eleonora Ciceri, with changes by Florian Thaler and HaikuArchives, https://github.com/HaikuArchives/TakeNotes, commit `4955f6636a40caab6cb461e5d2d714a6343b012a`, archive sha256 `19e74148c479e86b8ebcb18e5a900a79d2b014e54c114d2383a254114f609b4b`. Icons by Meanwhile. License: GNU General Public License, version 2. The package has TakeNotes' two icons. The program is R5's own (MIT) and has no code of TakeNotes in it.
+
 ### FilWip
 
 Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-2`, and not part of the image.
 
 FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `License.txt` in the archive. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
+
+### Lights Off
+
+Location: built by `distro/ports/lightsoff/build-lightsoff.sh` from R5's program beside it and the Lights Off 1.1 archive. It is a package that a person installs, `lightsoff-1.1.r5.1-1`, and not part of the image.
+
+Lights Off, https://github.com/HaikuArchives/LightsOff, archive sha256 `868f3d84562d51350338a708db7466d1ac40e883ccae237b3a383a411e8365e6`. License: MIT. Copyright 2005 DarkWyrm, 2018 Owen Pan. From it come the puzzles (`src/PuzzleData.h`, where R5 replaced 36 doubles) and three sounds. The icon is by Humdinger, from commit `e50c0bcc9b1334068e0290da9174f1aaaa0bdb63` of the same project (MIT). The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`). Lights Out! is a trademark of Tiger Electronics; this game is not theirs.
 
 ### BeMines
 

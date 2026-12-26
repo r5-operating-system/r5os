@@ -98,8 +98,12 @@ HOST_TESTS = [
         "distro/ports/pogger/src", "distro/third_party/pugixml"]),
     ("distro/ports/pogger/tests/html_to_text_test.cpp", [
         "distro/ports/pogger/tests/host", "distro/apps/sendan"]),
+    ("distro/ports/takenotes/tests/note_rules_test.cpp", [
+        "distro/ports/takenotes/src"]),
     ("distro/ports/filwip/tests/eraser_test.cpp", [
         "distro/ports/filwip/src"]),
+    ("distro/ports/lightsoff/tests/light_game_test.cpp", [
+        "distro/ports/lightsoff/src"]),
     ("distro/ports/bemines/tests/mine_game_test.cpp", [
         "distro/ports/bemines/src"]),
     ("scripts/amd-sfh-host/amd_sfh_test.cpp", [

@@ -73,6 +73,17 @@ enum {
 	kMsgSave = 'bmsv'
 };
 
+enum {
+	kSoundClick = 0,
+	kSoundWin,
+	kSoundLose,
+	kSoundCount
+};
+// In the folder of BeMines' own picture set, for every set.
+const char* const kSoundFolder = "themes/Default";
+const char* const kSoundFiles[kSoundCount] = { "click.ogg", "win.ogg",
+	"lose.ogg" };
+
 const char* const kSettingsName = "BeMines";
 	// ~/config/settings/BeMines, the file of earlier versions too, shared
 	// with BHighScoreList
@@ -135,6 +146,7 @@ BeMinesWindow::BeMinesWindow(bool cheat)
 	fNewTime(0),
 	fWantedSide(kFirstSide * font_unit()),
 	fGivenSide(0),
+	fSounds(kSoundFolder, kSoundFiles, kSoundCount),
 	fTopWidth(0),
 	fBestTimes(NULL),
 	fSaveRunner(NULL),
