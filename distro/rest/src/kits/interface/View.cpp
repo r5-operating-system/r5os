@@ -19,6 +19,11 @@
 
 #include <math.h>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -1869,6 +1874,18 @@ BView::GetMouse(BPoint* _location, uint32* _buttons, bool checkMessageQueue)
 					bool deleteMessage;
 					if (!Window()->_StealMouseMessage(message, deleteMessage))
 						continue;
+
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// Only to find the cause of #6104, not for main.
+					if (message->what == B_MOUSE_DOWN) {
+						syslog(LOG_INFO, "click6104: GetMouse() of \"%s\" in"
+							" thread %d takes a click, deleted %d\n",
+							Name() != NULL ? Name() : "", (int)find_thread(NULL),
+							deleteMessage);
+					}
+					// SPDX-SnippetEnd
 
 					if (!fullHistory && message->what == B_MOUSE_MOVED) {
 						// Check if the message is too old. Some applications
