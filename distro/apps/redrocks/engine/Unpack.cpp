@@ -73,8 +73,11 @@ struct StringTable {
 
 	uint8_t First(uint32_t code) const
 	{
-		while (code >= kFirstString)
+		while (code >= kFirstString) {
+			// A code has at most kLastWidth bits, so it is in the table.
+			// cppcheck-suppress arrayIndexOutOfBoundsCond
 			code = before[code];
+		}
 		return last[code];
 	}
 

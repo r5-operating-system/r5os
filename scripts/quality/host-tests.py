@@ -1519,6 +1519,8 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
     clean(objects)
     objects.mkdir(parents=True)
     jobs = []
+    links = []
+    compiled = set()
     plan = []
     for entry in HOST_TESTS:
         source, includes = entry[0], entry[1]
@@ -1527,14 +1529,33 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
             for part in pattern for path in sorted(ROOT.glob(part))]
         is_c = source.endswith(".c")
         binary = objects / pathlib.Path(source).stem
+        if others:
+            # Each file on its own: clang-tidy cannot read a command with
+            # more than one source.
+            folder = objects / "parts" / includes[0].replace("/", "_")
+            folder.mkdir(parents=True, exist_ok=True)
+            parts = [folder / f"{pathlib.Path(part).stem}.o"
+                for part in (source, *others)]
+            for part, target in zip((source, *others), parts):
+                if target not in compiled:
+                    compiled.add(target)
+                    jobs.append(([cxx, "-c", "-std=gnu++17", *SANITIZE,
+                        *warning_flags(True, False),
+                        *[f"-I{i}" for i in includes], part, "-o",
+                        str(target)], ROOT, part))
+            links.append(([cxx, *SANITIZE, *map(str, parts), "-o",
+                str(binary), "-lpthread", "-lm"], ROOT, f"{source} (link)"))
+            plan.append((binary, args, source))
+            continue
         command = [cc if is_c else cxx,
             "-std=gnu11" if is_c else "-std=gnu++17", *SANITIZE,
             *warning_flags(True, is_c), *[f"-I{i}" for i in includes],
-            source, *others, "-o", str(binary), "-lpthread", "-lm"]
+            source, "-o", str(binary), "-lpthread", "-lm"]
         jobs.append((command, ROOT, source))
         plan.append((binary, args, source))
-    print(f"== scripts: compiling {len(jobs)} host tests")
-    compile_all(jobs, result, lambda p: p, workers)
+    print(f"== scripts: compiling {len(plan)} host tests")
+    if compile_all(jobs, result, lambda p: p, workers):
+        compile_all(links, result, lambda p: p, workers)
     for binary, args, source in plan:
         if binary.exists():
             run_one(binary, args, source, build, result)
