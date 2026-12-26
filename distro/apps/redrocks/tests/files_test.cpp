@@ -19,6 +19,7 @@
 #include "Speaker.h"
 #include "TextReader.h"
 #include "Unpack.h"
+#include "WindowPicture.h"
 
 
 static Bytes
@@ -226,6 +227,50 @@ test_speaker()
 }
 
 
+static void
+test_window_pictures()
+{
+	// A red ring with white in it and a black pixel, on white.
+	Picture tile;
+	tile.width = tile.height = 16;
+	tile.pixels.assign(256, kColourWhite);
+	for (int i = 4; i < 12; i++) {
+		tile.pixels[4 * 16 + i] = tile.pixels[11 * 16 + i] = 4;
+		tile.pixels[i * 16 + 4] = tile.pixels[i * 16 + 11] = 4;
+	}
+	tile.pixels[7 * 16 + 7] = kColourBlack;
+
+	uint8_t background;
+	const Picture cut = cut_out(tile, background);
+	CHECK(background == kColourWhite);
+	CHECK(cut.pixels[0] == kClear && cut.pixels[255] == kClear);
+	CHECK(cut.pixels[4 * 16 + 4] == 4 && cut.pixels[5 * 16 + 5] == kColourWhite);
+
+	const PanelColours light = { 0xd8d8d8, 0x000000 };
+	const PanelColours dark = { 0x2b2b2b, 0xf0f0f0 };
+	for (const PanelColours& panel : { light, dark }) {
+		const int paper = panel.panel & 0xff;
+		const std::vector<uint32_t> faint = window_pixels(tile, panel, true);
+		CHECK(faint[0] == 0 && faint[5 * 16 + 5] == 0);
+		CHECK(faint[4 * 16 + 4] >> 24 == 0xff);
+		CHECK(abs((int)(faint[4 * 16 + 4] & 0xff) - paper) > 60);
+		CHECK(abs((int)(faint[7 * 16 + 7] & 0xff) - paper) > 100);
+	}
+	// In its own colours where they are seen, else in the ink.
+	CHECK(window_pixels(tile, light, false)[4 * 16 + 4] == 0xffaa0000);
+	std::replace(tile.pixels.begin(), tile.pixels.end(), 4, 0);
+	CHECK(window_pixels(tile, light, false)[4 * 16 + 4] == 0xff000000);
+	CHECK(window_pixels(tile, dark, false)[4 * 16 + 4] == 0xfff0f0f0);
+
+	// A sprite stays as it is; of a tile with one colour nothing is left.
+	tile.pixels[0] = kClear;
+	CHECK(window_pixels(tile, dark, false)[1] == 0xffffffff);
+	CHECK(window_pixels(tile, dark, false)[0] == 0);
+	tile.pixels.assign(256, 0);
+	CHECK(window_pixels(tile, dark, true)[100] == 0);
+}
+
+
 int
 main()
 {
@@ -235,6 +280,7 @@ main()
 	test_damage();
 	test_text();
 	test_speaker();
+	test_window_pictures();
 	printf("files_test: ok\n");
 	return 0;
 }

@@ -40,6 +40,8 @@ private:
 		const Picture*	picture;
 		BString			text;
 			// after the picture
+		bool			faint;
+			// a part that is not found yet
 	};
 
 			void				_MakeItems();

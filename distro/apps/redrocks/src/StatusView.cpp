@@ -20,6 +20,7 @@
 #include <R5Icons.h>
 
 #include "Canvas.h"
+#include "WindowPicture.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -54,6 +55,13 @@ float
 row_height()
 {
 	return ceilf(kPictureSide * font_unit());
+}
+
+
+uint32
+rgb_of(rgb_color colour)
+{
+	return (uint32)colour.red << 16 | (uint32)colour.green << 8 | colour.blue;
 }
 
 
@@ -118,17 +126,19 @@ StatusView::_MakeItems()
 	if (!fPlaying)
 		return;
 	fItems.push_back({ &fData.sprites[kSpriteWalkRight].picture,
-		BString() << fGame.keens });
-	fItems.push_back({ &fData.tiles[kTileRaygun], BString() << fGame.shots });
+		BString() << fGame.keens, false });
+	fItems.push_back({ &fData.tiles[kTileRaygun], BString() << fGame.shots,
+		false });
 	if (fGame.pogo)
-		fItems.push_back({ &fData.tiles[kTilePogo], "" });
+		fItems.push_back({ &fData.tiles[kTilePogo], "", false });
 	for (int32 i = 0; i < kPartCount; i++) {
 		fItems.push_back({ &fData.tiles[
-			(fGame.parts[i] ? kTilePartFound : kTilePartMissing) + i], "" });
+			(fGame.parts[i] ? kTilePartFound : kTilePartMissing) + i], "",
+			!fGame.parts[i] });
 	}
 	for (int32 i = 0; i < kKeyCount; i++) {
 		if (fKeys[i])
-			fItems.push_back({ &fData.tiles[kTileKey + i], "" });
+			fItems.push_back({ &fData.tiles[kTileKey + i], "", false });
 	}
 }
 
@@ -197,10 +207,14 @@ StatusView::Draw(BRect updateRect)
 	const BFont font = status_font(14);
 	const int32 gap = (int32)roundf(kGap * font_unit() * scale);
 	const int32 top = std::max((int32)0, (height - side) / 2);
+	const PanelColours colours = { rgb_of(ui_color(B_PANEL_BACKGROUND_COLOR)),
+		rgb_of(ink) };
 	int32 x = width - (int32)ceilf(_Width(zoom, font) * scale);
 	for (const Item& item : fItems) {
 		x += gap;
 		const Picture& picture = *item.picture;
+		const std::vector<uint32_t> pixels = window_pixels(picture, colours,
+			item.faint);
 		for (int32 j = 0; j < side && top + j < height; j++) {
 			uint32* to = (uint32*)((uint8*)row.Bits()
 				+ (top + j) * row.BytesPerRow());
@@ -208,12 +222,7 @@ StatusView::Draw(BRect updateRect)
 			for (int32 i = 0; i < side && line < picture.height; i++) {
 				if (x + i < 0 || x + i >= width || i / zoom >= picture.width)
 					continue;
-				const uint8_t colour
-					= picture.pixels[line * picture.width + i / zoom];
-				if (colour != kClear) {
-					to[x + i] = 0xff000000
-						| kColours[colour % kColourCount];
-				}
+				to[x + i] = pixels[line * picture.width + i / zoom];
 			}
 		}
 		x += side;
