@@ -1473,8 +1473,12 @@ copy_user_process_args(const char* const* userFlatArgs, size_t flatArgsSize,
 
 	if (flatArgsSize > MAX_PROCESS_ARGS_SIZE)
 		return B_TOO_MANY_ARGS;
-	if ((argCount + envCount + 2) * sizeof(char*) > flatArgsSize)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if ((uint64)argCount + envCount + 2 > flatArgsSize / sizeof(char*))
 		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (!IS_USER_ADDRESS(userFlatArgs))
 		return B_BAD_ADDRESS;
@@ -1489,9 +1493,24 @@ copy_user_process_args(const char* const* userFlatArgs, size_t flatArgsSize,
 		return B_BAD_ADDRESS;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The callers pass on the aligned size, so the padding reaches the new
+	// program, too.
+	memset((char*)flatArgs + flatArgsSize, 0,
+		_ALIGN(flatArgsSize) - flatArgsSize);
+	// SPDX-SnippetEnd
+
 	// check and relocate the array
 	status_t error = B_OK;
-	const char* stringBase = (char*)flatArgs + argCount + envCount + 2;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The strings start after the array. One that pointed into the array would
+	// show the relocated kernel addresses to the new program.
+	const char* stringBase = (char*)(flatArgs + argCount + envCount + 2);
+	// SPDX-SnippetEnd
 	const char* stringEnd = (char*)flatArgs + flatArgsSize;
 	for (int32 i = 0; i < argCount + envCount + 2; i++) {
 		if (i == argCount || i == argCount + envCount + 1) {
@@ -4074,7 +4093,12 @@ _user_exec(const char* userPath, const char* const* userFlatArgs,
 		return B_BAD_ADDRESS;
 
 	// copy and relocate the flat arguments
-	char** flatArgs;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	char** flatArgs = NULL;
+		// copy_user_process_args() only sets it on success
+	// SPDX-SnippetEnd
 	status_t error = copy_user_process_args(userFlatArgs, flatArgsSize,
 		argCount, envCount, flatArgs);
 

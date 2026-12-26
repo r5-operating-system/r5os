@@ -316,6 +316,22 @@ nfs4_read_fs_info(fs_volume* volume, struct fs_info* info)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nfs4_sync(fs_volume* volume)
+{
+	TRACE("volume = %p\n", volume);
+
+	// The kernel has written the cached data already. An unmount that is not
+	// forced stops when this fails.
+	return Inode::CommitAllUnstable(
+		reinterpret_cast<FileSystem*>(volume->private_volume), volume);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 nfs4_lookup(fs_volume* volume, fs_vnode* dir, const char* name, ino_t* _id)
 {
@@ -386,6 +402,13 @@ nfs4_remove_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 		FileInfo fileInfo;
 		ASSERT(fs->InoIdMap()->GetFileInfo(&fileInfo, vti->ID()) == B_ENTRY_NOT_FOUND);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (node != NULL)
+		node->DiscardUnstable();
+	// SPDX-SnippetEnd
 
 	delete vti;
 
@@ -1432,13 +1455,17 @@ nfs4_std_ops(int32 op, ...)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 fs_volume_ops gNFSv4VolumeOps = {
 	nfs4_unmount,
 	nfs4_read_fs_info,
 	NULL,
-	NULL,
+	nfs4_sync,
 	nfs4_get_vnode,
 };
+// SPDX-SnippetEnd
 
 fs_vnode_ops gNFSv4VnodeOps = {
 	nfs4_lookup,

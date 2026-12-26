@@ -51,6 +51,10 @@ Inode::Inode()
 	mutex_init(&fUnstableLock, "nfs4 Inode::fUnstableLock");
 	fUnstableSize = 0;
 	fUnstableSequence = 0;
+	fUnstableFile = NULL;
+	fResending = NULL;
+	fWriterUid = 0;
+	fWriterGid = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -166,8 +170,17 @@ Inode::CreateInode(FileSystem* fs, const FileInfo& fi, Inode** _inode)
 	inodeDeleter.Detach();
 	// SPDX-SnippetEnd
 
-	if (inode->fType == NF4REG)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (inode->fType == NF4REG) {
+		// The server can have lost data at the end.
+		inode->_AdoptUnstable();
+		size = max_c(size, inode->_UnstableEnd());
+		inode->fMaxFileSize = size;
 		inode->fFileCache = file_cache_create(fs->DevId(), inode->ID(), size);
+	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -198,12 +211,7 @@ Inode::~Inode()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (!fUnstableWrites.IsEmpty()) {
-		INFORM("node %" B_PRIdINO ": the server did not store everything that "
-			"was written\n", ID());
-		while (UnstableWrite* unstable = fUnstableWrites.Head())
-			_RemoveUnstableWrite(unstable);
-	}
+	_KeepUnstable();
 
 	rw_lock_destroy(&fWriteLock);
 	mutex_destroy(&fCommitLock);
@@ -243,9 +251,13 @@ Inode::RevalidateFileCache()
 	struct stat st;
 	fMetaCache.InvalidateStat();
 	result = Stat(&st);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result == B_OK)
-		fMaxFileSize = st.st_size;
+		fMaxFileSize = max_c((uint64)st.st_size, _UnstableEnd());
 	file_cache_set_size(fFileCache, fMaxFileSize);
+	// SPDX-SnippetEnd
 	file_cache_enable(fFileCache);
 
 	fChange = change;
@@ -769,10 +781,6 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// The server decides, so the cached data stays until it has agreed.
-		// Until then nothing is written behind the new end: that would make
-		// the file longer again. See WorkQueue::JobIO().
-		if (setFileSize && static_cast<uint64>(st->st_size) < fMaxFileSize)
-			fWriteLimit = st->st_size;
 		// SPDX-SnippetEnd
 
 		attr[i].fAttribute = FATTR4_SIZE;
@@ -819,10 +827,26 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 	}
 
 	ReadLocker delegationLocker(fDelegationLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// No WRITE may be on its way when the size changes: the server could carry
+	// it out later, and the file would be longer again.
+	WriteLocker writeLocker(fWriteLock, false, setFileSize);
+	// SPDX-SnippetEnd
 	if (cookie == NULL) {
 		MutexLocker stateLocker(fStateLock);
 		ASSERT(fOpenState != NULL || !(mask & B_STAT_SIZE));
-		result = NFS4Inode::WriteStat(fOpenState, fDelegation, attr, i);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Until the server has agreed, nothing is written behind the new end,
+		// also when the locks are released for a moment. See WriteDirect().
+		if (setFileSize && static_cast<uint64>(st->st_size) < fMaxFileSize)
+			fWriteLimit = st->st_size;
+		result = NFS4Inode::WriteStat(fOpenState, fDelegation, attr, i,
+			setFileSize);
+		// SPDX-SnippetEnd
 	} else {
 		ASSERT(cookie->fOpenState->fDelegation == fDelegation);
 		result = NFS4Inode::WriteStat(cookie->fOpenState, NULL, attr, i);
@@ -831,16 +855,19 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	delegationLocker.Unlock();
-
 	if (setFileSize) {
 		if (result == B_OK) {
 			fMaxFileSize = st->st_size;
-			file_cache_set_size(fFileCache, st->st_size);
 			_TruncateUnstableWrites(st->st_size);
 		}
 		fWriteLimit = UINT64_MAX;
 	}
+	writeLocker.Unlock();
+	delegationLocker.Unlock();
+
+	// This can wait for pages that are being written, and that takes the locks.
+	if (setFileSize && result == B_OK)
+		file_cache_set_size(fFileCache, st->st_size);
 	// SPDX-SnippetEnd
 
 	fMetaCache.InvalidateStat();
@@ -1241,6 +1268,22 @@ Inode::UnlockAndRelockDelegationAndWriteLock()
 }
 
 
+/*!	The same for WriteStat() when it changes the size.
+	@pre fDelegationLock is read-locked, fWriteLock is write-locked and
+	fStateLock is locked.
+*/
+void
+Inode::UnlockAndRelockSizeLocks()
+{
+	mutex_unlock(&fStateLock);
+	rw_lock_write_unlock(&fWriteLock);
+	rw_lock_read_unlock(&fDelegationLock);
+	rw_lock_read_lock(&fDelegationLock);
+	rw_lock_write_lock(&fWriteLock);
+	mutex_lock(&fStateLock);
+}
+
+
 /*!	Lets the WRITEs of other threads go first.
 	@pre fWriteLock is write-locked.
 */
@@ -1354,25 +1397,35 @@ Inode::BeginAIOOp()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 Inode::EndAIOOp()
 {
 	MutexLocker AIOLocker(fAIOLock);
 	ASSERT(fAIOCount > 0);
-	fAIOCount--;
-	if (fAIOCount == 0)
-		release_sem(fAIOWait);
 
+	MutexLocker stateLocker;
 	if (fOpenStateReleasesPending > 0) {
-		MutexLocker stateLocker(fStateLock);
-		--fOpenStateReleasesPending;
+		// ReleaseOpenState() has fStateLock first too
+		AIOLocker.Unlock();
+		stateLocker.SetTo(fStateLock, false);
+		AIOLocker.Lock();
+	}
+
+	if (--fAIOCount > 0)
+		return;
+
+	for (; fOpenStateReleasesPending > 0; fOpenStateReleasesPending--) {
 		if (fOpenState->ReleaseReference() == 1) {
-			ASSERT(fAIOCount == 0);
-			ASSERT(fOpenStateReleasesPending == 0);
+			ASSERT(fOpenStateReleasesPending == 1);
 			fOpenState = NULL;
 		}
 	}
+	release_sem(fAIOWait);
 }
+// SPDX-SnippetEnd
 
 
 bool

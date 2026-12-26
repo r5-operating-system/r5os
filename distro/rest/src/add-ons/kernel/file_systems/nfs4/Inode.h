@@ -44,6 +44,24 @@ struct UnstableWrite : DoublyLinkedListLinkImpl<UnstableWrite> {
 private:
 								UnstableWrite();
 };
+
+
+/*!	A file with such copies. It stays when the node leaves memory with copies
+	that could not be stored, and gives them back when the node is loaded again.
+*/
+struct UnstableFile : DoublyLinkedListLinkImpl<UnstableFile> {
+			FileSystem*			fFileSystem;
+			ino_t				fNode;
+			bool				fEvicted;
+
+			// only while fEvicted is set
+			FileInfo			fInfo;
+			DoublyLinkedList<UnstableWrite> fWrites;
+			uint32				fSize;
+			uint64				fSequence;
+			uid_t				fUid;
+			gid_t				fGid;
+};
 // SPDX-SnippetEnd
 
 class Inode : public NFS4Inode {
@@ -89,6 +107,7 @@ public:
 					// SPDX-License-Identifier: MIT
 					void		UnlockAndRelockDelegationLock();
 					void		UnlockAndRelockDelegationAndWriteLock();
+					void		UnlockAndRelockSizeLocks();
 					// SPDX-SnippetEnd
 					void		UnlockAndRelockWriteLock();
 
@@ -98,6 +117,17 @@ public:
 
 					status_t	Sync(bool force = false, bool wait = true);
 					status_t	Commit(uid_t uid, gid_t gid);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					status_t	CommitUnstable();
+					void		DiscardUnstable();
+	static			status_t	CommitAllUnstable(FileSystem* fileSystem,
+									fs_volume* volume);
+	static			void		ForgetAllUnstable(FileSystem* fileSystem);
+
+					bool		CanStillWrite(uint64 end, bool resend);
+					// SPDX-SnippetEnd
 					status_t	SyncAndCommit(bool force = false, OpenStateCookie* cookie = NULL);
 
 					status_t	CreateObject(const char* name, const char* path,
@@ -208,6 +238,14 @@ private:
 									const char* data, UnstableWrite* unstable);
 					void		_RemoveUnstableWrite(UnstableWrite* unstable);
 					void		_TruncateUnstableWrites(uint64 size);
+					uint64		_UnstableEnd();
+					void		_ReadUnstable(uint64 offset, uint32 requested,
+									char* buffer, uint32* _length, bool* _eof);
+					bool		_PrepareUnstable(OpenState* state);
+					void		_KeepUnstable();
+					void		_AdoptUnstable();
+	static			status_t	_CommitNode(FileSystem* fileSystem,
+									fs_volume* volume, ino_t id);
 					status_t	_CommitLocked(uid_t uid, gid_t gid);
 					status_t	_ResendWrites(uint64 verifier,
 									uint64 lastSequence);
@@ -232,7 +270,8 @@ private:
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
 					// The new end while the server is asked to make the file
-					// shorter, UINT64_MAX otherwise.
+					// shorter, UINT64_MAX otherwise. Changed with fWriteLock
+					// write-locked.
 					uint64		fWriteLimit;
 					// SPDX-SnippetEnd
 
@@ -246,7 +285,8 @@ private:
 					// and after fDelegationLock:
 					// - one COMMIT at a time, and what follows from it. Only its
 					//   owner removes from fUnstableWrites.
-					// - read-locked for a WRITE, write-locked to send data again
+					// - read-locked for a READ or WRITE, write-locked to send
+					//   data again and to change the size. fStateLock can follow.
 					// - fUnstableWrites, never during a request to the server
 					mutex		fCommitLock;
 					rw_lock		fWriteLock;
@@ -254,6 +294,9 @@ private:
 					DoublyLinkedList<UnstableWrite> fUnstableWrites;
 					uint32		fUnstableSize;
 					uint64		fUnstableSequence;
+					UnstableFile* fUnstableFile;
+					// what _ResendWrites() is sending
+					UnstableWrite* fResending;
 					// SPDX-SnippetEnd
 
 					sem_id		fAIOWait;

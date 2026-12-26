@@ -391,8 +391,16 @@ NFS4Inode::GetStat(AttrValue** values, uint32* count, OpenAttrCookie* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a sizeLocked the caller has the locks that change the size of the file,
+	see Inode::UnlockAndRelockSizeLocks().
+*/
 status_t
-NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs, uint32 attrCount)
+NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs,
+	uint32 attrCount, bool sizeLocked)
+// SPDX-SnippetEnd
 {
 	ASSERT(attrs != NULL);
 
@@ -460,6 +468,20 @@ NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs,
 		// SPDX-SnippetEnd
 
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, NULL, state)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (reply.NFS4Error() == NFS4ERR_DELAY && sizeLocked) {
+				// The server can be waiting for a delegation, and the thread
+				// that gives it back writes to the file first.
+				Inode* self = static_cast<Inode*>(this);
+				self->UnlockAndRelockSizeLocks();
+				// The OpenState and Delegation pointers might be invalid now.
+				state = self->GetOpenState();
+				delegation = self->GetDelegation();
+				continue;
+			}
+			// SPDX-SnippetEnd
 			if (reply.NFS4Error() == NFS4ERR_DELAY && delegation != NULL) {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -959,11 +981,11 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// This thread holds only the delegation lock, not fStateLock:
-			// see Inode::ReadDirect() and WriteDirect().
-			if (reply.NFS4Error() == NFS4ERR_DELAY
-				&& state->fDelegation != NULL) {
-				state->fDelegation->GetInode()->UnlockAndRelockDelegationLock();
+			// The server can be waiting for a delegation, and the thread that
+			// gives it back needs these locks. See Inode::ReadDirect().
+			if (reply.NFS4Error() == NFS4ERR_DELAY) {
+				static_cast<Inode*>(this)
+					->UnlockAndRelockDelegationAndWriteLock();
 			}
 			// SPDX-SnippetEnd
 			continue;
@@ -987,6 +1009,11 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	\a verifier which life of the server has the data in memory.
 	@pre fDelegationLock and fWriteLock are read-locked. For a \a resend only
 	fWriteLock is locked, for writing.
+
+	Without \a state the file is not open. The data is then sent with the
+	anonymous state ID (RFC 7530, 9.1.4.3), which a server can refuse.
+	Returns B_BUSY when the file was made shorter while the locks were released,
+	so that \a length may no longer be right.
 */
 status_t
 NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
@@ -994,7 +1021,6 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	bool resend)
 // SPDX-SnippetEnd
 {
-	ASSERT(state != NULL);
 	ASSERT(length != NULL);
 	ASSERT(buffer != NULL);
 
@@ -1006,7 +1032,13 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	// SPDX-SnippetEnd
 	do {
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, state->fUid, state->fGid);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(serv, fFileSystem,
+			state != NULL ? state->fUid : fWriterUid,
+			state != NULL ? state->fGid : fWriterGid);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		uint32 stateID[3];
@@ -1015,7 +1047,9 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (useDelegationStateID && state->fDelegation != NULL
+		if (state == NULL) {
+			// the anonymous state ID is all zeros
+		} else if (useDelegationStateID && state->fDelegation != NULL
 			&& state->fDelegation->Type() != OPEN_DELEGATE_NONE) {
 			state->fDelegation->GetStateIDandSeq(stateID, stateSeq);
 		} else {
@@ -1024,7 +1058,11 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
-		req.PutFH(state->fInfo.fHandle);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		req.PutFH(state != NULL ? state->fInfo.fHandle : fInfo.fHandle);
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1050,6 +1088,16 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (state == NULL && reply.NFS4Error() == NFS4ERR_LOCKED) {
+			// Somebody else has it locked, or open so that others cannot write.
+			// That can take for ever.
+			return B_WOULD_BLOCK;
+		}
+		// SPDX-SnippetEnd
+
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state)) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1062,6 +1110,10 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 					inode->UnlockAndRelockWriteLock();
 				else
 					inode->UnlockAndRelockDelegationAndWriteLock();
+				if (cookie == NULL
+					&& !inode->CanStillWrite(position + *length, resend)) {
+					return B_BUSY;
+				}
 			}
 			// SPDX-SnippetEnd
 			continue;

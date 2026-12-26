@@ -48,8 +48,13 @@ protected:
 
 			status_t	GetStat(AttrValue** values, uint32* count,
 							OpenAttrCookie* attr = NULL);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t	WriteStat(OpenState* state, Delegation* delegation,
-							AttrValue* attrs, uint32 attrCount);
+							AttrValue* attrs, uint32 attrCount,
+							bool sizeLocked = false);
+			// SPDX-SnippetEnd
 
 			status_t	CreateFile(const char* name, int mode, int perms,
 							OpenState* state, ChangeInfo* changeInfo,
@@ -71,6 +76,10 @@ protected:
 							uint64 position, uint32* length,
 							const void* buffer, bool* stable,
 							uint64* verifier, bool resend = false);
+
+			// Who wrote last, for when the file is not open any more.
+			uid_t		fWriterUid;
+			gid_t		fWriterGid;
 			// SPDX-SnippetEnd
 
 			status_t	CreateObject(const char* name, const char* path,
