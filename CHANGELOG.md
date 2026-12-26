@@ -33,6 +33,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Mistake.** The first version of this change also let some requests fail at once when the server did not answer. The review found that this could leave locks and open files behind on the server. It was taken out, see #6136.
 
 **Tested.** The checks of `nfs-test-server.py` with requests made by hand. The file system itself is not built or started yet.
+
 ## 2026-12-26 - No needless USB errors after a wake (#6129)
 
 **Problem.** After a sleep, some USB devices are added again as new ones, for example a sound device. The old one is removed first, and what was queued on it is cancelled. After that cancel, the driver told the controller where to go on in the ring. The controller had been reset and did not know the endpoint, so the syslog showed "Endpoint not enabled" and "could not restart the ring", eight times for one sound device. The device itself worked.
