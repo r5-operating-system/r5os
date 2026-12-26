@@ -58,6 +58,27 @@ Pause(bigtime_t delay)
 }
 
 
+/*!	Whether the server asked to wait for so long that a "soft" volume gives up:
+	as long as it waits for a server that does not answer. A "hard" volume never
+	gives up.
+*/
+static bool
+WaitedTooLong(FileSystem* fileSystem, uint32 attempt, uint32 leaseTime = 0)
+{
+	const MountConfiguration& configuration = fileSystem->GetConfiguration();
+	if (configuration.fHard)
+		return false;
+
+	const bigtime_t limit
+		= (configuration.fRetryLimit + 1) * configuration.fRequestTimeout;
+	const uint32 tries = attempt & kTriesMask;
+	bigtime_t waited = 0;
+	for (uint32 i = 1; i < tries && waited < limit; i++)
+		waited += RetryDelay(i, leaseTime);
+	return waited >= limit;
+}
+
+
 /*!	Counts a repair after which the request is sent again. Returns false when
 	that was done often enough, then the error goes to the caller. The first
 	repair is at once, before each next one is a longer pause.
@@ -152,6 +173,12 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 		// server needs more time, we need to wait
 		case NFS4ERR_LOCKED:
 		case NFS4ERR_DELAY:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (WaitedTooLong(fFileSystem, attempt))
+				return false;
+			// SPDX-SnippetEnd
 			if (sequence != NULL)
 				fFileSystem->OpenOwnerSequenceUnlock(*sequence);
 
@@ -195,6 +222,12 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 		// server is in grace period, we need to wait
 		case NFS4ERR_GRACE:
 			leaseTime = fFileSystem->NFSServer()->LeaseTime();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (WaitedTooLong(fFileSystem, attempt, leaseTime))
+				return false;
+			// SPDX-SnippetEnd
 			if (sequence != NULL)
 				fFileSystem->OpenOwnerSequenceUnlock(*sequence);
 

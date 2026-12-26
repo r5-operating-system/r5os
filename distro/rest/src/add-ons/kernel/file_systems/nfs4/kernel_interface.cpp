@@ -109,10 +109,20 @@ ParseArguments(const char* _args, AddressResolver** address, char** _server,
 			conf->fHard = true;
 		else if (strncmp(options, "retrans=", 8) == 0) {
 			options += strlen("retrans=");
-			conf->fRetryLimit = atoi(options);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			conf->fRetryLimit = min_c(max_c(atoi(options), 0), 1000);
+			// SPDX-SnippetEnd
 		} else if (strncmp(options, "timeo=", 6) == 0) {
 			options += strlen("timeo=");
-			conf->fRequestTimeout = atoi(options);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// in seconds. Request::Send() keeps it in an int32.
+			conf->fRequestTimeout
+				= sSecToBigTime(min_c(max_c(atoi(options), 1), 2000));
+			// SPDX-SnippetEnd
 		} else if (strcmp(options, "noac") == 0)
 			conf->fCacheMetadata = false;
 		else if (strcmp(options, "xattr-emu") == 0)
@@ -147,39 +157,6 @@ nfs4_mount(fs_volume* volume, const char* device, uint32 flags,
 	status_t result;
 
 	MutexLocker locker(gIdMapperLock);
-	/* prepare workqueue */
-	if (gWorkQueue == NULL) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		gWorkQueue = new(std::nothrow) WorkQueue("NFSv4 Work Queue");
-		// SPDX-SnippetEnd
-		if (gWorkQueue == NULL)
-			return B_NO_MEMORY;
-
-		result = gWorkQueue->InitStatus();
-		if (result != B_OK) {
-			delete gWorkQueue;
-			gWorkQueue = NULL;
-			return result;
-		}
-	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (gRecallQueue == NULL) {
-		gRecallQueue = new(std::nothrow) WorkQueue("NFSv4 Recall Queue");
-		if (gRecallQueue == NULL)
-			return B_NO_MEMORY;
-
-		result = gRecallQueue->InitStatus();
-		if (result != B_OK) {
-			delete gRecallQueue;
-			gRecallQueue = NULL;
-			return result;
-		}
-	}
-	// SPDX-SnippetEnd
 	/* prepare idmapper server */
 	if (gIdMapper == NULL) {
 		gIdMapper = new(std::nothrow) IdMap;
@@ -294,9 +271,15 @@ nfs4_unmount(fs_volume* volume)
 	TRACE("volume = %p\n", volume);
 
 	FileSystem* fs = reinterpret_cast<FileSystem*>(volume->private_volume);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After this the volume does not move to another server any more.
+	fs->RecallQueue()->Stop();
 	RPC::Server* server = fs->Server();
 
 	put_vnode(volume, fs->Root()->ID());
+	// SPDX-SnippetEnd
 
 	delete fs;
 	gRPCServerManager->Release(server);
@@ -314,6 +297,22 @@ nfs4_read_fs_info(fs_volume* volume, struct fs_info* info)
 	RootInode* inode = reinterpret_cast<RootInode*>(fs->Root());
 	return inode->ReadInfo(info);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nfs4_sync(fs_volume* volume)
+{
+	TRACE("volume = %p\n", volume);
+
+	// The kernel has written the cached data already. An unmount that is not
+	// forced stops when this fails.
+	return Inode::CommitAllUnstable(
+		reinterpret_cast<FileSystem*>(volume->private_volume), volume);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -387,6 +386,13 @@ nfs4_remove_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 		ASSERT(fs->InoIdMap()->GetFileInfo(&fileInfo, vti->ID()) == B_ENTRY_NOT_FOUND);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (node != NULL)
+		node->DiscardUnstable();
+	// SPDX-SnippetEnd
+
 	delete vti;
 
 	return B_OK;
@@ -421,7 +427,12 @@ nfs4_io(fs_volume* volume, fs_vnode* vnode, void*, io_request* request)
 	args->fRequest = request;
 	args->fInode = inode;
 
-	status_t result = gWorkQueue->EnqueueJob(IORequest, args);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t result = inode->GetFileSystem()->IOQueue()->EnqueueJob(IORequest,
+		args);
+	// SPDX-SnippetEnd
 	if (result != B_OK)
 		notify_io_request(request, result);
 
@@ -623,6 +634,13 @@ nfs4_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName,
 				remove_vnode(volume, oldID);
 			put_vnode(volume, oldID);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// It cannot be loaded without a file, but copies of it can be left.
+		if (result != B_OK)
+			Inode::DropUnstableIfGone(fs, oldID);
+		// SPDX-SnippetEnd
 	}
 
 	result = get_vnode(volume, id, reinterpret_cast<void**>(&vti));
@@ -746,6 +764,12 @@ nfs4_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode,
 	}
 
 	child->SetOpenState(cookie->fOpenState);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((openMode & O_RWMASK) != O_RDONLY)
+		child->WriterOpened();
+	// SPDX-SnippetEnd
 
 	if (data.fType != OPEN_DELEGATE_NONE) {
 		Delegation* delegation
@@ -1374,12 +1398,6 @@ nfs4_init()
 
 	mutex_init(&gIdMapperLock, "idmapper Init Lock");
 	gIdMapper = NULL;
-	gWorkQueue = NULL;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	gRecallQueue = NULL;
-	// SPDX-SnippetEnd
 
 #ifdef _KERNEL_MODE
 	add_debugger_command("nfs4", kprintf_volume, "dump an nfs4 volume");
@@ -1398,13 +1416,6 @@ nfs4_uninit()
 	RPC::CallbackServer::ShutdownAll();
 
 	delete gIdMapper;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// its jobs wait for those of gWorkQueue
-	delete gRecallQueue;
-	// SPDX-SnippetEnd
-	delete gWorkQueue;
 	delete gRPCServerManager;
 
 	mutex_destroy(&gIdMapperLock);
@@ -1432,13 +1443,17 @@ nfs4_std_ops(int32 op, ...)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 fs_volume_ops gNFSv4VolumeOps = {
 	nfs4_unmount,
 	nfs4_read_fs_info,
 	NULL,
-	NULL,
+	nfs4_sync,
 	nfs4_get_vnode,
 };
+// SPDX-SnippetEnd
 
 fs_vnode_ops gNFSv4VnodeOps = {
 	nfs4_lookup,
