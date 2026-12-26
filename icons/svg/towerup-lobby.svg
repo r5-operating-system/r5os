@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon towerup-lobby, written by scripts/export-icons.py from icons/hvif/towerup-lobby.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.133 -0.133 0 22.693 11.668)"><stop offset="0" stop-color="#bbc3d1"/><stop offset="1" stop-color="#9ba7bc"/></linearGradient></defs>
+<g opacity="0.408"><path d="M10.831 48.42L15.408 43.844L27.605 38.144L52.407 50.55L47.831 55.126L35.634 60.826L10.831 48.42Z" fill="#000000"/></g>
+<path d="M8.792 6.907L15 0.7L42.24 14.32L42.24 57.083L36.023 63.3L8.792 49.671L8.792 6.907Z" fill="#000000"/>
+<path d="M35.634 60.826L10.831 48.42L10.831 7.75L35.634 20.156L35.634 60.826Z" fill="#848fa2"/>
+<path d="M35.634 60.826L40.201 56.25L40.201 15.58L35.634 20.156L35.634 60.826Z" fill="#525965"/>
+<path d="M35.634 20.156L10.831 7.75L15.408 3.174L40.201 15.58L35.634 20.156Z" fill="url(#g4)"/>
+<path d="M13.804 17.365L32.652 26.798L32.652 59.331L13.804 49.906L13.804 17.365Z" fill="#000000"/>
+<path d="M19.259 21.325L27.197 25.294L27.197 56.603L19.259 52.643L19.259 21.325Z" fill="#ffcd5f"/>
+<path d="M14.791 19.087L19.259 21.325L19.259 52.643L14.791 50.405L14.791 19.087Z" fill="#dee5f0"/>
+<path d="M27.197 25.294L31.665 27.514L31.665 58.832L27.197 56.603L27.197 25.294Z" fill="#c4cede"/>
+<path d="M18.271 17.773L20.5 14.42L22.739 20.002L18.271 17.773Z" fill="#28be5a"/>
+<path d="M23.971 16.35L28.439 18.588L26.2 21.742L23.971 16.35Z" fill="#eb463c"/>
+</svg>
