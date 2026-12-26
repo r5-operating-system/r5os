@@ -51,6 +51,7 @@
 #include "RatingView.h"
 #include "RatingViews.h"
 #include "ScreenshotInfo.h"
+#include "ServerSettings.h"
 #include "SharedIcons.h"
 #include "StoreCatalog.h"
 #include "StoreMessages.h"
@@ -515,6 +516,7 @@ AppPage::AttachedToWindow()
 		seeAll->SetTarget(NULL, Window());
 	fInstallButton->SetTarget(Window());
 	fStopButton->SetTarget(Window());
+	fWriteReview->SetTarget(Window());
 	for (size_t i = 0; i < fThumbnails.size(); i++)
 		fThumbnails[i]->SetTarget(this);
 }
@@ -525,6 +527,7 @@ AppPage::AllAttached()
 {
 	BGroupView::AllAttached();
 	_MatchDescriptionColors();
+	_MatchReviewColors();
 }
 
 
@@ -809,6 +812,9 @@ AppPage::_BuildReviews()
 	fNoReviewsView = new BStringView("no reviews", B_TRANSLATE("No reviews yet."));
 	fNoReviewsView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fReviewsGroup->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fWriteReview = new BButton("write review", B_TRANSLATE("Write a review"),
+		new BMessage(MSG_STORE_WRITE_REVIEW));
+	fWriteReview->Hide();
 
 	BGroupView* reviews = new BGroupView("reviews", B_VERTICAL, roundf(16 * u));
 	BLayoutBuilder::Group<>(reviews)
@@ -820,11 +826,25 @@ AppPage::_BuildReviews()
 			.End()
 			.Add(fRatingSummary, 0.0f)
 			.AddGlue()
+			.AddGroup(B_VERTICAL, 0, 0.0f)
+				.Add(fWriteReview)
+				.AddGlue()
+			.End()
 		.End()
 		.Add(fNoReviewsView)
 		.Add(fReviewsGroup);
 	reviews->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	return reviews;
+
+	// With a review server the reviews are on a card, as the other tabs
+	// (sketch of 23 Dec 2026); without one the tab stays as it was.
+	fReviewsCard = NULL;
+	if (ServerSettings::ReviewServerUrl().IsEmpty())
+		return reviews;
+	fReviewsCard = new BCard("reviews card", BAppearanceKit::B_CARD_DOCUMENT);
+	BLayoutBuilder::Group<>(fReviewsCard, B_VERTICAL, 0)
+		.SetInsets(roundf(16 * u), roundf(14 * u), roundf(16 * u), roundf(14 * u))
+		.Add(reviews);
+	return fReviewsCard;
 }
 
 
@@ -873,6 +893,7 @@ AppPage::SetApp(const BString& packageName)
 	SetTab(kTabAbout);
 	fScreenshotIndex = 0;
 	fRequiresOpen = false;
+	fOwnReview.MakeEmpty();
 	// Refresh() keeps the place in Versions; an app that opens starts at
 	// the top
 	fVersionsList->MakeEmptyAndDelete();
@@ -1591,8 +1612,6 @@ AppPage::_FillRequires()
 void
 AppPage::_FillReviews(const StoreApp& app)
 {
-	float u = unit();
-
 	PackageUserRatingInfoRef info = app.package->UserRatingInfo();
 	UserRatingSummaryRef summary;
 	if (info.IsSet())
@@ -1614,49 +1633,177 @@ AppPage::_FillReviews(const StoreApp& app)
 
 	store_empty_group(fReviewsGroup);
 
+	DepotInfoRef depot = fModel->DepotForName(PackageUtils::DepotName(app.package));
+	bool canWrite = depot.IsSet() && ServerSettings::DataServerHasReviews(depot->DataServer());
+	BString ownCode(fOwnReview.GetString("code", ""));
+	bool none = true;
+
+	BMessage write(MSG_STORE_WRITE_REVIEW);
+	write.AddString(STORE_KEY_NAME, fPackageName);
+	fWriteReview->SetMessage(new BMessage(write));
+	set_view_shown(fWriteReview, canWrite && ownCode.IsEmpty());
+
+	if (canWrite && !ownCode.IsEmpty()) {
+		// the person's own review first, also while others do not see it
+		std::vector<BView*> links;
+		links.push_back(_ReviewLink(B_TRANSLATE("Edit"), MSG_STORE_WRITE_REVIEW));
+		links.push_back(_ReviewLink(B_TRANSLATE("Remove"), MSG_STORE_REMOVE_REVIEW));
+
+		BView* label = NULL;
+		BString state(fOwnReview.GetString("state", ""));
+		if (state != "shown") {
+			const char* text = state == "pending" ? B_TRANSLATE("Waiting for approval")
+				: B_TRANSLATE("Not shown to others");
+			rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+			rgb_color noDot = { 0, 0, 0, 0 };
+			if (face.IsDark()) {
+				label = new LabelPill(text, mix_color(face, kR5LabelGold, 31),
+					mix_color(face, kR5LabelGold, 71), kR5LabelDarkText, noDot);
+			} else
+				label = new LabelPill(text, kR5LabelFill, kR5LabelLine, kR5LabelText, noDot);
+		}
+		fReviewsGroup->AddChild(_ReviewRow(B_TRANSLATE("Your review"),
+			fOwnReview.GetDouble("rating", RATING_MISSING), NULL,
+			fOwnReview.GetString("comment", ""), links, label));
+		none = false;
+	}
+
 	int32 count = info.IsSet() ? info->CountUserRatings() : 0;
 	for (int32 i = 0; i < count; i++) {
 		UserRatingRef rating = info->UserRatingAtIndex(i);
-		if (!rating.IsSet())
+		if (!rating.IsSet() || (canWrite && !ownCode.IsEmpty() && rating->Code() == ownCode))
 			continue;
-
-		BStringView* nickname = new BStringView(NULL, rating->User().NickName());
-		nickname->SetFont(be_bold_font);
 
 		BString context(B_TRANSLATE("%date% (version %version%)"));
 		context.ReplaceAll("%date%",
 			LocaleUtils::TimestampToDateString(rating->CreateTimestamp()));
 		context.ReplaceAll("%version%", rating->PackageVersion());
-		BStringView* contextView = new BStringView(NULL, context.String());
-		contextView->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-			ui_color(B_PANEL_TEXT_COLOR), 150));
 
-		BGroupView* review = new BGroupView(B_VERTICAL, roundf(4 * u));
-		BGroupView* line = new BGroupView(B_HORIZONTAL, roundf(10 * u));
-		line->AddChild(nickname);
-		if (rating->Rating() >= 0) {
-			RatingView* stars = new RatingView("stars");
-			stars->SetRating(rating->Rating());
-			line->AddChild(stars);
+		std::vector<BView*> links;
+		if (canWrite) {
+			LinkView* report = _ReviewLink(B_TRANSLATE("Report"), MSG_STORE_REPORT_REVIEW);
+			report->Message()->AddString(STORE_KEY_CODE, rating->Code());
+			report->Message()->AddString("nickname", rating->User().NickName());
+			links.push_back(report);
 		}
-		line->AddChild(contextView);
-		line->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-		review->AddChild(line);
-
-		if (!rating->Comment().IsEmpty()) {
-			BTextView* comment = new BTextView("comment");
-			comment->MakeEditable(false);
-			comment->SetWordWrap(true);
-			comment->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-			comment->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-			comment->SetText(rating->Comment().String());
-			review->AddChild(comment);
-		}
-		fReviewsGroup->AddChild(review);
+		if (canWrite && !none)
+			fReviewsGroup->AddChild(new BSeparatorView(B_HORIZONTAL));
+		fReviewsGroup->AddChild(_ReviewRow(rating->User().NickName(), rating->Rating(),
+			context, rating->Comment(), links));
+		none = false;
 	}
 
-	bool none = count == 0;
 	set_view_shown(fNoReviewsView, none);
+	_MatchReviewColors();
+}
+
+
+/*!	One review: who, the stars, \a label, \a context and at the right the
+	views of \a atEnd, over the text.
+*/
+BView*
+AppPage::_ReviewRow(const char* nickname, float rating, const char* context,
+	const char* comment, const std::vector<BView*>& atEnd, BView* label)
+{
+	float u = unit();
+
+	BStringView* nicknameView = new BStringView(NULL, nickname);
+	nicknameView->SetFont(be_bold_font);
+
+	BGroupView* review = new BGroupView(B_VERTICAL, roundf(4 * u));
+	BGroupView* line = new BGroupView(B_HORIZONTAL, roundf(10 * u));
+	line->AddChild(nicknameView);
+	if (rating >= 0) {
+		RatingView* stars = new RatingView("stars");
+		stars->SetRating(rating);
+		line->AddChild(stars);
+	}
+	if (label != NULL)
+		line->AddChild(label);
+	if (context != NULL) {
+		BStringView* contextView = new BStringView(NULL, context);
+		contextView->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+			ui_color(B_PANEL_TEXT_COLOR), 150));
+		line->AddChild(contextView);
+	}
+	line->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	for (size_t i = 0; i < atEnd.size(); i++)
+		line->AddChild(atEnd[i]);
+	review->AddChild(line);
+
+	if (comment[0] != '\0') {
+		BTextView* commentView = new BTextView("comment");
+		commentView->MakeEditable(false);
+		commentView->SetWordWrap(true);
+		commentView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		commentView->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+		commentView->SetText(comment);
+		review->AddChild(commentView);
+	}
+	return review;
+}
+
+
+/*!	A link of a review; its message to the window names the app. */
+LinkView*
+AppPage::_ReviewLink(const char* text, uint32 what)
+{
+	BMessage* message = new BMessage(what);
+	message->AddString(STORE_KEY_NAME, fPackageName);
+	LinkView* link = new LinkView("review link", text, message);
+	BSize size(ceilf(link->StringWidth(text)) + 1, B_SIZE_UNSET);
+	link->SetExplicitMinSize(size);
+	link->SetExplicitMaxSize(size);
+	link->SetTarget(NULL, Window());
+	return link;
+}
+
+
+static void
+take_card_face(BView* parent, rgb_color face)
+{
+	for (int32 i = 0; BView* child = parent->ChildAt(i); i++) {
+		if (dynamic_cast<LabelPill*>(child) != NULL)
+			continue;
+		child->SetViewColor(face);
+		child->SetLowColor(face);
+		if (BTextView* text = dynamic_cast<BTextView*>(child)) {
+			rgb_color color = ui_color(B_DOCUMENT_TEXT_COLOR);
+			text->SetFontAndColor(NULL, B_FONT_ALL, &color);
+		}
+		child->Invalidate();
+		take_card_face(child, face);
+	}
+}
+
+
+/*!	The reviews' views take the face of the card they are on, as About's. */
+void
+AppPage::_MatchReviewColors()
+{
+	if (fReviewsCard != NULL)
+		take_card_face(fReviewsCard, fReviewsCard->ViewColor());
+}
+
+
+void
+AppPage::SetOwnReview(const BString& packageName, const BMessage* review)
+{
+	if (packageName != fPackageName)
+		return;
+	fOwnReview.MakeEmpty();
+	if (review != NULL)
+		fOwnReview = *review;
+	const StoreApp* app = fCatalog->Find(fPackageName);
+	if (app != NULL)
+		_FillReviews(*app);
+}
+
+
+const BMessage&
+AppPage::OwnReview() const
+{
+	return fOwnReview;
 }
 
 
@@ -1766,6 +1913,7 @@ AppPage::MessageReceived(BMessage* message)
 
 		case kMsgMatchColors:
 			_MatchDescriptionColors();
+			_MatchReviewColors();
 			break;
 
 		case MSG_STORE_OTHER_VERSIONS:

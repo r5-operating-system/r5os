@@ -60,6 +60,9 @@ local faceSources =
 	AppPage.cpp
 	AppsolutelyApp.cpp
 	InstallPlanner.cpp
+	ReviewAccount.cpp
+	ReviewServer.cpp
+	ReviewWindows.cpp
 	StoreCatalog.cpp
 	StorePages.cpp
 	StoreViews.cpp
@@ -197,7 +200,7 @@ Application Appsolutely
 	$(genServerRepositoryGenFiles)
 	$(genServerReferenceGenFiles)
 	:
-	be package bnetapi translation libnetservices.a shared
+	be tracker package bnetapi translation libnetservices.a shared
 	libr5ui.so libr5icons.so
 	[ TargetLibstdc++ ] [ TargetLibsupc++ ] localestub
 	:

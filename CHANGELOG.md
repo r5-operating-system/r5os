@@ -1869,6 +1869,21 @@ An ordinary read does not reach this: the disk writes into the file cache, and t
 
 **Tested.** `vm.cpp`, `VMArea.cpp` and `user_mutex.cpp` compile with the cross compiler for x86_64, with and without kernel asserts. The function that moves the mappings, taken from `vm.cpp` and run on the host with stand-ins for the page tables, put every mapping in the right list in 20000 random splits. New test `distro/tests/kernel/unmap_read_stress.cpp` with `scripts/unmap-read-guest.sh`: two threads read into the end of a 256 MB block while pieces of 2 MB are cut out of the middle and mapped back, for a private block, one after `fork()` and a shared one, with a check of all contents, and a page cut out of a clone of the frame buffer. With `holes` it cuts 4095 holes of 64 KB from the end to the start of a 512 MB block and prints the time; over 20 seconds is a failure. It compiles for R5, passes on Linux with a stand-in for `OS.h`, and reports wrong contents that were put in on purpose. **In QEMU (lead, 24 Dec 2026):** on an image from before the fix the test hits the same panic right after it starts. With the fix it runs for a minute without a panic and with the right contents: 86 rounds, 10750 cuts and 3777 reads in the private, the forked and the shared block. The 4095 holes take 20 ms in total, against 21 ms before. **Not tested:** cutting device memory, because the QEMU driver has no frame buffer that may be cloned. ARM64 and RISC-V were not compiled.
 
+## 2026-12-23 - Appsolutely: signing in and writing reviews, off until there is a server
+
+**Problem.** Appsolutely showed reviews but nobody could write one for an app from R5's own source. That source is a set of files on GitHub Pages, which cannot take a review.
+
+**What changed.** The store can talk to R5's review server (repository `appsolutely-reviews`). A person signs in with a code by e-mail, chooses a name and agrees to the terms. After that there is "Write a review" on the Reviews tab, with Edit and Remove for the own review and Report for the others. File, Account… signs out, saves the person's data and deletes the account. Reviews of HaikuPorts' apps still come from Haiku's server and cannot be written here.
+
+- `R5_REVIEW_BASEURL` in `ServerSettings.cpp` is empty: there is no public server yet. The store then shows none of this. For a test, one line with an address in `~/config/settings/Appsolutely/review_server` turns it on. Only https is accepted, or http to 127.0.0.1.
+- The session is in the key store (keyring "Appsolutely"), under the address of the server it belongs to.
+- The calls have a class of their own, `ReviewServer`. HaikuDepot's `WebAppInterface` writes requests and headers to its trace log, so also codes and sessions, and it follows redirects.
+- `ReviewServer` writes its JSON itself. When this was written, `BJsonTextWriter` in Haiku's shared kit still turned an emoji into another character (fixed in #5905).
+
+**Limits.** Deleting the account needs a sign-in of less than ten minutes ago; the window says so. Closing the store closes a review that was not posted. The new texts are English only.
+
+**Tested.** The nine changed source files pass the cross compiler (`-fsyntax-only`). The requests the store makes were sent with curl to the review server on Windows: signing in, the name, the terms, writing, changing, removing, the person's data and signing out, and a review with an emoji comes back unchanged. **Not tested:** no image was built, so no window has been seen in R5, and the store's own network code, the key store and reporting another person's review have not run.
+
 ## 2026-12-23 - Several threads can use setlocale() at the same time
 
 **Problem.** A program with several threads could stop with a double free in `ICUCollateData` ([#5620](https://github.com/r5-operating-system/r5os/issues/5620)). `setlocale()` had no lock at all, down to the ICU add-on of libroot: two threads could both delete the same collator, and a third could still be comparing strings with it. A program does not have to call `setlocale()` for this. libstdc++ switches the locale to "C" and back for every floating-point number it reads from a stream. Haiku has the same fault.

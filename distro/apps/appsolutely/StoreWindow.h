@@ -7,6 +7,8 @@
 
 
 #include <Locker.h>
+#include <Message.h>
+#include <Messenger.h>
 #include <StringList.h>
 #include <SupportDefs.h>
 #include <Window.h>
@@ -158,6 +160,16 @@ private:
 			void				_Stop(const BString& name);
 			void				_ShowInTracker(const BString& name);
 
+			void				_FetchReviews(const PackageInfoRef& package);
+			void				_FetchOwnReview(const BString& name, bool write);
+			void				_HandleOwnReview(BMessage* message);
+			void				_OpenReviewWindow(const BString& name,
+									const BMessage& review);
+			void				_OpenAccount(bool asked);
+			void				_SignIn(const BMessage& next);
+			void				_ShowReviewError(const BMessage* answer);
+			bool				_ActivateDialog(const BMessenger& dialog);
+
 			void				_LoadNotNow();
 			void				_SaveNotNow();
 			void				_SetStatus(const BString& text);
@@ -245,6 +257,13 @@ private:
 				// identifier: one that fails marks the picture missing
 			std::set<BString>	fRequestedDetails;
 			std::set<BString>	fNotNow;
+			BMessenger			fSignInWindow;
+			BMessenger			fReviewWindow;
+			BMessenger			fReportWindow;
+			BMessenger			fAccountWindow;
+			BMessenger			fTermsWindow;
+			BMessage			fAfterSignIn;
+				// what the person was doing; what 0 is nothing
 			InstallPlanner*		fPlanner;
 			bool				fPlansFresh;
 				// the plans of the updates are of what is installed now
