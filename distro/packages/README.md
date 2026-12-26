@@ -28,13 +28,13 @@ A wrong hash stops the build. Once a package is in the cache, the build needs no
 
 ## A new package version
 
-1. Build it with its recipe; the output lands in `distro/packages/x86_64`.
+1. Build it with its recipe; the output lands in `distro/packages/x86_64`. The apps by other makers, the small games and Red Rocks are built in https://github.com/r5-operating-system/r5-apps, with the output in `packages/x86_64` there; steps 2 to 5 are the same.
    A package with the role `app` has the vendor "R5 Operating System", as the store's source has: `package_repo` refuses every other name, and then the source gets none of the new packages.
 2. Ask the owner before publishing.
 3. From Windows (Git Bash, `gh` signed in): `scripts/publish-package.sh distro/packages/x86_64/<file> <role>`. It creates the release as a pre-release (so no package shows as the Latest release of r5os), downloads the asset again, checks the sha256, and replaces the pin line of that package and role.
 4. Change the version where a script names it (the HaikuPorts pin block in `scripts/pin-haikuports-list.sh`, `scripts/install-mesa-packages.sh`, the packing script), and commit `packages.sha256` with it.
-5. A package with the role `app` also has its texts, icon and screenshots in `distro/appsolutely/apps.json`. Run `scripts/appsolutely-pages.py --icons DIR` (its first lines say what DIR holds) and commit the output to `r5-operating-system/appsolutely`; R5's server takes it over every hour. The script stops when `apps.json` and `packages.sha256` do not name the same apps, and it takes version and size from the package. A changed screenshot gets a new file name, because the store keeps a picture it already has.
+5. A package with the role `app` also has its texts, icon and screenshots in `distro/appsolutely/apps.json`. Run `scripts/appsolutely-pages.py --icons DIR` (its first lines say what DIR holds; `--apps DIR` is a checkout of r5-apps, for the icons that are there) and commit the output to `r5-operating-system/appsolutely`; R5's server takes it over every hour. The script stops when `apps.json` and `packages.sha256` do not name the same apps, and it takes version and size from the package. A changed screenshot gets a new file name, because the store keeps a picture it already has.
 
 ## Source
 
-The recipe of each package and where its source comes from are in `docs/LICENSING.md` (source-offer rows) and `THIRD_PARTY_NOTICES.md`.
+The recipe of each package and where its source comes from are in `docs/LICENSING.md` (source-offer rows) and `THIRD_PARTY_NOTICES.md`, here or in r5-apps.

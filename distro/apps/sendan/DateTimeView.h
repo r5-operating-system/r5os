@@ -43,7 +43,8 @@ namespace BAppearanceKit {
 
 // A day in a calendar and a time beside it, typed the way Locale writes one
 // ("8", "8:30", "8.30 PM"). It was a part of SendLaterWindow until
-// TakeNotes needed the same (distro/ports/takenotes builds this file).
+// TakeNotes needed the same. Its build script, in the repository r5-apps,
+// compiles this file.
 class DateTimeView : public BGroupView {
 public:
 								DateTimeView(const char* name, time_t start);

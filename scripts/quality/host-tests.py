@@ -96,35 +96,12 @@ SANITIZE = [
     "-fsanitize=address,undefined",
 ]
 
-RED_ROCKS = ["distro/apps/redrocks/engine/*.cpp",
-    "distro/apps/redrocks/tests/MadeUpFiles.cpp"]
-
 # Each host test: source, include folders, the arguments to run it with, and
 # patterns of other source files that belong to it. They run from the
 # repository root, because some read files of the tree.
 HOST_TESTS = [
-    ("distro/apps/redrocks/tests/files_test.cpp",
-        ["distro/apps/redrocks/engine"], [], RED_ROCKS),
-    ("distro/apps/redrocks/tests/play_test.cpp",
-        ["distro/apps/redrocks/engine"], [], RED_ROCKS),
-    ("distro/ports/photograbber/tests/ptp_test.cpp", [
-        "distro/ports/photograbber/src"]),
-    ("distro/ports/abook/tests/calendar_test.cpp", ["distro/ports/abook/src"]),
-    ("distro/ports/mrpeeps/tests/person_fields_test.cpp", [
-        "distro/ports/mrpeeps/src"]),
-    ("distro/ports/pogger/tests/feed_parser_test.cpp", [
-        "distro/ports/pogger/src", "distro/third_party/pugixml"]),
-    ("distro/ports/pogger/tests/html_to_text_test.cpp", [
-        "distro/ports/pogger/tests/host", "distro/apps/sendan"]),
-    ("distro/ports/takenotes/tests/note_rules_test.cpp", [
-        "distro/ports/takenotes/src"]),
-    ("distro/ports/filwip/tests/eraser_test.cpp", [
-        "distro/ports/filwip/src"]),
-    ("distro/ports/games/tests/games_test.cpp", ["distro/ports/games/common"]),
-    ("distro/ports/lightsoff/tests/light_game_test.cpp", [
-        "distro/ports/lightsoff/src"]),
-    ("distro/ports/bemines/tests/mine_game_test.cpp", [
-        "distro/ports/bemines/src"]),
+    ("distro/apps/sendan/tests/html_to_text_test.cpp", [
+        "distro/apps/sendan/tests/host", "distro/apps/sendan"]),
     ("scripts/amd-sfh-host/amd_sfh_test.cpp", [
         "scripts/amd-sfh-host/include",
         "distro/kernel/headers/private/drivers",

@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - The store apps have a repository of their own
+
+**Why.** The owner wants the apps that people install from Appsolutely, but that are not part of R5, in their own repository with their licences.
+
+**What changed.** The ten apps and seven small games of `distro/ports`, and `distro/apps/redrocks`, are in https://github.com/r5-operating-system/r5-apps, with their mockups, tests, licence reports and notices. Their old folders have a README with the new address and the last commit that has the files, because `SOURCE.txt` of the published packages names those folders. The code that the apps share with R5's own programs stays here, and so does the test of Sendan's text filter, now in `distro/apps/sendan/tests`. The packages, their pins and the store's data stay here too. No package changes.
+
+**Tested.** `check-license-info.py` and the host test of the text filter. Nothing was built: no program of the image changes.
+
 ## 2026-12-26 - Glass windows: no opaque edge any more
 
 **Problem.** A window with glass sometimes opened with an opaque edge around its glass parts, and kept it until it was closed. Seen with Snake, Peggy and Lights Off.
