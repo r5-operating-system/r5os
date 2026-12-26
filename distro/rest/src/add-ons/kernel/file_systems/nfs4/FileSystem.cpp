@@ -238,10 +238,16 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	fi.fHandle = fh;
 
 	fi.fNames = GetInodeNames(fs->fPath, fsPath);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fi.fNames == NULL) {
+		// see below for fServer
+		fs->fServer = NULL;
 		delete[] values;
 		return B_NO_MEMORY;
 	}
+	// SPDX-SnippetEnd
 	fi.fNames->fHandle = fh;
 
 	delete[] values;
@@ -261,8 +267,14 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	fs->fRoot = rootInode;
 
 	char* fsName = strdup(fsPath);
-	if (fsName == NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fsName == NULL) {
+		fs->fServer = NULL;
 		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 	for (int i = strlen(fsName) - 1; i >= 0 && fsName[i] == '/'; i--)
 		fsName[i] = '\0';
 
