@@ -217,7 +217,7 @@ Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from
 
 ## GPU and display around S0ix (design)
 
-**Only a design (26 Dec 2026, #4669). Nothing of it is built, and nothing above changes without the owner's go.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
+**The design (26 Dec 2026, #4669). Steps 1 and 2 are built in pull requests of their own, #6160 and #6161, and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
 
 **Until this is built the computer stays awake.** `radeon_hd` and `intel_extreme` have no sleep hook, so the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
 
@@ -233,7 +233,7 @@ Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from
 One sleep hook for the whole driver, in the order of Linux, that only runs for S0ix. S3 is another design: there everything is lost, also the firmware in the PSP and the TMR.
 
 1. **No new work.** The compositor and every program are stopped by then (step "programs"), so no new submission comes. The hook closes the render node's gate (`R5SleepGate`), waits for the last fence of each ring with the limit that the hang policy has, and stays awake when one does not come. It never resets a ring to be able to sleep.
-2. **Display off** through Display Core's own path for turning the display off, which the lid and the timer use today. The mode, the scale and the place of every screen stay in memory.
+2. **Display off** with Display Core's own calls for a sleep, asked by the power service through app_server before the programs stop. The mode, the scale and the place of every screen stay in memory. (An earlier version of this text named the path of the lid and the timer. That path does nothing on these chips: `radeon_dpms_set()` only remembers it.)
 3. **SDMA, interrupt ring, MMHUB off,** each with what the driver has now for its stop, and their settings kept.
 4. **The graphics engine is left alone**, as in Linux: no CP halt, no RLC halt, no PSP command, no change of the ring. The stop at shutdown (above) is *not* used for a sleep: it takes the TMR and the PSP ring away, and the only way back from that is the whole start.
 5. **PCI:** the function stays in D0. Linux does not put it in D3hot in S0ix either. The core of `docs/POWER.md` leaves display devices alone for that reason.
