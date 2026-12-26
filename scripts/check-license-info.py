@@ -175,6 +175,7 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "A-Book": "not on the image; the a_book package names its licence.",
     "Mr. Peeps": "not on the image; the mrpeeps package names its licence.",
     "Pogger": "not on the image; the pogger package names its licences and "
         "carries the one of pugixml.",
