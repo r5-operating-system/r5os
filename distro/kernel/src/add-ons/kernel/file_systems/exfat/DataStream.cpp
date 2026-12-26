@@ -56,7 +56,9 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 		TRACE("FindBlock: offset larger than size\n");
 		return B_ENTRY_NOT_FOUND;
 	}
-	cluster_t cluster = fInode->StartCluster();
+	const cluster_t first = fInode->StartCluster();
+	const bool contiguous = fInode->IsContiguous();
+	cluster_t cluster = first;
 	exfat_disk* disk = fVolume->Disk();
 	uint32 heap = disk->cluster_count + 1;
 	if (cluster < 2 || cluster > heap) {
@@ -74,7 +76,7 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	// disk, so this also ends the walk of a chain that loops.
 	if (clusterIndex >= disk->cluster_count)
 		return B_BAD_DATA;
-	if (fInode->IsContiguous()) {
+	if (contiguous) {
 		uint64 next = (uint64)cluster + clusterIndex;
 		if (next < 2 || next > heap)
 			return B_BAD_DATA;
@@ -104,6 +106,9 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	// length in its last cluster. A FAT chain stops at the requested
 	// length (at most 1 MiB) instead of walking the rest of the file.
 	uint64 lastIndex = (uint64)(fSize - 1) / kClusterSize;
+	// A damaged entry can claim more clusters than there are behind the first.
+	if (contiguous && lastIndex > heap - first)
+		lastIndex = heap - first;
 	off_t clusterRest = (off_t)(kClusterSize - within);
 	off_t limit = maxRun;
 	if (limit <= 0 || limit > (off_t)(1024 * 1024))
@@ -114,7 +119,7 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 		- within);
 	if (run > limit)
 		run = limit;
-	if (!fInode->IsContiguous()) {
+	if (!contiguous) {
 		run = clusterRest;
 		cluster_t current = cluster;
 		for (uint64 covered = clusterIndex; run < limit && covered < lastIndex;

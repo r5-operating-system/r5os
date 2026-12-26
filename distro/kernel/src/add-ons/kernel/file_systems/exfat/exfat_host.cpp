@@ -234,10 +234,6 @@ run(const char* path, bool large)
 		&folder, "drop.txt", &time, &renamed);
 	if (status != B_OK)
 		return fail("rename over", status);
-	status = exfat_deactivate(&store, &disk, &folder, drop.entry_index,
-		(uint32)drop.secondary_count + 1);
-	if (status != B_OK)
-		return fail("deactivate drop", status);
 	status = exfat_free_allocation(&store, &disk, drop.first_cluster,
 		drop.data_length, drop.flags);
 	if (status != B_OK)
@@ -348,10 +344,6 @@ run(const char* path, bool large)
 		"Empty", &time, &renamed);
 	if (status != B_OK)
 		return fail("rename onto empty dir", status);
-	status = exfat_deactivate(&store, &disk, &root, emptyDir.entry_index,
-		(uint32)emptyDir.secondary_count + 1);
-	if (status != B_OK)
-		return fail("deactivate empty", status);
 	status = exfat_free_allocation(&store, &disk, emptyDir.first_cluster,
 		emptyDir.data_length, emptyDir.flags);
 	if (status != B_OK)
@@ -823,6 +815,18 @@ pull(const char* path)
 			&& i < sizeof(kChanged) / sizeof(kChanged[0]); i++) {
 		result = expect_mark(&store, &disk, &root, kChanged[i].name,
 			kChanged[i].mark, 5000);
+	}
+	// The guest changed the mode of this folder, made a file in it, and gave it
+	// another name and back.
+	if (result == 0) {
+		exfat_node custom;
+		status = exfat_lookup(&store, &disk, &root, "Custom", &custom);
+		if (status == B_OK
+			&& (custom.attributes & EXFAT_ENTRY_ATTRIB_READ_ONLY) == 0) {
+			status = B_BAD_DATA;
+		}
+		if (status != B_OK)
+			result = fail("Custom keeps its attribute", status);
 	}
 	exfat_disk_close(&disk);
 	close(fd);
