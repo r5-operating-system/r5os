@@ -430,10 +430,23 @@ R5OutputHWInterface::_Poll()
 		uint32 generation = fGeneration();
 		if (generation != fLastGeneration) {
 			fLastGeneration = generation;
+			// Together with SetMode(), or a head that it starts right now
+			// would seem to be off.
+			BAutolock infoLocker(fInfoLock);
 			bool wasConnected = fInfo.connected;
-			if (_ReadInfo() && wasConnected != fInfo.connected) {
+			bool read = _ReadInfo();
+			if (read && wasConnected != fInfo.connected) {
 				syslog(LOG_INFO, "app_server: screen %s %s\n", fName,
 					fInfo.connected ? "plugged in" : "unplugged");
+				changed = true;
+			} else if (read && fActive && !fInfo.active) {
+				// The accelerant turned it off by itself: after a sleep only
+				// the main screen came back (R5_DISPLAY_SLEEP). The desktop
+				// starts the head once more, or goes on without this screen;
+				// off mode, or Screen::SetMode() would skip it.
+				syslog(LOG_INFO, "app_server: screen %s went off\n", fName);
+				fActive = false;
+				r5_head_off_mode(&fMode);
 				changed = true;
 			}
 		}
