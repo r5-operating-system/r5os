@@ -298,7 +298,11 @@ struct block_cache : DoublyLinkedListLinkImpl<block_cache> {
 private:
 	static void		_LowMemoryHandler(void* data, uint32 resources,
 						int32 level);
-	cached_block*	_GetUnusedBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cached_block*	_GetUnusedBlock(bool cleanOnly);
+	// SPDX-SnippetEnd
 };
 
 struct cache_transaction {
@@ -2097,23 +2101,38 @@ block_cache::NewBlock(off_t blockNumber)
 	if (low_resource_state(B_KERNEL_RESOURCE_PAGES | B_KERNEL_RESOURCE_MEMORY
 			| B_KERNEL_RESOURCE_ADDRESS_SPACE) != B_NO_LOW_RESOURCE) {
 		// recycle existing instead of allocating a new one
-		block = _GetUnusedBlock();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// One with changes would be written with the lock held, and memory that
+		// is getting low is no reason for that.
+		block = _GetUnusedBlock(true);
+		// SPDX-SnippetEnd
 	}
 	if (block == NULL) {
 		block = (cached_block*)object_cache_alloc(sBlockCache, 0);
 		if (block != NULL) {
 			block->current_data = Allocate();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (block->current_data == NULL) {
 				object_cache_free(sBlockCache, block, 0);
-				return NULL;
+				block = NULL;
 			}
-		} else {
+		}
+		if (block == NULL) {
+			// SPDX-SnippetEnd
 			TB(Error(this, blockNumber, "allocation failed"));
 			TRACE_ALWAYS("block allocation failed, unused list is %sempty.\n",
 				unused_blocks.IsEmpty() ? "" : "not ");
 
 			// allocation failed, try to reuse an unused block
-			block = _GetUnusedBlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			block = _GetUnusedBlock(false);
+			// SPDX-SnippetEnd
 			if (block == NULL) {
 				TB(Error(this, blockNumber, "get unused failed"));
 				FATAL(("could not allocate block!\n"));
@@ -2291,11 +2310,12 @@ block_cache::_LowMemoryHandler(void* data, uint32 resources, int32 level)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Takes a block that nobody uses out of the cache, a clean one if there is
-	any. For when there is no memory for a new one: only then a block with
-	changes is written here, with the lock held (RemoveUnusedBlocks()).
+	any. Without \a cleanOnly, for when there is no memory for a new one, a
+	block with changes is written here, with the lock held
+	(RemoveUnusedBlocks()).
 */
 cached_block*
-block_cache::_GetUnusedBlock()
+block_cache::_GetUnusedBlock(bool cleanOnly)
 {
 	TRACE("block_cache: get unused block\n");
 
@@ -2336,7 +2356,7 @@ block_cache::_GetUnusedBlock()
 			return block;
 		}
 
-		if (!foundDirty)
+		if (!foundDirty || cleanOnly)
 			break;
 	}
 

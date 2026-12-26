@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** On a disk without a log (FAT, exFAT), a block that nobody uses can still have changes. When memory is low, the cache wrote those and then used the block for something else. It let go of its lock during the write, and did not look again after it. Another thread could have started to use that block. When the write failed, the block was dropped all the same, with the changes in it.
 
-**What changed.** When memory is low, the cache only drops blocks without changes. The others are written by the block writer within seconds, and can go after that. Only when there is no memory for a new block at all, the cache writes one old block itself, and keeps the lock for it. A block that cannot be written stays in memory.
+**What changed.** When memory is low, the cache only drops blocks without changes. The others are written by the block writer within seconds, and can go after that. Only when memory for a new block was refused, the cache writes one old block itself, and keeps the lock for it. A block that cannot be written stays in memory.
 
 **FAT.** Making a file larger can fail before the disk gave it any space. The driver then took off space that was never added, and wrote to the disk for it, also when that was already found to be damaged. It does not do that any more. The other half of #6112, space that stayed in use, was already fixed with #6085.
 
