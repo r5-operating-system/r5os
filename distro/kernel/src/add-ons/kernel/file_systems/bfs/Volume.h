@@ -10,6 +10,15 @@
 
 #include "bfs.h"
 #include "BlockAllocator.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifdef FS_SHELL
+#	include "OpenHashTable.h"
+#else
+#	include <util/OpenHashTable.h>
+#endif
+// SPDX-SnippetEnd
 
 
 class CheckVisitor;
@@ -123,9 +132,12 @@ public:
 			void			RemoveAbortedInode(Inode* inode);
 			bool			IsAbortedInode(ino_t id);
 
-			void			AddIndexRetry(ino_t id);
+			static const int32 kMaxIndexRefusals = 8;
+			int32			AddIndexRetry(ino_t id);
 			void			RemoveIndexRetry(ino_t id);
 			status_t		GetIndexRetries(Stack<ino_t>& ids);
+			int32			CountIndexRetries();
+			uint32&			IndexRetryStart() { return fIndexRetryStart; }
 			void			KeepIndexedKeys(Inode* inode);
 			void			RestoreIndexedKeys(Inode* inode);
 			// SPDX-SnippetEnd
@@ -236,10 +248,25 @@ protected:
 				off_t			size;
 				off_t			lastModified;
 			};
-			index_retry**	_FindIndexRetry(ino_t id);
+			struct IndexRetryHash {
+				typedef ino_t		KeyType;
+				typedef index_retry	ValueType;
+
+				size_t HashKey(ino_t key) const
+					{ return (size_t)key; }
+				size_t Hash(index_retry* value) const
+					{ return HashKey(value->id); }
+				bool Compare(ino_t key, index_retry* value) const
+					{ return value->id == key; }
+				index_retry*& GetLink(index_retry* value) const
+					{ return value->next; }
+			};
+			typedef BOpenHashTable<IndexRetryHash, false> IndexRetryTable;
 			mutex			fIndexRetriesLock;
-			index_retry*	fIndexRetries;
+			IndexRetryTable	fIndexRetries;
 				// see AddIndexRetry()
+			uint32			fIndexRetryStart;
+				// where retry_indices() goes on
 			// SPDX-SnippetEnd
 };
 

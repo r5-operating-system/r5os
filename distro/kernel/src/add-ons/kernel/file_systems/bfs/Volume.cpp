@@ -187,7 +187,9 @@ Volume::Volume(fs_volume* volume)
 	fFlushWorked = false;
 	fAbortedInodes = NULL;
 	mutex_init(&fIndexRetriesLock, "bfs index retries");
-	fIndexRetries = NULL;
+	fIndexRetries.Init();
+		// (without memory, AddIndexRetry() tries again)
+	fIndexRetryStart = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -199,11 +201,16 @@ Volume::~Volume()
 	// SPDX-License-Identifier: MIT
 	mutex_destroy(&fAbortedInodesLock);
 	mutex_destroy(&fSuperBlockLock);
-	while (index_retry* retry = fIndexRetries) {
-		FATAL(("inode %" B_PRIdINO ": an index still has its old size or date, "
-			"checkfs repairs that\n", retry->id));
-		fIndexRetries = retry->next;
+	if (!fIndexRetries.IsEmpty()) {
+		FATAL(("The indices still have the old size or date of %" B_PRId32
+			" files, checkfs repairs that\n",
+			(int32)fIndexRetries.CountElements()));
+	}
+	index_retry* retry = fIndexRetries.Clear(true);
+	while (retry != NULL) {
+		index_retry* next = retry->next;
 		delete retry;
+		retry = next;
 	}
 	mutex_destroy(&fIndexRetriesLock);
 	// SPDX-SnippetEnd
@@ -724,25 +731,41 @@ Volume::IsAbortedInode(ino_t id)
 	to take it out of the index. So it is kept here when the inode leaves memory
 	(KeepIndexedKeys()), and given to the inode when it comes back
 	(RestoreIndexedKeys()).
+	Returns how many inodes there are now.
 */
-void
+int32
 Volume::AddIndexRetry(ino_t id)
 {
-	MutexLocker _(fIndexRetriesLock);
-	if (*_FindIndexRetry(id) != NULL)
-		return;
+	// Memory is allocated without the lock: bfs_put_vnode() needs that when the
+	// system wants its memory back.
+	mutex_lock(&fIndexRetriesLock);
+	if (fIndexRetries.Lookup(id) != NULL) {
+		const int32 count = fIndexRetries.CountElements();
+		mutex_unlock(&fIndexRetriesLock);
+		return count;
+	}
+	const size_t size = fIndexRetries.ResizeNeeded();
+	mutex_unlock(&fIndexRetriesLock);
 
+	void* table = size > 0 ? malloc(size) : NULL;
 	index_retry* retry = new(std::nothrow) index_retry;
-	if (retry == NULL) {
+
+	MutexLocker _(fIndexRetriesLock);
+	if (table != NULL)
+		fIndexRetries.Resize(table, size);
+	if (retry == NULL || fIndexRetries.TableSize() == 0) {
 		// closing it tries again as long as it stays in memory
 		FATAL(("inode %" B_PRIdINO ": no memory to remember what the indices "
 			"have\n", id));
-		return;
+		delete retry;
+	} else if (fIndexRetries.Lookup(id) != NULL)
+		delete retry;
+	else {
+		retry->id = id;
+		retry->hasKeys = false;
+		fIndexRetries.InsertUnchecked(retry);
 	}
-	retry->id = id;
-	retry->hasKeys = false;
-	retry->next = fIndexRetries;
-	fIndexRetries = retry;
+	return fIndexRetries.CountElements();
 }
 
 
@@ -751,9 +774,9 @@ void
 Volume::RemoveIndexRetry(ino_t id)
 {
 	MutexLocker _(fIndexRetriesLock);
-	index_retry** link = _FindIndexRetry(id);
-	if (index_retry* retry = *link) {
-		*link = retry->next;
+	index_retry* retry = fIndexRetries.Lookup(id);
+	if (retry != NULL) {
+		fIndexRetries.RemoveUnchecked(retry);
 		delete retry;
 	}
 }
@@ -763,9 +786,9 @@ status_t
 Volume::GetIndexRetries(Stack<ino_t>& ids)
 {
 	MutexLocker _(fIndexRetriesLock);
-	for (index_retry* retry = fIndexRetries; retry != NULL;
-			retry = retry->next) {
-		status_t status = ids.Push(retry->id);
+	IndexRetryTable::Iterator iterator = fIndexRetries.GetIterator();
+	while (iterator.HasNext()) {
+		status_t status = ids.Push(iterator.Next()->id);
 		if (status != B_OK)
 			return status;
 	}
@@ -773,11 +796,19 @@ Volume::GetIndexRetries(Stack<ino_t>& ids)
 }
 
 
+int32
+Volume::CountIndexRetries()
+{
+	MutexLocker _(fIndexRetriesLock);
+	return fIndexRetries.CountElements();
+}
+
+
 void
 Volume::KeepIndexedKeys(Inode* inode)
 {
 	MutexLocker _(fIndexRetriesLock);
-	index_retry* retry = *_FindIndexRetry(inode->ID());
+	index_retry* retry = fIndexRetries.Lookup(inode->ID());
 	if (retry != NULL) {
 		retry->size = inode->OldSize();
 		retry->lastModified = inode->OldLastModified();
@@ -790,20 +821,9 @@ void
 Volume::RestoreIndexedKeys(Inode* inode)
 {
 	MutexLocker _(fIndexRetriesLock);
-	index_retry* retry = *_FindIndexRetry(inode->ID());
+	index_retry* retry = fIndexRetries.Lookup(inode->ID());
 	if (retry != NULL && retry->hasKeys)
 		inode->SetIndexedKeys(retry->size, retry->lastModified);
-}
-
-
-/*!	The link to the entry of the inode, or the last one, which is \c NULL. */
-Volume::index_retry**
-Volume::_FindIndexRetry(ino_t id)
-{
-	index_retry** link = &fIndexRetries;
-	while (*link != NULL && (*link)->id != id)
-		link = &(*link)->next;
-	return link;
 }
 // SPDX-SnippetEnd
 

@@ -563,6 +563,8 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
+            "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
+            "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -1392,19 +1394,26 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
     # old number has to stay known, or it is in the index for good.
     leave = ("ls /myfs/many", False)
     again = ("r5write /myfs/f - n 0 9000 all 0", False)
-    # (name, change, how many numbers are refused and which, size of the file)
+    # (name, change, what fails, size of the file)
     cases = (
-            ("a new size", "r5size /myfs/f 1000 all 0", "2", 1000),
-            ("the time of a new size", "r5size /myfs/f 1000 all 0", "2 1", 1000),
-            ("the size after a write", grow, "1", 7000),
-            ("the time after a write", grow, "1 1", 7000))
+            ("the index refuses a new size", "r5size /myfs/f 1000 all 0",
+                "insert 2", 1000),
+            ("the index refuses the time of a new size",
+                "r5size /myfs/f 1000 all 0", "insert 2 1", 1000),
+            ("the index refuses the size after a write", grow, "insert 1", 7000),
+            ("the index refuses the time after a write", grow, "insert 1 1",
+                7000),
+            ("no transaction at the close after a write", grow,
+                "start 2", 7000),
+            ("a transaction that fails at the close after a write", grow,
+                "done 2", 7000))
     # (what comes before the index takes the number, and the last size)
     retries = (("", [again], 9000), (", then sync", [("sync", False)], None),
         (", out of memory", [leave, again], 9000),
         (", out of memory, then sync", [leave, ("sync", False)], None))
-    for (name, change, refused, size), (when, retry, last) in itertools.product(
+    for (name, change, failure, size), (when, retry, last) in itertools.product(
             cases, retries):
-        name = f"the index refuses {name}{when}"
+        name += when
         last = last or size
         print(f"== bfs: {name}")
         shutil.copy2(work / "volume.img", work / image)
@@ -1412,7 +1421,7 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
             ("mkdir /myfs/many", False),
             *((f"touch /myfs/many/{i}", False) for i in range(20)),
             ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
-            (f"r5fail insert {refused}", False), (change, False),
+            (f"r5fail {failure}", False), (change, False),
             ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
             ("query size==5000", False),
             # the new number gets in, and takes the old one out
@@ -1432,9 +1441,40 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
         if problems:
             print("   " + "\n   ".join(problems))
             result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
-                "look at is_index_incomplete() in bfs/kernel_interface.cpp")
+                "look at Inode::UpdateIndices() and NoteOldIndices() in bfs")
         else:
             result.passed.append(f"bfs: {name}")
+
+    # An index that refuses everything: sync may not try all the files, with a
+    # line in the log for each. (r5size tries twice, also at its close.) When it works again they all get in.
+    name = "an index that refuses every file"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = fssh_session(binary, work, env, name, [
+        *((f"r5write /myfs/f{i} - o 0 5000 all 0", False) for i in range(20)),
+        ("sync", False), ("r5fail insert 1000", False),
+        *((f"r5size /myfs/f{i} 1000 all 0", False) for i in range(20)),
+        ("r5fail refused 40", False), ("sync", False),
+        ("r5fail refused 48", False), ("sync", False),
+        ("r5fail refused 56", False), ("r5fail left", True), ("sync", False),
+        ("query size==1000", False), ("sync", False), ("checkfs", False),
+        ("quit", False)], image)
+    problems += checkfs_damage(output, 1)
+    if len(re.findall("^  /myfs/f[0-9]+$", output, re.M)) != 20:
+        problems.append("not every file has its new size in the index")
+    if output.count("Could not update the indices") != 16:
+        problems.append("the log does not have 8 files, twice")
+    if output.count("old size or date of 20 files") != 2:
+        problems.append("the log does not say how many files are left")
+    if re.search("missing from index|name a node that is gone|"
+            "invalid b\\+tree", output):
+        problems.append("the index was not right")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at retry_indices() in bfs/kernel_interface.cpp")
+    else:
+        result.passed.append(f"bfs: {name}")
 
 
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:

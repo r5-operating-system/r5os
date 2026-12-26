@@ -304,72 +304,11 @@ bfs_write_fs_stat(fs_volume* _volume, const struct fs_info* info, uint32 mask)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Whether a change of an index can be there in part: the old key is gone
-	without the new one, or a node of the tree was split and its parent does not
-	know. That may not be written. (Without the index nothing was changed.)
+/*!	Tries the indices again for the inodes that Volume::AddIndexRetry() has.
+	When an index is damaged it can refuse all of them, and there can be very
+	many. So this stops after a few that failed in a row, and the next call goes
+	on behind them.
 */
-static inline bool
-is_index_incomplete(status_t status)
-{
-	return status != B_OK && status != B_BAD_INDEX;
-}
-
-
-/*!	Puts the size and/or the date of the inode in the indices. When both are in,
-	it tells the live queries. Otherwise they hear nothing, and an error is
-	returned: the caller has to abort the transaction then, and
-	Volume::AddIndexRetry() has the inode.
-*/
-static status_t
-update_indices(Transaction& transaction, Inode* inode, bool size, bool date)
-{
-	Volume* volume = inode->GetVolume();
-	const off_t oldSize = inode->OldSize();
-	const off_t newSize = inode->Size();
-	const off_t oldDate = inode->OldLastModified();
-	const off_t newDate = inode->LastModified();
-	size = size && inode->InSizeIndex() && oldSize != newSize;
-	date = date && inode->InLastModifiedIndex() && oldDate != newDate;
-
-	Index index(volume);
-	status_t status = B_OK;
-	if (size) {
-		status = index.Update(transaction, "size", B_INT64_TYPE,
-			(const uint8*)&oldSize, sizeof(oldSize), (const uint8*)&newSize,
-			sizeof(newSize), inode, false);
-		if (status == B_OK)
-			inode->UpdateOldSize();
-	}
-	if (date && !is_index_incomplete(status)) {
-		status = index.Update(transaction, "last_modified", B_INT64_TYPE,
-			(const uint8*)&oldDate, sizeof(oldDate), (const uint8*)&newDate,
-			sizeof(newDate), inode, false);
-		// (also without the index, see Index::UpdateLastModified())
-		if (!is_index_incomplete(status))
-			inode->UpdateOldLastModified();
-	}
-	if (is_index_incomplete(status)) {
-		FATAL(("Could not update the indices for inode %" B_PRIdINO ": %s!\n",
-			inode->ID(), strerror(status)));
-		volume->AddIndexRetry(inode->ID());
-		return status;
-	}
-
-	if (size) {
-		volume->UpdateLiveQueries(inode, "size", B_INT64_TYPE,
-			(const uint8*)&oldSize, sizeof(oldSize), (const uint8*)&newSize,
-			sizeof(newSize));
-	}
-	if (date) {
-		volume->UpdateLiveQueries(inode, "last_modified", B_INT64_TYPE,
-			(const uint8*)&oldDate, sizeof(oldDate), (const uint8*)&newDate,
-			sizeof(newDate));
-	}
-	return B_OK;
-}
-
-
-/*!	Tries the indices again for each inode that Volume::AddIndexRetry() has. */
 static void
 retry_indices(Volume* volume)
 {
@@ -382,16 +321,22 @@ retry_indices(Volume* volume)
 		FATAL(("Not every index could be tried again\n"));
 	}
 
-	ino_t id;
-	while (ids.Pop(&id)) {
+	const int32 count = ids.CountItems();
+	const uint32 start = volume->IndexRetryStart();
+	int32 failed = 0;
+	int32 done = 0;
+	for (; done < count && failed < Volume::kMaxIndexRefusals; done++) {
+		const ino_t id = ids.Array()[(start + done) % count];
 		Vnode vnode(volume, id);
 		Inode* inode;
-		if (vnode.Get(&inode) != B_OK)
+		if (vnode.Get(&inode) != B_OK) {
+			failed++;
 			continue;
+		}
 
 		Transaction transaction(volume, inode->BlockNumber());
 		if (!transaction.IsStarted())
-			return;
+			break;
 		inode->WriteLockInTransaction(transaction);
 		if (inode->IsDeleted() || inode->IsAborted()) {
 			transaction.Abort();
@@ -403,21 +348,31 @@ retry_indices(Volume* volume)
 				| (inode->OldLastModified() != inode->LastModified()
 					? B_STAT_MODIFICATION_TIME : 0);
 		// (the date can be only in memory, when the file is open)
-		status_t status = update_indices(transaction, inode, true, true);
+		status_t status = inode->UpdateIndices(transaction, true, true);
 		if (status == B_OK)
 			status = inode->WriteBack(transaction);
 		if (status == B_OK) {
-			// nobody can add it again before the transaction has ended
+			// (also when there is no such index) Nobody can add it again before
+			// the transaction has ended.
 			volume->RemoveIndexRetry(id);
 			status = transaction.Done();
 		}
 		if (status != B_OK) {
 			transaction.Abort();
-			volume->AddIndexRetry(id);
+			inode->NoteOldIndices();
+			failed++;
 			continue;
 		}
+		failed = 0;
 		if (changed != 0)
 			notify_stat_changed(volume->ID(), inode->ParentID(), id, changed);
+	}
+	volume->IndexRetryStart() = start + done;
+
+	const int32 left = volume->CountIndexRetries();
+	if (left > 0) {
+		FATAL(("The indices still have the old size or date of %" B_PRId32
+			" files\n", left));
 	}
 }
 // SPDX-SnippetEnd
@@ -1339,7 +1294,7 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 
 		const bool changedSize = (mask & B_STAT_SIZE) != 0;
 		if (updateIndices && !inode->IsDeleted()
-			&& update_indices(transaction, inode, changedSize,
+			&& inode->UpdateIndices(transaction, changedSize,
 				changedSize || (mask & B_STAT_MODIFICATION_TIME) != 0)
 					!= B_OK) {
 			updateIndices = false;
@@ -1351,6 +1306,8 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		if (status == B_OK)
 			status = transaction.Done();
 	} while (again);
+	if (status != B_OK)
+		inode->NoteOldIndices();
 
 	// The transaction has ended and with it the hold on the inode's lock,
 	// which a write operation must not keep anyway. If it failed, the file has
@@ -2019,6 +1976,11 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 	Transaction transaction;
 	bool needsTrimming = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool isLeft = false;
+	// SPDX-SnippetEnd
 
 	if (!volume->IsReadOnly() && !volume->IsCheckingThread()) {
 		InodeReadLocker locker(inode);
@@ -2038,6 +2000,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 					&& inode->OldSize() != inode->Size()))) {
 			locker.Unlock();
 			transaction.Start(volume, inode->BlockNumber());
+			isLeft = true;
 		}
 		// SPDX-SnippetEnd
 	}
@@ -2083,7 +2046,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 			= inode->OldLastModified() != inode->LastModified();
 
 		if (updateIndices
-			&& update_indices(transaction, inode, true, true) != B_OK) {
+			&& inode->UpdateIndices(transaction, true, true) != B_OK) {
 			updateIndices = false;
 			transaction.Abort();
 			transaction.Start(volume, inode->BlockNumber());
@@ -2104,12 +2067,17 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 		}
 
 		// (now it is certain)
+		isLeft = false;
 		if (changedSize || changedTime) {
 			notify_stat_changed(volume->ID(), inode->ParentID(), inode->ID(),
 				(changedTime ? B_STAT_MODIFICATION_TIME : 0)
 				| (changedSize ? B_STAT_SIZE : 0));
 		}
 	}
+	// No transaction started, or its end failed. (This does nothing for a file
+	// that was removed.)
+	if (isLeft)
+		inode->NoteOldIndices();
 	// SPDX-SnippetEnd
 
 	if ((cookie->open_mode & BFS_OPEN_MODE_CHECKING) != 0) {

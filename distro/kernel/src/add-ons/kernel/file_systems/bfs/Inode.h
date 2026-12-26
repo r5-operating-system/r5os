@@ -234,6 +234,9 @@ public:
 			void				SetIndexedKeys(off_t size, off_t lastModified)
 									{ fOldSize = size;
 										fOldLastModified = lastModified; }
+			status_t			UpdateIndices(Transaction& transaction,
+									bool size, bool date);
+			void				NoteOldIndices();
 			// SPDX-SnippetEnd
 
 			bool				InNameIndex() const;
@@ -381,6 +384,7 @@ private:
 			bool				fCreatedInTransaction;
 				// by the transaction that has it locked now
 			void				_AbortCreation();
+			bool				_HasOldIndices();
 			bool				fAborted;
 			bool				fReleasedForPageWriter;
 			bool				fVnodeGone;
