@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+About TakeNotes…	À propos de TakeNotes…
+Address:	Adresse :
+Alarm	Alarme
+Alarm…	Alarme…
+Belongs to a program	Appartient à un programme
+Blue	Bleu
+Bold	Gras
+Bulleted list	Liste à puces
+Cancel	Annuler
+Close	Fermer
+Close without saving	Fermer sans enregistrer
+Copy	Copier
+Cut	Couper
+Edit	Édition
+Enhanced for R5 Operating System	Amélioré pour R5 Operating System
+First select the words that have to become a link.	Sélectionnez d'abord les mots qui doivent devenir un lien.
+Font	Police
+GPL version 2, and MIT for R5's parts.	GPL version 2, et MIT pour les parties de R5.
+Green	Vert
+Icons	Icônes
+Insert date and time	Insérer la date et l'heure
+It is not a note of TakeNotes.	Ce n'est pas une note de TakeNotes.
+Italic	Italique
+License	Licence
+Link	Lien
+Link…	Lien…
+More	Plus
+Move to Trash	Mettre à la corbeille
+New note	Nouvelle note
+Next month	Mois suivant
+No program can open this address.	Aucun programme ne peut ouvrir cette adresse.
+Normal	Normale
+Not saved	Non enregistrée
+Note	Note
+Note color	Couleur de la note
+Note color…	Couleur de la note…
+Notes	Notes
+OK	OK
+Open link	Ouvrir le lien
+Open…	Ouvrir…
+Orange	Orange
+Paste	Coller
+Pink	Rose
+Previous month	Mois précédent
+Quit	Quitter
+Red	Rouge
+Redo	Rétablir
+Remove	Retirer
+Remove alarm	Supprimer l'alarme
+Remove from the Deskbar	Retirer de la Deskbar
+Remove link	Supprimer le lien
+Save	Enregistrer
+Save as…	Enregistrer sous…
+Select all	Tout sélectionner
+Set alarm	Régler l'alarme
+Set link	Créer le lien
+Show in the Deskbar	Afficher dans la Deskbar
+Size	Taille
+Start with the last note	Commencer par la dernière note
+Sticky notes for your desktop.	Des pense-bêtes pour votre bureau.
+Style	Style
+Tag %number%	Étiquette %number%
+Tags	Étiquettes
+Tags…	Étiquettes…
+Text color	Couleur du texte
+That time has passed. Choose a time that is still to come.	Cette heure est passée. Choisissez une heure à venir.
+The Deskbar cannot show this note.	La Deskbar ne peut pas afficher cette note.
+The alarm of a note that is gone or was moved.	L'alarme d'une note supprimée ou déplacée.
+The alarm of this note.	L'alarme de cette note.
+The version for R5	La version pour R5
+There is no web or e-mail address here.	Il n'y a pas d'adresse web ou e-mail ici.
+This alarm will not ring: TakeNotes cannot use the Deskbar or its settings.	Cette alarme ne sonnera pas : TakeNotes ne peut pas utiliser la Deskbar ou ses réglages.
+This note cannot go to the Trash.	Cette note ne peut pas être mise à la corbeille.
+This note is not saved.	Cette note n'est pas enregistrée.
+This note is not saved: %error%.	Cette note n'est pas enregistrée : %error%.
+This tag is too long.	Cette étiquette est trop longue.
+Time:	Heure :
+Today %time%	Aujourd'hui %time%
+Tomorrow %time%	Demain %time%
+Tracker can search for the words you type here.	Tracker peut chercher les mots que vous tapez ici.
+Type a time such as 08:30.	Tapez une heure comme 08:30.
+Type a web address or an e-mail address.	Tapez une adresse web ou e-mail.
+Underline	Souligné
+Undo	Annuler
+Use this color for new notes	Cette couleur pour les nouvelles notes
+When do you want to be reminded?	Quand voulez-vous un rappel ?
+White	Blanc
+Yellow	Jaune
+You still have alarms, and they ring from the Deskbar. Remove the alarms first.	Vous avez encore des alarmes, et elles sonnent depuis la Deskbar. Supprimez d'abord les alarmes.
+You still have alarms. They ring from here. Without this item, no alarm rings until you start TakeNotes again.	Vous avez encore des alarmes. Elles sonnent d'ici. Sans cet élément, aucune alarme ne sonne avant que vous relanciez TakeNotes.
+\"%name%\" cannot be opened.	\"%name%\" ne peut pas être ouvert.
