@@ -179,6 +179,8 @@ static int32 sBusy;
 static int32 sRestarting;
 static char sRestartReason[R5_SLEEP_REASON_LENGTH];
 	// for the mark; written before the restart thread runs
+static char sWakeFailedReason[R5_SLEEP_REASON_LENGTH];
+	// with sWakeFailed: why the computer restarted, or empty
 static r5_sleep_wake sLastWake;
 static mutex sLastWakeLock = MUTEX_INITIALIZER("r5 sleep wake");
 static int32 sWakeSources;
@@ -188,8 +190,6 @@ static int32 sAllowedSources;
 static R5SleepWorkers sWorkers;
 	// only for the thread "r5 sleep"
 static bool sWakeFailed;
-static char sWakeFailedReason[R5_SLEEP_REASON_LENGTH];
-	// why the computer restarted after that wake, or empty
 
 static ConditionVariable sThawCondition;
 static int32 sFrozen;

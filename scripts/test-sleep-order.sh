@@ -26,10 +26,10 @@ mkdir "$out/include"
 cp "$root"/scripts/sleep-host/include/*.h "$out/include"
 cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_worker.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_mark.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_drivers.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_idle.h" \
-	"$root/distro/kernel/headers/private/kernel/r5_sleep_mark.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
 	"$root/distro/kernel/headers/private/kernel/boot/r5_acpi_nvs.h" \
 	"$root/distro/kernel/src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h" \
