@@ -663,6 +663,7 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/bus_managers/usb/Hub.cpp",
         "src/add-ons/kernel/bus_managers/usb/usb_private.h",
         "src/add-ons/kernel/bus_managers/usb/Object.cpp",
+        "src/add-ons/kernel/bus_managers/usb/Pipe.cpp",
         "src/add-ons/kernel/bus_managers/usb/BusManager.cpp",
         "src/add-ons/kernel/bus_managers/usb/Stack.cpp",
         "src/add-ons/kernel/bus_managers/usb/usb.cpp",

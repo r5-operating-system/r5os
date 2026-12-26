@@ -12,6 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - USB: pulling out a device that is still being used
+
+**Problem ([#6167](https://github.com/r5-operating-system/r5os/issues/6167)).** When a USB device goes away, the USB stack removes its endpoints and waits half a second until nobody uses them. If somebody still does, the system stops with "USB object did not become idle!". Seen once in QEMU with a USB network adapter. The endpoints were cancelled, but nothing kept a thread from queueing the next transfer right after that. Such a transfer never ended, because the device was gone. Haiku has this as well.
+
+The same gap had other results:
+
+- A transfer that came after the driver had cancelled was dropped without a callback. A thread that waited for it without a time limit waited for ever.
+- That also happened to a transfer that was waiting while a driver chose another configuration or alternate setting.
+- `clear_feature()`, `set_feature()` and `get_status()` held on to the endpoint during the whole request, up to 5 seconds.
+- Nothing kept a driver from changing the endpoints while the device was being removed.
+- After about 1000 USB objects, ID 0 was handed out. Zero also means "no endpoint", so another object could be deleted.
+- UHCI and EHCI send a large transfer in fragments. After the first fragment a cancel could wait for ever, and on all three controllers a transfer between two fragments could be missed by a cancel.
+
+**What changed.** The fix is in the stack, so no driver had to change.
+
+- An endpoint can be closed (`Pipe::Close()`). After that it takes no transfers, and threads that were just queueing one are done. All transfers go through one function, `Pipe::SubmitTransfer()`.
+- When a device is gone, all its endpoints are closed and what is queued is cancelled, with the callbacks, before any driver is told. A waiting thread goes on, and gets `B_DEV_INVALID_PIPE` when it tries again. The same happens to endpoints that a new configuration or alternate setting replaces.
+- A lock in `Device` covers changing the endpoints and removing them.
+- Requests about an endpoint keep the device, and let go of the endpoint.
+- ID 0 is not handed out.
+- UHCI and EHCI wait for the fragment that is being finished before they look for transfers to cancel. XHCI refuses the next fragment of a transfer that was cancelled in between. UHCI also frees a transfer whose next fragment is refused. OHCI does not send fragments this way and is unchanged.
+
+`Pipe.cpp` is a new copy of the Haiku file in `distro/`.
+
+**Limits.** With a controller that does not answer at all, closing gives up after 5 seconds and writes a line in the log.
+
+**Tested.** On the host. `scripts/test-usb-stack.sh` runs the real files of the stack with a stand-in controller and real threads: 14 of 14 cases pass, and 10 of them fail with the code from before, 5 with this panic. `scripts/test-uhci-transfers.sh` has the fragments now, and fails before the change. **Not tested:** the EHCI and XHCI part of the fragments, QEMU, real hardware.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

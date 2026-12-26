@@ -280,9 +280,13 @@ private:
 class Transfer {
 public:
 				Transfer(Pipe* pipe, void* data, size_t length,
-						usb_callback_func callback, void* cookie)
-					: fPipe(pipe), fCallback(callback), fCookie(cookie)
-					{ fVector.base = (addr_t)data; fVector.length = length; }
+						usb_callback_func callback, void* cookie,
+						size_t fragment = 0)
+					: fPipe(pipe), fCallback(callback), fCookie(cookie),
+						fFragment(fragment)
+					{ fVector.base = (addr_t)data; fVector.length = length;
+						sCount++; }
+				~Transfer() { sCount--; }
 	Pipe*		TransferPipe() const { return fPipe; }
 	usb_request_data* RequestData() const { return NULL; }
 	usb_isochronous_data* IsochronousData() const { return NULL; }
@@ -291,9 +295,12 @@ public:
 	size_t		DataLength() const { return fVector.length; }
 	uint16		Bandwidth() const { return 0; }
 	bool		IsPhysical() const { return false; }
-	bool		IsFragmented() const { return false; }
-	void		AdvanceByFragment(size_t) {}
-	size_t		FragmentLength() const { return fVector.length; }
+	bool		IsFragmented() const { return fFragment != 0; }
+	void		AdvanceByFragment(size_t size)
+					{ fVector.base += size; fVector.length -= size; }
+	size_t		FragmentLength() const
+					{ return fFragment != 0 && fFragment < fVector.length
+						? fFragment : fVector.length; }
 	status_t	InitKernelAccess() { return B_OK; }
 	status_t	PrepareKernelAccess() { return B_OK; }
 	void		SetCallback(usb_callback_func callback, void* cookie)
@@ -302,11 +309,14 @@ public:
 	void		Finished(uint32 status, size_t length)
 					{ fCallback(fCookie, status, (void*)fVector.base, length); }
 
+	static inline int sCount = 0;
+
 private:
 	Pipe*		fPipe;
 	generic_io_vec fVector;
 	usb_callback_func fCallback;
 	void*		fCookie;
+	size_t		fFragment;
 };
 
 

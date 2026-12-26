@@ -2,7 +2,7 @@
  * Copyright 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Host test of the transfer lists of uhci.cpp (#5885). It runs the real file
+ * Host test of the transfer lists of uhci.cpp (#5885, #6167). It runs the real file
  * against a small model of the controller, which walks the schedule by its
  * physical addresses as QEMU does. The "other CPU" runs at a chosen release
  * of a lock: there a cancel and the finisher come in between.
@@ -158,6 +158,12 @@ get_sem_count(sem_id id, int32* count)
 void
 snooze(bigtime_t)
 {
+	// Nothing else runs meanwhile, so what is waited for never comes.
+	static int sSnoozes;
+	if (++sSnoozes > 100000) {
+		printf("FAIL: waits for ever\n");
+		exit(1);
+	}
 }
 
 
@@ -372,6 +378,35 @@ reuse_memory()
 
 
 static void
+end_status(void* cookie, status_t status, void*, size_t)
+{
+	*(status_t*)cookie = status;
+}
+
+
+/*!	The keyboard sends the first of two fragments. Returns the transfer's
+	status, 1 while it has none.
+*/
+static status_t*
+send_first_fragment()
+{
+	static uint8 sBuffer[16];
+	static status_t sStatus;
+	sStatus = 1;
+	Transfer* transfer = new Transfer(&sKeyboard.pipe, sBuffer, 16, end_status,
+		&sStatus, 8);
+	if (sUHCI->SubmitTransfer(transfer) != B_OK) {
+		printf("FAIL: submitting\n");
+		exit(1);
+	}
+	sKeyboard.pending = 1;
+	for (int frame = 0; frame < 4 && sKeyboard.pending > 0; frame++)
+		run_frame();
+	return &sStatus;
+}
+
+
+static void
 check(bool ok, const char* what)
 {
 	printf("%s: %s\n", ok ? "ok" : "FAIL", what);
@@ -468,6 +503,25 @@ main()
 	check(sTablet.received == 50 && sKeyboard.received == 50
 			&& sSecondKeyboard.received == 50 && freed == 0,
 		"closed while queueing: all devices work");
+
+	// A transfer in two fragments, cancelled when the second one waits.
+	close_keyboard();
+	const int transfers = Transfer::sCount;
+	status_t* status = send_first_fragment();
+	run_threads();
+	check(*status == 1 && Transfer::sCount == transfers + 1,
+		"the second fragment waits");
+	close_keyboard();
+	check(*status == B_CANCELED && Transfer::sCount == transfers,
+		"a transfer is cancelled between two fragments");
+
+	// The controller refuses the second fragment.
+	status = send_first_fragment();
+	sUHCI->fHostControllerHalted = true;
+	run_threads();
+	sUHCI->fHostControllerHalted = false;
+	check(*status == B_ERROR && Transfer::sCount == transfers,
+		"a transfer is gone when its second fragment is refused");
 
 	return sFailures == 0 ? 0 : 1;
 }
