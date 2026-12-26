@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - The website's address is www.r5os.org
+
+**Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
+
+**What changed.** Links to the website say `https://www.r5os.org/`: the home page and first tile of Aomi, the start page and two bookmarks of WebPositive, `welcome`, `userguide`, `quicktour`, PoorMan, the README on the boot volume, the page of the update site, the brand kit and the documents. A home page that a person already saved stays as it is.
+
+**Not changed, on purpose.** The update channel (`distro/update/product-channel.json`): the update service refuses a redirect and Alpha 1 has that address built in. The identifier of the source "R5 apps", which is a fixed name and not a link. Older changelog entries. `distro/appsolutely/apps.json`, which moves to r5-apps in #6050.
+
+**Limits.** The new address needs both R5's server and GitHub Pages.
+
+**Tested.** The addresses used here answer 200. Not built.
+
 ## 2026-12-26 - The checks can also read the repository r5-apps
 
 **Why.** The apps that people install from Appsolutely get a repository of their own, `r5-operating-system/r5-apps` (owner, 26 Dec 2026). It uses the checks of this repository instead of copies.
