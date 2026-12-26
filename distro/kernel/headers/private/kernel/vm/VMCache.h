@@ -23,6 +23,11 @@
 struct kernel_args;
 struct ObjectCache;
 class ModifiedPageQueue;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct vm_page_reservation;
+// SPDX-SnippetEnd
 
 
 enum {
@@ -130,7 +135,12 @@ public:
 									{ if (fPageEventWaiters != NULL)
 										_NotifyPageEvents(page, events); }
 	inline	void				MarkPageUnbusy(vm_page* page);
-			void				FreeRemovedPage(vm_page* page);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				FreeRemovedPage(vm_page* page,
+									vm_page_reservation* reservation = NULL);
+			// SPDX-SnippetEnd
 
 			vm_page*			LookupPage(off_t offset);
 			void				InsertPage(vm_page* page, off_t offset);
