@@ -237,6 +237,59 @@ test_answers()
 }
 
 
+/*!	A chip that answers after some of the milliseconds. */
+struct slow_chip {
+	uint32_t	time;
+	uint32_t	answers;
+	uint32_t	writes;
+};
+
+
+static uint32_t
+slow_read(void* cookie, uint32_t)
+{
+	slow_chip* chip = (slow_chip*)cookie;
+	return chip->time >= chip->answers ? 0 : 0xffffffff;
+}
+
+
+static void
+slow_write(void* cookie, uint32_t, uint32_t)
+{
+	((slow_chip*)cookie)->writes++;
+}
+
+
+static void
+slow_pause(void* cookie)
+{
+	((slow_chip*)cookie)->time++;
+}
+
+
+static void
+test_wait()
+{
+	static const struct {
+		uint32_t	answers;
+		bool		ok;
+		uint32_t	waited;
+	} kCases[] = {
+		{ 0, true, 0 }, { 1, true, 1 }, { 150, true, 150 },
+		{ 1000, true, 1000 }, { 1001, false, 1000 },
+		{ 0xffffffff, false, 1000 }
+	};
+	for (const auto& test : kCases) {
+		slow_chip chip = { 0, test.answers, 0 };
+		r5_s0ix_io io = { slow_read, slow_write, &chip };
+		uint32_t waited = 7;
+		bool ok = r5_s0ix_wait_hub(&io, slow_pause, &waited);
+		check(ok == test.ok && waited == test.waited && chip.writes == 0,
+			"the wait for the hub: a second, and nothing is written");
+	}
+}
+
+
 static int
 replay(const char* path)
 {
@@ -277,6 +330,7 @@ main(int argc, char** argv)
 	test_unused();
 	test_bounds();
 	test_answers();
+	test_wait();
 	if (sFailed == 0)
 		printf("ok s0ix registers %d checks\n", sChecks);
 	return sFailed == 0 ? 0 : 1;

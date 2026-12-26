@@ -19,15 +19,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
 
 - Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
-- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs.
-- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`.
+- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs. The driver waits up to a second until the chip answers. A chip that does not is left alone: no reset, and the GPU stays off until the next start.
+- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`. The reason goes into the mark on the disk, so the next start prints it.
 - When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
 
 Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
 
-**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first, which is a change of its own. GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
+**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first. app_server does that, in a change of its own (Display Core, `docs/POWER.md`, "The screens"). GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
 
-**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 48 checks. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
+**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 54 checks, also of a chip that answers late or not at all. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 

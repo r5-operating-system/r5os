@@ -218,6 +218,27 @@ r5_s0ix_hub_answers(const r5_s0ix_io* io)
 }
 
 
+/*!	Waits after a wake until the MMHUB answers: \a pause is one millisecond.
+	A second, as long as the reset waits for the chip. False: it does not, and
+	nothing may be written to it.
+*/
+static const uint32_t kS0ixHubWait = 1000;
+
+static inline bool
+r5_s0ix_wait_hub(const r5_s0ix_io* io, void (*pause)(void*),
+	uint32_t* _waited)
+{
+	*_waited = 0;
+	while (!r5_s0ix_hub_answers(io)) {
+		if (*_waited == kS0ixHubWait)
+			return false;
+		pause(io->cookie);
+		(*_waited)++;
+	}
+	return true;
+}
+
+
 /*!	Whether the display engine answers, whatever it shows. */
 static inline bool
 r5_s0ix_display_answers(const r5_s0ix_io* io)

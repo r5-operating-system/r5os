@@ -3073,6 +3073,13 @@ r5_gfx9_sleep_off()
 }
 
 
+static void
+sleep_pause(void*)
+{
+	snooze(1000);
+}
+
+
 /* With gLock. False: the GPU does not answer, nothing was written to it.
  * *_interrupts: the interrupt ring ran before the sleep. */
 bool
@@ -3083,13 +3090,15 @@ r5_gfx9_sleep_on(bool* _interrupts)
 		return false;
 	uint32 written = sleep_restore_pci();
 	r5_s0ix_io io = sleep_io();
-	for (int32 step = 0; !r5_s0ix_hub_answers(&io); step++) {
-		/* 100 ms */
-		if (step == 100) {
-			dprintf("radeon_hd: sleep: the GPU does not answer\n");
-			return false;
-		}
-		snooze(1000);
+	uint32 waited = 0;
+	if (!r5_s0ix_wait_hub(&io, sleep_pause, &waited)) {
+		dprintf("radeon_hd: sleep: the GPU does not answer after %" B_PRIu32
+			" ms\n", waited);
+		return false;
+	}
+	if (waited > 0) {
+		dprintf("radeon_hd: sleep: the GPU answers after %" B_PRIu32 " ms\n",
+			waited);
 	}
 
 	uint32 first = 0;

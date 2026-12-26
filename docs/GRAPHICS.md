@@ -210,11 +210,11 @@ An error in 1 or 2 changes nothing in the hardware: the GPU goes on, the compute
 
 **Waking** (`r5_gfx9_sleep_on()`, `r5_gpu_wake()`):
 
-1. PCI values that are different go back.
+1. PCI values that are different go back. Then it waits until the MMHUB answers, at most 1 second, as long as the reset waits for the chip. When it does not answer, nothing is written to the chip and no reset is tried: the GPU is off until the next start, and step 5 decides.
 2. The registers go back with the values from before, in the order of Linux: NBIO and HDP, MMHUB, interrupt ring (empty, from 0), SDMA. The syslog says how many registers the sleep had lost, and how many are not back.
 3. One job of the kernel, the self-test that also runs after a reset. It has to end, and its interrupt has to come within 200 ms.
 4. When it does not, the hang policy decides, as for a job that never ends: the reset above, once for each start of the computer, or else the GPU off until the next start.
-5. When the GPU is off after that *and* the display engine does not answer (every read of DMCUB and of the timing generators is `0xffffffff`), the computer restarts as soon as the disks are awake. After the start sleep is off until an administrator turns it on again, as after any wake that failed. When the display engine does answer, drawing goes on without the GPU.
+5. When the GPU is off after that *and* the display engine does not answer (every read of DMCUB and of the timing generators is `0xffffffff`), the computer restarts as soon as the disks are awake. After the start sleep is off until an administrator turns it on again, as after any wake that failed. The mark on the disk has the reason, so the next start prints it, also when the syslog did not reach the disk before the restart. When the display engine does answer, drawing goes on without the GPU.
 
 ### Compared with Linux
 

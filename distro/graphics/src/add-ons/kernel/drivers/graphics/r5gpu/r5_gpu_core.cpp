@@ -2244,8 +2244,11 @@ gpu_engine_stopped()
 }
 
 
+/* answers false: the chip does not answer at all, only after a sleep
+ * (r5_gpu_wake). Then the reset counts as failed without being tried: it
+ * would write to a chip that is gone. The policy itself stays the same. */
 static void
-gpu_hang_start(gpu_client* guilty, const char* why)
+gpu_hang_start(gpu_client* guilty, const char* why, bool answers = true)
 {
 	uint32 actions = r5_hang_step(&sHang, R5_HANG_EV_HANG, &sHang);
 	sCpStopped = false;
@@ -2261,6 +2264,10 @@ gpu_hang_start(gpu_client* guilty, const char* why)
 				scan->lost = true;
 		}
 		gpu_lost(sInfo, why);
+	}
+	if (!answers && (actions & R5_HANG_ACT_RESET) != 0) {
+		gpu_dprintf("gpu reset not tried: no answer\n");
+		actions = r5_hang_step(&sHang, R5_HANG_EV_RESET_FAILED, &sHang);
 	}
 	gpu_hang_run(actions & ~(R5_HANG_ACT_LOG | R5_HANG_ACT_LOSE));
 }
@@ -2338,7 +2345,8 @@ r5_gpu_sleep_cancel(void)
 /* After the wake, with the registers back: one job of the kernel shows
  * whether the GPU works, and with interrupts whether they come. If not, the
  * hang policy decides, as for a job that never ends. answers: the chip can be
- * read at all. An error: the GPU is off until the next start. */
+ * read at all; if not, there is no reset either. An error: the GPU is off until
+ * the next start. */
 extern "C" status_t
 r5_gpu_wake(bool answers, bool interrupts)
 {
@@ -2373,7 +2381,7 @@ r5_gpu_wake(bool answers, bool interrupts)
 	/* The lock stays taken up to sResetting (gpu_hang_run). */
 	sSleeping = false;
 	if (!landed || !interrupted)
-		gpu_hang_start(NULL, "gpu lost sleep");
+		gpu_hang_start(NULL, "gpu lost sleep", answers);
 	sFenceAllDirty = true;
 	sEop.NotifyAll();
 	status_t status = sGpuOff ? B_ERROR : B_OK;

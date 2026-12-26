@@ -3038,7 +3038,7 @@ amd_sleep_hook(void* cookie, bool resume)
 	r5_smu12_forget_table();
 	status_t status = r5_gpu_wake(answers, interrupts);
 	if (status != B_OK && !r5_gfx9_display_answers())
-		r5_sleep_restart("the graphics card and the screens do not answer");
+		r5_sleep_restart("the graphics card and the screens did not come back");
 	return status;
 }
 
