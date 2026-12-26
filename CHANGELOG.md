@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - close() and sync() tell when data can be lost
+
+**Problem.** Found while reading the code for the BFS round. When a volume stops after a disk error, `close()` of a file on it still said that all was well. The kernel threw away what the file system returned, for every file system. Haiku does the same. The kernel call behind `sync()` also returned no error. When the close hook of a file system failed, the locks that a program had on the file stayed.
+
+**What changed.** `close()` returns the error for a regular file that was open for writing. BFS and ext2 now report a volume that has stopped; exFAT already returned its errors, but nobody saw them. Everything else, such as devices and sockets, answers as before, because several drivers return an error for a `close()` that went well. `sync()` in the kernel tries every volume and returns the first error. Locks are always released. See `docs/KERNEL.md`.
+
+**Tests.** The host tests stop a BFS volume while a file is open twice: `sync` and the writer get the error, the reader does not.
+
+**Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
+
 ## 2026-12-26 - Seven small games in Appsolutely
 
 **What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.

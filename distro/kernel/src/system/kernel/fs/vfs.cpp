@@ -6459,13 +6459,21 @@ file_close(struct file_descriptor* descriptor)
 		status = FS_CALL(vnode, close, descriptor->cookie);
 	}
 
-	if (status == B_OK) {
-		// remove all outstanding locks for this team
-		if (HAS_FS_CALL(vnode, release_lock))
-			status = FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
-		else
-			status = release_advisory_lock(vnode, NULL, descriptor, NULL);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Remove all outstanding locks for this team, also after an error: the
+	// descriptor is gone either way, and nobody else could remove them.
+	if (HAS_FS_CALL(vnode, release_lock))
+		FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
+	else
+		release_advisory_lock(vnode, NULL, descriptor, NULL);
+
+	// Only for a file that could be written the error says that data is lost.
+	// Several drivers return one for a close() that went well.
+	if (!S_ISREG(vnode->Type()) || (descriptor->open_mode & O_RWMASK) == O_RDONLY)
+		return B_OK;
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -9398,6 +9406,11 @@ status_t
 _kern_sync(void)
 {
 	// Note: _kern_sync() is also called from _user_sync()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t firstError = B_OK;
+	// SPDX-SnippetEnd
 	int32 cookie = 0;
 	dev_t device;
 	while ((device = next_dev(&cookie)) >= 0) {
@@ -9405,10 +9418,20 @@ _kern_sync(void)
 		if (status != B_OK && status != B_BAD_VALUE) {
 			dprintf("sync: device %" B_PRIdDEV " couldn't sync: %s\n", device,
 				strerror(status));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (firstError == B_OK)
+				firstError = status;
+			// SPDX-SnippetEnd
 		}
 	}
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 

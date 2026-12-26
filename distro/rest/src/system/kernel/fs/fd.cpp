@@ -220,10 +220,24 @@ put_fd(struct file_descriptor* descriptor)
 /*!	Decrements the open counter of the file descriptor and invokes
 	its close hook when appropriate.
 */
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	\return The error of the last close of a file: something that was written
+		to it can be lost. The descriptor is closed in any case. What the hook of
+		something else returns, like a socket, never got to a program and does
+		not always mean that something went wrong, so that is left out.
+*/
+status_t
+// SPDX-SnippetEnd
 close_fd(struct io_context* context, struct file_descriptor* descriptor)
 {
 	ASSERT(descriptor->open_count > 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = B_OK;
+	// SPDX-SnippetEnd
 
 	// POSIX advisory locks need to be released when any file descriptor closes
 	if (fd_is_file(descriptor))
@@ -234,9 +248,21 @@ close_fd(struct io_context* context, struct file_descriptor* descriptor)
 
 		vfs_unlock_vnode_if_locked(descriptor);
 
-		if (descriptor->ops != NULL && descriptor->ops->fd_close != NULL)
-			descriptor->ops->fd_close(descriptor);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (descriptor->ops != NULL && descriptor->ops->fd_close != NULL) {
+			status = descriptor->ops->fd_close(descriptor);
+			if (!fd_is_file(descriptor))
+				status = B_OK;
+		}
+		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -248,11 +274,19 @@ close_fd_index(struct io_context* context, int fd)
 	if (descriptor == NULL)
 		return B_FILE_ERROR;
 
-	close_fd(context, descriptor);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = close_fd(context, descriptor);
+	// SPDX-SnippetEnd
 	put_fd(descriptor);
 		// the reference associated with the slot
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return status;
+	// SPDX-SnippetEnd
 }
 
 

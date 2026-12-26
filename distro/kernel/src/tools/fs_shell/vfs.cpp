@@ -3269,6 +3269,15 @@ file_close(struct file_descriptor *descriptor)
 	if (HAS_FS_CALL(vnode, close))
 		status = FS_CALL(vnode, close, descriptor->cookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (as in the kernel)
+	if (!FSSH_S_ISREG(vnode->type)
+		|| (descriptor->open_mode & FSSH_O_RWMASK) == FSSH_O_RDONLY) {
+		return FSSH_B_OK;
+	}
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -5246,15 +5255,30 @@ fssh_status_t
 _kern_sync(void)
 {
 	// Note: _kern_sync() is also called from _user_sync()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fssh_status_t firstError = FSSH_B_OK;
+	// SPDX-SnippetEnd
 	int32_t cookie = 0;
 	fssh_dev_t device;
 	while ((device = fs_next_device(&cookie)) >= 0) {
 		fssh_status_t status = fs_sync(device);
 		if (status != FSSH_B_OK && status != FSSH_B_BAD_VALUE)
 			fssh_dprintf("sync: device %d couldn't sync: %s\n", (int)device, fssh_strerror(status));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != FSSH_B_BAD_VALUE && firstError == FSSH_B_OK)
+			firstError = status;
+		// SPDX-SnippetEnd
 	}
 
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 

@@ -693,14 +693,20 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         problems, output = session(name, [
             ("mkdir /myfs/before", False),
             ("sync", False),
+            ("r5close /myfs/before/good", False),
             (arm(kind, first, last), None),
             ("mkdir /myfs/lost", False),
-            ("sync", False),
+            ("r5close /myfs/before/bad", False),
             ("mkdir /myfs/refused", True),
             ("ls /myfs/before", False),
-            ("sync", False),
+            ("sync", True),
             ("quit", False),
         ], image)
+        # sync() and close() tell the program
+        closes = re.findall(r"^.*r5close: (.*)$", output, re.MULTILINE)
+        if closes != ["sync: ok, reader: ok, writer: ok",
+                "sync: error, reader: ok, writer: error"]:
+            problems.append(f"the errors of close: {closes}")
         if output.count(READ_ONLY) != 1:
             problems.append(f"{output.count(READ_ONLY)} read-only messages")
         if output.count(SYNC_FAILED) != 2:
@@ -767,7 +773,8 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     commands = [(arm("error", bad, bad + 2047), None),
         ("chmod 700 /myfs/r5-bad-sector", False)]
     for i in range(FAULT_FOLDERS):
-        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+        # (sync says that the bad block could not be written)
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", None)]
     statuses: dict = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
@@ -801,7 +808,8 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for i in range(FAULT_FOLDERS):
         if i == older:
             commands += [("chmod 700 /myfs/r5-bad-sector", False)]
-        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+        # (sync says that the bad block could not be written)
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", None)]
     statuses = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
