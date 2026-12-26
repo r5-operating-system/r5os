@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Glass windows: no opaque edge any more
+
+**Problem.** A window with glass sometimes opened with an opaque edge around its glass parts, and kept it until it was closed. Seen with Snake, Peggy and Lights Off.
+
+**Cause.** `set_window_glass()` marks the window's top view as glass. That view is made on the window's own link, but the request goes over the application's link. When the request came first, app_server did not know the view and answered `B_BAD_VALUE`, which no program looks at.
+
+**What changed.** `set_window_glass()` in `distro/ui/WindowEffects.cpp` waits for app_server first with `BWindow::Sync()`, as `set_view_glass()` already did.
+
+**Tested.** On build 10123 in QEMU, with a test program that makes 300 windows: without the `Sync()` 35 requests were refused, and 245 with two busy programs beside it. With a `Sync()` before the call none were refused in either case.
+
 ## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
 
 **Problem.** The first version of Red Rocks was not written clean room, and the owner chose a new one.
