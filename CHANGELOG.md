@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 A name typed in the search field of the Deskbar menu, with Enter right after it, could start another program. The field tells of a change with a message, and Enter was handled before that message, with the rows of the older text. Enter and the arrow keys now bring the rows up to date first (`TMenuPanelView::_Search()`).
 
-**Tested:** TESTLINE
+**Tested** in QEMU: a name typed in the menu with Enter right after it starts that program, three programs in a row.
 
 ## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
 
