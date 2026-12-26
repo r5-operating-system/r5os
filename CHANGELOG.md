@@ -16,7 +16,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 On the dark theme a wrapped line of text on a card stood on a darker band (the title of an appointment in A-Book, a telephone number in Mr. Peeps). `BCard` gives its labels the color of the card, but left every `BTextView` alone, because the text of a field must keep its own. It now leaves alone only a text view to type in, or one in a scroll view.
 
-**Tested:** TESTLINE
+`BFirstStartWindow`, the first window of a game that needs its own files, stayed light in the dark theme. It set its layout without the colors of the system, which `BLayoutBuilder` adds by itself for other windows.
+
+**Tested** in QEMU, R5 and R5 Modern: the cards of A-Book and Mr. Peeps, opened in the dark theme and through a change of theme, the page of an app in Appsolutely, and the first window of Red Rocks. The administrator prompt has the same kind of text and was not looked at.
 
 ## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
 
