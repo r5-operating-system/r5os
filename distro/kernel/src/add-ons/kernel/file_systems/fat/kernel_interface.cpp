@@ -449,7 +449,11 @@ dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* arg
 	*_rootVnodeID = fatRootNode->de_inode;
 
 #ifdef _KERNEL_MODE
-	// initialize mnt_stat.f_mntonname, for use by msdosfs_integrity_error
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// initialize mnt_stat.f_mntonname, for use in error messages
+	// SPDX-SnippetEnd
 	dev_t mountpt;
 	ino_t mountino;
 	vfs_get_mount_point(fatVolume->pm_dev->si_id, &mountpt, &mountino);
@@ -625,8 +629,21 @@ dosfs_read_fs_stat(fs_volume* volume, struct fs_info* info)
 	MutexLocker locker(bsdVolume->mnt_mtx.haikuMutex);
 
 	info->flags = B_FS_IS_PERSISTENT;
-	if ((bsdVolume->mnt_flag & MNT_RDONLY) != 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	if (CHANGES_REFUSED(fatVolume))
 		info->flags |= B_FS_IS_READONLY;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+	// What was accepted before the damage was found is still written.
+	if (CHANGES_REFUSED(fatVolume) && !MOUNTED_READ_ONLY(fatVolume))
+		info->flags |= R5_FS_STILL_WRITES_BACK;
+#endif
+	// SPDX-SnippetEnd
 
 	if (bsdDevice->si_geometry->removable == true)
 		info->flags |= B_FS_IS_REMOVABLE;
@@ -668,8 +685,12 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 		return B_OK;
 
 	// if it's a r/o file system, then don't allow volume renaming
-	if ((bsdVolume->mnt_flag & MNT_RDONLY) != 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	if (CHANGES_REFUSED(fatVolume))
 		return B_READ_ONLY_DEVICE;
+	// SPDX-SnippetEnd
 
 	uint8 fatLabel[LABEL_LENGTH];
 	status_t status
@@ -1046,16 +1067,28 @@ dosfs_remove_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 		status = discard_clusters(bsdNode, 0);
 		if (status != B_OK)
 			REPORT_ERROR(status);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		// This must not keep the node in the vcache: the truncation below, which
+		// would set the status anew, is skipped on a damaged volume.
+		status = B_OK;
+		// SPDX-SnippetEnd
 	}
 
-	// truncate the file
-	if (fatNode->de_refcnt <= 0 && fatNode->de_StartCluster != root_start_cluster(fatVolume)) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// truncate the file, but don't free clusters if the volume is damaged: they could be in use
+	if (bsdVolume->mnt_integrity_error == 0 && fatNode->de_refcnt <= 0
+		&& fatNode->de_StartCluster != root_start_cluster(fatVolume)) {
 		rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		status = B_FROM_POSIX_ERROR(detrunc(fatNode, static_cast<u_long>(0), 0, NOCRED));
 		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
 		if (status != B_OK)
 			REPORT_ERROR(status);
 	}
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		// remove vnode id from the cache
 		if (find_vnid_in_vcache(bsdVolume, fatNode->de_inode) == B_OK)
@@ -1471,10 +1504,20 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			} else if (bsdNode->v_type == VREG) {
 				u_long cluster = parentFatNode->de_StartCluster;
 				uint32 clusterIndex = 0;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				while (cluster != fatNode->de_dirclust) {
-					fatentry(FAT_GET, fatVolume, cluster, &cluster, 0);
+					// on a damaged volume, the chain can end early or run in a circle
+					if (!IS_DATA_CLUSTER(cluster) || clusterIndex > MAX_DIRECTORY_CLUSTERS)
+						RETURN_ERROR(B_IO_ERROR);
+					status = B_FROM_POSIX_ERROR(
+						fatentry(FAT_GET, fatVolume, cluster, &cluster, 0));
+					if (status != B_OK)
+						RETURN_ERROR(status);
 					++clusterIndex;
 				}
+				// SPDX-SnippetEnd
 				direntryOffset = clusterIndex * fatVolume->pm_bpcluster + fatNode->de_diroffset;
 			}
 
@@ -1626,8 +1669,12 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 		return B_IS_A_DIRECTORY;
 
 	status = _dosfs_access(bsdVolume, bsdNode, W_OK);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
-		RETURN_ERROR(B_NOT_ALLOWED);
+		RETURN_ERROR(status == B_READ_ONLY_DEVICE ? status : B_NOT_ALLOWED);
+	// SPDX-SnippetEnd
 
 	status = B_FROM_POSIX_ERROR(removede(fatDir, fatNode));
 	if (status != B_OK)
@@ -2134,8 +2181,22 @@ dosfs_access(fs_volume* vol, fs_vnode* node, int mode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+// SPDX-License-Identifier: MIT
 status_t
 _dosfs_access(const mount* bsdVolume, const struct vnode* bsdNode, const int mode)
+{
+	if ((mode & W_OK) != 0 && bsdVolume->mnt_integrity_error != 0)
+		RETURN_ERROR(B_READ_ONLY_DEVICE);
+
+	return _dosfs_check_permissions(bsdVolume, bsdNode, mode);
+}
+
+
+status_t
+_dosfs_check_permissions(const mount* bsdVolume, const struct vnode* bsdNode, const int mode)
+// SPDX-SnippetEnd
 {
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 
@@ -2301,6 +2362,12 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 		notify_stat_changed(volume->id, -1, fatNode->de_inode, statMask);
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	if (bsdVolume->mnt_integrity_error != 0)
+		RETURN_ERROR(B_READ_ONLY_DEVICE);
 	// SPDX-SnippetEnd
 	if (bsdNode->v_vflag & VV_ROOT)
 		RETURN_ERROR(B_BAD_VALUE);
@@ -2478,6 +2545,13 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 
 	WriteLocker locker(bsdDir->v_vnlock->haikuRW);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	if (bsdVolume->mnt_integrity_error != 0)
+		RETURN_ERROR(B_READ_ONLY_DEVICE);
+	// SPDX-SnippetEnd
+
 	if (_dosfs_access(bsdVolume, bsdDir, open_mode_to_access(openMode)) != B_OK)
 		RETURN_ERROR(B_NOT_ALLOWED);
 
@@ -2536,6 +2610,13 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 			status = _dosfs_access(bsdVolume, existingBsdNode, open_mode_to_access(openMode));
 			if (status != B_OK)
 				RETURN_ERROR(status);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// as in dosfs_open: uid 0 passes the check above for a read-only file too
+			if ((existingFatNode->de_Attributes & ATTR_READONLY) != 0)
+				RETURN_ERROR(B_NOT_ALLOWED);
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
@@ -2666,6 +2747,16 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 	*_cookie = cookie;
 
 	status = publish_vnode(volume, inode, bsdNode, &gFATVnodeOps, nodeType, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		// The file is on the disk. Let go of the node, so that it can be opened later.
+		fs_vnode unpublished = {bsdNode, &gFATVnodeOps};
+		dosfs_release_vnode(volume, &unpublished, false);
+		RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	// This is usually done in _dosfs_read_vnode. However, the node wasn't published yet,
 	// so it would not have worked there.
@@ -2733,8 +2824,21 @@ dosfs_open(fs_volume* volume, fs_vnode* vnode, int openMode, void** _cookie)
 	if (bsdNode->v_type == VDIR && (openMode & O_RWMASK) != O_RDONLY)
 		return B_IS_A_DIRECTORY;
 
-	if ((bsdVolume->mnt_flag & MNT_RDONLY) != 0 || (fatNode->de_Attributes & ATTR_READONLY) != 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// A file on a volume that is read-only or damaged, or a read-only file, is opened for reading
+	// below. The truncation would still happen then, and free clusters, so refuse it here.
+	if ((openMode & O_TRUNC) != 0) {
+		if (CHANGES_REFUSED(fatVolume))
+			return B_READ_ONLY_DEVICE;
+		if ((fatNode->de_Attributes & ATTR_READONLY) != 0)
+			return B_NOT_ALLOWED;
+	}
+
+	if (CHANGES_REFUSED(fatVolume) || (fatNode->de_Attributes & ATTR_READONLY) != 0)
 		openMode = (openMode & ~O_RWMASK) | O_RDONLY;
+	// SPDX-SnippetEnd
 
 	status_t status = _dosfs_access(bsdVolume, bsdNode, open_mode_to_access(openMode));
 	if (status != B_OK)
@@ -2902,6 +3006,14 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 
 	FUNCTION_START("%" B_PRIuSIZE " bytes at %" B_PRIdOFF " from buffer at %p (vnode id %" B_PRIu64
 		")\n", *length, pos, buffer, fatNode->de_inode);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// the file may have been opened before the damage was found
+	if (bsdVolume->mnt_integrity_error != 0)
+		RETURN_ERROR(B_READ_ONLY_DEVICE);
+	// SPDX-SnippetEnd
 
 	size_t origSize = fatNode->de_FileSize;
 
@@ -3176,28 +3288,47 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 		// lock FAT in case parent must be extended to hold another direntry
 	status = B_FROM_POSIX_ERROR(createde(&newEntry, fatParent, NULL, bsdName.Data()));
 	rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
-		clusterfree(fatVolume, newCluster);
+		// After damage, the new entry can be on the disk, and it points to the cluster.
+		if (bsdVolume->mnt_integrity_error == 0)
+			clusterfree(fatVolume, newCluster);
 		RETURN_ERROR(status);
 	}
+	// SPDX-SnippetEnd
 
 	// set up the actual node
 	ino_t inode = DETOI(fatVolume, newCluster, 0);
 	assign_inode(bsdVolume, &inode);
 	vnode* bsdNode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// From here on, the new entry on the disk points to the cluster. Freeing it after an error
+	// would give it to another file as well.
 	status = _dosfs_read_vnode(bsdVolume, inode, &bsdNode);
-	if (status != B_OK) {
-		clusterfree(fatVolume, newCluster);
+	if (status != B_OK)
 		RETURN_ERROR(status);
-	}
+	// SPDX-SnippetEnd
 	// parent ino is not accessible in _dosfs_read_vnode
 	bsdNode->v_parent = fatParent->de_inode;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status = publish_vnode(volume, inode, bsdNode, &gFATVnodeOps, S_IFDIR, 0);
 	if (status != B_OK) {
-		clusterfree(fatVolume, newCluster);
+		// Let go of the node, so that the folder can be opened later. That drops the blocks of
+		// the folder from the cache, so they have to be on the disk before.
+		if (_dosfs_fsync(bsdNode) != B_OK)
+			msdosfs_integrity_error(fatVolume);
+		fs_vnode unpublished = {bsdNode, &gFATVnodeOps};
+		dosfs_release_vnode(volume, &unpublished, false);
 		RETURN_ERROR(status);
 	}
+	// SPDX-SnippetEnd
 
 	put_vnode(volume, inode);
 
@@ -3867,6 +3998,11 @@ bsd_volume_init(fs_volume* fsVolume, const uint32 flags, mount** volume)
 	bsdVolume->mnt_fsvolume = fsVolume;
 
 	bsdVolume->mnt_volentry = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	bsdVolume->mnt_integrity_error = 0;
+	// SPDX-SnippetEnd
 
 	if (init_vcache(bsdVolume) != B_OK) {
 		mutex_destroy(&(bsdVolume)->mnt_mtx.haikuMutex);
@@ -4238,7 +4374,12 @@ fat_volume_uninit(msdosfsmount* volume)
 		return B_OK;
 
 	status_t status = B_OK;
-	if (((volume)->pm_flags & MSDOSFSMNT_RONLY) == 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// leave a damaged volume marked dirty, so that other systems can offer to check it
+	if (((volume)->pm_flags & MSDOSFSMNT_RONLY) == 0
+		&& volume->pm_mountp->mnt_integrity_error == 0) {
 		rw_lock_write_lock(&volume->pm_fatlock.haikuRW);
 		status = B_FROM_POSIX_ERROR(markvoldirty((volume), 0));
 		rw_lock_write_unlock(&volume->pm_fatlock.haikuRW);
@@ -4247,6 +4388,7 @@ fat_volume_uninit(msdosfsmount* volume)
 			REPORT_ERROR(status);
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if ((volume->pm_flags & MSDOSFSMNT_KICONV) != 0 && msdosfs_iconv != NULL) {
 		if (volume->pm_w2u != NULL)
