@@ -116,6 +116,35 @@ Three faults in shared controls that the tests of the app versions for old progr
 
 
 
+## 2026-12-25 - Lights Off: an R5 version, with the look of R5's games
+
+**Problem.** Lights Off 1.1 keeps its settings in the fixed file `/boot/home/config/settings/LightsOff`. In R5 that folder belongs to the system, so nobody's place in a puzzle pack was kept. The owner chose R5 versions for apps like this; Lights Off is the fourth, after BeShare, BeMines and FilWip.
+
+**What changed.** `distro/ports/lightsoff` builds the package `lightsoff-1.1.r5.1-1`, in place of HaikuPorts' 1.1-1. The program is written again for R5, not patched. The puzzles, the sounds and the names of the settings come from Lights Off 1.1, the icon from a later commit of its makers.
+
+The window has the frame of Patience, Sudoku and Doubles, and the field is drawn by the board those games share (`GlassBoardView`): with Vulkan the lights glow, without it the same field is drawn flat. A level is chosen from small boxes. A solved puzzle shows a card on the field. The keyboard, a finger and a game controller work. A puzzle that is not finished comes back.
+
+BeMines' sound class is now `GameSounds` in `distro/apps/doubles`, used by both.
+
+**Faults of 1.1 that are gone.**
+
+- After the last level of a pack it went on to one that is not there, and used memory outside the pack and the menu.
+- 36 of the 100 puzzles with seven moves were in the pack twice. A calculation of all 1050 puzzles found it; all can be solved in the number of moves they promise. The second ones are new puzzles.
+- The number of every message that the field did not know was cut down to eight bits and used as a light, so another message could press one.
+- The whole window waited while a new puzzle was shown.
+- Sounds were not found when the game was started with a double click (upstream issue 51).
+- The settings were only saved at quit, and were used unchecked.
+
+**Changed keys.** The arrow keys move the ring. In 1.1 left and right were undo and redo; those are now Backspace (or Alt+Z) and Alt+Shift+Z. Home and End still go to the start and to the last move.
+
+**Licences.** MIT. The origin of the puzzles and of the sounds is less certain than that sounds; report: `docs/LICENSING.md`, "Lights Off".
+
+**Tested.** `tests/run.sh` checks the rules on the build computer, with AddressSanitizer and UBSan: every puzzle of every pack for its fewest moves and for doubles, random puzzles of every side and level, undo and redo, and damaged saved games. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. BeMines builds again with the shared sound class. In QEMU the game and its levels work. There the glow of the lights went past the round corners of the board and ended in a square; it now ends at the edge of the board, in light and dark. A change from light to dark with Help open once left the outer edge of the window opaque (cause unknown). The sounds and a real controller are unproven.
+
+**Known fault.** After a change from light to dark while the game and its Help are open, the outer edge of the window is opaque until the next start. The cause has not been found; the window asks for its glass as Doubles does.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the authors.
+
 ## 2026-12-25 - FilWip: an R5 version that only erases what is yours
 
 **Problem.** FilWip 2.0.0 is a cleaning tool with fixed paths under `/boot/home`. In R5 people live in `/boot/home/users/<name>`, so it found nothing of theirs, and its list of folders that may never be cleaned was the old home. HaikuPorts' package also has an install script that copies its plugins to root's settings. The owner chose R5 versions for apps like this.

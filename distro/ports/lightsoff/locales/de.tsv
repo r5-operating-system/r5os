@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Levels (Alt+L)	Level (Alt+L)
+New random puzzle	Neues Zufallsrätsel
+Puzzles	Rätsel
+Lights Off	Lights Off
+Next level	Nächstes Level
+The stick moves the ring and A presses the light. B takes a move back, X makes it again and Y shows the levels.	Der Stick bewegt den Ring und A drückt die Lampe. B nimmt einen Zug zurück, X macht ihn noch einmal und Y zeigt die Level.
+Help	Hilfe
+Start again (Alt+R)	Neu anfangen (Alt+R)
+The arrow keys move the ring and the space bar presses the light. Backspace takes a move back. Home goes to the start and End to your last move.	Die Pfeiltasten bewegen den Ring und die Leertaste drückt die Lampe. Die Rücktaste nimmt einen Zug zurück. Pos1 geht zum Anfang und Ende zum letzten Zug.
+DarkWyrm (original author)\nOwen Pan (random puzzles)\nHumdinger (icon)	DarkWyrm (ursprünglicher Autor)\nOwen Pan (Zufallsrätsel)\nHumdinger (Symbol)
+{0, plural,=1{possible in 1 move}other{possible in # moves}}	{0, plural,=1{möglich in 1 Zug}other{möglich in # Zügen}}
+OK	OK
+Turn all the lights off.	Alle Lampen ausschalten.
+Choose a level	Level wählen
+Random %side% by %side%	Zufällig %side% mal %side%
+Try again	Noch einmal
+Enhanced for R5 Operating System	Angepasst für R5 Operating System
+Classic	Klassisch
+Make the move again (Alt+Shift+Z)	Zug wiederholen (Alt+Umschalt+Z)
+Solve a puzzle with at most ten moves more than it needs, and the next level opens. Every pack keeps its own place. Classic is a good one to begin with.	Löse ein Rätsel mit höchstens zehn Zügen mehr als nötig, und das nächste Level öffnet sich. Jedes Paket merkt sich, wo du warst. Klassisch ist ein guter Anfang.
+Going back	Zurückgehen
+More: puzzles, sound, help	Mehr: Rätsel, Ton, Hilfe
+About Lights Off…	Über Lights Off…
+Sound effects	Klangeffekte
+The game	Das Spiel
+Press the last light again, or use the buttons under the field. A move that you take back does not count.	Drücke noch einmal auf die letzte Lampe oder nimm die Knöpfe unter dem Feld. Ein zurückgenommener Zug zählt nicht.
+New puzzles, on a field from 3 by 3 to 8 by 8. The level is the number of moves that the puzzle needs.	Neue Rätsel, auf einem Feld von 3 mal 3 bis 8 mal 8. Das Level ist die Zahl der Züge, die das Rätsel braucht.
+Solve it in %limit% moves or fewer to go on.	Löse es in höchstens %limit% Zügen, um weiterzukommen.
+Game controller	Gamecontroller
+The version for R5	Die Version für R5
+Puzzles of %count% moves	Rätsel mit %count% Zügen
+{0, plural,=1{It can be done in one move.}other{It can be done in # moves.}}	{0, plural,=1{Es geht in einem Zug.}other{Es geht in # Zügen.}}
+Random puzzles	Zufallsrätsel
+Take a move back (Alt+Z)	Zug zurücknehmen (Alt+Z)
+of %limit% moves	von %limit% Zügen
+Puzzle packs	Rätselpakete
+It cannot be done in fewer moves.	Mit weniger Zügen geht es nicht.
+Keyboard	Tastatur
+License	Lizenz
+Turn all the lights off. A light that you press goes on or off, and so do the lights above, below and beside it. The order does not matter.	Schalte alle Lampen aus. Eine Lampe, die du drückst, geht an oder aus, und die Lampen darüber, darunter und daneben auch. Die Reihenfolge ist egal.
+Level %number%	Level %number%
+Another puzzle	Noch ein Rätsel
+All lights are off!	Alle Lampen sind aus!
+Solved, but in too many moves	Gelöst, aber mit zu vielen Zügen

@@ -41,8 +41,8 @@ PICTURES="unmarked down tilebase mine1 mine2 mine3 mine4 mine5 mine6 mine7
 	smiley-lose"
 SOUNDS="click win lose"
 # Shared by R5's games, compiled in (distro/apps/patience/Jamfile)
-SHARED="BestTimesCard ControllerInput GameClock GameSettings GlassTiles
-	ScoreView"
+SHARED="BestTimesCard ControllerInput GameClock GameSettings GameSounds
+	GlassTiles ScoreView"
 
 GEN="$HAIKU/generated.x86_64"
 CROSS="$GEN/cross-tools-x86_64"

@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Levels (Alt+L)	Niveaux (Alt+L)
+New random puzzle	Nouveau puzzle au hasard
+Puzzles	Puzzles
+Lights Off	Lights Off
+Next level	Niveau suivant
+The stick moves the ring and A presses the light. B takes a move back, X makes it again and Y shows the levels.	Le stick déplace l'anneau et A appuie sur la lampe. B annule un coup, X le refait et Y montre les niveaux.
+Help	Aide
+Start again (Alt+R)	Recommencer (Alt+R)
+The arrow keys move the ring and the space bar presses the light. Backspace takes a move back. Home goes to the start and End to your last move.	Les flèches déplacent l'anneau et la barre d'espace appuie sur la lampe. Retour arrière annule un coup. Début revient au départ et Fin à votre dernier coup.
+DarkWyrm (original author)\nOwen Pan (random puzzles)\nHumdinger (icon)	DarkWyrm (auteur d'origine)\nOwen Pan (puzzles au hasard)\nHumdinger (icône)
+{0, plural,=1{possible in 1 move}other{possible in # moves}}	{0, plural,=1{possible en 1 coup}other{possible en # coups}}
+OK	OK
+Turn all the lights off.	Éteignez toutes les lampes.
+Choose a level	Choisir un niveau
+Random %side% by %side%	Au hasard %side% sur %side%
+Try again	Réessayer
+Enhanced for R5 Operating System	Adapté pour R5 Operating System
+Classic	Classique
+Make the move again (Alt+Shift+Z)	Refaire le coup (Alt+Maj+Z)
+Solve a puzzle with at most ten moves more than it needs, and the next level opens. Every pack keeps its own place. Classic is a good one to begin with.	Résolvez un puzzle avec au plus dix coups de trop, et le niveau suivant s'ouvre. Chaque série retient où vous en étiez. Classique est un bon début.
+Going back	Revenir en arrière
+More: puzzles, sound, help	Plus : puzzles, son, aide
+About Lights Off…	À propos de Lights Off…
+Sound effects	Effets sonores
+The game	Le jeu
+Press the last light again, or use the buttons under the field. A move that you take back does not count.	Appuyez de nouveau sur la dernière lampe, ou utilisez les boutons sous le terrain. Un coup annulé ne compte pas.
+New puzzles, on a field from 3 by 3 to 8 by 8. The level is the number of moves that the puzzle needs.	De nouveaux puzzles, sur un terrain de 3 sur 3 à 8 sur 8. Le niveau est le nombre de coups nécessaires.
+Solve it in %limit% moves or fewer to go on.	Résolvez-le en %limit% coups au plus pour continuer.
+Game controller	Manette
+The version for R5	La version pour R5
+Puzzles of %count% moves	Puzzles de %count% coups
+{0, plural,=1{It can be done in one move.}other{It can be done in # moves.}}	{0, plural,=1{C'est possible en un coup.}other{C'est possible en # coups.}}
+Random puzzles	Puzzles au hasard
+Take a move back (Alt+Z)	Annuler un coup (Alt+Z)
+of %limit% moves	sur %limit% coups
+Puzzle packs	Séries de puzzles
+It cannot be done in fewer moves.	Impossible en moins de coups.
+Keyboard	Clavier
+License	Licence
+Turn all the lights off. A light that you press goes on or off, and so do the lights above, below and beside it. The order does not matter.	Éteignez toutes les lampes. Une lampe sur laquelle vous appuyez s'allume ou s'éteint, et celles au-dessus, au-dessous et à côté aussi. L'ordre n'a pas d'importance.
+Level %number%	Niveau %number%
+Another puzzle	Un autre puzzle
+All lights are off!	Toutes les lampes sont éteintes !
+Solved, but in too many moves	Résolu, mais en trop de coups

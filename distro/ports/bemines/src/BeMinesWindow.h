@@ -13,11 +13,11 @@
 
 #include <ControllerInput.h>
 #include <GameClock.h>
+#include <GameSounds.h>
 
 #include "Achievements.h"
 #include "FieldView.h"
 #include "MineGame.h"
-#include "Sounds.h"
 #include "TileSet.h"
 
 
@@ -114,7 +114,7 @@ private:
 				// it is another now, the person changed the size
 			GameClock			fClock;
 			Achievements		fAchievements;
-			Sounds				fSounds;
+			GameSounds			fSounds;
 			TileSet				fTiles;
 
 			MinesView*			fMinesView;
