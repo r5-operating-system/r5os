@@ -200,20 +200,20 @@ MouseDownFilter::~MouseDownFilter()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 filter_result
 MouseDownFilter::Filter(BMessage* message, BHandler** target)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// Only while the menu is open. The menu field does not always get the
 	// release of the button that takes this filter off again: with a short click
 	// the menu's thread can take it out of the window's queue. The window then
 	// lost every click until it was closed (#6104).
 	return message->what == B_MOUSE_DOWN && fTracking != NULL && *fTracking
 		? B_SKIP_MESSAGE : B_DISPATCH_MESSAGE;
-	// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
