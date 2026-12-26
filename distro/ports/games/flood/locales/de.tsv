@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+The same puzzle can still be done.	Dieses Rätsel ist noch lösbar.
+The top of the window shows how many moves you have. A move that you take back does not count.	Oben im Fenster steht, wie viele Züge du hast. Ein Zug, den du zurücknimmst, zählt nicht.
+size	Größe
+New game	Neues Spiel
+Give the whole field one color. The area in the left top corner is yours. Click any square, and your area takes its color. Squares of that color beside it join in.	Gib dem ganzen Feld eine Farbe. Der Bereich oben links gehört dir. Klicke auf ein Kästchen, und dein Bereich nimmt dessen Farbe an. Kästchen dieser Farbe daneben kommen dazu.
+Take the last move back	Letzten Zug zurücknehmen
+of %limit% moves	von %limit% Zügen
+%moves% of %limit% moves used	%moves% von %limit% Zügen gebraucht
+Make the move again	Zug wiederholen
+One color!	Eine Farbe!
+The game	Das Spiel
+Give the field one color.	Gib dem Feld eine Farbe.
+The moves	Die Züge
+The arrow keys move the ring and the space bar takes that color. The keys 1 to 6 are the colors red, yellow, green, blue, purple and orange. Backspace takes a move back.	Die Pfeiltasten bewegen den Ring und die Leertaste nimmt diese Farbe. Die Tasten 1 bis 6 sind die Farben Rot, Gelb, Grün, Blau, Violett und Orange. Die Rücktaste nimmt einen Zug zurück.
+The puzzles	Die Rätsel
+Try again	Noch einmal
+Size	Größe
+Keyboard	Tastatur
+No moves left	Keine Züge mehr
+Game controller	Gamecontroller
+Flood	Flood
+The stick moves the ring and A takes the color. B takes a move back and X makes it again.	Der Stick bewegt den Ring und A nimmt die Farbe. B nimmt einen Zug zurück und X wiederholt ihn.

@@ -120,6 +120,7 @@ HOST_TESTS = [
         "distro/ports/takenotes/src"]),
     ("distro/ports/filwip/tests/eraser_test.cpp", [
         "distro/ports/filwip/src"]),
+    ("distro/ports/games/tests/games_test.cpp", ["distro/ports/games/common"]),
     ("distro/ports/lightsoff/tests/light_game_test.cpp", [
         "distro/ports/lightsoff/src"]),
     ("distro/ports/bemines/tests/mine_game_test.cpp", [
