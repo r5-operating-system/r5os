@@ -2,6 +2,8 @@
 
 Readable list for users and release builds. The rules are `docs/LICENSING.md`. This is not a complete bill of materials for the Haiku tree or for every package inside an R5 image. Components that have not been inspected are unresolved, not MIT.
 
+The apps by other makers and the small games that people install from Appsolutely are not on the image. Their notices are in `THIRD_PARTY_NOTICES.md` of https://github.com/r5-operating-system/r5-apps.
+
 ## Haiku
 
 R5 is an independent system based on Haiku. Haiku’s own copyright notices and licenses stay on Haiku’s files. Much of Haiku is MIT; the tree is not all MIT. This repository does not relicense it.
@@ -621,80 +623,6 @@ The image already ships the unmodified GNU GPL version 2 text as `GNU GPL v2` in
 Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' patchset (haikuports commit `3cf2696a2dae`, the coreutils-9.11-2 recipe) by `distro/coreutils/build-coreutils.sh`; installed in `/boot/system/bin` by the package `coreutils-9.11.r5.1-1`, which replaces HaikuPorts' coreutils-9.11-2 in the image. It is a GitHub Release asset of this repository (tag `pkg-coreutils-9.11.r5.1-1`) pinned by sha256 in `distro/packages/packages.sha256`.
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
-
-### PhotoGrabber
-
-Location: built by `distro/ports/photograbber/build-photograbber.sh` from R5's program beside it. It is a package that a person installs, `photograbber-2.3.4.r5.1-1`, and not part of the image.
-
-PhotoGrabber by Jan-Rixt Van Hoye, copyright 2004-2010, https://github.com/HaikuArchives/PhotoGrabber, commit `7d4ed31194dd2983ea2404f1333373a91cbec27c`. License: MIT. The program is R5's own (MIT) and has no code of PhotoGrabber in it. The icon is the one of Haiku's CodyCam, copyright Haiku, Inc. (MIT).
-
-### A-Book
-
-Location: built by `distro/ports/abook/build-abook.sh` from R5's programs beside it. It is a package that a person installs, `a_book-1.1.r5.1-1`, and not part of the image.
-
-A-Book by Maurice Michalski, copyright 2002, https://github.com/HaikuArchives/A-Book, commit `b52be13bbf3f236fd10c5053b8ecf11c8211ce7e`. License: MIT. The programs are R5's own (MIT) and have no code of A-Book in them. The icon is the one of Haiku's Clock, copyright Haiku, Inc. (MIT).
-
-### Mr. Peeps
-
-Location: built by `distro/ports/mrpeeps/build-mrpeeps.sh` from R5's program beside it. It is a package that a person installs, `mrpeeps-1.2.r5.1-1`, and not part of the image.
-
-Mr. Peeps! by Jon Yoder (DarkWyrm), copyright 2003, https://github.com/HaikuArchives/MrPeeps, commit `7b136f1d5b6bc2ba4bf90d379d9376d39f37fc4e`. License: MIT. The program is R5's own (MIT) and has no code of Mr. Peeps! in it. The icon is the one of Haiku's People, copyright 2005-2012 Haiku, Inc. (MIT).
-
-### Pogger
-
-Location: built by `distro/ports/pogger/build-pogger.sh` from R5's programs beside it and the Pogger 0.0.1 archive. It is a package that a person installs, `pogger-0.0.1.r5.1-1`, and not part of the image.
-
-Pogger by Jaidyn Levesque, copyright 2020-2022, https://github.com/JadedCtrl/Pogger, commit `eddbc45d987abe6524715a25ed56e09e8c349300`, archive sha256 `529079372b9e8363161682831bc350dacbd984d52399ec34b88168e55a93a580`. License: MIT. The package has Pogger's icons, which come from Haiku. The programs are R5's own (MIT) and have no code of Pogger in them. They use pugixml, copyright 2006-2025 Arseny Kapoulkine (MIT), and Sendan's `HtmlToText.cpp`, copyright 1991-2001 Be Incorporated (Open Tracker License).
-
-### LibreSprite
-
-Location: built by `distro/ports/libresprite/build-libresprite.sh` from the archives in `libresprite.ref`, with R5's patch. It is a package that a person installs, `libresprite-1.1.r5.1-1`, and not part of the image.
-
-LibreSprite, https://github.com/LibreSprite/LibreSprite, commit `c99d3666b17ff731824e3eccc79cf3ec48564ad5`. Copyright 2001-2016 David Capello and Aseprite contributors, 2016-2024 LibreSprite contributors. License: GNU General Public License, version 2. It contains simpleini, duktape, clip, observable, undo, flic and qoi (MIT) and modp_b64 (BSD-3-Clause). The skin "Neutral Dark" (GPL version 3) is left out.
-
-### TakeNotes
-
-Location: built by `distro/ports/takenotes/build-takenotes.sh` from R5's program beside it and the TakeNotes 1.5 archive. It is a package that a person installs, `takenotes-1.5.0.r5.1-1`, and not part of the image.
-
-TakeNotes by Ilio Catallo, Stefano Celentano and Eleonora Ciceri, with changes by Florian Thaler and HaikuArchives, https://github.com/HaikuArchives/TakeNotes, commit `4955f6636a40caab6cb461e5d2d714a6343b012a`, archive sha256 `19e74148c479e86b8ebcb18e5a900a79d2b014e54c114d2383a254114f609b4b`. Icons by Meanwhile. License: GNU General Public License, version 2. The package has TakeNotes' two icons. The program is R5's own (MIT) and has no code of TakeNotes in it.
-
-### FilWip
-
-Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-2`, and not part of the image.
-
-FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `License.txt` in the archive. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
-
-### Seven small games: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle
-
-Location: built by `distro/ports/games/build-game.sh` from R5's programs beside it. Seven packages that a person installs, and not part of the image: `snake-1.0-1`, `rockfall-1.0-1`, `peggy-0.7.5.r5.1-1`, `hexvexed-1.8.r5.1-1`, `nonogram-1.0-1`, `flood-1.0-1` and `untangle-1.0-1`. The programs are written for R5: MIT, copyright 2026 R5 Operating System Contributors.
-
-- Nonogram, Flood and Untangle contain unchanged code of Simon Tatham's Portable Puzzle Collection (`pattern.c`, `flood.c`, `untangle.c` and what they need), https://git.tartarus.org/simon/puzzles.git, commit `8291b0109dbc5d67042dea5b280dbb9905466bc1`. License: MIT. Copyright 2004-2024 Simon Tatham, with portions by the people named in its `LICENCE`.
-- Peggy has the name, the rules and the icon of Peggy 0.7.5, https://codeberg.org/andimachovec/Peggy, commit `1be59ef6002ca1201bf2e1f962c669157a7616d2`. License: MIT, by the headers of its files. Copyright 2021 Andi Machovec.
-- HexVexed has the name, the rules and the icon of HexVexed 1.8, https://github.com/HaikuArchives/HexVexed, commit `de0ccc04fdc622d46a400c08a8c22c327c5f2dff`. License: MIT. Copyright 2007-2018 HaikuArchives.
-- Snake comes from smooth-snake, https://github.com/tsoding/smooth-snake, commit `c3cf4a23ce173684fd75d9903befc233fa286b5b`. License: MIT. Copyright 2022 Alexey Kutepov.
-- Rockfall comes from asteroids, https://github.com/tsotchke/asteroids, commit `a84fa1602f905914f03351c032b99c1f19b337aa`. License: MIT. Copyright 2024 Tsotchke.
-
-Each package has the licence text in `data/licenses`.
-
-### Lights Off
-
-Location: built by `distro/ports/lightsoff/build-lightsoff.sh` from R5's program beside it and the Lights Off 1.1 archive. It is a package that a person installs, `lightsoff-1.1.r5.1-1`, and not part of the image.
-
-Lights Off, https://github.com/HaikuArchives/LightsOff, archive sha256 `868f3d84562d51350338a708db7466d1ac40e883ccae237b3a383a411e8365e6`. License: MIT. Copyright 2005 DarkWyrm, 2018 Owen Pan. From it come the puzzles (`src/PuzzleData.h`, where R5 replaced 36 doubles) and three sounds. The icon is by Humdinger, from commit `e50c0bcc9b1334068e0290da9174f1aaaa0bdb63` of the same project (MIT). The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`). Lights Out! is a trademark of Tiger Electronics; this game is not theirs.
-
-### BeMines
-
-Location: built by `distro/ports/bemines/build-bemines.sh` from R5's program beside it and the BeMines 1.2.1 archive. It is a package that a person installs, `bemines-1.2.1.r5.1-2`, and not part of the image.
-
-BeMines, https://github.com/HaikuArchives/BeMines, archive sha256 `d89059281f7c6ee3f7d710b366bcc01c11daaef779b4e1c0954982de41babe42`. License: MIT. Copyright 2007-2009 DarkWyrm, 2013-2025 The HaikuArchives Team. The package has its icon, four of its picture sets, its sounds, its help texts and its translations. The default pictures and the icon are by Justin Stressman. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors.
-
-Sounds, licence CC-BY-3.0, unchanged but converted to Ogg Vorbis by BeMines: "Click2" by Sebastian (http://soundbible.com/1705-Click2.html), "Blast" (http://soundbible.com/538-Blast.html) and "Ta Da" (http://soundbible.com/1003-Ta-Da.html) by Mike Koenig. Text: `LICENSES/CC-BY-3.0.txt`. Both licence texts are in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
-
-### BeShare
-
-Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-3`, and not part of the image.
-
-BeShare by Jeremy Friesner, https://github.com/HaikuArchives/BeShare, archive sha256 `37b9e590d2f3f5ce1395fdb6a31e8849ce0d286a79a53908476ea70f942987a2`. Extensions by Pete Goodeve, BBJimmy, Vitaliy Mikitchenko, AGMS and others. Public domain according to HaikuPorts' recipe, copyright 1999-2012 Jeremy Friesner. The program contains MUSCLE, Copyright (c) 2005 Level Control Systems, BSD-3-Clause, and zlib, Copyright (C) 1995-2005 Jean-loup Gailly and Mark Adler, Zlib licence. The texts are in the package, in `data/licenses`. The changes for R5 are MIT, copyright 2026 R5 Operating System Contributors. The compiler flags and the package text come from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
 
 ### ntfsresize (installer)
 
