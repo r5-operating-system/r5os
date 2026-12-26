@@ -1,6 +1,7 @@
 /*
  * Copyright 2026, Haiku, Inc. All rights reserved.
  * Distributed under the terms of the MIT License.
+ * SPDX-License-Identifier: MIT
  */
 
 
@@ -13,8 +14,9 @@
 	system read a block of the file's extent list, synchronously and with
 	that lock held. nvme_disk had the thread that waits for such a block
 	report whatever else had finished on its queue: the report of a part of
-	the same file then waited, on that thread, for the lock the thread held. Nothing reads that file any more after that, and
-	what was left to report on the queue never is.
+	the same file then waited, on that thread, for the lock the thread held.
+	Nothing reads that file any more after that, and what was left to report
+	on the queue never is.
 
 	The test interleaves the blocks of a few files (a piece appended to each
 	in turn, closed every time), large enough for their extent lists to take
