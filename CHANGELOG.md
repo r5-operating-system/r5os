@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Deskbar menu: Enter right after typing starts what you typed
+
+A name typed in the search field of the Deskbar menu, with Enter right after it, could start another program. The field tells of a change with a message, and Enter was handled before that message, with the rows of the older text. Enter and the arrow keys now bring the rows up to date first (`TMenuPanelView::_Search()`).
+
+**Tested:** TESTLINE
+
 ## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
 
 Three faults in shared controls that the tests of the app versions for old programs showed.
