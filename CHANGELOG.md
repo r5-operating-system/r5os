@@ -25,6 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
 - `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
 - The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
+- An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
 
 **Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
 

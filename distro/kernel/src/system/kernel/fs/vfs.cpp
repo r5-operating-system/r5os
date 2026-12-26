@@ -7363,12 +7363,28 @@ write_back_vnode(struct vnode* vnode, bool useHook, bool dataOnly,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Whether a flush that failed says that data is lost. Many drives have no
+	cache, and devices that are not a disk do not know the call. They say that
+	in all kinds of ways.
+*/
 static bool
-is_unknown_ioctl(status_t status)
+is_lost_data_error(status_t status)
 {
-	return status == B_DEV_INVALID_IOCTL || status == ENOTTY
-		|| status == B_UNSUPPORTED || status == B_NOT_SUPPORTED
-		|| status == B_BAD_VALUE;
+	switch (status) {
+		case B_IO_ERROR:
+		case B_TIMED_OUT:
+		case B_DEV_TIMEOUT:
+		case B_DEV_NOT_READY:
+		case B_DEV_BAD_DRIVE_NUM:
+		case B_DEV_UNREADABLE:
+		case B_DEV_RECALIBRATE_ERROR:
+		case B_DEV_SEEK_ERROR:
+		case B_DEV_READ_ERROR:
+		case B_DEV_WRITE_ERROR:
+		case B_DEV_CRC_ERROR:
+			return true;
+	}
+	return false;
 }
 
 
@@ -7392,17 +7408,7 @@ sync_device(struct file_descriptor* descriptor)
 
 	status_t status = FS_CALL(vnode, ioctl, descriptor->cookie,
 		B_FLUSH_DRIVE_CACHE, NULL, 0);
-	if (status == B_OK || is_unknown_ioctl(status))
-		return B_OK;
-
-	// Some drivers of other devices have an answer of their own for a call
-	// they do not know. Only what is a disk has a geometry.
-	device_geometry geometry;
-	status_t geometryStatus = FS_CALL(vnode, ioctl, descriptor->cookie,
-		B_GET_GEOMETRY, &geometry, sizeof(geometry));
-	if (geometryStatus == B_ERROR || is_unknown_ioctl(geometryStatus))
-		return B_OK;
-	return status;
+	return is_lost_data_error(status) ? status : B_OK;
 }
 // SPDX-SnippetEnd
 
@@ -7475,9 +7481,7 @@ vfs_sync_after_write(struct file_descriptor* descriptor, off_t pos,
 
 	struct vnode* vnode = descriptor->u.vnode;
 	if (is_device(vnode)) {
-		status_t status = sync_device(descriptor);
-		// the write is done, see below
-		return status == B_INTERRUPTED ? B_IO_ERROR : status;
+		return sync_device(descriptor);
 	}
 	if (!S_ISREG(vnode->Type()))
 		return B_OK;
@@ -9436,25 +9440,9 @@ fs_sync(dev_t device, PageWriteFailures* failures)
 	// SPDX-License-Identifier: MIT
 	if (mount->partition != NULL && mount->partition->Device() != NULL
 		&& ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE) != 0) {
-		// Only what says that data is lost. Many drives have no cache, and say
-		// that in all kinds of ways.
 		const status_t flushStatus = errno;
-		switch (flushStatus) {
-			case B_IO_ERROR:
-			case B_TIMED_OUT:
-			case B_DEV_TIMEOUT:
-			case B_DEV_NOT_READY:
-			case B_DEV_BAD_DRIVE_NUM:
-			case B_DEV_UNREADABLE:
-			case B_DEV_RECALIBRATE_ERROR:
-			case B_DEV_SEEK_ERROR:
-			case B_DEV_READ_ERROR:
-			case B_DEV_WRITE_ERROR:
-			case B_DEV_CRC_ERROR:
-				if (status == B_OK)
-					status = flushStatus;
-				break;
-		}
+		if (status == B_OK && is_lost_data_error(flushStatus))
+			status = flushStatus;
 	}
 	// SPDX-SnippetEnd
 

@@ -919,7 +919,7 @@ FUSEVolume::Sync()
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			FileCookie cookie(O_RDONLY);
-			fuseError = _OpenForSync(node, NULL, &cookie);
+			fuseError = _OpenForSync(node, true, NULL, &cookie);
 			// SPDX-SnippetEnd
 			if (fuseError == 0) {
 				fuse_ll_fsync(fOps, node->id, 0, &cookie);
@@ -940,7 +940,7 @@ FUSEVolume::Sync()
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			fuseError = _OpenForSync(node, path, &cookie);
+			fuseError = _OpenForSync(node, true, path, &cookie);
 			// SPDX-SnippetEnd
 			if (fuseError == 0) {
 				fuseError = fuse_fs_fsync(fFS, path, 0, &cookie);
@@ -1222,7 +1222,7 @@ FUSEVolume::FSync(void* _node)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		FileCookie cookie(O_RDONLY);
-		fuseError = _OpenForSync(node, NULL, &cookie);
+		fuseError = _OpenForSync(node, dirty, NULL, &cookie);
 		// SPDX-SnippetEnd
 		if (fuseError == 0) {
 			fuseError = fuse_ll_fsync(fOps, node->id, 0, &cookie);
@@ -1249,7 +1249,7 @@ FUSEVolume::FSync(void* _node)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		fuseError = _OpenForSync(node, path, &cookie);
+		fuseError = _OpenForSync(node, dirty, path, &cookie);
 		// SPDX-SnippetEnd
 		if (fuseError == 0) {
 			fuseError = fuse_fs_fsync(fFS, path, 0, &cookie);
@@ -3744,18 +3744,22 @@ FUSEVolume::_AddReadDirEntry(ReadDirBuffer* buffer, const char* name,
 // SPDX-License-Identifier: MIT
 /*!	Opens the file for fsync(). A server only puts something on its disk for a
 	handle that may write. A file that may not be written, or is on a share for
-	reading only, is opened for reading, as there is little to sync.
+	reading only, is opened for reading, as there is little to sync. So is one
+	without changes. Any other error is one of the fsync().
 	\param path The path of the node. Not used by a low-level file system.
 */
 int
-FUSEVolume::_OpenForSync(FUSENode* node, const char* path, FileCookie* cookie)
+FUSEVolume::_OpenForSync(FUSENode* node, bool dirty, const char* path,
+	FileCookie* cookie)
 {
-	if (S_ISREG(node->type)) {
+	if (dirty && S_ISREG(node->type)) {
 		cookie->flags = O_WRONLY;
 		int fuseError = fOps != NULL ? fuse_ll_open(fOps, node->id, cookie)
 			: fuse_fs_open(fFS, path, cookie);
-		if (fuseError == 0)
-			return 0;
+		const int error = fuseError > 0 ? -fuseError : fuseError;
+			// FUSE file systems use both
+		if (error != EACCES && error != EPERM && error != EROFS)
+			return fuseError;
 	}
 
 	cookie->flags = O_RDONLY;

@@ -217,8 +217,8 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			int					_OpenForSync(FUSENode* node, const char* path,
-									FileCookie* cookie);
+			int					_OpenForSync(FUSENode* node, bool dirty,
+									const char* path, FileCookie* cookie);
 			// SPDX-SnippetEnd
 			status_t			_InternalIO(FUSENode* node, FileCookie* cookie, const char* path,
 									off_t pos, char* buffer, size_t& bytes, bool isWrite);

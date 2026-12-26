@@ -1253,11 +1253,18 @@ fs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 			case B_UNSUPPORTED:
 			case B_NOT_SUPPORTED:
 			case B_BAD_VALUE:
-				// The drive has no such cache.
+			case B_ERROR:
+				// The drive has no such cache. B_ERROR is what usb_disk and
+				// scsi_periph pass on when no flush of it ever worked.
 				break;
+			case B_OK:
+			case B_INTERRUPTED:
+				// nobody has to call again for this
+				flushStatus = B_IO_ERROR;
+				// fall through
 			default:
 				if (status == B_OK)
-					status = flushStatus != B_OK ? flushStatus : B_ERROR;
+					status = flushStatus;
 				break;
 		}
 	}

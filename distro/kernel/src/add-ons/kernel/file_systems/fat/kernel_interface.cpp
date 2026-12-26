@@ -1581,9 +1581,16 @@ flush_drive_cache(int device)
 		case B_UNSUPPORTED:
 		case B_NOT_SUPPORTED:
 		case B_BAD_VALUE:
+		case B_ERROR:
+			// usb_disk and scsi_periph only pass this on when no flush of the
+			// drive ever worked. It then does not know the command.
 			return B_OK;
+		case B_OK:
+		case B_INTERRUPTED:
+			// nobody has to call again for this
+			return B_IO_ERROR;
 	}
-	return error != B_OK ? error : B_ERROR;
+	return error;
 }
 // SPDX-SnippetEnd
 
