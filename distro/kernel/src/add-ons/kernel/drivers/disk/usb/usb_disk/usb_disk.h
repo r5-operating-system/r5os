@@ -15,6 +15,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <condition_variable.h>
+
+#include "usb_disk_flush.h"
 // SPDX-SnippetEnd
 #include <lock.h>
 #include <USB3.h>
@@ -27,7 +29,6 @@
 #define MAX_LOGICAL_UNIT_NUMBER		15
 #define ATAPI_COMMAND_LENGTH		12
 
-#define SYNC_SUPPORT_RELOAD			5
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -60,6 +61,8 @@ typedef struct disk_device_s {
 	ConditionVariable	awake;
 	uint8*				start_buffer;
 		// USB_DISK_START_SIZE bytes, for usb_disk_read_start()
+	bigtime_t			transfer_timeout;
+		// belongs to io_lock, too
 	// SPDX-SnippetEnd
 
 	// device state
@@ -68,7 +71,6 @@ typedef struct disk_device_s {
 	usb_pipe		interrupt;
 	uint8			interface;
 	uint32			current_tag;
-	uint8			sync_support;
 	bool			tur_supported;
 	bool			is_atapi;
 	bool			is_ufi;
@@ -114,6 +116,11 @@ struct device_lun_s {
 	bool			had_media;
 	bool			start_known;
 	uint64			start_hash;
+
+	usb_disk_flush_state	flush;
+	bool			unit_attention;
+		// The last answer was only news for us (a reset, other settings). The
+		// command has to be sent again.
 	// SPDX-SnippetEnd
 
 	char			vendor_name[8];

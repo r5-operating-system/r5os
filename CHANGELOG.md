@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Disks: a read, a write or a flush that failed is reported
+
+**Problem.** Found by reading the code, in a review of #6052. Haiku has all of it.
+
+- **SATA.** When a disk refused a command or could not carry it out, the driver passed that on without a reason, and the SCSI layer took it for a command that worked. A bad sector gave a program the wrong contents instead of an error, and a failed write or flush counted as saved.
+- **SCSI.** A drive can say afterwards that an earlier write failed. It does not carry out the request that gets this answer. R5 took that answer for "fine", so two writes were lost and nobody heard of it.
+- **USB.** After five failed flushes in a row, or one refused one, a USB disk counted as a disk without a cache, also when it had flushed before.
+
+**What changed.** The SATA driver says what went wrong, with the same codes as the driver for older ATA disks. A request that the bus calls failed is never fine anymore. After "an earlier write failed" the request is sent again, and the next flush gives an error. A USB disk that did one flush keeps its errors, and the disks in one card reader no longer decide for each other.
+
+- **No flush is no error.** A SATA disk that does not have the command is not asked, and a disk that refuses it counts as one without a cache.
+- **A lost write is told to everybody.** A drive may say only once that it could not write its cache. When `sync()`, another volume or the `close()` of a program got that answer, the next flush worked, and BFS went on as if its log was on the disk. devfs now counts the failed flushes of a disk, and every open file of that disk and its partitions hears of each one once. `sync()` returns the error too.
+- **A flush is tried again** after a reset or "becoming ready", and it can take a minute, as in Linux; it was 20 seconds for SATA and 10 for USB and other SCSI disks. A disk that stays silent is not asked again, because everything that uses it waits, and the shutdown too. A USB disk that never did a flush gets 20 seconds, as before. When something was written since the last flush and the drive says that it was reset, the flush works and still gives an error, because the cache of the drive can be empty.
+- **An error of the SATA link** without a word of the disk no longer counts as success: the command is sent again. An error from a moment when the port had nothing to do no longer counts for the next command.
+- **Another card in a reader** does not get the error of the old one. A volume that was on the old card hears that it is gone.
+- **A USB disk that is "becoming ready"** stays in use. The driver took that answer for "no disk", and refused every read and write after it.
+
+**Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 30 of its checks failed in the first version. What the USB driver and devfs decide after a flush is in headers of their own, and the test runs those too. With one fix at a time taken out it fails every time. The drivers around it are compiled with the compiler of R5, and only checked by reading.
+
+**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A slow USB disk whose very first flush takes longer than 20 seconds gives an error. A disk with bad sectors can now show errors that were hidden before. Not tried with a real disk that fails.
+
 ## 2026-12-26 - close() and sync() tell when data can be lost
 
 **Problem.** Found while reading the code for the BFS round. When a volume stops after a disk error, `close()` of a file on it still said that all was well. The kernel threw away what the file system returned, for every file system. Haiku does the same. The kernel call behind `sync()` also returned no error. When the close hook of a file system failed, the locks that a program had on the file stayed.
