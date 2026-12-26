@@ -83,6 +83,9 @@ set_window_glass(BWindow* window, bool glass)
 {
 	if (window == NULL)
 		return B_BAD_VALUE;
+	// The window's top view is made on the window's link too. Without the
+	// Sync(), app_server may not know it yet, and the glass is refused.
+	window->Sync();
 	return send_glass(AS_R5_SET_WINDOW_GLASS, _get_object_token_(window),
 		glass);
 }

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Haiku formatting on the C and C++ lines a pull request changes.
 
-  check-format.py BASE [--binary haiku-format] [--github]
+  check-format.py BASE [--apps] [--binary haiku-format] [--github]
 
 Runs Haiku's own formatter, haiku-format (a clang-format with the Haiku
 style, https://github.com/owenca/haiku-format), through git clang-format on
@@ -16,6 +16,9 @@ Every place where haiku-format would write the code differently is printed
 with the suggested text, as a GitHub warning with --github. The script always
 exits 0: the suggestions are advice (docs/REVIEW-RULES.md, R11), and a
 problem with the formatter or git is printed as a warning, not a failure.
+
+With --apps the current folder is a checkout of r5-apps, and all its C and C++
+is looked at.
 
 The working tree must be the pull request's head.
 """
@@ -60,7 +63,7 @@ def checked_files(merge_base: str) -> list[str]:
 	"""Changed R5 and Haiku C/C++ files under distro/, as haiku-style picks
 	them."""
 	names = git("diff", "--name-only", "--diff-filter=AMR", merge_base,
-		"--", "distro").splitlines()
+		"--", policy.code_root or ".").splitlines()
 	files = []
 	for name in names:
 		path = ROOT / name
@@ -142,12 +145,17 @@ def warn(message: str, github: bool) -> int:
 
 
 def main() -> int:
+	global ROOT
 	parser = argparse.ArgumentParser(description=__doc__,
 		formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("base")
 	parser.add_argument("--binary", default="haiku-format")
+	parser.add_argument("--apps", action="store_true")
 	parser.add_argument("--github", action="store_true")
 	args = parser.parse_args()
+	if args.apps:
+		ROOT = pathlib.Path.cwd()
+		policy.code_root = ""
 
 	if shutil.which(args.binary) is None and not os.path.isfile(args.binary):
 		return warn(f"{args.binary} not found, the format check did not run "
@@ -164,7 +172,7 @@ def main() -> int:
 			f"{' '.join(error.cmd)}: {(error.stderr or '').strip()[:200]}",
 			args.github)
 	if not files:
-		print("format: no R5 or Haiku C/C++ file under distro/ changed")
+		print("format: no R5 or Haiku C/C++ file changed")
 		return 0
 	process = subprocess.run(["git", "clang-format", "--binary", args.binary,
 		"--diff", "--style", "Haiku", "--extensions",

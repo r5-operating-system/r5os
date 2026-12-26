@@ -2,7 +2,7 @@
 
 Readable list for users and release builds. The rules are `docs/LICENSING.md`. This is not a complete bill of materials for the Haiku tree or for every package inside an R5 image. Components that have not been inspected are unresolved, not MIT.
 
-The apps by other makers that people install from Appsolutely are not on the image. Their notices are in `THIRD_PARTY_NOTICES.md` of https://github.com/r5-operating-system/r5-apps.
+The apps by other makers and the small games that people install from Appsolutely are not on the image. Their notices are in `THIRD_PARTY_NOTICES.md` of https://github.com/r5-operating-system/r5-apps.
 
 ## Haiku
 
