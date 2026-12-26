@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Display: the right blacks and whites over HDMI (AMD)
+
+**Problem ([#6164](https://github.com/r5-operating-system/r5os/issues/6164)).** R5 always sent colours from 0 to 255 over HDMI. In the formats of a television, such as 1920x1080 at 60 Hz, a monitor expects 16 to 235, unless it is told otherwise. R5 did not tell it. Dark greys could turn black, and light greys white.
+
+**What changed.** R5 looks at the mode and at the EDID of the monitor. In a format of a television it sends 16 to 235. When the monitor says that the range can be chosen, R5 sends 0 to 255 and says so. In other modes, and on DisplayPort and the built-in screen, nothing changes. R5 now also knows the other television formats (720p, 1080p at 24, 25, 30, 50 and 120 Hz, 4K), and names them to the monitor. `docs/DISPLAY-CORE.md`, "The range of the colours on HDMI".
+
+**Limits.** AMD with Display Core only. A monitor that says one thing in its EDID and does another shows wrong greys; there is no setting for that.
+
+**Tested.** On a host: Display Core on a made-up chip with the EDID of the monitor from the Linux recording. It writes the same colour matrix as Linux. With a video capability block added to that EDID, it sends full range and the infoframe says so. `scripts/test-display-edid.c`: 18 modes. Not built for R5, not on a monitor.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

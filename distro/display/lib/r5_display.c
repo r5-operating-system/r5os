@@ -144,6 +144,79 @@ r5_display_engine_name(struct r5_display *display)
  * edid is the base block, for the colour depth. False when the descriptor
  * is not a timing (pixel clock 0).
  */
+/*
+ * The video formats of CTA-861 (table "Video Timings") that an EDID can give
+ * as a detailed timing on a 16:9 or 17:9 screen. The lines are those of one
+ * field for the two interlaced ones, as in the EDID. The clock is that of 24,
+ * 30, 60 or 120 Hz; the same formats at 1000/1001 of it have the same code.
+ */
+static const struct {
+	uint8_t code;
+	bool interlaced;
+	uint16_t hActive, hTotal, vActive, vTotal;
+	uint32_t clockKHz;
+} kVideoFormats[] = {
+	{ 1, false, 640, 800, 480, 525, 25200 },
+	{ 2, false, 720, 858, 480, 525, 27027 },
+	{ 4, false, 1280, 1650, 720, 750, 74250 },
+	{ 5, true, 1920, 2200, 540, 562, 74250 },
+	{ 16, false, 1920, 2200, 1080, 1125, 148500 },
+	{ 17, false, 720, 864, 576, 625, 27000 },
+	{ 19, false, 1280, 1980, 720, 750, 74250 },
+	{ 20, true, 1920, 2640, 540, 562, 74250 },
+	{ 31, false, 1920, 2640, 1080, 1125, 148500 },
+	{ 32, false, 1920, 2750, 1080, 1125, 74250 },
+	{ 33, false, 1920, 2640, 1080, 1125, 74250 },
+	{ 34, false, 1920, 2200, 1080, 1125, 74250 },
+	{ 41, false, 1280, 1980, 720, 750, 148500 },
+	{ 47, false, 1280, 1650, 720, 750, 148500 },
+	{ 60, false, 1280, 3300, 720, 750, 59400 },
+	{ 61, false, 1280, 3960, 720, 750, 74250 },
+	{ 62, false, 1280, 3300, 720, 750, 74250 },
+	{ 63, false, 1920, 2200, 1080, 1125, 297000 },
+	{ 64, false, 1920, 2640, 1080, 1125, 297000 },
+	{ 93, false, 3840, 5500, 2160, 2250, 297000 },
+	{ 94, false, 3840, 5280, 2160, 2250, 297000 },
+	{ 95, false, 3840, 4400, 2160, 2250, 297000 },
+	{ 96, false, 3840, 5280, 2160, 2250, 594000 },
+	{ 97, false, 3840, 4400, 2160, 2250, 594000 },
+	{ 98, false, 4096, 5500, 2160, 2250, 297000 },
+	{ 99, false, 4096, 5280, 2160, 2250, 297000 },
+	{ 100, false, 4096, 4400, 2160, 2250, 297000 },
+	{ 101, false, 4096, 5280, 2160, 2250, 594000 },
+	{ 102, false, 4096, 4400, 2160, 2250, 594000 }
+};
+
+
+/* The video code of a mode, 0 when it is not a format of a television. */
+static uint8_t
+cta_video_code(const struct r5_display_mode *mode, bool wide)
+{
+	bool interlaced = (mode->flags & R5_DISPLAY_MODE_INTERLACED) != 0;
+	for (size_t i = 0; i < sizeof(kVideoFormats) / sizeof(kVideoFormats[0]);
+			i++) {
+		if (kVideoFormats[i].hActive != mode->hActive
+			|| kVideoFormats[i].hTotal != mode->hTotal
+			|| kVideoFormats[i].vActive != mode->vActive
+			|| kVideoFormats[i].vTotal != mode->vTotal
+			|| kVideoFormats[i].interlaced != interlaced)
+			continue;
+		/* An EDID has the clock in steps of 10 kHz. */
+		uint32_t clock = kVideoFormats[i].clockKHz;
+		uint32_t slower = (uint32_t)((uint64_t)clock * 1000 / 1001);
+		if (mode->pixelClockKHz + 10 < slower
+			|| mode->pixelClockKHz > clock + 10
+			|| (mode->pixelClockKHz > slower + 10
+				&& mode->pixelClockKHz + 10 < clock))
+			continue;
+		/* 720x480 and 720x576 have a second code for 16:9. */
+		uint8_t code = kVideoFormats[i].code;
+		return (code == 2 || code == 17) && wide ? code + 1 : code;
+	}
+	return 0;
+}
+
+
 static bool
 parse_detailed_timing(const uint8_t *edid, const uint8_t *d,
 	struct r5_display_mode *mode)
@@ -191,10 +264,11 @@ parse_detailed_timing(const uint8_t *edid, const uint8_t *d,
 			default: break;
 		}
 	}
-	/* 1920x1080 at 148.5 MHz is CEA VIC 16 */
-	if (hActive == 1920 && vActive == 1080 && mode->hTotal == 2200
-		&& mode->vTotal == 1125 && mode->pixelClockKHz == 148500)
-		mode->hdmiVic = 16;
+	/* Bytes 12 to 14 are the size of the picture in mm; 3:2 lies between
+	 * 4:3 and 16:9. */
+	uint32_t width = d[12] | ((d[14] & 0xf0) << 4);
+	uint32_t height = d[13] | ((d[14] & 0x0f) << 8);
+	mode->hdmiVic = cta_video_code(mode, width * 2 > height * 3);
 	return true;
 }
 

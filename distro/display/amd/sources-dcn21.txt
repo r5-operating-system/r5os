@@ -196,3 +196,4 @@ dmub/src/dmub_dcn21.c
 dmub/src/dmub_reg.c
 dmub/src/dmub_srv.c
 dmub/src/dmub_srv_stat.c
+modules/info_packet/info_packet.c

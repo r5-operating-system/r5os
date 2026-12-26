@@ -82,7 +82,7 @@ make -C distro/display/amd/host                    # in WSL
 ### Result, 30 Nov 2026 (first run)
 
 **Proven in the box:**
-- Display Core 3.2.384 builds for DCN 2.1 (192 AMD files, unchanged).
+- Display Core 3.2.384 builds for DCN 2.1 (199 AMD files, unchanged).
 - It runs on R5's dm layer and finds the same four connectors as Linux: eDP and HDMI connected, two DisplayPorts empty.
 - It commits eDP and HDMI 1920x1080 with one buffer, without an error.
 - It sends the same SMU messages Linux sent on this laptop:
@@ -342,6 +342,26 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - **Likely cause:** the panel's pipe kept running on the firmware's set-up while R5's plane and bandwidth settings were written over it. The box checks register writes, not what the panel scans out, so it could not show this.
 - **Removed** from the code, the box and the stick script: no setting, no field in `libr5display`.
 - **Rule for a next try:** first a reference from Linux on this machine (AGENTS.md, hardware work: reference first). Linux itself does not boot this panel seamlessly. Then one change, never an untested hook on a stick.
+
+## The range of the colours on HDMI (26 Dec 2026)
+
+A monitor takes black as 0 and white as 255 (full range), or as 16 and 235 (limited). When R5 and the monitor do not agree, dark greys turn black, or black turns grey ([#6164](https://github.com/r5-operating-system/r5os/issues/6164)). R5 sent full range over HDMI, always.
+
+R5 now goes by the monitor's EDID and CTA-861:
+
+| The screen | The range |
+|---|---|
+| HDMI, a video format of a television (video code above 1) | limited, the default of CTA-861 |
+| The same, and the EDID says that the range can be chosen (video capability data block, `QS`) | full, and the AVI infoframe says so |
+| HDMI, any other mode, and 640x480 (code 1) | full |
+| DVI, DisplayPort, the panel | full, as before |
+
+- **The video code** (`cta_video_code()` in `r5_display.c`) was known for 1080p60 only. It now covers the formats of CTA-861 up to 4K at 60 Hz. The monitor needs it in the infoframe, because its own default depends on it.
+- **4K at 24, 25 and 30 Hz** have a code of HDMI's own, in the vendor infoframe. Display Core's own function makes it (`modules/info_packet`, MIT), as in Linux.
+- **Compared with Linux.** In the recording of Linux 7.3.6 (25 Dec 2026, 1920x1080, code 16) the monitor has no video capability block, and Linux sends limited range with "default" in the infoframe. In the box R5 now writes the same matrix: `MPC_OUT1_CSC` `0x1b67` with the offset `0x0201`. The infoframe is the same except that R5 says 16:9. No recording has a monitor that lets the range be chosen; that row is from CTA-861 and Display Core's own code for the infoframe.
+- **Not checked:** 4K over HDMI, and how it looks on a monitor.
+
+`scripts/test-display-edid.c` tests the video codes on a host.
 
 ## Next steps
 
