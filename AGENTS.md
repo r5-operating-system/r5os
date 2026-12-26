@@ -186,7 +186,7 @@ GitHub issues on `origin` are the lead, including open Haiku Trac tickets. Those
 
 ## Website
 
-The site is https://r5-operating-system.github.io/, repository `r5-operating-system/r5-operating-system.github.io`. Texts are in `content.toml` there, screenshots in `screenshots/`. It takes What's new, the build number, the merged pull requests and the R5Book from `main` here every day, so `distro/WHATSNEW` must stay current. `docs/website/` here keeps only the brand kit. GitHub Pages of r5os stays free for the package repository.
+The site is https://www.r5os.org/ (GitHub Pages of the same repository, shown through R5's own server; https://r5-operating-system.github.io/ keeps working and must not be redirected, because the update service refuses a redirect), repository `r5-operating-system/r5-operating-system.github.io`. Texts are in `content.toml` there, screenshots in `screenshots/`. It takes What's new, the build number, the merged pull requests and the R5Book from `main` here every day, so `distro/WHATSNEW` must stay current. `docs/website/` here keeps only the brand kit. GitHub Pages of r5os stays free for the package repository.
 
 ## Versioning
 
