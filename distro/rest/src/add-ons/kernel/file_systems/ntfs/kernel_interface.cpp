@@ -313,10 +313,15 @@ fs_unmount(fs_volume* _volume)
 	CALLED();
 	volume* volume = (struct volume*)_volume->private_volume;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This calls fs_fsync() for the root folder, which needs the device.
+	put_vnode(_volume, FILE_root);
+	// SPDX-SnippetEnd
+
 	if (ntfs_umount(volume->ntfs, false) < 0)
 		return errno;
-
-	put_vnode(_volume, FILE_root);
 
 	delete volume;
 	_volume->private_volume = NULL;
@@ -981,9 +986,13 @@ fs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat, uint
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
 fs_generic_create(fs_volume* _volume, vnode* directory, const char* name, int mode,
-	ino_t* _inode)
+	ino_t* _inode, vnode** _node = NULL)
+// SPDX-SnippetEnd
 {
 	volume* volume = (struct volume*)_volume->private_volume;
 	ASSERT_LOCKED_MUTEX(&volume->lock);
@@ -1009,6 +1018,12 @@ fs_generic_create(fs_volume* _volume, vnode* directory, const char* name, int mo
 	entry_cache_add(_volume->id, directory->inode, name, inode);
 	notify_entry_created(_volume->id, directory->inode, name, inode);
 	*_inode = inode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_node != NULL)
+		*_node = node;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1034,7 +1049,13 @@ fs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		return B_UNSUPPORTED;
 #endif
 
-	status = fs_generic_create(_volume, directory, name, S_IFREG | (mode & 07777), _vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	vnode* node = NULL;
+	status = fs_generic_create(_volume, directory, name, S_IFREG | (mode & 07777), _vnodeID,
+		&node);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -1045,6 +1066,11 @@ fs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 	cookie->open_mode = openMode;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->SetNode(node);
+	// SPDX-SnippetEnd
 	cookieDeleter.Detach();
 	*_cookie = cookie;
 	return B_OK;
@@ -1128,6 +1154,11 @@ fs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->SetNode(node);
+	// SPDX-SnippetEnd
 	cookieDeleter.Detach();
 	*_cookie = cookie;
 	return B_OK;
@@ -1239,7 +1270,12 @@ fs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 	status_t status = file_cache_sync(node->file_cache);
 
 	// libntfs wrote the file record when the write was done. What is left is
-	// the write cache of the drive.
+	// the write cache of the drive. With dataOnly this can also be
+	// free_vnode(), for every node that it throws out. That may not cost a
+	// flush each time; nobody has the file open then.
+	if (dataOnly && atomic_get(&node->open_count) == 0)
+		return status;
+
 	volume* volume = (struct volume*)_volume->private_volume;
 	if ((volume->fs_info_flags & B_FS_IS_READONLY) != 0)
 		return status;

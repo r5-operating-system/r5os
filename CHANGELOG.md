@@ -26,6 +26,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
 - The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
 - An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
+- The kernel calls the same function of a file system for every file that it no longer keeps in memory. FAT and NTFS then do not tell the drive anything, as that would cost a flush for each file. They count the programs that have a file open for that.
+- The first run in QEMU stopped in the kernel debugger when an NTFS disk was unmounted: the root folder was let go after the device was closed. Now it goes first, as on every other file system.
 
 **Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
 
