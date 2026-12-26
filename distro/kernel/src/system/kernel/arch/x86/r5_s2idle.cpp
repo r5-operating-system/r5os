@@ -19,9 +19,8 @@
 	their own idle threads (cpu_idle()), so none is taken from the scheduler
 	and an interrupt between the last look and the halt is not lost; the
 	drivers report what woke the computer (r5_sleep_note_wake()); the clock
-	also comes through its own interrupt. The AMD part, the counters that show
-	which state was reached, and the power states of the devices are not here
-	yet.
+	also comes through its own interrupt; the parts that belong to one vendor are
+	in r5_s0ix_vendor.cpp.
 
 	Everything runs in the kernel thread "r5 sleep", with interrupts on and
 	without a lock. While it waits for an event no timer runs, so no kernel
@@ -47,12 +46,23 @@
 #include <interrupts.h>
 #include <real_time_clock.h>
 #include <smp.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+#include <arch/real_time_clock.h>
+// SPDX-SnippetEnd
 #include <arch/timer.h>
 #include <arch/x86/arch_cpu.h>
 
 #include <r5_power_profile.h>
 
 #include "r5_rtc_alarm.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_s0ix_vendor.h"
+// SPDX-SnippetEnd
 
 
 #define INFO(x...) dprintf("sleep: " x)
@@ -69,18 +79,25 @@ static const bigtime_t kSettleInterval = 10000;
 
 static const int32 kClockInterrupt = 8;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // How the firmware compares them: the first three fields are little endian
 static const uint8 kLPS0UUIDs[R5_LPS0_INTERFACE_COUNT][16] = {
 	// Intel: c4eb40a0-6cd2-11e2-bcfd-0800200c9a66
 	{ 0xa0, 0x40, 0xeb, 0xc4, 0xd2, 0x6c, 0xe2, 0x11,
 		0xbc, 0xfd, 0x08, 0x00, 0x20, 0x0c, 0x9a, 0x66 },
+	// AMD: e3f32452-febc-43ce-9039-932122d37721
+	{ 0x52, 0x24, 0xf3, 0xe3, 0xbc, 0xfe, 0xce, 0x43,
+		0x90, 0x39, 0x93, 0x21, 0x22, 0xd3, 0x77, 0x21 },
 	// Microsoft: 11e00d56-ce64-47ce-837b-1f898f9aa461
 	{ 0x56, 0x0d, 0xe0, 0x11, 0x64, 0xce, 0xce, 0x47,
 		0x83, 0x7b, 0x1f, 0x89, 0x8f, 0x9a, 0xa4, 0x61 }
 };
-static const uint8 kLPS0Revisions[R5_LPS0_INTERFACE_COUNT] = { 1, 0 };
+static const uint8 kLPS0Revisions[R5_LPS0_INTERFACE_COUNT] = { 1, 0, 0 };
 static const char* const kLPS0Names[R5_LPS0_INTERFACE_COUNT]
-	= { "Intel", "Microsoft" };
+	= { "Intel", "AMD", "Microsoft" };
+// SPDX-SnippetEnd
 
 
 int32 gSleepIdle;
@@ -91,6 +108,13 @@ static int32 sListening;
 static int32 sEventPending;
 	// the semaphore is released once until the thread has seen it
 static int32 sReported;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool sHasAlarm;
+static spinlock sClockLock = B_SPINLOCK_INITIALIZER;
+	// for the registers of the clock, which are read in two steps
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - events
@@ -140,17 +164,31 @@ acpi_interrupt(void* /*data*/)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reports the alarm when its time was reached. The clock says so once. */
+static bool
+check_clock()
+{
+	InterruptsSpinLocker _(sClockLock);
+	if (!r5_acknowledge_rtc_alarm())
+		return false;
+	arch_sleep_note_wake(R5_WAKE_CLOCK);
+	return true;
+}
+
+
 /*!	The clock has an interrupt of its own while the computer is on. Whether its
-	alarm also comes through ACPI is up to the chipset.
+	alarm also comes through ACPI, or through the vendor's part, is up to the
+	chipset.
 */
 static int32
 clock_interrupt(void* /*data*/)
 {
-	if (!r5_acknowledge_rtc_alarm())
-		return B_UNHANDLED_INTERRUPT;
-	arch_sleep_note_wake(R5_WAKE_CLOCK);
-	return B_HANDLED_INTERRUPT;
+	return check_clock() ? B_HANDLED_INTERRUPT : B_UNHANDLED_INTERRUPT;
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - the processors
@@ -221,6 +259,11 @@ struct lps0_device {
 			if (status != B_OK)
 				masks[i] = 0;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		masks[R5_LPS0_AMD] = r5_lps0_amd_functions(masks[R5_LPS0_AMD]);
+		// SPDX-SnippetEnd
 		return true;
 	}
 
@@ -243,8 +286,31 @@ struct lps0_device {
 			kLPS0Names[call.interface], call.function, strerror(status));
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*!	The devices that have to sleep, by function 1 of the vendor's set. */
+	void CheckDevices(r5_sleep_depth& depth)
+	{
+		const int32 interface = masks[R5_LPS0_INTEL] != 0 ? R5_LPS0_INTEL
+			: R5_LPS0_AMD;
+		if ((masks[interface] & (1u << 1)) == 0)
+			return;
+		acpi_data result = { ACPI_ALLOCATE_BUFFER, NULL };
+		if (_Evaluate(interface, 1, result) == B_OK) {
+			r5_s0ix_check_devices(acpi,
+				(const acpi_object_type*)result.pointer, depth);
+		}
+		free(result.pointer);
+	}
+	// SPDX-SnippetEnd
+
 private:
-	status_t _Evaluate(int32 interface, uint32 function, uint32* _mask)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*!	The caller frees the result. */
+	status_t _Evaluate(int32 interface, uint32 function, acpi_data& result)
 	{
 		char method[sizeof(path) + 8];
 		snprintf(method, sizeof(method), "%s._DSM", path);
@@ -261,9 +327,13 @@ private:
 		arguments[3].object_type = ACPI_TYPE_PACKAGE;
 			// an empty one
 		acpi_objects list = { 4, arguments };
+		return acpi->evaluate_method(NULL, method, &list, &result);
+	}
 
+	status_t _Evaluate(int32 interface, uint32 function, uint32* _mask)
+	{
 		acpi_data result = { ACPI_ALLOCATE_BUFFER, NULL };
-		status_t status = acpi->evaluate_method(NULL, method, &list, &result);
+		status_t status = _Evaluate(interface, function, result);
 		if (status == B_OK && _mask != NULL) {
 			acpi_object_type* object = (acpi_object_type*)result.pointer;
 			if (object != NULL && object->object_type == ACPI_TYPE_BUFFER) {
@@ -276,6 +346,7 @@ private:
 		free(result.pointer);
 		return status;
 	}
+	// SPDX-SnippetEnd
 };
 
 
@@ -295,9 +366,17 @@ rest(bigtime_t* _rested)
 	start_timers();
 	atomic_set(&sEventPending, 0);
 
-	bigtime_t end = system_time() + kSettleLimit;
-	while (atomic_get(&sReported) == 0 && system_time() < end)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bigtime_t pause = r5_s0ix_vendor_after_event();
+	const bigtime_t end = system_time() + max_c(kSettleLimit, pause);
+	while (atomic_get(&sReported) == 0 && system_time() < end) {
+		if (sHasAlarm && check_clock())
+			break;
 		snooze(kSettleInterval);
+	}
+	// SPDX-SnippetEnd
 	return atomic_get(&sReported);
 }
 
@@ -313,10 +392,6 @@ arch_sleep_idle_check(bool test, char* reason, size_t size)
 		strlcpy(reason, "the firmware does not offer S0ix", size);
 		return B_NOT_SUPPORTED;
 	}
-	if (!test && gCPU[0].arch.vendor != VENDOR_INTEL) {
-		strlcpy(reason, "S0ix is only built for Intel processors yet", size);
-		return B_NOT_SUPPORTED;
-	}
 
 	acpi_module_info* acpi;
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK) {
@@ -325,6 +400,12 @@ arch_sleep_idle_check(bool test, char* reason, size_t size)
 	}
 	lps0_device device;
 	bool found = device.Find(acpi) && device.HasFunctions();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (found || test)
+		r5_s0ix_vendor_init(acpi);
+	// SPDX-SnippetEnd
 	put_module(B_ACPI_MODULE_NAME);
 	if (!found && !test) {
 		strlcpy(reason, "the firmware has no functions for S0ix", size);
@@ -343,9 +424,14 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 
 	lps0_device device;
 	if (device.Find(acpi)) {
-		INFO("S0ix: %s has the functions %#" B_PRIx32 " (Intel) and %#"
-			B_PRIx32 " (Microsoft)\n", device.path,
-			device.masks[R5_LPS0_INTEL], device.masks[R5_LPS0_MICROSOFT]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		INFO("S0ix: %s has the functions %#" B_PRIx32 " (Intel), %#" B_PRIx32
+			" (AMD) and %#" B_PRIx32 " (Microsoft)\n", device.path,
+			device.masks[R5_LPS0_INTEL], device.masks[R5_LPS0_AMD],
+			device.masks[R5_LPS0_MICROSOFT]);
+		// SPDX-SnippetEnd
 	}
 
 	int32 acpiInterrupt = -1;
@@ -401,16 +487,28 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, true,
 			r5_sleep_allowed_sources());
 		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_sleep_depth depth = { NULL, -1, -1, "" };
+		device.CheckDevices(depth);
+		// SPDX-SnippetEnd
 		r5_lps0_run(device, device.masks, kR5LPS0Enter);
 		bool blocked = cpu_deep_idle_blocked();
 		INFO("S0ix: %" B_PRId32 " processors rest\n", smp_get_num_cpus());
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (alarm) {
-			cpu_status state = disable_interrupts();
+			InterruptsSpinLocker _(sClockLock);
 			r5_set_rtc_alarm(wakeAfter);
-			restore_interrupts(state);
 		}
+		sHasAlarm = alarm;
 		atomic_set(&sListening, 1);
+		const uint64 hardwareStart = arch_rtc_get_hw_time();
+		r5_s0ix_vendor_enter(alarm ? wakeAfter : 0, &note_event);
+		// SPDX-SnippetEnd
 
 		bigtime_t start = system_time();
 		bigtime_t rested = 0;
@@ -422,6 +520,18 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		atomic_set(&sListening, 0);
 		slept = true;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// By the hardware clock: the TSC can have stood still.
+		const bigtime_t passed
+			= (bigtime_t)(arch_rtc_get_hw_time() - hardwareStart) * 1000000;
+		const bigtime_t duration = max_c(passed, end - start);
+		r5_s0ix_vendor_leave(duration, depth);
+		if (depth.deepest > duration / 2)
+			depth.blockers[0] = '\0';
+				// It got there all the same.
+		// SPDX-SnippetEnd
 		r5_lps0_run(device, device.masks, kR5LPS0Leave);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -429,11 +539,15 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		acpi->enable_wake_devices(ACPI_POWER_STATE_ON, false, 0);
 		// SPDX-SnippetEnd
 
-		char text[256];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		static char text[512];
+			// not on the stack; there is one sleep at a time
 		r5_format_idle_sleep(text, sizeof(text), rested, reasons, others,
-			blocked);
+			blocked, depth);
 		INFO("%s\n", text);
-		// The TSC can have stood still; the hardware clock did not.
+		// SPDX-SnippetEnd
 		rtc_resync_from_hardware(start, end);
 	}
 

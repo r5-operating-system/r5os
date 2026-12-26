@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Sleep: the AMD part of S0ix, and how deep the sleep was (#4669)
+
+**Problem.** S0ix refused every computer with an AMD processor. An AMD processor only goes into its deepest state when its power controller hears that the system is ready, and R5 did not tell it. On no computer could you see whether the deepest state was reached.
+
+**What changed.** All of it only with `s0ix true` in the settings of the sleep, which is off by default. S3 is the same as before.
+
+- First a comparison of everything Linux does with everything R5 does, on the same two computers: `docs/design/SLEEP-S0IX-DIFF.md`, more than 40 lines. The code follows from that.
+- The firmware calls of AMD, next to those of Intel and Microsoft, in the order that was recorded. Some firmware forgets to count function 0 when it says what it has; R5 sees that from the answer, without a list of computers.
+- The message to AMD's power controller, before the rest and after it, with the alarm of the clock. `r5_s0ix_vendor.cpp` and `r5_amd_pmc.h`. The ways to the registers, the log and the names of the blocks come from air/OS (jmgasper, MIT).
+- The counters: the log of that controller and the times of the chipset on AMD, the two counters of the firmware's LPIT table on Intel.
+- What kept the computer out: the PCI devices of the firmware's own list that are more awake than it wants, and on AMD the blocks that were on. All in the one line of the syslog after a wake.
+- After an S0i3 the computer stays on for at least 2.5 seconds before it rests again, as air/OS and Linux do.
+- `docs/GRAPHICS.md` has the design for the GPU and the display around such a sleep. No code.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet, and says so. So do some smaller drivers (`docs/POWER.md`, section 6), and R5 that was started from a USB disk. The controller of one kind of AMD processor was recorded by us; the values of the others come from FreeBSD and air/OS. For Intel, which blocks kept the chipset awake is not shown: that is only known from Linux, which is GPL. Why Linux did not wake once on the AMD computer (step 5-keyboard of the recording) is not known.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played, and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. **Not tested:** no build, not in QEMU, not on a computer.
+
+## 2026-12-26 - Appsolutely: TowerUp 1.0.1
+
+**What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
+
+**Tested.** In QEMU: an update from 1.0 with a saved tower, the names in English, Dutch, German and French, light and dark. The package was downloaded again after the upload and has the same sha256. **Not tested:** a real GPU, larger text.
+
 ## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
 
 **Problem.** Three faults in the nfs4 file system.

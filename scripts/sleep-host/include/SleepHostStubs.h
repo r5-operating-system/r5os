@@ -28,6 +28,13 @@
 typedef int32_t int32;
 typedef uint64_t uint64;
 #define B_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+#ifndef min_c
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#endif
+#ifndef _PACKED
+#define _PACKED __attribute__((packed))
+#endif
+typedef uint64_t phys_addr_t;
 
 typedef uint8_t uint8;
 typedef uint16_t uint16;

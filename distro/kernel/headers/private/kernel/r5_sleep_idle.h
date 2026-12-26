@@ -52,6 +52,7 @@ r5_choose_sleep_state(bool allowS3, bool allowS0ix, bool testS0ix,
 // UUID. Function 0 says which of the others there are, one bit for each.
 enum {
 	R5_LPS0_INTEL,
+	R5_LPS0_AMD,
 	R5_LPS0_MICROSOFT,
 
 	R5_LPS0_INTERFACE_COUNT
@@ -63,12 +64,17 @@ struct r5_lps0_call {
 	const char*	name;
 };
 
-// The order of Linux 7.3.6 on a computer with an Intel processor whose
-// firmware has both sets (recorded 14 Dec 2026). There the Intel functions do
-// the work of 3 to 6, and those of Microsoft only 7 and 8, so both are called.
+// The order of Linux 7.3.6 on a computer with an Intel processor (recorded 14
+// Dec 2026) and on one with an AMD processor (25 Dec 2026), each with a firmware
+// that has the set of its vendor and that of Microsoft. Both sets do a part of
+// the work, so both are called. No firmware has the sets of two vendors. The AMD
+// functions 4 and 5 and Microsoft's 9 were not in those two; their place is that
+// of air/OS (arch_s2idle.cpp, jmgasper, MIT).
 static const r5_lps0_call kR5LPS0Enter[] = {
 	{ R5_LPS0_INTEL,		3, "display off" },
+	{ R5_LPS0_AMD,			4, "display off" },
 	{ R5_LPS0_MICROSOFT,	3, "display off" },
+	{ R5_LPS0_AMD,			2, "low power entry" },
 	{ R5_LPS0_MICROSOFT,	7, "standby entry" },
 	{ R5_LPS0_MICROSOFT,	5, "low power entry" },
 	{ R5_LPS0_INTEL,		5, "low power entry" }
@@ -76,10 +82,13 @@ static const r5_lps0_call kR5LPS0Enter[] = {
 
 static const r5_lps0_call kR5LPS0Leave[] = {
 	{ R5_LPS0_INTEL,		6, "low power exit" },
+	{ R5_LPS0_AMD,			3, "low power exit" },
 	{ R5_LPS0_MICROSOFT,	6, "low power exit" },
+	{ R5_LPS0_MICROSOFT,	9, "display comes on" },
 	{ R5_LPS0_MICROSOFT,	8, "standby exit" },
 	{ R5_LPS0_MICROSOFT,	4, "display on" },
-	{ R5_LPS0_INTEL,		4, "display on" }
+	{ R5_LPS0_INTEL,		4, "display on" },
+	{ R5_LPS0_AMD,			5, "display on" }
 };
 
 
@@ -93,6 +102,20 @@ r5_lps0_functions(const uint8* answer, size_t length)
 	for (size_t i = 0; i < length && i < sizeof(mask); i++)
 		mask |= (uint32)answer[i] << (i * 8);
 	return (mask & 1) != 0 ? mask : 0;
+}
+
+
+/*!	The same for the set of AMD, where some firmware counts without function 0:
+	it says 0x07 for 1 to 3, as if it had only 1 and 2. The functions come in
+	pairs, 2 (entry) with 3 (exit) and 4 (display off) with 5 (display on). When
+	the answer has the first of a pair without the second, it was counted like
+	that. So no list of computers is needed.
+*/
+static inline uint32
+r5_lps0_amd_functions(uint32 mask)
+{
+	const uint32 kFirst = (1u << 2) | (1u << 4);
+	return (((mask & kFirst) << 1) & ~mask) != 0 ? (mask << 1) | 1 : mask;
 }
 
 
@@ -173,19 +196,74 @@ r5_wake_name(uint32 reasons)
 }
 
 
+//	#pragma mark - how deep the sleep was
+
+
+/*!	What the computer's own counters say about a sleep, for its line in the
+	syslog. A time is -1 when nothing here counts it.
+*/
+struct r5_sleep_depth {
+	const char*	name;
+		// what the vendor calls the deepest state, NULL without a counter
+	bigtime_t	deepest;
+	bigtime_t	processors;
+		// all processors together in their deepest state
+	char		blockers[192];
+		// what kept it out of the deepest state, as far as that is known
+};
+
+
+static inline void
+r5_add_blocker(r5_sleep_depth& depth, const char* name, int32 percent = -1)
+{
+	size_t length = strlen(depth.blockers);
+	char text[64];
+	if (percent >= 0) {
+		snprintf(text, sizeof(text), "%s%s %d%%", length > 0 ? ", " : "", name,
+			(int)percent);
+	} else
+		snprintf(text, sizeof(text), "%s%s", length > 0 ? ", " : "", name);
+	const size_t size = sizeof(depth.blockers);
+	if (length + strlen(text) + sizeof(", ...") <= size)
+		strcpy(depth.blockers + length, text);
+	else if (length + sizeof(", ...") <= size
+		&& strstr(depth.blockers, "...") == NULL) {
+		strcpy(depth.blockers + length, ", ...");
+	}
+}
+
+
 /*!	The line in the syslog after every wake. \a others: how often something
 	else came by. \a blocked: a driver keeps the processors out of their deep
 	idle states.
 */
 static inline void
 r5_format_idle_sleep(char* text, size_t size, bigtime_t slept, uint32 reasons,
-	uint32 others, bool blocked)
+	uint32 others, bool blocked, const r5_sleep_depth& depth)
 {
-	snprintf(text, size, "S0ix: rested %lld ms, woken by %s, back to sleep "
-		"after %u other events, processors %s", (long long)(slept / 1000),
-		r5_wake_name(reasons), (unsigned)others, blocked
-			? "kept out of their deepest state by a driver"
+	int length = snprintf(text, size, "S0ix: rested %lld ms, woken by %s, back "
+		"to sleep after %u other events, processors %s",
+		(long long)(slept / 1000), r5_wake_name(reasons), (unsigned)others,
+		blocked ? "kept out of their deepest state by a driver"
 			: "free to use their deepest state");
+	#define APPEND(format...) \
+		if (length >= 0 && (size_t)length < size) \
+			length += snprintf(text + length, size - length, format)
+	if (depth.processors >= 0) {
+		APPEND(", together in it for %lld ms",
+			(long long)(depth.processors / 1000));
+	}
+	if (depth.name == NULL) {
+		APPEND("; nothing here counts how deep it was");
+	} else if (depth.deepest < 0) {
+		APPEND("; %s not known, its counter did not answer", depth.name);
+	} else if (depth.deepest == 0) {
+		APPEND("; %s not reached", depth.name);
+	} else
+		APPEND("; %s for %lld ms", depth.name, (long long)(depth.deepest / 1000));
+	if (depth.blockers[0] != '\0')
+		APPEND("; not asleep: %s", depth.blockers);
+	#undef APPEND
 }
 
 
