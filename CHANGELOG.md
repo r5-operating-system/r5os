@@ -30,7 +30,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Mistake.** The first version of this change cleared the ring before the command, and wrote new transfers on it during the command. An independent review found that such a transfer could be reported as done without being carried out. It was never built.
 
-**Limits.** Found by reading, not reproduced. Not built or started yet.
+**Tested.** In QEMU (AMD64, xHCI), 26 Dec 2026, in a full build with #6117 and #6120: 300 MB to a USB stick and back, the same, also after S3; the stick unplugged seven times while the raw device was written and read; a tone over USB sound ten times after the wake, as much sound as without this change. After the wake eight needless errors about the old sound device are in the log (#6129). Unplugging a stick with FAT while it is written still goes wrong (#6127), also without this change.
+
+**Limits.** Found by reading, not reproduced. Not tested on a real computer, nor with a controller that refuses the new start.
 
 ## 2026-12-26 - A small NFS server to test with
 
