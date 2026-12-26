@@ -29,6 +29,15 @@
 #include "GSUtility.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Later than this the sound goes on from where it was, and does not hurry
+// through what it missed. As in SoundPlayNode.cpp.
+static const bigtime_t kMaxLateness = 500000;
+// SPDX-SnippetEnd
+
+
 struct _gs_play  {
 	gs_id		sound;
 	bool*		hook;
@@ -481,8 +490,27 @@ GameProducer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
 			// Ensure we're both started and connected before delivering buffer
 			if ((RunState() == BMediaEventLooper::B_STARTED)
 				&& (fOutput.destination != media_destination::null)) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The computer slept, or everything stood still: the buffers
+				// from here on play that much later. Not when the sound card
+				// itself was stopped: its clock is 0 then.
+				bigtime_t eventTime = event->event_time;
+				bigtime_t performanceTime;
+				bigtime_t realTime;
+				float drift;
+				if (lateness > kMaxLateness
+					&& TimeSource()->GetTime(&performanceTime, &realTime,
+						&drift) == B_OK
+					&& performanceTime > 0 && realTime > 0) {
+					fStartTime += lateness;
+					eventTime += lateness;
+				}
+
 				// Get the next buffer of data
-				BBuffer* buffer = FillNextBuffer(event->event_time);
+				BBuffer* buffer = FillNextBuffer(eventTime);
+				// SPDX-SnippetEnd
 				if (buffer) {
 					// Send the buffer downstream if output is enabled
 					status_t err = B_ERROR;

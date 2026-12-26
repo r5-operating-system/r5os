@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - MediaPlayer and games: go on after a sleep where they were
+
+**Problem ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).** After a sleep, a film or a song in MediaPlayer jumped ahead by the time that the programs had stood still, 2 to 3 seconds for a normal sleep. The sound of a game did the same. Programs that use `BSoundPlayer` were fixed in #5964, but MediaPlayer and the Game Kit have code of their own.
+
+**What changed.** A buffer of sound that is more than 500 ms late now moves all that follows by that much, as in `SoundPlayNode`.
+
+- In MediaPlayer the sound decides, and the video and the position in the window follow. So sound and picture stay together. A film without sound decides for itself, but only when one frame is suddenly that late. A computer that is too slow for a film still drops frames.
+- MediaPlayer's position no longer goes back for a moment when this happens.
+- In the Game Kit, `GameProducer` does the same.
+
+It also helps when a program stood still for another reason, such as a computer that is very busy.
+
+**Limits.** `BMediaClientNode`, an unfinished part of the Media Kit, still jumps ahead. Only the test program `media_client` uses it. When a sound card's own clock stood still, nothing is moved, as in #5964.
+
+**Tested.** The changed files pass a syntax check with the cross compiler. Not built, and not tried with a sleep.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

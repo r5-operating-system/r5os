@@ -34,6 +34,11 @@
 #include "AudioSupplier.h"
 #include "EventQueue.h"
 #include "MessageEvent.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "NodeManager.h"
+// SPDX-SnippetEnd
 
 #define DEBUG_TO_FILE 0
 
@@ -157,6 +162,12 @@ AudioProducer::AudioProducer(const char* name, AudioSupplier* supplier,
 	fStartTime(0),
 	fSupplier(supplier)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNodeManager = NULL;
+	// SPDX-SnippetEnd
+
 	TRACE("%p->AudioProducer::AudioProducer(%s, %p, %d)\n", this, name,
 		supplier, lowLatency);
 
@@ -651,7 +662,19 @@ AudioProducer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
 			TRACE_BUFFER("AudioProducer::HandleEvent(B_HANDLE_BUFFER)\n");
 			if (RunState() == BMediaEventLooper::B_STARTED
 				&& fOutput.destination != media_destination::null) {
-				BBuffer* buffer = _FillNextBuffer(event->event_time);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				bigtime_t eventTime = event->event_time;
+				if (fNodeManager != NULL
+					&& fNodeManager->MoveTime(lateness, TimeSource())) {
+					// The computer slept: go on from here, that much later.
+					// The video follows.
+					fStartTime += lateness;
+					eventTime += lateness;
+				}
+				BBuffer* buffer = _FillNextBuffer(eventTime);
+				// SPDX-SnippetEnd
 				if (buffer != NULL) {
 					status_t err = B_ERROR;
 					if (fOutputEnabled) {

@@ -65,6 +65,18 @@ public:
 
 	virtual	void				SetCurrentAudioTime(bigtime_t time);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// For the producers, on their own threads: how much later
+			// everything plays since the nodes started.
+			bool				MoveTime(bigtime_t lateness,
+									BTimeSource* timeSource);
+			bigtime_t			TimeMoved() const;
+			bool				HasAudio() const
+									{ return fAudioProducer != NULL; }
+			// SPDX-SnippetEnd
+
 			void				SetVideoBounds(BRect bounds);
 	virtual	BRect				VideoBounds() const;
 
@@ -114,6 +126,11 @@ private:
 			Connection			fVideoConnection;
 
 			bigtime_t			fPerformanceTimeBase;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+	mutable	int64				fTimeMoved;
+			// SPDX-SnippetEnd
 
 			status_t			fStatus;
 			//

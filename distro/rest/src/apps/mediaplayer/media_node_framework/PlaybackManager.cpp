@@ -208,15 +208,19 @@ PlaybackManager::MessageReceived(BMessage* message)
 				break;
 			}
 
-			bigtime_t eventTime;
-			message->FindInt64("time", &eventTime);
-//			bigtime_t now = system_time();
 			fPerformanceTimeEvent = NULL;
 
-//			SetPerformanceTime(TimeForRealTime(now));
-			SetPerformanceTime(TimeForRealTime(eventTime));
-//TRACE("MSG_EVENT: rt: %lld, pt: %lld\n", now, fPerformanceTime);
-//printf("MSG_EVENT: et: %lld, rt: %lld, pt: %lld\n", eventTime, now, fPerformanceTime);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The time itself, not the real time of the event: when the
+			// nodes moved on in between (NodeManager::MoveTime()), that would
+			// give a time before the current one.
+			bigtime_t performanceTime;
+			if (message->FindInt64("performance time", &performanceTime)
+					== B_OK)
+				SetPerformanceTime(performanceTime);
+			// SPDX-SnippetEnd
 			break;
 		}
 
@@ -952,7 +956,13 @@ PlaybackManager::SetCurrentAudioTime(bigtime_t time)
 	if (lastFrameTime != newLastFrameTime) {
 		if (fPerformanceTimeEvent == NULL) {
 			bigtime_t eventTime = RealTimeForTime(newLastFrameTime);
-			fPerformanceTimeEvent = new MessageEvent(eventTime, this);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BMessage event(MSG_EVENT);
+			event.AddInt64("performance time", newLastFrameTime);
+			fPerformanceTimeEvent = new MessageEvent(eventTime, this, event);
+			// SPDX-SnippetEnd
 			EventQueue::Default().AddEvent(fPerformanceTimeEvent);
 		}
 		_CheckStopPlaying();
@@ -979,7 +989,13 @@ PlaybackManager::SetCurrentVideoTime(bigtime_t time)
 	if (lastFrameTime != newLastFrameTime) {
 		if (fPerformanceTimeEvent == NULL) {
 			bigtime_t eventTime = RealTimeForTime(newLastFrameTime);
-			fPerformanceTimeEvent = new MessageEvent(eventTime, this);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BMessage event(MSG_EVENT);
+			event.AddInt64("performance time", newLastFrameTime);
+			fPerformanceTimeEvent = new MessageEvent(eventTime, this, event);
+			// SPDX-SnippetEnd
 			EventQueue::Default().AddEvent(fPerformanceTimeEvent);
 		}
 		_CheckStopPlaying();

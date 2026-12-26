@@ -34,6 +34,14 @@
 #	define ERROR(x...)	fprintf(stderr, x)
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Later than this the film or the song goes on from where it was, and does not
+// hurry through what it missed. As in SoundPlayNode.cpp.
+static const bigtime_t kMaxLateness = 500000;
+// SPDX-SnippetEnd
+
 #define print_error(str, status) printf(str ", error: %s\n", strerror(status))
 
 
@@ -65,6 +73,11 @@ NodeManager::NodeManager()
 	fVideoBounds(0, 0, -1, -1),
 	fPeakListener(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fTimeMoved = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -171,16 +184,19 @@ NodeManager::FormatChanged(BRect videoBounds, float videoFrameRate,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bigtime_t
 NodeManager::RealTimeForTime(bigtime_t time) const
 {
 	bigtime_t result = 0;
 	if (fVideoProducer) {
 		result = fVideoProducer->TimeSource()->RealTimeFor(
-			fPerformanceTimeBase + time, 0);
+			fPerformanceTimeBase + TimeMoved() + time, 0);
 	} else if (fAudioProducer) {
 		result = fAudioProducer->TimeSource()->RealTimeFor(
-			fPerformanceTimeBase + time, 0);
+			fPerformanceTimeBase + TimeMoved() + time, 0);
 	}
 //printf("NodeManager::RealTimeForTime(%lld) -> %lld\n", time, result);
 	return result;
@@ -193,13 +209,46 @@ NodeManager::TimeForRealTime(bigtime_t time) const
 	bigtime_t result = 0;
 	if (fVideoProducer) {
 		result = fVideoProducer->TimeSource()->PerformanceTimeFor(time)
-			- fPerformanceTimeBase;
+			- fPerformanceTimeBase - TimeMoved();
 	} else if (fAudioProducer) {
 		result = fAudioProducer->TimeSource()->PerformanceTimeFor(time)
-			- fPerformanceTimeBase;
+			- fPerformanceTimeBase - TimeMoved();
 	}
 	return result;
 }
+
+
+/*!	A producer is \a lateness behind. When that is so much that the computer must
+	have slept, or everything stood still, all that is still to come plays that
+	much later, and this returns \c true. Only one producer may call it: that of
+	the audio, or that of the video when there is no audio.
+*/
+bool
+NodeManager::MoveTime(bigtime_t lateness, BTimeSource* timeSource)
+{
+	if (lateness <= kMaxLateness)
+		return false;
+
+	// The clock of a sound card that is stopped is 0, and starts from there
+	// again.
+	bigtime_t performanceTime;
+	bigtime_t realTime;
+	float drift;
+	if (timeSource->GetTime(&performanceTime, &realTime, &drift) != B_OK
+		|| performanceTime <= 0 || realTime <= 0)
+		return false;
+
+	atomic_add64(&fTimeMoved, lateness);
+	return true;
+}
+
+
+bigtime_t
+NodeManager::TimeMoved() const
+{
+	return atomic_get64(&fTimeMoved);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -458,6 +507,11 @@ NodeManager::_SetUpAudioNodes(float audioFrameRate, uint32 audioChannels)
 {
 	fAudioProducer = new AudioProducer("MediaPlayer audio out", fAudioSupplier);
 	fAudioProducer->SetPeakListener(fPeakListener);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fAudioProducer->SetNodeManager(this);
+	// SPDX-SnippetEnd
 	fStatus = fMediaRoster->RegisterNode(fAudioProducer);
 	if (fStatus != B_OK) {
 		print_error("unable to register audio producer node!\n", fStatus);
@@ -678,6 +732,12 @@ NodeManager::_StartNodes()
 		+ initLatency);
 
 	timeSource->Release();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_set64(&fTimeMoved, 0);
+	// SPDX-SnippetEnd
 
 	// start the nodes
 	if (fVideoProducer && fVideoConsumer) {

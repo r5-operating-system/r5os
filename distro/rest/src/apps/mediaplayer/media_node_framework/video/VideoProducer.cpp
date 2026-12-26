@@ -636,6 +636,11 @@ VideoProducer::_FrameGeneratorThread()
 	int32 droppedFrames = 0;
 	const int32 kMaxDroppedFrames = 15;
 	bool running = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bigtime_t lastLateness = 0;
+	// SPDX-SnippetEnd
 	while (running) {
 		TRACE("_FrameGeneratorThread: loop: %lld\n", fFrame);
 		// lock the node manager
@@ -648,6 +653,13 @@ VideoProducer::_FrameGeneratorThread()
 		bigtime_t nextWaitUntil = 0;
 		int32 playingDirection = 0;
 		int64 playlistFrame = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bigtime_t timeMoved = fManager->TimeMoved();
+		bigtime_t timeBase = fPerformanceTimeBase + timeMoved;
+		bool hasAudio = true;
+		// SPDX-SnippetEnd
 		switch (err) {
 			case B_OK: {
 				TRACE("_FrameGeneratorThread: node manager successfully "
@@ -657,10 +669,15 @@ VideoProducer::_FrameGeneratorThread()
 				// get the times for the current and the next frame
 				performanceTime = fManager->TimeForFrame(fFrame);
 				nextPerformanceTime = fManager->TimeForFrame(fFrame + 1);
-				waitUntil = TimeSource()->RealTimeFor(fPerformanceTimeBase
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				waitUntil = TimeSource()->RealTimeFor(timeBase
 					+ performanceTime, fBufferLatency);
-				nextWaitUntil = TimeSource()->RealTimeFor(fPerformanceTimeBase
+				nextWaitUntil = TimeSource()->RealTimeFor(timeBase
 					+ nextPerformanceTime, fBufferLatency);
+				hasAudio = fManager->HasAudio();
+				// SPDX-SnippetEnd
 				// get playing direction and playlist frame for the current
 				// frame
 				bool newPlayingState;
@@ -691,6 +708,25 @@ VideoProducer::_FrameGeneratorThread()
 		TRACE("_FrameGeneratorThread: waiting (%lld)...\n", waitUntil);
 		// wait until...
 		err = acquire_sem_etc(fFrameSync, 1, B_ABSOLUTE_TIMEOUT, waitUntil);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The computer slept, or everything stood still. With audio, that
+		// says how much later the rest plays, and the video follows. Without
+		// audio the video does, but only when this one frame got so much
+		// later than the last one: a computer that is too slow for the film
+		// is a little later with each frame, and has to drop some.
+		if (err == B_TIMED_OUT && !ignoreEvent) {
+			bigtime_t lateness = system_time() - waitUntil;
+			if (!hasAudio
+				&& fManager->MoveTime(lateness - lastLateness, TimeSource())) {
+				continue;
+			}
+			lastLateness = max_c(lateness, 0);
+			if (fManager->TimeMoved() != timeMoved)
+				continue;
+		}
+		// SPDX-SnippetEnd
 		// The only acceptable responses are B_OK and B_TIMED_OUT. Everything
 		// else means the thread should quit. Deleting the semaphore, as in
 		// VideoProducer::_HandleStop(), will trigger this behavior.
@@ -743,7 +779,11 @@ VideoProducer::_FrameGeneratorThread()
 					// want to calculate this based on the
 					// PerformanceTimeFor the time your buffer arrived at
 					// the hardware (plus any applicable adjustments).
-					h->start_time = fPerformanceTimeBase + performanceTime;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					h->start_time = timeBase + performanceTime;
+					// SPDX-SnippetEnd
 					h->file_pos = 0;
 					h->orig_size = 0;
 					h->data_offset = 0;
