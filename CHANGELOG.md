@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Mr. Peeps: a card for everyone you know
+
+**Problem.** Mr. Peeps! 1.2 (HaikuPorts' `mrpeeps-1.2-4`) uses the fixed folder `/boot/home/people`. In R5 that folder belongs to the system, so nobody could be saved. Its settings and its Trash had fixed folders too.
+
+**What changed.** `distro/ports/mrpeeps` builds the package `mrpeeps-1.2.r5.1-1`. The program is written again for R5, not patched.
+
+The window has the layout the owner chose: groups at the left, people in the middle, and a card at the right with only what is filled in. Edit shows all fields. There is a search field, a picture for each person, and saving as vCard. The files are those of Haiku's People and Sendan, in `people` in your own home. Dutch, German and French are included.
+
+**Faults of 1.2 that are gone.**
+
+- An e-mail or web address went into a shell command as it was. An address in a file that somebody sent you could run a program. Addresses now go to the mail program or the browser as data, and only `http`, `https` and plain mail addresses do.
+- It started `/boot/beos/apps/BeMail` and `NetPositive`, which do not exist.
+- A mobile number of Haiku's People was not shown, because the two programs use another name for it.
+- Phone numbers and dates were changed to the American way of writing.
+
+**In Sendan and Pogger too:** the numbers in the list at the left (`BSourceListView` in libr5ui) are drawn again when the list becomes wider or narrower. The old number stayed beside the new one.
+
+**Limits.** Reading a vCard is not there. Tracker has no columns for the fields that only Mr. Peeps knows, such as the birthday. A picture of more than 512 pixels is made smaller.
+
+**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the lines of a card stood beside each other, the columns moved with every person, the numbers were drawn twice after a resize and the Deskbar said "MrPeeps". All four are right now. The text on a card stands on a darker band in the dark theme, which is a fault of the shared card (#6042). A picture and vCard files on a phone were not tried. The package is not published.
+
 ## 2026-12-25 - Pogger: read your feeds in one window
 
 **Problem.** Pogger 0.0.1 (HaikuPorts' `pogger-0.0.1~git-3`) saves articles in the fixed folder `/boot/home/feeds`. In R5 that folder belongs to the system, so nothing could be saved. Reading meant Tracker plus a web browser.
