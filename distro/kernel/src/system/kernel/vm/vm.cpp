@@ -5543,6 +5543,16 @@ fault_get_page(PageFaultContext& context)
 			// insert a fresh page and mark it busy -- we're going to read it in
 			page = vm_page_allocate_page(&context.reservation,
 				PAGE_STATE_ACTIVE | VM_PAGE_ALLOC_BUSY);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Whoever makes the file shorter may have locks that reading the page
+			// needs, so it must not wait for us. As in the file cache, it takes
+			// the page out of the cache instead and clears this flag, and we free
+			// the page. (The caches of anonymous memory have no such locks.)
+			const bool fileCache = cache->type == CACHE_TYPE_VNODE;
+			page->busy_io = fileCache;
+			// SPDX-SnippetEnd
 			cache->InsertPage(page, context.cacheOffset);
 			DEBUG_PAGE_ACCESS_END(page);
 
@@ -5561,6 +5571,20 @@ fault_get_page(PageFaultContext& context)
 
 			cache->Lock();
 			DEBUG_PAGE_ACCESS_START(page);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fileCache && !page->busy_io) {
+				// The file does not have this page anymore, so an error does not
+				// matter either. The next round looks at the new size.
+				cache->FreeRemovedPage(page, &context.reservation);
+				cache->ReleaseRefAndUnlock();
+				context.restart = true;
+				return B_OK;
+			}
+			page->busy_io = false;
+			// SPDX-SnippetEnd
 
 			if (status < B_OK) {
 				// on error remove and free the page
