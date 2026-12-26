@@ -10,10 +10,11 @@
 #     are written until the sleep stops the program that writes them; nothing
 #     calls sync. After the wake every file has to be whole, also when the disk
 #     was unmounted and mounted, so that it is read from the disk itself (not
-#     the boot disk). The AHCI, the USB and the network controller each have to
-#     have been in D3hot. The NVMe disk has two ways: it rests in its deepest
-#     power state and stays in D0, or it is shut down and goes to D3hot. The log
-#     says which one it took.
+#     the boot disk). The network controller has to have been in D3hot. The AHCI
+#     and the USB controller of QEMU cannot go there: they have no power
+#     management capability, so only real hardware shows that. The NVMe disk has
+#     two ways: it rests in its deepest power state and stays in D0, or it is
+#     shut down and goes to D3hot. The log says which one it took.
 #  2. four sleeps that the driver r5_sleep_test stops. With "tree" and "late"
 #     every other device is asleep by then, the PCI devices in D3hot. The
 #     computer stays awake, says why, and the files are whole.
@@ -157,9 +158,11 @@ note_devices() {
 
 # After it. $1: what that sleep was
 check_devices() {
-	for name in ahci xhci e1000e; do
-		[ "$(count_down $name)" -gt "$(cat /tmp/before-$name)" ] \
-			|| bad "$1: $name ($(cat /tmp/address-$name)) was not in D3hot"
+	[ "$(count_down e1000e)" -gt "$(cat /tmp/before-e1000e)" ] \
+		|| bad "$1: e1000e ($(cat /tmp/address-e1000e)) was not in D3hot"
+	for name in ahci xhci; do
+		[ "$(count_down $name)" = "$(cat /tmp/before-$name)" ] \
+			|| say "sleep $1: $name was in D3hot, let the test require it"
 	done
 	if [ "$(count_down nvme)" -gt "$(cat /tmp/before-nvme)" ]; then
 		say "sleep $1: the NVMe disk was shut down and in D3hot"
@@ -174,6 +177,8 @@ check_devices() {
 sleep_once() {
 	rm -f /tmp/stop
 	for name in $VOLUMES; do
+		rm -f "$(folder_of $name)"/file*
+			# or those of all sleeps together fill the disk
 		write_files $name &
 	done
 	sleep 3
@@ -221,6 +226,10 @@ for name in ahci xhci e1000e nvme; do
 	[ "$(grep -c . /tmp/address-$name)" = 1 ] \
 		|| bad "not one $name controller: $(cat /tmp/address-$name)"
 done
+
+# A driver that is loaded while the computer goes to sleep keeps it awake.
+ls -R /dev > /dev/null 2>&1
+sleep 5
 
 round=1
 while [ $round -le 5 ]; do
