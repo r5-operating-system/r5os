@@ -1881,10 +1881,8 @@ ext2_close(fs_volume *_volume, fs_vnode *_node, void *_cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// (as ext2_fsync(), but this writes nothing)
-	if (((Volume*)_volume->private_volume)->HasFailed()
-		&& (((file_cookie*)_cookie)->open_mode & O_RWMASK) != O_RDONLY) {
+	if (((Volume*)_volume->private_volume)->HasFailed())
 		return B_IO_ERROR;
-	}
 	// SPDX-SnippetEnd
 	return B_OK;
 }

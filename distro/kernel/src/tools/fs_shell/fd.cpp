@@ -180,8 +180,8 @@ put_fd(struct file_descriptor *descriptor)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 fssh_status_t
+close_fd(struct file_descriptor* descriptor)
 // SPDX-SnippetEnd
-close_fd(struct file_descriptor *descriptor)
 {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

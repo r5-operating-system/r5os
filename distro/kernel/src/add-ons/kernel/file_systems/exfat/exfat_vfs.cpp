@@ -165,7 +165,9 @@ static status_t
 rehold_parent(Volume* volume, Inode* child, held_parent* parent,
 	held_parent* grand, MutexLocker& allocation)
 {
-	for (int attempt = 0; attempt < 2; attempt++) {
+	// Every round that is lost is a rename that was done, so this ends. Giving
+	// up would be an error of close(), with nothing wrong on the disk.
+	while (true) {
 		status_t status = hold_parent(volume, child, parent, grand);
 		if (status != B_OK)
 			return status;
@@ -178,7 +180,6 @@ rehold_parent(Volume* volume, Inode* child, held_parent* parent,
 		release_parent(volume, grand);
 		release_parent(volume, parent);
 	}
-	return B_BUSY;
 }
 
 

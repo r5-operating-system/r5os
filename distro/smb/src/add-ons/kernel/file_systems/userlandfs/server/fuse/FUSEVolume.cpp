@@ -1947,8 +1947,6 @@ FUSEVolume::Close(void* _node, void* _cookie)
 		if (flush)
 			fuseError = fuse_fs_flush(fFS, error == B_OK ? path : NULL, cookie);
 	}
-	if (fuseError != 0)
-		return fuseError;
 
 	if (S_ISREG(node->type) && node->cacheCount > 0) {
 		--node->cacheCount;
@@ -1957,7 +1955,13 @@ FUSEVolume::Close(void* _node, void* _cookie)
 		}
 	}
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The file is closed also after an error. Since close() passes that on, it
+	// has to be one of ours.
+	return fuse_xattr_result(fuseError);
+	// SPDX-SnippetEnd
 }
 
 

@@ -615,6 +615,7 @@ def checkfs_damage(output: str, runs: int) -> list[str]:
 
 
 READ_ONLY = "is read-only from now on"
+SYNC_ERROR = "Error: syncing"
 SYNC_FAILED = "couldn't sync"
 # More folders than fit in the log of the test volume (2048 blocks)
 FAULT_FOLDERS = 1000
@@ -778,6 +779,10 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     statuses: dict = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
+    failed = output.count(SYNC_ERROR)
+    print(f"   {failed} of {FAULT_FOLDERS} calls of sync() failed")
+    if failed != FAULT_FOLDERS:
+        problems.append(f"only {failed} calls of sync() failed")
     made = [i for i in range(FAULT_FOLDERS)
         if statuses.get(f"mkdir /myfs/t/d{i}") == 0]
     if made != list(range(len(made))) or not 10 < len(made) < FAULT_FOLDERS:
@@ -813,6 +818,11 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     statuses = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
+    failed = output.count(SYNC_ERROR)
+    print(f"   {failed} of {FAULT_FOLDERS} calls of sync() failed")
+    if failed != FAULT_FOLDERS - older:
+        problems.append(f"{failed} calls of sync() failed, not "
+            f"{FAULT_FOLDERS - older}")
     count = sum(statuses.get(f"mkdir /myfs/t/d{i}") == 0
         for i in range(FAULT_FOLDERS))
     if not len(made) * 3 // 2 < count < FAULT_FOLDERS:

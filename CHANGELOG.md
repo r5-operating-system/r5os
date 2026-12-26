@@ -16,11 +16,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** Found while reading the code for the BFS round. When a volume stops after a disk error, `close()` of a file on it still said that all was well. The kernel threw away what the file system returned, for every file system. Haiku does the same. The kernel call behind `sync()` also returned no error. When the close hook of a file system failed, the locks that a program had on the file stayed.
 
-**What changed.** `close()` returns the error for a regular file that was open for writing. BFS and ext2 now report a volume that has stopped; exFAT already returned its errors, but nobody saw them. Everything else, such as devices and sockets, answers as before, because several drivers return an error for a `close()` that went well. `sync()` in the kernel tries every volume and returns the first error. Locks are always released. See `docs/KERNEL.md`.
+**What changed.** `close()` returns the error for a regular file that was open for writing. BFS and ext2 now report a volume that has stopped; exFAT already returned its errors, but nobody saw them. exFAT no longer gives up when a file is renamed twice while it is closed, and FUSE errors have the right sign. Everything else, such as devices and sockets, answers as before, because several drivers return an error for a `close()` that went well. `sync()` in the kernel tries every volume and returns the first error. Locks are always released. See `docs/KERNEL.md`.
 
 **Tests.** The host tests stop a BFS volume while a file is open twice: `sync` and the writer get the error, the reader does not.
 
-**Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
+**Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. Only the last `close()` of a file that is open more than once through `dup()` or `fork()` gives the error, and after a forced unmount none does. A BFS volume that stops because its data is damaged says so together with #6052. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
 
 ## 2026-12-26 - The website's address is www.r5os.org
 

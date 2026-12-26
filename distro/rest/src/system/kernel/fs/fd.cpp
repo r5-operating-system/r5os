@@ -229,8 +229,8 @@ put_fd(struct file_descriptor* descriptor)
 		not always mean that something went wrong, so that is left out.
 */
 status_t
-// SPDX-SnippetEnd
 close_fd(struct io_context* context, struct file_descriptor* descriptor)
+// SPDX-SnippetEnd
 {
 	ASSERT(descriptor->open_count > 0);
 	// SPDX-SnippetBegin

@@ -1825,13 +1825,12 @@ bfs_close(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// This writes nothing, that is what fsync() is for. But when the volume has
-	// stopped after an error, what was written to the file can be lost.
+	// stopped after an error, what was written to the file can be lost. The
+	// VFS only passes that on for a file that was open for writing.
 	Volume* volume = (Volume*)_volume->private_volume;
 	Journal* journal = volume->GetJournal(0);
-	if (journal != NULL
-		&& (((file_cookie*)_cookie)->open_mode & O_RWMASK) != O_RDONLY) {
+	if (journal != NULL)
 		return journal->AbortStatus();
-	}
 	// SPDX-SnippetEnd
 	return B_OK;
 }
