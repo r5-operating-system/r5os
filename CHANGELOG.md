@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Kernel: refused program arguments no longer crash the system (#6064)
+
+**Problem.** When the kernel refused the arguments of `exec()`, it freed a pointer that was never set. An ordinary program could crash the system that way.
+
+**What changed.** In `distro/kernel/src/system/kernel/team.cpp`:
+
+- `_user_exec()` starts with `flatArgs` at `NULL`, so there is nothing to free when the arguments are refused (air/OS `67c9b507cb`). `_user_load_image()` returns before its `free()` and did not have this fault.
+- `copy_user_process_args()` adds the number of arguments and environment variables as 64-bit numbers. As `int32` the sum could wrap around and pass the size check (air/OS `d677354d82`).
+- The same function took the start of the strings as a few bytes into the array of pointers, not behind it. A string that pointed into that array was accepted, and could show kernel addresses to the new program. It is refused now. libroot always puts the strings behind the array.
+- The up to seven bytes of padding behind the arguments are cleared before they go to the new program.
+
+**Limits.** Found by reading. The crash was not reproduced, and nothing was built or started yet.
+
 ## 2026-12-26 - Seven small games in Appsolutely
 
 **What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
