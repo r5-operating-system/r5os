@@ -803,8 +803,8 @@ Device::Unconfigure(bool atDeviceLevel)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	_ClearConfiguration(false);
-	return B_OK;
 	// SPDX-SnippetEnd
+	return B_OK;
 }
 
 
