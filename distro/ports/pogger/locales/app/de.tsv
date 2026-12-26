@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+%name% (%number% of %total%)	%name% (%number% von %total%)
+%name% could not be updated.	%name% konnte nicht aktualisiert werden.
+About Pogger…	Über Pogger…
+Add	Hinzufügen
+Add feed	Feed hinzufügen
+Add feed…	Feed hinzufügen…
+Address of a website or a feed:	Adresse einer Website oder eines Feeds:
+Address:	Adresse:
+All	Alle
+Another feed has this name already.	Ein anderer Feed hat diesen Namen schon.
+Cancel	Abbrechen
+Choose an article to read	Wähle einen Artikel zum Lesen
+Choose…	Auswählen…
+Copy address	Adresse kopieren
+Edit feed	Feed bearbeiten
+Edit feed…	Feed bearbeiten…
+Enhanced for R5 Operating System	Verbessert für R5 Operating System
+Every day	Jeden Tag
+Every half hour	Jede halbe Stunde
+Feeds	Feeds
+Folder for the articles:	Ordner für die Artikel:
+Keep articles	Artikel behalten
+License	Lizenz
+Look for new articles	Nach neuen Artikeln suchen
+Look for new articles:	Nach neuen Artikeln suchen:
+Looking for the feed…	Der Feed wird gesucht…
+Mark all as read	Alle als gelesen markieren
+Mark as read	Als gelesen markieren
+Mark as unread	Als ungelesen markieren
+More	Mehr
+Move to Trash	In den Papierkorb
+Name:	Name:
+Never	Nie
+Nothing found	Nichts gefunden
+Nothing new	Nichts Neues
+OK	OK
+Open in browser	Im Browser öffnen
+Open the articles folder	Artikelordner öffnen
+Pogger cannot look for feeds.	Pogger kann nicht nach Feeds suchen.
+Read the news of websites that have a feed.	Lies die Neuigkeiten von Websites mit einem Feed.
+Remove \"%name%\"?\n\nYou can keep its articles, or move them to the Trash.	\"%name%\" entfernen?\n\nDu kannst die Artikel behalten oder in den Papierkorb verschieben.
+Remove feed…	Feed entfernen…
+Save	Speichern
+Search	Suchen
+Settings	Einstellungen
+Settings…	Einstellungen…
+Something went wrong. Try again.	Etwas ging schief. Versuche es noch einmal.
+Tell me about new articles	Neue Artikel melden
+Tell me when a feed cannot be updated	Melden, wenn ein Feed nicht aktualisiert werden kann
+The article cannot go to the Trash.	Der Artikel kann nicht in den Papierkorb.
+The articles cannot be saved.	Die Artikel können nicht gespeichert werden.
+The feed cannot be changed.	Der Feed kann nicht geändert werden.
+The feed cannot be removed.	Der Feed kann nicht entfernt werden.
+The feeds cannot be updated.	Die Feeds können nicht aktualisiert werden.
+The settings cannot be saved.	Die Einstellungen können nicht gespeichert werden.
+The version for R5	Die Version für R5
+There are no articles	Es gibt keine Artikel
+There are no feeds yet	Es gibt noch keine Feeds
+This address does not answer.	Diese Adresse antwortet nicht.
+This article cannot be read.	Dieser Artikel kann nicht gelesen werden.
+This article has no web page that can be opened.	Dieser Artikel hat keine Webseite, die geöffnet werden kann.
+This feed only gives the title.	Dieser Feed liefert nur den Titel.
+This website has no feed.	Diese Website hat keinen Feed.
+Today	Heute
+Type a name.	Gib einen Namen ein.
+Type an address such as haiku-os.org.	Gib eine Adresse wie haiku-os.org ein.
+Unread	Ungelesen
+Update	Aktualisieren
+Updating…	Aktualisieren…
+Yesterday	Gestern
+You already have this feed: %name%.	Du hast diesen Feed schon: %name%.
+You have read everything	Du hast alles gelesen
+{0, plural,one{Every hour}other{Every # hours}}	{0, plural,one{Jede Stunde}other{Alle # Stunden}}
+{0, plural,one{One new article}other{# new articles}}	{0, plural,one{Ein neuer Artikel}other{# neue Artikel}}
+{0, plural,other{# feeds could not be updated.}}	{0, plural,other{# Feeds konnten nicht aktualisiert werden.}}
