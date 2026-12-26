@@ -51,6 +51,14 @@
 // both are checked to err on the side of caution
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// No folder has more clusters than this: the limit of FAT is 65536 entries, and deget() does not
+// look further either. A chain that goes on after it runs in a circle.
+#define MAX_DIRECTORY_CLUSTERS 0xffff
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
 // SPDX-License-Identifier: MIT
 // Whether new changes must be refused. Unlike with MOUNTED_READ_ONLY, there can still be changes in

@@ -176,6 +176,20 @@ pcbmap(struct denode *dep, u_long findcn, daddr_t *bnp, u_long *cnp, int *sp)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: those who look through a folder go on until there is no next
+	 * cluster. In a damaged chain that runs in a circle there always is one.
+	 */
+	if ((dep->de_Attributes & ATTR_DIRECTORY) != 0
+	    && findcn > MAX_DIRECTORY_CLUSTERS) {
+		msdosfs_integrity_error(pmp);
+		return (EIO);
+	}
+	// SPDX-SnippetEnd
+
 	/*
 	 * All other files do I/O in cluster sized blocks
 	 */

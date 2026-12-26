@@ -635,6 +635,15 @@ dosfs_read_fs_stat(fs_volume* volume, struct fs_info* info)
 	if (CHANGES_REFUSED(fatVolume))
 		info->flags |= B_FS_IS_READONLY;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+	// What was accepted before the damage was found is still written.
+	if (CHANGES_REFUSED(fatVolume) && !MOUNTED_READ_ONLY(fatVolume))
+		info->flags |= R5_FS_STILL_WRITES_BACK;
+#endif
+	// SPDX-SnippetEnd
 
 	if (bsdDevice->si_geometry->removable == true)
 		info->flags |= B_FS_IS_REMOVABLE;
@@ -1495,10 +1504,20 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			} else if (bsdNode->v_type == VREG) {
 				u_long cluster = parentFatNode->de_StartCluster;
 				uint32 clusterIndex = 0;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				while (cluster != fatNode->de_dirclust) {
-					fatentry(FAT_GET, fatVolume, cluster, &cluster, 0);
+					// on a damaged volume, the chain can end early or run in a circle
+					if (!IS_DATA_CLUSTER(cluster) || clusterIndex > MAX_DIRECTORY_CLUSTERS)
+						RETURN_ERROR(B_IO_ERROR);
+					status = B_FROM_POSIX_ERROR(
+						fatentry(FAT_GET, fatVolume, cluster, &cluster, 0));
+					if (status != B_OK)
+						RETURN_ERROR(status);
 					++clusterIndex;
 				}
+				// SPDX-SnippetEnd
 				direntryOffset = clusterIndex * fatVolume->pm_bpcluster + fatNode->de_diroffset;
 			}
 
@@ -1650,8 +1669,12 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 		return B_IS_A_DIRECTORY;
 
 	status = _dosfs_access(bsdVolume, bsdNode, W_OK);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
-		RETURN_ERROR(B_NOT_ALLOWED);
+		RETURN_ERROR(status == B_READ_ONLY_DEVICE ? status : B_NOT_ALLOWED);
+	// SPDX-SnippetEnd
 
 	status = B_FROM_POSIX_ERROR(removede(fatDir, fatNode));
 	if (status != B_OK)
@@ -2724,6 +2747,16 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 	*_cookie = cookie;
 
 	status = publish_vnode(volume, inode, bsdNode, &gFATVnodeOps, nodeType, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		// The file is on the disk. Let go of the node, so that it can be opened later.
+		fs_vnode unpublished = {bsdNode, &gFATVnodeOps};
+		dosfs_release_vnode(volume, &unpublished, false);
+		RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	// This is usually done in _dosfs_read_vnode. However, the node wasn't published yet,
 	// so it would not have worked there.
@@ -3255,10 +3288,16 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 		// lock FAT in case parent must be extended to hold another direntry
 	status = B_FROM_POSIX_ERROR(createde(&newEntry, fatParent, NULL, bsdName.Data()));
 	rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
-		clusterfree(fatVolume, newCluster);
+		// After damage, the new entry can be on the disk, and it points to the cluster.
+		if (bsdVolume->mnt_integrity_error == 0)
+			clusterfree(fatVolume, newCluster);
 		RETURN_ERROR(status);
 	}
+	// SPDX-SnippetEnd
 
 	// set up the actual node
 	ino_t inode = DETOI(fatVolume, newCluster, 0);
@@ -3280,8 +3319,12 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status = publish_vnode(volume, inode, bsdNode, &gFATVnodeOps, S_IFDIR, 0);
-	if (status != B_OK)
+	if (status != B_OK) {
+		// Let go of the node, so that the folder can be opened later.
+		fs_vnode unpublished = {bsdNode, &gFATVnodeOps};
+		dosfs_release_vnode(volume, &unpublished, false);
 		RETURN_ERROR(status);
+	}
 	// SPDX-SnippetEnd
 
 	put_vnode(volume, inode);
