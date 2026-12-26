@@ -187,15 +187,16 @@ Server::~Server()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The thread that renews the lease can be waiting for a server that is
-	// gone, and a callback can be waiting for that thread.
+	// gone, and a callback can be waiting for that thread. It uses the callback
+	// and the locks, so it ends first.
 	fRequests.Close();
-
+	if (fPrivateData != NULL)
+		fPrivateData->Stop();
 	// SPDX-SnippetEnd
+
 	if (fCallback != NULL)
 		fCallback->CBServer()->UnregisterCallback(fCallback);
 	delete fCallback;
-	mutex_destroy(&fCallbackLock);
-	mutex_destroy(&fRepairLock);
 
 	delete fPrivateData;
 
@@ -204,6 +205,13 @@ Server::~Server()
 
 	status_t result;
 	wait_for_thread(fThread, &result);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fCallbackLock);
+	mutex_destroy(&fRepairLock);
+	// SPDX-SnippetEnd
 
 	delete fConnection;
 }

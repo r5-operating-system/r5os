@@ -48,6 +48,7 @@ FileSystem::FileSystem(const MountConfiguration& configuration)
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fUsageLock, "nfs4 FileSystem::fUsageLock");
 	mutex_init(&fMigrateLock, "nfs4 FileSystem::fMigrateLock");
+	fFormerServers = NULL;
 	fIOQueue = NULL;
 	fRecallQueue = NULL;
 	// SPDX-SnippetEnd
@@ -79,6 +80,12 @@ FileSystem::~FileSystem()
 	delete fIOQueue;
 	mutex_destroy(&fUsageLock);
 	mutex_destroy(&fMigrateLock);
+
+	while (FormerServer* former = fFormerServers) {
+		fFormerServers = former->fNext;
+		gRPCServerManager->Release(former->fServer);
+		delete former;
+	}
 	// SPDX-SnippetEnd
 
 	mutex_destroy(&fDelegationLock);
@@ -384,6 +391,15 @@ FileSystem::Migrate(const RPC::Server* serv)
 	if (!fRoot->ProbeMigration())
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	FormerServer* former = new(std::nothrow) FormerServer;
+	if (former == NULL)
+		return B_NO_MEMORY;
+	ObjectDeleter<FormerServer> formerDeleter(former);
+	// SPDX-SnippetEnd
+
 	AttrValue* values;
 	status_t result = fRoot->GetLocations(&values);
 	if (result != B_OK)
@@ -458,7 +474,14 @@ FileSystem::Migrate(const RPC::Server* serv)
 	usageLocker.Unlock();
 	// SPDX-SnippetEnd
 
-	gRPCServerManager->Release(server);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	former->fServer = server;
+	former->fNext = fFormerServers;
+	fFormerServers = former;
+	formerDeleter.Detach();
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

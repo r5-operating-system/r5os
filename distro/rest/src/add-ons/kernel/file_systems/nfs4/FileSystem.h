@@ -139,6 +139,14 @@ private:
 			// files, one after the other.
 			mutex				fMigrateLock;
 
+			// The servers the volume moved away from. Requests can still use
+			// them, so they are released when it is unmounted.
+			struct FormerServer {
+				RPC::Server*	fServer;
+				FormerServer*	fNext;
+			};
+			FormerServer*		fFormerServers;
+
 			WorkQueue*			fIOQueue;
 			WorkQueue*			fRecallQueue;
 			// SPDX-SnippetEnd

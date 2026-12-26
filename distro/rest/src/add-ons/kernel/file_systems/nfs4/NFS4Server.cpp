@@ -79,16 +79,10 @@ NFS4Server::NFS4Server(RPC::Server* serv)
 
 NFS4Server::~NFS4Server()
 {
-	fThreadCancel = true;
-	fUseCount = 0;
-	release_sem(fWaitCancel);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fThread >= 0) {
-		status_t result;
-		wait_for_thread(fThread, &result);
-	}
+	Stop();
 	// SPDX-SnippetEnd
 
 	delete_sem(fWaitCancel);
@@ -96,6 +90,25 @@ NFS4Server::~NFS4Server()
 	mutex_destroy(&fFSLock);
 	mutex_destroy(&fThreadStartLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Ends the thread that renews the lease. */
+void
+NFS4Server::Stop()
+{
+	fThreadCancel = true;
+	fUseCount = 0;
+	release_sem(fWaitCancel);
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+		fThread = -1;
+	}
+}
+// SPDX-SnippetEnd
 
 
 uint64

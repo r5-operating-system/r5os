@@ -80,6 +80,13 @@ public:
 	virtual	status_t	ProcessCallback(CallbackRequest* request,
 							Connection* connection) = 0;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Ends the threads. Called before the server is deleted.
+	virtual	void		Stop() { }
+			// SPDX-SnippetEnd
+
 	virtual				~ProgramData() { }
 };
 

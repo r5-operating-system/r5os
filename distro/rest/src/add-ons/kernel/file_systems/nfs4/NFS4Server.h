@@ -23,6 +23,11 @@ class NFS4Server : public RPC::ProgramData {
 public:
 							NFS4Server(RPC::Server* serv);
 	virtual					~NFS4Server();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	virtual	void			Stop();
+	// SPDX-SnippetEnd
 
 			uint64			ServerRebooted(uint64 clientId);
 			status_t		FileSystemMigrated();

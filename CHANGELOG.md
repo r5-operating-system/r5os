@@ -27,6 +27,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `ServerManager` connects to a server, and deletes one, without holding its lock. Before, one server that did not answer could stop every mount and unmount. When the last volume of a server is gone, its open requests end at once (`RequestManager::Close()`), so nobody waits for a lease that is being renewed.
 - Unmounting first stops the queue that can move the volume to another server. A move at that moment left freed memory in the list of the new server.
 - Moving a volume no longer waits for the move of another one (`fMigrateLock`).
+- A volume that moves keeps the old server until it is unmounted (`fFormerServers`). Before, a request that was still waiting there could use freed memory.
+- `~Server()` first stops the thread that renews the lease, and then deletes the callback and the locks that thread uses.
 - A request is finished under the lock of its list, so a thread that stops waiting cannot delete it meanwhile, and an answer that comes just before the wait is no longer missed.
 - `retrans` is at most 1000. A very large number made a "soft" volume give up at once.
 - The debugger shows both queues of a volume.
