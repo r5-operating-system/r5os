@@ -1180,8 +1180,15 @@ BlockAllocator::_ReserveSystemBlocks()
 	if (transaction.IsStarted() && status == B_OK) {
 		FATAL(("Space for block bitmap or log area was not reserved!\n"));
 		status = transaction.Done();
+		// _Initialize() reads from the disk itself, so wait for a bitmap block
+		// that the block writer is just writing, too. A flush skips that one.
+		Journal* journal = fVolume->GetJournal(0);
 		if (status == B_OK)
-			status = fVolume->GetJournal(0)->FlushLogAndBlocks();
+			status = journal->FlushLogAndLockJournal();
+		if (status == B_OK) {
+			status = journal->EmptyLog();
+			journal->Unlock(NULL, true);
+		}
 	}
 	if (status != B_OK) {
 		transaction.Abort();
