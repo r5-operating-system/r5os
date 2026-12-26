@@ -114,6 +114,7 @@ SECTIONS = {
     "Fragmented files and the disk, from air/OS": ["air/OS", "Haiku"],
     "BFS indices when a file is removed, from air/OS": ["air/OS", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
+    "Synchronous writes, from air/OS": ["air/OS", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],
     "Runtime-loader TLS generation": ["haiku-pi", "Haiku"],
     "Teapot control points": ["Teapot control points"],
