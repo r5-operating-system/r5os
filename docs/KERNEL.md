@@ -417,7 +417,7 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
 - **A file system returns the length of a symlink's target** from `read_symlink`, without a null, and that of the whole target when it does not fit in the buffer. What it copied is good too, when that fills the buffer. 1024 or more (`B_PATH_NAME_LENGTH`) is `B_NAME_TOO_LONG` in the VFS (`read_link_target()`). One that cuts the target and returns less than that hides it, and a part of a path can be another file. Who calls `_kern_read_link()` gets that same length, so compare it with the size of the buffer before ending the string there.
 - **`get_file_map()` can be asked from the middle of a block on.** After a file got a size that is not a whole block, the file map ends there and asks for the rest from that offset. The answer starts at that byte, not at the start of the block. BFS, FAT and exFAT did that; ext2 does since 24 Dec 2026.
 
-**Limits.** This is about the contents of files. Metadata goes through the block cache: a disk that refuses it can still end in a kernel panic on BFS (#5847), and `sync()` has no time limit for it. `fsync()` on BFS writes the pages and not the journal, as before.
+**Limits.** This is about the contents of files. Metadata goes through the block cache: a disk that refuses it can still end in a kernel panic on BFS (#5847), and `sync()` has no time limit for it.
 
 The rules have a host test, `scripts/test-page-write-retry.cpp`.
 
