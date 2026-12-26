@@ -19,8 +19,9 @@ Commands, one a line, on the standard input:
     error READ EXPIRED 1     refuse the next READ with NFS4ERR_EXPIRED
     error OPEN GRACE 3       the next three; without a number until "clear"
     clear                    refuse nothing any more
-    restart [seconds]        forget all clients and open files, and take only
-                             reclaims during the grace period (5 seconds)
+    restart [seconds]        forget all clients, open files and data that was
+                             not committed, and take only reclaims during the
+                             grace period (5 seconds)
     recall                   ask for all delegations back
     state                    show the open files, locks and delegations
     put NAME TEXT            write a file in the top folder from this side
@@ -154,6 +155,8 @@ class Node:
         self.owner = b"nobody"
         self.group = b"nobody"
         self.data = bytearray()
+        # what a restart leaves, when that is not the same as data
+        self.stored = None
         self.entries = {}
         self.attributes = None
         self.created = self.accessed = self.modified = time.time()
@@ -162,6 +165,25 @@ class Node:
     def touch(self):
         self.change += 1
         self.modified = time.time()
+
+    def contents(self, stored):
+        """The buffers that a change goes to."""
+        if not stored and self.stored is None:
+            self.stored = bytearray(self.data)
+        if not stored or self.stored is None:
+            return [self.data]
+        return [self.data, self.stored]
+
+    def resize(self, size):
+        for data in self.contents(True):
+            del data[size:]
+            data += bytes(size - len(data))
+
+    def write(self, offset, new, stored):
+        for data in self.contents(stored):
+            if offset > len(data):
+                data += bytes(offset - len(data))
+            data[offset:offset + len(new)] = new
 
 
 class State:
@@ -195,6 +217,7 @@ class Server:
         self.nodes = {self.root.id: self.root}
         self.injected = {}
         self.grace_end = 0
+        self.write_verifier = os.urandom(8)
         self.forget_state()
 
         greeting = self.add(self.root, b"readme", Node(REG, 0o644))
@@ -204,6 +227,14 @@ class Server:
         self.add(self.root, b"folder", Node(DIR, 0o755))
         link = self.add(self.root, b"link", Node(LNK, 0o777))
         link.data += b"readme"
+
+    def forget_data(self):
+        self.write_verifier = os.urandom(8)
+        for node in self.nodes.values():
+            if node.stored is not None:
+                print("file", node.id, "lost what was not committed")
+                node.data = node.stored
+                node.stored = None
 
     def forget_state(self):
         self.clients = {}
@@ -287,8 +318,7 @@ class Server:
                 size = values.hyper()
                 if size > 1 << 28:
                     raise NFSError("FBIG")
-                del node.data[size:]
-                node.data += bytes(size - len(node.data))
+                node.resize(size)
             elif number == 33:
                 node.mode = values.uint() & 0o7777
             elif number == 36:
@@ -536,17 +566,15 @@ class Server:
         self.check_io(stateid, True)
         if offset + len(data) > 1 << 28:
             raise NFSError("FBIG")
-        if offset > len(node.data):
-            node.data += bytes(offset - len(node.data))
-        node.data[offset:offset + len(data)] = data
+        node.write(offset, data, stable != 0)
         node.touch()
-        return uint(len(data)) + uint(stable) + b"R5 write"
+        return uint(len(data)) + uint(stable) + self.write_verifier
 
     def op_commit(self, reader, context):
         reader.hyper()
         reader.uint()
-        self.current(context)
-        return b"R5 write"
+        self.current(context).stored = None
+        return self.write_verifier
 
     def op_readlink(self, reader, context):
         return opaque(bytes(self.current(context, LNK).data))
@@ -734,7 +762,7 @@ class Server:
                 # only the size counts for a file that exists
                 wanted = attributes.bitmap()
                 if 4 in wanted and Reader(attributes.opaque()).hyper() == 0:
-                    del node.data[:]
+                    node.resize(0)
                     node.touch()
                     numbers = [4]
             if node.kind == DIR:
@@ -955,6 +983,7 @@ class Server:
                 self.injected.clear()
             elif words[0] == "restart":
                 self.forget_state()
+                self.forget_data()
                 self.grace_end = time.time() + (
                     int(words[1]) if len(words) > 1 else 5)
             elif words[0] == "state":
@@ -967,6 +996,7 @@ class Server:
                 if node is None:
                     node = self.add(self.root, name, Node(REG, 0o644))
                 node.data[:] = words[2].encode() + b"\n"
+                node.stored = None
                 node.touch()
             else:
                 print("unknown command")

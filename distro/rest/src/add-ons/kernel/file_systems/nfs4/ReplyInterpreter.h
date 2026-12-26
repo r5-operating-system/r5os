@@ -97,7 +97,11 @@ public:
 
 			status_t	Access(uint32* supported, uint32* allowed);
 			status_t	Close();
-			status_t	Commit();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	Commit(uint64* verifier);
+			// SPDX-SnippetEnd
 			status_t	Create(uint64* before, uint64* after, bool& atomic);
 	inline	status_t	DelegReturn();
 			status_t	GetAttr(AttrValue** attrs, uint32* count);
@@ -130,7 +134,11 @@ public:
 			status_t	SetClientID(uint64* clientid, uint64* verifier);
 	inline	status_t	SetClientIDConfirm();
 	inline	status_t	Verify();
-			status_t	Write(uint32* size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	Write(uint32* size, bool* stable, uint64* verifier);
+			// SPDX-SnippetEnd
 	inline	status_t	ReleaseLockOwner();
 
 private:

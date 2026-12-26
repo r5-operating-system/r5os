@@ -68,8 +68,13 @@ NFS4Inode::GetChangeInfo(uint64* change, bool attrDir)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-NFS4Inode::CommitWrites(bool unlockBetweenAttempts, uid_t uid, gid_t gid)
+NFS4Inode::CommitWrites(bool retryFailedSend, uid_t uid, gid_t gid,
+	uint64* verifier)
+// SPDX-SnippetEnd
 {
 	uint32 attempt = 0;
 	uint32 retryLimit = 0;
@@ -88,26 +93,31 @@ NFS4Inode::CommitWrites(bool unlockBetweenAttempts, uid_t uid, gid_t gid)
 
 	do {
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, uid, gid, unlockBetweenAttempts);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(serv, fFileSystem, uid, gid, retryFailedSend);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		req.PutFH(fInfo.fHandle);
 		req.Commit(0, 0);
 
 		status_t result = request.Send();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (result != B_OK) {
-			if (unlockBetweenAttempts && (hard || attempt < retryLimit)) {
-				// The server won't reply to a commit request while a delegation recall is in
-				// progress. To avoid a deadlock, we respond to a failure to reply by releasing
-				// fWriteLock, allowing the CallbackServer thread to proceed with CallbackRecall()
-				// if it is blocked, and trying the commit request again.
-				static_cast<Inode*>(this)->UnlockAndRelockWriteLock();
-				++attempt;
-				continue;
-			} else {
+			if (!retryFailedSend || (!hard && attempt >= retryLimit))
 				return result;
-			}
+
+			// The server does not reply to a commit request while it waits for
+			// a delegation. The thread that gives it back takes the lock of
+			// Inode::Commit() only after that.
+			++attempt;
+			continue;
 		}
+		// SPDX-SnippetEnd
 
 		ReplyInterpreter& reply = request.Reply();
 
@@ -119,7 +129,11 @@ NFS4Inode::CommitWrites(bool unlockBetweenAttempts, uid_t uid, gid_t gid)
 		// SPDX-SnippetEnd
 
 		reply.PutFH();
-		return reply.Commit();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		return reply.Commit(verifier);
+		// SPDX-SnippetEnd
 	} while (true);
 }
 
@@ -377,8 +391,16 @@ NFS4Inode::GetStat(AttrValue** values, uint32* count, OpenAttrCookie* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a sizeLocked the caller has the locks that change the size of the file,
+	see Inode::UnlockAndRelockSizeLocks().
+*/
 status_t
-NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs, uint32 attrCount)
+NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs,
+	uint32 attrCount, bool sizeLocked)
+// SPDX-SnippetEnd
 {
 	ASSERT(attrs != NULL);
 
@@ -446,6 +468,20 @@ NFS4Inode::WriteStat(OpenState* state, Delegation* delegation, AttrValue* attrs,
 		// SPDX-SnippetEnd
 
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, NULL, state)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (reply.NFS4Error() == NFS4ERR_DELAY && sizeLocked) {
+				// The server can be waiting for a delegation, and the thread
+				// that gives it back writes to the file first.
+				Inode* self = static_cast<Inode*>(this);
+				self->UnlockAndRelockSizeLocks();
+				// The OpenState and Delegation pointers might be invalid now.
+				state = self->GetOpenState();
+				delegation = self->GetDelegation();
+				continue;
+			}
+			// SPDX-SnippetEnd
 			if (reply.NFS4Error() == NFS4ERR_DELAY && delegation != NULL) {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -945,11 +981,11 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// This thread holds only the delegation lock, not fStateLock:
-			// see Inode::ReadDirect() and WriteDirect().
-			if (reply.NFS4Error() == NFS4ERR_DELAY
-				&& state->fDelegation != NULL) {
-				state->fDelegation->GetInode()->UnlockAndRelockDelegationLock();
+			// The server can be waiting for a delegation, and the thread that
+			// gives it back needs these locks. See Inode::ReadDirect().
+			if (reply.NFS4Error() == NFS4ERR_DELAY) {
+				static_cast<Inode*>(this)
+					->UnlockAndRelockDelegationAndWriteLock();
 			}
 			// SPDX-SnippetEnd
 			continue;
@@ -965,19 +1001,44 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a stable the server stores the data before it answers. Without it the
+	server may keep the data in memory. On return \a stable says what it did, and
+	\a verifier which life of the server has the data in memory.
+	@pre fDelegationLock and fWriteLock are read-locked. For a \a resend only
+	fWriteLock is locked, for writing.
+
+	Without \a state the file is not open. The data is then sent with the
+	anonymous state ID (RFC 7530, 9.1.4.3), which a server can refuse.
+	Returns B_BUSY when the file was made shorter while the locks were released,
+	so that \a length may no longer be right.
+*/
 status_t
 NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
-	uint32* length, const void* buffer, bool commit)
+	uint32* length, const void* buffer, bool* stable, uint64* verifier,
+	bool resend)
+// SPDX-SnippetEnd
 {
-	ASSERT(state != NULL);
 	ASSERT(length != NULL);
 	ASSERT(buffer != NULL);
 
 	uint32 attempt = 0;
-	bool useDelegationStateID = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool useDelegationStateID = !resend && state != NULL;
+	// SPDX-SnippetEnd
 	do {
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, state->fUid, state->fGid);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(serv, fFileSystem,
+			state != NULL ? state->fUid : fWriterUid,
+			state != NULL ? state->fGid : fWriterGid);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		uint32 stateID[3];
@@ -986,7 +1047,9 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (state->fDelegation != NULL && useDelegationStateID
+		if (state == NULL) {
+			// the anonymous state ID is all zeros
+		} else if (useDelegationStateID && state->fDelegation != NULL
 			&& state->fDelegation->Type() != OPEN_DELEGATE_NONE) {
 			state->fDelegation->GetStateIDandSeq(stateID, stateSeq);
 		} else {
@@ -995,10 +1058,17 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
-		req.PutFH(state->fInfo.fHandle);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		req.PutFH(state != NULL ? state->fInfo.fHandle : fInfo.fHandle);
+		// SPDX-SnippetEnd
 
-		req.Write(stateID, stateSeq, buffer, position, *length,
-			commit);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		req.Write(stateID, stateSeq, buffer, position, *length, *stable);
+		// SPDX-SnippetEnd
 
 		status_t result = request.Send(cookie);
 		if (result != B_OK)
@@ -1018,15 +1088,37 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (state == NULL && reply.NFS4Error() == NFS4ERR_LOCKED) {
+			// Somebody else has it locked, or open so that others cannot write.
+			// That can take for ever.
+			return B_NOT_ALLOWED;
+		}
+		// SPDX-SnippetEnd
+
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state)) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// This thread holds only the delegation lock, not fStateLock:
-			// see Inode::ReadDirect() and WriteDirect().
-			if (reply.NFS4Error() == NFS4ERR_DELAY
-				&& state->fDelegation != NULL) {
-				state->fDelegation->GetInode()->UnlockAndRelockDelegationLock();
+			// The server can be waiting for a delegation, and the thread that
+			// gives it back needs these locks.
+			if (reply.NFS4Error() == NFS4ERR_DELAY) {
+				Inode* inode = static_cast<Inode*>(this);
+				if (resend)
+					inode->UnlockAndRelockWriteLock();
+				else
+					inode->UnlockAndRelockDelegationAndWriteLock();
+				if (state == NULL && !resend && !inode->CanWriteUnopened()) {
+					// The file got a delegation meanwhile. The server would
+					// wait for that, and giving it back waits for this.
+					return B_FILE_ERROR;
+				}
+				if (cookie == NULL
+					&& !inode->CanStillWrite(position + *length, resend)) {
+					return B_BUSY;
+				}
 			}
 			// SPDX-SnippetEnd
 			continue;
@@ -1034,7 +1126,11 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 
 		reply.PutFH();
 
-		result = reply.Write(length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = reply.Write(length, stable, verifier);
+		// SPDX-SnippetEnd
 		if (result != B_OK)
 			return result;
 

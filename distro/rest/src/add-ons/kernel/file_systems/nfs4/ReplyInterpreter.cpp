@@ -14,7 +14,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <KernelExport.h>
 #include <StorageDefs.h>
+
+#include <kernel.h>
 // SPDX-SnippetEnd
 
 #include <AutoDeleter.h>
@@ -194,8 +197,14 @@ ReplyInterpreter::Close()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A server that restarted since a WRITE has another \a verifier than that
+	WRITE had, and can have lost what was written.
+*/
 status_t
-ReplyInterpreter::Commit()
+ReplyInterpreter::Commit(uint64* verifier)
 {
 	CALLED();
 
@@ -203,15 +212,12 @@ ReplyInterpreter::Commit()
 	if (res != B_OK)
 		return res;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// the write verifier: always eight bytes, without a length in front
-	fReply->Stream().GetUHyper();
-	// SPDX-SnippetEnd
+	// always eight bytes, without a length in front
+	*verifier = fReply->Stream().GetUHyper();
 
 	return ProcessStream(fReply, __func__);
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -494,8 +500,14 @@ ReplyInterpreter::Read(void* buffer, uint32* size, bool* eof)
 		return B_IO_ERROR;
 	}
 
-	if (bytesRead > 0)
-		memcpy(buffer, ptr, bytesRead);
+	if (bytesRead > 0) {
+		// without the cache this is the memory of the program
+		if (IS_USER_ADDRESS(buffer)) {
+			if (user_memcpy(buffer, ptr, bytesRead) != B_OK)
+				return B_BAD_ADDRESS;
+		} else
+			memcpy(buffer, ptr, bytesRead);
+	}
 	*size = bytesRead;
 
 	return ProcessStream(fReply, __func__);
@@ -691,9 +703,11 @@ ReplyInterpreter::SetClientID(uint64* clientid, uint64* verifier)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	\a size is what was sent, and then what was written. */
+/*!	\a size is what was sent, and then what was written. \a stable is what was
+	asked for, and then whether the server has stored the data already.
+*/
 status_t
-ReplyInterpreter::Write(uint32* size)
+ReplyInterpreter::Write(uint32* size, bool* stable, uint64* verifier)
 {
 	CALLED();
 
@@ -706,8 +720,11 @@ ReplyInterpreter::Write(uint32* size)
 		return B_IO_ERROR;
 
 	*size = bytesWritten;
-	fReply->Stream().GetInt();
-	fReply->Stream().GetUHyper();
+	const bool stored = fReply->Stream().GetInt() != UNSTABLE4;
+	*verifier = fReply->Stream().GetUHyper();
+	if (*stable && !stored)
+		return B_IO_ERROR;
+	*stable = stored;
 
 	return ProcessStream(fReply, __func__);
 }

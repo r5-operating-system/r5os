@@ -312,6 +312,13 @@ WorkQueue::JobIO(IORequestArgs* args)
 
 	size_t bufferLength = min_c(MAX_BUFFER_SIZE, length);
 	char* buffer = reinterpret_cast<char*>(malloc(bufferLength));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool isWrite = io_request_is_write(args->fRequest);
+	if (buffer == NULL && isWrite)
+		args->fInode->CacheWriteFailed();
+	// SPDX-SnippetEnd
 	if (buffer == NULL) {
 		notify_io_request(args->fRequest, B_NO_MEMORY);
 		args->fInode->EndAIOOp();
@@ -384,6 +391,13 @@ WorkQueue::JobIO(IORequestArgs* args)
 	}
 
 	free(buffer);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (isWrite && result != B_OK)
+		args->fInode->CacheWriteFailed();
+	// SPDX-SnippetEnd
 
 	notify_io_request(args->fRequest, result);
 	args->fInode->EndAIOOp();
