@@ -28,7 +28,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `open()` could say that a name does not exist while another file took that name.
 - A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703). A damaged entry of a contiguous file could let a transfer run past the last cluster (#6058).
 
-**What changed.**
 
 - `Volume::RenameLock()` is new: one rename at a time on a volume. The order is that lock, the locks of the two folders, `MetaLock()` of what is renamed, `AllocLock()`.
 - `exfat_rename_vnode()` gets all inodes first. From reading the folders to the new entry in the inode it keeps `AllocLock()`. It does not touch the folders one level up any more.
@@ -50,6 +49,54 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
 
+## 2026-12-26 - CD drives and raw disk commands: no kernel memory for a program
+
+**Problem.** Found in the review of #6087, in Haiku code that R5 had unchanged. `raw_command()` (`scsi_periph/io.cpp`) copied its whole buffer back to the program, also when the command had failed or the device had sent less. The rest of that buffer was old kernel memory. `scsi_cd` did the same with the table of contents, the position and the volume. Two faults next to it are worse:
+
+- `B_SCSI_INQUIRY` copied the answer over the kernel stack instead of into the buffer of the program.
+- `B_SCSI_READ_CD` did not check the address the program gave, and the drive writes straight to it.
+
+Disks are `0600` root in R5, so only uid 0 can open those. A built-in (SATA or IDE) CD, DVD or Blu-ray drive belongs to the account whose desktop is shown (`docs/MULTIUSER.md`, "Devices"), so that account could reach all of this on a computer with such a drive.
+
+**What changed.** The buffers are cleared before they are used. A raw command that is refused reports that nothing was transferred, and no sense data, instead of values from an earlier command. The inquiry goes to the program's buffer. `B_SCSI_READ_CD` refuses a buffer that is not entirely the program's own; the kernel's own audio CD file system may still pass one of its own. `usb_raw` was read too: it copies back only the length that was transferred.
+
+The independent review found more in the same path, all from Haiku. `copy_sg_data()` (`scsi/emulation.cpp`) followed a list that is not there for a command without data, and could copy up to 4 bytes past the end of a piece of the buffer. `MODE SENSE(6)` reported 4 bytes too many, because it took the size of two pointers instead of the two headers. `play_track_index()` used track numbers from the disc without a check. A USB CD drive goes through `usb_disk` and has none of these calls.
+
+**Limits.** After a DMA transfer, the ATA driver says that all data arrived, also when the drive sent less: the IDE controllers do not report the length. The cleared buffer makes the rest zeros. Found by reading. Nothing was built or started yet, and none of it was tried in R5.
+## 2026-12-26 - FAT: a damaged USB stick no longer stops the system (#6066)
+
+**Problem.** When the FAT driver found damage on a volume, `msdosfs_integrity_error()` called `panic()`. Deleting a file on a damaged stick could be enough. After the panic it started a thread that unmounted the volume by force and mounted it read-only, without a reference to the volume.
+
+**What changed.** The volume stays mounted and refuses new changes, as in RenkuOS `0771f9c27d`.
+
+- Files can still be read. What was accepted before is still written, and an operation that has started is finished.
+- The clusters of deleted files are not freed any more, because another file may use them.
+- The volume reports itself as read-only, and stays marked as dirty after the unmount, so that other systems offer to check it. FAT12, on very small volumes, has no such mark.
+- Opening a file with `O_TRUNC` on a read-only volume, or a read-only file, is refused. It was opened for reading and still cut to zero.
+- An operation that was already running when the damage was found does not free clusters any more either (`freeclusterchain()`). Those clusters stay in use until a disk check.
+- `dosfs_mkdir()` freed the cluster of a new folder when an error came after its entry was written. The entry then pointed to a cluster that another file could get. It keeps the cluster now.
+- `dosfs_create()` refuses to empty an existing read-only file, like `dosfs_open()`. R5's kernel never asks it to do that; only the file system tools on the build computer can.
+- Giving the volume to the person who signs in (R5's change of the owner of the root folder) still works on a damaged volume. It is only kept in memory.
+
+An independent review found four more points:
+
+- Sleep skipped a volume that says it is read-only, and an unmount went on after a failed write on one. A damaged FAT volume says so while accepted data still waits. It now also sets `R5_FS_STILL_WRITES_BACK` (`vfs.h`, only for the kernel), and is treated as a writable volume there: it is written before the sleep, and the sleep or the unmount is refused when that fails. A volume that is really read-only is skipped as before.
+- When `createde()` failed after it had placed the short entry, that entry could still get to the disk. `dosfs_mkdir()` freed its cluster, and after a rename two entries could point to one file. Such an error now counts as damage, and the cluster is kept.
+- A folder whose clusters run in a circle hung `fsync()`, the release of the folder and the unmount. The search for a name, for a free short name and for an empty folder, the walk up along the `..` entries and `FAT_IOCTL_GET_UTF16_LONGNAME` had the same fault. All stop now, after 65535 clusters or levels at most.
+- `unlink()` on a damaged volume returns `B_READ_ONLY_DEVICE`, like `rmdir()`. When the kernel cannot take a new file or folder (`publish_vnode()`), the driver lets go of it, so that it can be opened later. For a file, `dosfs_create()` did not look at that error at all.
+
+A second review found two more:
+
+- Adding to a large file lost the new data while the program was told that it was saved. `extendfile()` looked for the last cluster at position 65535, and took a cluster that it found there for success without adding any. A file has more clusters than that from 256 MB on, with clusters of 4 KB. It happened when the driver did not know the end of the file yet, such as after a new mount. It now looks past the last cluster the volume can have. The fault is from FreeBSD and is also in Haiku. A file that was damaged by it keeps its wrong size. Adding to it now returns an error when that needs new clusters. A write that needs none, within the last cluster or in the part that is missing, does not go through this check. Two older faults that the review found are in #6112.
+- When the kernel cannot take a new folder, its first cluster is written before the driver lets go of it. It was dropped from the cache, so the folder could show old data later.
+
+Finding the end reads the FAT entries of the whole file, 4 bytes for each cluster on FAT32: 2 MB for a file of 2 GB with clusters of 4 KB. This happens once, at the first change that makes the file longer after it is opened, as long as the file stays in memory.
+
+**The fault before the fix (QEMU, build 10123 without this change, 26 Dec 2026, by the lead).** FAT32, 2 GB, clusters of 4 KB: a file of 300 MB, a new mount, then 50 MB added. The command ended without an error and the size was right, but nothing was allocated. Reading the file and the unmount then gave "I/O error".
+
+`msdosfs_vfsops.c`, `sys/mount.h` and `dosfs.h` are new in `distro/`; `scripts/apply-kernel-bugs.py` copies them.
+
+**Limits.** Nothing on the screen says why the stick is read-only, only the syslog. Nothing was built or started yet, and no damaged stick was tried. On a large folder that runs in a circle, a search can take some seconds.
 ## 2026-12-26 - A program that is started twice at once no longer hangs (#6079)
 
 **Problem.** The registrar held back its answer to `IsAppRegistered()` while another launcher was starting the same program, and did not always give it later. A program started from Terminal while Tracker was starting the same file waited under its own team ID, and nobody ever answered that: it hung in the constructor of `BApplication`. When the other launch failed, whoever waited for it got no answer either.

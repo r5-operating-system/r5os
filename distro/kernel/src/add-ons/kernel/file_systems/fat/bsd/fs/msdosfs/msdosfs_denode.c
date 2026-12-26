@@ -303,6 +303,13 @@ badoff:
 				ldep->de_FileSize = de_cn2off(pmp, size);
 				error = 0;
 			} else {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/* Haiku: the chain has no end, it runs in a circle */
+				if (error == 0)
+					msdosfs_integrity_error(pmp);
+				// SPDX-SnippetEnd
 #ifdef MSDOSFS_DEBUG
 				printf("deget(): pcbmap returned %d\n", error);
 #endif
