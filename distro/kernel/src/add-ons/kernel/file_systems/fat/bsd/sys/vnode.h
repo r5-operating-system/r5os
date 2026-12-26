@@ -199,7 +199,13 @@ VOP_ACCESS(struct vnode* vp, accmode_t accmode, struct ucred* cred, thread_id td
 	if ((accmode & VEXEC) != 0)
 		mode |= X_OK;
 
-	return B_TO_POSIX_ERROR(_dosfs_access(bsdVolume, vp, mode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// The lookup functions call this, also in the middle of a rename. Unlike _dosfs_access, this
+	// does not fail if the volume was found to be damaged since the rename was started.
+	return B_TO_POSIX_ERROR(_dosfs_check_permissions(bsdVolume, vp, mode));
+	// SPDX-SnippetEnd
 }
 
 

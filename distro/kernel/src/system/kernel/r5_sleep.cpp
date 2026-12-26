@@ -272,8 +272,10 @@ do_sync(r5_sleep_call* /*call*/)
 	while ((device = next_dev(&cookie)) >= 0) {
 		fs_info info;
 		status_t status = fs_stat_dev(device, &info);
-		if (status == B_OK && (info.flags & B_FS_IS_READONLY) != 0)
+		if (status == B_OK && (info.flags & B_FS_IS_READONLY) != 0
+			&& (info.flags & R5_FS_STILL_WRITES_BACK) == 0) {
 			continue;
+		}
 		if (status != B_OK)
 			snprintf(sSyncVolume, sizeof(sSyncVolume), "%" B_PRIdDEV, device);
 		else {
