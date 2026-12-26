@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""The catalogs of BeMines for R5.
+"""The catalogs of BeMines for R5, and of Red Rocks.
 
   make-catalogs.py <en.catkeys> <BeMines' src/locales> <locales> <out>
 
@@ -9,7 +9,8 @@
 too keeps the translation BeMines' translators made, whatever window it was
 in. locales/<language>.tsv has R5's translations of the other texts, one
 "English<tab>translation" per line, escaped as in a .catkeys file. A text
-without one stays English. Writes <out>/<language>.catkeys.
+without one stays English. Writes <out>/<language>.catkeys. Red Rocks has only
+translations of its own and gives - for BeMines' folder.
 """
 
 import sys

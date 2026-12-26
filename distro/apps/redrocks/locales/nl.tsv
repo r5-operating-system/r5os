@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Red Rocks	Red Rocks
+Plays the first Commander Keen episode with your own files.	Speelt de eerste aflevering van Commander Keen met je eigen bestanden.
+Cancel	Annuleren
+Choose the folder with your game files	Kies de map met je spelbestanden
+It has KEEN1.EXE and the files that end in .CK1. You can also drop the folder here.	Daarin staan KEEN1.EXE en de bestanden die eindigen op .CK1. Je kunt de map ook hierheen slepen.
+These files are not in the folder %folder%: %files%	Deze bestanden staan niet in de map %folder%: %files%
+These files in the folder %folder% cannot be read. They may be damaged: %files%	Deze bestanden in de map %folder% zijn niet te lezen. Misschien zijn ze beschadigd: %files%
+The files in the folder %folder% are of another version of the game. Red Rocks plays version 1.34 of the first episode.	De bestanden in de map %folder% zijn van een andere versie van het spel. Red Rocks speelt versie 1.34 van de eerste aflevering.
+%files% and %count% more	%files% en nog %count%
+Plays the first Commander Keen episode with your own files. Red Rocks itself has no pictures, levels, sounds or texts of the game.	Speelt de eerste aflevering van Commander Keen met je eigen bestanden. In Red Rocks zelf zitten geen plaatjes, levels, geluiden of teksten van het spel.
+Program	Programma
+License	Licentie
+Score %score%, lives %lives%, shots %shots%	Score %score%, levens %lives%, schoten %shots%
+Continue	Doorgaan
+New game	Nieuw spel
+Pause	Pauze
+Start a new game?	Een nieuw spel beginnen?
+The game you are in ends.\nWith Save game in the menu you can keep it.	Het spel dat je nu speelt stopt dan.\nMet Spel bewaren in het menu kun je het houden.
+Keep playing	Verder spelen
+The statue speaks	Het beeld spreekt
+Joystick	Joystick
+Battery	Accu
+Vacuum cleaner	Stofzuiger
+Everclear	Everclear
+Your ship still needs:	Je schip heeft nog nodig:
+You made it home!	Je bent thuis!
+Game over	Afgelopen
+Score: %score%\nLevels done: %levels%	Score: %score%\nLevels gehaald: %levels%
+HIGH SCORES	HIGHSCORES
+LEVELS	LEVELS
+New game (Alt+N)	Nieuw spel (Alt+N)
+High scores (Alt+H)	Highscores (Alt+H)
+More: full screen, saved games, sound, help	Meer: volledig scherm, bewaarde spellen, geluid, hulp
+Full screen	Volledig scherm
+Save game	Spel bewaren
+Open game	Spel openen
+%number%. %score% points, %date%	%number%. %score% punten, %date%
+%number%. Empty	%number%. Leeg
+Sound	Geluid
+Story	Verhaal
+Help	Hulp
+Choose other game files…	Andere spelbestanden kiezen…
+About Red Rocks…	Over Red Rocks…

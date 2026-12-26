@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Red Rocks (docs/design/RED-ROCKS.md). The icon is R5's own.
+ * Red Rocks. The icon is written by scripts/generate-redrocks-icon.py.
  */
 
 resource app_signature "application/x-vnd.R5-RedRocks";
@@ -12,7 +12,7 @@ resource app_name_catalog_entry "x-vnd.R5-RedRocks:System name:Red Rocks";
 resource app_version
 {
 	major  = 1,
-	middle = 0,
+	middle = 1,
 	minor  = 0,
 
 	variety = B_APPV_FINAL,
@@ -20,7 +20,7 @@ resource app_version
 	internal = 0,
 
 	short_info = "Red Rocks",
-	long_info  = "Red Rocks ©2026 R5 Operating System Contributors. MIT license."
+	long_info  = "Red Rocks, a game of R5 Operating System. MIT license."
 };
 
 resource app_flags B_SINGLE_LAUNCH;

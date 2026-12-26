@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
+
+**Problem.** The first version of Red Rocks was not written clean room, and the owner chose a new one.
+
+**What changed.** Version 1.0 is removed and `distro/apps/redrocks` is a new program (MIT), written from a document with facts only. How that was done is in `docs/LICENSING.md`, "Clean room: Red Rocks". The design, and the choices the author made where a fact was missing, are in `docs/design/RED-ROCKS.md`.
+
+- The program file is unpacked by reading its data directly, without a model of a processor. Every length and index is checked.
+- The story, the help and the ending come from the person's own files. Creatures sleep until they come near the picture, the view follows him near its edges as in the original, and doors sink.
+- Buttons for fingers on a touch screen, next to the keyboard and a game controller.
+- `scripts/quality/host-tests.py` can compile a test from more than one source file, and runs the two tests of Red Rocks.
+- `distro/ports/bemines/make-catalogs.py` also makes the catalogs of Red Rocks.
+
+**Limits.** Only version 1.34 of the first episode. The cheats, the demo and the previews of the other episodes are left out. Saved games of version 1.0 are not read. The package requires build 10123, but `BFirstStartWindow` came after that number was set, so an older image with the same number cannot start it.
+
+**Tested.** The host tests of the engine pass with AddressSanitizer and UBSan, on files that the tests make, also with 600 rounds of random keys. The R5 side was only checked for syntax with the cross compiler. The package was not built, and the game was not played with real files.
 ## 2026-12-26 - Deskbar menu: Enter right after typing starts what you typed
 
 A name typed in the search field of the Deskbar menu, with Enter right after it, could start another program. The field tells of a change with a message, and Enter was handled before that message, with the rows of the older text. Enter and the arrow keys now bring the rows up to date first (`TMenuPanelView::_Search()`).
