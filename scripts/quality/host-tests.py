@@ -98,6 +98,8 @@ HOST_TESTS = [
         "distro/ports/takenotes/src"]),
     ("distro/ports/filwip/tests/eraser_test.cpp", [
         "distro/ports/filwip/src"]),
+    ("distro/ports/lightsoff/tests/light_game_test.cpp", [
+        "distro/ports/lightsoff/src"]),
     ("distro/ports/bemines/tests/mine_game_test.cpp", [
         "distro/ports/bemines/src"]),
     ("scripts/amd-sfh-host/amd_sfh_test.cpp", [

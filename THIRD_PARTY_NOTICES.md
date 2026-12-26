@@ -634,6 +634,12 @@ Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program besid
 
 FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `License.txt` in the archive. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
 
+### Lights Off
+
+Location: built by `distro/ports/lightsoff/build-lightsoff.sh` from R5's program beside it and the Lights Off 1.1 archive. It is a package that a person installs, `lightsoff-1.1.r5.1-1`, and not part of the image.
+
+Lights Off, https://github.com/HaikuArchives/LightsOff, archive sha256 `868f3d84562d51350338a708db7466d1ac40e883ccae237b3a383a411e8365e6`. License: MIT. Copyright 2005 DarkWyrm, 2018 Owen Pan. From it come the puzzles (`src/PuzzleData.h`, where R5 replaced 36 doubles) and three sounds. The icon is by Humdinger, from commit `e50c0bcc9b1334068e0290da9174f1aaaa0bdb63` of the same project (MIT). The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`). Lights Out! is a trademark of Tiger Electronics; this game is not theirs.
+
 ### BeMines
 
 Location: built by `distro/ports/bemines/build-bemines.sh` from R5's program beside it and the BeMines 1.2.1 archive. It is a package that a person installs, `bemines-1.2.1.r5.1-2`, and not part of the image.
