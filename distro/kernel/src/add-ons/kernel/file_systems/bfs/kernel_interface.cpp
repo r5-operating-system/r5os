@@ -1904,16 +1904,40 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 					", transaction %d: %s!\n", inode->ID(),
 					(int)transaction.ID(), strerror(status)));
 
-				// we still want this transaction to succeed
-				status = B_OK;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The blocks that were freed so far belong to the file again,
+				// and the rest is done without that. The times were only in
+				// memory.
+				const int64 modifiedTime = inode->Node().last_modified_time;
+				const int64 statusTime = inode->Node().status_change_time;
+				transaction.Abort();
+				status = transaction.Start(volume, inode->BlockNumber());
+				if (status == B_OK) {
+					inode->WriteLockInTransaction(transaction);
+					if (inode->IsDeleted() || inode->IsAborted()) {
+						// somebody removed it while it had no lock
+						transaction.Abort();
+						status = B_ENTRY_NOT_FOUND;
+					} else {
+						inode->Node().last_modified_time = modifiedTime;
+						inode->Node().status_change_time = statusTime;
+					}
+				}
+				// SPDX-SnippetEnd
 			}
 		}
-		if (inode->OldSize() != inode->Size()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && inode->OldSize() != inode->Size()) {
 			if (inode->InSizeIndex())
 				index.UpdateSize(transaction, inode);
 			changedSize = true;
 		}
-		if (inode->OldLastModified() != inode->LastModified()) {
+		if (status == B_OK
+			&& inode->OldLastModified() != inode->LastModified()) {
 			if (inode->InLastModifiedIndex()) {
 				index.UpdateLastModified(transaction, inode,
 					inode->LastModified());
@@ -1923,6 +1947,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 			// updating the index doesn't write back the inode
 			inode->WriteBack(transaction);
 		}
+		// SPDX-SnippetEnd
 
 		if (changedSize || changedTime) {
 			notify_stat_changed(volume->ID(), inode->ParentID(), inode->ID(),

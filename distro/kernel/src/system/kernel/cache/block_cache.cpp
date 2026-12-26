@@ -1227,6 +1227,46 @@ write_blocks_in_previous_transaction(block_cache* cache,
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes what the parent transaction left in the blocks that its sub
+	transaction discarded. A discarded block can get the data of a file as soon
+	as the sub transaction is done, so nothing may be left to write then. The
+	parent has to be in the log already.
+	The cache must be locked, and is unlocked while a block is written: a block
+	of an open transaction is only changed by its owner.
+*/
+static status_t
+write_discarded_blocks_of_parent(block_cache* cache,
+	cache_transaction* transaction)
+{
+	cached_block* block = transaction->first_block;
+	for (; block != NULL; block = block->transaction_next) {
+		if (!block->discard || block->parent_data == NULL)
+			continue;
+
+		ASSERT(block->previous_transaction == NULL);
+
+		rw_lock_write_unlock(&cache->lock);
+		ssize_t written = write_pos(cache->fd,
+			block->block_number * cache->block_size, block->parent_data,
+			cache->block_size);
+		status_t error = errno;
+		rw_lock_write_lock(&cache->lock);
+
+		if (written != (ssize_t)cache->block_size) {
+			TRACE_ALWAYS("could not write back block %" B_PRIdOFF ": %s\n",
+				block->block_number, strerror(error));
+			return written < 0 && error != 0 ? error : B_IO_ERROR;
+		}
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 /*!	Takes the blocks of \a transaction out of the previous transactions they
@@ -3652,6 +3692,12 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 	// iterate through all blocks and free the unchanged original contents
 
 	status_t status = write_blocks_in_previous_transaction(cache, transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK)
+		status = write_discarded_blocks_of_parent(cache, transaction);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -3688,11 +3734,15 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (block->discard) {
+			// The disk has what the parent wrote to it, in case the new
+			// transaction is aborted.
+			cache->DiscardBlock(block);
+			continue;
+		}
+
 		// Not original_data: a block that is new in the sub transaction has none.
-		// A discarded block stays in the new transaction, which can still be
-		// aborted. What the parent wrote to it has to get to the disk then.
-		const bool changedInSub = block->discard
-			|| block->parent_data != block->current_data;
+		const bool changedInSub = block->parent_data != block->current_data;
 		// SPDX-SnippetEnd
 
 		if (block->parent_data != NULL) {
@@ -3761,6 +3811,17 @@ cache_detach_sub_transaction(void* _cache, int32 id,
 
 	cache->transaction_hash.Insert(newTransaction);
 	cache->last_transaction = newTransaction;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mainBlocks == 0) {
+		// All that the parent changed was discarded, and is written already
+		notify_transaction_listeners(cache, transaction, TRANSACTION_WRITTEN);
+		cache->transaction_hash.Remove(transaction);
+		delete_transaction(cache, transaction);
+	}
+	// SPDX-SnippetEnd
 
 	return newTransaction->id;
 }
@@ -3893,6 +3954,7 @@ cache_start_sub_transaction(void* _cache, int32 id)
 			// This block has been discarded in the parent transaction.
 			// Just throw away any changes made in this transaction, so that
 			// it can still be reverted to its original contents if needed
+			ASSERT(block->previous_transaction == NULL);
 			if (block->original_data != NULL) {
 				memcpy(block->current_data, block->original_data,
 					cache->block_size);
@@ -3997,17 +4059,20 @@ cache_next_block_in_transaction(void* _cache, int32 id, bool mainOnly,
 	else
 		block = block->transaction_next;
 
-	if (transaction->has_sub_transaction) {
-		if (mainOnly) {
-			// find next block that the parent changed
-			while (block != NULL && block->parent_data == NULL)
-				block = block->transaction_next;
-		} else {
-			// find next non-discarded block
-			while (block != NULL && block->discard)
-				block = block->transaction_next;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!mainOnly) {
+		// Find next non-discarded block, also without a sub transaction: the
+		// contents of a discarded block are old, and a file can have it by now.
+		while (block != NULL && block->discard)
+			block = block->transaction_next;
+	} else if (transaction->has_sub_transaction) {
+		// find next block that the parent changed
+		while (block != NULL && block->parent_data == NULL)
+			block = block->transaction_next;
 	}
+	// SPDX-SnippetEnd
 
 	if (block == NULL)
 		return B_ENTRY_NOT_FOUND;

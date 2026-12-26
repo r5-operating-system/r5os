@@ -1215,6 +1215,27 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 	if (!transaction->has_sub_transaction)
 		return FSSH_B_BAD_VALUE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As in the kernel: a discarded block can get the data of a file as soon as
+	// the sub transaction is done, so nothing may be left to write then.
+	for (cached_block* block = transaction->first_block; block != NULL;
+			block = block->transaction_next) {
+		fssh_status_t status = FSSH_B_OK;
+		if (block->previous_transaction != NULL)
+			status = write_cached_block(cache, block);
+		if (status == FSSH_B_OK && block->discard && block->parent_data != NULL
+			&& fssh_write_pos(cache->fd,
+				block->block_number * cache->block_size, block->parent_data,
+				cache->block_size) != (fssh_ssize_t)cache->block_size) {
+			status = FSSH_B_IO_ERROR;
+		}
+		if (status != FSSH_B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
+
 	// create a new transaction for the sub transaction
 	cache_transaction* newTransaction = new(nothrow) cache_transaction;
 	if (newTransaction == NULL)
@@ -1245,10 +1266,14 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 	for (; block != NULL; block = next) {
 		next = block->transaction_next;
 
-		if (block->previous_transaction != NULL) {
-			// need to write back pending changes
-			write_cached_block(cache, block);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (block->discard) {
+			cache->DiscardBlock(block);
+			continue;
 		}
+		// SPDX-SnippetEnd
 
 		if (block->original_data != NULL && block->parent_data != NULL) {
 			// free the original data if the parent data of the transaction
@@ -1259,7 +1284,7 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (block->discard || block->parent_data != block->current_data) {
+		if (block->parent_data != block->current_data) {
 			// we need to move this block over to the new transaction
 			// (what only the sub transaction changed keeps its original data)
 			if (block->parent_data != NULL
@@ -1305,6 +1330,18 @@ fssh_cache_detach_sub_transaction(void* _cache, int32_t id,
 
 	hash_insert(cache->transaction_hash, newTransaction);
 	cache->last_transaction = newTransaction;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mainBlocks == 0) {
+		// (as in the kernel)
+		notify_transaction_listeners(cache, transaction,
+			FSSH_TRANSACTION_WRITTEN);
+		hash_remove(cache->transaction_hash, transaction);
+		delete_transaction(cache, transaction);
+	}
+	// SPDX-SnippetEnd
 
 	return newTransaction->id;
 }
@@ -1431,13 +1468,6 @@ fssh_cache_start_sub_transaction(void* _cache, int32_t id)
 			else
 				transaction->first_block = next;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// (from cache_detach_sub_transaction())
-			if (block->previous_transaction != NULL)
-				write_cached_block(cache, block);
-			// SPDX-SnippetEnd
 			cache->DiscardBlock(block);
 			transaction->num_blocks--;
 			continue;
@@ -1537,17 +1567,19 @@ fssh_cache_next_block_in_transaction(void* _cache, int32_t id, bool mainOnly,
 	else
 		block = block->transaction_next;
 
-	if (transaction->has_sub_transaction) {
-		if (mainOnly) {
-			// find next block that the parent changed
-			while (block != NULL && block->parent_data == NULL)
-				block = block->transaction_next;
-		} else {
-			// find next non-discarded block
-			while (block != NULL && block->discard)
-				block = block->transaction_next;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!mainOnly) {
+		// (always, as in the kernel)
+		while (block != NULL && block->discard)
+			block = block->transaction_next;
+	} else if (transaction->has_sub_transaction) {
+		// find next block that the parent changed
+		while (block != NULL && block->parent_data == NULL)
+			block = block->transaction_next;
 	}
+	// SPDX-SnippetEnd
 
 	if (block == NULL)
 		return FSSH_B_ENTRY_NOT_FOUND;

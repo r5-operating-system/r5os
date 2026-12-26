@@ -2857,8 +2857,9 @@ Inode::_FreeStreamArray(Transaction& transaction, block_run* array,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (fVolume->Free(transaction, run, hold) < B_OK)
-			return B_IO_ERROR;
+		status_t status = fVolume->Free(transaction, run, hold);
+		if (status != B_OK)
+			return status;
 		// SPDX-SnippetEnd
 	}
 	return B_OK;
@@ -2888,13 +2889,23 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size, bool hold)
 			// 'data->data_stream::max_double_indirect_range' to 'off_t&'"
 		status = _FreeStaticStreamArray(transaction, 0, data->double_indirect,
 			size, data->MaxIndirectRange(), maxDoubleIndirect);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (also after an error: the runs before it are gone)
+		data->max_double_indirect_range = maxDoubleIndirect;
 		if (status != B_OK)
 			return status;
-
-		data->max_double_indirect_range = maxDoubleIndirect;
+		// SPDX-SnippetEnd
 
 		if (size <= data->MaxIndirectRange()) {
-			fVolume->Free(transaction, data->double_indirect);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Free(transaction, data->double_indirect);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 			data->double_indirect.SetTo(0, 0, 0);
 			data->max_double_indirect_range = 0;
 		}
@@ -2916,16 +2927,21 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size, bool hold)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			if (_FreeStreamArray(transaction, array, fVolume->BlockSize()
-					/ sizeof(block_run), size, offset, maxIndirect, hold)
-						!= B_OK)
-				return B_IO_ERROR;
-			// SPDX-SnippetEnd
-
+			status = _FreeStreamArray(transaction, array, fVolume->BlockSize()
+				/ sizeof(block_run), size, offset, maxIndirect, hold);
 			data->max_indirect_range = maxIndirect;
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 		}
 		if (data->max_direct_range == data->max_indirect_range) {
-			fVolume->Free(transaction, data->indirect);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->Free(transaction, data->indirect);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 			data->indirect.SetTo(0, 0, 0);
 			data->max_indirect_range = 0;
 		}
@@ -2939,11 +2955,10 @@ Inode::_ShrinkStream(Transaction& transaction, off_t size, bool hold)
 		// SPDX-License-Identifier: MIT
 		status = _FreeStreamArray(transaction, data->direct, NUM_DIRECT_BLOCKS,
 			size, offset, maxDirect, hold);
+		data->max_direct_range = maxDirect;
 		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
-
-		data->max_direct_range = maxDirect;
 	}
 
 	data->size = HOST_ENDIAN_TO_BFS_INT64(size);
@@ -3178,12 +3193,12 @@ Inode::TrimPreallocation(Transaction& transaction)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// Written also after an error: a caller with a parent transaction keeps what
+	// was freed so far.
 	status_t status = _ShrinkStream(transaction, Size(), false);
+	status_t writeStatus = WriteBack(transaction);
+	return status != B_OK ? status : writeStatus;
 	// SPDX-SnippetEnd
-	if (status < B_OK)
-		return status;
-
-	return WriteBack(transaction);
 }
 
 

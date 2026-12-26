@@ -59,11 +59,12 @@ class Crash:
         return (lambda: self.marks.append((label, self.record.stat().st_size)),
             None)
 
-    def run(self, before: list, commands: list, files: list[str], judge) \
-            -> list[str]:
+    def run(self, before: list, commands: list, files: list[str], judge,
+            since: str = "") -> list[str]:
         """judge(done, seen) gets the labels of the marks that were passed, and
         what is on the disk: path -> contents, None when it is not there,
-        and folder -> {name: permissions}. It returns what is wrong."""
+        and folder -> {name: permissions}. It returns what is wrong. With since,
+        only stops after that mark are tried."""
         problems, output = self.host.fssh_session(self.binary, self.work,
             self.env, "commands", [*before, ("sync", False), (self.start, None),
                 *commands, ("quit", False)])
@@ -113,6 +114,8 @@ class Crash:
             disks.append((stop, "some", [*flushed, *(i for i in
                 range(len(flushed), stop) if chance.random() < 0.5)],
                 offsets[stop]))
+        first = dict(self.marks).get(since, 0)
+        disks = [disk for disk in disks if disk[3] >= first]
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
             found = list(pool.map(
                 lambda disk: self._stop(disk[0], disk[1],
@@ -145,8 +148,9 @@ class Crash:
         del env["R5_WRITE_RECORD"]
         commands = []
         for number, path in enumerate(files):
+            path, _, attribute = path.partition(" ")
             commands.append((f"ls {path}" if path.endswith("/")
-                else f"r5read {path} - {number}.bin", None))
+                else f"r5read {path} {attribute or '-'} {number}.bin", None))
         statuses: dict = {}
         problems, output = self.host.fssh_session(self.binary, work, env,
             "check", [*commands, ("checkfs", False), ("quit", False)],
@@ -367,12 +371,103 @@ def freed_metadata(crash: Crash) -> list[str]:
         ["/myfs/new"], judge)
 
 
+def reused(crash: Crash, grows_in_split: bool) -> list[str]:
+    """Files are removed from a full volume, and another file gets their blocks,
+    all in one batch. The batch is split. What the block cache still had for
+    those blocks may not get over the file, now or when the log is replayed."""
+    large = b"x" * (90 * BLOCK_SIZE)
+
+    def judge(done, seen):
+        return only("/myfs/d/large", seen["/myfs/d/large"], large)
+
+    if grows_in_split:
+        changes = [(f"r5growchmods /myfs/d b 400 large {len(large)}", False)]
+    else:
+        # Nothing may change between the split and fsync(): that would hide it.
+        changes = [write("/myfs/d/large", "x", 0, len(large)),
+            ("r5chmods /myfs/d b 400", False)]
+    return crash.run([
+            ("mkdir /myfs/d", False), ("touch /myfs/d/large", False),
+            ("r5batch /myfs/d b 200", False), ("sync", False),
+            ("r5batch /myfs/d b 400 200", False), ("sync", False),
+            ("mkdir /myfs/old", False), ("r5batch /myfs/old o 100", False),
+            ("sync", False), ("r5full /myfs/fill", False)],
+        [(f"rm /myfs/old/o{i}", False) for i in range(100)] + changes + [
+            ("r5fsync /myfs/d/large", False), crash.mark("fsync"),
+            ("sync", False), crash.mark("all")],
+        ["/myfs/d/large"], judge, "fsync")
+
+
+def reused_in_split(crash: Crash) -> list[str]:
+    return reused(crash, True)
+
+
+def reused_before_split(crash: Crash) -> list[str]:
+    return reused(crash, False)
+
+
+def full(crash: Crash) -> list[str]:
+    """Only the blocks of files that were just removed are left. A change needs
+    them, so the log is written in the middle of it, and then there is not
+    enough: all of it is taken back."""
+    crash.removes_files = True
+    grown = b"g" * (30 * BLOCK_SIZE)
+    attribute = b"t" * (20 * BLOCK_SIZE)
+    kept = b"k" * (50 * BLOCK_SIZE)
+
+    def judge(done, seen):
+        problems = []
+        if "grown" in done:
+            problems += only("/myfs/d/grow", seen["/myfs/d/grow"], grown)
+        problems += only("/myfs/d/kept", seen["/myfs/d/kept"], kept)
+        if "all" in done:
+            problems += only("the attribute", seen["/myfs/d/touched text"],
+                attribute)
+        return problems
+
+    def remove(first: int, end: int):
+        # every second one, so that no two free blocks are next to each other
+        return [(f"rm /myfs/old/o{i}", False) for i in range(first, end, 2)]
+
+    return crash.run([
+            ("mkdir /myfs/d", False), ("touch /myfs/d/grow", False),
+            ("touch /myfs/d/touched", False), ("mkdir /myfs/old", False),
+            write("/myfs/d/kept", "k", 0, len(kept)),
+            ("r5batch /myfs/old o 200", False), ("sync", False),
+            ("r5full /myfs/fill", False)],
+        [*remove(0, 200), ("r5free /myfs", False),
+            # there are 100 blocks, but it needs one more for the list of them
+            (f"r5size /myfs/d/grow {100 * BLOCK_SIZE} all 0", True),
+            ("r5free /myfs same", False),
+            # The same with a change that frees blocks as well: once without
+            # enough space, and once with it.
+            ("sync", False), ("r5full /myfs/fill1", False), *remove(1, 100),
+            ("r5free /myfs", False),
+            (f"r5takeback /myfs/d kept grow {90 * BLOCK_SIZE}", True),
+            ("r5free /myfs same", False),
+            ("chmod 600 /myfs/d/touched", None),
+            (f"r5takeback /myfs/d kept grow {40 * BLOCK_SIZE}", True),
+            ("r5free /myfs same", False),
+            write("/myfs/d/grow", "g", 0, len(grown)),
+            ("r5fsync /myfs/d/grow", False), crash.mark("grown"),
+            ("r5full /myfs/fill2", False), ("r5free /myfs 0", False),
+            ("sync", False), *remove(101, 200),
+            (f"ln -s {'long/' * 60} /myfs/d/link", False),
+            (f"r5write /myfs/d/touched text t 0 {len(attribute)} all 0", False),
+            ("sync", False), crash.mark("all")],
+        ["/myfs/d/grow", "/myfs/d/kept", "/myfs/d/touched text"], judge)
+
+
 TESTS = (
     ("a batch that is split, with changed files", split_changes,
         "look at Journal::_WriteTransactionToLog() (#5862)"),
     ("a batch that is split", split,
         "look at Journal::_WriteTransactionToLog() and "
         "cache_detach_sub_transaction() (#5862)"),
+    ("blocks used again in the change that is split off", reused_in_split,
+        "look at cache_detach_sub_transaction()"),
+    ("blocks used again before a split", reused_before_split,
+        "look at cache_next_block_in_transaction()"),
     ("the log goes around", around,
         "look at Journal::_FlushDriveCache() and its callers"),
     ("fsync()", fsync,
@@ -381,6 +476,9 @@ TESTS = (
         "look at HeldRuns in BlockAllocator.cpp (#5863)"),
     ("blocks that are still in the log", freed_metadata,
         "look at HeldRuns in BlockAllocator.cpp (#5863)"),
+    ("a change that runs out of space", full,
+        "look at BlockAllocator::TransactionAborted() and "
+        "_WriteOutHeldBlocks()"),
 )
 
 

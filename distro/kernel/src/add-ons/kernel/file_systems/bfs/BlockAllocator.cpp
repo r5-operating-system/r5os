@@ -248,6 +248,7 @@ public:
 	void Add(int32 group, uint16 start, uint16 length, int64 firstMergeable);
 	void RemoveFirst() { fFirst++; }
 	void RemoveLast() { fEnd--; }
+	void FreeUnused();
 
 private:
 	held_run*	fRuns;
@@ -587,6 +588,19 @@ HeldRuns::Reserve()
 }
 
 
+/*!	Gives the memory back when no run is left. */
+void
+HeldRuns::FreeUnused()
+{
+	if (!IsEmpty())
+		return;
+
+	free(fRuns);
+	fRuns = NULL;
+	fSize = 0;
+}
+
+
 /*!	Adds a run; Reserve() has to be called before. It can become part of the one
 	before it, if that is not older than \a firstMergeable.
 */
@@ -825,10 +839,10 @@ AllocationGroup::Allocate(Transaction& transaction, uint16 start, int32 length)
 /*	With \a hold, the blocks cannot be used before LetGo() is called;
 	ReserveHeld() has to be called before.
 */
+// SPDX-SnippetEnd
 status_t
 AllocationGroup::Free(Transaction& transaction, uint16 start, int32 length,
 	bool hold)
-// SPDX-SnippetEnd
 {
 	ASSERT(start + length <= (int32)fNumBits);
 
@@ -1506,6 +1520,7 @@ BlockAllocator::_LetGoOfHeldBlocks()
 		fGroups[run.group].LetGo(run.start, run.length, fTransaction);
 		fHeldRuns->RemoveFirst();
 	}
+	fHeldRuns->FreeUnused();
 }
 
 
@@ -1523,14 +1538,15 @@ BlockAllocator::_LetGoOfHeldBlocks()
 	Returns \c B_DEVICE_FULL if there is nothing more to use than before.
 */
 status_t
-BlockAllocator::_WriteOutHeldBlocks(Transaction& transaction)
+BlockAllocator::_WriteOutHeldBlocks(Transaction& transaction, int64 firstHeld)
 {
 	if (!transaction.IsStarted())
 		return B_DEVICE_FULL;
 
 	RecursiveLocker locker(fLock);
-	const int64 first = fHeldRuns->First();
-	if (first == fFirstCurrentRun)
+	if (fHeldRuns->First() != firstHeld)
+		return B_OK;
+	if (firstHeld == fFirstCurrentRun)
 		return B_DEVICE_FULL;
 	locker.Unlock();
 
@@ -1540,7 +1556,27 @@ BlockAllocator::_WriteOutHeldBlocks(Transaction& transaction)
 
 	locker.Lock();
 	_LetGoOfHeldBlocks();
-	return fHeldRuns->First() != first ? B_OK : B_DEVICE_FULL;
+	return fHeldRuns->First() != firstHeld ? B_OK : B_DEVICE_FULL;
+}
+
+
+/*!	Makes sure that none of these blocks is held. \a locker has fLock, and
+	gives it up while the log is written.
+*/
+status_t
+BlockAllocator::_WaitForHeldBlocks(Transaction& transaction,
+	RecursiveLocker& locker, off_t start, off_t length)
+{
+	_LetGoOfHeldBlocks();
+	while (_IsAnyHeld(start, length)) {
+		const int64 firstHeld = fHeldRuns->First();
+		locker.Unlock();
+		status_t status = _WriteOutHeldBlocks(transaction, firstHeld);
+		if (status != B_OK)
+			return status;
+		locker.Lock();
+	}
+	return B_OK;
 }
 
 
@@ -1618,16 +1654,20 @@ status_t
 BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
 	uint16 start, uint16 maximum, uint16 minimum, block_run& run)
 {
-	status_t status = _FindBlocks(transaction, groupIndex, start, maximum,
-		minimum, run);
-	if (status != B_DEVICE_FULL)
-		return status;
+	while (true) {
+		RecursiveLocker locker(fLock);
+		status_t status = _FindBlocks(transaction, groupIndex, start, maximum,
+			minimum, run);
+		if (status != B_DEVICE_FULL)
+			return status;
 
-	status = _WriteOutHeldBlocks(transaction);
-	if (status != B_OK)
-		return status;
+		const int64 firstHeld = fHeldRuns->First();
+		locker.Unlock();
 
-	return _FindBlocks(transaction, groupIndex, start, maximum, minimum, run);
+		status = _WriteOutHeldBlocks(transaction, firstHeld);
+		if (status != B_OK)
+			return status;
+	}
 }
 
 
@@ -1982,16 +2022,9 @@ BlockAllocator::AllocateBlockRun(Transaction& transaction, block_run run)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_LetGoOfHeldBlocks();
-	status_t status = group.RangeHasUsedBlocks(fVolume, run.Start(),
-		run.Length(), used);
-	if (status == B_OK && used
-		&& _IsAnyHeld(fVolume->ToBlock(run), run.Length())) {
-		lock.Unlock();
-		status = _WriteOutHeldBlocks(transaction);
-		if (status != B_OK)
-			return status;
-		lock.Lock();
+	status_t status = _WaitForHeldBlocks(transaction, lock,
+		fVolume->ToBlock(run), run.Length());
+	if (status == B_OK) {
 		status = group.RangeHasUsedBlocks(fVolume, run.Start(), run.Length(),
 			used);
 	}
@@ -2036,15 +2069,9 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, off_t start, off_t leng
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (_IsAnyHeld(start, length)) {
-		locker.Unlock();
-		status_t status = _WriteOutHeldBlocks(transaction);
-		if (status != B_OK)
-			return status;
-		locker.Lock();
-		if (_IsAnyHeld(start, length))
-			return B_DEVICE_FULL;
-	}
+	status_t heldStatus = _WaitForHeldBlocks(transaction, locker, start, length);
+	if (heldStatus != B_OK)
+		return heldStatus;
 	// SPDX-SnippetEnd
 
 	while (length > 0) {
@@ -2122,6 +2149,10 @@ BlockAllocator::Free(Transaction& transaction, block_run run, bool hold)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (hold) {
+		// Deleting many files may be all that happens for a long time, and the
+		// list would only grow.
+		_LetGoOfHeldBlocks();
+
 		// get the memory before anything is changed
 		status_t status = fHeldRuns->Reserve();
 		if (status == B_OK)

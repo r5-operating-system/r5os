@@ -40,6 +40,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			status_t		AbortStatus()
 								{ return atomic_get(&fAbortStatus); }
+			void			Abort(status_t status, const char* reason);
 			// SPDX-SnippetEnd
 
 			status_t		ReplayLog();
@@ -102,10 +103,11 @@ private:
 								int32 count);
 			status_t		_EndTransaction(bool detached,
 								LogEntry* logEntry);
-			void			_Abort(status_t status, const char* reason);
 			status_t		_MakeSpaceInLog(uint32 length);
 			void			_LetGoOfCache();
 			status_t		_FlushDriveCache();
+			status_t		_MoveLogStart();
+			void			_SetEmptyLogPosition(off_t position);
 	inline	uint32			_FreeLogBlocks(off_t logStart) const;
 			// SPDX-SnippetEnd
 
@@ -144,9 +146,19 @@ private:
 				// the newest one
 			int64			fWrittenPassedLogEntry;
 			int64			fPassedLogEntry;
+			// These are taken in this order, after fLock and before
+			// fEntriesLock, and held while the drive is busy.
+			mutex			fLogStartLock;
+				// for _MoveLogStart()
+			mutex			fFlushLock;
+				// for _FlushDriveCache()
+
+			// Volume::LogStart() is what was written to the superblock last,
+			// this is what has surely left the cache of the drive. Guarded by
+			// fEntriesLock.
 			off_t			fFlushedLogStart;
-			int64			fFinishedEntries;
-				// entries whose blocks are all written, same lock
+			int32			fEntriesFinished;
+				// not 0 when _MoveLogStart() has something to do
 			// SPDX-SnippetEnd
 
 			thread_id		fLogFlusher;
@@ -245,6 +257,18 @@ public:
 		}
 		return status;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*!	Takes back what was changed, and ends the transaction. */
+	void Abort()
+	{
+		if (fJournal != NULL)
+			fJournal->Unlock(this, false);
+		fJournal = NULL;
+	}
+	// SPDX-SnippetEnd
 
 	bool HasParent() const
 	{

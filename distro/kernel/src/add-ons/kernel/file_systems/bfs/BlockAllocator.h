@@ -121,7 +121,11 @@ private:
 								uint16 minimum, block_run& run);
 			bool			_IsAnyHeld(off_t start, off_t length);
 			void			_LetGoOfHeldBlocks();
-			status_t		_WriteOutHeldBlocks(Transaction& transaction);
+			status_t		_WriteOutHeldBlocks(Transaction& transaction,
+								int64 firstHeld);
+			status_t		_WaitForHeldBlocks(Transaction& transaction,
+								RecursiveLocker& locker, off_t start,
+								off_t length);
 			void			_DropHeldBlocks(int64 first);
 			// SPDX-SnippetEnd
 
