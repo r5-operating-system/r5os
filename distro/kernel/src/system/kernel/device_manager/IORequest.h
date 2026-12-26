@@ -39,7 +39,12 @@ typedef struct IOOperation io_operation;
 
 class IOBuffer : public DoublyLinkedListLinkImpl<IOBuffer> {
 public:
-	static	IOBuffer*			Create(size_t count, bool vip);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	static	IOBuffer*			Create(size_t count, bool vip,
+									bool dontWait = false);
+	// SPDX-SnippetEnd
 			void				Delete();
 
 			bool				IsVirtual() const { return !fPhysical; }
@@ -215,7 +220,11 @@ struct IORequest : IORequestChunk, DoublyLinkedListLinkImpl<IORequest> {
 								IORequest();
 	virtual						~IORequest();
 
-	static	IORequest*			Create(bool vip);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	static	IORequest*			Create(bool vip, bool dontWait = false);
+	// SPDX-SnippetEnd
 
 			status_t			Init(off_t offset, generic_addr_t buffer,
 									generic_size_t length, bool write,
@@ -225,20 +234,29 @@ struct IORequest : IORequestChunk, DoublyLinkedListLinkImpl<IORequest> {
 									bool write, uint32 flags)
 									{ return Init(offset, 0, 0, vecs, count,
 										length, write, flags); }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			status_t			Init(off_t offset,
 									generic_size_t firstVecOffset,
 									generic_size_t lastVecSize,
 									const generic_io_vec* vecs, size_t count,
 									generic_size_t length, bool write,
-									uint32 flags);
+									uint32 flags, bool dontWait = false);
+			// SPDX-SnippetEnd
 
 			void				SetOwner(IORequestOwner* owner)
 									{ fOwner = owner; }
 			IORequestOwner*		Owner() const	{ return fOwner; }
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			status_t			CreateSubRequest(off_t parentOffset,
 									off_t offset, generic_size_t length,
-									IORequest*& subRequest);
+									IORequest*& subRequest,
+									bool dontWait = false);
+			// SPDX-SnippetEnd
 			void				DeleteSubRequests();
 
 			void				SetFinishedCallback(

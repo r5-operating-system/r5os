@@ -324,6 +324,11 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	// SPDX-License-Identifier: MIT
 	preemption_disabled = 0;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	io_finished_hooks = 0;
+	// SPDX-SnippetEnd
 
 	id = threadID >= 0 ? threadID : allocate_thread_id();
 	visible = false;
