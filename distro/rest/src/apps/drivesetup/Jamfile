@@ -23,6 +23,12 @@ Application DriveSetup :
 	MainWindow.cpp
 	PartitionList.cpp
 	Support.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Rename volume (BFS, #20390).
+	RenameVolumePanel.cpp
+# SPDX-SnippetEnd
 
 	: be localestub libcolumnlistview.a shared tracker
 # SPDX-SnippetBegin
@@ -54,5 +60,10 @@ DoCatalogs DriveSetup :
 	MainWindow.cpp
 	PartitionList.cpp
 	Support.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	RenameVolumePanel.cpp
+# SPDX-SnippetEnd
 ;
 

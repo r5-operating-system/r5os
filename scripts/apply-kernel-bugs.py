@@ -819,6 +819,34 @@ def install_bfs_sticky() -> None:
         "bfs sticky")
 
 
+def install_bfs_phase0() -> None:
+    """BFS NeXTgen phase 0, round A (docs/design/BFS-NEXTGEN.md): checks on
+    links and duplicate arrays read from disk, leaves merged after deletes,
+    checkfs compares the indices with the files and checks the attributes
+    in the inode, and an unmounted volume can be renamed. The other BFS
+    files of this round (BPlusTree.cpp, Inode.cpp, kernel_interface.cpp)
+    are already in the lists above."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/fs_shell/Stack.h",
+        "headers/private/util/Stack.h",
+        "src/add-ons/kernel/file_systems/bfs/BlockAllocator.cpp",
+        "src/add-ons/kernel/file_systems/bfs/BlockAllocator.h",
+        "src/add-ons/kernel/file_systems/bfs/BPlusTree.h",
+        "src/add-ons/kernel/file_systems/bfs/bfs.h",
+        "src/add-ons/kernel/file_systems/bfs/bfs_control.h",
+        "src/add-ons/kernel/file_systems/bfs/CheckVisitor.cpp",
+        "src/add-ons/kernel/file_systems/bfs/CheckVisitor.h",
+        "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
+        "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
+        "src/add-ons/disk_systems/bfs/BFSAddOn.cpp",
+        "src/add-ons/disk_systems/bfs/BFSAddOn.h",
+        "src/tools/bfs_shell/command_checkfs.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "bfs phase 0")
+
+
 def install_kit_crypt() -> None:
     """Accounts step 5: crypt() hands an Argon2id PHC setting to the
     Security Kit (libr5security.so), so su, login and sshd accept the
@@ -1275,6 +1303,7 @@ def main() -> int:
     install_boot_try()
     install_rtsx()
     install_bfs_sticky()
+    install_bfs_phase0()
     install_kit_crypt()
     install_fat()
     install_exfat()
