@@ -1008,6 +1008,8 @@ def install_airos_storage() -> None:
         "headers/private/fs_shell/fssh_api_wrapper.h",
         # R5: the wait for removed pages, for the host tests
         "headers/private/fs_shell/fssh_fs_cache.h",
+        "src/tools/fs_shell/fd.cpp",
+        "src/tools/fs_shell/fd.h",
         "src/tools/fs_shell/file_cache.cpp",
         # R5: a cut attribute waits for its removed pages
         "src/add-ons/kernel/file_systems/bfs/Attribute.cpp",

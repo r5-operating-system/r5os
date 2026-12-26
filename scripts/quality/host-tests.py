@@ -648,6 +648,7 @@ def checkfs_damage(output: str, runs: int) -> list[str]:
 
 
 READ_ONLY = "is read-only from now on"
+SYNC_ERROR = "Error: syncing"
 SYNC_FAILED = "couldn't sync"
 # More folders than fit in the log of the test volume (2048 blocks)
 FAULT_FOLDERS = 1000
@@ -733,15 +734,21 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         problems, output = session(name, [
             ("mkdir /myfs/before", False),
             ("sync", False),
+            ("r5close /myfs/before/good", False),
             (arm(kind, first, last), None),
             ("mkdir /myfs/lost", False),
-            ("sync", False),
+            ("r5close /myfs/before/bad", False),
             ("mkdir /myfs/refused", True),
             ("ls /myfs/before", False),
             ("r5fsync /myfs/before", True),
-            ("sync", False),
+            ("sync", True),
             ("quit", False),
         ], image)
+        # sync() and close() tell the program
+        closes = re.findall(r"^.*r5close: (.*)$", output, re.MULTILINE)
+        if closes != ["sync: ok, reader: ok, writer: ok",
+                "sync: error, reader: ok, writer: error"]:
+            problems.append(f"the errors of close: {closes}")
         if output.count(READ_ONLY) != 1:
             problems.append(f"{output.count(READ_ONLY)} read-only messages")
         if output.count(SYNC_FAILED) != 2:
@@ -820,7 +827,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         ("mkdir /myfs/lost", False), ("r5panic /myfs", False),
         (lambda: shutil.copy2(work / image, work / "stopped.img"), None),
         ("r5fsync /myfs/lost", True), ("r5fsync /myfs/before", True),
-        ("sync", False), ("mkdir /myfs/refused", True), ("quit", False),
+        ("sync", True), ("mkdir /myfs/refused", True), ("quit", False),
     ], image)
     if SYNC_FAILED not in output:
         problems.append("sync did not fail")
@@ -885,10 +892,15 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     commands = [(arm("error", bad, bad + 2047), None),
         ("chmod 700 /myfs/r5-bad-sector", False)]
     for i in range(FAULT_FOLDERS):
-        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+        # (sync says that the bad block could not be written)
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", None)]
     statuses: dict = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
+    failed = output.count(SYNC_ERROR)
+    print(f"   {failed} of {FAULT_FOLDERS} calls of sync() failed")
+    if failed != FAULT_FOLDERS:
+        problems.append(f"only {failed} calls of sync() failed")
     made = [i for i in range(FAULT_FOLDERS)
         if statuses.get(f"mkdir /myfs/t/d{i}") == 0]
     if made != list(range(len(made))) or not 10 < len(made) < FAULT_FOLDERS:
@@ -919,10 +931,16 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     for i in range(FAULT_FOLDERS):
         if i == older:
             commands += [("chmod 700 /myfs/r5-bad-sector", False)]
-        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+        # (sync says that the bad block could not be written)
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", None)]
     statuses = {}
     more, output = session(name, commands + [("quit", False)], image, statuses)
     problems += more
+    failed = output.count(SYNC_ERROR)
+    print(f"   {failed} of {FAULT_FOLDERS} calls of sync() failed")
+    if failed != FAULT_FOLDERS - older:
+        problems.append(f"{failed} calls of sync() failed, not "
+            f"{FAULT_FOLDERS - older}")
     count = sum(statuses.get(f"mkdir /myfs/t/d{i}") == 0
         for i in range(FAULT_FOLDERS))
     if not len(made) * 3 // 2 < count < FAULT_FOLDERS:
