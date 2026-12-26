@@ -799,11 +799,15 @@ Device::Unconfigure(bool atDeviceLevel)
 		snooze(USB_DELAY_SET_CONFIGURATION);
 	}
 
+	if (!fCurrentConfiguration)
+		return B_OK;
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_ClearConfiguration(false);
+	ClearEndpoints(-1, false);
 	// SPDX-SnippetEnd
+	fCurrentConfiguration = NULL;
 	return B_OK;
 }
 
