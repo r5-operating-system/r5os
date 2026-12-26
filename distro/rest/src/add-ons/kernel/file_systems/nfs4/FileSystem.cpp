@@ -170,11 +170,20 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 
 	reply.PutRootFH();
 
-	for (uint32 i = 0; i < lookupCount; i++)
-		reply.LookUp();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (uint32 i = 0; i < lookupCount; i++) {
+		result = reply.LookUp();
+		if (result != B_OK)
+			return result;
+	}
 
 	FileHandle fh;
-	reply.GetFH(&fh);
+	result = reply.GetFH(&fh);
+	if (result != B_OK)
+		return result;
+	// SPDX-SnippetEnd
 
 	uint32 allowed;
 	result = reply.Access(NULL, &allowed);
@@ -187,8 +196,18 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	AttrValue* values;
 	uint32 count;
 	result = reply.GetAttr(&values, &count);
-	if (result != B_OK || count < 2)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (result != B_OK)
 		return result;
+	if (!sHasAttribute(values, count, 0, FATTR4_SUPPORTED_ATTRS)
+		|| !sHasAttribute(values, count, 1, FATTR4_FH_EXPIRE_TYPE)
+		|| !sHasAttribute(values, count, 2, FATTR4_FSID)) {
+		delete[] values;
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 
 	// FATTR4_SUPPORTED_ATTRS is mandatory
 	memcpy(fs->fSupAttrs, &values[0].fData.fValue64, sizeof(fs->fSupAttrs));
@@ -219,24 +238,43 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	fi.fHandle = fh;
 
 	fi.fNames = GetInodeNames(fs->fPath, fsPath);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fi.fNames == NULL) {
+		// see below for fServer
+		fs->fServer = NULL;
 		delete[] values;
 		return B_NO_MEMORY;
 	}
+	// SPDX-SnippetEnd
 	fi.fNames->fHandle = fh;
 
 	delete[] values;
 
 	Inode* inode;
 	result = Inode::CreateInode(fs, fi, &inode);
-	if (result != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (result != B_OK) {
+		// It is not in the list of the server yet, so do not take it out.
+		fs->fServer = NULL;
 		return result;
+	}
+	// SPDX-SnippetEnd
 	RootInode* rootInode = reinterpret_cast<RootInode*>(inode);
 	fs->fRoot = rootInode;
 
 	char* fsName = strdup(fsPath);
-	if (fsName == NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fsName == NULL) {
+		fs->fServer = NULL;
 		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 	for (int i = strlen(fsName) - 1; i >= 0 && fsName[i] == '/'; i--)
 		fsName[i] = '\0';
 
@@ -301,6 +339,15 @@ FileSystem::Migrate(const RPC::Server* serv)
 	MutexLocker _(sMigrateLock);
 	if (serv != fServer)
 		return B_OK;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fRoot == NULL) {
+		// moved while it is being mounted
+		return B_ERROR;
+	}
 	// SPDX-SnippetEnd
 
 	if (!fRoot->ProbeMigration())

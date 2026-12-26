@@ -51,7 +51,15 @@ NFS4Inode::GetChangeInfo(uint64* change, bool attrDir)
 		if (result != B_OK)
 			return result;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// FATTR4_CHANGE is mandatory
+		if (!sHasAttribute(values, count, 0, FATTR4_CHANGE)) {
+			delete[] values;
+			return B_BAD_VALUE;
+		}
+		// SPDX-SnippetEnd
 		*change = values[0].fData.fValue64;
 		delete[] values;
 
@@ -195,6 +203,14 @@ NFS4Inode::LookUp(const char* name, uint64* change, uint64* fileID,
 			if (result != B_OK)
 				return result;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!sHasAttribute(values, count, 0, FATTR4_CHANGE)) {
+				delete[] values;
+				return B_BAD_VALUE;
+			}
+			// SPDX-SnippetEnd
 			*change = values[0].fData.fValue64;
 			delete[] values;
 		}
@@ -206,14 +222,29 @@ NFS4Inode::LookUp(const char* name, uint64* change, uint64* fileID,
 		if (result != B_OK)
 			return result;
 
-		if (handle != NULL)
-			reply.GetFH(handle);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (handle != NULL) {
+			result = reply.GetFH(handle);
+			if (result != B_OK)
+				return result;
+		}
+		// SPDX-SnippetEnd
 
 		result = reply.GetAttr(&values, &count);
 		if (result != B_OK)
 			return result;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// FATTR4_FSID is mandatory
+		if (!sHasAttribute(values, count, 0, FATTR4_FSID)) {
+			delete[] values;
+			return B_BAD_VALUE;
+		}
+		// SPDX-SnippetEnd
 		FileSystemId* fsid
 			= reinterpret_cast<FileSystemId*>(values[0].fData.fPointer);
 		if (*fsid != fFileSystem->FsId()) {
@@ -518,10 +549,14 @@ NFS4Inode::RenameNode(Inode* from, Inode* to, const char* fromName,
 			if (result != B_OK)
 				return result;
 
-			if (count == 0)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!sHasAttribute(values, count, 0, FATTR4_FILEID))
 				*fileID = from->fFileSystem->AllocFileId();
 			else
 				*fileID = values[0].fData.fValue64;
+			// SPDX-SnippetEnd
 
 			delete[] values;
 		}
@@ -604,7 +639,15 @@ NFS4Inode::CreateFile(const char* name, int mode, int perms, OpenState* state,
 			return result;
 		}
 
-		reply.GetFH(handle);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = reply.GetFH(handle);
+		if (result != B_OK) {
+			fFileSystem->OpenOwnerSequenceUnlock(sequence);
+			return result;
+		}
+		// SPDX-SnippetEnd
 
 		if (fFileSystem->IsAttrSupported(FATTR4_FILEID)) {
 			AttrValue* values;
@@ -615,7 +658,14 @@ NFS4Inode::CreateFile(const char* name, int mode, int perms, OpenState* state,
 				return result;
 			}
 
-			*fileID = values[0].fData.fValue64;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (sHasAttribute(values, count, 0, FATTR4_FILEID))
+				*fileID = values[0].fData.fValue64;
+			else
+				*fileID = fFileSystem->AllocFileId();
+			// SPDX-SnippetEnd
 
 			delete[] values;
 		} else
@@ -805,7 +855,12 @@ NFS4Inode::OpenAttr(OpenState* state, const char* name, int mode,
 		result = reply.Open(state->fStateID, &state->fStateSeq, &confirm,
 			delegation);
 
-		reply.GetFH(&state->fInfo.fHandle);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (result == B_OK)
+			result = reply.GetFH(&state->fInfo.fHandle);
+		// SPDX-SnippetEnd
 
 		if (result != B_OK) {
 			fFileSystem->OpenOwnerSequenceUnlock(sequence);
@@ -1057,10 +1112,14 @@ NFS4Inode::CreateObject(const char* name, const char* path, int mode,
 			if (result != B_OK)
 				return result;
 
-			if (count == 0)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!sHasAttribute(values, count, 0, FATTR4_FILEID))
 				*fileID = fFileSystem->AllocFileId();
 			else
 				*fileID = values[0].fData.fValue64;
+			// SPDX-SnippetEnd
 
 			delete[] values;
 		}
@@ -1135,10 +1194,14 @@ NFS4Inode::RemoveObject(const char* name, FileType type, ChangeInfo* changeInfo,
 			if (result != B_OK)
 				return result;
 
-			if (count == 0)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!sHasAttribute(values, count, 0, FATTR4_FILEID))
 				*fileID = fFileSystem->AllocFileId();
 			else
 				*fileID = values[0].fData.fValue64;
+			// SPDX-SnippetEnd
 			delete[] values;
 		}
 
@@ -1198,6 +1261,12 @@ NFS4Inode::ReadDirOnce(DirEntry** dirents, uint32* count, OpenDirCookie* cookie,
 				return result;
 		}
 		ArrayDeleter<AttrValue> beforeDeleter(before);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (*change == 0 && !sHasAttribute(before, attrCount, 0, FATTR4_CHANGE))
+			return B_BAD_VALUE;
+		// SPDX-SnippetEnd
 
 		result = reply.ReadDir(dirCookie, dirCookieVerf, dirents, count, eof);
 		if (result != B_OK)
@@ -1211,6 +1280,12 @@ NFS4Inode::ReadDirOnce(DirEntry** dirents, uint32* count, OpenDirCookie* cookie,
 			return result;
 
 		ArrayDeleter<AttrValue> afterDeleter(after);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!sHasAttribute(after, attrCount, 0, FATTR4_CHANGE))
+			return B_BAD_VALUE;
+		// SPDX-SnippetEnd
 
 		if ((*change == 0
 				&& before[0].fData.fValue64 == after[0].fData.fValue64)

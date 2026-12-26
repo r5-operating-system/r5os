@@ -68,6 +68,11 @@ Inode::CreateInode(FileSystem* fs, const FileInfo& fi, Inode** _inode)
 
 	inode->fInfo = fi;
 	inode->fFileSystem = fs;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ObjectDeleter<Inode> inodeDeleter(inode);
+	// SPDX-SnippetEnd
 
 	uint32 attempt = 0;
 	uint64 size;
@@ -98,6 +103,21 @@ Inode::CreateInode(FileSystem* fs, const FileInfo& fi, Inode** _inode)
 		result = reply.GetAttr(&values, &count);
 		if (result != B_OK)
 			return result;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!sHasAttribute(values, count, 0, FATTR4_TYPE)
+			|| !sHasAttribute(values, count, 1, FATTR4_CHANGE)
+			|| !sHasAttribute(values, count, 2, FATTR4_SIZE)
+			|| !sHasAttribute(values, count, 3, FATTR4_FSID)
+			|| values[0].fData.fValue32 < NF4REG
+			|| values[0].fData.fValue32 > NF4NAMEDATTR
+			|| values[2].fData.fValue64 > (uint64)OFF_MAX) {
+			delete[] values;
+			return B_BAD_VALUE;
+		}
+		// SPDX-SnippetEnd
 
 		if (fi.fFileId == 0) {
 			if (count < 5 || values[4].fAttribute != FATTR4_FILEID)
@@ -135,6 +155,12 @@ Inode::CreateInode(FileSystem* fs, const FileInfo& fi, Inode** _inode)
 
 		break;
 	} while (true);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inodeDeleter.Detach();
+	// SPDX-SnippetEnd
 
 	if (inode->fType == NF4REG)
 		inode->fFileCache = file_cache_create(fs->DevId(), inode->ID(), size);
@@ -174,8 +200,12 @@ Inode::~Inode()
 status_t
 Inode::RevalidateFileCache()
 {
-	if (fDelegation != NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDelegation != NULL || fFileCache == NULL)
 		return B_OK;
+	// SPDX-SnippetEnd
 
 	uint64 change;
 	status_t result = GetChangeInfo(&change);
@@ -277,6 +307,13 @@ Inode::Link(Inode* dir, const char* name)
 	ASSERT(dir != NULL);
 	ASSERT(name != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (dir->fType != NF4DIR)
+		return B_NOT_A_DIRECTORY;
+	// SPDX-SnippetEnd
+
 	ChangeInfo changeInfo;
 	status_t result = NFS4Inode::Link(dir, name, &changeInfo);
 	if (result != B_OK)
@@ -307,6 +344,13 @@ status_t
 Inode::Remove(const char* name, FileType type, ino_t* id)
 {
 	ASSERT(name != NULL);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (type != NF4NAMEDATTR && fType != NF4DIR)
+		return B_NOT_A_DIRECTORY;
+	// SPDX-SnippetEnd
 
 	MemoryDeleter nameDeleter;
 	if (type == NF4NAMEDATTR) {
@@ -366,6 +410,12 @@ Inode::Rename(Inode* from, Inode* to, const char* fromName, const char* toName,
 
 	if (from->fFileSystem != to->fFileSystem)
 		return B_DONT_DO_THAT;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!attribute && (from->fType != NF4DIR || to->fType != NF4DIR))
+		return B_NOT_A_DIRECTORY;
+	// SPDX-SnippetEnd
 
 	MemoryDeleter fromNameDeleter;
 	MemoryDeleter toNameDeleter;
@@ -477,6 +527,13 @@ Inode::CreateObject(const char* name, const char* path, int mode, FileType type,
 	ASSERT(name != NULL);
 	ASSERT(type != NF4LNK || path != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fType != NF4DIR)
+		return B_NOT_A_DIRECTORY;
+	// SPDX-SnippetEnd
+
 	ChangeInfo changeInfo;
 	uint64 fileID;
 	FileHandle handle;
@@ -583,8 +640,12 @@ Inode::GetStat(struct stat* st, OpenAttrCookie* attr)
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// FATTR4_SIZE is mandatory
-	if (count < 1 || values[0].fAttribute != FATTR4_SIZE) {
+	if (!sHasAttribute(values, count, 0, FATTR4_SIZE)
+		|| values[0].fData.fValue64 > (uint64)OFF_MAX) {
 		delete[] values;
 		return B_BAD_VALUE;
 	}
@@ -592,21 +653,26 @@ Inode::GetStat(struct stat* st, OpenAttrCookie* attr)
 
 	uint32 next = 1;
 	st->st_mode = Type();
-	if (count >= next && values[next].fAttribute == FATTR4_MODE) {
-		st->st_mode |= values[next].fData.fValue32;
+	if (sHasAttribute(values, count, next, FATTR4_MODE)) {
+		// only the permissions, the type is known already
+		st->st_mode |= values[next].fData.fValue32 & S_IUMSK;
 		next++;
 	} else
-		st->st_mode = 777;
+		st->st_mode |= 0777;
 
-	if (count >= next && values[next].fAttribute == FATTR4_NUMLINKS) {
+	if (sHasAttribute(values, count, next, FATTR4_NUMLINKS)) {
 		st->st_nlink = values[next].fData.fValue32;
 		next++;
 	} else
 		st->st_nlink = 1;
 
-	if (count >= next && values[next].fAttribute == FATTR4_OWNER) {
+	if (sHasAttribute(values, count, next, FATTR4_OWNER)) {
 		char* owner = reinterpret_cast<char*>(values[next].fData.fPointer);
-		if (owner != NULL && isdigit(owner[0]))
+		if (owner == NULL) {
+			delete[] values;
+			return B_NO_MEMORY;
+		}
+		if (isdigit(owner[0]))
 			st->st_uid = atoi(owner);
 		else
 			st->st_uid = gIdMapper->GetUserId(owner);
@@ -614,9 +680,13 @@ Inode::GetStat(struct stat* st, OpenAttrCookie* attr)
 	} else
 		st->st_uid = 0;
 
-	if (count >= next && values[next].fAttribute == FATTR4_OWNER_GROUP) {
+	if (sHasAttribute(values, count, next, FATTR4_OWNER_GROUP)) {
 		char* group = reinterpret_cast<char*>(values[next].fData.fPointer);
-		if (group != NULL && isdigit(group[0]))
+		if (group == NULL) {
+			delete[] values;
+			return B_NO_MEMORY;
+		}
+		if (isdigit(group[0]))
 			st->st_gid = atoi(group);
 		else
 			st->st_gid = gIdMapper->GetGroupId(group);
@@ -624,33 +694,34 @@ Inode::GetStat(struct stat* st, OpenAttrCookie* attr)
 	} else
 		st->st_gid = 0;
 
-	if (count >= next && values[next].fAttribute == FATTR4_TIME_ACCESS) {
+	if (sHasAttribute(values, count, next, FATTR4_TIME_ACCESS)) {
 		memcpy(&st->st_atim, values[next].fData.fPointer,
 			sizeof(timespec));
 		next++;
 	} else
 		memset(&st->st_atim, 0, sizeof(timespec));
 
-	if (count >= next && values[next].fAttribute == FATTR4_TIME_CREATE) {
+	if (sHasAttribute(values, count, next, FATTR4_TIME_CREATE)) {
 		memcpy(&st->st_crtim, values[next].fData.fPointer,
 			sizeof(timespec));
 		next++;
 	} else
 		memset(&st->st_crtim, 0, sizeof(timespec));
 
-	if (count >= next && values[next].fAttribute == FATTR4_TIME_METADATA) {
+	if (sHasAttribute(values, count, next, FATTR4_TIME_METADATA)) {
 		memcpy(&st->st_ctim, values[next].fData.fPointer,
 			sizeof(timespec));
 		next++;
 	} else
 		memset(&st->st_ctim, 0, sizeof(timespec));
 
-	if (count >= next && values[next].fAttribute == FATTR4_TIME_MODIFY) {
+	if (sHasAttribute(values, count, next, FATTR4_TIME_MODIFY)) {
 		memcpy(&st->st_mtim, values[next].fData.fPointer,
 			sizeof(timespec));
 		next++;
 	} else
 		memset(&st->st_mtim, 0, sizeof(timespec));
+	// SPDX-SnippetEnd
 	delete[] values;
 
 	st->st_blksize = fFileSystem->Root()->IOSize();

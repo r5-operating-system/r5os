@@ -27,6 +27,13 @@ Inode::CreateState(const char* name, int mode, int perms, OpenState* state,
 	ASSERT(state != NULL);
 	ASSERT(delegationData != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fType != NF4DIR)
+		return B_NOT_A_DIRECTORY;
+	// SPDX-SnippetEnd
+
 	uint64 fileID;
 	FileHandle handle;
 	ChangeInfo changeInfo;
@@ -102,6 +109,15 @@ status_t
 Inode::Open(int mode, OpenFileCookie* cookie)
 {
 	ASSERT(cookie != NULL);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFileCache == NULL) {
+		// a socket or a device on the server, there is nothing to read or write
+		return B_UNSUPPORTED;
+	}
+	// SPDX-SnippetEnd
 
 	MutexLocker locker(fStateLock);
 
@@ -319,16 +335,19 @@ Inode::OpenAttr(const char* _name, int mode, OpenAttrCookie* cookie,
 	cookie->fOpenState = state;
 	cookie->fMode = mode;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (data.fType != OPEN_DELEGATE_NONE) {
-		Delegation* delegation
-			= new(std::nothrow) Delegation(data, this, state->fClientID, true);
-		if (delegation != NULL) {
-			delegation->fInfo = state->fInfo;
-			delegation->fFileSystem = fFileSystem;
-			state->fDelegation = delegation;
-			fFileSystem->AddDelegation(delegation);
-		}
+		// Nothing of an attribute is cached, so there is no use for a delegation.
+		// Give it back at once: when the server recalls one, it is looked up as
+		// that of the file.
+		Delegation delegation(data, this, state->fClientID, true);
+		delegation.fInfo = state->fInfo;
+		delegation.fFileSystem = fFileSystem;
+		delegation.GiveUp();
 	}
+	// SPDX-SnippetEnd
 
 	if (create || (mode & O_TRUNC) == O_TRUNC) {
 		struct stat st;
@@ -428,6 +447,15 @@ Inode::Read(OpenFileCookie* cookie, off_t pos, void* buffer, size_t* _length)
 	ASSERT(buffer != NULL);
 	ASSERT(_length != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFileCache == NULL) {
+		// a socket or a device on the server, there is nothing to read or write
+		return B_UNSUPPORTED;
+	}
+	// SPDX-SnippetEnd
+
 	bool eof = false;
 	if ((cookie->fMode & O_NOCACHE) != 0)
 		return ReadDirect(cookie, pos, buffer, _length, &eof);
@@ -505,6 +533,15 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 	ASSERT(cookie != NULL);
 	ASSERT(_buffer != NULL);
 	ASSERT(_length != NULL);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFileCache == NULL) {
+		// a socket or a device on the server, there is nothing to read or write
+		return B_UNSUPPORTED;
+	}
+	// SPDX-SnippetEnd
 
 	if (pos < 0)
 		pos = 0;

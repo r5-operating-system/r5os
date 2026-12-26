@@ -66,6 +66,12 @@ NFS4Server::NFS4Server(RPC::Server* serv)
 	mutex_init(&fFSLock, NULL);
 	mutex_init(&fThreadStartLock, NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// there is no thread until a file is opened
+	fThread = -1;
+	// SPDX-SnippetEnd
 }
 
 
@@ -74,8 +80,14 @@ NFS4Server::~NFS4Server()
 	fThreadCancel = true;
 	fUseCount = 0;
 	release_sem(fWaitCancel);
-	status_t result;
-	wait_for_thread(fThread, &result);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+	}
+	// SPDX-SnippetEnd
 
 	delete_sem(fWaitCancel);
 	mutex_destroy(&fClientIdLock);
@@ -228,7 +240,12 @@ NFS4Server::_GetLeaseTime()
 	if (count < 1 || values[0].fAttribute != FATTR4_LEASE_TIME)
 		return B_BAD_VALUE;
 
-	fLeaseTime = values[0].fData.fValue32;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It is renewed two seconds before the end, so it has to be longer than that.
+	fLeaseTime = max_c(values[0].fData.fValue32, 4);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -254,14 +271,23 @@ NFS4Server::_StartRenewing()
 	fThreadCancel = false;
 	fThread = spawn_kernel_thread(&NFS4Server::_RenewalThreadStart,
 		"NFSv4 Renewal", B_NORMAL_PRIORITY, this);
-	if (fThread < B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// without a thread, the next file that is opened has to try again
+	if (fThread < B_OK) {
+		fThreadCancel = true;
 		return fThread;
+	}
 
 	status_t result = resume_thread(fThread);
 	if (result != B_OK) {
 		kill_thread(fThread);
+		fThread = -1;
+		fThreadCancel = true;
 		return result;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -351,8 +377,16 @@ NFS4Server::ProcessCallback(RPC::CallbackRequest* request,
 			break;
 	}
 
-	XDR::WriteStream& stream = reply.Reply()->Stream();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	RPC::CallbackReply* callbackReply = reply.Reply();
+	if (callbackReply == NULL)
+		return B_NO_MEMORY;
+
+	XDR::WriteStream& stream = callbackReply->Stream();
 	connection->Send(stream.Buffer(), stream.Size());
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

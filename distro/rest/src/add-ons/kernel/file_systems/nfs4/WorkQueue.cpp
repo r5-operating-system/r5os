@@ -360,6 +360,9 @@ WorkQueue::JobIO(IORequestArgs* args)
 			size_t size = 0;
 			size_t thisBufferLength = min_c(bufferLength, length - position);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			do {
 				size_t bytesRead = thisBufferLength - size;
 				result = args->fInode->ReadDirect(NULL,
@@ -373,7 +376,8 @@ WorkQueue::JobIO(IORequestArgs* args)
 					break;
 
 				size += bytesRead;
-			} while (size < length && result == B_OK && !eof);
+			} while (size < thisBufferLength && result == B_OK && !eof);
+			// SPDX-SnippetEnd
 
 			position += thisBufferLength;
 		} while (position < length && result == B_OK && !eof);

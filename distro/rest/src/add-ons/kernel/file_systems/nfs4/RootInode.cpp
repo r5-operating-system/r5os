@@ -87,23 +87,26 @@ RootInode::_UpdateInfo(bool force)
 		if (result != B_OK)
 			return result;
 
-		if (count >= next && values[next].fAttribute == FATTR4_FILES_FREE) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (sHasAttribute(values, count, next, FATTR4_FILES_FREE)) {
 			fInfoCache.free_nodes = values[next].fData.fValue64;
 			next++;
 		}
 
-		if (count >= next && values[next].fAttribute == FATTR4_FILES_TOTAL) {
+		if (sHasAttribute(values, count, next, FATTR4_FILES_TOTAL)) {
 			fInfoCache.total_nodes = values[next].fData.fValue64;
 			next++;
 		}
 
 		uint64 ioSize = LONGLONG_MAX;
-		if (count >= next && values[next].fAttribute == FATTR4_MAXREAD) {
+		if (sHasAttribute(values, count, next, FATTR4_MAXREAD)) {
 			ioSize = min_c(ioSize, values[next].fData.fValue64);
 			next++;
 		}
 
-		if (count >= next && values[next].fAttribute == FATTR4_MAXWRITE) {
+		if (sHasAttribute(values, count, next, FATTR4_MAXWRITE)) {
 			ioSize = min_c(ioSize, values[next].fData.fValue64);
 			next++;
 		}
@@ -112,19 +115,21 @@ RootInode::_UpdateInfo(bool force)
 			ioSize = 32768;
 		if (ioSize == 0)
 			ioSize = 4096;
+		ioSize = min_c(ioSize, (uint64)Connection::kMaxIOSize);
 		fInfoCache.io_size = ioSize;
 		fInfoCache.block_size = ioSize;
 		fIOSize = ioSize;
 
-		if (count >= next && values[next].fAttribute == FATTR4_SPACE_FREE) {
+		if (sHasAttribute(values, count, next, FATTR4_SPACE_FREE)) {
 			fInfoCache.free_blocks = values[next].fData.fValue64 / ioSize;
 			next++;
 		}
 
-		if (count >= next && values[next].fAttribute == FATTR4_SPACE_TOTAL) {
+		if (sHasAttribute(values, count, next, FATTR4_SPACE_TOTAL)) {
 			fInfoCache.total_blocks = values[next].fData.fValue64 / ioSize;
 			next++;
 		}
+		// SPDX-SnippetEnd
 
 		delete[] values;
 
@@ -229,10 +234,14 @@ RootInode::GetLocations(AttrValue** attrv)
 		result = reply.GetAttr(attrv, &count);
 		if (result != B_OK)
 			return result;
-		if (count < 1) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!sHasAttribute(*attrv, count, 0, FATTR4_FS_LOCATIONS)) {
 			delete[] *attrv;
 			return B_ERROR;
 		}
+		// SPDX-SnippetEnd
 
 		return B_OK;
 	} while (true);
