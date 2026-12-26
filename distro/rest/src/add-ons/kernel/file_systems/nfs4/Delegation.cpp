@@ -11,6 +11,11 @@
 
 #include "Inode.h"
 #include "Request.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "WorkQueue.h"
+// SPDX-SnippetEnd
 
 
 Delegation::Delegation(const OpenDelegationData& data, Inode* inode,
@@ -64,10 +69,40 @@ Delegation::DoGiveUp(bool truncate, bool wait)
 
 	status_t status = ReturnDelegation();
 
-	fInode->Commit(fUid, fGid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t commitStatus = fInode->Commit(fUid, fGid);
+	if (commitStatus != B_OK) {
+		// nobody waits for this who could be told
+		INFORM("the server did not commit changes of node %" B_PRIdDEV ":%"
+			B_PRIdINO ": %s\n", fFileSystem->DevId(), fInode->ID(),
+			strerror(commitStatus));
+	}
+	// SPDX-SnippetEnd
 
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Delegation::QueueRecall(bool truncate)
+{
+	if (atomic_test_and_set(&fRecallQueued, 1, 0) != 0)
+		return B_OK;
+
+	status_t result = gRecallQueue->EnqueueNodeJob(DelegationRecall,
+		fFileSystem->DevId(), fInode->ID(), truncate);
+	if (result != B_OK) {
+		// no memory: the server or RecallAll() can ask again
+		atomic_set(&fRecallQueued, 0);
+	}
+	return result;
+}
+// SPDX-SnippetEnd
 
 
 void

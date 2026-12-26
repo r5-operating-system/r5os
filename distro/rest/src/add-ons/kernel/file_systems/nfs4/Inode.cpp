@@ -1025,8 +1025,16 @@ Inode::RecallDelegation(bool truncate)
 	fDelegation->MarkRecalled();
 	locker.Unlock();
 
-	if (!truncate)
-		Sync(true, true);
+	if (!truncate) {
+		const status_t status = Sync(true, true);
+		if (status != B_OK) {
+			// The data stays in the cache, and fsync() tries it again if the
+			// file is open. If it is closed, nobody can be told.
+			INFORM("changes of node %" B_PRIdDEV ":%" B_PRIdINO " are not "
+				"written, the delegation goes back: %s\n",
+				fFileSystem->DevId(), ID(), strerror(status));
+		}
+	}
 
 	locker.Lock();
 	if (fDelegation != NULL)

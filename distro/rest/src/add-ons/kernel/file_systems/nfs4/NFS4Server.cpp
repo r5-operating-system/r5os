@@ -25,38 +25,28 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Finds the node that has the delegation for \a handle. The delegation itself
-	can be given up and deleted as soon as the lock of its list is released.
-	If \a startRecall is not NULL, it says whether the caller has to queue the
-	recall, or that was done before.
+/*!	Finds the delegation for \a handle. It can be given up and deleted as soon
+	as the lock of its list is released, so that is still held when one is
+	found: the caller calls DelegationsUnlock() of \a fileSystem.
 */
-static bool
-FindDelegation(DoublyLinkedList<FileSystem>& fileSystems,
-	const FileHandle& handle, dev_t& device, ino_t& node, bool* startRecall)
+static Delegation*
+FindDelegationAndLock(DoublyLinkedList<FileSystem>& fileSystems,
+	const FileHandle& handle, FileSystem*& fileSystem)
 {
-	FileSystem* current = fileSystems.Head();
-	while (current != NULL) {
+	fileSystem = fileSystems.Head();
+	while (fileSystem != NULL) {
 		DoublyLinkedList<Delegation>::Iterator iterator
-			= current->DelegationsLock().GetIterator();
-		Delegation* delegation = iterator.Next();
-		while (delegation != NULL && delegation->fListedHandle != handle)
-			delegation = iterator.Next();
-
-		const bool found = delegation != NULL;
-		if (found) {
-			device = current->DevId();
-			node = delegation->GetInode()->ID();
-			if (startRecall != NULL)
-				*startRecall = delegation->StartRecall();
+			= fileSystem->DelegationsLock().GetIterator();
+		while (Delegation* delegation = iterator.Next()) {
+			if (delegation->fListedHandle == handle)
+				return delegation;
 		}
-		current->DelegationsUnlock();
-		if (found)
-			return true;
+		fileSystem->DelegationsUnlock();
 
-		current = fileSystems.GetNext(current);
+		fileSystem = fileSystems.GetNext(fileSystem);
 	}
 
-	return false;
+	return NULL;
 }
 // SPDX-SnippetEnd
 
@@ -386,26 +376,23 @@ NFS4Server::CallbackRecall(RequestInterpreter* request, ReplyBuilder* reply)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	dev_t device;
-	ino_t node;
-	bool startRecall;
-
 	MutexLocker locker(fFSLock);
-	if (!FindDelegation(fFileSystems, handle, device, node, &startRecall)) {
+	FileSystem* fileSystem;
+	Delegation* delegation = FindDelegationAndLock(fFileSystems, handle,
+		fileSystem);
+	if (delegation == NULL) {
 		reply->Recall(B_ENTRY_NOT_FOUND);
 		return B_ENTRY_NOT_FOUND;
 	}
+
+	result = delegation->QueueRecall(truncate);
+	fileSystem->DelegationsUnlock();
 	locker.Unlock();
 
-	if (startRecall) {
-		result = gRecallQueue->EnqueueNodeJob(DelegationRecall, device, node,
-			truncate);
-		if (result != B_OK) {
-			reply->Recall(result);
-			return result;
-		}
+	if (result != B_OK) {
+		reply->Recall(result);
+		return result;
 	}
-	// else the server asks again, and it is already on its way
 	// SPDX-SnippetEnd
 
 	reply->Recall(B_OK);
@@ -430,14 +417,18 @@ NFS4Server::CallbackGetAttr(RequestInterpreter* request, ReplyBuilder* reply)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	dev_t device;
-	ino_t node;
-
 	MutexLocker locker(fFSLock);
-	if (!FindDelegation(fFileSystems, handle, device, node, NULL)) {
+	FileSystem* fileSystem;
+	Delegation* delegation = FindDelegationAndLock(fFileSystems, handle,
+		fileSystem);
+	if (delegation == NULL) {
 		reply->GetAttr(B_ENTRY_NOT_FOUND, 0, 0, 0);
 		return B_ENTRY_NOT_FOUND;
 	}
+
+	const dev_t device = fileSystem->DevId();
+	const ino_t node = delegation->GetInode()->ID();
+	fileSystem->DelegationsUnlock();
 	locker.Unlock();
 
 	NodeReference reference(device, node);
@@ -474,10 +465,7 @@ NFS4Server::RecallAll()
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			if (current->StartRecall()) {
-				gRecallQueue->EnqueueNodeJob(DelegationRecall, fs->DevId(),
-					current->GetInode()->ID());
-			}
+			current->QueueRecall();
 			// SPDX-SnippetEnd
 
 			current = iterator.Next();

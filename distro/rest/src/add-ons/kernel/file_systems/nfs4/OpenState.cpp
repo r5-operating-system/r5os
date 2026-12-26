@@ -266,11 +266,8 @@ OpenState::_ReclaimOpen(uint64 newClientID)
 		// Give it up when the server wants it back, and also when the server
 		// did not give it again: the file must then be checked for changes.
 		// Another thread does that, and writes what is in the cache first.
-		if ((delegation.fRecall || delegation.fType == OPEN_DELEGATE_NONE)
-			&& fDelegation->StartRecall()) {
-			gRecallQueue->EnqueueNodeJob(DelegationRecall, fFileSystem->DevId(),
-				fDelegation->GetInode()->ID());
-		}
+		if (delegation.fRecall || delegation.fType == OPEN_DELEGATE_NONE)
+			fDelegation->QueueRecall();
 	}
 	// SPDX-SnippetEnd
 

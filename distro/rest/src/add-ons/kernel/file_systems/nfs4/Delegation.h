@@ -37,9 +37,9 @@ public:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Whether the caller is the first to queue a DelegationRecall job for this:
-	// the job deletes the delegation, so there must not be a second one.
-	inline	bool		StartRecall();
+	// Queues a DelegationRecall job for this, unless there is one already. The
+	// caller holds a lock that keeps the delegation from being deleted.
+			status_t	QueueRecall(bool truncate = false);
 	// SPDX-SnippetEnd
 
 	void				Dump(void (*xprintf)(const char*, ...) = dprintf) const;
@@ -120,17 +120,6 @@ Delegation::RecallInitiated() const
 {
 	return fRecalled;
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-inline bool
-Delegation::StartRecall()
-{
-	return atomic_test_and_set(&fRecallQueued, 1, 0) == 0;
-}
-// SPDX-SnippetEnd
 
 
 #endif	// DELEGATION_H
