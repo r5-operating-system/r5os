@@ -135,6 +135,11 @@ ReplyInterpreter::ReplyInterpreter(RPC::Reply* reply)
 	fReply(reply)
 {
 	CALLED();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fOperationError = B_OK;
+	// SPDX-SnippetEnd
 
 	if (reply != NULL)
 		_ParseHeader();
@@ -1092,6 +1097,13 @@ ReplyInterpreter::_DecodeAttrs(XDR::ReadStream& str, AttrValue** attrs,
 status_t
 ReplyInterpreter::_OperationError(Opcode op)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fOperationError != B_OK)
+		return fOperationError;
+
+	// SPDX-SnippetEnd
 	if (fDecodeError) {
 		ERROR("Decode Error!\n");
 		return B_BAD_VALUE;
@@ -1126,6 +1138,11 @@ ReplyInterpreter::_OperationError(Opcode op)
 		if (op != OpLookUp || result != B_ENTRY_NOT_FOUND)
 			ERROR("NFS Error: %s\n", strerror(result));
 #endif
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fOperationError = result;
+		// SPDX-SnippetEnd
 	}
 	return result;
 }

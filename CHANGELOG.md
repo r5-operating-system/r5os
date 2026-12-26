@@ -20,6 +20,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Not proven to be what happened in the runs of #6104: it needs a click on the label, because a click on the button part does not make the window skip anything. That the clock on the page stood still in one of those runs is not explained. Only checked by reading.
 
+## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
+
+**Problem.** Three faults in the nfs4 file system.
+
+- A program can map a file with `mmap()` and then close it. A page that was not in memory yet could not be loaded any more, and the program crashed.
+- Reading for the cache went out as user 0, because a kernel thread sends these requests. A server that does not trust user 0 (`root_squash`) can refuse that for a private file. Writing went out as the right user, but without the extra groups.
+- After a rename over a file whose data was still on its way, the log got about 60 lines "Stream GetInt != op!", and the error was "Invalid argument" instead of "No such file or directory".
+
+**What changed.**
+
+- `ReadDirect()` and `ReadFile()` go on without an open file, with the anonymous state ID, as writing does since #6117. The same happens when the file is open for writing only by now and the server refuses the READ for that reason. When another program has the file locked, the read fails at once instead of waiting for ever.
+- `RPC::Credentials` holds a user, a group and up to 16 extra groups. The open file, the delegation, the cookie and the node keep one, and every request that is sent for somebody else uses it. Before, the extra groups were those of the thread that sent the request.
+- Reading for the cache goes out as the user who opened the file for reading last. When the server refuses, it is tried as the user of the open file, and then as the user who opened it for writing last. For a file that is open for writing only, the user of the open file is first. Writing tries the user who opened the file for writing, when the first user is refused.
+- `ReplyInterpreter` keeps the first error of a reply. The server stops at the operation that fails, so there are no answers after it. That repairs all callers that did not look at the result of `PutFH()`, not only `WriteFile()`.
+- `scripts/nfs-test-server.py` has `--check-users`: it checks the user, the group and the extra groups at ACCESS, OPEN, READ and WRITE, and shows them. The command `owner` gives a file to a user and a group.
+
+**Limits.** A server can refuse the anonymous state ID; then the read still fails. When the server dropped the open file while a program still has it open, reading fails until the file is opened again, as before. A user with more than 16 extra groups sends the first 16, as before. With three users on one file, the writer who still has the right may not be among those that are tried; the data then stays in the cache. `fsync()` can report an error although the write went through, because COMMIT is not tried again as another user. Still open: the wait for each file at an unmount without a server (#6136), a wrong sequence number after a lock (#6137), and the user after a restart of the server (#6138).
+
+**Mistake.** The first version of this change also let some requests fail at once when the server did not answer. The review found that this could leave locks and open files behind on the server. It was taken out, see #6136.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, with NFS-Ganesha and with `nfs-test-server.py`: a file was mapped and closed after a new mount, and all its pages were right. With `--check-users`, a user with the extra group could read a private file, also through the cache, and a user without it could not. 15 renames over a file that was just written gave the right file on both servers, and no "Stream GetInt != op!" in the log. Copying, moving, links, small files and four copies at once passed as before. **Not tested:** a Linux server or a NAS.
+
 ## 2026-12-26 - Pulling out a FAT stick while it is written (#6127)
 
 **Problem.** Two faults, both seen in QEMU with a FAT32 stick that was removed during a write.
