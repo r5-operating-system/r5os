@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Kernel: files in many pieces no longer hang the disk (#6072)
+
+**Problem.** `do_iterative_fd_io()` sent a transfer of a file in more than eight pieces in groups of eight. The next group was sent from the iteration callback, on the thread that reports finished transfers (the I/O scheduler's notifier for SATA, USB and IDE disks). Followed through in R5, that thread can wait there for a transfer it has to report itself:
+
+- For a file in a mounted disk image, sending a part runs `bfs_io()` of the image file, which locks its inode for reading until the transfer is done. A write to the image file that waits for that lock keeps the reporting thread out.
+- `get_vecs()` takes the lock of the file's map, and can read a block of the extent list from the same disk.
+- `_vm_map_file()` started its read-ahead with the address space locked for writing. The reporting thread needs that address space to unlock the buffer of a read past the file cache.
+- The finished hook of a file system puts the vnode. If that was the last reference to a deleted file, the reporting thread removed the file, and waited for the journal.
+
+**What changed.** From air/OS `bd9b4e9f04`, `0a02beee8b` and `4db9671882`:
+
+- The thread that asks for the transfer sends all parts, up to 64 at once (16 for the page writer), and waits between rounds. The iteration callback only wakes it up. Only the first eight parts of a round may wait for memory.
+- `do_iterative_fd_io()` no longer returns an error when the request already has it.
+- `mmap()` unlocks the address space before the read-ahead. R5 still reads ahead up to 10 MiB.
+- `put_vnode()` in a finished hook leaves the removal of a file to the vnode undertaker.
+- Tests: `fragmented_read_test`, `fragmented_image_test`, `fragmented_mmap_test`.
+
+R5's own part: the condition variable the sending thread waits for is in the cookie of the request, not on that thread's stack. The cookie stays until the callback has returned, because `NotifyFinished()` does not finish a request while its iteration callback runs.
+
+**Limits.** Found by reading. Nothing was built or started yet, the tests did not run, and the hang was not reproduced in R5.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.

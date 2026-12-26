@@ -417,6 +417,13 @@ The files are Haiku's (MIT, and NewOS where the file says so). Copyright the aut
 Location: `distro/kernel/src/system/kernel/device_manager/IORequest.cpp` and `IORequest.h`.
 
 The files are Haiku's. Copyright the Haiku authors named in the files. License: MIT. One block is haiku-pi `90fa3bc401` (star row 19): a fragmented file is walked in a loop instead of by recursion. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku headers stay.
+
+### Fragmented files and the disk, from air/OS
+
+Location: `distro/kernel/src/system/kernel/` (`fs/vfs_request_io.cpp`, `fs/vfs.cpp`, `device_manager/IORequest.cpp`, `device_manager/IORequest.h`, `thread.cpp`, `vm/vm.cpp`), `distro/kernel/headers/private/kernel/thread_types.h`, `distro/kernel/src/tests/system/kernel/` (`Jamfile`, `fragmented_image_test.cpp`, `fragmented_mmap_test.cpp`, `fragmented_read_test.cpp`).
+
+The three tests are air/OS (airos-works/haiku) files by jmgasper, with the header "Copyright 2026, Haiku, Inc.", MIT; the header stays. The other files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets: `bd9b4e9` (the thread that asks for a transfer sends all of its parts), `0a02bee` (`mmap()` reads ahead without the address space locked), `4db9671` (a file is not removed by the thread that reports transfers), `8b742e4` (`fragmented_read_test`). How the sending thread waits is R5's own, MIT. `scripts/apply-kernel-bugs.py` copies the files.
+
 ### Page writer flush after a timeout
 
 Location: `distro/kernel/src/system/kernel/vm/vm_page_writer.cpp`.

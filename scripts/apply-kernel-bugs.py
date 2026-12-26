@@ -1084,11 +1084,16 @@ def install_airos_kernel() -> None:
         "src/system/kernel/events/event_queue.cpp",
         "src/system/kernel/events/wait_for_objects.cpp",
         "src/system/kernel/fs/fifo.cpp",
+        "src/system/kernel/fs/vfs_request_io.cpp",
         "src/system/kernel/locks/lock.cpp",
         "src/system/kernel/sem.cpp",
         "src/system/kernel/vm/VMAnonymousCache.cpp",
         "src/system/kernel/vm/VMArea.cpp",
         "src/system/kernel/vm/VMCache.cpp",
+        "src/tests/system/kernel/Jamfile",
+        "src/tests/system/kernel/fragmented_image_test.cpp",
+        "src/tests/system/kernel/fragmented_mmap_test.cpp",
+        "src/tests/system/kernel/fragmented_read_test.cpp",
     )
     for relative in files:
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
