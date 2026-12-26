@@ -31,7 +31,7 @@ The window has the layout the owner chose: groups at the left, people in the mid
 
 **Limits.** Reading a vCard is not there. Tracker has no columns for the fields that only Mr. Peeps knows, such as the birthday. A picture of more than 512 pixels is made smaller.
 
-**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the lines of a card stood beside each other, the columns moved with every person, the numbers were drawn twice after a resize and the Deskbar said "MrPeeps". These four were changed after that and have not been seen in R5 yet. The package is not published.
+**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the lines of a card stood beside each other, the columns moved with every person, the numbers were drawn twice after a resize and the Deskbar said "MrPeeps". All four are right now. The text on a card stands on a darker band in the dark theme, which is a fault of the shared card (#6042). A picture and vCard files on a phone were not tried. The package is not published.
 
 ## 2026-12-25 - Pogger: read your feeds in one window
 
