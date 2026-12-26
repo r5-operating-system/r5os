@@ -177,8 +177,12 @@ EXCLUDED = {
         "COPYRIGHT.txt themselves.",
     "LibreSprite": "not on the image; the libresprite package names its "
         "licence, and Haiku has the text.",
+    "TakeNotes": "not on the image; the takenotes package names its "
+        "licence, and Haiku has the text.",
     "FilWip": "not on the image, and its licence does not allow that; the "
         "filwip package carries the licence itself.",
+    "Lights Off": "not on the image; the lightsoff package carries its "
+        "licence itself.",
     "BeMines": "not on the image; the bemines package carries the licences "
         "of BeMines and of its sounds itself.",
     "BeShare": "not on the image; the beshare package carries the licences "
