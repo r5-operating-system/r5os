@@ -934,7 +934,7 @@ class Server:
                 print(f"no connection to {host}:{port}: {error}")
 
     def command(self, line):
-        words = line.split(None, 2)
+        words = line.strip().split(None, 2)
         if not words:
             return True
         if words[0] == "quit":
