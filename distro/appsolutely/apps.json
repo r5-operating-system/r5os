@@ -11,7 +11,7 @@
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-26T09:00:00Z",
+	"timestamp": "2026-12-26T12:00:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -202,6 +202,22 @@
 			],
 			"desktop": true,
 			"prominence": 390,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "redrocks",
+			"title": "Red Rocks",
+			"summary": "Play Commander Keen 1 with your own files",
+			"description": "Red Rocks plays the first Commander Keen episode for people who have the game. You need your own copy, version 1.34: choose its folder at the first start. Then you play in a window or on the full screen, with the keyboard, a game controller or a touch screen.\n\nYour files stay where they are. Red Rocks has no pictures, levels, sounds or texts of the game itself. It is a new program for R5 Operating System, and it is not made or approved by the makers or owners of Commander Keen.",
+			"categories": [
+				"games"
+			],
+			"icon": "distro/apps/redrocks/RedRocks.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/redrocks-1.png"
+			],
+			"desktop": true,
+			"prominence": 400,
 			"released": "2026-12-26"
 		}
 	]

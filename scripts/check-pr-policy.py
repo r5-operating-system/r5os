@@ -4,7 +4,7 @@
 """Fast policy checks for a pull request (CONTRIBUTING.md, "Checks on a pull request").
 
 Usage:
-	python3 scripts/check-pr-policy.py [--label NAME]... BASE HEAD
+	python3 scripts/check-pr-policy.py [--apps] [--label NAME]... BASE HEAD
 	python3 scripts/check-pr-policy.py --all [REV]
 
 BASE and HEAD are git revisions, for example origin/main and HEAD. The
@@ -159,6 +159,13 @@ The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
 as a whole (an NTFS-3G update, a new library under distro/third_party).
 
+With --apps the current folder is a checkout of r5-apps, the repository of
+the apps that people install from Appsolutely. All its code is R5's, so what
+is said above about distro/ holds for the whole repository, and the checks
+that read other parts of this repository (pebble-one-source, license-info,
+gpu-core-neutral, smap) are left out. Its own exceptions for product-name are
+in its scripts/check-product-name-allow.tsv.
+
 Exit status: 0 when nothing failed, 1 when a check failed, 2 on a usage or
 git error.
 """
@@ -224,6 +231,12 @@ SIMILAR = 0.5
 # Inventory). New files there need no SPDX header, their whitespace is
 # upstream's, and an update is not R5's change.
 THIRD_PARTY_DIRS = ("distro/third_party/", "distro/fonts/")
+
+# Where R5's own code is; "" with --apps, for the whole repository.
+code_root = "distro/"
+# They read files that only this repository has.
+R5OS_ONLY_CHECKS = ("pebble-one-source", "license-info", "gpu-core-neutral",
+	"smap")
 
 
 @dataclass
@@ -1396,7 +1409,7 @@ def haiku_style_rules() -> dict[str, "re.Pattern"]:
 
 def style_checked(path: str, lines: list[str], haiku_copy: bool) -> bool:
 	"""Is this an R5 or Haiku C/C++ file under distro/?"""
-	if not path.startswith("distro/") or extension(path) not in STYLE_EXTENSIONS:
+	if not path.startswith(code_root) or extension(path) not in STYLE_EXTENSIONS:
 		return False
 	if path.startswith(THIRD_PARTY_DIRS + STYLE_SKIP_PREFIXES) \
 			or "/third_party/" in path:
@@ -2423,7 +2436,7 @@ def check(base: str, head: str, labels: set[str],
 
 		# 7. Text a person sees says R5.
 		if not labels & {LABEL_THIRD_PARTY, LABEL_UPSTREAM} \
-				and path.startswith("distro/") and "/tests/" not in path \
+				and path.startswith(code_root) and "/tests/" not in path \
 				and extension(path) in PRODUCT_EXTENSIONS | {".po"}:
 			check_product_name(report, blobs, head, path, decode(data),
 				set(added_lines(origin_spec, head_spec)) if origin_spec
@@ -2448,10 +2461,11 @@ def check(base: str, head: str, labels: set[str],
 		for number, message in found:
 			report.add(license_level, "line-endings", path, number, message)
 
-	check_pebble(report, blobs, head)
-	check_license_info(report, blobs, head)
-	check_gpu_core(report, blobs, head)
-	check_smap(report, blobs, head)
+	if code_root:
+		check_pebble(report, blobs, head)
+		check_license_info(report, blobs, head)
+		check_gpu_core(report, blobs, head)
+		check_smap(report, blobs, head)
 	check_snippet_placement(report, blobs, merge_base, head, changes)
 	check_commits(report, merge_base, head)
 	check_tested_section(report, body)
@@ -2479,6 +2493,7 @@ def escape_annotation(text: str) -> str:
 
 
 def main() -> int:
+	global code_root
 	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 	parser.add_argument("base", nargs="?", help="the branch the pull request "
 		"goes into, for example origin/main")
@@ -2490,9 +2505,13 @@ def main() -> int:
 	parser.add_argument("--label", action="append", default=[],
 		help=f"a pull request label ({LABEL_UPSTREAM}, {LABEL_THIRD_PARTY}); "
 		"may be given more than once")
+	parser.add_argument("--apps", action="store_true",
+		help="the current folder is a checkout of r5-apps")
 	parser.add_argument("--github", action="store_true",
 		help="also print GitHub Actions annotations")
 	args = parser.parse_args()
+	if args.apps:
+		code_root = ""
 
 	try:
 		if args.all is not None:
@@ -2520,6 +2539,8 @@ def main() -> int:
 			"snippet-placement", "haiku-style", "indent-tabs", "product-name",
 			"ported-from-pair",
 			"subject-length", "tested-section") + REVIEW_CHECKS:
+		if not code_root and name in R5OS_ONLY_CHECKS:
+			continue
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings

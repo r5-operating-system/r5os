@@ -29,7 +29,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** No sounds: the games they come from have none. Flood, Nonogram and Untangle keep no list of best results.
 
-**Tested.** The rules of all seven pass on the build computer with AddressSanitizer and UBSan, and so do those of Lights Off. All eight packages build. The fields were drawn on the build computer by the real drawing code with stand-ins for the Haiku classes, in a normal and a small window. No game was started in R5 yet.
+**Tested.** The rules of all seven pass on the build computer with AddressSanitizer and UBSan, and so do those of Lights Off. All eight packages build. The fields were drawn on the build computer by the real drawing code with stand-ins for the Haiku classes, in a normal and a small window. In QEMU on build 10123, in light and dark and in the themes R5 and R5 Modern: all seven installed together, started and were played. Checked were moving, pausing and the pause when another window comes in front (Snake), shooting, a lost game, a high score with a name (Rockfall), a turn with Check (Peggy), dragging a tile (HexVexed), full squares and crosses (Nonogram), running out of moves and trying again (Flood), dragging a point (Untangle), Help, About, and an unfinished puzzle after a new start. Not tested: a solved puzzle, larger sizes, an egg in Snake, a game controller, a finger, a real GPU.
+
+## 2026-12-26 - The checks can also read the repository r5-apps
+
+**Why.** The apps that people install from Appsolutely get a repository of their own, `r5-operating-system/r5-apps` (owner, 26 Dec 2026). It uses the checks of this repository instead of copies.
+
+**What changed.** `check-pr-policy.py`, `check-format.py`, `quality/static-check.py` and `quality/host-tests.py` take `--apps`: the current folder is a checkout of r5-apps, and all its code is R5's. The checks of the pebble, License info, the GPU core and SMAP are left out there, because their files are only here. `host-tests.py --apps` reads its tests from `host-tests.json` in that repository. `appsolutely-pages.py` takes `--apps DIR` and icons written as `r5-apps:<path>`. Building haiku-format moved from the format workflow to `scripts/ci/build-haiku-format.sh`, so that r5-apps can use it too; the version and the cache stay the same. Without the new options nothing changes. No app has moved yet.
+
+**Tested.** `scripts/test-check-pr-policy.py`, with three new tests for `--apps`. Nothing was built: no program of the image changes.
 
 ## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
 
