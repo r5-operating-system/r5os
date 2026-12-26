@@ -1499,7 +1499,12 @@ Inode::Dump(void (*xprintf)(const char*, ...))
 		}
 	}
 
-	gWorkQueue->Dump(xprintf);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fFileSystem->IOQueue()->Dump(xprintf);
+	fFileSystem->RecallQueue()->Dump(xprintf);
+	// SPDX-SnippetEnd
 
 	return;
 }
