@@ -100,8 +100,11 @@ int			vfs_setrlimit(int resource, const struct rlimit *rlp);
 status_t	vfs_get_vnode_from_fd(int fd, bool kernel, struct vnode **_vnode);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-status_t	vfs_sync_after_write(struct file_descriptor* descriptor);
+off_t		vfs_sync_write_start(struct file_descriptor* descriptor, off_t pos);
+status_t	vfs_sync_after_write(struct file_descriptor* descriptor, off_t start,
+				size_t length);
 // SPDX-SnippetEnd
 status_t	vfs_get_vnode_from_path(const char *path, bool kernel,
 				struct vnode **_vnode);

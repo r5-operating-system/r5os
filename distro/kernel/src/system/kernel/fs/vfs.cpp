@@ -7388,12 +7388,38 @@ common_sync(int fd, bool dataOnly, bool kernel)
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	To be called before something is written to \a descriptor at \a pos.
+	Returns the position vfs_sync_after_write() needs. With O_APPEND the file
+	system chooses the place itself: at or behind the end the file has now.
+*/
+off_t
+vfs_sync_write_start(struct file_descriptor* descriptor, off_t pos)
+{
+	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
+		|| (descriptor->open_mode & O_APPEND) == 0
+		|| descriptor->ops != &sFileOps) {
+		return pos;
+	}
+
+	VMCache* cache = descriptor->u.vnode->cache;
+	if (cache == NULL)
+		return 0;
+	AutoLocker<VMCache> locker(cache);
+	return cache->virtual_end;
+}
+
+
 /*!	To be called after something was written to \a descriptor. If it was opened
-	with O_SYNC or O_DSYNC, this only returns when that is on the disk, like
-	fsync() or fdatasync().
+	with O_SYNC or O_DSYNC, this only returns when that is on the disk, as far
+	as fsync() or fdatasync() of the file system sees to that.
+	When this fails, the caller must not move the position of the descriptor:
+	who writes again then writes to the same place.
+	\param start What vfs_sync_write_start() returned before the write.
+	\param length The number of bytes that were written.
 */
 status_t
-vfs_sync_after_write(struct file_descriptor* descriptor)
+vfs_sync_after_write(struct file_descriptor* descriptor, off_t start,
+	size_t length)
 {
 	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
 		|| descriptor->ops != &sFileOps) {
@@ -7404,13 +7430,41 @@ vfs_sync_after_write(struct file_descriptor* descriptor)
 	if (!S_ISREG(vnode->Type()))
 		return B_OK;
 
-	status_t status = write_back_vnode(vnode, HAS_FS_CALL(vnode, fsync),
-		(descriptor->open_mode & O_SYNC) == 0, NULL);
-	if (status == B_UNSUPPORTED)
-		return B_OK;
+	const bool dataOnly = (descriptor->open_mode & O_SYNC) == 0;
+	const bool hasHook = HAS_FS_CALL(vnode, fsync);
 
-	// What was written is in the file already. With B_INTERRUPTED the syscall
-	// would start again, and a file that is appended to would get it twice.
+	status_t status;
+	do {
+		status = B_OK;
+		VMCache* cache = vnode->cache;
+		if (cache != NULL && !cache->temporary) {
+			// Only the pages of this write, not all those of a large file.
+			AutoLocker<VMCache> locker(cache);
+			off_t from = start;
+			off_t to = cache->virtual_end;
+			if (from < 0 || to - from < (off_t)length) {
+				// (or somebody made the file shorter in the meantime)
+				from = 0;
+			} else if ((descriptor->open_mode & O_APPEND) == 0)
+				to = from + length;
+			status = vm_page_write_back_range(cache, from >> PAGE_SHIFT,
+				(to + B_PAGE_SIZE - 1) >> PAGE_SHIFT);
+		}
+		if (hasHook && status != B_INTERRUPTED) {
+			// also after an error, see write_back_vnode()
+			status_t hookStatus = FS_CALL(vnode, fsync, dataOnly);
+			if (status == B_OK && hookStatus != B_UNSUPPORTED)
+				status = hookStatus;
+		}
+		// Only exFAT stops for a signal, while it fills a gap with zeros. It
+		// goes on where it was. The write itself is done, so the signal can
+		// wait until this is, unless it ends the thread.
+	} while (status == B_INTERRUPTED
+		&& !thread_is_interrupted(thread_get_current_thread(),
+			B_KILL_CAN_INTERRUPT));
+
+	// With B_INTERRUPTED the syscall would start again, and a file that is
+	// appended to would get the data twice.
 	return status == B_INTERRUPTED ? B_IO_ERROR : status;
 }
 // SPDX-SnippetEnd

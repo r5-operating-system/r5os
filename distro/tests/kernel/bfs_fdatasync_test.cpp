@@ -25,6 +25,11 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/uio.h>
+// SPDX-SnippetEnd
 #include <unistd.h>
 
 #include <fs_volume.h>
@@ -194,6 +199,122 @@ test_round(int round, bool dataOnly, bool separateFD, int openFlags)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum write_call {
+	CALL_WRITE,
+	CALL_PWRITE,
+	CALL_WRITEV,
+	CALL_WRITEV_POS
+};
+
+struct call_round {
+	const char*	name;
+	write_call	call;
+	int			openFlags;
+	bool		overwrite;
+};
+
+static const call_round kCallRounds[] = {
+	{"write() over old data", CALL_WRITE, O_DSYNC, true},
+	{"pwrite()", CALL_PWRITE, O_DSYNC, false},
+	{"pwrite() over old data", CALL_PWRITE, O_SYNC, true},
+	{"writev()", CALL_WRITEV, O_DSYNC, false},
+	{"writev() over old data", CALL_WRITEV, O_SYNC, true},
+	{"writev_pos()", CALL_WRITEV_POS, O_SYNC, false},
+	{"writev_pos() over old data", CALL_WRITEV_POS, O_DSYNC, true},
+	{"write() with O_APPEND", CALL_WRITE, O_DSYNC | O_APPEND, false},
+	{"writev() with O_APPEND", CALL_WRITEV, O_SYNC | O_APPEND, false}
+};
+static const int kCallRoundCount = sizeof(kCallRounds) / sizeof(kCallRounds[0]);
+
+
+/*!	Each call that writes, to a file opened with O_DSYNC or O_SYNC. The start of
+	the file, or an older version of all of it, is on the disk already.
+*/
+static bool
+test_call_round(int round)
+{
+	const call_round& test = kCallRounds[round];
+	static const size_t kSize = 65000;
+	static const size_t kStart = 5000;
+	static char wanted[kSize];
+	static char buffer[kSize];
+
+	char path[400];
+	snprintf(path, sizeof(path), "%s/call%d", sMountPoint, round);
+	for (size_t i = 0; i < kSize; i++) {
+		wanted[i] = content_at(round, i);
+		buffer[i] = i < kStart ? wanted[i] : ~wanted[i];
+	}
+
+	int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
+	if (fd < 0)
+		fail("creating a file", strerror(errno));
+	const size_t oldSize = test.overwrite ? kSize : kStart;
+	if (write(fd, buffer, oldSize) != (ssize_t)oldSize || fsync(fd) != 0)
+		fail("writing the old data", strerror(errno));
+	close(fd);
+
+	fd = open(path, O_WRONLY | test.openFlags);
+	if (fd < 0)
+		fail("opening a file", strerror(errno));
+	if ((test.openFlags & O_APPEND) == 0
+		&& (test.call == CALL_WRITE || test.call == CALL_WRITEV)
+		&& lseek(fd, kStart, SEEK_SET) != (off_t)kStart) {
+		fail("lseek", strerror(errno));
+	}
+
+	const size_t length = kSize - kStart;
+	iovec vecs[2];
+	vecs[0].iov_base = wanted + kStart;
+	vecs[0].iov_len = length / 3;
+	vecs[1].iov_base = wanted + kStart + length / 3;
+	vecs[1].iov_len = length - length / 3;
+
+	ssize_t written = -1;
+	switch (test.call) {
+		case CALL_WRITE:
+			written = write(fd, wanted + kStart, length);
+			break;
+		case CALL_PWRITE:
+			written = pwrite(fd, wanted + kStart, length, kStart);
+			break;
+		case CALL_WRITEV:
+			written = writev(fd, vecs, 2);
+			break;
+		case CALL_WRITEV_POS:
+			written = writev_pos(fd, kStart, vecs, 2);
+			break;
+	}
+	if (written != (ssize_t)length)
+		fail(test.name, strerror(errno));
+
+	copy_image();
+	close(fd);
+	mount_copy();
+
+	snprintf(path, sizeof(path), "%s/call%d", sCopyMountPoint, round);
+	bool success = false;
+	fd = open(path, O_RDONLY);
+	if (fd >= 0) {
+		struct stat stat;
+		memset(buffer, 0, sizeof(buffer));
+		success = fstat(fd, &stat) == 0 && stat.st_size == (off_t)kSize
+			&& read(fd, buffer, kSize) == (ssize_t)kSize
+			&& memcmp(buffer, wanted, kSize) == 0;
+		close(fd);
+	}
+	unmount_copy();
+
+	printf("%s: %s, %s\n", success ? "ok" : "FAILED", test.name,
+		(test.openFlags & O_SYNC) != 0 ? "O_SYNC" : "O_DSYNC");
+	return success;
+}
+// SPDX-SnippetEnd
+
+
 static off_t
 free_space()
 {
@@ -355,6 +476,15 @@ main()
 			failed++;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int round = 0; round < kCallRoundCount; round++) {
+		if (!test_call_round(round))
+			failed++;
+	}
+	// SPDX-SnippetEnd
+
 	fill_volume();
 	for (int round = 0; round < kReuseRounds; round++) {
 		if (!test_reuse_round(round))
@@ -363,10 +493,15 @@ main()
 
 	clean_up();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const int count = kRounds + kCallRoundCount + kReuseRounds;
 	if (failed > 0) {
-		printf("FAILED: %d of %d\n", failed, kRounds + kReuseRounds);
+		printf("FAILED: %d of %d\n", failed, count);
 		return 1;
 	}
-	printf("all %d passed\n", kRounds + kReuseRounds);
+	printf("all %d passed\n", count);
+	// SPDX-SnippetEnd
 	return 0;
 }
