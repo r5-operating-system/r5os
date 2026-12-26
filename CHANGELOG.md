@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - NFS keeps what a server has not stored yet (#6115)
+
+**Problem.** R5 sends most data with an unstable WRITE, which the server may keep in memory until a COMMIT. Both answers have a write verifier that changes when the server restarts (RFC 7530, 16.3 and 16.36). R5 read that number and threw it away. After a restart between the two, the data was gone, the cache counted it as written, and `fsync()` reported success. A COMMIT that ran at the same time as a WRITE could also clear the mark that something had to be committed.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- `Inode` keeps a copy of every unstable WRITE, with its verifier, until a COMMIT with the same verifier. The page in the cache is no help: it counts as clean and can be gone. With another verifier, `_ResendWrites()` sends the copy again, and asks the server to store it at once.
+- The list of copies takes the place of `fWriteDirty`. A WRITE is in it only after its answer, so a COMMIT covers just what came before it.
+- A newer WRITE to the same place also changes the older copy, so sending again never brings old data back. Making the file shorter shortens the copies.
+- One COMMIT at a time for a file. Before, `fsync()` could return while the COMMIT of another thread was still on its way.
+- From 4 MB of copies in one file, R5 sends a COMMIT itself. When that is not possible, above 32 MB for all files, or when memory is low, the server has to store the data at once, and no copy is needed.
+- Reading and writing with `O_NOCACHE`, and attributes, used `memcpy()` on the memory of the program. With SMAP that stops the kernel. They use `user_memcpy()` now (#6116).
+
+`restart` in `scripts/nfs-test-server.py` now also loses what was not committed.
+
+**Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. If the server lost the open file too, nothing is sent again until a program opens the file again. If the file is not opened again before it leaves memory, the data is lost, and only the syslog says so.
+
+**Tested.** The test server alone, on Windows. The file system was not built or started yet.
+
 ## 2026-12-26 - NFS checks what a server sends before it is used
 
 **Problem.** The NFSv4 file system trusted the sizes, counts and attributes in an answer. An answer that was cut short, or that left out an attribute R5 had asked for, could crash the system or keep it busy for ever. Found while reading the code for #6074.
@@ -59,6 +78,16 @@ R5's own, after an independent review:
 - Killing a program ends the pauses before a new try.
 
 **Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. When a server refuses the data of a file that is already closed, no program hears of it: there is no place that keeps such an error, and only the syslog has it. An unmount can say that the volume is busy while a delegation is being given back; a second try works. One thread does the reading and writing of all NFS volumes, so a server that keeps answering "try later" stops the others too, and changes that were not written yet can be lost (#6103). A move to another server does not carry over the count of open files, with the same risk (#6103). Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
+
+## 2026-12-26 - A small NFS server to test with
+
+**Why.** The repairs for #6074 are about answers that a normal NFS server gives only at rare moments, such as an expired open file or a server that has just restarted.
+
+**What changed.** `scripts/nfs-test-server.py` is a small NFSv4.0 server in Python. It keeps its files in memory. Typed commands make it refuse the next request with a chosen error, forget all clients as after a restart, or ask for a file back. It listens on this computer only, unless `--listen` says otherwise.
+
+**Limits.** TCP only, no permissions, and no NFS 4.1. It is a test tool, not a server for files.
+
+**Tested.** On Windows with a small client script: open, read, write, lock, close, list and remove, a refused READ, OPEN and GETFH, a sequence number that is wrong, and a restart. R5 itself has not been connected to it yet.
 
 ## 2026-12-26 - The website's address is www.r5os.org
 
