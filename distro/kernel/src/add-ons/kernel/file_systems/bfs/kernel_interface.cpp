@@ -1903,6 +1903,17 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	if (status == B_OK) {
 		inode->WriteLockInTransaction(transaction);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The file can have been removed before it was locked here. unlink() took
+		// it out of the indices then, and it must not get back in: queries would
+		// find whatever file gets the same inode later.
+		needsTrimming = needsTrimming && inode->NeedsTrimming();
+		const bool updateIndices = !inode->IsDeleted() && !inode->IsAborted();
+		// SPDX-SnippetEnd
+
 		// trim the preallocated blocks and update the size,
 		// and last_modified indices if needed
 		bool changedSize = false, changedTime = false;
@@ -1940,14 +1951,16 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 			}
 		}
 		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (status == B_OK && inode->OldSize() != inode->Size()) {
+		if (status == B_OK && updateIndices
+			&& inode->OldSize() != inode->Size()) {
 			if (inode->InSizeIndex())
 				index.UpdateSize(transaction, inode);
 			changedSize = true;
 		}
-		if (status == B_OK
+		if (status == B_OK && updateIndices
 			&& inode->OldLastModified() != inode->LastModified()) {
 			if (inode->InLastModifiedIndex()) {
 				index.UpdateLastModified(transaction, inode,
