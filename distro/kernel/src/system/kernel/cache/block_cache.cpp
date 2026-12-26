@@ -1829,24 +1829,35 @@ BlockPrefetcher::Allocate()
 	}
 
 	// allocate the blocks
-	for (size_t i = 0; i < finalNumBlocks; ++i) {
-		cached_block* block = fCache->NewBlock(fBlockNumber + i);
-		if (block == NULL) {
-			_RemoveAllocated(0, i);
-			return B_NO_MEMORY;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// They only get into the list of unused blocks when all of them are there:
+	// NewBlock() takes blocks from that list when memory is low.
+	size_t numBlocks = 0;
+	while (numBlocks < finalNumBlocks) {
+		cached_block* block = fCache->NewBlock(fBlockNumber + numBlocks);
+		if (block == NULL)
+			break;
 		fCache->hash.Insert(block);
+		fBlocks[numBlocks++] = block;
+	}
 
-		block->unused = true;
-		fCache->unused_blocks.Add(block);
+	for (size_t i = 0; i < numBlocks; ++i) {
+		fBlocks[i]->unused = true;
+		fCache->unused_blocks.Add(fBlocks[i]);
 		fCache->unused_block_count++;
+	}
 
-		fBlocks[i] = block;
+	if (numBlocks < finalNumBlocks) {
+		_RemoveAllocated(0, numBlocks);
+		return B_NO_MEMORY;
 	}
 
 	fNumAllocated = finalNumBlocks;
 
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
