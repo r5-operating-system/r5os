@@ -33,8 +33,12 @@
 #include "encoder.h"
 #include "gpu.h"
 #include "pll.h"
-#include "r5_display_core.h"
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_display_core.h"
+// SPDX-SnippetEnd
 
 
 #define TRACE_MODE
