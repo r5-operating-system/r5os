@@ -505,6 +505,7 @@ Journal::Journal(Volume* volume)
 	fWrittenLogStartChange = 0;
 	fFlushedLogStartChange = 0;
 	fFlushedLogStart = volume->LogStart();
+	fFinishedEntries = 0;
 	// SPDX-SnippetEnd
 
 	recursive_lock_init(&fLock, "bfs journal");
@@ -824,15 +825,17 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 	// SPDX-License-Identifier: MIT
 	// The blocks of this entry, and of the ones after it that were finished
 	// earlier, must have left the cache of the drive before the superblock says
-	// that they are not in the log anymore. Another call can make this entry
-	// the first one while the lock is free.
-	bool flushed = false;
+	// that they are not in the log anymore. While the lock is free, another
+	// call can make this entry the first one, or finish a later entry whose
+	// blocks the flush may have missed.
+	int64 finishedEntries = -1;
 	off_t logStart = 0;
 	int64 change = 0;
-	while (!aborted && !flushed && logEntry == journal->fEntries.First()) {
+	while (!aborted && finishedEntries != journal->fFinishedEntries
+		&& logEntry == journal->fEntries.First()) {
+		finishedEntries = journal->fFinishedEntries;
 		mutex_unlock(&journal->fEntriesLock);
 		aborted = journal->_FlushDriveCache() != B_OK;
-		flushed = true;
 		mutex_lock(&journal->fEntriesLock);
 	}
 
@@ -850,6 +853,7 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 		change = ++journal->fLogStartChange;
 		update = true;
 	}
+	journal->fFinishedEntries++;
 	// SPDX-SnippetEnd
 
 	T(LogEntry(logEntry, superBlock.LogStart(), false));

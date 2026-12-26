@@ -136,6 +136,8 @@ private:
 			int64			fWrittenLogStartChange;
 			int64			fFlushedLogStartChange;
 			off_t			fFlushedLogStart;
+			int64			fFinishedEntries;
+				// entries whose blocks are all written, same lock
 			// SPDX-SnippetEnd
 
 			thread_id		fLogFlusher;
