@@ -17,7 +17,8 @@
 		r5read <file> <attribute> <host file>
 
 	The data is <letter>. An attribute "-" is the file itself, and "-cut" is the
-	file, which is cut to nothing when it is opened. <how> is one of:
+	file, which is cut to nothing when it is opened. "-cut:name" and "-new:name"
+	do that with an attribute, by opening and by creating it. <how> is one of:
 
 		all		nothing stops
 		short	the data stops after <bytes>, and that is not an error
@@ -101,12 +102,24 @@ open_stream(const char* path, const char* attribute, int openMode)
 		openMode |= FSSH_O_TRUNC;
 		attribute = "-";
 	}
+	const bool cut = strncmp(attribute, "-cut:", 5) == 0;
+	const bool isNew = strncmp(attribute, "-new:", 5) == 0;
+	if (cut || isNew) {
+		// (the file is there, and making it would be a transaction)
+		openMode &= ~FSSH_O_CREAT;
+	}
 	int fd = FSShell::_kern_open(-1, path, openMode, 0644);
 	if (fd < 0 || strcmp(attribute, "-") == 0)
 		return fd;
 
 	int attributeFD = -1;
-	if ((openMode & FSSH_O_CREAT) != 0) {
+	if (cut) {
+		attributeFD = FSShell::_kern_open_attr(fd, attribute + 5,
+			openMode | FSSH_O_TRUNC);
+	} else if (isNew) {
+		attributeFD = FSShell::_kern_create_attr(fd, attribute + 5,
+			FSSH_B_RAW_TYPE, openMode | FSSH_O_TRUNC);
+	} else if ((openMode & FSSH_O_CREAT) != 0) {
 		attributeFD = FSShell::_kern_open_attr(fd, attribute,
 			openMode & ~FSSH_O_CREAT);
 		if (attributeFD < 0) {

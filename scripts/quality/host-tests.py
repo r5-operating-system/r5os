@@ -1391,17 +1391,23 @@ def run_bfs_no_memory(binary: pathlib.Path, work: pathlib.Path,
             "ln -s target /myfs/new", "r5write /myfs/f - n 5000 2000 all 0",
             "r5write /myfs/f long n 0 9000 all 0",
             "r5write /myfs/f -cut n 0 10 all 0",
+            "r5write /myfs/f -cut:value n 0 10 all 0",
+            "r5write /myfs/f -new:value n 0 10 all 0",
             "r5rename /myfs/f /myfs/new all 0", "rm /myfs/f",
             "rm -r /myfs/folder", "mkindex -t int32 r5new"):
         name = f"no memory to start '{command.split(' all')[0]}'"
         print(f"== bfs: {name}")
         shutil.copy2(work / "volume.img", work / image)
         (work / "nomemory.bin").unlink(missing_ok=True)
+        (work / "nomemory-value.bin").unlink(missing_ok=True)
         problems, output = fssh_session(binary, work, env, name, [
             ("r5write /myfs/f - o 0 5000 all 0", False),
+            # (too large for the inode of the file)
+            ("r5write /myfs/f value v 0 9000 all 0", False),
             ("mkdir /myfs/folder", False), ("sync", False),
             ("r5nomem 0", False), (command, True),
             ("r5nomem used", False), ("r5read /myfs/f - nomemory.bin", False),
+            ("r5read /myfs/f value nomemory-value.bin", False),
             # (these only work when the command has done nothing)
             ("mkdir /myfs/new", False), ("rm -r /myfs/folder", False),
             ("mkindex -t int32 r5new", False),
@@ -1410,6 +1416,9 @@ def run_bfs_no_memory(binary: pathlib.Path, work: pathlib.Path,
         copy = work / "nomemory.bin"
         if not copy.exists() or copy.read_bytes() != b"o" * 5000:
             problems.append("the file has changed")
+        copy = work / "nomemory-value.bin"
+        if not copy.exists() or copy.read_bytes() != b"v" * 9000:
+            problems.append("its attribute has changed")
         if problems:
             print("   " + "\n   ".join(problems))
             result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),

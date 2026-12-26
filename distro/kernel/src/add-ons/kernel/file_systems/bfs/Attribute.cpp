@@ -145,8 +145,18 @@ Attribute::Create(const char* name, type_code type, int openMode,
 	cookie->open_mode = openMode;
 	cookie->create = true;
 
-	if (exists && (openMode & O_TRUNC) != 0)
-		_Truncate();
+	if (exists && (openMode & O_TRUNC) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The old value is still there: a shorter one would end with it.
+		status = _Truncate();
+		if (status != B_OK) {
+			delete cookie;
+			return status;
+		}
+		// SPDX-SnippetEnd
+	}
 
 	*_cookie = cookie;
 	return B_OK;
@@ -174,8 +184,18 @@ Attribute::Open(const char* name, int openMode, attr_cookie** _cookie)
 	cookie->create = false;
 
 	// Should we truncate the attribute?
-	if ((openMode & O_TRUNC) != 0)
-		_Truncate();
+	if ((openMode & O_TRUNC) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The old value is still there: a shorter one would end with it.
+		status = _Truncate();
+		if (status != B_OK) {
+			delete cookie;
+			return status;
+		}
+		// SPDX-SnippetEnd
+	}
 
 	*_cookie = cookie;
 	return B_OK;

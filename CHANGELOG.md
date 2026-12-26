@@ -16,9 +16,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 3).** Every change on a BFS volume is a transaction. When there is no memory to start one, most callers did not look, and the next line stopped the whole system in the kernel debugger ("Transaction is not running!"). That was so for making, removing and renaming files, folders, links, attributes and indices, for opening a file to write it anew, for a write that makes a file larger, and in `resizefs`. This comes from Haiku.
 
-**What changed.** All of these look first, and return "no memory" with nothing changed. Two calls cannot fail, because the file is out of use by then: preallocated blocks of a folder, and the blocks of a removed file, stay in use until the next `checkfs`. An error when an attribute is made empty is no longer ignored. Changing the size, owner or times of a file, and closing one, are in the pull request for #6149.
+**What changed.** All of these look first, and return "no memory" with nothing changed. Two calls cannot fail, because the file is out of use by then: preallocated blocks of a folder, and the blocks of a removed file, stay in use until the next `checkfs`. An error when an attribute is made empty is no longer ignored: opening it fails, and the old value stays. Changing the size, owner or times of a file, and closing one, are in the pull request for #6149.
 
-**Tested.** A new host test, `bfs-no-memory.cpp`, lets the transaction of ten commands not start. Each fails, changes nothing, and the volume works on. Without the change `bfs_shell` stops at all ten. The paths of `resizefs`, attributes, removed files and new volumes were only read. Not run in QEMU or on a real disk.
+**Tested.** A new host test, `bfs-no-memory.cpp`, lets the transaction of twelve commands not start. Each fails, changes nothing, and the volume works on. Without the change `bfs_shell` stops at ten of them, and the two that empty an attribute leave the end of the old value behind the new one. The paths of `resizefs`, other changes of attributes, removed files and new volumes were only read. Not run in QEMU or on a real disk.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
