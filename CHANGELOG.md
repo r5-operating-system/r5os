@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `BAppearanceKit::BAccentButton` (`distro/ui/AccentButton.cpp`) takes its height from a plain `BButton`. This changes every program that uses it, also those from the store, without a new package. On Sign in and on the lock screen the blue button now has the 32 pixels of the other buttons there.
 
-**Tested.** Not yet in R5.
+**Tested (QEMU, 26 Dec 2026).** In Randomizer, Copy and New password are both 29 pixels high and start on the same row. Sign in and the lock screen look right, and the lock screen opens with Unlock. Theme R5, light, 100 percent. Not looked at: R5 Modern, larger text, the installer.
 
 ## 2026-12-26 - Seven small games in Appsolutely
 
