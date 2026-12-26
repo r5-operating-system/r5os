@@ -22,6 +22,7 @@
 
 static UHCI* sUHCI;
 static uint16 sFrame;
+static bool sSnoozeRunsFrames;
 static int32 sSems[8];
 static int32 sSemCount;
 static int sFailures;
@@ -159,6 +160,8 @@ void
 snooze(bigtime_t)
 {
 	// Nothing else runs meanwhile, so what is waited for never comes.
+	if (sSnoozeRunsFrames)
+		sFrame = (sFrame + 1) & 0x7ff;
 	static int sSnoozes;
 	if (++sSnoozes > 100000) {
 		printf("FAIL: waits for ever\n");
@@ -406,6 +409,44 @@ send_first_fragment()
 }
 
 
+/*!	What usb_audio has queued: transfers of four packets. */
+struct Stream {
+	Stream() : pipe(4, 1, 8, USB_OBJECT_ISO_PIPE) {}
+
+	void Queue(int index)
+	{
+		status[index] = 1;
+		data[index] = {};
+		for (int i = 0; i < 4; i++)
+			packets[index][i].request_length = 8;
+		data[index].packet_descriptors = packets[index];
+		data[index].packet_count = 4;
+		data[index].flags = USB_ISO_ASAP;
+		Transfer* transfer = new Transfer(&pipe, buffer, 32, end_status,
+			&status[index]);
+		transfer->SetIsochronous(&data[index]);
+		if (sUHCI->SubmitTransfer(transfer) != B_OK) {
+			printf("FAIL: submitting\n");
+			exit(1);
+		}
+	}
+
+	void RunFinisher()
+	{
+		sSnoozeRunsFrames = true;
+		sUHCI->fStopThreads = false;
+		sUHCI->FinishIsochronousTransfers();
+		sSnoozeRunsFrames = false;
+	}
+
+	Pipe						pipe;
+	uint8						buffer[32];
+	status_t					status[2];
+	usb_iso_packet_descriptor	packets[2][4];
+	usb_isochronous_data		data[2];
+};
+
+
 static void
 check(bool ok, const char* what)
 {
@@ -522,6 +563,32 @@ main()
 	sUHCI->fHostControllerHalted = false;
 	check(*status == B_ERROR && Transfer::sCount == transfers,
 		"a transfer is gone when its second fragment is refused");
+
+	// isochronous transfers: done, cancelled, and cancelled before a halt
+	static Stream stream;
+	stream.Queue(0);
+	stream.RunFinisher();
+	check(stream.status[0] == B_OK && Transfer::sCount == transfers,
+		"an isochronous transfer is done");
+
+	stream.Queue(0);
+	stream.Queue(1);
+	sUHCI->CancelQueuedTransfers(&stream.pipe, false);
+	check(stream.status[0] == B_CANCELED && stream.status[1] == B_CANCELED
+			&& Transfer::sCount == transfers,
+		"the cancel ends isochronous transfers, with the callbacks");
+	stream.RunFinisher();
+	check(sUHCI->fFirstIsochronousTransfer == NULL
+			&& sUHCI->fLinkedIsoTDs == 0,
+		"their descriptors are freed afterwards");
+
+	stream.Queue(0);
+	sUHCI->CancelQueuedTransfers(&stream.pipe, false);
+	sUHCI->fHostControllerHalted = true;
+	sUHCI->CancelQueuedTransfers(&stream.pipe, true);
+	check(sUHCI->fFirstIsochronousTransfer == NULL
+			&& Transfer::sCount == transfers,
+		"nothing is left when the controller halts after a cancel");
 
 	return sFailures == 0 ? 0 : 1;
 }

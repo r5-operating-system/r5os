@@ -10,6 +10,7 @@
 #define USB_HOST_KERNEL_STUBS_H
 
 
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -56,6 +57,7 @@ typedef uint64_t generic_size_t;
 #define B_PRIxPHYSADDR PRIx64
 #define _PACKED __attribute__((packed))
 #define _EXPORT
+#define B_HOST_IS_LENDIAN 1
 #define B_COUNT_OF(a) (sizeof(a) / sizeof(a[0]))
 #define min_c(a, b) ((a) > (b) ? (b) : (a))
 #define max_c(a, b) ((a) > (b) ? (a) : (b))
@@ -65,7 +67,8 @@ enum {
 	B_BAD_DATA, B_TIMED_OUT, B_CANCELED, B_UNSUPPORTED, B_NOT_SUPPORTED,
 	B_NO_INIT, B_BUSY, B_ENTRY_NOT_FOUND, B_BAD_SEM_ID, B_NO_MORE_SEMS,
 	B_BAD_ADDRESS, B_BAD_INDEX, B_DEV_INVALID_PIPE, B_DEV_INVALID_IOCTL,
-	B_DEV_PENDING, B_DEV_NOT_READY, B_NAME_NOT_FOUND
+	B_DEV_PENDING, B_DEV_NOT_READY, B_NAME_NOT_FOUND, B_DEV_STALLED,
+	B_INTERRUPTED
 };
 #define B_INFINITE_TIMEOUT INT64_MAX
 #ifndef ENODEV
@@ -73,6 +76,7 @@ enum {
 #	define EINVAL -2001
 #endif
 enum {
+	B_CAN_INTERRUPT = 1, B_JOYSTICK_DRIVER_BASE = 8000,
 	B_RELATIVE_TIMEOUT = 8, B_DO_NOT_RESCHEDULE = 2,
 	B_RELEASE_IF_WAITING_ONLY = 16, B_LOW_PRIORITY = 5, B_PAGE_SIZE = 4096,
 	B_ANY_KERNEL_ADDRESS = 1, B_ANY_ADDRESS = 0, B_32_BIT_CONTIGUOUS = 2,
@@ -129,6 +133,35 @@ public:
 	void Unlock() { if (fLock != NULL) mutex_unlock(fLock); fLock = NULL; }
 private:
 	mutex* fLock;
+};
+
+typedef mutex spinlock;
+#define B_SPINLOCK_INITIALIZER {}
+#define B_INITIALIZE_SPINLOCK(lock) mutex_init(lock, NULL)
+typedef MutexLocker InterruptsSpinLocker;
+static inline int32 atomic_get_and_set(int32* value, int32 to)
+	{ return __atomic_exchange_n(value, to, __ATOMIC_SEQ_CST); }
+static inline int32 atomic_test_and_set(int32* value, int32 to, int32 from)
+{
+	__atomic_compare_exchange_n(value, &from, to, false, __ATOMIC_SEQ_CST,
+		__ATOMIC_SEQ_CST);
+	return from;
+}
+struct device_hooks;
+// usb_hid keeps a copy of the report descriptor in a file
+#define open(name...) -1
+
+struct ConditionVariable;
+struct ConditionVariableEntry {
+	status_t Wait(uint32 flags = 0, bigtime_t timeout = 0);
+	ConditionVariable* variable;
+	uint32 round;
+};
+struct ConditionVariable {
+	void Init(const void*, const char*) {}
+	void Add(ConditionVariableEntry* entry);
+	int32 NotifyAll(status_t result = B_OK);
+	uint32 round = 0;
 };
 
 struct recursive_lock {};

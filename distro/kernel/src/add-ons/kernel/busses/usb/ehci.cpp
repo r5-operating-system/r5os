@@ -2326,6 +2326,12 @@ EHCI::FinishTransfers()
 							transfer = next;
 							continue;
 						}
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// The rest cannot be sent.
+						callbackStatus = B_ERROR;
+						// SPDX-SnippetEnd
 					}
 
 					// the transfer is done, but we already set the

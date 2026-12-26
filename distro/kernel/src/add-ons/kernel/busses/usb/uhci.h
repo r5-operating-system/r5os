@@ -176,7 +176,7 @@ static	int32						CleanupThread(void *data);
 		// Isochronous transfer functions
 static int32						FinishIsochronousThread(void *data);
 		void						FinishIsochronousTransfers();
-		isochronous_transfer_data *	FindIsochronousTransfer(uhci_td *descriptor);
+		isochronous_transfer_data *	TakeIsochronousTransfer(uhci_td *descriptor);
 
 		status_t					LinkIsochronousDescriptor(
 										uhci_td *descriptor,

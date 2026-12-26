@@ -301,6 +301,15 @@ map_usb_error(status_t err)
 	case B_OK:			return USB_ERR_NORMAL_COMPLETION;
 	case B_DEV_STALLED:	return USB_ERR_STALLED;
 	case B_CANCELED:	return USB_ERR_CANCELLED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The endpoint is closed: the device is gone. After every other error the
+	// drivers start the transfer again, and the detach would wait for ever.
+	case B_DEV_INVALID_PIPE:
+	case B_NO_INIT:
+		return USB_ERR_CANCELLED;
+	// SPDX-SnippetEnd
 	case B_TIMED_OUT:	return USB_ERR_TIMEOUT;
 	}
 	return USB_ERR_INVAL;
@@ -641,8 +650,13 @@ usbd_invoker(void* arg, int pending)
 	xfer->in_progress = false;
 	xfer->usb_state = (xfer->result == B_OK) ? USB_ST_TRANSFERRED : USB_ST_ERROR;
 	xfer->callback(xfer, map_usb_error(xfer->result));
-	mtx_unlock(xfer->mutex);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Locked, as usbd_transfer_drain() may be followed by the end of xfer.
 	cv_signal(&xfer->condition);
+	// SPDX-SnippetEnd
+	mtx_unlock(xfer->mutex);
 }
 
 

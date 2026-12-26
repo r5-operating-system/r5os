@@ -13,6 +13,11 @@
 
 #include <r5_sleep.h>
 
+#include "HIDDevice.h"
+#include "HIDReport.h"
+#include "ProtocolHandler.h"
+#include "QuirkyDevices.h"
+
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
@@ -28,6 +33,10 @@
 extern Stack* gUSBStack;
 extern usb_module_info gModuleInfoV3;
 static usb_module_info* const sUSB = &gModuleInfoV3;
+
+usb_module_info* gUSBModule = &gModuleInfoV3;
+usb_hid_quirky_device gQuirkyDevices[1];
+void ProtocolHandler::AddHandlers(HIDDevice&, ProtocolHandler*&, uint32&) {}
 
 static const bigtime_t kMillisecond = 1000;
 
@@ -211,6 +220,43 @@ mutex_unlock(mutex* lock)
 }
 
 
+// What HIDReport uses, with one lock for all.
+static pthread_mutex_t sConditionLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sConditionNotified = PTHREAD_COND_INITIALIZER;
+
+
+void
+ConditionVariable::Add(ConditionVariableEntry* entry)
+{
+	pthread_mutex_lock(&sConditionLock);
+	entry->variable = this;
+	entry->round = round;
+	pthread_mutex_unlock(&sConditionLock);
+}
+
+
+int32
+ConditionVariable::NotifyAll(status_t)
+{
+	pthread_mutex_lock(&sConditionLock);
+	round++;
+	pthread_cond_broadcast(&sConditionNotified);
+	pthread_mutex_unlock(&sConditionLock);
+	return 1;
+}
+
+
+status_t
+ConditionVariableEntry::Wait(uint32, bigtime_t)
+{
+	pthread_mutex_lock(&sConditionLock);
+	while (variable->round == round)
+		pthread_cond_wait(&sConditionNotified, &sConditionLock);
+	pthread_mutex_unlock(&sConditionLock);
+	return B_OK;
+}
+
+
 extern "C" status_t r5_register_sleep_check(r5_sleep_check, void*)
 	{ return B_OK; }
 extern "C" status_t r5_unregister_sleep_check(r5_sleep_check, void*)
@@ -238,13 +284,30 @@ static const uint8 kConfiguration[] = {
 };
 
 
+// a mouse, with the report of the boot protocol
+static const uint8 kReportDescriptor[] = {
+	0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, 0x09, 0x01, 0xa1, 0x00, 0x05, 0x09,
+	0x19, 0x01, 0x29, 0x08, 0x15, 0x00, 0x25, 0x01, 0x95, 0x08, 0x75, 0x01,
+	0x81, 0x02, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x81, 0x25, 0x7f,
+	0x75, 0x08, 0x95, 0x02, 0x81, 0x06, 0xc0, 0xc0
+};
+
+static const uint8 kMouseConfiguration[] = {
+	9, 2, 9 + 9 + 9 + 7, 0, 1, 1, 0, 0x80, 50,
+	9, 4, 0, 0, 1, 3, 0, 0, 0,
+	9, 0x21, 0x11, 0x01, 0, 1, 0x22, sizeof(kReportDescriptor), 0,
+	7, 5, 0x81, 3, 8, 0, 10
+};
+
+
 /*!	It answers control requests and keeps every other transfer until that is
 	cancelled. The cancel is what the real controllers do.
 */
 class Controller : public BusManager {
 public:
 	Controller(Stack* stack)
-		: BusManager(stack, NULL), answerAfter(0), beforeAdding(0),
+		: BusManager(stack, NULL), mouse(false), stalls(false),
+			finishTakes(0), answerAfter(0), beforeAdding(0),
 			afterAdding(0), whileCanceling(0), whileRemoving(0)
 	{
 		mutex_init(&fListLock, "transfers");
@@ -300,6 +363,10 @@ public:
 		return count;
 	}
 
+	bool		mouse;
+	bool		stalls;
+		// the next transfer that is no request ends with a stall
+	bigtime_t	finishTakes;
 	bigtime_t	answerAfter;
 	bigtime_t	beforeAdding;
 	bigtime_t	afterAdding;
@@ -324,8 +391,8 @@ private:
 		mutex_lock(&fListLock);
 		std::list<entry>::iterator it = fTransfers.begin();
 		for (; it != fTransfers.end(); it++) {
-			if (it->transfer->RequestData() != NULL
-				&& it->due <= system_time()) {
+			if (it->transfer->RequestData() == NULL ? stalls
+				: it->due <= system_time()) {
 				transfer = it->transfer;
 				fTransfers.erase(it);
 				break;
@@ -337,12 +404,28 @@ private:
 
 		usb_request_data* request = transfer->RequestData();
 		size_t length = 0;
+		if (request == NULL) {
+			// It is off the list: a cancel does not find it.
+			stalls = false;
+			snooze(finishTakes);
+			transfer->Finished(B_DEV_STALLED, 0);
+			delete transfer;
+			return;
+		}
 		if (request->Request == USB_REQUEST_GET_DESCRIPTOR) {
-			bool device = request->Value >> 8 == USB_DESCRIPTOR_DEVICE;
-			length = min_c(request->Length, device
-				? sizeof(kDeviceDescriptor) : sizeof(kConfiguration));
-			memcpy(transfer->Data(),
-				device ? kDeviceDescriptor : kConfiguration, length);
+			const uint8* descriptor
+				= mouse ? kMouseConfiguration : kConfiguration;
+			length = mouse
+				? sizeof(kMouseConfiguration) : sizeof(kConfiguration);
+			if (request->Value >> 8 == USB_DESCRIPTOR_DEVICE) {
+				descriptor = kDeviceDescriptor;
+				length = sizeof(kDeviceDescriptor);
+			} else if (request->Value >> 8 == 0x22) {
+				descriptor = kReportDescriptor;
+				length = sizeof(kReportDescriptor);
+			}
+			length = min_c(request->Length, length);
+			memcpy(transfer->Data(), descriptor, length);
 		}
 		transfer->Finished(B_OK, length);
 		delete transfer;
@@ -483,13 +566,14 @@ pull_out(Device* device, void (*removed)(Device*) = NULL,
 {
 	const usb_interface_info* active
 		= device->Configuration()->interface[0].active;
-	usb_pipe pipes[2] = { active->endpoint[0].handle,
-		active->endpoint[1].handle };
+	std::vector<usb_pipe> pipes;
+	for (size_t i = 0; i < active->endpoint_count; i++)
+		pipes.push_back(active->endpoint[i].handle);
 
 	change_item* change = NULL;
 	device->Changed(&change, false);
 	delete change;
-	for (int i = 0; driverCancels && i < 2; i++)
+	for (size_t i = 0; driverCancels && i < pipes.size(); i++)
 		sUSB->cancel_queued_transfers(pipes[i]);
 	if (removed != NULL)
 		removed(device);
@@ -717,6 +801,117 @@ no_object_has_id_0()
 }
 
 
+/*!	The transfer is done just before the device goes, and the controller's
+	thread is slow with it. The callback must come before the driver is told: a
+	driver frees what the callback uses then.
+*/
+static Worker* sSlowReader;
+
+
+static void
+late_removed(Device*)
+{
+	sSlowReader->status = sSlowReader->callbacks == 1 ? B_OK : B_ERROR;
+}
+
+
+static bool
+late_callback()
+{
+	Device* device = plug_in();
+	sController->finishTakes = 300 * kMillisecond;
+	Worker reader(read_bulk, device);
+	sSlowReader = &reader;
+	snooze(20 * kMillisecond);
+	sController->stalls = true;
+	snooze(20 * kMillisecond);
+	pull_out(device, late_removed);
+	return expect(reader.status == B_OK,
+			"the callback came before the driver was told")
+		&& expect(reader.IsDone(), "the reader goes on");
+}
+
+
+/*!	usb_hid with the loop of JoystickProtocolHandler::_Update(), which the mouse
+	and the keyboard have, too. */
+struct HIDReader {
+	HIDReader(Device* device)
+		: hid(device->USBID(), device->Configuration(), 0, -1), returned(false)
+	{
+		if (hid.InitCheck() != B_OK) {
+			printf("  usb_hid does not start\n");
+			_exit(1);
+		}
+		pthread_create(&thread, NULL, &_Run, this);
+	}
+
+	static void* _Run(void* self)
+	{
+		HIDReader& reader = *(HIDReader*)self;
+		HIDReport* report
+			= reader.hid.Parser().ReportAt(HID_REPORT_TYPE_INPUT, 0);
+		while (true) {
+			status_t status = report->WaitForReport(B_INFINITE_TIMEOUT);
+			if (status == B_OK)
+				report->DoneProcessing();
+			else if (reader.hid.IsRemoved())
+				break;
+		}
+		reader.returned = true;
+		return NULL;
+	}
+
+	HIDDevice	hid;
+	volatile bool returned;
+	pthread_t	thread;
+};
+
+static HIDReader* sHIDReader;
+
+
+/*!	The hook of usb_hid. The reader has had time to queue again. */
+static void
+hid_removed(Device*)
+{
+	snooze(50 * kMillisecond);
+	sHIDReader->hid.Removed();
+}
+
+
+static bool
+pull_out_mouse(bool stall)
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	snooze(20 * kMillisecond);
+	if (stall) {
+		sController->finishTakes = 40 * kMillisecond;
+		sController->stalls = true;
+		snooze(20 * kMillisecond);
+	}
+	pull_out(device, hid_removed, false);
+	bigtime_t until = system_time() + 1000 * kMillisecond;
+	while (!sHIDReader->returned && system_time() < until)
+		snooze(kMillisecond);
+	return expect(sHIDReader->returned, "the reader of the mouse ends");
+}
+
+
+static bool
+mouse_pulled_out()
+{
+	return pull_out_mouse(false);
+}
+
+
+static bool
+stalled_mouse_pulled_out()
+{
+	return pull_out_mouse(true);
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -737,7 +932,10 @@ static const struct {
 	{ "a reader waits while the endpoints change", reader_while_changing },
 	{ "the endpoints change while the device goes", change_while_pulled_out },
 	{ "another thread is slow to cancel", slow_cancel },
-	{ "ID 0 is never given to an object", no_object_has_id_0 }
+	{ "ID 0 is never given to an object", no_object_has_id_0 },
+	{ "a callback is late", late_callback },
+	{ "a mouse is pulled out", mouse_pulled_out },
+	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out }
 };
 
 

@@ -25,20 +25,24 @@ The same gap had other results:
 - After about 1000 USB objects, ID 0 was handed out. Zero also means "no endpoint", so another object could be deleted.
 - UHCI and EHCI send a large transfer in fragments. After the first fragment a cancel could wait for ever, and on all three controllers a transfer between two fragments could be missed by a cancel.
 
-**What changed.** The fix is in the stack, so no driver had to change.
+**What changed.** Nearly all of the fix is in the stack.
 
 - An endpoint can be closed (`Pipe::Close()`). After that it takes no transfers, and threads that were just queueing one are done. All transfers go through one function, `Pipe::SubmitTransfer()`.
 - When a device is gone, all its endpoints are closed and what is queued is cancelled, with the callbacks, before any driver is told. A waiting thread goes on, and gets `B_DEV_INVALID_PIPE` when it tries again. The same happens to endpoints that a new configuration or alternate setting replaces.
+- A callback that was just about to run comes before the driver is told, too: the stack waits for it, at most 2 seconds.
 - A lock in `Device` covers changing the endpoints and removing them.
 - Requests about an endpoint keep the device, and let go of the endpoint.
 - ID 0 is not handed out.
-- UHCI and EHCI wait for the fragment that is being finished before they look for transfers to cancel. XHCI refuses the next fragment of a transfer that was cancelled in between. UHCI also frees a transfer whose next fragment is refused. OHCI does not send fragments this way and is unchanged.
+- UHCI and EHCI wait for the fragment that is being finished before they look for transfers to cancel. XHCI refuses the next fragment of a transfer that was cancelled in between. UHCI also frees a transfer whose next fragment is refused. OHCI does not send fragments this way and is unchanged. EHCI reports an error when it cannot send the next fragment; it reported success.
+- UHCI ends an isochronous transfer (sound, cameras) as soon as it is cancelled, with the callback. There was no callback, and the list was read without its lock.
+- `usb_hid` wakes its readers when the device is gone. They were woken by the cancel before that, and asked for the next report while the driver did not know yet. A review found that they would then sleep for ever.
+- The FreeBSD network drivers get "cancelled" for a transfer that is refused because the device is gone. After any other error they start it again, without end.
 
 `Pipe.cpp` is a new copy of the Haiku file in `distro/`.
 
-**Limits.** With a controller that does not answer at all, closing gives up after 5 seconds and writes a line in the log.
+**Limits.** With a controller that does not answer at all, closing gives up after 5 seconds for the whole device and writes a line in the log. Not solved here: a callback after a driver's own cancel on XHCI ([#6188](https://github.com/r5-operating-system/r5os/issues/6188)), a request from a callback in the USB network drivers ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)), and the lock when a device wakes up ([#6195](https://github.com/r5-operating-system/r5os/issues/6195)).
 
-**Tested.** On the host. `scripts/test-usb-stack.sh` runs the real files of the stack with a stand-in controller and real threads: 14 of 14 cases pass, and 10 of them fail with the code from before, 5 with this panic. `scripts/test-uhci-transfers.sh` has the fragments now, and fails before the change. **Not tested:** the EHCI and XHCI part of the fragments, QEMU, real hardware.
+**Tested.** On the host. `scripts/test-usb-stack.sh` runs the real files of the stack with a stand-in controller and real threads, and the real `usb_hid`: 17 of 17 cases pass. Of the first 14, 10 fail with the code from before, 5 with this panic; the 3 others fail without the changes after the review. `scripts/test-uhci-transfers.sh` has fragments and isochronous transfers now, and fails before the change. **Not tested:** the EHCI and XHCI part of the fragments, the FreeBSD drivers, QEMU, real hardware.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 

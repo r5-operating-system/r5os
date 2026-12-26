@@ -418,7 +418,13 @@ virtual	status_t						CancelQueuedTransfers(bool force);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		void							Close();
+		// With a controller that does not answer, a transfer waits for a few
+		// commands that time out before it is refused
+		// (XHCI::_RepairEndpoint()).
+		static const bigtime_t			kCloseTimeout = 5000000;
+		void							Close(bigtime_t until);
+		void							WaitForTransfers(int32 others,
+											bigtime_t until);
 		// SPDX-SnippetEnd
 
 		void							SetControllerCookie(void *cookie)
@@ -725,6 +731,8 @@ private:
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		void							_CloseEndpoints();
+		void							_CloseInterfaces(bigtime_t until,
+											bool wait);
 		void							_ClearConfiguration(bool force);
 
 		// The endpoints of the current configuration. Held while the device

@@ -833,14 +833,30 @@ Device::_CloseEndpoints()
 	if (fDefaultPipe == NULL)
 		return;
 
+	bigtime_t until = system_time() + Pipe::kCloseTimeout;
+
 	// This first: who holds the lock below waits for an answer of the device.
-	fDefaultPipe->Close();
+	fDefaultPipe->Close(until);
 	fDefaultPipe->CancelQueuedTransfers(false);
 
 	// After this nobody changes the endpoints. The callbacks run unlocked.
 	mutex_lock(&fEndpointsLock);
 	mutex_unlock(&fEndpointsLock);
 
+	_CloseInterfaces(until, false);
+
+	// The controller's thread can be at work on a transfer that was done just
+	// before. Its callback comes before the driver is told, too.
+	until = system_time() + 2000000;
+	fDefaultPipe->WaitForTransfers(1, until);
+	_CloseInterfaces(until, true);
+}
+
+
+/*!	Closes each endpoint, or with \a wait waits for the transfers of all. */
+void
+Device::_CloseInterfaces(bigtime_t until, bool wait)
+{
 	if (fCurrentConfiguration == NULL
 		|| fCurrentConfiguration->interface == NULL)
 		return;
@@ -852,12 +868,17 @@ Device::_CloseEndpoints()
 			continue;
 
 		for (size_t i = 0; i < interface->endpoint_count; i++) {
-			BReference<Object> pipe(
+			BReference<Object> object(
 				GetStack()->GetObject(interface->endpoint[i].handle), true);
-			if (!pipe.IsSet())
+			if (!object.IsSet())
 				continue;
-			((Pipe*)pipe.Get())->Close();
-			((Pipe*)pipe.Get())->CancelQueuedTransfers(false);
+			Pipe* pipe = (Pipe*)object.Get();
+			if (wait) {
+				pipe->WaitForTransfers(2, until);
+				continue;
+			}
+			pipe->Close(until);
+			pipe->CancelQueuedTransfers(false);
 		}
 	}
 }
@@ -888,7 +909,7 @@ Device::ClearEndpoints(int32 interfaceIndex, bool force)
 			if (pipe != NULL) {
 				if (!force) {
 					// Its driver is still there, and may wait for a transfer.
-					pipe->Close();
+					pipe->Close(system_time() + Pipe::kCloseTimeout);
 					pipe->CancelQueuedTransfers(false);
 				}
 				pipe->ReleaseReference();

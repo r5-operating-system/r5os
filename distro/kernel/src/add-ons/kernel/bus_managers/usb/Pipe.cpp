@@ -33,7 +33,7 @@ Pipe::~Pipe()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	Close();
+	Close(system_time() + kCloseTimeout);
 	// SPDX-SnippetEnd
 	Pipe::CancelQueuedTransfers(true);
 	WaitForIdle();
@@ -131,19 +131,16 @@ Pipe::CancelQueuedTransfers(bool force)
 
 
 /*!	From now on no transfer can be queued, and the threads that were at work on
-	one, or on a cancel, are done with that. The device is gone, or the endpoint
-	is going to be. The caller cancels what is queued after this, and must not
-	be in a callback of this endpoint.
+	one, or on a cancel, are done with that, unless it takes longer than \a until.
+	The device is gone, or the endpoint is going to be. The caller cancels what
+	is queued after this, and must not be in a callback of this endpoint.
 */
 void
-Pipe::Close()
+Pipe::Close(bigtime_t until)
 {
 	if (atomic_or(&fClosed, kClosed) == kClosedAndLeft)
 		return;
 
-	// With a controller that does not answer, a transfer waits for a few
-	// commands that time out before it is refused (XHCI::_RepairEndpoint()).
-	const bigtime_t until = system_time() + 5000000;
 	while (atomic_get(&fUsers) != 0) {
 		if (system_time() > until) {
 			TRACE_ERROR("an endpoint that is closed is still in use\n");
@@ -152,6 +149,22 @@ Pipe::Close()
 		snooze(100);
 	}
 	atomic_set(&fClosed, kClosedAndLeft);
+}
+
+
+/*!	Each transfer has a reference to its endpoint until its callback is done.
+	\a others is how many references there are besides.
+*/
+void
+Pipe::WaitForTransfers(int32 others, bigtime_t until)
+{
+	while (CountReferences() > others) {
+		if (system_time() > until) {
+			TRACE_ERROR("a closed endpoint still has a transfer\n");
+			return;
+		}
+		snooze(100);
+	}
 }
 // SPDX-SnippetEnd
 
@@ -473,7 +486,7 @@ ControlPipe::~ControlPipe()
 	// With the callbacks: SendRequest() waits for its own, and what a driver
 	// queued on the default pipe ended before the driver was told that the
 	// device is gone (Device::Changed()).
-	Close();
+	Close(system_time() + kCloseTimeout);
 	Pipe::CancelQueuedTransfers(false);
 	// SPDX-SnippetEnd
 	WaitForIdle();
