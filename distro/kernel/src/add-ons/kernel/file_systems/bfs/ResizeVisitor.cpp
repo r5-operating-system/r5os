@@ -332,6 +332,12 @@ ResizeVisitor::_ResizeVolume()
 
 	// clear bitmap blocks - TODO maybe not use a transaction?
 	Transaction transaction(GetVolume(), 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	CachedBlock cached(GetVolume());
 	for (off_t block = 1 + GetVolume()->NumBitmapBlocks();
@@ -655,6 +661,12 @@ status_t
 ResizeVisitor::_MoveInode(Inode* inode, off_t& newInodeID, const char* treeName)
 {
 	Transaction transaction(GetVolume(), 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	inode->WriteLockInTransaction(transaction);
 
 	bool rootOrIndexDir = inode->BlockRun() == inode->Parent();
