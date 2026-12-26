@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Virtual disks: "busy" from virtio SCSI is no longer taken for success (#6108)
+
+**Problem.** A virtio SCSI disk can refuse a request and only give a status with it, for example "busy". The driver passed that on as done. A program could be told that its data was on the disk when it was not.
+
+**What changed.** Such a request now ends with an error and the status of the disk, so the SCSI layer tries again or reports it. The other half of #6108, AHCI, was already fixed in #6101.
+
+**Limits.** Only for a computer that runs in a virtual machine with such a disk. Found by reading: QEMU does not send this answer by itself.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
