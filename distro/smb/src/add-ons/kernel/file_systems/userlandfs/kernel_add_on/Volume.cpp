@@ -1719,13 +1719,19 @@ Volume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 	if (reply->error != B_OK)
 		return reply->error;
 	void* readBuffer = reply->buffer.GetData();
-	if (reply->bytesRead > (uint32)reply->buffer.GetSize()
-		|| reply->bytesRead > bufferSize) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This is the length of the whole target. The VFS wants that, also when
+	// the target does not fit.
+	const size_t length = reply->bytesRead;
+	const size_t toCopy = min_c(length, bufferSize);
+	if (toCopy > (uint32)reply->buffer.GetSize())
 		return B_BAD_DATA;
-	}
-	if (reply->bytesRead > 0)
-		memcpy(buffer, readBuffer, reply->bytesRead);
-	*bytesRead = reply->bytesRead;
+	if (toCopy > 0)
+		memcpy(buffer, readBuffer, toCopy);
+	*bytesRead = length;
+	// SPDX-SnippetEnd
 	_SendReceiptAck(port);
 	return error;
 }

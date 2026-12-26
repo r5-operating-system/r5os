@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
 
-**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
+**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. A symlink with a target of more than 1023 characters now gives "Name too long" on such a volume, as on others; it could lead to another file before ([#5985](https://github.com/r5-operating-system/r5os/issues/5985)). And a program with the low-level interface of FUSE can show symlinks at all. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
 
 **Limits.** Not tested with a FUSE file system that keeps data itself; that one reports its own error in `flush()`.
 
