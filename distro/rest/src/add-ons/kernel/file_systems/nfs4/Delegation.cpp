@@ -94,8 +94,8 @@ Delegation::QueueRecall(bool truncate)
 	if (atomic_test_and_set(&fRecallQueued, 1, 0) != 0)
 		return B_OK;
 
-	status_t result = gRecallQueue->EnqueueNodeJob(DelegationRecall,
-		fFileSystem->DevId(), fInode->ID(), truncate);
+	status_t result = fFileSystem->RecallQueue()->EnqueueNodeJob(
+		DelegationRecall, fFileSystem->DevId(), fInode->ID(), truncate);
 	if (result != B_OK) {
 		// no memory: the server or RecallAll() can ask again
 		atomic_set(&fRecallQueued, 0);

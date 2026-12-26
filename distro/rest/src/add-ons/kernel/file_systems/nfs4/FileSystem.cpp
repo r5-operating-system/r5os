@@ -42,6 +42,14 @@ FileSystem::FileSystem(const MountConfiguration& configuration)
 	mutex_init(&fOpenLock, "nfs4 FileSystem::fOpenLock");
 	mutex_init(&fDelegationLock, "nfs4 FileSystem::fDelegationLock");
 	mutex_init(&fCreateFileLock, "nfs4 FileSystem::fCreateFileLock");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fUsageLock, "nfs4 FileSystem::fUsageLock");
+	fIOQueue = NULL;
+	fRecallQueue = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -53,6 +61,16 @@ FileSystem::~FileSystem()
 		if (server != NULL)
 			server->RemoveFileSystem(this);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The server cannot find this volume any more to add a job. The jobs of the
+	// second queue wait for those of the first one.
+	delete fRecallQueue;
+	delete fIOQueue;
+	mutex_destroy(&fUsageLock);
+	// SPDX-SnippetEnd
 
 	mutex_destroy(&fDelegationLock);
 	mutex_destroy(&fOpenLock);
@@ -144,6 +162,19 @@ FileSystem::Mount(FileSystem** _fs, RPC::Server* serv, const char* serverName, c
 	if (fs == NULL)
 		return B_NO_MEMORY;
 	ObjectDeleter<FileSystem> fsDeleter(fs);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fs->fIOQueue = new(std::nothrow) WorkQueue("NFSv4 Work Queue");
+	fs->fRecallQueue = new(std::nothrow) WorkQueue("NFSv4 Recall Queue");
+	if (fs->fIOQueue == NULL || fs->fRecallQueue == NULL)
+		return B_NO_MEMORY;
+	if (fs->fIOQueue->InitStatus() != B_OK)
+		return fs->fIOQueue->InitStatus();
+	if (fs->fRecallQueue->InitStatus() != B_OK)
+		return fs->fRecallQueue->InitStatus();
+	// SPDX-SnippetEnd
 
 	Request request(serv, fs, geteuid(), getegid());
 	RequestBuilder& req = request.Builder();
@@ -400,7 +431,14 @@ FileSystem::Migrate(const RPC::Server* serv)
 		return B_ERROR;
 
 	NFS4Server* old = reinterpret_cast<NFS4Server*>(server->PrivateData());
+
+	// The open files are counted for the new server from here on.
+	MutexLocker usageLocker(fUsageLock);
 	old->RemoveFileSystem(this);
+	if (fOpenCount > 0) {
+		reinterpret_cast<NFS4Server*>(newServer->PrivateData())
+			->AdoptClientId(old);
+	}
 
 	MutexLocker openLocker(fOpenLock);
 	if (fPath != NULL) {
@@ -413,7 +451,12 @@ FileSystem::Migrate(const RPC::Server* serv)
 	openLocker.Unlock();
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	NFSServer()->AddFileSystem(this);
+	usageLocker.Unlock();
+	// SPDX-SnippetEnd
 
 	gRPCServerManager->Release(server);
 
@@ -450,9 +493,11 @@ FileSystem::AddOpenFile(OpenState* state)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	MutexLocker _(fUsageLock);
 	MutexLocker locker(fOpenLock);
 
 	fOpenFiles.InsertBefore(fOpenFiles.Head(), state);
+	fOpenCount++;
 
 	// NFS4Server::ServerRebooted() takes the lock of the server first and this
 	// one second.
@@ -472,9 +517,11 @@ FileSystem::RemoveOpenFile(OpenState* state)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	MutexLocker _(fUsageLock);
 	MutexLocker locker(fOpenLock);
 
 	fOpenFiles.Remove(state);
+	fOpenCount--;
 
 	// NFS4Server::ServerRebooted() takes the lock of the server first and this
 	// one second.
@@ -676,7 +723,11 @@ FileSystem::Dump(void (*xprintf)(const char*, ...))
 	fInoIdMap.Dump(xprintf);
 
 	xprintf("\n");
-	gWorkQueue->Dump(xprintf);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIOQueue->Dump(xprintf);
+	// SPDX-SnippetEnd
 
 	return;
 }

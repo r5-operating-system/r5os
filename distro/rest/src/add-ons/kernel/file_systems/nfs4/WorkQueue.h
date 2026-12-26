@@ -120,14 +120,5 @@ WorkQueue::InitStatus()
 }
 
 
-extern WorkQueue*		gWorkQueue;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// What waits for jobs of gWorkQueue or for much else cannot run in gWorkQueue.
-extern WorkQueue*		gRecallQueue;
-// SPDX-SnippetEnd
-
-
 #endif	// WORKQUEUE_H
 

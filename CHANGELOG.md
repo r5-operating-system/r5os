@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
+
+**Problem.** One thread did the reading and writing for all NFS volumes, and one gave back all delegations. When a server kept answering "try again later", both waited, and every other NFS volume waited too. There was no limit to that. The count of open files of a volume was always 0, so when a volume moved to another server, the new one did not start to renew the lease. Mounting the same server many times in a row sometimes failed with "Name not found".
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Every volume has both queues, `FileSystem::IOQueue()` and `RecallQueue()`, with a thread for each. The global ones are gone.
+- A volume that is mounted "soft" (the default) stops asking a server that wants more time after `(retrans + 1) * timeo`, 6 minutes by default. That is as long as it waits for a server that does not answer. "hard" still waits without end.
+- `fOpenCount` counts the open files. `fUsageLock` keeps that count and the count of the server the same while a volume moves. The new server also gets the client ID that the files were opened with, unless R5 has one for that server already.
+- `Connection::Connect()` tries another port when `connect()` says that the address is in use. After a failure it no longer closes the same socket number twice.
+- `ServerManager::Acquire()` returns the error of the connection when there is no other address.
+- Removing one server from the list of servers no longer forgets the others (#6118).
+- The mount option `timeo` counts in seconds, as described. It was used as microseconds (#6119).
+
+**Limits.** A file that has to wait still holds up the other files on the same volume. When R5 used the new server already, open files of a volume that moves there keep the old client ID, and its lease is not renewed.
+
+**Tested.** Read only, apart from the new way to remove a server: a copy of it in Python kept the right servers in 20,000 random runs. The file system was not built or started yet.
+
 ## 2026-12-26 - NFS checks what a server sends before it is used
 
 **Problem.** The NFSv4 file system trusted the sizes, counts and attributes in an answer. An answer that was cut short, or that left out an attribute R5 had asked for, could crash the system or keep it busy for ever. Found while reading the code for #6074.

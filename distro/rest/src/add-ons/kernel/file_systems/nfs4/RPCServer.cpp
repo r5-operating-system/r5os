@@ -350,16 +350,23 @@ status_t
 ServerManager::Acquire(Server** _server, AddressResolver* resolver,
 	ProgramData* (*createPrivateData)(Server*))
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	PeerAddress address;
 	status_t result;
+	status_t connectError = B_OK;
 
 	while ((result = resolver->GetNextAddress(&address)) == B_OK) {
 		result = _Acquire(_server, address, createPrivateData);
 		if (result == B_OK)
-			break;
+			return B_OK;
+		connectError = result;
 	}
 
-	return result;
+	// that there is no other address left is not why it failed
+	return connectError != B_OK ? connectError : result;
+	// SPDX-SnippetEnd
 }
 
 
@@ -461,61 +468,26 @@ ServerManager::_Delete(ServerNode* node)
 {
 	ASSERT(node != NULL);
 
-	bool found = false;
-	ServerNode* previous = NULL;
-	ServerNode* current = fRoot;
-	while (current != NULL) {
-		if (current->fID == node->fID) {
-			found = true;
-			break;
-		}
-
-		if (current->fID < node->fID) {
-			previous = current;
-			current = current->fRight;
-		} else {
-			previous = current;
-			current = current->fLeft;
-		}
-	}
-
-	if (!found)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ServerNode** link = &fRoot;
+	while (*link != NULL && *link != node)
+		link = (*link)->fID < node->fID ? &(*link)->fRight : &(*link)->fLeft;
+	if (*link == NULL)
 		return;
 
-	if (previous == NULL)
-		fRoot = NULL;
-	else if (current->fLeft == NULL && current->fRight == NULL) {
-		if (previous->fID < node->fID)
-			previous->fRight = NULL;
-		else
-			previous->fLeft = NULL;
-	} else if (current->fLeft != NULL && current->fRight == NULL) {
-		if (previous->fID < node->fID)
-			previous->fRight = current->fLeft;
-		else
-			previous->fLeft = current->fLeft;
-	} else if (current->fLeft == NULL && current->fRight != NULL) {
-		if (previous->fID < node->fID)
-			previous->fRight = current->fRight;
-		else
-			previous->fLeft = current->fRight;
-	} else {
-		ServerNode* left_prev = current;
-		ServerNode*	left = current->fLeft;
-
-		while (left->fLeft != NULL) {
-			left_prev = left;
-			left = left->fLeft;
-		}
-
-		if (previous->fID < node->fID)
-			previous->fRight = left;
-		else
-			previous->fLeft = left;
-
-
-		left_prev->fLeft = NULL;
+	if (node->fLeft == NULL)
+		*link = node->fRight;
+	else {
+		// everything on the right comes after the last one on the left
+		ServerNode* last = node->fLeft;
+		while (last->fRight != NULL)
+			last = last->fRight;
+		last->fRight = node->fRight;
+		*link = node->fLeft;
 	}
+	// SPDX-SnippetEnd
 }
 
 
