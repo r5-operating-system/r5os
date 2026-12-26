@@ -865,6 +865,16 @@ public:
 
 		uint16						Bandwidth() const { return fBandwidth; }
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The next one on a list of transfers that nobody else has any more,
+		// as a controller makes when it cancels them.
+		Transfer*					Next() const { return fNext; }
+		void						SetNext(Transfer* next)
+										{ fNext = next; }
+		// SPDX-SnippetEnd
+
 		bool						IsFragmented() const { return fFragmented; }
 		void						AdvanceByFragment(size_t actualLength);
 		size_t						FragmentLength() const;
@@ -909,6 +919,12 @@ private:
 
 		// For isochronous transfers
 		usb_isochronous_data *		fIsochronousData;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Transfer*					fNext = NULL;
+		// SPDX-SnippetEnd
 
 		// For bandwidth management.
 		// It contains the bandwidth necessary in microseconds

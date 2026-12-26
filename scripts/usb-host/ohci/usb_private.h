@@ -1,0 +1,161 @@
+/*
+ * Copyright 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Stands in for the USB bus manager's usb_private.h and the kernel headers in
+ * the host test of ohci.cpp. The kernel part is that of the UHCI test; a pipe
+ * and a transfer can do more here: bulk, both directions, fragments.
+ */
+#ifndef USB_HOST_OHCI_USB_PRIVATE_H
+#define USB_HOST_OHCI_USB_PRIVATE_H
+
+
+#define Pipe UHCITestPipe
+#define Transfer UHCITestTransfer
+#define BusManager UHCITestBusManager
+#include "../usb_private.h"
+#undef Pipe
+#undef Transfer
+#undef BusManager
+
+#include <vector>
+
+
+#undef TRACE_ERROR
+#define TRACE_ERROR(x...)
+#define max_c(a, b) ((a) > (b) ? (a) : (b))
+#define B_PAGE_SIZE 4096
+#define B_ANY_KERNEL_BLOCK_ADDRESS 0
+#define B_KERNEL_READ_AREA 0
+#define B_KERNEL_WRITE_AREA 0
+#define PCI_base_registers 0x10
+#define PCI_address_memory_32_mask 0xfffffff0
+#define PCI_usb_ohci 0x10
+#define USB_DELAY_BUS_RESET 0
+
+enum {
+	B_DEV_TOO_LATE = -900, B_DEV_BAD_PID,
+	USB_CHANGE_PIPE_POLICY_CHANGED = 100,
+	PORT_SUSPEND = 2, PORT_STATUS_OVER_CURRENT = 8
+};
+
+area_id map_physical_memory(const char* name, phys_addr_t address, size_t size,
+	uint32 flags, uint32 protection, void** _virtual);
+void controller_spin();
+#define spin(time) controller_spin()
+
+
+class MutexLocker {
+public:
+				MutexLocker(mutex* lock) : fLock(lock) { mutex_lock(fLock); }
+				~MutexLocker() { Unlock(); }
+	void		Unlock()
+					{ if (fLock != NULL) mutex_unlock(fLock); fLock = NULL; }
+private:
+	mutex*		fLock;
+};
+
+
+class Pipe : public Object {
+public:
+	enum pipeDirection { In, Out, Default };
+
+				Pipe(int8 address, pipeDirection direction)
+					: fAddress(address), fDirection(direction), fToggle(false),
+						fCookie(NULL) {}
+	uint32		Type() const { return USB_OBJECT_BULK_PIPE; }
+	int8		DeviceAddress() const { return fAddress; }
+	uint8		EndpointAddress() const { return 1; }
+	usb_speed	Speed() const { return USB_SPEED_FULLSPEED; }
+	size_t		MaxPacketSize() const { return 64; }
+	pipeDirection Direction() const { return fDirection; }
+	uint8		Interval() const { return 1; }
+	bool		DataToggle() const { return fToggle; }
+	void		SetDataToggle(bool toggle) { fToggle = toggle; }
+	void*		ControllerCookie() const { return fCookie; }
+	void		SetControllerCookie(void* cookie) { fCookie = cookie; }
+
+private:
+	int8		fAddress;
+	pipeDirection fDirection;
+	bool		fToggle;
+	void*		fCookie;
+};
+
+
+extern int gTransfers;
+
+
+class Transfer {
+public:
+	static const size_t kFragment = 96 * B_PAGE_SIZE;
+
+				Transfer(Pipe* pipe, void* data, size_t length,
+						usb_callback_func callback, void* cookie)
+					: fPipe(pipe), fData(data), fFragmented(length > kFragment),
+						fActualLength(0), fCallback(callback), fCookie(cookie),
+						fNext(NULL)
+					{ fVector.base = (addr_t)data; fVector.length = length;
+						gTransfers++; }
+				~Transfer() { gTransfers--; }
+	Pipe*		TransferPipe() const { return fPipe; }
+	usb_request_data* RequestData() const { return NULL; }
+	usb_isochronous_data* IsochronousData() const { return NULL; }
+	generic_io_vec* Vector() { return &fVector; }
+	size_t		VectorCount() const { return 1; }
+	size_t		DataLength() const { return fVector.length; }
+	uint16		Bandwidth() const { return 0; }
+	bool		IsPhysical() const { return false; }
+	bool		IsFragmented() const { return fFragmented; }
+	size_t		FragmentLength() const
+					{ return min_c(fVector.length, kFragment); }
+	void		AdvanceByFragment(size_t length)
+					{ size_t step = FragmentLength(); fVector.base += step;
+						fVector.length -= step; fActualLength += length; }
+	status_t	InitKernelAccess() { return B_OK; }
+	status_t	PrepareKernelAccess() { return B_OK; }
+	Transfer*	Next() const { return fNext; }
+	void		SetNext(Transfer* next) { fNext = next; }
+	void		Finished(uint32 status, size_t length)
+					{ fCallback(fCookie, status, fData,
+						fActualLength + length); }
+
+private:
+	Pipe*		fPipe;
+	void*		fData;
+	generic_io_vec fVector;
+	bool		fFragmented;
+	size_t		fActualLength;
+	usb_callback_func fCallback;
+	void*		fCookie;
+	Transfer*	fNext;
+};
+
+
+class BusManager {
+public:
+				BusManager(Stack*, device_node*) : fInitOK(true)
+					{ mutex_init(&fLock, "bus"); }
+	virtual		~BusManager() {}
+
+	virtual status_t InitCheck() { return fInitOK ? B_OK : B_ERROR; }
+	bool		Lock() { return mutex_lock(&fLock) == B_OK; }
+	void		Unlock() { mutex_unlock(&fLock); }
+	int8		AllocateAddress() { return 127; }
+	virtual status_t Start() { return B_OK; }
+	virtual status_t SubmitTransfer(Transfer*) { return B_ERROR; }
+	virtual status_t CancelQueuedTransfers(Pipe*, bool) { return B_ERROR; }
+	virtual status_t NotifyPipeChange(Pipe*, usb_change) { return B_ERROR; }
+	Object*		RootObject() { return NULL; }
+	void		SetRootHub(Hub*) {}
+	device_node* Node() { return NULL; }
+	virtual const char* TypeName() const = 0;
+
+	mutex		fLock;
+
+protected:
+	bool		fInitOK;
+};
+
+
+#endif	// USB_HOST_OHCI_USB_PRIVATE_H

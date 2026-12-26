@@ -693,12 +693,23 @@ OHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 	if (!Lock())
 		return B_ERROR;
 
-	struct transfer_entry {
-		Transfer *			transfer;
-		transfer_entry *	next;
-	};
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wait for a transfer of this pipe that is being finished. It can have
+	// another fragment, and is on the list again after that.
+	while (fProcessingPipe == pipe) {
+		Unlock();
+		snooze(1000);
+		if (!Lock())
+			return B_ERROR;
+	}
 
-	transfer_entry *list = NULL;
+	// Linked through the transfers, so that no memory is needed: one that
+	// cannot be put on the list would end without its callback.
+	Transfer* first = NULL;
+	Transfer* last = NULL;
+	// SPDX-SnippetEnd
 	transfer_data *current = fFirstTransfer;
 	while (current) {
 		if (current->transfer && current->transfer->TransferPipe() == pipe) {
@@ -733,14 +744,16 @@ OHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 				}
 			}
 
-			transfer_entry *entry
-				= (transfer_entry *)malloc(sizeof(transfer_entry));
-			if (entry != NULL) {
-				entry->transfer = current->transfer;
-				current->transfer = NULL;
-				entry->next = list;
-				list = entry;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (last != NULL)
+				last->SetNext(current->transfer);
+			else
+				first = current->transfer;
+			last = current->transfer;
+			current->transfer = NULL;
+			// SPDX-SnippetEnd
 
 			current->canceled = true;
 		}
@@ -749,23 +762,22 @@ OHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 
 	Unlock();
 
-	while (list != NULL) {
-		transfer_entry *next = list->next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (first != NULL) {
+		Transfer* next = first->Next();
 
 		// If the transfer is canceled by force, the one causing the
 		// cancel is possibly not the one who initiated the transfer
 		// and the callback is likely not safe anymore
 		if (!force)
-			list->transfer->Finished(B_CANCELED, 0);
+			first->Finished(B_CANCELED, 0);
 
-		delete list->transfer;
-		free(list);
-		list = next;
+		delete first;
+		first = next;
 	}
-
-	// wait for any transfers that might have made it before canceling
-	while (fProcessingPipe == pipe)
-		snooze(1000);
+	// SPDX-SnippetEnd
 
 	// notify the finisher so it can clean up the canceled transfers
 	release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -1053,6 +1065,24 @@ OHCI::_AddPendingTransfer(Transfer *transfer,
 		return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// We do not support queuing other transfers in tandem with a fragmented one.
+	// (Was in _SubmitTransfer(), without the lock that the finisher holds when
+	// it takes a transfer off the list and deletes it.)
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe()
+			&& it->transfer->IsFragmented()) {
+			TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
+			Unlock();
+			delete data;
+			return B_DEV_RESOURCE_CONFLICT;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	if (fLastTransfer)
 		fLastTransfer->link = data;
 	else
@@ -1067,6 +1097,10 @@ OHCI::_AddPendingTransfer(Transfer *transfer,
 	// in between emptied the endpoint before the chain was in it, and the
 	// controller then ran a transfer that was already canceled (#5885).
 	_SwitchEndpointTail(endpoint, firstDescriptor, lastDescriptor);
+
+	// Under the lock too: a cancel stops the endpoint with this bit before it
+	// changes the head, and the controller must not run it until then.
+	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
 	// SPDX-SnippetEnd
 
 	Unlock();
@@ -1128,6 +1162,7 @@ OHCI::_AddPendingIsochronousTransfer(Transfer *transfer,
 	// SPDX-License-Identifier: MIT
 	// Under the same lock, see _AddPendingTransfer().
 	_SwitchIsochronousEndpointTail(endpoint, firstDescriptor, lastDescriptor);
+	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
 	// SPDX-SnippetEnd
 
 	Unlock();
@@ -1287,6 +1322,12 @@ OHCI::_FinishTransfers()
 			TRACE("transfer %p done with status 0x%08" B_PRIx32 "\n",
 				transfer, callbackStatus);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// what the caller gets; callbackStatus is about the endpoint
+			status_t finishStatus = callbackStatus;
+			// SPDX-SnippetEnd
 			// if canceled the callback has already been called
 			if (!transfer->canceled) {
 				size_t actualLength = 0;
@@ -1312,14 +1353,35 @@ OHCI::_FinishTransfers()
 							& OHCI_ENDPOINT_TOGGLE_CARRY) != 0);
 
 					if (transfer->transfer->IsFragmented()) {
-						// this transfer may still have data left
-						TRACE("advancing fragmented transfer\n");
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// This transfer may still have data left, unless the
+						// device ended it with a short packet.
+						const bool isFull = actualLength
+							== transfer->transfer->FragmentLength();
 						transfer->transfer->AdvanceByFragment(actualLength);
-						if (transfer->transfer->FragmentLength() > 0) {
-							TRACE("still %ld bytes left on transfer\n",
-								transfer->transfer->FragmentLength());
-							// TODO actually resubmit the transfer
+						if (isFull && transfer->transfer->FragmentLength() > 0) {
+							// all of the endpoint's descriptors are done
+							_FreeDescriptorChain(transfer->first_descriptor);
+							transfer->first_descriptor = NULL;
+
+							finishStatus
+								= transfer->transfer->PrepareKernelAccess();
+							if (finishStatus == B_OK)
+								finishStatus = _SubmitTransfer(transfer->transfer);
+							if (finishStatus == B_OK) {
+								// It is on the list again, where a cancel finds
+								// it.
+								fProcessingPipe = NULL;
+								delete transfer;
+								transfer = next;
+								continue;
+							}
+							TRACE_ERROR("could not send the next fragment: %s\n",
+								strerror(finishStatus));
 						}
+						// SPDX-SnippetEnd
 
 						// the transfer is done, but we already set the
 						// actualLength with AdvanceByFragment()
@@ -1327,7 +1389,11 @@ OHCI::_FinishTransfers()
 					}
 				}
 
-				transfer->transfer->Finished(callbackStatus, actualLength);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				transfer->transfer->Finished(finishStatus, actualLength);
+				// SPDX-SnippetEnd
 				fProcessingPipe = NULL;
 			}
 
@@ -1733,7 +1799,6 @@ OHCI::_SubmitRequest(Transfer *transfer)
 	endpointLocker.Unlock();
 
 	// Tell the controller to process the control list
-	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
 	_WriteReg(OHCI_COMMAND_STATUS, OHCI_CONTROL_LIST_FILLED);
 	return B_OK;
 }
@@ -1775,18 +1840,6 @@ OHCI::_SubmitTransfer(Transfer *transfer)
 
 	MutexLocker endpointLocker(endpoint->lock);
 
-	// We do not support queuing other transfers in tandem with a fragmented one.
-	transfer_data *it = fFirstTransfer;
-	while (it) {
-		if (it->transfer && it->transfer->TransferPipe() == pipe && it->transfer->IsFragmented()) {
-			TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
-			_FreeDescriptorChain(firstDescriptor);
-			return B_DEV_RESOURCE_CONFLICT;
-		}
-
-		it = it->link;
-	}
-
 	result = _AddPendingTransfer(transfer, endpoint, firstDescriptor,
 		firstDescriptor, lastDescriptor, directionIn);
 	if (result < B_OK) {
@@ -1797,7 +1850,6 @@ OHCI::_SubmitTransfer(Transfer *transfer)
 
 	endpointLocker.Unlock();
 
-	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
 	if (pipe->Type() & USB_OBJECT_BULK_PIPE) {
 		// Tell the controller to process the bulk list
 		_WriteReg(OHCI_COMMAND_STATUS, OHCI_BULK_LIST_FILLED);
@@ -1849,9 +1901,6 @@ OHCI::_SubmitIsochronousTransfer(Transfer *transfer)
 	}
 
 	endpointLocker.Unlock();
-
-	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
-
 	return B_OK;
 }
 
