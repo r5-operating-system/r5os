@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Disks: deleting the file of a mounted disk image no longer crashes the system (#6065)
+
+**Problem.** When the file of a mounted image is deleted, the media check unmounts the volume within a second. If `mount` had registered the image itself, the unmount also removes the file's disk device, and that uninitializes the same partition. Back in the first call the disk system was `NULL`, and the kernel used it.
+
+**What changed.** `KPartition::UninitializeContents()` returns after the unmount when the disk system is gone; there is nothing left to do then (air/OS `1d1d53625e`). The partition object stays valid, because the media check holds a reference to it.
+
+**Limits.** Found by reading. The crash was not reproduced, and nothing was built or started yet.
+
 ## 2026-12-26 - Seven small games in Appsolutely
 
 **What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
