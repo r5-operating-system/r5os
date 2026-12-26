@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: the first change on a damaged volume cannot hang it
+
+**Problem ([#6125](https://github.com/r5-operating-system/r5os/issues/6125)).** After a mount a thread reads the block bitmap, and keeps the allocator locked for that. When the bitmap said that a part of the log was free, that thread repaired it, and waited for the journal. Everybody else locks the journal first and then the allocator, so a program that changed a file at that moment could wait for the thread, and the thread for the program, for good. The unmount had the same order the other way: it kept the allocator locked while it waited for the log flusher, which needs that lock when a write of the log fails. Found by reading. Haiku has the first one as well.
+
+**What changed.** The mount looks at those bits itself, before the thread starts and before anybody can use the volume, and writes the repair to the disk (`BlockAllocator::_ReserveSystemBlocks()`). That costs reading one block of the bitmap on most volumes. The count of free space includes the repair now. The unmount only waits until the thread is done, and lets go of the lock.
+
+**Tested.** The host tests of BFS now stop as soon as anybody locks the journal while they have the allocator, in every test. Without the changes that happens at the first unmount, and with only the unmount changed at the mount of a volume with a hole in the bitmap. A new test makes such a hole, and checks that no file gets those blocks and that the repair is on the disk. The hang itself needs two threads and was not reproduced. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

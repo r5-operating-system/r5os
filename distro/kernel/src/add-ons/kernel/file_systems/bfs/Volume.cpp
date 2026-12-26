@@ -374,8 +374,8 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 	if (status != B_OK) {
-		// The block allocator may have started a transaction to repair the
-		// block bitmap. Wait for it, then drop the root node and the journal
+		// The block allocator may still read the block bitmap. Wait for it, then
+		// drop the root node and the journal
 		// before the block cache goes away with the device opener.
 		fBlockAllocator.Uninitialize();
 

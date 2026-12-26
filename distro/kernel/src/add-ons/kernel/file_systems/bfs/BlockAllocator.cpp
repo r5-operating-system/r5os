@@ -1107,6 +1107,15 @@ BlockAllocator::Initialize(bool full, bool alreadyLocked)
 	if (!full)
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With the lock the journal would be out of reach: everybody else takes the
+	// journal first (#6125).
+	if (!alreadyLocked)
+		_ReserveSystemBlocks();
+	// SPDX-SnippetEnd
+
 	if (!alreadyLocked) {
 		recursive_lock_lock(&fLock);
 			// the lock will be released by the _Initialize() method
@@ -1121,6 +1130,69 @@ BlockAllocator::Initialize(bool full, bool alreadyLocked)
 
 	return resume_thread(id);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Makes sure that the block bitmap and the log area are marked as used, before
+	anybody can allocate a block, and before _Initialize() reads the bitmap from
+	the disk. Only for a volume that is being mounted.
+*/
+void
+BlockAllocator::_ReserveSystemBlocks()
+{
+	const off_t reserved = fVolume->ToBlock(fVolume->Log())
+		+ fVolume->Log().Length();
+	const uint32 bitsPerBlock = fVolume->BlockSize() << 3;
+
+	Transaction transaction;
+	CachedBlock cached(fVolume);
+	status_t status = reserved <= fVolume->NumBlocks() ? B_OK : B_BAD_DATA;
+
+	// (the bitmap starts directly after the superblock)
+	for (off_t first = 0; first < reserved && status == B_OK;
+			first += bitsPerBlock) {
+		const off_t block = 1 + first / bitsPerBlock;
+		const uint32 bits = min_c(reserved - first, (off_t)bitsPerBlock);
+		status = cached.SetTo(block);
+
+		for (uint32 bit = 0; bit < bits && status == B_OK; bit++) {
+			const uint8 mask = 1 << (bit % 8);
+			if ((cached.Block()[bit / 8] & mask) != 0)
+				continue;
+
+			if (fVolume->IsReadOnly()) {
+				FATAL(("Space for block bitmap or log area is not reserved "
+					"(volume is mounted read-only)!\n"));
+				return;
+			}
+			if (!transaction.IsStarted())
+				status = transaction.Start(fVolume, 0);
+			if (status == B_OK)
+				status = cached.MakeWritable(transaction);
+			if (status == B_OK)
+				cached.WritableBlock()[bit / 8] |= mask;
+		}
+	}
+	cached.Unset();
+
+	if (transaction.IsStarted() && status == B_OK) {
+		FATAL(("Space for block bitmap or log area was not reserved!\n"));
+		status = transaction.Done();
+		if (status == B_OK)
+			status = fVolume->GetJournal(0)->FlushLogAndBlocks();
+	}
+	if (status != B_OK) {
+		transaction.Abort();
+		if (fVolume->IsReadOnly())
+			return;
+		FATAL(("Could not allocate reserved space for block bitmap/log: %s!\n",
+			strerror(status)));
+		fVolume->Panic();
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1295,27 +1367,6 @@ BlockAllocator::_Initialize(BlockAllocator* allocator)
 		offset += blocks;
 	}
 	free(buffer);
-
-	// check if block bitmap and log area are reserved
-	uint32 reservedBlocks = volume->ToBlock(volume->Log()) + volume->Log().Length();
-
-	if (allocator->CheckBlocks(0, reservedBlocks) != B_OK) {
-		if (volume->IsReadOnly()) {
-			FATAL(("Space for block bitmap or log area is not reserved "
-				"(volume is mounted read-only)!\n"));
-		} else {
-			Transaction transaction(volume, 0);
-			if (allocator->AllocateBlocks(transaction, 0, reservedBlocks) != B_OK) {
-				FATAL(("Could not allocate reserved space for block "
-					"bitmap/log!\n"));
-				volume->Panic();
-			} else {
-				transaction.Done();
-				FATAL(("Space for block bitmap or log area was not "
-					"reserved!\n"));
-			}
-		}
-	}
 
 	off_t usedBlocks = volume->NumBlocks() - freeBlocks;
 	if (volume->UsedBlocks() != usedBlocks) {
@@ -1498,8 +1549,8 @@ BlockAllocator::TransactionLogged(bool detached, int64 logEntry)
 	if (fHeldRuns == NULL)
 		return;
 
-	// Not under fLock: the thread that unmounts the volume keeps it, and waits
-	// for the log flusher. Whoever has only fLock looks at the runs before
+	// Not under fLock: that is held until the bitmap was read after a mount, and
+	// this is called while the log is written. Whoever has only fLock looks at the runs before
 	// fFirstUnwrittenRun, and only a thread with the journal can move the rest.
 	const int64 end = detached ? fFirstCurrentRun : fHeldRuns->End();
 	for (int64 i = fFirstUnwrittenRun; i < end; i++)
@@ -1632,6 +1683,13 @@ BlockAllocator::Uninitialize()
 	// We only have to make sure that the initializer thread isn't running
 	// anymore.
 	recursive_lock_lock(&fLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The log flusher still runs. It has the journal, and needs this lock when a
+	// write of the log fails: who stops it may not keep it.
+	recursive_lock_unlock(&fLock);
+	// SPDX-SnippetEnd
 }
 
 
