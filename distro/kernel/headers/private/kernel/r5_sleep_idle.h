@@ -68,12 +68,12 @@ struct r5_lps0_call {
 // Dec 2026) and on one with an AMD processor (25 Dec 2026), each with a firmware
 // that has the set of its vendor and that of Microsoft. Both sets do a part of
 // the work, so both are called. No firmware has the sets of two vendors. The AMD
-// functions 4 and 5 and Microsoft's 9 were not in those two; their place is that
-// of air/OS (arch_s2idle.cpp, jmgasper, MIT).
+// functions 4 and 5 and Microsoft's 9 were not in those two; their meaning and
+// place are those of FreeBSD's acpi_spmc.
 static const r5_lps0_call kR5LPS0Enter[] = {
 	{ R5_LPS0_INTEL,		3, "display off" },
-	{ R5_LPS0_AMD,			4, "display off" },
 	{ R5_LPS0_MICROSOFT,	3, "display off" },
+	{ R5_LPS0_AMD,			4, "display off" },
 	{ R5_LPS0_AMD,			2, "low power entry" },
 	{ R5_LPS0_MICROSOFT,	7, "standby entry" },
 	{ R5_LPS0_MICROSOFT,	5, "low power entry" },
@@ -214,15 +214,11 @@ struct r5_sleep_depth {
 
 
 static inline void
-r5_add_blocker(r5_sleep_depth& depth, const char* name, int32 percent = -1)
+r5_add_blocker(r5_sleep_depth& depth, const char* name)
 {
 	size_t length = strlen(depth.blockers);
 	char text[64];
-	if (percent >= 0) {
-		snprintf(text, sizeof(text), "%s%s %d%%", length > 0 ? ", " : "", name,
-			(int)percent);
-	} else
-		snprintf(text, sizeof(text), "%s%s", length > 0 ? ", " : "", name);
+	snprintf(text, sizeof(text), "%s%s", length > 0 ? ", " : "", name);
 	const size_t size = sizeof(depth.blockers);
 	if (length + strlen(text) + sizeof(", ...") <= size)
 		strcpy(depth.blockers + length, text);

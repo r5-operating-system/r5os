@@ -157,6 +157,7 @@ SECTIONS = {
     "Realtek RTL8761CU Bluetooth firmware": [
         "Realtek RTL8761CU Bluetooth firmware"],
     "FreeBSD rtlbtfw": ["Realtek Bluetooth loader tables"],
+    "FreeBSD amdsmu": ["AMD power controller tables"],
     "AMD CPU microcode": ["AMD CPU microcode"],
     "Intel CPU microcode": ["Intel CPU microcode"],
     "AMD Renoir graphics firmware": ["AMD Renoir graphics firmware"],

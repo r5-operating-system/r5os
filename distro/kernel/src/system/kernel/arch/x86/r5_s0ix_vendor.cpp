@@ -7,16 +7,13 @@
 /*!	What AMD and Intel have of their own for S0ix (docs/POWER.md, section 6).
 
 	AMD: the power controller (PMC). It has to hear that the system is ready;
-	without that message the processor does not go into S0i3. It also says how
-	long it was there, and what kept it out. The chipset keeps the times of the
-	last entry and exit. The rules are in r5_amd_pmc.h.
+	without that message the processor does not go into S0i3. It also writes a
+	log of the sleep. The rules are in r5_amd_pmc.h.
 
 	Intel: two counters that the firmware's LPIT table names. Nothing has to be
 	told: the chipset goes into its deepest state by itself.
 
-	Every value has its source in docs/design/SLEEP-S0IX-DIFF.md. The way to the
-	registers of the PMC, the log and the chipset's times follow arch_s2idle.cpp
-	of air/OS (airos-works/haiku, jmgasper, MIT).
+	Every value has its source in docs/design/SLEEP-S0IX-DIFF.md.
 */
 
 
@@ -34,8 +31,10 @@
 #include <smp.h>
 #include <util/AutoLock.h>
 #include <vm/vm.h>
+#include <vm/vm_page.h>
 #include <arch/int.h>
 #include <arch/x86/arch_cpu.h>
+#include <arch/x86/r5_amd_smn.h>
 #include <arch/x86/r5_msr.h>
 
 #include <r5_amd_pmc.h>
@@ -52,25 +51,7 @@ static bool sInitialized;
 //	#pragma mark - AMD, the power controller
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// The registers of the system management network, through the host bridge
-static const uint16 kSMNIndex = 0x60;
-static const uint16 kSMNData = 0x64;
-static const uint32 kSMNPMCBaseLow = 0x13b102e8;
-static const uint32 kSMNPMCBaseHigh = 0x13b102ec;
-
-// When the last S0i3 began and ended, counted 48 times per microsecond
-static const phys_addr_t kChipsetPower = 0xfed81000;
-static const uint32 kChipsetEntry = 0x130;
-static const uint32 kChipsetExit = 0x138;
-
-static const bigtime_t kPMCLimit = 1000000;
-static const bigtime_t kS0i3Pause = 2500000;
-	// After an S0i3 the processor needs this long before the next one.
-// SPDX-SnippetEnd
+spinlock gR5AMDSMNLock = B_SPINLOCK_INITIALIZER;
 
 
 struct pmc_registers {
@@ -88,47 +69,46 @@ struct pmc_registers {
 
 	bool Wait(bigtime_t* _waited)
 	{
-		if (*_waited >= kPMCLimit)
+		if (*_waited >= kR5PMCLimit)
 			return false;
-		spin(50);
-		*_waited += 50;
+		spin(kR5PMCInterval);
+		*_waited += kR5PMCInterval;
 		return true;
 	}
 };
 
 
-static pmc_registers sPMC;
-static const r5_pmc_variant* sPMCVariant;
-	// NULL without a PMC, and after it did not answer
+static r5_pmc_controller<pmc_registers> sPMC;
 static uint32 sPMCVersion;
-static uint32 sPMCActive;
-static volatile r5_pmc_log* sPMCLog;
-static volatile uint8* sChipset;
-static uint64 sLastEntry;
-static bigtime_t sTimeInS0i3;
-	// by the chipset's times, all the times of this sleep together
+static volatile uint8* sPMCLog;
 
 
-/*!	A controller that does not answer is left alone until the next start: each
-	message costs a second then.
-*/
+static status_t
+log_pmc(uint32 message, uint32 argument, status_t status)
+{
+	if (status != B_OK && status != B_NO_INIT) {
+		INFO("AMD PMC: message %" B_PRIu32 " (%#" B_PRIx32 "): %s, answer %#"
+			B_PRIx32 "%s\n", message, argument, strerror(status),
+			sPMC.registers.Read(kR5PMCResponse), sPMC.silent
+				? "; not used any more until the next start" : "");
+	}
+	return status;
+}
+
+
 static status_t
 send_pmc(uint32 message, uint32 argument, uint32* _answer = NULL)
 {
-	if (sPMCVariant == NULL)
-		return B_NO_INIT;
-	status_t status = r5_pmc_send(sPMC, *sPMCVariant, message, argument,
-		_answer);
-	if (status != B_OK) {
-		INFO("AMD PMC: message %" B_PRIu32 " (%#" B_PRIx32 "): %s, answer %#"
-			B_PRIx32 "\n", message, argument, strerror(status),
-			sPMC.Read(kR5PMCResponse));
-	}
-	if (status == B_BUSY || status == B_TIMED_OUT) {
-		INFO("AMD PMC: not used any more until the next start\n");
-		sPMCVariant = NULL;
-	}
-	return status;
+	return log_pmc(message, argument, sPMC.Send(message, argument, _answer));
+}
+
+
+/*!	The page table also has entries for the holes between the memory. */
+static bool
+is_ram(phys_addr_t address)
+{
+	vm_page* page = vm_lookup_page(address / B_PAGE_SIZE);
+	return page != NULL && page->State() != PAGE_STATE_UNUSED;
 }
 
 
@@ -146,23 +126,37 @@ map_registers(const char* name, phys_addr_t address, size_t size)
 static void
 init_pmc_log()
 {
+	uint32 blocks;
 	uint32 low;
 	uint32 high;
-	if (send_pmc(R5_PMC_BLOCKS, 0, &sPMCActive) != B_OK
+	if (send_pmc(R5_PMC_BLOCKS, 0, &blocks) != B_OK
 		|| send_pmc(R5_PMC_LOG_ADDRESS_LOW, 0, &low) != B_OK
-		|| send_pmc(R5_PMC_LOG_ADDRESS_HIGH, 0, &high) != B_OK
-		|| (low | high) == 0) {
+		|| send_pmc(R5_PMC_LOG_ADDRESS_HIGH, 0, &high) != B_OK) {
 		INFO("AMD PMC: no log\n");
 		return;
 	}
-	const phys_addr_t address = ((phys_addr_t)high << 32) | low;
+	const uint64 address = ((uint64)high << 32) | low;
+	// It is cleared before every sleep, so it must not be somebody's memory.
+	if (!r5_pmc_address_ok(address, kR5PMCLogSize, &is_ram)) {
+		INFO("AMD PMC: its log cannot be at %#" B_PRIx64 "\n", address);
+		return;
+	}
 	const phys_addr_t page = ROUNDDOWN(address, B_PAGE_SIZE);
 	volatile uint8* mapped = map_registers("r5 amd pmc log", page,
-		ROUNDUP(address + sizeof(r5_pmc_log) - page, B_PAGE_SIZE));
+		ROUNDUP(address + kR5PMCLogSize - page, B_PAGE_SIZE));
 	if (mapped != NULL)
-		sPMCLog = (volatile r5_pmc_log*)(mapped + (address - page));
-	INFO("AMD PMC: log at %#" B_PRIxPHYSADDR ", blocks %#" B_PRIx32 "%s\n",
-		address, sPMCActive, mapped != NULL ? "" : ", not mapped");
+		sPMCLog = mapped + (address - page);
+	INFO("AMD PMC: log at %#" B_PRIx64 ", blocks %#" B_PRIx32 "%s\n",
+		address, blocks, mapped != NULL ? "" : ", not mapped");
+}
+
+
+static uint32
+read_smn(pci_module_info* pci, uint32 address)
+{
+	InterruptsSpinLocker _(gR5AMDSMNLock);
+	pci->write_pci_config(0, 0, 0, kR5AMDSMNIndex, 4, address);
+	return pci->read_pci_config(0, 0, 0, kR5AMDSMNData, 4);
 }
 
 
@@ -177,52 +171,65 @@ init_pmc()
 	const uint16 vendor = pci->read_pci_config(0, 0, 0, PCI_vendor_id, 2);
 	const uint16 id = pci->read_pci_config(0, 0, 0, PCI_device_id, 2);
 	const r5_pmc_variant* variant = r5_find_pmc(vendor, id);
-	phys_addr_t base = 0;
+	uint32 low = 0;
+	uint32 high = 0;
+	bool same = false;
 	if (variant != NULL) {
-		cpu_status state = disable_interrupts();
-		pci->write_pci_config(0, 0, 0, kSMNIndex, 4, kSMNPMCBaseLow);
-		const uint32 low = pci->read_pci_config(0, 0, 0, kSMNData, 4);
-		pci->write_pci_config(0, 0, 0, kSMNIndex, 4, kSMNPMCBaseHigh);
-		const uint32 high = pci->read_pci_config(0, 0, 0, kSMNData, 4);
-		restore_interrupts(state);
-		if (low != 0xffffffff && (low & 0xfff00000) != 0)
-			base = r5_pmc_base(low, high);
+		low = read_smn(pci, kR5PMCBaseLow);
+		high = read_smn(pci, kR5PMCBaseHigh);
+		// Twice: the firmware can use the two registers, too, and it does not
+		// know the lock.
+		same = low == read_smn(pci, kR5PMCBaseLow)
+			&& high == read_smn(pci, kR5PMCBaseHigh);
 	}
 	put_module(B_PCI_MODULE_NAME);
-	if (base == 0) {
+	if (variant == NULL) {
 		INFO("AMD PMC: not known for %04x:%04x, S0ix goes without it\n",
 			vendor, id);
 		return;
 	}
-
-	sPMC.base = map_registers("r5 amd pmc", base, B_PAGE_SIZE);
-	if (sPMC.base == NULL)
+	const phys_addr_t base = r5_pmc_base(low, high);
+	if (!same || low == 0xffffffff || (low & 0xfff00000) == 0
+		|| !r5_pmc_address_ok(base, B_PAGE_SIZE, &is_ram)) {
+		INFO("AMD PMC: cannot be at %#" B_PRIxPHYSADDR "%s, S0ix goes without "
+			"it\n", base, same ? "" : " (two different answers)");
 		return;
+	}
+
+	volatile uint8* mapped = map_registers("r5 amd pmc", base, B_PAGE_SIZE);
+	if (mapped == NULL)
+		return;
+	sPMC.registers.base = mapped;
 	// It keeps the answer to the last message. Where nothing sensible is, it is
 	// not the PMC and must not be written.
-	const uint32 response = sPMC.Read(kR5PMCResponse);
+	const uint32 response = sPMC.registers.Read(kR5PMCResponse);
 	if (response == 0 || response == 0xffffffff) {
 		INFO("AMD PMC: nothing at %#" B_PRIxPHYSADDR " (%#" B_PRIx32 ")\n",
 			base, response);
 		return;
 	}
-	sPMCVariant = variant;
-	sChipset = map_registers("r5 amd chipset power", kChipsetPower,
-		B_PAGE_SIZE);
+	sPMC.variant = variant;
 	init_pmc_log();
 	send_pmc(R5_PMC_VERSION, 0, &sPMCVersion);
 	INFO("AMD PMC: %04x at %#" B_PRIxPHYSADDR ", version %#" B_PRIx32
 		", idle mask %#" B_PRIx32 "\n", id, base, sPMCVersion,
-		sPMC.Read(variant->idle_mask));
+		sPMC.registers.Read(variant->idle_mask));
 }
 
 
-static uint64
-chipset_time(uint32 offset)
+/*!	What the controller wrote about the sleep, as it is. */
+static void
+print_pmc_log()
 {
-	const uint32 low = *(volatile uint32*)(sChipset + offset);
-	const uint32 high = *(volatile uint32*)(sChipset + offset + 4);
-	return ((uint64)high << 32) | low;
+	static uint32 log[kR5PMCLogSize / 4];
+	for (size_t i = 0; i < B_COUNT_OF(log); i++)
+		log[i] = ((volatile uint32*)sPMCLog)[i];
+	size_t place = 0;
+	while (place < sizeof(log)) {
+		char text[200];
+		place = r5_pmc_format_log(log, sizeof(log), place, text, sizeof(text));
+		INFO("AMD PMC: log%s\n", text[0] != '\0' ? text : " empty");
+	}
 }
 
 
@@ -236,7 +243,10 @@ chipset_time(uint32 offset)
 static const uint32 kPinInterruptEnable = 1u << 11;
 static const uint32 kPinStatus = (1u << 28) | (1u << 29);
 	// interrupt and wake, each cleared by writing it
+static const int32 kMaxPinSignals = 8;
+	// how often one pin may signal in a sleep
 static const int32 kMaxPinInterrupts = 64;
+	// how often the controller may without a pin that explains it
 static const int32 kPinController = 63;
 	// not a pin: the controller's own register
 static const uint32 kPinEndOfInterrupt = 1u << 29;
@@ -249,7 +259,9 @@ static r5_device_resources sPinResources;
 static bool sPinsWatched;
 static void (*sPinEvent)();
 static int32 sPinInterrupts;
+static int32 sUnexplained;
 static int32 sLastPin;
+static uint8 sPinSignals[kMaxPins];
 
 
 static void
@@ -284,7 +296,10 @@ init_pins(acpi_module_info* acpi)
 }
 
 
-/*!	Only while the computer rests, when no other driver uses the pins. */
+/*!	Only while the computer rests, when no other driver uses the pins. So a pin
+	whose device nobody serves now, such as a touchpad, is turned off for this
+	sleep once it signalled a few times. The others go on.
+*/
 static int32
 pin_interrupt(void* /*data*/)
 {
@@ -295,18 +310,21 @@ pin_interrupt(void* /*data*/)
 		const uint32 value = sPins[i];
 		if ((value & kPinStatus) == 0 || (value & kPinInterruptEnable) == 0)
 			continue;
-		sPins[i] = value;
+		const bool silence = ++sPinSignals[i] >= kMaxPinSignals;
+		sPins[i] = silence ? value & ~kPinInterruptEnable : value;
 		pin = i;
 	}
 	if (sPinCount > kPinController)
 		sPins[kPinController] = sPins[kPinController] | kPinEndOfInterrupt;
-	if (atomic_add(&sPinInterrupts, 1) >= kMaxPinInterrupts) {
-		// One that nobody takes away. The alarm of the hardware clock is still
-		// there.
-		arch_int_disable_io_interrupt(sPinResources.interrupt);
-	}
-	if (pin < 0)
+	atomic_add(&sPinInterrupts, 1);
+	if (pin < 0) {
+		if (atomic_add(&sUnexplained, 1) + 1 == kMaxPinInterrupts) {
+			// One that nobody takes away. The hardware clock and ACPI still
+			// wake the computer.
+			arch_int_disable_io_interrupt(sPinResources.interrupt);
+		}
 		return B_UNHANDLED_INTERRUPT;
+	}
 	atomic_set(&sLastPin, pin);
 	sPinEvent();
 	return B_HANDLED_INTERRUPT;
@@ -320,7 +338,9 @@ watch_pins(void (*event)())
 		return false;
 	sPinEvent = event;
 	atomic_set(&sPinInterrupts, 0);
+	atomic_set(&sUnexplained, 0);
 	atomic_set(&sLastPin, -1);
+	memset(sPinSignals, 0, sizeof(sPinSignals));
 	// What came before does not count, and would hold the line down.
 	for (int32 i = 0; i < sPinCount; i++) {
 		const uint32 value = sPins[i];
@@ -340,6 +360,26 @@ watch_pins(void (*event)())
 			sPinResources.interrupt, strerror(status));
 	}
 	return status == B_OK;
+}
+
+
+static void
+unwatch_pins()
+{
+	if (atomic_get(&sUnexplained) >= kMaxPinInterrupts) {
+		// Another driver can have a handler for it, too.
+		arch_int_enable_io_interrupt(sPinResources.interrupt);
+	}
+	remove_io_interrupt_handler(sPinResources.interrupt, &pin_interrupt, NULL);
+	for (int32 i = 0; i < sPinCount; i++) {
+		if (sPinSignals[i] < kMaxPinSignals)
+			continue;
+		sPins[i] = (sPins[i] & ~kPinStatus) | kPinInterruptEnable;
+		INFO("AMD: pin %" B_PRId32 " was turned off for this sleep\n", i);
+	}
+	INFO("AMD: %" B_PRId32 " interrupts of the GPIO controller, the last from "
+		"pin %" B_PRId32 "\n", atomic_get(&sPinInterrupts),
+		atomic_get(&sLastPin));
 }
 
 
@@ -632,7 +672,7 @@ r5_s0ix_vendor_init(acpi_module_info* acpi)
 		return;
 	sInitialized = true;
 	init_pmc();
-	if (sPMCVariant != NULL)
+	if (sPMC.variant != NULL)
 		init_pins(acpi);
 	init_counters(acpi);
 }
@@ -641,27 +681,25 @@ r5_s0ix_vendor_init(acpi_module_info* acpi)
 void
 r5_s0ix_vendor_enter(uint32 wakeAfter, void (*event)())
 {
-	sTimeInS0i3 = 0;
 	sPinsWatched = false;
-	if (sPMCVariant != NULL) {
-		const uint32 argument = r5_pmc_sleep_argument(*sPMCVariant,
-			sPMCVersion, wakeAfter);
-		if (argument != 1)
-			sPinsWatched = watch_pins(event);
+	if (sPMC.variant != NULL) {
+		// Always: the firmware also reports the wake of a USB controller through
+		// a pin.
+		sPinsWatched = watch_pins(event);
 		if (sPMCLog != NULL) {
-			memset((void*)sPMCLog, 0, sizeof(r5_pmc_log));
+			memset((void*)sPMCLog, 0, kR5PMCLogSize);
 			send_pmc(R5_PMC_LOG_RESET, 0);
 			send_pmc(R5_PMC_LOG_START, 0);
 		}
-		if (sChipset != NULL)
-			sLastEntry = chipset_time(kChipsetEntry);
-		// (without the interrupt nobody would hear the PMC's alarm)
-		status_t status = send_pmc(R5_PMC_READY_TO_SLEEP,
-			sPinsWatched ? argument : 1);
+		// Without the watch nobody would hear the PMC's alarm.
+		const uint32 argument = r5_pmc_sleep_argument(*sPMC.variant,
+			sPMCVersion, sPinsWatched ? wakeAfter : 0);
+		status_t status = log_pmc(R5_PMC_READY_TO_SLEEP, argument,
+			sPMC.Ready(argument));
 		INFO("AMD PMC: ready to sleep%s: %s, idle mask %#" B_PRIx32 "\n",
-			sPinsWatched ? ", with the alarm of the clock" : "",
-			strerror(status), sPMCVariant != NULL
-				? sPMC.Read(sPMCVariant->idle_mask) : 0);
+			argument != 1 ? ", with the alarm of the clock" : "",
+			strerror(status),
+			sPMC.registers.Read(sPMC.variant->idle_mask));
 	}
 
 	if (sChipsetCounter.exists)
@@ -673,24 +711,8 @@ r5_s0ix_vendor_enter(uint32 wakeAfter, void (*event)())
 }
 
 
-bigtime_t
-r5_s0ix_vendor_after_event()
-{
-	if (sChipset == NULL)
-		return 0;
-	const uint64 entry = chipset_time(kChipsetEntry);
-	const uint64 exit = chipset_time(kChipsetExit);
-	if (entry == sLastEntry)
-		return 0;
-	sLastEntry = entry;
-	if (exit > entry)
-		sTimeInS0i3 += (exit - entry) / 48;
-	return kS0i3Pause;
-}
-
-
 void
-r5_s0ix_vendor_leave(bigtime_t slept, r5_sleep_depth& depth)
+r5_s0ix_vendor_leave(r5_sleep_depth& depth)
 {
 	const bigtime_t passed = system_time() - sTimeBefore;
 	const uint64 ticks = read_tsc() - sTSCBefore;
@@ -706,43 +728,13 @@ r5_s0ix_vendor_leave(bigtime_t slept, r5_sleep_depth& depth)
 			read_chipset_counter(), 0);
 	}
 
-	if (sPinsWatched) {
-		const int32 count = atomic_get_and_set(&sPinInterrupts, 0);
-		if (count > kMaxPinInterrupts) {
-			// Another driver can have a handler for it, too.
-			arch_int_enable_io_interrupt(sPinResources.interrupt);
-		}
-		remove_io_interrupt_handler(sPinResources.interrupt, &pin_interrupt,
-			NULL);
-		sPinsWatched = false;
-		INFO("AMD: %" B_PRId32 " interrupts of the GPIO controller, the last "
-			"from pin %" B_PRId32 "\n", count,
-			atomic_get(&sLastPin));
-	}
-	if (sPMC.base == NULL)
+	if (sPinsWatched)
+		unwatch_pins();
+	sPinsWatched = false;
+	if (sPMC.variant == NULL)
 		return;
-	depth.name = "S0i3";
-	if (send_pmc(R5_PMC_READY_TO_SLEEP, 0) == B_OK && sPMCLog != NULL
-		&& send_pmc(R5_PMC_LOG_WRITE, 0) == B_OK) {
-		r5_pmc_log log;
-		memcpy(&log, (const void*)sPMCLog, sizeof(log));
-		const int32 model = (gCPU[0].arch.extended_model << 4)
-			| gCPU[0].arch.model;
-		const bool other = sPMCVariant->message == 0x938 && model == 0x70;
-		r5_pmc_read_log(log, sPMCActive,
-			other ? kR5PMCBlocks1AhModel70h : kR5PMCBlocks,
-			other ? B_COUNT_OF(kR5PMCBlocks1AhModel70h)
-				: sPMCVariant->block_count, slept, depth);
-		INFO("AMD PMC: status %" B_PRIu32 ", %" B_PRIu64 " us into S0i3, %"
-			B_PRIu64 " us in it, %" B_PRIu64 " us out of it\n",
-			log.s0i3_last_entry_status, log.time_entering_s0i3_last,
-			log.time_in_s0i3_last, log.time_to_resume_last);
-	}
-	if (sTimeInS0i3 > 0) {
-		INFO("AMD: %" B_PRId64 " ms in S0i3 by the chipset's times\n",
-			sTimeInS0i3 / 1000);
-		// The log only has the last time; it can have been there more often.
-		if (sTimeInS0i3 > depth.deepest && sTimeInS0i3 <= slept + 2000000)
-			depth.deepest = sTimeInS0i3;
+	if (log_pmc(R5_PMC_READY_TO_SLEEP, 0, sPMC.TakeBack()) == B_OK
+		&& sPMCLog != NULL && send_pmc(R5_PMC_LOG_WRITE, 0) == B_OK) {
+		print_pmc_log();
 	}
 }

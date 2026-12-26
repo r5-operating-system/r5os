@@ -53,5 +53,5 @@ If the screen freezes in step 2 or 3: wait one minute, hold the power button for
 
 Only when the graphics part of `docs/GRAPHICS.md` ("GPU and display around S0ix") is built. Then on each laptop: `r5sleep --wake 30`, the lid, the power button, and a key on a USB keyboard; five times each for the lid. The line `sleep: S0ix: rested ...` says how deep it was:
 
-- **AMD:** `S0i3 for N ms`, near the whole time (Linux: 10.57 of 11 seconds). `GFX 99%` behind "not asleep" means that GFXOFF is needed.
+- **AMD:** the line says that nothing counts how deep it was. Look at `sleep: AMD PMC: log ...` instead: the number that is near the whole time in microseconds is the time in S0i3 (Linux: 10.57 of 11 seconds). Note the place before the colon in #6158. No such number means that the processor did not get there. Then do one more sleep in which something that does not wake comes by (touch the touchpad with the lid open), and see whether it got back.
 - **Intel:** `together in it for N ms` near the whole time. `SLP_S0 not reached` is no error by itself: Linux did not reach it either after the lid and the power button on this laptop. By the clock it did.

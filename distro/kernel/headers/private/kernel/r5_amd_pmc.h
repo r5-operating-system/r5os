@@ -2,8 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The power controller (PMC) of AMD's processors during S0ix: the messages, and
- * what its log says. It needs no hardware, so scripts/test-sleep-order.sh can
+ * The power controller (PMC) of AMD's processors during S0ix: where it is, the
+ * messages, and its log. It needs no hardware, so scripts/test-sleep-order.sh can
  * test it; the registers are in arch/x86/r5_s0ix_vendor.cpp. Where each value
  * comes from is in docs/design/SLEEP-S0IX-DIFF.md.
  */
@@ -11,12 +11,22 @@
 #define _KERNEL_R5_AMD_PMC_H
 
 
+#include <OS.h>
 #include <SupportDefs.h>
 
-#include <r5_sleep_idle.h>
+#include <stdio.h>
+#include <string.h>
 
 
-// The registers of the mailbox
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2025 The FreeBSD Foundation
+// SPDX-License-Identifier: BSD-2-Clause
+// The registers, messages and host bridges are data of FreeBSD's amdsmu
+// (sys/dev/amdsmu, developed by Aymeric Wibo). Those of 0x1630 are the same in
+// our recording of 25 Dec 2026.
+static const uint32 kR5PMCBaseLow = 0x13b102e8;
+static const uint32 kR5PMCBaseHigh = 0x13b102ec;
+	// where the address of the mailbox is, on the management network
 static const uint32 kR5PMCResponse = 0x980;
 static const uint32 kR5PMCArgument = 0x9bc;
 
@@ -33,43 +43,6 @@ enum {
 
 static const uint32 kR5PMCResponseOK = 0x01;
 
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-// from arch_s2idle.cpp of air/OS (airos-works/haiku), as of a4ddc481
-struct r5_pmc_log {
-	uint32	table_version;
-	uint32	hint_count;
-	uint32	s0i3_last_entry_status;
-	uint32	time_in_s0i2;
-	uint64	time_entering_s0i3_last;
-	uint64	time_entering_s0i3_total;
-	uint64	time_to_resume_last;
-	uint64	time_to_resume_total;
-	uint64	time_in_s0i3_last;
-	uint64	time_in_s0i3_total;
-	uint64	time_in_sw_drips_last;
-	uint64	time_in_sw_drips_total;
-	uint64	time_condition_not_met_last[32];
-	uint64	time_condition_not_met_total[32];
-} _PACKED;
-
-static const char* const kR5PMCBlocks[] = {
-	"DISPLAY", "CPU", "GFX", "VDD", "ACP", "VCN", "ISP", "NBIO", "DF",
-	"USB3_0", "USB3_1", "LAPIC", "USB3_2", "USB3_3", "USB3_4", "USB4_0",
-	"USB4_1", "MPM", "JPEG", "IPU", "UMSCH", "VPE"
-};
-
-static const char* const kR5PMCBlocks1AhModel70h[] = {
-	"DISPLAY", "CPU", "GFX", "VDD", "VDD_CCX", "ACP", "VCN_0", "VCN_1",
-	"ISP", "NBIO", "DF", "USB3_0", "USB3_1", "LAPIC", "USB3_2", "USB4_RT0",
-	"USB4_RT1", "USB4_0", "USB4_1", "MPM", "JPEG_0", "JPEG_1", "IPU", "UMSCH",
-	"VPE"
-};
-// SPDX-SnippetEnd
-
-
 /*!	The only table of S0ix with device IDs: where this processor's power
 	controller has its registers. A processor that is not here sleeps without
 	it, by the generic path alone.
@@ -79,25 +52,26 @@ struct r5_pmc_variant {
 		// device ID of the host bridge 0:0.0, vendor 0x1022
 	uint16	message;
 	uint16	idle_mask;
-	uint8	block_count;
-		// how many of kR5PMCBlocks it knows
 	uint32	alarm_version;
 		// From this version of its firmware on, it takes the alarm of the
 		// clock with the message that the system is ready. 0: not known.
+		// (from our recording: firmware 64.72.0)
 };
 
 static const r5_pmc_variant kR5PMCVariants[] = {
-	// our recording of 25 Dec 2026, firmware 64.72.0; FreeBSD's amdsmu
-	{ 0x1630, 0x538, 0x094, 12, 0x404800 },
-	// FreeBSD's amdsmu (sys/dev/amdsmu/amdsmu.h), not seen by us
-	{ 0x14b5, 0x538, 0xd14, 12, 0 },
-	// air/OS, and FreeBSD's amdsmu
-	{ 0x14e8, 0x538, 0xd14, 21, 0 },
-	// air/OS
-	{ 0x1507, 0x938, 0xf14, 22, 0 },
-	// air/OS, and FreeBSD's amdsmu
-	{ 0x1122, 0x938, 0xf14, 22, 0 }
+	{ 0x1630, 0x538, 0x094, 0x404800 },
+	{ 0x14b5, 0x538, 0xd14, 0 },
+	{ 0x14e8, 0x538, 0xd14, 0 },
+	{ 0x1122, 0x938, 0xf14, 0 }
 };
+// SPDX-SnippetEnd
+
+// How long the controller gets for an answer, and how often it is asked
+static const bigtime_t kR5PMCLimit = 1000000;
+static const bigtime_t kR5PMCInterval = 50;
+
+static const size_t kR5PMCLogSize = 0x250;
+	// what Linux mapped of the log in our recording
 
 
 static inline const r5_pmc_variant*
@@ -116,6 +90,29 @@ static inline phys_addr_t
 r5_pmc_base(uint32 low, uint32 high)
 {
 	return ((phys_addr_t)(high & 0xffff) << 32) + (low & 0xfff00000) + 0x10000;
+}
+
+
+/*!	Whether the kernel may use \a size bytes at an address that the hardware
+	named: a wrong answer must not end in memory that somebody else uses.
+	\a isRAM(phys_addr_t) says whether the kernel has that page as its memory.
+*/
+template<typename IsRAM>
+static inline bool
+r5_pmc_address_ok(uint64 address, size_t size, IsRAM isRAM)
+{
+	const uint64 kEnd = 1ULL << 52;
+		// more physical addresses are not possible on x86-64
+	if (address == 0 || (address & 7) != 0 || address >= kEnd
+		|| size > kEnd - address) {
+		return false;
+	}
+	for (uint64 page = address & ~(uint64)(B_PAGE_SIZE - 1);
+			page < address + size; page += B_PAGE_SIZE) {
+		if (isRAM((phys_addr_t)page))
+			return false;
+	}
+	return true;
 }
 
 
@@ -177,36 +174,78 @@ r5_pmc_send(Registers& registers, const r5_pmc_variant& variant, uint32 message,
 }
 
 
-/*!	Reads the log after a sleep. \a slept: how long the hardware clock says it
-	was, so that numbers that cannot be true are left out. \a active: the
-	blocks this controller reports, one bit for each. The blocks are only of
-	interest when they kept the computer out of S0i3 for most of the time: each
-	one is on for a moment on the way in and out.
+/*!	The controller as a sleep uses it. One that does not answer is left alone
+	until the next start, because each message then costs a second. But when it
+	was told that the system is ready and only did not answer in time, it may
+	have heard it all the same. So that is taken back first, once.
 */
-static inline void
-r5_pmc_read_log(const r5_pmc_log& log, uint32 active,
-	const char* const* blocks, uint32 blockCount, bigtime_t slept,
-	r5_sleep_depth& depth)
+template<typename Registers>
+struct r5_pmc_controller {
+	Registers				registers;
+	const r5_pmc_variant*	variant;
+		// NULL without a controller, and when it is left alone
+	bool					silent;
+	bool					ready;
+		// It was, or can have been, told that the system is ready.
+
+	status_t Send(uint32 message, uint32 argument, uint32* _answer = NULL)
+	{
+		if (variant == NULL || silent)
+			return B_NO_INIT;
+		status_t status = r5_pmc_send(registers, *variant, message, argument,
+			_answer);
+		silent = status == B_BUSY || status == B_TIMED_OUT;
+		return status;
+	}
+
+	status_t Ready(uint32 argument)
+	{
+		status_t status = Send(R5_PMC_READY_TO_SLEEP, argument);
+		ready = status == B_OK || status == B_TIMED_OUT;
+			// With the other answers it was not sent, or was refused.
+		return status;
+	}
+
+	/*!	After every sleep. */
+	status_t TakeBack()
+	{
+		status_t status = B_OK;
+		if (variant != NULL && ready) {
+			status = r5_pmc_send(registers, *variant, R5_PMC_READY_TO_SLEEP,
+				0);
+			silent |= status == B_BUSY || status == B_TIMED_OUT;
+		}
+		ready = false;
+		if (silent)
+			variant = NULL;
+		return status;
+	}
+};
+
+
+/*!	The log after a sleep, as text: the 32-bit words that are not 0, each with
+	its place in bytes. What the places mean is not known from a source that R5
+	can use; a sleep of a known length shows which one holds that time.
+	Returns the place to go on with, \a size at the end.
+*/
+static inline size_t
+r5_pmc_format_log(const uint32* log, size_t size, size_t from, char* text,
+	size_t textSize)
 {
-	const bigtime_t longest = slept + 2000000;
-		// the hardware clock counts whole seconds
-	const uint64 deepest = log.time_in_s0i3_last;
-	if (deepest > (uint64)longest) {
-		depth.deepest = -1;
-		return;
-	}
-	depth.deepest = log.s0i3_last_entry_status != 0 ? deepest : 0;
-	if (depth.deepest >= slept / 2)
-		return;
-	for (uint32 i = 0; i < blockCount && i < 32; i++) {
-		const uint64 time = log.time_condition_not_met_last[i];
-		if ((active & (1u << i)) == 0 || time == 0 || time > (uint64)longest)
+	size_t length = 0;
+	text[0] = '\0';
+	for (; from < size; from += 4) {
+		if (log[from / 4] == 0)
 			continue;
-		const int32 percent = slept > 0
-			? (int32)min_c(time * 100 / slept, 100) : 100;
-		if (percent > 0)
-			r5_add_blocker(depth, blocks[i], percent);
+		char word[32];
+		snprintf(word, sizeof(word), " %u:%u", (unsigned)from,
+			(unsigned)log[from / 4]);
+		if (length + strlen(word) >= textSize)
+			break;
+		strcpy(text + length, word);
+		length += strlen(word);
 	}
+	return from;
 }
 
 

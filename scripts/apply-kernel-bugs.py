@@ -1286,6 +1286,8 @@ def install_sleep() -> None:
         "headers/private/kernel/arch/x86/arch_kernel_args.h",
         "headers/private/kernel/arch/x86/descriptors.h",
         "headers/private/kernel/arch/x86/ioapic.h",
+        "headers/private/kernel/arch/x86/r5_amd_smn.h",
+        "src/add-ons/kernel/drivers/power/amd_thermal/amd_thermal.cpp",
         "headers/private/system/r5_sleep_request.h",
         "headers/os/drivers/ACPI.h",
         "src/system/boot/platform/bios_ia32/mmu.cpp",

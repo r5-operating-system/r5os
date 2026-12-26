@@ -3,7 +3,7 @@
 //
 // The rules of S0ix that belong to one vendor (docs/POWER.md, section 6): what
 // AMD's firmware and power controller hear, with a controller that is played,
-// what its log and Intel's counters say, and what the line in the syslog makes
+// where its log may be, what Intel's counters say, and what the line in the syslog makes
 // of it. The numbers are those that were recorded under Linux
 // (docs/design/SLEEP-S0IX-DIFF.md). r5_s0ix_vendor.cpp itself, with the real
 // registers, is not run. Start: scripts/test-sleep-order.sh
@@ -17,6 +17,7 @@
 #include <SleepHostStubs.h>
 
 #include <r5_amd_pmc.h>
+#include <r5_sleep_idle.h>
 #include <r5_sleep_tables.h>
 
 
@@ -72,7 +73,7 @@ test_firmware()
 	firmware.log = "";
 	r5_lps0_run(firmware, masks, kR5LPS0Enter);
 	r5_lps0_run(firmware, masks, kR5LPS0Leave);
-	check(firmware.log == "A4M3A2M7M5A3M6M9M8M4A5",
+	check(firmware.log == "M3A4A2M7M5A3M6M9M8M4A5",
 		"AMD, a firmware with all functions");
 }
 
@@ -133,6 +134,7 @@ test_controller()
 			&& variant->idle_mask == 0x94
 			&& r5_find_pmc(0x1022, 0x1122)->message == 0x938
 			&& r5_find_pmc(0x1022, 0x14a4) == NULL
+			&& r5_find_pmc(0x1022, 0x1507) == NULL
 			&& r5_find_pmc(0x8086, 0x1630) == NULL,
 		"the controller by the host bridge, and none for an unknown one");
 	check(r5_pmc_base(0xfdd00001, 0) == 0xfdd10000
@@ -177,41 +179,93 @@ test_controller()
 
 
 static void
+test_silent_controller()
+{
+	const r5_pmc_variant* variant = r5_find_pmc(0x1022, 0x1630);
+	r5_pmc_controller<played_controller> pmc = {};
+	pmc.variant = variant;
+	pmc.registers.message_register = 0x538;
+	pmc.registers.registers[kR5PMCResponse] = 1;
+	check(pmc.Ready(1) == B_OK && pmc.TakeBack() == B_OK
+			&& pmc.variant != NULL && pmc.registers.log
+				== std::vector<std::string>({ "3:0x1", "3:0" }),
+		"ready, and taken back after the sleep");
+	check(pmc.TakeBack() == B_OK && pmc.registers.log.size() == 2,
+		"nothing is taken back that was not said");
+
+	// It heard the message, but answers after more than the limit.
+	pmc.registers.log.clear();
+	pmc.registers.waits = 0;
+	pmc.registers.delay = 60;
+	check(pmc.Ready(1) == B_TIMED_OUT
+			&& pmc.Send(R5_PMC_VERSION, 0) == B_NO_INIT,
+		"no more messages after one without an answer");
+	pmc.registers.waits = 0;
+	pmc.registers.delay = 0;
+	check(pmc.TakeBack() == B_OK && pmc.variant == NULL && pmc.registers.log
+				== std::vector<std::string>({ "3:0x1", "3:0" }),
+		"but the ready is taken back once it answers, and then it is left alone");
+
+	pmc = {};
+	pmc.variant = variant;
+	pmc.registers.message_register = 0x538;
+	pmc.registers.registers[kR5PMCResponse] = 1;
+	pmc.registers.delay = 1000;
+	pmc.Ready(1);
+	pmc.registers.waits = 0;
+	check(pmc.TakeBack() == B_BUSY && pmc.variant == NULL
+			&& pmc.registers.log.size() == 1,
+		"one that never answers does not hold up the wake for ever");
+}
+
+
+static bool
+played_ram(phys_addr_t page)
+{
+	return page < 0xc0000000 || (page >= 0x100000000 && page < 0x43e000000);
+}
+
+
+static void
+test_addresses()
+{
+	check(r5_pmc_address_ok(0xcaed7a80, kR5PMCLogSize, &played_ram)
+			&& r5_pmc_address_ok(0xfdd10000, B_PAGE_SIZE, &played_ram),
+		"the two addresses of our recording");
+	check(!r5_pmc_address_ok(r5_pmc_base(0x2d000000, 0), B_PAGE_SIZE,
+				&played_ram)
+			&& !r5_pmc_address_ok(0x100000000 - 8, kR5PMCLogSize, &played_ram)
+			&& !r5_pmc_address_ok(0xc0000000 - 8, kR5PMCLogSize, &played_ram)
+			&& !r5_pmc_address_ok(0, kR5PMCLogSize, &played_ram),
+		"none in memory, also not at its end or its start");
+	check(!r5_pmc_address_ok(0xcaed7a84, kR5PMCLogSize, &played_ram)
+			&& !r5_pmc_address_ok(~0ULL - 7, kR5PMCLogSize, &played_ram)
+			&& !r5_pmc_address_ok((1ULL << 52) - 8, kR5PMCLogSize, &played_ram),
+		"nor one that is not aligned or goes past the end");
+}
+
+
+static void
 test_log()
 {
-	check(sizeof(r5_pmc_log) == 0x250
-			&& offsetof(r5_pmc_log, s0i3_last_entry_status) == 8
-			&& offsetof(r5_pmc_log, time_in_s0i3_last) == 48
-			&& offsetof(r5_pmc_log, time_condition_not_met_last) == 80,
-		"the places in the log");
-
-	r5_pmc_log log = {};
-	log.s0i3_last_entry_status = 1;
-	log.time_in_s0i3_last = 10570000;
-	log.time_condition_not_met_last[1] = 300000;
-	r5_sleep_depth depth = { "S0i3", -1, -1, "" };
-	r5_pmc_read_log(log, 0x73f, kR5PMCBlocks, 12, 11000000, depth);
-	check(depth.deepest == 10570000 && depth.blockers[0] == '\0',
-		"a sleep in S0i3 names no blocks");
-
-	memset(&log, 0, sizeof(log));
-	log.time_condition_not_met_last[2] = 10900000;
-	log.time_condition_not_met_last[3] = 5500000;
-	log.time_condition_not_met_last[6] = 9000000;
-		// not one of those it reports
-	log.time_condition_not_met_last[9] = ~0ULL;
-	log.time_condition_not_met_last[14] = 9000000;
-	depth.deepest = -1;
-	r5_pmc_read_log(log, 0x473f, kR5PMCBlocks, 12, 11000000, depth);
-	check(depth.deepest == 0 && strcmp(depth.blockers, "GFX 99%, VDD 50%") == 0,
-		"one that did not get there names what was on");
-
-	depth.blockers[0] = '\0';
-	log.s0i3_last_entry_status = 0xcdf7;
-	log.time_in_s0i3_last = 0x7f00000000000000ULL;
-	r5_pmc_read_log(log, 0x73f, kR5PMCBlocks, 12, 11000000, depth);
-	check(depth.deepest == -1 && depth.blockers[0] == '\0',
-		"numbers that cannot be true are not used");
+	uint32 log[kR5PMCLogSize / 4] = {};
+	char text[32];
+	check(r5_pmc_format_log(log, sizeof(log), 0, text, sizeof(text))
+				== sizeof(log) && text[0] == '\0',
+		"an empty log");
+	log[0] = 3;
+	log[12] = 10571746;
+	log[147] = 7;
+	check(r5_pmc_format_log(log, sizeof(log), 0, text, sizeof(text))
+				== sizeof(log) && strcmp(text, " 0:3 48:10571746 588:7") == 0,
+		"the words that are not 0, with their places");
+	char small[17];
+	const size_t next = r5_pmc_format_log(log, sizeof(log), 0, small,
+		sizeof(small));
+	check(next == 588 && strcmp(small, " 0:3 48:10571746") == 0
+			&& r5_pmc_format_log(log, sizeof(log), next, small, sizeof(small))
+				== sizeof(log) && strcmp(small, " 588:7") == 0,
+		"a log that takes more than one line");
 }
 
 
@@ -317,20 +371,20 @@ line_ends(const r5_sleep_depth& depth, const char* end)
 static void
 test_line()
 {
-	check(line_ends({ "S0i3", 10570000, -1, "" },
-			"deepest state; S0i3 for 10570 ms"),
-		"the line of a sleep that reached S0i3");
+	check(line_ends({ "SLP_S0", 10570000, -1, "" },
+			"deepest state; SLP_S0 for 10570 ms"),
+		"the line of a sleep that reached it");
 	check(line_ends({ "SLP_S0", 0, 9900000, "" }, "deepest state, together in "
 			"it for 9900 ms; SLP_S0 not reached"),
 		"the line of one where only the processors were deep");
-	check(line_ends({ "S0i3", 0, -1, "GFX 99%" },
-			"S0i3 not reached; not asleep: GFX 99%"),
+	check(line_ends({ "SLP_S0", 0, -1, "GP17.XHC0" },
+			"SLP_S0 not reached; not asleep: GP17.XHC0"),
 		"the line with what kept it out");
-	check(line_ends({ "S0i3", -1, -1, "" },
-			"S0i3 not known, its counter did not answer"),
+	check(line_ends({ "SLP_S0", -1, -1, "" },
+			"SLP_S0 not known, its counter did not answer"),
 		"the line when the counter does not answer");
 
-	r5_sleep_depth depth = { "S0i3", 0, -1, "" };
+	r5_sleep_depth depth = { "SLP_S0", 0, -1, "" };
 	for (int i = 0; i < 100; i++)
 		r5_add_blocker(depth, "\\_SB.PCI0.GPP3.PCRD");
 	const std::string blockers = depth.blockers;
@@ -348,6 +402,8 @@ main()
 {
 	test_firmware();
 	test_controller();
+	test_silent_controller();
+	test_addresses();
 	test_log();
 	test_counters();
 	test_resources();

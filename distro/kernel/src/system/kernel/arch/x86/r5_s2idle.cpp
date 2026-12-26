@@ -369,8 +369,7 @@ rest(bigtime_t* _rested)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const bigtime_t pause = r5_s0ix_vendor_after_event();
-	const bigtime_t end = system_time() + max_c(kSettleLimit, pause);
+	const bigtime_t end = system_time() + kSettleLimit;
 	while (atomic_get(&sReported) == 0 && system_time() < end) {
 		if (sHasAlarm && check_clock())
 			break;
@@ -461,16 +460,8 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		}
 	}
 
-	bool hasClockInterrupt = false;
 	bool alarm = false;
 	if (status == B_OK && wakeAfter != 0) {
-		status_t clockStatus = install_io_interrupt_handler(kClockInterrupt,
-			&clock_interrupt, NULL, 0);
-		hasClockInterrupt = clockStatus == B_OK;
-		if (!hasClockInterrupt) {
-			INFO("S0ix: no interrupt of the clock: %s\n",
-				strerror(clockStatus));
-		}
 		alarm = r5_prepare_rtc_alarm(acpi, wakeAfter);
 		if (!alarm)
 			status = B_NOT_SUPPORTED;
@@ -500,13 +491,23 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// The clock is read before its interrupt has a handler, and after that
+		// handler is gone: both use its registers.
+		const uint64 hardwareStart = arch_rtc_get_hw_time();
+		bool hasClockInterrupt = false;
 		if (alarm) {
+			status_t clockStatus = install_io_interrupt_handler(
+				kClockInterrupt, &clock_interrupt, NULL, 0);
+			hasClockInterrupt = clockStatus == B_OK;
+			if (!hasClockInterrupt) {
+				INFO("S0ix: no interrupt of the clock: %s\n",
+					strerror(clockStatus));
+			}
 			InterruptsSpinLocker _(sClockLock);
 			r5_set_rtc_alarm(wakeAfter);
 		}
 		sHasAlarm = alarm;
 		atomic_set(&sListening, 1);
-		const uint64 hardwareStart = arch_rtc_get_hw_time();
 		r5_s0ix_vendor_enter(alarm ? wakeAfter : 0, &note_event);
 		// SPDX-SnippetEnd
 
@@ -523,11 +524,15 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (hasClockInterrupt) {
+			remove_io_interrupt_handler(kClockInterrupt, &clock_interrupt,
+				NULL);
+		}
 		// By the hardware clock: the TSC can have stood still.
 		const bigtime_t passed
 			= (bigtime_t)(arch_rtc_get_hw_time() - hardwareStart) * 1000000;
 		const bigtime_t duration = max_c(passed, end - start);
-		r5_s0ix_vendor_leave(duration, depth);
+		r5_s0ix_vendor_leave(depth);
 		if (depth.deepest > duration / 2)
 			depth.blockers[0] = '\0';
 				// It got there all the same.
@@ -553,8 +558,6 @@ arch_sleep_idle_enter(uint32 wakeAfter)
 
 	if (alarm)
 		r5_disarm_rtc_alarm();
-	if (hasClockInterrupt)
-		remove_io_interrupt_handler(kClockInterrupt, &clock_interrupt, NULL);
 	if (hasACPIInterrupt)
 		remove_io_interrupt_handler(acpiInterrupt, &acpi_interrupt, NULL);
 	if (sEventSem >= 0)

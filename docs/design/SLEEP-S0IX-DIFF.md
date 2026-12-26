@@ -3,7 +3,7 @@
 
 The full comparison for round 3, second part (#4669, `docs/POWER.md` section 6). It was written before the code, as `AGENTS.md` asks for hardware work: every firmware call, register and power state between "go to sleep" and "awake again", decoded, on the same two computers. "AMD" and "Intel" below are those two; nothing in R5 looks at their model.
 
-**Where it comes from.** Linux 7.3.6, recorded with `scripts/hw-trace/capture-laptop.sh`: the AMD computer on 25 Dec 2026, the Intel computer in two starts. The recordings themselves are not in this repository. The firmware tables in them were taken apart with `iasl`. R5 is `main` of 26 Dec 2026 (`95b731f6fd`). "Not in the recording" means exactly that; nothing was filled in from memory.
+**Where it comes from.** Linux 7.3.6, recorded with `scripts/hw-trace/capture-laptop.sh`: the AMD computer on 25 Dec 2026, the Intel computer in two starts. The recordings themselves are not in this repository. The firmware tables in them were taken apart with `iasl`. R5 is `main` of 26 Dec 2026 (`95b731f6fd`). "Not in the recording" means exactly that; nothing was filled in from memory. Where another source says what Linux does, that source is named.
 
 **What became of each difference:** *A* = built in the pull request with the firmware calls and the counters, *B* = built in the pull request with the power states of the devices, *G* = designed in `docs/GRAPHICS.md`, "GPU and display around S0ix", not built, *same* = no difference that matters, *no* = left out, with the reason.
 
@@ -25,7 +25,7 @@ The full comparison for round 3, second part (#4669, `docs/POWER.md` section 6).
 | 12 | `_DSW` for the wake device, its GPE (AMD `0x19`) on | Only for the lid and the buttons | B |
 | 13 | `_PR3` resources on, `_PS3`, `_PR0` resources off that nobody else needs | Only the resources in `_PRW` | B |
 | 14 | D3cold where the firmware has it | - | no: a device that lost its power needs the waits and the link start of a hot plug. Neither recording shows that a D3cold was needed. The firmware takes the power itself in S0i3 (3) |
-| 15 | GPIO (AMD): the pins 12, 17 and 31 lose their interrupt; 17 (touchpad) stays a wake pin | Nothing | no: the pins belong to the touchpad and the touch screen, and R5 does not wake by either on I2C yet. A pin that signals counts as another event, after which the computer goes back to sleep |
+| 15 | GPIO (AMD): the pins 12, 17 and 31 lose their interrupt; 17 (touchpad) stays a wake pin | Nothing | A, in another way: R5 listens to the controller in every sleep with a known PMC, because the firmware also reports the wake of a USB controller through a pin (`_EVT`, pins `0x3A` and `0x3B`). A pin that signals counts as another event, after which the computer goes back to sleep. One that signals eight times is turned off until the wake; that is what happens to a touchpad that nobody serves |
 | 16 | Embedded controller: its interrupt stays off until the wake | Its events run and the computer goes back to sleep | same: 1 s of work for each event, no wake |
 | 17 | Intel: `intel_pmc_core` tells the PMC to ignore the latency wishes (LTR) of two blocks, numbers 3 and 6, and takes 3 back at the wake | Nothing | no: which register and which number is which block differs for each chipset. We know it only from Linux (GPL), which R5 does not copy; there is no register recording of the Intel computer yet, and Intel's public datasheets of its chipsets were not searched. A round of its own, if the counters show that it is needed |
 | 18 | Intel: MSR `0xE2` goes from `0x1e008008` to `0x1a008008` (C1 demotion) | Not changed | no: bit 26 only says whether the processor may choose C1 instead of a deeper state by itself. R5 names the deepest state for each halt. The processors reached package C10 |
@@ -35,10 +35,10 @@ The full comparison for round 3, second part (#4669, `docs/POWER.md` section 6).
 | # | Linux | R5 before this round | Now |
 |---|---|---|---|
 | 19 | AMD: `_DSM` of the LPS0 device (`AMDI0005`, compatible with `PNP0D80`) with UUID `e3f32452-febc-43ce-9039-932122d37721`, revision 0 | Only the UUIDs of Intel and Microsoft; S0ix refuses an AMD processor | A |
-| 20 | That firmware answers `0x07` for its functions, although 1 to 5 are there: it counted without function 0. Linux shifts the answer for three device IDs | - | A, without the IDs: the calls are pairs (2 with 3, 4 with 5). An answer with the first of a pair and not the second is counted like that |
+| 20 | That firmware answers `0x07` for its functions, although 1 to 5 are there: it counted without function 0. Linux made all the calls in the recording all the same | - | A: the calls are pairs (2 with 3, 4 with 5). An answer with the first of a pair and not the second is counted like that |
 | 21 | AMD, entry: Microsoft 3 (display off), AMD 2 (entry), Microsoft 7 (standby), Microsoft 5 (low power). Exit: AMD 3, Microsoft 6, 8, 4 | Those of Microsoft were right | A |
-| 21a | AMD 4 and 5 (display off and on) are not in this firmware's answer. air/OS calls them first and last | - | A, from air/OS |
-| 21b | Microsoft 9 ("the display will come on") is in neither recording | - | A, from air/OS: only when the firmware has it, between 6 and 8 |
+| 21a | AMD 4 and 5 (display off and on) are not in this firmware's answer. air/OS calls them first and last | - | A, with the meaning and the place of FreeBSD's `acpi_spmc`: right after Microsoft 3, and last |
+| 21b | Microsoft 9 ("the display will come on") is in neither recording | - | A, from FreeBSD's `acpi_spmc`: only when the firmware has it, between 6 and 8 |
 | 21c | Intel, entry: Intel 3, Microsoft 3, 7, 5, Intel 5. Exit: Intel 6, Microsoft 6, 8, 4, Intel 4 | the same | same |
 | 21d | Function 1 of each vendor's set: which device has to be in which state. AMD: 16 processors and 11 devices, all D3 | Not read | A: compared with the state each PCI device is in, and named in the log |
 
@@ -54,7 +54,7 @@ The full comparison for round 3, second part (#4669, `docs/POWER.md` section 6).
 | 27 | Idle mask `0x94`: awake `0x80020e95`, before the rest `0xc02e0eb5` | - | A, in the log |
 | 28 | The clock: the alarm is in message 3, and the hardware clock's own alarm is off. The wake comes through IRQ 7, the GPIO controller (pin 44, set up by the firmware) | Alarm of the hardware clock, IRQ 8 or ACPI | A: both. IRQ 7 is watched, and the hardware clock says whether its time was reached |
 | 29 | The interrupt of the keyboard (IRQ 1) is no wake source on this generation, because it can come without a key | A key wakes it, the bare interrupt does not | same: R5's keyboard driver only reports a key that goes down |
-| 30 | After an S0i3 that did not end in a wake Linux waits 2.5 s. Not in the recording; air/OS does it too | 1 s | A, from air/OS |
+| 30 | After an S0i3 that did not end in a wake: not in the recording. air/OS waits 2.5 s and refers to Linux for it | 1 s | no: there is no source that R5 can use. Whether 1 s is enough has to be measured (#6158) |
 
 ## 4. The processors
 
@@ -68,7 +68,7 @@ The full comparison for round 3, second part (#4669, `docs/POWER.md` section 6).
 
 | # | Linux | R5 before this round | Now |
 |---|---|---|---|
-| 34 | AMD: the log of the PMC, status at byte 8, the time in S0i3 at byte 48 (µs), the time each block kept it out from byte 80; entry and exit times at `0xfed81130` and `0xfed81138`, 48 MHz | Nothing | A |
+| 34 | AMD: after a sleep the log of the PMC (592 bytes) says how long the processor was in S0i3, and which blocks kept it out. The recording has those values, but not the bytes they were read from. Two times of the chipset, 48 counts for a microsecond, said the same (507443853 counts for 10571746 µs) | Nothing | A, in part: the log is in the syslog as numbers, each with its place. What the places mean is only described in Linux and in files that refer to it (air/OS, FreeBSD), so R5 does not say it yet. One sleep of a known length on R5 shows it (#6158). The two times of the chipset are left out: where they are is only known from air/OS, which refers to Linux |
 | 35 | Intel: the LPIT table names two counters. Package C10: MSR `0x632`, at the speed of the TSC. The whole chipset (SLP_S0): memory `0xfe00193c`, 32 bits, 9580 per second | Nothing | A: from the table, so for every computer that has one |
 | 36 | Intel: which blocks were still on, from registers of the PMC | Nothing | no: the same as 17. R5 names the devices of the firmware's list that were not in their state instead |
 
@@ -93,11 +93,15 @@ The AMD counters after the lid and the power button were spoiled by the recordin
 
 | Value | Source |
 |---|---|
-| UUIDs, order of the calls, `0x07` | Recordings, DSDT |
+| UUIDs, order of the calls, `0x07` | Recordings, DSDT. AMD 4 and 5, Microsoft 9: FreeBSD `sys/dev/acpica/acpi_spmc.c` (BSD-2-Clause) |
 | PMC registers and messages for root complex `1630` | Recording; FreeBSD `sys/dev/amdsmu` (BSD-2-Clause) has the same |
-| The same for `14b5` | FreeBSD, not seen by us |
-| The same for `14e8`, `1122`, `1507` | air/OS (MIT, jmgasper); FreeBSD has the first two |
-| Names of the blocks, the 2.5 s | air/OS |
+| The same for `14b5`, `14e8`, `1122`: registers, messages, idle masks | FreeBSD `sys/dev/amdsmu`, not seen by us |
+| `1507` | Not in R5: only air/OS has it, and refers to Linux (#6157) |
+| Where the mailbox is (`0x13b102e8`, `0x13b102ec`), its masks, 50 µs and 1 s for an answer | FreeBSD `sys/dev/amdsmu`; the address they give is that of the recording |
+| The index pair `0x60` and `0x64` of the host bridge | Haiku's `amd_thermal` (MIT), which uses it for the temperature. Both take one lock (`r5_amd_smn.h`) |
+| Size of the log, `0x250` | Recording: what Linux mapped |
+| GPIO controller: bits 11, 28 and 29 of a pin, register `0xfc` | `docs/GPIO.md`; FreeBSD `sys/dev/amdgpio` (BSD-2-Clause) |
+| Layout of the log, names of the blocks, the chipset's times at `0xfed81130`, 2.5 s | Not in R5. air/OS has them under MIT, but refers to Linux (`amd_pmc`, `smu_metrics`, `soc15_ip_blk`) as where they come from; FreeBSD says the same of its layout |
 | Alarm in message 3, from version 64.72 on | Recording. An older version, or another root complex, does not get it; the hardware clock is always set as well |
 | `StorageD3Enable` and its UUID | DSDT of both computers, and Microsoft's document "Power management for storage hardware devices" |
 | LPIT | "Intel Low Power S0 Idle" (public), and the table itself |

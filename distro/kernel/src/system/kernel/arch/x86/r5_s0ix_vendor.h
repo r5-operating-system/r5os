@@ -21,11 +21,7 @@ void r5_s0ix_vendor_init(acpi_module_info* acpi);
 void r5_s0ix_vendor_enter(uint32 wakeAfter, void (*event)());
 	// The last thing before the processors rest. event: called by an interrupt
 	// handler when something happened.
-bigtime_t r5_s0ix_vendor_after_event();
-	// The processors run again. How long they have to go on before they may
-	// rest again.
-void r5_s0ix_vendor_leave(bigtime_t slept, r5_sleep_depth& depth);
-	// slept: by the hardware clock
+void r5_s0ix_vendor_leave(r5_sleep_depth& depth);
 void r5_s0ix_check_devices(acpi_module_info* acpi,
 	const acpi_object_type* list, r5_sleep_depth& depth);
 	// Compares the firmware's list of devices (function 1 of the LPS0 device)

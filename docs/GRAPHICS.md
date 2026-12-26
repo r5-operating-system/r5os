@@ -242,7 +242,7 @@ One sleep hook for the whole driver, in the order of Linux, that only runs for S
 
 ### Decisions for the owner
 
-1. **GFXOFF.** Linux counts on it, and R5 never sends that message (`gfx9_start.cpp`). Whether the processor reaches S0i3 with the graphics engine on is not known. Proposal: first measure without it, with steps 1 to 7. The log line of the sleep names the block ("GFX 99%") when the engine is what keeps the computer out. Only then add GFXOFF, sent right before the sleep and taken back right after it, so that nothing changes while the computer is on. It needs its own go and boots on the test computer, because it touches the fixed GFX9 path.
+1. **GFXOFF.** Linux counts on it, and R5 never sends that message (`gfx9_start.cpp`). Whether the processor reaches S0i3 with the graphics engine on is not known. Proposal: first measure without it, with steps 1 to 7. The log of the power controller shows whether the processor got there (#6158). Only then add GFXOFF, sent right before the sleep and taken back right after it, so that nothing changes while the computer is on. It needs its own go and boots on the test computer, because it touches the fixed GFX9 path.
 2. **What to do when the picture does not come back.** Proposal: restart the computer when neither the fence nor the reset works *and* the display engine does not answer, because a computer without a picture cannot be used. Open files were written before the sleep.
 
 ### Order of the work
