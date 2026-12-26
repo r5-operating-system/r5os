@@ -744,7 +744,7 @@ shortcut_tiles(std::vector<ShortcutTile>* tiles)
 		const char*	url;
 		uint8		r, g, b;
 	} kDefaults[] = {
-		{ "R5", "https://r5-operating-system.github.io/", 0, 132, 255 },
+		{ "R5", "https://www.r5os.org/", 0, 132, 255 },
 		{ "Servo", "https://servo.org/", 28, 34, 44 },
 		{ "Wikipedia", "https://www.wikipedia.org/", 24, 148, 66 },
 		{ "DuckDuckGo", "https://duckduckgo.com/", 222, 88, 51 },
