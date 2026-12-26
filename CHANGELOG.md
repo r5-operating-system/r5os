@@ -12,18 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-26 - exFAT: renaming a file or folder that another program is using
+## 2026-12-26 - exFAT: moving and renaming files and folders
 
-**Problem.** Found in a review of #5703 after it was merged. The first two faults are older than that change, and nobody has reported them.
+**Problem.** Found in two reviews, of #5703 after it was merged and of this change. All but the volume label are older than #5703. Nobody has reported them.
 
-- A rename read the entry of the file, let other threads go on, and only then gave the open file its new entry. When another thread made the file shorter or longer in between, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. The same happened to a folder in which files were made meanwhile.
+- A file moved to the folder above it could disappear, when that folder had to grow for it (#6060). `exfat_rename_vnode()` had two copies of that folder, and put the one with the old size back last. No second program was needed.
+- A rename gave the lock of the volume back in the middle. When another thread changed the size of the file at that moment, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. A folder could lose files that were made in it (#6057).
 - With a new name, or when the file was deleted, a `write()`, `fsync()` or change of the time in that moment failed.
-- A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703).
-- A damaged entry of a contiguous file could let a transfer run past the last cluster of the volume.
+- A file made in an empty folder that was being replaced was lost.
+- Two renames at once could wait for each other for ever, or put two folders inside each other.
+- A file or folder could be made in, or moved into, a folder that was just removed. A temporary file that was deleted, and whose folder was removed too, could not be written any more.
+- An error of the disk half way could leave a file with two entries, or hide it behind the file it replaced, and the volume stayed writable.
+- A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703). A damaged entry of a contiguous file could let a transfer run past the last cluster (#6058).
 
-**What changed.** `exfat_rename_vnode()` takes `MetaLock()` of the file or folder before `AllocLock()`, and gives it the new entry before other threads can go on. A file or folder that cannot be loaded is not renamed any more. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back. `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster.
+**What changed.**
 
-**Tested.** Five new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, `rename-race`, `rename-folder-race`, `unlink-race`, `label` and `heap-end`, fail on the old driver and pass on the new one, with AddressSanitizer and UBSan. The other 22 pass as before. The race tests run the other thread each time the allocation lock is given back; they do not use real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap). `fsck.exfat`, an image, QEMU and a real stick were not tried.
+- `Volume::RenameLock()` is new: one rename at a time on a volume. The order is that lock, the locks of the two folders, `MetaLock()` of what is renamed, `AllocLock()`.
+- `exfat_rename_vnode()` gets all inodes first. From reading the folders to the new entry in the inode it keeps `AllocLock()`. It does not touch the folders one level up any more.
+- `exfat_rename()` removes the entry of a replaced file itself, before that of the source: whatever fails, the file is found under one of its names. When an old entry cannot be removed, the volume becomes read-only.
+- A new entry in a deleted folder is refused with `B_ENTRY_NOT_FOUND`. `hold_parent()` does not need the folder of a deleted file. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back.
+- When something fails after a folder has grown, the inode of the folder gets its new size too.
+- What cannot be loaded is not renamed or replaced any more.
+- `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster, and reads the start of the file once.
+
+**Correction.** The entry of 24 Dec about #5703 says that a stick pulled out half way never shows old data. That only holds for a file after `fsync()`. After `close()` or `sync()` it can still happen; #5922 is open for that.
+
+**Tested.** Thirteen new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, with AddressSanitizer and UBSan. Twelve fail without the fix they belong to. `unlink-stat-race` passes without it too, because the simulated thread cannot come between the check and the lock. All 35 tests pass. The other thread runs each time the allocation lock is given back; these are not real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap).
+
+**Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
 
 ## 2026-12-26 - Glass windows: no opaque edge any more
 

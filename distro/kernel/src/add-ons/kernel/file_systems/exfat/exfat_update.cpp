@@ -1062,8 +1062,11 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 		return status;
 	if (*index != ~(uint32)0 && oldEntries != 0) {
 		status = deactivate_set(job, directory, *index, oldEntries);
-		if (status != B_OK)
+		if (status != B_OK) {
+			// Two entries have the same clusters now.
+			job->disk->can_write = false;
 			return status;
+		}
 	}
 	*index = slot;
 	*relocated = true;
@@ -1735,9 +1738,12 @@ publish_new(work* job, exfat_node* parent, exfat_node* directory,
 		return status;
 	uint32 cluster = 0;
 	status = remember_cluster(job, directory, index, &cluster);
-	if (status != B_OK)
-		return status;
-	status = node_from_set(job->disk, bytes, index, cluster, created);
+	if (status == B_OK)
+		status = node_from_set(job->disk, bytes, index, cluster, created);
+	if (status != B_OK) {
+		// The entry is on the disk, and nobody will know of it.
+		job->disk->can_write = false;
+	}
 	return status;
 }
 
@@ -2571,9 +2577,9 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 			if (status != B_OK)
 				return status;
 		}
-		/* The caller deactivates dest after this publish, and frees its
-		   clusters only when the vnode is gone. Doing it here would reuse
-		   dest's slot for the new set and free clusters still in use. */
+		/* dest is deactivated after the new set is published, so that its
+		   slot is not used for that. The caller frees its clusters, when the
+		   vnode is gone. */
 	}
 	work job;
 	status = work_open(store, disk, &job);
@@ -2613,8 +2619,20 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	if (status == B_OK)
 		status = publish_new(&job, toParent, toDir, bytes, entries, &published);
 	if (status == B_OK) {
-		status = deactivate_set(&job, fromDir, source.entry_index,
-			(uint32)source.secondary_count + 1);
+		/* The source goes last: whatever fails, the file is found under one of
+		   its two names. */
+		if (replacing) {
+			status = deactivate_set(&job, toDir, dest.entry_index,
+				(uint32)dest.secondary_count + 1);
+		}
+		if (status == B_OK) {
+			status = deactivate_set(&job, fromDir, source.entry_index,
+				(uint32)source.secondary_count + 1);
+		}
+		if (status != B_OK) {
+			// Two entries have the same clusters or the same name now.
+			disk->can_write = false;
+		}
 		published.first_cluster = source.first_cluster;
 		published.data_length = source.data_length;
 		published.valid_length = source.valid_length;

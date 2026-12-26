@@ -208,6 +208,8 @@ struct Block {
 	bool				dirty = false;
 };
 static std::map<off_t, Block> sBlocks;
+static int sBlockWrites = INT_MAX;
+	// so many blocks can still be changed, the next ones fail
 
 
 const void*
@@ -230,6 +232,9 @@ block_cache_get(void*, off_t block)
 void*
 block_cache_get_writable(void* cache, off_t block, int32)
 {
+	if (sBlockWrites <= 0)
+		return NULL;
+	sBlockWrites--;
 	return (void*)block_cache_get(cache, block);
 }
 
@@ -2011,17 +2016,17 @@ test_forced_unmount()
 }
 
 
-/*!	Does \a operation, and what another thread does with \a inode when the
-	AllocLock() is given back for the \a step-th time. The other one waits as
-	long as the inode is locked.
+/*!	Does \a operation, and what another thread does when the AllocLock() is
+	given back for the \a step-th time. The other one waits as long as \a waits
+	says that a lock it needs is taken.
 */
 static void
-race(Inode* inode, int step, const std::function<void()>& operation,
-	const std::function<void()>& other)
+race(const std::function<bool()>& waits, int step,
+	const std::function<void()>& operation, const std::function<void()>& other)
 {
 	bool done = false;
 	std::function<void()> attempt = [&] {
-		if (--step > 0 || inode->Lock()->writers > 0) {
+		if (--step > 0 || waits()) {
 			sOther = attempt;
 			return;
 		}
@@ -2038,8 +2043,147 @@ race(Inode* inode, int step, const std::function<void()>& operation,
 }
 
 
+static void
+race(Inode* inode, int step, const std::function<void()>& operation,
+	const std::function<void()>& other)
+{
+	race([inode] { return inode->Lock()->writers > 0; }, step, operation,
+		other);
+}
+
+
 static const int kRaceSteps = 5;
 	// more often than one operation gives the lock back
+
+
+// A folder that is in use.
+class Folder {
+public:
+	Folder() : fID(1) { acquire_vnode(&sVolume, 1); }
+	Folder(const Folder& parent, const char* name)
+	{
+		if (Ops()->lookup(&sVolume, parent.Node(), name, &fID) != B_OK)
+			test_panic("no such folder");
+	}
+	Folder(const Folder&) = delete;
+	~Folder() { put_vnode(&sVolume, fID); }
+
+	fs_vnode* Node() const { return &sNodes[fID].node; }
+	Inode* Private() const { return (Inode*)Node()->private_node; }
+
+	status_t MakeFolder(const char* name) const
+		{ return Ops()->create_dir(&sVolume, Node(), name, 0755); }
+	status_t RemoveFolder(const char* name) const
+		{ return Ops()->remove_dir(&sVolume, Node(), name); }
+	status_t Unlink(const char* name) const
+		{ return Ops()->unlink(&sVolume, Node(), name); }
+	status_t Rename(const char* name, const Folder& to, const char* newName)
+		const
+	{
+		return Ops()->rename(&sVolume, Node(), name, to.Node(), newName);
+	}
+
+	status_t MakeFile(const std::string& name, const std::string& text = "")
+		const
+	{
+		void* cookie;
+		ino_t id;
+		status_t status = Ops()->create(&sVolume, Node(), name.c_str(), O_RDWR,
+			0644, &cookie, &id);
+		if (status != B_OK)
+			return status;
+		size_t size = text.size();
+		if (size > 0) {
+			status = Ops()->write(&sVolume, &sNodes[id].node, cookie, 0,
+				text.data(), &size);
+		}
+		_Close(id, cookie);
+		return status;
+	}
+
+	std::string ReadFile(const std::string& name) const
+	{
+		ino_t id;
+		void* cookie;
+		if (Ops()->lookup(&sVolume, Node(), name.c_str(), &id) != B_OK)
+			return "not there";
+		fs_vnode* node = &sNodes[id].node;
+		if (Ops()->open(&sVolume, node, O_RDONLY, &cookie) != B_OK)
+			return "not opened";
+		std::string text(((Inode*)node->private_node)->Size(), '?');
+		size_t size = text.size();
+		status_t status = size == 0 ? (status_t)B_OK
+			: Ops()->read(&sVolume, node, cookie, 0, &text[0], &size);
+		_Close(id, cookie);
+		return status == B_OK ? text : "not read";
+	}
+
+	bool Has(const char* name) const
+	{
+		ino_t id;
+		if (Ops()->lookup(&sVolume, Node(), name, &id) != B_OK)
+			return false;
+		put_vnode(&sVolume, id);
+		return true;
+	}
+
+private:
+	static fs_vnode_ops* Ops() { return root()->ops; }
+	static void _Close(ino_t id, void* cookie)
+	{
+		Ops()->close(&sVolume, &sNodes[id].node, cookie);
+		Ops()->free_cookie(&sVolume, &sNodes[id].node, cookie);
+		put_vnode(&sVolume, id);
+	}
+
+	ino_t	fID;
+};
+
+
+static bool
+is_renaming()
+{
+	return ((Volume*)sVolume.private_volume)->RenameLock()->held;
+}
+
+
+//!	Makes files until the next one, of the same size, needs a new cluster.
+static int
+fill_folder(const Folder& folder)
+{
+	int files = 0;
+	for (; files < 1000; files++) {
+		const off_t before = folder.Private()->Size();
+		const std::string name = "f" + std::to_string(1000 + files);
+		check(folder.MakeFile(name) == B_OK, "fill the folder");
+		if (files > 0 && folder.Private()->Size() > before) {
+			// this one was the first that did not fit
+			check(folder.Unlink(name.c_str()) == B_OK, "unlink it");
+			// (the folder keeps the cluster: fill that one as well)
+			break;
+		}
+	}
+	const off_t size = folder.Private()->Size();
+	int entries = size / 32;
+	const uint8 kUsed = 0x80;
+	// what is left, by looking at the disk
+	int free = 0;
+	for (int i = 0; i < entries; i++) {
+		off_t at;
+		if (folder.Private()->FindBlock((off_t)i * 32, at) != B_OK)
+			test_panic("a folder without blocks");
+		const uint8* block = (const uint8*)block_cache_get(NULL,
+			at / sBlockSize);
+		if ((block[at % sBlockSize] & kUsed) == 0)
+			free++;
+	}
+	for (; free >= 3; free -= 3, files++) {
+		check(folder.MakeFile("g" + std::to_string(1000 + files)) == B_OK,
+			"fill the rest");
+	}
+	check(folder.Private()->Size() == size, "the folder is full");
+	return files;
+}
 
 
 // Another thread uses a file while it gets another name.
@@ -2259,6 +2403,375 @@ test_heap_end()
 }
 
 
+// A file goes one folder up, and there is no room for its entry there.
+static void
+test_move_up()
+{
+	const std::string text(3 * B_PAGE_SIZE, 'm');
+	check(Folder().MakeFolder("p") == B_OK, "make a folder");
+	for (bool top : { true, false }) {
+		{
+			Folder root;
+			Folder other(root, "p");
+			const Folder& parent = top ? root : other;
+			check(parent.MakeFolder("d") == B_OK, "make a folder in it");
+			Folder folder(parent, "d");
+			check(folder.MakeFile("moved", text) == B_OK, "make a file");
+			fill_folder(parent);
+			const off_t size = parent.Private()->Size();
+			check(folder.Rename("moved", parent, "moved") == B_OK, "move it");
+			check(parent.Private()->Size() > size, "the folder grew");
+			check(parent.ReadFile("moved") == text, "the file is there");
+			// These need a cluster more.
+			for (int i = 0; i < 200; i++) {
+				check(parent.MakeFile("after" + std::to_string(i)) == B_OK,
+					"make files after that");
+			}
+			check(parent.ReadFile("moved") == text, "it is still there");
+		}
+		remount();
+		Folder root;
+		Folder other(root, "p");
+		const Folder& parent = top ? root : other;
+		check(parent.ReadFile("moved") == text, "after a remount");
+		check(parent.ReadFile("after199") == "", "the others too");
+	}
+}
+
+
+// An empty folder is replaced, and gets a file at that moment.
+static void
+test_replace_folder_race()
+{
+	for (int step = 1; step <= kRaceSteps; step++) {
+		{
+			Folder root;
+			check(root.MakeFolder("source") == B_OK, "make a folder");
+			check(root.MakeFolder("empty") == B_OK, "make another one");
+			check(Folder(root, "source").MakeFile("inside", "text") == B_OK,
+				"make a file");
+			Folder empty(root, "empty");
+			status_t made = B_ERROR;
+			status_t renamed = B_ERROR;
+			race(empty.Private(), step, [&] {
+				renamed = root.Rename("source", root, "empty");
+			}, [&] {
+				made = empty.MakeFile("new", "data");
+			});
+			if (made == B_OK) {
+				check(renamed == B_DIRECTORY_NOT_EMPTY,
+					"a folder with a file is not replaced");
+				check(empty.ReadFile("new") == "data", "the file is there");
+				check(empty.Unlink("new") == B_OK, "unlink");
+				check(root.RemoveFolder("empty") == B_OK, "remove the folder");
+			} else {
+				check(made == B_ENTRY_NOT_FOUND, "the folder is gone");
+				check(renamed == B_OK, "it was replaced");
+				check(root.Rename("empty", root, "source") == B_OK, "back");
+			}
+		}
+		remount();
+		Folder root;
+		check(Folder(root, "source").ReadFile("inside") == "text",
+			"the folder that was moved");
+		check(Folder(root, "source").Unlink("inside") == B_OK, "unlink");
+		check(root.RemoveFolder("source") == B_OK, "remove it");
+	}
+}
+
+
+// Something is replaced while the folder one level up grows.
+static void
+test_replace_grow_race()
+{
+	for (int step = 1; step <= kRaceSteps; step++) {
+		{
+			Folder root;
+			check(root.MakeFolder("p") == B_OK, "make a folder");
+			Folder parent(root, "p");
+			check(parent.MakeFolder("d") == B_OK, "make a folder in it");
+			Folder folder(parent, "d");
+			check(folder.MakeFile("a", "new") == B_OK, "make a file");
+			check(folder.MakeFile("b", "old") == B_OK, "make another one");
+			fill_folder(parent);
+			race(parent.Private(), step, [&] {
+				check(folder.Rename("a", folder, "b") == B_OK, "replace");
+			}, [&] {
+				check(parent.MakeFile("last", "last") == B_OK,
+					"make a file meanwhile");
+			});
+			check(parent.ReadFile("last") == "last", "the file is there");
+			check(folder.ReadFile("b") == "new", "the other was replaced");
+		}
+		remount();
+		Folder root;
+		{
+			Folder parent(root, "p");
+			check(parent.ReadFile("last") == "last", "after a remount");
+		}
+		const std::string name = "p" + std::to_string(step);
+		check(root.Rename("p", root, name.c_str()) == B_OK, "put it aside");
+	}
+}
+
+
+// A folder is removed, and somebody who still has it makes or moves something
+// there.
+static void
+test_removed_folder()
+{
+	Folder root;
+	check(root.MakeFile("file", "text") == B_OK, "make a file");
+	check(root.MakeFolder("folder") == B_OK, "make a folder");
+	for (int step = 1; step <= kRaceSteps + 1; step++) {
+		check(root.MakeFolder("gone") == B_OK, "make the folder");
+		Folder gone(root, "gone");
+		auto remove = [&] {
+			check(root.RemoveFolder("gone") == B_OK, "remove it");
+		};
+		if (step > kRaceSteps)
+			remove();
+		else {
+			// While the folder is removed. This one can win.
+			status_t made = B_ERROR;
+			status_t removed = B_ERROR;
+			race(root.Private(), step, [&] {
+				made = gone.MakeFile("new");
+			}, [&] {
+				removed = root.RemoveFolder("gone");
+			});
+			check((made == B_OK) != (removed == B_OK), "one of them");
+			if (removed != B_OK) {
+				check(removed == B_DIRECTORY_NOT_EMPTY, "it is in use");
+				check(gone.Unlink("new") == B_OK, "unlink");
+				remove();
+			}
+		}
+		check(gone.MakeFile("new") == B_ENTRY_NOT_FOUND, "no file there");
+		check(gone.MakeFolder("new") == B_ENTRY_NOT_FOUND, "no folder there");
+		check(root.Rename("file", gone, "file") == B_ENTRY_NOT_FOUND,
+			"nor one that was somewhere else");
+		check(root.Rename("folder", gone, "folder") == B_ENTRY_NOT_FOUND,
+			"nor a folder");
+	}
+	check(root.ReadFile("file") == "text", "the file is where it was");
+	check(root.Has("folder"), "and the folder");
+}
+
+
+// A temporary file is used on after its folder is removed.
+static void
+test_deleted_in_removed_folder()
+{
+	const std::string text(5 * B_PAGE_SIZE, 't');
+	Folder root;
+	check(root.MakeFolder("tmp") == B_OK, "make a folder");
+	void* cookie;
+	ino_t id;
+	fs_vnode_ops* ops = ::root()->ops;
+	{
+		Folder folder(root, "tmp");
+		check(ops->create(&sVolume, folder.Node(), "file", O_RDWR, 0644,
+			&cookie, &id) == B_OK, "make a file");
+		check(folder.Unlink("file") == B_OK, "unlink it");
+	}
+	check(root.RemoveFolder("tmp") == B_OK, "remove the folder");
+	// (the kernel can forget a folder that nobody uses at any time)
+	fs_vnode* node = &sNodes[id].node;
+	size_t size = text.size();
+	check(ops->write(&sVolume, node, cookie, 0, text.data(), &size) == B_OK
+		&& size == text.size(), "write");
+	struct stat stat;
+	ops->read_stat(&sVolume, node, &stat);
+	stat.st_size = 100;
+	check(ops->write_stat(&sVolume, node, &stat, B_STAT_SIZE) == B_OK, "cut");
+	check(ops->write_stat(&sVolume, node, &stat, B_STAT_MODIFICATION_TIME)
+		== B_OK, "set the time");
+	check(ops->fsync(&sVolume, node, false) == B_OK, "fsync");
+	check(ops->close(&sVolume, node, cookie) == B_OK, "close");
+	ops->free_cookie(&sVolume, node, cookie);
+	put_vnode(&sVolume, id);
+}
+
+
+// Two renames at once, that need each other's folders.
+static void
+test_two_renames()
+{
+	for (int step = 1; step <= kRaceSteps; step++) {
+		{
+			Folder root;
+			for (const char* name : { "x", "y" })
+				check(root.MakeFolder(name) == B_OK, "make a folder");
+			Folder x(root, "x");
+			Folder y(root, "y");
+			check(x.MakeFolder("a") == B_OK && y.MakeFolder("b") == B_OK,
+				"make folders in them");
+			Folder a(x, "a");
+			Folder b(y, "b");
+			check(a.MakeFolder("d") == B_OK && b.MakeFolder("c") == B_OK,
+				"and in those");
+			Folder c(b, "c");
+			Folder d(a, "d");
+			check(a.MakeFile("inside", "a") == B_OK
+				&& b.MakeFile("inside", "b") == B_OK, "make files");
+
+			status_t first = B_ERROR;
+			status_t second = B_ERROR;
+			race([] { return is_renaming(); }, step,
+				[&] { first = x.Rename("a", c, "a"); },
+				[&] { second = y.Rename("b", d, "b"); });
+			check((first == B_OK) != (second == B_OK),
+				"no two folders inside each other");
+			if (first == B_OK)
+				check(c.Rename("a", x, "a") == B_OK, "back");
+			if (second == B_OK)
+				check(d.Rename("b", y, "b") == B_OK, "back");
+
+			// The same two folders, the other way around.
+			race([] { return is_renaming(); }, step,
+				[&] { first = x.Rename("a", y, "a"); },
+				[&] { second = y.Rename("b", x, "b"); });
+			check(first == B_OK && second == B_OK, "both are done");
+
+			// A folder, and something out of it into the folder above.
+			race([] { return is_renaming(); }, step,
+				[&] { first = y.Rename("a", y, "e"); },
+				[&] { second = a.Rename("inside", y, "inside"); });
+			check(first == B_OK && second == B_OK, "both are done here too");
+		}
+		remount();
+		Folder root;
+		{
+			Folder x(root, "x");
+			Folder y(root, "y");
+			check(y.ReadFile("inside") == "a", "after a remount");
+			check(Folder(x, "b").ReadFile("inside") == "b", "the other one");
+			check(Folder(y, "e").Has("d"), "and the folder");
+		}
+		for (const char* name : { "x", "y" }) {
+			const std::string aside = name + std::to_string(step);
+			check(root.Rename(name, root, aside.c_str()) == B_OK,
+				"put it aside");
+		}
+	}
+}
+
+
+// The time is set, or the file saved, while it is deleted.
+static void
+test_unlink_stat_race()
+{
+	for (int step = 1; step <= kRaceSteps; step++) {
+		for (int first = 0; first < 2; first++) {
+			File file("file", O_RDWR | O_CREAT);
+			file.Write(0, "data");
+			auto use = [&] {
+				check(file.SetTime(1700000000) == B_OK, "set the time");
+				check(file.SetMode(0444) == B_OK, "set the mode");
+				check(file.Sync() == B_OK, "fsync");
+			};
+			auto remove = [] { unlink_root("file"); };
+			if (first == 0)
+				race(file.Private(), step, remove, use);
+			else
+				race([] { return false; }, step, use, remove);
+			check(file.ReadAll() == "data", "it can still be read");
+		}
+	}
+}
+
+
+// The disk fails somewhere in a rename. Either nothing happened, or the volume
+// is not written any more. The file is never gone.
+static void
+test_rename_error()
+{
+	const std::string longName(100, 'n');
+		// more than one sector
+	for (int kind = 0; kind < 3; kind++) {
+		bool done = false;
+		for (int writes = 0; !done; writes++) {
+			if (writes > 200)
+				test_panic("it does not end");
+			{
+				Folder root;
+				check(root.MakeFolder("p") == B_OK, "make a folder");
+				Folder parent(root, "p");
+				check(parent.MakeFolder("d") == B_OK, "make a folder in it");
+				Folder folder(parent, "d");
+				check(folder.MakeFile("before") == B_OK, "make a file");
+				check(folder.MakeFile(longName, "text") == B_OK, "another one");
+				if (kind == 1)
+					check(parent.MakeFile("new", "old") == B_OK, "a third one");
+				if (kind == 2)
+					fill_folder(parent);
+			}
+			check(sync_disk() == B_OK, "sync");
+			const std::vector<uint8> disk = sDisk;
+			Volume* volume = (Volume*)sVolume.private_volume;
+			std::set<std::string> found;
+			{
+				Folder root;
+				Folder parent(root, "p");
+				Folder folder(parent, "d");
+				sBlockWrites = writes;
+				status_t status = folder.Rename(longName.c_str(), parent,
+					"new");
+				sBlockWrites = INT_MAX;
+				done = status == B_OK;
+				check(folder.ReadFile(longName) == "text"
+					|| parent.ReadFile("new") == "text", "it can be read");
+				if (!done && !volume->IsReadOnly()) {
+					check(folder.ReadFile(longName) == "text",
+						"it is where it was");
+					check(parent.ReadFile("new")
+						== (kind == 1 ? "old" : "not there"),
+						"and nothing is changed");
+					check(parent.MakeFile("next", "next") == B_OK,
+						"make a file after that");
+					for (int i = 0; i < 100; i++) {
+						check(parent.MakeFile("m" + std::to_string(i)) == B_OK,
+							"and many more");
+					}
+				}
+			}
+			const bool readOnly = volume->IsReadOnly();
+			if (readOnly) {
+				// what is in the block cache gets to the disk
+				cut_power();
+			} else
+				remount();
+			{
+				Folder root;
+				Folder parent(root, "p");
+				Folder folder(parent, "d");
+				const bool atOld = folder.ReadFile(longName) == "text";
+				const bool atNew = parent.ReadFile("new") == "text";
+				check(atOld || atNew, "it is on the disk");
+				check(readOnly || atOld != atNew, "once");
+				if (!readOnly && !done) {
+					check(parent.ReadFile("next") == "next", "the next one");
+					check(parent.ReadFile("m99") == "", "the last one");
+				}
+			}
+			// The next round begins with the disk from before.
+			unmount_disk();
+			sDisk = disk;
+			mark_clean();
+			mount_disk();
+			{
+				Folder root;
+				const std::string aside = "p" + std::to_string(kind) + "-"
+					+ std::to_string(writes);
+				check(root.Rename("p", root, aside.c_str()) == B_OK,
+					"put it aside");
+			}
+		}
+	}
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -2290,6 +2803,14 @@ static const struct {
 	{ "unlink-race", test_unlink_race },
 	{ "label", test_label },
 	{ "heap-end", test_heap_end },
+	{ "move-up", test_move_up },
+	{ "replace-folder-race", test_replace_folder_race },
+	{ "replace-grow-race", test_replace_grow_race },
+	{ "removed-folder", test_removed_folder },
+	{ "deleted-in-removed-folder", test_deleted_in_removed_folder },
+	{ "two-renames", test_two_renames },
+	{ "unlink-stat-race", test_unlink_stat_race },
+	{ "rename-error", test_rename_error },
 };
 
 
