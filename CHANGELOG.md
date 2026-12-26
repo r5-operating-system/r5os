@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - No needless USB errors after a wake (#6129)
+
+**Problem.** After a sleep, some USB devices are added again as new ones, for example a sound device. The old one is removed first, and what was queued on it is cancelled. After that cancel, the driver told the controller where to go on in the ring. The controller had been reset and did not know the endpoint, so the syslog showed "Endpoint not enabled" and "could not restart the ring", eight times for one sound device. The device itself worked.
+
+**Cause.** The contexts in memory still said "stopped", from before the sleep. Only a device that is set up again got new ones. For the others, the driver believed that the controller still had their endpoints.
+
+**What changed.** In the xHCI driver:
+
+- `Resume()` clears the contexts of all devices after the reset of the controller, so every endpoint counts as disabled until it is set up again.
+- Stopping or resetting a disabled endpoint sends no command.
+- When something is cancelled on an endpoint that sleeps, only the ring in memory is written anew. The controller starts at the beginning of the ring after the wake, or the device is added as a new one. This also holds for a cancel during the sleep itself.
+- Removing an endpoint that the controller does not have sends no command.
+
+**Limits.** Real errors are still logged.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026: a sound device behind a hub, a USB disk, a keyboard and a tablet through a sleep (S3). None of the errors came back, and all four worked after the wake: a file copied to the disk was the same, and sound was recorded. The sound device was also unplugged and plugged in again after the wake.
+
 ## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
 
 **Problem.** One thread did the reading and writing for all NFS volumes, and one gave back all delegations. When a server kept answering "try again later", both waited, and every other NFS volume waited too. There was no limit to that. The count of open files of a volume was always 0, so when a volume moved to another server, the new one did not start to renew the lease. Mounting the same server many times in a row sometimes failed with "Name not found".
