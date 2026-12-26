@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+New game	Nouvelle partie
+Numbers in gray	Nombres en gris
+size	taille
+Your time is %time%.	Votre temps est de %time%.
+Solved!	Résolu !
+Mouse	Souris
+Click a square to fill it. The right button puts a cross where nothing can be. Drag to do several squares at once. A second click takes the mark away.	Cliquez sur une case pour la remplir. Le bouton droit met une croix là où il n'y a rien. Faites glisser pour plusieurs cases à la fois. Un second clic enlève la marque.
+Game controller	Manette
+time	temps
+Keyboard	Clavier
+The game	Le jeu
+The arrow keys move the ring, the space bar fills the square and X puts a cross. Backspace takes a move back.	Les flèches déplacent l'anneau, la barre d'espace remplit la case et X met une croix. Retour arrière annule un coup.
+Make the move again	Rejouer le coup
+Size	Taille
+The stick moves the ring. A fills the square and Y puts a cross. B takes a move back and X makes it again.	Le stick déplace l'anneau. A remplit la case et Y met une croix. B annule un coup et X le rejoue.
+The puzzles	Les puzzles
+The numbers of a row or column turn gray when its squares agree with them. That does not say yet that every square is right.	Les nombres d'une ligne ou d'une colonne deviennent gris quand ses cases y correspondent. Cela ne dit pas encore que chaque case est juste.
+Every number is a group of full squares, in that order. 3 1 beside a row says: three full squares, at least one open square, and one full square. The numbers above a column say the same from top to bottom.	Chaque nombre est un groupe de cases pleines, dans cet ordre. 3 1 à côté d'une ligne veut dire : trois cases pleines, au moins une case vide et une case pleine. Les nombres au-dessus d'une colonne disent la même chose de haut en bas.
+Take the last move back	Annuler le dernier coup
+Nonogram	Nonogram
+Find the full squares with the numbers.	Trouvez les cases pleines avec les nombres.

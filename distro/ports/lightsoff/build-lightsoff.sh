@@ -36,6 +36,8 @@ SOUNDS="click fanfare altwin"
 # Shared by R5's games, compiled in (distro/apps/patience/Jamfile)
 SHARED="Atlas ControllerInput GameSettings GameSounds GlassBoardView GlassQuad
 	GlassTiles VulkanRenderer"
+# Shared by the games in distro/ports, compiled in
+COMMON="GameCard HelpWindow TopView"
 # libvulkan itself is opened at run time (distro/apps/doubles/Jamfile)
 VULKAN=${VULKAN:-$HOME/r5os/mesa-build/vulkan-headers-r5/install/include}
 
@@ -92,6 +94,11 @@ for name in $SHARED; do
 		tr -d '\r' < "$f" > "$WORK/shared/$(basename "$f")"
 	done
 done
+for name in $COMMON; do
+	for f in "$ROOT/distro/ports/games/common/$name".{cpp,h}; do
+		tr -d '\r' < "$f" > "$WORK/shared/$(basename "$f")"
+	done
+done
 tr -d '\r' < "$ROOT/distro/apps/doubles/doubles_spv.h" > "$WORK/shared/doubles_spv.h"
 # Copies of the public headers, so that no path of this computer is in the
 # program.
@@ -136,7 +143,7 @@ ln -s ../../../../apps/LightsOff/LightsOff "$STAGE/data/deskbar/menu/Application
 
 # --- the translations ---
 # -P: collectcatkeys does not read past the line marks of a preprocessor
-"$CXX" "${CXXFLAGS[@]}" -DB_COLLECTING_CATKEYS -E -P "$WORK"/src/*.cpp > "$WORK/texts.pre"
+"$CXX" "${CXXFLAGS[@]}" -DB_COLLECTING_CATKEYS -E -P "$WORK"/src/*.cpp "$WORK/shared/HelpWindow.cpp" > "$WORK/texts.pre"
 "$COLLECT" -s "$SIGNATURE" -w -o "$WORK/en.catkeys" "$WORK/texts.pre"
 (( $(wc -l < "$WORK/en.catkeys") > 35 )) || { echo "ERROR: the texts were not found" >&2; exit 1; }
 mkdir "$WORK/none"

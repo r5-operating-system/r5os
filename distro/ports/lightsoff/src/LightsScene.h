@@ -10,10 +10,10 @@
 
 
 #include <PartyEffect.h>
-#include <String.h>
 
 #include <vector>
 
+#include <GameCard.h>
 #include <GlassTiles.h>
 
 #include "LightGame.h"
@@ -39,13 +39,8 @@ public:
 			// -1 shows no ring.
 			void				SetCursor(int32 index);
 			void				StartParty(int32 index, bigtime_t now);
-			// The card over the field, from `start` on; ClearCard() takes
-			// it away.
-			void				SetCard(const char* title, const char* text,
-									const char* action, bigtime_t start);
-			void				ClearCard();
-			bool				HasCard() const { return fCardStart != 0; }
-			bool				IsCardShown(bigtime_t now) const;
+			// The card of a solved puzzle.
+			GameCard&			Card() { return fCard; }
 			void				Fade(bool out, bigtime_t now);
 
 			// The light at that point, or -1.
@@ -63,8 +58,6 @@ private:
 			bool				_Build(bigtime_t now, Atlas& atlas,
 									std::vector<Quad>& quads,
 									SceneState& state);
-			bool				_AddCard(float alpha, Atlas& atlas,
-									std::vector<Quad>& quads) const;
 
 			float				fWidth;
 			float				fHeight;
@@ -84,11 +77,7 @@ private:
 			bigtime_t			fPressedAt;
 			int32				fCursor;
 
-			BString				fTitle;
-			BString				fText;
-			BString				fAction;
-			bigtime_t			fCardStart;
-				// 0: no card
+			GameCard			fCard;
 			BGameKit::BPartyEffect fParty;
 			bool				fPartying;
 			bool				fFadeOut;

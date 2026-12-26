@@ -27,16 +27,16 @@ font_unit()
 
 TopView::TopView()
 	:
-	BView("moves and level", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE)
+	BView("top", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE)
 {
 }
 
 
 void
-TopView::SetTexts(const char* moves, const char* movesNote,
-	const char* level, const char* levelNote)
+TopView::SetTexts(const char* left, const char* leftNote,
+	const char* right, const char* rightNote)
 {
-	const char* const kNew[4] = { moves, movesNote, level, levelNote };
+	const char* const kNew[4] = { left, leftNote, right, rightNote };
 	bool changed = false;
 	for (int32 i = 0; i < 4; i++) {
 		if (fTexts[i] != kNew[i]) {
