@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
+
+**Problem ([#6104](https://github.com/r5-operating-system/r5os/issues/6104)).** After a choice in a menu field, a window could ignore every click until it was closed. A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. Found by reading the code: the field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skipped every click. Haiku has this as well.
+
+**What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
+
+**Limits.** Not proven to be what happened in the runs of #6104: it needs a click on the label, because a click on the button part does not make the window skip anything. That the clock on the page stood still in one of those runs is not explained. Only checked by reading.
+
 ## 2026-12-26 - Pulling out a FAT stick while it is written (#6127)
 
 **Problem.** Two faults, both seen in QEMU with a FAT32 stick that was removed during a write.

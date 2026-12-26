@@ -171,14 +171,28 @@ public:
 	virtual						~MouseDownFilter();
 
 	virtual	filter_result		Filter(BMessage* message, BHandler** target);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				SetTracking(const bool* tracking);
+
+private:
+			const bool*			fTracking;
+			// SPDX-SnippetEnd
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 MouseDownFilter::MouseDownFilter()
 	:
-	BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE)
+	BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE),
+	fTracking(NULL)
 {
 }
+// SPDX-SnippetEnd
 
 
 MouseDownFilter::~MouseDownFilter()
@@ -189,8 +203,31 @@ MouseDownFilter::~MouseDownFilter()
 filter_result
 MouseDownFilter::Filter(BMessage* message, BHandler** target)
 {
-	return message->what == B_MOUSE_DOWN ? B_SKIP_MESSAGE : B_DISPATCH_MESSAGE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only while the menu is open. The menu field does not always get the
+	// release of the button that takes this filter off again: with a short click
+	// the menu's thread can take it out of the window's queue. The window then
+	// lost every click until it was closed (#6104).
+	return message->what == B_MOUSE_DOWN && fTracking != NULL && *fTracking
+		? B_SKIP_MESSAGE : B_DISPATCH_MESSAGE;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	\a tracking belongs to the menu bar of the menu field: both are in the same
+	window, and the filter is taken off when they leave it.
+*/
+void
+MouseDownFilter::SetTracking(const bool* tracking)
+{
+	fTracking = tracking;
+}
+// SPDX-SnippetEnd
 
 };
 
@@ -471,6 +508,12 @@ BMenuField::MouseDown(BPoint where)
 	fMenuTaskID = spawn_thread((thread_func)_thread_entry,
 		"_m_task_", B_NORMAL_PRIORITY, this);
 	if (fMenuTaskID >= 0 && resume_thread(fMenuTaskID) == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		static_cast<MouseDownFilter*>(fMouseDownFilter)->SetTracking(
+			&fMenuBar->fTracking);
+		// SPDX-SnippetEnd
 		if (fMouseDownFilter->Looper() == NULL)
 			Window()->AddCommonFilter(fMouseDownFilter);
 
