@@ -907,6 +907,12 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	// ready to write data to disk
 
 	Transaction transaction(this, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		RETURN_ERROR(B_NO_MEMORY);
+	// SPDX-SnippetEnd
 
 	if (fBlockAllocator.InitializeAndClearBitmap(transaction) < B_OK)
 		RETURN_ERROR(B_ERROR);

@@ -1260,7 +1260,15 @@ BlockAllocator::_Initialize(BlockAllocator* allocator)
 				"(volume is mounted read-only)!\n"));
 		} else {
 			Transaction transaction(volume, 0);
-			if (allocator->AllocateBlocks(transaction, 0, reservedBlocks) != B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t status = B_NO_MEMORY;
+			if (transaction.IsStarted()) {
+				status = allocator->AllocateBlocks(transaction, 0,
+					reservedBlocks);
+			}
+			if (status != B_OK) {
 				FATAL(("Could not allocate reserved space for block "
 					"bitmap/log!\n"));
 				volume->Panic();
@@ -1269,6 +1277,7 @@ BlockAllocator::_Initialize(BlockAllocator* allocator)
 				FATAL(("Space for block bitmap or log area was not "
 					"reserved!\n"));
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -2197,6 +2206,12 @@ BlockAllocator::Fragment()
 
 		for (uint32 block = 0; block < group.NumBlocks(); block++) {
 			Transaction transaction(fVolume, 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!transaction.IsStarted())
+				return;
+			// SPDX-SnippetEnd
 
 			if (cached.SetToWritable(transaction, group, block) != B_OK)
 				return;
