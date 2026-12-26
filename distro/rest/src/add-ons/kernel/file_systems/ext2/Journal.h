@@ -306,6 +306,14 @@ protected:
 			bool				fChecksumV3Enabled;
 			bool				fFeature64bits;
 			uint32				fChecksumSeed;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			sem_id				fLogFlusherSem;
+			thread_id			fLogFlusher;
+			int32				fIdleFlushRequested;
+			int32				fEntriesFinished;
+			// SPDX-SnippetEnd
 
 private:
 			status_t			_CheckFeatures(JournalSuperBlock* superblock);
@@ -323,7 +331,11 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			status_t			_MarkLogClean();
+			status_t			_MoveLogStart(bool markClean);
+			status_t			_StartLogFlusher();
+			void				_StopLogFlusher();
+			void				_LetGoOfCache();
+	static	status_t			_LogFlusher(void* _journal);
 			// SPDX-SnippetEnd
 
 	inline	uint32				_WrapAroundLog(uint32 block);

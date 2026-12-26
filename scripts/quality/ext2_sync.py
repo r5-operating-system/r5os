@@ -103,6 +103,8 @@ CHECKSUM_CASES = [*GROUP_CASES, *(case for case in CASES if case[0] in (
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
         "quit", ["r5read /myfs/a"]),
+    ("the drive cannot write its cache", ["r5flushfail /myfs/a /myfs/b"],
+        "quit", ["r5read /myfs/a"]),
     ("a stop between two parts of a change", ["sync"],
         "r5split /myfs/a /myfs/b", ["ls /myfs/a", "ls /myfs/b"]),
     ("indirect blocks", ["r5blocks"], "quit", []),
@@ -164,7 +166,7 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         fill=2760 if extents else 2500,
         # the log, its commit block, the blocks in their place, the start
         # of the log, an empty log
-        events="WF" * (1 if "^has_journal" in options[1] else 5))
+        events="WF" * (1 if "^has_journal" in options[1] else 4))
         for command in commands]
     files = HOLES if commands[0].startswith("r5holes") else \
         FAR if commands[0].startswith("r5far") else \

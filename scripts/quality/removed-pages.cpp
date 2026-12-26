@@ -203,10 +203,15 @@ static thread_local bool sFailWrite;
 	// writes to the file cache write nothing
 static std::function<void()> sDuringZeros;
 	// what another thread does when the first zeros are written
+static thread_local bool sInHook;
+	// the block cache tells the driver that a transaction is written, with its
+	// lock for all volumes held
 static bool sFailBlocks;
 	// no block of metadata can be changed
 bool gFailDisk;
 	// for ext2-sync.cpp: nothing gets to the disk
+bool gFailFlush;
+	// also: the drive cannot write its cache
 int gStopAtFlush;
 	// also: the power goes at this flush of the drive, counted from here
 std::function<void()> gBeforeBlockChange;
@@ -302,7 +307,9 @@ extern "C" fssh_status_t
 __wrap_fssh_delete_sem(fssh_sem_id id)
 {
 	std::lock_guard<std::mutex> locker(sem_lock());
-	return __real_fssh_delete_sem(id);
+	fssh_status_t status = __real_fssh_delete_sem(id);
+	sem_released().notify_all();
+	return status;
 }
 
 
@@ -386,6 +393,16 @@ __wrap_fssh_read_pos(int fd, fssh_off_t pos, void* buffer, fssh_size_t count)
 }
 
 
+static void
+check_hook()
+{
+	if (sInHook) {
+		printf("r5ext2: the driver uses the disk while the block cache has the "
+			"lock for all volumes\n");
+	}
+}
+
+
 extern "C" fssh_ssize_t
 __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
@@ -393,6 +410,7 @@ __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	std::lock_guard<std::mutex> locker(io_lock());
 	if (gFailDisk)
 		return FSSH_B_IO_ERROR;
+	check_hook();
 	gDiskEvents += 'W';
 	return __real_fssh_write_pos(fd, pos, buffer, count);
 }
@@ -428,10 +446,11 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 	if (op != FSSH_B_FLUSH_DRIVE_CACHE)
 		return __real_fssh_ioctl(fd, op, argument);
 	std::lock_guard<std::mutex> locker(io_lock());
+	check_hook();
 	gDiskEvents += 'F';
 	if (gStopAtFlush > 0 && --gStopAtFlush == 0)
 		_exit(0);
-	fssh_set_errno(FSSH_ENOTTY);
+	fssh_set_errno(gFailFlush ? FSSH_B_IO_ERROR : FSSH_ENOTTY);
 	return -1;
 }
 
@@ -884,6 +903,23 @@ extern "C" fssh_status_t __real_fssh_cache_next_block_in_transaction(
 	void* cache, int32_t id, bool mainOnly, long* _cookie,
 	fssh_off_t* _blockNumber, void** _data, void** _unchangedData);
 
+extern "C" fssh_status_t __real_fssh_cache_remove_transaction_listener(
+	void* cache, int32_t id, fssh_transaction_notification_hook hook,
+	void* data);
+
+static fssh_transaction_notification_hook sWrittenHook;
+	// a driver has only one
+
+
+static void
+call_written_hook(int32_t id, int32_t event, void* data)
+{
+	sInHook = true;
+	sWrittenHook(id, event, data);
+	sInHook = false;
+}
+
+
 static std::set<fssh_off_t> sDiscarded;
 	// Blocks that left the block cache in this transaction because they get the
 	// data of a file. Only ext2 needs it, and it has the lock of its journal
@@ -940,7 +976,20 @@ __wrap_fssh_cache_end_transaction(void* cache, int32_t id,
 	fssh_transaction_notification_hook hook, void* data)
 {
 	sDiscarded.clear();
+	if (hook != NULL) {
+		sWrittenHook = hook;
+		hook = call_written_hook;
+	}
 	return __real_fssh_cache_end_transaction(cache, id, hook, data);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_cache_remove_transaction_listener(void* cache, int32_t id,
+	fssh_transaction_notification_hook hook, void* data)
+{
+	return __real_fssh_cache_remove_transaction_listener(cache, id,
+		hook == sWrittenHook ? call_written_hook : hook, data);
 }
 
 

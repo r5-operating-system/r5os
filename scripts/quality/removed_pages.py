@@ -28,6 +28,7 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     geteuid check_access_permissions
     read_pos write_pos readv_pos writev_pos block_cache_get_writable
     block_cache_get_empty block_cache_discard cache_end_transaction
+    cache_remove_transaction_listener
     cache_start_sub_transaction cache_next_block_in_transaction
     block_cache_get_writable_etc new_vnode publish_vnode
     put_vnode file_cache_create entry_cache_add ioctl""".split()

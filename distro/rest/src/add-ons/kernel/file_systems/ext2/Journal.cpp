@@ -46,11 +46,27 @@ public:
 			uint32			CommitID() const { return fCommitID; }
 
 			Journal*		GetJournal() { return fJournal; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32			TransactionID() const { return fTransactionID; }
+			void			SetTransactionID(int32 id)
+								{ fTransactionID = id; }
+			bool			IsFinished() const { return fIsFinished; }
+			void			SetFinished() { fIsFinished = true; }
+				// all its blocks are in their place; under fLogEntriesLock
+			// SPDX-SnippetEnd
 
 private:
 			Journal*		fJournal;
 			uint32			fStart;
 			uint32			fCommitID;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32			fTransactionID;
+			bool			fIsFinished;
+			// SPDX-SnippetEnd
 };
 
 
@@ -60,6 +76,12 @@ LogEntry::LogEntry(Journal* journal, uint32 logStart, uint32 commitID)
 	fStart(logStart),
 	fCommitID(commitID)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fTransactionID = -1;
+	fIsFinished = false;
+	// SPDX-SnippetEnd
 }
 
 
@@ -112,6 +134,14 @@ Journal::Journal(Volume* fsVolume, Volume* jVolume)
 {
 	recursive_lock_init(&fLock, "ext2 journal");
 	mutex_init(&fLogEntriesLock, "ext2 journal log entries");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fLogFlusherSem = -1;
+	fLogFlusher = -1;
+	fIdleFlushRequested = 0;
+	fEntriesFinished = 0;
+	// SPDX-SnippetEnd
 
 	HashRevokeManager* revokeManager = new(std::nothrow) HashRevokeManager(
 		fsVolume->Has64bitFeature());
@@ -163,6 +193,14 @@ Journal::Journal()
 {
 	recursive_lock_init(&fLock, "ext2 journal");
 	mutex_init(&fLogEntriesLock, "ext2 journal log entries");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fLogFlusherSem = -1;
+	fLogFlusher = -1;
+	fIdleFlushRequested = 0;
+	fEntriesFinished = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -173,6 +211,12 @@ Journal::~Journal()
 	TRACE("Journal::~Journal(): Attempting to delete revoke manager at %p\n",
 		fRevokeManager);
 	delete fRevokeManager;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StopLogFlusher();
+	// SPDX-SnippetEnd
 
 	recursive_lock_destroy(&fLock);
 	mutex_destroy(&fLogEntriesLock);
@@ -194,7 +238,10 @@ Journal::Uninit()
 	// SPDX-License-Identifier: MIT
 	// Also when the log is not started: small transactions wait in memory, and
 	// only writing them to the log starts it again (#5943).
-	return FlushLogAndBlocks();
+	_StopLogFlusher();
+	status_t status = FlushLogAndBlocks();
+	_LetGoOfCache();
+	return status;
 	// SPDX-SnippetEnd
 }
 
@@ -245,6 +292,19 @@ Journal::Lock(Transaction* owner, bool separateSubTransactions)
 		owner->SetParent(fOwner);
 
 	fOwner = owner;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (owner != NULL) {
+		status = _StartLogFlusher();
+		if (status != B_OK) {
+			fOwner = owner->Parent();
+			recursive_lock_unlock(&fLock);
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	if (fOwner != NULL) {
 		if (fUnwrittenTransactions > 0) {
@@ -478,6 +538,12 @@ status_t
 Journal::_WriteTransactionToLog()
 {
 	TRACE("Journal::_WriteTransactionToLog()\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFilesystemVolume->HasFailed())
+		return B_IO_ERROR;
+	// SPDX-SnippetEnd
 	// Transaction enters the Flush state
 	bool detached = false;
 	TRACE("Journal::_WriteTransactionToLog(): Attempting to get transaction "
@@ -511,6 +577,14 @@ Journal::_WriteTransactionToLog()
 	if (size > FreeLogBlocks()) {
 		TRACE("Journal::_WriteTransactionToLog(): Syncing block cache\n");
 		cache_sync_transaction(fFilesystemBlockCache, fTransactionID);
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = _MoveLogStart(false);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 
 		if (size > FreeLogBlocks()) {
 			panic("Transaction fits, but sync didn't result in enough"
@@ -634,7 +708,9 @@ Journal::_WriteTransactionToLog()
 	// SPDX-License-Identifier: MIT
 	// Whoever finds the commit block replays what is before it, so all of that
 	// has to be on the disk first.
-	fJournalVolume->FlushDriveCache();
+	status = fJournalVolume->FlushDriveCache();
+	if (status != B_OK)
+		return status;
 	// SPDX-SnippetEnd
 
 	// Transaction will enter the Commit state
@@ -664,7 +740,12 @@ Journal::_WriteTransactionToLog()
 	// SPDX-License-Identifier: MIT
 	// The blocks can go to their place from here on. The log has to be on the
 	// disk before them, in case the power goes halfway.
-	fJournalVolume->FlushDriveCache();
+	if (status == B_OK)
+		status = fJournalVolume->FlushDriveCache();
+	if (status != B_OK) {
+		fFilesystemVolume->Fail(status, "the log could not be written");
+		return status;
+	}
 	// SPDX-SnippetEnd
 
 	// Transaction will enter Finished state
@@ -675,6 +756,11 @@ Journal::_WriteTransactionToLog()
 		panic("no memory to allocate log entries!");
 		return B_NO_MEMORY;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	logEntry->SetTransactionID(fTransactionID);
+	// SPDX-SnippetEnd
 
 	mutex_lock(&fLogEntriesLock);
 	fLogEntries.Add(logEntry);
@@ -1225,6 +1311,11 @@ Journal::_FlushLog(bool canWait, bool flushBlocks)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fFilesystemVolume->HasFailed()) {
+		recursive_lock_unlock(&fLock);
+		return B_IO_ERROR;
+	}
+
 	// When only the main part of a transaction fits, the rest becomes a
 	// transaction of its own, which has to be written as well.
 	for (int32 part = 0; part < 2; part++) {
@@ -1233,7 +1324,7 @@ Journal::_FlushLog(bool canWait, bool flushBlocks)
 
 		status = _WriteTransactionToLog();
 		if (status < B_OK) {
-			panic("Failed flushing transaction: %s\n", strerror(status));
+			ERROR("Failed flushing transaction: %s\n", strerror(status));
 			recursive_lock_unlock(&fLock);
 			return status;
 		}
@@ -1264,11 +1355,8 @@ Journal::_FlushLog(bool canWait, bool flushBlocks)
 		status = cache_sync_transaction(fFilesystemBlockCache, INT32_MAX);
 		if (status == B_OK)
 			status = fFilesystemVolume->FlushDevice();
-		if (status == B_OK && fIsStarted) {
-			// The log may not be empty before the blocks are really there.
-			fFilesystemVolume->FlushDriveCache();
-			status = _MarkLogClean();
-		}
+		if (status == B_OK)
+			status = _MoveLogStart(true);
 		// SPDX-SnippetEnd
 	}
 
@@ -1284,37 +1372,169 @@ Journal::_FlushLog(bool canWait, bool flushBlocks)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Marks the log as clean on the disk, if everything in it is in its place.
-	The caller holds fLock, and has written all transactions and all blocks.
-	The next transaction that is written to the log starts it again.
+/*!	The start of the log moves behind the entries whose blocks are all in their
+	place, so that their part of the log can be used again. With \a markClean it
+	is marked as clean, when that goes for all entries: the caller has written
+	all transactions and all blocks. The next transaction that is written to the
+	log starts it again.
+	The caller holds fLock. The block cache only calls _TransactionWritten(),
+	which leaves this to the log flusher, and to whoever needs it earlier.
 */
 status_t
-Journal::_MarkLogClean()
+Journal::_MoveLogStart(bool markClean)
 {
-	MutexLocker locker(fLogEntriesLock);
-	if (!fLogEntries.IsEmpty())
+	atomic_set(&fEntriesFinished, 0);
+
+	mutex_lock(&fLogEntriesLock);
+	int32 count = 0;
+	LogEntry* last = NULL;
+	LogEntryList::Iterator iterator = fLogEntries.GetIterator();
+	while (LogEntry* entry = iterator.Next()) {
+		if (!entry->IsFinished())
+			break;
+		last = entry;
+		count++;
+	}
+	if (last != fLogEntries.Last() || !fIsStarted)
+		markClean = false;
+	mutex_unlock(&fLogEntriesLock);
+
+	if (fFilesystemVolume->HasFailed())
+		return B_IO_ERROR;
+	if (count == 0 && !markClean)
 		return B_OK;
 
-	const uint32 oldLogStart = fLogStart;
-	const uint32 oldFirstCommitID = fFirstCommitID;
+	// The log no longer has these blocks after this, so they have to be in their
+	// place, and not only in the cache of the drive.
+	status_t status = fFilesystemVolume->FlushDriveCache();
+	if (status != B_OK)
+		return status;
 
-	// The next transaction gets an ID that is not in the log yet.
-	fLogStart = 0;
-	fFirstCommitID = fCurrentCommitID;
+	if (markClean) {
+		// The next transaction gets an ID that is not in the log yet.
+		fLogStart = 0;
+		fFirstCommitID = fCurrentCommitID;
+	} else {
+		fLogStart = last->Start();
+		fFirstCommitID = last->CommitID();
+	}
 
-	status_t status = _SaveSuperBlock();
+	status = _SaveSuperBlock();
 	if (status != B_OK) {
-		fLogStart = oldLogStart;
-		fFirstCommitID = oldFirstCommitID;
+		// The disk still says that the log starts at the old position, so that
+		// part of it must not be used again.
+		fFilesystemVolume->Fail(status,
+			"the superblock of the log could not be written");
 		return status;
 	}
 
-	fIsStarted = false;
+	if (markClean) {
+		fIsStarted = false;
 
-	// The log is empty: FreeLogBlocks() is used before StartLog().
-	fLogStart = fFirstLogBlock;
-	fLogEnd = fFirstLogBlock;
+		// The log is empty: FreeLogBlocks() is used before StartLog().
+		fLogStart = fFirstLogBlock;
+		fLogEnd = fFirstLogBlock;
+	}
+
+	// Only this function removes entries, and new ones go to the end.
+	mutex_lock(&fLogEntriesLock);
+	while (count-- > 0)
+		delete fLogEntries.RemoveHead();
+	mutex_unlock(&fLogEntriesLock);
 	return B_OK;
+}
+
+
+/*!	Writes the log when the current transaction is idle, and moves the start of
+	the log when the block cache has written what is in an entry.
+*/
+/*static*/ status_t
+Journal::_LogFlusher(void* _journal)
+{
+	Journal* journal = (Journal*)_journal;
+	while (true) {
+		status_t status = acquire_sem(journal->fLogFlusherSem);
+		if (status == B_INTERRUPTED)
+			continue;
+		if (status != B_OK)
+			break;
+
+		if (atomic_get_and_set(&journal->fIdleFlushRequested, 0) != 0)
+			journal->_FlushLog(false, false);
+		if (atomic_get(&journal->fEntriesFinished) != 0) {
+			RecursiveLocker locker(journal->fLock);
+			journal->_MoveLogStart(false);
+		}
+	}
+	return B_OK;
+}
+
+
+/*!	A volume that nobody writes to has no log flusher. The caller holds fLock. */
+status_t
+Journal::_StartLogFlusher()
+{
+	if (fLogFlusher >= 0)
+		return B_OK;
+
+	if (fLogFlusherSem < 0) {
+		fLogFlusherSem = create_sem(0, "ext2 log flusher");
+		if (fLogFlusherSem < 0)
+			return fLogFlusherSem;
+	}
+
+	thread_id thread = spawn_kernel_thread(&Journal::_LogFlusher,
+		"ext2 log flusher", B_NORMAL_PRIORITY, this);
+	if (thread < 0)
+		return thread;
+	fLogFlusher = thread;
+	resume_thread(thread);
+	return B_OK;
+}
+
+
+/*!	It can wait for fLock, so the caller must not hold that. */
+void
+Journal::_StopLogFlusher()
+{
+	if (fLogFlusherSem >= 0) {
+		delete_sem(fLogFlusherSem);
+		fLogFlusherSem = -1;
+	}
+	if (fLogFlusher >= 0) {
+		wait_for_thread(fLogFlusher, NULL);
+		fLogFlusher = -1;
+	}
+}
+
+
+/*!	Makes sure that the block cache does not call the journal anymore, also when
+	blocks could not be written: the cache lives longer than the journal.
+*/
+void
+Journal::_LetGoOfCache()
+{
+	if (fUnwrittenTransactions != 0) {
+		// These changes could not be written to the log
+		cache_abort_transaction(fFilesystemBlockCache, fTransactionID);
+		fUnwrittenTransactions = 0;
+		fHasSubTransaction = false;
+	}
+
+	mutex_lock(&fLogEntriesLock);
+	LogEntryList::Iterator iterator = fLogEntries.GetIterator();
+	while (LogEntry* entry = iterator.Next()) {
+		cache_remove_transaction_listener(fFilesystemBlockCache,
+			entry->TransactionID(), _TransactionWritten, entry);
+	}
+	mutex_unlock(&fLogEntriesLock);
+
+	// There is no transaction with this ID: this only waits for the calls that
+	// are already on their way.
+	cache_sync_transaction(fFilesystemBlockCache, -1);
+
+	while (LogEntry* entry = fLogEntries.RemoveHead())
+		delete entry;
 }
 // SPDX-SnippetEnd
 
@@ -1410,6 +1630,14 @@ Journal::_TransactionDone(bool success)
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing can be written anymore. The owner undoes its changes.
+	if (fFilesystemVolume->HasFailed())
+		return B_READ_ONLY_DEVICE;
+	// SPDX-SnippetEnd
+
 	// If possible, delay flushing the transaction
 	uint32 size = _FullTransactionSize();
 	TRACE("Journal::_TransactionDone(): full transaction size: %" B_PRIu32
@@ -1447,38 +1675,21 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 	TRACE("Journal::_TransactionWritten(): log entries: %p\n",
 		&journal->fLogEntries);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The block cache has its lock for all volumes now. A slow drive would stop
+	// every volume here, and an image file on another ext2 disk would wait for
+	// itself, so the log flusher does the work: see _MoveLogStart().
 	mutex_lock(&journal->fLogEntriesLock);
-
-	TRACE("Journal::_TransactionWritten(): first log entry: %p\n",
-		journal->fLogEntries.First());
-	if (logEntry == journal->fLogEntries.First()) {
-		TRACE("Journal::_TransactionWritten(): Moving start of log to %"
-			B_PRIu32 "\n", logEntry->Start());
-		journal->fLogStart = logEntry->Start();
-		journal->fFirstCommitID = logEntry->CommitID();
-		TRACE("Journal::_TransactionWritten(): Setting commit ID to %" B_PRIu32
-			"\n", logEntry->CommitID());
-
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// The log no longer has these blocks after this, so they have to be in
-		// their place, and not only in the cache of the drive.
-		journal->fFilesystemVolume->FlushDriveCache();
-		// SPDX-SnippetEnd
-
-		if (journal->_SaveSuperBlock() != B_OK)
-			panic("ext2: Failed to write journal superblock\n");
-	}
-
-	TRACE("Journal::_TransactionWritten(): Removing log entry\n");
-	journal->fLogEntries.Remove(logEntry);
-
-	TRACE("Journal::_TransactionWritten(): Unlocking entries list\n");
+	logEntry->SetFinished();
 	mutex_unlock(&journal->fLogEntriesLock);
+		// (from here on the entry can be deleted)
 
-	TRACE("Journal::_TransactionWritten(): Deleting log entry at %p\n", logEntry);
-	delete logEntry;
+	if (atomic_get_and_set(&journal->fEntriesFinished, 1) == 0) {
+		release_sem_etc(journal->fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -1486,5 +1697,11 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
 {
 	Journal* journal = (Journal*)_journal;
-	journal->_FlushLog(false, false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// not in this thread, as in _TransactionWritten()
+	atomic_set(&journal->fIdleFlushRequested, 1);
+	release_sem_etc(journal->fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetEnd
 }
