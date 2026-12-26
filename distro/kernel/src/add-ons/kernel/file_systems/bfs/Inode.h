@@ -65,6 +65,9 @@ public:
 			bool				IsVnodeGone() const { return fVnodeGone; }
 			Inode*&				NextAborted() { return fNextAborted; }
 				// only for the list of the volume
+			void				Opened() { atomic_add(&fOpenCount, 1); }
+			void				Closed() { atomic_add(&fOpenCount, -1); }
+			bool				IsOpen() { return atomic_get(&fOpenCount) != 0; }
 			// SPDX-SnippetEnd
 
 			recursive_lock&		SmallDataLock() { return fSmallDataLock; }
@@ -363,6 +366,7 @@ private:
 				// how often the inode got shorter, and the number up to which
 				// StartAttributeWrite() has waited; only with the journal
 				// locked
+			int32				fOpenCount;
 			// SPDX-SnippetEnd
 
 			mutable recursive_lock fSmallDataLock;
