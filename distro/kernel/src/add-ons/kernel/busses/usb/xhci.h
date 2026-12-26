@@ -139,7 +139,7 @@ struct xhci_endpoint {
 	// td_list, and get their place on the ring after that.
 	bool			restarting;
 	// The controller did not accept a new start, so where it is on the ring is
-	// not known. New transfers are refused until a cancel succeeds.
+	// not known. The next transfer tries it again, see _RepairEndpoint().
 	bool			needs_restart;
 	// How often the ring was cleared.
 	uint32			ring_clears;
@@ -289,6 +289,7 @@ private:
 									MutexLocker& endpointLocker,
 									DoublyLinkedList<xhci_td>& tdList);
 			status_t			_StopForRestart(xhci_endpoint* endpoint);
+			void				_RepairEndpoint(xhci_endpoint* endpoint);
 			int32				_TakeTransfers(xhci_endpoint* endpoint,
 									Transfer** transfers);
 			void				_EndTransfers(Transfer** transfers,

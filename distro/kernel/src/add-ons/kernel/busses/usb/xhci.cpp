@@ -1792,11 +1792,9 @@ XHCI::_RebuildRing(xhci_endpoint* endpoint)
 		if (td->transfer == NULL
 			|| _LinkDescriptorLocked(td, endpoint) != B_OK) {
 			unused.Add(td);
-			continue;
 		}
-		// (also when _RestartRing() is waiting for the controller)
-		if (!td->on_ring)
-			_WriteRingEntries(td, endpoint);
+		// When _RestartRing() is waiting for the controller, it gives them their
+		// place on the ring after that.
 	}
 	locker.Unlock();
 
@@ -1976,9 +1974,10 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 			return B_OK;
 		}
 
-		// If the computer slept meanwhile, the ring was written anew, and the
-		// command can have come after that.
-	} while (status == B_OK && endpoint->ring_clears != ringClears);
+		// If the computer slept meanwhile, the ring is a new one, which begins at
+		// 0. The command can have come after that, also one without an answer.
+	} while ((status == B_OK || status == B_TIMED_OUT)
+		&& endpoint->ring_clears != ringClears);
 
 	endpoint->restarting = false;
 	const bool cleared = status == B_OK;
@@ -2000,6 +1999,7 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 	xhci_td* next = endpoint->td_list.Head();
 	while (xhci_td* td = next) {
 		next = endpoint->td_list.GetNext(td);
+		// (what is on the ring was cancelled by the caller)
 		if (td->on_ring ? cleared : (status != B_OK || td->transfer == NULL)) {
 			_UnlinkDescriptorForPipe(td, endpoint);
 			tdList.Add(td);
@@ -2007,6 +2007,51 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 			_WriteRingEntries(td, endpoint);
 	}
 	return status;
+}
+
+
+/*!	Tries again to restart an endpoint for which that failed before. The
+	transfers that were on its ring have ended then. A cancel would do it too,
+	but ControlPipe does not cancel when a new transfer is refused. Sends
+	commands, so the endpoint must not be locked.
+*/
+void
+XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
+{
+	// (not locked yet, as this is on the way of every transfer)
+	if (!endpoint->needs_restart)
+		return;
+
+	MutexLocker endpointLocker(endpoint->lock);
+	if (endpoint->trbs == NULL || !endpoint->needs_restart
+		|| endpoint->recovering || endpoint->asleep
+		|| endpoint->doorbell_holds > 0) {
+		return;
+	}
+
+	endpoint->doorbell_holds++;
+	endpointLocker.Unlock();
+	status_t status = _StopForRestart(endpoint);
+	endpointLocker.Lock();
+	if (endpoint->trbs == NULL)
+		return;
+
+	// What other threads queued meanwhile is not on the ring yet.
+	Transfer* transfers[XHCI_MAX_TRANSFERS];
+	int32 transfersCount = 0;
+	DoublyLinkedList<xhci_td> tdList;
+	if (status == B_OK)
+		status = _RestartRing(endpoint, endpointLocker, tdList);
+	else {
+		// (also when the computer slept, and the ring is a new one)
+		endpoint->needs_restart = true;
+		transfersCount = _TakeTransfers(endpoint, transfers);
+	}
+	_ReleaseDoorbell(endpoint, status == B_OK);
+	endpointLocker.Unlock();
+
+	_EndTransfers(transfers, transfersCount, B_DEV_NOT_READY);
+	_FreeDescriptors(tdList);
 }
 
 
@@ -2640,6 +2685,8 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 		// so that when/if the hardware returns, they can be properly unlinked,
 		// as otherwise the endpoint could get "stuck" by having the "used"
 		// slowly accumulate due to "dead" transfers.
+		// (without a ring it was removed meanwhile)
+		endpoint->needs_restart = endpoint->trbs != NULL;
 	}
 
 	_ReleaseDoorbell(endpoint, status == B_OK);
@@ -3996,7 +4043,7 @@ status_t
 XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
 	if (endpoint->needs_restart && endpoint->doorbell_holds == 0) {
-		// It would never run.
+		// It would never run, and _RepairEndpoint() could not change that.
 		return B_DEV_NOT_READY;
 	}
 
@@ -4018,7 +4065,7 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 	endpoint->used++;
 	endpoint->td_list.Add(descriptor);
 	descriptor->on_ring = false;
-	if (!endpoint->restarting)
+	if (!endpoint->restarting && !endpoint->needs_restart)
 		_WriteRingEntries(descriptor, endpoint);
 	return B_OK;
 }
@@ -4120,6 +4167,8 @@ status_t
 XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
 	TRACE("link descriptor for pipe\n");
+
+	_RepairEndpoint(endpoint);
 
 	// Use mutex_trylock first, in case we are in KDL.
 	MutexLocker endpointLocker(&endpoint->lock, mutex_trylock(&endpoint->lock) == B_OK);
