@@ -53,6 +53,7 @@ panic(const char* format, ...)
 	va_start(args, format);
 	printf("  PANIC: ");
 	vprintf(format, args);
+	va_end(args);
 	printf("\n");
 	fflush(stdout);
 	_exit(2);
