@@ -153,6 +153,7 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-License-Identifier: MIT
 	fOwnerUID = geteuid();
 	fOwnerGID = getegid();
+	mutex_init(&fRenameLock, "exfat rename");
 	mutex_init(&fBounceLock, "exfat bounce buffer");
 	fBounceBuffer = NULL;
 	fDataLost = 0;
@@ -183,6 +184,7 @@ Volume::~Volume()
 	exfat_disk_close(&fDisk);
 	mutex_destroy(&fBounceLock);
 	free(fBounceBuffer);
+	mutex_destroy(&fRenameLock);
 	mutex_destroy(&fAllocLock);
 	mutex_destroy(&fLock);
 	// SPDX-SnippetEnd

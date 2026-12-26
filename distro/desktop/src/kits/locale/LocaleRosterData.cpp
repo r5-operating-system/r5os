@@ -38,6 +38,14 @@
 #include <StringList.h>
 #include <TimeZone.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <stdio.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
+
 // ICU includes
 #include <unicode/locid.h>
 #include <unicode/timezone.h>
@@ -129,6 +137,50 @@ static const char* kPriorityAttr = "ADDON:priority";
 static const char* kLanguageField = "language";
 static const char* kTimezoneField = "timezone";
 static const char* kTranslateFilesystemField = "filesys";
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+// SPDX-License-Identifier: MIT
+/*!	Writes \a settings to a new file next to the settings file \a name, and
+	replaces the settings file only when that succeeded. A full disk or a power
+	loss cannot leave an empty or partial settings file that way.
+*/
+static status_t
+write_settings_file(const char* name, const BMessage& settings)
+{
+	BPath path;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path, true);
+	if (status == B_OK)
+		status = path.Append(name);
+	if (status != B_OK)
+		return status;
+
+	// The team ID keeps two programs that save at the same time apart.
+	BString newPath;
+	newPath.SetToFormat("%s.new.%" B_PRId32, path.Path(), (int32)getpid());
+
+	// One can be left from a crash. If it is a symlink, this removes the link.
+	unlink(newPath.String());
+
+	BFile file;
+	status = file.SetTo(newPath.String(),
+		B_CREATE_FILE | B_FAIL_IF_EXISTS | B_WRITE_ONLY);
+	if (status != B_OK)
+		return status;
+
+	status = settings.Flatten(&file);
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+
+	if (status == B_OK && rename(newPath.String(), path.Path()) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(newPath.String());
+
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 }	// anonymous namespace
@@ -585,26 +637,12 @@ LocaleRosterData::_SaveLocaleSettings()
 	if (status == B_OK)
 		_AddFilesystemTranslationPreferenceToMessage(&settings);
 
-	BPath path;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	if (status == B_OK) {
-		// Create ~/config/settings when the first locale change is saved.
-		status = find_directory(B_USER_SETTINGS_DIRECTORY, &path, true);
-	}
-// SPDX-SnippetEnd
-
-	BFile file;
-	if (status == B_OK) {
-		path.Append("Locale settings");
-		status = file.SetTo(path.Path(),
-			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+	// SPDX-License-Identifier: MIT
 	if (status == B_OK)
-		status = settings.Flatten(&file);
-	if (status == B_OK)
-		status = file.Sync();
+		status = write_settings_file("Locale settings", settings);
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -616,20 +654,12 @@ LocaleRosterData::_SaveTimeSettings()
 	BMessage settings;
 	status_t status = _AddDefaultTimeZoneToMessage(&settings);
 
-	BPath path;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+	// SPDX-License-Identifier: MIT
 	if (status == B_OK)
-		status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
-
-	BFile file;
-	if (status == B_OK) {
-		path.Append("Time settings");
-		status = file.SetTo(path.Path(),
-			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
-	}
-	if (status == B_OK)
-		status = settings.Flatten(&file);
-	if (status == B_OK)
-		status = file.Sync();
+		status = write_settings_file("Time settings", settings);
+	// SPDX-SnippetEnd
 
 	return status;
 }
