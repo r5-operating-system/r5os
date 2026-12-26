@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Block cache: one bad block no longer stops the good ones next to it
+
+**Problem ([#5877](https://github.com/r5-operating-system/r5os/issues/5877)).** The block cache writes metadata blocks that lie next to each other in one go, up to 1024 of them. When one was on a bad part of the disk, none of them was written, and every next try did the same. The start of the log cannot pass a block that is not written, so the log filled up and the volume became read-only sooner than needed.
+
+**What changed.** After a write of several blocks fails, `BlockWriter::Write()` writes them one by one. When eight in a row fail it stops doing that, so a disk that is gone costs a few more tries and not one for each block. The bad block itself stays in memory and in the log, as before.
+
+**Limit.** A bad area of more than eight blocks still keeps the blocks behind it in the same write from the disk.
+
+**Tested.** The host tests of BFS with the block cache of the kernel: 40 inodes next to each other, with one on a bad place. 39 get to the disk, and none without the change. When no block can be written there are 30 tries in three rounds, and 122 without the limit. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

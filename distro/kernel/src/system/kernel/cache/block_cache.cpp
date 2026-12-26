@@ -1469,16 +1469,43 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 	}
 
 	bigtime_t start = system_time();
+	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One bad place on the disk must not keep the blocks around it from being
+	// written: those of a write that failed are written again one by one. After
+	// kMaxFailedInRow of them without one that works, the disk is probably gone,
+	// and the rest is only tried as a whole.
+	const uint32 kMaxFailedInRow = 8;
+	uint32 failedInRow = 0;
+	uint32 singlesEnd = 0;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	for (uint32 i = 0; i < fCount;) {
+		const bool single = i < singlesEnd;
 		uint32 blocks = 1;
-		for (; (i + blocks) < fCount && blocks < IOV_MAX; blocks++) {
+		for (; !single && (i + blocks) < fCount && blocks < IOV_MAX; blocks++) {
 			const uint32 j = i + blocks;
 			if (fBlocks[j]->block_number != (fBlocks[j - 1]->block_number + 1))
 				break;
 		}
 
 		status_t status = _WriteBlocks(i, blocks);
+		if (status != B_OK && blocks > 1 && failedInRow < kMaxFailedInRow) {
+			// (they are still marked as being written)
+			singlesEnd = i + blocks;
+			continue;
+		}
+		if (status == B_OK)
+			failedInRow = 0;
+		else if (single && ++failedInRow == kMaxFailedInRow)
+			singlesEnd = 0;
 
 		// Each run of blocks is done as soon as it is on the disk: a
 		// transaction that needs one of them waits for that write only, not

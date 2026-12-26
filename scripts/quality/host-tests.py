@@ -925,6 +925,44 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     print(f"   read-only after {len(made)} folders, {len(kept)} are left")
     finish(name, problems, output, output2)
 
+    # The block cache of the kernel writes blocks that lie next to each other at
+    # once. The good ones around a bad one have to get to the disk (#5877).
+    near = [f"r5-near-{i:02}" for i in range(40)]
+    for name, whole in (("a bad block between good ones", False),
+            ("no block can be written", True)):
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(kernel_cache_shell(binary), work, env,
+            "fault-" + name + ", prepare", [("mkdir /myfs/t", False)]
+            + [(f"touch /myfs/t/{file}", False) for file in near]
+            + [("sync", False), ("quit", False)], image)
+        places = [bfs_inode_offset(work / image, file) for file in near]
+        if places != list(range(places[0], places[0] + 40 * 2048, 2048)):
+            problems.append("the inodes are not next to each other")
+        bad = places[0] if whole else places[15]
+        faults.unlink(missing_ok=True)
+        more, output2 = fssh_session(kernel_cache_shell(binary), work, env,
+            "fault-" + name,
+            [(arm("error", bad, places[-1] if whole else bad + 2047), None)]
+            + [(f"chmod 600 /myfs/t/{file}", False) for file in near]
+            + [("sync", None), ("quit", None)], image)
+        faults.unlink(missing_ok=True)
+        data = (work / image).read_bytes()
+        done = [place for place in places
+            if struct.unpack_from("<I", data, place + 20)[0] & 0o777 == 0o600]
+        tries = output2.count("could not write back")
+        print(f"   {len(done)} of 40 written, {tries} writes failed")
+        if len(done) != (0 if whole else 39):
+            problems.append(f"{len(done)} of 40 blocks are on the disk")
+        # A sync and an unmount write three times. One by one is 120 tries.
+        if not (8 < tries <= 40 if whole else 0 < tries <= 8):
+            problems.append(f"{tries} writes failed")
+        more, output3 = session(name + ", mount again", [
+            ("ls -l /myfs/t", False), ("checkfs", False), ("quit", False)],
+            image)
+        finish(name, problems + more + checkfs_damage(output3, 1), output,
+            output2, output3)
+
     # The same with older entries in the log: they can be written, so the
     # volume works on until the log is full again.
     name = "write error in the newest entry of the log"
