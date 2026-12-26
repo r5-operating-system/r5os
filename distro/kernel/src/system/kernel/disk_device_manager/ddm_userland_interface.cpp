@@ -1341,12 +1341,18 @@ _user_uninitialize_partition(partition_id partitionID, int32* _changeCounter,
 	if (partition->DiskSystem() == NULL)
 		return B_BAD_VALUE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Check this before marking it busy. The other way round, a partition that
+	// was mounted stayed busy, and could not be unmounted any more.
+	if (partition->IsMounted() || partition->IsChildMounted())
+		return B_BAD_VALUE;
+
 	// check busy
 	if (!partition->CheckAndMarkBusy(true))
 		return B_BUSY;
-
-	if (partition->IsMounted() || partition->IsChildMounted())
-		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	KDiskSystem* diskSystem = partition->DiskSystem();
 
@@ -1501,6 +1507,15 @@ _user_delete_child_partition(partition_id partitionID, int32* _changeCounter,
 	// child must indeed be a child of partition
 	if (child->Parent() != partition)
 		return B_BAD_VALUE;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Do not delete a partition that is in use. The unmount would also happen
+	// with the manager locked, and wait for a mount that waits for the manager.
+	if (child->IsMounted() || child->IsChildMounted())
+		return B_BUSY;
+	// SPDX-SnippetEnd
 
 	// mark the partition and child busy and unlock
 	if (partition->IsBusy() || !child->CheckAndMarkBusy(true))
