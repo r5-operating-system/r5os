@@ -3320,7 +3320,10 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	// SPDX-License-Identifier: MIT
 	status = publish_vnode(volume, inode, bsdNode, &gFATVnodeOps, S_IFDIR, 0);
 	if (status != B_OK) {
-		// Let go of the node, so that the folder can be opened later.
+		// Let go of the node, so that the folder can be opened later. That drops the blocks of
+		// the folder from the cache, so they have to be on the disk before.
+		if (_dosfs_fsync(bsdNode) != B_OK)
+			msdosfs_integrity_error(fatVolume);
 		fs_vnode unpublished = {bsdNode, &gFATVnodeOps};
 		dosfs_release_vnode(volume, &unpublished, false);
 		RETURN_ERROR(status);

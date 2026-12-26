@@ -34,6 +34,15 @@ An independent review found four more points:
 - A folder whose clusters run in a circle hung `fsync()`, the release of the folder and the unmount. The search for a name, for a free short name and for an empty folder, the walk up along the `..` entries and `FAT_IOCTL_GET_UTF16_LONGNAME` had the same fault. All stop now, after 65535 clusters or levels at most.
 - `unlink()` on a damaged volume returns `B_READ_ONLY_DEVICE`, like `rmdir()`. When the kernel cannot take a new file or folder (`publish_vnode()`), the driver lets go of it, so that it can be opened later. For a file, `dosfs_create()` did not look at that error at all.
 
+A second review found two more:
+
+- Adding to a large file lost the new data while the program was told that it was saved. `extendfile()` looked for the last cluster at position 65535, and took a cluster that it found there for success without adding any. A file has more clusters than that from 256 MB on, with clusters of 4 KB. It happened when the driver did not know the end of the file yet, such as after a new mount. It now looks past the last cluster the volume can have. The fault is from FreeBSD and is also in Haiku. A file that was damaged by it keeps its wrong size; adding to it now returns an error instead of losing more.
+- When the kernel cannot take a new folder, its first cluster is written before the driver lets go of it. It was dropped from the cache, so the folder could show old data later.
+
+Finding the end reads the FAT entries of the whole file, 4 bytes for each cluster on FAT32: 2 MB for a file of 2 GB with clusters of 4 KB. This happens once, at the first change that makes the file longer after it is opened, as long as the file stays in memory.
+
+**The fault before the fix (QEMU, build 10123 without this change, 26 Dec 2026, by the lead).** FAT32, 2 GB, clusters of 4 KB: a file of 300 MB, a new mount, then 50 MB added. The command ended without an error and the size was right, but nothing was allocated. Reading the file and the unmount then gave "I/O error".
+
 `msdosfs_vfsops.c`, `sys/mount.h` and `dosfs.h` are new in `distro/`; `scripts/apply-kernel-bugs.py` copies them.
 
 **Limits.** Nothing on the screen says why the stick is read-only, only the syslog. Nothing was built or started yet, and no damaged stick was tried. On a large folder that runs in a circle, a search can take some seconds.
