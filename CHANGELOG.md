@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - ext4: a slow disk no longer holds up the others, and a disk that fails stops the volume
+
+[#6109](https://github.com/r5-operating-system/r5os/issues/6109). Two things that BFS got with #6052, now in the ext2 driver (ext2, ext3 and ext4).
+
+- **The log.** When the blocks of a transaction are in their place, the block cache tells the driver, with its lock for the caches of all volumes held. The driver emptied the cache of the drive and wrote the superblock of the log right there, so a slow drive stopped every volume, and an ext4 image on another ext4 disk could wait for itself. The callback now only marks the entry (`Journal::_TransactionWritten()`). A thread of the volume does the work (`_LogFlusher()`, `_MoveLogStart()`), and so does whoever needs the space in the log. The same goes for the notice that a transaction is idle. The thread starts with the first change.
+- **Errors of the drive.** `Volume::FlushDriveCache()` returned nothing. When the drive could not write its cache, the log went on over blocks that may never have reached the disk. Now the volume stops (`Volume::Fail()`): it is read-only, `sync()` and `fsync()` return an error every time, the unmount says so too, and nothing more is written. A drive that does not know the command works as before; the rule is the one of BFS. A superblock of the log that could not be written stopped the whole system, and now stops the volume.
+
+`fsync()` has one flush less when there is a journal.
+
+**Tested** with `scripts/quality/host-tests.py` on Linux. In every test the callback may not touch the disk any more, and a new case lets one flush of the drive fail. The tests have a thread for the log now, which the shell for file systems cannot start by itself. Not in QEMU yet.
+
+**Limits.** What R5 writes to the log is still not replayed after a power cut ([#5946](https://github.com/r5-operating-system/r5os/issues/5946)).
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
