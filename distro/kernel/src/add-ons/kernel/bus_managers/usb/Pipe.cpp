@@ -236,7 +236,11 @@ InterruptPipe::QueueInterrupt(void *data, size_t dataLength,
 	transfer->SetData((uint8 *)data, dataLength);
 	transfer->SetCallback(callback, callbackCookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result = SubmitTransfer(transfer);
+	// SPDX-SnippetEnd
 	if (result < B_OK)
 		delete transfer;
 	return result;
@@ -292,7 +296,11 @@ BulkPipe::QueueBulk(void *data, size_t dataLength, usb_callback_func callback,
 	transfer->SetData((uint8 *)data, dataLength);
 	transfer->SetCallback(callback, callbackCookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result = SubmitTransfer(transfer);
+	// SPDX-SnippetEnd
 	if (result < B_OK)
 		delete transfer;
 	return result;
@@ -313,7 +321,11 @@ BulkPipe::QueueBulkV(iovec *vector, size_t vectorCount,
 	transfer->SetVector(vector, vectorCount);
 	transfer->SetCallback(callback, callbackCookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result = SubmitTransfer(transfer);
+	// SPDX-SnippetEnd
 	if (result < B_OK)
 		delete transfer;
 	return result;
@@ -334,7 +346,11 @@ BulkPipe::QueueBulkV(physical_entry *vector, size_t vectorCount,
 	transfer->SetVector(vector, vectorCount);
 	transfer->SetCallback(callback, callbackCookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result = SubmitTransfer(transfer);
+	// SPDX-SnippetEnd
 	if (result < B_OK)
 		delete transfer;
 	return result;
@@ -391,7 +407,11 @@ IsochronousPipe::QueueIsochronous(void *data, size_t dataLength,
 	transfer->SetCallback(callback, callbackCookie);
 	transfer->SetIsochronousData(isochronousData);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result = SubmitTransfer(transfer);
+	// SPDX-SnippetEnd
 	if (result < B_OK)
 		delete transfer;
 	return result;
@@ -594,7 +614,11 @@ ControlPipe::QueueRequest(uint8 requestType, uint8 request, uint16 value,
 	transfer->SetData((uint8 *)data, dataLength);
 	transfer->SetCallback(callback, callbackCookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result = SubmitTransfer(transfer);
+	// SPDX-SnippetEnd
 	if (result < B_OK)
 		delete transfer;
 	return result;

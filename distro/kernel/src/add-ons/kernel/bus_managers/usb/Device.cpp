@@ -880,9 +880,6 @@ Device::ClearEndpoints(int32 interfaceIndex, bool force)
 
 		for (size_t i = 0; i < interfaceInfo->endpoint_count; i++) {
 			usb_endpoint_info* endpoint = &interfaceInfo->endpoint[i];
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			Pipe* pipe = (Pipe*)GetStack()->GetObject(endpoint->handle);
 			if (pipe != NULL) {
 				if (!force) {
@@ -893,11 +890,11 @@ Device::ClearEndpoints(int32 interfaceIndex, bool force)
 				pipe->ReleaseReference();
 			}
 			delete pipe;
-			// SPDX-SnippetEnd
 			endpoint->handle = 0;
 		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 status_t
