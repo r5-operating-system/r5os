@@ -740,6 +740,10 @@ PageWriterRun::Finish(PageWriteResult& result)
 	// wait until all pages have been written
 	fWaitEntry.Wait();
 
+	// A woken waiter can run before NotifyAll() has finished with the
+	// condition variable. We may reuse or delete this run immediately.
+	fAllFinishedCondition.WaitForNotifications();
+
 	// The page writer's runs have pages of many files of one disk. When that
 	// fails each write after a long time, the first two are enough: fsync(),
 	// sync() and an unmount wait for the pages of this run.
