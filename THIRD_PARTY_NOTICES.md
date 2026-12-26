@@ -348,7 +348,7 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 - packagefs and ramfs queries: `2711eb8`, `11316e5`, `2ad3e27`, `8d1ca6e`.
 - I/O scheduler: `75517b5`, `419f9a7`, `a81afd5`.
 - USB disk: `35b3615`, `dc5e9be`, `9b16cc6`.
-- SATA (AHCI): `10e693c`.
+- SATA (AHCI): `10e693c`, and the check of a read or write against its buffer from `9287b70`, by way of RenkuOS `511e7b2` (copyright 2026 Alan Shearer, MIT).
 - SMB symbolic links: `b167698`.
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).

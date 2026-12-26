@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - SATA: a read or write that does not fit its buffer is refused (#6076)
+
+**Problem.** `AHCIPort::ScsiReadWrite()` only had an `ASSERT` that the buffer is as long as the transfer, which checks nothing in a normal build. A raw SCSI command that asked for more sectors than its buffer holds still went to the drive. A position too large for the drive's commands reached a `panic()` in every build.
+
+**What changed.** Such a request now ends with `SCSI_REQ_INVALID` before anything is sent: a buffer that is too small, no sectors or too many for one command, or a position or an end past the last sector that the commands can address. The size of a sector is the one the drive reports, not always 512 bytes. From RenkuOS `511e7b2c8f`, which took it from air/OS `9287b70490`; the check of the end is R5's. A buffer that is larger than the transfer is still accepted, and `data_resid` tells what is left.
+
+**Limits.** Found by reading, not seen in R5. Nothing was built or started yet. The IDE driver does not check this up front either; without DMA it stops at the end of the buffer. It was not changed.
+
 ## 2026-12-26 - SATA: a command that was just started is not taken for finished (#6070)
 
 **Problem.** `AHCIPort::Interrupt()` read the register with the running commands before it took the lock. If another CPU started a command in between, the handler thought it was done. The driver then resets the port and reports the command as failed.

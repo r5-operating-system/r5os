@@ -1261,7 +1261,28 @@ AHCIPort::ScsiReadWrite(scsi_ccb* request, uint64 lba, size_t sectorCount,
 	}
 #endif
 
-	ASSERT(request->data_length == sectorCount * 512);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A larger buffer is fine, data_resid tells what is left of it. The panic()
+	// calls below cannot be reached any more.
+	const uint64 maxLBA = fUse48BitCommands
+		? MAX_SECTOR_LBA_48 : MAX_SECTOR_LBA_28;
+	if (fSectorSize == 0 || sectorCount == 0
+		|| sectorCount > (fUse48BitCommands ? 65536u : 256u)
+		|| request->data_length < (uint64)sectorCount * fSectorSize
+		|| lba > maxLBA || sectorCount - 1 > maxLBA - lba) {
+		ERROR("ScsiReadWrite port %d: invalid request: lba %" B_PRIu64 ", %"
+			B_PRIuSIZE " sectors, %" B_PRIu32 " bytes\n", fIndex, lba,
+			sectorCount, request->data_length);
+		request->subsys_status = SCSI_REQ_INVALID;
+		gSCSI->finished(request, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	sata_request* sreq = new(std::nothrow) sata_request(request);
 	if (sreq == NULL) {
 		TRACE("out of memory when allocating read/write request\n");
