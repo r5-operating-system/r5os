@@ -4583,7 +4583,15 @@ put_vnode(fs_volume* volume, ino_t vnodeID)
 		return B_BAD_VALUE;
 	}
 
-	dec_vnode_ref_count(vnode, false, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The file system expects the vnode to be gone when this returns, if this was
+	// the last reference. Not so in the hook that is told about finished I/O,
+	// see do_iterative_fd_io_finish().
+	const bool reenter = thread_get_current_thread()->io_finished_hooks == 0;
+	dec_vnode_ref_count(vnode, false, reenter);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -8772,11 +8780,12 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-License-Identifier: MIT
 	// A file system that is read-only already, because its disk refused writes,
 	// cannot write what is left, now or later. Refusing the unmount would not
-	// save anything.
+	// save anything. A damaged FAT volume is read-only too, but can still write.
 	struct fs_info info;
 	const bool readOnly = fs_read_info(
 			path != NULL ? pathVnode->device : mountID, &info) == B_OK
-		&& (info.flags & B_FS_IS_READONLY) != 0;
+		&& (info.flags & B_FS_IS_READONLY) != 0
+		&& (info.flags & R5_FS_STILL_WRITES_BACK) == 0;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
