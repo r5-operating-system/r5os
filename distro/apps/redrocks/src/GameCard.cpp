@@ -44,6 +44,15 @@ GameCard::GameCard(const CardText& text)
 	if (fOther != NULL)
 		buttons.Add(fOther);
 	buttons.Add(fMain);
+
+	// The picture is drawn under the whole card, whose corners are open. The
+	// card paints its face around a child that is not see-through, so behind
+	// the letters of a BStringView the picture would stay.
+	BView* const children[] = { fTitle, fText, fOther };
+	for (BView* view : children) {
+		if (view != NULL)
+			view->SetFlags(view->Flags() | B_TRANSPARENT_BACKGROUND);
+	}
 	_SetSize(be_plain_font->Size());
 }
 
