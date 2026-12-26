@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The SATA driver says what went wrong, with the same codes as the driver for older ATA disks. A request that the bus calls failed is never fine anymore. After "an earlier write failed" the request is sent again, and the next flush gives an error. A USB disk that did one flush keeps its errors.
 
-**Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 28 of its checks fail. The USB part is compiled with the compiler of R5, and only checked by reading.
+**Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 30 of its checks fail. The USB part is compiled with the compiler of R5, and only checked by reading.
 
 **Limits.** "An earlier write failed" is told to one flush only, so with two volumes on a disk one of them does not hear it. Such a disk can now show errors that were hidden before. Not built into an image, and not tried with a disk that really fails.
 
