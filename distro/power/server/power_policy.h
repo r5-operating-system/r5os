@@ -94,6 +94,7 @@ public:
 									std::vector<BMessenger>& watchers);
 	virtual	bool				SleepStillWanted(sleep_cause cause);
 	virtual	void				AboutToSleep();
+	virtual	status_t			SleepScreens(bool sleep);
 	virtual	uint32				WakeSources();
 	virtual	void				DidWake(const BMessage& message,
 									sleep_cause cause);
@@ -131,9 +132,11 @@ private:
 			void				_ReadLid();
 
 			void				_ApplyProfile();
-			bool				_InitGUI();
+			status_t			_AskScreens(const bool* on,
+									bigtime_t& _idle, int32& _screens);
 			bool				_HasExternalDisplay();
-			void				_SetDisplay(bool on);
+			status_t			_SetDisplay(bool on);
+			void				_TurnDisplayOn();
 			void				_Broadcast(int32 change, int32 profile = -1);
 			void				_BroadcastMessage(const BMessage& message);
 			bool				_SleepWorks();

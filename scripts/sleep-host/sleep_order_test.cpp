@@ -8,7 +8,7 @@
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
 // r5_sleep_drivers.h, r5_pci_window.h, r5_rtc.h, r5_usb.h, usb_disk_wake.h,
-// r5_acpi_nvs.h, r5_wake_power.h and r5_sleep_idle.h,
+// r5_acpi_nvs.h, r5_wake_power.h, r5_sleep_mark.h and r5_sleep_idle.h,
 // with stand-ins for the kernel's
 // locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
@@ -31,6 +31,7 @@
 #include <r5_sleep_drivers.h>
 #include <r5_sleep_gate.h>
 #include <r5_sleep_idle.h>
+#include <r5_sleep_mark.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
 #include <r5_sleep_worker.h>
@@ -462,7 +463,9 @@ test_tell()
 
 static std::string sCalls;
 static status_t sCheckStatus;
+static const char* sCheckReason = "no driver";
 static status_t sEnterStatus;
+static bool sIsS0ix;
 static uint32 sWakeAfter;
 static uint32 sWakeSources;
 static std::mutex sCallLock;
@@ -484,7 +487,7 @@ _kern_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 		case R5_SLEEP_CHECK:
 			note("check ");
 			if (sCheckStatus != B_OK)
-				strlcpy(reason, "no driver", size);
+				strlcpy(reason, sCheckReason, size);
 			return sCheckStatus;
 		case R5_SLEEP_ENTER:
 			note("enter ");
@@ -495,6 +498,17 @@ _kern_r5_sleep(uint32 operation, uint32 wakeAfter, uint32 wakeSources,
 			return sEnterStatus;
 		case R5_SLEEP_ALLOW:
 			note("allow ");
+			return B_OK;
+		case R5_SLEEP_IS_S0IX:
+			return sIsS0ix ? 1 : 0;
+		case R5_SLEEP_RESTART:
+			note("restart ");
+			return B_OK;
+		case R5_SLEEP_SCREENS_OFF:
+			note("off ");
+			return B_OK;
+		case R5_SLEEP_SCREENS_ON:
+			note("on ");
 			return B_OK;
 	}
 	return B_ERROR;
@@ -516,6 +530,17 @@ public:
 	virtual void AboutToSleep()
 	{
 		note("lock ");
+	}
+
+	virtual status_t SleepScreens(bool sleep)
+	{
+		note(sleep ? "dark " : "light ");
+		if (sleep)
+			return dark;
+		if (!once)
+			return light;
+		once = false;
+		return B_TIMED_OUT;
 	}
 
 	virtual uint32 WakeSources()
@@ -543,6 +568,10 @@ public:
 	std::vector<BMessenger> programs;
 	BMessage last;
 	int wakes = 0;
+	status_t dark = B_OK;
+	status_t light = B_OK;
+	bool once = false;
+		// the next "light" gets no answer in time
 	bool touched = false;
 	sleep_cause lastCause = kSleepAsked;
 
@@ -616,6 +645,247 @@ test_service()
 		check(sleep.Allow() == B_OK, "allowed again");
 	}
 	snooze(900000);
+}
+
+
+//!	The screens in S0ix. With S3 test_service() sees no call for them at all.
+static void
+test_screens()
+{
+	Listener listener;
+	PowerSleep sleep(&listener);
+	BString reason;
+	sIsS0ix = true;
+	sCheckStatus = B_OK;
+
+	sCalls = "";
+	sEnterStatus = B_OK;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(1)
+		&& sCalls == "check lock off dark enter light on wake "
+		&& listener.last.GetInt32("status", 1) == B_OK
+		&& listener.last.strings.count("reason") == 0,
+		"S0ix: the screens go off after the lock screen, and on after the wake");
+
+	sCalls = "";
+	sEnterStatus = B_BUSY;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(2)
+		&& sCalls == "check lock off dark enter light on wake "
+		&& listener.last.GetInt32("status", 1) == B_BUSY
+		&& listener.last.strings["reason"] == "a disk is busy",
+		"S0ix, a driver refuses: the screens go on again, and its reason");
+
+	sCalls = "";
+	sEnterStatus = B_OK;
+	listener.dark = B_ERROR;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(3)
+		&& sCalls == "check lock off dark light on wake "
+		&& listener.last.GetInt32("status", 1) == B_ERROR
+		&& listener.last.strings["reason"] == "the screens do not turn off",
+		"S0ix, the screens stay on: no sleep, and it says why");
+
+	sCalls = "";
+	listener.dark = B_NOT_SUPPORTED;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(4)
+		&& sCalls == "check lock off dark on enter wake "
+		&& listener.last.GetInt32("status", 1) == B_OK,
+		"S0ix, a graphics driver without this: the kernel decides");
+
+	sCalls = "";
+	listener.dark = B_OK;
+	listener.light = B_ERROR;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(5)
+		&& sCalls == "check lock off dark enter light wake "
+		&& listener.last.GetInt32("status", 1) == B_OK
+		&& listener.last.strings["reason"] == "the screens did not come back",
+		"S0ix, an error after the wake: it slept, and it says so");
+
+	// Only two failed tries of the driver are a reason to restart.
+	sCalls = "";
+	listener.light = B_DEV_NOT_READY;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(6)
+		&& sCalls == "check lock off dark enter light restart wake ",
+		"S0ix, the driver has no picture: a restart, once");
+
+	sCalls = "";
+	listener.once = true;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(7)
+		&& sCalls == "check lock off dark enter light light restart wake ",
+		"no answer in time, and then no picture: a restart");
+
+	sCalls = "";
+	listener.once = true;
+	listener.light = B_OK;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(8)
+		&& sCalls == "check lock off dark enter light light on wake "
+		&& listener.last.strings.count("reason") == 0,
+		"no answer in time, and then a picture: no restart");
+
+	sCalls = "";
+	listener.light = B_TIMED_OUT;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(9)
+		&& sCalls == "check lock off dark enter light light wake "
+		&& listener.last.strings["reason"] == "the screens did not come back",
+		"twice no answer in time: the screens may be on, so no restart");
+
+	sCalls = "";
+	listener.dark = B_DEV_NOT_READY;
+	listener.light = B_DEV_NOT_READY;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK
+		&& listener.WaitForWake(10)
+		&& sCalls == "check lock off dark light restart wake "
+		&& listener.last.strings["reason"] == "the screens do not turn off",
+		"no picture after a failure on the way to sleep: a restart, too");
+
+	sCalls = "";
+	listener.dark = B_OK;
+	sEnterStatus = B_BUSY;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK
+		&& listener.WaitForWake(11)
+		&& sCalls == "check lock off dark enter light restart wake "
+		&& listener.last.GetInt32("status", 1) == B_BUSY
+		&& listener.last.strings["reason"] == "a disk is busy",
+		"a driver refuses and there is no picture: a restart, too");
+
+	sCalls = "";
+	listener.light = B_ERROR;
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK
+		&& listener.WaitForWake(12)
+		&& sCalls == "check lock off dark enter light wake ",
+		"a driver refuses, and another error of the screens: no restart");
+	sEnterStatus = B_OK;
+	sIsS0ix = false;
+}
+
+
+static void
+test_recover()
+{
+	BString reason;
+	sCheckStatus = B_OK;
+	sEnterStatus = B_OK;
+	for (int i = 0; i < 3; i++) {
+		sIsS0ix = i != 0;
+		sCalls = "";
+		Listener listener;
+		listener.light = i == 2 ? B_DEV_NOT_READY : B_OK;
+		{
+			PowerSleep sleep(&listener);
+			sleep.Recover();
+		}
+		check(sCalls == (i == 0 ? "" : i == 1 ? "light on " : "light restart "),
+			i == 0
+			? "the service starts without S0ix: the screens are left alone"
+			: i == 1 ? "the service starts with S0ix: screens on, once"
+			: "no picture then: it asks, and the kernel knows whether the "
+				"service before it turned the screens off");
+	}
+
+	sIsS0ix = true;
+	sCalls = "";
+	Listener listener;
+	PowerSleep sleep(&listener);
+	sleep.Recover();
+	check(sleep.Start(kSleepAsked, 0, reason) == B_OK && listener.WaitForWake(1)
+		&& (sCalls == "light on check lock off dark enter light on wake "
+			|| sCalls == "check light on lock off dark enter light on wake "),
+		"a sleep right after the start waits until the screens are on");
+	sIsS0ix = false;
+}
+
+
+//	#pragma mark - the mark, and a restart without a picture
+
+
+static void
+test_mark()
+{
+	static const struct {
+		const char*	mark;
+		const char*	reason;
+	} kCases[] = {
+		{ "sleeping\n", NULL },
+		{ "sleeping", NULL },
+		{ "", NULL },
+		{ "\n", NULL },
+		{ "the screens did not come back\n", "the screens did not come back" },
+		{ "cut off", "cut off" },
+		{ "one\ntwo\n", "one" },
+		{ "bad\x01text\n", NULL },
+		{ "bad\xfftext\n", NULL }
+	};
+	char reason[R5_SLEEP_REASON_LENGTH];
+	for (size_t i = 0; i < B_COUNT_OF(kCases); i++) {
+		bool found = r5_sleep_mark_reason(kCases[i].mark,
+			strlen(kCases[i].mark), reason, sizeof(reason));
+		check(found == (kCases[i].reason != NULL)
+			&& (!found || strcmp(reason, kCases[i].reason) == 0),
+			"the reason in the mark");
+	}
+	char exact[8];
+	check(r5_sleep_mark_reason("1234567\n", 8, exact, sizeof(exact))
+		&& !r5_sleep_mark_reason("12345678\n", 9, exact, sizeof(exact))
+		&& exact[0] == '\0', "a reason that is too long is none");
+	check(r5_sleep_mark_reason("abcdef", 3, reason, sizeof(reason))
+		&& strcmp(reason, "abc") == 0, "it stops at the end of what was read");
+
+	r5_sleep_screens screens = {};
+	check(!r5_sleep_take_restart(&screens, 0, true, 0),
+		"the screens were not turned off: no restart, for nobody");
+	r5_sleep_note_over(&screens, 12, 1000000);
+	check(!screens.off, "a sleep with the screens on changes nothing");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(!r5_sleep_take_restart(&screens, 13, false, 2000000)
+		&& screens.off, "another program asks: no restart");
+	check(r5_sleep_take_restart(&screens, 12, false, 2000000),
+		"the one that turned them off: a restart, also without a sleep");
+	check(!r5_sleep_take_restart(&screens, 12, false, 2000000),
+		"but only once");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(r5_sleep_take_restart(&screens, 13, true, 2000000),
+		"its successor, when it is gone: a restart");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	r5_sleep_note_over(&screens, 13, 500000000);
+	check(screens.time == 1000000, "the sleep of another program");
+	r5_sleep_note_over(&screens, 12, 500000000);
+	check(r5_sleep_take_restart(&screens, 12, false,
+		500000000 + kSleepRestartLimit),
+		"the time counts from the end of the sleep, however long that was");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(!r5_sleep_take_restart(&screens, 12, false,
+			1000001 + kSleepRestartLimit)
+		&& !r5_sleep_take_restart(&screens, 12, false, 1000001),
+		"later than that: no restart, and no second chance");
+	r5_sleep_note_off(&screens, 12, 1000000);
+	check(r5_sleep_owns_screens(&screens, 12, false)
+		&& r5_sleep_owns_screens(&screens, 13, true)
+		&& !r5_sleep_owns_screens(&screens, 13, false),
+		"who may say that they are on again");
+
+	// what the person reads after it
+	static const char* const kPicture = "The picture did not come back, so the "
+		"computer restarted. An administrator can turn sleep on again on the "
+		"Power page in Settings.";
+	char refusal[R5_SLEEP_REASON_LENGTH];
+	snprintf(refusal, sizeof(refusal), R5_SLEEP_RESTARTED_REASON,
+		"the screens did not come back");
+	char name[128];
+	const char* text = sleep_reason_text(refusal, name, sizeof(name));
+	check(text != NULL && strcmp(text, kPicture) == 0,
+		"sleep is refused after a restart: the sentence says why");
+	sCheckStatus = B_NOT_ALLOWED;
+	sCheckReason = refusal;
+	BString off;
+	PowerSleep::GetOffReason(off);
+	check(strcmp(sleep_off_text(off.String()), kPicture) == 0,
+		"\"Sleep is off\" says it, too");
+	check(strncmp(sleep_off_text("sleep is off in the settings"),
+			"The computer did not wake up", 28) == 0
+		&& strncmp(sleep_off_text("the computer did not wake up the last time; "
+			"an administrator has to turn sleep on again"),
+			"The computer did not wake up", 28) == 0,
+		"and otherwise that the computer did not wake up");
+	sCheckStatus = B_OK;
+	sCheckReason = "no driver";
 }
 
 
@@ -971,6 +1241,7 @@ test_reasons()
 			"A network share or an archive is still busy.", "" },
 		{ "the processor did not go to sleep: Operation timed out",
 			"The processor did not go to sleep.", "" },
+		{ "the screens do not turn off", "The screens do not turn off.", "" },
 		{ "nvme_disk did not go to sleep: Device timeout",
 			"The driver %name% did not go to sleep.", "nvme_disk" },
 		{ "no threads for the devices: No memory", NULL, "" },
@@ -1905,6 +2176,9 @@ main()
 	test_calls();
 	test_tell();
 	test_service();
+	test_screens();
+	test_recover();
+	test_mark();
 	test_decision();
 	test_notice();
 	test_reasons();

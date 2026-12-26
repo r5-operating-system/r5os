@@ -26,7 +26,6 @@
 #include <FindDirectory.h>
 #include <Message.h>
 #include <Path.h>
-#include <Screen.h>
 #include <Server.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -36,7 +35,6 @@
 #include <sys/stat.h>
 
 #include <File.h>
-#include <InterfaceDefs.h>
 #include <List.h>
 #include <PowerRoster.h>
 #include <Roster.h>
@@ -68,6 +66,7 @@ static BPowerRoster* sRoster = NULL;
 
 #include <InputServerTypes.h>
 #include <R5Admin.h>
+#include <R5ServerProtocol.h>
 #include <ScreenSaverSettings.h>
 
 static const char* const kInputServerSignature
@@ -81,6 +80,10 @@ static const uint32 kLoginLockAction = 'lokc';
 	// kLockAction of LoginApp.h, as Deskbar and screen_blanker send it
 static const bigtime_t kLockTimeout = 2000000;
 	// the sleep waits at most this long for the lock screen
+static const char* const kAppServerSignature
+	= "application/x-vnd.Haiku-app_server";
+static const bigtime_t kScreensTimeout = 10000000;
+	// for all screens off, or on again: a panel takes about a second
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -444,7 +447,6 @@ PowerPolicy::SetLidOpen(bool open)
 	}
 
 	syslog(LOG_INFO, "power_daemon: lid %s\n", open ? "opened" : "closed");
-	bool gui = _InitGUI();
 	if (open) {
 		bool wasOff;
 		{
@@ -453,14 +455,14 @@ PowerPolicy::SetLidOpen(bool open)
 			wasOff = fDisplayOffByLid;
 			fDisplayOffByLid = false;
 		}
-		if (wasOff && gui)
-			_SetDisplay(true);
+		if (wasOff)
+			_TurnDisplayOn();
 		return;
 	}
 
 	sleep_facts facts = {};
 	facts.now = system_time();
-	facts.externalDisplay = gui && clamshell && _HasExternalDisplay();
+	facts.externalDisplay = clamshell && _HasExternalDisplay();
 	sleep_step step;
 	{
 		BAutolock _(fLock);
@@ -474,7 +476,7 @@ PowerPolicy::SetLidOpen(bool open)
 	}
 	if (step == kStepSleep && _Sleep(kSleepLid) != B_OK)
 		step = kStepDisplayOff;
-	if (step == kStepDisplayOff && gui)
+	if (step == kStepDisplayOff)
 		_LidDisplayOff();
 }
 
@@ -605,10 +607,10 @@ PowerPolicy::Tick()
 	}
 	_TellInputServer(true);
 
-	if (!_InitGUI())
+	bigtime_t idle;
+	int32 screens;
+	if (_AskScreens(NULL, idle, screens) != B_OK)
 		return;
-
-	bigtime_t idle = idle_time();
 	bool turnOn = false;
 	bool turnOff = false;
 	bool held = _DisplayHeld();
@@ -642,7 +644,7 @@ PowerPolicy::Tick()
 		syslog(LOG_INFO, "power_daemon: idle, turning the display off\n");
 		_SetDisplay(false);
 	} else if (turnOn)
-		_SetDisplay(true);
+		_TurnDisplayOn();
 
 	_SleepTick(idle);
 	_TellPerson(idle);
@@ -698,7 +700,7 @@ PowerPolicy::_SleepTick(bigtime_t idle)
 	else if (step == kStepDisplayOn) {
 		syslog(LOG_INFO, "power_daemon: an external display was connected with "
 			"the lid closed\n");
-		_SetDisplay(true);
+		_TurnDisplayOn();
 	}
 }
 
@@ -779,10 +781,15 @@ PowerPolicy::_TellPerson(bigtime_t idle)
 	if (!_AccountOnScreen(uid))
 		return;
 
+	BString offReason;
+	if (wakeFailed)
+		PowerSleep::GetOffReason(offReason);
+
 	BAutolock _(fLock);
 	if (wakeFailed && fToldSleepOff.count(uid) == 0) {
 		BMessage message(kMsgPowerChanged);
 		message.AddInt32("change", B_POWER_SLEEP_OFF);
+		message.AddString("reason", offReason);
 		if (_SendToAccount(uid, message) > 0)
 			fToldSleepOff.insert(uid);
 	}
@@ -1102,7 +1109,10 @@ PowerPolicy::GetSleepWatchers(std::vector<BMessenger>& watchers)
 bool
 PowerPolicy::SleepStillWanted(sleep_cause cause)
 {
-	bigtime_t idle = _InitGUI() ? idle_time() : 0;
+	bigtime_t idle;
+	int32 screens;
+	if (_AskScreens(NULL, idle, screens) != B_OK)
+		idle = 0;
 	BAutolock _(fLock);
 	return fDecision.StillWanted(cause, system_time(), idle);
 }
@@ -1122,6 +1132,33 @@ PowerPolicy::AboutToSleep()
 	bool locked = !ask || _LockScreen();
 	BAutolock _(fLock);
 	fLockAfterWake = !locked;
+}
+
+
+/*!	On the sleep's thread. app_server has the driver of the screens
+	(AS_R5_SLEEP_SCREENS, R5ServerProtocol.h).
+*/
+status_t
+PowerPolicy::SleepScreens(bool sleep)
+{
+	BMessenger server(kAppServerSignature);
+	if (!sleep && !server.IsValid()) {
+		// At the start of the computer it may come after this service. Its
+		// screens are on then.
+		return B_NO_INIT;
+	}
+	BMessage request(AS_R5_SLEEP_SCREENS);
+	request.AddBool("sleep", sleep);
+	BMessage reply;
+	status_t status = r5_admin_send(server, &request, &reply,
+		kScreensTimeout);
+	if (status == B_OK)
+		status = (status_t)reply.what;
+	if (status != B_OK && status != B_NOT_SUPPORTED) {
+		syslog(LOG_ERR, "power_daemon: turning the screens %s: %s\n",
+			sleep ? "off" : "on", strerror(status));
+	}
+	return status;
 }
 
 
@@ -1198,6 +1235,7 @@ PowerPolicy::DidWake(const BMessage& message, sleep_cause cause)
 	status_t status = message.GetInt32("status", B_ERROR);
 	bool slept = status == B_OK;
 	bool lidClosed;
+	bool wasOff;
 	bool lockNow;
 	{
 		BAutolock _(fLock);
@@ -1229,13 +1267,16 @@ PowerPolicy::DidWake(const BMessage& message, sleep_cause cause)
 			fDisplayOffByTimer = false;
 			fDisplayOffByLid = false;
 		}
+		wasOff = fDisplayOffByTimer || fDisplayOffByLid;
 	}
-	if (!_InitGUI())
-		return;
 	if (slept && !lidClosed)
-		_SetDisplay(true);
+		_TurnDisplayOn();
 	else if (!slept && lidClosed && cause == kSleepLid)
 		_LidDisplayOff();
+	else if (wasOff) {
+		// SleepScreens() turned them on again.
+		_SetDisplay(false);
+	}
 }
 // SPDX-SnippetEnd
 
@@ -1268,16 +1309,34 @@ PowerPolicy::_ApplyProfile()
 }
 
 
-bool
-PowerPolicy::_InitGUI()
-{
-	return fServer->InitGUIContext() == B_OK;
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+/*!	What app_server knows of the person at the computer, and with "on" the
+	display on or off first. Not through a desktop of this service's own
+	(BScreen, idle_time()): it got the one of Sign in, which is hidden once
+	somebody signs in. The display then never went off, and the time without use
+	counted from the sign-in (#6163). Not with fLock held.
+*/
+status_t
+PowerPolicy::_AskScreens(const bool* on, bigtime_t& _idle, int32& _screens)
+{
+	BMessenger server(kAppServerSignature);
+	if (!server.IsValid())
+		return B_NO_INIT;
+	BMessage request(AS_R5_SCREENS_IN_USE);
+	if (on != NULL)
+		request.AddBool("on", *on);
+	BMessage reply;
+	status_t status = r5_admin_send(server, &request, &reply, kScreensTimeout);
+	if (status == B_OK)
+		status = (status_t)reply.what;
+	_idle = reply.GetInt64("idle", 0);
+	_screens = reply.GetInt32("screens", 0);
+	return status;
+}
+
+
 /*!	Whether a second screen shows the desktop. R5's app_server has no call
 	that tells the built-in panel from an external display (air/OS added
 	one), so this counts the screens: with only one, there is no telling,
@@ -1286,23 +1345,36 @@ PowerPolicy::_InitGUI()
 bool
 PowerPolicy::_HasExternalDisplay()
 {
-	BScreen screen(B_MAIN_SCREEN_ID);
-	if (!screen.IsValid())
-		return false;
-	int32 count = 1;
-	while (screen.SetToNext() == B_OK)
-		count++;
-	return count > 1;
+	bigtime_t idle;
+	int32 screens;
+	return _AskScreens(NULL, idle, screens) == B_OK && screens > 1;
 }
 
 
-void
+status_t
 PowerPolicy::_SetDisplay(bool on)
 {
-	status_t status = BScreen().SetDPMS(on ? B_DPMS_ON : B_DPMS_OFF);
+	bigtime_t idle;
+	int32 screens;
+	status_t status = _AskScreens(&on, idle, screens);
 	if (status != B_OK) {
 		syslog(LOG_INFO, "power_daemon: turning the display %s failed: %s\n",
 			on ? "on" : "off", strerror(status));
 	}
+	return status;
+}
+
+
+/*!	When the display does not come on, the next input tries it again (Tick()).
+	Not where it cannot be turned off either.
+*/
+void
+PowerPolicy::_TurnDisplayOn()
+{
+	status_t status = _SetDisplay(true);
+	if (status == B_OK || status == B_UNSUPPORTED || status == B_NO_INIT)
+		return;
+	BAutolock _(fLock);
+	fDisplayOffByTimer = true;
 }
 // SPDX-SnippetEnd

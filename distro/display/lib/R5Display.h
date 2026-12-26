@@ -319,6 +319,17 @@ int r5_display_cursor(struct r5_display* display, uint32_t connector,
  */
 uint32_t r5_display_cursor_max(struct r5_display* display);
 
+/*
+ * The display hardware around a sleep in which the computer keeps running
+ * at rest (S0ix). false turns every output off, the panel too, and gets the
+ * engine ready to lose its registers. true sets the hardware up again; no
+ * output shows anything until the next r5_display_commit(). In between the
+ * caller makes no other call than r5_display_scanout_position() and
+ * r5_display_flip_pending(), which then answer -1. 0, or -1 when the engine
+ * cannot, or the hardware does not answer.
+ */
+int r5_display_power(struct r5_display* display, bool on);
+
 /* --- For engines ---------------------------------------------------------- */
 
 struct r5_display_engine {
@@ -348,6 +359,8 @@ struct r5_display_engine {
 	int (*cursor)(void* engine, uint32_t connector,
 		const struct r5_display_cursor_state* cursor);
 	uint32_t (*cursor_max)(void* engine);
+	/* may be NULL (26 Dec 2026) */
+	int (*power)(void* engine, bool on);
 };
 
 #ifdef __cplusplus

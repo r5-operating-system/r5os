@@ -12,6 +12,42 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Display: "Turn off the display" works, by the timer and the lid
+
+**Problem ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).** Two mistakes, one behind the other.
+
+- **On AMD graphics with Display Core nothing went off.** The driver only remembered that the display was off, and said that it had worked.
+- **The power service talked to the wrong desktop, on every computer.** It starts before anybody signs in, so it got the desktop of Sign in, and that one is hidden once somebody works. "Off" then had no screen to turn off (`turning the display off failed: Operation not supported`), and the time without use counted from the sign-in. A log of the X1 of 17 Dec 2026 shows both: signed in at 13:39:41, "idle, turning the display off" at 13:49:41, in the middle of the work. The time before the computer sleeps by itself (off by default) counted the same way.
+
+The first one alone would have turned the display off while somebody works.
+
+**What changed.**
+
+- `radeon_hd`: `B_SET_DPMS_MODE` turns every screen off, the backlight and the power of the panel too, and on again as they were. Linux does it the same way: a commit without screens. Where Display Core does not run on such a card, the driver now says that it cannot.
+- The power service asks app_server over the admin port for the time since the last input on any desktop, for the number of screens on the desktop in use, and to turn the display off or on.
+- When the display does not come on, the next key or mouse movement tries it again.
+- A display that was off before a sleep that was refused, or before a wake with the lid closed, goes off again.
+
+**Limits.** All screens go off together. Sound over HDMI stops with the picture. Built on the sleep change below, which it needs.
+
+**Tested.** On a host: Display Core on a made-up chip, off and on again with the panel and with an HDMI monitor. Afterwards the registers are what they were. What it writes on the way off is also what Linux writes when it starts a sleep; the recording of Linux with only the display off has no registers, only its log (`docs/DISPLAY-CORE.md`, "Only the screens off"). Not built, not in QEMU, not on a computer.
+
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
+- **The power service starts again during a sleep:** it asks for the screens once.
+- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+
+**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.

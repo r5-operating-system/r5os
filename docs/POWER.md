@@ -44,7 +44,7 @@ A grid with two columns, "On battery" and "Plugged in". Without a battery there 
 
 | Row | Choices | Works today |
 |---|---|---|
-| Turn off the display after | Never, 1, 2, 5, 10, 15, 30 minutes | yes from step 2: the service turns the display off through `BScreen::SetDPMS()` |
+| Turn off the display after | Never, 1, 2, 5, 10, 15, 30 minutes | yes from step 2: the service asks app_server to turn the display off (`AS_R5_SCREENS_IN_USE`) |
 | Put the computer to sleep after | Never, 5, 10, 15, 30 minutes, 1 hour | no: gray until sleep works |
 
 Under the grid:
@@ -277,7 +277,7 @@ From parking until the other processors run again, interrupts are off on the fir
 - **The way to the PCI configuration comes back first.** The memory window for it (MMCONFIG) is set up by a register of the host bridge, which the firmware has to write again. `r5_early_sleep_hook` is called right after the wake, before ACPI's methods. The x86 PCI controller compares the host bridge's ID through the window with the one before the sleep (`r5_pci_window.h`). When it is right, it writes nothing. When it is not, as with SeaBIOS in QEMU, it writes the lost chipset registers back through the I/O ports 0xcf8 and 0xcfc, from a table with the `q35` computer only. When the window stays away on any computer, the ports are used from then on; they reach the first 256 bytes of each device.
 - **A resume hook does not trust its first read.** Where nothing answers, a read gives 0 or all ones, and a wait for a bit to clear ends at once. So each hook first compares something that it knows: the PCI bus manager the ID and then the addresses it wrote, AHCI its version, xHCI its capability registers, virtio its status bits. It returns an error when that is wrong. The others are woken all the same, the syslog has "sleep: N of the devices did not come back", and the reason in `B_POWER_DID_WAKE` names the first one. Its "status" is still `B_OK`: the computer slept.
 - **No log line under the scheduler's locks.** Taking a processor away moves its interrupts while the big scheduler lock is held. Nothing below that may write to the syslog or release a semaphore: both wake a thread, which needs the lock. The line "msi: vector ... moved" is written by a timer a moment later.
-- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is written before the programs stop and removed when they run again, so neither a stopped program nor a slow disk is in the way. A power failure in the moment between the two counts as a failed wake, too. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
+- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is written before the programs stop and removed when they run again, so neither a stopped program nor a slow disk is in the way. A power failure in the moment between the two counts as a failed wake, too. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`. It says `sleeping`, or why R5 restarted the computer itself (`r5_sleep_mark.h`).
 - **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with USB hubs and the devices of round 2 below, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, Wi-Fi cards on PCI, HD Audio, the accelerometer of the AMD Sensor Fusion Hub (not seen on a computer yet), virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
 - **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
 - **The button that wakes the computer** is not a press for the power service: its status is cleared before interrupts are on again, and the button driver ignores what comes until the devices run.
@@ -366,12 +366,30 @@ The part of S0ix that every computer shares, and what the firmware of a computer
 - **`system_time()` goes on** during S0ix. In S3 it stands still. To set the clock of every processor back would also set back times that the scheduler had just taken. The wall clock is compared with the hardware clock after the wake, as after S3.
 - **The syslog** has one line after every wake: how long it rested, what woke it, how often something else came by, and whether a driver kept the processors out of their deep states. Which state the computer reached is not in it until the counters are built.
 
+### The screens (26 Dec 2026)
+
+In S3 the firmware takes the power from the graphics card. In S0ix nothing does, so R5 turns the screens off itself, and only then: with sleep off, or with S3, none of this runs.
+
+- **Who.** The driver of the screens on an AMD card (Display Core) is a part of app_server, not of the kernel. So the screens go off while the programs still run, after the lock screen and right before `_kern_r5_sleep()`, and on again as soon as the programs run again, whatever came of the sleep. The power service asks for it (`AS_R5_SLEEP_SCREENS`, over app_server's admin port, only from uid 0), after it asked the kernel which kind of sleep this is (`R5_SLEEP_IS_S0IX`).
+- **What stays.** The mode, the place and the picture of every screen. What the programs draw in between is on the screens after the wake. The pointer comes back where it is by then.
+- **When the screens do not turn off,** they are turned on again, the computer stays awake, and the notification says "The screens do not turn off."
+- **When they do not come back,** the driver tries it once more, and then with the main screen alone: a monitor that was changed during the sleep must not take the picture of the panel with it. When that works, app_server sees that the other screens are off. It starts each of them once more, and goes on without the ones that fail.
+- **When the main screen stays dark too,** the driver answers `B_DEV_NOT_READY`, and the power service asks the kernel to restart the computer (`R5_SLEEP_RESTART`; owner, 26 Dec 2026): nobody can use it without a picture. It does not matter whether the computer slept: a driver may have refused, or turning the screens off may have failed halfway. Any other error, for example no answer in time, is not a reason: the screens may be on.
+- **Who may ask that.** The power service tells the kernel right before it turns the screens off (`R5_SLEEP_SCREENS_OFF`), and when they are on again (`R5_SLEEP_SCREENS_ON`). In between that service may ask for a restart, once, and at most 90 seconds after the screens went off or after the sleep was over. Another program with uid 0 may only do it when the service that turned them off no longer exists (`r5_sleep_mark.h`).
+- **After such a restart** sleep is off, as after any wake that failed, so it cannot go round and round. The reason is in the mark on the disk. The next start prints it in the syslog, and the notification "Sleep is off" says "The picture did not come back, so the computer restarted."
+- **When the power service ends during a sleep,** launch_daemon starts it again and it asks for the screens once. When they are on, this does nothing. When they do not come on, the computer restarts, as above.
+- **A graphics driver without this** (Intel, VESA, a virtual machine) answers `B_NOT_SUPPORTED`. Then the kernel decides alone, as before.
+- **The kernel's part** of the graphics card, its sleep hook in `radeon_hd`, is in `docs/GRAPHICS.md`, "The GPU around S0ix". Without that hook the kernel's check refuses before any screen goes off. Neither has run on a computer yet.
+- **"Display off" by the timer or the lid** is something else: `BScreen::SetDPMS()` in general, and on these AMD cards the screens off with the engine running (`docs/DISPLAY-CORE.md`, "Only the screens off", [#6163](https://github.com/r5-operating-system/r5os/issues/6163)).
+
+What it does to the hardware, next to a recording of Linux: `docs/DISPLAY-CORE.md`, "Around a sleep".
+
 ### When it sleeps by itself (round 5, 25 Dec 2026)
 
 Off by default: the line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`. With it `BPowerRoster::CanSleep()` is true, the values of section 7 count, and the Power page no longer shows Sleep in gray. The power service reads the file for the lid and the buttons when it starts, so restart after a change.
 
 - **The decision** is in `distro/power/server/sleep_decision.h`. It asks no device and calls no service, so the host test plays whole days with it.
-- **Time without use.** `idle_time()` of app_server, as for the display. The time starts again after a wake, after a sleep that was refused, when the plug goes in or out, and when the last hold ends.
+- **Time without use.** The time since the last input on any desktop, as for the display. The service asks app_server for it over the admin port (`AS_R5_SCREENS_IN_USE`, 26 Dec 2026). `idle_time()` and `BScreen` belong to the desktop that a program started on. For this service that was Sign in's, so after a sign-in the time ran on while somebody worked (#6163). The time starts again after a wake, after a sleep that was refused, when the plug goes in or out, and when the last hold ends.
 - **What holds it back.** A `BPowerKit::BPowerHold` for the computer of any program that runs, also behind the lock and also of somebody else who is still signed in (owner, 25 Dec 2026): a copy goes on when its owner locks the screen. A hold for the display (a film) counts only for the person on screen. R5 takes these itself, and only while sleep works:
   - the mixer, while something is heard: louder than -60 dB, and up to a minute after that. A program that only keeps its sound open does not count;
   - Tracker, while it copies, moves or deletes. A job that is paused does not count;

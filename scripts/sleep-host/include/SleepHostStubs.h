@@ -37,8 +37,9 @@ typedef int64_t bigtime_t;
 typedef int32 status_t;
 typedef int32 team_id;
 typedef int32 thread_id;
+static const int B_DEV_NOT_READY = -20;
 enum { B_OK = 0, B_ERROR = -1, B_BUSY = -2, B_TIMED_OUT = -3,
-	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_BAD_PORT_ID = -6,
+	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_NOT_SUPPORTED = -30, B_BAD_PORT_ID = -6,
 	B_NO_MEMORY = -7, B_BAD_SEM_ID = -8, B_CANCELED = -9, B_IO_ERROR = -10,
 	B_DEV_NO_MEDIA = -11, B_DEV_MEDIA_CHANGED = -12 };
 enum { B_RELATIVE_TIMEOUT = 8 };
