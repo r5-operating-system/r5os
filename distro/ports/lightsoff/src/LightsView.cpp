@@ -60,7 +60,7 @@ LightsView::ShowGame(const LightGame& game, bool opening)
 	}
 	LockScene();
 	if (opening)
-		fScene.ClearCard();
+		fScene.Card().Clear();
 	fScene.SetLights(fSide, game.Lights(), opening, system_time());
 	fScene.SetCursor(fCursorShown ? fCursor : -1);
 	UnlockScene();
@@ -87,7 +87,7 @@ LightsView::ShowCard(const char* title, const char* text,
 	LockScene();
 	if (party)
 		fScene.StartParty(fLastPressed, now);
-	fScene.SetCard(title, text, action,
+	fScene.Card().Set(title, text, action,
 		now + (party ? kCardAfterParty : kCardAfterMove));
 	UnlockScene();
 	WakeScene();
@@ -98,7 +98,7 @@ void
 LightsView::HideCard()
 {
 	LockScene();
-	fScene.ClearCard();
+	fScene.Card().Clear();
 	UnlockScene();
 	WakeScene();
 }
@@ -157,8 +157,8 @@ bool
 LightsView::_ChooseCard()
 {
 	LockScene();
-	const bool card = fScene.HasCard();
-	const bool shown = fScene.IsCardShown(system_time());
+	const bool card = fScene.Card().IsSet();
+	const bool shown = fScene.Card().IsShown(system_time());
 	UnlockScene();
 	if (shown)
 		fListener->CardChosen();
