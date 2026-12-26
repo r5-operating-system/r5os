@@ -795,6 +795,12 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 
 	rw_lock_write_lock(&Lock());
 	Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_IN_TRANSACTION);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIndexedSize = fOldSize;
+	fIndexedLastModified = fOldLastModified;
+	// SPDX-SnippetEnd
 
 	transaction.AddListener(this);
 }
@@ -3745,6 +3751,10 @@ Inode::TransactionDone(bool success)
 		_AbortCreation();
 		return;
 	}
+
+	// The indices have the old keys again.
+	fOldSize = fIndexedSize;
+	fOldLastModified = fIndexedLastModified;
 
 	bool wasDeleted = IsDeleted();
 

@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: a file stays findable by size and date when the index cannot be changed
+
+**Problem ([#6149](https://github.com/r5-operating-system/r5os/issues/6149), point 3 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** Closing a file, and setting its size or times, puts the new numbers in the indices of BFS. That takes the old number out first. When the new one did not get in, because the disk was full or a block could not be read, BFS wrote that half all the same. A query by size or date then missed the file. A node of the index could also be split without its parent knowing. Programs were told about the change before it was certain. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` and `bfs_write_stat()` take such a change back and make it again without the indices. The file gets its size and time, and the index keeps the old number. The next time the file is closed, BFS tries the index again. For that, an inode remembers what the indices had when its transaction began. A failed write of the inode at the close is no longer ignored, and programs hear about a change after the transaction is done.
+
+**Limits.** Until the index takes the number, a query finds the file by its old size or date. Making, removing and renaming files and changing attributes still write a half change of an index ([#6093](https://github.com/r5-operating-system/r5os/issues/6093)).
+
+**Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write. The four fail without the change. Keeping the time of a file while the change is taken back is only checked by reading. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
