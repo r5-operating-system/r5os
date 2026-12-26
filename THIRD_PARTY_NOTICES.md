@@ -134,6 +134,7 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 - USB: `5a1e9550bd`, `28f3ef5220`, `c789852c7e`, `9374737478`, `6ffd082b8e`, `f777809185`, `543afa4435`, `d99d9b790c`, `5b4534820b`, `ca8c222049`, `cf1e6e4667`, and `2fc51456e3` for `xhci_isochronous.h` only (copyright 2026 Michael Spanier, MIT, its own header kept).
 - Storage: `f6e18c647c`, `6f2ecb2909`, `29fad9d87c`, `414c36d11b`, `fac533c64f`, `6a49147411`, `5a348a5291` (UDF block-size fallback).
+- FAT on a damaged volume: `0771f9c27d` (copyright 2026 David Doane, signed off by the author).
 - Intel display (`distro/graphics/src/add-ons/accelerants/intel_extreme`): `d0235114cc` (copyright 2026 Michael Spanier and Ian) and `ab50d5051b` (copyright 2026 Andrea Bernardi); with Haiku `32e15a42c8` (MIT).
 - Monitor data (`distro/graphics/src/add-ons/accelerants/common/create_display_modes.cpp`): `9c5ea08390` (copyright 2026 Akakor).
 - Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.

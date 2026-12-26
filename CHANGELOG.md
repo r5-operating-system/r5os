@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - FAT: a damaged USB stick no longer stops the system (#6066)
+
+**Problem.** When the FAT driver found damage on a volume, `msdosfs_integrity_error()` called `panic()`. Deleting a file on a damaged stick could be enough. After the panic it started a thread that unmounted the volume by force and mounted it read-only, without a reference to the volume.
+
+**What changed.** The volume stays mounted and refuses new changes, as in RenkuOS `0771f9c27d`.
+
+- Files can still be read. What was accepted before is still written, and an operation that has started is finished.
+- The clusters of deleted files are not freed any more, because another file may use them.
+- The volume reports itself as read-only, and stays marked as dirty after the unmount, so that other systems offer to check it.
+- Opening a file with `O_TRUNC` on a read-only volume, or a read-only file, is refused. It was opened for reading and still cut to zero.
+- Giving the volume to the person who signs in (R5's change of the owner of the root folder) still works on a damaged volume. It is only kept in memory.
+
+`msdosfs_vfsops.c`, `sys/mount.h` and `dosfs.h` are new in `distro/`; `scripts/apply-kernel-bugs.py` copies them.
+
+**Limits.** Nothing on the screen says why the stick is read-only, only the syslog. Nothing was built or started yet, and no damaged stick was tried.
+
 ## 2026-12-26 - The blue button is as high as the button beside it
 
 **Problem.** The owner saw it in Randomizer and in the games: the blue button was higher than the plain button next to it (34 and 29 pixels). On 7 Dec 2026 the owner had already asked for the same height. That change measured the height with the label font of the blue button, which is one step larger, so the button stayed 5 pixels higher.

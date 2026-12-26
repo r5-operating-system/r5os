@@ -878,6 +878,10 @@ def install_fat() -> None:
         "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_subr.c",
         "src/add-ons/kernel/file_systems/fat/bsd/sys/vnode.h",
         "src/add-ons/kernel/file_systems/fat/debug.h",
+        # a damaged volume refuses changes, no panic (#6066, from RenkuOS)
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_vfsops.c",
+        "src/add-ons/kernel/file_systems/fat/bsd/sys/mount.h",
+        "src/add-ons/kernel/file_systems/fat/dosfs.h",
         "src/add-ons/kernel/file_systems/fat/encodings.cpp",
         "src/add-ons/kernel/file_systems/fat/encodings.h",
         "src/add-ons/kernel/file_systems/fat/encodings_bsd.cpp",
