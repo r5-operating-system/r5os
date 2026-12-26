@@ -1028,7 +1028,7 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	bool useDelegationStateID = !resend;
+	bool useDelegationStateID = !resend && state != NULL;
 	// SPDX-SnippetEnd
 	do {
 		RPC::Server* serv = fFileSystem->Server();
@@ -1110,6 +1110,11 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 					inode->UnlockAndRelockWriteLock();
 				else
 					inode->UnlockAndRelockDelegationAndWriteLock();
+				if (state == NULL && !resend && !inode->CanWriteUnopened()) {
+					// The file got a delegation meanwhile. The server would
+					// wait for that, and giving it back waits for this.
+					return B_FILE_ERROR;
+				}
 				if (cookie == NULL
 					&& !inode->CanStillWrite(position + *length, resend)) {
 					return B_BUSY;

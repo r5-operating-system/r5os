@@ -121,6 +121,9 @@ public:
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
 					status_t	CommitUnstable();
+	inline			bool		CanWriteUnopened() const;
+					void		WriterOpened();
+	inline			void		CacheWriteFailed();
 					void		DiscardUnstable();
 	static			status_t	CommitAllUnstable(FileSystem* fileSystem,
 									fs_volume* volume);
@@ -243,7 +246,9 @@ private:
 					uint64		_UnstableEnd();
 					void		_ReadUnstable(uint64 offset, uint32 requested,
 									char* buffer, uint32* _length, bool* _eof);
-					bool		_PrepareUnstable(OpenState* state);
+					bool		_PrepareUnstable();
+					bool		_HasWriteState() const;
+					status_t	_GetWriteState(OpenState** _state);
 					void		_KeepUnstable();
 					void		_AdoptUnstable();
 	static			status_t	_CommitNode(FileSystem* fileSystem,
@@ -305,6 +310,11 @@ private:
 					UnstableFile* fUnstableFile;
 					// what _ResendWrites() is sending
 					UnstableWrite* fResending;
+
+					// how often the file is open for writing here
+					int32		fWriterCount;
+					// The cache can have data that the server did not take.
+					bool		fCacheWriteFailed;
 					// SPDX-SnippetEnd
 
 					sem_id		fAIOWait;
@@ -407,6 +417,29 @@ Inode::Dirty()
 	return !fUnstableWrites.IsEmpty();
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the server takes data for this file that is sent without an open
+	file. With a delegation it would ask for that back first, as it cannot see
+	who sends the data. A lost open file has lost its delegation too.
+	@pre fDelegationLock is locked.
+*/
+inline bool
+Inode::CanWriteUnopened() const
+{
+	return fDelegation == NULL || fOpenState->fStateLost;
+}
+
+
+inline void
+Inode::CacheWriteFailed()
+{
+	fCacheWriteFailed = true;
+}
+// SPDX-SnippetEnd
 
 
 inline OpenState*

@@ -55,6 +55,8 @@ Inode::Inode()
 	fResending = NULL;
 	fWriterUid = 0;
 	fWriterGid = 0;
+	fWriterCount = 0;
+	fCacheWriteFailed = false;
 	// SPDX-SnippetEnd
 }
 
@@ -1357,6 +1359,7 @@ Inode::Sync(bool force, bool wait)
 		return B_OK;
 	}
 
+	fCacheWriteFailed = false;
 	status_t status = file_cache_sync(fFileCache);
 	if (wait == true) {
 		WaitAIOComplete();
@@ -1367,6 +1370,8 @@ Inode::Sync(bool force, bool wait)
 			status = file_cache_sync(fFileCache);
 	}
 
+	if (status != B_OK)
+		CacheWriteFailed();
 	return status;
 	// SPDX-SnippetEnd
 }

@@ -187,6 +187,8 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 	// What could not be stored before the file was closed goes first, so that
 	// the server has the same contents. When that fails, ReadDirect() still
 	// gives the right data.
+	if (fOpenState == NULL && fCacheWriteFailed)
+		Sync(true, true);
 	if (fOpenState == NULL && Dirty())
 		CommitUnstable();
 	// SPDX-SnippetEnd
@@ -314,6 +316,15 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 			delegation->fInfo = fOpenState->fInfo;
 			delegation->fFileSystem = fFileSystem;
 			SetDelegation(delegation);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fCacheWriteFailed) {
+				// A delegation for reading would be in the way of what the
+				// server still has to get.
+				RecallReadDelegation();
+			}
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -327,6 +338,9 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 		ReleaseOpenState();
 		return truncateResult;
 	}
+
+	if ((mode & O_RWMASK) != O_RDONLY)
+		WriterOpened();
 	// SPDX-SnippetEnd
 
 	return B_OK;
@@ -343,7 +357,7 @@ Inode::Close(OpenFileCookie* cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The file is closed also when not everything could be written. That then
-	// stays in the cache, and is written after the file is opened again.
+	// stays in the cache, and is written later, see _GetWriteState().
 	status_t result = B_OK;
 	int mode = cookie->fMode & O_RWMASK;
 	if (mode == O_RDWR || mode == O_WRONLY)
@@ -354,6 +368,8 @@ Inode::Close(OpenFileCookie* cookie)
 			"everything could be stored on the server: %s\n",
 			fFileSystem->DevId(), ID(), strerror(result));
 	}
+	if (mode == O_RDWR || mode == O_WRONLY)
+		atomic_add(&fWriterCount, -1);
 
 	MutexLocker _(fStateLock);
 	ReleaseOpenState();
@@ -602,7 +618,6 @@ status_t
 Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 	size_t* _length)
 {
-	ASSERT_WITH_DUMP(cookie != NULL || fOpenState != NULL, this);
 	ASSERT(_buffer != NULL);
 	ASSERT(_length != NULL);
 
@@ -613,21 +628,11 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 	*_length = min_c(ioSize, *_length);
 
 	bool attribute = false;
-	OpenState* state = fOpenState;
+	OpenState* state = NULL;
 	if (cookie != NULL) {
 		attribute = cookie->fOpenState->fInfo.fHandle != fInfo.fHandle;
 		state = cookie->fOpenState;
 	}
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (state == NULL) {
-		// Somebody still uses the cached data (the page writer, mmap()), but
-		// the file is closed on the server.
-		return B_FILE_ERROR;
-	}
-	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -646,7 +651,13 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 
 	ReadLocker delegationLocker(fDelegationLock);
 	ReadLocker writeLocker(fWriteLock);
-	ASSERT(state->fDelegation == fDelegation);
+	if (cookie == NULL) {
+		// This comes from the cache, also after the file was closed.
+		status_t result = _GetWriteState(&state);
+		if (result != B_OK)
+			return result;
+	}
+	ASSERT(state == NULL || state->fDelegation == fDelegation);
 	uint64 end = pos;
 	while (size < *_length) {
 		uint32 len = *_length - size;
@@ -675,7 +686,7 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 		// the data at once.
 		UnstableWrite* unstable = NULL;
 		if (result == B_OK && !stable) {
-			stable = !_PrepareUnstable(state)
+			stable = !_PrepareUnstable()
 				|| UnstableWrite::Create(data, len, &unstable) != B_OK;
 		}
 		ObjectDeleter<UnstableWrite> unstableDeleter(unstable);
@@ -686,6 +697,13 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 				&verifier);
 			if (result == B_BUSY && cookie == NULL) {
 				// the size changed, look again
+				continue;
+			}
+			if (result != B_OK && cookie == NULL && state != NULL
+				&& !_HasWriteState()) {
+				// The server has just dropped the open file, and no program
+				// writes to it any more.
+				state = NULL;
 				continue;
 			}
 		}
@@ -722,7 +740,8 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 		// first, and that needs this thread.
 		if (mutex_trylock(&fCommitLock) == B_OK) {
 			MutexLocker commitLocker(fCommitLock, true);
-			_CommitLocked(state->fUid, state->fGid);
+			_CommitLocked(state != NULL ? state->fUid : fWriterUid,
+				state != NULL ? state->fGid : fWriterGid);
 		}
 	}
 
@@ -807,7 +826,7 @@ Inode::Commit(uid_t uid, gid_t gid)
 status_t
 Inode::_CommitLocked(uid_t uid, gid_t gid)
 {
-	if (fOpenState == NULL) {
+	if (!_HasWriteState()) {
 		// The server can refuse a COMMIT from somebody else.
 		uid = fWriterUid;
 		gid = fWriterGid;
@@ -854,17 +873,11 @@ Inode::_ResendWrites(uint64 verifier, uint64 lastSequence)
 
 	// No other WRITE runs meanwhile, so nothing newer is overwritten.
 	WriteLocker writeLocker(fWriteLock);
-	OpenState* state = fOpenState;
-	if (state != NULL && (state->fMode & O_RWMASK) == O_RDONLY) {
-		if (fDelegation != NULL) {
-			// The server would ask for it back, as it cannot see who sends this.
-			// See CommitUnstable().
-			return B_FILE_ERROR;
-		}
-		state = NULL;
-	}
+	OpenState* state;
+	status_t result = _GetWriteState(&state);
+	if (result != B_OK)
+		return result;
 
-	status_t result = B_OK;
 	MutexLocker locker(fUnstableLock);
 	UnstableWrite* next = fUnstableWrites.Head();
 	while (next != NULL && next->fSequence <= lastSequence) {
@@ -896,6 +909,12 @@ Inode::_ResendWrites(uint64 verifier, uint64 lastSequence)
 			locker.Lock();
 			if (result == B_BUSY) {
 				// the size changed, look again
+				result = B_OK;
+				continue;
+			}
+			if (result != B_OK && state != NULL && !_HasWriteState()) {
+				// see WriteDirect()
+				state = NULL;
 				result = B_OK;
 				continue;
 			}
@@ -1044,13 +1063,58 @@ Inode::_ReadUnstable(uint64 offset, uint32 requested, char* buffer,
 }
 
 
+/*!	Every successful open for writing calls this once, and Close() undoes it. */
+void
+Inode::WriterOpened()
+{
+	fWriterUid = geteuid();
+	fWriterGid = getegid();
+	atomic_add(&fWriterCount, 1);
+}
+
+
+/*!	Whether data from the cache can be sent with the open file. Not when it is
+	open for reading only, or when the server dropped it. In the last case a
+	program that still writes has to get the error, as its locks are gone too.
+*/
+bool
+Inode::_HasWriteState() const
+{
+	const OpenState* state = fOpenState;
+	return state != NULL && (state->fMode & O_RWMASK) != O_RDONLY
+		&& (!state->fStateLost || fWriterCount > 0);
+}
+
+
+/*!	The open file to send data from the cache with, or NULL to send it without
+	one, as the user who had the file open for writing last. That happens when a
+	program closed the file before the server took everything.
+	@pre The caller keeps fOpenState, with BeginAIOOp() for example.
+*/
+status_t
+Inode::_GetWriteState(OpenState** _state)
+{
+	if (_HasWriteState()) {
+		*_state = fOpenState;
+		return B_OK;
+	}
+
+	if (!CanWriteUnopened()) {
+		// Another thread gives the delegation back. Then it can be tried again.
+		fDelegation->QueueRecall();
+		return B_FILE_ERROR;
+	}
+
+	*_state = NULL;
+	return B_OK;
+}
+
+
 /*!	Has to succeed before a copy is made. */
 bool
-Inode::_PrepareUnstable(OpenState* state)
+Inode::_PrepareUnstable()
 {
 	MutexLocker _(fUnstableLock);
-	fWriterUid = state->fUid;
-	fWriterGid = state->fGid;
 	if (fUnstableFile != NULL)
 		return true;
 

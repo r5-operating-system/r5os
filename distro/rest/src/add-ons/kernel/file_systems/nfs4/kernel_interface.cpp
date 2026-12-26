@@ -776,6 +776,12 @@ nfs4_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode,
 	}
 
 	child->SetOpenState(cookie->fOpenState);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((openMode & O_RWMASK) != O_RDONLY)
+		child->WriterOpened();
+	// SPDX-SnippetEnd
 
 	if (data.fType != OPEN_DELEGATE_NONE) {
 		Delegation* delegation

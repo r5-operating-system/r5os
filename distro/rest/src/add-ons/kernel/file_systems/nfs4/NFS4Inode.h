@@ -77,7 +77,8 @@ protected:
 							const void* buffer, bool* stable,
 							uint64* verifier, bool resend = false);
 
-			// Who wrote last, for when the file is not open any more.
+			// Who opened the file for writing last, for when it is not open any
+			// more.
 			uid_t		fWriterUid;
 			gid_t		fWriterGid;
 			// SPDX-SnippetEnd
