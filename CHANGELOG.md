@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** A virtio SCSI disk can refuse a request and only give a status with it, for example "busy". The driver passed that on as done. A program could be told that its data was on the disk when it was not.
 
-**What changed.** Such a request now ends with an error and the status of the disk, so the SCSI layer tries again or reports it. The other half of #6108, AHCI, was already fixed in #6101.
+**What changed.** Such a request now ends with an error and the status of the disk, so the SCSI layer tries again when the disk is busy, and reports the rest. "Queue full" counts as busy. A request that could not be sent at all, for example because there was no memory for it, was also reported as done; that is an error now. The other half of #6108, AHCI, was already fixed in #6101.
 
 **Limits.** Only for a computer that runs in a virtual machine with such a disk. Found by reading: QEMU does not send this answer by itself.
 

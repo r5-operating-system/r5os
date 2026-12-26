@@ -96,7 +96,14 @@ status_t
 VirtioSCSIRequest::Finish(bool resubmit)
 {
 	CALLED();
-	fStatus = _ResponseStatus();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Something else than SCSI_REQ_CMP is from SetStatus(): the request was not
+	// sent, and the empty response would say that all went well.
+	if (fStatus == SCSI_REQ_CMP)
+		fStatus = _ResponseStatus();
+	// SPDX-SnippetEnd
 	fCCB->data_resid = fResponse->resid;
 	fCCB->subsys_status = fStatus;
 
@@ -131,9 +138,12 @@ VirtioSCSIRequest::Finish(bool resubmit)
 	if (fCCB->cdb[0] != SCSI_OP_INQUIRY && fStatus == SCSI_REQ_CMP
 		&& fResponse->status != SCSI_STATUS_GOOD && !HasSense()) {
 		// The device refused it, but does not say why, for example because
-		// it is busy. The SCSI layer tries again, or reports an error.
+		// it is busy. The SCSI layer tries that again, and reports the rest.
+		// "Queue full" holds a disk until another of its requests is done, and
+		// with one request at a time there is none. So that is busy as well.
 		fCCB->subsys_status = SCSI_REQ_CMP_ERR;
-		fCCB->device_status = fResponse->status;
+		fCCB->device_status = fResponse->status == SCSI_STATUS_QUEUE_FULL
+			? SCSI_STATUS_BUSY : fResponse->status;
 	}
 	// SPDX-SnippetEnd
 
