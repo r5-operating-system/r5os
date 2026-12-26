@@ -1,0 +1,29 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * TakeNotes for R5. The icons of the program and of a note are TakeNotes'
+ * own; build-takenotes.sh takes them from the source archive.
+ */
+
+resource app_signature "application/x-vnd.ccc-TakeNotes";
+
+resource app_version
+{
+	major  = 1,
+	middle = 5,
+	minor  = 0,
+
+	variety = B_APPV_FINAL,
+
+	internal = 0,
+
+	short_info = "TakeNotes",
+	long_info  = "TakeNotes, enhanced for R5 Operating System. GPL version 2."
+};
+
+resource app_flags B_SINGLE_LAUNCH;
+
+resource file_types message {
+	"types" = "application/takenotes"
+};
