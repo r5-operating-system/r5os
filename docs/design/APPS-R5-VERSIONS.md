@@ -3,7 +3,7 @@
 
 # Apps that use the old folders, and how they get an R5 version
 
-Status: list and design, 25 Dec 2026. Nothing is built or published. The owner decided on 25 Dec 2026 that R5 adapts these apps and publishes its own versions. The other choices, made the same day, are at the end.
+Status: list and design, 25 Dec 2026. Published: nothing yet. In this repository: BeShare, BeMines, FilWip and Lights Off (`distro/ports/<name>`). The owner decided on 25 Dec 2026 that R5 adapts these apps and publishes its own versions. The other choices, made the same day, are at the end.
 
 ## The problem
 
@@ -97,7 +97,7 @@ For the first two rows the packaged program never asks the system for a folder, 
 |---|---|---|
 | A-Book (MIT, 2019), BeMines (MIT, 2025), BeDC (BSD-3-Clause, 2015), Bong (freeware, 2018), BSAP (GPL-2.0, 2019), DjVuViewer (GPL-2.0, 2018), Globe (GPL-2.0, 2024), LightsOff (MIT, 2018), Moe (GPL-2.0, 2025), MrPeeps (MIT, 2023), ScriptureGuide (GPL-2.0 and MIT, 2016), Shredder (MIT, 2018), FlyingTroll (MIT, 2019) | Settings, scores, notes or bookmarks cannot be saved | medium |
 | RemoteControl (licence unknown, 2017), HelpViewer (no right to change it) | Same | medium |
-| BeFAR (Public Domain, 2017), Butterfly (MIT, 2020), Clockwerk (GPL-2.0, 2019), Dockbert (BSD-3-Clause, 2025), RunProgram (MIT, 2017), Seeker (MIT, 2023), SimplyVorbis (own free licence, Sept 2026), TakeNotes (GPL-2.0, 2025), Pogger (MIT, 2022), Paladin (MIT, 2025), yab IDE, yab Localizer (Artistic) | Settings or the app's own work folder cannot be saved | medium |
+| BeFAR (Public Domain, 2017), Butterfly (see below), Clockwerk (GPL-2.0, 2019), Dockbert (BSD-3-Clause, 2025), RunProgram (MIT, 2017), Seeker (MIT, 2023), SimplyVorbis (own free licence, Sept 2026), TakeNotes (GPL-2.0, 2025), Pogger (MIT, 2022), Paladin (MIT, 2025), yab IDE, yab Localizer (Artistic) | Settings or the app's own work folder cannot be saved | medium |
 | Beam (GPL-2.0, May 2026) | The first mail folder is `/boot/home/mail`, which it cannot make. What it does then was not looked into | medium |
 | HARE (MIT, Dec 2026), Filer (MIT, 2025), PhotoGrabber (MIT, 2022), Medo (MIT) | The suggested folder for new files does not work. The person can choose another | medium |
 | QueryWatcher (Public Domain, 2017) | Trash and spam are not recognised | low |
@@ -218,6 +218,8 @@ I found no written ban at HaikuPorts, but the first line of the template is clea
 ## Decided (owner, 25 Dec 2026)
 
 1. R5 versions of the apps only. Scripts are not run again for each account, and the old path is not translated.
-2. First: BeShare, LibreSprite, FilWip and BeMines.
+2. First: BeShare, LibreSprite, FilWip and BeMines. Then Lights Off and TakeNotes. Butterfly was chosen too, but falls off: only HaikuPorts' recipe calls it MIT. Its source has no licence file, and its README says "Freeware" and "All rights reserved".
 3. An app gets an R5 version when a person loses something and somebody asks for it or uses it. The list is not a list of work to do.
 4. Build and test the first four now. Publish them when R5's online package repository exists.
+5. Then Pogger, Mr. Peeps, A-Book and PhotoGrabber. The owner chose layout B of each mockup (`docs/design/pogger-mockup` and so on).
+5. The next ones, on the same day: Lights Off, TakeNotes and LibreSprite. Butterfly was on that list too and falls off, because its source has no licence. Another app comes in its place.

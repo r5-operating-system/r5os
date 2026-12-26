@@ -330,6 +330,15 @@ bfs_get_vnode(fs_volume* _volume, ino_t id, fs_vnode* _node, int* _type,
 		INFORM(("inode at %" B_PRIdINO " requested!\n", id));
 		return B_ERROR;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Blocks count from 0: NumBlocks() itself is past the end of the volume.
+	if (id == volume->NumBlocks()) {
+		INFORM(("inode at %" B_PRIdINO " requested!\n", id));
+		return B_ERROR;
+	}
+	// SPDX-SnippetEnd
 
 	CachedBlock cached(volume);
 	status_t status = cached.SetTo(id);
@@ -785,6 +794,11 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 			if (user_memcpy(&checker->Control(), buffer,
 					sizeof(check_control)) != B_OK) {
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				volume->DeleteCheckVisitor();
+				// SPDX-SnippetEnd
 				return B_BAD_ADDRESS;
 			}
 
@@ -793,6 +807,14 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 				file_cookie* cookie = (file_cookie*)_cookie;
 				cookie->open_mode |= BFS_OPEN_MODE_CHECKING;
 			}
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Without this the next check gets B_BUSY, until the volume is
+			// unmounted.
+			if (status != B_OK)
+				volume->DeleteCheckVisitor();
+			// SPDX-SnippetEnd
 
 			return status;
 		}
@@ -835,10 +857,23 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 					// tells StopChecking() that we finished the pass
 
 				if (checker->Pass() == BFS_CHECK_PASS_BITMAP) {
-					if (checker->WriteBackCheckBitmap() == B_OK)
+					// SPDX-SnippetBegin
+					// SPDX-License-Identifier: MIT
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					status = checker->WriteBackCheckBitmap();
+					if (status == B_OK)
 						status = checker->StartIndexPass();
+					// SPDX-SnippetEnd
 				}
 			}
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The run ends here with an error: StopChecking() hands it to
+			// the caller.
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+				checker->Control().status = status;
+			// SPDX-SnippetEnd
 
 			if (status == B_OK) {
 				status = user_memcpy(buffer, &checker->Control(),
@@ -1446,12 +1481,37 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (oldDirectory != newDirectory) {
 		ino_t parent = newDirectory->ID();
 		ino_t root = volume->RootNode()->ID();
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Damaged parent fields can lead in a circle that never meets the
+		// root. A real way up never meets a folder twice: remember one
+		// folder and look for it again, moving it on after 1, 2, 4, ...
+		// steps (Brent), which finds any circle without extra reads.
+		ino_t r5Saved = -1;
+		off_t r5Steps = 0;
+		off_t r5Power = 1;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			if (parent == id)
 				return B_BAD_VALUE;
 			else if (parent == root || parent == oldDirectory->ID())
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (parent == r5Saved) {
+				FATAL(("rename: the parent folders above inode %" B_PRIdINO
+					" lead in a circle\n", newDirectory->ID()));
+				return B_BAD_DATA;
+			}
+			if (++r5Steps == r5Power) {
+				r5Saved = parent;
+				r5Power *= 2;
+				r5Steps = 0;
+			}
+			// SPDX-SnippetEnd
 
 			Vnode vnode(volume, parent);
 			Inode* parentNode;
@@ -2666,13 +2726,33 @@ bfs_rewind_query(fs_volume* /*_volume*/, void* cookie)
 static uint32
 bfs_get_supported_operations(partition_data* partition, uint32 mask)
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// An unmounted volume is renamed on disk by bfs_set_content_name(); a
+	// mounted one keeps its super block in memory and is renamed through
+	// write_fs_info instead.
+	// The fs_shell has no disk device manager to run that job.
+#ifndef FS_SHELL
+	uint32 nameOperations = partition->volume < 0
+		? B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME : 0;
+#else
+	uint32 nameOperations = 0;
+#endif
+	// SPDX-SnippetEnd
+
 	// TODO: We should at least check the partition size.
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	return B_DISK_SYSTEM_SUPPORTS_INITIALIZING
 #ifdef FS_SHELL
 		| B_DISK_SYSTEM_SUPPORTS_RESIZING_WHILE_MOUNTED
 #endif
 		| B_DISK_SYSTEM_SUPPORTS_CONTENT_NAME
+		| nameOperations
 		| B_DISK_SYSTEM_SUPPORTS_WRITING;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2757,6 +2837,136 @@ bfs_initialize(int fd, partition_id partitionID, const char* name,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#ifndef FS_SHELL
+/*!	Whether \a name is valid UTF-8: the name is shown and used as the mount
+	point, and the kernel's check_volume_name() only looks at its length and
+	at '/'. Overlong forms, UTF-16 surrogates (U+D800 to U+DFFF) and code
+	points past U+10FFFF are not valid (RFC 3629, section 4).
+*/
+static bool
+r5_is_valid_utf8(const char* name)
+{
+	const uint8* bytes = (const uint8*)name;
+	while (*bytes != 0) {
+		int32 following;
+		if (*bytes < 0x80)
+			following = 0;
+		else if ((*bytes & 0xe0) == 0xc0 && *bytes >= 0xc2)
+			following = 1;
+		else if ((*bytes & 0xf0) == 0xe0)
+			following = 2;
+		else if ((*bytes & 0xf8) == 0xf0 && *bytes <= 0xf4)
+			following = 3;
+		else
+			return false;
+
+		// The second byte of a three or four byte form has a narrower
+		// range.
+		uint8 low = 0x80;
+		uint8 high = 0xbf;
+		if (*bytes == 0xe0)
+			low = 0xa0;
+		else if (*bytes == 0xed)
+			high = 0x9f;
+		else if (*bytes == 0xf0)
+			low = 0x90;
+		else if (*bytes == 0xf4)
+			high = 0x8f;
+
+		bytes++;
+		for (int32 i = 0; i < following; i++, bytes++) {
+			if (*bytes < (i == 0 ? low : 0x80)
+				|| *bytes > (i == 0 ? high : 0xbf))
+				return false;
+		}
+	}
+
+	return true;
+}
+
+
+/*!	Renames an unmounted volume: writes the new name into its super block
+	(BPartition::SetContentName(), DriveSetup). Haiku issue #20390. Not in
+	the fs_shell, which has no disk device manager (get_partition()).
+	No mount can start while this runs: _user_set_partition_content_name()
+	marks the partition busy (CheckAndMarkBusy()) before it calls this hook
+	and unmarks it after, and fs_mount() refuses a busy partition under the
+	same device write lock.
+	The name is not cut here: a name that does not fit (31 bytes and the
+	null byte) is refused, so that no caller can end up with half a UTF-8
+	character; BFSPartitionHandle::ValidateSetContentName() cuts a long
+	name at a character first. Like efi_gpt_set_name(), the hook then
+	gives the partition its new content name itself: a rescan would keep
+	the old one, as the disk system's priority does not change.
+*/
+static status_t
+bfs_set_content_name(int fd, partition_id partitionID, const char* name,
+	disk_job_id job)
+{
+	status_t status = check_volume_name(name);
+	if (status != B_OK)
+		return status;
+	if (name[0] == '\0' || strlen(name) >= BFS_DISK_NAME_LENGTH
+		|| !r5_is_valid_utf8(name))
+		return B_BAD_VALUE;
+
+	char* newName = strdup(name);
+	if (newName == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter newNameDeleter(newName);
+
+	if (write_lock_disk_device(partitionID) == NULL)
+		return B_ERROR;
+
+	status = B_OK;
+	partition_data* partition = get_partition(partitionID);
+	// A mounted volume would write its own copy of the super block back
+	// over the new name.
+	if (partition == NULL || partition->volume >= 0)
+		status = B_BUSY;
+
+	uint8 buffer[1024];
+	disk_super_block* superBlock = NULL;
+	uint32 offset = 0;
+	if (status == B_OK) {
+		update_disk_device_job_progress(job, 0.0);
+		if (read_pos(fd, 0, buffer, sizeof(buffer))
+				!= (ssize_t)sizeof(buffer))
+			status = B_IO_ERROR;
+	}
+	if (status == B_OK && Volume::CheckSuperBlock(buffer, &offset) != B_OK)
+		status = B_BAD_DATA;
+	if (status == B_OK) {
+		// A volume that was not unmounted cleanly replays its log at the
+		// next mount, and the log may hold an older copy of this block.
+		superBlock = (disk_super_block*)(buffer + offset);
+		if (superBlock->Flags() != SUPER_BLOCK_DISK_CLEAN)
+			status = B_NOT_ALLOWED;
+	}
+	if (status == B_OK) {
+		memset(superBlock->name, 0, sizeof(superBlock->name));
+		strlcpy(superBlock->name, name, sizeof(superBlock->name));
+		if (write_pos(fd, offset, superBlock, sizeof(disk_super_block))
+				!= (ssize_t)sizeof(disk_super_block))
+			status = B_IO_ERROR;
+	}
+	if (status == B_OK) {
+		free(partition->content_name);
+		partition->content_name = (char*)newNameDeleter.Detach();
+		partition_modified(partitionID);
+		update_disk_device_job_progress(job, 1.0);
+	}
+
+	write_unlock_disk_device(partitionID);
+	return status;
+}
+#endif	// !FS_SHELL
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -2906,6 +3116,11 @@ fs_vnode_ops gBFSVnodeOps = {
 	&bfs_create_special_node
 };
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// R5: the table as a whole, because two entries changed: the DDM flag
+// SETTING_CONTENT_NAME and the set_content_name hook (#20390).
 static file_system_module_info sBeFileSystem = {
 	{
 		"file_systems/bfs" BFS_ENDIAN_SUFFIX B_CURRENT_FS_API_VERSION,
@@ -2922,7 +3137,9 @@ static file_system_module_info sBeFileSystem = {
 //	| B_DISK_SYSTEM_SUPPORTS_REPAIRING
 //	| B_DISK_SYSTEM_SUPPORTS_RESIZING
 //	| B_DISK_SYSTEM_SUPPORTS_MOVING
-//	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME
+#ifndef FS_SHELL
+	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME
+#endif
 //	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_PARAMETERS
 	| B_DISK_SYSTEM_SUPPORTS_INITIALIZING
 	| B_DISK_SYSTEM_SUPPORTS_CONTENT_NAME
@@ -2964,11 +3181,16 @@ static file_system_module_info sBeFileSystem = {
 	NULL,	// repair
 	bfs_resize,
 	NULL,	// move
+#ifndef FS_SHELL
+	bfs_set_content_name,
+#else
 	NULL,	// set_content_name
+#endif
 	NULL,	// set_content_parameters
 	bfs_initialize,
 	bfs_uninitialize
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&sBeFileSystem,
