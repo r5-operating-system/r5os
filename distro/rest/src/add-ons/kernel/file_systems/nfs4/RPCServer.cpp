@@ -81,6 +81,35 @@ RequestManager::AddRequest(Request* request)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 Request*
+RequestManager::_RemoveRequest(uint32 xid)
+// SPDX-SnippetEnd
+{
+	Request* req = fQueueHead;
+	Request* prev = NULL;
+	while (req != NULL) {
+		if (req->fXID == xid) {
+			if (prev != NULL)
+				prev->fNext = req->fNext;
+			if (fQueueTail == req)
+				fQueueTail = prev;
+			if (fQueueHead == req)
+				fQueueHead = req->fNext;
+
+			return req;
+		}
+
+		prev = req;
+		req = req->fNext;
+	}
+
+	return NULL;
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+Request*
 RequestManager::FindRequest(uint32 xid)
 {
 	MutexLocker _(fLock);
@@ -130,32 +159,7 @@ RequestManager::_Finish(Request* request, Reply* reply, status_t error)
 	request->fEvent.NotifyAll();
 	mutex_unlock(&request->fEventLock);
 }
-
-
-Request*
-RequestManager::_RemoveRequest(uint32 xid)
 // SPDX-SnippetEnd
-{
-	Request* req = fQueueHead;
-	Request* prev = NULL;
-	while (req != NULL) {
-		if (req->fXID == xid) {
-			if (prev != NULL)
-				prev->fNext = req->fNext;
-			if (fQueueTail == req)
-				fQueueTail = prev;
-			if (fQueueHead == req)
-				fQueueHead = req->fNext;
-
-			return req;
-		}
-
-		prev = req;
-		req = req->fNext;
-	}
-
-	return NULL;
-}
 
 
 Server::Server(Connection* connection, PeerAddress* address)
