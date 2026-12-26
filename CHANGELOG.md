@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Kernel: three rare faults while memory is written, waited for or short (#6067, #6068, #6069)
+
+**Problem.**
+
+- A thread that waits with a condition variable can run again while the thread that woke it still holds the spinlock of that variable. The page writer then started its next run with the same variable, or `vm_page_write_modified_page_range()` freed it (#6067). A thread that waited for a wired area returned, and the variable was on its stack (#6068). Releasing the spinlock then wrote into memory that was in use for something else.
+- `low_resource()` took its time limit as 32 bits. The memory reservation passes a time since the start, in microseconds. After 71.6 minutes the limit was in the past, and nobody waited for the caches to make room (#6069).
+
+**What changed.**
+
+- New `ConditionVariable::WaitForNotifications()` waits until the notifier has released the lock (air/OS `12c3b12979`). `PageWriterRun::Finish()` calls it. RenkuOS `3bfe317f07`, named in #6067, initializes the variable once for each page writer; that does not cover R5's runs that are freed after the last write.
+- The three places in `vm.cpp` that wait for a wired area call it too (air/OS `c2dd932ed2`).
+- `low_resource()` takes a `bigtime_t` (air/OS `7463e507af`), and R5's own call in the out-of-memory wait lost its cast.
+- Found while looking for the same mistake elsewhere: `DPCQueue::Cancel()` waited with a condition variable on its stack that was never initialized, and returned in the same way. Both are fixed. The other condition variables on a stack in the kernel are safe: the thread that waited takes the lock the notifier holds, or the notifier owns the variable.
+
+**Limits.** All found by reading; none was seen in R5. Nothing was built or started yet.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
