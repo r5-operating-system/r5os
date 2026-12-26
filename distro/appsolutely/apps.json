@@ -11,7 +11,7 @@
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-26T18:00:00Z",
+	"timestamp": "2026-12-26T19:05:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -336,7 +336,7 @@
 			"name": "towerup",
 			"title": "TowerUp",
 			"summary": "Build a tower in the city and watch it live",
-			"description": "Start with a lobby and build up: flats, offices, shops, restaurants and hotel rooms. People move in, go to work, eat out and wait for the elevator. Look after them, earn stars and make the tower higher.\n\nTowerUp is made for R5. It has its own music and sounds, and it saves your tower by itself.",
+			"description": "Start with a lobby and build up: condos, offices, shops, restaurants and hotel rooms. People move in, go to work, eat out and wait for the elevator. Look after them, earn stars and make the tower higher.\n\nTowerUp is made for R5. It has its own music and sounds, and it saves your tower by itself.",
 			"categories": [
 				"games"
 			],
