@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - A small NFS server to test with
+
+**Why.** The repairs for #6074 are about answers that a normal NFS server gives only at rare moments, such as an expired open file or a server that has just restarted.
+
+**What changed.** `scripts/nfs-test-server.py` is a small NFSv4.0 server in Python. It keeps its files in memory. Typed commands make it refuse the next request with a chosen error, forget all clients as after a restart, or ask for a file back. It listens on this computer only, unless `--listen` says otherwise.
+
+**Limits.** TCP only, no permissions, and no NFS 4.1. It is a test tool, not a server for files.
+
+**Tested.** On Windows with a small client script: open, read, write, lock, close, list and remove, a refused READ, OPEN and GETFH, a sequence number that is wrong, and a restart. R5 itself has not been connected to it yet.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
