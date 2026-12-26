@@ -1543,6 +1543,7 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 	It will automatically send out TRANSACTION_WRITTEN notices, as well as
 	delete transactions when they are no longer used, and \a deleteTransaction
 	is \c true.
+	The cache stays locked, so \a block is still the same afterwards.
 */
 /*static*/ status_t
 BlockWriter::WriteBlock(block_cache* cache, cached_block* block)
@@ -1550,7 +1551,11 @@ BlockWriter::WriteBlock(block_cache* cache, cached_block* block)
 	BlockWriter writer(cache);
 
 	writer.Add(block);
-	return writer.Write();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return writer.Write(NULL, false);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2160,41 +2165,64 @@ block_cache::FreeBlockParentData(cached_block* block)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Frees up to \a count blocks that nobody uses, the oldest first.
+	Without transactions, such a block can still have changes. Those are only
+	written when there is nothing else to free, and a few at a time: the lock is
+	held for it. Otherwise somebody else could start to use the block, or change
+	the list, and it would be gone under them.
+*/
 void
 block_cache::RemoveUnusedBlocks(int32 count, int32 minSecondsOld)
 {
 	TRACE("block_cache: remove up to %" B_PRId32 " unused blocks\n", count);
 
-	for (block_list::Iterator iterator = unused_blocks.GetIterator();
-			cached_block* block = iterator.Next();) {
-		if (minSecondsOld >= block->LastAccess()) {
-			// The list is sorted by last access
-			break;
-		}
-		if (block->busy_reading || block->busy_writing)
-			continue;
+	const int32 kMaxWrites = 16;
+	bool foundDirty = false;
+	bool removed = false;
 
-		TB(Flush(this, block));
-		TRACE("  remove block %" B_PRIdOFF ", last accessed %" B_PRId32 "\n",
-			block->block_number, block->last_accessed);
-
-		// this can only happen if no transactions are used
-		if (block->is_dirty && !block->discard) {
-			if (block->busy_writing)
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (block_list::Iterator iterator = unused_blocks.GetIterator();
+				cached_block* block = iterator.Next();) {
+			if (minSecondsOld >= block->LastAccess()) {
+				// The list is sorted by last access
+				break;
+			}
+			if (block->busy_reading || block->busy_writing)
 				continue;
 
-			BlockWriter::WriteBlock(this, block);
+			if (block->is_dirty && !block->discard) {
+				if (pass == 0) {
+					foundDirty = true;
+					continue;
+				}
+				// The only copy of the changes stays when this fails.
+				if (BlockWriter::WriteBlock(this, block) != B_OK)
+					return;
+			}
+
+			TB(Flush(this, block));
+			TRACE("  remove block %" B_PRIdOFF ", last accessed %" B_PRId32
+				"\n", block->block_number, block->last_accessed);
+
+			// remove block from lists
+			iterator.Remove();
+			unused_block_count--;
+			RemoveBlock(block);
+			removed = true;
+
+			if (--count <= 0)
+				return;
 		}
 
-		// remove block from lists
-		iterator.Remove();
-		unused_block_count--;
-		RemoveBlock(block);
-
-		if (--count <= 0)
-			break;
+		if (removed || !foundDirty)
+			return;
+		count = min_c(count, kMaxWrites);
 	}
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -2277,44 +2305,60 @@ block_cache::_LowMemoryHandler(void* data, uint32 resources, int32 level)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes a block that nobody uses out of the cache, a clean one if there is
+	any. See RemoveUnusedBlocks() for the others.
+*/
 cached_block*
 block_cache::_GetUnusedBlock()
 {
 	TRACE("block_cache: get unused block\n");
 
-	for (block_list::Iterator iterator = unused_blocks.GetIterator();
-			cached_block* block = iterator.Next();) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// The disk can still be writing into it, see BlockPrefetcher.
-		if (block->busy_reading || block->busy_writing)
-			continue;
-		// SPDX-SnippetEnd
-		TB(Flush(this, block, true));
+	bool foundDirty = false;
 
-		// this can only happen if no transactions are used
-		if (block->is_dirty && !block->busy_writing && !block->discard)
-			BlockWriter::WriteBlock(this, block);
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (block_list::Iterator iterator = unused_blocks.GetIterator();
+				cached_block* block = iterator.Next();) {
+			// The disk can still be writing into it, see BlockPrefetcher.
+			if (block->busy_reading || block->busy_writing)
+				continue;
 
-		// remove block from lists
-		iterator.Remove();
-		unused_block_count--;
-		hash.Remove(block);
+			if (block->is_dirty && !block->discard) {
+				if (pass == 0) {
+					foundDirty = true;
+					continue;
+				}
+				if (BlockWriter::WriteBlock(this, block) != B_OK)
+					return NULL;
+			}
 
-		ASSERT(block->original_data == NULL && block->parent_data == NULL);
-		block->unused = false;
+			TB(Flush(this, block, true));
 
-		// TODO: see if compare data is handled correctly here!
+			// remove block from lists
+			iterator.Remove();
+			unused_block_count--;
+			hash.Remove(block);
+
+			ASSERT(block->original_data == NULL && block->parent_data == NULL);
+			block->unused = false;
+
+			// TODO: see if compare data is handled correctly here!
 #if BLOCK_CACHE_DEBUG_CHANGED
-		if (block->compare != NULL)
-			Free(block->compare);
+			if (block->compare != NULL)
+				Free(block->compare);
 #endif
-		return block;
+			return block;
+		}
+
+		if (!foundDirty)
+			break;
 	}
 
 	return NULL;
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - private block functions
