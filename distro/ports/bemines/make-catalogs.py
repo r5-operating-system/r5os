@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ELLIPSIS = "\u2026"
-NAMES = {"nl": "dutch; flemish"}
+NAMES = {"de": "german", "fr": "french", "nl": "dutch; flemish"}
 
 
 def lines(path):
@@ -48,7 +48,7 @@ def main():
             if len(fields) != 2 or not all(fields):
                 raise SystemExit(f"{path}:{number}: expected two fields")
             if not any(row[0] == fields[0] for row in rows):
-                raise SystemExit(f"{path}:{number}: BeMines has no text "
+                raise SystemExit(f"{path}:{number}: the program has no text "
                     f"{fields[0]!r}")
             table[fields[0]] = fields[1]
 
