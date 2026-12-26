@@ -50,6 +50,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
 
+## 2026-12-26 - Kernel: refused program arguments no longer crash the system (#6064)
+
+**Problem.** When the kernel refused the arguments of `exec()`, it freed a pointer that was never set. An ordinary program could crash the system that way.
+
+**What changed.** In `distro/kernel/src/system/kernel/team.cpp`:
+
+- `_user_exec()` starts with `flatArgs` at `NULL`, so there is nothing to free when the arguments are refused (air/OS `67c9b507cb`). `_user_load_image()` returns before its `free()` and did not have this fault.
+- `copy_user_process_args()` adds the number of arguments and environment variables as 64-bit numbers. As `int32` the sum could wrap around and pass the size check (air/OS `d677354d82`).
+- The same function took the start of the strings as a few bytes into the array of pointers, not behind it. A string that pointed into that array was accepted, and could show kernel addresses to the new program. It is refused now. libroot always puts the strings behind the array.
+- The up to seven bytes of padding behind the arguments are cleared before they go to the new program.
+
+**Limits.** Found by reading. The crash was not reproduced, and nothing was built or started yet.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
