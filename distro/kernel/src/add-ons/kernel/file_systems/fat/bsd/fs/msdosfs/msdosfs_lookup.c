@@ -345,7 +345,7 @@ r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
 			 * last good cluster. What is not before it, is not there.
 			 */
 			if (CHANGES_REFUSED(pmp) && dp->de_FileSize != 0 &&
-			    de_cn2off(pmp, frcn) >= dp->de_FileSize)
+			    (u_long)de_cn2off(pmp, frcn) >= dp->de_FileSize)
 				break;
 			return (error);
 		}
