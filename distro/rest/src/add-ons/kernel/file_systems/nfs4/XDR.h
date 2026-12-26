@@ -115,6 +115,18 @@ Stream::Current() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// here and not in XDR.cpp, because Remaining() uses it
+inline uint32
+Stream::_PositionToSize() const
+{
+	return fPosition * sizeof(uint32);
+}
+// SPDX-SnippetEnd
+
+
 inline void
 ReadStream::SetPosition(Position position)
 {

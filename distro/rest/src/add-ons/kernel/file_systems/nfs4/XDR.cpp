@@ -32,13 +32,6 @@ Stream::~Stream()
 
 
 uint32
-Stream::_PositionToSize() const
-{
-	return fPosition * sizeof(uint32);
-}
-
-
-uint32
 Stream::_RealSize(uint32 size) const
 {
 	uint32 real_size = size;
