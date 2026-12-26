@@ -352,6 +352,13 @@ command_free(int argc, const char* const* argv)
 }
 
 
+static void
+cache_split_written(int32 id, int32 event, void* data)
+{
+	(*(int32*)data)++;
+}
+
+
 /*!	The block cache alone, with \a argv[1] as the disk. A block that a finished
 	change wrote to is given back in the change that is split off, and that one is
 	aborted. The disk has to have what the finished change wrote, from the split
@@ -374,6 +381,7 @@ command_cache_split(int argc, const char* const* argv)
 		return B_NO_MEMORY;
 	}
 
+	int32 written = 0;
 	int32 id = cache_start_transaction(cache);
 	void* block = block_cache_get_writable(cache, number, id);
 	if (block != NULL) {
@@ -388,7 +396,8 @@ command_cache_split(int argc, const char* const* argv)
 		memset(block, 's', size);
 		block_cache_put(cache, number + 1);
 	}
-	int32 newID = cache_detach_sub_transaction(cache, id, NULL, NULL);
+	int32 newID = cache_detach_sub_transaction(cache, id,
+		cache_split_written, &written);
 
 	char atSplit = 0;
 	char atEnd = 0;
@@ -402,9 +411,10 @@ command_cache_split(int argc, const char* const* argv)
 	read_pos(fd, (number + 1) * size, &aborted, 1);
 	close(fd);
 
-	printf("r5cachesplit: %d, %d at the split, %d after it, %d aborted\n",
-		(int)newID, atSplit, atEnd, aborted);
+	printf("r5cachesplit: %d, %d at the split, %d after it, %d aborted, told %d "
+		"times\n", (int)newID, atSplit, atEnd, aborted, (int)written);
 	return newID >= 0 && atSplit == 'p' && atEnd == 'p' && aborted == 0
+		&& written == 1
 		? B_OK : B_BAD_DATA;
 }
 
