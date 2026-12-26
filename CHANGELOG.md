@@ -12,6 +12,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - A program that is started twice at once no longer hangs (#6079)
+
+**Problem.** The registrar held back its answer to `IsAppRegistered()` while another launcher was starting the same program, and did not always give it later. A program started from Terminal while Tracker was starting the same file waited under its own team ID, and nobody ever answered that: it hung in the constructor of `BApplication`. When the other launch failed, whoever waited for it got no answer either.
+
+**What changed.** From RenkuOS `602a10be67`. A program that asks about itself gets the answer "not registered" at once: a team that a launcher made only runs after the registrar knows it, so a team it does not know was not made by that launcher. Requests that wait for a launch are answered when it succeeds, fails, is taken back, or expires after 60 seconds.
+
+R5's checks on the user in these functions stay as they were. The branch that went away only decided who had to wait; it gave no information about another person's program.
+
+The test `is_app_registered_test` comes with it, in `distro/desktop/src/tests/servers/registrar`.
+
+**Limits.** Not built or started yet. The hang was not reproduced in R5, and the test did not run.
 ## 2026-12-26 - Unplugging a busy USB device: one way to lose a transfer is gone (#6080)
 
 **Problem.** `XHCI::CancelQueuedTransfers()` takes the transfers of an endpoint, unlocks it for the stop command, and then takes all descriptors off it. A transfer that another thread queued in between was never finished and never deleted. Its pipe kept waiting for it, and unplugging the device could end in "USB object did not become idle!". RenkuOS saw that about once in 100 attempts in QEMU.
