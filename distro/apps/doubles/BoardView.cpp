@@ -34,6 +34,8 @@ BoardView::BoardView()
 	fWheelY(0),
 	fWheelUsed(false)
 {
+	// a swipe with a finger is the drag of the mouse
+	SetFlags(Flags() | B_TOUCH_DRAGS);
 }
 
 

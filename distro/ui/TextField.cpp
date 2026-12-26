@@ -13,12 +13,15 @@
 #include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <TextView.h>
 #include <Window.h>
 
 #include <math.h>
 #include <string.h>
+
+#include <algorithm>
 
 
 namespace BAppearanceKit {
@@ -314,6 +317,17 @@ BTextField::FrameResized(float width, float height)
 }
 
 
+/*!	FrameResized() can wait behind other messages. Until then the text view
+	would keep its old width and cover the hint at the right.
+*/
+void
+BTextField::DoLayout()
+{
+	BControl::DoLayout();
+	_LayoutText();
+}
+
+
 void
 BTextField::_LayoutText()
 {
@@ -477,22 +491,24 @@ BSize
 BTextField::MinSize()
 {
 	float u = unit();
-	return BSize(140.0f * u, floorf((fCompact ? 30.0f : 38.0f) * u)
-		+ 2 * ring_width() - 1);
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(), BSize(140.0f * u,
+		floorf((fCompact ? 30.0f : 38.0f) * u) + 2 * ring_width() - 1));
 }
 
 
 BSize
 BTextField::MaxSize()
 {
-	return BSize(B_SIZE_UNLIMITED, MinSize().height);
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
+		BSize(B_SIZE_UNLIMITED, MinSize().height));
 }
 
 
 BSize
 BTextField::PreferredSize()
 {
-	return BSize(240.0f * unit(), MinSize().height);
+	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
+		BSize(std::max(240.0f * unit(), MinSize().width), MinSize().height));
 }
 
 

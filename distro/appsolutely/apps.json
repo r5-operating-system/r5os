@@ -1,0 +1,96 @@
+{
+	"_comment": "The apps of the source \"R5 apps\" as Appsolutely shows them. scripts/appsolutely-pages.py turns this file into the files the store fetches; distro/packages/README.md says when.",
+	"repository": {
+		"code": "r5",
+		"name": "R5",
+		"description": "Apps made for R5 Operating System",
+		"informationUrl": "https://r5-operating-system.github.io/",
+		"sourceCode": "r5_x86_64",
+		"identifier": "tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64",
+		"repoInfoUrl": "https://apps.r5os.org/appsolutely-packages/x86_64/repo.info",
+		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
+		"architectureCode": "x86_64"
+	},
+	"timestamp": "2026-12-25T23:30:00Z",
+	"apps": [
+		{
+			"name": "godot",
+			"title": "Godot",
+			"summary": "Make 2D and 3D games",
+			"description": "Godot is a program for making games, in 2D and 3D. You build scenes, write the code and try the game out in the same window.\n\nThe games you make run on R5 as programs of their own. For that, also install Godot export templates.",
+			"categories": [
+				"development"
+			],
+			"icon": "distro/godot/Godot.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/godot-1.png",
+				"distro/appsolutely/screenshots/godot-2.png"
+			],
+			"desktop": true,
+			"prominence": 100,
+			"released": "2026-12-24"
+		},
+		{
+			"name": "godot_templates",
+			"title": "Godot export templates",
+			"summary": "Turn your Godot game into an R5 program",
+			"description": "Godot needs these to export a game for R5. There is one for testing and one for the finished game.\n\nThere is nothing to open: install it next to Godot.",
+			"categories": [
+				"development"
+			],
+			"icon": "distro/godot/Godot.rdef",
+			"screenshots": [],
+			"desktop": false,
+			"prominence": 900,
+			"released": "2026-12-24"
+		},
+		{
+			"name": "beshare",
+			"title": "BeShare",
+			"summary": "Share files and chat",
+			"description": "BeShare shares files and chats with other people on a BeShare server. You search for files, see their attributes, and download several at once; new files that match your search appear by themselves.\n\nThis version is enhanced for R5 Operating System. It has the look of R5, and every account keeps its own downloads, shared files and logs.",
+			"categories": [
+				"internetandnetwork"
+			],
+			"icon": "archive:beshare",
+			"screenshots": [
+				"distro/appsolutely/screenshots/beshare-1.png"
+			],
+			"desktop": true,
+			"prominence": 300,
+			"released": "2026-12-25"
+		},
+		{
+			"name": "bemines",
+			"title": "BeMines",
+			"summary": "Find the mines without stepping on one",
+			"description": "BeMines is the game of finding the mines without stepping on one. The numbers tell how many mines are around a tile. There are three levels, a field of your own size, best times and achievements.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games, and the field grows with the window.",
+			"categories": [
+				"games"
+			],
+			"icon": "archive:bemines",
+			"screenshots": [
+				"distro/appsolutely/screenshots/bemines-1.png"
+			],
+			"desktop": true,
+			"prominence": 310,
+			"released": "2026-12-25"
+		},
+		{
+			"name": "filwip",
+			"title": "FilWip",
+			"summary": "Clean up what programs leave behind",
+			"description": "FilWip erases files you do not need: what is in the Trash, the caches of the app store and of WebPositive, cookies and histories. It says in plain words what each item is, and it only touches files that are yours.\n\nThis version is enhanced for R5 Operating System. It is a changed version, not a distribution of the original author, Ramshankar, who is not responsible or liable for it.",
+			"categories": [
+				"systemandutilities"
+			],
+			"icon": "archive:filwip",
+			"screenshots": [
+				"distro/appsolutely/screenshots/filwip-1.png"
+			],
+			"desktop": true,
+			"prominence": 320,
+			"released": "2026-12-25"
+		}
+	]
+}

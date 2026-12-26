@@ -41,6 +41,11 @@
 #include <fs_interface.h>
 #include <heap.h>
 #include <kernel_daemon.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 #include <slab/Slab.h>
 #include <syscalls.h>
 #include <system_info.h>
@@ -1827,6 +1832,29 @@ swap_total_swap_pages()
 
 
 #endif	// ENABLE_SWAP_SUPPORT
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+dev_t
+r5_swap_volume(int32 index)
+{
+#if ENABLE_SWAP_SUPPORT
+	MutexLocker locker(sSwapFileListLock);
+	for (SwapFileList::Iterator it = sSwapFileList.GetIterator();
+		swap_file* swapFile = it.Next();) {
+		if (index-- == 0) {
+			dev_t device;
+			ino_t node;
+			vfs_vnode_to_node_ref(swapFile->vnode, &device, &node);
+			return device;
+		}
+	}
+#endif
+	return -1;
+}
+// SPDX-SnippetEnd
 
 
 void

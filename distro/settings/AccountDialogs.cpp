@@ -681,7 +681,7 @@ public:
 	void SetPicture(const BBitmap* photo, bool admin)
 	{
 		delete fPhoto;
-		fPhoto = photo != NULL ? new BBitmap(photo) : NULL;
+		fPhoto = r5_bitmap_copy(photo);
 		fAdmin = admin;
 		Invalidate();
 	}

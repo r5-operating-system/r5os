@@ -43,6 +43,7 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkSurface.h"
 
+#include "R5Scale.h"
 #include "ServerFont.h"
 #include "SkiaGpu.h"
 // SPDX-SnippetBegin
@@ -457,15 +458,21 @@ public:
 	// it is left, not freed (as SkiaTarget::LeakGpu()).
 			void				LeakGpu();
 			SkiaTarget*			Target() const { return fTarget; }
-	// The scale of "Scaling later" point 1: always 1 in M12.
-			void				SetScale(float scale) { fScale = scale; }
+	// Display scaling (R5Scale.h): from the coordinates of the drawing calls
+	// to the target's pixels. Every call and the clipping stay logical;
+	// Target() is in pixels. The identity map is the drawing without it.
+			void				SetMap(const r5_scale_map& map);
+			const r5_scale_map&	Map() const { return fMap; }
+	// what a drawing call changed, in pixels: with the pixels a rounded or
+	// smoothed edge can reach outside it
+			void				DamageToReal(BRegion& region) const;
 
 	// state, as Painter
 			void				SetDrawState(const DrawState* state,
 									int32 xOffset, int32 yOffset);
 			void				ConstrainClipping(const BRegion* region);
 			const BRegion*		ClippingRegion() const
-									{ return fClippingRegion; }
+									{ return fLogicalClipping; }
 			void				SetTransform(BAffineTransform transform,
 									int32 xOffset, int32 yOffset);
 			bool				IsIdentityTransform() const
@@ -542,6 +549,10 @@ public:
 			BRect				DrawBitmap(const ServerBitmap* bitmap,
 									BRect bitmapRect, BRect viewRect,
 									uint32 options);
+			// the same, with the place in pixels known
+			BRect				R5DrawBitmap(const ServerBitmap* bitmap,
+									BRect bitmapRect, BRect viewRect,
+									const BRect& realRect, uint32 options);
 			BRect				FillRegion(const BRegion* region,
 									const BGradient* gradient);
 			BRect				InvertRect(const BRect& r);
@@ -629,9 +640,24 @@ private:
 			BRect				_Clipped(const BRect& rect) const;
 			BRect				_TransformBounds(const BRect& rect) const;
 			SkMatrix			_Matrix() const;
-
-			BRect				_FillPath(const SkPath& path,
+	// Display scaling: a shape without a transform of the program lies on
+	// whole pixels, as it does at 100 %
+			bool				_Snaps() const
+									{ return fScaled && fIdentityTransform; }
+			SkIRect				_ToReal(const SkIRect& rect) const;
+			SkRect				_ToReal(float left, float top, float right,
+									float bottom) const;
+			float				_RealPen() const;
+			BPoint				_RealPenPoint(BPoint point) const;
+			void				_FillPixels(const BRegion& region,
 									const BGradient* gradient);
+			bool				_StrokeStraight(BPoint a, BPoint b,
+									const BGradient* gradient);
+
+	// onPixels: the path is in the target's pixels already
+			BRect				_FillPath(const SkPath& path,
+									const BGradient* gradient,
+									bool onPixels = false);
 			void				_DrawTextLines(SkCanvas* canvas,
 									const class GlyphCollector& collector,
 									const SkPaint& ink);
@@ -642,12 +668,16 @@ private:
 									const SkMatrix& matrix,
 									const std::function<void(SkCanvas*)>& draw);
 			BRect				_StrokePath(const SkPath& path,
-									cap_mode cap, const BGradient* gradient);
+									cap_mode cap, const BGradient* gradient,
+									bool onPixels = false);
 			BRect				_DrawCoverage(const SkRect& bounds,
 									const SkPath* path, const SkPaint* paint,
 									const SkRRect* rrect, bool oval,
-									const BGradient* gradient);
+									const BGradient* gradient,
+									bool onPixels = false);
 			void				_FillSolid(const BRegion& region,
+									const rgb_color& color, bool clip);
+			void				_FillSolidPixels(BRegion& rects,
 									const rgb_color& color, bool clip);
 			bool				_Composite(const SkIRect& bounds,
 									const sk_sp<SkImage>& coverage,
@@ -677,19 +707,27 @@ private:
 			bool				_DirectGradient(const SkIRect& bounds,
 									const BGradient& gradient,
 									const SkPaint* shapePaint, bool edges,
+									bool onPixels,
 									const std::function<void(SkCanvas*,
 										const SkPaint&)>& draw);
 			// SPDX-SnippetEnd
 
 private:
 			SkiaTarget*			fTarget;
-			float				fScale;
+			r5_scale_map		fMap;
+			bool				fScaled;
+			// the place in pixels, during R5DrawBitmap()
+			const BRect*		fBitmapPlace;
 
 			bool				fSubpixelPrecise;
 			bool				fIdentityTransform;
 			BAffineTransform	fTransform;
 			float				fPenSize;
+	// in the target's pixels; the logical one without scaling
 			const BRegion*		fClippingRegion;
+			const BRegion*		fLogicalClipping;
+			BRegion				fLogicalCopy;
+			BRegion				fRealClipping;
 			drawing_mode		fDrawingMode;
 			source_alpha		fAlphaSrcMode;
 			alpha_function		fAlphaFncMode;

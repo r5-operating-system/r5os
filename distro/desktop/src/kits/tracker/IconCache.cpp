@@ -389,6 +389,12 @@ IconCache::IconCache()
 	:
 	fInitHighlightTable(true)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fScale = r5_sharp_scale();
+// SPDX-SnippetEnd
+
 	InitHighlightTable();
 
 	sMiniIconSize = be_control_look->ComposeIconSize(B_MINI_ICON);
@@ -953,6 +959,7 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 			: NULL;
 		if (r5Bitmap != NULL) {
 			bitmap->ImportBits(r5Bitmap);
+			r5_bitmap_copy_sharp(r5Bitmap, bitmap);
 			delete r5Bitmap;
 		} else if (resourceId != R_BootVolumeIcon
 			|| (!boot_volume_device_icon(bitmap)
@@ -1357,6 +1364,11 @@ IconCache::Draw(Model* model, BView* view, BPoint where, IconDrawMode mode,
 	// the following does not actually lock the caches, we are using the
 	// lockLater mode; we will decide which of the two to lock down depending
 	// on where we get the icon from
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1386,6 +1398,11 @@ IconCache::SyncDraw(Model* model, BView* view, BPoint where,
 	void (*blitFunc)(BView*, BPoint, BBitmap*, void*),
 	void* passThruState)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1407,6 +1424,11 @@ void
 IconCache::Preload(Model* model, IconDrawMode mode, BSize size,
 	bool permanent)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1418,6 +1440,11 @@ IconCache::Preload(Model* model, IconDrawMode mode, BSize size,
 status_t
 IconCache::Preload(const char* fileType, IconDrawMode mode, BSize size)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache);
 	LazyBitmapAllocator lazyBitmap(size);
 
@@ -1525,11 +1552,53 @@ IconCache::IconChanged(const char* mimeType, const char* appSignature)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+IconCache::CheckScale()
+{
+	if (r5_sharp_scale() == fScale
+		&& be_control_look->ComposeIconSize(B_MINI_ICON) == sMiniIconSize)
+		return;
+
+	// The entries stay, without bitmaps: the same as an entry that has only
+	// the other size, which every lookup already handles. The order of the
+	// locks is that of IconChanged().
+	AutoLock<SimpleIconCache> sharedLock(&fSharedCache);
+	AutoLock<SimpleIconCache> nodeLock(&fNodeCache);
+	float scale = r5_sharp_scale();
+	// the size of the icons in a list comes from that of the plain font
+	BSize miniSize = be_control_look->ComposeIconSize(B_MINI_ICON);
+	if (scale == fScale && miniSize == sMiniIconSize)
+		return;
+	fScale = scale;
+	sMiniIconSize = miniSize;
+	fSharedCache.DeleteIcons();
+	fNodeCache.DeleteIcons();
+}
+// SPDX-SnippetEnd
+
+
 BBitmap*
 IconCache::MakeSelectedIcon(const BBitmap* normal, BSize size,
 	LazyBitmapAllocator* lazyBitmap)
 {
-	return MakeTransformedIcon(normal, size, fHighlightTable, lazyBitmap);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BBitmap* selected = MakeTransformedIcon(normal, size, fHighlightTable,
+		lazyBitmap);
+	const BBitmap* sharp = selected != NULL ? r5_bitmap_sharp(normal) : NULL;
+	if (sharp != NULL) {
+		BRect bounds(sharp->Bounds());
+		LazyBitmapAllocator sharpBitmap(bounds.Size(), sharp->ColorSpace());
+		if (MakeTransformedIcon(sharp, bounds.Size(), fHighlightTable,
+				&sharpBitmap) != NULL)
+			r5_bitmap_set_sharp(selected, sharpBitmap.Adopt());
+	}
+	return selected;
+// SPDX-SnippetEnd
 }
 
 
@@ -1642,6 +1711,11 @@ bool
 IconCache::IconHitTest(BPoint where, const Model* model, IconDrawMode mode,
 	BSize size)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	CheckScale();
+// SPDX-SnippetEnd
 	AutoLock<SimpleIconCache> nodeCacheLocker(&fNodeCache, false);
 	AutoLock<SimpleIconCache> sharedCacheLocker(&fSharedCache, false);
 
@@ -1685,6 +1759,26 @@ IconCacheEntry::RetireIcons(BObjectList<BBitmap, true>* retiredBitmapList)
 			delete retiredBitmapList->RemoveItemAt(0);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+IconCacheEntry::DeleteIcons()
+{
+	if (fAliasTo != NULL)
+		return;
+	delete fLargeIcon;
+	delete fHighlightedLargeIcon;
+	delete fMiniIcon;
+	delete fHighlightedMiniIcon;
+	fLargeIcon = NULL;
+	fHighlightedLargeIcon = NULL;
+	fMiniIcon = NULL;
+	fHighlightedMiniIcon = NULL;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - SharedIconCache
@@ -1768,6 +1862,19 @@ SharedIconCache::RemoveAliasesTo(SharedCacheEntry* alias)
 			fHashTable.RemoveUnchecked(entry);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SharedIconCache::DeleteIcons()
+{
+	EntryHashTable::Iterator it = fHashTable.GetIterator();
+	while (it.HasNext())
+		it.Next()->DeleteIcons();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -2056,6 +2163,19 @@ NodeIconCache::RemoveAliasesTo(SharedCacheEntry* alias)
 			fHashTable.RemoveUnchecked(entry);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+NodeIconCache::DeleteIcons()
+{
+	EntryHashTable::Iterator it = fHashTable.GetIterator();
+	while (it.HasNext())
+		it.Next()->DeleteIcons();
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - SimpleIconCache

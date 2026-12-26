@@ -93,7 +93,12 @@ typedef struct {
 	status_t (*read_host_features)(void* cookie, uint64* features);
 	status_t (*write_guest_features)(void* cookie, uint64 features);
 	uint8 (*get_status)(void* cookie);
-	void (*set_status)(void* cookie, uint8 status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t (*set_status)(void* cookie, uint8 status);
+		// B_TIMED_OUT when the device does not reset
+	// SPDX-SnippetEnd
 	status_t (*read_device_config)(void* cookie, uint8 offset, void* buffer,
 		size_t bufferSize);
 	status_t (*write_device_config)(void* cookie, uint8 offset,
@@ -105,6 +110,13 @@ typedef struct {
 	status_t (*setup_interrupt)(void* cookie, uint16 queueCount);
 	status_t (*free_interrupt)(void* cookie);
 	void	(*notify_queue)(void* cookie, uint16 queue);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// gives the device its interrupt vectors again after a reset; only needed
+	// by a bus whose devices can sleep
+	status_t (*restore_interrupt)(void* cookie);
+	// SPDX-SnippetEnd
 } virtio_sim_interface;
 
 

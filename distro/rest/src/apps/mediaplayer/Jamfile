@@ -126,6 +126,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			  # SPDX-License-Identifier: MIT
 			  # the screen stays on while a video plays (BPowerKit::BPowerHold)
 			  libr5power.so
+			  # the screen without the Deskbar's strip, for the video size
+			  libr5ui.so
 			  # SPDX-SnippetEnd
 			: MediaPlayer.rdef
 		;

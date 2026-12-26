@@ -2939,7 +2939,13 @@ overlay_sync(fs_volume *volume)
 	TRACE_VOLUME("relaying volume op: sync\n");
 	if (volume->super_volume->ops->sync != NULL)
 		return volume->super_volume->ops->sync(volume->super_volume);
-	return B_UNSUPPORTED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file system without this call has nothing to write (iso9660). An error
+	// would say that the volume could not be written.
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 

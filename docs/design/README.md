@@ -74,3 +74,7 @@ Touch screens and convertibles (23 Dec 2026): from a finger to the application, 
 ## `PEBBLE-3D.md` and `pebble3d-mockup/`
 
 WavePebble 3D, a demo app with the R5 wave pebble as a glass stone on Vulkan that you can throw around (13 Dec 2026): the owner's choices, how the stone comes from the pebble generator, rendering, physics (Jolt) and input, and open questions. The mockup is playable in a browser; serve the repository root to open it. Not built yet.
+
+## `SNAP.md` and `snap-mockup/`
+
+Window snapping (24 Dec 2026, #4878): halves and quarters at the edges of the screen, the bar with layouts at the top edge, the keys, the area without the Deskbar, how it is drawn with and without a GPU, and the box Windows on the Desktop and Deskbar page. It has the owner's choices, what exists, and the steps with their tests. Not built yet.

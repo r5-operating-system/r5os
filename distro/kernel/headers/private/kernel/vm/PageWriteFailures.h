@@ -26,14 +26,22 @@ typedef int32 status_t;
 	the next file, unless nothing at all could be written for kMaxFailingTime.
 	What was not written stays modified.
 
+	A file system can also write a page only in part and ask for another call:
+	exFAT has to fill the space before it with zeros first, and that can be many
+	GB. That is not a failure. But who shares one object for many files spends
+	no more than kMaxPartialTime on such pages, for all files together. fsync()
+	and the like, for one file, have no object and go on until a signal comes.
+
 	Used by one thread only, no locking.
 */
 class PageWriteFailures {
 public:
 	static const uint32 kMaxInARow = 16;
 	static const bigtime_t kMaxFailingTime = 30 * 1000 * 1000;
+	static const bigtime_t kMaxPartialTime = 30 * 1000 * 1000;
 
-	/*!	\param skipFailedPages Leave pages alone whose last write failed.
+	/*!	\param skipFailedPages Leave pages alone whose last write failed, and
+			do not go on with those that are written only in part.
 	*/
 	PageWriteFailures(bool skipFailedPages = false)
 		:
@@ -42,6 +50,7 @@ public:
 		fSinceSuccess(0),
 		fFirstStarted(0),
 		fFailingTime(0),
+		fPartialTime(0),
 		fError(0)
 	{
 	}
@@ -74,6 +83,18 @@ public:
 		fError = error;
 	}
 
+	//! That much time went into pages that are still not written.
+	void WrittenInPart(bigtime_t duration)
+	{
+		fPartialTime += duration;
+	}
+
+	//! Whether to go on with a page that was written only in part.
+	bool MayGoOn() const
+	{
+		return !fSkipFailedPages && fPartialTime < kMaxPartialTime;
+	}
+
 	//! Whether to leave the rest of this file.
 	bool ShouldStop() const
 	{
@@ -100,6 +121,7 @@ private:
 	uint32		fSinceSuccess;
 	bigtime_t	fFirstStarted;
 	bigtime_t	fFailingTime;
+	bigtime_t	fPartialTime;
 	status_t	fError;
 };
 

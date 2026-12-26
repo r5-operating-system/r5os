@@ -16,6 +16,11 @@
 #include <debug.h>
 #include <kernel/vm/vm.h>
 #include <PCI.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <bus/PCI.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -33,9 +38,6 @@ extern "C" {
 #include "nvme_mem.h"
 #include "nvme_pci.h"
 }
-
-
-static pci_module_info* sPCIModule = NULL;
 
 
 // #pragma mark - memory
@@ -304,17 +306,27 @@ nvme_mem_vtophys(void* vaddr)
 int
 nvme_pci_init()
 {
-	status_t status = get_module(B_PCI_MODULE_NAME,
-		(module_info**)&sPCIModule);
-	return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing to get: nvme_disk hands over the module and the cookie of its
+	// parent node (struct pci_device). A write through the old PCI module
+	// counts as one of an old-style driver, and the computer then stays awake.
+	return 0;
+	// SPDX-SnippetEnd
 }
 
 
 int
 nvme_pcicfg_read32(struct pci_device* dev, uint32_t* value, uint32_t offset)
 {
-	*value = sPCIModule->read_pci_config(dev->bus, dev->dev, dev->func, offset,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pci_device_module_info* pci = (pci_device_module_info*)dev->pci_module;
+	*value = pci->read_pci_config((pci_device*)dev->pci_cookie, offset,
 		sizeof(*value));
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -322,8 +334,13 @@ nvme_pcicfg_read32(struct pci_device* dev, uint32_t* value, uint32_t offset)
 int
 nvme_pcicfg_write32(struct pci_device* dev, uint32_t value, uint32_t offset)
 {
-	sPCIModule->write_pci_config(dev->bus, dev->dev, dev->func, offset,
-		sizeof(value), value);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pci_device_module_info* pci = (pci_device_module_info*)dev->pci_module;
+	pci->write_pci_config((pci_device*)dev->pci_cookie, offset, sizeof(value),
+		value);
+	// SPDX-SnippetEnd
 	return 0;
 }
 

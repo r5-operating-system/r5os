@@ -172,6 +172,10 @@ status_t	exfat_chain_loops(exfat_store* store, exfat_disk* disk,
 				uint32 first_cluster, uint64 data_length, uint8 flags,
 				bool* loops);
 
+// Puts U+FFFD in the place of each half of a surrogate pair that has no other
+// half, in a name as it is on the disk. True when there was one.
+bool		exfat_repair_name(void* name, uint32 units);
+
 uint16		exfat_upcase(const exfat_disk* disk, uint16 code);
 
 #endif /* EXFAT_UPDATE_H */

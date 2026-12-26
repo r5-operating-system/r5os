@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# What R5's BeMines is built from (distro/ports/bemines/build-bemines.sh).
+BEMINES_VERSION=1.2.1
+BEMINES_URL=https://github.com/HaikuArchives/BeMines/archive/v1.2.1.tar.gz
+BEMINES_SHA256=d89059281f7c6ee3f7d710b366bcc01c11daaef779b4e1c0954982de41babe42
+# The HaikuPorts recipe (MIT) that the package text comes from, and the
+# version that R5's package takes the place of.
+HAIKUPORTS_RECIPE=haiku-games/bemines/bemines-1.2.1.recipe
+HAIKUPORTS_COMMIT=ae9548de5093d36d6f795ef276b6209b4d213ae3
+HAIKUPORTS_VERSION=1.2.1-1

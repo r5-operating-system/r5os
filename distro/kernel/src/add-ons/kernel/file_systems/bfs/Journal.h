@@ -145,6 +145,12 @@ public:
 
 	virtual void				TransactionDone(bool success) = 0;
 	virtual void				RemovedFromTransaction() = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	virtual void				ReleaseForPageWriter() {}
+	virtual void				RegainFromPageWriter() {}
+	// SPDX-SnippetEnd
 };
 
 typedef DoublyLinkedList<TransactionListener> TransactionListeners;
@@ -243,6 +249,12 @@ public:
 
 	void NotifyListeners(bool success);
 	void MoveListenersTo(Transaction* transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void ReleaseForPageWriter();
+	void RegainFromPageWriter();
+	// SPDX-SnippetEnd
 
 	void SetParent(Transaction* parent)
 		{ fParent = parent; }

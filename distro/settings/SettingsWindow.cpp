@@ -38,6 +38,7 @@
 #include <LayoutBuilder.h>
 #include <LayoutItem.h>
 #include <Locale.h>
+#include <ListView.h>
 #include <LocaleRoster.h>
 #include <MessageFilter.h>
 #include <MessageRunner.h>
@@ -45,6 +46,7 @@
 #include <Mime.h>
 #include <OverlayScrollView.h>
 #include <PageHeader.h>
+#include <Screen.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
 #include <MimeType.h>
@@ -66,11 +68,13 @@
 #include "about_icons.inc"
 #include "personalization_icon.inc"
 #include "touchpad_icon.inc"
+#include "touchscreen_icon.inc"
 #include <R5Pebble.h>
 
 #include <algorithm>
 #include <math.h>
 #include <new>
+#include <vector>
 #include <sys/stat.h>
 #include <syslog.h>
 #include <stdio.h>
@@ -549,7 +553,8 @@ SearchField::MessageReceived(BMessage* message)
 		_SyncHint();
 		return;
 	}
-	if (message->what == B_COLORS_UPDATED) {
+	if (message->what == B_COLORS_UPDATED
+		|| message->what == B_FONTS_UPDATED) {
 		BTextControl::MessageReceived(message);
 		DoLayout();
 		Invalidate();
@@ -629,9 +634,17 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 			void				ScrollToValue(float value);
 
+			BView*				Content() const { return fContent; }
+			void				DeleteContent();
+			void				SetContent(BView* content);
+			// The font or the scale is not the one the page was made with.
+			bool				IsOutOfDate() const;
+
 private:
 			float				_ContentHeight(float width);
 			BView*				fContent;
+			BFont				fMadeFont;
+			float				fMadeScale;
 			PageBar*			fBar;
 			bool				fScrolling;
 };
@@ -668,6 +681,8 @@ PageScroller::PageScroller(BView* content)
 	:
 	BView("page-scroll", B_WILL_DRAW | B_FRAME_EVENTS),
 	fContent(content),
+	fMadeFont(be_plain_font),
+	fMadeScale(r5_sharp_scale()),
 	fBar(NULL),
 	fScrolling(false)
 {
@@ -683,6 +698,36 @@ PageScroller::PageScroller(BView* content)
 
 PageScroller::~PageScroller()
 {
+}
+
+
+void
+PageScroller::DeleteContent()
+{
+	if (fContent == NULL)
+		return;
+	BView* content = fContent;
+	fContent = NULL;
+	content->RemoveSelf();
+	delete content;
+}
+
+
+void
+PageScroller::SetContent(BView* content)
+{
+	fContent = content;
+	fMadeFont = *be_plain_font;
+	fMadeScale = r5_sharp_scale();
+	AddChild(fContent, fBar);
+	InvalidateLayout();
+}
+
+
+bool
+PageScroller::IsOutOfDate() const
+{
+	return fMadeFont != *be_plain_font || fMadeScale != r5_sharp_scale();
 }
 
 
@@ -718,9 +763,7 @@ PageScroller::MessageReceived(BMessage* message)
 	// It moves the page scrollbar, as dragging the bar does.
 	if (message->what == B_MOUSE_WHEEL_CHANGED && fBar != NULL
 		&& !fBar->IsHidden()) {
-		float delta = 0;
-		if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
-			ScrollWithMouseWheelDelta(fBar, delta);
+		fBar->MessageReceived(message);
 		return;
 	}
 	BView::MessageReceived(message);
@@ -818,6 +861,18 @@ PageScroller::DoLayout()
 }
 
 
+// The list is 200 wide and a home card at least 280 (AGENTS.md, "Settings
+// window").
+static const float kWindowWidth = 1030.0f;
+static const float kSidebarWidth = 200.0f;
+static const float kWindowHeight = 610.0f;
+static const float kMinWindowWidth = 910.0f;
+static const float kMinWindowHeight = 560.0f;
+
+// How long _IsPageInUse() waits for another window of Settings.
+static const bigtime_t kWindowLockTimeout = 10000;
+
+
 SettingsWindow::SettingsWindow(SettingsManager* manager,
 	SettingsStorage* storage)
 	:
@@ -844,7 +899,14 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLockHint(NULL),
 	fLockAdmin(false),
 	fLockOpen(false),
-	fLockButtonHeight(0)
+	fLockButtonHeight(0),
+	fRootLayout(NULL),
+	fColumnsLayout(NULL),
+	fListLayout(NULL),
+	fPageLayout(NULL),
+	fButtonsLayout(NULL),
+	fWantedSize(kWindowWidth, kWindowHeight),
+	fFittedSize(kWindowWidth, kWindowHeight)
 {
 	fTileFill = r5_settings_tile_fill();
 	fQuietText = r5_settings_quiet_text();
@@ -882,29 +944,27 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 		new BMessage(kMsgDefaults));
 
 	// The list is 200 wide. Search sits under it. The lock, Revert,
-	// and Defaults sit on the bottom row of the right column. Both
-	// columns leave u*12 above their bottom row, so the list and the
-	// page end on the same line, as in the mockup.
-	float u = be_plain_font->Size() / 13.0f;
-	const float sidebarWidth = 200;
-	scroll->SetExplicitMinSize(BSize(sidebarWidth, 160));
-	scroll->SetExplicitMaxSize(BSize(sidebarWidth, B_SIZE_UNLIMITED));
-	fSearch->SetExplicitMinSize(BSize(sidebarWidth, u * 34.0f));
-	fSearch->SetExplicitMaxSize(BSize(sidebarWidth, u * 34.0f));
-	fSearch->SetExplicitPreferredSize(BSize(sidebarWidth, u * 34.0f));
+	// and Defaults sit on the bottom row of the right column.
+	// _ApplySizes() sets the room between them.
+	scroll->SetExplicitMinSize(BSize(kSidebarWidth, 160));
+	scroll->SetExplicitMaxSize(BSize(kSidebarWidth, B_SIZE_UNLIMITED));
 
 	fDeck->SetExplicitMinSize(BSize(560, 160));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 12.0f)
-		.SetInsets(u * 12.0f)
-		.AddGroup(B_HORIZONTAL, u * 14.0f, 1)
-			.AddGroup(B_VERTICAL, u * 12.0f, 1)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.GetLayout(&fRootLayout)
+		.AddGroup(B_HORIZONTAL, 0, 1)
+			.GetLayout(&fColumnsLayout)
+			.AddGroup(B_VERTICAL, 0, 1)
+				.GetLayout(&fListLayout)
 				.Add(scroll, 1)
 				.Add(fSearch)
 				.End()
-			.AddGroup(B_VERTICAL, u * 12.0f, 1)
+			.AddGroup(B_VERTICAL, 0, 1)
+				.GetLayout(&fPageLayout)
 				.Add(fHeader)
 				.Add(fDeck, 1)
-				.AddGroup(B_HORIZONTAL, u * 6.0f, 0)
+				.AddGroup(B_HORIZONTAL, 0, 0)
+					.GetLayout(&fButtonsLayout)
 					.Add(fLock)
 					.Add(fLockHint)
 					.AddGlue()
@@ -915,19 +975,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 			.End();
 	for (int32 i = 0; i < CountChildren(); i++)
 		r5_settings_apply_plain(ChildAt(i));
-	if (fSearch->TextView() != NULL)
-		fSearch->TextView()->SetFontAndColor(r5_settings_plain_font());
-
-	float buttonHeight = u * 34.0f;
-	fLockButtonHeight = buttonHeight;
-	r5_button_set_lock(fLock, true, buttonHeight);
-	fLock->SetExplicitMinSize(BSize(u * 38.0f, buttonHeight));
-	fLock->SetExplicitMaxSize(BSize(u * 38.0f, buttonHeight));
-	fLock->SetExplicitPreferredSize(BSize(u * 38.0f, buttonHeight));
-	fRevert->SetExplicitMinSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fRevert->SetExplicitMaxSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fDefaults->SetExplicitMinSize(BSize(B_SIZE_UNSET, buttonHeight));
-	fDefaults->SetExplicitMaxSize(BSize(B_SIZE_UNSET, buttonHeight));
+	_ApplySizes();
 	fLock->SetToolTip(B_TRANSLATE("Unlock"));
 	_ReloadLock(false);
 	fLockRunner = new BMessageRunner(BMessenger(this),
@@ -935,11 +983,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 
 	fRevert->SetEnabled(false);
 	fDefaults->SetEnabled(false);
-	// Opens at 1030 by 610. The list is 200. A home card is at
-	// least 280. 910 is the shortest width. 560 is the shortest
-	// height.
-	SetSizeLimits(910, 4096, 560, 4096);
-	ResizeTo(1030, 610);
+	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
+	ResizeTo(kWindowWidth, kWindowHeight);
 	CenterOnScreen();
 }
 
@@ -994,8 +1039,9 @@ SettingsWindow::ModulesLoaded()
 	_ShowRecent();
 	_BuildSidebar();
 	_ShowHome();
-	SetSizeLimits(910, 4096, 560, 4096);
-	ResizeTo(1030, 610);
+	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
+	ResizeTo(kWindowWidth, kWindowHeight);
+	_FitOnScreen();
 }
 
 
@@ -1069,7 +1115,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgRevert:
-			if (fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen)
+			if (_WaitsForLock())
 				break;
 			if (fCurrent != NULL && fCurrent->CanSave()) {
 				fLastApplyError = B_OK;
@@ -1086,7 +1132,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			}
 			break;
 		case kMsgDefaults:
-			if (fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen)
+			if (_WaitsForLock())
 				break;
 			if (fCurrent != NULL && fCurrent->CanApplyDefaults()) {
 				fLastApplyError = B_OK;
@@ -1121,8 +1167,12 @@ SettingsWindow::MessageReceived(BMessage* message)
 			if (!fLockOpen)
 				r5_admin_prompt_unlock(BMessenger(this));
 			break;
-		case kMsgAdminLockedParts:
 		case kMsgLockTick:
+			// a page that was in use when the font changed
+			_RemakePage(fCurrent);
+			_ReloadLock(false);
+			break;
+		case kMsgAdminLockedParts:
 		case kMsgAdminLockChanged:
 			_ReloadLock(false);
 			break;
@@ -1147,7 +1197,9 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case B_FONTS_UPDATED:
+			_ApplySizes();
 			_ReloadIcons();
+			_RemakePage(fCurrent);
 			BWindow::MessageReceived(message);
 			break;
 		default:
@@ -1255,7 +1307,9 @@ about_page_icon(const char* moduleId, float side)
 /*!	The icon of a page outside About R5: its program's icon with the
 	preferences wrench. Exception (owner, 9 Dec 2026): Online accounts is
 	Haiku's Locale globe with People at the lower left, where the wrench
-	would be, and no wrench (docs/design/MAIL.md, decision 21).
+	would be, and no wrench (docs/design/MAIL.md, decision 21). Exception
+	(owner, 25 Dec 2026): Touch screen is the flat screen with a hand on the
+	glass, and no wrench.
 */
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
@@ -1273,6 +1327,10 @@ module_page_icon(const char* moduleId, float side)
 			delete[] people;
 		}
 		return icon;
+	}
+	if (moduleId != NULL && strcmp(moduleId, "touchscreen") == 0) {
+		return r5_vector_icon_bitmap(kTouchscreenIcon,
+			sizeof(kTouchscreenIcon), side);
 	}
 	BBitmap* icon;
 	if (moduleId != NULL && strcmp(moduleId, "touchpad") == 0) {
@@ -1519,7 +1577,8 @@ SettingsWindow::_ApplyCurrent()
 {
 	if (fCurrent == NULL || !fCurrent->CanSave())
 		return;
-	if (fCurrent->RequiresAdmin() && !fContext->AdminChangeAllowed())
+	if (fCurrent->RequiresAdmin() && !fContext->AdminChangeAllowed()
+		&& dynamic_cast<SettingsPersonalPart*>(fCurrent) == NULL)
 		return;
 	status_t status = fCurrent->SaveSettings(fContext);
 	if (status == B_OK) {
@@ -1622,14 +1681,28 @@ SettingsWindow::_ShowRecent()
 void
 SettingsWindow::_UpdateActions()
 {
-	bool locked = fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen;
+	bool locked = _WaitsForLock();
 	bool revert = fCurrent != NULL && fCurrent->CanSave()
 		&& fCurrent->IsModified();
 	bool defaults = fCurrent != NULL && fCurrent->CanApplyDefaults();
-	fRevert->SetEnabled(revert && !locked);
-	r5_admin_mark_locked(fRevert, revert && locked);
+	bool revertLocked = locked;
+	SettingsPersonalPart* personal
+		= dynamic_cast<SettingsPersonalPart*>(fCurrent);
+	if (personal != NULL && !fLockOpen)
+		revertLocked = !personal->IsPersonalModified();
+	fRevert->SetEnabled(revert && !revertLocked);
+	r5_admin_mark_locked(fRevert, revert && revertLocked);
 	fDefaults->SetEnabled(defaults && !locked);
 	r5_admin_mark_locked(fDefaults, defaults && locked);
+}
+
+
+//!	The lock is closed and all of the page waits for it.
+bool
+SettingsWindow::_WaitsForLock() const
+{
+	return fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen
+		&& dynamic_cast<SettingsPersonalPart*>(fCurrent) == NULL;
 }
 
 
@@ -1752,6 +1825,10 @@ SettingsWindow::_DisableLocked(BView* view)
 	if (view == NULL)
 		return;
 	if (is_page_control(view)) {
+		SettingsPersonalPart* personal
+			= dynamic_cast<SettingsPersonalPart*>(fCurrent);
+		if (personal != NULL && personal->IsPersonalControl(view))
+			return;
 		if (is_page_control_enabled(view)) {
 			enable_page_control(view, false);
 			r5_admin_mark_locked(view, true);
@@ -1803,20 +1880,190 @@ SettingsWindow::_ModuleView(SettingsModule* module)
 	BString name("module:");
 	name << module->Identifier();
 	BView* existing = fDeck->FindView(name.String());
-	if (existing != NULL)
+	if (existing != NULL) {
+		_RemakePage(module);
 		return existing;
+	}
 
 	module->LoadSettings(fContext);
-	BView* view = module->CreateView(fContext, BRect(0, 0, 0, 0));
-	if (view == NULL) {
-		view = new BStringView(name.String(),
-			B_TRANSLATE("Couldn't open this page."));
-	}
-	r5_settings_apply_plain(view);
-	PageScroller* scroller = new PageScroller(view);
+	PageScroller* scroller = new PageScroller(_MakePage(module));
 	scroller->SetName(name.String());
 	fCards->AddView(scroller);
 	return scroller;
+}
+
+
+BView*
+SettingsWindow::_MakePage(SettingsModule* module)
+{
+	BView* view = module->CreateView(fContext, BRect(0, 0, 0, 0));
+	if (view == NULL) {
+		view = new BStringView("no page",
+			B_TRANSLATE("Couldn't open this page."));
+	}
+	r5_settings_apply_plain(view);
+	return view;
+}
+
+
+// What a person chose on a page that is no setting: the tab, "More", and the
+// row of a list. The names are part of ModuleAPI.md.
+struct PageParts {
+	std::vector<BControl*>		choices;
+	std::vector<BListView*>		lists;
+};
+
+
+static void
+collect_page_parts(BView* view, PageParts& parts)
+{
+	const char* name = view->Name() != NULL ? view->Name() : "";
+	if (strcmp(name, "tabs") == 0 || strcmp(name, "more switch") == 0) {
+		if (BControl* control = dynamic_cast<BControl*>(view))
+			parts.choices.push_back(control);
+	}
+	if (BListView* list = dynamic_cast<BListView*>(view))
+		parts.lists.push_back(list);
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		collect_page_parts(child, parts);
+}
+
+
+static void
+save_page_choices(BView* page, BMessage& state)
+{
+	PageParts parts;
+	collect_page_parts(page, parts);
+	for (size_t i = 0; i < parts.choices.size(); i++)
+		state.AddInt32("choice", parts.choices[i]->Value());
+	for (size_t i = 0; i < parts.lists.size(); i++) {
+		state.AddInt32("rows", parts.lists[i]->CountItems());
+		state.AddInt32("row", parts.lists[i]->CurrentSelection());
+	}
+}
+
+
+/*!	The page shows its settings already; only what is different is chosen
+	again. A list that is still being filled keeps its own choice.
+*/
+static void
+restore_page_choices(BView* page, const BMessage& state)
+{
+	PageParts parts;
+	collect_page_parts(page, parts);
+	for (size_t i = 0; i < parts.choices.size(); i++) {
+		BControl* control = parts.choices[i];
+		const int32 value = state.GetInt32("choice", i, control->Value());
+		if (value != control->Value()) {
+			control->SetValue(value);
+			control->Invoke();
+		}
+	}
+	for (size_t i = 0; i < parts.lists.size(); i++) {
+		BListView* list = parts.lists[i];
+		const int32 row = state.GetInt32("row", i, -1);
+		if (row >= 0 && row != list->CurrentSelection()
+			&& state.GetInt32("rows", i, 0) == list->CountItems()) {
+			list->Select(row);
+			list->ScrollToSelection();
+		}
+	}
+}
+
+
+static bool
+has_open_menu(BView* view)
+{
+	BMenuField* field = dynamic_cast<BMenuField*>(view);
+	if (field != NULL && field->Menu() != NULL
+		&& field->Menu()->Window() != NULL) {
+		return true;
+	}
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++) {
+		if (has_open_menu(child))
+			return true;
+	}
+	return false;
+}
+
+
+/*!	True while the person is doing something that a new page would end: typing,
+	holding the mouse button, or working in a menu, an alert or a window that
+	the page opened.
+*/
+bool
+SettingsWindow::_IsPageInUse(BView* scroller, BView* page) const
+{
+	BTextView* text = dynamic_cast<BTextView*>(CurrentFocus());
+	if (text != NULL && text->IsEditable()) {
+		for (BView* view = text; view != NULL; view = view->Parent()) {
+			if (view == page)
+				return true;
+		}
+	}
+
+	if (!scroller->IsHidden(scroller)) {
+		BPoint where;
+		uint32 buttons = 0;
+		scroller->GetMouse(&where, &buttons, false);
+		if (buttons != 0)
+			return true;
+	}
+	if (has_open_menu(page))
+		return true;
+
+	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+		if (window == this)
+			continue;
+		// A window that does not answer at once is busy, so it is there.
+		if (window->LockWithTimeout(kWindowLockTimeout) != B_OK)
+			return true;
+		const bool hidden = window->IsHidden();
+		window->Unlock();
+		if (!hidden)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Makes a page again that was made with another font or scale (issue #5977).
+	While the page is in use nothing happens; the lock's tick and the next time
+	the page is shown try again.
+*/
+void
+SettingsWindow::_RemakePage(SettingsModule* module)
+{
+	SettingsRemadePage* remade = dynamic_cast<SettingsRemadePage*>(module);
+	if (remade == NULL || fDeck == NULL)
+		return;
+	BString name("module:");
+	name << module->Identifier();
+	PageScroller* scroller
+		= dynamic_cast<PageScroller*>(fDeck->FindView(name.String()));
+	if (scroller == NULL || !scroller->IsOutOfDate())
+		return;
+	BView* page = scroller->Content();
+	if (_IsPageInUse(scroller, page) || !remade->CanRemakePage(page))
+		return;
+
+	BMessage choices;
+	save_page_choices(page, choices);
+	BMessage state;
+	remade->SavePageState(page, &state);
+
+	DisableUpdates();
+	// The old view first: its destructor tells the module that it is gone.
+	scroller->DeleteContent();
+	page = _MakePage(module);
+	scroller->SetContent(page);
+	remade->RestorePageState(page, state);
+	restore_page_choices(page, choices);
+	if (module == fCurrent) {
+		_ApplyPageLock();
+		_UpdateActions();
+	}
+	EnableUpdates();
 }
 
 
@@ -1963,6 +2210,97 @@ SettingsWindow::_SelectSidebar(const char* moduleId)
 }
 
 
+/*!	The desktop may have another scale: the icons of the window are made
+	again, sharp for it. The page hears B_SCREEN_CHANGED itself.
+*/
+void
+SettingsWindow::ScreenChanged(BRect frame, color_space space)
+{
+	BWindow::ScreenChanged(frame, space);
+	_ReloadIcons();
+	_RemakePage(fCurrent);
+	r5_button_set_lock(fLock, !fLockOpen, fLockButtonHeight);
+	_FitOnScreen();
+}
+
+
+/*!	A larger scale leaves fewer units on the screen (docs/design/SCALING.md):
+	the window gets no larger than there is room beside the Deskbar, and not
+	smaller than its smallest size. When there is room again it gets back the
+	size it had. A window that keeps its size is not moved.
+*/
+void
+SettingsWindow::_FitOnScreen()
+{
+	BScreen screen(this);
+	BRect room = screen.Frame();
+	r5_screen_work_area(screen.ID(), &room);
+
+	const BSize before = Frame().Size();
+	if (before != fFittedSize) {
+		// the person's own choice since the last time
+		fWantedSize = before;
+	}
+	BRect outer = DecoratorFrame();
+	const float sides = outer.Width() - before.width;
+	const float ends = outer.Height() - before.height;
+	ResizeTo(std::min(fWantedSize.width, room.Width() - sides),
+		std::min(fWantedSize.height, room.Height() - ends));
+	fFittedSize = Frame().Size();
+	if (fFittedSize == before)
+		return;
+
+	// With its tab and border inside that room. The smallest size may need
+	// the part along the Deskbar too.
+	outer = DecoratorFrame();
+	if (outer.Width() > room.Width() || outer.Height() > room.Height())
+		room = screen.Frame();
+	const float left = std::max(room.left,
+		std::min(outer.left, room.right - outer.Width()));
+	const float top = std::max(room.top,
+		std::min(outer.top, room.bottom - outer.Height()));
+	MoveBy(left - outer.left, top - outer.top);
+}
+
+
+/*!	The sizes that go with the font: when the window is made, and again when
+	the font changes, by the person or with the scale (docs/design/SCALING.md).
+*/
+void
+SettingsWindow::_ApplySizes()
+{
+	const float u = be_plain_font->Size() / 13.0f;
+	// Both columns leave u*12 above their bottom row, so the list and the
+	// page end on the same line, as in the mockup.
+	fRootLayout->SetSpacing(u * 12.0f);
+	fRootLayout->SetInsets(u * 12.0f);
+	fColumnsLayout->SetSpacing(u * 14.0f);
+	fListLayout->SetSpacing(u * 12.0f);
+	fPageLayout->SetSpacing(u * 12.0f);
+	fButtonsLayout->SetSpacing(u * 6.0f);
+
+	const float height = u * 34.0f;
+	const BSize search(kSidebarWidth, height);
+	fSearch->SetExplicitMinSize(search);
+	fSearch->SetExplicitMaxSize(search);
+	fSearch->SetExplicitPreferredSize(search);
+	if (fSearch->TextView() != NULL)
+		fSearch->TextView()->SetFontAndColor(r5_settings_plain_font());
+
+	fLockButtonHeight = height;
+	r5_button_set_lock(fLock, !fLockOpen, height);
+	const BSize lock(u * 38.0f, height);
+	fLock->SetExplicitMinSize(lock);
+	fLock->SetExplicitMaxSize(lock);
+	fLock->SetExplicitPreferredSize(lock);
+	const BSize button(B_SIZE_UNSET, height);
+	fRevert->SetExplicitMinSize(button);
+	fRevert->SetExplicitMaxSize(button);
+	fDefaults->SetExplicitMinSize(button);
+	fDefaults->SetExplicitMaxSize(button);
+}
+
+
 void
 SettingsWindow::_ReloadIcons()
 {
@@ -2003,6 +2341,30 @@ SettingsWindow::_ReloadIcons()
 				cardSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
+			card->SetIcon(icon);
+			delete icon;
+		}
+	}
+
+	// the category pages that were opened
+	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
+		BString name("category:");
+		name << kCategories[i].id;
+		BView* page = fDeck->FindView(name.String());
+		if (page == NULL)
+			continue;
+		SettingsModule* modules[16];
+		int32 count = modules_in_category(fManager, kCategories[i].id,
+			modules, 16);
+		float cardSide = roundf(be_plain_font->Size() / 13.0f * 44.0f);
+		for (int32 m = 0; m < count; m++) {
+			BAppearanceKit::BActionCard* card
+				= dynamic_cast<BAppearanceKit::BActionCard*>(
+					page->FindView(modules[m]->Identifier()));
+			if (card == NULL)
+				continue;
+			BBitmap* icon = module_page_icon(modules[m]->Identifier(),
+				cardSide);
 			card->SetIcon(icon);
 			delete icon;
 		}
@@ -2104,6 +2466,13 @@ add_index_page(BMessage& index, SettingsModule* module,
 	BMessage archive;
 	if (icon != NULL && icon->Archive(&archive) != B_OK)
 		archive.MakeEmpty();
+	// An archive has no sharp picture (R5Icons.h), so it goes along beside it.
+	const BBitmap* sharp = r5_bitmap_sharp(icon);
+	BMessage sharpArchive;
+	if (!archive.IsEmpty() && sharp != NULL
+		&& sharp->Archive(&sharpArchive) == B_OK) {
+		archive.AddMessage("sharp", &sharpArchive);
+	}
 	delete icon;
 	index.AddMessage("icon", &archive);
 }
@@ -2126,6 +2495,7 @@ write_settings_index(SettingsManager* manager)
 	index.AddString("language", language);
 	index.AddInt64("newest", newest_settings_addon());
 	index.AddFloat("icon side", r5_settings_page_icon_side());
+	index.AddFloat("icon scale", r5_sharp_scale());
 
 	// The category names from Settings' own catalog by its name, as
 	// settings-index, a program of its own, has no catalog of this file.

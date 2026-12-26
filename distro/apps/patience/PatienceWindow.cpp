@@ -233,8 +233,8 @@ PatienceWindow::PatienceWindow()
 	_UpdateClock();
 	_UpdateButtons();
 
-	// The room for the window: the screen without a Deskbar across its
-	// top or bottom, less the tab and the border.
+	// The room for the window: the screen without the strip along the
+	// Deskbar's edge, less the tab and the border.
 	BSize maxSize;
 	BRect usable = game_window_room(this, maxSize);
 	float maxWidth = maxSize.width;

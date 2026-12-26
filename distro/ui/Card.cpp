@@ -31,6 +31,7 @@
 #include <InterfaceDefs.h>
 #include <Layout.h>
 #include <Message.h>
+#include <ScrollView.h>
 #include <TextView.h>
 
 #include <math.h>
@@ -115,8 +116,19 @@ same_color(color_which which, float tint, rgb_color color,
 // dark theme the card face is a fixed color, so labels stayed dark blocks
 // on a light card (Users and Accounts, 25 Nov 2026). Give such children,
 // and theirs, the card's new face. A child with colors of its own, and a
-// card inside the card, are left alone; so is a text field's own text
-// view, which keeps the document color.
+// card inside the card, are left alone; so is a text view that is a field:
+// one to type in, or one in a scroll view. A text view that is only read is
+// part of the card, as a label is. It stood on a darker band on the dark
+// theme (A-Book and Mr. Peeps, 26 Dec 2026).
+static bool
+is_text_field(BView* view)
+{
+	BTextView* text = dynamic_cast<BTextView*>(view);
+	return text != NULL && (text->IsEditable()
+		|| dynamic_cast<BScrollView*>(text->Parent()) != NULL);
+}
+
+
 static void
 follow_card_colors(BView* card, BView* parent, const card_colors& before)
 {
@@ -124,7 +136,7 @@ follow_card_colors(BView* card, BView* parent, const card_colors& before)
 	get_card_colors(card, now);
 	for (int32 i = 0; BView* child = parent->ChildAt(i); i++) {
 		if (dynamic_cast<BCard*>(child) != NULL
-			|| dynamic_cast<BTextView*>(child) != NULL) {
+			|| is_text_field(child)) {
 			continue;
 		}
 		card_colors old;

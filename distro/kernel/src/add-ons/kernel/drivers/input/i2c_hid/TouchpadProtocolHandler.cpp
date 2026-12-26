@@ -17,6 +17,11 @@
 #include "HIDReport.h"
 #include "HIDReportItem.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <string.h>
 #include <usb/USB_hid.h>
@@ -31,6 +36,14 @@ static const uint32 kInputModeTouchpad = 3;
 // precision touchpads tell contact or not, so a contact gets this one.
 static const uint8 kContactPressure = 50;
 static const uint8 kContactWidth = 4;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Reports that are kept while nobody waits for one: a frame of five fingers
+// takes up to five, one about every 8 ms.
+static const uint32 kKeptReports = 16;
+// SPDX-SnippetEnd
 
 
 TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
@@ -111,6 +124,30 @@ TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 			fButtons[fButtonCount++] = item;
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The pad shares its input with its mouse mode: without this a report
+	// that comes in while nobody waits is lost, such as the last one, which
+	// says the fingers were lifted.
+	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The units of the two axes can differ in size.
+	fUnitRatio = 1;
+	if (fContactSlots > 0 && fMaxX > fMinX && fMaxY > fMinY) {
+		float width = fContacts[0].x->Millimeters();
+		float height = fContacts[0].y->Millimeters();
+		if (width > 0 && height > 0) {
+			fUnitRatio = (height * (fMaxX - fMinX))
+				/ (width * (fMaxY - fMinY));
+		}
+	}
+	// SPDX-SnippetEnd
 
 	memset(&fSpecs, 0, sizeof(fSpecs));
 	fSpecs.areaStartX = fMinX;
@@ -197,6 +234,11 @@ TouchpadProtocolHandler::Open(uint32 flags, uint32* cookie)
 	_SetFeature(B_HID_UID_DIG_SURFACE_SWITCH, 1);
 
 	fFrameExpected = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fReport.ForgetReports();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -388,5 +430,15 @@ TouchpadProtocolHandler::_ReadReport(touchpad_movement* movement,
 	movement->fingerWidth = kContactWidth;
 	uint32 fingers = min_c(fFrameContacts, 5);
 	movement->fingers = (1 << fingers) - 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFrameContacts == 2) {
+		movement->fingerSpanX
+			= abs((int32)fFrame[0].x - (int32)fFrame[1].x);
+		movement->fingerSpanY = (uint32)(fUnitRatio
+			* abs((int32)fFrame[0].y - (int32)fFrame[1].y));
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }

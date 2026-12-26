@@ -15,6 +15,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5TouchEvents.h>
 #include <R5AdminWire.h>
 // SPDX-SnippetEnd
 
@@ -173,6 +174,28 @@ InputServerStream::R5UpdateScreens(const BMessage& update)
 	BMessage copy(update);
 	copy.what = IS_SCREEN_BOUNDS_UPDATED;
 	r5_admin_wire_post(fAdminPort, fInputServer.Team(), &copy, 100000);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+EventStream::R5TouchTarget(int32 serial, int32 target)
+{
+}
+
+
+void
+InputServerStream::R5TouchTarget(int32 serial, int32 target)
+{
+	BMessage answer(B_R5_TOUCH_TARGET);
+	answer.AddInt32("serial", serial);
+	answer.AddInt32("target", target);
+	// This is the event loop: when input_server does not take it at once, the
+	// filter goes on without an answer.
+	r5_admin_wire_post(fAdminPort, fInputServer.Team(), &answer, 5000);
 }
 // SPDX-SnippetEnd
 

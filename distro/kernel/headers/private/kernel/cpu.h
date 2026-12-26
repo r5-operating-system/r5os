@@ -158,6 +158,11 @@ void cpu_block_deep_idle(void);
 void cpu_unblock_deep_idle(void);
 bool cpu_deep_idle_blocked(void);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool cpu_wants_deepest_idle(void);
+// SPDX-SnippetEnd
 
 
 static inline void
@@ -176,6 +181,11 @@ status_t _user_set_cpu_enabled(int32 cpu, bool enabled);
 // The processor profile (docs/POWER.md, section 4, <r5_power_profile.h>).
 struct r5_power_info;
 status_t _user_r5_set_power_profile(int32 profile);
+void cpu_resume_power_profile(void);
+	// after a sleep
+// Sleep (r5_sleep.cpp, <r5_sleep_request.h>)
+status_t _user_r5_sleep(uint32 operation, uint32 wakeAfter,
+	uint32 wakeSources, char* reason, size_t size);
 status_t _user_r5_get_power_info(struct r5_power_info* info, size_t size);
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin

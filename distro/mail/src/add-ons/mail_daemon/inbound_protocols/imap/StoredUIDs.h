@@ -11,13 +11,15 @@
 #include <iterator>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <SupportDefs.h>
 
 
 /*!	The UIDs of the messages that a folder has, or had, a file for. Only one
 	of these can have been deleted by the person: a message that was never
-	stored here has no file either.
+	stored here has no file either. That one is in the list does not say it
+	was deleted: see IMAPFolder::_FindMissing().
 
 	Kept as ranges, since a folder can have very many messages. As text they
 	are "<UIDVALIDITY> (1:500,502)".
@@ -75,6 +77,16 @@ public:
 		if (last != uid)
 			fRanges[uid + 1] = last;
 		return true;
+	}
+
+	void Get(std::vector<uint32>& uids) const
+	{
+		uids.clear();
+		RangeMap::const_iterator range = fRanges.begin();
+		for (; range != fRanges.end(); range++) {
+			for (uint64 uid = range->first; uid <= range->second; uid++)
+				uids.push_back((uint32)uid);
+		}
 	}
 
 	std::string ToString(uint32 uidValidity) const

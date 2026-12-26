@@ -42,6 +42,12 @@ All rights reserved.
 // defines the status area drawn in the bottom left corner of a Tracker window
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+// SPDX-SnippetEnd
+
 #include "CountView.h"
 
 #include <Application.h>
@@ -105,8 +111,11 @@ BCountView::BCountView(BPoseView* view)
 {
 	GetTrackerResources()->GetBitmapResource(B_MESSAGE_TYPE, R_BarberPoleBitmap, &fBarberPoleMap);
 
-	SetFont(be_plain_font);
-	SetFontSize(std::max(kMinFontSize, ceilf(be_plain_font->Size() * 0.75f)));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_FollowPlainFont();
+// SPDX-SnippetEnd
 
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(ViewUIColor());
@@ -116,6 +125,7 @@ BCountView::BCountView(BPoseView* view)
 	fArchiveMark = NULL;
 	fArchiveMarkDevice = -1;
 	fArchiveMarkSide = 0;
+	fArchiveMarkScale = 1;
 // SPDX-SnippetEnd
 }
 
@@ -129,6 +139,29 @@ BCountView::~BCountView()
 	delete fArchiveMark;
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BCountView::_FollowPlainFont()
+{
+	SetFont(be_plain_font);
+	SetFontSize(std::max(kMinFontSize, ceilf(be_plain_font->Size() * 0.75f)));
+}
+
+
+void
+BCountView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_FollowPlainFont();
+		Invalidate();
+	}
+	BView::MessageReceived(message);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -271,12 +304,15 @@ selection_size(BPoseView* poseView)
 // windows: each draws on its own thread, and the archives differ.
 static BBitmap*
 archive_mark(BBitmap*& mark, dev_t& markDevice, float& markSide,
-	dev_t device, float side)
+	float& markScale, dev_t device, float side)
 {
-	if (mark == NULL || markSide != side || markDevice != device) {
+	float scale = r5_sharp_scale();
+	if (mark == NULL || markSide != side || markScale != scale
+		|| markDevice != device) {
 		delete mark;
 		mark = ArchiveMark(device, side);
 		markSide = side;
+		markScale = scale;
 		markDevice = device;
 	}
 	return mark;
@@ -418,7 +454,8 @@ BCountView::Draw(BRect updateRect)
 		float side = be_control_look->ComposeIconSize(B_MINI_ICON).Height()
 			+ 1;
 		BBitmap* mark = archive_mark(fArchiveMark, fArchiveMarkDevice,
-			fArchiveMarkSide, target->NodeRef()->device, side);
+			fArchiveMarkSide, fArchiveMarkScale, target->NodeRef()->device,
+			side);
 		if (mark != NULL) {
 			BRect markRect(0, 0, side - 1, side - 1);
 			markRect.OffsetTo(textRect.left,

@@ -1458,6 +1458,17 @@ retrace_start(const r5_display_output* shown, uint32 count)
 }
 
 
+static int32
+main_built_in_hook()
+{
+	for (uint32 i = 0; i < sBootConnectorCount; i++) {
+		if (sBootConnectors[i].index == sMain.connector)
+			return sBootConnectors[i].type == R5_DISPLAY_CONNECTOR_EDP ? 1 : 0;
+	}
+	return 0;
+}
+
+
 void*
 r5_display_core_output_hook(uint32 feature)
 {
@@ -1469,6 +1480,10 @@ r5_display_core_output_hook(uint32 feature)
 		return sHaveMain ? (void*)flip_hook : NULL;
 	if (feature == R5_DISPLAY_FLIP_PENDING)
 		return sHaveMain ? (void*)flip_pending_hook : NULL;
+	if (feature == R5_DISPLAY_MAIN_BUILT_IN) {
+		return sHaveMain && sBootConnectorCount > 0
+			? (void*)main_built_in_hook : NULL;
+	}
 	// Without Display Core (or when the VRAM check failed) there are no
 	// further outputs and app_server keeps one screen.
 	if (!sOutputsReady)

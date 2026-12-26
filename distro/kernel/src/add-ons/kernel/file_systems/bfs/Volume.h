@@ -106,6 +106,13 @@ public:
 			status_t		CreateVolumeID(Transaction& transaction);
 
 			InodeList&		RemovedInodes();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void			AddAbortedInode(Inode* inode);
+			void			RemoveAbortedInode(Inode* inode);
+			bool			IsAbortedInode(ino_t id);
+			// SPDX-SnippetEnd
 
 			// block bitmap
 			BlockAllocator&	Allocator();
@@ -189,6 +196,13 @@ protected:
 			::CheckVisitor*	fCheckVisitor;
 
 			InodeList		fRemovedInodes;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			mutex			fAbortedInodesLock;
+			Inode*			fAbortedInodes;
+				// see AddAbortedInode()
+			// SPDX-SnippetEnd
 };
 
 

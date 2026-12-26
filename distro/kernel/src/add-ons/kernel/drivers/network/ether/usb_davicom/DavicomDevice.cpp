@@ -588,6 +588,14 @@ DavicomDevice::SetupDevice(bool deviceReplugged)
 status_t
 DavicomDevice::CompareAndReattach(usb_device device)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A second device of the same kind is not the one that is there already.
+	if (!fRemoved)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	const usb_device_descriptor *deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
 
@@ -596,11 +604,15 @@ DavicomDevice::CompareAndReattach(usb_device device)
 		return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (deviceDescriptor->vendor_id != fDeviceInfo.VendorId()
-		&& deviceDescriptor->product_id != fDeviceInfo.ProductId()) {
+		|| deviceDescriptor->product_id != fDeviceInfo.ProductId()) {
 		// this certainly isn't the same device
 		return B_BAD_VALUE;
 	}
+	// SPDX-SnippetEnd
 
 	// this is the same device that was replugged - clear the removed state,
 	// re-setup the endpoints and transfers and open the device if it was

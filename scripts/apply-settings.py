@@ -74,6 +74,7 @@ SOURCES = (
     "settings_filetypes.rdef",
     "settings_mouse.rdef",
     "settings_touchpad.rdef",
+    "settings_touchscreen.rdef",
     "settings_printers.rdef",
     "settings_online.rdef",
     "settings_bluetooth.rdef",
@@ -89,6 +90,7 @@ SOURCES = (
     "default_star.inc",
     "personalization_icon.inc",
     "touchpad_icon.inc",
+    "touchscreen_icon.inc",
     "about_icons.inc",
     "AboutTextPage.h",
     "AboutModule.cpp",
@@ -129,6 +131,7 @@ SOURCES = (
     "ShortcutsModule.cpp",
     "MouseModule.cpp",
     "TouchpadModule.cpp",
+    "TouchscreenModule.cpp",
     "KeyboardModule.cpp",
     "ModifierKeysView.cpp",
     "ModifierKeysView.h",
@@ -256,6 +259,13 @@ def patch_jams() -> None:
         "SYSTEM_ADD_ONS_SETTINGS = ;\n"
         "SYSTEM_ADD_ONS_SETTINGS += settings_appearance ;\n",
         "settings addon on minimum",
+    )
+    # The Leaves screen saver draws the leaf of Haiku's logo (owner, 24 Dec 2026).
+    replace_once(
+        HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
+        "\tIFS\n\tLeaves\n\tMessage\n",
+        "\tIFS\n\tMessage\n",
+        "no Leaves screen saver",
     )
     regular = HAIKU / "build" / "jam" / "images" / "definitions" / "regular"
     # The split below turns this line into settings_fonts and settings_look;

@@ -77,6 +77,8 @@ private:
 static void
 keep_height(BView* view)
 {
+	// not the height of the previous font
+	view->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
 	BSize size = view->PreferredSize();
 	if (size.height > 1.0f)
 		view->SetExplicitMinSize(BSize(B_SIZE_UNSET, size.height));
@@ -130,6 +132,13 @@ FontsPage::MessageReceived(BMessage* message)
 		if (fModule != NULL)
 			fModule->Touch();
 		return;
+	}
+	if (message->what == B_FONTS_UPDATED) {
+		// This page is where the font is chosen, so it follows as it stands;
+		// the window does not make it again (SettingsRemadePage).
+		fFonts->ApplySizes();
+		keep_height(fFonts);
+		InvalidateLayout();
 	}
 	BGroupView::MessageReceived(message);
 }

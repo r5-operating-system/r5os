@@ -106,7 +106,7 @@ def main():
         try:
             with open(serial, errors="replace") as handle:
                 lines = [line.strip() for line in handle
-                         if ask in line]
+                         if ask in line and line.endswith("\n")]
         except OSError:
             lines = []
         for line in lines[seen:]:

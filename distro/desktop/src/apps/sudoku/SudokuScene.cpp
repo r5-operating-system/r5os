@@ -367,7 +367,7 @@ SudokuScene::_AddCell(uint32 x, uint32 y, bigtime_t now, float alpha,
 	BRect source = atlas.Text(text, font, look.text);
 	if (!source.IsValid())
 		return false;
-	quads.push_back(image_quad(source, cx, cy, scale, alpha));
+	quads.push_back(image_quad(atlas, source, cx, cy, scale, alpha));
 	return true;
 }
 
@@ -400,8 +400,8 @@ SudokuScene::_AddNotes(uint32 cell, BRect frame, float alpha, Atlas& atlas,
 		uint32 index = digit - 1;
 		float cx = frame.left + 2 + (index % block + 0.5f) * step;
 		float cy = frame.top + 2 + (index / block + 0.5f) * step;
-		quads.push_back(image_quad(source, roundf(cx), roundf(cy), 1,
-			noteAlpha * alpha));
+		quads.push_back(image_quad(atlas, source, roundf(cx), roundf(cy),
+			1, noteAlpha * alpha));
 	}
 	return true;
 }
@@ -430,18 +430,18 @@ SudokuScene::_AddBar(float alpha, Atlas& atlas, std::vector<Quad>& quads)
 		BRect source = atlas.Text(text, digitFont, look.text);
 		if (!source.IsValid())
 			return false;
-		quads.push_back(image_quad(source, (tile.left + tile.right) / 2,
-			(tile.top + tile.bottom) / 2, 1, tileAlpha));
+		quads.push_back(image_quad(atlas, source,
+			(tile.left + tile.right) / 2, (tile.top + tile.bottom) / 2, 1, tileAlpha));
 
 		if (left > 0) {
 			snprintf(text, sizeof(text), "%u", (unsigned)left);
 			BRect count = atlas.Text(text, countFont, look.text);
 			if (!count.IsValid())
 				return false;
-			float width = count.Width() + 1;
-			float height = count.Height() + 1;
-			quads.push_back(image_quad(count, tile.right - 3 - width / 2,
-				tile.bottom - 1 - height / 2, 1, 0.5f * tileAlpha));
+			BSize shown = atlas.SizeOf(count);
+			quads.push_back(image_quad(atlas, count,
+				tile.right - 3 - shown.width / 2,
+				tile.bottom - 1 - shown.height / 2, 1, 0.5f * tileAlpha));
 		}
 
 		if (digit == fSnapshot.pickedDigit) {

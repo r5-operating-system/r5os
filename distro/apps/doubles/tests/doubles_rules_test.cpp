@@ -4,17 +4,22 @@
  *
  * Host unit test of the rules of Doubles (docs/design/DOUBLES.md, "Tests"):
  * slide and merge in all four directions, no double merge in one move, the
- * score, game over, undo, the 5 x 5 board, and a saved game. Board.cpp only
- * needs the C++ standard library; scripts/test-doubles-rules.sh builds it
+ * score, game over, undo, the 5 x 5 board, a saved game, and the board at a
+ * display scale (GlassQuad.h). Board.cpp and GlassQuad.cpp only need the C++
+ * standard library; scripts/test-doubles-rules.sh builds them
  * with AddressSanitizer and UBSan. Prints "doubles_rules_test: ok" or
  * every failure.
  */
 
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
+#include <vector>
+
 #include "Board.h"
+#include "GlassQuad.h"
 
 
 static int sFailures = 0;
@@ -388,6 +393,132 @@ test_spawn_values()
 }
 
 
+// The steps of R5's display scale.
+static const float kScales[] = { 1, 1.25f, 1.5f, 1.75f, 2, 2.5f, 3 };
+static const int32_t kAtlasSize = 1024;
+
+
+static Quad
+make_test_quad(QuadKind kind, float left, float top, float width,
+	float height, float radius, float param)
+{
+	Quad quad = {};
+	quad.rect[0] = left;
+	quad.rect[1] = top;
+	quad.rect[2] = width;
+	quad.rect[3] = height;
+	quad.color[3] = 1;
+	quad.shape[0] = radius;
+	quad.shape[1] = kind;
+	quad.shape[3] = param;
+	return quad;
+}
+
+
+// A picture of `pixels` square at (1, 1) in the atlas, centred on a place.
+static Quad
+make_test_picture(float cx, float cy, int32_t pixels, float scale)
+{
+	float side = pixels / scale;
+	Quad quad = make_test_quad(kQuadImage, cx - side / 2, cy - side / 2,
+		side, side, 0, 0);
+	quad.uv[0] = quad.uv[1] = 1.0f / kAtlasSize;
+	quad.uv[2] = quad.uv[3] = (float)(1 + pixels) / kAtlasSize;
+	return quad;
+}
+
+
+static void
+test_board_scale()
+{
+	// A view of any size and place, with its edges on whole pixels as
+	// app_server puts them.
+	for (float scale : kScales) {
+		for (int32_t size = 240; size < 1100; size += 7) {
+			for (int32_t left = 0; left < 9; left++) {
+				uint32_t width = (uint32_t)(floorf((left + size) * scale
+					+ 0.5f) - floorf(left * scale + 0.5f));
+				uint32_t height = (uint32_t)floorf((size + 3) * scale + 0.5f);
+				CHECK(board_scale(width, height, size, size + 3, 0) == scale);
+			}
+		}
+	}
+	// The surface still has the size from before a resize, or none yet: the
+	// scale stays what it was.
+	CHECK(board_scale(550, 550, 600, 600, 1.25f) == 1.25f);
+	CHECK(board_scale(550, 700, 440, 440, 1.5f) == 1.5f);
+	CHECK(board_scale(300, 300, 440, 440, 2) == 2);
+	CHECK(board_scale(0, 0, 440, 440, 1) == 1);
+	CHECK(board_scale(440, 440, 0, 0, 1) == 1);
+}
+
+
+static void
+test_scale_quads()
+{
+	std::vector<Quad> units;
+	units.push_back(make_test_quad(kQuadFill, 0, 0, 439, 439, 8, 0));
+	units.push_back(make_test_quad(kQuadGlass, 8, 8, 99.75f, 99.75f, 6, 1));
+	units.push_back(make_test_quad(kQuadShadow, 8, 9.5f, 99.75f, 99.75f, 6,
+		2));
+	units.push_back(make_test_quad(kQuadRing, 7, 7, 102, 102, 7, 3));
+	units.push_back(make_test_quad(kQuadGlow, 8, 8, 100, 100, 6, 10));
+	units.push_back(make_test_quad(kQuadStreak, 8, 8, 400, 100, 6, 0));
+	units.back().uv[0] = 0.3f;
+	units.back().uv[2] = 0.4f;
+	units.push_back(make_test_picture(57.875f, 57.875f, 37, 1));
+
+	// 100 %: not one byte changes.
+	std::vector<Quad> quads(units);
+	scale_quads(quads, 1, kAtlasSize);
+	CHECK(memcmp(quads.data(), units.data(), units.size() * sizeof(Quad))
+		== 0);
+
+	for (float scale : kScales) {
+		if (scale == 1)
+			continue;
+		quads = units;
+		quads.back() = make_test_picture(57.875f, 57.875f, 37, scale);
+		scale_quads(quads, scale, kAtlasSize);
+		for (size_t i = 0; i + 1 < quads.size(); i++) {
+			for (int32_t j = 0; j < 4; j++) {
+				CHECK(quads[i].rect[j] == units[i].rect[j] * scale);
+				CHECK(quads[i].color[j] == units[i].color[j]);
+			}
+			CHECK(quads[i].shape[0] == units[i].shape[0] * scale);
+			CHECK(quads[i].shape[1] == units[i].shape[1]);
+		}
+		// The board fills its surface.
+		CHECK(quads[0].rect[2] == 439 * scale);
+		// The strength of the light edge is no length; its width is.
+		CHECK(quads[1].shape[3] == 1 && quads[1].uv[0] == scale);
+		CHECK(quads[2].shape[3] == 2 * scale);
+		CHECK(quads[3].shape[3] == 3 * scale);
+		CHECK(quads[4].shape[3] == 10 * scale);
+		// The band of light is a share of the row.
+		CHECK(quads[5].uv[0] == 0.3f && quads[5].uv[2] == 0.4f);
+
+		// A picture has its own pixels, on whole pixels, less than one
+		// pixel from its place.
+		const Quad& picture = quads.back();
+		CHECK(picture.rect[2] == 37 && picture.rect[3] == 37);
+		CHECK(picture.rect[0] == floorf(picture.rect[0]));
+		CHECK(picture.rect[1] == floorf(picture.rect[1]));
+		CHECK(fabsf(picture.rect[0] + 18.5f - 57.875f * scale) < 1);
+
+		// One that swells, narrows or turns goes where it is.
+		quads.assign(2, make_test_picture(57.875f, 57.875f, 37, scale));
+		quads[0].rect[2] *= 1.06f;
+		quads[1].shape[2] = 0.05f;
+		float width = quads[0].rect[2];
+		float left = quads[1].rect[0];
+		scale_quads(quads, scale, kAtlasSize);
+		CHECK(quads[0].rect[2] == width * scale);
+		CHECK(quads[1].rect[0] == left * scale);
+	}
+}
+
+
 int
 main()
 {
@@ -400,6 +531,8 @@ main()
 	test_five_by_five();
 	test_restore_checks();
 	test_spawn_values();
+	test_board_scale();
+	test_scale_quads();
 	if (sFailures != 0) {
 		printf("doubles_rules_test: %d failures\n", sFailures);
 		return 1;

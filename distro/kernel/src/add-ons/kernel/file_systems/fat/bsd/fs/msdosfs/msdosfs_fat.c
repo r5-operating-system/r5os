@@ -1125,9 +1125,21 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 				} else {
 					bdwrite(bp);
 				}
-				if (vm_page_count_severe() ||
-				    buf_dirty_count_severe())
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * Haiku: this waits for pages that are being written,
+				 * and writing one needs the node, which is locked here.
+				 * While v_resizing is set, no page got anything from the
+				 * code above. A directory has no file cache at all.
+				 */
+				if ((dep->de_Attributes & ATTR_DIRECTORY) == 0 &&
+				    !DETOV(dep)->v_resizing &&
+				    (vm_page_count_severe() ||
+				    buf_dirty_count_severe()))
 					vn_fsync_buf(DETOV(dep), MNT_WAIT);
+				// SPDX-SnippetEnd
 			}
 		}
 	}

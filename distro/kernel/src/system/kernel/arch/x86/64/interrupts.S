@@ -521,10 +521,14 @@ STATIC_FUNCTION(intr_bottom_user):
 
 	// If there are no signals pending or we're not debugging, we can avoid
 	// most of the work here, just need to update the kernel time.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_DEBUGGER_INSTALLED | THREAD_FLAGS_SIGNALS_PENDING \
 			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_BREAKPOINTS_DEFINED \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lkernel_exit_work
 
 	cli
@@ -555,9 +559,13 @@ STATIC_FUNCTION(intr_bottom_user):
 	// Slow path for return to userland.
 
 	// Do we need to handle signals?
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_SIGNALS_PENDING | THREAD_FLAGS_DEBUG_THREAD \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lkernel_exit_handle_signals
 	cli
 	call	thread_at_kernel_exit_no_signals
@@ -705,10 +713,15 @@ FUNCTION(x86_64_syscall_entry):
 	cmpxchgl	%edx, THREAD_flags(%r12)
 	jnz		1b
 2:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_DEBUGGER_INSTALLED | THREAD_FLAGS_SIGNALS_PENDING \
 			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_BREAKPOINTS_DEFINED \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_RESTART_SYSCALL) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP \
+			| THREAD_FLAGS_RESTART_SYSCALL) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lpost_syscall_work
 
 	cli
@@ -775,9 +788,13 @@ FUNCTION(x86_64_syscall_entry):
 	addq	$48, %rsp
 1:
 	// Do we need to handle signals?
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_SIGNALS_PENDING | THREAD_FLAGS_DEBUG_THREAD \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Lpost_syscall_handle_signals
 	cli
 	call	thread_at_kernel_exit_no_signals
@@ -874,10 +891,14 @@ FUNCTION(x86_return_to_userland):
 
 	// Perform kernel exit work.
 	movq	%gs:0, %r12
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_DEBUGGER_INSTALLED | THREAD_FLAGS_SIGNALS_PENDING \
 			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_BREAKPOINTS_DEFINED \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Luserland_return_work
 
 	UPDATE_THREAD_KERNEL_TIME()
@@ -897,9 +918,13 @@ FUNCTION(x86_return_to_userland):
 	// Slow path for return to userland.
 
 	// Do we need to handle signals?
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	testl	$(THREAD_FLAGS_SIGNALS_PENDING | THREAD_FLAGS_DEBUG_THREAD \
-			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP) \
+			| THREAD_FLAGS_TRAP_FOR_CORE_DUMP | THREAD_FLAGS_TRAP_FOR_SLEEP) \
 			, THREAD_flags(%r12)
+	// SPDX-SnippetEnd
 	jnz		.Luserland_return_handle_signals
 	cli
 	call	thread_at_kernel_exit_no_signals

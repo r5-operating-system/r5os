@@ -33,6 +33,7 @@ class BFont;
 class BMenuField;
 class BMessage;
 class BView;
+class BWindow;
 
 
 // Public UI helpers in libr5ui.so. The long description for developers
@@ -175,8 +176,10 @@ void r5_menu_field_set_frame_height(BMenuField* field, float height);
 // `results` gets one "id", "name" and "description" string and one "icon"
 // message per page: the page's own icon as Settings shows it, an archived
 // BBitmap of r5_settings_page_icon_side() pixels, or an empty message
-// when the page has none. When the index is missing, in another language
-// or font size, or older than the newest Settings add-on, the call starts
+// when the page has none. On a scaled desktop that message also holds a
+// message "sharp", the archived sharp picture for r5_bitmap_set_sharp()
+// (R5Icons.h). When the index is missing, in another language, font size
+// or scale, or older than the newest Settings add-on, the call starts
 // settings-index (a background program in /system/bin that loads the
 // Settings add-ons without a window) and answers from the old index
 // (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
@@ -238,5 +241,55 @@ rgb_color r5_label_color_on(rgb_color fill);
 // BSummaryListItem::SetMatch() and the store's result rows use it.
 void r5_draw_text_matches(BView* view, const BFont& font, const char* text,
 	BPoint start, const char* query, rgb_color row, bool selected);
+
+// Added 24 Dec 2026 (docs/design/SNAP.md, section 4). The part of screen `id`
+// that is not the Deskbar's: the screen without the whole strip along the
+// edge where the Deskbar is. BWindow::Zoom() fills the same area. A Deskbar
+// that hides or raises itself (auto-hide, auto-raise) keeps no strip, and a
+// screen without the Deskbar is given whole. The coordinates and units are
+// those of BScreen::Frame(). The tab and border of a window go around its
+// Frame(), so leave room for them. The answer is for now: ask again on
+// B_SCREEN_CHANGED and before each use. B_BAD_VALUE for a NULL `_area`, or
+// the error for a screen that is not there; `_area` is then unchanged.
+status_t r5_screen_work_area(screen_id id, BRect* _area);
+
+// Added 24 Dec 2026 (display scaling, docs/design/SCALING.md). A program works
+// in the same units at every scale and app_server draws it larger, so most
+// programs need none of these. One that makes a bitmap for the screen makes it
+// `size * scale` large and draws it into a rectangle of `size`: then it is
+// sharp. A window hears of another scale with B_SCREEN_CHANGED, which has it
+// as float "r5:scale".
+
+// The scale a screen is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5 or 3.0.
+// 1.0 in Safe mode, and with an app_server that has no scale. B_BAD_VALUE
+// for a screen that is not there.
+status_t r5_screen_scale(screen_id id, float* scale);
+
+// The same for the screen `window` is on. Call it from the window's thread or
+// with the window locked.
+status_t r5_window_scale(const BWindow* window, float* scale);
+
+// The scale R5 recommends for a screen: from its size in centimeters
+// (BScreen::GetMonitorInfo()) and its mode, never one it has no room for. 1.0
+// when the size is not known.
+status_t r5_screen_recommended_scale(screen_id id, float* scale);
+
+// The scales the person may choose, smallest first. `count` is the room in
+// `scales` and becomes how many there are; 7 is always enough. A scale that
+// leaves too little room for the Settings window is not in it. None when the
+// desktop cannot be scaled now, as in Safe mode.
+status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count);
+
+// What the person chose for that screen's monitor; 0 when they did not
+// choose. It can be larger than r5_screen_scale() when the mode of the moment
+// has no room for it.
+status_t r5_screen_chosen_scale(screen_id id, float* scale);
+
+// Chooses the scale of one screen, stored for the signed-in person and that
+// screen's monitor, and shown at once. 0 forgets the choice. Only Settings
+// calls this.
+// B_BAD_VALUE when it is none of r5_screen_scale_steps(), B_NOT_SUPPORTED
+// when the desktop cannot be scaled now.
+status_t r5_set_screen_scale(screen_id id, float scale);
 
 #endif

@@ -22,6 +22,11 @@ COPIES = (
     # Home layout (9 Dec 2026): no /boot/home defaults.
     ("apps/webpositive/Jamfile", "src/apps/webpositive/Jamfile"),
     ("apps/webpositive/SettingsKeys.cpp", "src/apps/webpositive/SettingsKeys.cpp"),
+    # R5's bookmarks, in place of Haiku's.
+    ("apps/webpositive/bookmarks/r5-site.rdef",
+     "src/apps/webpositive/bookmarks/r5-site.rdef"),
+    ("apps/webpositive/bookmarks/r5-book.rdef",
+     "src/apps/webpositive/bookmarks/r5-book.rdef"),
     ("apps/webpositive/DownloadWindow.cpp",
      "src/apps/webpositive/DownloadWindow.cpp"),
     ("add-ons/radeon/Theater200.cpp",

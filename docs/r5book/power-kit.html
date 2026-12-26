@@ -113,9 +113,55 @@
 				<tr><td><code>B_POWER_AC_CHANGED</code></td><td>bool "on ac"</td><td>Plugged in or unplugged.</td></tr>
 				<tr><td><code>B_POWER_PROFILE_CHANGED</code></td><td>int32 "profile"</td><td>The power service set another profile.</td></tr>
 				<tr><td><code>B_POWER_SETTINGS_CHANGED</code></td><td>&mdash;</td><td>Someone changed the machine's power settings.</td></tr>
-				<tr><td><code>B_POWER_WILL_SLEEP</code>, <code>B_POWER_DID_WAKE</code></td><td>&mdash;</td><td>Reserved for sleep. R5 does not send them.</td></tr>
+				<tr><td><code>B_POWER_WILL_SLEEP</code></td><td>&mdash;</td><td>The computer goes to sleep. See <a href="#sleep">Before a sleep</a>.</td></tr>
+				<tr><td><code>B_POWER_DID_WAKE</code></td><td>int32 "status", string "reason"</td><td>Follows every <code>B_POWER_WILL_SLEEP</code>. "status" is <code>B_OK</code> after a sleep. Otherwise the computer stayed awake, and "reason" says why.</td></tr>
 				<tr><td><code>B_POWER_HOLDS_CHANGED</code></td><td>&mdash;</td><td>A program took or dropped a <a href="#hold">hold</a>. Read <code>GetHolds()</code> again.</td></tr>
+				<tr><td><code>B_POWER_SLEEP_REFUSED</code></td><td>string "reason"</td><td>The computer should have gone to sleep and stayed awake. Sent when the person is there to read it. Deskbar shows it.</td></tr>
+				<tr><td><code>B_POWER_SLEEP_OFF</code></td><td>&mdash;</td><td>The computer did not wake up the last time, so sleep is off. Deskbar shows it once to each person.</td></tr>
 			</table>
+		</section>
+
+		<section class="entry" id="sleep">
+			<div class="entry-header"><h2>Before a sleep</h2><span class="kind">messages</span></div>
+			<p>On <code class="inline">B_POWER_WILL_SLEEP</code>, save what must not be lost and close connections
+			that will not survive. Your program is ready when <code class="inline">MessageReceived()</code>
+			returns. If the work goes on in another thread, keep the message with
+			<code class="inline">DetachCurrentMessage()</code> and delete it when you are done. All programs
+			together get five seconds. After that the computer sleeps anyway, and a program cannot refuse.</p>
+<pre><code>case kMsgPowerChanged:
+	switch (message-&gt;GetInt32("change", 0)) {
+		case B_POWER_WILL_SLEEP:
+			_PauseDownload();
+			break;
+		case B_POWER_DID_WAKE:
+			_ResumeDownload();
+			break;
+	}
+	break;</code></pre>
+			<div class="member"><div class="sig">status_t Sleep(uint32 wakeAfter = 0, BString* reason = NULL);<br>status_t AllowSleep();<br>bool WakeFailed() const;<br>uint32 WakeSources() const;</div>
+				<p>Sleep is still a test in R5. It is off, Settings does not offer it, and
+				<code class="inline">CanSleep()</code> returns false. An administrator can turn it on in the driver
+				settings file "sleep" with the line <code class="inline">s3 true</code>, or
+				<code class="inline">s0ix true</code> for a computer that sleeps while it stays on. Then
+				<code class="inline">Sleep()</code>, an <a href="admin-kit.html">admin request</a>, puts the
+				computer to sleep. It returns before the computer sleeps, and
+				<code class="inline">B_POWER_DID_WAKE</code> tells how it ended. When something cannot sleep,
+				such as a graphics card, the computer stays awake and "reason" names it. With
+				<code class="inline">wakeAfter</code> the clock wakes the computer after that many seconds.
+				When <code class="inline">CanSleep()</code> is true, the person on screen may call
+				<code class="inline">Sleep()</code> without <code class="inline">wakeAfter</code>, and needs no
+				administrator for it.</p>
+				<p>The settings have a yes or no for the lid, the keyboard, and the mouse or touchpad.
+				<code class="inline">WakeSources()</code> says which of them this computer has and R5 can turn
+				off, as the flags <code class="inline">B_POWER_WAKE_LID</code>,
+				<code class="inline">B_POWER_WAKE_KEYBOARD</code> and
+				<code class="inline">B_POWER_WAKE_POINTER</code>. The power button always wakes the
+				computer.</p>
+				<p>If the computer does not come back from a sleep, sleep is off from the next start until an
+				administrator calls <code class="inline">AllowSleep()</code>. Until then
+				<code class="inline">WakeFailed()</code> is true. The command
+				<code class="inline">r5sleep</code> makes both calls from a Terminal, and
+				<code class="inline">r5sleep --watch</code> prints what programs hear.</p></div>
 		</section>
 
 		<section class="entry" id="example">
@@ -204,7 +250,7 @@ private:
 				<tr><td>The screen is locked, or Sign in is shown</td><td>Nothing: the display goes off on its normal timer.</td></tr>
 				<tr><td>Another person is on screen (fast user switching)</td><td>Nothing until the holder is back on screen.</td></tr>
 				<tr><td>The person locks the screen by hand</td><td>The lock works as always.</td></tr>
-				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>Kept, and shown on the Power page; it takes effect when R5 can sleep.</td></tr>
+				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>The computer does not go to sleep because nobody uses it. Closing the lid or asking for a sleep still works.</td></tr>
 			</table>
 <pre><code>#include &lt;PowerRoster.h&gt;
 
@@ -308,9 +354,9 @@ for (int32 i = 0; i &lt; roster.CountSensors(); i++) {
 			<code class="inline">GetSettings()</code> and <code class="inline">SetSettings()</code> return
 			<code class="inline">B_NO_INIT</code>, and no profile or settings message is sent. The battery
 			messages still arrive, because the program reads the batteries itself.</p>
-			<p>R5 does not put a computer to sleep. <code class="inline">CanSleep()</code> returns false, and
-			<code class="inline">B_POWER_WILL_SLEEP</code> and <code class="inline">B_POWER_DID_WAKE</code> are
-			never sent. A program may still watch for them.</p>
+			<p>R5 does not offer sleep yet: <code class="inline">CanSleep()</code> returns false. The two sleep
+			messages are only sent when an administrator turned sleep on for a test
+			(<a href="#sleep">Before a sleep</a>).</p>
 		</section>
 
 		<section class="entry" id="settings">
@@ -324,7 +370,7 @@ for (int32 i = 0; i &lt; roster.CountSensors(); i++) {
 			<p>PowerStatus and its Deskbar item read the battery through this library. CPU Info shows the
 			profile and how the processor's speed is set.</p>
 			<div class="note"><strong>Limits.</strong> R5 does not dim the display on battery, warn about a low
-			battery, or shut down when the processor gets too hot. "Keep working with an external display" can
+			battery, or shut down when the processor gets too hot. "Stay awake when an external display is connected" can
 			tell that a second screen is connected, but not which screen is the built-in panel.</div>
 		</section>
 	</main>

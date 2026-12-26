@@ -46,6 +46,18 @@ mtk_dma_alloc(struct mtk_softc* sc, struct mtk_dma_mem* memory,
 {
 	int error;
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	/* After a sleep the memory is still there, and nothing is allocated. */
+	if (memory->addr != NULL && memory->size == size) {
+		memset(memory->addr, 0, size);
+		bus_dmamap_sync(memory->tag, memory->map, BUS_DMASYNC_PREWRITE);
+		return 0;
+	}
+/* SPDX-SnippetEnd */
+
 	memory->size = size;
 
 	/* Below four gigabytes, and all in one piece: the card walks a ring as
@@ -354,6 +366,20 @@ fail:
 	mtk_dma_teardown(sc);
 	return error;
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+/* For a sleep: nothing is sent or received any more, and the memory stays. */
+void
+mtk_dma_stop(struct mtk_softc* sc)
+{
+	mtk_write(sc, MTK_WFDMA0_HOST_INT_ENA, 0);
+	mtk_dma_disable(sc);
+}
+/* SPDX-SnippetEnd */
 
 
 void

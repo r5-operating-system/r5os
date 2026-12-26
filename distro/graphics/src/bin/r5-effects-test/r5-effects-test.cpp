@@ -70,6 +70,7 @@
 #include <View.h>
 #include <Window.h>
 
+#include <R5UI.h>
 #include <WindowEffects.h>
 #include <Themes.h>
 
@@ -655,12 +656,16 @@ private:
 		bool expanded = false;
 		deskbar_location location = deskbar.Location(&expanded);
 		BRect frame = deskbar.Frame();
+		BRect area;
+		r5_screen_work_area(B_MAIN_SCREEN_ID, &area);
 		printf("window %.0f %.0f %.0f %.0f deskbar %.0f %.0f %.0f %.0f "
-			"location %d expanded %d shift %d autohide %d\n", zoomed.left,
+			"location %d expanded %d shift %d autohide %d "
+			"area %.0f %.0f %.0f %.0f\n", zoomed.left,
 			zoomed.top, zoomed.right, zoomed.bottom, frame.left, frame.top,
 			frame.right, frame.bottom, (int)location, expanded ? 1 : 0,
 			(modifiers() & B_SHIFT_KEY) != 0 ? 1 : 0,
-			deskbar.IsAutoHide() ? 1 : 0);
+			deskbar.IsAutoHide() ? 1 : 0, area.left, area.top, area.right,
+			area.bottom);
 		snooze(1500000);
 		if (window->Lock())
 			window->Quit();

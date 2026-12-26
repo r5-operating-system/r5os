@@ -36,6 +36,10 @@ public:
 								InstallPackageProcess(
 									const BString& packageName,
 									const BString& depotName, Model* model);
+
+			// Packages that may go away without a question: the person
+			// has agreed to it. Before the process starts.
+			void				SetApprovedRemovals(const BStringList& names);
 // SPDX-SnippetEnd
 	virtual						~InstallPackageProcess();
 
@@ -57,6 +61,7 @@ private:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			BString				fDepotName;
+			std::set<BString>	fApprovedRemovals;
 // SPDX-SnippetEnd
 	static	status_t			_DeriveSimplePackageName(const BString& canonicalForm,
 									BString& simplePackageName);

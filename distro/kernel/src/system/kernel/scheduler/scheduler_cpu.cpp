@@ -249,6 +249,16 @@ CPUEntry::Start()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The big scheduler lock is held for writing: nothing below may write a log
+	line or release a semaphore. Both wake a thread, which waits for this lock.
+
+	An interrupt that its device cannot move alone stays, at the end of the
+	list, and this CPU goes on handling it. So each one is tried once: Haiku
+	tried until the list was empty.
+*/
 void
 CPUEntry::Stop()
 {
@@ -256,17 +266,24 @@ CPUEntry::Stop()
 
 	// get rid of irqs
 	SpinLocker locker(entry->irqs_lock);
-	irq_assignment* irq = entry->irqs.First();
-	while (irq != NULL) {
+	int32 count = 0;
+	for (irq_assignment* irq = entry->irqs.First(); irq != NULL;
+			irq = entry->irqs.GetNext(irq)) {
+		count++;
+	}
+	for (; count > 0; count--) {
+		irq_assignment* irq = entry->irqs.First();
+		if (irq == NULL)
+			break;
 		locker.Unlock();
 
 		assign_io_interrupt_to_cpu(irq->irq, -1);
 
 		locker.Lock();
-		irq = entry->irqs.First();
 	}
 	locker.Unlock();
 }
+// SPDX-SnippetEnd
 
 
 void

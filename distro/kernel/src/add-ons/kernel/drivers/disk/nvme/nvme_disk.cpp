@@ -14,6 +14,11 @@
 #include <condition_variable.h>
 #include <AutoDeleter.h>
 #include <kernel.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep_gate.h>
+// SPDX-SnippetEnd
 #include <smp.h>
 #include <thread.h>
 #include <util/AutoLock.h>
@@ -197,6 +202,10 @@ typedef struct {
 	dma_module_info*		dma;
 	dma_device				dmaDevice;
 	bool					dma_translated;
+
+	// 32 entries for the power states, which the controller reads. Kept: on
+	// the wake after a sleep no memory can be allocated.
+	uint64*					power_table;
 	// SPDX-SnippetEnd
 
 	RequestOwnerHashTable	request_owners;
@@ -216,6 +225,12 @@ typedef struct {
 		// SPDX-SnippetEnd
 	}						qpairs[NVME_MAX_QPAIRS];
 	uint32					qpair_count;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	R5SleepGate				sleep_gate;
+		// around every command. No other lock is taken inside.
+	// SPDX-SnippetEnd
 } nvme_disk_driver_info;
 typedef nvme_disk_driver_info::qpair_info qpair_info;
 
@@ -389,6 +404,117 @@ nvme_disk_unmap_vecs(nvme_disk_driver_info* info,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+//!	Closes the controller, and then frees what it read.
+static void
+nvme_disk_close_controller(nvme_disk_driver_info* info)
+{
+	nvme_ctrlr_close(info->ctrlr);
+	if (info->power_table != NULL)
+		nvme_free(info->power_table);
+	info->power_table = NULL;
+}
+
+
+/*!	Sets the features a controller forgets when it is reset: at the start and
+	after a sleep. Was part of nvme_disk_init_device() in Haiku.
+*/
+static status_t
+nvme_disk_configure_features(nvme_disk_driver_info* info)
+{
+	if (info->ctrlr->feature_supported[NVME_FEAT_INTERRUPT_COALESCING]) {
+		uint32 microseconds = 16, threshold = 32;
+		nvme_ctrlr_set_feature(info->ctrlr, false, NVME_FEAT_INTERRUPT_COALESCING,
+			((microseconds / 100) << 8) | threshold, 0, 0, 0, 0, NULL, 0, NULL);
+	}
+
+	if (info->ctrlr->feature_supported[NVME_FEAT_AUTONOMOUS_POWER_STATE_TRANSITION]) {
+		// dump power states
+		struct nvme_ctrlr_data& cdata = info->ctrlr->cdata;
+		if (cdata.npss > 0 && cdata.npss < 31) {
+			TRACE_ALWAYS("\tpower states: %u\n", cdata.npss);
+			for (uint8 i = 0; i <= cdata.npss; i++) {
+				struct nvme_power_state	psd;
+				memcpy(&psd, &cdata.psd[i], sizeof(struct nvme_power_state));
+				TRACE_ALWAYS("\tps %u: mp:%fW %soperational enlat:%u exlat:%u rrt:%u rrl:%u\n",
+					i, psd.mp / (psd.mxps == 0 ? 100.0 : 10000.0),
+					psd.nops ? "non-" : "", psd.enlat, psd.exlat, psd.rrt, psd.rrl);
+				TRACE_ALWAYS("\trwt:%u rwl:%u idlp:%fW actp:%fW apw:%u\n", psd.rwt, psd.rwl,
+					psd.idlp / (psd.ips == 2 ? 100.0 : (psd.ips == 1 ? 10000.0 : 1.0)),
+					psd.actp / (psd.aps == 2 ? 100.0 : (psd.aps == 1 ? 10000.0 : 1.0)),
+					psd.apw);
+			}
+
+			uint32_t tableSize = 32 * sizeof(uint64);
+			// R5: the controller reads the table: DMA memory, not the heap.
+			if (info->power_table == NULL) {
+				info->power_table = (uint64*)nvme_mem_alloc_dma(
+					info->dmaDevice, tableSize, 0, NULL);
+			}
+			uint64* table = info->power_table;
+			if (table == NULL)
+				return B_NO_MEMORY;
+			memset(table, 0, tableSize);
+
+			// configure apst: the table is filled with two differents states which matches
+			// the behavior of the Linux driver, itself inspired by Intel/Windows drivers.
+			// a first state with a low latency power state and a second state with a higher
+			// latency power state. the feature is activated if at least one state is found.
+			uint64 target = 0;
+			bool firstStateSet = false;
+			bool secondStateSet = false;
+			for (uint8 i = cdata.npss; i > 0; i--) {
+				struct nvme_power_state	psd;
+				memcpy(&psd, &cdata.psd[i], sizeof(struct nvme_power_state));
+				if (psd.nops && psd.exlat <= 100000) {
+					uint32 totalLatency = psd.enlat + psd.exlat;
+					uint32 transitionTime = 0;
+					if (totalLatency < 100000 && !secondStateSet) {
+						secondStateSet = true;
+						transitionTime = 2000;
+					}
+					if (totalLatency < 15000 && secondStateSet && !firstStateSet) {
+						transitionTime = 100;
+						firstStateSet = true;
+					}
+					if (transitionTime > 0)
+						target = (i << 3) | (transitionTime << 8);
+				}
+				table[i - 1] = target;
+			}
+			TRACE_ALWAYS("\tautonomous power state transition table:\n");
+			for (int i = 0; i < 8; i++) {
+				// skip the rest if the four values are zero
+				if (table[i * 4] == 0 && table[i * 4 + 1] == 0 && table[i * 4 + 2] == 0
+					&& table[i * 4 + 3] == 0) {
+					break;
+				}
+				TRACE_ALWAYS("\t%" B_PRIx64 " %" B_PRIx64" %" B_PRIx64" %" B_PRIx64 "\n",
+					table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]);
+			}
+			bool enableAPST = firstStateSet || secondStateSet;
+			if ((info->ctrlr->quirks & NVME_QUIRK_NO_APST) != 0) {
+				// the controller hangs with APST; make sure it is off
+				TRACE_ALWAYS("\t=> apst disabled for this controller (quirk)\n");
+				enableAPST = false;
+			}
+			int err = nvme_ctrlr_set_feature(info->ctrlr, false,
+				NVME_FEAT_AUTONOMOUS_POWER_STATE_TRANSITION,
+				enableAPST ? 1 : 0, 0, 0, 0, 0, table, tableSize, NULL);
+			if (err != 0)
+				TRACE_ERROR("failed to set apst table!\n");
+			else
+				TRACE_ALWAYS("\t=> feature apst table set\n");
+		}
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 nvme_disk_init_device(void* _info, void** _cookie)
 {
@@ -417,6 +543,12 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	device->func = info->info.function;
 
 	device->pci_info = &info->info;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->pci_module = pci;
+	device->pci_cookie = pcidev;
+	// SPDX-SnippetEnd
 
 	// enable busmaster and memory mapped access
 	uint16 command = pci->read_pci_config(pcidev, PCI_command, 2);
@@ -519,104 +651,14 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	// SPDX-SnippetEnd
 	install_io_interrupt_handler(irq, nvme_interrupt_handler, (void*)info, B_NO_HANDLED_INFO);
 
-	if (info->ctrlr->feature_supported[NVME_FEAT_INTERRUPT_COALESCING]) {
-		uint32 microseconds = 16, threshold = 32;
-		nvme_ctrlr_set_feature(info->ctrlr, false, NVME_FEAT_INTERRUPT_COALESCING,
-			((microseconds / 100) << 8) | threshold, 0, 0, 0, 0, NULL, 0, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (nvme_disk_configure_features(info) != B_OK) {
+		nvme_disk_close_controller(info);
+		return B_NO_MEMORY;
 	}
-
-	if (info->ctrlr->feature_supported[NVME_FEAT_AUTONOMOUS_POWER_STATE_TRANSITION]) {
-		// dump power states
-		struct nvme_ctrlr_data& cdata = info->ctrlr->cdata;
-		if (cdata.npss > 0 && cdata.npss < 31) {
-			TRACE_ALWAYS("\tpower states: %u\n", cdata.npss);
-			for (uint8 i = 0; i <= cdata.npss; i++) {
-				struct nvme_power_state	psd;
-				memcpy(&psd, &cdata.psd[i], sizeof(struct nvme_power_state));
-				TRACE_ALWAYS("\tps %u: mp:%fW %soperational enlat:%u exlat:%u rrt:%u rrl:%u\n",
-					i, psd.mp / (psd.mxps == 0 ? 100.0 : 10000.0),
-					psd.nops ? "non-" : "", psd.enlat, psd.exlat, psd.rrt, psd.rrl);
-				TRACE_ALWAYS("\trwt:%u rwl:%u idlp:%fW actp:%fW apw:%u\n", psd.rwt, psd.rwl,
-					psd.idlp / (psd.ips == 2 ? 100.0 : (psd.ips == 1 ? 10000.0 : 1.0)),
-					psd.actp / (psd.aps == 2 ? 100.0 : (psd.aps == 1 ? 10000.0 : 1.0)),
-					psd.apw);
-			}
-
-			uint32_t tableSize = 32 * sizeof(uint64);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// R5: the controller reads the table: DMA memory, not the heap.
-			uint64* table = (uint64*)nvme_mem_alloc_dma(info->dmaDevice,
-				tableSize, 0, NULL);
-			if (table == NULL) {
-				nvme_ctrlr_close(info->ctrlr);
-				return B_NO_MEMORY;
-			}
-			// SPDX-SnippetEnd
-			memset(table, 0, tableSize);
-
-			// configure apst: the table is filled with two differents states which matches
-			// the behavior of the Linux driver, itself inspired by Intel/Windows drivers.
-			// a first state with a low latency power state and a second state with a higher
-			// latency power state. the feature is activated if at least one state is found.
-			uint64 target = 0;
-			bool firstStateSet = false;
-			bool secondStateSet = false;
-			for (uint8 i = cdata.npss; i > 0; i--) {
-				struct nvme_power_state	psd;
-				memcpy(&psd, &cdata.psd[i], sizeof(struct nvme_power_state));
-				if (psd.nops && psd.exlat <= 100000) {
-					uint32 totalLatency = psd.enlat + psd.exlat;
-					uint32 transitionTime = 0;
-					if (totalLatency < 100000 && !secondStateSet) {
-						secondStateSet = true;
-						transitionTime = 2000;
-					}
-					if (totalLatency < 15000 && secondStateSet && !firstStateSet) {
-						transitionTime = 100;
-						firstStateSet = true;
-					}
-					if (transitionTime > 0)
-						target = (i << 3) | (transitionTime << 8);
-				}
-				table[i - 1] = target;
-			}
-			TRACE_ALWAYS("\tautonomous power state transition table:\n");
-			for (int i = 0; i < 8; i++) {
-				// skip the rest if the four values are zero
-				if (table[i * 4] == 0 && table[i * 4 + 1] == 0 && table[i * 4 + 2] == 0
-					&& table[i * 4 + 3] == 0) {
-					break;
-				}
-				TRACE_ALWAYS("\t%" B_PRIx64 " %" B_PRIx64" %" B_PRIx64" %" B_PRIx64 "\n",
-					table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]);
-			}
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
-			// SPDX-License-Identifier: MIT
-			bool enableAPST = firstStateSet || secondStateSet;
-			if ((info->ctrlr->quirks & NVME_QUIRK_NO_APST) != 0) {
-				// the controller hangs with APST; make sure it is off
-				TRACE_ALWAYS("\t=> apst disabled for this controller (quirk)\n");
-				enableAPST = false;
-			}
-			int err = nvme_ctrlr_set_feature(info->ctrlr, false,
-				NVME_FEAT_AUTONOMOUS_POWER_STATE_TRANSITION,
-				enableAPST ? 1 : 0, 0, 0, 0, 0, table, tableSize, NULL);
-			// SPDX-SnippetEnd
-			if (err != 0)
-				TRACE_ERROR("failed to set apst table!\n");
-			else
-				TRACE_ALWAYS("\t=> feature apst table set\n");
-
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			nvme_free(table);
-			// SPDX-SnippetEnd
-		}
-	}
+	// SPDX-SnippetEnd
 
 	// allocate qpairs
 	uint32 try_qpairs = cstat->io_qpairs;
@@ -645,7 +687,11 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	}
 	if (info->qpair_count == 0) {
 		TRACE_ERROR("failed to allocate qpairs!\n");
-		nvme_ctrlr_close(info->ctrlr);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		nvme_disk_close_controller(info);
+		// SPDX-SnippetEnd
 		return B_NO_MEMORY;
 	}
 	if (info->qpair_count != try_qpairs) {
@@ -679,14 +725,22 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	// SPDX-SnippetEnd
 	if (err != 0) {
 		TRACE_ERROR("failed to initialize DMA resource!\n");
-		nvme_ctrlr_close(info->ctrlr);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		nvme_disk_close_controller(info);
+		// SPDX-SnippetEnd
 		return err;
 	}
 
 	info->dma_buffers_sem = create_sem(buffers, "nvme buffers sem");
 	if (info->dma_buffers_sem < 0) {
 		TRACE_ERROR("failed to create DMA buffers semaphore!\n");
-		nvme_ctrlr_close(info->ctrlr);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		nvme_disk_close_controller(info);
+		// SPDX-SnippetEnd
 		return info->dma_buffers_sem;
 	}
 
@@ -723,10 +777,10 @@ nvme_disk_uninit_device(void* _cookie)
 	rw_lock_destroy(&info->rounded_write_lock);
 
 	nvme_ns_close(info->ns);
-	nvme_ctrlr_close(info->ctrlr);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	nvme_disk_close_controller(info);
 	// R5: the DMA memory is unmapped and freed; now the device goes.
 	nvme_disk_stop_dma(info);
 	// SPDX-SnippetEnd
@@ -968,6 +1022,11 @@ ior_next_sge(nvme_io_request* request, uint64_t* address, uint32_t* length)
 static status_t
 do_nvme_io_request(nvme_disk_driver_info* info, nvme_io_request* request)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	R5SleepGateLocker sleepLocker(info->sleep_gate);
+	// SPDX-SnippetEnd
 	request->status = EINPROGRESS;
 
 	qpair_info* qpinfo = get_qpair(info);
@@ -1419,6 +1478,11 @@ static status_t
 nvme_disk_flush(nvme_disk_driver_info* info)
 {
 	CALLED();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	R5SleepGateLocker sleepLocker(info->sleep_gate);
+	// SPDX-SnippetEnd
 	status_t status = EINPROGRESS;
 
 	qpair_info* qpinfo = get_qpair(info);
@@ -1498,6 +1562,11 @@ nvme_disk_trim(nvme_disk_driver_info* info, fs_trim_data* trimData)
 		trimmingSize += length;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	R5SleepGateLocker sleepLocker(info->sleep_gate);
+	// SPDX-SnippetEnd
 	status_t status = EINPROGRESS;
 	qpair_info* qpair = get_qpair(info);
 	if (nvme_ns_deallocate(info->ns, qpair->qpair, dsmRanges, trimData->range_count,
@@ -1666,6 +1735,11 @@ nvme_disk_init_driver(device_node* node, void** cookie)
 	info->media_status = B_OK;
 	info->node = node;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	info->sleep_gate.Init("nvme sleep");
+	// SPDX-SnippetEnd
 	info->ctrlr = NULL;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1673,6 +1747,7 @@ nvme_disk_init_driver(device_node* node, void** cookie)
 	info->dma = NULL;
 	info->dmaDevice = NULL;
 	info->dma_translated = false;
+	info->power_table = NULL;
 	// SPDX-SnippetEnd
 
 	*cookie = info;
@@ -1686,8 +1761,63 @@ nvme_disk_uninit_driver(void* _cookie)
 	CALLED();
 
 	nvme_disk_driver_info* info = (nvme_disk_driver_info*)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	info->sleep_gate.Uninit();
+	// SPDX-SnippetEnd
 	free(info);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nvme_disk_resume(void* _cookie)
+{
+	nvme_disk_driver_info* info = (nvme_disk_driver_info*)_cookie;
+	if (info->ctrlr == NULL)
+		return B_OK;
+
+	// The PCI configuration and the MSI-X table are back already.
+	status_t status = B_OK;
+	if (nvme_ctrlr_resume(info->ctrlr) != 0) {
+		TRACE_ERROR("resuming the controller failed!\n");
+		status = B_IO_ERROR;
+	} else
+		nvme_disk_configure_features(info);
+
+	// (also after a failed resume: commands fail then, they do not hang)
+	info->sleep_gate.Open();
+	return status;
+}
+
+
+/*!	Before the computer sleeps. Waits for the commands that run; await_status()
+	gives each of them at most 20 seconds. New ones wait at the gate until
+	nvme_disk_resume(). The interrupt handler only reads the queues in memory,
+	so it may still run.
+*/
+static status_t
+nvme_disk_suspend(void* _cookie, int32 /*state*/)
+{
+	nvme_disk_driver_info* info = (nvme_disk_driver_info*)_cookie;
+	if (info->ctrlr == NULL)
+		return B_OK;
+
+	info->sleep_gate.Close();
+
+	// The shutdown also writes the controller's cache.
+	if (nvme_ctrlr_suspend(info->ctrlr) != 0) {
+		TRACE_ERROR("the controller does not shut down, not sleeping\n");
+		nvme_disk_resume(info);
+		return B_TIMED_OUT;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1745,6 +1875,9 @@ struct device_module_info sNvmeDiskDevice = {
 	NULL,	// deselect
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 struct driver_module_info sNvmeDiskDriver = {
 	{
 		NVME_DISK_DRIVER_MODULE_NAME,
@@ -1759,7 +1892,10 @@ struct driver_module_info sNvmeDiskDriver = {
 	nvme_disk_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	nvme_disk_suspend,
+	nvme_disk_resume,
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&sNvmeDiskDriver,

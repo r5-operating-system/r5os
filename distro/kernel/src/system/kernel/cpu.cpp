@@ -15,12 +15,14 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_shutdown.h>
+#include <r5_sleep.h>
 #include <stddef.h>
 
 #include <ACPI.h>
 #include <kernel.h>
 #include <lock.h>
 #include <r5_power_profile.h>
+#include <r5_sleep_request.h>
 // SPDX-SnippetEnd
 #include <arch/cpu.h>
 #include <arch/system_info.h>
@@ -193,6 +195,12 @@ cpu_init_post_modules(kernel_args *args)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	r5_shutdown_log_previous();
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The boot volume is mounted, and the kernel args are still there.
+	r5_sleep_init(args);
 	// SPDX-SnippetEnd
 	return B_OK;
 }
@@ -454,7 +462,7 @@ cpu_set_power_profile(int32 profile)
 	RAM an _S3_ object. Read once; the ACPI module is loaded only for this
 	and put again.
 */
-static uint32
+uint32
 cpu_sleep_flags()
 {
 	static int32 sFlags = -1;
@@ -496,6 +504,24 @@ cpu_sleep_flags()
 
 	atomic_set(&sFlags, flags);
 	return (uint32)flags;
+}
+
+
+/*!	After a sleep: the speed controls forgot the profile. Those in registers
+	are back already (r5_suspend.cpp); a module that goes through the firmware
+	is asked again. The scheduler still has its mode.
+*/
+void
+cpu_resume_power_profile()
+{
+	MutexLocker locker(sPowerProfileLock);
+	int32 profile = atomic_get(&sPowerProfile);
+	cpufreq_module_info_v2* module = cpufreq_v2_module();
+	if (profile < 0 || module == NULL)
+		return;
+	status_t status = module->cpufreq_set_profile(profile);
+	if (status != B_OK)
+		dprintf("sleep: the power profile is not back: %s\n", strerror(status));
 }
 
 
@@ -541,7 +567,17 @@ _user_r5_get_power_info(r5_power_info* userInfo, size_t size)
 		info.method = R5_POWER_METHOD_NONE;
 
 	info.flags |= cpu_sleep_flags();
-		// R5_POWER_F_SLEEP_WORKS stays off until step 4
+	if (r5_sleep_is_automatic())
+		info.flags |= R5_POWER_F_SLEEP_WORKS;
+	if (r5_sleep_wake_failed())
+		info.flags |= R5_POWER_F_WAKE_FAILED;
+	uint32 wakeSources = r5_sleep_wake_sources();
+	if ((wakeSources & R5_WAKE_LID) != 0)
+		info.flags |= R5_POWER_F_WAKE_LID;
+	if ((wakeSources & R5_WAKE_KEYBOARD) != 0)
+		info.flags |= R5_POWER_F_WAKE_KEYBOARD;
+	if ((wakeSources & R5_WAKE_POINTER) != 0)
+		info.flags |= R5_POWER_F_WAKE_POINTER;
 
 	return user_memcpy(userInfo, &info, info.size);
 }
@@ -599,12 +635,36 @@ cpu_idle(void)
 #endif
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifdef __x86_64__
+	// The computer rests in S0ix: only an interrupt of a device ends this.
+	if (cpu_wants_deepest_idle())
+		arch_sleep_stop_timer();
+#endif
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Akakor
 	// SPDX-License-Identifier: MIT
 	if (sCPUIdleModule != NULL && !cpu_deep_idle_blocked())
 		sCPUIdleModule->cpuidle_idle();
 	else
 		arch_cpu_idle();
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifdef __x86_64__
+	// The computer goes to sleep and this processor shall stop. Here it holds
+	// no lock and is in no interrupt.
+	if (atomic_get(&gSleepParkRequest) != 0) {
+		cpu_status parkState = disable_interrupts();
+		arch_sleep_park();
+		restore_interrupts(parkState);
+	}
+#endif
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -677,6 +737,25 @@ bool
 cpu_deep_idle_blocked(void)
 {
 	return atomic_get(&sDeepIdleBlocks) != 0;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the cpuidle modules: whether the computer rests in S0ix. A processor
+	then goes straight to its deepest state: how long it was idle lately says
+	nothing about how long it will be now. cpu_deep_idle_blocked() comes first.
+*/
+bool
+cpu_wants_deepest_idle(void)
+{
+#ifdef __x86_64__
+	return atomic_get(&gSleepIdle) != 0;
+#else
+	return false;
+#endif
 }
 // SPDX-SnippetEnd
 

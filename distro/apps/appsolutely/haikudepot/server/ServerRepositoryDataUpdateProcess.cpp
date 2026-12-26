@@ -174,7 +174,7 @@ void
 DepotMatchingRepositoryListener::_AddDepotWithoutRepository(DumpExportRepositoryRef repository,
 	DumpExportRepositorySourceRef repositorySource)
 {
-	if (!repositorySource->IsSetIdentifier() || !repository->IsSetName())
+	if (!repositorySource->IsSetIdentifier())
 		return;
 
 	if (repositorySource->IsSetArchitectureCode()
@@ -182,7 +182,10 @@ DepotMatchingRepositoryListener::_AddDepotWithoutRepository(DumpExportRepository
 		return;
 	}
 
-	BString name = repository->Name();
+	BString name = ServerSettings::DataServerListedSource(fDataServer);
+
+	if (name.IsEmpty())
+		return;
 
 	if (fModel->DepotForName(name).IsSet()) {
 		HDINFO("[DepotMatchingRepositoryListener] a depot [%s] exists already; the source [%s] "

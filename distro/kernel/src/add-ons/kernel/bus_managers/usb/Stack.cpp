@@ -23,6 +23,12 @@
 // SPDX-SnippetEnd
 #include <fs/devfs.h>
 #include <kdevice_manager.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+#include <usb/USB_massbulk.h>
+// SPDX-SnippetEnd
 
 
 Stack::Stack()
@@ -38,6 +44,11 @@ Stack::Stack()
 
 	mutex_init(&fStackLock, "usb stack lock");
 	mutex_init(&fExploreLock, "usb explore lock");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fExplorePaused = 0;
+	// SPDX-SnippetEnd
 	fExploreSem = create_sem(0, "usb explore sem");
 	if (fExploreSem < B_OK) {
 		TRACE_ERROR("failed to create semaphore\n");
@@ -262,6 +273,16 @@ Stack::Explore()
 		dmLocker.Unlock();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fExplorePaused > 0) {
+		// ContinueExplore() starts the next pass
+		mutex_unlock(&fExploreLock);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	int32 semCount = 0;
 	get_sem_count(fExploreSem, &semCount);
 	if (semCount > 0)
@@ -291,6 +312,123 @@ Stack::Explore()
 	mutex_unlock(&fExploreLock);
 	RescanDrivers(rescanList);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Stack::PauseExplore(bigtime_t timeout)
+{
+	status_t status = mutex_lock_with_timeout(&fExploreLock,
+		B_RELATIVE_TIMEOUT, timeout);
+	if (status != B_OK)
+		return status;
+
+	fExplorePaused++;
+	mutex_unlock(&fExploreLock);
+	return B_OK;
+}
+
+
+void
+Stack::ContinueExplore()
+{
+	MutexLocker locker(fExploreLock);
+	if (--fExplorePaused == 0)
+		TriggerExplore();
+}
+
+
+/*!	After a sleep the host controller resets each device and gives it back
+	its configuration. That is enough for the drivers in this list, which only
+	wait for reports or act for a program.
+*/
+static bool
+driver_survives_reset(const usb_driver_info* driver)
+{
+	static const char* const kDrivers[] = {
+		"usb_hid",
+		"usb_midi",
+		"usb_modeswitch",
+		"usb_raw"
+	};
+	for (size_t i = 0; i < B_COUNT_OF(kDrivers); i++) {
+		if (strcmp(driver->driver_name, kDrivers[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Any other driver that is told about its devices (usb_notify_hooks) has to
+	set its device up again, and only does so for a new one. So it gets the
+	device as a new one, as when it is pulled out and plugged in (see
+	AddDevicesAgain()). That must not happen to a disk, whose volumes are
+	mounted: such a device keeps the computer awake.
+
+	A driver in the device tree, like the one for disks, is asked there.
+*/
+status_t
+Stack::CheckSleep(char* reason, size_t size)
+{
+	if (mutex_lock_with_timeout(&fExploreLock, B_RELATIVE_TIMEOUT, 5000000)
+			!= B_OK) {
+		r5_sleep_refuse(reason, size, "a USB device is being added or removed");
+		return B_BUSY;
+	}
+	MutexLocker locker(fExploreLock, true);
+
+	status_t result = B_OK;
+	for (usb_driver_info* driver = fDriverList; driver != NULL;
+			driver = driver->link) {
+		if (driver_survives_reset(driver))
+			continue;
+		for (usb_driver_cookie* cookie = driver->cookies; cookie != NULL;
+				cookie = cookie->link) {
+			BReference<Object> object(GetObject(cookie->device), true);
+			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0)
+				continue;
+			Device* device = (Device*)object.Get();
+			if (!device->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS))
+				continue;
+			char name[R5_USB_NAME_LENGTH];
+			device->GetProductName(name, sizeof(name));
+			r5_sleep_refuse(reason, size, "the USB device \"%s\" is a disk "
+				"and something else, which cannot sleep (driver %s)", name,
+				driver->driver_name);
+			result = B_NOT_SUPPORTED;
+		}
+	}
+	return result;
+}
+
+
+void
+Stack::AddDevicesAgain(BusManager* bus)
+{
+	MutexLocker locker(fExploreLock);
+
+	for (usb_driver_info* driver = fDriverList; driver != NULL;
+			driver = driver->link) {
+		if (driver_survives_reset(driver))
+			continue;
+		for (usb_driver_cookie* cookie = driver->cookies; cookie != NULL;
+				cookie = cookie->link) {
+			BReference<Object> object(GetObject(cookie->device), true);
+			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0
+				|| object->GetBusManager() != bus) {
+				continue;
+			}
+			Device* device = (Device*)object.Get();
+			// (CheckSleep() refuses those, but one can be plugged in since)
+			if (!device->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS))
+				device->AddAgain();
+		}
+	}
+}
+// SPDX-SnippetEnd
+
 
 void
 Stack::AddBusManager(BusManager *busManager)

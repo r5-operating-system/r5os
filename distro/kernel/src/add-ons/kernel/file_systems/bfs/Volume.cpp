@@ -178,11 +178,22 @@ Volume::Volume(fs_volume* volume)
 {
 	mutex_init(&fLock, "bfs volume");
 	mutex_init(&fQueryLock, "bfs queries");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fAbortedInodesLock, "bfs aborted inodes");
+	fAbortedInodes = NULL;
+	// SPDX-SnippetEnd
 }
 
 
 Volume::~Volume()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fAbortedInodesLock);
+	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
 }
@@ -526,6 +537,54 @@ Volume::RemovedInodes()
 	fJournal->AssertLocked();
 	return fRemovedInodes;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Adds an inode whose transaction was aborted after it was created. On the disk
+	it does not exist, and its block is free, but others can still have its vnode:
+	the page writer keeps a reference for each page that it is writing. The number
+	of the vnode is the block, so no other inode can be made there before the
+	vnode is gone. InodeAllocator::New() asks IsAbortedInode() for that.
+
+	This list has a lock of its own, because bfs_remove_vnode() has to remove the
+	inode without waiting for the journal: new_vnode() waits for a vnode that is
+	being removed, with the journal locked.
+*/
+void
+Volume::AddAbortedInode(Inode* inode)
+{
+	MutexLocker _(fAbortedInodesLock);
+	inode->NextAborted() = fAbortedInodes;
+	fAbortedInodes = inode;
+}
+
+
+void
+Volume::RemoveAbortedInode(Inode* inode)
+{
+	MutexLocker _(fAbortedInodesLock);
+	Inode** link = &fAbortedInodes;
+	while (*link != NULL && *link != inode)
+		link = &(*link)->NextAborted();
+	if (*link != NULL)
+		*link = inode->NextAborted();
+}
+
+
+bool
+Volume::IsAbortedInode(ino_t id)
+{
+	MutexLocker _(fAbortedInodesLock);
+	for (Inode* inode = fAbortedInodes; inode != NULL;
+			inode = inode->NextAborted()) {
+		if (inode->ID() == id)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void

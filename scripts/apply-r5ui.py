@@ -44,6 +44,8 @@ FILES = (
     "FieldFrame.h",
     "Note.cpp",
     "Note.h",
+    "FirstStartWindow.cpp",
+    "FirstStartWindow.h",
     "IconView.cpp",
     "R5IconView.h",
     "AccentButton.cpp",
@@ -54,6 +56,7 @@ FILES = (
     "DriverSettings.cpp",
     "WindowEffects.cpp",
     "WindowEffects.h",
+    "ScreenScale.cpp",
     "TiltLevel.cpp",
     "TiltLevel.h",
     "AxisBar.cpp",
@@ -129,7 +132,7 @@ def apply_r5ui(haiku: pathlib.Path | None = None) -> None:
             "ToolButton.h", "SettingsWindow.h", "AboutPanel.h",
             "SourceListView.h", "SummaryListView.h", "ChromeView.h",
             "RichTextView.h", "FormatBar.h", "OverlayScrollBar.h",
-            "OverlayScrollView.h"):
+            "OverlayScrollView.h", "FirstStartWindow.h"):
         shutil.copy2(SRC / name, headers / name)
         print(f"copied {name} into the public headers")
 

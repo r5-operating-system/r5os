@@ -267,6 +267,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			void				Reload();
+			bool				IsSearching() const
+									{ return fSearcher >= 0; }
 
 private:
 			BBox*				_Box(const char* title, BGroupView*& group);
@@ -291,7 +293,8 @@ private:
 };
 
 
-class DiscoveryModule : public SettingsModule {
+class DiscoveryModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								DiscoveryModule();
 	virtual						~DiscoveryModule();
@@ -320,6 +323,8 @@ public:
 	virtual	bool				IsModified() const;
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	virtual	bool				CanRemakePage(BView* page) const;
 
 			void				ClearView() { fView = NULL; }
 			const DiscoverySetup& Current() const { return fCurrent; }
@@ -963,6 +968,14 @@ bool
 DiscoveryModule::Unlocked() const
 {
 	return fContext != NULL && fContext->AdminChangeAllowed();
+}
+
+
+bool
+DiscoveryModule::CanRemakePage(BView* page) const
+{
+	(void)page;
+	return fView == NULL || !fView->IsSearching();
 }
 
 

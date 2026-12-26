@@ -32,6 +32,11 @@
 #include <debug.h>
 #include <kernel.h>
 #include <kscheduler.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 #include <sem.h>
 #include <syscall_restart.h>
 #include <syscall_utils.h>
@@ -938,6 +943,15 @@ setup_signal_frame(Thread* thread, struct sigaction* action, Signal* signal,
 void
 handle_signals(Thread* thread)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before anything else: no lock is held here, and what follows (a signal,
+	// a stop for the debugger) can wait until the computer is awake again.
+	if ((atomic_get(&thread->flags) & THREAD_FLAGS_TRAP_FOR_SLEEP) != 0)
+		r5_sleep_trap_thread();
+	// SPDX-SnippetEnd
+
 	Team* team = thread->team;
 
 	TeamLocker teamLocker(team);

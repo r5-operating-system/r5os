@@ -59,6 +59,7 @@
 #include <TextField.h>
 #include <TextView.h>
 #include <ToolTip.h>
+#include <ToolTipManager.h>
 #include <View.h>
 #include <Window.h>
 
@@ -73,6 +74,7 @@
 #include "DeskbarMenu.h"
 #include "DeskbarStyle.h"
 #include "DeskbarUtils.h"
+#include "SleepItems.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -578,6 +580,7 @@ private:
 
 			Target				_TargetAt(BPoint where) const;
 			PanelItem*			_ItemFor(const Target& target) const;
+			void				_Search();
 			void				_Invoke(const Target& target);
 			void				_Open(PanelItem* item);
 			void				_PowerMenu(BPoint where);
@@ -608,9 +611,13 @@ private:
 			BAppearanceKit::BTextField* fSearch;
 			int32				fMode;
 			int32				fModeBeforeSearch;
+			BString				fSearched;
+				// the text that the rows are for
 			Target				fSelected;
 			Target				fTipTarget;
 			BToolTip*			fTip;
+			bool				fClosing;
+				// asked to quit: no tip any more
 			float				fScroll;
 
 			std::vector<PanelItem*> fPinned;
@@ -757,6 +764,7 @@ TMenuPanelView::TMenuPanelView(BRect frame, BRect barFrame, bool barLeft,
 	fMode(kModeHome),
 	fModeBeforeSearch(kModeHome),
 	fTip(NULL),
+	fClosing(false),
 	fScroll(0),
 	fAppsLoaded(false),
 	fShowRecent(false),
@@ -1134,6 +1142,25 @@ TMenuPanelView::_SetMode(int32 mode)
 }
 
 
+/*!	Shows the rows for the text in the field. The field tells of a change
+	with a message, and a key pressed right after the text is handled before
+	that message: Enter then started what the older text had found. So a key
+	that uses the rows calls this first.
+*/
+void
+TMenuPanelView::_Search()
+{
+	if (fSearched == fSearch->Text())
+		return;
+	fSearched = fSearch->Text();
+	const int32 mode = fSearched.IsEmpty() ? fModeBeforeSearch : kModeSearch;
+	const int32 before = fMode;
+	_SetMode(mode);
+	if ((before == kModeHome) != (mode == kModeHome))
+		Place();
+}
+
+
 static BString
 first_letter(const BString& name)
 {
@@ -1233,9 +1260,15 @@ TMenuPanelView::_BuildRows()
 			if (pages.FindMessage("icon", i, &archive) == B_OK
 				&& !archive.IsEmpty()) {
 				BBitmap* icon = new(std::nothrow) BBitmap(&archive);
-				if (icon != NULL && icon->IsValid())
+				if (icon != NULL && icon->IsValid()) {
 					item->icon = icon;
-				else
+					BMessage sharp;
+					if (r5_sharp_scale() != 1.0f
+						&& archive.FindMessage("sharp", &sharp) == B_OK) {
+						r5_bitmap_set_sharp(icon,
+							new(std::nothrow) BBitmap(&sharp));
+					}
+				} else
 					delete icon;
 			}
 			fPages.push_back(item);
@@ -1569,6 +1602,7 @@ TMenuPanelView::_ItemFor(const Target& target) const
 void
 TMenuPanelView::_Close()
 {
+	fClosing = true;
 	if (Window() != NULL)
 		Window()->PostMessage(B_QUIT_REQUESTED);
 }
@@ -1638,6 +1672,7 @@ TMenuPanelView::_PowerMenu(BPoint where)
 		new BMessage(kShutdownSystem)));
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Restart"),
 		new BMessage(kRebootSystem)));
+	AddSleepItem(menu);
 	BMenuItem* chosen = menu->Go(where, false, true);
 	if (chosen != NULL && chosen->Message() != NULL) {
 		be_app->PostMessage(chosen->Message());
@@ -1820,9 +1855,11 @@ TMenuPanelView::HandleKey(const char* bytes)
 			_Close();
 			return true;
 		case B_DOWN_ARROW:
+			_Search();
 			_MoveSelection(1);
 			return true;
 		case B_UP_ARROW:
+			_Search();
 			_MoveSelection(-1);
 			return true;
 		case B_LEFT_ARROW:
@@ -1837,6 +1874,7 @@ TMenuPanelView::HandleKey(const char* bytes)
 			}
 			return false;
 		case B_ENTER:
+			_Search();
 			if (fSelected.what != kTargetNone) {
 				_Invoke(fSelected);
 				return true;
@@ -1909,6 +1947,9 @@ TMenuPanelView::MouseDown(BPoint where)
 	if (Window()->CurrentMessage() != NULL)
 		Window()->CurrentMessage()->FindInt32("buttons", &buttons);
 	Target target = _TargetAt(where);
+	// A click ends the tip. HideToolTip() does nothing here: it only knows a
+	// tip of SetToolTip().
+	BToolTipManager::Manager()->HideTip();
 	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
 		// right-click an app to pin or unpin it (owner's choice 3)
 		_PinMenu(_ItemFor(target), ConvertToScreen(where));
@@ -1949,15 +1990,8 @@ TMenuPanelView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgSearch:
-		{
-			bool empty = fSearch->Text() == NULL || fSearch->Text()[0] == '\0';
-			int32 mode = empty ? fModeBeforeSearch : kModeSearch;
-			int32 before = fMode;
-			_SetMode(mode);
-			if ((before == kModeHome) != (mode == kModeHome))
-				Place();
+			_Search();
 			break;
-		}
 		case B_NODE_MONITOR:
 			// a new page index: the current search again
 			if (fMode == kModeSearch) {
@@ -1969,10 +2003,13 @@ TMenuPanelView::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float delta = 0;
-			if (fMode != kModeHome
-				&& message->FindFloat("be:wheel_delta_y", &delta) == B_OK) {
+			if (fMode == kModeHome)
+				break;
+			// a finger on a touch screen says how far it moved
+			if (message->FindFloat("be:wheel_pixel_delta_y", &delta) == B_OK)
+				_ScrollBy(delta);
+			else if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
 				_ScrollBy(delta * _RowHeight() * 3);
-			}
 			break;
 		}
 		default:
@@ -1993,7 +2030,18 @@ TMenuPanelView::_Truncated(const char* text, float width,
 bool
 TMenuPanelView::GetToolTipAt(BPoint point, BToolTip** _tip)
 {
+	// While a pop-up menu of the panel is open its window handles no messages.
+	// The one that asks for the tip of the button, sent when the mouse rested
+	// there, then comes after the choice: the panel is closing, or the mouse is
+	// somewhere else.
+	if (fClosing)
+		return false;
 	Target target = _TargetAt(point);
+	BPoint now;
+	uint32 buttons;
+	GetMouse(&now, &buttons, false);
+	if (target != _TargetAt(now))
+		return false;
 	BString text;
 	switch (target.what) {
 		case kTargetLock:
@@ -2008,7 +2056,7 @@ TMenuPanelView::GetToolTipAt(BPoint point, BToolTip** _tip)
 				: B_TRANSLATE("Log out");
 			break;
 		case kTargetPower:
-			text = B_TRANSLATE("Shut down" B_UTF8_ELLIPSIS);
+			text = B_TRANSLATE("Power");
 			break;
 		case kTargetName:
 		{
@@ -2074,8 +2122,7 @@ TMenuPanelView::_Icon(PanelItem* item, bool big)
 		// About R5 keeps the pebble; the Settings icon is the gear now
 		// (owner, 19 Dec 2026)
 		const BBitmap* pebble = Pebble(side);
-		if (pebble != NULL)
-			icon = new(std::nothrow) BBitmap(pebble);
+		icon = r5_bitmap_copy(pebble);
 	} else if (item->kind == kKindPage) {
 		// a page of Settings without an icon in the index: the Settings
 		// application's own icon

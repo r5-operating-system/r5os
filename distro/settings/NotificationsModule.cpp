@@ -217,7 +217,8 @@ private:
 };
 
 
-class NotificationsModule : public SettingsModule {
+class NotificationsModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								NotificationsModule();
 	virtual						~NotificationsModule();

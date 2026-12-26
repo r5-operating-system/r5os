@@ -16,6 +16,12 @@
 
 #include <bus/PCI.h>
 #include <USB3.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <usb/USB_massbulk.h>
+#include <usb/USB_video.h>
+// SPDX-SnippetEnd
 #include <KernelExport.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -298,6 +304,41 @@ xhci_error_status(uint32 error, bool directionIn)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+suspend_bus(void* cookie, int32 /*state*/)
+{
+	return ((XHCI*)cookie)->Suspend();
+}
+
+
+static status_t
+resume_bus(void* cookie)
+{
+	return ((XHCI*)cookie)->Resume();
+}
+
+
+/*!	The controller belongs to the bus, the node below this one, which stops
+	and starts it. These two say that the PCI device can sleep.
+*/
+static status_t
+suspend_device(void* /*cookie*/, int32 /*state*/)
+{
+	return B_OK;
+}
+
+
+static status_t
+resume_device(void* /*cookie*/)
+{
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 module_dependency module_dependencies[] = {
 	{ USB_FOR_CONTROLLER_MODULE_NAME, (module_info**)&gUSB },
 	{ B_DEVICE_MANAGER_MODULE_NAME, (module_info**)&gDeviceManager },
@@ -305,6 +346,9 @@ module_dependency module_dependencies[] = {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static usb_bus_interface gXHCIPCIDeviceModule = {
 	{
 		{
@@ -319,11 +363,17 @@ static usb_bus_interface gXHCIPCIDeviceModule = {
 		NULL,  // register child devices
 		NULL,  // rescan
 		NULL,  // device removed
+		suspend_bus,
+		resume_bus,
 	},
 };
+// SPDX-SnippetEnd
 
 // Root device that binds to the PCI bus. It will register an usb_bus_interface
 // node for each device.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static driver_module_info sXHCIDevice = {
 	{
 		XHCI_PCI_DEVICE_MODULE_NAME,
@@ -337,7 +387,10 @@ static driver_module_info sXHCIDevice = {
 	register_child_devices,
 	NULL, // rescan
 	NULL, // device removed
+	suspend_device,
+	resume_device,
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info* )&sXHCIDevice,
@@ -405,6 +458,13 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	fLastTransferErrorCode(COMP_INVALID)
 	// SPDX-SnippetEnd
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	memset(fPortLost, 0, sizeof(fPortLost));
+	fAsleep = false;
+	fSwitchedPorts = false;
+	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	mutex_init(&fFinishedLock, "XHCI finished transfers");
 	mutex_init(&fEventLock, "XHCI event handler");
@@ -466,6 +526,13 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	TRACE_ALWAYS("structural parameters: 1:0x%08" B_PRIx32 " 2:0x%08"
 		B_PRIx32 " 3:0x%08" B_PRIx32 "\n", ReadCapReg32(XHCI_HCSPARAMS1),
 		ReadCapReg32(XHCI_HCSPARAMS2), ReadCapReg32(XHCI_HCSPARAMS3));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCapabilities[0] = ReadCapReg32(XHCI_HCI_CAPLENGTH);
+	fCapabilities[1] = ReadCapReg32(XHCI_HCSPARAMS1);
+	// SPDX-SnippetEnd
 
 	uint32 cparams = ReadCapReg32(XHCI_HCCPARAMS);
 	if (cparams == 0xffffffff)
@@ -689,6 +756,11 @@ XHCI::~XHCI()
 void
 XHCI::_SwitchIntelPorts()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSwitchedPorts = true;
+	// SPDX-SnippetEnd
 	TRACE("Looking for EHCI owned ports\n");
 	uint32 ports = fPci->read_pci_config(fDevice, XHCI_INTEL_USB3PRM, 4);
 	TRACE("Superspeed Ports: 0x%" B_PRIx32 "\n", ports);
@@ -1129,17 +1201,11 @@ XHCI::Start()
 
 	TRACE("setting interrupt rate\n");
 
-	// Setting IMOD below 0x3F8 on Intel Lynx Point can cause IRQ lockups
-	if (fPCIInfo->vendor_id == PCI_VENDOR_INTEL
-		&& (fPCIInfo->device_id == PCI_DEVICE_INTEL_PANTHER_POINT_XHCI
-			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_LYNX_POINT_XHCI
-			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_LYNX_POINT_LP_XHCI
-			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_BAYTRAIL_XHCI
-			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_WILDCAT_POINT_XHCI)) {
-		WriteRunReg32(XHCI_IMOD(0), 0x000003f8); // 4000 irq/s
-	} else {
-		WriteRunReg32(XHCI_IMOD(0), 0x000001f4); // 8000 irq/s
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	_SetInterruptModeration();
+	// SPDX-SnippetEnd
 
 	TRACE("enabling interrupt\n");
 	WriteRunReg32(XHCI_IMAN(0), ReadRunReg32(XHCI_IMAN(0)) | IMAN_INTR_ENA);
@@ -1197,6 +1263,684 @@ XHCI::Start()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Was part of Start() in Haiku. */
+void
+XHCI::_SetInterruptModeration()
+{
+	// Setting IMOD below 0x3F8 on Intel Lynx Point can cause IRQ lockups
+	if (fPCIInfo->vendor_id == PCI_VENDOR_INTEL
+		&& (fPCIInfo->device_id == PCI_DEVICE_INTEL_PANTHER_POINT_XHCI
+			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_LYNX_POINT_XHCI
+			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_LYNX_POINT_LP_XHCI
+			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_BAYTRAIL_XHCI
+			|| fPCIInfo->device_id == PCI_DEVICE_INTEL_WILDCAT_POINT_XHCI)) {
+		WriteRunReg32(XHCI_IMOD(0), 0x000003f8); // 4000 irq/s
+	} else {
+		WriteRunReg32(XHCI_IMOD(0), 0x000001f4); // 8000 irq/s
+	}
+}
+
+
+/*!	Before the computer sleeps. The controller loses its state, but the
+	devices stay attached: they are reset and set up again on resume (Linux'
+	reset-resume), so that a disk with mounted volumes comes back as the same
+	device. Their endpoints are stopped with the transfers left queued.
+
+	Locks: the stack's explore lock for a moment, each endpoint's lock for a
+	moment, and the bus lock while fAsleep is set. Interrupts stay on. Each
+	command to the controller has an end (DoCommand(), 0.8 s).
+*/
+status_t
+XHCI::Suspend()
+{
+	// No device may come or go from here on.
+	status_t status = fStack->PauseExplore(10000000);
+	if (status != B_OK) {
+		TRACE_ERROR("the USB devices are still being looked at, not "
+			"sleeping\n");
+		return status;
+	}
+
+	// To know a disk again after the sleep. One without a serial number has
+	// its size and its first blocks for that (usb_disk).
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		xhci_device* device = &fDevices[slot];
+		device->serial = 0;
+		if (device->slot != 0 && device->usb_device != NULL
+			&& device->usb_device->HasInterfaceClass(
+				USB_MASS_STORAGE_DEVICE_CLASS)) {
+			status = _ReadSerial(device->usb_device, device->serial);
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+				TRACE_ALWAYS("slot %u: its serial number is not readable: %s\n",
+					device->slot, strerror(status));
+			}
+		}
+	}
+
+	_StopEndpoints();
+
+	// (a command that is on its way still finishes)
+	Lock();
+	fAsleep = true;
+	Unlock();
+
+	status = ControllerHalt();
+	if (status != B_OK) {
+		Resume();
+		return status;
+	}
+	return B_OK;
+}
+
+
+/*!	The controller does not run after a sleep. Commands and transfers keep
+	failing or waiting; nothing hangs in the controller. The devices are taken
+	away.
+*/
+status_t
+XHCI::_GiveUpResume(status_t status)
+{
+	Lock();
+	fAsleep = true;
+	Unlock();
+	for (uint32 i = 0; i < fPortCount; i++)
+		fPortLost[i] = true;
+	fStack->ContinueExplore();
+	return status;
+}
+
+
+/*!	After a sleep, and after a Suspend() that failed. The PCI configuration
+	and the MSI are back already.
+*/
+status_t
+XHCI::Resume()
+{
+	TRACE_ALWAYS("resuming\n");
+
+	// A register that reads as 0 looks like a reset that is done and like a
+	// controller that runs. These two are never 0.
+	const uint32 version = ReadCapReg32(XHCI_HCI_CAPLENGTH);
+	const uint32 parameters = ReadCapReg32(XHCI_HCSPARAMS1);
+	if (version != fCapabilities[0] || parameters != fCapabilities[1]) {
+		TRACE_ERROR("the registers do not answer after the sleep: %#" B_PRIx32
+			" %#" B_PRIx32 ", not %#" B_PRIx32 " %#" B_PRIx32 "\n", version,
+			parameters, fCapabilities[0], fCapabilities[1]);
+		return _GiveUpResume(B_DEV_NOT_READY);
+	}
+
+	if (fSwitchedPorts)
+		_SwitchIntelPorts();
+
+	ControllerHalt();
+	status_t status = ControllerReset();
+	if (status != B_OK)
+		return _GiveUpResume(status);
+
+	WriteOpReg(XHCI_CONFIG, fSlotCount);
+	WriteOpReg(XHCI_STS, ReadOpReg(XHCI_STS));
+	WriteOpReg(XHCI_DNCTRL, 0);
+
+	// (the first address is that of the scratchpad array)
+	for (uint32 i = 1; i < B_COUNT_OF(fDcba->baseAddress); i++)
+		fDcba->baseAddress[i] = 0;
+	WriteOpReg(XHCI_DCBAAP_LO, (uint32)fDcbaDMAAddress);
+	WriteOpReg(XHCI_DCBAAP_HI, (uint32)(fDcbaDMAAddress >> 32));
+
+	{
+		MutexLocker eventLocker(fEventLock);
+		memset(fEventRing, 0, XHCI_MAX_EVENTS * sizeof(xhci_trb));
+		fEventIdx = 0;
+		fEventCcs = 1;
+	}
+
+	WriteRunReg32(XHCI_ERSTSZ(0), XHCI_ERSTS_SET(1));
+	WriteRunReg32(XHCI_ERDP_LO(0), (uint32)fErst->rs_addr);
+	WriteRunReg32(XHCI_ERDP_HI(0), (uint32)(fErst->rs_addr >> 32));
+	WriteRunReg32(XHCI_ERSTBA_LO(0), (uint32)fErstDMAAddress);
+	WriteRunReg32(XHCI_ERSTBA_HI(0), (uint32)(fErstDMAAddress >> 32));
+
+	Lock();
+	_ResetCommandRing();
+	fAsleep = false;
+	Unlock();
+
+	_SetInterruptModeration();
+	WriteRunReg32(XHCI_IMAN(0), ReadRunReg32(XHCI_IMAN(0)) | IMAN_INTR_ENA);
+
+	WriteOpReg(XHCI_CMD, CMD_RUN | CMD_INTE | CMD_HSEE);
+	if (WaitOpBits(XHCI_STS, STS_HCH, 0) != B_OK) {
+		TRACE_ERROR("HCH start up timeout after resume\n");
+		return _GiveUpResume(B_TIMED_OUT);
+	}
+
+	_MarkDevicesToAddAgain();
+	status = _ResetResumeDevices();
+
+	// The hub looks at the ports again: at those whose device is lost, and
+	// at what was plugged in or out meanwhile.
+	fStack->ContinueExplore();
+	return status;
+}
+
+
+void
+XHCI::_StopEndpoints()
+{
+	int32 stopped = 0;
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		xhci_device* device = &fDevices[slot];
+		if (device->slot == 0)
+			continue;
+
+		for (int32 i = 0; i < XHCI_MAX_ENDPOINTS - 1; i++) {
+			xhci_endpoint* endpoint = &device->endpoints[i];
+			if (endpoint->trbs == NULL)
+				continue;
+
+			MutexLocker locker(endpoint->lock);
+			endpoint->asleep = true;
+			const bool cancel = i == 0 && !endpoint->td_list.IsEmpty();
+			locker.Unlock();
+
+			if (cancel && device->usb_device != NULL) {
+				// A request to the device itself would come before its new
+				// address. The driver that waits for it gets an error.
+				CancelQueuedTransfers(device->usb_device->DefaultPipe(),
+					false);
+			}
+			if (_GetEndpointState(endpoint) == ENDPOINT_STATE_RUNNING
+				&& StopEndpoint(true, endpoint) == B_OK) {
+				stopped++;
+			}
+		}
+	}
+	TRACE_ALWAYS("suspending, %" B_PRId32 " endpoints stopped\n", stopped);
+}
+
+
+/*!	The caller has the bus locked, or is the only one that uses it. */
+void
+XHCI::_ResetCommandRing()
+{
+	const phys_addr_t address = fErst->rs_addr
+		+ XHCI_MAX_EVENTS * sizeof(xhci_trb);
+	memset(fCmdRing, 0, XHCI_MAX_COMMANDS * sizeof(xhci_trb));
+	fCmdRing[XHCI_MAX_COMMANDS - 1].address = address;
+	fCmdIdx = 0;
+	fCmdCcs = 1;
+	fCmdAddr = 0;
+	memory_write_barrier();
+	WriteOpReg(XHCI_CRCR_LO, (uint32)address | CRCR_RCS);
+	WriteOpReg(XHCI_CRCR_HI, (uint32)(address >> 32));
+}
+
+
+/*!	The serial number of \a device as one number (FNV-1a of its string).
+	B_ENTRY_NOT_FOUND when it has none; another error when it has one that
+	cannot be read, which says nothing about what device it is.
+*/
+status_t
+XHCI::_ReadSerial(Device* device, uint64& serial)
+{
+	static const bigtime_t kLimit = 5000000;
+		// no new try after it: a request can take five seconds itself
+
+	uint8 text[255];
+	size_t length = 0;
+	const bigtime_t start = system_time();
+	status_t status = B_ERROR;
+	for (int32 tries = 0; tries < 3; tries++) {
+		status = device->GetString(device->DeviceDescriptor()->serial_number,
+			text, sizeof(text), &length);
+		if (status == B_OK || status == B_ENTRY_NOT_FOUND
+			|| system_time() - start >= kLimit) {
+			break;
+		}
+		snooze(50000);
+	}
+	if (status != B_OK)
+		return status;
+	if (length <= 2)
+		return B_ENTRY_NOT_FOUND;
+
+	serial = 0xcbf29ce484222325ULL;
+	for (size_t i = 0; i < length; i++) {
+		serial ^= text[i];
+		serial *= 0x100000001b3ULL;
+	}
+	return B_OK;
+}
+
+
+void
+XHCI::_LosePort(uint32 rootPort)
+{
+	if (rootPort >= 1 && rootPort <= fPortCount)
+		fPortLost[rootPort - 1] = true;
+}
+
+
+/*!	Finds the devices that are not set up here, because nobody would tell
+	their driver that they were reset. They are added as new ones.
+*/
+void
+XHCI::_MarkDevicesToAddAgain()
+{
+	fStack->AddDevicesAgain(this);
+
+	// A camera has no driver that is told about it: the media server uses it
+	// through usb_raw. The camera forgets which picture was agreed on, and
+	// the server only asks for one when it opens the camera.
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		Device* device = fDevices[slot].slot != 0
+			? fDevices[slot].usb_device : NULL;
+		if (device != NULL && device->HasInterfaceClass(USB_VIDEO_DEVICE_CLASS)
+			&& !device->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
+			device->AddAgain();
+		}
+	}
+}
+
+
+/*!	Gives every device its old slot back. They come in order: the controller
+	hands out the lowest free one. Those of no device are given back
+	afterwards; those of a device that fails stay enabled until it is freed.
+	Clears \a used for a slot that did not come back.
+*/
+status_t
+XHCI::_EnableOldSlots(bool* used)
+{
+	uint8 fillers[XHCI_MAX_DEVICES];
+	int32 fillerCount = 0;
+	status_t result = B_OK;
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		if (!used[slot])
+			continue;
+
+		uint8 got = 0;
+		// (at most one round for each slot the controller has)
+		for (int32 tries = 0; tries < XHCI_MAX_DEVICES; tries++) {
+			result = EnableSlot(&got);
+			if (result != B_OK) {
+				got = 0;
+				break;
+			}
+			if (got >= slot)
+				break;
+			if (!used[got] && fillerCount < XHCI_MAX_DEVICES)
+				fillers[fillerCount++] = got;
+			// (a used slot below this one was enabled already)
+		}
+		if (got == slot)
+			continue;
+
+		TRACE_ERROR("slot %" B_PRId32 " not given back (%u)\n", slot, got);
+		if (got != 0 && got < XHCI_MAX_DEVICES && !used[got]
+			&& fillerCount < XHCI_MAX_DEVICES) {
+			fillers[fillerCount++] = got;
+		}
+		for (int32 other = slot; other < XHCI_MAX_DEVICES; other++) {
+			if (used[other]) {
+				used[other] = false;
+				_LosePort(SLOT_1_RH_PORT_GET(_ReadContext(
+					&fDevices[other].input_ctx->slot.dwslot1)));
+			}
+		}
+		break;
+	}
+
+	for (int32 i = 0; i < fillerCount; i++)
+		DisableSlot(fillers[i]);
+	return result;
+}
+
+
+/*!	After the controller is reset, every device gets its old slot back and is
+	reset, addressed and configured again, its queued transfers continuing. A
+	hub comes before the devices behind it.
+
+	A device that does not come back the same, or whose driver wants it as a
+	new one, is enumerated anew: one on a port of the controller because that
+	port reports a connection change, one behind a hub because the hub is told
+	to add it again. When a hub does not come back, what is behind it goes with
+	it. An error means that the controller does not carry out commands.
+*/
+status_t
+XHCI::_ResetResumeDevices()
+{
+	const bigtime_t start = system_time();
+	bool used[XHCI_MAX_DEVICES] = {};
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		xhci_device* device = &fDevices[slot];
+		used[slot] = device->slot != 0 && device->input_ctx != NULL;
+		device->awake = false;
+	}
+
+	status_t result = _EnableOldSlots(used);
+
+	int32 resumed = 0, lost = 0;
+	for (uint8 depth = 1; depth <= XHCI_MAX_HUB_DEPTH; depth++) {
+		for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+			xhci_device* device = &fDevices[slot];
+			Device* usbDevice = used[slot] ? device->usb_device : NULL;
+			if (usbDevice == NULL) {
+				if (used[slot] && depth == 1) {
+					_LosePort(SLOT_1_RH_PORT_GET(_ReadContext(
+						&device->input_ctx->slot.dwslot1)));
+				}
+				continue;
+			}
+			if (usbDevice->Depth() != depth)
+				continue;
+
+			Hub* hub = usbDevice->Parent() == fRootHub
+				? NULL : (Hub*)usbDevice->Parent();
+			if (hub != NULL
+				&& !((xhci_device*)hub->ControllerCookie())->awake) {
+				lost++;
+				continue;
+			}
+
+			status_t status;
+			if (usbDevice->IsToAddAgain())
+				status = B_INTERRUPTED;
+			else if (system_time() - start >= XHCI_WAKE_LIMIT)
+				status = B_TIMED_OUT;
+			else
+				status = _ResetResumeDevice(device, hub, start);
+			if (status == B_OK) {
+				device->awake = true;
+				resumed++;
+				continue;
+			}
+
+			lost++;
+			uint32 rootPort = SLOT_1_RH_PORT_GET(
+				_ReadContext(&device->input_ctx->slot.dwslot1));
+			if (hub == NULL)
+				_LosePort(rootPort);
+			else
+				usbDevice->AddAgain();
+			TRACE_ALWAYS("slot %" B_PRId32 " (root port %" B_PRIu32 ", %s): "
+				"%s, enumerating again\n", slot, rootPort,
+				hub == NULL ? "direct" : "behind a hub",
+				status == B_INTERRUPTED ? "its driver wants a new device"
+					: strerror(status));
+		}
+	}
+
+	TRACE_ALWAYS("after reset: %" B_PRId32 " devices set up again, %" B_PRId32
+		" enumerated anew, in %" B_PRIdBIGTIME " ms\n", resumed, lost,
+		(system_time() - start) / 1000);
+	return result;
+}
+
+
+/*!	Resets a port of the controller, for the device that was on it. */
+status_t
+XHCI::_ResetRootPort(uint8 port, bigtime_t connectUntil)
+{
+	// A device that was powered off in the sleep takes a moment to connect
+	// again (Linux waits for the ports to settle, too).
+	uint32 portStatus = ReadOpReg(XHCI_PORTSC(port));
+	while ((portStatus & PS_CCS) == 0 && system_time() < connectUntil) {
+		snooze(50000);
+		portStatus = ReadOpReg(XHCI_PORTSC(port));
+	}
+	if ((portStatus & PS_CCS) == 0)
+		return B_DEV_NOT_READY;
+
+	// Reset the port: a USB 2 port is enabled by it; a SuperSpeed one trains
+	// by itself, or needs a warm reset.
+	bool superSpeed = fPortSpeeds[port] >= USB_SPEED_SUPERSPEED;
+	if (!superSpeed || (portStatus & PS_PED) == 0) {
+		WriteOpReg(XHCI_PORTSC(port), (portStatus & ~PS_CLEAR)
+			| (superSpeed ? PS_WPR : PS_PR));
+		for (int32 i = 0; i < 50; i++) {
+			snooze(5000);
+			portStatus = ReadOpReg(XHCI_PORTSC(port));
+			if ((portStatus & PS_PR) == 0 && (portStatus & PS_PED) != 0)
+				break;
+		}
+		snooze(USB_DELAY_PORT_RESET_RECOVERY);
+		portStatus = ReadOpReg(XHCI_PORTSC(port));
+	}
+	WriteOpReg(XHCI_PORTSC(port), (portStatus & ~PS_CLEAR) | PS_CSC | PS_PEC
+		| PS_WRC | PS_PRC | PS_PLC | PS_CEC);
+	if ((portStatus & PS_PED) == 0 || (portStatus & PS_CCS) == 0)
+		return B_DEV_NOT_READY;
+	return B_OK;
+}
+
+
+/*!	\a hub is NULL for a device on a port of the controller itself. */
+status_t
+XHCI::_ResetResumeDevice(xhci_device* device, Hub* hub, bigtime_t start)
+{
+	const uint32 rootPort = SLOT_1_RH_PORT_GET(
+		_ReadContext(&device->input_ctx->slot.dwslot1));
+	status_t status;
+	if (hub != NULL) {
+		status = hub->ResumePort(device->usb_device,
+			((xhci_device*)hub->ControllerCookie())->ports_powered
+				+ XHCI_WAKE_CONNECT_TIME);
+	} else if (rootPort >= 1 && rootPort <= fPortCount) {
+		status = _ResetRootPort(rootPort - 1, start + XHCI_WAKE_CONNECT_TIME);
+	} else
+		status = B_BAD_VALUE;
+	if (status != B_OK)
+		return status;
+
+	// The rings start over, with the transfers that were queued.
+	uint32 endpointFlags = 0;
+	for (int32 i = 0; i < XHCI_MAX_ENDPOINTS - 1; i++) {
+		xhci_endpoint* endpoint = &device->endpoints[i];
+		if (endpoint->trbs == NULL)
+			continue;
+		_RebuildRing(endpoint);
+		if (i > 0)
+			endpointFlags |= 1 << (i + 1);
+	}
+
+	status = _ConfigureResetDevice(device, endpointFlags);
+	if (status == B_OK
+		&& (device->usb_device->Type() & USB_OBJECT_HUB) != 0) {
+		status = ((Hub*)device->usb_device)->ResumePorts();
+		device->ports_powered = system_time();
+	}
+	if (status != B_OK) {
+		// The queued transfers are canceled when the hub lets go of the
+		// device.
+		return status;
+	}
+
+	for (int32 i = 1; i < XHCI_MAX_ENDPOINTS - 1; i++)
+		_WakeEndpoint(&device->endpoints[i]);
+
+	TRACE_ALWAYS("slot %u (root port %" B_PRIu32 ", depth %u): set up again "
+		"after reset, address %u\n", device->slot, rootPort,
+		device->usb_device->Depth(), device->address);
+	return B_OK;
+}
+
+
+/*!	Writes an endpoint's ring anew, with the transfers that are queued, in
+	their order. In one go under the lock, so that a transfer can be canceled
+	at any other moment. The controller does not know the ring yet.
+*/
+void
+XHCI::_RebuildRing(xhci_endpoint* endpoint)
+{
+	DoublyLinkedList<xhci_td> queued;
+	DoublyLinkedList<xhci_td> unused;
+
+	MutexLocker locker(endpoint->lock);
+	queued.TakeFrom(&endpoint->td_list);
+	memset(endpoint->trbs, 0, sizeof(xhci_trb) * XHCI_ENDPOINT_RING_SIZE);
+	endpoint->used = 0;
+	endpoint->next = 0;
+	endpoint->status = 0;
+	while (xhci_td* td = queued.RemoveHead()) {
+		// (without a transfer it was canceled)
+		if (td->transfer == NULL
+			|| _LinkDescriptorLocked(td, endpoint) != B_OK) {
+			unused.Add(td);
+		}
+	}
+	locker.Unlock();
+
+	while (xhci_td* td = unused.RemoveHead()) {
+		Transfer* transfer = td->transfer;
+		FreeDescriptor(td);
+		if (transfer != NULL) {
+			transfer->Finished(B_DEV_NOT_READY, 0);
+			delete transfer;
+		}
+	}
+}
+
+
+/*!	Lets the endpoint run again, with what is queued. */
+void
+XHCI::_WakeEndpoint(xhci_endpoint* endpoint)
+{
+	if (endpoint->trbs == NULL)
+		return;
+
+	MutexLocker locker(endpoint->lock);
+	endpoint->asleep = false;
+	const bool ring = !endpoint->td_list.IsEmpty();
+	locker.Unlock();
+
+	if (ring)
+		Ring(endpoint->device->slot, endpoint->id + 1);
+}
+
+
+status_t
+XHCI::_ConfigureResetDevice(xhci_device* device, uint32 endpointFlags)
+{
+	Device* usbDevice = device->usb_device;
+	fDcba->baseAddress[device->slot] = device->device_ctx_addr;
+	memset(device->device_ctx, 0,
+		sizeof(*device->device_ctx) << fContextSizeShift);
+
+	// The input context as at the device's first addressing: the slot and
+	// EP0 only, one context entry; the endpoints come with Configure
+	// Endpoint below.
+	_WriteContext(&device->input_ctx->input.dropFlags, 0);
+	_WriteContext(&device->input_ctx->input.addFlags, 3);
+	uint32 dwslot0 = _ReadContext(&device->input_ctx->slot.dwslot0);
+	const uint32 dwslot1 = _ReadContext(&device->input_ctx->slot.dwslot1);
+	const uint32 dwslot2 = _ReadContext(&device->input_ctx->slot.dwslot2);
+	const bool isHub = (dwslot0 & SLOT_0_HUB_BIT) != 0;
+	_WriteContext(&device->input_ctx->slot.dwslot0,
+		(dwslot0 & ~(SLOT_0_NUM_ENTRIES(0x1f) | SLOT_0_HUB_BIT))
+			| SLOT_0_NUM_ENTRIES(1));
+	// That it is a hub, with how many ports, comes with Configure Endpoint,
+	// too (xHCI 1.2, 4.6.6 and 6.2.2).
+	_WriteContext(&device->input_ctx->slot.dwslot1,
+		dwslot1 & ~SLOT_1_NUM_PORTS(0xff));
+	if (isHub) {
+		_WriteContext(&device->input_ctx->slot.dwslot2,
+			dwslot2 & ~SLOT_2_TT_TIME(3));
+	}
+	_WriteContext(&device->input_ctx->slot.dwslot3, 0);
+	status_t status = SetAddress(device->input_ctx_addr, false, device->slot);
+	if (status != B_OK) {
+		// Try it in two steps (BSR first), as Linux does for devices that
+		// want it.
+		memset(device->device_ctx, 0,
+			sizeof(*device->device_ctx) << fContextSizeShift);
+		status = SetAddress(device->input_ctx_addr, true, device->slot);
+		if (status == B_OK) {
+			snooze(10000);
+			status = SetAddress(device->input_ctx_addr, false, device->slot);
+		}
+	}
+	_WriteContext(&device->input_ctx->slot.dwslot0, dwslot0);
+	_WriteContext(&device->input_ctx->slot.dwslot1, dwslot1);
+	_WriteContext(&device->input_ctx->slot.dwslot2, dwslot2);
+	if (status != B_OK)
+		return status;
+	device->address = SLOT_3_DEVICE_ADDRESS_GET(_ReadContext(
+		&device->device_ctx->slot.dwslot3));
+	snooze(USB_DELAY_SET_ADDRESS);
+
+	if (endpointFlags != 0 || isHub) {
+		_WriteContext(&device->input_ctx->slot.dwslot0,
+			(dwslot0 & ~SLOT_0_NUM_ENTRIES(0x1f))
+				| SLOT_0_NUM_ENTRIES(XHCI_MAX_ENDPOINTS - 1));
+		_WriteContext(&device->input_ctx->input.dropFlags, 0);
+		_WriteContext(&device->input_ctx->input.addFlags, endpointFlags | 1);
+		status = ConfigureEndpoint(device->input_ctx_addr, false,
+			device->slot);
+		if (status != B_OK)
+			return status;
+	}
+
+	_WakeEndpoint(&device->endpoints[0]);
+
+	// A different device can share the vendor and product IDs. Check
+	// the entire descriptor before restoring the old configuration.
+	// (actualLength is what was asked for, also when the device sent less;
+	// the comparison covers the length in the descriptor.)
+	usb_device_descriptor descriptor;
+	size_t actualLength = 0;
+	status = usbDevice->DefaultPipe()->SendRequest(
+		USB_REQTYPE_DEVICE_IN | USB_REQTYPE_STANDARD,
+		USB_REQUEST_GET_DESCRIPTOR, USB_DESCRIPTOR_DEVICE << 8, 0,
+		sizeof(descriptor), &descriptor, sizeof(descriptor), &actualLength);
+	const usb_device_descriptor* known = usbDevice->DeviceDescriptor();
+	if (status != B_OK || actualLength != sizeof(descriptor)
+		|| memcmp(&descriptor, known, sizeof(descriptor)) != 0) {
+		return status != B_OK ? status : B_DEV_NOT_READY;
+	}
+	if (device->serial != 0) {
+		uint64 serial = 0;
+		status = _ReadSerial(usbDevice, serial);
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+			TRACE_ALWAYS("slot %u: its serial number is not readable\n",
+				device->slot);
+			return status;
+		}
+		if (serial != device->serial) {
+			TRACE_ALWAYS("slot %u: a disk with another serial number\n",
+				device->slot);
+			return B_DEV_NOT_READY;
+		}
+	}
+
+	const usb_configuration_info* configuration = usbDevice->Configuration();
+	if (configuration != NULL) {
+		status = usbDevice->DefaultPipe()->SendRequest(
+			USB_REQTYPE_DEVICE_OUT | USB_REQTYPE_STANDARD,
+			USB_REQUEST_SET_CONFIGURATION,
+			configuration->descr->configuration_value, 0, 0, NULL, 0, NULL);
+		if (status != B_OK)
+			return status;
+
+		for (size_t i = 0; i < configuration->interface_count; i++) {
+			const usb_interface_info* active
+				= configuration->interface[i].active;
+			if (active == NULL || active->descr->alternate_setting == 0)
+				continue;
+			usbDevice->DefaultPipe()->SendRequest(
+				USB_REQTYPE_INTERFACE_OUT | USB_REQTYPE_STANDARD,
+				USB_REQUEST_SET_INTERFACE, active->descr->alternate_setting,
+				active->descr->interface_number, 0, NULL, 0, NULL);
+		}
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 XHCI::SubmitTransfer(Transfer* transfer)
 {
@@ -1230,6 +1974,14 @@ XHCI::SubmitControlRequest(Transfer* transfer)
 		panic("endpoint is not initialized!");
 		return B_NO_INIT;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (endpoint->asleep) {
+		// It would run before the device has its address again.
+		return B_DEV_NOT_READY;
+	}
+	// SPDX-SnippetEnd
 
 	if (transfer->IsPhysical()) {
 		// We don't handle this case.
@@ -2582,6 +3334,11 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	// SPDX-License-Identifier: MIT
 	endpoint0->recovering = false;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	endpoint0->asleep = false;
+	// SPDX-SnippetEnd
 	endpoint0->trbs = device->trbs;
 	endpoint0->trb_addr = device->trb_addr;
 
@@ -2723,6 +3480,11 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	// otherwise happen when this Pipe object is destroyed.
 	pipe.SetControllerCookie(NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	device->usb_device = deviceObject;
+	// SPDX-SnippetEnd
 	deviceObject->RegisterNode();
 
 	TRACE("AllocateDevice() port %d slot %d\n", hubPort, slot);
@@ -2876,6 +3638,11 @@ XHCI::_InsertEndpointForPipe(Pipe* pipe)
 		// SPDX-License-Identifier: MIT
 		endpoint->recovering = false;
 		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		endpoint->asleep = false;
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 Bryan Irvine
@@ -2988,14 +3755,17 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+// SPDX-License-Identifier: MIT
+/*!	Puts the descriptor on the endpoint's ring, without telling the
+	controller. The endpoint is locked. Was part of _LinkDescriptorForPipe()
+	in Haiku.
+*/
 status_t
-XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
+XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
-	TRACE("link descriptor for pipe\n");
-
-	// Use mutex_trylock first, in case we are in KDL.
-	MutexLocker endpointLocker(&endpoint->lock, mutex_trylock(&endpoint->lock) == B_OK);
-
 	// "used" refers to the number of currently linked TDs, not the number of
 	// used TRBs on the ring (we use 2 TRBs on the ring per transfer.)
 	// Furthermore, we have to leave an empty item between the head and tail.
@@ -3082,12 +3852,8 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 
 	// Everything is ready, so write the cycle bit.
 	endpoint->trbs[link].flags |= B_HOST_TO_LENDIAN_INT32(TRB_3_CYCLE_BIT);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
-	// SPDX-License-Identifier: MIT
 	descriptor->ring_link = (uint8)link;
 	descriptor->ring_event_data = (uint8)eventdata;
-	// SPDX-SnippetEnd
 
 	TRACE("_LinkDescriptorForPipe pLink %p phys 0x%" B_PRIxPHYSADDR
 		" 0x%" B_PRIxPHYSADDR " 0x%08" B_PRIx32 "\n", &endpoint->trbs[link],
@@ -3096,11 +3862,28 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 		B_LENDIAN_TO_HOST_INT32(endpoint->trbs[link].flags));
 
 	endpoint->next = next;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	const bool ring = !endpoint->recovering;
-	// SPDX-SnippetEnd
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
+{
+	TRACE("link descriptor for pipe\n");
+
+	// Use mutex_trylock first, in case we are in KDL.
+	MutexLocker endpointLocker(&endpoint->lock, mutex_trylock(&endpoint->lock) == B_OK);
+
+	status_t status = _LinkDescriptorLocked(descriptor, endpoint);
+	if (status != B_OK)
+		return status;
+
+	const bool ring = !endpoint->recovering && !endpoint->asleep;
 	endpointLocker.Unlock();
 
 	TRACE("Endpoint status 0x%08" B_PRIx32 " 0x%08" B_PRIx32 " 0x%016" B_PRIx64 "\n",
@@ -3108,12 +3891,8 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint1),
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].qwendpoint2));
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (ring)
 		Ring(endpoint->device->slot, endpoint->id + 1);
-	// SPDX-SnippetEnd
 
 	TRACE("Endpoint status 0x%08" B_PRIx32 " 0x%08" B_PRIx32 " 0x%016" B_PRIx64 "\n",
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint0),
@@ -3122,6 +3901,7 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -3324,6 +4104,17 @@ XHCI::GetPortStatus(uint8 index, usb_port_status* status)
 		return B_BAD_INDEX;
 
 	status->status = status->change = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Let the hub retire the old slot before addressing a replacement
+	// on this port. Once the hub clears the change it sees the actual
+	// connection on its next pass.
+	if (fPortLost[index]) {
+		status->change = PORT_STATUS_CONNECTION;
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	uint32 portStatus = ReadOpReg(XHCI_PORTSC(index));
 	TRACE("port %" B_PRId8 " status=0x%08" B_PRIx32 "\n", index, portStatus);
 
@@ -3489,6 +4280,11 @@ XHCI::ClearPortFeature(uint8 index, uint16 feature)
 			WriteOpReg(portRegister, portStatus & ~PS_PP);
 			break;
 		case C_PORT_CONNECTION:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			fPortLost[index] = false;
+			// SPDX-SnippetEnd
 			WriteOpReg(portRegister, portStatus | PS_CSC);
 			break;
 		case C_PORT_ENABLE:
@@ -3745,6 +4541,17 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (endpoint->asleep && (completionCode == COMP_STOPPED
+			|| completionCode == COMP_STOPPED_LENGTH_INVALID)) {
+		// The computer goes to sleep. The transfer stays queued, and starts
+		// again after the wake.
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	int32 remainder = TRB_2_REM_GET(trb->status), transferred = -1;
 	if ((flags & TRB_3_EVENT_DATA_BIT) != 0) {
 		// In the case of an Event Data TRB, value in the status field refers
@@ -3936,6 +4743,14 @@ XHCI::DoCommand(xhci_trb* trb)
 		TRACE("Unable to get lock!\n");
 		return B_ERROR;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAsleep) {
+		Unlock();
+		return B_DEV_NOT_READY;
+	}
+	// SPDX-SnippetEnd
 
 	QueueCommand(trb);
 	Ring(0, 0);
@@ -4247,50 +5062,27 @@ XHCI::FinishThread(void* data)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void
 XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 {
-// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (endpoint == NULL || endpoint->trbs == NULL || endpoint->device == NULL
 		|| td == NULL || td->trbs == NULL
 		|| td->trb_used >= td->trb_count
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		|| _GetEndpointState(endpoint) != ENDPOINT_STATE_HALTED) {
 		return;
 	}
-		// SPDX-SnippetEnd
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// The link at the end of the descriptor returns to its Event Data TRB
 	// on the endpoint ring. The ring continues at the TRB after that one.
 	// On this CPU the descriptor buffer is host endian, which is little
 	// endian, so the swap is a no-op.
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	const phys_addr_t resume = B_LENDIAN_TO_HOST_INT64(
 		td->trbs[td->trb_used].address) + sizeof(xhci_trb);
 
 	MutexLocker endpointLocker(endpoint->lock);
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (endpoint->recovering)
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		return;
 	endpoint->recovering = true;
 	endpointLocker.Unlock();
@@ -4306,15 +5098,7 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		endpoint->next = 0;
 		status = SetTRDequeue(endpoint->trb_addr, 0, endpoint->id + 1,
 			endpoint->device->slot);
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	} else if (status == B_OK) {
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		status = SetTRDequeue(resume, 0, endpoint->id + 1,
 			endpoint->device->slot);
 	}
@@ -4324,21 +5108,13 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 			strerror(status));
 	}
 	endpoint->recovering = false;
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	const bool ring = !endpoint->td_list.IsEmpty();
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
+	const bool ring = !endpoint->td_list.IsEmpty() && !endpoint->asleep;
 	endpointLocker.Unlock();
 
 	if (ring)
 		Ring(endpoint->device->slot, endpoint->id + 1);
 }
-	// SPDX-SnippetEnd
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

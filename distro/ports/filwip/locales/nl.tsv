@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+About FilWip…	Over FilWip…
+What you did	Wat je deed
+Terminal history	Terminal-geschiedenis
+Presets:	Keuzes:
+Clean up	Opruimen
+Quit	Stoppen
+MediaPlayer playlist	Afspeellijst van MediaPlayer
+Cookies	Cookies
+%size% erased	%size% gewist
+Files	Bestanden
+Selection	Selectie
+The commands you typed	De opdrachten die je typte
+%program% was opened meanwhile, so its files are still there.	%program% is intussen geopend, dus die bestanden zijn er nog.
+Keeps what is checked now under a name.	Bewaart onder een naam wat nu is aangevinkt.
+Signs you out of websites	Je wordt uitgelogd bij websites
+You cannot get them back.	Je kunt ze niet terughalen.
+OK	OK
+Empty	Leeg
+History	Geschiedenis
+Delete preset	Keuze verwijderen
+The version for R5	De versie voor R5
+Session	Sessie
+Enhanced for R5 Operating System	Verbeterd voor R5 Operating System
+Default	Standaard
+Select all	Alles selecteren
+Cookies and website data	Cookies en gegevens van websites
+Save as preset	Keuze bewaren
+Save as preset…	Keuze bewaren…
+The last list you played	De laatste lijst die je afspeelde
+License	Licentie
+FilWip	FilWip
+Cancel	Annuleren
+Stop	Stop
+{0, plural, one{Erase # file, %size%?} other{Erase # files, %size%?}}	{0, plural, one{# bestand van %size% wissen?} other{# bestanden wissen, samen %size%?}}
+Your choice	Eigen keuze
+Erase	Wissen
+Name	Naam
+%size% selected	%size% geselecteerd
+{0, plural, one{# file or folder could not be erased:} other{# files and folders could not be erased. The first one:}}	{0, plural, one{# bestand of map kon niet worden gewist:} other{# bestanden en mappen konden niet worden gewist. De eerste:}}
+Save	Bewaren
+The pages you visited	De pagina's die je bezocht
+Select none	Niets selecteren
+Ramshankar (original author)	Ramshankar (oorspronkelijke maker)
+Nothing to erase	Niets te wissen
+Close %program% first	Sluit eerst %program%
+Erases the files that programs leave behind.	Wist de bestanden die programma's achterlaten.
+Count again	Opnieuw tellen
+The tabs that come back when you start it	De tabbladen die terugkomen als je het start
+Counting…	Tellen…
+Trash	Prullenmand
+Somebody Public License, and MIT for R5's parts.	Somebody Public License, en MIT voor de delen van R5.
+This is a changed version, not a distribution of the original author,	Dit is een aangepaste versie, geen uitgave van de oorspronkelijke maker,
+who is not responsible or liable for it.	die er niet voor verantwoordelijk of aansprakelijk is.
+App store cache	App-winkelcache
+Lists and pictures, fetched again when needed	Lijsten en plaatjes, worden weer opgehaald als dat nodig is
+What you threw away in Tracker	Wat je in Tracker weggooide
+Queries	Zoekopdrachten
+Saved and recent searches in Tracker	Bewaarde en recente zoekopdrachten in Tracker
+{0, plural, one{# folder} other{# folders}}	{0, plural, one{# map} other{# mappen}}
+Part of it cannot be read, or is not yours	Een deel is niet te lezen of niet van jou
+Cannot be read, or is not yours	Niet te lezen of niet van jou
+Empty folders selected	Lege mappen geselecteerd
+{0, plural, one{Erase # empty folder?} other{Erase # empty folders?}}	{0, plural, one{# lege map wissen?} other{# lege mappen wissen?}}
+{0, plural, one{# folder erased} other{# folders erased}}	{0, plural, one{# map gewist} other{# mappen gewist}}
+Signs you out, also in other WebKit programs	Je wordt uitgelogd, ook in andere WebKit-programma's
+What you threw away, on %disks%	Wat je weggooide, op %disks%
+%item% on %disks%	%item% op %disks%

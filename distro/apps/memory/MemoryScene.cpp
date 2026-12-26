@@ -174,6 +174,7 @@ MemoryScene::FadeBoard(bool out, bigtime_t now)
 SceneState
 MemoryScene::Build(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads)
 {
+	fLayout.SetAtlas(Atlas::kSize, Atlas::kPadding, atlas.Scale());
 	SceneState state = kSceneStill;
 	if (!_BuildAll(now, atlas, quads, state, false)) {
 		// The atlas was full: start it again with what this frame needs
@@ -358,7 +359,7 @@ MemoryScene::_AddCard(uint32 card, bigtime_t now, float boardAlpha,
 		return false;
 	if (status != B_OK)
 		return true;
-	Quad icon = image_quad(source, cx + dx, cy, scale, alpha);
+	Quad icon = image_quad(atlas, source, cx + dx, cy, scale, alpha);
 	if (scale == 1 && narrow == 1 && dx == 0) {
 		// On whole pixels, so the icon is drawn 1:1 and sharp.
 		icon.rect[0] = roundf(icon.rect[0]);
@@ -378,7 +379,8 @@ MemoryScene::_IconSource(uint32 face, Atlas& atlas, BRect& source)
 {
 	if (fIcons == NULL)
 		return B_NO_INIT;
-	int32 side = (int32)fLayout.IconSide();
+	// In the pixels of the screen.
+	int32 side = (int32)floorf(fLayout.IconSide() * atlas.Scale());
 	BString key;
 	key.SetToFormat("I|%u|%d", (unsigned)face, (int)side);
 	source = atlas.Find(key.String());

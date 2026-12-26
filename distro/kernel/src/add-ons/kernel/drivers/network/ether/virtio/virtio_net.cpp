@@ -86,6 +86,21 @@ typedef struct {
 	mutex					txLock;
 
 	::virtio_queue			ctrlQueue;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct {
+		struct virtio_net_ctrl_hdr hdr;
+		uint8				pad1;
+		uint8				onoff;
+		uint8				pad2;
+		uint8				ack;
+	} __attribute__((aligned(2))) ctrlCommand;
+		// here and not on the stack: the device may answer late
+	bool					deviceReady;
+	bool					asleep;
+		// protected by txLock
+	// SPDX-SnippetEnd
 
 	bool					nonblocking;
 	bool					promiscuous;
@@ -235,17 +250,18 @@ virtio_net_rx_enqueue_buf(virtio_net_driver_info* info, BufInfo* buf)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
 virtio_net_ctrl_exec_cmd(virtio_net_driver_info* info, int cmd, bool value)
 {
-	struct {
-		struct virtio_net_ctrl_hdr hdr;
-		uint8 pad1;
-		uint8 onoff;
-		uint8 pad2;
-		uint8 ack;
-	} s __attribute__((aligned(2)));
+	// A command that is still not answered keeps the queue, and its memory.
+	if (!info->virtio->queue_is_empty(info->ctrlQueue)
+		&& !info->virtio->queue_dequeue(info->ctrlQueue, NULL, NULL))
+		return B_ERROR;
 
+	auto& s = info->ctrlCommand;
 	s.hdr.net_class = VIRTIO_NET_CTRL_RX;
 	s.hdr.cmd = cmd;
 	s.onoff = value;
@@ -262,19 +278,21 @@ virtio_net_ctrl_exec_cmd(virtio_net_driver_info* info, int cmd, bool value)
 	if (status != B_OK)
 		return status;
 
-	if (!info->virtio->queue_is_empty(info->ctrlQueue))
-		return B_ERROR;
-
 	status = info->virtio->queue_request_v(info->ctrlQueue, entries, 2, 1,
 		NULL);
 	if (status != B_OK)
 		return status;
 
-	while (!info->virtio->queue_dequeue(info->ctrlQueue, NULL, NULL))
+	const bigtime_t deadline = system_time() + 1000000;
+	while (!info->virtio->queue_dequeue(info->ctrlQueue, NULL, NULL)) {
+		if (system_time() > deadline)
+			return B_TIMED_OUT;
 		spin(10);
+	}
 
 	return s.ack == VIRTIO_NET_OK ? B_OK : B_IO_ERROR;
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -501,6 +519,11 @@ virtio_net_init_device(void* _info, void** _cookie)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	info->deviceReady = true;
+	// SPDX-SnippetEnd
 	*_cookie = info;
 	return B_OK;
 
@@ -535,6 +558,11 @@ virtio_net_uninit_device(void* _cookie)
 	CALLED();
 	virtio_net_driver_info* info = (virtio_net_driver_info*)_cookie;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	info->deviceReady = false;
+	// SPDX-SnippetEnd
 	info->virtio->free_interrupts(info->virtio_device);
 
 	mutex_destroy(&info->rxLock);
@@ -826,6 +854,14 @@ virtio_net_send(void* cookie, net_buffer* buffer)
 			info->txFreeList.Add(buf);
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (info->asleep) {
+		mutex_unlock(&info->txLock);
+		return B_DEV_NOT_READY;
+	}
+	// SPDX-SnippetEnd
 	BufInfo* buf = info->txFreeList.RemoveHead();
 
 	const size_t size = MIN(MAX_FRAME_SIZE, buffer->size);
@@ -1173,6 +1209,83 @@ virtio_net_register_child_devices(void* _cookie)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the frames that are queued go out, for at most a second, and refuses
+	new ones: the network stack sends again what matters. The receive buffers
+	stay queued. The bus manager stops the device and gives it those again
+	after the sleep.
+*/
+static status_t
+virtio_net_suspend(void* _cookie, int32 /*state*/)
+{
+	virtio_net_driver_info* info = (virtio_net_driver_info*)_cookie;
+	if (!info->deviceReady)
+		return B_OK;
+
+	if ((info->features & VIRTIO_NET_F_CTRL_VQ) != 0)
+		info->virtio->queue_dequeue(info->ctrlQueue, NULL, NULL);
+
+	const bigtime_t deadline = system_time() + 1000000;
+	while (true) {
+		MutexLocker locker(info->txLock);
+		info->asleep = true;
+		BufInfo* buf = NULL;
+		while (info->virtio->queue_dequeue(info->txQueues[0], (void**)&buf,
+				NULL)) {
+			info->txFreeList.Add(buf);
+		}
+		if (info->virtio->queue_is_empty(info->txQueues[0]))
+			return B_OK;
+		if (system_time() > deadline) {
+			info->asleep = false;
+			ERROR("frames do not go out, not sleeping\n");
+			return B_TIMED_OUT;
+		}
+		locker.Unlock();
+		snooze(1000);
+	}
+}
+
+
+static status_t
+virtio_net_resume(void* _cookie)
+{
+	virtio_net_driver_info* info = (virtio_net_driver_info*)_cookie;
+	if (!info->deviceReady)
+		return B_OK;
+
+	mutex_lock(&info->txLock);
+	info->asleep = false;
+	mutex_unlock(&info->txLock);
+
+	if ((info->features & VIRTIO_NET_F_MAC) != 0) {
+		ether_address_t address = {};
+		info->virtio->read_device_config(info->virtio_device,
+			offsetof(struct virtio_net_config, mac), &address,
+			sizeof(address));
+		if (memcmp(&address, &info->macaddr, sizeof(address)) != 0) {
+			ERROR("the device does not answer after the sleep, or it is "
+				"another one\n");
+			return B_DEV_NOT_READY;
+		}
+	}
+
+	// a reset forgets what the control queue has set
+	status_t status = B_OK;
+	if (info->promiscuous)
+		status = virtio_net_set_promisc(info, true);
+	if (info->multiCount > 0) {
+		status_t multicastStatus = vtnet_set_allmulti(info, true);
+		if (status == B_OK)
+			status = multicastStatus;
+	}
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 module_dependency module_dependencies[] = {
 	{B_DEVICE_MANAGER_MODULE_NAME, (module_info**)&sDeviceManager},
 	{NET_BUFFER_MODULE_NAME, (module_info**)&sBufferModule},
@@ -1202,6 +1315,9 @@ struct device_module_info sVirtioNetDevice = {
 	NULL,	// deselect
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 struct driver_module_info sVirtioNetDriver = {
 	{
 		VIRTIO_NET_DRIVER_MODULE_NAME,
@@ -1216,7 +1332,10 @@ struct driver_module_info sVirtioNetDriver = {
 	virtio_net_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	virtio_net_suspend,
+	virtio_net_resume,
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&sVirtioNetDriver,

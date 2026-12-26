@@ -1216,6 +1216,67 @@ get_buffers(hda_audio_group* audioGroup, multi_buffer_list* data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Stops the streams and the amplifiers for a sleep. After an error, too, the
+	caller uses hda_group_resume().
+*/
+status_t
+hda_group_suspend(hda_audio_group* audioGroup)
+{
+	hda_controller* controller = audioGroup->codec->controller;
+	hda_stream* playback = audioGroup->playback_stream;
+	hda_stream* record = audioGroup->record_stream;
+	const bool plays = playback != NULL && playback->running;
+	uint32 subsystem;
+	audio_amp_module_info* amp = hda_amp_for(audioGroup, &subsystem);
+
+	if (amp != NULL && plays)
+		amp->stop(subsystem);
+	if (plays)
+		hda_stream_stop(controller, playback);
+	if (amp != NULL && plays)
+		amp->unprepare(subsystem);
+	if (record != NULL && record->running)
+		hda_stream_stop(controller, record);
+
+	// One that did not stop is stopped by the reset of the controller.
+	if (playback != NULL)
+		playback->running = false;
+	if (record != NULL)
+		record->running = false;
+
+	if (amp == NULL)
+		return B_OK;
+	status_t status = amp->suspend(subsystem);
+	if (status != B_OK) {
+		dprintf("hda: a speaker amplifier cannot sleep: %s\n",
+			strerror(status));
+	}
+	return status;
+}
+
+
+/*!	After the wake, or when the computer stayed awake. */
+void
+hda_group_resume(hda_audio_group* audioGroup)
+{
+	uint32 subsystem;
+	audio_amp_module_info* amp = hda_amp_for(audioGroup, &subsystem);
+	if (amp != NULL)
+		amp->resume(subsystem);
+
+	// The program that plays still waits for a buffer from before the sleep.
+	// Its next call starts the streams.
+	sem_id sem = audioGroup->codec->controller->buffer_ready_sem;
+	int32 count;
+	if (get_sem_count(sem, &count) == B_OK && count < 0)
+		release_sem_etc(sem, -count, 0);
+}
+// SPDX-SnippetEnd
+
+
 /*! playback_buffer_cycle is the buffer we want to have played */
 static status_t
 buffer_exchange(hda_audio_group* audioGroup, multi_buffer_info* data)
@@ -1226,6 +1287,14 @@ buffer_exchange(hda_audio_group* audioGroup, multi_buffer_info* data)
 
 	if (audioGroup->playback_stream == NULL)
 		return B_ERROR;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It did not come back from a sleep. The caller tries again.
+	if (atomic_get(&audioGroup->codec->controller->power) != HDA_AWAKE)
+		return B_DEV_NOT_READY;
+	// SPDX-SnippetEnd
 
 	if (!audioGroup->playback_stream->running) {
 		/* SPDX-SnippetBegin

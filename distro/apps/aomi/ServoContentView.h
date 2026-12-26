@@ -106,6 +106,10 @@ public:
 
 private:
 			void				_ApplyLook();
+			int32				_ToPixels(float length) const;
+			BRect				_ToPixels(BRect rect) const;
+			void				_SendSize();
+			void				_ScaleChanged();
 			status_t			_Start(const char* document, bool isHTML);
 			void				_Call(int32 op, const char* text = NULL,
 									float value = 0, bool on = false,
@@ -141,6 +145,9 @@ private:
 			BString				fPendingDocument;
 			bool				fDark;
 			float				fScale;
+			// Screen pixels in one pixel of the view (Scale in Settings):
+			// Servo works in screen pixels, the view in its own.
+			float				fPixels;
 			// The page's console lines (GetConsole()), the newest last.
 			BMessage			fConsole;
 			int32				fConsoleCount;

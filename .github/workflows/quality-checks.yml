@@ -55,6 +55,7 @@ jobs:
             haiku/src/system/kernel/cache
             haiku/src/build/libroot
             haiku/src/servers/launch
+            haiku/src/add-ons/kernel/drivers/input/hid_shared
 
       - name: Fetch the base down to the merge base
         env:

@@ -25,6 +25,12 @@ extern "C" {
 
 #include <USB3.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_usb.h>
+// SPDX-SnippetEnd
+
 
 struct mtx sUSBLock;
 usb_module_info* sUSB = NULL;
@@ -185,6 +191,35 @@ free_compat_usb_device(void* cookie)
 	usb_cleanup_device(&compat_device->udev);
 	free(compat_device);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the sleep check in driver.c: whether \a cookie, a compat_usb_device, is
+	still plugged in, and its name. An ID can be given out again, so the device
+	has to be of the same kind.
+*/
+extern "C" bool
+is_usb_device_connected(void* cookie, char* name, size_t size)
+{
+	compat_usb_device* device = (compat_usb_device*)cookie;
+	const usb_id id = device->udev.haiku_usb_device;
+	if (sUSB == NULL || size < sizeof(id))
+		return false;
+
+	const usb_device_descriptor* descriptor = sUSB->get_device_descriptor(id);
+	if (descriptor == NULL || descriptor->vendor_id != device->uaa.info.idVendor
+		|| descriptor->product_id != device->uaa.info.idProduct) {
+		return false;
+	}
+
+	memcpy(name, &id, sizeof(id));
+	if (sUSB->usb_ioctl(R5_USB_IOCTL_PRODUCT_NAME, name, size) != B_OK)
+		snprintf(name, size, "?");
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 static void

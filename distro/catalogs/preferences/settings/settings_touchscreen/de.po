@@ -1,0 +1,195 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_touchscreen\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Tap, press and hold, scroll or pinch here"
+msgstr "Hier tippen, gedrückt halten, scrollen oder zwei Finger spreizen"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Press and hold"
+msgstr "Gedrückt halten"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Double tap"
+msgstr "Doppeltippen"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Tap"
+msgstr "Tippen"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Button on the pen"
+msgstr "Taste am Stift"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Pen"
+msgstr "Stift"
+
+#. What a finger did: it was held down and then moved
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Drag"
+msgstr "Ziehen"
+
+#. What a finger did
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Scroll"
+msgstr "Scrollen"
+
+#. What two fingers did: they moved together or apart
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Pinch"
+msgstr "Zoomen mit zwei Fingern"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Touch screen"
+msgstr "Touchscreen"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "No touch screen found."
+msgstr "Kein Touchscreen gefunden."
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Try it"
+msgstr "Ausprobieren"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Use the touch screen"
+msgstr "Touchscreen verwenden"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Touch screen:"
+msgstr "Touchscreen:"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Screen:"
+msgstr "Bildschirm:"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Press and hold:"
+msgstr "Gedrückt halten:"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Show a circle where you touch"
+msgstr "Kreis an der berührten Stelle zeigen"
+
+#. How long to press and hold: the short end of a slider
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Short"
+msgstr "Kurz"
+
+#. How long to press and hold: the long end of a slider
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Long"
+msgstr "Lang"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Fingers"
+msgstr "Finger"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Ignore fingers while the pen is near"
+msgstr "Finger ignorieren, wenn der Stift nah ist"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Right-click"
+msgstr "Rechtsklick"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Middle click"
+msgstr "Mittelklick"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Back"
+msgstr "Zurück"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Forward"
+msgstr "Vorwärts"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Button on the pen:"
+msgstr "Taste am Stift:"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Built-in touch screen"
+msgstr "Eingebauter Touchscreen"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Touch screen %number%"
+msgstr "Touchscreen %number%"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Built-in screen"
+msgstr "Eingebauter Bildschirm"
+
+#. The screen of a touch screen: R5 finds it by its size
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Automatic"
+msgstr "Automatisch"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "%screen% (not connected)"
+msgstr "%screen% (nicht angeschlossen)"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Do you wish to keep the touch screen off?\nThere is no mouse or touchpad to turn it on again. It works again after 12 seconds."
+msgstr "Soll der Touchscreen ausgeschaltet bleiben?\nEs gibt keine Maus und kein Touchpad, um ihn wieder einzuschalten. Nach 12 Sekunden funktioniert er wieder."
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Undo"
+msgstr "Rückgängig"
+
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Keep off"
+msgstr "Aus lassen"
+
+#. Fixed text (owner, 25 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "Fingers, pen and on-screen keyboard"
+msgstr "Finger, Stift und Bildschirmtastatur"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Touch screen"
+msgid "touch screen touchscreen finger tap press hold circle pen stylus pinch tablet"
+msgstr "touch screen touchscreen finger tap press hold circle pen stylus pinch tablet bildschirm berühren finger tippen halten kreis stift"
+
+#, fuzzy
+msgctxt "Settings: Display screens"
+msgid "Screen"
+msgstr "Bildschirm"

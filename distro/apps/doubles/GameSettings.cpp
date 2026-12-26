@@ -9,7 +9,6 @@
 #include "GameSettings.h"
 
 #include <DataIO.h>
-#include <Deskbar.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <Message.h>
@@ -95,17 +94,9 @@ save_game_settings(const char* name, const BMessage& values,
 BRect
 game_window_room(BWindow* window, BSize& maxSize)
 {
-	BRect usable = BScreen(window).Frame();
-	// A Deskbar across the top or the bottom takes that strip; one in a
-	// corner leaves the width to the window.
-	BDeskbar deskbar;
-	BRect bar = deskbar.Frame();
-	if (bar.IsValid() && bar.Width() >= usable.Width() * 0.9f) {
-		if (deskbar.Location() == B_DESKBAR_TOP)
-			usable.top = std::max(usable.top, bar.bottom + 1);
-		else if (deskbar.Location() == B_DESKBAR_BOTTOM)
-			usable.bottom = std::min(usable.bottom, bar.top - 1);
-	}
+	BScreen screen(window);
+	BRect usable = screen.Frame();
+	r5_screen_work_area(screen.ID(), &usable);
 
 	// Less the tab and the border.
 	BRect frame = window->Frame();

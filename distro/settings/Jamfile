@@ -349,6 +349,16 @@ Addon settings_touchpad :
 	: $(r5SettingsLibs)
 	;
 
+# Touch screen (#5671): the values of <touchscreen_settings.h>, which
+# input_server reads, and the names and monitor keys of the Display page.
+Addon settings_touchscreen :
+	TouchscreenModule.cpp
+	PointingDevices.cpp
+	DisplayScreens.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
 # Keyboard (#5674): Haiku's Keymap and the key repeat of Input. The page
 # builds Keymap's keymap, drawing and drawing view unchanged
 # (src/preferences/keymap, with StatusMenuField for the modifier keys) and
@@ -559,6 +569,8 @@ R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
 	TypeListWindow.cpp ;
 R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
 R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
+R5SettingsPageCatalog settings_touchscreen : TouchscreenModule.cpp
+	DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
 	PrintersWindows.cpp RenameWindow.cpp JobListView.cpp TestPageView.cpp ;
 R5SettingsPageCatalog settings_bluetooth : BluetoothModule.cpp ;

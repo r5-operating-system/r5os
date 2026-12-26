@@ -96,6 +96,9 @@ def install_kernel_sources() -> None:
         # (#5274, the Thunderbolt xHCI behind it)
         "headers/private/kernel/r5_pci_bus_number.h",
         "src/system/kernel/arch/generic/acpi_irq_routing_table.cpp",
+        "src/system/kernel/arch/generic/acpi_irq_routing_table.h",
+        "headers/private/kernel/boot/r5_acpi_nvs.h",
+        "src/add-ons/kernel/bus_managers/acpi/r5_wake_power.h",
         # R5: moving an MSI or MSI-X vector reaches the device, every vector
         # of an allocation on its own (docs/KERNEL.md, "MSI moves")
         "headers/private/kernel/arch/x86/msi.h",
@@ -113,10 +116,12 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.cpp",
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.h",
+        "src/add-ons/kernel/busses/pci/x86/r5_pci_window.h",
         "src/add-ons/kernel/busses/pci/x86/kernel_interface.cpp",
         "src/system/kernel/vm/vm_page_writer.cpp",
         # R5: a page whose write failed is marked, tried again alone, and
         # does not hold up the others (#5808)
+        "headers/private/kernel/file_cache.h",
         "headers/private/kernel/vm/PageWriteFailures.h",
         "headers/private/kernel/vm/vm_page.h",
         "headers/private/kernel/vm/vm_types.h",
@@ -323,6 +328,9 @@ def install_kernel_sources() -> None:
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
+        # R5: a USB disk goes to sleep (docs/POWER.md, section 6)
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.h",
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h",
         # R5: the icon of a USB floppy drive
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
@@ -362,6 +370,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Jamfile",
+        "src/add-ons/kernel/bus_managers/ps2/ps2_alps.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_dev.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_dev.h",
         "src/add-ons/kernel/bus_managers/ps2/ps2_service.cpp",
@@ -620,6 +629,7 @@ def install_usb_stability() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     source_root = root / "distro" / "kernel"
     files = (
+        "src/add-ons/kernel/busses/usb/Jamfile",
         "src/add-ons/kernel/busses/usb/ehci.cpp",
         "src/add-ons/kernel/busses/usb/ohci.h",
         "src/add-ons/kernel/busses/usb/ehci_hardware.h",
@@ -645,6 +655,8 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/intel22x/dev/igc/if_igc.c",
+        "src/add-ons/kernel/drivers/network/ether/ipro1000/dev/e1000/if_em.c",
         "src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp",
         "src/add-ons/kernel/drivers/network/ether/etherpci/etherpci.c",
         "src/add-ons/kernel/drivers/network/ether/wb840/device.c",
@@ -807,6 +819,34 @@ def install_bfs_sticky() -> None:
         "bfs sticky")
 
 
+def install_bfs_phase0() -> None:
+    """BFS NeXTgen phase 0, round A (docs/design/BFS-NEXTGEN.md): checks on
+    links and duplicate arrays read from disk, leaves merged after deletes,
+    checkfs compares the indices with the files and checks the attributes
+    in the inode, and an unmounted volume can be renamed. The other BFS
+    files of this round (BPlusTree.cpp, Inode.cpp, kernel_interface.cpp)
+    are already in the lists above."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/fs_shell/Stack.h",
+        "headers/private/util/Stack.h",
+        "src/add-ons/kernel/file_systems/bfs/BlockAllocator.cpp",
+        "src/add-ons/kernel/file_systems/bfs/BlockAllocator.h",
+        "src/add-ons/kernel/file_systems/bfs/BPlusTree.h",
+        "src/add-ons/kernel/file_systems/bfs/bfs.h",
+        "src/add-ons/kernel/file_systems/bfs/bfs_control.h",
+        "src/add-ons/kernel/file_systems/bfs/CheckVisitor.cpp",
+        "src/add-ons/kernel/file_systems/bfs/CheckVisitor.h",
+        "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
+        "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
+        "src/add-ons/disk_systems/bfs/BFSAddOn.cpp",
+        "src/add-ons/disk_systems/bfs/BFSAddOn.h",
+        "src/tools/bfs_shell/command_checkfs.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "bfs phase 0")
+
+
 def install_kit_crypt() -> None:
     """Accounts step 5: crypt() hands an Argon2id PHC setting to the
     Security Kit (libr5security.so), so su, login and sshd accept the
@@ -829,9 +869,14 @@ def install_fat() -> None:
     files = (
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/direntry.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_conv.c",
+        # R5: an entry that could not be written stays marked as modified
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_denode.c",
         # R5 (#4950): the lookup also gives the name as it is stored, so the
         # entry cache only holds that name.
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_lookup.c",
+        # R5: a lock per file for changes of its size
+        "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_subr.c",
+        "src/add-ons/kernel/file_systems/fat/bsd/sys/vnode.h",
         "src/add-ons/kernel/file_systems/fat/debug.h",
         "src/add-ons/kernel/file_systems/fat/encodings.cpp",
         "src/add-ons/kernel/file_systems/fat/encodings.h",
@@ -947,7 +992,15 @@ def install_airos_storage() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     files = (
         "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        # R5: sync() of a volume with nothing to write is no error
+        "src/add-ons/kernel/file_systems/layers/attribute_overlay/attribute_overlay.cpp",
+        "src/add-ons/kernel/file_systems/layers/log_overlay/log_overlay.cpp",
         "headers/private/fs_shell/fssh_api_wrapper.h",
+        # R5: the wait for removed pages, for the host tests
+        "headers/private/fs_shell/fssh_fs_cache.h",
+        "src/tools/fs_shell/file_cache.cpp",
+        # R5: a cut attribute waits for its removed pages
+        "src/add-ons/kernel/file_systems/bfs/Attribute.cpp",
         "src/add-ons/kernel/file_systems/bfs/Inode.h",
         "src/add-ons/kernel/file_systems/bfs/Journal.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
@@ -955,6 +1008,10 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
         "src/tools/fs_shell/block_cache.cpp",
+        # R5: the target of a symlink that does not fit
+        "src/tools/fs_shell/command_cp.cpp",
+        "src/tools/fs_shell/fssh.cpp",
+        "src/tools/fs_shell/fuse.cpp",
         # R5: removing an entry while walking the table lost others (#5847)
         "src/tools/fs_shell/hash.cpp",
         "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
@@ -1126,6 +1183,114 @@ def install_hotkeys() -> None:
             raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
 
 
+def install_sensors() -> None:
+    """The accelerometer behind the AMD Sensor Fusion Hub (drivers/sensor/
+    amd_sfh, docs/design/TOUCH.md 4.4), its headers, and r5accel, which shows
+    what it measures. The package line of the driver is in
+    distro/desktop/build/jam/packages/Haiku."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    driver = "src/add-ons/kernel/drivers/sensor/amd_sfh"
+    for folder in (driver, "src/bin/r5accel"):
+        (HAIKU / folder).mkdir(exist_ok=True)
+    for relative in (
+        "headers/private/drivers/accelerometer.h",
+        "headers/private/drivers/r5_accelerometer.h",
+        driver + "/Jamfile",
+        driver + "/AmdSfhHub.h",
+        driver + "/amd_sfh.cpp",
+        "src/bin/r5accel/Jamfile",
+        "src/bin/r5accel/r5accel.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "sensors")
+    for path, anchor, line in (
+        (HAIKU / "src/add-ons/kernel/drivers/sensor/Jamfile",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers sensor "
+                "acpi_als ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers sensor "
+                "amd_sfh ;\n"),
+        (HAIKU / "src/bin/Jamfile",
+            "SubInclude HAIKU_TOP src bin writembr ;\n",
+            "SubInclude HAIKU_TOP src bin r5accel ;\n"),
+        (HAIKU / "build/jam/images/definitions/regular",
+            "SYSTEM_BIN += userguide quicktour welcome ;\n",
+            "SYSTEM_BIN += r5accel ;\n"),
+    ):
+        insert_once(path, anchor, anchor + line, line, "sensors")
+        if path.read_text(encoding="utf-8").count(line) != 1:
+            raise SystemExit(f"{path}: {line.strip()} is not there once")
+
+
+def install_sleep() -> None:
+    """Sleep (docs/POWER.md, section 6): the kernel's part and the devices
+    QEMU has. The S3 core and the PCI, ACPI, NVMe and xHCI parts come from
+    air/OS (airos-works/haiku, jmgasper, MIT); THIRD_PARTY_NOTICES.md,
+    "Sleep and wake from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/kernel/r5_sleep.h",
+        "headers/private/kernel/r5_sleep_drivers.h",
+        "headers/private/kernel/r5_sleep_gate.h",
+        "headers/private/kernel/r5_sleep_idle.h",
+        "headers/private/kernel/r5_usb.h",
+        "headers/private/kernel/r5_sleep_order.h",
+        "headers/private/kernel/r5_sleep_worker.h",
+        "headers/private/kernel/r5_rtc.h",
+        "src/add-ons/kernel/drivers/power/acpi_button/acpi_button.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_lid/acpi_lid.cpp",
+        "headers/private/kernel/kdevice_manager.h",
+        "headers/private/kernel/real_time_clock.h",
+        "headers/private/kernel/arch/x86/arch_kernel_args.h",
+        "headers/private/kernel/arch/x86/descriptors.h",
+        "headers/private/kernel/arch/x86/ioapic.h",
+        "headers/private/system/r5_sleep_request.h",
+        "headers/os/drivers/ACPI.h",
+        "src/system/boot/platform/bios_ia32/mmu.cpp",
+        "src/system/kernel/r5_sleep.cpp",
+        "src/system/kernel/messaging/MessagingService.cpp",
+        "src/system/kernel/messaging/MessagingService.h",
+        "src/add-ons/kernel/drivers/graphics/common/r5_bochs_sleep.h",
+        "src/add-ons/kernel/drivers/graphics/common/r5_bochs_sleep.cpp",
+        "src/add-ons/kernel/drivers/graphics/framebuffer/Jamfile",
+        "src/add-ons/kernel/drivers/graphics/framebuffer/driver.cpp",
+        "src/add-ons/kernel/drivers/graphics/vesa/Jamfile",
+        "src/add-ons/kernel/drivers/graphics/vesa/driver.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioModule.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioDevice.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioPrivate.h",
+        "src/add-ons/kernel/drivers/disk/virtual/virtio_block/virtio_block.cpp",
+        "src/add-ons/kernel/bus_managers/ps2/ps2_common.cpp",
+        "src/add-ons/kernel/bus_managers/ps2/ps2_keyboard.cpp",
+        "src/libs/compat/freebsd_network/driver.c",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme.h",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_controller.cpp",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_controller.h",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_port.h",
+        "src/add-ons/kernel/busses/scsi/ahci/ahci_sim.cpp",
+        "src/add-ons/kernel/bus_managers/pci/pci_module.cpp",
+        "src/add-ons/kernel/bus_managers/pci/pci_root.cpp",
+        "src/system/kernel/arch/x86/r5_rtc_alarm.h",
+        "src/system/kernel/arch/x86/r5_s2idle.cpp",
+        "src/system/kernel/arch/x86/r5_suspend.cpp",
+        "src/system/kernel/arch/x86/64/r5_suspend_asm.S",
+        "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
+        "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
+        "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "sleep")
+    jam = HAIKU / "src/system/kernel/arch/x86/Jamfile"
+    for anchor, line in (
+        ("\t\tstubs.S\n", "\t\tr5_suspend.cpp\n"),
+        ("\t\tr5_suspend.cpp\n", "\t\tr5_suspend_asm.S\n"),
+        ("\t\tr5_suspend_asm.S\n", "\t\tr5_s2idle.cpp\n"),
+    ):
+        insert_once(jam, anchor, anchor + line, line, "sleep jam")
+    insert_once(HAIKU / "src/system/kernel/Jamfile", "\tshutdown.cpp\n",
+        "\tr5_sleep.cpp\n\tshutdown.cpp\n", "\tr5_sleep.cpp\n",
+        "sleep jam")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -1138,6 +1303,7 @@ def main() -> int:
     install_boot_try()
     install_rtsx()
     install_bfs_sticky()
+    install_bfs_phase0()
     install_kit_crypt()
     install_fat()
     install_exfat()
@@ -1149,6 +1315,8 @@ def main() -> int:
     install_airos_kernel()
     install_renku_driver_fixes()
     install_hotkeys()
+    install_sensors()
+    install_sleep()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0

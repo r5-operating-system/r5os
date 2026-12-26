@@ -141,8 +141,10 @@ public:
 			void				Set(float width, float height, uint32_t side);
 			// The texture the icons are kept in: `size` pixels square,
 			// `padding` pixels around each icon. IconSide() stays small
-			// enough that the icons of a whole board fit in it at once.
-			void				SetAtlas(int32_t size, int32_t padding);
+			// enough that the icons of a whole board fit in it at once, with
+			// `scale` pixels to a unit.
+			void				SetAtlas(int32_t size, int32_t padding,
+									float scale = 1);
 
 			uint32_t			Side() const { return fSide; }
 			Frame				Board() const;
@@ -169,6 +171,7 @@ private:
 			float				fCard;
 			int32_t				fAtlasSize;
 			int32_t				fAtlasPadding;
+			float				fAtlasScale;
 };
 
 

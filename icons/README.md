@@ -12,6 +12,7 @@ Icon Format, open them in Icon-O-Matic), `svg/` the same icons as SVG, and
 | `settings` | Settings |
 | `screen` | Screen |
 | `personalization` | the Personalization category of Settings |
+| `touchscreen` | the Touch screen page of Settings |
 | `terminal` | Terminal |
 | `activitymonitor` | ActivityMonitor, ProcessController and Pulse |
 | `screensaver` | ScreenSaver |

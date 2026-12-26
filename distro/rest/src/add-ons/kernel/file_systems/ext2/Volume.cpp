@@ -17,11 +17,21 @@
 
 #include "Volume.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Drivers.h>
+// SPDX-SnippetEnd
 #include <errno.h>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/ioctl.h>
+// SPDX-SnippetEnd
 
 #include <fs_cache.h>
 #include <fs_volume.h>
@@ -117,6 +127,15 @@ Volume::Volume(fs_volume* volume)
 {
 	// SPDX-SnippetEnd
 	mutex_init(&fLock, "ext2 volume");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fFailed = false;
+	fSuperBlockChanged = false;
+	fBlockGroupsChanged = false;
+	fGroupIsBad = NULL;
+	fAbortedInodes = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -137,6 +156,11 @@ Volume::~Volume()
 
 		free(fGroupBlocks);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	free(fGroupIsBad);
+	// SPDX-SnippetEnd
 }
 
 
@@ -303,6 +327,13 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		return B_NO_MEMORY;
 
 	memset(fGroupBlocks, 0, blockCount * sizeof(uint8*));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fGroupIsBad = (bool*)calloc(fNumGroups, sizeof(bool));
+	if (fGroupIsBad == NULL)
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	fInodesPerBlock = fBlockSize / InodeSize();
 
 	_SuperBlockChecksumSeed();
@@ -429,7 +460,12 @@ Volume::Unmount()
 	delete fJournalInode;
 
 	TRACE("Volume::Unmount(): Putting root node\n");
-	put_vnode(fFSVolume, RootNode()->ID());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The VFS has already deleted the root node: only its ID may be used.
+	put_vnode(fFSVolume, EXT2_ROOT_NODE);
+	// SPDX-SnippetEnd
 	TRACE("Volume::Unmount(): Deleting the block cache\n");
 	block_cache_delete(fBlockCache, !IsReadOnly());
 	TRACE("Volume::Unmount(): Closing device\n");
@@ -596,6 +632,23 @@ Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 
 		memcpy(fGroupBlocks[blockIndex], block, fBlockSize);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only now: later the checksum is behind while somebody changes the
+		// group, until WriteBlockGroup().
+		const bool hasChecksums = HasChecksumFeature()
+			|| HasMetaGroupChecksumFeature();
+		const uint32 firstGroup = blockIndex * fGroupsPerBlock;
+		for (uint32 i = 0; hasChecksums && i < fGroupsPerBlock
+				&& firstGroup + i < fNumGroups; i++) {
+			ext2_block_group* group = (ext2_block_group*)
+				(fGroupBlocks[blockIndex] + i * fGroupDescriptorSize);
+			fGroupIsBad[firstGroup + i]
+				= group->checksum != _GroupCheckSum(group, firstGroup + i);
+		}
+		// SPDX-SnippetEnd
+
 		TRACE("group [%" B_PRId32 "]: inode table %" B_PRIu64 "\n", index,
 			((ext2_block_group*)(fGroupBlocks[blockIndex] + blockOffset
 				* fGroupDescriptorSize))->InodeTable(Has64bitFeature()));
@@ -603,11 +656,11 @@ Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 
 	*_group = (ext2_block_group*)(fGroupBlocks[blockIndex]
 		+ blockOffset * fGroupDescriptorSize);
-	if (HasChecksumFeature()
-		&& (*_group)->checksum != _GroupCheckSum(*_group, index)) {
-		return B_BAD_DATA;
-	}
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fGroupIsBad[index] ? B_BAD_DATA : B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -687,19 +740,75 @@ status_t
 Volume::AllocateInode(Transaction& transaction, Inode* parent, int32 mode,
 	ino_t& id)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlockGroupsChanged = true;
+	// SPDX-SnippetEnd
 	status_t status = fInodeAllocator.New(transaction, parent, mode, id);
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSuperBlockChanged = true;
+	// SPDX-SnippetEnd
 	--fFreeInodes;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_IsAbortedInode(id)) {
+		// It has to stay free until the last one closes it. Take another one, as
+		// long as this one is marked as used.
+		const ino_t abortedID = id;
+		status = AllocateInode(transaction, parent, mode, id);
+		if (status == B_OK)
+			status = _ClearInode(transaction, abortedID);
+		if (status == B_OK)
+			status = FreeInode(transaction, abortedID, S_ISDIR(mode));
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	return WriteSuperBlock(transaction);
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For a node that is free, but no longer one of those that were never used at
+	the end of its group: the disk can still have anything there. Nothing but
+	zeros needs no checksum, e2fsck accepts that as it is.
+*/
+status_t
+Volume::_ClearInode(Transaction& transaction, ino_t id)
+{
+	off_t blockNumber;
+	status_t status = GetInodeBlock(id, blockNumber);
+	if (status != B_OK)
+		return status;
+
+	CachedBlock cached(this);
+	uint8* block = cached.SetToWritable(transaction, blockNumber);
+	if (block == NULL)
+		return B_IO_ERROR;
+	memset(block + InodeBlockIndex(id) * InodeSize(), 0, InodeSize());
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Volume::FreeInode(Transaction& transaction, ino_t id, bool isDirectory)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlockGroupsChanged = true;
+	// SPDX-SnippetEnd
 	status_t status = fInodeAllocator.Free(transaction, id, isDirectory);
 	if (status != B_OK)
 		return status;
@@ -720,6 +829,11 @@ Volume::AllocateBlocks(Transaction& transaction, uint32 minimum, uint32 maximum,
 
 	TRACE("Volume::AllocateBlocks(): Calling the block allocator\n");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlockGroupsChanged = true;
+	// SPDX-SnippetEnd
 	status_t status = fBlockAllocator->AllocateBlocks(transaction, minimum,
 		maximum, blockGroup, start, length);
 	if (status != B_OK)
@@ -728,7 +842,21 @@ Volume::AllocateBlocks(Transaction& transaction, uint32 minimum, uint32 maximum,
 	TRACE("Volume::AllocateBlocks(): Allocated %" B_PRIu32 " blocks\n",
 		length);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSuperBlockChanged = true;
+	// SPDX-SnippetEnd
 	fFreeBlocks -= length;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// These can have been extents or indirect blocks of another file, which are
+	// still in the block cache. It may not write them over the data that the
+	// file cache writes to them now.
+	block_cache_discard(fBlockCache, start, length);
+	// SPDX-SnippetEnd
 
 	return WriteSuperBlock(transaction);
 }
@@ -741,6 +869,11 @@ Volume::FreeBlocks(Transaction& transaction, fsblock_t start, uint32 length)
 	if (IsReadOnly())
 		return B_READ_ONLY_DEVICE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlockGroupsChanged = true;
+	// SPDX-SnippetEnd
 	status_t status = fBlockAllocator->Free(transaction, start, length);
 	if (status != B_OK)
 		return status;
@@ -780,6 +913,11 @@ status_t
 Volume::WriteSuperBlock(Transaction& transaction)
 {
 	TRACE("Volume::WriteSuperBlock()\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSuperBlockChanged = true;
+	// SPDX-SnippetEnd
 	fSuperBlock.SetFreeBlocks(fFreeBlocks, Has64bitFeature());
 	fSuperBlock.SetFreeInodes(fFreeInodes);
 	// TODO: Rest of fields that can be modified
@@ -846,11 +984,34 @@ Volume::FlushDevice()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	What was written until now stays when the power goes. As in BFS, nothing can
+	be done about an error: not every drive knows this.
+*/
+void
+Volume::FlushDriveCache()
+{
+	ioctl(fDevice, B_FLUSH_DRIVE_CACHE);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Volume::Sync()
 {
 	TRACE("Volume::Sync()\n");
-	return fJournal->Uninit();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (HasFailed())
+		return B_IO_ERROR;
+	status_t status = fJournal->FlushLogAndBlocks();
+	if (status == B_OK)
+		FlushDriveCache();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -879,15 +1040,100 @@ Volume::Identify(int fd, ext2_super_block* superBlock)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The journal calls this at the end of every transaction. The blocks have their
+	old contents again when it was aborted, and what we have of them in memory
+	has to go back as well. Otherwise the next transaction writes free counts
+	that are wrong, and the volume can only be mounted read-only after that.
+*/
 void
 Volume::TransactionDone(bool success)
 {
-	if (!success) {
-		status_t status = LoadSuperBlock();
-		if (status != B_OK)
-			panic("Failed to reload ext2 superblock.\n");
+	const bool superBlockChanged = fSuperBlockChanged;
+	const bool blockGroupsChanged = fBlockGroupsChanged;
+	fSuperBlockChanged = false;
+	fBlockGroupsChanged = false;
+	if (success)
+		return;
+
+	status_t status = B_OK;
+	if (superBlockChanged)
+		status = LoadSuperBlock();
+	if (status == B_OK && blockGroupsChanged)
+		status = _ReloadBlockGroups();
+	if (status != B_OK) {
+		FATAL("could not go back to the state before a failed change (%s), "
+			"going read-only!\n", strerror(status));
+		fFailed = true;
+		fFlags |= VOLUME_READ_ONLY;
 	}
 }
+
+
+/*!	In place: AllocationBlockGroup has pointers to them. */
+status_t
+Volume::_ReloadBlockGroups()
+{
+	const uint32 blockCount = ((uint64)fNumGroups + fGroupsPerBlock - 1)
+		/ fGroupsPerBlock;
+
+	MutexLocker _(fLock);
+
+	for (uint32 i = 0; i < blockCount; i++) {
+		if (fGroupBlocks[i] == NULL)
+			continue;
+
+		CachedBlock cached(this);
+		const uint8* block = cached.SetTo(_GroupDescriptorBlock(i));
+		if (block == NULL)
+			return B_IO_ERROR;
+		memcpy(fGroupBlocks[i], block, fBlockSize);
+	}
+
+	return B_OK;
+}
+
+
+/*!	Adds a node whose transaction was aborted after it was made. The disk has no
+	such node, but others can still have its vnode, and there can be only one with
+	its number: AllocateInode() must not give that to a new file before the vnode
+	is gone.
+*/
+void
+Volume::AddAbortedInode(Inode* inode)
+{
+	MutexLocker _(fLock);
+	inode->NextAborted() = fAbortedInodes;
+	fAbortedInodes = inode;
+}
+
+
+void
+Volume::RemoveAbortedInode(Inode* inode)
+{
+	MutexLocker _(fLock);
+	Inode** link = &fAbortedInodes;
+	while (*link != NULL && *link != inode)
+		link = &(*link)->NextAborted();
+	if (*link != NULL)
+		*link = inode->NextAborted();
+}
+
+
+bool
+Volume::_IsAbortedInode(ino_t id)
+{
+	MutexLocker _(fLock);
+	for (Inode* inode = fAbortedInodes; inode != NULL;
+			inode = inode->NextAborted()) {
+		if (inode->ID() == id)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void

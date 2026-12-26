@@ -401,7 +401,7 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 		BAutolock _(fAnimLock);
 		for (int32 i = 0; i < layers.CountItems(); i++) {
 			Layer* layer = layers.ItemAt(i);
-			Entry* entry = layer->entry.Get();
+			Entry* entry = layer->Owner();
 			layer->visible = -1;
 			if (!entry->animOpen)
 				continue;
@@ -410,11 +410,12 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 				+ (1.0f - entry->animFrom) * ease_out(t);
 			// set_window_transition(): a slide, not a scale
 			layer->animScale = entry->animSlide ? 1.0f : kOpenAnimationScale;
-			layer->shiftX = (int32)roundf(entry->animShiftX
+			layer->shiftX = (int32)roundf(entry->animShiftX * layer->partRatio
 				* (1.0f - ease_out(t)));
-			layer->shiftY = (int32)roundf(entry->animShiftY
+			layer->shiftY = (int32)roundf(entry->animShiftY * layer->partRatio
 				* (1.0f - ease_out(t)));
-			entry->animFrames++;
+			if (!layer->base.IsSet())
+				entry->animFrames++;
 			fFrameAnimating = true;
 		}
 		for (int32 i = 0; ghosts != NULL && i < fGhosts.CountItems(); i++) {
@@ -431,6 +432,9 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 			layer->top = ghost->top;
 			layer->shape = ghost->shape;
 			layer->round = ghost->round;
+			layer->clipped = ghost->clipped;
+			layer->clip = ghost->clip;
+			layer->whole = ghost->whole;
 			layer->visible = ghost->visible;
 			layer->animScale = ghost->slide ? 1.0f : kOpenAnimationScale;
 			if (layer->buffer.IsSet()) {
@@ -477,8 +481,10 @@ Compositor::_RecordWindowAnimation(const Layer* layer,
 		? layer->image->Height() : layer->buffer->Height();
 	int32 left = layer->SourceLeft();
 	int32 top = layer->SourceTop();
-	const BRegion& shape = layer->shape;
+	const BRegion& shape = layer->Whole();
 	BRegion part(damage);
+	if (layer->clipped)
+		part.IntersectWith(&layer->clip);
 	BRegion bounds(BRect((float)left, (float)top,
 		(float)left + width - 1, (float)top + height - 1));
 	part.IntersectWith(&bounds);

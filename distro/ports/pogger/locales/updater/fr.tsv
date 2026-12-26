@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+%feed% could not be updated.	%feed% n’a pas pu être mis à jour.
+New articles	Nouveaux articles
+Not all feeds are up to date	Certains flux ne sont pas à jour
+{0, plural,one{%feed% and one other feed could not be updated.}other{%feed% and # other feeds could not be updated.}}	{0, plural,one{%feed% et un autre flux n’ont pas pu être mis à jour.}other{%feed% et # autres flux n’ont pas pu être mis à jour.}}
+{0, plural,one{One new article from %feed%.}other{# new articles from %feed%.}}	{0, plural,one{Un nouvel article de %feed%.}other{# nouveaux articles de %feed%.}}
+{0, plural,other{# new articles from %feed% and others.}}	{0, plural,other{# nouveaux articles de %feed% et d’autres.}}

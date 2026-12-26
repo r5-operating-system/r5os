@@ -41,7 +41,10 @@ public:
 	};
 	enum column_style {
 		COLUMN_PLAIN	= 0,
-		COLUMN_RATING	= 1
+		COLUMN_RATING	= 1,
+		COLUMN_DOWNLOAD	= 2
+			// the note is what comes with the app, read from the busy
+			// source when it is drawn (StoreCatalog::RequiresNote())
 	};
 
 								AppRowItem(const char* packageName,
@@ -243,6 +246,24 @@ private:
 			std::set<BString>	fAsked;
 			BString				fEmptyText;
 			int32				fOpenIndex;
+};
+
+
+/*!	The place in a list while its rows are made again with the same
+	contents (a package changed, an app was installed): the chosen row, a
+	detail that is open, and how far it is scrolled. On the stack around
+	the filling; it is put back when it goes.
+*/
+class AppListPlace {
+public:
+								AppListPlace(AppListView* list);
+								~AppListPlace();
+
+private:
+			AppListView*		fList;
+			BString				fPackageName;
+			BString				fDepot;
+			BPoint				fTop;
 };
 
 

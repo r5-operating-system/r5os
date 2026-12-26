@@ -1,0 +1,10 @@
+/*
+ * Copyright 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * A WebPositive bookmark (BrowserWindow.cpp, _CreateBookmark()).
+ */
+
+resource(1, "META:url") "https://r5-operating-system.github.io/r5book/";
+resource(2, "META:title") "R5Book";
+resource(3, "BEOS:TYPE") #'MIMS' "application/x-vnd.Be-bookmark";

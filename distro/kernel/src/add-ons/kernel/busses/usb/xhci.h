@@ -78,6 +78,21 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long a device may take to connect again after a sleep: all devices on
+// the ports of one controller together, and all on the ports of one hub.
+#define XHCI_WAKE_CONNECT_TIME	2000000
+// After this no further device is set up again; what is left is enumerated
+// anew. A request to a device can take 5 s, and the kernel gives the whole
+// driver 20 s (R5_SLEEP_HOOK_LIMIT).
+#define XHCI_WAKE_LIMIT			10000000
+// how far a device can be from the controller: five hubs, and then itself
+#define XHCI_MAX_HUB_DEPTH		6
+// SPDX-SnippetEnd
+
+
 struct xhci_endpoint {
 	mutex 			lock;
 
@@ -102,6 +117,13 @@ struct xhci_endpoint {
 	// SPDX-License-Identifier: MIT
 	bool			recovering;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The computer sleeps: transfers are queued and not started, and a
+	// transfer the controller stopped stays queued.
+	bool			asleep;
+	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -117,6 +139,11 @@ struct xhci_endpoint {
 struct xhci_device {
 	uint8 slot;
 	uint8 address;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	Device* usb_device;
+	// SPDX-SnippetEnd
 	area_id trb_area;
 	phys_addr_t trb_addr;
 	// SPDX-SnippetBegin
@@ -132,6 +159,18 @@ struct xhci_device {
 	area_id device_ctx_area;
 	phys_addr_t device_ctx_addr;
 	struct xhci_device_ctx *device_ctx;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// of a disk, before a sleep: its serial number, as a number of its own
+	// (_ReadSerial()); 0 without one
+	uint64 serial;
+	// at the wake: it has its address and configuration again, and since when
+	// the ports of a hub have power
+	bool awake;
+	bigtime_t ports_powered;
+	// SPDX-SnippetEnd
 
 	xhci_endpoint endpoints[XHCI_MAX_ENDPOINTS - 1];
 };
@@ -179,10 +218,45 @@ public:
 
 			status_t			GetPortSpeed(uint8 index, usb_speed *speed);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Sleep (S3)
+			status_t			Suspend();
+			status_t			Resume();
+			// SPDX-SnippetEnd
+
 private:
 			// Controller resets
 			status_t			ControllerReset();
 			status_t			ControllerHalt();
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Sleep (S3)
+			void				_SetInterruptModeration();
+			void				_StopEndpoints();
+			void				_ResetCommandRing();
+			status_t			_ResetResumeDevices();
+			status_t			_GiveUpResume(status_t status);
+			status_t			_ResetResumeDevice(xhci_device* device,
+									Hub* hub, bigtime_t start);
+			status_t			_ConfigureResetDevice(xhci_device* device,
+									uint32 endpointFlags);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_MarkDevicesToAddAgain();
+			status_t			_EnableOldSlots(bool* used);
+			status_t			_ResetRootPort(uint8 port,
+									bigtime_t connectUntil);
+			status_t			_ReadSerial(Device* device, uint64& serial);
+			void				_RebuildRing(xhci_endpoint* endpoint);
+			void				_WakeEndpoint(xhci_endpoint* endpoint);
+			void				_LosePort(uint32 rootPort);
+			// SPDX-SnippetEnd
 
 			// Interrupt functions
 	static	int32				InterruptHandler(void *data);
@@ -229,6 +303,12 @@ private:
 
 			status_t			_LinkDescriptorForPipe(xhci_td *descriptor,
 									xhci_endpoint *endpoint);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_LinkDescriptorLocked(xhci_td* descriptor,
+									xhci_endpoint* endpoint);
+			// SPDX-SnippetEnd
 			status_t			_UnlinkDescriptorForPipe(xhci_td *descriptor,
 									xhci_endpoint *endpoint);
 
@@ -374,6 +454,20 @@ private:
 			uint8				fPortCount;
 			uint8				fSlotCount;
 			usb_speed			fPortSpeeds[XHCI_MAX_PORTS];
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The device on this port did not survive the sleep. The port
+			// says it is empty until the hub has seen that.
+			bool				fPortLost[XHCI_MAX_PORTS];
+			// From Suspend() to Resume(). Written with the bus locked, so
+			// that no command is on its way when the controller stops.
+			bool				fAsleep;
+			bool				fSwitchedPorts;
+			uint32				fCapabilities[2];
+				// the first registers and HCSPARAMS1, to know after a
+				// sleep that the registers answer
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT

@@ -213,6 +213,7 @@ ElevationWindow::ElevationWindow(const BMessage& info, BBitmap* screen)
 
 	const color_which document = B_DOCUMENT_BACKGROUND_COLOR;
 	const char* path = info.GetString("path", "");
+	fProgramPath = path;
 	const char* program = info.GetString("program", "");
 
 	// Header card: the pebble and the question.
@@ -492,7 +493,45 @@ void
 ElevationWindow::ScreenChanged(BRect frame, color_space mode)
 {
 	BWindow::ScreenChanged(frame, mode);
+	_RenewIcons();
 	CenterOnScreen();
+}
+
+
+/*!	The icons once more, sharp for the scale the desktop has now
+	(docs/design/SCALING.md).
+*/
+void
+ElevationWindow::_RenewIcons()
+{
+	renew_logo(FindView("logo"));
+	BIconView* program = dynamic_cast<BIconView*>(FindView("icon"));
+	if (program != NULL && !fProgramPath.IsEmpty()) {
+		BBitmap* icon = r5_file_icon_bitmap(fProgramPath.String(),
+			px_side(40));
+		program->SetIcon(icon);
+		delete icon;
+	}
+	if (fCards != NULL && fCardAvatar != NULL) {
+		delete fCardAvatar;
+		fCardAvatar = person_icon(r5_avatar_icon_side(px_side(38)));
+		for (int32 i = 0; i < fCards->CountChildren(); i++) {
+			BUserCard* card = dynamic_cast<BUserCard*>(fCards->ChildAt(i));
+			if (card != NULL)
+				card->SetAvatar(fCardAvatar);
+		}
+	}
+	if (fList != NULL && fListAvatar != NULL) {
+		delete fListAvatar;
+		fListAvatar = person_icon(r5_avatar_icon_side(px_side(32)));
+		for (int32 i = 0; i < fList->CountItems(); i++) {
+			BUserListItem* item = dynamic_cast<BUserListItem*>(
+				fList->ItemAt(i));
+			if (item != NULL)
+				item->SetAvatar(fListAvatar);
+		}
+		fList->Invalidate();
+	}
 }
 
 

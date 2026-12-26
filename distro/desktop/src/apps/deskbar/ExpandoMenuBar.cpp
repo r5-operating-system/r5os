@@ -199,6 +199,20 @@ TExpandoMenuBar::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float deltaY = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a finger on a touch screen says how far it moved
+			if (message->FindFloat("be:wheel_pixel_delta_y", &deltaY)
+					== B_OK) {
+				TInlineScrollView* scroller
+					= dynamic_cast<TInlineScrollView*>(Parent());
+				if (scroller != NULL && scroller->HasScrollers()
+					&& deltaY != 0)
+					scroller->ScrollBy(deltaY);
+				return;
+			}
+			// SPDX-SnippetEnd
 			message->FindFloat("be:wheel_delta_y", &deltaY);
 			if (deltaY == 0)
 				return;
@@ -625,6 +639,27 @@ TExpandoMenuBar::BuildItems()
 		fFirstBuild = false;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The items measured their labels when they were made.
+void
+TExpandoMenuBar::FontsChanged()
+{
+	for (int32 i = 0; i < CountItems(); i++) {
+		BMenuItem* item = ItemAt(i);
+		if (TTeamMenuItem* team = dynamic_cast<TTeamMenuItem*>(item))
+			team->FontsChanged();
+		else if (TWindowMenuItem* window
+				= dynamic_cast<TWindowMenuItem*>(item)) {
+			window->FontsChanged();
+		}
+	}
+	InvalidateLayout();
+}
+// SPDX-SnippetEnd
 
 
 bool

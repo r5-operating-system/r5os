@@ -24,6 +24,13 @@
 
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+#include <r5_sleep_request.h>
+// SPDX-SnippetEnd
+
 
 //#define TRACE_PS2_DEV
 #ifdef TRACE_PS2_DEV
@@ -281,6 +288,15 @@ ps2_dev_publish(ps2_dev* dev)
 
 	dev->active = true;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK) {
+		r5_sleep_add_wake_source((atomic_get(&dev->flags) & PS2_FLAG_KEYB) != 0
+			? R5_WAKE_KEYBOARD : R5_WAKE_POINTER);
+	}
+	// SPDX-SnippetEnd
+
 	INFO("ps2: devfs_publish_device %s, status = 0x%08" B_PRIx32 "\n",
 		dev->name, status);
 }
@@ -417,6 +433,14 @@ pass_to_handler:
 		TRACE("ps2: %s not enabled, data 0x%02x dropped\n", dev->name, data);
 		return B_HANDLED_INTERRUPT;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The keyboard reports by itself: letting go of a key does not count.
+	if ((flags & PS2_FLAG_KEYB) == 0)
+		r5_sleep_note_wake(R5_WAKE_POINTER);
+	// SPDX-SnippetEnd
 
 	return dev->handle_int(dev);
 }

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Tests for the spdx-snippet, snippet-placement, haiku-style, indent-tabs,
-ported-from-pair, subject-length and tested-section checks of
+product-name, ported-from-pair, subject-length and tested-section checks of
 scripts/check-pr-policy.py, and of the review rules (docs/REVIEW-RULES.md).
 
 Run: python3 scripts/test-check-pr-policy.py
@@ -494,6 +494,92 @@ class StyleChecks(RepoTest):
 		self.assertFalse(policy.space_indented("\t * comment"))
 		self.assertFalse(policy.space_indented(" */"))
 		self.assertFalse(policy.space_indented("   "))
+
+
+class ProductName(RepoTest):
+	"""Text a person sees says R5, not Haiku or BeOS."""
+
+	def names(self, lines, path="distro/demo/Demo.cpp", allowed=(), added=None):
+		text = "\n".join(lines) + "\n"
+		if added is None:
+			added = set(range(1, len(lines) + 1))
+		return [number for number, _ in policy.product_name_findings(path, text,
+			added, list(allowed))]
+
+	def test_visible_text_fails(self):
+		self.assertEqual(self.names([
+			'\tlabel->SetText(B_TRANSLATE("Welcome to Haiku"));',
+			'\talert = new BAlert("", "Made for BeOS.", "OK");',
+			'\tprintf("Haiku\'s disks\\n");',
+		]), [1, 2, 3])
+
+	def test_second_line_of_a_string_fails(self):
+		self.assertEqual(self.names(['\tSetText("Restart the computer. "',
+			'\t\t"Haiku starts again.");']), [2])
+
+	def test_rdef_fails(self):
+		self.assertEqual(self.names(['\tshort_info = "Haiku Mail",'],
+			"distro/demo/Demo.rdef"), [1])
+
+	def test_code_and_other_names_pass(self):
+		self.assertEqual(self.names([
+			"// Haiku does this with \"Haiku\" too.",
+			'/* "Haiku" */',
+			'#include "Haiku.h"',
+			'const char* kSignature = "application/x-vnd.Haiku-Mail";',
+			'SetText("HaikuDepot and HaikuPorts");',
+			'const char* kSite = "https://www.haiku-os.org/";',
+			'\tdprintf("Haiku revision: %s\\n",',
+			'\t\tname, "Haiku");',
+			'\tif (strcmp(name, "Haiku") == 0)',
+			'\t\treturn;',
+		]), [])
+
+	def test_copyright_passes_but_not_the_name_before_it(self):
+		self.assertEqual(self.names([
+			'\tlong_info = "Mail, \u00a92005-2026 Haiku, Inc."',
+			'\tlong_info = "Mail. Copyright 2009 Haiku"',
+			'\tlong_info = "Haiku Mail, \u00a92005-2026 Haiku, Inc."',
+		], "distro/demo/Demo.rdef"), [3])
+
+	def test_old_lines_pass(self):
+		self.assertEqual(self.names(['SetText("Haiku");', 'SetText("Haiku");'],
+			added={2}), [2])
+
+	def test_translation_only_when_the_english_does_not(self):
+		self.assertEqual(self.names([
+			'msgid "Quit R5"', 'msgstr "Haiku beenden"', "",
+			'msgid "Classic (Haiku)"', 'msgstr "Klassisch (Haiku)"', "",
+			'msgid ""', '"Restart "', '"R5"', 'msgstr ""', '"Haiku "',
+			'"neu starten"',
+		], "distro/catalogs/demo/de.po"), [2, 11])
+
+	def test_allow_list(self):
+		allowed = [("distro/demo/*", "from Haiku's Pairs")]
+		line = 'SetText("Part of R5, from Haiku\'s Pairs.");'
+		self.assertEqual(self.names([line], allowed=allowed), [])
+		self.assertEqual(self.names([line], "distro/other/Demo.cpp", allowed),
+			[1])
+		self.assertEqual(self.names(['SetText("Haiku, from Haiku\'s Pairs");'],
+			allowed=allowed), [1])
+		with self.assertRaises(ValueError):
+			policy.product_allow_list("distro/demo/*\tHaiku\n")
+
+	def test_the_tree_s_allow_list_reads(self):
+		with open(os.path.join(HERE, "check-product-name-allow.tsv"),
+				encoding="utf-8") as file:
+			self.assertTrue(policy.product_allow_list(file.read()))
+
+	def test_whole_check(self):
+		write(self.root, "distro/demo/New.cpp", ['SetText("Haiku");'])
+		write(self.root, "docs/New.cpp", ['SetText("Haiku");'])
+		write(self.root, "distro/demo/tests/New.cpp", ['SetText("Haiku");'])
+		commit(self.root, "add")
+		found = self.findings("product-name")
+		self.assertEqual([(f.path, f.line, f.level) for f in found],
+			[("distro/demo/New.cpp", 1, "FAIL")])
+		self.assertEqual(self.findings("product-name",
+			{policy.LABEL_THIRD_PARTY}), [])
 
 
 class CommitChecks(RepoTest):

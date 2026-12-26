@@ -71,6 +71,11 @@ of their respective holders. All rights reserved.
 #include <Resources.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <StackOrHeapArray.h>
 #include <String.h>
 #include <StringList.h>
@@ -2072,14 +2077,26 @@ TMailWindow::Zoom(BPoint /*pos*/, float /*x*/, float /*y*/)
 
 	BScreen screen(this);
 	BRect screenFrame = screen.Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// beside the Deskbar, as BWindow::Zoom(), and below it with the tab
+	r5_screen_work_area(screen.ID(), &screenFrame);
+	screenFrame.top += rect.top - DecoratorFrame().top;
+// SPDX-SnippetEnd
 	if (width > (screenFrame.Width() - 8))
 		width = screenFrame.Width() - 8;
 
 	height = max_c(fContentView->TextView()->CountLines(), 20)
 		* fContentView->TextView()->LineHeight(0)
 		+ (rect.Height() - fContentView->TextView()->Bounds().Height());
-	if (height > (screenFrame.Height() - 29))
-		height = screenFrame.Height() - 29;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the tab is not in screenFrame any more
+	if (height > (screenFrame.Height() - 8))
+		height = screenFrame.Height() - 8;
+// SPDX-SnippetEnd
 
 	rect.right = rect.left + width;
 	rect.bottom = rect.top + height;
@@ -2614,9 +2631,13 @@ TMailWindow::Send(bool now)
 			}
 
 			char versionString[255];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			sprintf(versionString,
-				"Mail/Haiku %" B_PRIu32 ".%" B_PRIu32 ".%" B_PRIu32,
+				"Mail (R5) %" B_PRIu32 ".%" B_PRIu32 ".%" B_PRIu32,
 				info.major, info.middle, info.minor);
+// SPDX-SnippetEnd
 			fMail->SetHeaderField("X-Mailer", versionString);
 		}
 

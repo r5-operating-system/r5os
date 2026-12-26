@@ -1231,12 +1231,87 @@ TFilePanel::SetSaveText(const char* text)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Places and sizes the parts as Init() does, for another plain font. The
+	window keeps its size, unless that is smaller than the font needs. A program
+	keeps its panel and shows it again, so Init() does not come by itself.
+*/
+void
+TFilePanel::_FollowPlainFont()
+{
+	const float spacing = be_control_look->ComposeSpacing(B_USE_SMALL_SPACING);
+	SetSizeLimits(spacing * 60, 10000, spacing * 33, 10000);
+	BRect windRect(Bounds());
+
+	fMenuBar->InvalidateLayout();
+	float menuHeight;
+	fMenuBar->GetPreferredSize(NULL, &menuHeight);
+	fMenuBar->ResizeTo(windRect.Width(), menuHeight);
+
+	font_height ht;
+	be_plain_font->GetHeight(&ht);
+	const float f_height = ht.ascent + ht.descent + ht.leading;
+	BRect rect;
+	rect.top = menuHeight + spacing;
+	rect.left = spacing;
+	rect.right = rect.left + (spacing * 50);
+	rect.bottom = rect.top + (f_height > 22 ? f_height : 22);
+	fDirMenuField->MoveTo(rect.LeftTop());
+	fDirMenuField->ResizeTo(rect.Width(), rect.Height());
+	fDirMenuField->MenuBar()->SetMaxContentWidth(rect.Width() - 26.0f);
+
+	float buttonTop = windRect.Height() - spacing;
+	BButton* button = dynamic_cast<BButton*>(FindView("default button"));
+	if (button != NULL) {
+		BSize preferred = button->PreferredSize();
+		BPoint where(windRect.Width() - (preferred.Width() + spacing
+				+ be_control_look->GetScrollBarWidth()),
+			windRect.Height() - (preferred.Height() + spacing));
+		button->MoveTo(where);
+		button->ResizeTo(preferred);
+		buttonTop = where.y;
+
+		button = dynamic_cast<BButton*>(FindView("cancel button"));
+		if (button != NULL) {
+			preferred = button->PreferredSize();
+			button->MoveTo(where - BPoint(preferred.Width() + spacing, 0));
+			button->ResizeTo(preferred);
+		}
+	}
+	if (fTextControl != NULL) {
+		float height;
+		fTextControl->GetPreferredSize(NULL, &height);
+		fTextControl->MoveTo(spacing, buttonTop);
+		fTextControl->ResizeTo(spacing * 28, height);
+	}
+
+	rect.left = spacing;
+	rect.top = fDirMenuField->Frame().bottom + spacing;
+	rect.right = windRect.Width() - spacing;
+	rect.bottom = buttonTop - spacing;
+	fPoseContainer->MoveTo(rect.LeftTop());
+	fPoseContainer->ResizeTo(rect.Size());
+}
+// SPDX-SnippetEnd
+
+
 void
 TFilePanel::MessageReceived(BMessage* message)
 {
 	entry_ref ref;
 
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_FollowPlainFont();
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 		case B_REFS_RECEIVED:
 		{
 			// item was double clicked in file panel (PoseView) or from the favorites menu

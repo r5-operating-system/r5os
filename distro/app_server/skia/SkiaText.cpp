@@ -365,6 +365,25 @@ SkiaPainter::_DrawTextLines(SkCanvas* canvas, const GlyphCollector& collector,
 	float y = (float)collector.fEndY;
 	float left = collector.fBounds.left + 0.5f;
 	float right = collector.fBounds.right + 0.5f;
+	if (_Snaps()) {
+		// whole pixels below the baseline, which lies on one itself
+		const float scale = fMap.scale;
+		float width = max_c(1.0f, floorf(fFont.Size() / 12.0f * scale + 0.5f));
+		auto draw = [&](float offset) {
+			float top = floorf((offset - fFont.Size() / 24.0f) * scale + 0.5f);
+			canvas->drawRect(SkRect::MakeLTRB(left, y + top / scale, right,
+				y + (top + width) / scale), line);
+		};
+		line.setStyle(SkPaint::kFill_Style);
+		if ((fFont.Face() & B_UNDERSCORE_FACE) != 0)
+			draw(2.5f);
+		if ((fFont.Face() & B_STRIKEOUT_FACE) != 0) {
+			font_height height;
+			fFont.GetHeight(height);
+			draw(-(height.ascent + height.descent) / 4 + 0.5f);
+		}
+		return;
+	}
 	if ((fFont.Face() & B_UNDERSCORE_FACE) != 0)
 		canvas->drawLine(left, y + 2.5f, right, y + 2.5f, line);
 	if ((fFont.Face() & B_STRIKEOUT_FACE) != 0) {
@@ -429,6 +448,16 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		text *= agg::trans_affine(fTransform.sx, fTransform.shy,
 			fTransform.shx, fTransform.sy, fTransform.tx, fTransform.ty);
 	}
+	if (fScaled) {
+		double x = fMap.ExactX(0);
+		double y = fMap.ExactY(0);
+		if (_Snaps() && offsets == NULL && !fSubpixelPrecise) {
+			// the baseline on a whole pixel
+			x += fMap.EdgeX(baseLine.x) - fMap.ExactX(baseLine.x);
+			y += fMap.EdgeY(baseLine.y) - fMap.ExactY(baseLine.y);
+		}
+		text *= agg::trans_affine(fMap.scale, 0, 0, fMap.scale, x, y);
+	}
 	double m[6];
 	text.store_to(m);
 	SkMatrix matrix = SkMatrix::MakeAll(m[0], m[2], m[4], m[1], m[3], m[5],
@@ -447,7 +476,9 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		&& fAntialiasText
 		&& (fDrawingMode == B_OP_COPY || fDrawingMode == B_OP_OVER);
 	SkFont font(typeface, fFont.Size());
-	font.setSubpixel(fSubpixelPrecise);
+	// on a scaled screen the advances are no whole pixels: each letter goes
+	// where it belongs, not to the nearest pixel, or the spacing is uneven
+	font.setSubpixel(fSubpixelPrecise || fScaled);
 	font.setEdging(!fAntialiasText ? SkFont::Edging::kAlias
 		: subpixel ? SkFont::Edging::kSubpixelAntiAlias
 		: SkFont::Edging::kAntiAlias);
@@ -525,7 +556,8 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		return BRect(0, 0, -1, -1);
 	SkRect device = matrix.mapRect(local);
 	SkIRect bounds = device.roundOut();
-	bounds.outset(2, 2);
+	int32 outset = fScaled ? (int32)ceilf(2 * fMap.scale) : 2;
+	bounds.outset(outset, outset);
 	BRect touched = _Clipped(BRect(device.fLeft, device.fTop, device.fRight,
 		device.fBottom));
 	SkIRect surfaceBounds = SkIRect::MakeXYWH(fTarget->Left(),

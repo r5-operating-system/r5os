@@ -22,6 +22,9 @@ typedef struct smbios_module_info {
 	bool	(*match_vendor_product)(const char* vendor, const char* product);
 	uint8	(*chassis_type)();
 		// the System Enclosure's type (SMBIOS_CHASSIS_*), 0 when unknown
+	const char* (*firmware_date)();
+		// R5: the release date of the firmware, as it writes it
+		// ("mm/dd/yyyy"), NULL when unknown
 } smbios_module_info;
 
 

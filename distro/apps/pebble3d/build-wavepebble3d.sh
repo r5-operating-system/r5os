@@ -36,7 +36,8 @@ VER=1.0.0
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # 2: the pebble in perspective as the program icon (#5718)
-REV=2
+# 3: the pointer and the counter follow the display scale
+REV=3
 # SPDX-SnippetEnd
 JOLT_VER=5.7.0
 JOLT_TARBALL="$WORKROOT/JoltPhysics-${JOLT_VER}.tar.gz"

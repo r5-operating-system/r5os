@@ -88,6 +88,11 @@ public:
 	virtual	void			MouseUp(BPoint where);
 
 			void			BuildItems();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			FontsChanged();
+// SPDX-SnippetEnd
 
 			BMenuItem*		ItemAtPoint(BPoint point);
 			TTeamMenuItem*	TeamItemAtPoint(BPoint location,

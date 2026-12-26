@@ -22,9 +22,11 @@ public:
 // SPDX-License-Identifier: MIT
 							// Without a PrinterItem: the Settings page, which
 							// builds with R5_TEST_PAGE_NO_PRINTER_ITEM.
+							// resolution: the printer's dots per inch.
 							TestPageView(BRect rect, const char* name,
 								const char* driver, const char* transport,
-								const char* transportAddress);
+								const char* transportAddress,
+								int32 resolution);
 // SPDX-SnippetEnd
 
 		void				AttachedToWindow();
@@ -39,6 +41,7 @@ private:
 		BString				fDriver;
 		BString				fTransport;
 		BString				fTransportAddress;
+		int32				fResolution;
 // SPDX-SnippetEnd
 };
 
