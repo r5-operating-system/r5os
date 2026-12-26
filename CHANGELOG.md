@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Display: "Turn off the display" works, by the timer and the lid
+
+**Problem ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).** Two mistakes, one behind the other.
+
+- **On AMD graphics with Display Core nothing went off.** The driver only remembered that the display was off, and said that it had worked.
+- **The power service talked to the wrong desktop, on every computer.** It starts before anybody signs in, so it got the desktop of Sign in, and that one is hidden once somebody works. "Off" then had no screen to turn off (`turning the display off failed: Operation not supported`), and the time without use counted from the sign-in. A log of the X1 of 17 Dec 2026 shows both: signed in at 13:39:41, "idle, turning the display off" at 13:49:41, in the middle of the work. The time before the computer sleeps by itself (off by default) counted the same way.
+
+The first one alone would have turned the display off while somebody works.
+
+**What changed.**
+
+- `radeon_hd`: `B_SET_DPMS_MODE` turns every screen off, the backlight and the power of the panel too, and on again as they were. Linux does it the same way: a commit without screens. Where Display Core does not run on such a card, the driver now says that it cannot.
+- The power service asks app_server over the admin port for the time since the last input on any desktop, for the number of screens on the desktop in use, and to turn the display off or on.
+- When the display does not come on, the next key or mouse movement tries it again.
+- A display that was off before a sleep that was refused, or before a wake with the lid closed, goes off again.
+
+**Limits.** All screens go off together. Sound over HDMI stops with the picture. Built on the sleep change below, which it needs.
+
+**Tested.** On a host: Display Core on a made-up chip, off and on again with the panel and with an HDMI monitor. Afterwards the registers are what they were. What it writes on the way off is also what Linux writes when it starts a sleep; the recording of Linux with only the display off has no registers, only its log (`docs/DISPLAY-CORE.md`, "Only the screens off"). Not built, not in QEMU, not on a computer.
+
 ## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
 
 **Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.

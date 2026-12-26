@@ -132,9 +132,11 @@ private:
 			void				_ReadLid();
 
 			void				_ApplyProfile();
-			bool				_InitGUI();
+			status_t			_AskScreens(const bool* on,
+									bigtime_t& _idle, int32& _screens);
 			bool				_HasExternalDisplay();
-			void				_SetDisplay(bool on);
+			status_t			_SetDisplay(bool on);
+			void				_TurnDisplayOn();
 			void				_Broadcast(int32 change, int32 profile = -1);
 			void				_BroadcastMessage(const BMessage& message);
 			bool				_SleepWorks();

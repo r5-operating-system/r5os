@@ -789,6 +789,42 @@ AppServer::_HandleAdminRequest(BMessage* request,
 			break;
 		}
 
+		case AS_R5_SCREENS_IN_USE:
+		{
+			bool on;
+			bool set = request->FindBool("on", &on) == B_OK;
+			HWInterface* interface = NULL;
+			int32 screens = 0;
+			// Input goes to the desktop on screen, so the last input is the
+			// latest of all desktops.
+			bigtime_t idle = B_INFINITE_TIMEOUT;
+			{
+				BAutolock locker(fDesktopLock);
+				for (int32 i = 0; i < fDesktops.CountItems(); i++) {
+					Desktop* desktop = fDesktops.ItemAt(i);
+					if (desktop->TargetScreen() != NULL)
+						continue;
+					idle = min_c(idle, desktop->EventDispatcher().IdleTime());
+					if (!desktop->IsShown())
+						continue;
+					AutoReadLocker _(desktop->ScreenLocker());
+					interface = desktop->HWInterface();
+					screens = desktop->VirtualScreen().CountScreens();
+				}
+			}
+			if (interface == NULL) {
+				reply->what = (uint32)B_NAME_NOT_FOUND;
+				return;
+			}
+			// Without fDesktopLock, as above. The interface belongs to
+			// ScreenManager, which keeps the one of the main screen.
+			reply->what = (uint32)(set
+				? interface->SetDPMSMode(on ? B_DPMS_ON : B_DPMS_OFF) : B_OK);
+			reply->AddInt64("idle", idle);
+			reply->AddInt32("screens", screens);
+			break;
+		}
+
 		default:
 			reply->what = (uint32)B_BAD_VALUE;
 			break;

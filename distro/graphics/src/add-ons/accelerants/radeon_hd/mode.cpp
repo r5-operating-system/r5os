@@ -33,6 +33,7 @@
 #include "encoder.h"
 #include "gpu.h"
 #include "pll.h"
+#include "r5_display_core.h"
 #include "utility.h"
 
 
@@ -140,6 +141,14 @@ radeon_get_edid_info(void* info, size_t size, uint32* edid_version)
 uint32
 radeon_dpms_capabilities(void)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without Display Core nothing here turns a DCN display off (#6163).
+	if (!radeon_hd_uses_dce(gInfo->shared_info->chipsetID)
+		&& !r5_display_core_runs())
+		return B_DPMS_ON;
+// SPDX-SnippetEnd
 	// These should be pretty universally supported on Radeon HD cards
 	return B_DPMS_ON | B_DPMS_STAND_BY | B_DPMS_SUSPEND | B_DPMS_OFF;
 }

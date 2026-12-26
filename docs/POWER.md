@@ -44,7 +44,7 @@ A grid with two columns, "On battery" and "Plugged in". Without a battery there 
 
 | Row | Choices | Works today |
 |---|---|---|
-| Turn off the display after | Never, 1, 2, 5, 10, 15, 30 minutes | yes from step 2: the service turns the display off through `BScreen::SetDPMS()` |
+| Turn off the display after | Never, 1, 2, 5, 10, 15, 30 minutes | yes from step 2: the service asks app_server to turn the display off (`AS_R5_SCREENS_IN_USE`) |
 | Put the computer to sleep after | Never, 5, 10, 15, 30 minutes, 1 hour | no: gray until sleep works |
 
 Under the grid:
@@ -380,7 +380,7 @@ In S3 the firmware takes the power from the graphics card. In S0ix nothing does,
 - **When the power service ends during a sleep,** launch_daemon starts it again and it asks for the screens once. When they are on, this does nothing. When they do not come on, the computer restarts, as above.
 - **A graphics driver without this** (Intel, VESA, a virtual machine) answers `B_NOT_SUPPORTED`. Then the kernel decides alone, as before.
 - **The kernel's part** of the graphics card, its sleep hook in `radeon_hd`, is in `docs/GRAPHICS.md`, "The GPU around S0ix". Without that hook the kernel's check refuses before any screen goes off. Neither has run on a computer yet.
-- **"Display off" by the timer or the lid** is something else, and does nothing on these AMD cards: `radeon_dpms_set()` only remembers it there ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).
+- **"Display off" by the timer or the lid** is something else: `BScreen::SetDPMS()` in general, and on these AMD cards the screens off with the engine running (`docs/DISPLAY-CORE.md`, "Only the screens off", [#6163](https://github.com/r5-operating-system/r5os/issues/6163)).
 
 What it does to the hardware, next to a recording of Linux: `docs/DISPLAY-CORE.md`, "Around a sleep".
 
@@ -389,7 +389,7 @@ What it does to the hardware, next to a recording of Linux: `docs/DISPLAY-CORE.m
 Off by default: the line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`. With it `BPowerRoster::CanSleep()` is true, the values of section 7 count, and the Power page no longer shows Sleep in gray. The power service reads the file for the lid and the buttons when it starts, so restart after a change.
 
 - **The decision** is in `distro/power/server/sleep_decision.h`. It asks no device and calls no service, so the host test plays whole days with it.
-- **Time without use.** `idle_time()` of app_server, as for the display. The time starts again after a wake, after a sleep that was refused, when the plug goes in or out, and when the last hold ends.
+- **Time without use.** The time since the last input on any desktop, as for the display. The service asks app_server for it over the admin port (`AS_R5_SCREENS_IN_USE`, 26 Dec 2026). `idle_time()` and `BScreen` belong to the desktop that a program started on. For this service that was Sign in's, so after a sign-in the time ran on while somebody worked (#6163). The time starts again after a wake, after a sleep that was refused, when the plug goes in or out, and when the last hold ends.
 - **What holds it back.** A `BPowerKit::BPowerHold` for the computer of any program that runs, also behind the lock and also of somebody else who is still signed in (owner, 25 Dec 2026): a copy goes on when its owner locks the screen. A hold for the display (a film) counts only for the person on screen. R5 takes these itself, and only while sleep works:
   - the mixer, while something is heard: louder than -60 dB, and up to a minute after that. A program that only keeps its sound open does not count;
   - Tracker, while it copies, moves or deletes. A job that is paused does not count;

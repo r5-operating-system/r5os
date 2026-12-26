@@ -15,8 +15,13 @@
 status_t r5_display_core_start();
 void r5_display_core_uninit();
 
-/* The R5 display output hooks (r5_display_outputs.h) for app_server's
- * further screens; NULL when Display Core does not run. */
+/* The hooks that Display Core has: the R5 display outputs
+ * (r5_display_outputs.h) for app_server's further screens, the retrace
+ * semaphore, the pointer, and B_SET_DPMS_MODE with B_DPMS_MODE. NULL when
+ * Display Core does not run. */
 void* r5_display_core_output_hook(uint32 feature);
+
+/* Whether it shows the main screen. */
+bool r5_display_core_runs();
 
 #endif
