@@ -2035,6 +2035,12 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 	endpointLocker.Lock();
 	if (endpoint->trbs == NULL)
 		return;
+	if (!endpoint->needs_restart) {
+		// A cancel or a wake repaired it meanwhile. New transfers can be on the
+		// ring already.
+		_ReleaseDoorbell(endpoint, true);
+		return;
+	}
 
 	// What other threads queued meanwhile is not on the ring yet.
 	Transfer* transfers[XHCI_MAX_TRANSFERS];
@@ -2050,6 +2056,10 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 	_ReleaseDoorbell(endpoint, status == B_OK);
 	endpointLocker.Unlock();
 
+	// These are transfers of other threads, and their callbacks run in this one.
+	// So a driver must not queue a transfer while it holds a lock that the
+	// callback of another transfer on the same endpoint takes, unless each of
+	// those is queued with that lock held.
 	_EndTransfers(transfers, transfersCount, B_DEV_NOT_READY);
 	_FreeDescriptors(tdList);
 }
