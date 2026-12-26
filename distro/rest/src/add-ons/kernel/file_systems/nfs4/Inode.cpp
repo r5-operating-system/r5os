@@ -479,17 +479,21 @@ Inode::Rename(Inode* from, Inode* to, const char* fromName, const char* toName,
 
 	from->fFileSystem->Root()->MakeInfoInvalid();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The caller does not ask for it when it renames an attribute.
+	ino_t unusedID;
+	if (oldID == NULL)
+		oldID = &unusedID;
+	// SPDX-SnippetEnd
 	if (id != NULL)
 		*id = FileIdToInoT(fileID);
 	if (oldID != NULL)
 		*oldID = FileIdToInoT(oldFileID);
 
 	DirectoryCache* cache = NULL;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (oldID != NULL && *oldID != 0) {
-	// SPDX-SnippetEnd
+	if (*oldID != 0) {
 		// If we overwrote an existing file, remove the DirectoryCache entry of
 		// the overwritten file, which now contains an incorrect inode value.
 		cache = attribute ? to->fAttrCache : to->fCache;
