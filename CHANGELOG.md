@@ -27,7 +27,7 @@ A photo only gets its name when all of it is on the disk. An existing file is ne
 - A camera on USB cannot be read yet. `usb_raw` allows transfers only to root, since the audit of the installer, and nobody works as root in R5. The code for it (PTP) is in the program, and waits for a change in the system.
 - Small pictures are not turned when the camera was held upright.
 
-**Tested.** `distro/ports/photograbber/tests/run.sh`: the protocol against a camera made in the test (15 sizes around the packet limits, with and without the empty packet at the end, and nonsense), names, times and small pictures, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU it reads a disk with a `DCIM` folder, copies to the days and asks before it deletes. A card that was mounted while the window was open did not appear, and a film was counted as a photo; both were changed after that. No real camera was used. The package is not published.
+**Tested.** `distro/ports/photograbber/tests/run.sh`: the protocol against a camera made in the test (15 sizes around the packet limits, with and without the empty packet at the end, and nonsense), names, times and small pictures, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU it reads a disk with a `DCIM` folder, copies to the days and asks before it deletes. A card that was mounted while the window was open did not appear, and a film was counted as a photo; both are right now. No real camera was used. The package is not published.
 
 ## 2026-12-25 - A-Book: your month, and a reminder in time
 
