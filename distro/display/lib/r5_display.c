@@ -307,3 +307,12 @@ r5_display_cursor_max(struct r5_display* display)
 		return 0;
 	return display->engine->cursor_max(display->state);
 }
+
+
+int
+r5_display_power(struct r5_display* display, bool on)
+{
+	if (display == NULL || display->engine->power == NULL)
+		return -1;
+	return display->engine->power(display->state, on) == 0 ? 0 : -1;
+}

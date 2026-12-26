@@ -21,10 +21,12 @@
  * closed in one and opened in the other is an R5SleepGate (r5_sleep_gate.h),
  * not a lock.
  *
- * The calls that add or remove a hook or a check wait until a sleep that is
- * under way is over. A caller that holds the device manager's lock, as a
- * driver does while it is probed, keeps a sleep from starting: the sleep gives
- * up after five seconds and the computer stays awake.
+ * The calls that add or remove a hook or a check wait while the devices sleep.
+ * Before that they do not wait: a program that is loading a driver goes on
+ * until the driver is there, and the sleep then counts it. A caller that holds
+ * the device manager's lock, as a driver does while it is probed, keeps a sleep
+ * from starting: the sleep gives up after five seconds and the computer stays
+ * awake.
  */
 #ifndef _KERNEL_R5_SLEEP_H
 #define _KERNEL_R5_SLEEP_H
@@ -87,6 +89,13 @@ void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
 	// Writes a line to the syslog, and to reason when nothing is in it yet: the
 	// person sees the first one, the syslog has them all. The text is English
 	// and has no final period.
+bool r5_sleep_uses_s0ix(void);
+	// The settings choose S0ix on this computer. For a sleep check of a device
+	// that comes back from S0ix, not from S3.
+void r5_sleep_restart(const char* why);
+	// For a resume hook, when the computer cannot be used any more: there is no
+	// picture and nothing brings it back. The computer restarts as soon as the
+	// sleep is over, and then sleep is off, as after a wake that failed.
 
 void r5_sleep_note_wake(uint32 source);
 	// What wakes the computer from S0ix: R5_WAKE_* of r5_sleep_request.h. A

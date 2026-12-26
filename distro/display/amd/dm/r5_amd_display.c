@@ -17,7 +17,10 @@
 #include "dc_stream.h"
 #include "dc_plane.h"
 #include "dc_state.h"
+#include "dc_dmub_srv.h"
 #include "dal_asic_id.h"
+#include "dcn20/dcn20_hubbub.h"
+#include "dmub/dmub_srv.h"
 
 #include <stdio.h>
 
@@ -724,6 +727,67 @@ r5_amd_flip_pending(void* engine, uint32_t connector)
 }
 
 
+/*
+ * Off and on around a sleep, with the calls Display Core has for it: no
+ * streams, then dc_set_power_state(D3); and back dc_set_power_state(D0),
+ * which programs the hub, the clocks, the power domains and the backlight
+ * again, then dc_resume() for the connectors. docs/DISPLAY-CORE.md, "Around a
+ * sleep", compares the registers with a recording of the same sleep in Linux.
+ */
+static int
+r5_amd_power(void* engine, bool on)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	struct dc* dc = amd->dc;
+
+	if (!on) {
+		int status = r5_amd_commit(engine, NULL, 0);
+		if (status != 0)
+			return status;
+		dc_set_power_state(dc, DC_ACPI_CM_POWER_STATE_D3);
+		dc_dmub_srv_set_power_state(dc->ctx->dmub_srv,
+			DC_ACPI_CM_POWER_STATE_D3);
+		amd->asleep = true;
+		return 0;
+	}
+	if (!amd->asleep)
+		return 0;
+
+	if (amd->dmub != NULL) {
+		/* It keeps its memory in S0ix, and then goes on by itself. */
+		bool running = false;
+		if (dmub_srv_is_hw_init(amd->dmub, &running) != DMUB_STATUS_OK
+			|| !running) {
+			r5_amd_log(amd, R5_DISPLAY_LOG_WARN,
+				"dmub: not running after the sleep, started again");
+			int status = r5_amd_dmub_start(amd);
+			if (status != 0)
+				return status;
+		}
+		dc_dmub_srv_set_power_state(dc->ctx->dmub_srv,
+			DC_ACPI_CM_POWER_STATE_D0);
+	}
+	dc_set_power_state(dc, DC_ACPI_CM_POWER_STATE_D0);
+	dc_resume(dc);
+
+	/* Display Core reads no answer of a chip that is gone as an error. The
+	 * hub's frame buffer base was written just now: is it there? */
+	const struct dcn20_hubbub* hub = TO_DCN20_HUBBUB(dc->res_pool->hubbub);
+	uint32_t base = amd->host.read32(amd->host.cookie,
+		hub->regs->DCN_VM_FB_LOCATION_BASE * 4);
+	uint32_t wanted = (uint32_t)(amd->device.fbStart >> 24);
+	if (base != wanted) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: the display hub does not answer after the sleep (0x%x, not"
+			" 0x%x)", base, wanted);
+		return -EIO;
+	}
+	amd->asleep = false;
+	return 0;
+}
+
+
 static const char *
 r5_amd_engine_name(void *engine)
 {
@@ -747,4 +811,5 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.flip_pending = r5_amd_flip_pending,
 	.cursor = r5_amd_cursor,
 	.cursor_max = r5_amd_cursor_max,
+	.power = r5_amd_power,
 };
