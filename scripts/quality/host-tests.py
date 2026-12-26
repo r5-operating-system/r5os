@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import itertools
 import json
 import os
 import pathlib
@@ -1387,32 +1388,47 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
     one was removed by then, and that half must not be written (#6149)."""
     image = "stopped.img"
     grow = "r5write /myfs/f - n 5000 2000 all 0"
+    # Reading the names of so many files lets the inode of f leave memory. The
+    # old number has to stay known, or it is in the index for good.
+    leave = ("ls /myfs/many", False)
+    again = ("r5write /myfs/f - n 0 9000 all 0", False)
     # (name, change, how many numbers are refused and which, size of the file)
-    for name, change, refused, size in (
+    cases = (
             ("a new size", "r5size /myfs/f 1000 all 0", "2", 1000),
             ("the time of a new size", "r5size /myfs/f 1000 all 0", "2 1", 1000),
             ("the size after a write", grow, "1", 7000),
-            ("the time after a write", grow, "1 1", 7000)):
-        name = "the index refuses " + name
+            ("the time after a write", grow, "1 1", 7000))
+    # (what comes before the index takes the number, and the last size)
+    retries = (("", [again], 9000), (", then sync", [("sync", False)], None),
+        (", out of memory", [leave, again], 9000),
+        (", out of memory, then sync", [leave, ("sync", False)], None))
+    for (name, change, refused, size), (when, retry, last) in itertools.product(
+            cases, retries):
+        name = f"the index refuses {name}{when}"
+        last = last or size
         print(f"== bfs: {name}")
         shutil.copy2(work / "volume.img", work / image)
         problems, output = fssh_session(binary, work, env, name, [
+            ("mkdir /myfs/many", False),
+            *((f"touch /myfs/many/{i}", False) for i in range(20)),
             ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
             (f"r5fail insert {refused}", False), (change, False),
             ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
             ("query size==5000", False),
-            # the next change gets in, and takes the old number out
-            ("r5write /myfs/f - n 0 9000 all 0", False),
-            ("query size==9000", False), ("query size==5000", False),
+            # the new number gets in, and takes the old one out
+            *retry,
+            *[(f"query size=={last}", False)] * 2, ("query size==5000", False),
             ("sync", False), ("checkfs", False), ("quit", False)], image)
         problems += checkfs_damage(output, 1)
         if (work / "stopped.bin").stat().st_size != size:
             problems.append("the file has another size")
-        if output.count("  /myfs/f\n") != 2:
-            problems.append(f"{output.count('  /myfs/f' + chr(10))} of 2 "
+        # (with the old size before that, and twice with the new one)
+        if output.count("  /myfs/f\n") != 3:
+            problems.append(f"{output.count('  /myfs/f' + chr(10))} of 3 "
                 "queries found the file")
-        if "missing from index" in output:
-            problems.append("the file was not in the index any more")
+        if re.search("missing from index|name a node that is gone|"
+                "invalid b\\+tree", output):
+            problems.append("the index was not right")
         if problems:
             print("   " + "\n   ".join(problems))
             result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),

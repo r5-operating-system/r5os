@@ -122,6 +122,12 @@ public:
 			void			AddAbortedInode(Inode* inode);
 			void			RemoveAbortedInode(Inode* inode);
 			bool			IsAbortedInode(ino_t id);
+
+			void			AddIndexRetry(ino_t id);
+			void			RemoveIndexRetry(ino_t id);
+			status_t		GetIndexRetries(Stack<ino_t>& ids);
+			void			KeepIndexedKeys(Inode* inode);
+			void			RestoreIndexedKeys(Inode* inode);
 			// SPDX-SnippetEnd
 
 			// block bitmap
@@ -222,6 +228,18 @@ protected:
 				// both guarded by the lock of Journal::_FlushDriveCache()
 			Inode*			fAbortedInodes;
 				// see AddAbortedInode()
+
+			struct index_retry {
+				index_retry*	next;
+				ino_t			id;
+				bool			hasKeys;
+				off_t			size;
+				off_t			lastModified;
+			};
+			index_retry**	_FindIndexRetry(ino_t id);
+			mutex			fIndexRetriesLock;
+			index_retry*	fIndexRetries;
+				// see AddIndexRetry()
 			// SPDX-SnippetEnd
 };
 

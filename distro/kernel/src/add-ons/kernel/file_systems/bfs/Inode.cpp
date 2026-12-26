@@ -617,6 +617,11 @@ Inode::Inode(Volume* volume, ino_t id)
 	// these two will help to maintain the indices
 	fOldSize = Size();
 	fOldLastModified = LastModified();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fVolume->RestoreIndexedKeys(this);
+	// SPDX-SnippetEnd
 
 	if (IsContainer())
 		fTree = new(std::nothrow) BPlusTree(this);
@@ -800,6 +805,8 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 	// SPDX-License-Identifier: MIT
 	fIndexedSize = fOldSize;
 	fIndexedLastModified = fOldLastModified;
+	fLockedModifiedTime = Node().last_modified_time;
+	fLockedStatusTime = Node().status_change_time;
 	// SPDX-SnippetEnd
 
 	transaction.AddListener(this);
@@ -3761,6 +3768,8 @@ Inode::TransactionDone(bool success)
 	// Revert any changes made to the cached bfs_inode
 	// TODO: return code gets eaten
 	UpdateNodeFromDisk();
+	Node().last_modified_time = fLockedModifiedTime;
+	Node().status_change_time = fLockedStatusTime;
 
 	if (wasDeleted && !IsDeleted()) {
 		// The removal failed, so the last reference must not free the blocks
