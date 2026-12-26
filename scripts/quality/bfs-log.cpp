@@ -29,6 +29,8 @@
 		r5shrink <folder> <size> [<file>]	resizefs. Before the first inode is
 										moved, another program fills the volume
 										with that file and deletes it
+		r5hold <file>					opens a file and keeps it open
+		r5hold							writes 3000 h to the end of it, and closes it
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -391,6 +393,32 @@ command_shrink(int argc, const char* const* argv)
 
 
 static status_t
+command_hold(int argc, const char* const* argv)
+{
+	static int sHeld = -1;
+
+	if (argc == 2) {
+		sHeld = FSShell::_kern_open(-1, argv[1], O_RDWR, 0);
+		return sHeld < 0 ? sHeld : B_OK;
+	}
+	if (argc != 1 || sHeld < 0)
+		return B_BAD_VALUE;
+
+	struct stat stat;
+	status_t status = FSShell::_kern_read_stat(sHeld, NULL, false, &stat,
+		sizeof(stat));
+	char data[3000];
+	memset(data, 'h', sizeof(data));
+	if (status == B_OK && FSShell::_kern_write(sHeld, stat.st_size, data,
+			sizeof(data)) != (ssize_t)sizeof(data))
+		status = B_IO_ERROR;
+	status_t closed = FSShell::_kern_close(sHeld);
+	sHeld = -1;
+	return status != B_OK ? status : closed;
+}
+
+
+static status_t
 command_free(int argc, const char* const* argv)
 {
 	static off_t sFree;
@@ -503,6 +531,7 @@ static struct RegisterLogCommands {
 			command_fill, "r5fill", "write a file, and leave some blocks",
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
+			command_hold, "r5hold", "keep a file open",
 			command_shrink, "r5shrink", "make the volume smaller",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
