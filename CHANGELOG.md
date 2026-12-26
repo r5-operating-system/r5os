@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - NFS checks what a server sends before it is used
+
+**Problem.** The NFSv4 file system trusted the sizes, counts and attributes in an answer. An answer that was cut short, or that left out an attribute R5 had asked for, could crash the system or keep it busy for ever. Found while reading the code for #6074.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Reading a number, a text or a list stops at the end of the message (`XDR.cpp`, `ReplyInterpreter.cpp`, `RequestInterpreter.cpp`). A read never returns more than was asked for. A message has a largest size: 4 MB of data plus 64 KB, or 64 KB for a request from the server.
+- Every attribute is checked with `sHasAttribute()` before its value is used.
+- A directory leaves out names that R5 cannot use: empty, too long, with a slash, or "." and "..".
+- The port on which a server can reach R5 accepts only computers of which a folder is mounted, and a request only for a mount of that same computer. Before, it accepted every connection.
+- Plain mistakes found on the way: a read larger than the buffer in `WorkQueue.cpp` never ended, a message that was sent in parts continued at the wrong place, group names were always looked up as user names, and the two parts of `fs_locations` were read in the wrong order (RFC 7531).
+- A mount that fails for lack of memory no longer takes the volume out of a list that it is not in, which could crash.
+
+**Limits.** A server that calls back from another address than the mounted one is no longer heard. It then stops giving out delegations, and everything else keeps working.
+
+**Tested.** Read only. Not built, not started, and no NFS server was used.
+
 ## 2026-12-26 - NFS: an error from the server no longer crashes the system (#6074)
 
 **Problem.** `NFS4Object::HandleErrors()` and its callers trusted what the server sent.
