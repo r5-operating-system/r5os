@@ -2590,6 +2590,13 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// as in dosfs_open: uid 0 passes the check above for a read-only file too
+			if ((existingFatNode->de_Attributes & ATTR_READONLY) != 0)
+				RETURN_ERROR(B_NOT_ALLOWED);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			const off_t previousSize = existingFatNode->de_FileSize;
 			// SPDX-SnippetEnd
 			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
@@ -3257,19 +3264,25 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	ino_t inode = DETOI(fatVolume, newCluster, 0);
 	assign_inode(bsdVolume, &inode);
 	vnode* bsdNode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// From here on, the new entry on the disk points to the cluster. Freeing it after an error
+	// would give it to another file as well.
 	status = _dosfs_read_vnode(bsdVolume, inode, &bsdNode);
-	if (status != B_OK) {
-		clusterfree(fatVolume, newCluster);
+	if (status != B_OK)
 		RETURN_ERROR(status);
-	}
+	// SPDX-SnippetEnd
 	// parent ino is not accessible in _dosfs_read_vnode
 	bsdNode->v_parent = fatParent->de_inode;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status = publish_vnode(volume, inode, bsdNode, &gFATVnodeOps, S_IFDIR, 0);
-	if (status != B_OK) {
-		clusterfree(fatVolume, newCluster);
+	if (status != B_OK)
 		RETURN_ERROR(status);
-	}
+	// SPDX-SnippetEnd
 
 	put_vnode(volume, inode);
 

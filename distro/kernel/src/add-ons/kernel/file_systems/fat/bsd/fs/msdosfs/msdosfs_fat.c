@@ -861,7 +861,16 @@ freeclusterchain(struct msdosfsmount *pmp, u_long cluster)
 	u_long readcn, lbn = -1;
 
 	MSDOSFS_LOCK_MP(pmp);
-	while (cluster >= CLUST_FIRST && cluster <= pmp->pm_maxcluster) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: on a damaged volume, a chain can hold clusters of another file.
+	 * They stay in use then, and a disk check can give them back. This looks
+	 * again for every cluster, because the damage can be found meanwhile.
+	 */
+	while (cluster >= CLUST_FIRST && cluster <= pmp->pm_maxcluster &&
+	    pmp->pm_mountp->mnt_integrity_error == 0) {
 		byteoffset = FATOFS(pmp, cluster);
 		fatblock(pmp, byteoffset, &bn, &bsize, &bo);
 		if (lbn != bn) {
@@ -908,6 +917,7 @@ freeclusterchain(struct msdosfsmount *pmp, u_long cluster)
 		if ((cluster | ~pmp->pm_fatmask) >= CLUST_RSRVD)
 			cluster |= pmp->pm_fatmask;
 	}
+	// SPDX-SnippetEnd
 	if (bp)
 		updatefats(pmp, bp, bn);
 	MSDOSFS_UNLOCK_MP(pmp);
