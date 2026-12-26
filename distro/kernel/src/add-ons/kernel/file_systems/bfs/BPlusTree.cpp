@@ -1172,6 +1172,12 @@ BPlusTree::MakeEmpty()
 {
 	// Put all nodes into the free list in order
 	Transaction transaction(fStream->GetVolume(), fStream->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	fStream->WriteLockInTransaction(transaction);
 
 	// Reset the header, and root node
@@ -1216,8 +1222,17 @@ BPlusTree::MakeEmpty()
 		// It's not important to write it out in a single transaction; just
 		// make sure it doesn't get too large
 		if (offset % (1024 * 1024) == 0) {
-			transaction.Done();
-			transaction.Start(fStream->GetVolume(), fStream->BlockNumber());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t status = transaction.Done();
+			if (status == B_OK) {
+				status = transaction.Start(fStream->GetVolume(),
+					fStream->BlockNumber());
+			}
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 			fStream->WriteLockInTransaction(transaction);
 		}
 	}

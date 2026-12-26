@@ -240,6 +240,12 @@ Attribute::_Truncate()
 	if (fAttribute != NULL) {
 		Transaction transaction(fAttribute->GetVolume(),
 			fAttribute->BlockNumber());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		fAttribute->WriteLockInTransaction(transaction);
 
 		status_t status = fAttribute->SetFileSize(transaction, 0);
@@ -255,7 +261,13 @@ Attribute::_Truncate()
 		if (status < B_OK)
 			return status;
 
-		transaction.Done();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = transaction.Done();
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;

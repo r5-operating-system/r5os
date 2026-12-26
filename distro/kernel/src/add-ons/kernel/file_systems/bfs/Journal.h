@@ -246,6 +246,18 @@ public:
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*!	Takes back what was changed, and ends the transaction. */
+	void Abort()
+	{
+		if (fJournal != NULL)
+			fJournal->Unlock(this, false);
+		fJournal = NULL;
+	}
+	// SPDX-SnippetEnd
+
 	bool HasParent() const
 	{
 		return fParent != NULL;

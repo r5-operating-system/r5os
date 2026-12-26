@@ -795,6 +795,12 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 
 	rw_lock_write_lock(&Lock());
 	Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_IN_TRANSACTION);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIndexedSize = fOldSize;
+	fIndexedLastModified = fOldLastModified;
+	// SPDX-SnippetEnd
 
 	transaction.AddListener(this);
 }
@@ -1940,9 +1946,16 @@ Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	\param append Writes at the end of the file, wherever that is when it is the
+		turn of this write, and ignores \a pos.
+*/
 status_t
 Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
-	size_t* _length)
+	size_t* _length, bool append)
+// SPDX-SnippetEnd
 {
 	InodeReadLocker locker(this);
 
@@ -1964,7 +1977,12 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// TODO: support INODE_LOGGED!
 
 	size_t length = *_length;
-	bool changeSize = (uint64)pos + (uint64)length > (uint64)Size();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool changeSize = append ? length > 0
+		: (uint64)pos + (uint64)length > (uint64)Size();
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
@@ -1973,8 +1991,12 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// SPDX-SnippetEnd
 
 	// set/check boundaries for pos/length
-	if (pos < 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (pos < 0 && !append)
 		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	locker.Unlock();
 
@@ -1994,6 +2016,14 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		rw_lock_write_lock(&fGapLock);
 	else
 		rw_lock_read_lock(&fGapLock);
+
+	// Only now nobody else can change the size. Two programs that append would
+	// get the same position before this.
+	if (append) {
+		rw_lock_read_lock(&fLock);
+		pos = Size();
+		rw_lock_read_unlock(&fLock);
+	}
 
 	// the transaction doesn't have to be started already
 	bool locked = false;
@@ -2044,14 +2074,17 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	}
 
 	// It had no lock for a while.
-	if (IsAborted()) {
+	const bool aborted = IsAborted();
+	if (aborted || (!transaction.IsStarted()
+			&& (uint64)pos + (uint64)length > (uint64)Size())) {
+		// (without memory, the transaction cannot start)
 		writeLocker.Unlock();
 		if (gapLockedExclusively)
 			rw_lock_write_unlock(&fGapLock);
 		else
 			rw_lock_read_unlock(&fGapLock);
 		*_length = 0;
-		return B_ENTRY_NOT_FOUND;
+		return aborted ? B_ENTRY_NOT_FOUND : B_NO_MEMORY;
 	}
 
 	off_t oldSize = Size();
@@ -3540,6 +3573,12 @@ Inode::MoveStream()
 		// store block_run's in
 
 	Transaction transaction(fVolume, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	WriteLockInTransaction(transaction);
 
 	off_t position = 0;
@@ -3721,6 +3760,9 @@ Inode::TransactionDone(bool success)
 		_AbortCreation();
 		return;
 	}
+
+	fOldSize = fIndexedSize;
+	fOldLastModified = fIndexedLastModified;
 
 	bool wasDeleted = IsDeleted();
 
