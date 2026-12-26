@@ -13,6 +13,8 @@
 										(or 0) up to <count> in one transaction
 		r5chmods <folder> <name> <count> [<mode>]	gives them other permissions
 										(or 0400), in one transaction
+		r5fill <file> <letter> <blocks>	writes a file of this letter, so large
+										that only so many blocks are free then
 */
 
 
@@ -135,6 +137,44 @@ command_batch(int argc, const char* const* argv)
 }
 
 
+static status_t
+command_fill(int argc, const char* const* argv)
+{
+	if (argc != 4)
+		return B_BAD_VALUE;
+
+	int fd = FSShell::_kern_open(-1, argv[1], O_WRONLY | O_CREAT | O_TRUNC,
+		0644);
+	if (fd < 0)
+		return fd;
+
+	static char buffer[65536];
+	memset(buffer, argv[2][0], sizeof(buffer));
+
+	struct stat stat;
+	status_t status = FSShell::_kern_read_stat(fd, NULL, false, &stat,
+		sizeof(stat));
+	fs_info info;
+	if (status == B_OK)
+		status = FSShell::_kern_read_fs_info(stat.st_dev, &info);
+	off_t left = status == B_OK
+		? (info.free_blocks - atoi(argv[3])) * info.block_size : 0;
+	while (left > 0 && status == B_OK) {
+		ssize_t written = FSShell::_kern_write(fd, -1, buffer,
+			min_c(left, (off_t)sizeof(buffer)));
+		if (written <= 0)
+			status = written < 0 ? written : B_DEVICE_FULL;
+		else
+			left -= written;
+	}
+	if (status != B_OK)
+		printf("r5fill: %lld bytes left: %s\n", (long long)left,
+			fssh_strerror(status));
+	status_t closed = FSShell::_kern_close(fd);
+	return status != B_OK ? status : closed;
+}
+
+
 static struct RegisterLogCommands {
 	RegisterLogCommands()
 	{
@@ -143,6 +183,7 @@ static struct RegisterLogCommands {
 			command_fsync, "r5fdatasync", "fdatasync() a file",
 			command_batch, "r5batch", "make files in one transaction",
 			command_batch, "r5chmods", "change files in one transaction",
+			command_fill, "r5fill", "fill the volume with a file",
 			NULL);
 	}
 } sRegisterLogCommands;

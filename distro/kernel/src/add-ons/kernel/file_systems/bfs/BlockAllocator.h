@@ -16,6 +16,11 @@
 
 
 class AllocationGroup;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class HeldRuns;
+// SPDX-SnippetEnd
 class Inode;
 class Transaction;
 class Volume;
@@ -42,6 +47,9 @@ public:
 			status_t		BitmapChanged();
 			void			TransactionStarted();
 			void			TransactionAborted(bool all);
+			void			TransactionLogged(bool detached,
+								int64 logEntry);
+			bool			HasHeldBlocks();
 			// SPDX-SnippetEnd
 
 			void			Uninitialize();
@@ -64,7 +72,12 @@ public:
 									  block_run run);
 			status_t		AllocateBlocks(Transaction& transaction, off_t start, off_t length);
 
-			status_t		Free(Transaction& transaction, block_run run);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		Free(Transaction& transaction, block_run run,
+								bool hold = true);
+			// SPDX-SnippetEnd
 			status_t		Free(Transaction& transaction, off_t start, off_t length);
 
 			status_t		Trim(uint64 offset, uint64 size,
@@ -103,6 +116,13 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			_SaveGroup(int32 group);
+			status_t		_FindBlocks(Transaction& transaction,
+								int32 group, uint16 start, uint16 maximum,
+								uint16 minimum, block_run& run);
+			bool			_IsAnyHeld(off_t start, off_t length);
+			void			_LetGoOfHeldBlocks();
+			status_t		_WriteOutHeldBlocks(Transaction& transaction);
+			void			_DropHeldBlocks(int64 first);
 			// SPDX-SnippetEnd
 
 private:
@@ -125,6 +145,15 @@ private:
 				// the last one that changed a group
 			int64			fSavedUsedBlocks;
 				// as in the superblock, before that
+
+			// Freed blocks that wait for the log, see HeldRuns. Changed with
+			// fLock held; only a thread with the journal locked adds some,
+			// and changes these numbers.
+			HeldRuns*		fHeldRuns;
+			int64			fFirstUnwrittenRun;
+				// of the transactions that are not in the log yet
+			int64			fFirstCurrentRun;
+				// of the current transaction
 			// SPDX-SnippetEnd
 };
 
