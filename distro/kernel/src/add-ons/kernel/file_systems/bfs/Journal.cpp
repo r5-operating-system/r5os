@@ -2053,22 +2053,14 @@ Journal::MoveLog(block_run newLog)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		_SetEmptyLogPosition(oldPosition);
-		// SPDX-SnippetEnd
 
+		// The superblock on the disk can have the new place all the same, and
+		// the next mount would not replay what goes to the old one. So nothing
+		// may be written anymore, also not to free the blocks for the new log:
+		// checkfs finds those.
+		Abort(status, "the new place of the log cannot be written");
 		Unlock(NULL, true);
-
-		// if we had to allocate some blocks, try to free them
-		if (!allocatedRun.IsZero()) {
-			Transaction transaction(fVolume, 0);
-			status_t freeStatus = allocator.Free(transaction, allocatedRun);
-			if (freeStatus == B_OK)
-				freeStatus = transaction.Done();
-
-			// don't really care if we fail
-			if (freeStatus != B_OK)
-				REPORT_ERROR(freeStatus);
-		}
-
+		// SPDX-SnippetEnd
 		return status;
 	}
 

@@ -1073,10 +1073,6 @@ BlockAllocator::~BlockAllocator()
 status_t
 BlockAllocator::Initialize(bool full, bool alreadyLocked)
 {
-	fNumGroups = fVolume->AllocationGroups();
-	fBlocksPerGroup = fVolume->SuperBlock().BlocksPerAllocationGroup();
-	fNumBitmapBlocks = fVolume->NumBitmapBlocks();
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -1089,16 +1085,24 @@ BlockAllocator::Initialize(bool full, bool alreadyLocked)
 	}
 	// SPDX-SnippetEnd
 
-	fGroups = new(std::nothrow) AllocationGroup[fNumGroups];
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fGroups == NULL) {
+	// After an error the old groups stay, for whoever still waits for the lock
+	// in a resize.
+	const int32 numGroups = fVolume->AllocationGroups();
+	AllocationGroup* groups = new(std::nothrow) AllocationGroup[numGroups];
+	if (groups == NULL) {
 		if (alreadyLocked)
 			recursive_lock_unlock(&fLock);
 		return B_NO_MEMORY;
 	}
+	delete[] fGroups;
+	fGroups = groups;
+	fNumGroups = numGroups;
 	// SPDX-SnippetEnd
+	fBlocksPerGroup = fVolume->SuperBlock().BlocksPerAllocationGroup();
+	fNumBitmapBlocks = fVolume->NumBitmapBlocks();
 
 	if (!full)
 		return B_OK;
@@ -1221,7 +1225,6 @@ BlockAllocator::Reinitialize()
 		return status;
 	}
 
-	delete[] fGroups;
 	status = Initialize(true, true);
 	if (status != B_OK)
 		fVolume->GetJournal(0)->Abort(status, reason);

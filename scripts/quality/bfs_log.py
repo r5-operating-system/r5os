@@ -551,6 +551,85 @@ def shrink(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     return problems
 
 
+def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """A smaller volume, with inodes behind the new end or with a log that has
+    to move. The superblock cannot be written once: every time that it is."""
+    work = work / "moving"
+    work.mkdir()
+    # The log is at another place, and smaller, in a volume of the usual size.
+    with open(work / "log.img", "wb") as image:
+        image.truncate(2 * VOLUME_SIZE)
+    subprocess.run([str(binary), "--initialize", "log.img", "R5 test",
+        f"block_size {BLOCK_SIZE}"], cwd=work, env=env, check=True,
+        capture_output=True, timeout=host.BFS_TIMEOUT)
+    shutil.copy2(work.parent / "small.img", work / "inodes.img")
+    files = [("r5batch /myfs/t f 40", False),
+        write("/myfs/t/f39", "z", 0, 9000), ("sync", False)]
+    problems, _ = host.fssh_session(binary, work, env, "log", [
+        ("mkdir /myfs/t", False), *files, ("quit", False)], "log.img")
+    # The files go to the end, and then there is room at the start again.
+    more, _ = host.fssh_session(binary, work, env, "inodes", [
+        ("mkdir /myfs/t", False), ("r5fill /myfs/big b 200", False), *files,
+        ("rm /myfs/big", False), ("quit", False)], "inodes.img")
+    problems += more
+    if problems:
+        return problems
+
+    faults = work / "faults.txt"
+    env = {**env, "R5_WRITE_FAULTS": str(faults)}
+
+    def smaller(name: str, image: str, commands: list) \
+            -> tuple[list[str], str, dict]:
+        shutil.copy2(work / image, work / "volume.img")
+        faults.unlink(missing_ok=True)
+        statuses = {}
+        problems, output = host.fssh_session(binary, work, env, name,
+            [*commands, ("quit", False)], statuses=statuses)
+        # (the unmount fails after inodes were moved, #6132)
+        if image == "inodes.img" and "Unmounting FS failed" in output:
+            problems = [p for p in problems if "exit status 1" not in p]
+        more, after = host.fssh_session(binary, work, env, f"after {name}",
+            [("r5read /myfs/t/f39 - last.bin", False), ("ls /myfs/t", False),
+                ("checkfs", False), ("quit", False)])
+        more += only("f39", (work / "last.bin").read_bytes(), b"z" * 9000)
+        more += [f"f{i} is gone" for i in range(40)
+            if not re.search(rf"\bf{i}\b", after)]
+        # (blocks that nobody has are no damage after an error)
+        more += [p for p in host.checkfs_damage(after, 1)
+            if "could be freed" not in p]
+        return [f"{name}: {p}" for p in problems + more], output, statuses
+
+    # Another program fills the volume and deletes that again just before the
+    # first inode is moved.
+    size = VOLUME_SIZE * 3 // 4
+    problems, output, _ = smaller("busy", "inodes.img",
+        [(f"r5shrink /myfs {size} /myfs/other", False)])
+    if "r5shrink: 40 inodes to move" not in output \
+            or "a full volume: Success" not in output:
+        problems.append("no inode was moved in a full volume")
+
+    for image, size, last in (("inodes.img", size, "the new size"),
+            ("log.img", VOLUME_SIZE, "the new place of the log")):
+        shrink = f"r5shrink /myfs {size}"
+        reasons = ""
+        for number in range(1, 100):
+            name = f"{image} superblock {number}"
+            more, output, statuses = smaller(name, image, [
+                (lambda: faults.write_text(f"error:{number} 512 1023\n"),
+                    None), (shrink, None), (faults.unlink, None),
+                ("mkdir /myfs/later", None)])
+            problems += more
+            if statuses.get(shrink) == 0:
+                break
+            reasons += output
+            if statuses.get("mkdir /myfs/later") == 0:
+                problems.append(f"{name}: the volume can still be changed")
+        if f"{last} cannot be written" not in reasons:
+            problems.append(f"{image}: {last} was never refused")
+    return problems
+
+
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
     work = work / "log"
@@ -601,3 +680,13 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
             "look at BlockAllocator::Reinitialize()")
     else:
         result.passed.append("bfs: a smaller volume")
+
+    print("== bfs: a smaller volume with inodes behind the new end")
+    problems = moving(host, binary, work, env)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail("bfs, moving: " + "; ".join(problems[:4]),
+            "look at ResizeVisitor.cpp; the logs are in "
+            "generated/quality/bfs/run/log/moving")
+    else:
+        result.passed.append("bfs: a smaller volume with inodes to move")

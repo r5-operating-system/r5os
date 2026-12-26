@@ -26,6 +26,9 @@
 		r5free <folder> [same|<count>]	remembers how many blocks are free, or
 										fails when it is another number now, or
 										more than <count>
+		r5shrink <folder> <size> [<file>]	resizefs. Before the first inode is
+										moved, another program fills the volume
+										with that file and deletes it
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -37,6 +40,7 @@
 #include "BPlusTree.h"
 #include "Inode.h"
 #include "Journal.h"
+#include "ResizeVisitor.h"
 #include "Volume.h"
 
 #include "syscalls.h"
@@ -320,6 +324,72 @@ command_full(int argc, const char* const* argv)
 }
 
 
+class BusyResizer : public ResizeVisitor {
+public:
+	BusyResizer(Volume* volume, off_t size, const char* file)
+		:
+		ResizeVisitor(volume),
+		fEnd(size / volume->BlockSize()),
+		fFile(file)
+	{
+	}
+
+	virtual status_t VisitInode(Inode* inode, const char* treeName)
+	{
+		if (inode->BlockNumber() >= fEnd) {
+			fMoved++;
+			if (fFile != NULL) {
+				const char* const arguments[] = {"r5full", fFile};
+				status_t status = command_full(2, arguments);
+				if (status == B_OK)
+					status = FSShell::_kern_unlink(-1, fFile);
+				printf("r5shrink: a full volume: %s\n", fssh_strerror(status));
+				fFile = NULL;
+			}
+		}
+		return ResizeVisitor::VisitInode(inode, treeName);
+	}
+
+	int Moved() const
+	{
+		return fMoved;
+	}
+
+private:
+	off_t		fEnd;
+	const char*	fFile;
+	int			fMoved = 0;
+};
+
+
+static status_t
+shrink_volume(fs_volume* _volume, fs_vnode* node, void** _cookie)
+{
+	Volume* volume = (Volume*)_volume->private_volume;
+	BusyResizer resizer(volume, sGrowSize, sName);
+	status_t status = resizer.Resize(sGrowSize, false, -1);
+	printf("r5shrink: %d inodes to move: %s\n", resizer.Moved(),
+		fssh_strerror(status));
+	return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
+}
+
+
+static status_t
+command_shrink(int argc, const char* const* argv)
+{
+	if (argc != 3 && argc != 4)
+		return B_BAD_VALUE;
+
+	sGrowSize = strtoll(argv[2], NULL, 0);
+	sName = argc == 4 ? argv[3] : NULL;
+	sOpenDir = gBFSVnodeOps.open_dir;
+	gBFSVnodeOps.open_dir = &shrink_volume;
+	int fd = FSShell::_kern_open_dir(-1, argv[1]);
+	gBFSVnodeOps.open_dir = sOpenDir;
+	return fd < 0 ? fd : FSShell::_kern_close(fd);
+}
+
+
 static status_t
 command_free(int argc, const char* const* argv)
 {
@@ -433,6 +503,7 @@ static struct RegisterLogCommands {
 			command_fill, "r5fill", "write a file, and leave some blocks",
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
+			command_shrink, "r5shrink", "make the volume smaller",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
 	}
