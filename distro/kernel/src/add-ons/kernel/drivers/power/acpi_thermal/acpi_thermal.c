@@ -50,44 +50,29 @@ static void guess_kelvin_offset(acpi_thermal_device_info* device);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// Was part of acpi_thermal_control() in Haiku.
-static void
-read_temperature(acpi_thermal_device_info* device, acpi_thermal_type* att)
+static uint32
+evaluate_temperature(acpi_thermal_device_info* device, const char* method)
 {
-	status_t err;
 	acpi_object_type object;
 	acpi_data buffer;
 	buffer.pointer = &object;
 	buffer.length = sizeof(object);
 
-	// Read basic temperature thresholds.
-	err = device->acpi->evaluate_method (device->acpi_cookie, "_CRT",
+	status_t status = device->acpi->evaluate_method(device->acpi_cookie, method,
 		NULL, &buffer);
-
-	att->critical_temp =
-		(err == B_OK && object.object_type == ACPI_TYPE_INTEGER)
+	return status == B_OK && object.object_type == ACPI_TYPE_INTEGER
 		? object.integer.integer : 0;
+}
 
-	err = device->acpi->evaluate_method (device->acpi_cookie, "_TMP",
-		NULL, &buffer);
 
-	att->current_temp =
-		(err == B_OK && object.object_type == ACPI_TYPE_INTEGER)
-		? object.integer.integer : 0;
-
-	err = device->acpi->evaluate_method(device->acpi_cookie, "_HOT",
-		NULL, &buffer);
-
-	att->hot_temp =
-		(err == B_OK && object.object_type == ACPI_TYPE_INTEGER)
-		? object.integer.integer : 0;
-
-	// Read Passive Cooling devices
-	att->passive_package = NULL;
-	//err = device->acpi->get_object(device->acpi_cookie, "_PSL", &(att->passive_package));
-
-	att->active_count = 0;
-	att->active_devices = NULL;
+static void
+read_temperature(acpi_thermal_device_info* device, acpi_thermal_type* type)
+{
+	// Passive and active cooling (_PSL, _ALx) are not read.
+	memset(type, 0, sizeof(*type));
+	type->critical_temp = evaluate_temperature(device, "_CRT");
+	type->current_temp = evaluate_temperature(device, "_TMP");
+	type->hot_temp = evaluate_temperature(device, "_HOT");
 }
 // SPDX-SnippetEnd
 
@@ -259,7 +244,6 @@ acpi_thermal_control(void* _cookie, uint32 op, void* arg, size_t len)
 			if (len != 0 && len < sizeof(acpi_thermal_type))
 				return B_BAD_VALUE;
 			acpi_thermal_type type;
-			memset(&type, 0, sizeof(type));
 			read_temperature(device, &type);
 			err = user_memcpy(arg, &type, sizeof(type));
 			// SPDX-SnippetEnd
