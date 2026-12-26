@@ -22,7 +22,50 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The new address needs both R5's server and GitHub Pages.
 
-**Tested.** The addresses used here answer 200. Not built.
+**Tested.** The addresses used here answer 200. In QEMU (26 Dec 2026) a new account opens WebPositive on https://www.r5os.org/, the first tile of Aomi opens that address, and both bookmarks have it. The other links were not opened there.
+
+## 2026-12-26 - Seven small games in Appsolutely
+
+**What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
+
+**Tested.** Every package was downloaded again and has the same sha256. In QEMU on build 10123 plus #6053 and #6054, the same packages installed together and all seven started and were played; a Nonogram was solved to the end. Not tested: a solved puzzle in the other games, a game controller, a finger, a real GPU.
+
+## 2026-12-26 - The store apps have a repository of their own
+
+**Why.** The owner wants the apps that people install from Appsolutely, but that are not part of R5, in their own repository with their licences.
+
+**What changed.** The ten apps and seven small games of `distro/ports`, and `distro/apps/redrocks`, are in https://github.com/r5-operating-system/r5-apps, with their mockups, tests, licence reports and notices. Their old folders have a README with the new address and the last commit that has the files, because `SOURCE.txt` of the published packages names those folders. The code that the apps share with R5's own programs stays here, and so does the test of Sendan's text filter, now in `distro/apps/sendan/tests`. The packages, their pins and the store's data stay here too. No package changes.
+
+**Tested.** `check-license-info.py` and the host test of the text filter. Nothing was built: no program of the image changes.
+
+## 2026-12-26 - Glass windows: no opaque edge any more
+
+**Problem.** A window with glass sometimes opened with an opaque edge around its glass parts, and kept it until it was closed. Seen with Snake, Peggy and Lights Off.
+
+**Cause.** `set_window_glass()` marks the window's top view as glass. That view is made on the window's own link, but the request goes over the application's link. When the request came first, app_server did not know the view and answered `B_BAD_VALUE`, which no program looks at.
+
+**What changed.** `set_window_glass()` in `distro/ui/WindowEffects.cpp` waits for app_server first with `BWindow::Sync()`, as `set_view_glass()` already did.
+
+**Tested.** On build 10123 in QEMU, with a test program that makes 300 windows: without the `Sync()` 35 requests were refused, and 245 with two busy programs beside it. With the changed library in an image none were refused in either case, and the first start of the seven small games and Lights Off had glass up to the edge.
+
+## 2026-12-26 - Seven small games for the store
+
+**Problem.** The owner asked for more small games in R5's look for the store, with an MIT licence.
+
+**What changed.** `distro/ports/games` has seven games, each a package of its own: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle. The programs are written for R5. The code of Simon Tatham's puzzle collection makes the puzzles of the last three. Peggy and HexVexed keep the name, the signature and the icon of the originals.
+
+- One window for all seven (`GameWindow`, `GameField`): the numbers at the top, buttons under the field, Help, About, best results, a game that is still there the next time, keyboard, finger and game controller. The renderer and the rest are the code that R5's own games share.
+- Snake and Rockfall wait with a "Ready?" sign, and pause when another window comes in front.
+- In HexVexed, fewer numbers in the tiles make an easier puzzle. Every size and every set of numbers has its own list of best times.
+- Dutch, German and French.
+- Lights Off uses the same card, numbers at the top and Help window from there. Nothing in it looks or works differently, so its package stays as it is.
+- `scripts/generate-store-game-icons.py` writes the icons of the five games that have none of their own.
+
+**Mistakes on the way.** A rock that broke at the edge could give pieces outside the field; the test found it. The ship of Rockfall was not in the middle when the window had another shape; everything on the field now keeps its part of the width.
+
+**Limits.** No sounds: the games they come from have none. Flood, Nonogram and Untangle keep no list of best results.
+
+**Tested.** The rules of all seven pass on the build computer with AddressSanitizer and UBSan, and so do those of Lights Off. All eight packages build. The fields were drawn on the build computer by the real drawing code with stand-ins for the Haiku classes, in a normal and a small window. In QEMU on build 10123, in light and dark and in the themes R5 and R5 Modern: all seven installed together, started and were played. Checked were moving, pausing and the pause when another window comes in front (Snake), shooting, a lost game, a high score with a name (Rockfall), a turn with Check (Peggy), dragging a tile (HexVexed), full squares and crosses (Nonogram), running out of moves and trying again (Flood), dragging a point (Untangle), Help, About, and an unfinished puzzle after a new start. Not tested: a solved puzzle, larger sizes, an egg in Snake, a game controller, a finger, a real GPU.
 
 ## 2026-12-26 - The checks can also read the repository r5-apps
 

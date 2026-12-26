@@ -3,7 +3,7 @@
 
 # Apps that use the old folders, and how they get an R5 version
 
-Status: list and design, 25 Dec 2026. Published: nothing yet. In this repository: BeShare, BeMines, FilWip and Lights Off (`distro/ports/<name>`). The owner decided on 25 Dec 2026 that R5 adapts these apps and publishes its own versions. The other choices, made the same day, are at the end.
+Status: list and design, 25 Dec 2026. Since 26 Dec 2026 the ten apps are published, and all the files are in https://github.com/r5-operating-system/r5-apps. The owner decided on 25 Dec 2026 that R5 adapts these apps and publishes its own versions. The other choices, made the same day, are at the end.
 
 ## The problem
 
@@ -123,7 +123,7 @@ This is a first reading, not the licence check that `docs/LICENSING.md` asks for
 
 ### Where it lives
 
-One folder per app in this repository, `distro/ports/<name>/`:
+One folder per app in the repository r5-apps, `<name>/` (until 26 Dec 2026 in this one, `distro/ports/<name>/`):
 
 - `<name>.ref`: the source address and its sha256, the HaikuPorts commit, and the HaikuPorts version we started from;
 - `patches/`: HaikuPorts' own patch when we need it, unchanged, and our patch as a separate file;
@@ -221,5 +221,6 @@ I found no written ban at HaikuPorts, but the first line of the template is clea
 2. First: BeShare, LibreSprite, FilWip and BeMines. Then Lights Off and TakeNotes. Butterfly was chosen too, but falls off: only HaikuPorts' recipe calls it MIT. Its source has no licence file, and its README says "Freeware" and "All rights reserved".
 3. An app gets an R5 version when a person loses something and somebody asks for it or uses it. The list is not a list of work to do.
 4. Build and test the first four now. Publish them when R5's online package repository exists.
-5. Then Pogger, Mr. Peeps, A-Book and PhotoGrabber. The owner chose layout B of each mockup (`docs/design/pogger-mockup` and so on).
+5. Then Pogger, Mr. Peeps, A-Book and PhotoGrabber. The owner chose layout B of each mockup (`pogger/docs/mockup` in r5-apps, and so on).
 5. The next ones, on the same day: Lights Off, TakeNotes and LibreSprite. Butterfly was on that list too and falls off, because its source has no licence. Another app comes in its place.
+6. On 26 Dec 2026: seven small games with an MIT licence for the store, each a package of its own: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle (`games` in r5-apps). Sudoku, Spider and FreeCell were offered too and fall off.

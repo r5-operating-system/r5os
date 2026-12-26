@@ -4,14 +4,14 @@
 		"code": "r5",
 		"name": "R5",
 		"description": "Apps made for R5 Operating System",
-		"informationUrl": "https://r5-operating-system.github.io/",
+		"informationUrl": "https://www.r5os.org/",
 		"sourceCode": "r5_x86_64",
 		"identifier": "tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64",
 		"repoInfoUrl": "https://apps.r5os.org/appsolutely-packages/x86_64/repo.info",
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-26T12:00:00Z",
+	"timestamp": "2026-12-26T14:00:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -180,7 +180,7 @@
 			"categories": [
 				"games"
 			],
-			"icon": "distro/ports/lightsoff/src/LightsOffIcon.rdef",
+			"icon": "r5-apps:lightsoff/src/LightsOffIcon.rdef",
 			"screenshots": [
 				"distro/appsolutely/screenshots/lightsoff-1.png"
 			],
@@ -212,12 +212,124 @@
 			"categories": [
 				"games"
 			],
-			"icon": "distro/apps/redrocks/RedRocks.rdef",
+			"icon": "r5-apps:redrocks/RedRocks.rdef",
 			"screenshots": [
 				"distro/appsolutely/screenshots/redrocks-1.png"
 			],
 			"desktop": true,
 			"prominence": 400,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "flood",
+			"title": "Flood",
+			"summary": "Give the whole field one color",
+			"description": "Flood is a puzzle with a field of colored squares. The area in the corner is yours. Click a square, and your area takes its color, together with the squares of that color beside it. Give the whole field one color before your moves run out.\n\nThe puzzles are made by code from Simon Tatham's Portable Puzzle Collection. The game has the look of R5's own games, and a puzzle that is not finished is there the next time.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/flood/Flood.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/flood-1.png"
+			],
+			"desktop": true,
+			"prominence": 410,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "hexvexed",
+			"title": "HexVexed",
+			"summary": "Lay the tiles so that the numbers match",
+			"description": "In HexVexed you drag tiles with six numbers to a grid. Where two tiles touch, the numbers have to be the same. There are grids from 3 by 3 to 7 by 7, each with its own best times.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games. The original is by Scott McCreary and others at HaikuArchives.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/hexvexed/HexVexedIcon.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/hexvexed-1.png"
+			],
+			"desktop": true,
+			"prominence": 420,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "nonogram",
+			"title": "Nonogram",
+			"summary": "Find the full squares with the numbers",
+			"description": "The numbers beside each row and above each column say how many full squares are in a group, in that order. Work out which squares are full, and put a cross where nothing can be. There are fields of 10 by 10, 15 by 15 and 20 by 20.\n\nThe puzzles are made by code from Simon Tatham's Portable Puzzle Collection. The game has the look of R5's own games, and a puzzle that is not finished is there the next time.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/nonogram/Nonogram.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/nonogram-1.png"
+			],
+			"desktop": true,
+			"prominence": 430,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "peggy",
+			"title": "Peggy",
+			"summary": "Find the hidden row of colors",
+			"description": "Four colors are hidden, and you have nine turns to find them. After each turn, dots show how many colors are right and how many are in the right place. A color can be there more than once.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games. The original is by Andi Machovec.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/peggy/PeggyIcon.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/peggy-1.png"
+			],
+			"desktop": true,
+			"prominence": 440,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "rockfall",
+			"title": "Rockfall",
+			"summary": "Break the rocks before they hit your ship",
+			"description": "Turn your ship, push it forward and shoot the rocks. A large rock breaks into smaller ones, and every wave has more of them. What leaves the field on one side comes back on the other.\n\nRockfall is written for R5 Operating System, after a game by Tsotchke. It has the look of R5's own games.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/rockfall/Rockfall.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/rockfall-1.png"
+			],
+			"desktop": true,
+			"prominence": 450,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "snake",
+			"title": "Snake",
+			"summary": "Eat the eggs, and do not bite yourself",
+			"description": "Steer the snake to the golden eggs. It grows with every egg. It may leave the field on one side and comes back on the other. There are three speeds, each with its own high scores.\n\nSnake is written for R5 Operating System, after a game by Alexey Kutepov. It has the look of R5's own games.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/snake/Snake.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/snake-1.png"
+			],
+			"desktop": true,
+			"prominence": 460,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "untangle",
+			"title": "Untangle",
+			"summary": "Move the points until no lines cross",
+			"description": "Points are connected by lines, all in a tangle. Drag the points until no line crosses another one. A line that is free turns green. There are puzzles with 8 to 25 points, and there is always a way.\n\nThe puzzles are made by code from Simon Tatham's Portable Puzzle Collection. The game has the look of R5's own games, and a puzzle that is not finished is there the next time.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/untangle/Untangle.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/untangle-1.png"
+			],
+			"desktop": true,
+			"prominence": 470,
 			"released": "2026-12-26"
 		}
 	]
