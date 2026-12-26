@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - A small NFS server to test with
+
+**Why.** The repairs for #6074 are about answers that a normal NFS server gives only at rare moments, such as an expired open file or a server that has just restarted.
+
+**What changed.** `scripts/nfs-test-server.py` is a small NFSv4.0 server in Python. It keeps its files in memory. Typed commands make it refuse the next request with a chosen error, forget all clients as after a restart, or ask for a file back. It listens on this computer only, unless `--listen` says otherwise.
+
+**Limits.** TCP only, no permissions, and no NFS 4.1. It is a test tool, not a server for files.
+
+**Tested.** On Windows with a small client script: open, read, write, lock, close, list and remove, a refused READ, OPEN and GETFH, a sequence number that is wrong, and a restart. R5 itself has not been connected to it yet.
 ## 2026-12-26 - NFS checks what a server sends before it is used
 
 **Problem.** The NFSv4 file system trusted the sizes, counts and attributes in an answer. An answer that was cut short, or that left out an attribute R5 had asked for, could crash the system or keep it busy for ever. Found while reading the code for #6074.
