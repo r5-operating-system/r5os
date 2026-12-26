@@ -1093,12 +1093,13 @@ usb_disk_update_capacity_16(device_lun* lun)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (!usb_disk_becoming_ready(result, action == err_act_many_retries)) {
-			// (otherwise the next one who wants to know asks again)
+			// (otherwise the next one who wants to know asks again, and until
+			// then the medium keeps its size: a mounted volume may still write)
 			lun->media_present = false;
 			lun->media_changed = false;
+			usb_disk_reset_capacity(lun);
 		}
 		// SPDX-SnippetEnd
-		usb_disk_reset_capacity(lun);
 		return result;
 	}
 
@@ -1198,12 +1199,13 @@ usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (!usb_disk_becoming_ready(result, action == err_act_many_retries)) {
-			// (otherwise the next one who wants to know asks again)
+			// (otherwise the next one who wants to know asks again, and until
+			// then the medium keeps its size: a mounted volume may still write)
 			lun->media_present = false;
 			lun->media_changed = false;
+			usb_disk_reset_capacity(lun);
 		}
 		// SPDX-SnippetEnd
-		usb_disk_reset_capacity(lun);
 		return result;
 	}
 
