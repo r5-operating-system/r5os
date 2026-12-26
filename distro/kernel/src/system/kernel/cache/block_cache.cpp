@@ -2120,25 +2120,25 @@ block_cache::NewBlock(off_t blockNumber)
 				object_cache_free(sBlockCache, block, 0);
 				block = NULL;
 			}
-		}
-		if (block == NULL) {
 			// SPDX-SnippetEnd
+		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (block == NULL) {
 			TB(Error(this, blockNumber, "allocation failed"));
 			TRACE_ALWAYS("block allocation failed, unused list is %sempty.\n",
 				unused_blocks.IsEmpty() ? "" : "not ");
 
 			// allocation failed, try to reuse an unused block
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			block = _GetUnusedBlock(false);
-			// SPDX-SnippetEnd
 			if (block == NULL) {
 				TB(Error(this, blockNumber, "get unused failed"));
 				FATAL(("could not allocate block!\n"));
 				return NULL;
 			}
 		}
+		// SPDX-SnippetEnd
 	}
 
 	block->block_number = blockNumber;
