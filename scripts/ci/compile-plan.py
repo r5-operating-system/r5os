@@ -57,7 +57,10 @@ BROAD_PATHS = (
 
 # Tools for the build computer that the check cannot build: one of them needs
 # FUSE. scripts/quality/host-tests.py builds and runs the same sources.
-HOST_TESTED = ("haiku/src/tools/fs_shell/", "distro/kernel/src/tools/fs_shell/")
+HOST_TESTED = (
+	"haiku/src/tools/fs_shell/", "distro/kernel/src/tools/fs_shell/",
+	"haiku/src/tools/bfs_shell/", "distro/kernel/src/tools/bfs_shell/",
+)
 
 # Rules whose first argument is a target that can be named on the jam
 # command line.

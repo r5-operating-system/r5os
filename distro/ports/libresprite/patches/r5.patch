@@ -1,0 +1,255 @@
+LibreSprite on R5: finds its own data and the settings of the person, opens
+files and addresses without a shell, and uses the clipboard of the system.
+
+SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cd25c96..dc0eba5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -265,7 +265,7 @@ endif()
+ 
+ # -- Unix --
+ 
+-if(UNIX AND NOT APPLE AND NOT BEOS AND NOT GEN_ONLY)
++if(UNIX AND NOT APPLE AND NOT HAIKU AND NOT GEN_ONLY)
+   # Pthreads
+   find_package(Threads REQUIRED)
+   list(APPEND PLATFORM_LIBS m ${CMAKE_THREAD_LIBS_INIT})
+diff --git a/src/app/commands/cmd_about.cpp b/src/app/commands/cmd_about.cpp
+index b871359..6c231a9 100644
+--- a/src/app/commands/cmd_about.cpp
++++ b/src/app/commands/cmd_about.cpp
+@@ -41,6 +41,7 @@ void AboutCommand::onExecute(Context* context)
+   Grid* grid = new Grid(2, false);
+   Label* title = new Label(PACKAGE_AND_VERSION);
+   Label* subtitle = new Label("Animated sprite editor & pixel art tool");
++  Label* r5_note = new Label("Enhanced for R5 Operating System by the R5 Operating System Contributors");
+   Separator* authors_separator1 = new Separator("Authors:", HORIZONTAL | TOP);
+   Separator* authors_separator2 = new Separator("", HORIZONTAL);
+   Label* author1 = new LinkLabel("http://davidcapello.com/", "David Capello");
+@@ -57,6 +58,7 @@ void AboutCommand::onExecute(Context* context)
+ 
+   grid->addChildInCell(title, 2, 1, 0);
+   grid->addChildInCell(subtitle, 2, 1, 0);
++  grid->addChildInCell(r5_note, 2, 1, 0);
+   grid->addChildInCell(authors_separator1, 2, 1, 0);
+   grid->addChildInCell(author1, 1, 1, 0);
+   grid->addChildInCell(author1_desc, 1, 1, 0);
+diff --git a/src/app/file_system.cpp b/src/app/file_system.cpp
+index c79c4af..b0b5088 100644
+--- a/src/app/file_system.cpp
++++ b/src/app/file_system.cpp
+@@ -460,6 +460,10 @@ const FileItemList& FileItem::children()
+           if (!child) {
+             child = new FileItem(this);
+ 
++#ifdef __HAIKU__
++            // A dirent has no type here.
++            bool is_folder = base::is_directory(fullfn);
++#else
+             bool is_folder;
+             if (entry->d_type == DT_LNK) {
+               is_folder = base::is_directory(fullfn);
+@@ -467,6 +471,7 @@ const FileItemList& FileItem::children()
+             else {
+               is_folder = (entry->d_type == DT_DIR);
+             }
++#endif
+ 
+             child->m_filename = fullfn;
+             child->m_displayname = fn;
+diff --git a/src/app/resource_finder.cpp b/src/app/resource_finder.cpp
+index 284392d..e7487bf 100644
+--- a/src/app/resource_finder.cpp
++++ b/src/app/resource_finder.cpp
+@@ -19,6 +19,10 @@
+ #include <cstdio>
+ #include <cstdlib>
+ 
++#ifdef __HAIKU__
++  #include "base/haiku_support.h"
++#endif
++
+ #ifdef _WIN32
+   #include <windows.h>
+   #include <shlobj.h>
+@@ -106,6 +110,13 @@ void ResourceFinder::includeDataDir(const char* filename)
+   snprintf(buf, sizeof(buf), "../share/libresprite/data/%s", filename);
+   includeBinDir(buf);
+   
++#elif __HAIKU__
++
++  // The person's own settings, then the folder of the program.
++  addPath(base::join_path(haiku_support::settings_path(),
++                          std::string("libresprite/data/") + filename));
++  includeBinDir((std::string("data/") + filename).c_str());
++
+ #else
+ 
+ 
+@@ -182,6 +193,11 @@ void ResourceFinder::includeUserDir(const char* filename)
+       base::join_path(base::get_lib_app_support_path(), PACKAGE),
+       filename).c_str());
+ 
++#elif __HAIKU__
++
++  addPath(base::join_path(haiku_support::settings_path(),
++                          std::string("libresprite/") + filename));
++
+ #else
+ 
+   char buf[4096];
+diff --git a/src/app/script/api/app_script.cpp b/src/app/script/api/app_script.cpp
+index c40caf3..574e5b6 100644
+--- a/src/app/script/api/app_script.cpp
++++ b/src/app/script/api/app_script.cpp
+@@ -83,10 +83,12 @@ public:
+       return "macos";
+       #elif ANDROID
+       return "android";
++      #elif __HAIKU__
++      return "haiku";
+       #else
+       return "linux";
+       #endif
+-    }).doc("read-only. Returns one of: emscripten, windows, macos, android, linux.");
++    }).doc("read-only. Returns one of: emscripten, windows, macos, android, haiku, linux.");
+ 
+     addMethod("documentation", &AppScriptObject::documentation)
+       .doc("Prints this text.");
+diff --git a/src/base/CMakeLists.txt b/src/base/CMakeLists.txt
+index 7242696..7b47520 100644
+--- a/src/base/CMakeLists.txt
++++ b/src/base/CMakeLists.txt
+@@ -64,6 +64,11 @@ if(APPLE)
+     fs_osx.mm)
+ endif()
+ 
++if(HAIKU)
++  set(BASE_SOURCES ${BASE_SOURCES}
++    haiku_support.cpp)
++endif()
++
+ if(WIN32)
+   set(BASE_SOURCES ${BASE_SOURCES}
+     win32_exception.cpp)
+@@ -72,6 +77,9 @@ endif()
+ # TODO remove dependency with observable library
+ add_library(base-lib ${BASE_SOURCES})
+ target_link_libraries(base-lib obs modp_b64)
++if(HAIKU)
++  target_link_libraries(base-lib be)
++endif()
+ 
+ if(WIN32)
+   add_definitions(-D_CRT_SECURE_NO_WARNINGS)
+diff --git a/src/base/fs_unix.h b/src/base/fs_unix.h
+index 681ee9c..3809820 100644
+--- a/src/base/fs_unix.h
++++ b/src/base/fs_unix.h
+@@ -20,6 +20,8 @@
+ #include <mach-o/dyld.h>
+ #elif __FreeBSD__
+ #include <sys/sysctl.h>
++#elif __HAIKU__
++#include "base/haiku_support.h"
+ #endif
+ 
+ #include "base/path.h"
+@@ -126,6 +128,9 @@ std::string get_current_path()
+ 
+ std::string get_app_path()
+ {
++#if __HAIKU__
++  return haiku_support::app_path();
++#else
+   std::vector<char> path(MAXPATHLEN);
+ 
+ #if __APPLE__
+@@ -144,6 +149,7 @@ std::string get_app_path()
+ #endif
+ 
+   return std::string(&path[0]);
++#endif
+ }
+ 
+ std::string get_temp_path()
+diff --git a/src/base/launcher.cpp b/src/base/launcher.cpp
+index 6523236..0d7b76d 100644
+--- a/src/base/launcher.cpp
++++ b/src/base/launcher.cpp
+@@ -20,6 +20,10 @@
+ #include <emscripten/emscripten.h>
+ #endif
+ 
++#ifdef __HAIKU__
++#include "base/haiku_support.h"
++#endif
++
+ #ifdef _WIN32
+ #include <windows.h>
+ #ifndef SEE_MASK_DEFAULT
+@@ -92,6 +96,10 @@ bool open_file(const std::string& file)
+   ret = win32_shell_execute(L"open",
+                             base::from_utf8(file).c_str(), NULL);
+ 
++#elif __HAIKU__
++
++  ret = haiku_support::open(file) ? 0 : -1;
++
+ #elif __APPLE__
+ 
+   ret = std::system(("open \"" + file + "\"").c_str());
+@@ -122,6 +130,10 @@ bool open_folder(const std::string& _file)
+   }
+   return (ret == 0);
+ 
++#elif __HAIKU__
++
++  return haiku_support::open_folder(file);
++
+ #elif __APPLE__
+ 
+   int ret;
+diff --git a/src/clip/CMakeLists.txt b/src/clip/CMakeLists.txt
+index 1e77466..96c5654 100644
+--- a/src/clip/CMakeLists.txt
++++ b/src/clip/CMakeLists.txt
+@@ -36,6 +36,8 @@ elseif(APPLE)
+   else()
+     list(APPEND CLIP_SOURCES clip_none.cpp)
+   endif()
++elseif(HAIKU)
++  list(APPEND CLIP_SOURCES clip_haiku.cpp)
+ elseif(UNIX)
+   include(CheckIncludeFiles)
+   check_include_files(xcb/xcb.h HAVE_XCB_XLIB_H)
+@@ -84,6 +86,8 @@ elseif(APPLE)
+   if(COCOA_LIBRARY)
+     target_link_libraries(clip ${COCOA_LIBRARY})
+   endif()
++elseif(HAIKU)
++  target_link_libraries(clip be)
+ elseif(UNIX)
+   if(HAVE_XCB_XLIB_H)
+     target_link_libraries(clip xcb pthread)
+diff --git a/src/gen/CMakeLists.txt b/src/gen/CMakeLists.txt
+index 8dc0aaa..8c29ba3 100644
+--- a/src/gen/CMakeLists.txt
++++ b/src/gen/CMakeLists.txt
+@@ -1,6 +1,13 @@
+ # Aseprite Code Generator
+ # Copyright (C) 2014, 2015  David Capello
+ 
++# Built for another computer: the generator has to run on this one.
++if(HOST_GEN)
++  add_custom_target(gen COMMAND ${CMAKE_COMMAND} -E copy_if_different
++    ${HOST_GEN} ${CMAKE_BINARY_DIR}/bin/gen)
++  return()
++endif()
++
+ add_executable(gen
+   gen.cpp
+   pref_types.cpp
