@@ -87,6 +87,12 @@ alloc_fd(void)
 	descriptor->open_count = 0;
 	descriptor->open_mode = 0;
 	descriptor->pos = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	descriptor->position_lock = 0;
+	descriptor->position_free.Init(descriptor, "fd position");
+	// SPDX-SnippetEnd
 
 	return descriptor;
 }
@@ -869,6 +875,63 @@ sync_after_write(struct file_descriptor* descriptor, off_t pos, off_t oldEnd,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the calls that use and move the position of the same descriptor of a
+	regular file come one after the other: two threads, or a program and its
+	child, would otherwise write over each other. Pipes, sockets and devices do
+	not wait: there one call can take for ever. Only a signal that ends the
+	thread stops the wait.
+*/
+class PositionLocker {
+public:
+	PositionLocker()
+		:
+		fDescriptor(NULL)
+	{
+	}
+
+	~PositionLocker()
+	{
+		Unlock();
+	}
+
+	status_t Lock(struct file_descriptor* descriptor)
+	{
+		if (descriptor->pos == -1 || !fd_is_regular_file(descriptor))
+			return B_OK;
+
+		if (atomic_test_and_set(&descriptor->position_lock, 1, 0) != 0) {
+			while (true) {
+				ConditionVariableEntry entry;
+				descriptor->position_free.Add(&entry);
+				if (atomic_get_and_set(&descriptor->position_lock, 2) == 0)
+					break;
+				status_t status = entry.Wait(B_KILL_CAN_INTERRUPT);
+				if (status != B_OK)
+					return status;
+			}
+		}
+		fDescriptor = descriptor;
+		return B_OK;
+	}
+
+	void Unlock()
+	{
+		if (fDescriptor == NULL)
+			return;
+		if (atomic_get_and_set(&fDescriptor->position_lock, 0) == 2)
+			fDescriptor->position_free.NotifyAll();
+		fDescriptor = NULL;
+	}
+
+private:
+	struct file_descriptor*	fDescriptor;
+};
+// SPDX-SnippetEnd
+
+
 static ssize_t
 common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write, bool kernel)
 {
@@ -883,6 +946,17 @@ common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write,
 			: (descriptor->open_mode & O_RWMASK) == O_WRONLY) {
 		return B_FILE_ERROR;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PositionLocker positionLocker;
+	if (pos == -1) {
+		status_t lockStatus = positionLocker.Lock(descriptor.Get());
+		if (lockStatus != B_OK)
+			return lockStatus;
+	}
+	// SPDX-SnippetEnd
 
 	bool movePosition = false;
 	if (pos == -1 && descriptor->pos != -1) {
@@ -973,6 +1047,7 @@ common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write,
 		descriptor->pos = newPosition;
 	}
 
+	positionLocker.Unlock();
 	if (write && bytesTransferred > 0) {
 		status = sync_after_write(descriptor.Get(), startPosition, oldEnd,
 			bytesTransferred, movePosition, newPosition);
@@ -999,6 +1074,17 @@ common_user_io(int fd, off_t pos, void* buffer, size_t length, bool write)
 			: (descriptor->open_mode & O_RWMASK) == O_WRONLY) {
 		return B_FILE_ERROR;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PositionLocker positionLocker;
+	if (pos == -1) {
+		status_t lockStatus = positionLocker.Lock(descriptor.Get());
+		if (lockStatus != B_OK)
+			return lockStatus;
+	}
+	// SPDX-SnippetEnd
 
 	bool movePosition = false;
 	if (pos == -1 && descriptor->pos != -1) {
@@ -1045,6 +1131,7 @@ common_user_io(int fd, off_t pos, void* buffer, size_t length, bool write)
 		descriptor->pos = newPosition;
 	}
 
+	positionLocker.Unlock();
 	if (write && length > 0) {
 		status_t syncStatus = sync_after_write(descriptor.Get(), pos, oldEnd,
 			length, movePosition, newPosition);
@@ -1158,6 +1245,15 @@ _user_seek(int fd, off_t pos, int seekType)
 		return B_FILE_ERROR;
 
 	TRACE(("user_seek(descriptor = %p)\n", descriptor));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PositionLocker positionLocker;
+	status_t lockStatus = positionLocker.Lock(descriptor.Get());
+	if (lockStatus != B_OK)
+		return lockStatus;
+	// SPDX-SnippetEnd
 
 	if (descriptor->ops->fd_seek)
 		pos = descriptor->ops->fd_seek(descriptor.Get(), pos, seekType);
@@ -1308,6 +1404,17 @@ _kern_read(int fd, off_t pos, void* buffer, size_t length)
 	if ((descriptor->open_mode & O_RWMASK) == O_WRONLY)
 		return B_FILE_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PositionLocker positionLocker;
+	if (pos == -1) {
+		status_t lockStatus = positionLocker.Lock(descriptor.Get());
+		if (lockStatus != B_OK)
+			return lockStatus;
+	}
+	// SPDX-SnippetEnd
+
 	bool movePosition = false;
 	if (pos == -1 && descriptor->pos != -1) {
 		pos = descriptor->pos;
@@ -1348,6 +1455,17 @@ _kern_write(int fd, off_t pos, const void* buffer, size_t length)
 	if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
 		return B_FILE_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PositionLocker positionLocker;
+	if (pos == -1) {
+		status_t lockStatus = positionLocker.Lock(descriptor.Get());
+		if (lockStatus != B_OK)
+			return lockStatus;
+	}
+	// SPDX-SnippetEnd
+
 	bool movePosition = false;
 	if (pos == -1 && descriptor->pos != -1) {
 		pos = descriptor->pos;
@@ -1381,6 +1499,7 @@ _kern_write(int fd, off_t pos, const void* buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		positionLocker.Unlock();
 		if (length > 0) {
 			status_t status = sync_after_write(descriptor.Get(), pos, oldEnd,
 				length, movePosition, pos + length);
@@ -1416,6 +1535,15 @@ _kern_seek(int fd, off_t pos, int seekType)
 	FileDescriptorPutter descriptor(get_fd(get_current_io_context(true), fd));
 	if (!descriptor.IsSet())
 		return B_FILE_ERROR;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PositionLocker positionLocker;
+	status_t lockStatus = positionLocker.Lock(descriptor.Get());
+	if (lockStatus != B_OK)
+		return lockStatus;
+	// SPDX-SnippetEnd
 
 	if (descriptor->ops->fd_seek)
 		pos = descriptor->ops->fd_seek(descriptor.Get(), pos, seekType);

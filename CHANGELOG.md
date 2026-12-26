@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Two threads that write to one open file no longer lose data (#6156)
+
+**Problem.** `write()` without a position read the position of the file, wrote, and moved the position after that. Two threads, or a program and its child, that used the same descriptor could take the same position. One wrote over the other. `read()` could give both the same part.
+
+**What changed.** For a regular file, `read()`, `readv()`, `write()`, `writev()` and `lseek()` on one descriptor now come one after the other. The descriptor has a lock for its position. With `O_SYNC`, the next one does not wait for the disk. Calls with a position (`pread()`, `pwrite()`), pipes, sockets and devices are as before: one call on a pipe can wait for ever, and must not hold up the others. A thread that waits for its turn can be killed.
+
+**Limits.** Two programs that open the same file themselves each have their own position, and still have to use `O_APPEND` or a lock.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
