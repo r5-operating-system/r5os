@@ -314,6 +314,136 @@ test_call_round(int round)
 		(test.openFlags & O_SYNC) != 0 ? "O_SYNC" : "O_DSYNC");
 	return success;
 }
+
+
+/*!	A write far behind the end. What is between has to be zeros after the crash,
+	not what a removed file left there.
+*/
+static bool
+test_gap_round()
+{
+	static const size_t kStart = 5000;
+	static const size_t kLength = 4000;
+	static const size_t kSize = 3 * 1024 * 1024;
+	static char buffer[kSize];
+
+	char path[400];
+	snprintf(path, sizeof(path), "%s/gap", sMountPoint);
+	int fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_DSYNC, 0644);
+	if (fd < 0)
+		fail("creating a file", strerror(errno));
+	memset(buffer, 'a', kStart);
+	if (write(fd, buffer, kStart) != (ssize_t)kStart
+		|| pwrite(fd, buffer, kLength, kSize - kLength) != (ssize_t)kLength) {
+		fail("writing a file", strerror(errno));
+	}
+
+	copy_image();
+	close(fd);
+	mount_copy();
+
+	snprintf(path, sizeof(path), "%s/gap", sCopyMountPoint);
+	bool success = false;
+	fd = open(path, O_RDONLY);
+	if (fd >= 0) {
+		struct stat stat;
+		success = fstat(fd, &stat) == 0 && stat.st_size == (off_t)kSize
+			&& read(fd, buffer, kSize) == (ssize_t)kSize;
+		for (size_t i = 0; success && i < kSize; i++) {
+			const bool written = i < kStart || i >= kSize - kLength;
+			success = buffer[i] == (written ? 'a' : 0);
+		}
+		close(fd);
+	}
+	unmount_copy();
+
+	snprintf(path, sizeof(path), "%s/gap", sMountPoint);
+	unlink(path);
+
+	printf("%s: pwrite() far behind the end, O_DSYNC\n",
+		success ? "ok" : "FAILED");
+	return success;
+}
+
+
+struct shared_record {
+	int32	writer;
+	int32	number;
+	char	filler[56];
+};
+
+struct shared_writer {
+	int		fd;
+	int32	writer;
+	bool	failed;
+};
+
+static const int32 kSharedRecords = 50;
+
+
+static status_t
+write_shared_records(void* data)
+{
+	shared_writer* writer = (shared_writer*)data;
+	for (int32 i = 0; i < kSharedRecords; i++) {
+		shared_record record;
+		memset(&record, 0, sizeof(record));
+		record.writer = writer->writer;
+		record.number = i;
+		if (write(writer->fd, &record, sizeof(record)) != sizeof(record))
+			writer->failed = true;
+	}
+	return B_OK;
+}
+
+
+/*!	Two threads write to one descriptor. This only tells how many records were
+	lost, to compare two builds: nothing locks the position of a descriptor
+	(#6156), so some can get lost at any time.
+*/
+static void
+count_lost_records()
+{
+	char path[400];
+	snprintf(path, sizeof(path), "%s/shared", sMountPoint);
+	int fd = open(path, O_CREAT | O_EXCL | O_RDWR | O_SYNC, 0644);
+	if (fd < 0)
+		fail("creating a file", strerror(errno));
+
+	shared_writer writers[2];
+	thread_id threads[2];
+	for (int32 i = 0; i < 2; i++) {
+		writers[i].fd = fd;
+		writers[i].writer = i + 1;
+		writers[i].failed = false;
+		threads[i] = spawn_thread(&write_shared_records, "writer",
+			B_NORMAL_PRIORITY, &writers[i]);
+		if (threads[i] < 0)
+			fail("starting a thread", strerror(threads[i]));
+	}
+	for (int32 i = 0; i < 2; i++)
+		resume_thread(threads[i]);
+	for (int32 i = 0; i < 2; i++) {
+		status_t result;
+		wait_for_thread(threads[i], &result);
+	}
+	if (writers[0].failed || writers[1].failed)
+		fail("writing with two threads", "a write failed");
+
+	int32 found = 0;
+	shared_record record;
+	for (off_t position = 0;
+			pread(fd, &record, sizeof(record), position) == sizeof(record);
+			position += sizeof(record)) {
+		if (record.writer == 1 || record.writer == 2)
+			found++;
+	}
+	close(fd);
+	unlink(path);
+
+	printf("note: two threads on one descriptor: %d of %d records lost\n",
+		(int)(2 * kSharedRecords - found), (int)(2 * kSharedRecords));
+}
 // SPDX-SnippetEnd
 
 
@@ -338,6 +468,12 @@ fill_volume()
 		fail("creating a file", strerror(errno));
 
 	static char buffer[64 * 1024];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	memset(buffer, 0xaa, sizeof(buffer));
+		// to be seen when it turns up in another file
+	// SPDX-SnippetEnd
 	while (free_space() > kFreeForReuse) {
 		if (write(fd, buffer, sizeof(buffer)) != (ssize_t)sizeof(buffer))
 			fail("filling the volume", strerror(errno));
@@ -439,7 +575,7 @@ main()
 {
 	alarm(600);
 		// This takes some seconds, but a busy disk can need long for each
-		// fsync(), and there are some 200 of them.
+		// fsync(), and there are some 300 of them.
 	setvbuf(stdout, NULL, _IOLBF, 0);
 		// if that is not enough, show how far it came
 
@@ -485,6 +621,17 @@ main()
 		if (!test_call_round(round))
 			failed++;
 	}
+	count_lost_records();
+
+	// Free blocks that are not all zeros, for the gap
+	fill_volume();
+	char fillPath[400];
+	snprintf(fillPath, sizeof(fillPath), "%s/fill", sMountPoint);
+	if (unlink(fillPath) != 0)
+		fail("removing a file", strerror(errno));
+	sync();
+	if (!test_gap_round())
+		failed++;
 	// SPDX-SnippetEnd
 
 	fill_volume();
@@ -498,7 +645,7 @@ main()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const int count = kRounds + kCallRoundCount + kReuseRounds;
+	const int count = kRounds + kCallRoundCount + 1 + kReuseRounds;
 	if (failed > 0) {
 		printf("FAILED: %d of %d\n", failed, count);
 		return 1;

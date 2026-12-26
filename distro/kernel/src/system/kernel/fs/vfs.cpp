@@ -7388,17 +7388,15 @@ common_sync(int fd, bool dataOnly, bool kernel)
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	To be called before something is written to \a descriptor at \a pos.
-	Returns the position vfs_sync_after_write() needs. With O_APPEND the file
-	system chooses the place itself: at or behind the end the file has now.
+/*!	To be called before something is written to \a descriptor. Returns the end
+	of the file, which vfs_sync_after_write() needs, or 0 when it does not.
 */
 off_t
-vfs_sync_write_start(struct file_descriptor* descriptor, off_t pos)
+vfs_sync_write_start(struct file_descriptor* descriptor)
 {
 	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
-		|| (descriptor->open_mode & O_APPEND) == 0
 		|| descriptor->ops != &sFileOps) {
-		return pos;
+		return 0;
 	}
 
 	VMCache* cache = descriptor->u.vnode->cache;
@@ -7412,14 +7410,14 @@ vfs_sync_write_start(struct file_descriptor* descriptor, off_t pos)
 /*!	To be called after something was written to \a descriptor. If it was opened
 	with O_SYNC or O_DSYNC, this only returns when that is on the disk, as far
 	as fsync() or fdatasync() of the file system sees to that.
-	When this fails, the caller must not move the position of the descriptor:
-	who writes again then writes to the same place.
-	\param start What vfs_sync_write_start() returned before the write.
+	\param pos Where it was written. Not used with O_APPEND: the file system
+		chooses the place itself then.
+	\param oldEnd What vfs_sync_write_start() returned before the write.
 	\param length The number of bytes that were written.
 */
 status_t
-vfs_sync_after_write(struct file_descriptor* descriptor, off_t start,
-	size_t length)
+vfs_sync_after_write(struct file_descriptor* descriptor, off_t pos,
+	off_t oldEnd, size_t length)
 {
 	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
 		|| descriptor->ops != &sFileOps) {
@@ -7438,15 +7436,22 @@ vfs_sync_after_write(struct file_descriptor* descriptor, off_t start,
 		status = B_OK;
 		VMCache* cache = vnode->cache;
 		if (cache != NULL && !cache->temporary) {
-			// Only the pages of this write, not all those of a large file.
+			// Only wait for the pages of this write, not for all those of a
+			// large file.
 			AutoLocker<VMCache> locker(cache);
-			off_t from = start;
+			off_t from = 0;
 			off_t to = cache->virtual_end;
-			if (from < 0 || to - from < (off_t)length) {
-				// (or somebody made the file shorter in the meantime)
-				from = 0;
-			} else if ((descriptor->open_mode & O_APPEND) == 0)
-				to = from + length;
+			if ((descriptor->open_mode & O_APPEND) != 0) {
+				// Somebody else can have changed the end in the meantime, then
+				// it is not known where this write went.
+				if (to - oldEnd == (off_t)length)
+					from = oldEnd;
+			} else if (pos >= 0 && to - pos >= (off_t)length) {
+				// The file system fills the gap between the old end and this
+				// write with zeros, and they belong to it.
+				from = min_c(pos, oldEnd);
+				to = pos + length;
+			}
 			status = vm_page_write_back_range(cache, from >> PAGE_SHIFT,
 				(to + B_PAGE_SIZE - 1) >> PAGE_SHIFT);
 		}

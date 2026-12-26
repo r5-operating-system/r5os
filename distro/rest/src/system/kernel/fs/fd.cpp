@@ -842,6 +842,33 @@ fd_is_valid(int fd, bool kernel)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Calls vfs_sync_after_write(), and puts the position back when that fails:
+	who writes again then writes to the same place.
+	The position has to move before the sync. That can take long, and another
+	thread or team that writes to the same descriptor in the meantime must not
+	write over this.
+	\param pos Where it was written, or with O_APPEND the old position.
+	\param movedPosition Whether the position was \a pos before the write, and
+		was set to \a newPosition after it.
+*/
+static status_t
+sync_after_write(struct file_descriptor* descriptor, off_t pos, off_t oldEnd,
+	size_t length, bool movedPosition, off_t newPosition)
+{
+	status_t status = vfs_sync_after_write(descriptor, pos, oldEnd, length);
+	if (status != B_OK && movedPosition) {
+		// unless somebody else moved it since
+		atomic_test_and_set64(&descriptor->pos, pos, newPosition);
+	}
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 static ssize_t
 common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write, bool kernel)
 {
@@ -872,8 +899,8 @@ common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write,
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const off_t syncStart = write
-		? vfs_sync_write_start(descriptor.Get(), pos) : pos;
+	const off_t startPosition = pos;
+	const off_t oldEnd = write ? vfs_sync_write_start(descriptor.Get()) : 0;
 	// SPDX-SnippetEnd
 
 	if (!movePosition && count > 1 && (write ? descriptor->ops->fd_writev != NULL
@@ -888,7 +915,7 @@ common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write,
 			// SPDX-License-Identifier: MIT
 			if (result > 0) {
 				status_t status = vfs_sync_after_write(descriptor.Get(),
-					syncStart, result);
+					startPosition, oldEnd, result);
 				if (status != B_OK)
 					return status;
 			}
@@ -939,19 +966,20 @@ common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write,
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Before the position moves: after an error it stays where it was.
+	off_t newPosition = pos;
+	if (movePosition) {
+		if (write && (descriptor->open_mode & O_APPEND) != 0)
+			newPosition = descriptor->ops->fd_seek(descriptor.Get(), 0, SEEK_END);
+		descriptor->pos = newPosition;
+	}
+
 	if (write && bytesTransferred > 0) {
-		status = vfs_sync_after_write(descriptor.Get(), syncStart,
-			bytesTransferred);
+		status = sync_after_write(descriptor.Get(), startPosition, oldEnd,
+			bytesTransferred, movePosition, newPosition);
 		if (status != B_OK)
 			return status;
 	}
 	// SPDX-SnippetEnd
-
-	if (movePosition) {
-		descriptor->pos = write && (descriptor->open_mode & O_APPEND) != 0
-			? descriptor->ops->fd_seek(descriptor.Get(), 0, SEEK_END) : pos;
-	}
 
 	return bytesTransferred;
 }
@@ -993,8 +1021,7 @@ common_user_io(int fd, off_t pos, void* buffer, size_t length, bool write)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const off_t syncStart = write
-		? vfs_sync_write_start(descriptor.Get(), pos) : pos;
+	const off_t oldEnd = write ? vfs_sync_write_start(descriptor.Get()) : 0;
 	// SPDX-SnippetEnd
 
 	SyscallRestartWrapper<status_t> status;
@@ -1011,19 +1038,20 @@ common_user_io(int fd, off_t pos, void* buffer, size_t length, bool write)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Before the position moves: after an error it stays where it was.
+	off_t newPosition = pos + length;
+	if (movePosition) {
+		if (write && (descriptor->open_mode & O_APPEND) != 0)
+			newPosition = descriptor->ops->fd_seek(descriptor.Get(), 0, SEEK_END);
+		descriptor->pos = newPosition;
+	}
+
 	if (write && length > 0) {
-		status_t syncStatus = vfs_sync_after_write(descriptor.Get(), syncStart,
-			length);
+		status_t syncStatus = sync_after_write(descriptor.Get(), pos, oldEnd,
+			length, movePosition, newPosition);
 		if (syncStatus != B_OK)
 			return syncStatus;
 	}
 	// SPDX-SnippetEnd
-
-	if (movePosition) {
-		descriptor->pos = write && (descriptor->open_mode & O_APPEND) != 0
-			? descriptor->ops->fd_seek(descriptor.Get(), 0, SEEK_END) : pos + length;
-	}
 
 	return length <= SSIZE_MAX ? (ssize_t)length : SSIZE_MAX;
 }
@@ -1335,7 +1363,7 @@ _kern_write(int fd, off_t pos, const void* buffer, size_t length)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const off_t syncStart = vfs_sync_write_start(descriptor.Get(), pos);
+	const off_t oldEnd = vfs_sync_write_start(descriptor.Get());
 	// SPDX-SnippetEnd
 
 	ssize_t bytesWritten = descriptor->ops->fd_write(descriptor.Get(), pos,
@@ -1346,21 +1374,20 @@ _kern_write(int fd, off_t pos, const void* buffer, size_t length)
 		else
 			bytesWritten = (ssize_t)length;
 
+		if (movePosition)
+			descriptor->pos = pos + length;
+
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Before the position moves: after an error it stays where it was.
 		if (length > 0) {
-			status_t status = vfs_sync_after_write(descriptor.Get(), syncStart,
-				length);
+			status_t status = sync_after_write(descriptor.Get(), pos, oldEnd,
+				length, movePosition, pos + length);
 			if (status != B_OK)
 				return status;
 		}
 		// SPDX-SnippetEnd
-
-		if (movePosition)
-			descriptor->pos = pos + length;
 	}
 
 	return bytesWritten;
