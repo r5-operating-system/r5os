@@ -42,6 +42,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
+## 2026-12-26 - Disks: deleting the file of a mounted disk image no longer crashes the system (#6065)
+
+**Problem.** When the file of a mounted image is deleted, the media check unmounts the volume within a second. If `mount` had registered the image itself, the unmount also removes the file's disk device, and that uninitializes the same partition. Back in the first call the disk system was `NULL`, and the kernel used it.
+
+**What changed.** `KPartition::UninitializeContents()` returns after the unmount when the disk system is gone; there is nothing left to do then (air/OS `1d1d53625e`). The partition object stays valid, because the media check holds a reference to it.
 ## 2026-12-26 - Kernel: refused program arguments no longer crash the system (#6064)
 
 **Problem.** When the kernel refused the arguments of `exec()`, it freed a pointer that was never set. An ordinary program could crash the system that way.
