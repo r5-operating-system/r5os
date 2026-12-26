@@ -3210,6 +3210,23 @@ Desktop::ViewUnderMouse(const Window* window)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+Desktop::R5OtherViewUnderMouse(Window* window)
+{
+	// While a button is down the events stay with the view that got it.
+	if (window == NULL || fWindowUnderMouse != window
+		|| fMouseEventWindow != NULL) {
+		return false;
+	}
+	View* view = window->ViewAt(fLastMousePosition);
+	return view != NULL && view->Token() != fViewUnderMouse;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Returns the current keyboard event target candidate - which is either the
 	top-most window (in case it has the kAcceptKeyboardFocusFlag flag set), or
 	the one having focus.

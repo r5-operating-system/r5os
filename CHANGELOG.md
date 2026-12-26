@@ -12,11 +12,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-27 - Windows: glass follows its view, and changes with the theme
+## 2026-12-27 - Windows: glass and the mouse wheel follow a view that moves
 
-**Problem.** When a view with glass moved or changed size inside its window, the compositor kept the glass where the view was, until something else rebuilt the clipping ([#6055](https://github.com/r5-operating-system/r5os/issues/6055)). And after a change between light and dark, the compositor learned about it last and drew nothing again, so a part of a window could keep the old glass ([#6044](https://github.com/r5-operating-system/r5os/issues/6044)).
+**Problem.** When a view with glass moved or changed size inside its window, the compositor kept the glass where the view was, until something else rebuilt the clipping ([#6055](https://github.com/r5-operating-system/r5os/issues/6055)). And after a change between light and dark, the compositor learned about it last and drew nothing again, so a part of a window could keep the old glass ([#6044](https://github.com/r5-operating-system/r5os/issues/6044)). And the mouse wheel went on scrolling a view that was hidden, until the mouse moved ([#6007](https://github.com/r5-operating-system/r5os/issues/6007)).
 
-**What changed.** After a batch of messages that moved, resized, scrolled, showed, hid or removed a view, `ServerWindow` asks `Compositor::GlassAreaMoved()` whether the glass of the window is somewhere else. Only then all windows are locked and `ClippingChanged()` runs, once for the batch. `Desktop::_FlushPendingColors()` sets the dark glass before the programs hear about the new colours, and the compositor draws the screen again when it changes.
+**What changed.** After a batch of messages that moved, resized, scrolled, showed, hid or removed a view, `ServerWindow` asks `Compositor::GlassAreaMoved()` whether the glass of the window is somewhere else. Only then all windows are locked and `ClippingChanged()` runs, once for the batch. At the same moment `Desktop::R5OtherViewUnderMouse()` looks whether another view is under the pointer; if so the window gets the fake mouse move that Haiku already sends after a window opens or moves. Not while a button is down. `Desktop::_FlushPendingColors()` sets the dark glass before the programs hear about the new colours, and the compositor draws the screen again when it changes.
 
 **Limits.** The opaque edge of #6044 was seen once and not again, so it is not proven that this was its cause.
 

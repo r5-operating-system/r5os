@@ -4710,14 +4710,21 @@ ServerWindow::_MessageLooper()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// #6055: the glass follows its views. Once for all the messages above,
-		// as a layout moves many views, and only when an area changed.
-		Compositor* compositor = fDesktop->GetCompositor();
-		if (viewsMoved && !quitLoop && compositor != NULL) {
+		// #6055, #6007: the glass follows its views, and the mouse wheel goes to
+		// the view that is under the pointer now. Once for all the messages
+		// above, as a layout moves many views, and only when it is another one.
+		if (viewsMoved && !quitLoop) {
+			Compositor* compositor = fDesktop->GetCompositor();
 			fDesktop->LockSingleWindow();
-			bool moved = compositor->GlassAreaMoved(fWindow.Get());
+			const bool glassMoved = compositor != NULL
+				&& compositor->GlassAreaMoved(fWindow.Get());
+			const bool otherView
+				= fDesktop->R5OtherViewUnderMouse(fWindow.Get());
 			fDesktop->UnlockSingleWindow();
-			if (moved) {
+
+			if (otherView)
+				fDesktop->R5SendFakeMouseMoved(fWindow.Get());
+			if (glassMoved) {
 				fDesktop->LockAllWindows();
 				compositor->ClippingChanged();
 				fDesktop->UnlockAllWindows();
