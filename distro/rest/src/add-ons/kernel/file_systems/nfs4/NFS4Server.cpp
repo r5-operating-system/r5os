@@ -71,22 +71,18 @@ NFS4Server::NFS4Server(RPC::Server* serv)
 	// SPDX-License-Identifier: MIT
 	// there is no thread until a file is opened
 	fThread = -1;
+	// no client ID yet
+	fClientId = 0;
 	// SPDX-SnippetEnd
 }
 
 
 NFS4Server::~NFS4Server()
 {
-	fThreadCancel = true;
-	fUseCount = 0;
-	release_sem(fWaitCancel);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fThread >= 0) {
-		status_t result;
-		wait_for_thread(fThread, &result);
-	}
+	Stop();
 	// SPDX-SnippetEnd
 
 	delete_sem(fWaitCancel);
@@ -94,6 +90,25 @@ NFS4Server::~NFS4Server()
 	mutex_destroy(&fFSLock);
 	mutex_destroy(&fThreadStartLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Ends the thread that renews the lease. */
+void
+NFS4Server::Stop()
+{
+	fThreadCancel = true;
+	fUseCount = 0;
+	release_sem(fWaitCancel);
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+		fThread = -1;
+	}
+}
+// SPDX-SnippetEnd
 
 
 uint64
@@ -156,6 +171,30 @@ NFS4Server::RemoveFileSystem(FileSystem* fs)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A volume with open files moves here from \a old. The new server knows them by
+	the client ID they were opened with (RFC 7530, 9.14.1). If it does not, it
+	says so, and ServerRebooted() reclaims them. When R5 has a client ID of this
+	server already, that one stays.
+*/
+void
+NFS4Server::AdoptClientId(NFS4Server* old)
+{
+	mutex_lock(&old->fClientIdLock);
+	const uint64 clientId = old->fClientId;
+	mutex_unlock(&old->fClientIdLock);
+
+	MutexLocker _(fClientIdLock);
+	if (fClientId == 0) {
+		fClientId = clientId;
+		fClientIdLastUse = time(NULL);
+	}
+}
+// SPDX-SnippetEnd
+
+
 uint64
 NFS4Server::ClientId(uint64 prevId, bool forceNew)
 {
@@ -203,7 +242,7 @@ NFS4Server::FileSystemMigrated()
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// not from here: see WorkQueue::JobMigrate()
-		gRecallQueue->EnqueueNodeJob(FileSystemMigration, fs->DevId(),
+		fs->RecallQueue()->EnqueueNodeJob(FileSystemMigration, fs->DevId(),
 			fs->Root()->ID());
 		// SPDX-SnippetEnd
 		fs = fFileSystems.GetNext(fs);
