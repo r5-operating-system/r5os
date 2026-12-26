@@ -3,7 +3,7 @@
 # What R5's LibreSprite is built from (distro/ports/libresprite/build-libresprite.sh).
 # The seven source archives are those of HaikuPorts' recipe (MIT), with its
 # sha256: where it goes in the source, project, commit, sha256.
-LIBRESPRITE_VERSION=1.1~git
+LIBRESPRITE_VERSION=1.1
 LIBRESPRITE_SOURCES="
 . LibreSprite/LibreSprite c99d3666b17ff731824e3eccc79cf3ec48564ad5 29c4e8013b2f25ce47b01a6b3890e1b7cd575a6b7c475f055b716de0e9a66c90
 third_party/simpleini aseprite/simpleini c94997d4d64394833e4b9d21f4573c66600c9a9a 207117bbc25e25848f2bb4481681cc315f959d074bac61e43b8591ad51dcf954

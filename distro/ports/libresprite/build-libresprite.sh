@@ -26,7 +26,8 @@ OUT_DIR=${OUT_DIR:-$ROOT/distro/packages/x86_64}
 # shellcheck source=scripts/r5-packages.sh
 . "$ROOT/scripts/r5-packages.sh"
 
-# Above HaikuPorts' 1.1~git-7 (a longer version with the same start is newer).
+# Above HaikuPorts' 1.1~git-7. Without the "~", which GitHub does not allow in
+# the name of a release.
 VER=${LIBRESPRITE_VERSION}.r5.1
 REV=1
 HAIKU_REQUIRES='haiku >= r1~beta6_r5_10121'
