@@ -720,7 +720,11 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
             ("write error in the log", "error", *log),
             ("short write in the log", "short", *log),
             ("write error in the superblock", "error", 512, 1023),
-            ("the drive cannot write its cache", "flush-error", 0, 0)):
+            ("the drive cannot write its cache", "flush-error", 0, 0),
+            ("the drive does not answer anymore", "flush-timeout", 0, 0),
+            # (it did the flush before)
+            ("the drive says that it cannot flush after it did",
+                "flush-unknown", 0, 0)):
         print(f"== bfs: {name}")
         image = "fault.img"
         shutil.copy2(work / "volume.img", work / image)
@@ -771,6 +775,42 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         ("mkdir /myfs/after", True),
         ("checkfs", False),
         ("quit", False),
+    ], image)
+    finish(name, problems + again + checkfs_damage(output2, 1), output,
+        output2)
+
+    name = "the drive is not ready for one flush"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        ("mkdir /myfs/before", False), ("sync", False),
+        (arm("flush-once", 0, 0), None),
+        ("mkdir /myfs/after", False), ("r5fsync /myfs/after", False),
+        ("sync", False), ("checkfs", False), ("quit", False),
+    ], image)
+    if READ_ONLY in output:
+        problems.append("the volume is read-only")
+    finish(name, problems + checkfs_damage(output, 1), output)
+
+    # BFS finds damage while it reads. What was not in the log yet is lost, so
+    # nothing may say that it is safe, and the disk stays as it is.
+    name = "the volume is found to be damaged"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        ("mkdir /myfs/before", False), ("sync", False),
+        ("mkdir /myfs/lost", False), ("r5panic /myfs", False),
+        (lambda: shutil.copy2(work / image, work / "stopped.img"), None),
+        ("r5fsync /myfs/lost", True), ("r5fsync /myfs/before", True),
+        ("sync", False), ("mkdir /myfs/refused", True), ("quit", False),
+    ], image)
+    if SYNC_FAILED not in output:
+        problems.append("sync did not fail")
+    if (work / image).read_bytes() != (work / "stopped.img").read_bytes():
+        problems.append("something was written after that")
+    again, output2 = session(name + ", mount again", [
+        ("mkdir /myfs/before", True), ("mkdir /myfs/lost", False),
+        ("checkfs", False), ("quit", False),
     ], image)
     finish(name, problems + again + checkfs_damage(output2, 1), output,
         output2)

@@ -40,6 +40,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			status_t		AbortStatus()
 								{ return atomic_get(&fAbortStatus); }
+			void			Abort(status_t status, const char* reason);
 			// SPDX-SnippetEnd
 
 			status_t		ReplayLog();
@@ -95,10 +96,11 @@ private:
 								int32 count);
 			status_t		_EndTransaction(bool detached,
 								LogEntry* logEntry);
-			void			_Abort(status_t status, const char* reason);
 			status_t		_MakeSpaceInLog(uint32 length);
 			void			_LetGoOfCache();
 			status_t		_FlushDriveCache();
+			status_t		_MoveLogStart();
+			void			_SetEmptyLogPosition(off_t position);
 	inline	uint32			_FreeLogBlocks(off_t logStart) const;
 			// SPDX-SnippetEnd
 
@@ -129,15 +131,19 @@ private:
 			int32			fAbortStatus;
 				// why the journal was aborted, B_OK as long as it works
 
-			// The log start in the superblock moves in three steps: in memory,
-			// written (Volume::LogStart()), and out of the cache of the drive.
-			// These count the moves. All are guarded by fEntriesLock.
-			int64			fLogStartChange;
-			int64			fWrittenLogStartChange;
-			int64			fFlushedLogStartChange;
+			// These are taken in this order, after fLock and before
+			// fEntriesLock, and held while the drive is busy.
+			mutex			fLogStartLock;
+				// for _MoveLogStart()
+			mutex			fFlushLock;
+				// for _FlushDriveCache()
+
+			// Volume::LogStart() is what was written to the superblock last,
+			// this is what has surely left the cache of the drive. Guarded by
+			// fEntriesLock.
 			off_t			fFlushedLogStart;
-			int64			fFinishedEntries;
-				// entries whose blocks are all written, same lock
+			int32			fEntriesFinished;
+				// not 0 when _MoveLogStart() has something to do
 			// SPDX-SnippetEnd
 
 			thread_id		fLogFlusher;

@@ -207,6 +207,8 @@ static bool sFailBlocks;
 	// no block of metadata can be changed
 bool gFailDisk;
 	// for ext2-sync.cpp: nothing gets to the disk
+int gStopAtFlush;
+	// also: the power goes at this flush of the drive, counted from here
 std::function<void()> gBeforeBlockChange;
 	// also for ext2-sync.cpp
 static bool sFailZeros;
@@ -427,6 +429,8 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 		return __real_fssh_ioctl(fd, op, argument);
 	std::lock_guard<std::mutex> locker(io_lock());
 	gDiskEvents += 'F';
+	if (gStopAtFlush > 0 && --gStopAtFlush == 0)
+		_exit(0);
 	fssh_set_errno(FSSH_ENOTTY);
 	return -1;
 }

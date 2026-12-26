@@ -56,11 +56,12 @@ class Crash:
         return (lambda: self.marks.append((label, self.record.stat().st_size)),
             None)
 
-    def run(self, before: list, commands: list, files: list[str], judge) \
-            -> list[str]:
+    def run(self, before: list, commands: list, files: list[str], judge,
+            since: str = "") -> list[str]:
         """judge(done, seen) gets the labels of the marks that were passed, and
         what is on the disk: path -> contents, None when it is not there,
-        and folder -> {name: permissions}. It returns what is wrong."""
+        and folder -> {name: permissions}. It returns what is wrong. With since,
+        only stops after that mark are tried."""
         problems, output = self.host.fssh_session(self.binary, self.work,
             self.env, "commands", [*before, ("sync", False), (self.start, None),
                 *commands, ("quit", False)])
@@ -110,6 +111,8 @@ class Crash:
             disks.append((stop, "some", [*flushed, *(i for i in
                 range(len(flushed), stop) if chance.random() < 0.5)],
                 offsets[stop]))
+        first = dict(self.marks).get(since, 0)
+        disks = [disk for disk in disks if disk[3] >= first]
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
             found = list(pool.map(
                 lambda disk: self._stop(disk[0], disk[1],
@@ -304,12 +307,53 @@ def fsync(crash: Crash) -> list[str]:
     ], ["/myfs/new", "/myfs/f/new", "/myfs/f/other"], judge)
 
 
+def reused(crash: Crash, grows_in_split: bool) -> list[str]:
+    """Files are removed from a full volume, and another file gets their blocks,
+    all in one batch. The batch is split. What the block cache still had for
+    those blocks may not get over the file, now or when the log is replayed."""
+    large = b"x" * (90 * BLOCK_SIZE)
+
+    def judge(done, seen):
+        return only("/myfs/d/large", seen["/myfs/d/large"], large)
+
+    if grows_in_split:
+        changes = [(f"r5growchmods /myfs/d b 400 large {len(large)}", False)]
+    else:
+        # Nothing may change between the split and fsync(): that would hide it.
+        changes = [write("/myfs/d/large", "x", 0, len(large)), ("r5chmods /myfs/d b 400", False)]
+    return crash.run([
+            ("mkdir /myfs/d", False), ("touch /myfs/d/large", False),
+            ("r5batch /myfs/d b 200", False), ("sync", False),
+            ("r5batch /myfs/d b 400 200", False), ("sync", False),
+            ("mkdir /myfs/old", False), ("r5batch /myfs/old o 100", False),
+            ("sync", False), ("r5fill /myfs/fill", False)],
+        [(f"rm /myfs/old/o{i}", False) for i in range(100)] + changes + [
+            ("r5fsync /myfs/d/large", False), crash.mark("fsync"),
+            ("sync", False), crash.mark("all")],
+        # Earlier the removed files can be damaged, and with grows_in_split the
+        # entry before the split has them as well, so that a replay puts them
+        # back. That is #5863, not this.
+        ["/myfs/d/large"], judge, "all" if grows_in_split else "fsync")
+
+
+def reused_in_split(crash: Crash) -> list[str]:
+    return reused(crash, True)
+
+
+def reused_before_split(crash: Crash) -> list[str]:
+    return reused(crash, False)
+
+
 TESTS = (
     ("a batch that is split, with changed files", split_changes,
         "look at Journal::_WriteTransactionToLog() (#5862)"),
     ("a batch that is split", split,
         "look at Journal::_WriteTransactionToLog() and "
         "cache_detach_sub_transaction() (#5862)"),
+    ("blocks used again in the change that is split off", reused_in_split,
+        "look at cache_detach_sub_transaction()"),
+    ("blocks used again before a split", reused_before_split,
+        "look at cache_next_block_in_transaction()"),
     ("the log goes around", around,
         "look at Journal::_FlushDriveCache() and its callers"),
     ("fsync()", fsync,

@@ -73,6 +73,13 @@ struct single_mutex {
 #define ASSERT_LOCKED_MUTEX(mutex)	ASSERT(is_locked(mutex))
 
 
+// How many of them are held. They are for all volumes, so bfs-write-faults.cpp
+// does not allow a call of the drive then.
+extern "C" {
+int r5_held_mutexes = 0;
+}
+
+
 static inline bool
 is_locked(const single_mutex* lock)
 {
@@ -93,6 +100,7 @@ single_mutex_lock(single_mutex* lock)
 {
 	ASSERT(!lock->locked);
 	lock->locked = true;
+	r5_held_mutexes++;
 }
 
 
@@ -101,6 +109,7 @@ single_mutex_unlock(single_mutex* lock)
 {
 	ASSERT(lock->locked);
 	lock->locked = false;
+	r5_held_mutexes--;
 }
 
 

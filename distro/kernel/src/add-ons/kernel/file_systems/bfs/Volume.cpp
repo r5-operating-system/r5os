@@ -184,6 +184,7 @@ Volume::Volume(fs_volume* volume)
 	mutex_init(&fAbortedInodesLock, "bfs aborted inodes");
 	mutex_init(&fSuperBlockLock, "bfs superblock");
 	fFlushErrorShown = false;
+	fFlushWorked = false;
 	fAbortedInodes = NULL;
 	// SPDX-SnippetEnd
 }
@@ -222,6 +223,14 @@ void
 Volume::Panic()
 {
 	FATAL(("Disk corrupted... switch to read-only mode!\n"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What is not in the log yet is lost, so fsync() and others have to know.
+	// (On a volume that is read-only already nothing can be lost.)
+	if (!IsReadOnly() && fJournal != NULL)
+		fJournal->Abort(B_BAD_DATA, "the volume is damaged");
+	// SPDX-SnippetEnd
 	fFlags |= VOLUME_READ_ONLY;
 #if KDEBUG
 	kernel_debugger("BFS panics!");
@@ -247,6 +256,12 @@ Volume::Mount(const char* deviceName, uint32 flags)
 
 	if (opener.IsReadOnly())
 		fFlags |= VOLUME_READ_ONLY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (opener.IsReadOnly())
+		fFlags |= VOLUME_DEVICE_READ_ONLY;
+	// SPDX-SnippetEnd
 
 	// read the superblock
 	if (Identify(fDevice, &fSuperBlock) != B_OK) {
@@ -544,21 +559,45 @@ Volume::WriteSuperBlock()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Tells the drive to write its own cache. As in ext2, a drive that does not
-	know this is no error; many do not. The SCSI layer says B_ERROR for a command
-	that the drive refuses, and a USB drive can have an answer of its own, so
-	only what surely means that the disk failed is an error. Another answer is
-	shown once.
+/*!	Tells the drive to write its own cache. Many drives do not know this, and
+	that is no error. The SCSI layer says B_ERROR for a command that the drive
+	refuses, and a USB drive can have an answer of its own. So as long as no flush
+	worked on this volume, only what surely means that the disk failed is an
+	error; another answer is shown once. After one that worked every error counts,
+	also "not supported": the drive does know it.
+	Only one thread at a time may call this.
 */
 status_t
 Volume::FlushDriveCache()
 {
-	if (ioctl(fDevice, B_FLUSH_DRIVE_CACHE) == 0)
-		return B_OK;
+	status_t status = B_OK;
+	for (int32 tries = 0; tries < 3; tries++) {
+		if (tries > 0)
+			snooze(100000);
 
-	status_t status = errno;
+		if (ioctl(fDevice, B_FLUSH_DRIVE_CACHE) == 0) {
+			fFlushWorked = true;
+			return B_OK;
+		}
+
+		// These can be over in a moment
+		status = errno;
+		if (status != B_TIMED_OUT && status != B_DEV_TIMEOUT
+			&& status != B_DEV_NOT_READY && status != B_NO_MEMORY
+			&& status != B_BUSY && status != B_INTERRUPTED) {
+			break;
+		}
+	}
+
+	if (status == B_OK)
+		status = B_IO_ERROR;
+	if (fFlushWorked)
+		return status;
+
 	switch (status) {
 		case B_IO_ERROR:
+		case B_NO_MEMORY:
+		case B_DEV_NOT_READY:
 		case B_DEV_BAD_DRIVE_NUM:
 		case B_DEV_NO_MEDIA:
 		case B_DEV_UNREADABLE:

@@ -15,6 +15,11 @@
 
 		flush-error 0 0		the drive cannot write its cache
 		flush-unknown 0 0	the drive does not know that command
+		flush-timeout 0 0	the drive does not answer in time
+		flush-once 0 0		the drive is not ready the first time
+
+	A flush or a write while the block cache of the kernel holds one of the locks
+	that it has for all volumes ends the program: every volume would wait.
 
 	R5_WRITE_RECORD names a file, too. While it exists, every write that worked is
 	added to it: the position, the number of bytes (64 bit each), and the bytes.
@@ -40,6 +45,21 @@ extern "C" fssh_ssize_t __real_fssh_write_pos(int fd, fssh_off_t pos,
 extern "C" fssh_ssize_t __real_fssh_writev_pos(int fd, fssh_off_t pos,
 	const struct fssh_iovec* vecs, int count);
 extern "C" int __real_fssh_ioctl(int fd, unsigned long op, ...);
+
+
+// from kernel_block_cache.h, only in the bfs_shell that has that block cache
+extern "C" __attribute__((weak)) int r5_held_mutexes;
+
+
+static void
+check_locks(const char* what)
+{
+	if (&r5_held_mutexes != NULL && r5_held_mutexes != 0) {
+		fprintf(stderr, "runtime error: %s with a lock of all volumes held\n",
+			what);
+		abort();
+	}
+}
 
 
 enum fault {
@@ -106,11 +126,20 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 	if (op != FSSH_B_FLUSH_DRIVE_CACHE)
 		return __real_fssh_ioctl(fd, op, argument);
 
+	check_locks("a flush of the drive");
 	char kind[16];
 	long long first;
 	long long last;
 	if (read_faults(kind, first, last) && strncmp(kind, "flush", 5) == 0) {
-		errno = strcmp(kind, "flush-error") == 0 ? FSSH_B_IO_ERROR : FSSH_ENOTTY;
+		errno = FSSH_ENOTTY;
+		if (strcmp(kind, "flush-error") == 0)
+			errno = FSSH_B_IO_ERROR;
+		else if (strcmp(kind, "flush-timeout") == 0)
+			errno = FSSH_B_DEV_TIMEOUT;
+		else if (strcmp(kind, "flush-once") == 0) {
+			errno = FSSH_B_DEV_NOT_READY;
+			unlink(getenv("R5_WRITE_FAULTS"));
+		}
 		return -1;
 	}
 	record(-1, NULL, 0, 0);
@@ -122,6 +151,7 @@ extern "C" fssh_ssize_t
 __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
 {
+	check_locks("a write");
 	switch (fault_for(pos, count)) {
 		case NO_FAULT:
 			break;
@@ -141,6 +171,7 @@ extern "C" fssh_ssize_t
 __wrap_fssh_writev_pos(int fd, fssh_off_t pos, const struct fssh_iovec* vecs,
 	int count)
 {
+	check_locks("a write");
 	fssh_size_t size = 0;
 	for (int i = 0; i < count; i++)
 		size += vecs[i].iov_len;

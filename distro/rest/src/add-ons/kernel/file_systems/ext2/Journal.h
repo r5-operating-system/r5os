@@ -250,13 +250,17 @@ public:
 protected:
 								Journal();
 	
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			status_t			_WritePartialTransactionToLog(
 									JournalHeader* descriptorBlock,
 									bool detached, uint8** escapedBlock,
 									uint32& logBlock, off_t& blockNumber,
-									long& cookie,
+									void*& blockContents, long& cookie,
 									ArrayDeleter<uint8>& escapedDataDeleter,
 									uint32& blockCount, bool& finished);
+// SPDX-SnippetEnd
 	virtual status_t			_WriteTransactionToLog();
 
 			status_t			_SaveSuperBlock();

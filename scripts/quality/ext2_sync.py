@@ -103,6 +103,8 @@ CHECKSUM_CASES = [*GROUP_CASES, *(case for case in CASES if case[0] in (
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
         "quit", ["r5read /myfs/a"]),
+    ("a stop between two parts of a change", ["sync"],
+        "r5split /myfs/a /myfs/b", ["ls /myfs/a", "ls /myfs/b"]),
     ("indirect blocks", ["r5blocks"], "quit", []),
     ("sizes with indirect blocks",
         [f"r5edge /myfs/a 1024 12 268 {ALL} {ALL + 10} {ALL + 1000} 268 5"],
@@ -120,6 +122,31 @@ def make_files(folder: pathlib.Path, files: dict) -> None:
                 file.seek(block * BLOCK)
                 file.write(b"L" * BLOCK)
             file.truncate(size * BLOCK)
+
+
+def check_split(image: pathlib.Path) -> list[str]:
+    """The first of the two parts is in the log, and nothing is in its place yet.
+    The super block in the log has to be the one of that part: only the first
+    file has blocks. The log itself is read, as nobody can replay it (#5946)."""
+    data = image.read_bytes()
+    size = 1024
+
+    def free(block: int) -> int:
+        return int.from_bytes(data[block * size + 12:][:4], "little")
+
+    # (the others are the copies at the start of a block group)
+    logged = [block for block in range(2, len(data) // size)
+        if data[block * size + 56:][:2] == b"\x53\xef"
+        and data[block * size + 104:][:16] == data[size + 104:][:16]
+        and block % 8192 != 1]
+    if not logged:
+        return ["no super block in the log"]
+    file = 135 * 1024
+        # blocks of one of the files of r5split, without the indirect ones
+    used = free(1) - min(map(free, logged))
+    if not file < used < file * 3 // 2:
+        return [f"the first part uses {used} blocks, not a bit over {file}"]
+    return []
 
 
 def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
@@ -145,7 +172,8 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     # The files of r5leaf have to need the blocks that were freed.
     megabytes = 16 if commands[0] in (LEAF[0], "r5full /myfs") \
         or files is SCATTERED else \
-        320 if commands[0].startswith("r5logfail") else \
+        320 if commands[0].startswith("r5logfail") \
+        or end.startswith("r5split") else \
         128 if "1024" in options else 64
     with open(image, "wb") as file:
         # not zeros, to see when a file shows what the disk held
@@ -163,8 +191,9 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
 
     problems, output = host.fssh_session(binary, work, env, f"{tag}-1",
         [(command, False) for command in [*commands, end]])
-    # r5stop has no answer.
-    problems = [p for p in problems if "'r5stop'" not in p]
+    # r5stop and r5split have no answer.
+    if end != "quit":
+        problems = [p for p in problems if f"'{end}'" not in p]
     said = [line for line in output.splitlines()
         if line.startswith("r5ext2: ")]
     if problems or said:
@@ -181,6 +210,8 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         [(command, False) for command in [*after, "quit"]])
     said += [line for line in output.splitlines()
         if line.startswith("r5ext2: ")] or problems[:4]
+    if end.startswith("r5split"):
+        said += check_split(image)
     return said
 
 
