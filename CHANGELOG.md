@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - CD drives and raw disk commands: no kernel memory for a program
+
+**Problem.** Found in the review of #6087, in Haiku code that R5 had unchanged. `raw_command()` (`scsi_periph/io.cpp`) copied its whole buffer back to the program, also when the command had failed or the device had sent less. The rest of that buffer was old kernel memory. `scsi_cd` did the same with the table of contents, the position and the volume. Two faults next to it are worse:
+
+- `B_SCSI_INQUIRY` copied the answer over the kernel stack instead of into the buffer of the program.
+- `B_SCSI_READ_CD` did not check the address the program gave, and the drive writes straight to it.
+
+Disks are `0600` root in R5, so only uid 0 can open those. A CD, DVD or Blu-ray drive belongs to the account whose desktop is shown (`docs/MULTIUSER.md`, "Devices"), so that account could reach all of this on a computer with such a drive.
+
+**What changed.** The buffers are cleared before they are used. A raw command that is refused reports that nothing was transferred, and no sense data, instead of values from an earlier command. The inquiry goes to the program's buffer. `B_SCSI_READ_CD` refuses a buffer that is not entirely the program's own; the kernel's own audio CD file system may still pass one of its own. `usb_raw` was read too: it copies back only the length that was transferred.
+
+**Limits.** Found by reading. Nothing was built or started yet, and none of it was tried in R5.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
