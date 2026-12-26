@@ -30,9 +30,12 @@ carries the "fuzzy" flag and is not used in the build.
       <haiku tree>/data/catalogs/<subdir>/<lang>.catkeys, without
       untranslated or fuzzy texts, so DoCatalogs links them and such a
       text stays English.
+      Then the name R5 in Haiku's own catalogs (R5_NAME below), for the
+      programs R5 has no .po files of.
 """
 
 import difflib
+import re
 import sys
 from pathlib import Path
 
@@ -265,7 +268,18 @@ def export(tree, root, added):
             print(f"  {language}: {done} of {len(texts)} translated")
 
 
+def check_signatures(root):
+    """DoCatalogs names the folder of the catalog. The Locale Kit looks for it
+    without "application/", so with that the program would stay English."""
+    for path in sorted((root / "distro").rglob("Jamfile")):
+        if re.search(r"^\s*DoCatalogs\s[^;]*?:\s*application/",
+                path.read_text(encoding="utf-8"), re.MULTILINE):
+            raise SystemExit(f"{path}: DoCatalogs takes the signature without "
+                "\"application/\"; the program would not find its catalog")
+
+
 def apply(tree, root):
+    check_signatures(root)
     catalogs = root / "distro" / "catalogs"
     copied = 0
     for path in sorted(catalogs.rglob("*.po")):
@@ -292,12 +306,115 @@ def apply(tree, root):
     print(f"copied {copied} R5 translation catalogs")
 
 
+# The name of the system in Haiku's own catalogs ---------------------------
+
+# An English text of Haiku's that names the system R5 in distro/. Its
+# translations are looked up by the English, so both change: (folder in
+# data/catalogs, context, a part of the text). In the text and in each
+# translation the first "Haiku" becomes R5; one after it is a copyright. A
+# language that does not
+# name the system (Russian, for the first one) keeps its sentence.
+R5_NAME_TEXTS = [
+    ("add-ons/disk_systems/bfs", "BFS_Initialize_Parameter",
+        "Any volume that is intended for booting Haiku must"),
+    ("apps/terminal", "Terminal TermApp", "Haiku Terminal\\nCopyright"),
+]
+
+# Translations that name Haiku where the English says "the system" or gives
+# the program's name: only the translation changes. (file, how often)
+R5_NAME_TRANSLATIONS = [
+    ("apps/aboutsystem/de", 1),
+    ("apps/aboutsystem/fur", 1),
+    ("apps/aboutsystem/hu", 1),
+    ("apps/aboutsystem/it", 1),
+    ("apps/aboutsystem/sv", 2),
+    ("apps/aboutsystem/zh_Hans", 1),
+    ("apps/installer/it", 1),
+    ("apps/installer/tr", 4),
+    ("servers/keystore/it", 1),
+    ("servers/registrar/sv", 2),
+]
+
+# New English texts of R5 in a program that keeps Haiku's catalogs:
+# (folder, context, English, {language: translation}).
+R5_NEW_TEXTS = [
+    ("kits", "Default decorator about box", "Haiku's own window decorator.", {
+        "nl": "De eigen vensterdecoratie van Haiku.",
+        "de": "Der eigene Fensterdekorator von Haiku.",
+        "fr": "Le décorateur de fenêtre propre à Haiku.",
+    }),
+]
+
+NAME = re.compile("haiku", re.IGNORECASE)
+
+
+def with_r5(text):
+    # Swedish has "OmHaiku", without the space.
+    return NAME.sub("R5", text.replace("OmHaiku", "Om Haiku"), count=1)
+
+
+def apply_names(tree):
+    """Haiku's catalogs in the tree, changed in place. A second run finds the
+    new text and changes nothing; a text that is in neither form stops the
+    build, because Haiku changed it."""
+    catalogs = tree / "data" / "catalogs"
+    changed = 0
+
+    for folder, context, part in R5_NAME_TEXTS:
+        new_part = with_r5(part)
+        paths = sorted((catalogs / folder).glob("*.catkeys"))
+        found = 0
+        for path in paths:
+            header, entries = read_catkeys(path)
+            for fields in entries:
+                if fields[1] != context:
+                    continue
+                if new_part in fields[0]:
+                    found += 1
+                elif part in fields[0]:
+                    found += 1
+                    fields[0] = with_r5(fields[0])
+                    fields[3] = with_r5(fields[3])
+                    write_catkeys(path, header, entries)
+                    changed += 1
+        if found == 0:
+            raise SystemExit(f"{catalogs / folder}: no text with {part!r}")
+
+    for name, count in R5_NAME_TRANSLATIONS:
+        path = catalogs / f"{name}.catkeys"
+        header, entries = read_catkeys(path)
+        old = [fields for fields in entries
+            if NAME.search(fields[3]) and not NAME.search(fields[0])]
+        done = [fields for fields in entries
+            if "R5" in fields[3] and "R5" not in fields[0]]
+        if len(old) + len(done) != count:
+            raise SystemExit(f"{path}: {len(old) + len(done)} translations "
+                f"name the system, not {count}")
+        for fields in old:
+            fields[3] = with_r5(fields[3])
+        if old:
+            write_catkeys(path, header, entries)
+            changed += len(old)
+
+    for folder, context, english, translations in R5_NEW_TEXTS:
+        for language, translation in translations.items():
+            path = catalogs / folder / f"{language}.catkeys"
+            header, entries = read_catkeys(path)
+            if any(fields[:2] == [english, context] for fields in entries):
+                continue
+            entries.append([english, context, "", translation])
+            write_catkeys(path, header, entries)
+            changed += 1
+    print(f"the name R5 in {changed} texts of Haiku's catalogs")
+
+
 def main(argv):
     if len(argv) < 3 or argv[0] not in ("export", "apply"):
         raise SystemExit(__doc__)
     tree, root = Path(argv[1]), Path(argv[2])
     if argv[0] == "apply":
         apply(tree, root)
+        apply_names(tree)
         return
     added = []
     rest = argv[3:]

@@ -52,6 +52,11 @@
 // SPDX-SnippetEnd
 #include "GlobalFontManager.h"
 #include "InputManager.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5ScaleBits.h"
+// SPDX-SnippetEnd
 #include "ScreenManager.h"
 #include "ServerProtocol.h"
 
@@ -413,12 +418,32 @@ r5_bitmap_looks_black(const ServerBitmap* bitmap, int32 width, int32 height)
 
 
 /*static*/ bool
-AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
-	BRect bounds)
+AppServer::R5ReadShownScreen(Desktop* reader, ServerBitmap* bitmap,
+	bool drawCursor, BRect bounds)
 {
 	AppServer* server = sR5AppServer;
-	if (server == NULL || bitmap == NULL)
+	if (server == NULL || reader == NULL || bitmap == NULL)
 		return false;
+
+	// #5033: `bounds` is the part asked for (Login reads strips of 64
+	// rows); it is clipped to the reader's main screen and to the bitmap,
+	// and lands at the bitmap's top left, as in r5_read_desktop_screen()
+	// and DrawingEngine::ReadBitmap().
+	BRect frame;
+	BRect readerReal;
+	r5_scale_map map;
+	reader->R5MainScreen(frame, readerReal, map);
+	if (!frame.IsValid() || !readerReal.IsValid())
+		return false;
+	BRect area = reader->VirtualScreen().R5FromClient(bounds) & frame;
+	if (!area.IsValid())
+		return false;
+	int32 width = min_c(bitmap->Width(), area.IntegerWidth() + 1);
+	int32 height = min_c(bitmap->Height(), area.IntegerHeight() + 1);
+	if (width <= 0 || height <= 0)
+		return false;
+	area.right = area.left + width - 1;
+	area.bottom = area.top + height - 1;
 
 	// Under the desktop lock: no switch and no desktop removed meanwhile.
 	BAutolock locker(server->fDesktopLock);
@@ -436,58 +461,45 @@ AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
 	// Stick 58 (2 Dec 2026): Sign in's own screen frame is its hidden
 	// desktop's, which after a change of the screen layout is not the
 	// shown desktop's main screen. The picture is always of the shown main
-	// screen (client coordinates: the main screen is at (0, 0)).
-	// #5033: `bounds` is the part asked for (Login reads strips of 64
-	// rows); it is clipped to the main screen and to the bitmap, and lands
-	// at the bitmap's top left, as in r5_read_desktop_screen() and
-	// DrawingEngine::ReadBitmap().
-	BRect mainFrame;
-	BRect firstFrame;
+	// screen. With display scaling the two have other units too, so the
+	// place goes through the pixels.
+	BRect shownReal;
+	bool mainIsFirst;
 	{
 		AutoReadLocker _(shown->ScreenLocker());
-		mainFrame = shown->VirtualScreen().R5MainFrame();
-		firstFrame = shown->VirtualScreen().ScreenFrameAt(0);
+		const ::VirtualScreen& screens = shown->VirtualScreen();
+		mainIsFirst = screens.R5MainIndex() == 0;
+		shownReal = screens.R5RealFrameAt(screens.R5MainIndex());
 	}
-	if (!mainFrame.IsValid())
+	if (!shownReal.IsValid())
 		return false;
-	BRect area = bounds & BRect(0, 0, mainFrame.IntegerWidth(),
-		mainFrame.IntegerHeight());
-	if (!area.IsValid())
+	BRect real = r5_scale_onto(area, map, readerReal, shownReal);
+	if (!real.IsValid()
+		|| !r5_read_desktop_pixels(shown, bitmap, drawCursor, real, width,
+			height))
 		return false;
-	int32 width = min_c(bitmap->Width(), area.IntegerWidth() + 1);
-	int32 height = min_c(bitmap->Height(), area.IntegerHeight() + 1);
-	if (width <= 0 || height <= 0)
-		return false;
-	area.right = area.left + width - 1;
-	area.bottom = area.top + height - 1;
-	if (!r5_read_desktop_screen(shown, bitmap, drawCursor, area))
-		return false;
-	if (!r5_bitmap_looks_black(bitmap, width, height) || mainFrame != firstFrame)
+	if (!r5_bitmap_looks_black(bitmap, width, height) || !mainIsFirst)
 		return true;
 
 	// The desktop in memory reads black; the main screen is the first
 	// screen here, so read what it shows (its front buffer) instead, the
-	// same part to the bitmap's top left.
+	// same part to the bitmap's top left. That buffer starts at the
+	// screen's own first pixel.
 	bool success = false;
 	::HWInterface* interface = shown->HWInterface();
 	if (interface != NULL
 		&& shown->GetDrawingEngine()->LockExclusiveAccess()) {
 		RenderingBuffer* front = interface->FrontBuffer();
 		if (front != NULL && front->Bits() != NULL) {
-			int32 frontWidth = min_c(width,
-				(int32)front->Width() - (int32)area.left);
-			int32 frontHeight = min_c(height,
-				(int32)front->Height() - (int32)area.top);
-			success = frontWidth > 0 && frontHeight > 0
-				&& bitmap->ImportBits(front->Bits(), front->BitsLength(),
-					front->BytesPerRow(), front->ColorSpace(),
-					area.LeftTop(), B_ORIGIN, frontWidth, frontHeight) == B_OK;
+			success = r5_import_scaled(bitmap, front, real.OffsetByCopy(
+				-shownReal.left, -shownReal.top), B_ORIGIN, width, height)
+				== B_OK;
 		}
 		shown->GetDrawingEngine()->UnlockExclusiveAccess();
 	}
 	// One line per picture, not per strip: only the read that starts at
 	// the top of the screen logs (a whole picture, or Login's first strip).
-	if (area.top == 0) {
+	if (area.top == frame.top) {
 		syslog(LOG_INFO, "app_server: administrator prompt picture: the "
 			"desktop in memory is black, the screen itself %s",
 			success ? (r5_bitmap_looks_black(bitmap, width, height)

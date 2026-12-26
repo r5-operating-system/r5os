@@ -85,33 +85,6 @@ HeaderView::HeaderView(Model* model)
 	fDoubleClick(false),
 	fDragging(false)
 {
-	const float labelSpacing = be_control_look->DefaultLabelSpacing();
-	fIconRect = BRect(BPoint(labelSpacing * 3.0f, labelSpacing),
-		be_control_look->ComposeIconSize(B_LARGE_ICON));
-	SetExplicitSize(BSize(B_SIZE_UNSET, fIconRect.Width() + 2 * fIconRect.top));
-
-	// The title rect
-	// The magic numbers are used to properly calculate the rect so that
-	// when the editing text view is displayed, the position of the text
-	// does not change.
-	BFont currentFont;
-	font_height fontMetrics;
-	GetFont(&currentFont);
-	currentFont.GetHeight(&fontMetrics);
-
-	fTitleRect.left = fIconRect.right + labelSpacing;
-	fTitleRect.top = 0;
-	fTitleRect.bottom = fontMetrics.ascent + 1;
-	fTitleRect.right = std::min(
-		fTitleRect.left + currentFont.StringWidth(fModel->Name()),
-		Bounds().Width() - labelSpacing);
-	// Offset so that it centers with the icon
-	fTitleRect.OffsetBy(0,
-		fIconRect.top + ((fIconRect.Height() - fTitleRect.Height()) / 2));
-	// Make some room for the border for when we are in edit mode
-	// (Negative numbers increase the size of the rect)
-	fTitleRect.InsetBy(-1, -2);
-
 	// If the model is a symlink, then we deference the model to
 	// get the targets icon
 	if (fModel->IsSymLink()) {
@@ -122,6 +95,11 @@ HeaderView::HeaderView(Model* model)
 		else
 			delete resolvedModel;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_ApplySizes();
+// SPDX-SnippetEnd
 }
 
 
@@ -541,9 +519,54 @@ HeaderView::MouseUp(BPoint where)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The places that go with the font: when the view is made, and when it changes.
+void
+HeaderView::_ApplySizes()
+{
+	const float labelSpacing = be_control_look->DefaultLabelSpacing();
+	fIconRect = BRect(BPoint(labelSpacing * 3.0f, labelSpacing),
+		be_control_look->ComposeIconSize(B_LARGE_ICON));
+	SetExplicitSize(BSize(B_SIZE_UNSET, fIconRect.Width() + 2 * fIconRect.top));
+
+	// The title rect
+	// The magic numbers are used to properly calculate the rect so that
+	// when the editing text view is displayed, the position of the text
+	// does not change.
+	BFont currentFont(be_plain_font);
+	font_height fontMetrics;
+	currentFont.GetHeight(&fontMetrics);
+
+	fTitleRect.left = fIconRect.right + labelSpacing;
+	fTitleRect.top = 0;
+	fTitleRect.bottom = fontMetrics.ascent + 1;
+	fTitleRect.right = std::min(
+		fTitleRect.left + currentFont.StringWidth(fModel->Name()),
+		Bounds().Width() - labelSpacing);
+	// Offset so that it centers with the icon
+	fTitleRect.OffsetBy(0,
+		fIconRect.top + ((fIconRect.Height() - fTitleRect.Height()) / 2));
+	// Make some room for the border for when we are in edit mode
+	// (Negative numbers increase the size of the rect)
+	fTitleRect.InsetBy(-1, -2);
+}
+// SPDX-SnippetEnd
+
+
 void
 HeaderView::MessageReceived(BMessage* message)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (message->what == B_FONTS_UPDATED) {
+		_ApplySizes();
+		Invalidate();
+	}
+// SPDX-SnippetEnd
+
 	if (message->WasDropped()
 		&& message->what == B_SIMPLE_DATA
 		&& message->ReturnAddress() != BMessenger(this)

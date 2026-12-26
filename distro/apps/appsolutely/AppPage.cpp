@@ -79,6 +79,7 @@ enum {
 	kMsgTab				= 'APtb',
 	kMsgThumbnail		= 'APth',
 	kMsgMatchColors		= 'APmc',
+	kMsgRequiresAll		= 'APra',
 	kTabAbout			= 0,
 	kTabReviews			= 1,
 	kTabVersions		= 2
@@ -86,6 +87,10 @@ enum {
 
 static const int32 kThumbnailCount = 4;
 static const int32 kMoreLikeThisCount = 4;
+static const int32 kRequiresColumns = 3;
+static const size_t kRequiresShown = 15;
+	// the packages under "This app requires the following packages" before
+	// "Show all"
 
 // the mockup's tinted .made in the install block
 static const rgb_color kR5LabelFill = { 255, 246, 209, 255 };
@@ -254,8 +259,8 @@ private:
 
 /*!	A label of the install block (L16, L19, the mockup's .made and .pick):
 	"Made for R5" pale yellow with a gold dot and a gold line, "Editor's
-	pick" in the accent colour with a star. Square under R5, round under
-	R5 Modern (store_pill_radius()).
+	pick" in the accent colour with a star. Round in every theme
+	(store_pill_radius()).
 */
 class LabelPill : public BView {
 public:
@@ -311,10 +316,7 @@ public:
 			float dot = roundf(6 * u);
 			BRect frame(x, roundf(middle - dot / 2), x + dot - 1, roundf(middle - dot / 2) + dot - 1);
 			SetHighColor(fDot);
-			if (radius > 0)
-				FillEllipse(frame);
-			else
-				FillRect(frame);
+			FillEllipse(frame);
 			x += dot + roundf(4 * u);
 		} else
 			x = roundf(8 * u);
@@ -454,6 +456,7 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	fCatalog(catalog),
 	fActionProgress(-1.0f),
 	fScreenshotIndex(0),
+	fRequiresOpen(false),
 	fColumns(kMoreLikeThisCount)
 {
 	float u = unit();
@@ -480,9 +483,10 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	fTabLayout->AddView(_BuildVersions());
 	fTabLayout->SetVisibleItem(static_cast<int32>(kTabAbout));
 
-	// main: padding 12; the heading card has its own 18
+	// main: padding 12; the heading card has its own 18. Above it is the
+	// row with the back button, which does not scroll (StoreWindow).
 	BLayoutBuilder::Group<>(this)
-		.SetInsets(roundf(12 * u))
+		.SetInsets(roundf(12 * u), 0, roundf(12 * u), roundf(12 * u))
 		.Add(_BuildHeading())
 		.AddStrut(roundf(12 * u))
 		.AddGroup(B_HORIZONTAL)
@@ -507,6 +511,7 @@ AppPage::AttachedToWindow()
 	BGroupView::AttachedToWindow();
 	fTabs->SetTarget(this);
 	fOtherVersions->SetTarget(this);
+	fRequiresAll->SetTarget(this);
 	if (LinkView* seeAll = dynamic_cast<LinkView*>(fMoreTitle->FindView("see all")))
 		seeAll->SetTarget(NULL, Window());
 	fInstallButton->SetTarget(Window());
@@ -526,6 +531,18 @@ AppPage::AllAttached()
 }
 
 
+//! Gives \a view and its children the colour of the card they are on.
+static void
+set_face(BView* view, rgb_color face)
+{
+	view->SetViewColor(face);
+	view->SetLowColor(face);
+	view->Invalidate();
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		set_face(child, face);
+}
+
+
 /*!	BCard leaves a BTextView's colours alone, and on the dark theme the
 	card's face is a colour of its own: the About text takes the card's
 	face so it shows no box of its own (lead, 21 Dec 2026).
@@ -540,17 +557,11 @@ AppPage::_MatchDescriptionColors()
 	fDescriptionView->SetFontAndColor(NULL, B_FONT_ALL, &text);
 	fDescriptionView->Invalidate();
 
-	// the same for Information: a grid view keeps the panel's colour, a
-	// gray box on the card (QEMU, 22 Dec 2026)
-	fInfoGrid->SetViewColor(face);
-	fInfoGrid->SetLowColor(face);
-	fInfoGrid->Invalidate();
-	for (int32 i = 0; i < fInfoGrid->CountChildren(); i++) {
-		BView* child = fInfoGrid->ChildAt(i);
-		child->SetViewColor(face);
-		child->SetLowColor(face);
-		child->Invalidate();
-	}
+	// the same for Information and the packages: a grid view keeps the
+	// panel's colour, a gray box on the card (QEMU, 22 Dec 2026)
+	set_face(fInfoGrid, face);
+	set_face(fRequiresGrid, face);
+	set_face(fRequiresAll, face);
 }
 
 
@@ -689,6 +700,8 @@ AppPage::_BuildAbout()
 	fDescriptionView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fDescriptionView->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fDescriptionView->SetExplicitMinSize(BSize(roundf(240 * u), B_SIZE_UNSET));
+	// a short text starts under the title, not halfway down the card
+	fDescriptionView->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
 
 	// Information: a 90 pixel column of gray names, the values in bold
 	fInfoGrid = new BGridView("information", roundf(8 * u), roundf(4 * u));
@@ -723,6 +736,40 @@ AppPage::_BuildAbout()
 			.AddGlue()
 		.End();
 
+	// What is installed with the app: the names and sizes in three columns
+	// under a heading (docs/design/appsolutely/dependencies-mockup.html).
+	// The 10 above the card belong to it, so without it no gap is left.
+	fRequiresTitle = new BStringView("requires title", "");
+	fRequiresTitle->SetFont(&headFont);
+	fRequiresTitle->SetTruncation(B_TRUNCATE_END);
+	BFont smallFont = store_font(11.5f, false);
+	fRequiresTotal = new BStringView("requires total", "");
+	fRequiresTotal->SetFont(&smallFont);
+	fRequiresTotal->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
+	fRequiresAll = new LinkView("requires all", "", new BMessage(kMsgRequiresAll));
+	fRequiresAll->SetFont(&smallFont);
+	fRequiresGrid = new BGridView("requires grid", 0, roundf(3 * u));
+	fRequiresRemoved = new BStringView("requires removed", "");
+	fRequiresRemoved->SetTruncation(B_TRUNCATE_END);
+	fRequiresRemoved->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
+	fRequiresRemoved->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BCard* requiresCard = new BCard("requires card", BAppearanceKit::B_CARD_DOCUMENT);
+	BLayoutBuilder::Group<>(requiresCard, B_VERTICAL, roundf(6 * u))
+		.SetInsets(roundf(16 * u), roundf(14 * u), roundf(16 * u), roundf(14 * u))
+		.AddGroup(B_HORIZONTAL, roundf(10 * u))
+			.Add(fRequiresTitle, 0.0f)
+			.Add(fRequiresTotal, 0.0f)
+			.AddGlue()
+			.Add(fRequiresAll, 0.0f)
+		.End()
+		.Add(fRequiresGrid)
+		.Add(fRequiresRemoved);
+	fRequires = new BGroupView("requires", B_VERTICAL, 0);
+	fRequires->GroupLayout()->SetInsets(0, roundf(10 * u), 0, 0);
+	fRequires->AddChild(requiresCard);
+	fRequires->Hide();
+
 	// More like this: a heading with See all, a row of cards (.rail)
 	fMoreTitle = store_section_title(B_TRANSLATE("More like this"),
 		new BMessage(MSG_STORE_SEE_ALL));
@@ -736,6 +783,7 @@ AppPage::_BuildAbout()
 		.End()
 		.AddStrut(roundf(10 * u))
 		.Add(aboutCard, 0.0f)
+		.Add(fRequires, 0.0f)
 		.AddStrut(roundf(16 * u))
 		.Add(fMoreTitle)
 		.AddStrut(roundf(8 * u))
@@ -841,17 +889,48 @@ AppPage::PackageName() const
 void
 AppPage::SetApp(const BString& packageName)
 {
-	bool other = packageName != fPackageName;
 	fPackageName = packageName;
-	if (other) {
-		fTabs->SetValue(kTabAbout);
-		BMessage tab(kMsgTab);
-		MessageReceived(&tab);
-		fScreenshotIndex = 0;
-		fOwnReview.MakeEmpty();
-	}
+	SetTab(kTabAbout);
+	fScreenshotIndex = 0;
+	fRequiresOpen = false;
+	fOwnReview.MakeEmpty();
+	// Refresh() keeps the place in Versions; an app that opens starts at
+	// the top
+	fVersionsList->MakeEmptyAndDelete();
 	Refresh();
 	ScrollTo(0, 0);
+}
+
+
+int32
+AppPage::Tab() const
+{
+	return fTabs->Value();
+}
+
+
+void
+AppPage::SetTab(int32 tab)
+{
+	fTabs->SetValue(tab);
+	BMessage message(kMsgTab);
+	MessageReceived(&message);
+}
+
+
+int32
+AppPage::ScreenshotIndex() const
+{
+	return fScreenshotIndex;
+}
+
+
+void
+AppPage::SetScreenshotIndex(int32 index)
+{
+	fScreenshotIndex = index;
+	// the first one when this one is no longer there
+	_UpdateScreenshots();
 }
 
 
@@ -865,8 +944,12 @@ AppPage::Refresh()
 
 	_FillHeading(*app);
 	_FillAbout(*app);
+	_FillRequires();
 	_FillReviews(*app);
-	_FillVersions(*app);
+	{
+		AppListPlace place(fVersionsList);
+		_FillVersions(*app);
+	}
 	UpdateInstallState();
 }
 
@@ -1080,6 +1163,10 @@ AppPage::UpdateInstallState()
 	if (Window() != NULL)
 		fStopButton->SetTarget(Window());
 
+	// what comes with it, unless there is something else to say
+	const InstallPlan* plan = busy ? NULL : fCatalog->Plan(fPackageName);
+	if (note.IsEmpty() && plan != NULL && !plan->packages.empty())
+		note = _RequiresText(*plan);
 	if (!fActionStatus.IsEmpty() && fActionPackage == fPackageName)
 		note = fActionStatus;
 	fInstallNote->SetText(note.String());
@@ -1344,6 +1431,181 @@ AppPage::_FillAbout(const StoreApp& app)
 		- static_cast<int32>(fMoreCards.size());
 	if (empty > 0)
 		fMoreLikeThis->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue(), empty);
+}
+
+
+void
+AppPage::UpdatePlan()
+{
+	_FillRequires();
+	UpdateInstallState();
+}
+
+
+//! "Requires 13 packages, 18 MB"; without the size when one is not known
+BString
+AppPage::_RequiresText(const InstallPlan& plan) const
+{
+	BString text;
+	static BStringFormat format(B_TRANSLATE(
+		"{0, plural, one{Requires # package} other{Requires # packages}}"));
+	format.Format(text, static_cast<int32>(plan.packages.size()));
+	BString size = StoreCatalog::SizeText(StoreCatalog::PlanSize(*fModel, plan));
+	if (!size.IsEmpty())
+		text << ", " << size;
+	return text;
+}
+
+
+/*!	The card with the packages that are installed with the app; no card when
+	there are none, for an app that is up to date, and while that is not
+	known. What is on the computer already is not in it.
+*/
+void
+AppPage::_FillRequires()
+{
+	float u = unit();
+	store_empty_group(fRequiresGrid);
+	const InstallPlan* plan = fCatalog->Plan(fPackageName);
+	if (plan == NULL || (plan->packages.empty() && plan->removed.empty())) {
+		set_view_shown(fRequires, false);
+		return;
+	}
+
+	size_t count = plan->packages.size();
+	fRequiresTitle->SetText(count == 0 ? B_TRANSLATE("This app replaces other packages")
+		: count == 1 ? B_TRANSLATE("This app requires the following package")
+		: B_TRANSLATE("This app requires the following packages"));
+	// The row gives a view no more than its minimum: the whole heading, and
+	// only a very long translation is cut off.
+	BFont titleFont;
+	fRequiresTitle->GetFont(&titleFont);
+	fRequiresTitle->SetExplicitMinSize(BSize(std::min(roundf(400 * u),
+		ceilf(titleFont.StringWidth(fRequiresTitle->Text())) + 1), B_SIZE_UNSET));
+
+	// "13 to install, 18 MB"
+	BString total;
+	if (count > 0) {
+		static BStringFormat format(B_TRANSLATE(
+			"{0, plural, one{# to install} other{# to install}}"));
+		format.Format(total, static_cast<int32>(count));
+		BString size = StoreCatalog::SizeText(StoreCatalog::PlanSize(*fModel, *plan));
+		if (!size.IsEmpty())
+			total << ", " << size;
+	}
+	fRequiresTotal->SetText(total.String());
+
+	BString link;
+	if (count > kRequiresShown) {
+		if (fRequiresOpen)
+			link = B_TRANSLATE("Show less");
+		else {
+			link = B_TRANSLATE("Show all %count%");
+			BString number;
+			number << static_cast<int32>(count);
+			link.ReplaceAll("%count%", number);
+		}
+		BFont font;
+		fRequiresAll->GetFont(&font);
+		BSize size(ceilf(font.StringWidth(link.String())) + 1, B_SIZE_UNSET);
+		fRequiresAll->SetText(link.String());
+		fRequiresAll->SetExplicitMinSize(size);
+		fRequiresAll->SetExplicitMaxSize(size);
+	}
+	set_view_shown(fRequiresAll, !link.IsEmpty());
+
+	// a name, its size and a gap for each column, always three columns, so
+	// one package does not take the whole width
+	BGridLayout* grid = fRequiresGrid->GridLayout();
+	for (int32 i = 0; i < kRequiresColumns; i++) {
+		grid->SetColumnWeight(i * 3, 1.0f);
+		grid->SetMinColumnWidth(i * 3, roundf(120 * u));
+		grid->SetColumnWeight(i * 3 + 1, 0.0f);
+		grid->SetMinColumnWidth(i * 3 + 1, roundf(60 * u));
+		if (i > 0) {
+			grid->SetColumnWeight(i * 3 - 1, 0.0f);
+			grid->SetMinColumnWidth(i * 3 - 1, roundf(28 * u));
+		}
+	}
+
+	size_t shown = fRequiresOpen ? count : std::min(count, kRequiresShown);
+	int32 lastRow = (static_cast<int32>(shown) - 1) / kRequiresColumns * 2;
+	BFont smallFont = store_font(11.5f, false);
+	for (size_t i = 0; i < shown; i++) {
+		const InstallPlan::Package& package = plan->packages[i];
+		BString name;
+		switch (package.change) {
+			case InstallPlan::PACKAGE_UPDATED:
+				name = B_TRANSLATE("%package% (update)");
+				break;
+			case InstallPlan::PACKAGE_OLDER:
+				name = B_TRANSLATE("%package% (older version)");
+				break;
+			case InstallPlan::PACKAGE_MOVED:
+				name = B_TRANSLATE("%package% (from %source%)");
+				break;
+			default:
+				name = "%package%";
+				break;
+		}
+		name.ReplaceAll("%package%", package.name);
+		name.ReplaceAll("%source%", package.depot);
+
+		BStringView* nameView = new BStringView(NULL, name.String());
+		nameView->SetFont(be_bold_font);
+		nameView->SetTruncation(B_TRUNCATE_END);
+		nameView->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
+		nameView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+		PackageInfoRef info = fModel->PackageForNameAndDepot(package.name, package.depot);
+		BString size;
+		if (info.IsSet())
+			size = StoreCatalog::SizeText(PackageUtils::Size(info));
+		BStringView* sizeView = new BStringView(NULL, size.String());
+		sizeView->SetFont(&smallFont);
+		sizeView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
+		sizeView->SetAlignment(B_ALIGN_RIGHT);
+		sizeView->SetExplicitMinSize(BSize(roundf(60 * u), B_SIZE_UNSET));
+		sizeView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+		int32 column = static_cast<int32>(i) % kRequiresColumns;
+		int32 row = static_cast<int32>(i) / kRequiresColumns * 2;
+		grid->AddView(nameView, column * 3, row);
+		grid->AddView(sizeView, column * 3 + 1, row);
+		// a thin line under every row but the last, in two parts: with a view
+		// over two columns the grid does not look at the column weights
+		if (row < lastRow) {
+			grid->AddView(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER), column * 3, row + 1);
+			grid->AddView(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER), column * 3 + 1,
+				row + 1);
+		}
+	}
+	// a first row that is not full: glue holds the empty columns open
+	for (int32 i = static_cast<int32>(shown); shown > 0 && i < kRequiresColumns; i++) {
+		grid->AddItem(BSpaceLayoutItem::CreateGlue(), i * 3, 0);
+		grid->AddItem(BSpaceLayoutItem::CreateHorizontalStrut(roundf(60 * u)), i * 3 + 1, 0);
+	}
+	set_view_shown(fRequiresGrid, count > 0);
+
+	BString removed;
+	for (size_t i = 0; i < plan->removed.size(); i++) {
+		const StoreApp* app = fCatalog->Find(plan->removed[i]);
+		if (i > 0)
+			removed << ", ";
+		removed << (app != NULL ? app->title : plan->removed[i]);
+	}
+	if (!removed.IsEmpty()) {
+		BString names(removed);
+		removed = B_TRANSLATE("The following will be removed:");
+		removed << " " << names;
+	}
+	fRequiresRemoved->SetText(removed.String());
+	set_view_shown(fRequiresRemoved, !removed.IsEmpty());
+
+	set_view_shown(fRequires, true);
+	if (Window() != NULL)
+		_MatchDescriptionColors();
+	fTabLayout->InvalidateLayout();
 }
 
 
@@ -1620,9 +1882,7 @@ AppPage::_FillVersions(const StoreApp& app)
 void
 AppPage::ShowVersions()
 {
-	fTabs->SetValue(kTabVersions);
-	BMessage tab(kMsgTab);
-	MessageReceived(&tab);
+	SetTab(kTabVersions);
 }
 
 
@@ -1658,6 +1918,11 @@ AppPage::MessageReceived(BMessage* message)
 
 		case MSG_STORE_OTHER_VERSIONS:
 			ShowVersions();
+			break;
+
+		case kMsgRequiresAll:
+			fRequiresOpen = !fRequiresOpen;
+			_FillRequires();
 			break;
 
 		case kMsgThumbnail:

@@ -47,9 +47,10 @@ BLocker ServerSettings::sLock;
 BString ServerSettings::sReviewServerUrl = BString();
 pthread_once_t ServerSettings::sReviewServerInitOnce = PTHREAD_ONCE_INIT;
 
-// The R5 data server: the output of scripts/appsolutely-pages.py, served by
-// GitHub Pages.
-#define R5_DATA_BASEURL "https://r5-operating-system.github.io/appsolutely"
+// The R5 data server: the output of scripts/appsolutely-pages.py, copied to
+// R5's own server every hour. GitHub Pages keeps serving it too, for the
+// releases that have that address.
+#define R5_DATA_BASEURL "https://apps.r5os.org/appsolutely"
 
 // The review server for R5's own apps (reviews of HaikuPorts' apps stay on
 // Haiku's server). Empty: there is none yet, and the store shows nothing of
@@ -75,8 +76,9 @@ struct DataServerEntry {
 	const char*	language;
 		// the only language the server has, or NULL for all.
 	const char*	listedSource;
-		// the name of the source this server lists without a repository
-		// (its repository "name"), or NULL.
+		// the name of the source this server lists without a repository, or
+		// NULL. The same as that of the repository file on the image
+		// (distro/image/r5_late_image), not as in the server's data.
 	bool		reviewed;
 		// the reviews of its apps are on R5's review server, when there is
 		// one.
@@ -85,7 +87,7 @@ struct DataServerEntry {
 
 // In the order the store asks them: R5 first (S3).
 static const DataServerEntry kDataServers[] = {
-	{ DATA_SERVER_R5, R5_DATA_BASEURL, false, true, 1, "en", "R5", true },
+	{ DATA_SERVER_R5, R5_DATA_BASEURL, false, true, 1, "en", "R5 apps", true },
 	{ DATA_SERVER_HAIKU, NULL, true, false, 0, NULL, NULL, false }
 };
 

@@ -13,6 +13,11 @@
 #include "X86PCIController.h"
 
 #include <ioapic.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 
 #include <AutoDeleterDrivers.h>
 #include <util/AutoLock.h>
@@ -558,8 +563,100 @@ X86PCIControllerMethPcie::InitDriverInt(device_node* node)
 	}
 
 	gDeviceManager->put_node(acpiNode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only the window of the first host bridge is looked after.
+	if (status == B_OK && fECAMPCIController.fStartBusNumber == 0) {
+		r5_set_early_sleep_hook(&_SleepHook, this);
+		fHasSleepHook = true;
+	}
+	// SPDX-SnippetEnd
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+X86PCIControllerMethPcie::~X86PCIControllerMethPcie()
+{
+	if (fHasSleepHook)
+		r5_set_early_sleep_hook(NULL, NULL);
+}
+
+
+/*!	Interrupts are off and the other processors may still be stopped. */
+status_t
+X86PCIControllerMethPcie::_SleepHook(void* cookie, bool resume,
+	const char** message)
+{
+	X86PCIControllerMethPcie* self = (X86PCIControllerMethPcie*)cookie;
+	if (!resume) {
+		if (!self->fPortsOnly)
+			self->fWindow.Save();
+		return B_OK;
+	}
+	if (self->fPortsOnly) {
+		// from an earlier sleep
+		*message = "the PCI configuration window is still gone";
+		return B_OK;
+	}
+
+	switch (self->fWindow.Restore()) {
+		case R5_PCI_WINDOW_KEPT:
+			return B_OK;
+		case R5_PCI_WINDOW_RESTORED:
+			*message = "the firmware did not set up the PCI configuration "
+				"window; set it up again";
+			return B_OK;
+		case R5_PCI_WINDOW_PORTS:
+			self->fPortsOnly = true;
+			*message = "the PCI configuration window did not come back; using "
+				"the I/O ports from now on";
+			return B_OK;
+		case R5_PCI_WINDOW_LOST:
+			break;
+	}
+	*message = "the PCI configuration did not come back, not through the I/O "
+		"ports either";
+	return B_ERROR;
+}
+
+
+uint32
+X86PCIControllerMethPcie::ReadWindow(uint8 device, uint8 function,
+	uint16 offset, uint8 size)
+{
+	uint32 value;
+	if (fECAMPCIController.ReadConfig(0, device, function, offset, size, value)
+			!= B_OK) {
+		return 0xffffffff;
+	}
+	return value;
+}
+
+
+uint32
+X86PCIControllerMethPcie::ReadPorts(uint8 device, uint8 function,
+	uint16 offset, uint8 size)
+{
+	uint32 value;
+	if (X86PCIControllerMeth1::ReadConfig(0, device, function, offset, size,
+			value) != B_OK) {
+		return 0xffffffff;
+	}
+	return value;
+}
+
+
+void
+X86PCIControllerMethPcie::WritePorts(uint8 device, uint8 function,
+	uint16 offset, uint8 size, uint32 value)
+{
+	X86PCIControllerMeth1::WriteConfig(0, device, function, offset, size, value);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -567,6 +664,14 @@ X86PCIControllerMethPcie::ReadConfig(
 	uint8 bus, uint8 device, uint8 function,
 	uint16 offset, uint8 size, uint32 &value)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPortsOnly) {
+		return X86PCIControllerMeth1::ReadConfig(bus, device, function, offset,
+			size, value);
+	}
+	// SPDX-SnippetEnd
 	// fallback to mechanism 1 for out of range busses
 	if (bus < fECAMPCIController.fStartBusNumber || bus > fECAMPCIController.fEndBusNumber) {
 		return X86PCIControllerMeth1::ReadConfig(bus, device, function, offset,
@@ -582,6 +687,14 @@ X86PCIControllerMethPcie::WriteConfig(
 	uint8 bus, uint8 device, uint8 function,
 	uint16 offset, uint8 size, uint32 value)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPortsOnly) {
+		return X86PCIControllerMeth1::WriteConfig(bus, device, function, offset,
+			size, value);
+	}
+	// SPDX-SnippetEnd
 	// fallback to mechanism 1 for out of range busses
 	if (bus < fECAMPCIController.fStartBusNumber || bus > fECAMPCIController.fEndBusNumber) {
 		return X86PCIControllerMeth1::WriteConfig(bus, device, function, offset,

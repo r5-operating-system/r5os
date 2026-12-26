@@ -745,7 +745,6 @@ shortcut_tiles(std::vector<ShortcutTile>* tiles)
 		uint8		r, g, b;
 	} kDefaults[] = {
 		{ "R5", "https://r5-operating-system.github.io/", 0, 132, 255 },
-		{ "Haiku", "https://www.haiku-os.org/", 124, 58, 237 },
 		{ "Servo", "https://servo.org/", 28, 34, 44 },
 		{ "Wikipedia", "https://www.wikipedia.org/", 24, 148, 66 },
 		{ "DuckDuckGo", "https://duckduckgo.com/", 222, 88, 51 },
@@ -821,6 +820,7 @@ public:
 		fPrivate(privat),
 		fPebble(NULL),
 		fPebbleSize(0),
+		fPebbleScale(1),
 		fInput(new NewTabSearchInput())
 	{
 		SetViewColor(B_TRANSPARENT_COLOR);
@@ -1029,11 +1029,13 @@ private:
 		int32 want = (int32)sc(72);
 		if (want < 32)
 			want = 32;
-		if (fPebble != NULL && fPebbleSize == want)
+		float scale = r5_sharp_scale();
+		if (fPebble != NULL && fPebbleSize == want && fPebbleScale == scale)
 			return;
 		delete fPebble;
 		fPebble = r5_pebble_bitmap(want);
 		fPebbleSize = want;
+		fPebbleScale = scale;
 	}
 
 	BRect _SearchRect() const
@@ -1060,6 +1062,7 @@ private:
 	bool				fPrivate;
 	BBitmap*			fPebble;
 	int32				fPebbleSize;
+	float				fPebbleScale;
 	NewTabSearchInput*	fInput;
 	BRect				fTiles[6];
 	std::vector<ShortcutTile> fShortcuts;
@@ -1253,7 +1256,9 @@ AomiWindow::~AomiWindow()
 BRect
 AomiWindow::_Frame()
 {
+	// beside the Deskbar, as BWindow::Zoom()
 	BRect screen = BScreen().Frame();
+	r5_screen_work_area(B_MAIN_SCREEN_ID, &screen);
 	float width = sc(1252);
 	float height = sc(760);
 	float marginX = sc(14);
@@ -1262,7 +1267,8 @@ AomiWindow::_Frame()
 		width = screen.Width() - marginX * 2;
 	if (screen.Height() < height + topY + 12)
 		height = screen.Height() - topY - 12;
-	return BRect(marginX, topY, marginX + width - 1, topY + height - 1);
+	return BRect(marginX, topY, marginX + width - 1, topY + height - 1)
+		.OffsetByCopy(screen.LeftTop());
 }
 
 
@@ -2922,6 +2928,7 @@ AomiWindow::_PageMovesWindow(BMessage* message, int32 tab)
 	}
 	BScreen screen(this);
 	BRect usable = screen.Frame();
+	r5_screen_work_area(screen.ID(), &usable);
 	BRect outer = DecoratorFrame();
 	BRect inner = Frame();
 	float left = inner.left - outer.left;

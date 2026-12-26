@@ -40,7 +40,9 @@ class Desktop;
 class DrawingEngine;
 class HWInterface;
 class RenderingBuffer;
+class ServerBitmap;
 class SkiaGpu;
+struct r5_scale_map;
 class View;
 class Window;
 class WindowBuffer;
@@ -115,6 +117,20 @@ public:
 			void				Damage(const BRegion& region);
 			void				Damage(const BRegion& region,
 									WindowHWInterface* source);
+	// Display scaling: a part of the desktop in logical units, as Desktop
+	// and ServerApp know it.
+			void				DamageLogical(const BRegion& region);
+	// All windows locked, before the clipping is rebuilt for it.
+			void				SetScale(float scale);
+			float				Scale() const { return fScale; }
+	// The scale of the desktop's person (Desktop::_R5AdoptScale()).
+			void				SetChosenScale(float scale);
+	// False where Painter draws: Safe mode, gpu_draw false, no Skia.
+			bool				CanScale() const;
+	// The chosen scale, 1 where the desktop cannot be scaled now.
+			float				WantedScale() const;
+	// The same without a pause: the scale once it is over.
+			float				ResumeScale() const;
 
 	// M11 step 4: the user's window effects (<WindowEffects.h>). The first
 	// at start, the second with all windows locked.
@@ -146,11 +162,16 @@ public:
 	// window has a new colour; the glass effect takes the colours of its
 	// glass views again, for the edges of what is drawn on them.
 			void				GlassTintsChanged(Window* window);
+	// Display scaling, from View::Draw() (window locked): the background of
+	// a desktop window's view changed. On a screen with another scale than
+	// the main one it is drawn again in the pixels of that screen.
+			void				DrawParts(Window* window, View* view);
 
 	// The screen rectangle the window's buffer covers; false without a
 	// buffer. Drawing is limited to it, whatever the window's regions say.
 			bool				BufferBounds(Window* window,
-									clipping_rect* _bounds);
+									clipping_rect* _bounds, int32* _firstX,
+									int32* _firstY);
 
 	// M11 step 3b, from a ServerApp thread. ShareImages and ShareDeclined
 	// with all windows locked; window is the view's window, team the
@@ -313,7 +334,8 @@ private:
 			Entry*				_FindEntry(Window* window) const;
 			// 9 Dec 2026: the window locked
 			void				_UpdateGlassTints(Entry* entry,
-									Window* window);
+									Window* window,
+									const r5_scale_map& map);
 
 	static	status_t			_ComposeThread(void* data);
 			void				_ComposeLoop();
@@ -321,6 +343,32 @@ private:
 									const LayerList& layers,
 									const ShareDrawList& shares,
 									bool effects);
+			// Display scaling, a scale per screen: a window on a screen
+			// with another grid than its own
+			struct WindowShape;
+			bool				_ShapeOf(Window* window,
+									const r5_scale_map& map,
+									WindowShape& shape);
+			void				_FillLayer(Layer* layer, Window* window,
+									const r5_scale_map& map,
+									const WindowShape& shape);
+			void				_AddParts(Layer* layer, Window* window,
+									const r5_scale_map& map,
+									LayerList& parts);
+			// fEntryLock held
+			WindowBuffer*		_KeepPart(const ServerBitmap* picture);
+			void				_TakePartDamage(BRegion& damage,
+									BRegion& generic);
+			void				_RecordParts(const LayerList& layers);
+	static	ShareDraw*			_ShareOn(const Layer* layer, ShareDraw* draw,
+									ShareDraw& mapped);
+			// Display scaling: the spare edge pixels (r5_seam)
+			void				_FindSeams(LayerList& layers) const;
+			void				_GrowSeams(BRegion& region,
+									const LayerList& layers) const;
+			void				_RecordSeams(const Layer* layer,
+									const BRegion& damage, uint64 frame,
+									uint32 frameStride);
 			// M11 step 4
 			bool				_PrepareEffects(BRegion& damage,
 									const LayerList& layers,
@@ -341,7 +389,8 @@ private:
 			bool				_EnsureLevelImages();
 			void				_RecordBlurBatched(Layer* layer,
 									uint64 frame, uint32 frameStride);
-			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 width,
+									uint32 height = 1);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
 									uint32 frameStride);
@@ -629,6 +678,9 @@ private:
 			// compose thread once per frame.
 	volatile uint32				fEffects;
 	volatile int32				fStrength;
+	// display scaling: pixels per logical unit, for the effects' lengths
+			float				fScale;
+			float				fChosenScale;
 	int32						fDarkGlass;
 			BRegion				fGenericDamage;
 			bool				fEffectsLogged;

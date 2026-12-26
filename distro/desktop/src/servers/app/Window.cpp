@@ -148,6 +148,18 @@ Window::Window(const BRect& frame, const char *name,
 
 	fWorkspacesViewCount(0)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fR5Home = -1;
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SetReservedEdge(0, 0.0f);
+// SPDX-SnippetEnd
+
 	_InitWindowStack();
 
 	// make sure our arguments are valid
@@ -378,15 +390,20 @@ BRegion&
 Window::_ClipToBuffer(const BRegion& region, BRegion& clipped)
 {
 	clipping_rect bounds;
-	if (!fDesktop->GetCompositor()->BufferBounds(this, &bounds)) {
+	int32 firstX = 0;
+	int32 firstY = 0;
+	if (!fDesktop->GetCompositor()->BufferBounds(this, &bounds, &firstX,
+			&firstY)) {
 		clipped.MakeEmpty();
 		return clipped;
 	}
 	clipped = region;
 	// Painter cannot draw at a negative screen coordinate: it multiplies a
 	// row by an unsigned stride. That part of a window is drawn when it
-	// comes on screen (Desktop::_MoveWindowComposed).
-	BRegion buffer(BRect(max_c(bounds.left, 0), max_c(bounds.top, 0),
+	// comes on screen (Desktop::_MoveWindowComposed). Scaled, only Skia
+	// draws, which can, and a screen with another scale may show that part
+	// (VirtualScreen::R5PartsFor()).
+	BRegion buffer(BRect(max_c(bounds.left, firstX), max_c(bounds.top, firstY),
 		bounds.right, bounds.bottom));
 	clipped.IntersectWith(&buffer);
 	BRegion inside(region);
@@ -691,6 +708,24 @@ Window::CopyContents(BRegion* region, int32 xOffset, int32 yOffset)
 
 	BRegion* newDirty = fRegionPool.GetRegion(*region);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: pixels can only be copied over a whole number of
+	// pixels. Else the whole part is drawn again at its new place.
+	if (!IsOffscreenWindow() && newDirty != NULL) {
+		const r5_scale_map map = R5Map();
+		if (!map.IsWhole(xOffset) || !map.IsWhole(yOffset)) {
+			newDirty->OffsetBy(xOffset, yOffset);
+			newDirty->IntersectWith(&DrawableContentRegion());
+			if (newDirty->CountRects() > 0)
+				ProcessDirtyRegion(*newDirty);
+			fRegionPool.Recycle(newDirty);
+			return;
+		}
+	}
+// SPDX-SnippetEnd
+
 	// clip the region to the visible contents at the
 	// source and destination location (note that VisibleContentRegion()
 	// is used once to make sure it is valid, then fVisibleContentRegion
@@ -926,6 +961,57 @@ Window::SetScreen(const ::Screen* screen)
 	//ASSERT_MULTI_WRITE_LOCKED(fDesktop->ScreenLocker());
 	fScreen = screen;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The edge of the screen this window keeps free (R5_EDGE_*, WorkArea.h).
+void
+Window::SetReservedEdge(int32 edge, float margin)
+{
+	fReservedEdge = edge;
+	fReservedMargin = margin;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Display scaling: from the window's units to the pixels it is drawn in.
+r5_scale_map
+Window::R5Map() const
+{
+	return fDesktop->VirtualScreen().R5MapFor(R5Anchor(), fR5Home);
+}
+
+
+BPoint
+Window::R5Anchor() const
+{
+	BRect home;
+	if (fFeel == kDesktopWindowFeel && fR5Home >= 0
+		&& fDesktop->VirtualScreen().R5PlaceFrame(fR5Home, home))
+		return home.LeftTop();
+	return fFrame.LeftTop();
+}
+
+
+View*
+Window::R5ScreenView(const BRect& frame) const
+{
+	if (fFeel != kDesktopWindowFeel || !fTopView.IsSet()
+		|| !((BRect)fFrame).Contains(frame))
+		return NULL;
+	for (View* view = fTopView->FirstChild(); view != NULL;
+			view = view->NextSibling()) {
+		if (view->R5IsForScreen() && view->R5ScreenFrame().Contains(frame))
+			return view;
+	}
+	return NULL;
+}
+// SPDX-SnippetEnd
 
 
 const ::Screen*
@@ -1233,6 +1319,23 @@ Window::MouseDown(BMessage* message, BPoint where,
 			windowToken, viewToken);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+Window::R5ActivateForTouch()
+{
+	if (IsFocus() || (Flags() & B_WILL_ACCEPT_FIRST_CLICK) != 0)
+		return;
+	DesktopSettings desktopSettings(fDesktop);
+	if (desktopSettings.MouseMode() == B_NORMAL_MOUSE)
+		fDesktop->ActivateWindow(this);
+	else if ((Flags() & B_AVOID_FOCUS) == 0)
+		fDesktop->SetFocusWindow(this);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -2426,16 +2529,46 @@ Window::_CachedOutline(bool blended)
 			return NULL;
 	}
 	window_outline_cache& cache = *fOutlineCache;
+	bool scaled = blended && fDesktop != NULL && R5Map().scale != 1.0f;
 	if (!cache.valid || cache.count != count || cache.blended != blended
+		|| cache.scaled != scaled
 		|| !window_outline_rects_equal(cache.rects, rects, count)) {
 		for (int32 i = 0; i < count; i++)
 			cache.rects[i] = rects[i];
 		cache.count = count;
 		cache.blended = blended;
-		window_outline_build(rects, count, blended, cache.outline);
+		cache.scaled = scaled;
+		window_outline_build(rects, count, blended, cache.outline,
+			R5_WINDOW_CORNER_MAX_RADIUS, scaled ? 1.0f : 0.0f);
 		cache.valid = true;
 	}
 	return &cache.outline;
+}
+
+
+/*!	Display scaling: the outline in pixels of the screen, from the
+	rectangles and the radii in pixels, so the arc is as fine as the screen.
+	For the compositor, which blends it.
+*/
+void
+Window::GetRealOutline(window_outline* outline, const r5_scale_map& map)
+{
+	outline->MakeSquare();
+	window_outline_rect rects[R5_WINDOW_OUTLINE_MAX_RECTS];
+	int32 count = _OutlineRects(rects);
+	if (count <= 0)
+		return;
+	if (count > R5_WINDOW_OUTLINE_MAX_RECTS)
+		count = R5_WINDOW_OUTLINE_MAX_RECTS;
+	for (int32 i = 0; i < count; i++) {
+		rects[i].rect = map.ToReal(rects[i].rect);
+		rects[i].leftTop *= map.scale;
+		rects[i].rightTop *= map.scale;
+		rects[i].leftBottom *= map.scale;
+		rects[i].rightBottom *= map.scale;
+	}
+	window_outline_build(rects, count, true, *outline,
+		map.Length(R5_WINDOW_CORNER_MAX_RADIUS));
 }
 
 

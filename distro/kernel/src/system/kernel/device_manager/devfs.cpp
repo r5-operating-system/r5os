@@ -273,10 +273,12 @@ static const r5_device_mode kR5DeviceModes[] = {
 	{ "misc/r5_pstate", 0644, false },
 	// Seat devices, opened by the shown person's programs directly:
 	// BJoystick, BSerialPort, and BWindowScreen's clone of the graphics
-	// accelerant (app_server itself runs as root).
+	// accelerant (app_server itself runs as root), and the accelerometer
+	// (<accelerometer.h>).
 	{ "joystick/", kR5SeatMode, true },
 	{ "ports/", kR5SeatMode, true },
 	{ "graphics/", kR5SeatMode, true },
+	{ "sensor/accelerometer/", kR5SeatMode, true },
 	// USB device descriptors for Devices and listusb (BUSBDevice opens them
 	// O_RDWR). usb_raw allows only the descriptor reads to everyone; a
 	// configuration change and every transfer need root.

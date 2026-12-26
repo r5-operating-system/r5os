@@ -425,11 +425,9 @@ OnlinePage::_BuildAdd()
 	BAppearanceKit::BChoiceCard* cards[] = { fMicrosoft, fGoogle, fOther };
 	const char* providers[] = { B_ONLINE_PROVIDER_MICROSOFT,
 		B_ONLINE_PROVIDER_GOOGLE, NULL };
-	float side = roundf(be_plain_font->Size() / 13.0f * 32.0f);
-	BBitmap* icon = r5_mime_icon_bitmap(kMailPrefsSignature, side);
+	_SetProviderIcons();
 	BGroupView* choices = new BGroupView("choices", B_HORIZONTAL, unit * 8);
 	for (int32 i = 0; i < 3; i++) {
-		cards[i]->SetIcon(icon);
 		// As high as the row: a card with less text is as high as the one
 		// with the most, and not centered beside it.
 		cards[i]->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
@@ -443,7 +441,6 @@ OnlinePage::_BuildAdd()
 		}
 		choices->GroupLayout()->AddView(cards[i], 1.0f);
 	}
-	delete icon;
 	fChoices = choices;
 
 	fNote = new BAppearanceKit::BNote("");
@@ -586,6 +583,36 @@ OnlinePage::AttachedToWindow()
 }
 
 
+bool
+OnlinePage::IsBusy() const
+{
+	return fLookup != NULL || fSignIn != NULL
+		|| !fAddCard->IsHidden(fAddCard);
+}
+
+
+void
+OnlinePage::SaveOpened(BMessage* state) const
+{
+	state->AddString("selected", fSelected);
+	if (fHaveRevert)
+		state->AddMessage("opened", &fRevertAccounts);
+}
+
+
+void
+OnlinePage::RestoreOpened(const BMessage& state)
+{
+	BMessage opened;
+	if (state.FindMessage("opened", &opened) == B_OK) {
+		fRevertAccounts = opened;
+		fHaveRevert = true;
+	}
+	fSelected = state.GetString("selected", "");
+	_Reload();
+}
+
+
 void
 OnlinePage::DetachedFromWindow()
 {
@@ -595,6 +622,18 @@ OnlinePage::DetachedFromWindow()
 
 
 // #pragma mark - the list
+
+
+void
+OnlinePage::_SetProviderIcons()
+{
+	float side = roundf(be_plain_font->Size() / 13.0f * 32.0f);
+	BBitmap* icon = r5_mime_icon_bitmap(kMailPrefsSignature, side);
+	fMicrosoft->SetIcon(icon);
+	fGoogle->SetIcon(icon);
+	fOther->SetIcon(icon);
+	delete icon;
+}
 
 
 void
@@ -1313,6 +1352,13 @@ void
 OnlinePage::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case B_SCREEN_CHANGED:
+			// the icons, sharp for the scale the desktop has now
+			_SetProviderIcons();
+			if (fDeck->VisibleIndex() == fDeck->IndexOfView(fListCard))
+				_Reload();
+			break;
+
 		case B_NODE_MONITOR:
 			// The list changed, here or in another program.
 			if (fDeck->VisibleIndex() == fDeck->IndexOfView(fListCard))

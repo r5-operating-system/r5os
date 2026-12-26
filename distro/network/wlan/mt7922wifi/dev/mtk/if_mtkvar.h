@@ -417,6 +417,10 @@ struct mtk_softc {
 	 */
 	volatile int		sc_detaching;
 	volatile int		sc_gone;
+	/* R5 (MIT): from before the registers are given back for a sleep until
+	 * the card runs again; keeps the tasks and the frames away from it.
+	 */
+	volatile int		sc_asleep;
 	uint8_t			sc_phy_he;
 	uint8_t			sc_he_phy0;
 	uint16_t		sc_he_tx_mcs;
@@ -654,6 +658,12 @@ int		mtk_tune(struct mtk_softc*, uint8_t channel);
 int		mtk_send_frame(struct mtk_softc*, struct mbuf*);
 void		mtk_receive(struct mtk_softc*);
 void		mtk_dma_teardown(struct mtk_softc*);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+void		mtk_dma_stop(struct mtk_softc*);
+/* SPDX-SnippetEnd */
 
 #define MTK_LOCK(sc)		mtx_lock(&(sc)->sc_mtx)
 #define MTK_UNLOCK(sc)		mtx_unlock(&(sc)->sc_mtx)

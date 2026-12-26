@@ -17,6 +17,17 @@ struct kernel_args;
 
 extern int32 gMappedPagesCount;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// What a write_pages() hook returns when it did a part of the work that has to
+// come before the page, and wants to be called again. The page stays modified,
+// is not marked as failed, and other pages are written in between. Each such
+// call has to bring the end nearer: nobody waits before the next one. Only the
+// VM sees this, no program.
+static const status_t VM_PAGE_WRITTEN_IN_PART = B_STORAGE_ERROR_BASE + 0x7001;
+// SPDX-SnippetEnd
+
 
 struct vm_page_reservation {
 	uint32	count;
@@ -63,8 +74,8 @@ status_t vm_page_write_modified_page_range(struct VMCache* cache,
 	class PageWriteFailures* failures = NULL);
 status_t vm_page_write_modified_pages(struct VMCache* cache,
 	class PageWriteFailures* failures = NULL);
-bool vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
-	uint32 endPage, bool* _waited = NULL);
+status_t vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
+	uint32 endPage, class PageWriteFailures* failures = NULL);
 bool vm_page_has_unwritten_pages(struct VMCache* cache, uint32 firstPage,
 	uint32 endPage);
 // SPDX-SnippetEnd

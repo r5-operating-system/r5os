@@ -52,7 +52,7 @@ Haiku is single-user: every device node was published `0644`, devfs never enforc
   | `tt/*` | `0600` root, `0620` the account after `grantpt()` | the pty driver gives the slave (`devfs_set_device_owner()`), and takes it back when a new master opens |
   | `gpu/*` (the R5 GPU interface render node) | `0666` | every Vulkan and OpenGL program; the driver keeps them apart |
   | `power/*` (not `power/button/*`), `misc/r5_pstate` | `0644` | battery, lid, thermal and CPU speed for the account's programs; the self-test ioctl of `r5_pstate` needs root |
-  | `graphics/*`, `joystick/*`, `ports/*` | `0600`, the shown account (seat) | `BWindowScreen` clones the accelerant, `BJoystick` and `BSerialPort` open them in the program; app_server runs as root |
+  | `graphics/*`, `joystick/*`, `ports/*`, `sensor/accelerometer/*` | `0600`, the shown account (seat) | `BWindowScreen` clones the accelerant, `BJoystick` and `BSerialPort` open them in the program, and so do programs that read the accelerometer; app_server runs as root |
   | `bus/usb/*` | `0666` | Devices and listusb read descriptors; `usb_raw` allows a configuration change and every transfer only to root |
 
   All nodes belong to root, also when an account's lookup made a driver publish them. `open()`, `access()`, `chmod()`, `chown()` and `mkdir` in `/dev` follow the BFS rules (`check_access_permissions()`, `check_write_stat_permissions()`). Root may still change a node at run time.

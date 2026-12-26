@@ -66,6 +66,11 @@ All rights reserved.
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <StackOrHeapArray.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -568,8 +573,17 @@ BContainerWindow::~BContainerWindow()
 BRect
 BContainerWindow::InitialWindowRect(window_feel feel)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// made again when the plain font, and with it the spacing, changed
+	static float sSpacing = 0;
+	const float labelSpacing = be_control_look->DefaultLabelSpacing();
+	if (sSpacing != labelSpacing)
+		sNewWindRect = BRect();
+	sSpacing = labelSpacing;
+// SPDX-SnippetEnd
 	if (!sNewWindRect.IsValid()) {
-		const float labelSpacing = be_control_look->DefaultLabelSpacing();
 		// approximately (85, 50, 548, 280) with default spacing
 		sNewWindRect = BRect(labelSpacing * 14, labelSpacing * 8,
 			labelSpacing * 91, labelSpacing * 46);
@@ -971,22 +985,36 @@ BContainerWindow::InitLayout()
 			forFilePanel ? 0 : -1);
 		fCountContainer->GroupLayout()->AddView(hScrollBarContainer);
 
-		BSize size = PoseView()->HScrollBar()->MinSize();
-		if (forFilePanel) {
-			// Count view height is 1px smaller than scroll bar because it has
-			// no upper border.
-			size.height -= 1;
-		}
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// The scrollbar's minimum width was forcing this view, and the
-		// window, to grow (Haiku #16726).
-		size.width = 32;
+		_SizeCountView();
 // SPDX-SnippetEnd
-		PoseView()->CountView()->SetExplicitMinSize(size);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BContainerWindow::_SizeCountView()
+{
+	if (PoseView() == NULL || PoseView()->HScrollBar() == NULL
+		|| PoseView()->CountView() == NULL)
+		return;
+	BSize size = PoseView()->HScrollBar()->MinSize();
+	if (PoseView()->IsFilePanel()) {
+		// Count view height is 1px smaller than scroll bar because it has
+		// no upper border.
+		size.height -= 1;
+	}
+	// The scrollbar's minimum width was forcing this view, and the
+	// window, to grow (Haiku #16726).
+	size.width = 32;
+	PoseView()->CountView()->SetExplicitMinSize(size);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1436,6 +1464,12 @@ BContainerWindow::ResizeToFit()
 {
 	BScreen screen(this);
 	BRect screenFrame(screen.Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// beside the Deskbar, as BWindow::Zoom()
+	r5_screen_work_area(screen.ID(), &screenFrame);
+// SPDX-SnippetEnd
 
 	screenFrame.InsetBy(5, 5);
 	BMessage decoratorSettings;
@@ -1455,6 +1489,18 @@ BContainerWindow::ResizeToFit()
 	// move frame left top on screen
 	BPoint leftTop(frame.LeftTop());
 	leftTop.ConstrainTo(screenFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// room for the smallest window, also when it was behind the Deskbar
+	float minWidth;
+	float minHeight;
+	GetSizeLimits(&minWidth, NULL, &minHeight, NULL);
+	leftTop.x = std::max(screenFrame.left,
+		std::min(leftTop.x, screenFrame.right - minWidth));
+	leftTop.y = std::max(screenFrame.top,
+		std::min(leftTop.y, screenFrame.bottom - minHeight));
+// SPDX-SnippetEnd
 	frame.OffsetTo(leftTop);
 
 	// resize to extent size
@@ -1483,6 +1529,17 @@ void
 BContainerWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			// the scroll bars are as wide as the plain font asks
+			_SizeCountView();
+			_RenewFolderIcon();
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -3469,6 +3526,31 @@ BContainerWindow::_AddFolderIcon()
 			BControlLook::B_ALL_BORDERS & ~BControlLook::B_RIGHT_BORDER);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The icon has one size from when it was made. For another plain font it is
+	made again, as in a new window.
+*/
+void
+BContainerWindow::_RenewFolderIcon()
+{
+	if (fDraggableIcon == NULL)
+		return;
+	const bool hidden = fDraggableIcon->IsHidden(fDraggableIcon);
+	fDraggableIcon->RemoveSelf();
+	delete fDraggableIcon;
+	fDraggableIcon = NULL;
+	// The bar still has the height for the font before. As in a new window
+	// it has none until the layout, so the icon takes the size for the font.
+	fMenuBar->ResizeTo(fMenuBar->Bounds().Width(), 0);
+	_AddFolderIcon();
+	if (hidden && fDraggableIcon != NULL)
+		fDraggableIcon->Hide();
+}
+// SPDX-SnippetEnd
 
 
 void

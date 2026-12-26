@@ -136,6 +136,11 @@ void		vfs_unlock_vnode_if_locked(struct file_descriptor *descriptor);
 status_t	vfs_release_posix_lock(io_context* context,
 				struct file_descriptor* descriptor);
 status_t	vfs_unmount(dev_t mountID, uint32 flags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t	vfs_sync_volume(dev_t device);
+// SPDX-SnippetEnd
 status_t	vfs_disconnect_vnode(dev_t mountID, ino_t vnodeID);
 status_t	vfs_resolve_parent(struct vnode* parent, dev_t* device,
 				ino_t* node);

@@ -12,6 +12,11 @@
 #include <thread.h>
 #include <fs/node_monitor.h>
 #include <Notifications.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 
 #include "AutoLocker.h"
 #include "Compatibility.h"
@@ -31,6 +36,18 @@
 // restarts the loop. Of interest only when the FS is deleted. It is the
 // maximal time the destructor has to wait for the thread.
 static const bigtime_t kNotificationRequestTimeout = 50000;	// 50 ms
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A sleep asks this before it stops the server. */
+static bool
+server_is_busy(void* fileSystem)
+{
+	return ((FileSystem*)fileSystem)->GetPortPool()->IsBusy();
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - SelectSyncMap
@@ -182,6 +199,12 @@ FileSystem::FileSystem()
 // destructor
 FileSystem::~FileSystem()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_unregister_sleep_file_server(this);
+	// SPDX-SnippetEnd
+
 	fTerminating = true;
 
 	// wait for the notification thread to terminate
@@ -295,6 +318,16 @@ FileSystem::Init(const char* name, team_id team, Port::Info* infos, int32 count,
 	if (error != B_OK)
 		RETURN_ERROR(error);
 	fUserlandServerTeam = portInfo.team;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a sleep stops the server after the programs that wait for it
+	error = r5_register_sleep_file_server(fUserlandServerTeam, &server_is_busy,
+		this);
+	if (error != B_OK)
+		RETURN_ERROR(error);
+	// SPDX-SnippetEnd
 
 	// print some info about the userland team
 	D(

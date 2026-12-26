@@ -2852,6 +2852,21 @@ _vm_map_file(team_id team, const char* name, void** _address,
 		return status;
 	VnodePutter vnodePutter(vnode);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A symlink can be opened for writing, for its attributes, and some file
+	// systems have a file cache for its target. Nobody may write to that.
+	if (mapping == REGION_NO_PRIVATE_MAP && (openMode & O_ACCMODE) == O_RDWR) {
+		struct stat stat;
+		status = vfs_stat_vnode(vnode, &stat);
+		if (status != B_OK)
+			return status;
+		if (S_ISLNK(stat.st_mode))
+			return ENODEV;
+	}
+	// SPDX-SnippetEnd
+
 	// If we're going to pre-map pages, we need to reserve the pages needed by
 	// the mapping backend upfront.
 	page_num_t reservedPreMapPages = 0;
@@ -8474,25 +8489,14 @@ _user_sync_memory(void* _address, size_t size, uint32 flags)
 		if (cache->type == CACHE_TYPE_VNODE) {
 			if (writeSync) {
 				// synchronous
-				error = vm_page_write_modified_page_range(cache, firstPage,
-					endPage);
-				if (error != B_OK)
-					return error;
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				// also what the page writer is writing at this time
-				if (vm_page_wait_for_writes(cache, firstPage, endPage)) {
-					error = vm_page_write_modified_page_range(cache, firstPage,
-						endPage);
-					if (error == B_OK
-						&& vm_page_wait_for_writes(cache, firstPage, endPage)) {
-						error = B_IO_ERROR;
-					}
-					if (error != B_OK)
-						return error;
-				}
+				// (also what the page writer is writing at this time)
+				error = vm_page_write_back_range(cache, firstPage, endPage);
 				// SPDX-SnippetEnd
+				if (error != B_OK)
+					return error;
 			} else {
 				// asynchronous
 				vm_page_schedule_write_page_range(cache, firstPage, endPage);

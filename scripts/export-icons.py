@@ -42,6 +42,7 @@ ICONS = [
 	("settings", "distro/settings/Settings.rdef", '0, "BEOS:ICON"', None),
 	("screen", "distro/rest/src/preferences/screen/Screen.rdef", "vector_icon", None),
 	("personalization", "distro/settings/personalization_icon.inc", None, None),
+	("touchscreen", "distro/settings/touchscreen_icon.inc", None, None),
 	("terminal", "distro/rest/src/apps/terminal/Terminal.rdef", "vector_icon", None),
 	("activitymonitor", "distro/rest/src/apps/activitymonitor/ActivityMonitor.rdef",
 		"vector_icon", None),

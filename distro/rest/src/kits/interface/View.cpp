@@ -64,6 +64,11 @@
 #include <ServerProtocol.h>
 #include <ServerProtocolStructs.h>
 #include <ShapePrivate.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <MenuPrivate.h>
+// SPDX-SnippetEnd
 #include <ToolTip.h>
 #include <ToolTipManager.h>
 #include <TokenSpace.h>
@@ -5838,6 +5843,25 @@ BView::MessageReceived(BMessage* message)
 					break;
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// A finger on a touch screen says how far it moved; the
+				// steps of a wheel in the same message are for views that
+				// only know those.
+				float distance;
+				if (message->FindFloat("be:wheel_pixel_delta_y", &distance)
+						== B_OK) {
+					if (vertical != NULL && distance != 0)
+						vertical->SetValue(vertical->Value() + distance);
+					if (horizontal != NULL
+						&& message->FindFloat("be:wheel_pixel_delta_x",
+							&distance) == B_OK && distance != 0) {
+						horizontal->SetValue(horizontal->Value() + distance);
+					}
+					break;
+				}
+				// SPDX-SnippetEnd
 				float deltaX = 0.0f;
 				float deltaY = 0.0f;
 
@@ -7071,12 +7095,14 @@ r5_update_text_fonts(BTextView* textView, const BMessage* message)
 /*!	A system font changed (#5284, docs/APPEARANCE-KIT.md): this view and
 	its children take the new font where they still use the old one, with
 	the same face, flags and spacing. A font the program chose stays,
-	unless it is exactly the old system font. Menus follow the menu font
-	(B_MENU_INFO_UPDATED) and are left alone. */
+	unless it is exactly the old system font. A menu follows the menu font
+	(B_MENU_INFO_UPDATED); one that was given a system font, as the bar of a
+	BMenuField is, follows here. The margins of its items follow for both. */
 void
 BView::_R5FontsUpdated(BMessage* message)
 {
-	if (dynamic_cast<BMenu*>(this) == NULL) {
+	BMenu* menu = dynamic_cast<BMenu*>(this);
+	if (menu == NULL || !BPrivate::MenuPrivate(menu).R5UsesMenuFont()) {
 		BFont font;
 		GetFont(&font);
 		const BFont* newFont = r5_new_system_font(message, font);
@@ -7091,6 +7117,8 @@ BView::_R5FontsUpdated(BMessage* message)
 		if (textView != NULL)
 			r5_update_text_fonts(textView, message);
 	}
+	if (menu != NULL)
+		BPrivate::MenuPrivate(menu).R5FollowFonts();
 
 	for (BView* child = fFirstChild; child != NULL;
 			child = child->fNextSibling) {

@@ -805,3 +805,15 @@ x86_init_tsc(kernel_args* args)
 	}
 #endif
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The timer in use, for the check before a sleep (r5_suspend.cpp). */
+const char*
+r5_timer_name(void)
+{
+	return sTimer != NULL ? sTimer->name : "missing";
+}
+// SPDX-SnippetEnd

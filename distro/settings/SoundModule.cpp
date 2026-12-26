@@ -376,7 +376,8 @@ class SoundView;
 // #pragma mark - SoundModule
 
 
-class SoundModule : public SettingsModule {
+class SoundModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								SoundModule();
 	virtual						~SoundModule();
@@ -395,6 +396,8 @@ public:
 	virtual	bool				IsModified() const;
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	virtual	bool				CanRemakePage(BView* page) const;
 
 			void				ClearView(SoundView* view);
 			void				Changed();
@@ -482,6 +485,7 @@ public:
 			void				Refresh();
 			void				RefreshEvents();
 			void				AddPeak(int32 channel, float peak);
+			bool				IsBusy() const;
 
 private:
 			BView*				_OutputTab();
@@ -1486,6 +1490,15 @@ SoundView::_RecordHook(void* cookie, bigtime_t timestamp, void* data,
 // #pragma mark - playing
 
 
+//! A sound plays, or the media services restart.
+bool
+SoundView::IsBusy() const
+{
+	return fRestarting || fTonePlayer != NULL
+		|| (fFilePlayer != NULL && fFilePlayer->IsPlaying());
+}
+
+
 void
 SoundView::_StopPlaying()
 {
@@ -1976,6 +1989,16 @@ SoundView::MessageReceived(BMessage* message)
 			_RefreshInputLevel();
 			break;
 
+		case B_SCREEN_CHANGED:
+			// the programs' icons, sharp for the scale the desktop has now
+			_StopWatchingNodes();
+			fModule->ReloadMixer();
+			_WatchNodes();
+			_RefreshVolumes();
+			_RebuildPrograms();
+			BView::MessageReceived(message);
+			break;
+
 		case B_MEDIA_NEW_PARAMETER_VALUE:
 			// A volume changed elsewhere: the Deskbar speaker or Media.
 			_RefreshVolumes();
@@ -2105,6 +2128,14 @@ SoundModule::CreateView(SettingsContext* context, BRect frame)
 		LoadSettings(context);
 	fView = new SoundView(this);
 	return fView;
+}
+
+
+bool
+SoundModule::CanRemakePage(BView* page) const
+{
+	(void)page;
+	return fView == NULL || !fView->IsBusy();
 }
 
 

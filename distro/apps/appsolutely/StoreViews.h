@@ -39,7 +39,7 @@ BString store_capitals(const char* text);
 	// the text in capitals, also outside ASCII ("Catégorie"), which
 	// BString::ToUpper() leaves small
 float store_pill_radius(float height);
-	// a pill under R5 Modern, square under R5 and Classic
+	// the corner of a label or a dot of that height, round in every theme
 void store_draw_cover(BView* view, const BBitmap* picture, BRect frame);
 	// fills the frame keeping the shape, cut from the top (object-fit:
 	// cover, object-position: top)
@@ -101,7 +101,7 @@ public:
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MouseDown(BPoint where);
-	virtual	void				FrameResized(float width, float height);
+	virtual	void				DoLayout();
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
@@ -126,6 +126,7 @@ private:
 			float				_TextTop(const App& app,
 									std::vector<BString>& lines) const;
 			void				_PlaceButton();
+			void				_MoveButton();
 
 			std::vector<App>	fApps;
 			BAppearanceKit::BAccentButton*

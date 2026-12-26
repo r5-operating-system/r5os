@@ -722,6 +722,17 @@ NetworkStatusView::MessageReceived(BMessage* message)
 			break;
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_SCREEN_CHANGED:
+			// sharp for the scale the desktop has now
+			_UpdateBitmaps();
+			Invalidate();
+			BView::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 		case B_QUIT_REQUESTED:
 			_Quit();
 			break;

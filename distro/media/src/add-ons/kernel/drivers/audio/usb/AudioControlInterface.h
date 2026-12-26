@@ -8,6 +8,13 @@
 #define _AUDIO_CONTROL_INTERFACE_H_
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// before hmulti_audio.h: that includes <Debug.h>, which leaves the kernel's
+// ASSERT() as it is, but not the other way round
+#include <lock.h>
+// SPDX-SnippetEnd
 #include <USB3.h>
 #include <hmulti_audio.h>
 #include <usb/USB_audio.h>
@@ -333,6 +340,12 @@ public:
 
 			status_t		GetMix(multi_mix_value_info* Info);
 			status_t		SetMix(multi_mix_value_info* Info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// sets what SetMix() set before, on a device that forgot it
+			void			RestoreMix();
+			// SPDX-SnippetEnd
 			status_t		ListMixControls(multi_mix_control_info* Info);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -387,6 +400,19 @@ protected:
 
 			size_t			fInterface;
 			status_t		fStatus;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			struct mix_setting {
+				uint32		id;
+				uint16		length;
+				int16		data;
+			};
+			status_t		_SendMix(const mix_setting& setting);
+
+			// the last value of each control that was set
+			Vector<mix_setting>	fMixSettings;
+			// SPDX-SnippetEnd
 			// part of AudioControl Header description
 			uint16			fADCSpecification;
 			Vector<uint8>	fStreams;

@@ -81,6 +81,8 @@ AppsolutelyApp::ReadyToRun()
 	}
 
 	fWindow = new StoreWindow(firstRun);
+	fWindow->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+		// smaller on a small or a scaled screen
 	fWindow->Show();
 }
 

@@ -63,6 +63,11 @@ public:
 			// SPDX-License-Identifier: MIT
 			device_node*		Parent() { return fParent; }
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_AddSpan(touchpad_movement* movement) const;
+			// SPDX-SnippetEnd
 
 private:
 			// SPDX-SnippetBegin

@@ -45,12 +45,15 @@
 #include <OS.h>
 #include <Path.h>
 #include <R5Admin.h>
+#include <R5Icons.h>
 #include <Roster.h>
 #include <String.h>
 #include <View.h>
 
+#include <AppServerLink.h>
 #include <BMCPrivate.h>
 #include <MenuPrivate.h>
+#include <R5ServerProtocol.h>
 
 #include <algorithm>
 #include <fcntl.h>
@@ -126,6 +129,16 @@ r5_avatar_icon_side(float circleSide)
 }
 
 
+static void
+gray_pixel(uint8* pixel, void*)
+{
+	uint8 luma = (uint8)((pixel[2] * 30 + pixel[1] * 59 + pixel[0] * 11) / 100);
+	pixel[0] = (uint8)((luma * 4 + pixel[0]) / 5);
+	pixel[1] = (uint8)((luma * 4 + pixel[1]) / 5);
+	pixel[2] = (uint8)((luma * 4 + pixel[2]) / 5);
+}
+
+
 void
 r5_avatar_draw(BView* view, BRect circle, const BBitmap* icon,
 	bool highlighted)
@@ -168,19 +181,9 @@ r5_avatar_draw(BView* view, BRect circle, const BBitmap* icon,
 		if (!highlighted && icon->ColorSpace() == B_RGBA32) {
 			// Anyone but an administrator gets a gray picture, as in the
 			// mockup.
-			gray = new(std::nothrow) BBitmap(icon);
-			if (gray != NULL && gray->IsValid()) {
-				uint8* bits = (uint8*)gray->Bits();
-				int32 length = gray->BitsLength();
-				for (int32 i = 0; i + 3 < length; i += 4) {
-					uint8 luma = (uint8)((bits[i + 2] * 30 + bits[i + 1] * 59
-						+ bits[i] * 11) / 100);
-					bits[i + 0] = (uint8)((luma * 4 + bits[i + 0]) / 5);
-					bits[i + 1] = (uint8)((luma * 4 + bits[i + 1]) / 5);
-					bits[i + 2] = (uint8)((luma * 4 + bits[i + 2]) / 5);
-				}
+			gray = r5_bitmap_copy_changed(icon, gray_pixel, NULL);
+			if (gray != NULL)
 				icon = gray;
-			}
 		}
 		if (source.Width() == target.Width()
 			&& source.Height() == target.Height()) {
@@ -537,7 +540,8 @@ r5_settings_find_pages(const char* query, BMessage* results)
 					== settings_index_language()
 				&& index.GetInt64("newest", -1) == newest_settings_addon()
 				&& index.GetFloat("icon side", -1)
-					== r5_settings_page_icon_side();
+					== r5_settings_page_icon_side()
+				&& index.GetFloat("icon scale", 1) == r5_sharp_scale();
 		}
 	}
 
@@ -659,10 +663,9 @@ r5_account_picture_from_data(const void* data, size_t size)
 }
 
 
-BBitmap*
-r5_account_picture_round(const BBitmap* photo, float sideFloat)
+static BBitmap*
+round_picture(const BBitmap* photo, int32 side)
 {
-	int32 side = (int32)floorf(sideFloat + 0.5f);
 	if (photo == NULL || !photo->IsValid() || side < 4
 		|| (photo->ColorSpace() != B_RGBA32
 			&& photo->ColorSpace() != B_RGB32)) {
@@ -716,6 +719,23 @@ r5_account_picture_round(const BBitmap* photo, float sideFloat)
 			pixel[3] = edge >= 1.0f ? 255 : (uint8)(255 * edge);
 		}
 	}
+	return round;
+}
+
+
+BBitmap*
+r5_account_picture_round(const BBitmap* photo, float sideFloat)
+{
+	int32 side = (int32)floorf(sideFloat + 0.5f);
+	BBitmap* round = round_picture(photo, side);
+	float scale = r5_sharp_scale();
+	if (round == NULL || scale == 1.0f)
+		return round;
+	// on a larger desktop the circle is cut from the photo once more, with
+	// more of its pixels
+	BBitmap* sharp = round_picture(photo, (int32)floorf(side * scale));
+	if (sharp != NULL)
+		r5_bitmap_set_sharp(round, sharp);
 	return round;
 }
 
@@ -881,4 +901,29 @@ r5_draw_text_matches(BView* view, const BFont& font, const char* text,
 	}
 	// the text goes over the plates
 	view->SetDrawingMode(B_OP_OVER);
+}
+
+
+// #pragma mark - Work area
+
+
+status_t
+r5_screen_work_area(screen_id id, BRect* _area)
+{
+	if (_area == NULL)
+		return B_BAD_VALUE;
+
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_GET_WORK_AREA);
+	link.Attach<int32>(id.id);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	if (status == B_OK)
+		status = code;
+	BRect area;
+	if (status == B_OK)
+		status = link.Read<BRect>(&area);
+	if (status == B_OK)
+		*_area = area;
+	return status;
 }

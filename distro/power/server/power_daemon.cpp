@@ -53,6 +53,7 @@ static const uint32 kMsgTick = 'r5pt';
 // SPDX-License-Identifier: MIT
 // GPU sensors design (docs/design/GPU-SENSORS.md, decision 8b).
 #include "sensor_watch.h"
+#include "power_sleep.h"
 // SPDX-SnippetEnd
 
 
@@ -86,6 +87,11 @@ private:
 
 			thread_id			fEventThread;
 			PowerPolicy			fPolicy;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			PowerSleep			fSleep{&fPolicy};
+			// SPDX-SnippetEnd
 			PowerMonitor*		fPowerMonitors[4];
 			uint32				fMonitorCount;
 
@@ -117,6 +123,12 @@ PowerManagementDaemon::PowerManagementDaemon()
 	fMonitorCount(0),
 	fQuitRequested(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPolicy.SetSleep(&fSleep);
+	// SPDX-SnippetEnd
+
 	PowerMonitor* powerButtonMonitor = new PowerButtonMonitor(&fPolicy);
 	if (powerButtonMonitor->FDs().size() > 0)
 		fPowerMonitors[fMonitorCount++] = powerButtonMonitor;
@@ -303,13 +315,37 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 			return;
 	}
 	status_t status;
-	if (request->what != kMsgPowerSetSettings)
+	if (request->what != kMsgPowerSetSettings
+		&& request->what != kMsgPowerSleep
+		&& request->what != kMsgPowerAllowSleep)
 		status = B_BAD_VALUE;
+	// The person on screen may put the computer to sleep, as with the power
+	// button (owner, 25 Dec 2026); a time to wake is the administrator's.
+	else if (request->what == kMsgPowerSleep
+		&& request->GetInt32("wake after", 0) == 0
+		&& self->fPolicy.MayAskForSleep(sender.uid)) {
+		BString reason;
+		status = self->fPolicy.RequestSleep(0, reason);
+		if (status != B_OK)
+			reply->AddString("reason", reason);
+	}
 	// The administrator prompt (2 Dec 2026): uid 0 or a Yes.
 	else if (!r5_admin_sender_elevated(sender)) {
-		syslog(LOG_NOTICE, "power_daemon: settings change by uid %d "
-			"refused\n", (int)sender.uid);
+		syslog(LOG_NOTICE, "power_daemon: %s by uid %d refused\n",
+			request->what == kMsgPowerSetSettings
+				? "settings change" : "sleep",
+			(int)sender.uid);
 		status = B_PERMISSION_DENIED;
+	} else if (request->what == kMsgPowerSleep) {
+		BString reason;
+		status = self->fPolicy.RequestSleep(
+			(uint32)request->GetInt32("wake after", 0), reason);
+		if (status != B_OK)
+			reply->AddString("reason", reason);
+	} else if (request->what == kMsgPowerAllowSleep) {
+		status = self->fSleep.Allow();
+		if (status == B_OK)
+			self->fPolicy.SleepAllowed();
 	} else
 		status = self->fPolicy.SetSettings(*request);
 

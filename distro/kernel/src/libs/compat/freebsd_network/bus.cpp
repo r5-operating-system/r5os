@@ -19,6 +19,11 @@ extern "C" {
 
 #include <arch/cpu.h>
 #include <interrupts.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <lock.h>
+// SPDX-SnippetEnd
 
 extern "C" {
 #include <compat/dev/pci/pcireg.h>
@@ -50,6 +55,14 @@ struct internal_intr {
 	thread_id		thread;
 	sem_id			sem;
 	int32			handling;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32			held;
+	int32			inside;
+		// how many handlers of the driver run now
+	struct internal_intr* next;
+	// SPDX-SnippetEnd
 };
 
 static int32 intr_wrapper(void *data);
@@ -57,6 +70,15 @@ static int32 intr_wrapper(void *data);
 // SPDX-SnippetCopyrightText: 2026 Ian
 // SPDX-License-Identifier: MIT
 static int32 filter_wrapper(void *data);
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// All handlers of this driver.
+static mutex sInterruptsLock = MUTEX_INITIALIZER("fbsd interrupts");
+static struct internal_intr* sInterrupts = NULL;
 // SPDX-SnippetEnd
 
 
@@ -327,6 +349,97 @@ rman_get_size(struct resource *res)
 //	#pragma mark - Interrupt handling
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Every call of a driver's handler is between these two. While the device
+	sleeps it is not called: its line can be shared, and a read of a device
+	without power, or whose memory is off, gives nothing good.
+*/
+static bool
+enter_handler(struct internal_intr* intr)
+{
+	atomic_add(&intr->inside, 1);
+	if (atomic_get(&intr->held) == 0)
+		return true;
+	atomic_add(&intr->inside, -1);
+	return false;
+}
+
+
+static void
+leave_handler(struct internal_intr* intr)
+{
+	atomic_add(&intr->inside, -1);
+}
+
+
+/*!	Keeps the interrupt handlers of the device \a root out, or lets them in
+	again. When it returns, none that was running is still inside. The caller
+	must not have a lock that a handler takes, such as Giant.
+*/
+extern "C" void
+bus_hold_interrupts(device_t root, bool hold)
+{
+	mutex_lock(&sInterruptsLock);
+	for (struct internal_intr* intr = sInterrupts; intr != NULL; intr = intr->next) {
+		if (intr->dev->root != root)
+			continue;
+		atomic_set(&intr->held, hold ? 1 : 0);
+		while (hold && atomic_get(&intr->inside) != 0)
+			snooze(100);
+	}
+	mutex_unlock(&sInterruptsLock);
+}
+
+
+static void
+remember_interrupt(struct internal_intr* intr)
+{
+	mutex_lock(&sInterruptsLock);
+	intr->next = sInterrupts;
+	sInterrupts = intr;
+	mutex_unlock(&sInterruptsLock);
+}
+
+
+static void
+forget_interrupt(struct internal_intr* intr)
+{
+	mutex_lock(&sInterruptsLock);
+	for (struct internal_intr** link = &sInterrupts; *link != NULL;
+			link = &(*link)->next) {
+		if (*link == intr) {
+			*link = intr->next;
+			break;
+		}
+	}
+	mutex_unlock(&sInterruptsLock);
+}
+
+
+// What the kernel calls for every interrupt of a driver.
+static int32
+guarded_handler(void* data)
+{
+	struct internal_intr* intr = (struct internal_intr*)data;
+	if (!enter_handler(intr))
+		return B_UNHANDLED_INTERRUPT;
+
+	int32 result;
+	if (intr->filter == NULL)
+		result = intr_wrapper(intr);
+	else if (intr->handler != NULL)
+		result = filter_wrapper(intr);
+	else
+		result = intr->filter(intr->arg);
+
+	leave_handler(intr);
+	return result;
+}
+// SPDX-SnippetEnd
+
+
 static int32
 intr_wrapper(void *data)
 {
@@ -377,6 +490,12 @@ intr_handler(void *data)
 			break;
 
 		//device_printf(intr->dev, "in soft interrupt handler.\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!enter_handler(intr))
+			continue;
+		// SPDX-SnippetEnd
 
 		atomic_or(&intr->handling, 1);
 		if ((intr->flags & INTR_MPSAFE) == 0)
@@ -392,6 +511,11 @@ intr_handler(void *data)
 		// SPDX-License-Identifier: MIT
 		if (intr->filter == NULL)
 			HAIKU_REENABLE_INTERRUPTS(intr->dev);
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		leave_handler(intr);
 		// SPDX-SnippetEnd
 	}
 
@@ -432,15 +556,21 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 	intr->flags = flags;
 	intr->sem = -1;
 	intr->thread = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	intr->handling = 0;
+	intr->held = 0;
+	intr->inside = 0;
+	intr->next = NULL;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2007 Hugo Santos
 	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (filter != NULL && handler == NULL) {
-	// SPDX-SnippetEnd
-		status = install_io_interrupt_handler(intr->irq,
-			(interrupt_handler)intr->filter, intr->arg, 0);
-	} else {
+	if (filter == NULL || handler != NULL) {
 		snprintf(semName, sizeof(semName), "%s intr", dev->device_name);
 
 		intr->sem = create_sem(0, semName);
@@ -458,14 +588,9 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 			free(intr);
 			return B_NO_MEMORY;
 		}
-
-		status = install_io_interrupt_handler(intr->irq,
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Ian
-			// SPDX-License-Identifier: MIT
-			filter != NULL ? filter_wrapper : intr_wrapper, intr, 0);
-			// SPDX-SnippetEnd
 	}
+	status = install_io_interrupt_handler(intr->irq, guarded_handler, intr, 0);
+	// SPDX-SnippetEnd
 
 	if (status == B_OK && res->r_bustag == BUS_SPACE_TAG_MSI) {
 		// this is an msi, enable it
@@ -492,6 +617,11 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	remember_interrupt(intr);
+	// SPDX-SnippetEnd
 	resume_thread(intr->thread);
 
 	*_cookie = intr;
@@ -505,6 +635,11 @@ bus_teardown_intr(device_t dev, struct resource *res, void *arg)
 	struct internal_intr *intr = (struct internal_intr *)arg;
 	if (intr == NULL)
 		return -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	forget_interrupt(intr);
+	// SPDX-SnippetEnd
 
 	struct root_device_softc *root = (struct root_device_softc *)dev->root->softc;
 
@@ -515,20 +650,10 @@ bus_teardown_intr(device_t dev, struct resource *res, void *arg)
 	}
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (intr->filter != NULL && intr->handler == NULL) {
+	remove_io_interrupt_handler(intr->irq, guarded_handler, intr);
 	// SPDX-SnippetEnd
-		remove_io_interrupt_handler(intr->irq, (interrupt_handler)intr->filter,
-			intr->arg);
-	} else {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Ian
-		// SPDX-License-Identifier: MIT
-		remove_io_interrupt_handler(intr->irq,
-			intr->filter != NULL ? filter_wrapper : intr_wrapper, intr);
-		// SPDX-SnippetEnd
-	}
 
 	free_internal_intr(intr);
 	return 0;
@@ -590,20 +715,60 @@ bus_get_dma_tag(device_t dev)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the devices below \a dev, such as the PHY of a network card. The iflib
+	drivers call these at the end of their suspend, shutdown and resume methods.
+	One without the method has nothing to do.
+*/
 int
 bus_generic_suspend(device_t dev)
 {
-	UNIMPLEMENTED();
-	return B_ERROR;
+	device_t child = NULL;
+	while ((child = (device_t)list_get_next_item(&dev->children, child))
+			!= NULL) {
+		if (!device_is_attached(child)
+			|| child->methods.device_suspend == NULL) {
+			continue;
+		}
+		int error = child->methods.device_suspend(child);
+		if (error == 0)
+			continue;
+
+		// those before it go on
+		device_t awake = NULL;
+		while ((awake = (device_t)list_get_next_item(&dev->children, awake))
+				!= child) {
+			if (device_is_attached(awake)
+				&& awake->methods.device_resume != NULL) {
+				awake->methods.device_resume(awake);
+			}
+		}
+		return error;
+	}
+	return 0;
 }
 
 
 int
 bus_generic_resume(device_t dev)
 {
-	UNIMPLEMENTED();
-	return B_ERROR;
+	int result = 0;
+	device_t child = NULL;
+	while ((child = (device_t)list_get_next_item(&dev->children, child))
+			!= NULL) {
+		if (!device_is_attached(child)
+			|| child->methods.device_resume == NULL) {
+			continue;
+		}
+		int error = child->methods.device_resume(child);
+		if (result == 0)
+			result = error;
+	}
+	return result;
 }
+// SPDX-SnippetEnd
 
 
 void

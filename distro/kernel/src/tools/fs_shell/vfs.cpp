@@ -1172,15 +1172,20 @@ vnode_path_to_vnode(struct vnode *vnode, char *path, bool traverseLeafLink,
 				goto resolve_link_error;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// as read_link_target() in the kernel
 			if (HAS_FS_CALL(nextVnode, read_symlink)) {
-				bufferSize--;
 				status = FS_CALL(nextVnode, read_symlink, buffer,
 					&bufferSize);
-				// null-terminate
 				if (status >= 0 && bufferSize < FSSH_B_PATH_NAME_LENGTH)
 					buffer[bufferSize] = '\0';
+				else if (status >= 0)
+					status = FSSH_B_NAME_TOO_LONG;
 			} else
 				status = FSSH_B_BAD_VALUE;
+			// SPDX-SnippetEnd
 
 			if (status < FSSH_B_OK) {
 				free(buffer);
@@ -3084,6 +3089,14 @@ open_vnode(struct vnode *vnode, int openMode, bool kernel)
 	void *cookie;
 	int status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As open_vnode() of the kernel.
+	if ((openMode & FSSH_O_TRUNC) != 0 && FSSH_S_ISLNK(vnode->type))
+		return FSSH_B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	status = FS_CALL(vnode, open, openMode, &cookie);
 	if (status < 0)
 		return status;
@@ -3288,6 +3301,12 @@ file_write(struct file_descriptor *descriptor, fssh_off_t pos, const void *buffe
 	struct vnode *vnode = descriptor->u.vnode;
 
 	FUNCTION(("file_write: buf %p, pos %lld, len %p\n", buffer, pos, length));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (FSSH_S_ISLNK(vnode->type))
+		return FSSH_B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	return FS_CALL(vnode, write, descriptor->cookie, pos, buffer, length);
 }
 
@@ -3974,6 +3993,13 @@ common_write_stat(struct file_descriptor *descriptor,
 	struct vnode *vnode = descriptor->u.vnode;
 
 	FUNCTION(("common_write_stat(vnode = %p, stat = %p, statMask = %d)\n", vnode, stat, statMask));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size of a symlink is that of its target.
+	if ((statMask & FSSH_B_STAT_SIZE) != 0 && FSSH_S_ISLNK(vnode->type))
+		return FSSH_B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	if (!HAS_FS_CALL(vnode, write_stat))
 		return FSSH_EROFS;
 
@@ -4020,10 +4046,16 @@ common_path_write_stat(int fd, char *path, bool traverseLeafLink,
 	if (status < 0)
 		return status;
 
-	if (HAS_FS_CALL(vnode, write_stat))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((statMask & FSSH_B_STAT_SIZE) != 0 && FSSH_S_ISLNK(vnode->type))
+		status = FSSH_B_BAD_VALUE;
+	else if (HAS_FS_CALL(vnode, write_stat))
 		status = FS_CALL(vnode, write_stat, stat, statMask);
 	else
 		status = FSSH_EROFS;
+	// SPDX-SnippetEnd
 
 	put_vnode(vnode);
 
@@ -4960,12 +4992,14 @@ fs_sync(fssh_dev_t device)
 	if (status < FSSH_B_OK)
 		return status;
 
-	fssh_mutex_lock(&sMountMutex);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without sMountMutex, as in the kernel: a file system that waits here for
+	// its journal would stop a thread that publishes a node in a transaction.
 	if (HAS_FS_MOUNT_CALL(mount, sync))
 		status = FS_MOUNT_CALL_NO_PARAMS(mount, sync);
-
-	fssh_mutex_unlock(&sMountMutex);
+	// SPDX-SnippetEnd
 
 	struct vnode *previousVnode = NULL;
 	while (true) {
@@ -5334,6 +5368,17 @@ _kern_fsync(int fd)
 {
 	return common_sync(fd, false, true);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+fssh_status_t
+_kern_fdatasync(int fd)
+{
+	return common_sync(fd, true, true);
+}
+// SPDX-SnippetEnd
 
 
 fssh_status_t

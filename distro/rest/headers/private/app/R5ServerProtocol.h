@@ -53,7 +53,47 @@ enum {
 	// desktop's person (r5_cursor_scale). Program -> app_server, no data,
 	// no reply; ServerApp passes it on to the Desktop, which makes its
 	// cursors again. 'r5Cs' as a number.
-	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373
+	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373,
+	// Display scaling (docs/design/SCALING.md): the size of a view in
+	// pixels, for the images of a Vulkan surface, with a reply. Program ->
+	// app_server: int32 view token, uint32 width, uint32 height (the
+	// view's size as the program has it). Back: uint32 width, uint32
+	// height, the same numbers at a scale of 1. B_BAD_VALUE: no such view.
+	// An older app_server answers B_ERROR: it has no scale. 'r5Vp' as a
+	// number.
+	AS_R5_VIEW_PIXELS = 0x72355670,
+	// Display scaling: the scale of a screen, with a reply. Program ->
+	// app_server: int32 screen id. Back: float the scale in use now, int32
+	// the person's choice in percent (0: none), int32 the recommended step,
+	// int32 count, and that many int32 steps the person may choose (0 when
+	// the desktop cannot be scaled: Safe mode, no Skia). B_BAD_VALUE: no
+	// such screen. An older app_server answers B_ERROR. 'r5Sg' as a number.
+	AS_R5_GET_SCREEN_SCALE = 0x72355367,
+	// Chooses the scale for the person of the desktop, stored for the main
+	// screen's monitor and used on every screen at once, with a reply.
+	// Program -> app_server: int32 screen id, int32 percent (0 forgets the
+	// choice). B_BAD_VALUE: no such screen, or not a step it may have;
+	// B_NOT_SUPPORTED: the desktop cannot be scaled. 'r5Sc' as a number.
+	AS_R5_SET_SCREEN_SCALE = 0x72355363,
+	// Display scaling: gives a bitmap a sharp picture, the same picture made
+	// larger, with a reply. Program -> app_server: int32 token of the
+	// bitmap, int32 token of the sharp one (-1 takes it away). app_server
+	// keeps the pixels the bitmap has now, and draws the sharp one on a
+	// scaled screen as long as the bitmap still has exactly those pixels.
+	// B_BAD_VALUE: no such bitmap, another colour space, a smaller picture,
+	// or a bitmap that takes views. An older app_server answers B_ERROR.
+	// 'r5Bs' as a number.
+	AS_R5_SET_SHARP_BITMAP = 0x72354273,
+	// Whether a bitmap still has the pixels it had when it got its sharp
+	// picture, with a reply. Program -> app_server: int32 token. B_OK: it
+	// has; B_ENTRY_NOT_FOUND: it has not, or it has no sharp picture.
+	// 'r5Bc' as a number.
+	AS_R5_CHECK_SHARP_BITMAP = 0x72354263,
+	// Display scaling: the default fonts took another size with the scale.
+	// Only from the Desktop to itself, no data that counts, no reply: it
+	// tells the windows and the programs once no lock is held. 'r5Df' as a
+	// number.
+	AS_R5_DEFAULT_FONTS_CHANGED = 0x72354466
 };
 
 
@@ -64,7 +104,48 @@ enum {
 	// glass view) and blends the bitmap over it with B_ALPHA_COMPOSITE,
 	// instead of copying it. The WSI's copy path sets it for a
 	// premultiplied swapchain, after it made the pixels straight.
-	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000
+	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000,
+	// Display scaling: another bit of the same options, for a view that lies
+	// right in a desktop window and covers a whole screen. The program draws
+	// nothing into the view and gives it no children: its colour and this
+	// bitmap are all there is. On a screen with another scale than the main
+	// one, app_server then draws the view in the pixels of that screen
+	// (docs/design/SCALING.md, "The wallpaper on the other screens").
+	R5_VIEW_BITMAP_OWN_SCREEN = 0x20000000,
+	// Display scaling: three more bits, the fit (r5_wallpaper_fit in
+	// R5WallpaperFit.h) of a picture on a desktop view that covers a whole
+	// screen: Fill, Fit, Stretch or Span. On a scaled screen app_server
+	// works out the place again in the pixels of the screen; the one the
+	// program gives is in whole units, and those need not end at the edge
+	// of the screen. 0: the place is as given.
+	R5_VIEW_BITMAP_FIT_MASK = 0x1c000000,
+	R5_VIEW_BITMAP_FIT_SHIFT = 26
+};
+
+
+// The work area (docs/design/SNAP.md, section 4): the screen without the
+// strip along the edge where the Deskbar is.
+enum {
+	// Deskbar's window keeps the strip along an edge free. Deskbar ->
+	// app_server, no reply: int32 window token, int32 edge (R5_EDGE_*),
+	// float margin (what a floating Deskbar leaves between itself and the
+	// edge, in logical units). The size of the strip follows from the
+	// window. From another program it is ignored. 'r5Re' as a number.
+	AS_R5_RESERVE_SCREEN_EDGE = 0x72355265,
+	// Program -> app_server, with a reply: int32 screen id. Back: BRect,
+	// the work area on the current workspace, in the coordinates and units
+	// of AS_GET_SCREEN_FRAME. An older app_server answers B_ERROR.
+	// 'r5Wa' as a number.
+	AS_R5_GET_WORK_AREA = 0x72355761
+};
+
+
+enum {
+	R5_EDGE_NONE	= 0,
+	R5_EDGE_LEFT	= 1,
+	R5_EDGE_TOP		= 2,
+	R5_EDGE_RIGHT	= 3,
+	R5_EDGE_BOTTOM	= 4
 };
 
 

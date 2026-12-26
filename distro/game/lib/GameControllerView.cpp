@@ -57,6 +57,8 @@ static const float kCapHeight = 0.069f;
 static const float kCapGap = 0.03f;
 static const float kCapBand = 0.12f;
 static const float kBoldWidth = 250;
+// The largest side PictureBitmap() makes, in pixels.
+static const float kMaxPictureSide = 4096;
 
 using namespace R5GameController;
 
@@ -558,14 +560,14 @@ BGameControllerView::SetTriggerMark(game_controller_trigger trigger,
 }
 
 
-/*static*/ BBitmap*
-BGameControllerView::PictureBitmap(uint16 vendorID, uint16 productID,
-	game_controller_family family, float width, float height,
-	rgb_color lineColor)
+/*!	One picture of PictureBitmap(). `pixels` is how many pixels a unit has: the
+	line is as bold, and the labels are there or not, as in the picture with
+	one.
+*/
+static BBitmap*
+make_picture(uint16 vendorID, uint16 productID, game_controller_family family,
+	float width, float height, float pixels, rgb_color lineColor)
 {
-	// Not NaN, at least one pixel, and not a picture of gigabytes.
-	if (!(width >= 1 && height >= 1 && width <= 4096 && height <= 4096))
-		return NULL;
 	BRect frame(0, 0, ceilf(width) - 1, ceilf(height) - 1);
 	BBitmap* bitmap = new(std::nothrow) BBitmap(frame,
 		B_BITMAP_ACCEPTS_VIEWS, B_RGBA32);
@@ -608,9 +610,10 @@ BGameControllerView::PictureBitmap(uint16 vendorID, uint16 productID,
 			BPoint(0, 0), BPoint(0.45f, 0), BPoint(-0.45f, 0),
 			BPoint(0, 0.45f), BPoint(0, -0.45f)
 		};
-		int32 passes = model->width * m.scale < kBoldWidth ? 5 : 1;
+		int32 passes = model->width * m.scale / pixels < kBoldWidth ? 5 : 1;
 		for (int32 pass = 0; pass < passes; pass++) {
-			view->MovePenTo(m.origin + kBold[pass]);
+			view->MovePenTo(m.origin.x + kBold[pass].x * pixels,
+				m.origin.y + kBold[pass].y * pixels);
 			for (size_t i = 0; i < art.size(); i++)
 				view->FillShape(art[i]);
 		}
@@ -619,7 +622,7 @@ BGameControllerView::PictureBitmap(uint16 vendorID, uint16 productID,
 			delete art[i];
 		// The printed labels, when they are large enough to read.
 		for (int32 i = 0; i < model->textCount; i++) {
-			if (model->texts[i].size * m.scale >= 6)
+			if (model->texts[i].size * m.scale / pixels >= 6)
 				model_text(view, m, model->texts[i], lineColor);
 		}
 	} else {
@@ -634,8 +637,8 @@ BGameControllerView::PictureBitmap(uint16 vendorID, uint16 productID,
 			- kShapeBox.top * p.scale;
 		BRect body = p.MapRect(10, 44, 380, 170);
 		float radius = p.Size(26);
-		view->SetPenSize(std::max(1.0f, p.Size(4)));
-		view->StrokeRoundRect(body.InsetByCopy(1, 1), radius, radius);
+		view->SetPenSize(std::max(pixels, p.Size(4)));
+		view->StrokeRoundRect(body.InsetByCopy(pixels, pixels), radius, radius);
 		view->SetPenSize(1);
 	}
 	view->Sync();
@@ -650,6 +653,30 @@ BGameControllerView::PictureBitmap(uint16 vendorID, uint16 productID,
 	if (picture != NULL && picture->InitCheck() != B_OK) {
 		delete picture;
 		picture = NULL;
+	}
+	return picture;
+}
+
+
+/*static*/ BBitmap*
+BGameControllerView::PictureBitmap(uint16 vendorID, uint16 productID,
+	game_controller_family family, float width, float height,
+	rgb_color lineColor)
+{
+	// Not NaN, at least one pixel, and not a picture of gigabytes.
+	if (!(width >= 1 && height >= 1 && width <= kMaxPictureSide
+			&& height <= kMaxPictureSide)) {
+		return NULL;
+	}
+	BBitmap* picture = make_picture(vendorID, productID, family, width, height,
+		1, lineColor);
+	const float scale = r5_sharp_scale();
+	if (picture != NULL && scale != 1.0f
+		&& std::max(width, height) * scale <= kMaxPictureSide) {
+		// the same picture with the pixels of the screen (R5Icons.h)
+		r5_bitmap_set_sharp(picture, make_picture(vendorID, productID, family,
+			floorf(ceilf(width) * scale), floorf(ceilf(height) * scale), scale,
+			lineColor));
 	}
 	return picture;
 }

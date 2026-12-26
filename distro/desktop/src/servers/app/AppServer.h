@@ -42,10 +42,10 @@ class Desktop;
 struct r5_admin_sender;
 class ServerBitmap;
 
-// Reads the screen of a desktop into a bitmap (AS_READ_BITMAP); the area is
-// in client coordinates (ServerApp.cpp).
-bool r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
-	bool drawCursor, BRect bounds);
+// Reads pixels of a desktop's screens into width by height at the top left of
+// a bitmap; the part is in pixels, in desktop coordinates (ServerApp.cpp).
+bool r5_read_desktop_pixels(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect real, int32 width, int32 height);
 // SPDX-SnippetEnd
 
 
@@ -62,9 +62,12 @@ public:
 // SPDX-License-Identifier: MIT
 	// The administrator prompt (2 Dec 2026): Sign in (uid 0, on its hidden
 	// desktop) reads the desktop that is on screen, to show it dimmed
-	// behind the question. No switch happens during the read.
-	static	bool				R5ReadShownScreen(ServerBitmap* bitmap,
-									bool drawCursor, BRect bounds);
+	// behind the question. No switch happens during the read. The bounds
+	// are the reader's own units: its desktop can have another scale, or
+	// another main screen, than the one on screen.
+	static	bool				R5ReadShownScreen(Desktop* reader,
+									ServerBitmap* bitmap, bool drawCursor,
+									BRect bounds);
 // SPDX-SnippetEnd
 
 private:

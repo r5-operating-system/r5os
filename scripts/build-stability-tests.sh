@@ -82,6 +82,9 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   touch_view_test                what a view gets of two fingers: pinch,
+#                                  scroll and every finger (GitHub #5813,
+#                                  scripts/touch-guest.sh)
 #   rich_text_pictures_test        a picture in a BRichTextView through a
 #                                  draft and through copy and paste
 #   power_hold_test                holds while the power service is busy
@@ -94,6 +97,20 @@
 #                                  others read a file into memory behind
 #                                  it (GitHub #5916,
 #                                  scripts/unmap-read-guest.sh)
+#   short_write_test               a write into an existing file that
+#                                  stops early keeps the end of the file
+#                                  (GitHub #5924; root;
+#                                  scripts/bfs-short-write-guest.sh)
+#   truncate_sync_test             files cut and written again while another
+#                                  thread calls sync() (GitHub #5937; root;
+#                                  scripts/truncate-sync-guest.sh)
+#   r5_sleep_test                  a driver for the kernel that keeps the
+#                                  computer awake when it is told to (root;
+#                                  scripts/sleep-root.sh, STAB_SLEEP)
+#   multicast_ping_test            a network card keeps receiving when a
+#                                  multicast address is added or removed
+#                                  while packets come in (root;
+#                                  scripts/sleep-root.sh, STAB_SLEEP)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -215,6 +232,13 @@ mkdir -p "$OUT"
 	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/short_write_test" \
+	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
+	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/multicast_ping_test" \
+	"$WIN/distro/tests/kernel/multicast_ping_test.cpp" \
+	-L"$LIBS/system/libnetwork" -lnetwork
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
@@ -223,9 +247,30 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
+	-I"$WIN/distro/rest/headers/os/interface" \
+	"$WIN/distro/tests/interface/touch_view_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/rich_text_pictures_test" \
 	-I"$WIN/distro/ui" \
 	"$WIN/distro/tests/interface/rich_text_pictures_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5ui.so | head -1)")" \
 	-lbe -lr5ui -Wl,--allow-shlib-undefined
+
+# A driver, linked as the rule KernelAddon does it (build/jam/KernelRules)
+includes=
+for folder in private/kernel private/kernel/arch/x86 private/libroot \
+		private/shared private/system private/system/arch/x86_64 \
+		private/drivers private os os/drivers os/kernel os/support os/storage \
+		posix; do
+	includes="$includes -I$HAIKU/headers/$folder"
+done
+"$CXX" -O2 -Wall -Wno-multichar -ffreestanding -fno-exceptions \
+	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone \
+	-fno-omit-frame-pointer -fPIC -D_KERNEL_MODE -DARCH_x86_64 \
+	-I"$HAIKU/build/config_headers" $includes \
+	-shared -nostdlib -Xlinker --no-undefined -Xlinker -soname=r5_sleep_test \
+	-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
+	-o "$OUT/r5_sleep_test" "$WIN/distro/tests/kernel/r5_sleep_test.cpp" \
+	"$LIBS/system/kernel/kernel.so" "$LIBS/system/glue/haiku_version_glue.o"
 ls -l "$OUT"

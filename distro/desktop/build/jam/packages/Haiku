@@ -197,6 +197,14 @@ AddNewDriversToPackage power :
 	acpi_thinkpad@x86,x86_64
 	;
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The accelerometer of laptops with an AMD Sensor Fusion Hub
+AddNewDriversToPackage sensor :
+	amd_sfh@x86_64
+	;
+# SPDX-SnippetEnd
 AddNewDriversToPackage audio hmulti :
 	cs35l41@x86_64
 #	virtio_sound
@@ -604,6 +612,12 @@ AddFilesToPackage add-ons input_server filters :
 	# uid 0. input_agent runs them as the person (docs/MULTIUSER.md).
 # SPDX-SnippetEnd
 	switch_workspace
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# what a finger on a touch screen does (docs/design/TOUCH.md)
+	<input>touch
+# SPDX-SnippetEnd
 	;
 AddDirectoryToPackage add-ons input_server methods ;
 
@@ -660,6 +674,7 @@ AddFilesToPackage add-ons Settings :
 	settings_sound
 	settings_theme
 	settings_touchpad
+	settings_touchscreen
 	settings_tracker
 	settings_virtualmemory
 	settings_wallpaper

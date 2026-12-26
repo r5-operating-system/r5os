@@ -210,7 +210,7 @@ The panel and HDMI can form one desktop: windows move across, and the Display pa
   - With more than one screen, the back buffer covers the whole desktop.
   - The main screen's interface copies each screen's part into that screen's buffer.
   - Direct Vulkan scanout is off with more than one screen.
-- **input_server:** the pointer moves over the whole desktop; a touch screen maps onto the main screen.
+- **input_server:** the pointer moves over the whole desktop; a tablet maps onto the main screen, a touch screen onto the screen it belongs to (`docs/design/TOUCH.md`, "The right screen").
 - **Settings, Display page:** shows every screen; dragging one writes `multi_screen_place <monitor key> <x> <y>` in the radeon_hd settings (see "Any side and the main screen" below).
 - **The interface:** `r5_display_outputs.h`, five private accelerant hooks: count, information, set mode, off, generation.
 
@@ -277,7 +277,7 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - **Hidden desktop:** the signed-in desktop starts hidden with the origin at (0, 0). On show every window moves by as much as the origin moved, so a window made at (0, 0) while hidden, and a `MoveTo()` computed while hidden that arrives after the show, both land on the main screen. The origin stays while a desktop is hidden, so a hide and a show with the same layout move nothing.
 - **New windows** open where the application asks, which is on the main screen for a program that opens at a fixed place. A normal or modal window that is on no screen when it is shown goes to the main screen, as near to where it was as fits (`Desktop::_R5PlaceOnMainScreen()`, syslog `window "…" at X,Y is on no screen`). Programs that center themselves are not touched.
 - **Menus and tool tips** stay on the screen they open from and are kept inside that screen's edges. A submenu takes the screen of its menu; a menu from a menu bar, a menu field or a click (context menu) takes the screen under where it opens; a tool tip the screen under the pointer (`r5_screen_frame_at()` in the private libbe header `R5ScreenAt.h`). `BScreen(window)` is now the screen with most of the window where it is now, also while the window is hidden (`AS_GET_SCREEN_ID_FROM_WINDOW`); before, a hidden window had no screen and got the main screen.
-- **Pointer at start and absolute devices** (issue #4760): the pointer starts in the middle of the main screen, as mutter puts it on the primary monitor at start (`init_pointer_position()`, `src/backends/meta-backend.c`). A touch screen or tablet maps onto the main screen. When the screens change, the pointer stays at the same place on the screen it is on (scaled when that screen's mode changed); when its screen is gone, or when it was not moved since start, it goes to the middle of the main screen. Syslog: `input_server: screen bounds …, main …, N screen(s), pointer A -> B (rule)`.
+- **Pointer at start and absolute devices** (issue #4760): the pointer starts in the middle of the main screen, as mutter puts it on the primary monitor at start (`init_pointer_position()`, `src/backends/meta-backend.c`). A tablet maps onto the main screen, a touch screen onto the screen it belongs to. When the screens change, the pointer stays at the same place on the screen it is on (scaled when that screen's mode changed); when its screen is gone, or when it was not moved since start, it goes to the middle of the main screen. Syslog: `input_server: screen bounds …, main …, N screen(s), pointer A -> B (rule)`.
 - **Test in QEMU:** `R5_MS_GUEST=scripts/multiscreen-origin-guest.sh R5_MS_EXTRA="multi_screen_place R5-0000-1 -1280 0" R5_MS_DEADLINE=900 scripts/qemu-multiscreen.py IMAGE OUT`.
 - **Not moved:** `BDirectWindow` gets its clipping in buffer pixels, as before (direct access with more than one screen draws only into the first screen's buffer anyway).
 
@@ -299,6 +299,7 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - **The icons stay on the main screen.** The pose view keeps the main screen's frame and coordinates, so the icon places Tracker saves per main-screen frame do not move. Each other screen gets a plain view, a direct child of the top view, that shows its picture with `SetViewBitmap()` (`BackgroundImage::R5SetScreens()`).
 - **The colour:** app_server gives the workspace colour to every desktop-background view of that window (`RedrawBackground()` no longer stops at the first).
 - **Pictures:** a record of `be:bgndimginfo` may name a screen by monitor key; the fit may be Fit, Stretch or Span besides Haiku's four (`<R5Wallpaper.h>`; the Wallpaper page in Settings writes them, `docs/SETTINGS.md`). With Span the picture fills the rectangle around all screens and each screen shows its part; a gap is not shown.
+- **A screen with another scale:** its picture is drawn in the pixels of that screen (`docs/design/SCALING.md`, "The wallpaper on the other screens").
 - **Not covered:** a click or a drop on another screen's desktop goes to that plain view, which does nothing (before, it went to no window). A new folder made with the keyboard while the pointer is on another screen goes to the main screen's free place.
 
 **Screenshot** (owner, 30 Nov):
@@ -309,7 +310,7 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 
 **Limits:**
 - The panel keeps its native mode; the Display page changes HDMI's mode only.
-- With HDMI as the main screen a touch on the panel lands on HDMI (input_server maps absolute devices onto the main screen).
+- With HDMI as the main screen a touch on the panel lands on the panel (since 25 Dec 2026; not yet seen on a computer with a touch screen). The accelerant says which screen is built in (`R5_DISPLAY_MAIN_BUILT_IN` in `r5_display_outputs.h`).
 - DP over USB-C is untested (no screen or adapter).
 - Unplugging and plugging in many different monitors uses up VRAM until the next start.
 

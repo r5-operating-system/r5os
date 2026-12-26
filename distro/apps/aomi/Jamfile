@@ -24,7 +24,7 @@ Application Aomi :
 	;
 
 DoCatalogs Aomi :
-	application/x-vnd.R5-Aomi
+	x-vnd.R5-Aomi
 	:
 	AomiApp.cpp
 	AomiDownloads.cpp

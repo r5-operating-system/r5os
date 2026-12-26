@@ -4,6 +4,12 @@ AddSubDirSupportedPlatforms libbe_test ;
 
 UseHeaders [ FDirName $(HAIKU_TOP) src add-ons input_server filters shortcut_catcher ] ;
 UsePrivateHeaders interface mount shared storage support tracker ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5ServerProtocol.h
+UsePrivateHeaders app ;
+# SPDX-SnippetEnd
 UsePrivateSystemHeaders ;
 
 SubDirC++Flags
@@ -142,6 +148,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			libr5admin.so
 			# the standard folders of the home (R5Storage.h, FSUtils.cpp)
 			libr5storage.so
+			# BPowerKit::BPowerHold, while files are copied (StatusWindow.cpp)
+			libr5power.so
 # SPDX-SnippetEnd
 			[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 			[ MultiArchDefaultGristFiles libcolumnlistview.a ]
