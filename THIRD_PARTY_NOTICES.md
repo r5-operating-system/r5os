@@ -254,6 +254,10 @@ RenkuOS, copyright David Beckman:
 - `599f04372363519958501400c5649624f1df15bc` survives a UHCI halt instead of panicking. `bb6e0a2b4d807d031835e876c80384f65a00f82b` reschedules UHCI isochronous transfers. `bba308447a8da5fedb587d2df3d03d3fff5434dd` restarts the finisher at the stream's first frame after idle.
 - `d38c595a49ecfd4a6b0482ee8e9c40d9ee4eee32` uses the OHCI length per packet and reports the start frame. `6011739554cbf747d50f0a9aa9db5a2740d97f00` frees an OHCI descriptor at the size it was allocated. `5ed8a3e4c59b9060ef4ad416dbc22849156f7189` unlinks an OHCI isochronous transfer before walking its descriptors.
 
+RenkuOS, copyright 2026 DruSatori:
+
+- `79c7f0dfd906181bf9aae9c651e160b0101a70ff` cancels a transfer that was queued on xHCI while a cancel had the endpoint unlocked. R5 also does this when the endpoint could not be stopped.
+
 RenkuOS, copyright atomozero:
 
 - `e28b91f5e8663bbf56ae6c35759ee8e46b777fca` keeps the data toggle of an EHCI transfer that failed. A stall still resets it.

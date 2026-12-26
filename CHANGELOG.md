@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Unplugging a busy USB device leaves no transfer behind (#6080)
+
+**Problem.** `XHCI::CancelQueuedTransfers()` takes the transfers of an endpoint, unlocks it for the stop command, and then takes all descriptors off it. A transfer that another thread queued in between was never finished and never deleted. Its pipe kept waiting for it, and unplugging the device could end in "USB object did not become idle!". RenkuOS saw that about once in 100 attempts in QEMU.
+
+**What changed.** After the endpoint is locked again, the transfers that came in meanwhile are collected and cancelled like the others. The idea is RenkuOS `79c7f0dfd9`. That fix looks at the descriptors it is about to free, so it misses the case where the endpoint could not be stopped and the descriptors stay on it. R5 covers that too, since an unplugged device is just when stopping fails.
+
+The part of that commit about recovering an endpoint is not needed: R5's `RecoverHaltedEndpoint()` collects the transfers and takes the descriptors under one lock.
+
+**Limits.** Not built or started yet, and the panic was not reproduced in R5.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
