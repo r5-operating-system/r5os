@@ -12,7 +12,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-<<<<<<< HEAD
 ## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() keeps its promise
 
 **Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
@@ -27,7 +26,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), also with a part of the writes since the last flush left out, mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
 
 **Limits.** An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
-=======
+
 ## 2026-12-26 - Seven small games for the store
 
 **Problem.** The owner asked for more small games in R5's look for the store, with an MIT licence.
@@ -54,7 +53,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.** `check-pr-policy.py`, `check-format.py`, `quality/static-check.py` and `quality/host-tests.py` take `--apps`: the current folder is a checkout of r5-apps, and all its code is R5's. The checks of the pebble, License info, the GPU core and SMAP are left out there, because their files are only here. `host-tests.py --apps` reads its tests from `host-tests.json` in that repository. `appsolutely-pages.py` takes `--apps DIR` and icons written as `r5-apps:<path>`. Building haiku-format moved from the format workflow to `scripts/ci/build-haiku-format.sh`, so that r5-apps can use it too; the version and the cache stay the same. Without the new options nothing changes. No app has moved yet.
 
 **Tested.** `scripts/test-check-pr-policy.py`, with three new tests for `--apps`. Nothing was built: no program of the image changes.
->>>>>>> origin/main
 
 ## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
 
