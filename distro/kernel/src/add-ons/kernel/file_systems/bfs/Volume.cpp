@@ -182,6 +182,9 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_init(&fAbortedInodesLock, "bfs aborted inodes");
+	mutex_init(&fSuperBlockLock, "bfs superblock");
+	fFlushErrorShown = false;
+	fFlushWorked = false;
 	fAbortedInodes = NULL;
 	// SPDX-SnippetEnd
 }
@@ -193,6 +196,7 @@ Volume::~Volume()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	mutex_destroy(&fAbortedInodesLock);
+	mutex_destroy(&fSuperBlockLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -219,6 +223,14 @@ void
 Volume::Panic()
 {
 	FATAL(("Disk corrupted... switch to read-only mode!\n"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What is not in the log yet is lost, so fsync() and others have to know.
+	// (On a volume that is read-only already nothing can be lost.)
+	if (!IsReadOnly() && fJournal != NULL)
+		fJournal->Abort(B_BAD_DATA, "the volume is damaged");
+	// SPDX-SnippetEnd
 	fFlags |= VOLUME_READ_ONLY;
 #if KDEBUG
 	kernel_debugger("BFS panics!");
@@ -244,6 +256,12 @@ Volume::Mount(const char* deviceName, uint32 flags)
 
 	if (opener.IsReadOnly())
 		fFlags |= VOLUME_READ_ONLY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (opener.IsReadOnly())
+		fFlags |= VOLUME_DEVICE_READ_ONLY;
+	// SPDX-SnippetEnd
 
 	// read the superblock
 	if (Identify(fDevice, &fSuperBlock) != B_OK) {
@@ -384,6 +402,11 @@ Volume::Unmount()
 	fBlockAllocator.Uninitialize();
 
 	// This will also flush the log & all blocks to disk
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = fJournal->Stop();
+	// SPDX-SnippetEnd
 	delete fJournal;
 	fJournal = NULL;
 
@@ -392,7 +415,11 @@ Volume::Unmount()
 	block_cache_delete(fBlockCache, !IsReadOnly());
 	close(fDevice);
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -522,12 +549,93 @@ Volume::AllocateForInode(Transaction& transaction, const Inode* parent,
 status_t
 Volume::WriteSuperBlock()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The journal and the block notifier both write it. Without the lock an
+	// older copy, with an old log end, could reach the disk last.
+	MutexLocker locker(fSuperBlockLock);
+	// SPDX-SnippetEnd
+
 	if (write_pos(fDevice, 512, &fSuperBlock, sizeof(disk_super_block))
 			!= sizeof(disk_super_block))
 		return B_IO_ERROR;
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Tells the drive to write its own cache. Many drives do not know this, and
+	that is no error. The SCSI layer says B_ERROR for a command that the drive
+	refuses, and a USB drive can have an answer of its own. So as long as no flush
+	worked on this volume, only what surely means that the disk failed is an
+	error; another answer is shown once. After one that worked every error counts,
+	also "not supported": the drive does know it.
+	Only one thread at a time may call this.
+*/
+status_t
+Volume::FlushDriveCache()
+{
+	status_t status = B_OK;
+	for (int32 tries = 0; tries < 3; tries++) {
+		if (tries > 0)
+			snooze(100000);
+
+		if (ioctl(fDevice, B_FLUSH_DRIVE_CACHE) == 0) {
+			fFlushWorked = true;
+			return B_OK;
+		}
+
+		// The flush was not done, and can be a moment later. Not after a
+		// time-out or "not ready": the drive may have been reset, and then the
+		// next one works without what was in its cache. The drivers know the
+		// difference, and try again themselves.
+		status = errno;
+		if (status != B_NO_MEMORY && status != B_BUSY
+			&& status != B_INTERRUPTED) {
+			break;
+		}
+	}
+
+	if (status == B_OK)
+		status = B_IO_ERROR;
+	if (fFlushWorked)
+		return status;
+
+	switch (status) {
+		case B_IO_ERROR:
+		case B_NO_MEMORY:
+		case B_DEV_NOT_READY:
+		case B_DEV_BAD_DRIVE_NUM:
+		case B_DEV_NO_MEDIA:
+		case B_DEV_UNREADABLE:
+		case B_DEV_RECALIBRATE_ERROR:
+		case B_DEV_SEEK_ERROR:
+		case B_DEV_READ_ERROR:
+		case B_DEV_WRITE_ERROR:
+		case B_DEV_CRC_ERROR:
+			return status;
+
+		case ENOTTY:
+		case B_DEV_INVALID_IOCTL:
+		case B_UNSUPPORTED:
+		case B_NOT_SUPPORTED:
+			break;
+
+		default:
+			if (!fFlushErrorShown) {
+				fFlushErrorShown = true;
+				INFORM(("volume \"%s\": the drive does not flush its cache: "
+					"%s\n", Name(), strerror(status)));
+			}
+			break;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 InodeList&
