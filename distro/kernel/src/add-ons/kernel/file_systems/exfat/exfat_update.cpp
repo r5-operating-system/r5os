@@ -2577,9 +2577,9 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 			if (status != B_OK)
 				return status;
 		}
-		/* dest is deactivated after the new set is published, so that its
-		   slot is not used for that. The caller frees its clusters, when the
-		   vnode is gone. */
+		// dest is deactivated after the new set is published, so that its slot
+		// is not used for that. The caller frees its clusters, when the vnode
+		// is gone.
 	}
 	work job;
 	status = work_open(store, disk, &job);
@@ -2619,8 +2619,8 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	if (status == B_OK)
 		status = publish_new(&job, toParent, toDir, bytes, entries, &published);
 	if (status == B_OK) {
-		/* The source goes last: whatever fails, the file is found under one of
-		   its two names. */
+		// The source goes last: whatever fails, the file is found under one of
+		// its two names.
 		if (replacing) {
 			status = deactivate_set(&job, toDir, dest.entry_index,
 				(uint32)dest.secondary_count + 1);

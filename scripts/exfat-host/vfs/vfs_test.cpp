@@ -2143,7 +2143,7 @@ private:
 static bool
 is_renaming()
 {
-	return ((Volume*)sVolume.private_volume)->RenameLock()->held;
+	return ((Volume*)sVolume.private_volume)->RenameLock().held;
 }
 
 
