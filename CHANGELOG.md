@@ -29,6 +29,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
+## 2026-12-26 - USB: an endpoint stays stopped while its transfers are cancelled (#6098)
+
+**Problem.** To cancel transfers, the xHCI driver stops the endpoint and unlocks it while it waits. A transfer that another thread queued in that time rang the doorbell, and that starts a stopped endpoint again (xHCI 1.2, 4.6.9). The driver then cleared the ring and freed descriptors that the controller could still be using. It did not look at the result of the command that moves the controller to the new start of the ring.
+
+**What changed.** In `distro/kernel/src/add-ons/kernel/busses/usb/xhci.cpp` and `xhci.h`:
+
+- Whoever clears a ring holds the doorbell (`doorbell_holds`). Transfers can still be queued, and the endpoint starts when the ring is ready. It is a count, because two threads can cancel at the same time.
+- The doorbell is rung with the endpoint locked. Before, a thread could check that it was allowed, and ring after another thread had stopped the endpoint.
+- While the driver waits for the controller, the ring stays as it is. Transfers that are queued then get their place on it after the command has succeeded. The controller goes on at the first free place, not at the start.
+- When the controller refuses that, the driver stops the endpoint, resets it if it is halted, and tries once more. If that fails too, the descriptors are not freed, and the transfers that were queued get an error. The next transfer tries the restart again first (`_RepairEndpoint()`). Without that, the default pipe of a device could refuse everything until the device was plugged in again, because nobody cancels there. A cancel that cannot stop the endpoint leaves it to the next transfer in the same way. Before, transfers could wait for ever.
+- The reset of a halted isochronous endpoint had the same fault. It uses the same code now.
+- Removing an endpoint frees its descriptors after the controller has let go of the endpoint. If the controller refuses, they are kept until the slot is disabled.
+- A descriptor knows for which ring it was made (`ring_clears`). The recovery of a stalled endpoint no longer sends the controller to a place from before a cancel. If the recovery fails, what is queued gets an error.
+- When the computer sleeps and wakes while the driver waits for the controller, the queued transfers get their place on the new ring only after the controller has its new start. They are carried out, and not ended with an error.
+- The kernel debugger does not start a transfer on an endpoint that is held. It would wait for ever.
+
+**Mistake.** The first version of this change cleared the ring before the command, and wrote new transfers on it during the command. An independent review found that such a transfer could be reported as done without being carried out. It was never built.
+
+**Tested.** In QEMU (AMD64, xHCI), 26 Dec 2026, in a full build with #6117 and #6120: 300 MB to a USB stick and back, the same, also after S3; the stick unplugged seven times while the raw device was written and read; a tone over USB sound ten times after the wake, as much sound as without this change. After the wake eight needless errors about the old sound device are in the log (#6129). Unplugging a stick with FAT while it is written still goes wrong (#6127), also without this change.
+
+**Limits.** Found by reading, not reproduced. Not tested on a real computer, nor with a controller that refuses the new start.
+
 ## 2026-12-26 - A small NFS server to test with
 
 **Why.** The repairs for #6074 are about answers that a normal NFS server gives only at rare moments, such as an expired open file or a server that has just restarted.
