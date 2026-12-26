@@ -140,6 +140,7 @@ disk_device_s::disk_device_s()
 	asleep = false;
 	awake.Init(this, "usb_disk awake");
 	start_buffer = NULL;
+	transfer_timeout = USB_DISK_TIMEOUT;
 	// SPDX-SnippetEnd
 }
 
@@ -294,7 +295,12 @@ usb_disk_transfer_data(disk_device* device, bool directionIn, const transfer_dat
 
 	mutex_unlock(&device->lock);
 	do {
-		result = acquire_sem_etc(device->notify, 1, B_RELATIVE_TIMEOUT, 10 * 1000 * 1000);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = acquire_sem_etc(device->notify, 1, B_RELATIVE_TIMEOUT,
+			device->transfer_timeout);
+		// SPDX-SnippetEnd
 		if (result == B_TIMED_OUT) {
 			// Cancel the transfer and collect the sem that should now be
 			// released through the callback on cancel. Handling of device
@@ -1299,8 +1305,11 @@ usb_disk_flush(device_lun* lun, bool force)
 
 			err_act action = err_act_ok;
 			lun->unit_attention = false;
+			// A slow disk with a full cache can need a minute, as in Linux.
+			lun->device->transfer_timeout = USB_DISK_FLUSH_TIMEOUT;
 			status_t result = usb_disk_operation(lun, commandBlock, 10, NULL,
 				NULL, false, &action);
+			lun->device->transfer_timeout = USB_DISK_TIMEOUT;
 			if (action == err_act_many_retries)
 				again = USB_DISK_FLUSH_WAIT;
 			else if (action == err_act_retry || lun->unit_attention)

@@ -1587,7 +1587,12 @@ AHCIPort::ExecuteSataRequest(sata_request* request, bool isWrite)
 	restore_interrupts(cpu);
 
 	int tfd;
-	status_t status = WaitForTransfer(&tfd, 20000000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = WaitForTransfer(&tfd, ahci_time_limit(
+		request->IsATAPI() ? 0 : ((const uint8*)request->FIS())[2]));
+	// SPDX-SnippetEnd
 
 	FLOW("Port %d sata request flow:\n", fIndex);
 	FLOW("  tfd %#x\n", tfd);

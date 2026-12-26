@@ -267,6 +267,10 @@ test_ahci_flush()
 		ahci_link_failed(B_ERROR, 0x50));
 	check("an error of the disk itself", !ahci_link_failed(B_ERROR, 0x4051));
 	check("no error", !ahci_link_failed(B_OK, 0x50));
+	check("a minute for a flush",
+		ahci_time_limit(ATA_COMMAND_FLUSH_CACHE_EXT) == 60000000
+		&& ahci_time_limit(ATA_COMMAND_FLUSH_CACHE) == 60000000
+		&& ahci_time_limit(ATA_COMMAND_READ_DMA) == 20000000);
 }
 
 

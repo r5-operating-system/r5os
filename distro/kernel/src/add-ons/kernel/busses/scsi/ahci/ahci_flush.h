@@ -31,6 +31,18 @@ ahci_flush_command(const ata_device_infoblock& data, bool& _promised)
 }
 
 
+/*!	How long to wait for a command. A slow disk with a full cache can need a
+	minute to write it (Linux waits that long, SD_FLUSH_TIMEOUT), and a flush that
+	is given up counts as lost data.
+*/
+static inline bigtime_t
+ahci_time_limit(uint8 command)
+{
+	return command == ATA_COMMAND_FLUSH_CACHE
+		|| command == ATA_COMMAND_FLUSH_CACHE_EXT ? 60000000 : 20000000;
+}
+
+
 /*!	Whether a command ended without the disk saying that something is wrong,
 	although the controller saw an error: a link that broke, or a transfer in
 	memory that failed. What the disk did is not known, so the command has to

@@ -61,6 +61,8 @@ typedef struct disk_device_s {
 	ConditionVariable	awake;
 	uint8*				start_buffer;
 		// USB_DISK_START_SIZE bytes, for usb_disk_read_start()
+	bigtime_t			transfer_timeout;
+		// belongs to io_lock, too
 	// SPDX-SnippetEnd
 
 	// device state

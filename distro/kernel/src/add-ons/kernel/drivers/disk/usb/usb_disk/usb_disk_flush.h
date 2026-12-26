@@ -27,6 +27,12 @@ struct usb_disk_flush_state {
 };
 
 
+// How long to wait for a transfer. A slow disk with a full cache can need a
+// minute to write it: Linux waits that long as well (SD_FLUSH_TIMEOUT).
+#define USB_DISK_TIMEOUT		10000000LL
+#define USB_DISK_FLUSH_TIMEOUT	60000000LL
+
+
 enum usb_disk_flush_again {
 	USB_DISK_FLUSH_DONE,
 	USB_DISK_FLUSH_AGAIN,
