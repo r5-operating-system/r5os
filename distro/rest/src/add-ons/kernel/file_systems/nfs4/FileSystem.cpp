@@ -840,8 +840,8 @@ FileSystem::_ParsePath(RequestBuilder& req, uint32& count, const char* _path)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Mount() has taken out "." and ".."
-		if (pathEnd != pathStart) {
+		// Mount() has taken out "." and "..", which can leave nothing
+		if (*pathStart != '\0') {
 			req.LookUp(pathStart);
 			count++;
 		}
