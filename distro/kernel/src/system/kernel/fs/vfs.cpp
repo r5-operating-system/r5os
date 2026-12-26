@@ -9042,7 +9042,18 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The volume is gone after this, whatever the file system says. An error is
+	// not returned, because the caller would take the volume for mounted. What
+	// was written before is safe: fs_sync() above said so.
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	if (err != B_OK && !syncFailed) {
+		dprintf("fs_unmount(): the last writes to dev %" B_PRId32 " failed: "
+			"%s\n", mount->id, strerror(err));
+	}
+	// SPDX-SnippetEnd
 	notify_unmount(mount->id);
 
 	// dereference the partition and mark it unmounted

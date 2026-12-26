@@ -306,7 +306,18 @@ CheckVisitor::WriteBackCheckBitmap()
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// The allocator's idea of what is free comes from the old bitmap.
 		// It is made anew also when only a part could be written.
-		status_t status = _WriteCheckBitmap();
+		// No freed block may wait for the log anymore: the check bitmap does
+		// not know that, and can have such a block in use.
+		status_t status = GetVolume()->GetJournal(0)->WriteOutFreedBlocks();
+		if (status == B_OK && GetVolume()->Allocator().HasHeldBlocks())
+			status = B_BUSY;
+		if (status != B_OK) {
+			fBitmapReady = false;
+			fRepairFailed = true;
+			return status;
+		}
+
+		status = _WriteCheckBitmap();
 		status_t allocatorStatus = GetVolume()->Allocator().BitmapChanged();
 		if (status == B_OK)
 			status = allocatorStatus;

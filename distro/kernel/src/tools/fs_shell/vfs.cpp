@@ -638,8 +638,13 @@ free_vnode(struct vnode *vnode, bool reenter)
 	// if the vnode won't be deleted, in which case the changes
 	// will be discarded
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (only the data, as in the kernel)
 	if (!vnode->remove && HAS_FS_CALL(vnode, fsync))
-		FS_CALL(vnode, fsync, false);
+		FS_CALL(vnode, fsync, true);
+	// SPDX-SnippetEnd
 
 	if (!vnode->unpublished) {
 		if (vnode->remove)
@@ -5011,7 +5016,11 @@ fs_unmount(char *path, uint32_t flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetEnd
 
 	// release the file system
 	put_file_system(mount->fs);
@@ -5027,7 +5036,11 @@ fs_unmount(char *path, uint32_t flags, bool kernel)
 	// SPDX-SnippetEnd
 	free(mount);
 
-	return FSSH_B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return err;
+	// SPDX-SnippetEnd
 }
 
 

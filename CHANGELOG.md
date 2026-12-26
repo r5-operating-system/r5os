@@ -22,6 +22,110 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. Only the last `close()` of a file that is open more than once through `dup()` or `fork()` gives the error, and after a forced unmount none does. A BFS volume that stops because its data is damaged says so together with #6052. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
 
+## 2026-12-26 - BFS: a deleted file does not come back with the contents of another
+
+**Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
+
+- the deleted file was back, with the contents of the new one. A program that saves with "write a new file, rename it over the old one" could lose both.
+- the log still had an old inode or a part of a folder for such a block. The next mount wrote that over the contents of the new file, also when it was saved with `fsync()`.
+
+**What changed.** A freed block waits until the log on the disk does not need it anymore. When the disk is nearly full and only such blocks are left, BFS writes its log first and then goes on. TRIM leaves these blocks alone as well; it writes the log first, so that what was just deleted is trimmed too. Making a volume smaller with `resizefs` crashed, because it released a lock that it had never taken; that works now. If it fails while the new size or the new place of the log is written, or after that, the volume becomes read-only. A file whose preallocated blocks cannot be given back at the close keeps them all; before, a part could be gone while the file still counted on it. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** Two new cases in `scripts/quality/bfs_log.py`, both on a nearly full volume and with both block caches. With blocks free at once, 178 of 187 disks had a deleted file with the contents of another one, and 13 or 14 of 191 a damaged file after `fsync()`. With this change none has. A change that runs out of space after the log was written in its middle is taken back completely, and the free space is the same as before. A link and an attribute are made while only freed blocks are left. The volume is also made smaller, and read back, also when files have to move, when another program fills it in the meantime, and when any write of the superblock fails.
+
+**Limits.** Space that was just freed can take a moment to be usable, and on a nearly full disk that costs a write of the log. TRIM and everything with two threads are only checked by reading: `bfs_shell` has no TRIM. A new file that was not saved with `fsync()` can still show old contents of the deleted file after a crash, because its size goes to the disk before its contents. When a computer stops while a file is being deleted, its blocks can stay in use until the next `checkfs`; it was like that before. Making a volume larger fails, as before (#6102), and a volume where `resizefs` moved files cannot be unmounted (#6132). Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() writes the log
+
+**Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
+
+- BFS writes finished changes to its log in batches. When the last change did not fit, the batch was split, but the log also got a part of that unfinished change. After a crash at that moment 50 of 500 changed files had the new permissions, or the volume could not be checked anymore. The block cache also counted new blocks more than once, so a large change after a split failed, and it lost new blocks of that change. A block that was freed around a split could be written over the file that had it by then.
+- `fsync()` wrote the contents of a file, but not its size, its blocks or its name. After a crash a new file was gone.
+- After a change that failed, the free space of the volume was wrong until the next mount.
+- A drive writes its own cache in any order. BFS flushed that cache after the superblock, but not between the log and the superblock, and not before the superblock let go of the log. After a power cut the log could then have a hole, or blocks that were only in the log could be gone.
+
+**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The cache of the drive is flushed around every write of the superblock. When the drive cannot write its cache, the volume becomes read-only and `fsync()` gives the error. Once a flush worked on a volume every error counts, also a time-out; a drive that never knew the command works as before. The same happens when BFS finds that a volume is damaged: nothing is written after that, and `fsync()` gives an error. A time-out is not tried again, because a drive that was reset would say that all is well without what it lost. An unmount shows the error of its last flush, and a change of almost exactly the size of the log is refused at once; before, it was accepted and then nothing after it could be written. ext2 had the same mistake with an unfinished change in the log, and that is fixed too. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), also with a part of the writes since the last flush left out, mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
+
+**A mistake on the way.** The first version flushed the drive in a callback of the block cache, with a lock held that is for all volumes. A slow drive would have stopped every volume, and a BFS image in a file on a BFS disk could wait for itself. The log flusher does it now, and a test fails when a flush or a write is done with that lock held.
+
+**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - No needless USB errors after a wake (#6129)
+
+**Problem.** After a sleep, some USB devices are added again as new ones, for example a sound device. The old one is removed first, and what was queued on it is cancelled. After that cancel, the driver told the controller where to go on in the ring. The controller had been reset and did not know the endpoint, so the syslog showed "Endpoint not enabled" and "could not restart the ring", eight times for one sound device. The device itself worked.
+
+**Cause.** The contexts in memory still said "stopped", from before the sleep. Only a device that is set up again got new ones. For the others, the driver believed that the controller still had their endpoints.
+
+**What changed.** In the xHCI driver:
+
+- `Resume()` clears the contexts of all devices after the reset of the controller, so every endpoint counts as disabled until it is set up again.
+- Stopping or resetting a disabled endpoint sends no command.
+- When something is cancelled on an endpoint that sleeps, only the ring in memory is written anew. The controller starts at the beginning of the ring after the wake, or the device is added as a new one. This also holds for a cancel during the sleep itself.
+- Removing an endpoint that the controller does not have sends no command.
+
+**Limits.** Real errors are still logged.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026: a sound device behind a hub, a USB disk, a keyboard and a tablet through a sleep (S3). None of the errors came back, and all four worked after the wake: a file copied to the disk was the same, and sound was recorded. The sound device was also unplugged and plugged in again after the wake.
+
+## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
+
+**Problem.** One thread did the reading and writing for all NFS volumes, and one gave back all delegations. When a server kept answering "try again later", both waited, and every other NFS volume waited too. There was no limit to that. The count of open files of a volume was always 0, so when a volume moved to another server, the new one did not start to renew the lease. Mounting the same server many times in a row sometimes failed with "Name not found".
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Every volume has both queues, `FileSystem::IOQueue()` and `RecallQueue()`, with a thread for each. The global ones are gone.
+- A volume that is mounted "soft" (the default) stops asking a server that wants more time after `(retrans + 1) * timeo`, 6 minutes for each request by default. That is as long as it waits for a server that does not answer. "hard" still waits without end.
+- `fOpenCount` counts the open files. `fUsageLock` keeps that count and the count of the server the same while a volume moves. The new server also gets the client ID that the files were opened with, unless R5 has one for that server already.
+- `Connection::Connect()` tries another port when `connect()` says that the address is in use. After a failure it no longer closes the same socket number twice.
+- `ServerManager::Acquire()` returns the error of the connection when there is no other address.
+- Removing one server from the list of servers no longer forgets the others (#6118).
+- `ServerManager` connects to a server, and deletes one, without holding its lock. Before, one server that did not answer could stop every mount and unmount. When the last volume of a server is gone, its open requests end at once (`RequestManager::Close()`), so nobody waits for a lease that is being renewed.
+- Unmounting first stops the queue that can move the volume to another server. A move at that moment left freed memory in the list of the new server.
+- Moving a volume no longer waits for the move of another one (`fMigrateLock`).
+- A volume that moves keeps the old server until it is unmounted (`fFormerServers`). Before, a request that was still waiting there could use freed memory.
+- `~Server()` first stops the thread that renews the lease, and then deletes the callback and the locks that thread uses.
+- A request is finished under the lock of its list, so a thread that stops waiting cannot delete it meanwhile, and an answer that comes just before the wait is no longer missed.
+- `retrans` is at most 1000. A very large number made a "soft" volume give up at once.
+- The debugger shows both queues of a volume.
+- The mount option `timeo` counts in seconds, as described. It was used as microseconds (#6119).
+
+**Limits.** The 6 minutes are for each request, so a file with several of them can take longer. When a "soft" volume gives up while a file is closed, the data stays in memory and a normal unmount fails. A forced unmount loses it. Unmounting the last volume of a server that is gone can still wait until a connection attempt ends. A file that has to wait still holds up the other files on the same volume. When R5 used the new server already, open files of a volume that moves there keep the old client ID, and its lease is not renewed.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6117: 40 mounts and unmounts in a row; one server that kept asking for more time did not hold up a second one (a copy of 3 MB in under 1 s); with `timeo=5 retrans=1` a request to a stopped server gives an error after about 10 s, and the data is stored when the server is back; an unmount with the server stopped fails, and works after it is back; delegations that the server asks back; the 21 steps of the general NFS test on two servers. A copy in Python of the new way to remove a server kept the right servers in 20,000 random runs. A move to another server was only read. An unmount without a server took 56 s with 8 small files and `timeo=3 retrans=1`, as each file waits.
+## 2026-12-26 - NFS keeps what a server has not stored yet (#6115)
+
+**Problem.** R5 sends most data with an unstable WRITE, which the server may keep in memory until a COMMIT. Both answers have a write verifier that changes when the server restarts (RFC 7530, 16.3 and 16.36). R5 read that number and threw it away. After a restart between the two, the data was gone, the cache counted it as written, and `fsync()` reported success. A COMMIT that ran at the same time as a WRITE could also clear the mark that something had to be committed.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- `Inode` keeps a copy of every unstable WRITE, with its verifier, until a COMMIT with the same verifier. The page in the cache is no help: it counts as clean and can be gone. With another verifier, `_ResendWrites()` sends the copy again, and asks the server to store it at once.
+- The list of copies takes the place of `fWriteDirty`. A WRITE is in it only after its answer, so a COMMIT covers just what came before it.
+- A newer WRITE to the same place also changes the older copy, so sending again never brings old data back. Making the file shorter shortens the copies.
+- One COMMIT at a time for a file. Before, `fsync()` could return while the COMMIT of another thread was still on its way.
+- From 4 MB of copies in one file, R5 sends a COMMIT itself. When that is not possible, above 32 MB for all files, or when memory is low, the server has to store the data at once, and no copy is needed.
+- Reading and writing with `O_NOCACHE`, and attributes, used `memcpy()` on the memory of the program. With SMAP that stops the kernel. They go through a kernel buffer and `user_memcpy()` now (#6116), outside the locks, because that memory can be a mapped file of the same volume.
+- `ReadDirect()` puts the copies over what the server answers, also when the file is shorter there. Without that, a page that had left the cache came back with the old contents after a restart. A change of a few bytes in it then wrote the old data over the good copy, and `fsync()` reported success.
+- A new size is set with `fWriteLock` write-locked, so no WRITE is on its way. A WRITE that has to be tried again looks at the size first. Before, a file that was made shorter while the server answered DELAY could become long again. `fsync()` now returns `B_BUSY` when it had to leave out a part, instead of success.
+- Copies of a closed file are sent again too, with the anonymous state ID. If the server refuses that, they are stored when the file is opened for writing. When the node leaves memory, the copies stay (`UnstableFile`) and go back to it when it is loaded again.
+- Data that was still in the cache when a file was closed can be written now. `WriteDirect()` always needed an open file, so after a refused WRITE and a `close()` it returned `B_FILE_ERROR` for ever, and a normal unmount failed until the file was opened for writing again. When the file is not open, or only for reading, `_GetWriteState()` lets it use the anonymous state ID, as the user who had it open for writing last. The same goes for a file that the server dropped, for example after a restart, once no program has it open for writing. Until then the program that writes still gets the error, because its locks are gone too.
+- A delegation for reading that is in the way of such data is given back.
+- The volume has a `sync` hook that stores the copies of all files. A normal unmount fails while something is left, as it does for dirty pages. With `unmount -f` and at shutdown it goes on, and the syslog names the files.
+- Copies of a file that was deleted on the server are dropped, with a line in the syslog. R5 asks for the root of the volume in the same request, because a server that has just started can say that every file is gone. Saving by renaming a new file over the old one does this too.
+- After an error that is not about the file itself, `sync` and unmount do not try the other files. With a dead server each one took minutes.
+- Renaming an attribute on an NFS volume used a null pointer (`Inode::Rename()`).
+- A failed `close()` is logged with the node and the error, as nobody gets its result.
+- `EndAIOOp()` took `fAIOLock` and `fStateLock` in another order than `ReleaseOpenState()`, and gave back only one of several references. Both are repaired, because the `sync` hook uses it too.
+
+`restart` in `scripts/nfs-test-server.py` now also loses what was not committed.
+
+**Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. Copies win over what another client wrote to the same place meanwhile, as dirty pages do. A server that gives a file another handle after a restart (volatile handles) does not get the copies of a file that had left memory. The volume can then only be unmounted with `-f`. When memory gets low, no new copies are made, but those of open files stay until the next `fsync()`, `sync` or `close()`. When they add up to 32 MB, every NFS volume writes stable, which is slower.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6120, against `scripts/nfs-test-server.py` and nfs-ganesha. The server refused every WRITE while a file was closed, and took the data after that: `sync`, a normal unmount, and the same file after a new mount, also with a reader and with a delegation. A restart between WRITE and COMMIT, inside and outside the grace period, with the file open and closed: the same file. A file replaced by a rename while it had unsaved data, attributes, `O_NOCACHE`, making a file shorter: good. The 21 steps of the general NFS test pass on both servers. The first test found the data that stayed in the cache after `close()`; that repair is in this change. While a replaced file still has data on its way, the log gets lines such as "Stream GetInt != op!". They are harmless.
+
+**Mistake.** The first version did not look at the copies when it read, and lost them without an error when a closed file left memory. Found in an independent review, before it was built.
+
 ## 2026-12-26 - USB: an endpoint stays stopped while its transfers are cancelled (#6098)
 
 **Problem.** To cancel transfers, the xHCI driver stops the endpoint and unlocks it while it waits. A transfer that another thread queued in that time rang the doorbell, and that starts a stopped endpoint again (xHCI 1.2, 4.6.9). The driver then cleared the ring and freed descriptors that the controller could still be using. It did not look at the result of the command that moves the controller to the new start of the ring.
