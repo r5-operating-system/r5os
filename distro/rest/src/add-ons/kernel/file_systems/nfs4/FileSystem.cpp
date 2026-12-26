@@ -64,6 +64,12 @@ FileSystem::~FileSystem()
 			free(const_cast<char*>(fPath[i]));
 	}
 	delete[] fPath;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Inode::ForgetAllUnstable(this);
+	// SPDX-SnippetEnd
 }
 
 
