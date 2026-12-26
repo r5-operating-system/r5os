@@ -302,6 +302,8 @@ private:
 									DoublyLinkedList<xhci_td>& tdList,
 									bool force = false);
 			void				_LosePort(uint32 rootPort);
+			uint32				_EnableWakeDevices();
+			void				_SuspendPorts();
 			// SPDX-SnippetEnd
 
 			// Interrupt functions
@@ -511,6 +513,9 @@ private:
 			// From Suspend() to Resume(). Written with the bus locked, so
 			// that no command is on its way when the controller stops.
 			bool				fAsleep;
+			// S0ix: the function can be in D3hot, where its registers do not
+			// answer.
+			bool				fPoweredDown;
 			bool				fSwitchedPorts;
 			uint32				fCapabilities[2];
 				// the first registers and HCSPARAMS1, to know after a
