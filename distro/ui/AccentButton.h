@@ -33,7 +33,7 @@ namespace BAppearanceKit {
 // The main action of a window, filled with the accent color (the
 // selection blue, B_STATUS_BAR_COLOR), with a bold label. It is a
 // BButton: the message, target, MakeDefault() and Enter work the same.
-// It is taller than a plain button. By default it is as wide as its
+// It is exactly as high as a plain button. By default it is as wide as its
 // label; a caller that wants the full row width sets an explicit
 // maximum width of B_SIZE_UNLIMITED. Use one per window.
 class BAccentButton : public BButton {
