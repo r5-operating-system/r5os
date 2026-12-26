@@ -722,6 +722,8 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
             ("write error in the superblock", "error", 512, 1023),
             ("the drive cannot write its cache", "flush-error", 0, 0),
             ("the drive does not answer anymore", "flush-timeout", 0, 0),
+            # The next flush works, but the cache was lost.
+            ("the drive was reset", "flush-reset", 0, 0),
             # (it did the flush before)
             ("the drive says that it cannot flush after it did",
                 "flush-unknown", 0, 0)):
@@ -779,7 +781,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     finish(name, problems + again + checkfs_damage(output2, 1), output,
         output2)
 
-    name = "the drive is not ready for one flush"
+    name = "the drive is busy for one flush"
     print(f"== bfs: {name}")
     shutil.copy2(work / "volume.img", work / image)
     problems, output = session(name, [
@@ -791,6 +793,22 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     if READ_ONLY in output:
         problems.append("the volume is read-only")
     finish(name, problems + checkfs_damage(output, 1), output)
+
+    # Everything is written, and the last flush of the unmount fails.
+    name = "the drive cannot write its cache at the unmount"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name, [
+        ("mkdir /myfs/before", False), ("sync", False),
+        (arm("flush-error", 0, 0), None), ("quit", False),
+    ], image)
+    if "Unmounting FS failed" not in output:
+        problems.append("the unmount gave no error")
+    else:
+        # (bfs_shell stops with an error because of it)
+        problems = [problem for problem in problems
+            if "exit status 1" not in problem]
+    finish(name, problems, output)
 
     # BFS finds damage while it reads. What was not in the log yet is lost, so
     # nothing may say that it is safe, and the disk stays as it is.

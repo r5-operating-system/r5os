@@ -16,7 +16,8 @@
 		flush-error 0 0		the drive cannot write its cache
 		flush-unknown 0 0	the drive does not know that command
 		flush-timeout 0 0	the drive does not answer in time
-		flush-once 0 0		the drive is not ready the first time
+		flush-once 0 0		the drive is busy the first time
+		flush-reset 0 0		the drive is not ready the first time: it was reset
 
 	A flush or a write while the block cache of the kernel holds one of the locks
 	that it has for all volumes ends the program: every volume would wait.
@@ -136,8 +137,10 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 			errno = FSSH_B_IO_ERROR;
 		else if (strcmp(kind, "flush-timeout") == 0)
 			errno = FSSH_B_DEV_TIMEOUT;
-		else if (strcmp(kind, "flush-once") == 0) {
-			errno = FSSH_B_DEV_NOT_READY;
+		else if (strcmp(kind, "flush-once") == 0
+			|| strcmp(kind, "flush-reset") == 0) {
+			errno = strcmp(kind, "flush-once") == 0
+				? FSSH_B_BUSY : FSSH_B_DEV_NOT_READY;
 			const char* path = getenv("R5_WRITE_FAULTS");
 			if (path != NULL)
 				unlink(path);

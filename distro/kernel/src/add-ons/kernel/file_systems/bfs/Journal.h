@@ -23,6 +23,11 @@ public:
 							Journal(Volume* volume);
 							~Journal();
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		Stop();
+			// SPDX-SnippetEnd
 			status_t		InitCheck();
 
 			// SPDX-SnippetBegin
@@ -130,6 +135,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			int32			fAbortStatus;
 				// why the journal was aborted, B_OK as long as it works
+			bool			fIsStopped;
 
 			// These are taken in this order, after fLock and before
 			// fEntriesLock, and held while the drive is busy.

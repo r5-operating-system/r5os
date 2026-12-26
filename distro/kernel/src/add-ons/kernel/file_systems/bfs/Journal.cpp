@@ -511,6 +511,7 @@ Journal::Journal(Volume* volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fAbortStatus = B_OK;
+	fIsStopped = false;
 	fEntriesFinished = 0;
 	fFlushedLogStart = volume->LogStart();
 	mutex_init(&fLogStartLock, "bfs log start");
@@ -531,25 +532,13 @@ Journal::Journal(Volume* volume)
 Journal::~Journal()
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Stop the log flusher first: it may wait for the journal lock
-	sem_id logFlusher = fLogFlusherSem;
-	fLogFlusherSem = -1;
-	delete_sem(logFlusher);
-	wait_for_thread(fLogFlusher, NULL);
-
-	FlushLogAndBlocks();
-
-	_LetGoOfCache();
-
-	// The next mount takes it for granted that the log start it reads is on the
-	// disk, and not only in the cache of the drive.
-	_FlushDriveCache();
+	Stop();
+	// SPDX-SnippetEnd
 
 	recursive_lock_destroy(&fLock);
 	mutex_destroy(&fEntriesLock);
-	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -557,6 +546,42 @@ Journal::~Journal()
 	mutex_destroy(&fFlushLock);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes everything, and ends the log flusher. The journal can only be deleted
+	after this. Returns the first error, unless the journal had stopped earlier:
+	whoever had to know that has heard it already.
+*/
+status_t
+Journal::Stop()
+{
+	if (fIsStopped)
+		return B_OK;
+	fIsStopped = true;
+
+	const bool hadStopped = AbortStatus() != B_OK;
+
+	// Stop the log flusher first: it may wait for the journal lock
+	sem_id logFlusher = fLogFlusherSem;
+	fLogFlusherSem = -1;
+	delete_sem(logFlusher);
+	wait_for_thread(fLogFlusher, NULL);
+
+	status_t status = FlushLogAndBlocks();
+
+	_LetGoOfCache();
+
+	// The next mount takes it for granted that the log start it reads is on the
+	// disk, and not only in the cache of the drive.
+	status_t flushStatus = _FlushDriveCache();
+	if (status == B_OK)
+		status = flushStatus;
+	return hadStopped ? B_OK : status;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1749,7 +1774,12 @@ Journal::_TransactionSize() const
 		return 0;
 
 	// take the number of array blocks in this transaction into account
-	uint32 maxRuns = run_array::MaxRuns(fVolume->BlockSize());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// An array has one block less than it says, see run_array::MaxRuns()
+	uint32 maxRuns = run_array::MaxRuns(fVolume->BlockSize()) - 1;
+	// SPDX-SnippetEnd
 	uint32 arrayBlocks = (count + maxRuns - 1) / maxRuns;
 	return count + arrayBlocks;
 }

@@ -344,7 +344,34 @@ def reused_before_split(crash: Crash) -> list[str]:
     return reused(crash, False)
 
 
+def largest(crash: Crash) -> list[str]:
+    """Changes of about the size of the log, each split off from a small one. One
+    that is accepted has to fit in the log, or nothing is written after it."""
+    counts = range(500, 512)
+    commands = [("mkdir /myfs/d", False), ("r5batch /myfs/d a 300", False),
+        ("sync", False), ("r5batch /myfs/d a 512 300", False), ("sync", False)]
+    for number in counts:
+        commands += [(f"touch /myfs/e{number}", False),
+            (f"r5chmods /myfs/d a {number} {0o400 + number % 2:03o}", None),
+            ("sync", False)]
+    statuses: dict = {}
+    problems, output = crash.host.fssh_session(crash.binary, crash.work,
+        crash.env, "commands", [*commands, ("checkfs", False), ("quit", False)],
+        statuses=statuses)
+    problems += crash.host.checkfs_damage(output, 1)
+    if "couldn't sync" in output:
+        problems.append("a change was accepted and could not be written")
+    done = [number for number, (command, _) in zip(counts, commands[6::3])
+        if statuses.get(command) == 0]
+    print(f"   {len(done)} of {len(counts)} changes were accepted")
+    if not 0 < len(done) < len(counts):
+        problems.append(f"{len(done)} of {len(counts)} changes were accepted")
+    return problems
+
+
 TESTS = (
+    ("a change as large as the log", largest,
+        "look at Journal::_TransactionSize()"),
     ("a batch that is split, with changed files", split_changes,
         "look at Journal::_WriteTransactionToLog() (#5862)"),
     ("a batch that is split", split,
