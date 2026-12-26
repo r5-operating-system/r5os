@@ -11,6 +11,7 @@ The same goes for fsync() and sync(), which write the pages themselves.
 from __future__ import annotations
 
 import pathlib
+import re
 import shutil
 import subprocess
 
@@ -348,6 +349,23 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
                     "longer before that (docs/KERNEL.md, \"Writes that "
                     "fail\"); the logs are in "
                     f"generated/quality/cut-{name}/run")
+            else:
+                result.passed.append(label)
+        if name != "ext2":
+            # (ext2_sync.py does this on every kind of volume)
+            label = f"{name}: two threads append"
+            print(f"== {label}")
+            problems, output = host.fssh_session(binary, work, env, "append", [
+                *((f"r5append /myfs/append{i}", False) for i in range(5)),
+                ("sync", False), *checks, ("quit", False)])
+            if checks:
+                problems += host.checkfs_damage(output, 1)
+            problems += re.findall(r"^r5cut: (.*)", output, re.MULTILINE)
+            if problems:
+                print(output.rstrip())
+                result.fail(f"{label}: " + "; ".join(problems[:4]),
+                    "choose the place of an O_APPEND write with the lock held "
+                    "that keeps the size of the file")
             else:
                 result.passed.append(label)
         if name == "ext2":
