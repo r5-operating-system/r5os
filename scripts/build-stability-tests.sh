@@ -104,6 +104,10 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   bfs_index_race_test            files closed and removed at the same time;
+#                                  a query must find only what matches
+#                                  (GitHub #6071; root;
+#                                  scripts/bfs-index-race-guest.sh)
 #   truncate_sync_test             files cut and written again while another
 #                                  thread calls sync() (GitHub #5937; root;
 #                                  scripts/truncate-sync-guest.sh)
@@ -240,6 +244,9 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \
+	"$WIN/distro/tests/kernel/bfs_index_race_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
 	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/multicast_ping_test" \

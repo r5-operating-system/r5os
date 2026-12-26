@@ -449,6 +449,12 @@ Location: `distro/kernel/src/system/kernel/` (`fs/vfs_request_io.cpp`, `fs/vfs.c
 
 The three tests are air/OS (airos-works/haiku) files by jmgasper, with the header "Copyright 2026, Haiku, Inc.", MIT; the header stays. The other files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets: `bd9b4e9` (the thread that asks for a transfer sends all of its parts), `0a02bee` (`mmap()` reads ahead without the address space locked), `4db9671` (a file is not removed by the thread that reports transfers), `8b742e4` (`fragmented_read_test`). How the sending thread waits is R5's own, MIT. `scripts/apply-kernel-bugs.py` copies the files.
 
+### BFS indices when a file is removed, from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp`, `distro/tests/kernel/bfs_index_race_test.cpp`.
+
+The driver file is Haiku's (MIT). Copyright the authors named in it; the header stays. The check in `bfs_free_cookie()` follows air/OS (airos-works/haiku) commit `10de4a1287` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, with a part for aborted files by R5. The test is a file of the same commit, copyright 2026 Haiku, Inc., MIT; its header stays (`bfs_index_race_test.cpp.license` says so).
+
 ### Page writer flush after a timeout
 
 Location: `distro/kernel/src/system/kernel/vm/vm_page_writer.cpp`.

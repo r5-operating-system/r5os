@@ -20,6 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** It is as good as `fsync()` is on that file system. That is not enough yet on SMB, where the server is not asked to write the data to its disk ([#6150](https://github.com/r5-operating-system/r5os/issues/6150)), and on FAT and NTFS, where the cache of the drive is not emptied ([#6151](https://github.com/r5-operating-system/r5os/issues/6151), [#6152](https://github.com/r5-operating-system/r5os/issues/6152)). `fsync()` itself still looks through all pages of the file in memory, so small writes to a large file are slow ([#6153](https://github.com/r5-operating-system/r5os/issues/6153)). Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing. Only checked by reading: not run yet.
 
+## 2026-12-26 - BFS: a search does not find files that do not match
+
+**Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` looks again when it has the lock. If the file is gone by then, or was never really made, the indices are left alone. The fix and the test `bfs_index_race_test` come from air/OS (`10de4a1287`, by jmgasper). The other places in BFS that write to these indices were read as well, and check it under the lock already.
+
+**Limits.** Wrong entries from before stay until `checkfs` is run on the volume, which finds and removes them. The race itself is only checked by reading. `scripts/bfs-index-race-guest.sh` runs the test in QEMU; it was not run yet.
+
 ## 2026-12-26 - Appsolutely: TowerUp 1.0.1
 
 **What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
