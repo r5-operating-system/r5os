@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - NFS: close() reports lost data, and rights and locks are right
+
+**Problem.** Five faults, all found by reading the code.
+
+- `close()` said nothing when the last data could not be stored on the server ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).
+- A share with `..` in its path could not be mounted ([#6111](https://github.com/r5-operating-system/r5os/issues/6111)).
+- When a server still knew an old lock owner, one refused lock could block opening files on the whole volume ([#6137](https://github.com/r5-operating-system/r5os/issues/6137)).
+- After a restart of the server a file was asked back as the user who opened it first, also when that user can only read it ([#6138](https://github.com/r5-operating-system/r5os/issues/6138)).
+- Opening a file that somebody else had open used an answer about rights of up to a minute ago. And a kernel thread looked up a file again as user 0 ([#6139](https://github.com/r5-operating-system/r5os/issues/6139)).
+
+**What changed.** The close hook writes back and commits, and returns the error; the free cookie hook does that again only after a success. `FileSystem::_NormalizePath()` takes `.` and `..` out of the path before it is used. Every lock owner has a number of its own in its name, and the open owner's sequence number goes back when correcting it did not help. `OpenState` keeps the user who opened with more rights, behind a lock. `Inode::Open()` asks the server for the rights. `HandleErrors()` gets the user of the request, for looking up the file again.
+
+**Limits.** With a write delegation the data stays in the cache at `close()`, as before, so an error comes later. Opening a file that is already open costs one more request.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
