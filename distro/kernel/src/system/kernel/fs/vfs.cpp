@@ -7362,6 +7362,38 @@ common_sync(int fd, bool dataOnly, bool kernel)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	To be called after something was written to \a descriptor. If it was opened
+	with O_SYNC or O_DSYNC, this only returns when that is on the disk, like
+	fsync() or fdatasync().
+*/
+status_t
+vfs_sync_after_write(struct file_descriptor* descriptor)
+{
+	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
+		|| descriptor->ops != &sFileOps) {
+		return B_OK;
+	}
+
+	struct vnode* vnode = descriptor->u.vnode;
+	if (!S_ISREG(vnode->Type()))
+		return B_OK;
+
+	status_t status = write_back_vnode(vnode, HAS_FS_CALL(vnode, fsync),
+		(descriptor->open_mode & O_SYNC) == 0, NULL);
+	if (status == B_UNSUPPORTED)
+		return B_OK;
+
+	// What was written is in the file already. With B_INTERRUPTED the syscall
+	// would start again, and a file that is appended to would get it twice.
+	return status == B_INTERRUPTED ? B_IO_ERROR : status;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 common_lock_node(int fd, bool kernel)
 {

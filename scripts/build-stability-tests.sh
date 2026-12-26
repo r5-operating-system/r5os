@@ -93,6 +93,9 @@
 #   setlocale_stress               setlocale(), numbers from streams and
 #                                  strcoll() from several threads (GitHub
 #                                  #5620, scripts/setlocale-race-guest.sh)
+#   bfs_fdatasync_test             what fsync(), O_SYNC and O_DSYNC wrote is
+#                                  there after a crash (GitHub #6075; root;
+#                                  scripts/bfs-sync-write-guest.sh)
 #   unmap_read_stress              memory unmapped in one thread while
 #                                  others read a file into memory behind
 #                                  it (GitHub #5916,
@@ -230,6 +233,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
 	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/bfs_fdatasync_test" \
+	"$WIN/distro/tests/kernel/bfs_fdatasync_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \

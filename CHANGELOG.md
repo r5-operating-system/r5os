@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Files: O_SYNC and O_DSYNC work
+
+**Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
+
+**What changed.** After a write to a regular file with one of these flags, the kernel does the same as `fsync()`, or `fdatasync()` for `O_DSYNC`, once for each call. When that fails, the write returns the error; the data is in the file then, but maybe not on the disk. It works for every file system, for `write()`, `pwrite()`, `writev()` and `pwritev()`. The change and the test `bfs_fdatasync_test` come from air/OS (`0ec682feb9` and `e97157b617`, by jmgasper). R5 uses its own way to write the pages, which also waits for pages that the page writer has at that moment.
+
+**Limits.** Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing. Only checked by reading: not run yet.
+
 ## 2026-12-26 - Disks: a read, a write or a flush that failed is reported
 
 **Problem.** Found by reading the code, in a review of #6052. Haiku has all of it.

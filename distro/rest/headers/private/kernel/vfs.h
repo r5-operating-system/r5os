@@ -98,6 +98,11 @@ int			vfs_setrlimit(int resource, const struct rlimit *rlp);
 
 /* calls needed by the VM for paging and by the file cache */
 status_t	vfs_get_vnode_from_fd(int fd, bool kernel, struct vnode **_vnode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+status_t	vfs_sync_after_write(struct file_descriptor* descriptor);
+// SPDX-SnippetEnd
 status_t	vfs_get_vnode_from_path(const char *path, bool kernel,
 				struct vnode **_vnode);
 status_t	vfs_get_vnode(dev_t mountID, ino_t vnodeID, bool canWait,
