@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** Each time the listing goes on, the driver walks through the block to the first name at or after its place, as Linux does. It also sees blocks that the folder got since. When the first name of a block is removed, the second one stays where it is: it was moved to the front, and a listing that was already there skipped it.
 
-**Limits.** In a folder with an index, a block that is full is split, and half of its names move to a new block. A listing that had passed them gives them a second time. That was so before.
+**Limits.** In a folder with an index, a block that is full is split, and half of its names move to a new block. A listing that had passed them gives them a second time. The other half is sorted, so a name that the listing had not seen yet can end up before its place, and is left out. Both were so before, and #6130 stays open for them.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
