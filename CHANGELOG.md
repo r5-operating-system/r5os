@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - NFS: an error from the server no longer crashes the system (#6074)
+
+**Problem.** `NFS4Object::HandleErrors()` trusted what the server sent.
+
+- `NFS4ERR_BAD_SEQID` led to `(*sequence)++`. Most operations pass no sequence, so that wrote to a null pointer.
+- `NFS4ERR_OPENMODE` read `state->fDelegation`, also when there was no state. With a delegation it returned "try again" every time, without a limit.
+- `NFS4ERR_BAD_STATEID` and four other errors were asserted never to come. R5 builds with `KDEBUG_LEVEL` 0, where `ASSERT()` does nothing, so only a debug kernel stopped there. In a normal build the read or write failed, although `NFS4ERR_BAD_STATEID` is normal just after a delegation was recalled.
+
+**What changed.** From RenkuOS `dddc0d8918` and `6d88a5fbb4`: `NFS4ERR_BAD_SEQID` is retried only when there is a sequence. The asserts are gone. Reading, writing and changing attributes try once more without the delegation after `NFS4ERR_OPENMODE` or `NFS4ERR_BAD_STATEID`, and then return the error.
+
+**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. Three other asserts in nfs4 depend on what a server sends (`Connection.cpp`, `FileSystem.cpp`, `kernel_interface.cpp`); they only stop a debug kernel and are unchanged. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
+
 ## 2026-12-26 - The website's address is www.r5os.org
 
 **Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
