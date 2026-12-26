@@ -236,9 +236,19 @@ main(int argc, char** argv)
 		kill(child, SIGKILL);
 		waitpid(child, NULL, 0);
 	}
-	alarm(20);
-	result("after kill", lseek(fd, 0, SEEK_SET) == 0);
-	alarm(0);
+	// Only a kill signal ends a wait for the position, so not alarm().
+	pid_t child = fork();
+	if (child == 0)
+		_exit(lseek(fd, 0, SEEK_SET) == 0 ? 0 : 1);
+	int status = -1;
+	for (int i = 0; i < 200 && waitpid(child, &status, WNOHANG) == 0; i++)
+		snooze(100000);
+	const bool ended = status == 0;
+	if (!ended) {
+		kill(child, SIGKILL);
+		waitpid(child, NULL, 0);
+	}
+	result("after kill", ended);
 	close(fd);
 	unlink(path);
 

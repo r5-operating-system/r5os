@@ -1044,6 +1044,9 @@ common_vector_io(int fd, off_t pos, const iovec* vecs, size_t count, bool write,
 	if (movePosition) {
 		if (write && (descriptor->open_mode & O_APPEND) != 0)
 			newPosition = descriptor->ops->fd_seek(descriptor.Get(), 0, SEEK_END);
+		if (newPosition < 0)
+			newPosition = pos;
+				// an error is no position
 		descriptor->pos = newPosition;
 	}
 
@@ -1128,6 +1131,9 @@ common_user_io(int fd, off_t pos, void* buffer, size_t length, bool write)
 	if (movePosition) {
 		if (write && (descriptor->open_mode & O_APPEND) != 0)
 			newPosition = descriptor->ops->fd_seek(descriptor.Get(), 0, SEEK_END);
+		if (newPosition < 0)
+			newPosition = pos + length;
+				// an error is no position
 		descriptor->pos = newPosition;
 	}
 
