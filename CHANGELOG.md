@@ -55,6 +55,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
+## 2026-12-26 - The website's address is www.r5os.org
+
+**Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
+
+**What changed.** Links to the website say `https://www.r5os.org/`: the home page and first tile of Aomi, the start page and two bookmarks of WebPositive, `welcome`, `userguide`, `quicktour`, PoorMan, the README on the boot volume, the page of the update site, the brand kit and the documents. A home page that a person already saved stays as it is.
+
+**Not changed, on purpose.** The update channel (`distro/update/product-channel.json`): the update service refuses a redirect and Alpha 1 has that address built in. The identifier of the source "R5 apps", which is a fixed name and not a link. Older changelog entries. `distro/appsolutely/apps.json`, which moves to r5-apps in #6050.
+
+**Limits.** The new address needs both R5's server and GitHub Pages.
+
+**Tested.** The addresses used here answer 200. In QEMU (26 Dec 2026) a new account opens WebPositive on https://www.r5os.org/, the first tile of Aomi opens that address, and both bookmarks have it. The other links were not opened there.
+
+## 2026-12-26 - The blue button is as high as the button beside it
+
+**Problem.** The owner saw it in Randomizer and in the games: the blue button was higher than the plain button next to it (34 and 29 pixels). On 7 Dec 2026 the owner had already asked for the same height. That change measured the height with the label font of the blue button, which is one step larger, so the button stayed 5 pixels higher.
+
+**What changed.** `BAppearanceKit::BAccentButton` (`distro/ui/AccentButton.cpp`) takes its height from a plain `BButton`. This changes every program that uses it, also those from the store, without a new package. On Sign in and on the lock screen the blue button now has the 32 pixels of the other buttons there.
+
+**Tested (QEMU, 26 Dec 2026).** In Randomizer, Copy and New password are both 29 pixels high and start on the same row. Sign in and the lock screen look right, and the lock screen opens with Unlock. Theme R5, light, 100 percent. Not looked at: R5 Modern, larger text, the installer.
+
 ## 2026-12-26 - Seven small games in Appsolutely
 
 **What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
