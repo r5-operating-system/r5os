@@ -1620,11 +1620,11 @@ flush_drive_cache(int device)
 	}
 	return error;
 }
-// SPDX-SnippetEnd
 
 
 static status_t
 _dosfs_fsync(struct vnode* bsdNode, bool flushDrive)
+// SPDX-SnippetEnd
 {
 	mount* bsdVolume = bsdNode->v_mount;
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
