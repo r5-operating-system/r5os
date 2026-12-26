@@ -1996,13 +1996,14 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	int64 statusTime = 0;
 	while (status == B_OK) {
 		inode->WriteLockInTransaction(transaction);
+		if (inode->IsDeleted() || inode->IsAborted()) {
+			// Somebody removed it while it had no lock. It is not in the
+			// indices anymore, and nothing would take it out again (#6071).
+			break;
+		}
 		if (updateIndices) {
 			modifiedTime = inode->Node().last_modified_time;
 			statusTime = inode->Node().status_change_time;
-		} else if (inode->IsDeleted()) {
-			// (the journal was free meanwhile)
-			status = B_ENTRY_NOT_FOUND;
-			break;
 		} else {
 			// These times were only in memory.
 			inode->Node().last_modified_time = modifiedTime;

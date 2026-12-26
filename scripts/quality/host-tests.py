@@ -554,6 +554,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
             "-Wl,--wrap=fssh_cache_start_transaction",
+            "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
@@ -1332,6 +1333,15 @@ def run_bfs_stopped_changes(binary: pathlib.Path, work: pathlib.Path,
         if "  /myfs/f\n" not in output or "missing from index" in output:
             problems.append("the file is not in the index any more")
         finish(name, problems, "look at is_index_incomplete() in bfs")
+
+    name = "a file that is removed while it is closed"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = fssh_session(binary, work, env, name, [
+        ("r5removed /myfs/f", False), ("sync", False), ("checkfs", False),
+        ("quit", False)], image)
+    finish(name, problems + checkfs_damage(output, 1),
+        "look at IsDeleted() in bfs_free_cookie()")
 
     # No memory for the transaction of a command. After the sync there is no
     # open one that it could join.

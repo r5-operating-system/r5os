@@ -14,16 +14,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-26 - BFS: two programs can append to one file
 
-**Problem.** Found by reading the code (#5927, #5929, point 3 of #6040), and Haiku has them as well.
+**Problem.** Found by reading the code (#5927, #5929, #6071, point 3 of #6040), and Haiku has them as well.
 
 - Two programs that added lines to the same file at the same moment wrote over each other. BFS looked up the end of the file before it had the lock that keeps it. In the test only 32,000 of 60,000 bytes were left.
 - When a program had a file mapped and another one made it shorter, both could wait for each other forever, and nothing could write to that volume anymore. Overwriting a program while it runs is enough. ext2 has the same fault.
 - When the index of sizes or times could not be changed, the half change was written.
+- A file that was removed at the moment it was closed came back in the indices, and nothing took it out again.
 - With no memory for a transaction, BFS stopped the computer with a kernel panic.
 
-**What changed.** BFS chooses the place of an append with the lock held. A page fault marks its page as the file cache does, so whoever makes the file shorter does not wait for it; that is one fix in the kernel for all file systems. A change that an index refuses is taken back and made again without the index. Every transaction is checked before it is used. The disk format is the same. The rules are in `docs/KERNEL.md`, "Writes that fail".
+**What changed.** BFS chooses the place of an append with the lock held. A page fault marks its page as the file cache does, so whoever makes the file shorter does not wait for it; that is one fix in the kernel for all file systems. A change that an index refuses is taken back and made again without the index. Closing a file looks again whether it was removed. Every transaction is checked before it is used. The disk format is the same. The rules are in `docs/KERNEL.md`, "Writes that fail".
 
-**Tests.** `scripts/quality/bfs-stopped.cpp` is new: it lets an index refuse a number, or a transaction not start, for 13 commands. The append test that ext2 had now also runs on BFS, FAT and NTFS. With the old BFS code all 14 cases for BFS fail, and `bfs_shell` stops in 11 of them.
+**Tests.** `scripts/quality/bfs-stopped.cpp` is new: it lets an index refuse a number, or a transaction not start, for 13 commands, and removes a file while it is closed. The append test that ext2 had now also runs on BFS, FAT and NTFS. With the old BFS code all 15 cases for BFS fail, and `bfs_shell` stops in 11 of them.
 
 **Limits.** The page fault is only checked by reading: the host tests have no page faults. A `read()` into memory that is the same file mapped can still wait forever when another thread cuts the file at that moment. Creating, removing and renaming a file, and changing an attribute, still write a half change when an index fails. Not built into an image yet, and not run in QEMU.
 

@@ -421,6 +421,7 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
 
 - **A write with `O_APPEND` gets its place late.** Two programs can append at the same time, so the end of the file is only known with the lock that keeps the size: `fGapLock` in `Inode::WriteAt()` of BFS, `SizeLock()` in ext2, `v_size_lock` in FAT, `vnode::size_lock` in NTFS and `WriteLock()` in exFAT.
 - **An index of BFS that is changed half is not written.** When `Index::UpdateSize()` or `UpdateLastModified()` fails, the old number can be gone without the new one. `bfs_write_stat()` and `bfs_free_cookie()` then take the change back and make it again without the indices. So a damaged index or a full disk does not keep a file from getting its size. The index has the old number until the file is closed after another change, or `checkfs` runs.
+- **Closing a BFS file looks at `IsDeleted()` with the inode locked** (#6071). A file that was removed just before is not in the indices anymore, and must not get back in.
 - **A BFS transaction can fail to start**, when there is no memory. `Transaction::IsStarted()` has to be looked at before `WriteLockInTransaction()`, which panics otherwise.
 
 **Limits.** This is about the contents of files. Metadata goes through the block cache: a disk that refuses it can still end in a kernel panic on BFS (#5847), and `sync()` has no time limit for it. `fsync()` on BFS writes the pages and not the journal, as before.
