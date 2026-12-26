@@ -628,7 +628,7 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 	*_length = min_c(ioSize, *_length);
 
 	bool attribute = false;
-	OpenState* state = NULL;
+	OpenState* state = fOpenState;
 	if (cookie != NULL) {
 		attribute = cookie->fOpenState->fInfo.fHandle != fInfo.fHandle;
 		state = cookie->fOpenState;
