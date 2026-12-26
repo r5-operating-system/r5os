@@ -32,7 +32,92 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Mistake.** The first version of this change also let some requests fail at once when the server did not answer. The review found that this could leave locks and open files behind on the server. It was taken out, see #6136.
 
-**Tested.** The checks of `nfs-test-server.py` with requests made by hand. The file system itself is not built or started yet.
+**Tested.** In QEMU (AMD64), 26 Dec 2026, with NFS-Ganesha and with `nfs-test-server.py`: a file was mapped and closed after a new mount, and all its pages were right. With `--check-users`, a user with the extra group could read a private file, also through the cache, and a user without it could not. 15 renames over a file that was just written gave the right file on both servers, and no "Stream GetInt != op!" in the log. Copying, moving, links, small files and four copies at once passed as before. **Not tested:** a Linux server or a NAS.
+
+## 2026-12-26 - Pulling out a FAT stick while it is written (#6127)
+
+**Problem.** Two faults, both seen in QEMU with a FAT32 stick that was removed during a write.
+
+1. `updatefats()` copies a FAT block to the other copies of the FAT. It said "getblk() never fails" and used the result without a check. In R5, `getblk()` reads the block, and gives nothing when the disk is gone. The system stopped in the kernel debugger.
+2. `unmount -f` never ended. `fs_unmount()` kept saying that the root folder had one reference too many.
+
+**Who kept that reference.** Another `fs_unmount()`. When a disk goes away, the disk device manager unmounts its volumes itself. That thread holds `sMountOpLock` and waits until nobody uses the volume. A program that calls `unmount` with a path takes a reference to the root folder, and kept it while it waited for `sMountOpLock`. Each waited for the other. This was found by reading the code. The two threads were not looked at in the debugger.
+
+There was a second way to the same end. `fs_mount()` and `fs_unmount()` take `sMountOpLock` first and then the lock of the disk device. The disk device manager held the lock of the device, and that of the manager for a partition, and then called `vfs_unmount()`.
+
+**What changed.**
+
+- `fs_unmount()` only keeps the number of the volume while it waits. When somebody else has unmounted the volume meanwhile, a call with a path waits until that is really done, and then returns without an error: the file system of the other thread can still be writing. Before, that was a panic. A path that is not a mount point is refused before the volume is synced.
+- `KDiskDeviceManager` unmounts the volumes of a disk before it removes the disk, one at a time and without holding the device: for a disk that is pulled out, for a card that is taken out of a reader, and for a disk image. When one volume of a disk cannot be unmounted, the others still are. `KDiskDeviceManager.cpp` is now in `distro/`.
+- An image file that got its own disk device for a mount: the device is unlocked before it is deleted. Before, a second mounted partition of the same image could lock up.
+- A partition that is mounted can no longer be deleted. Uninitializing a mounted partition was refused already, but left it busy for ever.
+- FAT, `updatefats()`: a copy that cannot be read is skipped, with a line in the syslog. The other copies are written. When the link to new clusters could not be written, all of them are given back, not only the first.
+- FAT, `extendfile()`: two more `getblk()` calls without a check, and a panic when the FAT could not be read. They return an error now, and the caller takes the new clusters off the file again.
+- FAT, `getblkx()`: when one block of a cluster could not be read, the blocks before it stayed in use for ever, and the next user of the buffer found old pointers. `malloc()` was not checked. `bdwrite()` lost the buffer after an error. `vfs_bio.c` is now in `distro/`.
+- FAT, `deget()`: when the FAT could not be read, a folder got size 0 and looked empty. A new file could then make FAT free the clusters of that folder. After a read error, opening the folder is an error now. When its chain leads out of the volume, the folder shows the part before that, and the volume is read-only, so that the files can still be copied. The memory of a node that could not be read is freed.
+- FAT, `dosfs_release_vnode()`: after an error it stopped half way. The file cache stayed, and the file could not be opened again until the next mount.
+- FAT, `removede()`: after a failed delete, the size of the file was not written any more. Once the entry of the file is gone, an error further on (the rest of a long name) no longer makes the whole delete fail, which left the file half deleted in memory.
+- FAT, rename: the result of two lookups was not looked at. After a read error, the wrong entry could be removed. A read error also no longer counts as "the target does not exist".
+- FAT: a volume that was dirty at mount stays marked as dirty, and so does one where a FAT copy was skipped, an entry could not be written, or the root folder could not be read. Before, an unmount in R5 marked it as clean, and no other system offered a check.
+- FAT: a rename could keep a reference to the target, `readdir` with a small buffer kept a block, and a mount that failed on the volume label kept the block cache.
+- Block cache: when a block could not be read, it stayed counted as "being read". The unmount then waited for it for ever, with every file system. This was found in QEMU with the first build of these repairs: the stack of the hanging thread showed `block_cache_delete()`. Haiku has it as well.
+- Block cache, found in the review of that: a thread that waits for a block no longer looks at it when the read failed, because it is freed then. A block that is read ahead can no longer be used for something else, or freed, while the disk still writes into it.
+
+All other calls of `getblk()` and `bread()` in FAT were read. They check the result.
+
+**Limits.** Data that was not on the stick yet is lost, and the stick has to be checked afterwards. With a bad block in the second FAT, that copy is older than the first. A FAT32 volume whose root folder cannot be read is no longer mounted. A folder whose chain runs in a circle still looks empty. A delete that cannot be written to the disk at once reports no error; the syslog has a line. R5 cannot check a FAT volume itself, so a dirty stick stays dirty until another system or `fsck.fat` checked it. Between the moment a card leaves its reader and the end of the unmount by the system, `unmount` can say that the volume is busy.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026. A FAT32 stick was pulled out four times while files were copied to it: no panic, and `unmount -f` was done in at most 10 seconds. The stick was mounted again each time, and the files from before could be read. After more than one pull its FAT was damaged; the volume then became read-only by itself, as it should. Two unmounts at the same moment: one works, the other can say that the volume is busy, and nothing is lost. Also 300 long names, a rename, and a disk image that is mounted, written, unmounted and compared. **Not tested:** a real stick, a card reader, and a bad block in a FAT.
+
+## 2026-12-26 - Disks: a read, a write or a flush that failed is reported
+
+**Problem.** Found by reading the code, in a review of #6052. Haiku has all of it.
+
+- **SATA.** When a disk refused a command or could not carry it out, the driver passed that on without a reason, and the SCSI layer took it for a command that worked. A bad sector gave a program the wrong contents instead of an error, and a failed write or flush counted as saved.
+- **SCSI.** A drive can say afterwards that an earlier write failed. It does not carry out the request that gets this answer. R5 took that answer for "fine", so two writes were lost and nobody heard of it.
+- **USB.** After five failed flushes in a row, or one refused one, a USB disk counted as a disk without a cache, also when it had flushed before.
+
+**What changed.** The SATA driver says what went wrong, with the same codes as the driver for older ATA disks. A request that the bus calls failed is never fine anymore. After "an earlier write failed" the request is sent again, and the next flush gives an error. A USB disk that did one flush keeps its errors, and the disks in one card reader no longer decide for each other.
+
+- **No flush is no error.** A SATA disk that does not have the command is not asked, and a disk that refuses it counts as one without a cache.
+- **A lost write is told to everybody.** A drive may say only once that it could not write its cache. When `sync()`, another volume or the `close()` of a program got that answer, the next flush worked, and BFS went on as if its log was on the disk. devfs now counts the failed flushes of a disk, and every open file of that disk and its partitions hears of each one once. `sync()` returns the error too.
+- **A flush is tried again** after a reset or "becoming ready", and it can take a minute, as in Linux; it was 20 seconds for SATA and 10 for USB and other SCSI disks. A disk that stays silent is not asked again, because everything that uses it waits, and the shutdown too. A USB disk that never did a flush gets 20 seconds, as before. When something was written since the last flush and the drive says that it was reset, the flush works and still gives an error, because the cache of the drive can be empty.
+- **An error of the SATA link** without a word of the disk no longer counts as success: the command is sent again. An error from a moment when the port had nothing to do no longer counts for the next command.
+- **Another card in a reader** does not get the error of the old one. A volume that was on the old card hears that it is gone.
+- **A USB disk that is "becoming ready"** stays in use. The driver took that answer for "no disk", and refused every read and write after it.
+
+**Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 30 of its checks failed in the first version. What the USB driver and devfs decide after a flush is in headers of their own, and the test runs those too. With one fix at a time taken out it fails every time. The drivers around it are compiled with the compiler of R5, and only checked by reading.
+
+**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A slow USB disk whose very first flush takes longer than 20 seconds gives an error. A disk with bad sectors can now show errors that were hidden before. Not tried with a real disk that fails.
+
+## 2026-12-26 - close() and sync() tell when data can be lost
+
+**Problem.** Found while reading the code for the BFS round. When a volume stops after a disk error, `close()` of a file on it still said that all was well. The kernel threw away what the file system returned, for every file system. Haiku does the same. The kernel call behind `sync()` also returned no error. When the close hook of a file system failed, the locks that a program had on the file stayed.
+
+**What changed.** `close()` returns the error for a regular file that was open for writing. BFS and ext2 now report a volume that has stopped; exFAT already returned its errors, but nobody saw them. FUSE errors have the right sign, and a FUSE file system that has no flush gives no error. Everything else, such as devices and sockets, answers as before, because several drivers return an error for a `close()` that went well. `sync()` in the kernel tries every volume and returns the first error. Locks are always released. See `docs/KERNEL.md`.
+
+**Tests.** The host tests stop a BFS volume while a file is open twice: `sync` and the writer get the error, the reader does not. A test of ext2 failed now and then with "Invalid argument" (#6051). That was `fs_shell`, the program that runs the tests: a new file gets the number of a removed one, and somebody else can still be looking at the old file. The kernel waits then, but `fs_shell` did not. Now it does. With 12 of these tests at once, 23 of 60 failed on `main`; now one does, for another reason (#6130).
+
+**Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. Only the last `close()` of a file that is open more than once through `dup()` or `fork()` gives the error, and after a forced unmount none does. A BFS volume that stops because its data is damaged says so together with #6052. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
+
+## 2026-12-26 - Appsolutely: TowerUp, ClipUp, Randomizer, PecoBeat and R5 ToDo
+
+**What changed.** The five are in the source R5 apps (owner, 26 Dec 2026). They are built from the r5-apps repository and released here as `pkg-*`, with their lines in `distro/packages/packages.sha256`, and texts, icons and screenshots in `distro/appsolutely`. All five are MIT. The shapes of the people in TowerUp come from MakeHuman (CC0).
+
+**Tested.** In QEMU: the five packages install together, start and work. Each package was downloaded again after the upload and has the same sha256. `appsolutely-pages.py` makes the pages for 25 apps. **Not tested:** a real GPU, larger text, TowerUp in French.
+
+## 2026-12-26 - BFS: a deleted file does not come back with the contents of another
+
+**Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
+
+- the deleted file was back, with the contents of the new one. A program that saves with "write a new file, rename it over the old one" could lose both.
+- the log still had an old inode or a part of a folder for such a block. The next mount wrote that over the contents of the new file, also when it was saved with `fsync()`.
+
+**What changed.** A freed block waits until the log on the disk does not need it anymore. When the disk is nearly full and only such blocks are left, BFS writes its log first and then goes on. TRIM leaves these blocks alone as well; it writes the log first, so that what was just deleted is trimmed too. Making a volume smaller with `resizefs` crashed, because it released a lock that it had never taken; that works now. If it fails while the new size or the new place of the log is written, or after that, the volume becomes read-only. A file whose preallocated blocks cannot be given back at the close keeps them all; before, a part could be gone while the file still counted on it. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** Two new cases in `scripts/quality/bfs_log.py`, both on a nearly full volume and with both block caches. With blocks free at once, 178 of 187 disks had a deleted file with the contents of another one, and 13 or 14 of 191 a damaged file after `fsync()`. With this change none has. A change that runs out of space after the log was written in its middle is taken back completely, and the free space is the same as before. A link and an attribute are made while only freed blocks are left. The volume is also made smaller, and read back, also when files have to move, when another program fills it in the meantime, and when any write of the superblock fails.
+
+**Limits.** Space that was just freed can take a moment to be usable, and on a nearly full disk that costs a write of the log. TRIM and everything with two threads are only checked by reading: `bfs_shell` has no TRIM. A new file that was not saved with `fsync()` can still show old contents of the deleted file after a crash, because its size goes to the disk before its contents. When a computer stops while a file is being deleted, its blocks can stay in use until the next `checkfs`; it was like that before. Making a volume larger fails, as before (#6102), and a volume where `resizefs` moved files cannot be unmounted (#6132). Not built into an image yet, and not run in QEMU.
 
 ## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() writes the log
 
@@ -49,8 +134,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **A mistake on the way.** The first version flushed the drive in a callback of the block cache, with a lock held that is for all volumes. A slow drive would have stopped every volume, and a BFS image in a file on a BFS disk could wait for itself. The log flusher does it now, and a test fails when a flush or a write is done with that lock held.
 
-**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. In QEMU an `fsync()` took 5.4 ms, it was 2.7; 3000 small files and removing them took as long as before (`scripts/bfs-speed-guest.sh`). Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
-
+**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
 
 ## 2026-12-26 - No needless USB errors after a wake (#6129)
 

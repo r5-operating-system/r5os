@@ -299,16 +299,25 @@ private:
 			status_t			_FreeStaticStreamArray(Transaction& transaction,
 									int32 level, block_run run, off_t size,
 									off_t offset, off_t& max);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			_FreeStreamArray(Transaction& transaction,
 									block_run* array, uint32 arrayLength,
-									off_t size, off_t& offset, off_t& max);
+									off_t size, off_t& offset, off_t& max,
+									bool hold);
+			// SPDX-SnippetEnd
 			status_t			_AllocateBlockArray(Transaction& transaction,
 									block_run& run, size_t length,
 									bool variableSize = false);
 			status_t			_GrowStream(Transaction& transaction,
 									off_t size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			_ShrinkStream(Transaction& transaction,
-									off_t size);
+									off_t size, bool hold = true);
+			// SPDX-SnippetEnd
 			status_t			_AddBlockRun(Transaction& transaction,
 									data_stream* dataStream, block_run run,
 									off_t targetSize, int32* rest = NULL);

@@ -12,6 +12,11 @@
 
 
 #include <ctype.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+// SPDX-SnippetEnd
 #include <fcntl.h>
 #include <limits.h>
 #include <stddef.h>
@@ -364,6 +369,23 @@ static UnusedVnodeList sToBeFreedVnodes;
 static spinlock sToBeFreedVnodesLock;
 static int32 sFreeUnusedVnodes;
 static ConditionVariable sVnodeUndertakerCondition;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The volumes that are no longer in sMountsTable, but whose file system can
+	still be writing. An entry is on the stack of the thread that unmounts.
+*/
+struct unfinished_unmount {
+	dev_t				volume;
+	unfinished_unmount*	next;
+};
+
+static mutex sUnfinishedUnmountsLock
+	= MUTEX_INITIALIZER("vfs unfinished unmounts");
+static unfinished_unmount* sUnfinishedUnmounts;
+static ConditionVariable sUnmountFinishedCondition;
+// SPDX-SnippetEnd
 
 #define MOUNTS_HASH_TABLE_SIZE 16
 static MountTable* sMountsTable;
@@ -6031,6 +6053,11 @@ vfs_init(kernel_args* args)
 		panic("vfs_init: error creating vnode hash table\n");
 
 	sVnodeUndertakerCondition.Init(NULL, "vnode undertaker");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sUnmountFinishedCondition.Init(NULL, "unmount finished");
+	// SPDX-SnippetEnd
 	thread_id vnodeUndertaker = spawn_kernel_thread(vnode_undertaker, "vnode undertaker",
 		B_NORMAL_PRIORITY, NULL);
 	if (vnodeUndertaker < 0)
@@ -6467,13 +6494,21 @@ file_close(struct file_descriptor* descriptor)
 		status = FS_CALL(vnode, close, descriptor->cookie);
 	}
 
-	if (status == B_OK) {
-		// remove all outstanding locks for this team
-		if (HAS_FS_CALL(vnode, release_lock))
-			status = FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
-		else
-			status = release_advisory_lock(vnode, NULL, descriptor, NULL);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Remove all outstanding locks for this team, also after an error: the
+	// descriptor is gone either way, and nobody else could remove them.
+	if (HAS_FS_CALL(vnode, release_lock))
+		FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
+	else
+		release_advisory_lock(vnode, NULL, descriptor, NULL);
+
+	// Only for a file that could be written the error says that data is lost.
+	// Several drivers return one for a close() that went well.
+	if (!S_ISREG(vnode->Type()) || (descriptor->open_mode & O_RWMASK) == O_RDONLY)
+		return B_OK;
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -8759,6 +8794,53 @@ err1:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+add_unfinished_unmount(unfinished_unmount* unmount, dev_t volume)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	unmount->volume = volume;
+	unmount->next = sUnfinishedUnmounts;
+	sUnfinishedUnmounts = unmount;
+}
+
+
+static void
+remove_unfinished_unmount(unfinished_unmount* unmount)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	unfinished_unmount** link = &sUnfinishedUnmounts;
+	while (*link != unmount)
+		link = &(*link)->next;
+	*link = unmount->next;
+
+	sUnmountFinishedCondition.NotifyAll();
+}
+
+
+/*!	Waits until another thread that is unmounting \a volume is done, so that
+	its disk can be taken out. The caller must not hold sMountOpLock: the other
+	thread can need it once more.
+*/
+static void
+wait_for_unfinished_unmount(dev_t volume)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	while (true) {
+		unfinished_unmount* unmount = sUnfinishedUnmounts;
+		while (unmount != NULL && unmount->volume != volume)
+			unmount = unmount->next;
+		if (unmount == NULL)
+			return;
+
+		sUnmountFinishedCondition.Wait(&sUnfinishedUnmountsLock);
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 {
@@ -8778,12 +8860,27 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (path != NULL) {
+		// Do not keep the reference while waiting for sMountOpLock. When a stick
+		// is pulled out, the system unmounts the volume itself. It holds that
+		// lock, and waits until nobody has a reference to the root (#6127).
+		const bool isMountPoint
+			= pathVnode->mount->root_vnode == pathVnode.Get();
+		mountID = pathVnode->device;
+		pathVnode.Unset();
+		if (!isMountPoint)
+			return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// A file system that is read-only already, because its disk refused writes,
 	// cannot write what is left, now or later. Refusing the unmount would not
 	// save anything. A damaged FAT volume is read-only too, but can still write.
 	struct fs_info info;
-	const bool readOnly = fs_read_info(
-			path != NULL ? pathVnode->device : mountID, &info) == B_OK
+	const bool readOnly = fs_read_info(mountID, &info) == B_OK
 		&& (info.flags & B_FS_IS_READONLY) != 0
 		&& (info.flags & R5_FS_STILL_WRITES_BACK) == 0;
 	// SPDX-SnippetEnd
@@ -8799,44 +8896,38 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	PageWriteFailures failures;
-	err = fs_sync(path != NULL ? pathVnode->device : mountID, &failures);
+	err = fs_sync(mountID, &failures);
 	const bool syncFailed = err != B_OK;
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
-		return err;
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	if (err != B_OK) {
-		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
-			" (%s), unmounting anyway\n",
-			path != NULL ? pathVnode->device : mountID, strerror(err));
-	}
 	// SPDX-SnippetEnd
 
 	RecursiveLocker mountOpLocker(sMountOpLock);
 	ReadLocker mountLocker(sMountLock);
 
-	mount = find_mount(path != NULL ? pathVnode->device : mountID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mount = find_mount(mountID);
 	if (mount == NULL) {
-		panic("fs_unmount: find_mount() failed on root vnode @%p of mount\n",
-			pathVnode.Get());
+		// Somebody else unmounted it while we waited, so the error of our sync
+		// says nothing. With a path, we know that it was mounted before. Its
+		// file system can still be writing, and the disk must stay until then.
+		mountLocker.Unlock();
+		mountOpLocker.Unlock();
+		if (path == NULL)
+			return B_BAD_VALUE;
+		wait_for_unfinished_unmount(mountID);
+		return B_OK;
 	}
 
 	mountLocker.Unlock();
 
-	if (path != NULL) {
-		if (mount->root_vnode != pathVnode.Get()) {
-			// not mountpoint
-			return B_BAD_VALUE;
-		}
-
-		pathVnode.Unset();
+	if (syncFailed) {
+		if ((flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
+			return err;
+		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
+			" (%s), unmounting anyway\n", mountID, strerror(err));
 	}
+	// SPDX-SnippetEnd
 
 	// if the volume is associated with a partition, lock the device of the
 	// partition as long as we are unmounting
@@ -9027,6 +9118,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	add_vnode_to_mount_list(mount->root_vnode, mount);
 	mount->root_vnode = NULL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	unfinished_unmount unfinished;
+	add_unfinished_unmount(&unfinished, mount->id);
+	// SPDX-SnippetEnd
+
 	// remove the mount structure from the hash table
 	rw_lock_write_lock(&sMountLock);
 	sMountsTable->Remove(mount);
@@ -9052,12 +9150,27 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	if (partition) {
 		partition->SetVolumeID(-1);
 
-		if (mount->owns_file_device)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (mount->owns_file_device) {
+			// This unmounts what else is mounted from the image, and must not
+			// do that with the device locked. Being busy, it is not mounted
+			// again meanwhile.
+			partition->SetBusy(true);
+			writeLocker.Unlock();
 			KDiskDeviceManager::Default()->DeleteFileDevice(partition->ID());
+		}
+		// SPDX-SnippetEnd
 		partition->Unregister();
 	}
 
 	delete mount;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	remove_unfinished_unmount(&unfinished);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -9173,8 +9286,32 @@ fs_sync(dev_t device, PageWriteFailures* failures)
 	// SPDX-SnippetEnd
 
 	// Finally, flush the underlying device's write cache (if possible.)
-	if (mount->partition != NULL && mount->partition->Device() != NULL)
-		ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mount->partition != NULL && mount->partition->Device() != NULL
+		&& ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE) != 0) {
+		// Only what says that data is lost. Many drives have no cache, and say
+		// that in all kinds of ways.
+		const status_t flushStatus = errno;
+		switch (flushStatus) {
+			case B_IO_ERROR:
+			case B_TIMED_OUT:
+			case B_DEV_TIMEOUT:
+			case B_DEV_NOT_READY:
+			case B_DEV_BAD_DRIVE_NUM:
+			case B_DEV_UNREADABLE:
+			case B_DEV_RECALIBRATE_ERROR:
+			case B_DEV_SEEK_ERROR:
+			case B_DEV_READ_ERROR:
+			case B_DEV_WRITE_ERROR:
+			case B_DEV_CRC_ERROR:
+				if (status == B_OK)
+					status = flushStatus;
+				break;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	put_mount(mount);
 	return status;
@@ -9418,6 +9555,11 @@ status_t
 _kern_sync(void)
 {
 	// Note: _kern_sync() is also called from _user_sync()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t firstError = B_OK;
+	// SPDX-SnippetEnd
 	int32 cookie = 0;
 	dev_t device;
 	while ((device = next_dev(&cookie)) >= 0) {
@@ -9425,10 +9567,20 @@ _kern_sync(void)
 		if (status != B_OK && status != B_BAD_VALUE) {
 			dprintf("sync: device %" B_PRIdDEV " couldn't sync: %s\n", device,
 				strerror(status));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (firstError == B_OK)
+				firstError = status;
+			// SPDX-SnippetEnd
 		}
 	}
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
 
 

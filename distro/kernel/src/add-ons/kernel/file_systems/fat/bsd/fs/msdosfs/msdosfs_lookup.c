@@ -334,11 +334,22 @@ r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
 	diroff = 0;
 	for (frcn = 0;; frcn++) {
 		error = pcbmap(dp, frcn, &bn, &cluster, &blsize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (error) {
 			if (error == E2BIG)
 				break;
+			/*
+			 * Haiku: a damaged folder ends where deget() found the
+			 * last good cluster. What is not before it, is not there.
+			 */
+			if (CHANGES_REFUSED(pmp) && dp->de_FileSize != 0 &&
+			    (u_long)de_cn2off(pmp, frcn) >= dp->de_FileSize)
+				break;
 			return (error);
 		}
+		// SPDX-SnippetEnd
 		error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
 		if (error) {
 			return (error);
@@ -1186,13 +1197,33 @@ removede(struct denode *pdep, struct denode *dep)
 	offset += sizeof(struct direntry);
 	do {
 		offset -= sizeof(struct direntry);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		error = pcbmap(pdep, de_cluster(pmp, offset), &bn, 0, &blsize);
-		if (error)
-			return error;
-		error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
+		if (error == 0)
+			error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
 		if (error) {
-			return error;
+			/*
+			 * Haiku: when nothing was removed yet, the file stays.
+			 * Without its reference, deupdat() would not write its
+			 * size any more.
+			 */
+			if (offset == pdep->de_fndoffset) {
+				dep->de_refcnt++;
+				return error;
+			}
+			/*
+			 * The entry itself is gone already, so the file is
+			 * removed. The rest of its long name does no harm, and a
+			 * disk check takes it away.
+			 */
+			printf("%s: part of a long name was not removed: %s\n",
+			    pmp->pm_mountp->mnt_stat.f_mntonname, strerror(error));
+			pmp->pm_mountp->mnt_needs_check = 1;
+			return 0;
 		}
+		// SPDX-SnippetEnd
 		ep = bptoep(pmp, bp, offset);
 		/*
 		 * Check whether, if we came here the second time, i.e.
@@ -1220,10 +1251,22 @@ removede(struct denode *pdep, struct denode *dep)
 			    || ep->deAttributes != ATTR_WIN95)
 				break;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (DOINGASYNC(DETOV(pdep)))
 			bdwrite(bp);
-		else if ((error = bwrite(bp)) != 0)
-			return error;
+		else if ((error = bwrite(bp)) != 0) {
+			/*
+			 * Haiku: the entry is removed in the block cache, which
+			 * tries to write it again later. For everybody the file is
+			 * gone, so the caller must finish the removal.
+			 */
+			printf("%s: a removed entry is not on the disk yet: %s\n",
+			    pmp->pm_mountp->mnt_stat.f_mntonname, strerror(error));
+			pmp->pm_mountp->mnt_needs_check = 1;
+		}
+		// SPDX-SnippetEnd
 	} while (!(pmp->pm_flags & MSDOSFSMNT_NOWIN95)
 	    && !(offset & pmp->pm_crbomask)
 	    && offset);
