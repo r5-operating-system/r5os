@@ -150,6 +150,11 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
+### NFS server errors, from RenkuOS
+
+Location: `distro/rest/src/add-ons/kernel/file_systems/nfs4/NFS4Object.cpp` and `NFS4Inode.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. An error a server reports no longer stops the kernel, and a recalled delegation gets one retry, ported from RenkuOS (RenkuOS/Source, MIT) commits `dddc0d8918` and `6d88a5fbb4`, copyright 2026 Janos Szenfner. The snippets are MIT. `scripts/apply-rest-native.py` copies the files.
 ### Package updates that fail, from RenkuOS
 
 Location: `distro/rest/src/servers/package/` (`CommitTransactionHandler.cpp`, `CommitTransactionHandler.h`, `FSTransaction.cpp`, `FSTransaction.h`).

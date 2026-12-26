@@ -108,6 +108,7 @@ SECTIONS = {
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
     "Memory given back, from air/OS": ["air/OS", "Haiku"],
     "Robustness from air/OS": ["air/OS", "Haiku"],
+    "NFS server errors, from RenkuOS": ["RenkuOS", "Haiku"],
     "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
     "Fragmented files and the disk, from air/OS": ["air/OS", "Haiku"],
