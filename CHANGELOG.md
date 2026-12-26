@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - ext2, ext3 and ext4: a folder can be listed while it changes (#6130)
+
+**Problem.** Listing a folder could stop with "bad data" when another program removed a file from it at the same moment. The driver kept its place as a position in a block. When a name goes away, the entry before it takes the space, and that position could then be in the middle of an entry.
+
+**What changed.** Each time the listing goes on, the driver walks through the block to the first name at or after its place, as Linux does. It also sees blocks that the folder got since. When the first name of a block is removed, the second one stays where it is: it was moved to the front, and a listing that was already there skipped it.
+
+**Limits.** In a folder with an index, a block that is full is split, and half of its names move to a new block. A listing that had passed them gives them a second time. That was so before.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
