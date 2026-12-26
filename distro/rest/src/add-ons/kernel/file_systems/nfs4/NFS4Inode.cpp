@@ -72,7 +72,7 @@ NFS4Inode::GetChangeInfo(uint64* change, bool attrDir)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 status_t
-NFS4Inode::CommitWrites(bool retryFailedSend, uid_t uid, gid_t gid,
+NFS4Inode::CommitWrites(bool retryFailedSend, const RPC::Credentials& user,
 	uint64* verifier)
 // SPDX-SnippetEnd
 {
@@ -96,8 +96,7 @@ NFS4Inode::CommitWrites(bool retryFailedSend, uid_t uid, gid_t gid,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		Request request(serv, fFileSystem, uid, gid, retryFailedSend);
-		request.SkipWhenSilent();
+		Request request(serv, fFileSystem, user, retryFailedSend);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -929,10 +928,50 @@ NFS4Inode::OpenAttr(OpenState* state, const char* name, int mode,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Without \a cookie this fills the cache, as the user who opened the file for
-	reading last: the thread that does it belongs to nobody. Without \a state too,
-	the file is not open, but a program still has it mapped. The READ then has the
-	anonymous state ID (RFC 7530, 9.1.4.3), which a server can refuse.
+/*!	Who opened the file for writing last. */
+RPC::Credentials
+NFS4Inode::Writer()
+{
+	MutexLocker _(fUserLock);
+	return fWriter;
+}
+
+
+/*!	The users to read for the cache as, the first one first. The thread that
+	does it belongs to nobody. The others are for when the server refuses, as a
+	user can lose the right to read while another one still has the file open.
+	All of them had the file open, and nobody gets data from the cache without
+	opening the file. \a users has room for three.
+*/
+uint32
+NFS4Inode::_GetCacheReaders(const OpenState* state, RPC::Credentials* users)
+{
+	const RPC::Credentials* known[3] = {};
+	const bool writeOnly = state != NULL
+		&& (state->fMode & O_RWMASK) == O_WRONLY;
+
+	MutexLocker _(fUserLock);
+	// open for writing only: a part of a page is written, not by the reader
+	known[writeOnly ? 1 : 0] = fHasReader ? &fReader : NULL;
+	known[writeOnly ? 0 : 1] = state != NULL ? &state->fUser : NULL;
+	known[2] = fHasWriter ? &fWriter : NULL;
+
+	uint32 count = 0;
+	for (int i = 0; i < 3; i++) {
+		bool add = known[i] != NULL;
+		for (uint32 j = 0; add && j < count; j++)
+			add = !(users[j] == *known[i]);
+		if (add)
+			users[count++] = *known[i];
+	}
+	return count;
+}
+
+
+/*!	Without \a cookie this fills the cache, see _GetCacheReaders(). Without
+	\a state too, the file is not open, but a program still has it mapped. The
+	READ then has the anonymous state ID (RFC 7530, 9.1.4.3), which a server can
+	refuse.
 	@pre fDelegationLock and fWriteLock are read-locked.
 */
 // SPDX-SnippetEnd
@@ -946,22 +985,24 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 
 	uint32 attempt = 0;
 	bool useDelegationStateID = true;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	RPC::Credentials users[3];
+	uint32 user = 0;
+	uint32 userCount = cookie == NULL ? _GetCacheReaders(state, users) : 0;
+	if (userCount == 0) {
+		users[0] = RPC::Credentials::Current();
+		userCount = 1;
+	}
+	// SPDX-SnippetEnd
 	do {
 		RPC::Server* serv = fFileSystem->Server();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		uid_t uid = geteuid();
-		gid_t gid = getegid();
-		if (cookie == NULL && (fHasReader || state == NULL)) {
-			uid = fReaderUid;
-			gid = fReaderGid;
-		} else if (cookie == NULL) {
-			// open for writing only, and a part of a page is written
-			uid = state->fUid;
-			gid = state->fGid;
-		}
-		Request request(serv, fFileSystem, uid, gid);
+		Request request(serv, fFileSystem, users[user]);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -1011,6 +1052,10 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (reply.NFS4Error() == NFS4ERR_ACCESS && user + 1 < userCount) {
+			user++;
+			continue;
+		}
 		if (reply.NFS4Error() == NFS4ERR_OPENMODE && cookie == NULL
 			&& state != NULL && state->fDelegation == NULL) {
 			// The file is open for writing only by now, and somebody still has
@@ -1082,17 +1127,18 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bool useDelegationStateID = !resend && state != NULL;
+	// The user of the open file is the one who opened it first, maybe only for
+	// reading. When the server refuses that one, the user who opened it for
+	// writing is tried.
+	const RPC::Credentials writer = cookie != NULL ? cookie->fUser : Writer();
+	bool asWriter = state == NULL || state->fUser == writer;
 	// SPDX-SnippetEnd
 	do {
 		RPC::Server* serv = fFileSystem->Server();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		Request request(serv, fFileSystem,
-			state != NULL ? state->fUid : fWriterUid,
-			state != NULL ? state->fGid : fWriterGid);
-		if (cookie == NULL)
-			request.SkipWhenSilent();
+		Request request(serv, fFileSystem, asWriter ? writer : state->fUser);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -1146,6 +1192,10 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (reply.NFS4Error() == NFS4ERR_ACCESS && !asWriter) {
+			asWriter = true;
+			continue;
+		}
 		if (state == NULL && reply.NFS4Error() == NFS4ERR_LOCKED) {
 			// Somebody else has it locked, or open so that others cannot write.
 			// That can take for ever.

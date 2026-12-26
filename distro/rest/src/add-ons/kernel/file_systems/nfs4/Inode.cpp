@@ -53,11 +53,9 @@ Inode::Inode()
 	fUnstableSequence = 0;
 	fUnstableFile = NULL;
 	fResending = NULL;
-	fWriterUid = 0;
-	fWriterGid = 0;
+	mutex_init(&fUserLock, "nfs4 Inode::fUserLock");
 	fHasReader = false;
-	fReaderUid = 0;
-	fReaderGid = 0;
+	fHasWriter = false;
 	fWriterCount = 0;
 	fCacheWriteFailed = false;
 	// SPDX-SnippetEnd
@@ -221,6 +219,7 @@ Inode::~Inode()
 	rw_lock_destroy(&fWriteLock);
 	mutex_destroy(&fCommitLock);
 	mutex_destroy(&fUnstableLock);
+	mutex_destroy(&fUserLock);
 	// SPDX-SnippetEnd
 
 	ASSERT(fAIOCount == 0);
@@ -1392,12 +1391,11 @@ Inode::SyncAndCommit(bool force, OpenStateCookie* cookie)
 
 	// The server is liable to deny a commit request that does not come from a user who
 	// opened the file.
-	uid_t uid = cookie != NULL ? cookie->fUid : geteuid();
-	gid_t gid = cookie != NULL ? cookie->fGid : getegid();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const status_t commitStatus = Commit(uid, gid);
+	const status_t commitStatus = Commit(cookie != NULL
+		? cookie->fUser : RPC::Credentials::Current());
 	return syncStatus != B_OK ? syncStatus : commitStatus;
 	// SPDX-SnippetEnd
 }

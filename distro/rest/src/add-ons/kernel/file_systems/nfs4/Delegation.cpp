@@ -26,8 +26,6 @@ Delegation::Delegation(const OpenDelegationData& data, Inode* inode,
 	fInode(inode),
 	fAttribute(attribute),
 	fStateSeq(data.fStateSeq),
-	fUid(geteuid()),
-	fGid(getegid()),
 	fRecalled(false)
 {
 	ASSERT(inode != NULL);
@@ -37,6 +35,7 @@ Delegation::Delegation(const OpenDelegationData& data, Inode* inode,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fRecallQueued = 0;
+	fUser = RPC::Credentials::Current();
 	// SPDX-SnippetEnd
 }
 
@@ -72,7 +71,7 @@ Delegation::DoGiveUp(bool truncate, bool wait)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	const status_t commitStatus = fInode->Commit(fUid, fGid);
+	const status_t commitStatus = fInode->Commit(fUser);
 	if (commitStatus != B_OK) {
 		// nobody waits for this who could be told
 		INFORM("the server did not commit changes of node %" B_PRIdDEV ":%"
@@ -121,7 +120,12 @@ Delegation::Dump(void (*xprintf)(const char*, ...)) const
 		xprintf("\ttype OPEN_DELEGATE_READ, ");
 	else if (fData.fType == OPEN_DELEGATE_WRITE)
 		xprintf("\ttype OPEN_DELEGATE_WRITE, ");
-	xprintf("attribute %d, uid %" B_PRIu32 ", gid %" B_PRIu32 "\n", fAttribute, fUid, fGid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	xprintf("attribute %d, uid %" B_PRIu32 ", gid %" B_PRIu32 "\n", fAttribute,
+		fUser.fUid, fUser.fGid);
+	// SPDX-SnippetEnd
 	xprintf("\tstate id and sequence %" B_PRIu32 " %" B_PRIu32 " %" B_PRIu32 " %" B_PRIu32 "\n",
 		fData.fStateID[0], fData.fStateID[1], fData.fStateID[2], fData.fStateSeq);
 
@@ -144,16 +148,15 @@ Delegation::ReturnDelegation()
 		// SPDX-SnippetEnd
 
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, fUid, fGid);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(serv, fFileSystem, fUser);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		req.PutFH(fInfo.fHandle);
 		req.DelegReturn(fData.fStateID, fData.fStateSeq);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		request.SkipWhenSilent();
-		// SPDX-SnippetEnd
 
 		status_t result = request.Send();
 		if (result != B_OK)

@@ -59,8 +59,7 @@ struct UnstableFile : DoublyLinkedListLinkImpl<UnstableFile> {
 			DoublyLinkedList<UnstableWrite> fWrites;
 			uint32				fSize;
 			uint64				fSequence;
-			uid_t				fUid;
-			gid_t				fGid;
+			RPC::Credentials	fUser;
 };
 // SPDX-SnippetEnd
 
@@ -116,10 +115,10 @@ public:
 					status_t	Access(int mode);
 
 					status_t	Sync(bool force = false, bool wait = true);
-					status_t	Commit(uid_t uid, gid_t gid);
 					// SPDX-SnippetBegin
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
+					status_t	Commit(const RPC::Credentials& user);
 					status_t	CommitUnstable();
 	inline			bool		CanWriteUnopened() const;
 					void		Opened(int mode);
@@ -259,7 +258,7 @@ private:
 									ino_t id, bool evicted);
 	static			bool		_IsGone(FileSystem* fileSystem,
 									const FileHandle& handle);
-					status_t	_CommitLocked(uid_t uid, gid_t gid);
+					status_t	_CommitLocked(const RPC::Credentials& user);
 					status_t	_ResendWrites(uint64 verifier,
 									uint64 lastSequence);
 					// SPDX-SnippetEnd

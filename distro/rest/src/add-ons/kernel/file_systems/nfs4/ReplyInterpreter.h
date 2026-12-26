@@ -165,8 +165,8 @@ private:
 			// The first operation that failed. The server does not do the ones
 			// after it, so their answers are not there.
 			status_t	fOperationError;
-			bool		fDecodeError;
 			// SPDX-SnippetEnd
+			bool		fDecodeError;
 			RPC::Reply*	fReply;
 };
 
@@ -177,12 +177,12 @@ ReplyInterpreter::SetTo(RPC::Reply* _reply)
 	if (fReply != NULL)
 		return B_DONT_DO_THAT;
 
+	fDecodeError = false;
+	fReply = _reply;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fDecodeError = false;
 	fOperationError = B_OK;
-	fReply = _reply;
 	// SPDX-SnippetEnd
 
 	if (fReply != NULL)
@@ -196,11 +196,11 @@ inline void
 ReplyInterpreter::Reset()
 {
 	delete fReply;
+	fReply = NULL;
+	fDecodeError = false;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fReply = NULL;
-	fDecodeError = false;
 	fOperationError = B_OK;
 	// SPDX-SnippetEnd
 }

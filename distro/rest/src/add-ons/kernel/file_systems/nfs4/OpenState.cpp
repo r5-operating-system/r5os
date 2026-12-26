@@ -21,9 +21,7 @@ OpenState::OpenState()
 	fOpened(false),
 	fDelegation(NULL),
 	fLocks(NULL),
-	fLockOwners(NULL),
-	fUid(geteuid()),
-	fGid(getegid())
+	fLockOwners(NULL)
 {
 	mutex_init(&fLock, "nfs4 OpenState::fLock");
 
@@ -34,6 +32,7 @@ OpenState::OpenState()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fStateLost = false;
+	fUser = RPC::Credentials::Current();
 	// SPDX-SnippetEnd
 }
 
@@ -125,15 +124,14 @@ OpenState::_ReleaseLockOwner(LockOwner* owner)
 	uint32 attempt = 0;
 	do {
 		RPC::Server* server = fFileSystem->Server();
-		Request request(server, fFileSystem, fUid, fGid);
-		RequestBuilder& req = request.Builder();
-
-		req.ReleaseLockOwner(this, owner);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		request.SkipWhenSilent();
+		Request request(server, fFileSystem, fUser);
 		// SPDX-SnippetEnd
+		RequestBuilder& req = request.Builder();
+
+		req.ReleaseLockOwner(this, owner);
 
 		status_t result = request.Send();
 		if (result != B_OK)
@@ -214,7 +212,11 @@ OpenState::_ReclaimOpen(uint64 newClientID)
 	uint32 attempt = 0;
 	do {
 		RPC::Server* server = fFileSystem->Server();
-		Request request(server, fFileSystem, fUid, fGid);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(server, fFileSystem, fUser);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		req.PutFH(fInfo.fHandle);
@@ -315,7 +317,11 @@ OpenState::_ReclaimLocks(uint64 newClientID)
 			// SPDX-SnippetEnd
 
 			RPC::Server* server = fFileSystem->Server();
-			Request request(server, fFileSystem, fUid, fGid);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			Request request(server, fFileSystem, fUser);
+			// SPDX-SnippetEnd
 			RequestBuilder& req = request.Builder();
 
 			req.PutFH(fInfo.fHandle);
@@ -384,16 +390,15 @@ OpenState::Close()
 	uint32 sequence = fFileSystem->OpenOwnerSequenceLock();
 	do {
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, fUid, fGid);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(serv, fFileSystem, fUser);
+		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
 		req.PutFH(fInfo.fHandle);
 		req.Close(sequence, fStateID, fStateSeq);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		request.SkipWhenSilent();
-		// SPDX-SnippetEnd
 
 		status_t result = request.Send();
 		if (result != B_OK) {
@@ -468,7 +473,12 @@ OpenState::_DumpLocked(void (*xprintf)(const char*, ...)) const
 	xprintf("\tmode %x, opened %d, delegation %p, refs %" B_PRIu32 "\n",
 		static_cast<unsigned int>(fMode), fOpened, fDelegation, CountReferences());
 
-	xprintf("\tuid %" B_PRIu32 ", gid %" B_PRIu32 "\n", fUid, fGid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	xprintf("\tuid %" B_PRIu32 ", gid %" B_PRIu32 "\n", fUser.fUid,
+		fUser.fGid);
+	// SPDX-SnippetEnd
 
 	xprintf("\tstate id and sequence %" B_PRIu32 " %" B_PRIu32 " %" B_PRIu32 " %" B_PRIu32 "\n",
 		fStateID[0], fStateID[1], fStateID[2], fStateSeq);

@@ -16,15 +16,6 @@
 status_t
 Request::Send(Cookie* cookie)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (fSkipWhenSilent && fFileSystem != NULL
-		&& !fFileSystem->GetConfiguration().fHard && fServer->IsSilent()) {
-		return B_TIMED_OUT;
-	}
-	// SPDX-SnippetEnd
-
 	switch (fServer->ID().fProtocol) {
 		case IPPROTO_UDP:	return _SendUDP(cookie);
 		case IPPROTO_TCP:	return _SendTCP(cookie);
@@ -71,12 +62,6 @@ Request::_SendUDP(Cookie* cookie)
 				if (cookie != NULL)
 					cookie->UnregisterRequest(rpc);
 				delete rpc;
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				if (!fSingleAttempt)
-					fServer->SetSilent(true);
-				// SPDX-SnippetEnd
 				return result;
 			}
 
@@ -88,12 +73,6 @@ Request::_SendUDP(Cookie* cookie)
 				cookie->UnregisterRequest(rpc);
 			fServer->CancelCall(rpc);
 			delete rpc;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			if (!fSingleAttempt)
-				fServer->SetSilent(true);
-			// SPDX-SnippetEnd
 			return result;
 		}
 	}
@@ -168,16 +147,8 @@ Request::_SendTCP(Cookie* cookie)
 		}
 	} while (result != B_OK && (hard || attempts++ < retryLimit));
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (result != B_OK) {
-		// (a single attempt is short, the server can be busy)
-		if (!fSingleAttempt)
-			fServer->SetSilent(true);
+	if (result != B_OK)
 		return result;
-	}
-	// SPDX-SnippetEnd
 
 	if (cookie != NULL)
 		cookie->UnregisterRequest(rpc);
@@ -198,7 +169,11 @@ Request::_SendTCP(Cookie* cookie)
 void
 Request::Reset(uid_t uid, gid_t gid)
 {
-	fBuilder.Reset(uid, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBuilder.Reset(RPC::Credentials::Current(uid, gid));
+	// SPDX-SnippetEnd
 	fReply.Reset();
 }
 

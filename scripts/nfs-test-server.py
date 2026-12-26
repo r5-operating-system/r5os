@@ -6,7 +6,8 @@
 It keeps its files in memory, speaks TCP only, and can be told to refuse a
 request with a chosen error, to restart, or to ask for a delegation back. That
 is hard to get from a real server at the right moment. It is not meant to keep
-anybody's files: there are no permissions and everything is gone at the end.
+anybody's files: everything is gone at the end, and without --check-users there
+are no permissions.
 
     python3 scripts/nfs-test-server.py --port 2049
 
@@ -25,12 +26,20 @@ Commands, one a line, on the standard input:
     recall                   ask for all delegations back
     state                    show the open files, locks and delegations
     put NAME TEXT            write a file in the top folder from this side
+    owner NAME UID GID MODE  give a file in the top folder to a user and a group,
+                             for --check-users: owner readme 0 100 640
     quit
 
 With --delegations and QEMU's own network, R5 is reached for a recall through a
 forwarded port. The server writes the address R5 gives, such as
 10.0.2.15.192.3: the port is 192 * 256 + 3. Forward a port of this computer to
 it, and start the server with --callback-host 127.0.0.1 --callback-port PORT.
+
+With --check-users the server looks at the user, the group and the extra groups
+in each request, at ACCESS, OPEN, READ and WRITE of a file, and refuses with
+NFS4ERR_ACCESS what the mode of the file does not allow. The owner of a file can
+always read and write what is open, as on other servers. User 0 is nobody,
+unless --trust-root is given. Folders are not checked.
 
 Every compound is written to the standard output with its result.
 """
@@ -81,6 +90,9 @@ KEEPS_SEQUENCE = {
 
 REG, DIR, LNK, ATTRDIR, NAMEDATTR = 1, 2, 5, 8, 9
 FSID = (0x5235, 1)
+
+# user, group and extra groups
+NOBODY = (65534, 65534, [])
 
 
 class NFSError(Exception):
@@ -154,6 +166,8 @@ class Node:
         self.links = 1
         self.owner = b"nobody"
         self.group = b"nobody"
+        # for --check-users
+        self.uid = self.gid = 0
         self.data = bytearray()
         # what a restart leaves, when that is not the same as data
         self.stored = None
@@ -202,6 +216,11 @@ class State:
 
     def stateid(self):
         return uint(self.sequence) + self.other
+
+
+def open_mode(access):
+    """The bits of a file mode for the access of an OPEN."""
+    return (4 if access & 1 else 0) | (2 if access & 2 else 0)
 
 
 def encode_time(value):
@@ -366,6 +385,28 @@ class Server:
         if write and not state.access & 2:
             raise NFSError("OPENMODE")
 
+    def allowed(self, node, user):
+        """The bits of the mode (4 to read, 2 to write) that the user has."""
+        if not self.options.check_users or node.kind != REG:
+            return 7
+        uid, gid, groups = user
+        if uid == 0:
+            if self.options.trust_root:
+                return 7
+            uid, gid, groups = NOBODY
+        if uid == node.uid:
+            return node.mode >> 6 & 7
+        if node.gid == gid or node.gid in groups:
+            return node.mode >> 3 & 7
+        return node.mode & 7
+
+    def check_user(self, node, context, wanted, opened):
+        user = context["user"]
+        if opened and node.kind == REG and user[0] == node.uid != 0:
+            return
+        if self.allowed(node, user) & wanted != wanted:
+            raise NFSError("ACCESS")
+
     def check_sequence(self, owner, sequence):
         last = self.sequences.get(owner)
         if last is not None and sequence != (last + 1) & 0xFFFFFFFF:
@@ -389,11 +430,11 @@ class Server:
 
     # -- requests
 
-    def compound(self, reader):
+    def compound(self, reader, user):
         tag = reader.opaque()
         reader.uint()
         count = reader.uint()
-        context = {"current": None, "saved": None}
+        context = {"current": None, "saved": None, "user": user}
         results = []
         names = []
         code = 0
@@ -424,6 +465,10 @@ class Server:
                          else f"{name}={ERROR_NAMES.get(code, code)}")
             if code != 0:
                 break
+        if self.options.check_users:
+            uid, gid, groups = user
+            names.append(f"(user {uid}, group {gid}, extra groups "
+                         f"{', '.join(map(str, groups)) or 'none'})")
         print(time.strftime("%H:%M:%S "), " ".join(names), flush=True)
         return uint(code) + opaque(tag) + uint(len(results)) + b"".join(results)
 
@@ -526,9 +571,12 @@ class Server:
         context["current"] = folder.parent
 
     def op_access(self, reader, context):
-        self.current(context)
+        node = self.current(context)
         asked = reader.uint()
-        return uint(asked) + uint(asked & 0x3F)
+        mode = self.allowed(node, context["user"])
+        granted = (0x12 | (0x01 if mode & 4 else 0) | (0x0C if mode & 2 else 0)
+                   | (0x20 if mode & 1 else 0))
+        return uint(asked) + uint(asked & granted)
 
     def op_getattr(self, reader, context):
         return self.attributes(self.current(context), reader.bitmap())
@@ -554,6 +602,7 @@ class Server:
         count = min(reader.uint(), self.options.io_size)
         node = self.current(context, REG, NAMEDATTR)
         self.check_io(stateid, False)
+        self.check_user(node, context, 4, True)
         data = bytes(node.data[offset:offset + count])
         return uint(offset + len(data) >= len(node.data)) + opaque(data)
 
@@ -564,6 +613,7 @@ class Server:
         data = reader.opaque()[:self.options.io_size]
         node = self.current(context, REG, NAMEDATTR)
         self.check_io(stateid, True)
+        self.check_user(node, context, 2, True)
         if offset + len(data) > 1 << 28:
             raise NFSError("FBIG")
         node.write(offset, data, stable != 0)
@@ -754,11 +804,13 @@ class Server:
                     raise NFSError("NOENT")
                 kind = NAMEDATTR if folder.kind == ATTRDIR else REG
                 node = Node(kind, 0o644)
+                node.uid, node.gid = context["user"][:2]
                 numbers = self.set_attributes(node, attributes)
                 self.add(folder, file_name, node)
             elif create and how == 1:
                 raise NFSError("EXIST")
             elif create:
+                self.check_user(node, context, open_mode(access), False)
                 # only the size counts for a file that exists
                 wanted = attributes.bitmap()
                 if 4 in wanted and Reader(attributes.opaque()).hyper() == 0:
@@ -769,6 +821,8 @@ class Server:
                 raise NFSError("ISDIR")
             if node.kind == LNK:
                 raise NFSError("INVAL")
+            if not create:
+                self.check_user(node, context, open_mode(access), False)
             after = folder.change
         else:
             raise NFSError("NOTSUPP")
@@ -922,16 +976,23 @@ class Server:
         program = reader.uint()
         reader.uint()
         procedure = reader.uint()
-        for _ in range(2):
-            reader.uint()
-            reader.opaque()
+        user = NOBODY
+        flavor = reader.uint()
+        credentials = Reader(reader.opaque())
+        if flavor == 1:
+            credentials.uint()
+            credentials.opaque()
+            user = (credentials.uint(), credentials.uint(),
+                    [credentials.uint() for _ in range(credentials.uint())])
+        reader.uint()
+        reader.opaque()
         header = uint(xid) + uint(1) + uint(0) + uint(0) + opaque(b"")
         if program != NFS_PROGRAM:
             return header + uint(1)
         if procedure == 0:
             return header + uint(0)
         with self.lock:
-            return header + uint(0) + self.compound(reader)
+            return header + uint(0) + self.compound(reader, user)
 
     def recall(self):
         with self.lock:
@@ -998,6 +1059,18 @@ class Server:
                 node.data[:] = words[2].encode() + b"\n"
                 node.stored = None
                 node.touch()
+            elif words[0] == "owner" and len(words) == 3:
+                node = self.root.entries.get(words[1].encode())
+                try:
+                    uid, gid, mode = words[2].split()
+                    uid, gid, mode = int(uid), int(gid), int(mode, 8)
+                except ValueError:
+                    node = None
+                if node is None:
+                    print("no such file, or not UID GID MODE")
+                    return True
+                node.uid, node.gid, node.mode = uid, gid, mode & 0o7777
+                node.change += 1
             else:
                 print("unknown command")
                 return True
@@ -1047,6 +1120,10 @@ def main():
                         help="largest read and write in bytes (default 65536)")
     parser.add_argument("--delegations", action="store_true",
                         help="hand out delegations")
+    parser.add_argument("--check-users", action="store_true",
+                        help="check the user and the groups of each request")
+    parser.add_argument("--trust-root", action="store_true",
+                        help="with --check-users: user 0 can do everything")
     parser.add_argument("--callback-host",
                         help="where to reach R5 for a recall, when that is not "
                              "the address it gives (QEMU's own network)")

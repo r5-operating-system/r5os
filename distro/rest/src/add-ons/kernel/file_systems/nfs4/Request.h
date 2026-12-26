@@ -22,22 +22,21 @@ public:
 	inline						Request(RPC::Server* server,
 									FileSystem* fileSystem,
 									uid_t uid, gid_t gid, bool singleAttempt = false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// for somebody else than the user of this thread
+	inline						Request(RPC::Server* server,
+									FileSystem* fileSystem,
+									const RPC::Credentials& user,
+									bool singleAttempt = false);
+	// SPDX-SnippetEnd
 
 	inline	RequestBuilder&		Builder();
 	inline	ReplyInterpreter&	Reply();
 
 			status_t			Send(Cookie* cookie = NULL);
 			void				Reset(uid_t uid, gid_t gid);
-
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// For a request that writes back or gives something back, on a
-			// volume that does not wait for ever ("soft"). When the server has
-			// just not answered another one, Send() fails at once. Otherwise an
-			// unmount waits for each file.
-	inline	void				SkipWhenSilent();
-			// SPDX-SnippetEnd
 
 private:
 			status_t			_SendUDP(Cookie* cookie);
@@ -49,31 +48,38 @@ private:
 			RequestBuilder		fBuilder;
 			ReplyInterpreter	fReply;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			bool				fSingleAttempt;
-			bool				fSkipWhenSilent;
-			// SPDX-SnippetEnd
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 inline
 Request::Request(RPC::Server* server, FileSystem* fileSystem, uid_t uid, gid_t gid,
 	bool singleAttempt)
 	:
 	fServer(server),
 	fFileSystem(fileSystem),
-	fBuilder(uid, gid),
+	fBuilder(RPC::Credentials::Current(uid, gid)),
 	fSingleAttempt(singleAttempt)
 {
 	ASSERT(server != NULL);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fSkipWhenSilent = false;
-	// SPDX-SnippetEnd
 }
+
+
+inline
+Request::Request(RPC::Server* server, FileSystem* fileSystem,
+	const RPC::Credentials& user, bool singleAttempt)
+	:
+	fServer(server),
+	fFileSystem(fileSystem),
+	fBuilder(user),
+	fSingleAttempt(singleAttempt)
+{
+	ASSERT(server != NULL);
+}
+// SPDX-SnippetEnd
 
 
 inline RequestBuilder&
@@ -88,16 +94,6 @@ Request::Reply()
 {
 	return fReply;
 }
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-inline void
-Request::SkipWhenSilent()
-{
-	fSkipWhenSilent = true;
-}
-// SPDX-SnippetEnd
 
 
 #endif	// REQUEST_H

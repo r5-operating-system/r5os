@@ -732,8 +732,7 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 		// first, and that needs this thread.
 		if (mutex_trylock(&fCommitLock) == B_OK) {
 			MutexLocker commitLocker(fCommitLock, true);
-			_CommitLocked(state != NULL ? state->fUid : fWriterUid,
-				state != NULL ? state->fGid : fWriterGid);
+			_CommitLocked(Writer());
 		}
 	}
 
@@ -792,7 +791,7 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 		// SPDX-License-Identifier: MIT
 		status_t result = WriteDirect(cookie, pos, _buffer, _length);
 		if (result == B_OK)
-			result = Commit(cookie->fUid, cookie->fGid);
+			result = Commit(cookie->fUser);
 		if (result != B_OK)
 			return result;
 		// SPDX-SnippetEnd
@@ -807,22 +806,19 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 // SPDX-License-Identifier: MIT
 /*!	Makes the server store everything that was written until now. */
 status_t
-Inode::Commit(uid_t uid, gid_t gid)
+Inode::Commit(const RPC::Credentials& user)
 {
 	MutexLocker _(fCommitLock);
-	return _CommitLocked(uid, gid);
+	return _CommitLocked(user);
 }
 
 
 /*!	@pre fCommitLock is locked. */
 status_t
-Inode::_CommitLocked(uid_t uid, gid_t gid)
+Inode::_CommitLocked(const RPC::Credentials& user)
 {
-	if (!_HasWriteState()) {
-		// The server can refuse a COMMIT from somebody else.
-		uid = fWriterUid;
-		gid = fWriterGid;
-	}
+	// The server can refuse a COMMIT from somebody who did not write.
+	const RPC::Credentials sender = _HasWriteState() ? user : Writer();
 
 	MutexLocker locker(fUnstableLock);
 	if (fUnstableWrites.IsEmpty())
@@ -831,7 +827,7 @@ Inode::_CommitLocked(uid_t uid, gid_t gid)
 	locker.Unlock();
 
 	uint64 verifier;
-	status_t result = CommitWrites(fDelegation != NULL, uid, gid, &verifier);
+	status_t result = CommitWrites(fDelegation != NULL, sender, &verifier);
 	if (result != B_OK)
 		return result;
 
@@ -1060,17 +1056,18 @@ void
 Inode::Opened(int mode)
 {
 	mode &= O_RWMASK;
+	const RPC::Credentials user = RPC::Credentials::Current();
+
+	MutexLocker _(fUserLock);
 	if (mode != O_WRONLY) {
-		fReaderUid = geteuid();
-		fReaderGid = getegid();
+		fReader = user;
 		fHasReader = true;
 	}
-	if (mode == O_RDONLY)
-		return;
-
-	fWriterUid = geteuid();
-	fWriterGid = getegid();
-	atomic_add(&fWriterCount, 1);
+	if (mode != O_RDONLY) {
+		fWriter = user;
+		fHasWriter = true;
+		atomic_add(&fWriterCount, 1);
+	}
 }
 
 
@@ -1151,8 +1148,7 @@ Inode::_KeepUnstable()
 	fUnstableFile->fWrites.TakeFrom(&fUnstableWrites);
 	fUnstableFile->fSize = fUnstableSize;
 	fUnstableFile->fSequence = fUnstableSequence;
-	fUnstableFile->fUid = fWriterUid;
-	fUnstableFile->fGid = fWriterGid;
+	fUnstableFile->fUser = fWriter;
 	fUnstableFile->fEvicted = true;
 }
 
@@ -1175,8 +1171,8 @@ Inode::_AdoptUnstable()
 		fUnstableWrites.TakeFrom(&file->fWrites);
 		fUnstableSize = file->fSize;
 		fUnstableSequence = file->fSequence;
-		fWriterUid = file->fUid;
-		fWriterGid = file->fGid;
+		fWriter = file->fUser;
+		fHasWriter = true;
 		file->fEvicted = false;
 		fUnstableFile = file;
 		return;
@@ -1204,7 +1200,7 @@ Inode::CommitUnstable()
 
 	// This keeps fOpenState when somebody closes the file meanwhile.
 	BeginAIOOp();
-	const status_t status = Commit(fWriterUid, fWriterGid);
+	const status_t status = Commit(Writer());
 	EndAIOOp();
 	return status;
 }

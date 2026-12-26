@@ -17,19 +17,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Problem.** Three faults in the nfs4 file system.
 
 - A program can map a file with `mmap()` and then close it. A page that was not in memory yet could not be loaded any more, and the program crashed.
+- Reading for the cache went out as user 0, because a kernel thread sends these requests. A server that does not trust user 0 (`root_squash`) can refuse that for a private file. Writing went out as the right user, but without the extra groups.
 - After a rename over a file whose data was still on its way, the log got about 60 lines "Stream GetInt != op!", and the error was "Invalid argument" instead of "No such file or directory".
-- When the server was gone, an unmount waited for each file with unsaved data: 56 s for 8 small files with `timeo=3 retrans=1`.
 
 **What changed.**
 
 - `ReadDirect()` and `ReadFile()` go on without an open file, with the anonymous state ID, as writing does since #6117. The same happens when the file is open for writing only by now and the server refuses the READ for that reason. When another program has the file locked, the read fails at once instead of waiting for ever.
-- Reading for the cache is done as the user who opened the file for reading last. It was done as user 0, because a kernel thread sends these requests. A server that does not trust user 0 (`root_squash`) can refuse that for a private file.
+- `RPC::Credentials` holds a user, a group and up to 16 extra groups. The open file, the delegation, the cookie and the node keep one, and every request that is sent for somebody else uses it. Before, the extra groups were those of the thread that sent the request.
+- Reading for the cache goes out as the user who opened the file for reading last. When the server refuses, it is tried as the user of the open file, and then as the user who opened it for writing last. For a file that is open for writing only, the user of the open file is first. Writing tries the user who opened the file for writing, when the first user is refused.
 - `ReplyInterpreter` keeps the first error of a reply. The server stops at the operation that fails, so there are no answers after it. That repairs all callers that did not look at the result of `PutFH()`, not only `WriteFile()`.
-- On a `soft` volume, when a request got no answer less than a second ago and nothing came from the server since, these requests fail at once: writing back the cache, COMMIT, CLOSE, giving back a delegation or a lock owner. What was not written stays in the cache and is tried again. The first answer of the server ends this.
+- `scripts/nfs-test-server.py` has `--check-users`: it checks the user, the group and the extra groups at ACCESS, OPEN, READ and WRITE, and shows them. The command `owner` gives a file to a user and a group.
 
-**Limits.** A server can refuse the anonymous state ID; then the read still fails. When the server dropped the open file while a program still has it open, reading fails until the file is opened again, as before. A `hard` volume still waits until the server is back, also at an unmount. An `fsync()` within one second after a request without an answer can fail although the server has just come back.
+**Limits.** A server can refuse the anonymous state ID; then the read still fails. When the server dropped the open file while a program still has it open, reading fails until the file is opened again, as before. A user with more than 16 extra groups sends the first 16, as before. Still open: the wait for each file at an unmount without a server (#6136), a wrong sequence number after a lock (#6137), and the user after a restart of the server (#6138).
 
-**Tested.** Not built or started yet.
+**Mistake.** The first version of this change also let some requests fail at once when the server did not answer. The review found that this could leave locks and open files behind on the server. It was taken out, see #6136.
+
+**Tested.** The checks of `nfs-test-server.py` with requests made by hand. The file system itself is not built or started yet.
 
 ## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
 
