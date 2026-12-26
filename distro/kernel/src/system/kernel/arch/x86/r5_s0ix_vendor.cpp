@@ -46,6 +46,9 @@
 
 static mutex sInitLock = MUTEX_INITIALIZER("r5 s0ix vendor");
 static bool sInitialized;
+static pci_module_info* sPCI;
+	// Taken before the first sleep and kept: get_module() waits for a lock that
+	// a thread can hold while it waits for a disk, and in a sleep the disks sleep.
 
 
 //	#pragma mark - AMD, the power controller
@@ -163,11 +166,9 @@ read_smn(pci_module_info* pci, uint32 address)
 static void
 init_pmc()
 {
-	pci_module_info* pci;
-	if (gCPU[0].arch.vendor != VENDOR_AMD
-		|| get_module(B_PCI_MODULE_NAME, (module_info**)&pci) != B_OK) {
+	pci_module_info* pci = sPCI;
+	if (gCPU[0].arch.vendor != VENDOR_AMD || pci == NULL)
 		return;
-	}
 	const uint16 vendor = pci->read_pci_config(0, 0, 0, PCI_vendor_id, 2);
 	const uint16 id = pci->read_pci_config(0, 0, 0, PCI_device_id, 2);
 	const r5_pmc_variant* variant = r5_find_pmc(vendor, id);
@@ -182,7 +183,6 @@ init_pmc()
 		same = low == read_smn(pci, kR5PMCBaseLow)
 			&& high == read_smn(pci, kR5PMCBaseHigh);
 	}
-	put_module(B_PCI_MODULE_NAME);
 	if (variant == NULL) {
 		INFO("AMD PMC: not known for %04x:%04x, S0ix goes without it\n",
 			vendor, id);
@@ -611,11 +611,9 @@ void
 r5_s0ix_check_devices(acpi_module_info* acpi, const acpi_object_type* list,
 	r5_sleep_depth& depth)
 {
-	pci_module_info* pci;
-	if (list == NULL || list->object_type != ACPI_TYPE_PACKAGE
-		|| get_module(B_PCI_MODULE_NAME, (module_info**)&pci) != B_OK) {
+	pci_module_info* pci = sPCI;
+	if (list == NULL || list->object_type != ACPI_TYPE_PACKAGE || pci == NULL)
 		return;
-	}
 	// Intel's list is the package itself. AMD's has a revision and the number
 	// of entries first.
 	uint32 count = list->package.count;
@@ -655,7 +653,6 @@ r5_s0ix_check_devices(acpi_module_info* acpi, const acpi_object_type* list,
 			name--;
 		r5_add_blocker(depth, name != NULL ? name : wish.path);
 	}
-	put_module(B_PCI_MODULE_NAME);
 	INFO("S0ix: %" B_PRId32 " of the %" B_PRId32 " PCI devices in the "
 		"firmware's list are too awake\n", awake, checked);
 }
@@ -671,6 +668,8 @@ r5_s0ix_vendor_init(acpi_module_info* acpi)
 	if (sInitialized)
 		return;
 	sInitialized = true;
+	if (get_module(B_PCI_MODULE_NAME, (module_info**)&sPCI) != B_OK)
+		sPCI = NULL;
 	init_pmc();
 	if (sPMC.variant != NULL)
 		init_pins(acpi);
