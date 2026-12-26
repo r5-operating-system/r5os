@@ -282,6 +282,12 @@ protected:
 			uint32				fVersion;
 			
 			bool				fIsStarted;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void*				fBlockContents;
+				// of the block that goes to the log next
+// SPDX-SnippetEnd
 			uint32				fLogStart;
 			uint32				fLogEnd;
 			uint32				fFreeBlocks;

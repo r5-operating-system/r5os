@@ -606,6 +606,7 @@ Inode::Inode(Volume* volume, ino_t id)
 	fNextAborted = NULL;
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
+	fOpenCount = 0;
 	// SPDX-SnippetEnd
 
 	if (UpdateNodeFromDisk() != B_OK) {
@@ -656,6 +657,7 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	fNextAborted = NULL;
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
+	fOpenCount = 0;
 	// SPDX-SnippetEnd
 
 	NodeGetter node(volume);

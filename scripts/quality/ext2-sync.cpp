@@ -42,6 +42,9 @@
 							writes a block, and then makes another file so large
 							that the log has to be written, which fails. The first
 							file has to stay.
+		r5split <file> <other>
+							makes both so large that only the first change fits in
+							the log. The power goes when that part is written.
 		r5lookup <folder>	other threads look for a file, a folder and a symlink
 							that are just being made. They may not find anything
 							before it is complete, and nothing when it fails. Then
@@ -110,6 +113,7 @@ fssh_status_t	_kern_fdatasync(int fd) __attribute__((weak));
 // in removed-pages.cpp
 extern std::string gDiskEvents;
 extern bool gFailDisk;
+extern int gStopAtFlush;
 extern std::function<void()> gBeforeBlockChange;
 
 // DataStream::IndirectBlocks(): the headers of ext2 do not fit in here.
@@ -797,6 +801,34 @@ command_logfail(int argc, const char* const* argv)
 	}
 	FSShell::_kern_close(fd);
 	return status != FSSH_B_OK ? status : command_read(2, argv);
+}
+
+
+static fssh_status_t
+command_split(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	int fds[2];
+	for (int i = 0; i < 2; i++) {
+		fds[i] = open_file(argv[i + 1], FSSH_O_RDWR | FSSH_O_CREAT);
+		if (fds[i] < 0)
+			return fail(argv[i + 1], fds[i]);
+	}
+	fssh_status_t status = FSShell::_kern_fsync(fds[0]);
+
+	// The first is before the commit block of that part, the second after it.
+	gStopAtFlush = 2;
+	struct fssh_stat stat;
+	memset(&stat, 0, sizeof(stat));
+	stat.fssh_st_size = 135 * 1024 * 1024;
+		// needs more than half as many indirect blocks as the log has
+	for (int i = 0; i < 2 && status == FSSH_B_OK; i++) {
+		status = FSShell::_kern_write_stat(fds[i], NULL, false, &stat,
+			sizeof(stat), FSSH_B_STAT_SIZE | FSSH_B_STAT_SIZE_INSECURE);
+	}
+	gStopAtFlush = 0;
+	return fail("the log was not written", status);
 }
 
 
@@ -1561,6 +1593,7 @@ static struct RegisterCommands {
 			command_far, "r5far", "a hole of 4 GB",
 			command_extend, "r5extend", "add blocks to a file",
 			command_logfail, "r5logfail", "an error while the log is written",
+			command_split, "r5split", "stop between two parts of a change",
 			command_lookup, "r5lookup", "look for what is just being made",
 			command_number, "r5number", "use the number of a removed file",
 			command_never, "r5never", "fail with a node that was never used",

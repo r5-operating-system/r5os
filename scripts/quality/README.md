@@ -56,6 +56,12 @@ and UBSan and runs it:
   new file that fails. On NTFS symlinks
   with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
+  Also last, a power cut (`bfs_log.py`, `bfs-log.cpp`): every write of
+  `bfs_shell` is written down, and after each block of them (about 90 places per
+  test) the volume is mounted, checked and read back. The same with a part of the
+  writes since the last flush of the drive's cache left out. That runs twice: with the
+  block cache of fs_shell, and with the one of the kernel, which is compiled for
+  the host (`kernel_block_cache.h`).
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
   files and folders in every combination on ext2, ext3 and ext4 volumes,

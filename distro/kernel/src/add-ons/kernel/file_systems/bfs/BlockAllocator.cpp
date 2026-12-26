@@ -231,6 +231,12 @@ public:
 	int32 LargestLength() const { return fLargestLength; }
 
 	void SetLargest(int32 start, int32 length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void Save(uint32 transaction);
+	void Restore(uint32 transaction);
+	// SPDX-SnippetEnd
 
 private:
 	uint32	fNumBits;
@@ -242,6 +248,18 @@ private:
 	int32	fLargestStart;
 	int32	fLargestLength;
 	bool	fLargestValid;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what the hints were before the transaction with this number
+	uint32	fSavedTransaction;
+	int32	fSavedFirstFree;
+	int32	fSavedFreeBits;
+	int32	fSavedLargestStart;
+	int32	fSavedLargestLength;
+	bool	fSavedLargestValid;
+	// SPDX-SnippetEnd
 };
 
 
@@ -423,6 +441,11 @@ AllocationGroup::AllocationGroup()
 	fFreeBits(0),
 	fLargestValid(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSavedTransaction = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -651,6 +674,43 @@ AllocationGroup::SetLargest(int32 start, int32 length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Remembers the hints before \a transaction changes the group for the first
+	time. See BlockAllocator::TransactionAborted().
+*/
+void
+AllocationGroup::Save(uint32 transaction)
+{
+	if (fSavedTransaction == transaction)
+		return;
+
+	fSavedTransaction = transaction;
+	fSavedFirstFree = fFirstFree;
+	fSavedFreeBits = fFreeBits;
+	fSavedLargestStart = fLargestStart;
+	fSavedLargestLength = fLargestLength;
+	fSavedLargestValid = fLargestValid;
+}
+
+
+void
+AllocationGroup::Restore(uint32 transaction)
+{
+	if (fSavedTransaction != transaction)
+		return;
+
+	fSavedTransaction = 0;
+	fFirstFree = fSavedFirstFree;
+	fFreeBits = fSavedFreeBits;
+	fLargestStart = fSavedLargestStart;
+	fLargestLength = fSavedLargestLength;
+	fLargestValid = fSavedLargestValid;
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark -
 
 
@@ -662,6 +722,13 @@ BlockAllocator::BlockAllocator(Volume* volume)
 	fAllowedEndBlock(0)
 {
 	recursive_lock_init(&fLock, "bfs allocator");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fTransaction = 1;
+	fChangedTransaction = 0;
+	fSavedUsedBlocks = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -975,6 +1042,60 @@ BlockAllocator::BitmapChanged()
 
 	return result;
 }
+
+
+/*!	The journal starts a transaction that can be aborted on its own. What an
+	outer one did before it cannot be taken back anymore, the same as in the
+	block cache. The journal must be locked.
+*/
+void
+BlockAllocator::TransactionStarted()
+{
+	// Not under fLock: that is held until the bitmap was read after a mount.
+	// Only a thread with the journal locked changes or uses the number.
+	if (++fTransaction == 0)
+		fTransaction = 1;
+}
+
+
+/*!	The journal has aborted what was done since the last TransactionStarted():
+	the bitmap in the block cache is the old one again. The hints of the groups
+	and the number of used blocks have to be, too. Hints that say too much is
+	in use hide free space until the next mount, and the ones that say too much
+	is free hand out blocks twice.
+	The journal must be locked.
+	\param all The transaction also had finished ones in it, which are gone, too.
+*/
+void
+BlockAllocator::TransactionAborted(bool all)
+{
+	if (fGroups == NULL)
+		return;
+
+	if (all)
+		BitmapChanged();
+	else if (fChangedTransaction == fTransaction) {
+		RecursiveLocker locker(fLock);
+
+		for (int32 i = 0; i < fNumGroups; i++)
+			fGroups[i].Restore(fTransaction);
+		fVolume->SuperBlock().used_blocks = fSavedUsedBlocks;
+	}
+
+	TransactionStarted();
+}
+
+
+/*!	Has to be called before a transaction changes the group. */
+void
+BlockAllocator::_SaveGroup(int32 group)
+{
+	if (fChangedTransaction != fTransaction) {
+		fChangedTransaction = fTransaction;
+		fSavedUsedBlocks = fVolume->SuperBlock().used_blocks;
+	}
+	fGroups[group].Save(fTransaction);
+}
 // SPDX-SnippetEnd
 
 
@@ -1242,6 +1363,11 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
 		bestLength = round_down(bestLength, minimum);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SaveGroup(bestGroup);
+	// SPDX-SnippetEnd
 	if (fGroups[bestGroup].Allocate(transaction, bestStart, bestLength) != B_OK)
 		RETURN_ERROR(B_IO_ERROR);
 
@@ -1368,6 +1494,11 @@ BlockAllocator::AllocateBlockRun(Transaction& transaction, block_run run)
 	if (used)
 		return B_DEVICE_FULL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SaveGroup(run.AllocationGroup());
+	// SPDX-SnippetEnd
 	status = group.Allocate(transaction, run.Start(), run.Length());
 	if (status != B_OK)
 		return status;
@@ -1397,6 +1528,11 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, off_t start, off_t leng
 
 	while (length > 0) {
 		uint32 blocksInGroup = min_c(length, fGroups[group].NumBits());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_SaveGroup(group);
+		// SPDX-SnippetEnd
 		status_t status = fGroups[group].Allocate(transaction, groupOffset, blocksInGroup);
 		if (status != B_OK)
 			return status;
@@ -1453,6 +1589,11 @@ BlockAllocator::Free(Transaction& transaction, block_run run)
 
 	CHECK_ALLOCATION_GROUP(group);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SaveGroup(group);
+	// SPDX-SnippetEnd
 	if (fGroups[group].Free(transaction, start, length) != B_OK)
 		RETURN_ERROR(B_IO_ERROR);
 

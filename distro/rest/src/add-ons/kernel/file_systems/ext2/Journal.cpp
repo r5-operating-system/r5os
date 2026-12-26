@@ -372,14 +372,14 @@ Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 		tag->SetBlockNumber(blockNumber);
 		tag->SetFlags(0);
 
-		CachedBlock data(fFilesystemVolume);
-		const JournalHeader* blockData = (JournalHeader*)data.SetTo(
-			blockNumber);
-		if (blockData == NULL) {
-			panic("Got a NULL pointer while iterating through transaction "
-				"blocks.\n");
-			return B_ERROR;
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Not from the block cache: when only the main part is written, that has
+		// the changes of the sub transaction already, and those are not complete
+		// in this entry.
+		const JournalHeader* blockData = (const JournalHeader*)fBlockContents;
+		// SPDX-SnippetEnd
 
 		void* finalData;
 
@@ -436,8 +436,13 @@ Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 		blockCount++;
 		tag++;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		status = cache_next_block_in_transaction(fFilesystemBlockCache,
-			fTransactionID, detached, &cookie, &blockNumber, NULL, NULL);
+			fTransactionID, detached, &cookie, &blockNumber,
+			&fBlockContents, NULL);
+		// SPDX-SnippetEnd
 	}
 
 	finished = status != B_OK;
@@ -562,8 +567,12 @@ Journal::_WriteTransactionToLog()
 	off_t blockNumber;
 	long cookie = 0;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t status = cache_next_block_in_transaction(fFilesystemBlockCache,
-		fTransactionID, detached, &cookie, &blockNumber, NULL, NULL);
+		fTransactionID, detached, &cookie, &blockNumber, &fBlockContents, NULL);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		TRACE("Journal::_WriteTransactionToLog(): Transaction has no blocks to "
 			"write\n");

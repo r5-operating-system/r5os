@@ -993,12 +993,20 @@ bfs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 
 	status_t status = inode->Sync();
 
-	// After an abort nobody knows if the file itself is on the disk: it may
-	// have been made by a transaction that was lost.
 	Journal* journal = volume->GetJournal(inode->BlockNumber());
-	if (status == B_OK && journal != NULL)
-		status = journal->AbortStatus();
-	return status;
+	if (status != B_OK || journal == NULL)
+		return status;
+
+	// With dataOnly this is a program that calls fdatasync(), or free_vnode(),
+	// for every node that it throws out. The second may not cost a write of the
+	// log each time, or wait for the lock of the journal. Only then nobody has
+	// the file open (as in ext2).
+	if (volume->IsReadOnly() || (dataOnly && !inode->IsOpen()))
+		return journal->AbortStatus();
+
+	// The size of the file, where its blocks are and its name can still be in a
+	// transaction that is only in memory. fdatasync() needs those, too.
+	return journal->FlushLogForInode(inode);
 	// SPDX-SnippetEnd
 }
 
@@ -1277,6 +1285,11 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status == B_OK) {
 		// register the cookie
 		*_cookie = cookie;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		inode->Opened();
+		// SPDX-SnippetEnd
 
 		if (created) {
 			notify_entry_created(volume->ID(), directory->ID(), name,
@@ -1748,6 +1761,11 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	fileCacheEnabler.Detach();
 	cookieDeleter.Detach();
 	*_cookie = cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1916,6 +1934,11 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 		file_cache_enable(inode->FileCache());
 
 	delete cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Closed();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -2096,6 +2119,11 @@ bfs_open_dir(fs_volume* _volume, fs_vnode* _node, void** _cookie)
 		RETURN_ERROR(B_NO_MEMORY);
 
 	*_cookie = iterator;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->Opened();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -2168,6 +2196,11 @@ static status_t
 bfs_free_dir_cookie(fs_volume* _volume, fs_vnode* node, void* _cookie)
 {
 	delete (TreeIterator*)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	((Inode*)node->private_node)->Closed();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

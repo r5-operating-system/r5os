@@ -338,12 +338,6 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
                 for line in output.splitlines() if line.startswith("r5cut: ")]
             if checks and not problems:
                 problems = host.checkfs_damage(output, 1)
-                if how == "error" or (attribute, how, size) in ABORTED:
-                    # checkfs takes this from the number of used blocks, which
-                    # BFS does not take back after an aborted transaction
-                    # (#5983)
-                    problems = [p for p in problems
-                        if "could be freed" not in p]
                 said += problems
             if problems or said:
                 if not said:

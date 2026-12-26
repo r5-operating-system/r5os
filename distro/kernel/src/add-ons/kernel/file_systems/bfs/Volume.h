@@ -23,6 +23,13 @@ enum volume_flags {
 	VOLUME_READ_ONLY	= 0x0001
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// (the volume was mounted read-only, so nothing was ever written)
+static const uint32 VOLUME_DEVICE_READ_ONLY = 0x0002;
+// SPDX-SnippetEnd
+
 enum volume_initialize_flags {
 	VOLUME_NO_INDICES	= 0x0001,
 };
@@ -50,6 +57,9 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			SetReadOnly();
+			bool			IsDeviceReadOnly() const
+								{ return (fFlags & VOLUME_DEVICE_READ_ONLY)
+									!= 0; }
 			// SPDX-SnippetEnd
 			mutex&			Lock();
 
@@ -137,6 +147,11 @@ public:
 			// cache access
 			status_t		WriteSuperBlock();
 			status_t		FlushDevice();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		FlushDriveCache();
+			// SPDX-SnippetEnd
 
 			// queries
 			void			UpdateLiveQueries(Inode* inode,
@@ -200,6 +215,11 @@ protected:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			mutex			fAbortedInodesLock;
+			mutex			fSuperBlockLock;
+				// only held while it is written
+			bool			fFlushErrorShown;
+			bool			fFlushWorked;
+				// both guarded by the lock of Journal::_FlushDriveCache()
 			Inode*			fAbortedInodes;
 				// see AddAbortedInode()
 			// SPDX-SnippetEnd
