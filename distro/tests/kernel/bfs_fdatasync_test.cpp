@@ -12,6 +12,8 @@
 	is what a computer finds on its disk after it stopped at this moment. The
 	copy is mounted, too, which replays its log, and must have the whole file.
 
+	The same is done for each call that writes, with O_DSYNC and O_SYNC.
+
 	The last rounds do that with files that got the blocks of directories that
 	were removed just before: the log still has the directories, and replaying
 	it must not bring them back over the files.

@@ -459,7 +459,7 @@ The file is Haiku's page writer. Copyright the Haiku authors named in the file. 
 
 Location: `distro/kernel/src/system/kernel/fs/vfs.cpp`, `distro/rest/src/system/kernel/fs/fd.cpp`, `distro/rest/headers/private/kernel/vfs.h`, `distro/tests/kernel/bfs_fdatasync_test.cpp`.
 
-The first three files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. `vfs_sync_after_write()` and its callers follow air/OS (airos-works/haiku) commit `0ec682feb9` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets; R5 changed how it writes the pages and what an interrupted write returns. The test is an air/OS file by jmgasper as of `e97157b617`, copyright 2026 Haiku, Inc., MIT; its header stays (`bfs_fdatasync_test.cpp.license` says so).
+The first three files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. `vfs_sync_after_write()` and its callers follow air/OS (airos-works/haiku) commit `0ec682feb9` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets; R5 changed how it writes the pages, what an interrupted write returns and when the position moves. The test is an air/OS file by jmgasper as of `e97157b617`, copyright 2026 Haiku, Inc., MIT, with rounds added by R5 in SPDX snippets; its header stays (`bfs_fdatasync_test.cpp.license` says so).
 
 ### Wired range shrink
 
