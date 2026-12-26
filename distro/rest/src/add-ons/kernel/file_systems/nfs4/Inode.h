@@ -9,6 +9,12 @@
 #define INODE_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/DoublyLinkedList.h>
+// SPDX-SnippetEnd
+
 #include "DirectoryCache.h"
 #include "MetadataCache.h"
 #include "NFS4Inode.h"
@@ -16,6 +22,29 @@
 
 
 class Delegation;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A copy of data that the server has in memory only. It is lost there when the
+	server restarts, and then has to be sent again.
+*/
+struct UnstableWrite : DoublyLinkedListLinkImpl<UnstableWrite> {
+	static	status_t			Create(const void* buffer, uint32 length,
+									UnstableWrite** _write);
+								~UnstableWrite();
+
+			uint64				fOffset;
+			uint32				fLength;
+			uint32				fAllocated;
+			uint64				fVerifier;
+			uint64				fSequence;
+			char*				fData;
+
+private:
+								UnstableWrite();
+};
+// SPDX-SnippetEnd
 
 class Inode : public NFS4Inode {
 public:
@@ -59,6 +88,7 @@ public:
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
 					void		UnlockAndRelockDelegationLock();
+					void		UnlockAndRelockDelegationAndWriteLock();
 					// SPDX-SnippetEnd
 					void		UnlockAndRelockWriteLock();
 
@@ -171,6 +201,17 @@ protected:
 	static inline	status_t	CheckLockType(short ltype, uint32 mode);
 
 private:
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					void		_AddWrite(uint64 offset, uint32 length,
+									const char* data, UnstableWrite* unstable);
+					void		_RemoveUnstableWrite(UnstableWrite* unstable);
+					void		_TruncateUnstableWrites(uint64 size);
+					status_t	_CommitLocked(uid_t uid, gid_t gid);
+					status_t	_ResendWrites(uint64 verifier,
+									uint64 lastSequence);
+					// SPDX-SnippetEnd
 					void		_DumpLocked(void (*xprintf)(const char*, ...), bool dumpDelegation,
 									bool dumpAIO) const;
 private:
@@ -198,8 +239,22 @@ private:
 					OpenState*	fOpenState;
 					mutex		fStateLock;
 
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// Whoever needs more of these locks takes them in this order,
+					// and after fDelegationLock:
+					// - one COMMIT at a time, and what follows from it. Only its
+					//   owner removes from fUnstableWrites.
+					// - read-locked for a WRITE, write-locked to send data again
+					// - fUnstableWrites, never during a request to the server
+					mutex		fCommitLock;
 					rw_lock		fWriteLock;
-					bool		fWriteDirty;
+					mutex		fUnstableLock;
+					DoublyLinkedList<UnstableWrite> fUnstableWrites;
+					uint32		fUnstableSize;
+					uint64		fUnstableSequence;
+					// SPDX-SnippetEnd
 
 					sem_id		fAIOWait;
 					uint32		fAIOCount;
@@ -295,7 +350,11 @@ Inode::Change()
 inline bool
 Inode::Dirty()
 {
-	return fWriteDirty;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return !fUnstableWrites.IsEmpty();
+	// SPDX-SnippetEnd
 }
 
 

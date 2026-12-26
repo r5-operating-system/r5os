@@ -31,7 +31,6 @@ Inode::Inode()
 	fFileCache(NULL),
 	fMaxFileSize(0),
 	fOpenState(NULL),
-	fWriteDirty(false),
 	fAIOWait(create_sem(1, NULL)),
 	fAIOCount(0),
 	fOpenStateReleasesPending(0),
@@ -47,6 +46,11 @@ Inode::Inode()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fWriteLimit = UINT64_MAX;
+
+	mutex_init(&fCommitLock, "nfs4 Inode::fCommitLock");
+	mutex_init(&fUnstableLock, "nfs4 Inode::fUnstableLock");
+	fUnstableSize = 0;
+	fUnstableSequence = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -191,7 +195,20 @@ Inode::~Inode()
 	mutex_destroy(&fStateLock);
 	mutex_destroy(&fFileCacheLock);
 	rw_lock_destroy(&fDelegationLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fUnstableWrites.IsEmpty()) {
+		INFORM("node %" B_PRIdINO ": the server did not store everything that "
+			"was written\n", ID());
+		while (UnstableWrite* unstable = fUnstableWrites.Head())
+			_RemoveUnstableWrite(unstable);
+	}
+
 	rw_lock_destroy(&fWriteLock);
+	mutex_destroy(&fCommitLock);
+	mutex_destroy(&fUnstableLock);
+	// SPDX-SnippetEnd
 
 	ASSERT(fAIOCount == 0);
 }
@@ -820,6 +837,7 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		if (result == B_OK) {
 			fMaxFileSize = st->st_size;
 			file_cache_set_size(fFileCache, st->st_size);
+			_TruncateUnstableWrites(st->st_size);
 		}
 		fWriteLimit = UINT64_MAX;
 	}
@@ -1207,8 +1225,24 @@ Inode::UnlockAndRelockDelegationLock()
 // SPDX-SnippetEnd
 
 
-/*! Temporarily unlock fWriteLock.  Useful for allowing an IO job to complete.
-	@pre fWriteLock is write-locked and fDelegationLock is read-locked.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For a WRITE that the server does not want yet.
+	@pre fDelegationLock and fWriteLock are read-locked.
+*/
+void
+Inode::UnlockAndRelockDelegationAndWriteLock()
+{
+	rw_lock_read_unlock(&fWriteLock);
+	rw_lock_read_unlock(&fDelegationLock);
+	rw_lock_read_lock(&fDelegationLock);
+	rw_lock_read_lock(&fWriteLock);
+}
+
+
+/*!	Lets the WRITEs of other threads go first.
+	@pre fWriteLock is write-locked.
 */
 void
 Inode::UnlockAndRelockWriteLock()
@@ -1216,6 +1250,7 @@ Inode::UnlockAndRelockWriteLock()
 	rw_lock_write_unlock(&fWriteLock);
 	rw_lock_write_lock(&fWriteLock);
 }
+// SPDX-SnippetEnd
 
 
 /*! Release a reference to fOpenState or set up later release if IO is not complete.

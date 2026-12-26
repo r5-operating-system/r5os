@@ -19,6 +19,66 @@
 #include "Request.h"
 #include "RootInode.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+#include <low_resource_manager.h>
+
+
+// What the server has in memory only, R5 keeps too. Above these sizes the
+// server has to store the data at once.
+static const uint32 kMaxUnstableFileSize = 4 * 1024 * 1024;
+static const int32 kMaxUnstableTotalSize = 32 * 1024 * 1024;
+
+static int32 sUnstableTotalSize = 0;
+
+
+UnstableWrite::UnstableWrite()
+	:
+	fOffset(0),
+	fLength(0),
+	fAllocated(0),
+	fVerifier(0),
+	fSequence(0),
+	fData(NULL)
+{
+}
+
+
+UnstableWrite::~UnstableWrite()
+{
+	free(fData);
+	atomic_add(&sUnstableTotalSize, -(int32)fAllocated);
+}
+
+
+/*!	Copies \a buffer, which can also be the memory of a program. */
+/*static*/ status_t
+UnstableWrite::Create(const void* buffer, uint32 length, UnstableWrite** _write)
+{
+	UnstableWrite* write = new(std::nothrow) UnstableWrite;
+	if (write == NULL)
+		return B_NO_MEMORY;
+	ObjectDeleter<UnstableWrite> deleter(write);
+
+	write->fData = reinterpret_cast<char*>(malloc(length));
+	if (write->fData == NULL)
+		return B_NO_MEMORY;
+	write->fAllocated = length;
+	atomic_add(&sUnstableTotalSize, (int32)length);
+
+	if (IS_USER_ADDRESS(buffer)) {
+		if (user_memcpy(write->fData, buffer, length) != B_OK)
+			return B_BAD_ADDRESS;
+	} else
+		memcpy(write->fData, buffer, length);
+
+	*_write = deleter.Detach();
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
 
 status_t
 Inode::CreateState(const char* name, int mode, int perms, OpenState* state,
@@ -496,17 +556,40 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 	}
 	// SPDX-SnippetEnd
 
-	if (!attribute) {
-		ReadLocker _(fWriteLock);
-		fWriteDirty = true;
-	}
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	ReadLocker delegationLocker(fDelegationLock);
+	ReadLocker writeLocker(fWriteLock);
 	ASSERT(state->fDelegation == fDelegation);
 	while (size < *_length) {
 		uint32 len = *_length - size;
-		status_t result = WriteFile(cookie, state, pos + size, &len,
-			buffer + size, attribute);
+		const char* data = buffer + size;
+		bool stable = attribute || fUnstableSize >= kMaxUnstableFileSize
+			|| atomic_get(&sUnstableTotalSize) >= kMaxUnstableTotalSize
+			|| low_resource_state(B_KERNEL_RESOURCE_PAGES
+				| B_KERNEL_RESOURCE_MEMORY) != B_NO_LOW_RESOURCE;
+
+		// The copy comes first: without memory for it, the server has to store
+		// the data at once.
+		UnstableWrite* unstable = NULL;
+		status_t result = B_OK;
+		if (!stable || IS_USER_ADDRESS(data)) {
+			result = UnstableWrite::Create(data, len, &unstable);
+			if (result == B_OK)
+				data = unstable->fData;
+			else if (!IS_USER_ADDRESS(data)) {
+				stable = true;
+				result = B_OK;
+			}
+		}
+		ObjectDeleter<UnstableWrite> unstableDeleter(unstable);
+
+		uint64 verifier = 0;
+		if (result == B_OK) {
+			result = WriteFile(cookie, state, pos + size, &len, data, &stable,
+				&verifier);
+		}
 		if (result != B_OK) {
 			if (size == 0)
 				return result;
@@ -514,15 +597,37 @@ Inode::WriteDirect(OpenStateCookie* cookie, off_t pos, const void* _buffer,
 				break;
 		}
 
+		if (!attribute) {
+			if (!stable) {
+				unstable->fVerifier = verifier;
+				unstableDeleter.Detach();
+			}
+			_AddWrite(pos + size, len, data, stable ? NULL : unstable);
+		}
+
 		size += len;
 	}
+	const bool hasDelegation = fDelegation != NULL;
+	writeLocker.Unlock();
+	delegationLocker.Unlock();
 
 	*_length = size;
 
 	fMetaCache.GrowFile(size + pos);
 	fFileSystem->Root()->MakeInfoInvalid();
 
+	if (!attribute && !hasDelegation && fUnstableSize >= kMaxUnstableFileSize) {
+		// Keep the copies small. An error comes back at the next fsync(), as
+		// the copies stay. Not with a delegation: the server may want that back
+		// first, and that needs this thread.
+		if (mutex_trylock(&fCommitLock) == B_OK) {
+			MutexLocker commitLocker(fCommitLock, true);
+			_CommitLocked(state->fUid, state->fGid);
+		}
+	}
+
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -586,17 +691,169 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Makes the server store everything that was written until now. */
 status_t
 Inode::Commit(uid_t uid, gid_t gid)
 {
-	if (!fWriteDirty)
-		return B_OK;
+	MutexLocker _(fCommitLock);
+	return _CommitLocked(uid, gid);
+}
 
-	WriteLocker _(fWriteLock);
-	status_t result = CommitWrites(fDelegation != NULL, uid, gid);
+
+/*!	@pre fCommitLock is locked. */
+status_t
+Inode::_CommitLocked(uid_t uid, gid_t gid)
+{
+	MutexLocker locker(fUnstableLock);
+	if (fUnstableWrites.IsEmpty())
+		return B_OK;
+	const uint64 lastSequence = fUnstableSequence;
+	locker.Unlock();
+
+	uint64 verifier;
+	status_t result = CommitWrites(fDelegation != NULL, uid, gid, &verifier);
 	if (result != B_OK)
 		return result;
-	fWriteDirty = false;
+
+	// The COMMIT came after these WRITEs. With the same verifier the server did
+	// not restart in between, so it has stored them.
+	bool resend = false;
+	locker.Lock();
+	UnstableWrite* next = fUnstableWrites.Head();
+	while (next != NULL && next->fSequence <= lastSequence) {
+		UnstableWrite* unstable = next;
+		next = fUnstableWrites.GetNext(unstable);
+		if (unstable->fVerifier == verifier)
+			_RemoveUnstableWrite(unstable);
+		else
+			resend = true;
+	}
+	locker.Unlock();
+
+	return resend ? _ResendWrites(verifier, lastSequence) : B_OK;
+}
+
+
+/*!	The server restarted: writes again what it can have lost.
+	@pre fCommitLock is locked.
+*/
+status_t
+Inode::_ResendWrites(uint64 verifier, uint64 lastSequence)
+{
+	INFORM("node %" B_PRIdINO ": the server restarted, writing again what it "
+		"had not stored\n", ID());
+
+	// No other WRITE runs meanwhile, so nothing newer is overwritten.
+	WriteLocker writeLocker(fWriteLock);
+	OpenState* state = fOpenState;
+	if (state == NULL)
+		return B_FILE_ERROR;
+
+	MutexLocker locker(fUnstableLock);
+	UnstableWrite* next = fUnstableWrites.Head();
+	while (next != NULL && next->fSequence <= lastSequence) {
+		UnstableWrite* unstable = next;
+		if (unstable->fVerifier == verifier) {
+			next = fUnstableWrites.GetNext(unstable);
+			continue;
+		}
+
+		uint32 done = 0;
+		bool complete = true;
+		while (done < unstable->fLength) {
+			const uint64 offset = unstable->fOffset + done;
+			uint32 length = unstable->fLength - done;
+			if (offset + length > fWriteLimit) {
+				// The file is being made shorter. If that fails, the rest is
+				// needed after all.
+				complete = false;
+				if (offset >= fWriteLimit)
+					break;
+				length = fWriteLimit - offset;
+			}
+			locker.Unlock();
+
+			bool stable = true;
+			uint64 newVerifier;
+			status_t result = WriteFile(NULL, state, offset, &length,
+				unstable->fData + done, &stable, &newVerifier, true);
+			if (result != B_OK)
+				return result;
+
+			locker.Lock();
+			done += length;
+		}
+
+		next = fUnstableWrites.GetNext(unstable);
+		if (complete)
+			_RemoveUnstableWrite(unstable);
+	}
+
 	return B_OK;
 }
+
+
+/*!	The server has new data. \a unstable is a copy of it that R5 has to keep, or
+	NULL when the server has stored it.
+	@pre fWriteLock is read-locked.
+*/
+void
+Inode::_AddWrite(uint64 offset, uint32 length, const char* data,
+	UnstableWrite* unstable)
+{
+	MutexLocker _(fUnstableLock);
+
+	// An older copy must not bring the old data back when it is sent again.
+	DoublyLinkedList<UnstableWrite>::Iterator iterator
+		= fUnstableWrites.GetIterator();
+	while (UnstableWrite* older = iterator.Next()) {
+		const uint64 start = max_c(offset, older->fOffset);
+		const uint64 end = min_c(offset + length,
+			older->fOffset + older->fLength);
+		if (start < end) {
+			memcpy(older->fData + (start - older->fOffset),
+				data + (start - offset), end - start);
+		}
+	}
+
+	if (unstable != NULL) {
+		unstable->fOffset = offset;
+		unstable->fLength = length;
+		unstable->fSequence = ++fUnstableSequence;
+		fUnstableWrites.Add(unstable);
+		fUnstableSize += unstable->fAllocated;
+	}
+}
+
+
+/*!	@pre fUnstableLock is locked. */
+void
+Inode::_RemoveUnstableWrite(UnstableWrite* unstable)
+{
+	fUnstableWrites.Remove(unstable);
+	fUnstableSize -= unstable->fAllocated;
+	delete unstable;
+}
+
+
+/*!	The file on the server ends at \a size now. */
+void
+Inode::_TruncateUnstableWrites(uint64 size)
+{
+	MutexLocker _(fUnstableLock);
+
+	// They are only made shorter, _ResendWrites() can be using one.
+	DoublyLinkedList<UnstableWrite>::Iterator iterator
+		= fUnstableWrites.GetIterator();
+	while (UnstableWrite* unstable = iterator.Next()) {
+		if (unstable->fOffset >= size)
+			unstable->fLength = 0;
+		else if (unstable->fOffset + unstable->fLength > size)
+			unstable->fLength = size - unstable->fOffset;
+	}
+}
+// SPDX-SnippetEnd
 
