@@ -53,6 +53,8 @@ static const uint64 kRoomWaitUs = 100000;
 static const uint64 kFreeWaitUs = 15000000;
 /* amdgpu.lockup_timeout for GFX is 10000 ms. Client waits do not use this. */
 static const bigtime_t kWatchdogUs = 10000000;
+/* The interrupt of a job that has ended, as for K1 at the start. */
+static const bigtime_t kWakeInterruptUs = 200000;
 
 
 struct gpu_client;
@@ -296,6 +298,11 @@ extern gpu_client* sClientList;
 /* M10: the GPU is off until the next boot, and a reset is running. */
 extern bool sGpuOff;
 extern bool sResetting;
+extern bool sSleeping;
+/* Around a sleep in S0ix (r5_gpu_core.cpp). */
+extern "C" status_t r5_gpu_sleep(void);
+extern "C" void r5_gpu_sleep_cancel(void);
+extern "C" status_t r5_gpu_wake(bool answers, bool interrupts);
 /* M10: the four checks at boot passed (R5_GPU_CAP_AVAILABLE). */
 extern bool sAvailable;
 /* gpu_hang_test <n> from the radeon_hd settings. 0 is off. */

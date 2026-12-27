@@ -31,6 +31,7 @@ OpenState::OpenState()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	mutex_init(&fUserLock, "nfs4 OpenState::fUserLock");
 	fStateLost = false;
 	fUser = RPC::Credentials::Current();
 	// SPDX-SnippetEnd
@@ -45,9 +46,34 @@ OpenState::~OpenState()
 
 	mutex_destroy(&fLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fUserLock);
+	// SPDX-SnippetEnd
 	mutex_destroy(&fLocksLock);
 	mutex_destroy(&fOwnerLock);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+RPC::Credentials
+OpenState::User() const
+{
+	MutexLocker _(fUserLock);
+	return fUser;
+}
+
+
+void
+OpenState::SetUser(const RPC::Credentials& user)
+{
+	MutexLocker _(fUserLock);
+	fUser = user;
+}
+// SPDX-SnippetEnd
 
 
 LockOwner*
@@ -127,7 +153,8 @@ OpenState::_ReleaseLockOwner(LockOwner* owner)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		Request request(server, fFileSystem, fUser);
+		const RPC::Credentials user = User();
+		Request request(server, fFileSystem, user);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -139,8 +166,14 @@ OpenState::_ReleaseLockOwner(LockOwner* owner)
 
 		ReplyInterpreter& reply = request.Reply();
 
-		if (HandleErrors(attempt, reply.NFS4Error(), server))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (HandleErrors(attempt, reply.NFS4Error(), server, NULL, NULL,
+				NULL, &user)) {
 			continue;
+		}
+		// SPDX-SnippetEnd
 
 		return reply.ReleaseLockOwner();
 	} while (true);
@@ -215,7 +248,8 @@ OpenState::_ReclaimOpen(uint64 newClientID)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		Request request(server, fFileSystem, fUser);
+		const RPC::Credentials user = User();
+		Request request(server, fFileSystem, user);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -245,7 +279,7 @@ OpenState::_ReclaimOpen(uint64 newClientID)
 			&& reply.NFS4Error() != NFS4ERR_MOVED
 			&& reply.NFS4Error() != NFS4ERR_LEASE_MOVED
 			&& HandleErrors(attempt, reply.NFS4Error(), server, NULL, NULL,
-				&sequence)) {
+				&sequence, &user)) {
 			continue;
 		}
 
@@ -282,7 +316,8 @@ OpenState::_ReclaimOpen(uint64 newClientID)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (confirm) {
-		result = ConfirmOpen(fInfo.fHandle, this, &sequence);
+		const RPC::Credentials user = User();
+		result = ConfirmOpen(fInfo.fHandle, this, &sequence, &user);
 		if (result != B_OK) {
 			// the server does not accept an open file that is not confirmed
 			fStateLost = true;
@@ -320,7 +355,8 @@ OpenState::_ReclaimLocks(uint64 newClientID)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			Request request(server, fFileSystem, fUser);
+			const RPC::Credentials user = User();
+			Request request(server, fFileSystem, user);
 			// SPDX-SnippetEnd
 			RequestBuilder& req = request.Builder();
 
@@ -361,7 +397,7 @@ OpenState::_ReclaimLocks(uint64 newClientID)
 				&& reply.NFS4Error() != NFS4ERR_LEASE_MOVED
 				&& (newOwner || reply.NFS4Error() != NFS4ERR_BAD_SEQID)
 				&& HandleErrors(attempt, reply.NFS4Error(), server, NULL, NULL,
-					&sequence)) {
+					&sequence, &user)) {
 				continue;
 			}
 			// SPDX-SnippetEnd
@@ -393,7 +429,8 @@ OpenState::Close()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		Request request(serv, fFileSystem, fUser);
+		const RPC::Credentials user = User();
+		Request request(serv, fFileSystem, user);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -429,10 +466,14 @@ OpenState::Close()
 		}
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, NULL, this,
-				&sequence)) {
+				&sequence, &user)) {
 			continue;
 		}
+		// SPDX-SnippetEnd
  		fFileSystem->OpenOwnerSequenceUnlock(sequence);
 
 		return reply.Close();
