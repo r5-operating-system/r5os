@@ -161,6 +161,15 @@ also names the icons with a part of a Haiku icon in them.
 | `towerup-angry` | Someone who is angry |
 | `towerup-wish` | Someone with a wish |
 | `towerup-unreachable` | A room nobody can reach |
+| `towerup-figures` | The statistics |
+| `towerup-wait` | Waiting for an elevator |
+| `towerup-homes` | Homes |
+| `towerup-food` | Food and drinks |
+| `towerup-fun` | Going out |
+| `towerup-building` | Construction |
+| `towerup-upkeep` | Maintenance |
+| `towerup-energy` | Gas and power |
+| `towerup-metro` | The metro |
 
 ## How the files are made
 
