@@ -201,6 +201,8 @@ template<typename Type, int kCount>
 struct BStackOrHeapArray {
 	BStackOrHeapArray(size_t count) : fArray(new Type[count]()) {}
 	~BStackOrHeapArray() { delete[] fArray; }
+	BStackOrHeapArray(const BStackOrHeapArray&) = delete;
+	BStackOrHeapArray& operator=(const BStackOrHeapArray&) = delete;
 	bool IsValid() { return true; }
 	operator Type*() { return fArray; }
 	Type* fArray;
