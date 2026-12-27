@@ -695,6 +695,8 @@ Inode::Inode(Volume* volume, ino_t id)
 	if (keptSize > Size() && NeedsFileCache())
 		RestoreSize(keptSize);
 	fKnownSize = Size();
+	fToldSize = Size();
+	fToldDate = LastModified();
 	// SPDX-SnippetEnd
 
 	if (IsContainer())
@@ -767,6 +769,12 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	// these two will help to maintain the indices
 	fOldSize = Size();
 	fOldLastModified = LastModified();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fToldSize = Size();
+	fToldDate = LastModified();
+	// SPDX-SnippetEnd
 }
 
 
@@ -921,6 +929,15 @@ Inode::WriteBack(Transaction& transaction)
 	if (IndexSize() < Size()) {
 		// not before its contents are there, too
 		node.WritableNode()->data.size = HOST_ENDIAN_TO_BFS_INT64(fSafeSize);
+	}
+	if (InLastModifiedIndex() && OldLastModified() != LastModified()
+		&& !fVolume->HasIndexRetry(ID())) {
+		// The index gets the new date later, and the disk with it. When the
+		// computer stops in between, nothing would take the old date out of
+		// the index: the next one who removes the file looks for the date in
+		// the inode (#6248). An index that refused it is no reason to wait.
+		node.WritableNode()->last_modified_time
+			= HOST_ENDIAN_TO_BFS_INT64(OldLastModified());
 	}
 	// SPDX-SnippetEnd
 	return B_OK;
@@ -2578,7 +2595,8 @@ Inode::_SaveSize(Transaction& transaction, bool updateIndex)
 	fSafeSize = max_c(fSafeSize, min_c(fWrittenSize, Size()));
 	mutex_unlock(&fSizesLock);
 
-	status_t status = updateIndex ? UpdateIndices(transaction, true, false)
+	// (and the date, or the disk had the new contents with the old one)
+	status_t status = updateIndex ? UpdateIndices(transaction, true, true)
 		: B_OK;
 	return status == B_OK ? WriteBack(transaction) : status;
 }
@@ -2605,6 +2623,7 @@ Inode::SaveSize(bool canWait, bool leaving)
 
 		const off_t safeSize = fSafeSize;
 		const off_t oldSize = OldSize();
+		const off_t oldDate = OldLastModified();
 		if (!leaving)
 			WriteLockInTransaction(transaction);
 		else if (!transaction.IsSeparate())
@@ -2628,7 +2647,7 @@ Inode::SaveSize(bool canWait, bool leaving)
 		transaction.Abort();
 		if (leaving) {
 			fSafeSize = safeSize;
-			SetIndexedKeys(oldSize, OldLastModified());
+			SetIndexedKeys(oldSize, oldDate);
 		}
 		if (!updateIndex)
 			return status;
@@ -2788,6 +2807,25 @@ Inode::UpdateIndices(Transaction& transaction, bool size, bool date)
 	if (!_HasOldIndices())
 		fVolume->RemoveIndexRetry(ID());
 	return B_OK;
+}
+
+
+/*!	What changed since this was called last, as B_STAT_* flags: programs that
+	watch the file have to be told. The indices cannot say that, they can have
+	the new size long before the file is closed.
+*/
+uint32
+Inode::TakeStatChanges()
+{
+	const off_t size = Size();
+	const off_t date = LastModified();
+
+	MutexLocker _(fSizesLock);
+	const uint32 changes = (fToldSize != size ? B_STAT_SIZE : 0)
+		| (fToldDate != date ? B_STAT_MODIFICATION_TIME : 0);
+	fToldSize = size;
+	fToldDate = date;
+	return changes;
 }
 
 

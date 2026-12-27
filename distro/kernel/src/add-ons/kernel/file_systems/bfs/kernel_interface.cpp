@@ -407,8 +407,10 @@ retry_indices(Volume* volume)
 			continue;
 		}
 		failed = 0;
-		if (changed != 0)
-			notify_stat_changed(volume->ID(), inode->ParentID(), id, changed);
+		if (changed != 0) {
+			notify_stat_changed(volume->ID(), inode->ParentID(), id,
+				changed | inode->TakeStatChanges());
+		}
 	}
 	volume->IndexRetryStart() = start + done;
 
@@ -1511,6 +1513,8 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 	pagesWaiter.Wait();
 	gapLocker.Unlock();
+	if (status == B_OK && (mask & (B_STAT_SIZE | B_STAT_MODIFICATION_TIME)) != 0)
+		mask |= inode->TakeStatChanges();
 	// SPDX-SnippetEnd
 
 	if (status == B_OK)
@@ -2376,7 +2380,6 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 			}
 		}
 
-		const bool changedSize = inode->OldSize() != inode->Size();
 		const bool changedTime
 			= inode->OldLastModified() != inode->LastModified();
 
@@ -2405,10 +2408,14 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 		// (now it is certain)
 		isLeft = false;
-		if (changedSize || changedTime) {
+	}
+	if (!isLeft && (cookie->open_mode & O_RWMASK) != 0 && !inode->IsDeleted()
+		&& !inode->IsAborted() && !volume->IsReadOnly()) {
+		// (also when the size is in the index already)
+		const uint32 changes = inode->TakeStatChanges();
+		if (changes != 0) {
 			notify_stat_changed(volume->ID(), inode->ParentID(), inode->ID(),
-				(changedTime ? B_STAT_MODIFICATION_TIME : 0)
-				| (changedSize ? B_STAT_SIZE : 0));
+				changes);
 		}
 	}
 	// No transaction started, or its end failed. (This does nothing for a file

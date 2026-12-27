@@ -112,6 +112,36 @@ def cut(crash) -> list[str]:
     ], ["/myfs/doc"], judge)
 
 
+def shutdown(crash) -> list[str]:
+    """What the kernel writes last, after the last sync (#6248): the size and
+    the date of the file are in the indices as well, whenever it stops."""
+    crash.exact_indices = True
+
+    def judge(done, seen):
+        whole = b"a" * 100 + b"b" * 100 + b"c" * 100
+        if "all" in done:
+            return bfs_log.only("trail", seen["/myfs/trail"], whole)
+        return start_of("trail", seen["/myfs/trail"], whole)
+
+    return crash.run([*BEFORE, HOLD], [
+        write("/myfs/doc", "p", 20000, 7001), ("sync", False),
+        *((f"r5contents trail /myfs/trail {letter}", False)
+            for letter in "abc"),
+        write("/myfs/doc", "q", 27001, 100), *LOG,
+        ("chmod 600 /myfs/doc", None), *LOG, crash.mark("all"),
+    ], ["/myfs/trail"], judge)
+
+
+def told(crash) -> list[str]:
+    """A program that watches a file hears at its close that it is longer, also
+    when the size was saved before."""
+    test = Sessions(crash, "told")
+    problems, _ = test.session("told", [HOLD,
+        ("r5contents told /myfs/doc", False),
+        ("r5contents told /myfs/new", False)])
+    return test.problems + problems
+
+
 def renamed(crash) -> list[str]:
     """A file takes the name of another one, as programs do to save: the old
     contents are there, or all of the new ones."""
@@ -316,6 +346,8 @@ def taken_back(crash) -> list[str]:
 
 TESTS = (("a file gets longer", longer), ("a file is cut", cut),
     ("a file replaces another", renamed),
+    ("the last writes of a shutdown", shutdown),
+    ("the size is told at the close", told),
     ("a page that cannot be written", cannot_write),
     ("files leave the memory", out_of_memory),
     ("a disk that is gone", many_failures),

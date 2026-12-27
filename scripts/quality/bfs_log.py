@@ -49,6 +49,8 @@ class Crash:
         # A file is removed in two transactions, first its name and then its
         # blocks. Stopped in between, they stay in use until the next checkfs.
         self.removes_files = False
+        # The size and the date of each file have to be in the indices, too.
+        self.exact_indices = False
 
     def start(self) -> None:
         """From here on the writes are written down."""
@@ -157,6 +159,9 @@ class Crash:
             statuses=statuses)
         problems += [problem for problem in self.host.checkfs_damage(output, 1)
             if not self.removes_files or "could be freed" not in problem]
+        if self.exact_indices and re.search(
+                r"missing from index|name a node that is gone", output):
+            problems.append("an index has another size or date than a file")
         seen: dict = {}
         for number, path in enumerate(files):
             if statuses.get(commands[number][0]) != 0:

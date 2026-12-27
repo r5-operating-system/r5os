@@ -23,6 +23,12 @@
 		r5contents late <file> <letter> <pos> <length> [cut]	another program
 									writes this (and cuts the file first), while
 									somebody waits for the contents
+		r5contents trail <file> <letter>	adds 100 bytes, with fsync() and
+									then close(), as the kernel does while it
+									shuts down
+		r5contents told <file>		makes the file longer, with fsync() before
+									the close, and fails when a program that
+									watches it does not hear of it at the close
 
 	A sync writes the contents before BFS is called, as in the kernel.
 */
@@ -34,6 +40,7 @@
 #include "fssh_fcntl.h"
 #include "fssh_fs_cache.h"
 #include "fssh_fs_interface.h"
+#include "fssh_node_monitor.h"
 #include "fssh_stat.h"
 #include "fssh_string.h"
 
@@ -48,6 +55,12 @@
 #include <map>
 #include <string>
 #include <vector>
+
+
+namespace FSShell {
+	// (syscalls.h has it with another argument)
+	fssh_status_t	_kern_fsync(int fd);
+}
 
 
 static const fssh_off_t kPage = 4096;
@@ -73,6 +86,7 @@ static char sLateLetter;
 static fssh_off_t sLatePos;
 static fssh_size_t sLateLength;
 static bool sLateCut;
+static uint32_t sTold;
 
 
 extern "C" {
@@ -334,6 +348,39 @@ held_file_cache_write(void* ref, fssh_off_t offset,
 }
 
 
+extern "C" fssh_status_t __real_fssh_notify_stat_changed(fssh_mount_id device,
+	fssh_vnode_id folder, fssh_vnode_id node, uint32_t fields);
+
+
+extern "C" fssh_status_t
+__wrap_fssh_notify_stat_changed(fssh_mount_id device, fssh_vnode_id folder,
+	fssh_vnode_id node, uint32_t fields)
+{
+	if ((fields & FSSH_B_STAT_INTERIM_UPDATE) == 0)
+		sTold |= fields;
+	return __real_fssh_notify_stat_changed(device, folder, node, fields);
+}
+
+
+/*!	Adds 100 bytes to the file. */
+static fssh_status_t
+add_and_sync(const char* path, char letter)
+{
+	int fd = FSShell::_kern_open(-1, path,
+		FSSH_O_WRONLY | FSSH_O_CREAT | FSSH_O_APPEND, 0644);
+	if (fd < 0)
+		return fd;
+	const std::vector<char> data(100, letter);
+	fssh_ssize_t written = FSShell::_kern_write(fd, -1, &data[0], data.size());
+	fssh_status_t status = FSShell::_kern_fsync(fd);
+	sTold = 0;
+	fssh_status_t closed = FSShell::_kern_close(fd);
+	if (written != (fssh_ssize_t)data.size())
+		return FSSH_B_ERROR;
+	return status != FSSH_B_OK ? status : closed;
+}
+
+
 //	#pragma mark - commands
 
 
@@ -401,6 +448,15 @@ command_contents(int argc, const char* const* argv)
 				file != sFiles.end(); ++file)
 			file->second.fails = false;
 		return FSSH_B_OK;
+	}
+	if (what == "trail" && argc == 4)
+		return add_and_sync(argv[2], argv[3][0]);
+	if (what == "told" && argc == 3) {
+		fssh_status_t status = add_and_sync(argv[2], 't');
+		const uint32_t wanted = FSSH_B_STAT_SIZE | FSSH_B_STAT_MODIFICATION_TIME;
+		printf("r5contents: the close told of 0x%x\n", (unsigned)sTold);
+		return status != FSSH_B_OK ? status
+			: (sTold & wanted) == wanted ? FSSH_B_OK : FSSH_B_ERROR;
 	}
 	if (what == "peek" && argc == 3) {
 		sPeekFile = argv[2];

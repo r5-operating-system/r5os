@@ -141,6 +141,7 @@ public:
 			static const int32 kMaxIndexRefusals = 8;
 			int32			AddIndexRetry(ino_t id);
 			void			RemoveIndexRetry(ino_t id);
+			bool			HasIndexRetry(ino_t id);
 			status_t		GetIndexRetries(Stack<ino_t>& ids);
 			int32			CountIndexRetries();
 			uint32&			IndexRetryStart() { return fIndexRetryStart; }
@@ -288,6 +289,8 @@ protected:
 				bool			hasKeys;
 				off_t			size;
 				off_t			lastModified;
+				off_t			newLastModified;
+					// the disk can have the old one
 			};
 			struct IndexRetryHash {
 				typedef ino_t		KeyType;

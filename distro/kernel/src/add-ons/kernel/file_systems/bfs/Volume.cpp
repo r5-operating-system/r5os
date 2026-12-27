@@ -878,6 +878,14 @@ Volume::RemoveIndexRetry(ino_t id)
 }
 
 
+bool
+Volume::HasIndexRetry(ino_t id)
+{
+	MutexLocker _(fIndexRetriesLock);
+	return fIndexRetries.Lookup(id) != NULL;
+}
+
+
 status_t
 Volume::GetIndexRetries(Stack<ino_t>& ids)
 {
@@ -908,6 +916,7 @@ Volume::KeepIndexedKeys(Inode* inode)
 	if (retry != NULL) {
 		retry->size = inode->OldSize();
 		retry->lastModified = inode->OldLastModified();
+		retry->newLastModified = inode->LastModified();
 		retry->hasKeys = true;
 	}
 }
@@ -918,8 +927,11 @@ Volume::RestoreIndexedKeys(Inode* inode)
 {
 	MutexLocker _(fIndexRetriesLock);
 	index_retry* retry = fIndexRetries.Lookup(inode->ID());
-	if (retry != NULL && retry->hasKeys)
+	if (retry != NULL && retry->hasKeys) {
 		inode->SetIndexedKeys(retry->size, retry->lastModified);
+		inode->Node().last_modified_time
+			= HOST_ENDIAN_TO_BFS_INT64(retry->newLastModified);
+	}
 }
 
 

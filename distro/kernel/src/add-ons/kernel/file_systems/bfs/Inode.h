@@ -259,6 +259,7 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			uint32				TakeStatChanges();
 			void				SetIndexedKeys(off_t size, off_t lastModified)
 									{ fOldSize = size;
 										fOldLastModified = lastModified; }
@@ -401,6 +402,9 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			off_t				fIndexedSize;
+			off_t				fToldSize;
+			off_t				fToldDate;
+				// see TakeStatChanges()
 			off_t				fIndexedLastModified;
 				// fOldSize and fOldLastModified when the transaction locked
 				// it: what the indices have again when it is aborted
