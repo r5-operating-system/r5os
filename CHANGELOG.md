@@ -28,7 +28,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
 
-**Tested.** Not yet run in R5.
+**Tested.** In QEMU. A test writes 256 KB to a new file while a second thread reads the same pages through a mapping, 3000 times. The version before this change lost data in 2784 of them, the new version in none. A write from a mapping of the same new pages, and one with a buffer of which half does not exist, do what they should. All parts of the ramfs test of the entry below still pass. On a RAM disk: raw writes across pages, BFS with four writers at a time, `fstrim`, and a flush to its file. After that the RAM disk was made again from the file, and all files were the same.
 
 ## 2026-12-27 - ramfs - a search stays right while files come and go
 
