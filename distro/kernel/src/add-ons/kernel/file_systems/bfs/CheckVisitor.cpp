@@ -900,7 +900,7 @@ CheckVisitor::_MayRemoveEntry(ino_t id, Inode* parent, const char* name)
 			"can tell if %" B_PRIdINO " was a folder\n", name, id));
 		return false;
 	}
-	if (_KnowsFile(id, NULL) || _KnowsFile(parent->ID(), name)) {
+	if (_KnowsFile(id, NULL) || _KnowsFile(parent->ID(), name, parent)) {
 		FATAL(("check: \"%s\" is left alone: there are files that belong to "
 			"it (node %" B_PRIdINO ")\n", name, id));
 		return false;
@@ -911,9 +911,11 @@ CheckVisitor::_MayRemoveEntry(ino_t id, Inode* parent, const char* name)
 
 /*!	Whether a file that is still there names \a parent as its folder, and is
 	called \a name, unless that is \c NULL.
+	With \a folder, which is \a parent, only a file that no entry in it leads to
+	counts: one that is there under another name does not need this one.
 */
 bool
-CheckVisitor::_KnowsFile(ino_t parent, const char* name)
+CheckVisitor::_KnowsFile(ino_t parent, const char* name, Inode* folder)
 {
 	_SortKnownFiles();
 
@@ -931,8 +933,31 @@ CheckVisitor::_KnowsFile(ino_t parent, const char* name)
 		else
 			last = middle;
 	}
-	return at < fKnownFileCount && fKnownFiles[at].parent == parent
-		&& (name == NULL || fKnownFiles[at].hash == wanted.hash);
+	for (; at < fKnownFileCount && fKnownFiles[at].parent == parent
+			&& (name == NULL || fKnownFiles[at].hash == wanted.hash); at++) {
+		if (folder == NULL || !_HasEntryFor(folder, fKnownFiles[at].id))
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Whether an entry in \a folder leads to node \a id. An entry that cannot be
+	read says no.
+*/
+bool
+CheckVisitor::_HasEntryFor(Inode* folder, ino_t id)
+{
+	TreeIterator iterator(folder->Tree());
+	char name[B_FILE_NAME_LENGTH];
+	uint16 length;
+	ino_t entryID;
+	while (iterator.GetNextEntry(name, &length, sizeof(name), &entryID)
+			== B_OK) {
+		if (entryID == id)
+			return true;
+	}
+	return false;
 }
 
 

@@ -12,6 +12,151 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Display: "Turn off the display" works, by the timer and the lid
+
+**Problem ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).** Two mistakes, one behind the other.
+
+- **On AMD graphics with Display Core nothing went off.** The driver only remembered that the display was off, and said that it had worked.
+- **The power service talked to the wrong desktop, on every computer.** It starts before anybody signs in, so it got the desktop of Sign in, and that one is hidden once somebody works. "Off" then had no screen to turn off (`turning the display off failed: Operation not supported`), and the time without use counted from the sign-in. A log of the X1 of 17 Dec 2026 shows both: signed in at 13:39:41, "idle, turning the display off" at 13:49:41, in the middle of the work. The time before the computer sleeps by itself (off by default) counted the same way.
+
+The first one alone would have turned the display off while somebody works.
+
+**What changed.**
+
+- `radeon_hd`: `B_SET_DPMS_MODE` turns every screen off, the backlight and the power of the panel too, and on again as they were. Linux does it the same way: a commit without screens. Where Display Core does not run on such a card, the driver now says that it cannot.
+- The power service asks app_server over the admin port for the time since the last input on any desktop, for the number of screens on the desktop in use, and to turn the display off or on.
+- When the display does not come on, the next key or mouse movement tries it again.
+- A display that was off before a sleep that was refused, or before a wake with the lid closed, goes off again.
+
+**Limits.** All screens go off together. Sound over HDMI stops with the picture. Built on the sleep change below, which it needs.
+
+**Tested.** On a host: Display Core on a made-up chip, off and on again with the panel and with an HDMI monitor. Afterwards the registers are what they were. What it writes on the way off is also what Linux writes when it starts a sleep; the recording of Linux with only the display off has no registers, only its log (`docs/DISPLAY-CORE.md`, "Only the screens off"). Not built, not in QEMU, not on a computer.
+
+## 2026-12-26 - BFS: a file stays findable by size and date when the index cannot be changed
+
+**Problem ([#6149](https://github.com/r5-operating-system/r5os/issues/6149), point 3 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** Closing a file, and setting its size or times, puts the new numbers in the indices of BFS. That takes the old number out first. When the new one did not get in, because the disk was full or a block could not be read, BFS wrote that half all the same. A query by size or date then missed the file. A node of the index could also be split without its parent knowing. Programs were told about the change before it was certain. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` and `bfs_write_stat()` take such a change back and make it again without the indices. The file gets its size and time, and the index keeps the old number. BFS tries the index again when the file is closed the next time, and at every `sync`, which also comes before an unmount. The old number is only known in memory, so BFS keeps it when the file itself leaves memory. The same happens when there is no transaction for the indices, or when it fails at its end. A damaged index can refuse every file, so a `sync` stops after eight failures in a row, and the next one goes on behind them. The syslog gets one line with the number of files that are left. An inode also remembers the numbers and dates from when its transaction began, and gets those back when the transaction is taken back. A failed write of the inode at the close is no longer ignored. The node monitor hears about a change after the transaction is done, and a live query once the indices have both numbers.
+
+**Limits.** Until the index takes the number, a query finds the file by its old size or date. When the volume is unmounted before that, or the computer stops, the old number stays until `checkfs` repairs it. Making, removing and renaming files and changing attributes still write a half change of an index ([#6093](https://github.com/r5-operating-system/r5os/issues/6093)).
+
+**Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write, and then takes it at the next close or at `sync`, also after the file left memory. The same for a close whose transaction does not start or fails, and for an index that refuses twenty files. They fail without the change. A `resizefs` that moves such a file was tried by hand, together with [#6172](https://github.com/r5-operating-system/r5os/pull/6172). A failed write that is taken back, what a live query hears, and the time of a file while the change is taken back, are only checked by reading. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - checkfs: two faults in one folder no longer keep each other in place
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 1).** `checkfs` keeps an entry that leads to nothing when a file says that it has that name, because the file may need it. It did that too when the file was in the same folder under another name. The run was then incomplete, so the name of the file was not repaired either, and every next run ended the same way.
+
+**What changed.** Only a file that no entry in the folder leads to keeps the broken entry (`CheckVisitor::_HasEntryFor()`). In the other case the entry goes, and the file gets the name that the folder has.
+
+**Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: three kinds of damage that checkfs cannot repair at once
+
+Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 4. Only tests changed.
+
+- An index with 4200 wrong entries. One run removes 4096 of them and says that there are more, the second does the rest, and the third finds nothing.
+- An index whose first block is damaged. `checkfs` says that it leaves it alone, and files can still be made and removed. The test also showed that no later run repairs it: [#6197](https://github.com/r5-operating-system/r5os/issues/6197).
+- A disk that refuses the log during the repair. The volume becomes read-only and `checkfs` fails. The next run on a good disk repairs all.
+
+Still without a test: the right link before a node without keys, and a check that cannot start.
+
+## 2026-12-27 - FUSE and SMB: close() reports a lost connection
+
+**Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
+
+**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. A symlink with a target of more than 1023 characters now gives "Name too long" on such a volume, as on others; it could lead to another file before ([#5985](https://github.com/r5-operating-system/r5os/issues/5985)). And a program with the low-level interface of FUSE can show symlinks at all. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
+
+**Limits.** Not tested with a FUSE file system that keeps data itself; that one reports its own error in `flush()`.
+
+## 2026-12-26 - MediaPlayer and games: go on after a sleep where they were
+
+**Problem ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).** After a sleep, a film or a song in MediaPlayer jumped ahead by the time that the programs had stood still, 2 to 3 seconds for a normal sleep. The sound of a game did the same. Programs that use `BSoundPlayer` were fixed in #5964, but MediaPlayer and the Game Kit have code of their own.
+
+**What changed.** A buffer of sound that is more than 500 ms late now moves all that follows by that much, as in `SoundPlayNode`.
+
+- In MediaPlayer the sound decides, and the video and the position in the window follow. So sound and picture stay together. A film without sound decides for itself, but only when one frame is suddenly that late. A computer that is too slow for a film still drops frames.
+- MediaPlayer's position no longer goes back for a moment when this happens.
+- In the Game Kit, `GameProducer` does the same.
+
+It also helps when a program stood still for another reason, such as a computer that is very busy.
+
+**Limits.** `BMediaClientNode`, an unfinished part of the Media Kit, still jumps ahead. Only the test program `media_client` uses it. When a sound card's own clock stood still, nothing is moved, as in #5964.
+
+**Tested.** The changed files pass a syntax check with the cross compiler. Not built, and not tried with a sleep.
+
+## 2026-12-26 - Block cache: a block is no longer taken from somebody who just started to use it (#6140, #6112)
+
+**Problem.** On a disk without a log (FAT, exFAT), a block that nobody uses can still have changes. When memory is low, the cache wrote those and then used the block for something else. It let go of its lock during the write, and did not look again after it. Another thread could have started to use that block. When the write failed, the block was dropped all the same, with the changes in it.
+
+**What changed.** When memory is low, the cache only drops blocks without changes. The others are written by the block writer within seconds, and can go after that. Only when memory for a new block was refused, the cache writes one old block itself, and keeps the lock for it. A block that cannot be written stays in memory.
+
+**FAT.** Making a file larger can fail before the disk gave it any space. The driver then took off space that was never added, and wrote to the disk for it, also when that was already found to be damaged. It does not do that any more. The other half of #6112, space that stayed in use, was already fixed with #6085.
+
+**Limits.** Found by reading the code. Neither has been seen to go wrong.
+
+## 2026-12-26 - Deskbar: search finds a program by its English name in every language (#6110)
+
+**Problem.** With another language, the search in the Deskbar menu only knew the translated name of a program. In Lithuanian, "StyledEdit" gave no results.
+
+**What changed.** The search looks at both: the name that is shown and the name of the file. The result shows the translated name, as before.
+
+## 2026-12-27 - Games, About windows and gray fields: three small layout faults
+
+- **Memory and Doubles** ([#6020](https://github.com/r5-operating-system/r5os/issues/6020)). The board asked for a height equal to its width as the smallest height, so a zoomed window on a wide screen was higher than the screen. The board no longer ties its height to its width; the scene already keeps it square in the middle of the room it gets. (The first version named a lower smallest height instead. `BLayoutItem::AlignInFrame()` uses that as the height of the view, so the board was 240 pixels in every window; seen in QEMU.) The first size of the window is now counted by `place_new_game_window()`, for both games: a vertical layout in Haiku prefers the smallest height of its items, so `ResizeToPreferred()` opened a window that was too low.
+- **About windows** ([#6024](https://github.com/r5-operating-system/r5os/issues/6024)). In `BAboutPanel` a cell with one line next to a cell with more lines was stretched, with the label far above its value. The spare height now goes below the text. The icon no longer takes half of the spare width.
+- **A gray text field** ([#5921](https://github.com/r5-operating-system/r5os/issues/5921), first point). A click in a disabled `BTextControl` selected its text, black on black, and a selection stayed when the field was disabled. The text of a disabled field can no longer be selected. That also means it can no longer be copied from there, in any program.
+
+## 2026-12-27 - Power: shorter words in Dutch, German and French
+
+[#5997](https://github.com/r5-operating-system/r5os/issues/5997). "Put the computer to sleep after" made the Power page of a computer with a battery wider than the Settings window in the three draft translations: 798 to 868 pixels, where the page has 783. It is now "Naar slaapstand na", "Ruhezustand nach" and "Mettre en veille après", all shorter than the English line, which fits.
+
+Calculated from the length of the texts. The drafts are still not used in R5, so nobody has seen this on a screen.
+
+## 2026-12-27 - Tools: `unmount` works when the server of a share is gone
+
+**Problem.** `unmount` looked at the path first. The root of an SMB share whose server is gone answers that with an error, so `unmount` said that the path is not accessible, also with `-f`, and the share stayed.
+
+**What changed.** `unmount` leaves the path to the kernel, which finds the volume without the server. A path that is not there still gives an error, now the one of the kernel.
+
+**Tested.** In QEMU with an SMB server that was stopped while a file on the share was open.
+
+## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
+
+**Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
+
+**What changed.** The sleep takes the lock on the list of hooks (`sSleepLock`) only when all programs stand still, right before the first device sleeps, and lets go of it when the last device is awake. The checks run again at that moment, as before, so the new driver counts. A lock of its own (`sRunLock`) keeps a second sleep or the restart after a failed wake away for the whole time.
+
+**Limits.** A driver that is loaded by a thread of the kernel while the devices already sleep still waits until they are awake.
+
+**Tested.** `scripts/test-sleep-order.sh` passes; it does not have this lock. The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
+
+## 2026-12-26 - fsync() now empties the cache of the drive on FAT, NTFS, SMB and disks (#6145, #6150, #6151, #6152)
+
+**Problem.** `fsync()` promises that data is safe when the power goes. In four places it said so too early.
+
+- FAT and NTFS wrote everything to the drive, but never told it to empty its own write cache.
+- `fsync()` on a disk itself (`/dev/disk/.../raw`), as `dd conv=fsync` does, was empty.
+- On an SMB share the file was opened for reading to do the sync. The server only takes the request for a file that is open for writing, so `smbfs` did not send it.
+
+**What changed.**
+
+- FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
+- `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
+- The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
+- An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
+- The kernel calls the same function of a file system for every file that it no longer keeps in memory. FAT and NTFS then do not tell the drive anything, as that would cost a flush for each file. They count the programs that have a file open for that.
+- The first run in QEMU stopped in the kernel debugger when an NTFS disk was unmounted: the root folder was let go after the device was closed. Now it goes first, as on every other file system.
+
+**Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
+
+## 2026-12-26 - BFS: the first change on a damaged volume cannot hang it
+
+**Problem ([#6125](https://github.com/r5-operating-system/r5os/issues/6125)).** After a mount a thread reads the block bitmap, and keeps the allocator locked for that. When the bitmap said that a part of the log was free, that thread repaired it, and waited for the journal. Everybody else locks the journal first and then the allocator, so a program that changed a file at that moment could wait for the thread, and the thread for the program, for good. The unmount had the same order the other way: it kept the allocator locked while it waited for the log flusher, which needs that lock when a write of the log fails. Found by reading. Haiku has the first one as well.
+
+**What changed.** The mount looks at those bits itself, before the thread starts and before anybody can use the volume, and writes the repair to the disk (`BlockAllocator::_ReserveSystemBlocks()`). It waits until that is really there, because the thread reads the bitmap from the disk and not from the block cache. That costs reading one block of the bitmap on most volumes. The count of free space includes the repair now. The unmount only waits until the thread is done, and lets go of the lock.
+
+**Tested.** The host tests of BFS now stop as soon as anybody locks the journal while they have the allocator, in every test. Without the changes that happens at the first unmount, and with only the unmount changed at the mount of a volume with a hole in the bitmap. A new test makes such a hole, and checks that no file gets those blocks and that the repair is on the disk. The hang itself needs two threads and was not reproduced. Not run in QEMU or on a real disk.
+
 ## 2026-12-27 - ext4: three small faults, and the host test mounts again
 
 **Problem ([#5980](https://github.com/r5-operating-system/r5os/issues/5980)).** Making a file went on after a read error in the folder, so a name could end up in it twice. A new block with extents kept what the disk had behind its entries, so a bit of an old file stayed readable on the raw disk. And the number of the block with attributes was read without its high 16 bits, which gives the wrong block on a volume of more than 2^32 blocks.

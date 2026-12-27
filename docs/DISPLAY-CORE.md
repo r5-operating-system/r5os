@@ -405,6 +405,22 @@ What only Linux writes:
 
 **Not checked:** a monitor that is plugged in or pulled out during the sleep, DisplayPort over USB-C, and how long the picture takes to come back. In Linux it was 0.65 seconds with the panel.
 
+## Only the screens off (26 Dec 2026)
+
+`B_SET_DPMS_MODE` of the `radeon_hd` accelerant turns every screen off while the computer runs on: "Turn off the display after", and the lid ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)). Until now it only remembered the mode. It has not run on a computer.
+
+**Off** is a commit without streams, **on** a commit of the screens as the accelerant remembers them. The engine runs on, so without the `D3` and `D0` of a sleep. There is one kind of off: `B_DPMS_STAND_BY` and `B_DPMS_SUSPEND` do the same.
+
+**Compared with Linux.** The recording of this step (`2-blank`, 25 Dec 2026) has no registers, because the file came out empty. What is left is the log of Linux's driver at that moment: `dc_commit_streams: 0 streams`, backlight off, panel power off, timing off; ten seconds later `dc_commit_streams: 1 streams`, panel power on, backlight on. Each way took under 0.4 seconds with the panel. So it is the first part of what Linux does for a sleep, and that part was compared by register: with the panel R5 writes 85 registers and with HDMI too 135, all of them also written by Linux. The values that differ are in the table of "Around a sleep", for the same reasons.
+
+**In the box** (`BOX_DARK=1`): off and on again, with the panel and with HDMI. After it the registers are what they were before, except the place in the queue of DMUB and one sound register that is 0 and was not written before. While it is off, the engine still finds the HDMI monitor.
+
+**While the screens are off** the other hooks stay allowed, as in a sleep: a new picture, mode, place or pointer is remembered and is there when they are on. The hot plug thread runs on; it does not turn anything on. When the screens do not come on, it goes as after a sleep (twice, then the main screen alone), and the next input tries it again.
+
+**A sleep that starts with the screens off** leaves them off, and the wake turns them on, so that the power service sees whether there is a picture. When the lid is still closed they go off again.
+
+**Not checked:** a DisplayPort monitor that takes back its hot plug signal when it gets no picture. It would count as pulled out, as in Linux.
+
 ## Next steps
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.

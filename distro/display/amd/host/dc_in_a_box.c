@@ -678,6 +678,39 @@ main(int argc, char **argv)
 		}
 	}
 	/*
+	 * BOX_DARK: only the screens off, and on again, as the radeon_hd
+	 * accelerant does it for B_SET_DPMS_MODE. The engine runs on, so in between
+	 * the chip keeps its registers and the engine finds the monitors.
+	 */
+	if (status == 0 && getenv("BOX_DARK") != NULL) {
+		snprintf(path, sizeof(path), "%s/state-lit.txt", argv[2]);
+		write_state(c, path);
+		chip_log(c, "=== dark");
+		status = r5_display_commit(display, NULL, 0);
+		printf("dark: %d\n", status);
+		struct r5_display_scanout where;
+		if (r5_display_scanout_position(display, out[0].connector, &where) == 0
+			|| r5_display_flip_pending(display, out[0].connector) >= 0) {
+			fprintf(stderr, "a screen still answers in the dark\n");
+			status = -1;
+		}
+		snprintf(path, sizeof(path), "%s/state-dark.txt", argv[2]);
+		write_state(c, path);
+		if (hdmi >= 0) {
+			int hpd = r5_display_hpd(display, (uint32_t)hdmi);
+			int found = r5_display_detect(display, (uint32_t)hdmi, &info);
+			printf("HDMI in the dark: hpd %d, detect %d, %s\n", hpd, found,
+				info.connected ? "connected" : "empty");
+		}
+		chip_log(c, "=== lit");
+		int lit = r5_display_commit(display, out, count);
+		printf("lit again: %d\n", lit);
+		if (lit != 0)
+			status = -1;
+		snprintf(path, sizeof(path), "%s/state-lit-again.txt", argv[2]);
+		write_state(c, path);
+	}
+	/*
 	 * BOX_SLEEP: all screens off for a sleep and on again, as the radeon_hd
 	 * accelerant does it. In between the registers get the values that Linux
 	 * found after the same sleep (linux-wake-reads.txt, when it is there).

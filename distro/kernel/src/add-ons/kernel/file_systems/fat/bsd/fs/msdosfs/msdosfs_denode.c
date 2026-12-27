@@ -606,8 +606,22 @@ deextend(struct denode *dep, u_long length, struct ucred *cred)
 		if (count > pmp->pm_freeclustercount)
 			return (ENOSPC);
 		error = extendfile(dep, count, NULL, NULL, DE_CLEAR);
-		if (error != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/*
+		 * Haiku: nothing is written to a damaged volume, and when no
+		 * cluster was added there is nothing to take off again.
+		 */
+		if (error != 0) {
+			if (pmp->pm_mountp->mnt_integrity_error != 0 ||
+			    dep->de_fc[FC_LASTFC].fc_frcn == FCE_EMPTY ||
+			    dep->de_fc[FC_LASTFC].fc_frcn + 1 <=
+			    de_clcount(pmp, dep->de_FileSize))
+				return (error);
 			goto rewind;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	/*

@@ -406,6 +406,18 @@ static sem_id sOutputPollSem = -1;
 static int32 sDisplayStop = 0;
 // The screens are off for a sleep (display_sleep_hook()); sOutputLock held
 static bool sDisplayAsleep = false;
+// The screens are off by B_SET_DPMS_MODE (dpms_set_hook()), and the engine runs
+// on; sOutputLock held
+static bool sDisplayDark = false;
+
+
+//!	What a hook changes now comes on the screens later. sOutputLock is held.
+static inline bool
+screens_are_off()
+{
+	return sDisplayAsleep || sDisplayDark;
+}
+
 
 static void cursor_program_locked();
 static void outputs_unlock();
@@ -485,9 +497,9 @@ output_display_mode(const r5_display_mode& m, display_mode* mode)
 static int
 outputs_commit(bool mainOnly = false)
 {
-	if (sDisplayAsleep)
+	if (screens_are_off())
 		return 0;
-		// it comes on the screens with the wake
+		// it comes on the screens when they are on again
 	r5_display_output list[1 + kMaxOutputs];
 	uint32 count = 0;
 	if (sHaveMain)
@@ -914,7 +926,7 @@ flip_hook(uint32 index, uint64 displayOffset, uint32 width, uint32 height,
 	}
 	r5_display_buffer wanted = *shown;
 	wanted.gpuAddress = address;
-	if (sDisplayAsleep) {
+	if (screens_are_off()) {
 		shown->gpuAddress = address;
 		outputs_unlock();
 		return B_OK;
@@ -942,7 +954,7 @@ flip_pending_hook(uint32 index)
 	uint64 ownAddress = 0;
 	bool* logged = NULL;
 	int32 pending = B_BAD_INDEX;
-	if (sDisplayAsleep) {
+	if (screens_are_off()) {
 		pending = 0;
 			// no screen reads a buffer now
 	} else if (flip_screen(index, &connector, &ownAddress, &logged) != NULL) {
@@ -1031,7 +1043,7 @@ cursor_program_locked()
 {
 	atomic_set(&sCursorPending, 0);
 	if (!sHardwareCursor || sDisplay == NULL || !sHaveMain
-		|| sCursorShown < 0 || sDisplayAsleep)
+		|| sCursorShown < 0 || screens_are_off())
 		return;
 	bool ok = cursor_program_on(sMain.connector, sMainLeft, sMainTop, true);
 	for (uint32 i = 0; i < sOutputCount; i++) {
@@ -1471,7 +1483,7 @@ retrace_start(const r5_display_output* shown, uint32 count)
 }
 
 
-// #pragma mark - Sleep
+// #pragma mark - Screens off and on
 
 
 static int
@@ -1488,7 +1500,7 @@ display_power(bool on)
 
 
 /*!	Another screen may be why a commit fails, for example a monitor that was
-	changed during the sleep: the main screen alone. The others are then off;
+	changed while the screens were off: the main screen alone. The others are then off;
 	app_server sees that and starts each of them once more
 	(R5OutputHWInterface::_Poll()). sOutputLock is held.
 */
@@ -1502,7 +1514,7 @@ commit_main_alone()
 	}
 	if (!sHaveMain || others == 0)
 		return -1;
-	report("sleep: the main screen alone, without %" B_PRIu32 " other(s)",
+	report("screens on: the main screen alone, without %" B_PRIu32 " other(s)",
 		others);
 	int status = outputs_commit(true);
 	if (status != 0)
@@ -1516,11 +1528,32 @@ commit_main_alone()
 }
 
 
-/*!	All screens off for a sleep, or on again as they were
-	(r5_display_outputs.h). Each way back is tried twice, and then with the main
-	screen alone: without a picture the computer is of no use to anybody. When
-	that fails too, the screens count as asleep: the other hooks leave an engine
-	alone that does not run, and the next call for the screens tries it again.
+/*!	The screens on again as they were, after a sleep with the engine first
+	("engine"). It is tried twice, and then with the main screen alone: without a
+	picture the computer is of no use to anybody. sOutputLock is held.
+*/
+static int
+screens_back(bool engine)
+{
+	int status = -1;
+	bool ready = !engine;
+	for (int32 i = 0; i < 2 && status != 0; i++) {
+		if (engine)
+			ready = display_power(true) == 0;
+		if (ready)
+			status = outputs_commit();
+	}
+	if (status != 0 && ready)
+		status = commit_main_alone();
+	return status;
+}
+
+
+/*!	All screens off for a sleep, or on again (r5_display_outputs.h), also when
+	they were off by dpms_set_hook() before: the power service sees by the
+	picture whether the computer can be used. When they do not come on, they
+	count as asleep: the other hooks leave an engine alone that does not run, and
+	the next call for the screens tries it again.
 */
 static status_t
 display_sleep_hook(bool sleep)
@@ -1538,23 +1571,65 @@ display_sleep_hook(bool sleep)
 	}
 	if (back) {
 		sDisplayAsleep = false;
+		sDisplayDark = false;
 			// or outputs_commit() does nothing
-		int status = -1;
-		bool powered = false;
-		for (int32 i = 0; i < 2 && status != 0; i++) {
-			powered = display_power(true) == 0;
-			if (powered)
-				status = outputs_commit();
-		}
-		if (status != 0 && powered)
-			status = commit_main_alone();
-		if (status != 0) {
+		if (screens_back(true) != 0) {
 			sDisplayAsleep = true;
 			result = B_DEV_NOT_READY;
 		}
 	}
 	outputs_unlock();
 	return result;
+}
+
+
+/*!	B_SET_DPMS_MODE: the screens go off without a sleep, by the timer or the lid.
+	As Linux 7.2.11 does it (amdgpu_dm: a commit of 0 streams, and on again a
+	commit of the same streams; docs/DISPLAY-CORE.md, "Only the screens off"):
+	that turns off the backlight and the power of the panel too, and the engine
+	runs on. A panel or monitor has one kind of off here, so B_DPMS_STAND_BY and
+	B_DPMS_SUSPEND are that one.
+*/
+static status_t
+dpms_set_hook(uint32 mode)
+{
+	bool dark = mode != B_DPMS_ON;
+	status_t result = B_OK;
+	pthread_mutex_lock(&sOutputLock);
+	if (!sDisplayAsleep && dark != sDisplayDark) {
+		// During a sleep: they are off, and come on with the wake.
+		bigtime_t start = system_time();
+		int status;
+		if (dark) {
+			output_marker(true);
+			status = r5_display_commit(sDisplay, NULL, 0);
+			output_marker(false);
+			sDisplayDark = status == 0;
+			if (status != 0)
+				screens_back(false);
+		} else {
+			sDisplayDark = false;
+				// or outputs_commit() does nothing
+			status = screens_back(false);
+			sDisplayDark = status != 0;
+		}
+		if (status != 0)
+			result = B_ERROR;
+		report("screens %s: %s, %" B_PRId64 " ms", dark ? "off" : "on",
+			status == 0 ? "done" : "FAILED", (system_time() - start) / 1000);
+	}
+	outputs_unlock();
+	return result;
+}
+
+
+static uint32
+dpms_mode_hook()
+{
+	pthread_mutex_lock(&sOutputLock);
+	uint32 mode = screens_are_off() ? B_DPMS_OFF : B_DPMS_ON;
+	outputs_unlock();
+	return mode;
 }
 
 
@@ -1566,6 +1641,13 @@ main_built_in_hook()
 			return sBootConnectors[i].type == R5_DISPLAY_CONNECTOR_EDP ? 1 : 0;
 	}
 	return 0;
+}
+
+
+bool
+r5_display_core_runs()
+{
+	return sHaveMain;
 }
 
 
@@ -1582,6 +1664,10 @@ r5_display_core_output_hook(uint32 feature)
 		return sHaveMain ? (void*)flip_pending_hook : NULL;
 	if (feature == R5_DISPLAY_SLEEP)
 		return sHaveMain ? (void*)display_sleep_hook : NULL;
+	if (feature == B_SET_DPMS_MODE)
+		return sHaveMain ? (void*)dpms_set_hook : NULL;
+	if (feature == B_DPMS_MODE)
+		return sHaveMain ? (void*)dpms_mode_hook : NULL;
 	if (feature == R5_DISPLAY_MAIN_BUILT_IN) {
 		return sHaveMain && sBootConnectorCount > 0
 			? (void*)main_built_in_hook : NULL;
