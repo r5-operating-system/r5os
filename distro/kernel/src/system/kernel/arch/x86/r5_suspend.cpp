@@ -1147,8 +1147,15 @@ arch_sleep_check(char* reason, size_t size)
 status_t
 arch_sleep_enter(uint32 wakeAfter)
 {
-	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&sACPI) != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Its reference is the kernel's: the lock of the modules can be with a
+	// thread that waits for a disk, and the disks sleep.
+	sACPI = r5_sleep_acpi();
+	if (sACPI == NULL)
 		return B_NOT_SUPPORTED;
+	// SPDX-SnippetEnd
 
 	Thread* thread = thread_get_current_thread();
 	int32 cpuCount = smp_get_num_cpus();
@@ -1333,7 +1340,6 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (!wasEnabled[0])
 		scheduler_set_cpu_enabled(0, false);
 
-	put_module(B_ACPI_MODULE_NAME);
 	INFO("%s\n", slept ? "awake again after S3" : "did not sleep");
 	return slept ? B_OK : status;
 }
