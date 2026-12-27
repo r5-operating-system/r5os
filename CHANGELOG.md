@@ -12,6 +12,43 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Temperature sensors: the drivers no longer write straight into a program (#6159)
+
+**Problem.** The `ioctl()` of `pch_thermal` and `acpi_thermal` that gives the temperatures wrote its answer through the pointer of the program. On a processor with SMAP that faults in the kernel, and a wrong pointer was not caught.
+
+**What changed.** Both fill a structure in the kernel and copy it with `user_memcpy()`, as `amd_thermal` does since #6154. A length that is given and too small is refused with `B_BAD_VALUE`. A length of 0 is still accepted: programs call these without one. The two drivers moved to `distro/`.
+
+**Limits.** Read in the code, not tried on a computer: QEMU has neither sensor.
+
+## 2026-12-26 - Two threads that write to one open file no longer lose data (#6156)
+
+**Problem.** `write()` without a position read the position of the file, wrote, and moved the position after that. Two threads, or a program and its child, that used the same descriptor could take the same position. One wrote over the other. `read()` could give both the same part.
+
+**What changed.** For a regular file, `read()`, `readv()`, `write()`, `writev()` and `lseek()` on one descriptor now come one after the other. The descriptor has a lock for its position. With `O_SYNC`, the next one does not wait for the disk. Calls with a position (`pread()`, `pwrite()`), pipes, sockets and devices are as before: one call on a pipe can wait for ever, and must not hold up the others. A thread that waits for its turn can be killed.
+
+**Limits.** Two programs that open the same file themselves each have their own position, and still have to use `O_APPEND` or a lock.
+
+## 2026-12-26 - Sleep: devices go to their lowest power, and a USB keyboard wakes S0ix (#4669)
+
+**Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
+
+**What changed.** The devices only go to a lower power state with `s0ix true`, which is off by default. With sleep off, two things are new: the USB driver notes that there is a keyboard or mouse that could wake the computer, without asking the firmware, and the ACPI module has a lock around its lists of wake devices. S3 does the same steps as before, but the kernel now takes the ACPI module before the devices stop, and keeps it.
+
+- The PCI bus manager puts the devices into D3hot after their drivers have stopped them, and the firmware does its part (`_PR3`, `_PS3`, `_PR0`). Which ones stay on follows from their class and from what is behind a bridge (`r5_sleep_power.h`). No list of devices, and never D3cold.
+- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise its cache is written after the last write, it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
+- USB keyboards and mice wake the computer from S0ix when the Power page allows it. The wake signal is the PME bit of the controller.
+- The firmware is asked whether a controller may wake the computer when S0ix is on and somebody wants to know, once for each. The Power page has no choice for a USB keyboard while sleep is off.
+- A device that forgets its settings in D3hot also gets those of PCI Express back: LTR, ACS, the masks of AER, and the L1 substates of both ends of a link. The syslog says what was lost.
+- A message of the firmware that a device woke counts as a wake, when the firmware has a method for that event. Without one ACPICA sends the message itself for every signal on the event, and then the PME bit of the controller decides.
+- While the controller is in D3hot, its interrupt handler leaves its registers alone. They then read as all ones, which would have looked like an interrupt of its own.
+- Settings: `s0ix_devices false` leaves the devices in D0. With `s0ix test`, the test in QEMU, they stay there unless `s0ix_devices true` is set.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet. So do some smaller drivers, and R5 that was started from a USB disk. Only USB keyboards and mice with the boot protocol count, on an xHCI controller; Bluetooth ones do not. In S3 USB does not wake the computer. How the wake signal of the AMD laptop arrives is not known: its firmware has a GPE and a GPIO for it, so R5 looks after every event. PCI domains other than the first stay in D0.
+
+**Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep. The second version took every signal on an event without a method for the USB keyboard.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. In QEMU, 26 Dec 2026: the new `scripts/test-sleep-devices.sh` slept six times, with the network card and the NVMe disk in D3hot each time, and stopped four times as asked, without a panic. Sleep to memory and `s0ix test` still work with it. **Not tested:** not on a computer.
+
 ## 2026-12-26 - Disk images: a new image with the name of a deleted one works (#6105)
 
 **Problem.** After an image was mounted, its virtual disk stays. When the file was deleted and a new one was made with the same name, `mkfs` got the old virtual disk, because it was looked up by the path only. That disk still had the deleted file open, so the new file stayed empty and `mkfs` said "invalid superblock". `mount` then removed the old disk, so the next time it worked.
