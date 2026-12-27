@@ -4141,8 +4141,14 @@ Inode::TransactionDone(bool success)
 	bool wasDeleted = IsDeleted();
 
 	// Revert any changes made to the cached bfs_inode
-	// TODO: return code gets eaten
-	UpdateNodeFromDisk();
+	if (UpdateNodeFromDisk() != B_OK && UpdateNodeFromDisk() != B_OK
+		&& this != fVolume->RootNode() && this != fVolume->IndicesNode()) {
+		// What is in memory is not on the disk: the file can look deleted, and
+		// have blocks that are free. This inode goes without touching the disk,
+		// and the next one reads it again.
+		_AbortCreation();
+		return;
+	}
 	Node().last_modified_time = fLockedModifiedTime;
 	Node().status_change_time = fLockedStatusTime;
 
@@ -4158,7 +4164,8 @@ Inode::TransactionDone(bool success)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	The transaction that created this inode was aborted, or a later one that it
-	was in after that. It does not exist, and its blocks are free. Others may
+	was in after that. It does not exist, and its blocks are free. (Or it could
+	not be read again after an abort: it is on the disk, but not like this.) Others may
 	still have the vnode: it goes with the last reference, and must not free any
 	blocks then. What they do with it fails: see the callers of IsAborted().
 */

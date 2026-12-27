@@ -462,7 +462,8 @@ def survives(volume: Volume) -> list[str]:
     """A block cannot be had once, and the index does without a change: after a
     restart it is still known that it is not whole."""
     # (a longer one is not in the inode, but in a file of its own)
-    return [problem for old, new in ((8, 8), (3000, 3000), (3000, 0), (8, 0))
+    return [problem for old, new in ((8, 8), (3000, 3000), (3000, 8),
+            (3000, 0), (8, 0))
         for problem in after_change(volume, old, new)]
 
 
@@ -475,6 +476,7 @@ def after_change(volume: Volume, old: int, new: int) -> list[str]:
     ask = [command for value in VALUES for command in
         (("r5say asked R5:more", False), (f"query R5:more=={value}*", False))]
     left = {}
+    inode = volume.inodes["R5:more"] // volume.block_size
     for fault in FAULTS:
         for skip in range(400):
             volume.image.write_bytes(contents)
@@ -503,6 +505,9 @@ def after_change(volume: Volume, old: int, new: int) -> list[str]:
                 more.append(f"wrong files: {sorted(before_check - wanted)}")
             if not marked and before_check != wanted:
                 more.append("files are missing, and nothing says so")
+            if fault == "r5noread {}" and DAMAGED.search(output) \
+                    and f"could not read inode: {inode}:" in output:
+                more.append("one failed read of its inode is called damage")
             if marked and "invalid b+tree" not in after:
                 more.append("checkfs did not make it again")
             if marked and DAMAGED.findall(output) != ["R5:more"]:
@@ -534,7 +539,10 @@ def mark_cut(volume: Volume, left: dict, ask: list) -> list[str]:
         before = volume.image.read_bytes()
         record.write_bytes(b"")
         more, _ = volume.session("a cut, record", [(fault.format(skip), False),
-            ("r5write /myfs/t/f1 R5:more z 0 8 all 0", False), ("sync", False),
+            ("r5write /myfs/t/f1 R5:more z 0 8 all 0", False),
+            ("r5noread used", None),
+            # (the log goes to the disk, without the marks of a sync)
+            ("r5fsync /myfs/t/f1", False), ("sync", False),
             ("r5write /myfs/t/f3 R5:more z 0 8 all 0", False)],
             env={"R5_WRITE_RECORD": str(record)})
         problems += more
@@ -563,6 +571,54 @@ def mark_cut(volume: Volume, left: dict, ask: list) -> list[str]:
     if marks == 0:
         problems.append("no mark was written: the test does not work")
     return problems
+
+
+def marked_before(volume: Volume) -> list[str]:
+    """The disk says that files are missing: nothing goes in the index until
+    checkfs has made it again."""
+    volume.restore()
+    volume.damage(volume.tree("R5:more"), bytes(4))
+    before = volume.contents("R5:more")
+    change = "r5write /myfs/t/f1 R5:more z 0 8 all 0"
+    problems, output = volume.session("marked, first", [
+        (change, False), ("r5write /myfs/t/f3 R5:more z 0 8 all 0", False)])
+    if DAMAGED.findall(output) != ["R5:more"]:
+        problems.append("the log does not say it once")
+    if volume.contents("R5:more") != before:
+        problems.append("the index was changed")
+    more, output = volume.session("marked, then", [
+        ("query R5:more==bbbbbbbb", False), ("r5shrink /myfs 1", None),
+        ("checkfs", False), ("query R5:more==zzzzzzzz", False)])
+    if output.count("run checkfs first") != 1:
+        more.append("resizefs did not wait")
+    first, _, last = output.partition("run checkfs first")
+    if "  /myfs/t/f1\n" in first:
+        more.append("a search gives a wrong file")
+    if not {"f1", "f3"} <= set(re.findall(r"^  /myfs/t/(\S+)$", last, re.M)):
+        more.append("the index is not whole")
+    return [f"marked: {p}" for p in problems + more]
+
+
+def other_length(volume: Volume) -> list[str]:
+    """A value that is no number of this length is not in an index of numbers,
+    and checkfs has the same rule."""
+    volume.restore()
+    ask = ("query R5:number>=0", False)
+    commands = [("mkindex -t int32 R5:number", False)]
+    for sizes in ((4,), (3,), (4, 3), (3, 4), (4, 8), (8, 4), (4, 8, 4),
+            (3000, 4), (4, 3000, 4), (3000, 4, 3)):
+        for size in sizes:
+            commands += [(f"r5write /myfs/t/f1 R5:number a 0 {size} all 0",
+                False), ("sync", False)]
+            # (a write does not make it shorter)
+        commands += [("checkfs", False), ("r5rmattr /myfs/t/f1 R5:number",
+            False), ("checkfs", False), ("r5say asked", False), ask]
+    problems, output = volume.session("another length", commands)
+    if WRONG.search(output) or DAMAGED.search(output):
+        problems.append("the index is damaged")
+    if re.search(r"^  /myfs/t/", output.partition("asked")[2], re.M):
+        problems.append("the file is still found")
+    return [f"another length: {p}" for p in problems]
 
 
 def no_mark(volume: Volume) -> list[str]:
@@ -711,7 +767,8 @@ def not_opened_again(volume: Volume) -> list[str]:
 TESTS = (("changes go on", changes), ("each change", first),
     ("no half change", half), ("old values", reused), ("no memory, a full disk", passing),
     ("files that wait", sync), ("the index is removed", gone),
-    ("after a restart", survives), ("no mark at first", no_mark),
+    ("after a restart", survives), ("marked before", marked_before),
+    ("another length", other_length), ("no mark at first", no_mark),
     ("checkfs is stopped", half_filled), ("another type", wrong_type),
     ("its inode is gone", entry_gone), ("a search ends at it", query_ends),
     ("not opened again", not_opened_again))

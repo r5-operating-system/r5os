@@ -16,6 +16,7 @@
 		r5noread <skip> [<times>] [memory]
 			the same for blocks that BFS only reads, so many times in a row
 		r5noread used
+			fails when not one read did
 		r5say <words>
 			to find the answers in the log
 
@@ -40,6 +41,7 @@ static int sFailGet = -1;
 static fssh_status_t sGetError = FSSH_B_IO_ERROR;
 static int sFailRead = -1;
 static int sReadFailures = 0;
+static bool sReadFailed = false;
 static fssh_status_t sReadError = FSSH_B_IO_ERROR;
 
 
@@ -59,6 +61,7 @@ read_fails()
 		sFailRead--;
 		return false;
 	}
+	sReadFailed = true;
 	if (--sReadFailures <= 0)
 		sFailRead = -1;
 	return true;
@@ -123,6 +126,19 @@ __wrap_fssh_block_cache_get_etc(void* cache, fssh_off_t block,
 }
 
 
+extern "C" fssh_status_t __real_fssh_file_cache_read(void* cache,
+	fssh_off_t offset, void* buffer, fssh_size_t* _size);
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_read(void* cache, fssh_off_t offset, void* buffer,
+	fssh_size_t* _size)
+{
+	return read_fails() ? sReadError
+		: __real_fssh_file_cache_read(cache, offset, buffer, _size);
+}
+
+
 static fssh_status_t
 command_say(int argc, const char* const* argv)
 {
@@ -138,11 +154,11 @@ command_no_read(int argc, const char* const* argv)
 	if (argc < 2)
 		return FSSH_B_BAD_VALUE;
 	if (strcmp(argv[1], "used") == 0) {
-		const bool left = sFailRead >= 0;
 		sFailRead = -1;
-		return left ? FSSH_B_ERROR : FSSH_B_OK;
+		return sReadFailed ? FSSH_B_OK : FSSH_B_ERROR;
 	}
 	const bool memory = strcmp(argv[argc - 1], "memory") == 0;
+	sReadFailed = false;
 	sFailRead = atoi(argv[1]);
 	sReadFailures = argc - memory > 2 ? atoi(argv[2]) : 1;
 	sReadError = memory ? FSSH_B_NO_MEMORY : FSSH_B_IO_ERROR;
