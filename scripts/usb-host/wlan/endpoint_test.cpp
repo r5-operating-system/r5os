@@ -227,5 +227,35 @@ main()
 		"the endpoints of the second interface");
 	unsetup();
 
+	// The address has the wrong direction bit, as FreeBSD allows, and there is
+	// an endpoint with the same number that is no bulk one.
+	set_device({{0x03, interrupt}, {0x83, bulk}, {0x03, bulk}});
+	configs[0].endpoint = 0x83;
+	check(setup(configs, 1) == USB_ERR_NORMAL_COMPLETION
+			&& sTransfers[0]->type == UE_BULK && has_pipes({3}),
+		"the direction and the type count with an address too");
+	unsetup();
+
+	// more endpoints than there is room for, and what is behind the list
+	static struct {
+		struct freebsd_usb_device device;
+		uint8 after[256];
+	} guarded;
+	memset(guarded.after, 0x5a, sizeof(guarded.after));
+	std::vector<Endpoint> many(16, Endpoint{0x81, bulk});
+	set_endpoints(0, many);
+	set_endpoints(1, many);
+	static usb_interface_list lists[4]
+		= { sLists[0], sLists[1], sLists[0], sLists[1] };
+	sConfiguration.interface = lists;
+	sConfiguration.interface_count = 4;
+	uint32 cookie = 1;
+	get_next_usb_device(&cookie, &guarded.device);
+	bool intact = true;
+	for (size_t i = 0; i < sizeof(guarded.after); i++)
+		intact &= guarded.after[i] == 0x5a;
+	check(guarded.device.endpoints_max == USB_MAX_EP_UNITS && intact,
+		"a device with 64 endpoints");
+
 	return sFailures == 0 ? 0 : 1;
 }

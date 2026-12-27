@@ -102,6 +102,15 @@ get_next_usb_device(uint32* cookie, freebsd_usb_device* result)
 			if (iface->endpoint[j].descr == NULL)
 				continue;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The list has a fixed size, and what the device says decides how
+			// many there are.
+			if (result->endpoints_max == USB_MAX_EP_UNITS)
+				break;
+			// SPDX-SnippetEnd
+
 			const int rep = result->endpoints_max++;
 			result->endpoints[rep].iface_index = i;
 
@@ -411,20 +420,22 @@ find_endpoint(const usb_interface_info* iface, const struct usb_config* setup)
 		if (iface->endpoint[i].descr == NULL)
 			continue;
 
+		// The direction and the type also count when the driver gives an
+		// address, and of that address only the number.
 		const uint8 address = iface->endpoint[i].descr->endpoint_address;
-		if (setup->endpoint != UE_ADDR_ANY) {
-			if (address != setup->endpoint)
-				continue;
-		} else {
-			const uint8 type
-				= UE_GET_XFERTYPE(iface->endpoint[i].descr->attributes);
-			if (type != setup->type
-				&& !(setup->type == UE_BULK_INTR
-					&& (type == UE_BULK || type == UE_INTERRUPT))) {
-				continue;
-			}
-			if (UE_GET_DIR(address) != setup->direction)
-				continue;
+		if (setup->endpoint != UE_ADDR_ANY
+			&& UE_GET_ADDR(address) != UE_GET_ADDR(setup->endpoint)) {
+			continue;
+		}
+		if (UE_GET_DIR(address) != setup->direction)
+			continue;
+
+		const uint8 type
+			= UE_GET_XFERTYPE(iface->endpoint[i].descr->attributes);
+		if (type != setup->type
+			&& !(setup->type == UE_BULK_INTR
+				&& (type == UE_BULK || type == UE_INTERRUPT))) {
+			continue;
 		}
 
 		if (index-- == 0)
