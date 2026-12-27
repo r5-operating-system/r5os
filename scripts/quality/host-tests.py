@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import itertools
 import json
 import os
 import pathlib
@@ -505,7 +506,8 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-block"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-stopped",
+            "bfs-no-block"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -562,6 +564,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
+            "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
+            "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
             "-Wl,--wrap=fssh_block_cache_make_writable",
@@ -1422,6 +1427,97 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An index refuses the new size or time of a file (bfs-stopped.cpp): the old
+    one was removed by then, and that half must not be written (#6149)."""
+    image = "stopped.img"
+    grow = "r5write /myfs/f - n 5000 2000 all 0"
+    # Reading the names of so many files lets the inode of f leave memory. The
+    # old number has to stay known, or it is in the index for good.
+    leave = ("ls /myfs/many", False)
+    again = ("r5write /myfs/f - n 0 9000 all 0", False)
+    # (name, change, what fails, size of the file)
+    cases = (
+            ("the index refuses a new size", "r5size /myfs/f 1000 all 0",
+                "insert 2", 1000),
+            ("the index refuses the time of a new size",
+                "r5size /myfs/f 1000 all 0", "insert 2 1", 1000),
+            ("the index refuses the size after a write", grow, "insert 1", 7000),
+            ("the index refuses the time after a write", grow, "insert 1 1",
+                7000),
+            ("no transaction at the close after a write", grow,
+                "start 2", 7000),
+            ("a transaction that fails at the close after a write", grow,
+                "done 2", 7000))
+    # (what comes before the index takes the number, and the last size)
+    retries = (("", [again], 9000), (", then sync", [("sync", False)], None),
+        (", out of memory", [leave, again], 9000),
+        (", out of memory, then sync", [leave, ("sync", False)], None))
+    for (name, change, failure, size), (when, retry, last) in itertools.product(
+            cases, retries):
+        name += when
+        last = last or size
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("mkdir /myfs/many", False),
+            *((f"touch /myfs/many/{i}", False) for i in range(20)),
+            ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
+            (f"r5fail {failure}", False), (change, False),
+            ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
+            ("query size==5000", False),
+            # the new number gets in, and takes the old one out
+            *retry,
+            *[(f"query size=={last}", False)] * 2, ("query size==5000", False),
+            ("sync", False), ("checkfs", False), ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        if (work / "stopped.bin").stat().st_size != size:
+            problems.append("the file has another size")
+        # (with the old size before that, and twice with the new one)
+        if output.count("  /myfs/f\n") != 3:
+            problems.append(f"{output.count('  /myfs/f' + chr(10))} of 3 "
+                "queries found the file")
+        if re.search("missing from index|name a node that is gone|"
+                "invalid b\\+tree", output):
+            problems.append("the index was not right")
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at Inode::UpdateIndices() and NoteOldIndices() in bfs")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    # An index that refuses everything: sync may not try all the files, with a
+    # line in the log for each. (r5size tries twice, also at its close.) When it works again they all get in.
+    name = "an index that refuses every file"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = fssh_session(binary, work, env, name, [
+        *((f"r5write /myfs/f{i} - o 0 5000 all 0", False) for i in range(20)),
+        ("sync", False), ("r5fail insert 1000", False),
+        *((f"r5size /myfs/f{i} 1000 all 0", False) for i in range(20)),
+        ("r5fail refused 40", False), ("sync", False),
+        ("r5fail refused 48", False), ("sync", False),
+        ("r5fail refused 56", False), ("r5fail left", True), ("sync", False),
+        ("query size==1000", False), ("sync", False), ("checkfs", False),
+        ("quit", False)], image)
+    problems += checkfs_damage(output, 1)
+    if len(re.findall("^  /myfs/f[0-9]+$", output, re.M)) != 20:
+        problems.append("not every file has its new size in the index")
+    if output.count("Could not update the indices") != 16:
+        problems.append("the log does not have 8 files, twice")
+    if output.count("old size or date of 20 files") != 2:
+        problems.append("the log does not say how many files are left")
+    if re.search("missing from index|name a node that is gone|"
+            "invalid b\\+tree", output):
+        problems.append("the index was not right")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at retry_indices() in bfs/kernel_interface.cpp")
+    else:
+        result.passed.append(f"bfs: {name}")
 def run_bfs_two_names(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """An entry leads to nothing, and a file has that name in its inode. checkfs
@@ -1606,6 +1702,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_two_names(binary, work, env, result)
     run_bfs_no_block(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
+    run_bfs_index_errors(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
