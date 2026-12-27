@@ -1305,6 +1305,171 @@ move_and_cut(const char* path, const char* what, int files, bool replace)
 }
 
 
+struct block_store {
+	std::vector<uint8>				bytes;
+	std::map<uint64, std::vector<uint8> >	waiting;
+		// written, but not on the disk until a flush
+};
+
+
+static status_t
+block_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
+{
+	block_store* store = (block_store*)cookie;
+	for (uint32 i = 0; i < blocks; i++) {
+		if ((block + i + 1) * 512 > store->bytes.size())
+			return B_IO_ERROR;
+		const uint8* from = &store->bytes[(block + i) * 512];
+		if (store->waiting.count(block + i) != 0)
+			from = &store->waiting[block + i][0];
+		memcpy((uint8*)buffer + i * 512, from, 512);
+	}
+	return B_OK;
+}
+
+
+static status_t
+block_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
+{
+	block_store* store = (block_store*)cookie;
+	for (uint32 i = 0; i < blocks; i++) {
+		if ((block + i + 1) * 512 > store->bytes.size())
+			return B_IO_ERROR;
+		const uint8* from = (const uint8*)buffer + i * 512;
+		store->waiting[block + i].assign(from, from + 512);
+	}
+	return B_OK;
+}
+
+
+static status_t
+block_flush(void* cookie, uint64, uint32)
+{
+	block_store* store = (block_store*)cookie;
+	std::map<uint64, std::vector<uint8> >::iterator next;
+	for (next = store->waiting.begin(); next != store->waiting.end(); next++)
+		memcpy(&store->bytes[next->first * 512], &next->second[0], 512);
+	store->waiting.clear();
+	return B_OK;
+}
+
+
+/*!	A file whose first entry is the last one of a block. R5 does not make those,
+	other systems do. The size changes, and the disk gets any one of the blocks
+	that were written, or all but one: the file has to be there every time.
+	With \a full the folder has no other room, and the file stays where it is.
+*/
+static int
+change_at_block_end(bool full)
+{
+	block_store state;
+	state.bytes.assign(64 * 512, 0);
+	exfat_store store;
+	memset(&store, 0, sizeof(store));
+	store.cookie = &state;
+	store.read = block_read;
+	store.write = block_write;
+	store.flush = block_flush;
+
+	uint8 bitmap[2] = { 0x03, 0 };
+	uint32 bitmapCluster = 2;
+	exfat_disk disk;
+	memset(&disk, 0, sizeof(disk));
+	disk.block_size = 512;
+	disk.blocks_per_cluster_shift = 1;
+	disk.cluster_count = 16;
+	disk.fat_block = 4;
+	disk.data_block = 8;
+	disk.root_cluster = 3;
+	disk.can_write = true;
+	disk.dirty = true;
+	disk.bitmap_bytes = 2;
+	disk.bitmap = bitmap;
+	disk.bitmap_clusters = &bitmapCluster;
+	disk.bitmap_cluster_count = 1;
+	disk.free_clusters = 14;
+	disk.hint = 4;
+
+	exfat_node dir;
+	memset(&dir, 0, sizeof(dir));
+	dir.root = true;
+	dir.is_dir = true;
+	dir.first_cluster = 3;
+	dir.data_length = 1024;
+	dir.valid_length = 1024;
+	dir.flags = 0x03;
+
+	exfat_time time = now_time();
+	exfat_node node;
+	for (int i = 0; i < 10; i++) {
+		status_t status = exfat_create(&store, &disk, NULL, &dir,
+			("file" + std::to_string(i)).c_str(), false, 0, &time, &node);
+		if (status != B_OK)
+			return fail("block end create", status);
+		if (node.entry_index % 16 == 15)
+			return fail("a new file at the end of a block", B_BAD_VALUE);
+	}
+	if (dir.data_length != 1024)
+		return fail("block end folder", B_BAD_VALUE);
+	block_flush(&state, 0, 0);
+
+	// file5 is in the entries 16 to 18: put it one entry back
+	uint8* entries = &state.bytes[10 * 512];
+	if (exfat_lookup(&store, &disk, &dir, "file5", &node) != B_OK
+		|| node.entry_index != 16)
+		return fail("block end place", B_BAD_VALUE);
+	memmove(entries + 15 * 32, entries + 16 * 32, 3 * 32);
+	entries[18 * 32] = 0x05;
+	if (!full) {
+		// room for one more: file9 is not there
+		for (int i = 0; i < 3; i++)
+			entries[(28 + i) * 32] &= 0x7f;
+	}
+	status_t status = exfat_lookup(&store, &disk, &dir, "file5", &node);
+	if (status != B_OK || node.entry_index != 15)
+		return fail("block end lookup", status);
+
+	status = exfat_set_size(&store, &disk, NULL, &node, 700, 700, &time, true);
+	if (status != B_OK)
+		return fail("block end size", status);
+	if ((node.entry_index % 16 == 15) != full || dir.data_length != 1024)
+		return fail("block end new place", B_BAD_VALUE);
+	const std::map<uint64, std::vector<uint8> > late = state.waiting;
+	const std::vector<uint8> flushed = state.bytes;
+	status = exfat_lookup(&store, &disk, &dir, "file5", &node);
+	if (status != B_OK || node.data_length != 700)
+		return fail("block end result", status);
+	if (full)
+		return 0;
+
+	std::map<uint64, std::vector<uint8> >::const_iterator one;
+	for (one = late.begin(); one != late.end(); one++) {
+		for (int only = 0; only < 2; only++) {
+			state.bytes = flushed;
+			state.waiting = late;
+			if (only != 0) {
+				state.waiting.clear();
+				state.waiting[one->first] = one->second;
+			} else
+				state.waiting.erase(one->first);
+			block_flush(&state, 0, 0);
+			exfat_node found;
+			status = exfat_lookup(&store, &disk, &dir, "file5", &found);
+			if (status != B_OK)
+				return fail("the file at the end of a block is gone", status);
+		}
+	}
+	// The next change is written in place.
+	state.bytes = flushed;
+	state.waiting = late;
+	const uint32 index = node.entry_index;
+	status = exfat_set_size(&store, &disk, NULL, &node, 701, 701, &time, true);
+	if (status != B_OK || node.entry_index != index)
+		return fail("block end second size", status);
+	return 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -1328,6 +1493,8 @@ main(int argc, char** argv)
 	if (test_unknown_critical_secondary() != 0)
 		return 1;
 	if (test_chain_loops() != 0)
+		return 1;
+	if (change_at_block_end(false) != 0 || change_at_block_end(true) != 0)
 		return 1;
 	bool large = argc > 2 && strcmp(argv[2], "large") == 0;
 	return run(argv[1], large);
