@@ -444,6 +444,24 @@ test_rings()
 	last[1] = 0;
 	CHECK(r5_sched_last(jobs, 4, last, 2, 4) == 0, "rings no last");
 
+	/* The kernel's own job on ring 0, and what may look like it. */
+	Job kernel = jobs[0];
+	kernel.live = true;
+	kernel.ring = 0;
+	kernel.owner = NULL;
+	kernel.sequence = 7;
+	CHECK(r5_sched_kernel_job(kernel, 7), "kernel job");
+	CHECK(!r5_sched_kernel_job(kernel, 8), "kernel job other number");
+	Job other = kernel;
+	other.ring = 1;
+	CHECK(!r5_sched_kernel_job(other, 7), "kernel job other ring");
+	other = kernel;
+	other.owner = &a;
+	CHECK(!r5_sched_kernel_job(other, 7), "kernel job a program's");
+	other = kernel;
+	other.live = false;
+	CHECK(!r5_sched_kernel_job(other, 7), "kernel job gone");
+
 	CHECK(r5_ring_job_limit(0, 0, 64) == 64, "rings limit one ring");
 	CHECK(r5_ring_job_limit(0, 1, 64) == 48, "rings limit ring 0");
 	CHECK(r5_ring_job_limit(1, 1, 64) == R5_RING_JOBS, "rings limit ring 1");

@@ -124,6 +124,18 @@ r5_sched_last(const Job* jobs, uint32_t count, const uint64_t* numbers,
 }
 
 
+/* Whether a place in the job table still holds the kernel's own job on ring 0
+ * with this ring sequence. Each ring has its own numbers and the place may
+ * have gone to another job, so the number alone does not say so. */
+template<typename Job>
+static inline bool
+r5_sched_kernel_job(const Job& job, uint64_t sequence)
+{
+	return job.live && job.ring == 0 && job.owner == nullptr
+		&& job.sequence == sequence;
+}
+
+
 /* The live jobs of all files on one ring. */
 template<typename Job>
 static inline uint32_t

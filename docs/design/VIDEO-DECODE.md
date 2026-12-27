@@ -201,7 +201,7 @@ The changes are the same for both vendors, MIT, and may still change until the f
 | `GET_INFO`, Intel block | The state of the HuC, and the video engine in the engine table that is already there |
 | `CS_SUBMIT` | `ring` may be any usable ring of the table. All IBs of one job go to that ring |
 | `FENCE_WAIT`, sync objects, fence page | **No new field.** Since interface 2 every number in user space is a scheduler number of the device, not a place in a ring |
-| `BO_PRESENT_MARK` | No new field. It records the file's last number for each ring, and gives the highest one that is not done |
+| `BO_PRESENT_MARK` | No new field in A2. It records the file's last number for each ring, and gives the highest one that is not done. app_server reads it again after each wait. A7 adds the ring (section 7) |
 | Activity | Video time is counted under `R5_GPU_ENGINE_VIDEO_DEC`. ActivityMonitor can then show it (decision 14 of `docs/design/GPU-SENSORS.md`) |
 
 The tables stand after the vendor block, not in the common part as this design first said. The R5 DRM library is a prebuilt package, and a longer common part would move the vendor block for a library that is older than the kernel.
@@ -218,6 +218,15 @@ In the common core:
 - The AMD front end of the DRM library answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS` for the decoder from the driver's tables, and only while the ring takes jobs. The answers are asked from the driver each time, because the engine can stop. An encoder and the JPEG decoder stay absent.
 - Two answers come from the AMD vendor block, and step A3 has to fill them in: the version of the engine (`hw_ip[6].ip_discovery_version`, from the chip's own discovery table) and the version of its firmware (`firmware[14]`, from the header of the file that was loaded). RADV reads both when the ring is there. With a firmware version of 0 it finds the engine and offers no video, which is the safe answer.
 - `r5-video-test` prints which formats and sizes Vulkan offers. Decoding the test videos and comparing the pictures needs R5's own FFmpeg (step A1), and comes with it.
+
+What the review of step A2 left for the later steps:
+
+- **A3, the wait for a hardware ID.** The core gives a job 100 ms to get one (`kRoomWaitUs`); after that the whole file is lost. A long decode job may need more. The recording gives the numbers.
+- **A3, room on the ring.** The video ring must hold the 16 jobs that the core lets it have (`R5_RING_JOBS`).
+- **A3, the TLB.** The video engine's TLB is flushed before freed memory is used again. Today only the graphics engine's is.
+- **A3, `ring_holds`.** It answers from the driver's own memory, because the core also asks during a reset (`r5_gpu_backend.h`).
+- **A6, after a sleep.** `restart` starts the other engines again after a reset. After a sleep nothing calls it, so A6 decides who does.
+- **A6 or earlier, sync files.** The export of a sync file can wait up to 5 seconds. Measure that with a real video ring.
 
 In the DRM library, the AMD front end answers `HW_IP_INFO`, `HW_IP_COUNT`, `FW_VCN` and `VIDEO_CAPS` from these tables, and passes the IB's engine on as a ring. The Intel front end reports the video engine in `ENGINE_INFO`, accepts it in a context's engine map, and answers `HUC_STATUS`.
 
@@ -251,6 +260,8 @@ MediaPlayer gets a second way to show video:
 1. It asks the decoder for the picture as a Vulkan image instead of pixels.
 2. It converts colours, scales and draws the subtitles in one shader, on the graphics card.
 3. It shows the result through `VK_RFIVE_view_surface`. app_server already takes such pictures without a copy, also under glass, shadows and rounded corners.
+
+**A finished picture must not wait for a later decode job.** The present mark records the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture would also name a decode job of a later one, and app_server would show the picture too late. In step A7 the window system part of Mesa (WSI) names the ring of its own copy when it sets the mark, ring 0, and the kernel records only that ring. That is enough: the copy waits for its own decode job through a semaphore, so when the copy is done, the decoding of that picture is done too. The program still cannot give a number of its own. `R5_GPU_BO_PRESENT_MARK` gets a field for the ring in that step.
 
 app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
 

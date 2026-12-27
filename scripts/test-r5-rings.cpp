@@ -17,6 +17,7 @@
  */
 
 #include "r5_gpu_core.cpp"
+#include "r5_share.h"
 
 
 #define CHECK(name, expr) \
@@ -52,6 +53,12 @@ static int gStops;
 static uint64 gWritten[2];
 static uint64 gSeen[2];
 static int gTrees;
+static int gVramFrees;
+static bool gCalls;
+static int gLateUsable;
+static int gActivity;
+static uint32 gHangState;
+static uint32 gHangPasid;
 static r5_gpu_ring_job gLastJob;
 static uint64 gLastVa;
 static uint8_t gVram[64 * 4096];
@@ -152,7 +159,7 @@ drv_vram_phys(void*, uint64_t at, uint64_t* phys)
 }
 
 
-static void drv_vram_free(uint64_t) {}
+static void drv_vram_free(uint64_t) { gVramFrees++; }
 static int drv_vram_bytes(void*, uint64_t* bytes) { *bytes = 1u << 30; return B_OK; }
 
 
@@ -210,7 +217,16 @@ ring_info(void* engines)
 }
 
 
-static int ring_usable(uint32_t ring) { return ring == kVideo && gUsable; }
+/* The core may not ask this while a reset runs or the computer sleeps. */
+static int
+ring_usable(uint32_t ring)
+{
+	if (sResetting || sSleeping)
+		gLateUsable++;
+	return ring == kVideo && gUsable;
+}
+
+
 static int ring_check(const r5_gpu_ring_job*) { return gTakes; }
 static int ring_room(uint32_t, uint32_t) { return !gFull; }
 static uint64_t ring_seen(uint32_t ring) { return ring == kVideo ? gSeen[1] : 0; }
@@ -229,16 +245,56 @@ ring_submit(const r5_gpu_ring_job* job, uint64_t* sequence)
 }
 
 
+/* Another program asks for the activity while the lock is dropped. */
+static void
+other_program()
+{
+	if (!gCalls)
+		return;
+	r5_gpu_activity out;
+	memset(&out, 0, sizeof(out));
+	out.size = sizeof(out);
+	out.version = R5_GPU_ACTIVITY_VERSION;
+	if (gpu_get_activity(&gDevice, &out, sizeof(out)) == B_OK
+		&& out.engine_count == 2)
+		gActivity++;
+}
+
+
 static int
 rings_stop(void*)
 {
 	gStops++;
+	other_program();
 	return gStopFails;
 }
 
 
-static int drv_reset(void*) { gResets++; return B_OK; }
+static int drv_reset(void*) { gResets++; other_program(); return B_OK; }
 static int drv_restart(void*) { return B_OK; }
+
+
+/* The real one drops the lock while it polls. */
+static int
+drv_selftest(void*)
+{
+	gpu_unlock();
+	other_program();
+	gpu_lock();
+	return B_OK;
+}
+
+
+/* As Intel's driver: it reset ring 0's engine when the GPU goes off. */
+static void drv_hang_release() { gpu_engine_stopped(); }
+
+
+static uint32_t
+drv_hang_state(uint32_t* pasid)
+{
+	*pasid = gHangPasid;
+	return gHangState;
+}
 
 
 static void
@@ -276,7 +332,7 @@ driver_init(bool rings)
 	ops.as_busy_until = drv_busy_until;
 	ops.reset_mode2 = drv_reset;
 	ops.restart = drv_restart;
-	ops.selftest = drv_restart;
+	ops.selftest = drv_selftest;
 	if (!rings)
 		return;
 	ops.engine_info = ring_info;
@@ -594,6 +650,86 @@ test_marks()
 }
 
 
+/* app_server's reading of a mark (r5_mark_wait) on the real core: copy 10 on
+ * ring 0, then a later video job 11, which ends first. */
+static uint64 gLastWaited;
+
+
+static r5_mark_state
+image_state(gpu_client* client, bigtime_t* budget)
+{
+	return r5_mark_wait(
+		[&](uint64_t* sequence) {
+			*sequence = mark(client, R5_GPU_MARK_GET);
+			return *sequence == ~0ull ? -1 : 0;
+		},
+		[&](uint64_t sequence) {
+			bigtime_t start = gHostNow;
+			bool done = fence_wait(client, sequence,
+				(uint64)*budget) == B_OK;
+			*budget -= gHostNow - start;
+			return done;
+		}, &gLastWaited);
+}
+
+
+/* The video job ends, then the copy, each 100 us after a wait began. */
+static void
+video_then_copy(bigtime_t)
+{
+	gHostNow += 100;
+	if (gSeen[1] < gWritten[1])
+		gSeen[1] = gWritten[1];
+	else
+		gSeen[0] = gWritten[0];
+	retire_pass();
+}
+
+
+static int
+test_mark_order()
+{
+	gpu_client* client = open_file();
+	CHECK("open", client != NULL);
+	bigtime_t none = 0;
+	CHECK("no mark", image_state(client, &none) == R5_MARK_NONE);
+	uint64 copy = 0;
+	uint64 video = 0;
+	CHECK("copy", submit(client, 0, &copy) == B_OK);
+	CHECK("video", submit(client, kVideo, &video) == B_OK && video > copy);
+	CHECK("set", mark(client, R5_GPU_MARK_SET) == video);
+	CHECK("both run", image_state(client, &none) == R5_MARK_WAITING
+		&& gLastWaited == video);
+	gSeen[1] = gWritten[1];
+	retire_pass();
+	CHECK("the copy still runs", image_state(client, &none) == R5_MARK_WAITING
+		&& gLastWaited == copy);
+	gSeen[0] = gWritten[0];
+	retire_pass();
+	CHECK("both done", image_state(client, &none) == R5_MARK_PASSED);
+
+	/* One budget for both waits. */
+	CHECK("again", submit(client, 0, &copy) == B_OK
+		&& submit(client, kVideo, &video) == B_OK
+		&& mark(client, R5_GPU_MARK_SET) == video);
+	gHostWait = video_then_copy;
+	bigtime_t budget = 1000;
+	CHECK("two waits", image_state(client, &budget) == R5_MARK_PASSED
+		&& budget == 800);
+	gHostWait = NULL;
+	finish_all();
+	uint64 number = 0;
+	CHECK("gone", r5_mark_wait([](uint64_t*) { return -1; },
+		[](uint64_t) { return true; }, &number) == R5_MARK_GONE);
+	uint64 next = 0;
+	CHECK("new marks do not keep it busy",
+		r5_mark_wait([&](uint64_t* out) { *out = ++next; return 0; },
+			[](uint64_t) { return true; }, &number) == R5_MARK_WAITING);
+	close_file(client);
+	return 0;
+}
+
+
 static int
 test_busy()
 {
@@ -642,18 +778,69 @@ test_failures()
 	CHECK("table kept", gTrees == trees);
 	retire_pass();
 	CHECK("table still kept", gTrees == trees);
+	/* No job is left, so only the thread's own look finds the end. */
+	CHECK("the thread looks again", live_jobs() == 0
+		&& gpu_retire_has_work());
+	sGpuOff = true;
+	CHECK("not once the GPU is off", !gpu_retire_has_work());
+	sGpuOff = false;
 	gHolds = false;
 	retire_pass();
 	CHECK("table freed by the next pass", gTrees == 0);
+	CHECK("then it sleeps", !gpu_retire_has_work());
 	return 0;
 }
 
 
-/* A hang on ring 1: the watchdog finds it, stops the ring before the reset,
- * and a ring that does not stop turns the GPU off instead. */
+/* As after a start of the computer. Files must be closed. */
+static void
+fresh_gpu()
+{
+	memset(&sHang, 0, sizeof(sHang));
+	sGpuOff = false;
+	sLost = false;
+	sResetting = false;
+	sCpStopped = false;
+	sRingsStuck = false;
+	sGuilty = NULL;
+	gStopFails = 0;
+	gStops = 0;
+	gResets = 0;
+	gCalls = false;
+	gLateUsable = 0;
+	gActivity = 0;
+	gHangState = 0;
+	gHangPasid = 0;
+	gR5GpuOps.hang_release = NULL;
+	gR5GpuOps.hang_state = NULL;
+	gLog[0] = '\0';
+	/* What a GPU that is off kept. */
+	gHolds = false;
+	gSeen[0] = gWritten[0];
+	gSeen[1] = gWritten[1];
+	retire_pass();
+	gVramFrees = 0;
+}
+
+
+static bool
+no_ring_usable()
+{
+	r5_gpu_engine_info table;
+	gpu_lock();
+	gpu_engine_table(&table);
+	gpu_unlock();
+	return table.ring[0].flags == 0 && table.ring[1].flags == 0;
+}
+
+
+/* A hang on ring 1: the watchdog finds it and stops the ring before the
+ * reset. A second one stops the ring before the GPU goes off. */
 static int
 test_hang()
 {
+	fresh_gpu();
+	gCalls = true;
 	gpu_client* client = open_file();
 	gpu_client* other = open_file();
 	CHECK("open", client != NULL && other != NULL);
@@ -664,12 +851,12 @@ test_hang()
 	gSeen[0] = gWritten[0];
 	retire_pass();
 	CHECK("not yet", gStops == 0 && gResets == 0);
-	gLog[0] = '\0';
 	gHostNow += kWatchdogUs;
 	retire_pass();
 	CHECK("stop, then reset", gStops == 1 && gResets == 1);
 	CHECK("the log names the ring",
 		strstr(gLog, "gpu hang ring video") != NULL);
+	CHECK("the table during the reset", gActivity == 3 && gLateUsable == 0);
 	finish_all();
 	CHECK("guilty file lost", submit(client, 0, NULL) != B_OK);
 	close_file(client);
@@ -681,18 +868,179 @@ test_hang()
 	finish_all();
 	gHostNow += 3600ll * 1000000;
 	CHECK("ring 1 again", submit(client, kVideo, NULL) == B_OK);
+	gHostNow += 2 * kWatchdogUs;
+	retire_pass();
+	CHECK("off without a reset", sGpuOff && gResets == 1);
+	CHECK("but with a stop", gStops == 2);
+	CHECK("no ring usable", no_ring_usable());
+	CHECK("ring_usable not asked", gLateUsable == 0);
+	close_file(client);
+	return 0;
+}
+
+
+/* The first hang, and the ring does not stop: no reset, the GPU off, and no
+ * memory back, whatever ring 0's driver says. */
+static int
+test_stop_fails()
+{
+	fresh_gpu();
+	gR5GpuOps.hang_release = drv_hang_release;
+	gpu_client* client = open_file();
+	CHECK("open", client != NULL);
+	/* A program that gave its only buffer back: nothing but the rule keeps
+	 * its page table. */
+	gpu_client* empty = open_file();
+	CHECK("open an empty one", empty != NULL);
+	r5_gpu_bo bo;
+	memset(&bo, 0, sizeof(bo));
+	bo.size = sizeof(bo);
+	bo.version = 1;
+	bo.handle = empty->handles[0];
+	CHECK("its buffer", gpu_control(empty, R5_GPU_BO_FREE, &bo, sizeof(bo))
+		== B_OK && gVramFrees == 1);
+	gVramFrees = 0;
+	int trees = gTrees;
+	CHECK("video", submit(client, kVideo, NULL) == B_OK);
 	gStopFails = 1;
 	gHostNow += 2 * kWatchdogUs;
 	retire_pass();
-	CHECK("no reset without the stop", gResets == 1);
-	CHECK("gpu off", sGpuOff);
-	r5_gpu_engine_info table;
-	gpu_lock();
-	gpu_engine_table(&table);
-	gpu_unlock();
-	CHECK("no ring usable", table.ring[0].flags == 0
-		&& table.ring[1].flags == 0);
+	CHECK("asked once, no reset", gStops == 1 && gResets == 0);
+	CHECK("the log says so",
+		strstr(gLog, "another ring did not stop") != NULL
+		&& strstr(gLog, "gpu reset not tried") != NULL
+		&& strstr(gLog, "gpu off until reboot: reset failed") != NULL);
+	CHECK("gpu off", sGpuOff && no_ring_usable());
+	gHolds = false;
 	close_file(client);
+	close_file(empty);
+	finish_all();
+	CHECK("nothing back", gVramFrees == 0 && gTrees == trees);
+	CHECK("the thread sleeps", !gpu_retire_has_work());
+
+	/* The same at a second hang. */
+	fresh_gpu();
+	gR5GpuOps.hang_release = drv_hang_release;
+	sHang.hangs = 1;
+	client = open_file();
+	CHECK("open again", client != NULL);
+	trees = gTrees;
+	CHECK("video again", submit(client, kVideo, NULL) == B_OK);
+	gStopFails = 1;
+	gHostNow += 2 * kWatchdogUs;
+	retire_pass();
+	CHECK("second hang", sGpuOff && gStops == 1 && gResets == 0);
+	close_file(client);
+	finish_all();
+	CHECK("nothing back either", gVramFrees == 0 && gTrees == trees);
+
+	/* And when it does stop, the driver's word gives the memory back. */
+	fresh_gpu();
+	gR5GpuOps.hang_release = drv_hang_release;
+	sHang.hangs = 1;
+	client = open_file();
+	CHECK("open third", client != NULL);
+	trees = gTrees;
+	CHECK("video third", submit(client, kVideo, NULL) == B_OK);
+	gHostNow += 2 * kWatchdogUs;
+	retire_pass();
+	close_file(client);
+	finish_all();
+	CHECK("given back", sGpuOff && gStops == 1 && gVramFrees == 1
+		&& gTrees == trees - 1);
+
+	/* After a sleep the chip does not answer: nobody can stop anything. */
+	fresh_gpu();
+	client = open_file();
+	CHECK("open fourth", client != NULL);
+	gR5GpuOps.hang_release = drv_hang_release;
+	trees = gTrees;
+	CHECK("a job before", submit(client, kVideo, NULL) == B_OK);
+	finish_all();
+	CHECK("asleep", r5_gpu_sleep() == B_OK);
+	CHECK("no answer", r5_gpu_wake(false, false) != B_OK && sGpuOff
+		&& gStops == 0 && gResets == 0);
+	close_file(client);
+	finish_all();
+	CHECK("kept", gVramFrees == 0 && gTrees == trees);
+	fresh_gpu();
+	return 0;
+}
+
+
+/* While the computer sleeps a job stays in its queue, and the driver is not
+ * asked whether its ring works. */
+static int
+test_sleep()
+{
+	fresh_gpu();
+	gpu_client* client = open_file();
+	CHECK("open", client != NULL);
+	gFull = true;
+	CHECK("queued", submit(client, kVideo, NULL) == B_OK);
+	CHECK("asleep", r5_gpu_sleep() == B_OK);
+	gFull = false;
+	gCalls = true;
+	other_program();
+	CHECK("the table while asleep", gActivity == 1 && gLateUsable == 0);
+	gpu_lock();
+	uint32 written = gpu_queue_pump();
+	gpu_unlock();
+	CHECK("the job waits", written == 0 && live_jobs() == 1);
+	r5_gpu_sleep_cancel();
+	retire_pass();
+	CHECK("and goes on", live_jobs() == 1 && gSeen[1] + 1 == gWritten[1]);
+	finish_all();
+	CHECK("not lost", submit(client, 0, NULL) == B_OK);
+	finish_all();
+	close_file(client);
+	return 0;
+}
+
+
+/* A fatal error of ring 0's engine, while an older job of another program
+ * runs on ring 1. */
+static int
+test_guilty()
+{
+	for (int named = 0; named < 2; named++) {
+		fresh_gpu();
+		gR5GpuOps.hang_state = drv_hang_state;
+		gpu_client* video = open_file();
+		gpu_client* gfx = open_file();
+		CHECK("open", video != NULL && gfx != NULL);
+		CHECK("video", submit(video, kVideo, NULL) == B_OK);
+		gHostNow += 1000;
+		CHECK("gfx", submit(gfx, 0, NULL) == B_OK);
+		gHostNow += 1000;
+		gfx->pasid = 77;
+		gHangState = R5_GPU_HANG_FATAL | (named ? R5_GPU_HANG_PASID : 0);
+		gHangPasid = named ? 77 : 0;
+		retire_pass();
+		CHECK("hang", gResets == 1);
+		CHECK("the program of ring 0", gfx->guilty && !video->guilty);
+		CHECK("and its ring", strstr(gLog, "gpu hang ring gfx") != NULL);
+		gfx->pasid = 0;
+		gHangState = 0;
+		close_file(video);
+		close_file(gfx);
+	}
+
+	/* No job of ring 0: the watchdog's limit decides for ring 1. */
+	fresh_gpu();
+	gR5GpuOps.hang_state = drv_hang_state;
+	gpu_client* video = open_file();
+	CHECK("open", video != NULL);
+	CHECK("video", submit(video, kVideo, NULL) == B_OK);
+	gHangState = R5_GPU_HANG_FATAL;
+	gHostNow += 1000;
+	retire_pass();
+	CHECK("not ring 1's fault", gResets == 0);
+	gHostNow += 2 * kWatchdogUs;
+	retire_pass();
+	CHECK("its own limit", gResets == 1 && video->guilty);
+	close_file(video);
+	fresh_gpu();
 	return 0;
 }
 
@@ -707,11 +1055,17 @@ main()
 	if (result == 0)
 		result = test_table() | test_submit();
 	if (result == 0)
-		result = test_limits() | test_marks() | test_busy();
+		result = test_limits() | test_marks() | test_mark_order() | test_busy();
 	if (result == 0)
 		result = test_failures();
 	if (result == 0)
 		result = test_hang();
+	if (result == 0)
+		result = test_stop_fails();
+	if (result == 0)
+		result = test_sleep();
+	if (result == 0)
+		result = test_guilty();
 	if (result != 0) {
 		fprintf(stderr, "%s\n", gLog);
 		return result;

@@ -232,6 +232,11 @@ typedef struct r5_gpu_backend_ops {
 	 * ring has its own sequence numbers, which only rise. With the GPU
 	 * lock, unless the line says otherwise.
 	 *
+	 * engine_info, ring_seen and ring_holds can come at any time, also
+	 * while rings_stop, reset_mode2 or restart runs without the lock, and
+	 * while the computer sleeps. They only read the driver's own memory,
+	 * never a register. The others never come during a reset or a sleep.
+	 *
 	 * Adds the driver's rings and video formats to an r5_gpu_engine_info
 	 * that already holds ring 0. The core sets R5_GPU_RING_USABLE. */
 	void		(*engine_info)(void* engines);
@@ -253,11 +258,12 @@ typedef struct r5_gpu_backend_ops {
 	 * these rings, also after a loss. The file's page table stays until
 	 * this is 0. */
 	int			(*ring_holds)(uint32_t owner);
-	/* Before the reset after a hang: stops the engines of all these
-	 * rings. 0 when none of them can reach memory any more; otherwise the
-	 * reset is not tried and the GPU stays off, because the core gives
-	 * memory back after a reset. restart starts them again. Without the
-	 * GPU lock. */
+	/* Stops the engines of all these rings: before the reset after a hang,
+	 * and before the GPU is turned off. 0 when none of them can reach
+	 * memory any more. Otherwise a reset is not tried, the GPU stays off
+	 * and the core keeps all memory that a job may use, until the computer
+	 * restarts. restart starts them again. It can come for engines that
+	 * already stopped. Without the GPU lock. */
 	int			(*rings_stop)(void* info);
 } r5_gpu_backend_ops;
 
