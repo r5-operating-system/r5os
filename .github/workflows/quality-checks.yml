@@ -52,6 +52,7 @@ jobs:
             haiku/src/add-ons/kernel/busses/scsi/ahci
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/fat
+            haiku/src/add-ons/kernel/file_systems/ramfs
             haiku/src/add-ons/kernel/file_systems/shared
             haiku/src/system/kernel/fs
             haiku/src/system/kernel/cache

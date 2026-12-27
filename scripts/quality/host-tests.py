@@ -58,6 +58,7 @@ import sys
 import bfs_index
 import bfs_log
 import ext2_volume
+import attribute_memory
 import removed_pages
 from shell_pipe import shell_pipe
 
@@ -2345,6 +2346,7 @@ def main() -> int:
                 run_bfs(binary, build, result)
                 removed_pages.run(sys.modules[__name__], build, cc, cxx,
                     args.jobs, result)
+            attribute_memory.run(build, cxx, SANITIZE, run_compile, result)
         elif group == "ext2":
             run_ext2(build, cc, cxx, args.jobs, built_bfs, result)
         elif group == "installcore":
