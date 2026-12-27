@@ -359,7 +359,7 @@ status_t gpu_copy_in(void* buffer, size_t length, void* local, size_t bytes);
 status_t gpu_copy_out(void* buffer, size_t length, const void* local,
 	size_t bytes);
 void gpu_defer_stamp(uint64 sequence);
-// The end of GET_INFO's answer: r5_gpu_engine_info at offset, when the
+// The end of GET_INFO's answer: r5_gpu_engine_table at offset, when the
 // caller's buffer has room for it. Takes the GPU lock.
 status_t gpu_engine_info_out(void* buffer, size_t length, size_t offset);
 gpu_bo* gpu_bo_get(gpu_client* client, uint32 handle);

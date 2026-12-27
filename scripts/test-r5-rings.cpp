@@ -204,7 +204,7 @@ drv_submit(const uint64_t* va, const uint32_t*, const uint32_t*,
 static void
 ring_info(void* engines)
 {
-	r5_gpu_engine_info* info = (r5_gpu_engine_info*)engines;
+	r5_gpu_engine_table* info = (r5_gpu_engine_table*)engines;
 	r5_gpu_ring* row = &info->ring[info->ring_count++];
 	row->engine = R5_GPU_ENGINE_VIDEO_DEC;
 	row->ring = kVideo;
@@ -496,7 +496,7 @@ test_no_rings()
 			submit(client, ring, NULL) == B_BAD_VALUE);
 	}
 	CHECK("ring max refused", submit(client, ~0u, NULL) == B_BAD_VALUE);
-	r5_gpu_engine_info table;
+	r5_gpu_engine_table table;
 	gpu_lock();
 	gpu_engine_table(&table);
 	gpu_unlock();
@@ -521,7 +521,7 @@ test_no_rings()
 static int
 test_table()
 {
-	r5_gpu_engine_info table;
+	r5_gpu_engine_table table;
 	uint8 buffer[32 + sizeof(table)];
 	memset(buffer, 0xaa, sizeof(buffer));
 	CHECK("short buffer untouched", gpu_engine_info_out(buffer,
@@ -826,7 +826,7 @@ fresh_gpu()
 static bool
 no_ring_usable()
 {
-	r5_gpu_engine_info table;
+	r5_gpu_engine_table table;
 	gpu_lock();
 	gpu_engine_table(&table);
 	gpu_unlock();

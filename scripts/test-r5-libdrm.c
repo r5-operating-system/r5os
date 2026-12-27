@@ -295,8 +295,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		if (bytes < sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info))
 			return host_err(EINVAL);
 		if (gRingTable && bytes >= sizeof(r5_gpu_info)
-				+ sizeof(r5_gpu_amd_info) + sizeof(r5_gpu_engine_info)) {
-			r5_gpu_engine_info table;
+				+ sizeof(r5_gpu_amd_info) + sizeof(r5_gpu_engine_table)) {
+			r5_gpu_engine_table table;
 			memset(&table, 0, sizeof(table));
 			table.size = (uint32_t)sizeof(table);
 			table.version = R5_GPU_ENGINE_INFO_VERSION;

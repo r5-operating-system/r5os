@@ -409,7 +409,7 @@ r5_unknown(unsigned nr, const char *name)
  * rings, or its vendor block is not the one this library knows. */
 static int
 r5_info_all(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd,
-	r5_gpu_engine_info *engines)
+	r5_gpu_engine_table *engines)
 {
 	unsigned char bytes[sizeof(*info) + sizeof(*amd) + sizeof(*engines)];
 	size_t length = sizeof(bytes);
@@ -507,7 +507,7 @@ r5_version(void *arg, uint32_t vendor)
 
 static r5_gpu_info sStaticInfo;
 static r5_gpu_amd_info sStaticAmd;
-static r5_gpu_engine_info sStaticEngines;
+static r5_gpu_engine_table sStaticEngines;
 static int sStaticInfoValid = 0;
 static pthread_mutex_t sStaticInfoLock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -517,7 +517,7 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 	if (!__atomic_load_n(&sStaticInfoValid, __ATOMIC_ACQUIRE)) {
 		r5_gpu_info tmpInfo;
 		r5_gpu_amd_info tmpAmd;
-		r5_gpu_engine_info tmpEngines;
+		r5_gpu_engine_table tmpEngines;
 		memset(&tmpInfo, 0, sizeof(tmpInfo));
 		memset(&tmpAmd, 0, sizeof(tmpAmd));
 		if (r5_info_all(fd, &tmpInfo, &tmpAmd, &tmpEngines) != 0)

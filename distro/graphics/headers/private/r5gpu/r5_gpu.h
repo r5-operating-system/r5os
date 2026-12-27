@@ -214,7 +214,7 @@ typedef struct {
 	uint64_t	gtt_usage;
 } r5_gpu_info;
 /* GET_INFO writes r5_gpu_info, then the vendor block of vendor_block_size
- * bytes, then r5_gpu_engine_info (below, "Rings and video formats"), as far
+ * bytes, then r5_gpu_engine_table (below, "Rings and video formats"), as far
  * as the caller's buffer goes. */
 
 /* AMDGPU_FAMILY_RV from libdrm amdgpu_drm.h. The vendor block below is that
@@ -392,7 +392,7 @@ typedef struct {
 	uint64_t	point;
 } r5_gpu_cs_sync;
 
-/* ring: 0, or another usable ring of r5_gpu_engine_info. Every indirect
+/* ring: 0, or another usable ring of r5_gpu_engine_table. Every indirect
  * buffer of the job goes to that ring. Jobs on two rings run next to each
  * other, also those of one file; only sync objects give an order. */
 typedef struct {
@@ -1183,6 +1183,6 @@ typedef struct {
 	uint32_t	format_count;
 	r5_gpu_ring		ring[R5_GPU_RING_MAX];
 	r5_gpu_video_format	format[R5_GPU_VIDEO_FORMAT_MAX];
-} r5_gpu_engine_info;
+} r5_gpu_engine_table;
 
 #endif

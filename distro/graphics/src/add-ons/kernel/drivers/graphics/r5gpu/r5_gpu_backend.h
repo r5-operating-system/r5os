@@ -237,7 +237,7 @@ typedef struct r5_gpu_backend_ops {
 	 * while the computer sleeps. They only read the driver's own memory,
 	 * never a register. The others never come during a reset or a sleep.
 	 *
-	 * Adds the driver's rings and video formats to an r5_gpu_engine_info
+	 * Adds the driver's rings and video formats to an r5_gpu_engine_table
 	 * that already holds ring 0. The core sets R5_GPU_RING_USABLE. */
 	void		(*engine_info)(void* engines);
 	/* 1 while the ring takes jobs: its engine runs. */
