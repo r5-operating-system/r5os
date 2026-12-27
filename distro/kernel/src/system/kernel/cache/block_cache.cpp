@@ -2406,23 +2406,22 @@ wait_for_busy_writing_block(block_cache* cache, cached_block* block)
 }
 
 
-/*!	Cache must be locked.
-*/
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	The same for the block with the number \a blockNumber, which can leave the
 	cache meanwhile. What was changed since the write began can be dirty after
 	this. The caller must not have marked blocks as being written: two threads
-	could wait for each other.
+	could wait for each other. Returns whether the cache was unlocked meanwhile.
 */
-static void
+static bool
 wait_for_busy_writing_block(block_cache* cache, off_t blockNumber)
 {
+	bool waited = false;
 	while (true) {
 		cached_block* block = cache->hash.Lookup(blockNumber);
 		if (block == NULL || !block->busy_writing)
-			return;
+			return waited;
 
 		ConditionVariableEntry entry;
 		cache->busy_writing_condition.Add(&entry);
@@ -2431,11 +2430,14 @@ wait_for_busy_writing_block(block_cache* cache, off_t blockNumber)
 		rw_lock_write_unlock(&cache->lock);
 		entry.Wait();
 		rw_lock_write_lock(&cache->lock);
+		waited = true;
 	}
 }
 // SPDX-SnippetEnd
 
 
+/*!	Cache must be locked.
+*/
 static void
 wait_for_busy_writing_blocks(block_cache* cache)
 {
@@ -4428,9 +4430,17 @@ block_cache_sync_etc(void* _cache, off_t blockNumber, size_t numBlocks)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// as in block_cache_sync()
-	for (size_t i = 0; i < numBlocks && cache->busy_writing_count != 0; i++)
-		wait_for_busy_writing_block(cache, blockNumber + i);
+	// As in block_cache_sync(). While this waits for one block, the write of
+	// another can begin, so it goes on until nothing had to be waited for.
+	bool waited;
+	do {
+		waited = false;
+		for (size_t i = 0; i < numBlocks && cache->busy_writing_count != 0;
+				i++) {
+			if (wait_for_busy_writing_block(cache, blockNumber + i))
+				waited = true;
+		}
+	} while (waited);
 	// SPDX-SnippetEnd
 	BlockWriter writer(cache);
 
