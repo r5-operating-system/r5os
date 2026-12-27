@@ -1388,10 +1388,17 @@ OHCI::_FinishTransfers()
 						generic_io_vec *vector = transfer->transfer->Vector();
 						size_t vectorCount = transfer->transfer->VectorCount();
 
-						transfer->transfer->PrepareKernelAccess();
-						actualLength = _ReadDescriptorChain(
-							transfer->data_descriptor,
-							vector, vectorCount, transfer->transfer->IsPhysical());
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						finishStatus
+							= transfer->transfer->PrepareKernelAccess();
+						if (finishStatus == B_OK) {
+							actualLength = _ReadDescriptorChain(
+								transfer->data_descriptor, vector, vectorCount,
+								transfer->transfer->IsPhysical());
+						}
+						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor) {
 						// read the actual length that was sent
 						actualLength = _ReadActualLength(
@@ -1768,10 +1775,17 @@ OHCI::_FinishIsochronousTransfer(transfer_data *transfer,
 				generic_io_vec *vector = transfer->transfer->Vector();
 				size_t vectorCount = transfer->transfer->VectorCount();
 
-				transfer->transfer->PrepareKernelAccess();
-				_ReadIsochronousDescriptorChain(
-					(ohci_isochronous_td*)transfer->data_descriptor,
-					vector, vectorCount, transfer->transfer->IsPhysical());
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				callbackStatus = transfer->transfer->PrepareKernelAccess();
+				if (callbackStatus == B_OK) {
+					_ReadIsochronousDescriptorChain(
+						(ohci_isochronous_td*)transfer->data_descriptor,
+						vector, vectorCount, transfer->transfer->IsPhysical());
+				} else
+					actualLength = 0;
+				// SPDX-SnippetEnd
 			}
 		}
 

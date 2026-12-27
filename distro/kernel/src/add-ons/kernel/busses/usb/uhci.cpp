@@ -2006,11 +2006,22 @@ UHCI::FinishTransfers()
 						generic_io_vec *vector = transfer->transfer->Vector();
 						size_t vectorCount = transfer->transfer->VectorCount();
 
-						transfer->transfer->PrepareKernelAccess();
-						actualLength = ReadDescriptorChain(
-							transfer->data_descriptor,
-							vector, vectorCount, transfer->transfer->IsPhysical(),
-							&lastDataToggle);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						callbackStatus
+							= transfer->transfer->PrepareKernelAccess();
+						if (callbackStatus == B_OK) {
+							actualLength = ReadDescriptorChain(
+								transfer->data_descriptor, vector, vectorCount,
+								transfer->transfer->IsPhysical(),
+								&lastDataToggle);
+						} else {
+							// The device did send it, so the toggle moved.
+							ReadActualLength(transfer->data_descriptor,
+								&lastDataToggle);
+						}
+						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor) {
 						// read the actual length that was sent
 						actualLength = ReadActualLength(
@@ -2049,16 +2060,18 @@ UHCI::FinishTransfers()
 
 							// resubmit the advanced transfer so the rest
 							// of the buffers are transmitted over the bus
-							resubmit->PrepareKernelAccess();
 							// SPDX-SnippetBegin
 							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 							// SPDX-License-Identifier: MIT
-							if (SubmitTransfer(resubmit) != B_OK) {
+							status_t result = resubmit->PrepareKernelAccess();
+							if (result == B_OK)
+								result = SubmitTransfer(resubmit);
+							if (result != B_OK) {
 								if (Lock()) {
 									fProcessingFragmented = NULL;
 									Unlock();
 								}
-								resubmit->Finished(B_ERROR, 0);
+								resubmit->Finished(result, 0);
 								delete resubmit;
 							}
 							fProcessingPipe = NULL;
@@ -2281,13 +2294,15 @@ UHCI::FinishIsochronousTransfers()
 
 				// one that was cancelled has had its callback
 				if (transfer->is_active) {
+					status_t status = B_OK;
 					if (current->token & TD_TOKEN_IN) {
 						generic_io_vec *vector = transfer->transfer->Vector();
-						transfer->transfer->PrepareKernelAccess();
-						ReadIsochronousDescriptorChain(transfer, vector);
+						status = transfer->transfer->PrepareKernelAccess();
+						if (status == B_OK)
+							ReadIsochronousDescriptorChain(transfer, vector);
 					}
 
-					transfer->transfer->Finished(B_OK, 0);
+					transfer->transfer->Finished(status, 0);
 				}
 
 				DetachIsochronousDescriptors(transfer);

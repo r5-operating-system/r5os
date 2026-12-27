@@ -61,14 +61,20 @@ run_queue_head(ehci_qh* head)
 			& EHCI_QTD_BYTES_MASK;
 		uint8* buffer = (uint8*)(addr_t)descriptor->buffer_phy[0];
 		size_t done = length;
-		if (((descriptor->token >> EHCI_QTD_PID_SHIFT) & EHCI_QTD_PID_MASK)
-				== EHCI_QTD_PID_IN) {
+		const bool in = ((descriptor->token >> EHCI_QTD_PID_SHIFT)
+			& EHCI_QTD_PID_MASK) == EHCI_QTD_PID_IN;
+		if (in) {
 			done = receive(buffer, length);
 			if (done == 0)
 				return;
 		} else
 			send(buffer, length);
 
+		const bool toggle = count_packets(in,
+			(descriptor->token & EHCI_QTD_DATA_TOGGLE) != 0, done);
+		descriptor->token &= ~EHCI_QTD_DATA_TOGGLE;
+		if (toggle)
+			descriptor->token |= EHCI_QTD_DATA_TOGGLE;
 		descriptor->token -= done << EHCI_QTD_BYTES_SHIFT;
 		descriptor->token &= ~EHCI_QTD_STATUS_ACTIVE;
 		if (done < length || (descriptor->token & EHCI_QTD_IOC) != 0)

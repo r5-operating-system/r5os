@@ -74,6 +74,8 @@ run_queue_head(uhci_qh* head)
 				return;
 		} else
 			send(buffer, length);
+		count_packets((descriptor->token & 0xff) == TD_TOKEN_IN,
+			(descriptor->token & TD_TOKEN_DATA1) != 0, done);
 
 		descriptor->status = (descriptor->status
 			& ~(TD_STATUS_ACTIVE | TD_STATUS_ACTLEN_MASK))

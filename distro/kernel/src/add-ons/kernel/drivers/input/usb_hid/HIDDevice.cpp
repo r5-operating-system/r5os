@@ -386,7 +386,7 @@ HIDDevice::Removed()
 	// SPDX-License-Identifier: MIT
 	// The stack ended the transfer before it told us. A listener that woke up
 	// then was refused another one, and waits for a transfer that is not there.
-	fParser.SetReport(B_CANCELED, NULL, 0);
+	_SetReport(B_CANCELED, NULL, 0);
 	// SPDX-SnippetEnd
 }
 
@@ -422,9 +422,13 @@ HIDDevice::MaybeScheduleTransfer(HIDReport*)
 			result = B_BUSY;
 
 		// Others can have started to wait for this transfer. They have to
-		// queue one as well.
+		// queue one as well. Under the lock: from the first line on another
+		// reader can queue a transfer, and its report must not be replaced by
+		// this "busy".
+		InterruptsSpinLocker locker(fReportLock);
 		atomic_set(&fTransferScheduled, 0);
 		fParser.SetReport(B_BUSY, NULL, 0);
+		locker.Unlock();
 		return fRemoved ? ENODEV : result;
 	}
 
@@ -544,8 +548,24 @@ HIDDevice::_TransferCallback(void *cookie, status_t status, void *data,
 		actualLength = device->_R5Translate(actualLength);
 	// SPDX-SnippetEnd
 
-	device->fParser.SetReport(status, device->fTransferBuffer, actualLength);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->_SetReport(status, device->fTransferBuffer, actualLength);
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+HIDDevice::_SetReport(status_t status, uint8* report, size_t length)
+{
+	InterruptsSpinLocker locker(fReportLock);
+	fParser.SetReport(status, report, length);
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

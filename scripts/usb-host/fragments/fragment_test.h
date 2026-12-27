@@ -26,6 +26,7 @@ static int32 sSemCount;
 static int sFailures;
 int gTransfers;
 void (*gPrepareHook)();
+bool gNoAccess;
 
 static bool sLowMemory;
 static bool sNoMalloc;
@@ -250,6 +251,25 @@ receive(uint8* buffer, size_t length)
 }
 
 
+// the number (0 or 1) that the device expects or gives the next packet
+static bool sToggles[2];
+static int sWrongToggles;
+
+
+/*!	The packets of a descriptor go over the bus, the first one with the number
+	\a toggle. Returns the number of the next one.
+*/
+static bool
+count_packets(bool in, bool toggle, size_t length)
+{
+	if (toggle != sToggles[in])
+		sWrongToggles++;
+	const size_t packets = length == 0 ? 1 : (length + 63) / 64;
+	sToggles[in] ^= (packets & 1) != 0;
+	return sToggles[in];
+}
+
+
 static size_t
 send(const uint8* buffer, size_t length)
 {
@@ -403,6 +423,18 @@ main()
 		check(request.callbacks == 1 && request.status == B_OK
 				&& request.length == length,
 			"a short packet ends a large read");
+	}
+	{
+		// The short one had an odd number of packets.
+		std::vector<uint8> data(64);
+		Request request;
+		sToSend = pattern(64);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_all();
+		check(request.callbacks == 1 && request.length == 64
+				&& data == sToSend,
+			"the next read after it");
 		sController->CancelQueuedTransfers(&sIn, false);
 		run_finisher();
 	}
@@ -495,8 +527,43 @@ main()
 				&& sReceived.size() == kLarge + sSmall.size(),
 			"the callback of a large write queues the next transfer");
 	}
+	{
+		// the buffer cannot be reached when the next fragment is due
+		std::vector<uint8> data = pattern(kLarge);
+		Request request;
+		sReceived.clear();
+		submit(sOut, data, request);
+		run_controller();
+		gNoAccess = true;
+		run_all();
+		gNoAccess = false;
+		check(request.callbacks == 1 && request.status == B_NO_MEMORY
+				&& sReceived.size() == Transfer::kFragment,
+			"no access to the next fragment: an error");
+	}
+	{
+		std::vector<uint8> data(64);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(64);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_controller();
+		gNoAccess = true;
+		run_finisher();
+		gNoAccess = false;
+		sToSend.resize(128, 0x5a);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(request.callbacks == 1 && request.status == B_NO_MEMORY
+				&& nextRequest.callbacks == 1 && nextRequest.status == B_OK
+				&& next[63] == 0x5a,
+			"no access to what was read: an error");
+	}
 	if (gExtraTests != NULL)
 		gExtraTests();
+	check(sWrongToggles == 0, "every packet has the right number");
 	check(gTransfers == 0 && sController->fFirstTransfer == NULL,
 		"no transfer is left");
 

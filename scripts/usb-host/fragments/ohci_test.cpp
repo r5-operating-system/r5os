@@ -80,6 +80,19 @@ run_endpoint(ohci_endpoint_descriptor* endpoint)
 			}
 		} else
 			send(buffer, length);
+		// the number is in the descriptor, or the endpoint carries it on
+		const uint32 carry = OHCI_ENDPOINT_TOGGLE_CARRY;
+		const uint32 toggle = descriptor->flags & OHCI_TD_TOGGLE_MASK;
+		const bool first = toggle == OHCI_TD_TOGGLE_CARRY
+			? (endpoint->head_physical_descriptor & carry) != 0
+			: toggle == OHCI_TD_TOGGLE_1;
+		// a request starts anew with each stage
+		const bool isControl = (endpoint->flags & OHCI_ENDPOINT_DIRECTION_MASK)
+			== OHCI_ENDPOINT_DIRECTION_DESCRIPTOR;
+		const bool next = isControl ? first ^ (((done + 63) / 64) & 1)
+			: count_packets(
+				(endpoint->flags & OHCI_ENDPOINT_DIRECTION_IN) != 0, first,
+				done);
 
 		if (done == length)
 			descriptor->buffer_physical = 0;
@@ -88,7 +101,7 @@ run_endpoint(ohci_endpoint_descriptor* endpoint)
 		descriptor->flags = (descriptor->flags & ~OHCI_TD_CONDITION_CODE_MASK)
 			| OHCI_TD_SET_CONDITION_CODE(result);
 		endpoint->head_physical_descriptor
-			= descriptor->next_physical_descriptor;
+			= descriptor->next_physical_descriptor | (next ? carry : 0);
 		if (result != OHCI_TD_CONDITION_NO_ERROR)
 			endpoint->head_physical_descriptor |= OHCI_ENDPOINT_HALTED;
 		// Not at once after an error, as in QEMU.
