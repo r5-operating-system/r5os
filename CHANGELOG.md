@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: a folder without a root node is not made
+
+**Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.
+
+**What changed.** The tree remembers the error, so making the folder or index fails and is taken back. The transaction forgets the tree first: it would use it after it was deleted.
+
+**Tested.** A new host test, `bfs-no-block.cpp`, refuses every block that `mkdir` (14) and `mkindex` (9) change, one at a time, and checks the volume after each. It fails without the change, and also with only the error and not the second part. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: a file system test no longer stops for no reason
+
+**Problem.** One of about 5000 sessions of `bfs_shell` in a full run stopped at its first command, and the test called that a damaged volume. The log of the session says "Failed to open command output". The tests run in many threads. When another thread closed a file at the right moment, the pipe for the answers had the number 3, and `bash` replaced it before it was used.
+
+**What changed.** The pipes get numbers from 10 up (`scripts/quality/shell_pipe.py`), for BFS and ext2.
+
+**Tested.** With the number forced to 3, a session stops with the same message, and works with the change. Only the tests changed, nothing in R5.
+
 ## 2026-12-26 - Temperature sensors: the drivers no longer write straight into a program (#6159)
 
 **Problem.** The `ioctl()` of `pch_thermal` and `acpi_thermal` that gives the temperatures wrote its answer through the pointer of the program. On a processor with SMAP that faults in the kernel, and a wrong pointer was not caught.
