@@ -57,6 +57,12 @@ New are, among others, the decoders for VVC, APV, ProRes RAW and RV60.
 { enabled gplv3 || ! enabled gpl || enabled nonfree || die "ERROR: OpenSSL >=3.0.0 requires --enable-version3"; }
 ```
 
+## Saving
+
+`AVCodecEncoder` gets the samples of all channels next to each other, as the Media Kit has them. AAC and AC-3 want each channel by itself, so it converts them with libswresample; the type of the samples stays the same. When a track is made, `AVFormatWriter` opens an encoder for a moment to read the setup data that FLAC and AAC have in the header of the file.
+
+The last samples that do not fill a packet are lost, about a tenth of a second at most at 44.1 kHz ([#6276](https://github.com/r5-operating-system/r5os/issues/6276)).
+
 ## Security updates
 
 HaikuPorts no longer does this for us. FFmpeg announces releases on https://ffmpeg.org/ and lists the fixes at https://ffmpeg.org/security.html. Look there at every R5 release, and when an R5 build of Mesa is updated.
@@ -75,4 +81,6 @@ A new major version changes the numbers behind the library names, which are also
 
 ## Way back
 
-The add-on also builds with `ffmpeg6`. `distro/rest/build/jam/BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list and `ffmpeg6_devel` otherwise. With `ffmpeg6` the package `haiku_datatranslators` is the one of before: no libraries in it, and it asks for `lib:libavcodec`. To go back, take the two `r5_ffmpeg` lines out of `scripts/pin-haikuports-list.sh`.
+The add-on also builds with `ffmpeg6`. `distro/rest/build/jam/BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list and `ffmpeg6_devel` otherwise. With `ffmpeg6` the package `haiku_datatranslators` is the one of before: no libraries in it, and it asks for `lib:libavcodec`.
+
+To go back, take the two `r5_ffmpeg` lines out of `scripts/pin-haikuports-list.sh`. The lines `ffmpeg6` and `ffmpeg6_devel` must be in the package list then. They still are; leave them there. Without either `_devel` package the add-on is not built and the image cannot play anything. The licence texts name FFmpeg 8.1.4 and have to go back in the same change: `distro/about/licenses.txt`, `AboutContent.cpp`, `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`.

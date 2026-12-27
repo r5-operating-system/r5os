@@ -49,6 +49,13 @@ AVCodecEncoder::AVCodecEncoder(uint32 codecID, int bitRateScale)
 	fSwsContext(NULL),
 	fFramesWritten(0)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fInputSampleFormat = AV_SAMPLE_FMT_NONE;
+	fResampleContext = NULL;
+// SPDX-SnippetEnd
+
 	TRACE("AVCodecEncoder::AVCodecEncoder()\n");
 	_Init();
 }
@@ -82,6 +89,12 @@ AVCodecEncoder::~AVCodecEncoder()
 
 	if (fSwsContext != NULL)
 		sws_freeContext(fSwsContext);
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	swr_free(&fResampleContext);
+// SPDX-SnippetEnd
 
 #if LIBAVCODEC_VERSION_MAJOR >= 60
 	av_fifo_freep2(&fAudioFifo);
@@ -289,6 +302,77 @@ encoder_pixel_formats(const AVCodec* codec)
 	return codec->pix_fmts;
 #endif
 }
+
+
+/*!	The sample formats that the encoder takes, NULL when it does not say.
+	The list ends with AV_SAMPLE_FMT_NONE. FFmpeg 8 has a call for this, and
+	drops the field that FFmpeg 6 has.
+*/
+const AVSampleFormat*
+encoder_sample_formats(const AVCodec* codec)
+{
+#if LIBAVCODEC_VERSION_MAJOR >= 62
+	const void* formats = NULL;
+	if (avcodec_get_supported_config(NULL, codec,
+			AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &formats, NULL) < 0) {
+		return NULL;
+	}
+	return static_cast<const AVSampleFormat*>(formats);
+#else
+	return codec->sample_fmts;
+#endif
+}
+
+
+/*!	What the writer needs to know of the stream before the first packet: the
+	setup data that FLAC, AAC and Theora have in the header of the file, and
+	for sound the size of a packet. SetUp() comes first; it opens the codec,
+	so this is for an encoder that is not used for anything else.
+*/
+status_t
+AVCodecEncoder::GetStreamParameters(AVCodecParameters* parameters)
+{
+	if (fCodecContext == NULL || !_OpenCodecIfNeeded())
+		return B_NO_INIT;
+	return avcodec_parameters_from_context(parameters, fCodecContext) < 0
+		? B_NO_MEMORY : B_OK;
+}
+
+
+/*!	Programs give the samples of all channels next to each other. AAC and
+	AC-3 want each channel by itself, so the samples are converted. The type
+	of the samples stays the same.
+*/
+status_t
+AVCodecEncoder::_SetupSampleFormat()
+{
+	fInputSampleFormat = fCodecContext->sample_fmt;
+
+	const AVSampleFormat planar
+		= av_get_planar_sample_fmt(fInputSampleFormat);
+	const AVSampleFormat* formats = encoder_sample_formats(fCodec);
+	for (; formats != NULL && *formats != AV_SAMPLE_FMT_NONE; formats++) {
+		if (*formats == fInputSampleFormat) {
+			fCodecContext->sample_fmt = fInputSampleFormat;
+			break;
+		}
+		if (*formats == planar)
+			fCodecContext->sample_fmt = planar;
+	}
+
+	swr_free(&fResampleContext);
+	if (swr_alloc_set_opts2(&fResampleContext, &fCodecContext->ch_layout,
+			fCodecContext->sample_fmt, fCodecContext->sample_rate,
+			&fCodecContext->ch_layout, fInputSampleFormat,
+			fCodecContext->sample_rate, 0, NULL) < 0
+		|| swr_init(fResampleContext) < 0) {
+		return B_MEDIA_BAD_FORMAT;
+	}
+
+	// AVFrame::pts is in this unit, and so is the time of a packet
+	fCodecContext->time_base = av_make_q(1, 1000000);
+	return B_OK;
+}
 // SPDX-SnippetEnd
 
 
@@ -458,6 +542,13 @@ AVCodecEncoder::_Setup()
 			fCodecContext->channel_layout = fInputFormat.u.raw_audio.channel_mask;
 		}
 #endif
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		status_t status = _SetupSampleFormat();
+		if (status != B_OK)
+			return status;
+// SPDX-SnippetEnd
 	} else {
 		TRACE("  UNSUPPORTED MEDIA TYPE!\n");
 		return B_NOT_SUPPORTED;
@@ -561,7 +652,6 @@ AVCodecEncoder::_EncodeAudio(const void* _buffer, int64 frameCount,
 		* fInputFormat.u.raw_audio.channel_count;
 
 	size_t bufferSize = frameCount * inputFrameSize;
-	bufferSize = min_c(bufferSize, kDefaultChunkBufferSize);
 
 	if (fCodecContext->frame_size > 1) {
 		// Encoded audio. Things work differently from raw audio. We need
@@ -625,11 +715,24 @@ AVCodecEncoder::_EncodeAudio(const uint8* buffer, size_t bufferSize,
 	int gotPacket = 0;
 	int result;
 	if (buffer != NULL) {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// FFmpeg refuses a frame without a format and a channel layout, and
+		// av_frame_unref() clears both.
 		av_frame_unref(fFrame);
 		fFrame->nb_samples = frameCount;
-
-		int count = avcodec_fill_audio_frame(fFrame, get_channel_count(fCodecContext),
-			fCodecContext->sample_fmt, (const uint8_t*)buffer, bufferSize, 1);
+		fFrame->format = fCodecContext->sample_fmt;
+		fFrame->sample_rate = fCodecContext->sample_rate;
+		int count = av_channel_layout_copy(&fFrame->ch_layout,
+			&fCodecContext->ch_layout);
+		if (count >= 0)
+			count = av_frame_get_buffer(fFrame, 0);
+		if (count >= 0) {
+			count = swr_convert(fResampleContext, fFrame->extended_data,
+				frameCount, &buffer, frameCount);
+		}
+// SPDX-SnippetEnd
 
 		if (count < 0) {
 			TRACE("  avcodec_encode_audio() failed filling data: %d\n", count);
@@ -650,9 +753,6 @@ AVCodecEncoder::_EncodeAudio(const uint8* buffer, size_t bufferSize,
 		result = avcodec_receive_packet(fCodecContext, packet);
 		gotPacket = (result == 0);
 	}
-
-	if (buffer && fFrame->extended_data != fFrame->data)
-		av_freep(&fFrame->extended_data);
 
 	if (result != 0) {
 		TRACE("  avcodec_encode_audio() failed: %d\n", result);

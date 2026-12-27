@@ -48,6 +48,7 @@ FILES = (
     "src/servers/media_addon/MediaFilePlayer.h",
     # R5: builds with FFmpeg 8.1 and with FFmpeg 6 (docs/FFMPEG.md)
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.cpp",
+    "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.h",
     "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.cpp",
     "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.h",
     "src/add-ons/media/media-add-ons/mixer/AudioMixer.cpp",

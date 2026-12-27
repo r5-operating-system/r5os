@@ -25,6 +25,11 @@ extern "C" {
 	#include "avformat.h"
 }
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "AVCodecEncoder.h"
+// SPDX-SnippetEnd
 #include "DemuxerTable.h"
 #include "EncoderTable.h"
 #include "gfx_util.h"
@@ -107,30 +112,6 @@ set_channel_count(AVCodecParameters* context, int count)
 	context->channels = count;
 #endif
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-/*!	The sample formats that the encoder takes, NULL when it does not say.
-	The list ends with AV_SAMPLE_FMT_NONE. FFmpeg 8 has a call for this, and
-	drops the field that FFmpeg 6 has.
-*/
-static const AVSampleFormat*
-encoder_sample_formats(const AVCodec* codec)
-{
-#if LIBAVCODEC_VERSION_MAJOR >= 62
-	const void* formats = NULL;
-	if (avcodec_get_supported_config(NULL, codec,
-			AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &formats, NULL) < 0) {
-		return NULL;
-	}
-	return static_cast<const AVSampleFormat*>(formats);
-#else
-	return codec->sample_fmts;
-#endif
-}
-// SPDX-SnippetEnd
 
 
 status_t
@@ -247,7 +228,9 @@ AVFormatWriter::StreamCookie::Init(media_format* format,
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			fStream->codecpar->format = formats[0];
+			// The encoder gets its samples next to each other also when it
+			// wants the channels apart; AVCodecEncoder converts them.
+			fStream->codecpar->format = av_get_packed_sample_fmt(formats[0]);
 // SPDX-SnippetEnd
 
 			// And finally set the format struct to the accepted format. It is
@@ -326,6 +309,43 @@ AVFormatWriter::StreamCookie::Init(media_format* format,
 		}
 #endif
 	}
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The header of the file is written before the first packet, and some
+	// codecs have setup data in it. An encoder of its own gives that data,
+	// because the one that will be used can still get another quality.
+	int bitRateScale = 1;
+	for (size_t i = 0; i < gEncoderCount; i++) {
+		if (gEncoderTable[i].codec_info.sub_id == codecInfo->sub_id)
+			bitRateScale = gEncoderTable[i].bit_rate_scale;
+	}
+	AVCodecEncoder encoder(codecInfo->sub_id, bitRateScale);
+	AVCodecParameters* parameters = avcodec_parameters_alloc();
+	if (parameters == NULL)
+		return B_NO_MEMORY;
+	status_t status = encoder.SetUp(format);
+	if (status == B_OK)
+		status = encoder.GetStreamParameters(parameters);
+	if (format->type == B_MEDIA_RAW_AUDIO) {
+		if (status == B_OK
+			&& avcodec_parameters_copy(fStream->codecpar, parameters) < 0) {
+			status = B_NO_MEMORY;
+		}
+		if (status != B_OK) {
+			avcodec_parameters_free(&parameters);
+			return B_MEDIA_BAD_FORMAT;
+		}
+	} else if (status == B_OK && parameters->extradata_size > 0) {
+		// the rest of the picture's parameters is filled in above
+		fStream->codecpar->extradata = parameters->extradata;
+		fStream->codecpar->extradata_size = parameters->extradata_size;
+		parameters->extradata = NULL;
+		parameters->extradata_size = 0;
+	}
+	avcodec_parameters_free(&parameters);
+// SPDX-SnippetEnd
 
 	TRACE("  stream->time_base: (%d/%d)\n",
 		fStream->time_base.num, fStream->time_base.den);

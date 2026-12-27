@@ -72,7 +72,7 @@ Searched on 27 Dec 2026 in this repository, in every package of the build, and i
 | `haiku/src/add-ons/media/plugins/ffmpeg` | All six libraries. **The only program in R5 that links them.** MediaPlayer, the media server and every other program get there through the Media Kit | Copied to `distro/`, ported to 8.1. Found so far: `avcodec_close()` is gone (two uses in `AVCodecEncoder.cpp`), `AVFrame::key_frame` is gone (`gfx_util.cpp:297`), `AVCodec::sample_fmts` still works but is marked as old (`AVFormatWriter.cpp`) |
 | `BuildFeatures` (`distro/rest/build/jam`) | Finds `ffmpeg6` and `ffmpeg6_devel` | Finds `r5_ffmpeg` and `r5_ffmpeg_devel`. The feature stays `ffmpeg` |
 | `haiku_datatranslators` (`distro/rest/src/data/package_infos/generic`) | Asks for `lib:libavcodec >= 60` and four more | Has the six libraries in it, and asks for the ten libraries that they are linked with |
-| Package list `HaikuPorts/x86_64` | `ffmpeg6-6.1.5-2`, `ffmpeg6_devel-6.1.5-2` | Both lines go, because nothing in the build uses them. The package stays in the HaikuPorts repository |
+| Package list `HaikuPorts/x86_64` | `ffmpeg6-6.1.5-2`, `ffmpeg6_devel-6.1.5-2` | Both lines stay in the list, for the way back. The build does not use them while `r5_ffmpeg_devel` is there, and nothing brings `ffmpeg6` to the image |
 | About R5 (`distro/rest/src/apps/aboutsystem/AboutContent.cpp`) | The credit | Year, holders and licence corrected |
 | `ArchitectureRules`, image list `regular` | The folder of the plugin | No change |
 | `r5servo` and the other R5 packages | None asks for FFmpeg | No change |
@@ -97,7 +97,7 @@ HaikuPorts has `ffmpeg8-8.1.4-1` with files of the same names that ours would ha
 
 The version names inside the libraries (`LIBAVCODEC_62`) get an R5 name too. A program that uses `ffmpeg8` itself and also plays through the Media Kit then has both in one process, and each finds its own functions. `distro/ffmpeg/test` has the test program for that.
 
-**Way back.** The plugin keeps building with `ffmpeg6`: `BuildFeatures` takes the R5 package when it is there and `ffmpeg6` otherwise. Going back is one line in the package list, not another change of the code.
+**Way back.** The plugin keeps building with `ffmpeg6`: `BuildFeatures` takes the R5 package when it is there and `ffmpeg6` otherwise. Going back is taking the two `r5_ffmpeg` lines out of the package list, not another change of the code. The `ffmpeg6` lines are still there; without either `_devel` package the plugin drops out of the image.
 
 ## What still has to be shown
 
