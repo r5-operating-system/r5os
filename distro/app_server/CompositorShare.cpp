@@ -584,10 +584,10 @@ Compositor::_ShareRetire()
 
 
 /*!	Whether a job is done, by its number from a present mark. FENCE_WAIT
-	with timeout 0: the compose never waits for a program. GPU perf round 1, I1: with _budget (gpu_share_wait_us),
-	a mark that has not passed is waited for at most what is left of the
-	frame's budget, which the wait uses up; fShareLock is held, so a
-	present of that view waits as long.
+	with timeout 0: the compose never waits for a program. GPU perf round
+	1, I1: with _budget (gpu_share_wait_us), a mark that has not passed is
+	waited for at most what is left of the frame's budget, which the wait
+	uses up; fShareLock is held, so a present of that view waits as long.
 */
 bool
 Compositor::_ShareWait(uint64 sequence, bigtime_t* _budget)
