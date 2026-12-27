@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written. How much is not measured yet.
 
-**Tested.** The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
+**Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
 
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 
