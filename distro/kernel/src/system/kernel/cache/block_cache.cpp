@@ -2433,6 +2433,36 @@ wait_for_busy_writing_block(block_cache* cache, cached_block* block)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The same for the block with the number \a blockNumber, which can leave the
+	cache meanwhile. What was changed since the write began can be dirty after
+	this. The caller must not have marked blocks as being written: two threads
+	could wait for each other. Returns whether the cache was unlocked meanwhile.
+*/
+static bool
+wait_for_busy_writing_block(block_cache* cache, off_t blockNumber)
+{
+	bool waited = false;
+	while (true) {
+		cached_block* block = cache->hash.Lookup(blockNumber);
+		if (block == NULL || !block->busy_writing)
+			return waited;
+
+		ConditionVariableEntry entry;
+		cache->busy_writing_condition.Add(&entry);
+		block->busy_writing_waiters = true;
+
+		rw_lock_write_unlock(&cache->lock);
+		entry.Wait();
+		rw_lock_write_lock(&cache->lock);
+		waited = true;
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	Cache must be locked.
 */
 static void
@@ -4322,6 +4352,26 @@ block_cache_sync(void* _cache)
 
 	WriteLocker locker(&cache->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The block writer, or another sync, can be writing some of them right now.
+	// Those are not on the disk yet, and the write can fail.
+	while (cache->busy_writing_count != 0) {
+		off_t busy = -1;
+		auto dirty = cache->dirty_blocks.GetIterator();
+		while (cached_block* block = dirty.Next()) {
+			if (block->busy_writing) {
+				busy = block->block_number;
+				break;
+			}
+		}
+		if (busy < 0)
+			break;
+		wait_for_busy_writing_block(cache, busy);
+	}
+	// SPDX-SnippetEnd
+
 	BlockWriter writer(cache);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -4404,6 +4454,21 @@ block_cache_sync_etc(void* _cache, off_t blockNumber, size_t numBlocks)
 	}
 
 	WriteLocker locker(&cache->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As in block_cache_sync(). While this waits for one block, the write of
+	// another can begin, so it goes on until nothing had to be waited for.
+	bool waited;
+	do {
+		waited = false;
+		for (size_t i = 0; i < numBlocks && cache->busy_writing_count != 0;
+				i++) {
+			if (wait_for_busy_writing_block(cache, blockNumber + i))
+				waited = true;
+		}
+	} while (waited);
+	// SPDX-SnippetEnd
 	BlockWriter writer(cache);
 
 	for (; numBlocks > 0; numBlocks--, blockNumber++) {
