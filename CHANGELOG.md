@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Attributes in memory no longer show old kernel memory
+
+**Problem ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)).** Some file systems keep attributes in kernel memory. A program that wrote behind the end of such an attribute could read back what was in that memory before. This was so on ramfs (up to 1 KB; `/var/shared_memory` is one, and everybody can write there) and on the layer that holds attributes when R5 runs from a DVD. On a music CD it needed a write that fails. BFS does this right already, and so do the files on ramfs. A write to an attribute on ramfs close to the largest possible position went outside its buffer, which in the kernel is a crash. Haiku has all of this too.
+
+**What changed.** ramfs, `attribute_overlay` and `cdda` fill the whole new part of an attribute with zeros. ramfs refuses a write or a size that goes past the largest number, and a negative size.
+
+**Tested.** On a host, with the code of the three file systems and a `malloc()` that never gives empty memory: writes behind the end, two holes, longer again after a cut, and a write from a buffer that is not there. Each of the seven parts of the change was left out once, and the test failed each time. All three compile with the cross compiler. Not tested in an image yet, nor with a DVD or a music CD.
+
 ## 2026-12-27 - Text on glass: no light rim around the letters (#6146)
 
 **Problem ([#6146](https://github.com/r5-operating-system/r5os/issues/6146)).** Letters, stars and other smoothed shapes on a glass panel had a light rim when something dark was behind the glass (owner, seen in TowerUp 1.1). With `B_OP_COPY` and `B_OP_OVER` the edge of a letter was mixed with the color stored in the pixel, which on glass is the light tint, and written with alpha 255.

@@ -71,6 +71,9 @@ and UBSan and runs it:
   with `resizefs`.
   Then a smaller volume where files or the log have to move, while each
   write of the superblock fails once.
+  And attributes that a file system keeps in kernel memory
+  (`attribute_memory.py`, `attribute-memory.cpp`): ramfs, `attribute_overlay` and
+  `cdda`, with a `malloc()` that never gives empty memory. Nobody may read that.
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
   files and folders in every combination on ext2, ext3 and ext4 volumes,
