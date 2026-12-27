@@ -169,6 +169,8 @@ fssh_status_t	_kern_fsync(int fd);
 extern "C" fssh_status_t __real_fssh_file_cache_set_size(void* cacheRef,
 	fssh_off_t size);
 extern "C" fssh_status_t __real_fssh_file_cache_sync(void* cacheRef);
+extern "C" fssh_status_t __real_fssh_file_cache_write_back(void* cacheRef,
+	struct PageWriteFailures* failures);
 extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
 	fssh_off_t offset, const void* buffer, fssh_size_t* _size);
 
@@ -710,8 +712,8 @@ __wrap_fssh_file_cache_wait_for_removed_pages(void* cacheRef)
 }
 
 
-extern "C" fssh_status_t
-__wrap_fssh_file_cache_sync(void* cacheRef)
+static void
+write_while_cut(void* cacheRef)
 {
 	if (sSyncNode != NULL && cacheRef != NULL
 		&& ((FSShell::file_cache_ref*)cacheRef)->node == sSyncNode) {
@@ -734,7 +736,24 @@ __wrap_fssh_file_cache_sync(void* cacheRef)
 		}, "it writes a file with a lock held that writing a page needs, or "
 			"that a thread needs which cuts the file");
 	}
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_sync(void* cacheRef)
+{
+	write_while_cut(cacheRef);
 	return __real_fssh_file_cache_sync(cacheRef);
+}
+
+
+//!	BFS uses this one for a file whose size is not on the disk yet.
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_write_back(void* cacheRef,
+	struct PageWriteFailures* failures)
+{
+	write_while_cut(cacheRef);
+	return __real_fssh_file_cache_write_back(cacheRef, failures);
 }
 
 

@@ -138,6 +138,8 @@ def changes(volume: Volume) -> list[str]:
                         # R5:data was removed, and all of it is done again
                         told = 6
                     commands.append((command, False))
+                    # (the size comes when the contents are on the disk)
+                    commands.append(("r5saver /myfs", False))
                     commands.append((f"r5fail told {told or 0}",
                         None if told is None else False))
                 commands.append(("sync", False))
@@ -203,7 +205,8 @@ def first(volume: Volume) -> list[str]:
         volume.break_index(index, "leaves")
         name = f"first, {command}"
         # (what is left for the sync is not told at once)
-        told = [("r5fail told 2", False)] if index == "size" \
+        told = [("r5saver /myfs", False),
+            ("r5fail told 2", False)] if index == "size" \
             and "rename" not in command else []
         more, output = volume.session(name, [("r5fail told 0", None),
             (command, False), *told, ("sync", False),

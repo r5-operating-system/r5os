@@ -110,7 +110,7 @@ extern fssh_status_t	fssh_file_cache_sync(void *_cache);
 // SPDX-License-Identifier: MIT
 extern void				fssh_file_cache_wait_for_removed_pages(void* _cacheRef);
 extern fssh_status_t	fssh_file_cache_write_back(void* _cacheRef,
-							class PageWriteFailures* failures);
+							struct PageWriteFailures* failures);
 // SPDX-SnippetEnd
 
 extern fssh_status_t	fssh_file_cache_read(void *_cacheRef,

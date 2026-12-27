@@ -141,13 +141,14 @@ change_files(fs_volume* _volume, fs_vnode* node, void** _cookie)
 	}
 	status_t status = transaction.Done();
 	if (status == B_OK && grown != NULL) {
-		// as Inode::WriteAt(): the contents go out with nothing in between
+		// (the contents go out with nothing in between)
 		size_t size = sGrowSize;
 		void* data = malloc(size);
 		if (data == NULL)
 			return B_NO_MEMORY;
 		memset(data, 'x', size);
-		status = file_cache_write(grown->FileCache(), 0, data, &size);
+		Transaction none;
+		status = grown->WriteAt(none, 0, (const uint8*)data, &size);
 		free(data);
 	}
 	return status != B_OK ? status : sOpenDir(_volume, node, _cookie);

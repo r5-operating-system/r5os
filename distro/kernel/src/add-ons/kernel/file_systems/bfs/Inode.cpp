@@ -2618,8 +2618,12 @@ Inode::SaveSize(bool canWait, bool leaving)
 		status_t status = _SaveSize(transaction, updateIndex);
 		if (status == B_OK)
 			status = transaction.Done();
-		if (status == B_OK)
+		if (status == B_OK) {
+			// UpdateIndices() notes it itself, but not when Done() failed.
+			if (!updateIndex)
+				NoteOldIndices();
 			return B_OK;
+		}
 
 		transaction.Abort();
 		if (leaving) {

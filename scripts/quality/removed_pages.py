@@ -23,6 +23,7 @@ FILE_SYSTEMS = pathlib.Path("src/add-ons/kernel/file_systems")
 
 # The calls of fs_shell that go through removed-pages.cpp.
 WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
+    file_cache_write_back
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
     acquire_sem_etc release_sem release_sem_etc find_thread
     geteuid check_access_permissions
