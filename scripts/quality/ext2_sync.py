@@ -244,7 +244,6 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
                 result.fail(f"{label}: " + "; ".join(said),
                     "sync(), fsync() and the unmount write every transaction, "
                     "and a new block has no old contents in the block cache "
-                    "(docs/KERNEL.md, \"The log of ext2\"); the logs are in "
-                    "generated/quality/cut-ext2/run")
+                    "(docs/KERNEL.md, \"The log of ext2\")")
             else:
                 result.passed.append(label)
