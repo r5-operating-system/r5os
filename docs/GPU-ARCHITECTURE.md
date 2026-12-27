@@ -195,7 +195,7 @@ The first step of video decoding in the code (step A2 of `docs/design/VIDEO-DECO
 - **Hang.** The watchdog looks at each job on its own ring. A hang on another ring resets the whole GPU, like one on ring 0. Before that reset the driver must stop the other engines (`rings_stop`); if one does not stop, the reset is not tried and the GPU stays off, because the core gives memory back after a reset. A reset of one engine alone is a later step (A6).
 - **Closing.** A file's page table stays until no other ring can use it any more (`ring_holds`).
 - **The driver's side** is eight entries at the end of `r5_gpu_backend.h`. A driver fills all of them or none. The entries of ring 0 did not change, nor did the GFX9 contracts in `GRAPHICS.md`.
-- **The R5 DRM library** sends `AMDGPU_HW_IP_VCN_DEC` to the ring that the table gives for video decoding, and refuses it when there is none. All buffers of one job go to one ring.
+- **The R5 DRM library** sends `AMDGPU_HW_IP_VCN_DEC` to the ring that the table gives for video decoding, and refuses it when there is none. All buffers of one job go to one ring. While that ring takes jobs, the library also answers RADV's questions about the decoder from the table (`HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS`, `VIDEO_CAPS`); otherwise it says there is none. The driver puts the engine's version and its firmware version in the AMD vendor block.
 - **What a driver with a video ring still has to do:** drop the video engine's TLB after an unmap and before freed video memory is used again, and start its engines in `restart`.
 - **Host tests:** `scripts/test-r5-rings.cpp` runs the real core with a driver that offers a second ring. `scripts/test-r5-sched.cpp` tests the decisions, `scripts/test-r5-libdrm.c` the library.
 

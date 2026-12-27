@@ -30,7 +30,7 @@ Applications keep working as they are. If the graphics card cannot play a file, 
 | Overlay (BeOS) | `B_BITMAP_WILL_OVERLAY`, `BView::SetViewOverlay()`, app_server `BitmapManager.cpp`, `AccelerantHWInterface.cpp` | Our `radeon_hd` accelerant has no overlay hooks. `intel_extreme` has them (`hooks.cpp`), but not from Skylake on: that hardware has no overlay engine |
 | app_server compositor | `distro/app_server/CompositorVulkan.cpp` | It imports linear RGB pictures from Vulkan programs without a copy (`VK_RFIVE_view_surface`). No YCbCr import was found |
 | Browsers | `docs/AOMI.md`, `docs/design/LADYBIRD-PORT.md` | Ladybird wants FFmpeg 9 and has its own video process. Neither has a design for hardware decoding. Outside this plan |
-| Vulkan, AMD | RADV in Mesa 26.3.2, `distro/mesa/build-radv.sh` | Has the decoder. Our build does not pass `-Dvideo-codecs`, and the default `all_free` leaves out H.264 and H.265 |
+| Vulkan, AMD | RADV in Mesa 26.3.2, `distro/mesa/build-radv.sh` | Has the decoder. Since step A4 our build passes `-Dvideo-codecs=all_free,h264dec,h265dec`; before that H.264 and H.265 were left out |
 | Vulkan, Intel | ANV in the same build | Has the decoder, only with `ANV_DEBUG=video-decode` |
 | Vulkan, no GPU | Lavapipe | No video decoding. FFmpeg's own decoders are used there |
 | R5 DRM library | `distro/graphics/libdrm-r5/r5_translate.c`, `r5_translate_i915.c` | `HW_IP_COUNT` is 0 for video, `VIDEO_CAPS` is answered with zeros, and an IB for another engine than GFX is refused |
@@ -212,6 +212,12 @@ In the common core:
 - **`retired` in the fence page** stays "all jobs of this file up to this number are done". With two rings a later job can finish first, so the core has to compute it over both.
 - **Backend table:** new entries at the end for a submit on a given ring, the job check, its state, and the stop of these engines before a reset of the GPU. The entries of the graphics ring stay. The entry for the reset of one engine comes with step A6, together with the code that calls it.
 - **The 64 live jobs** are shared by all rings. A limit per ring keeps a video from taking all places, and the other way round.
+
+**Built in step A4 (27 Dec 2026), without a video engine to try it on:**
+
+- The AMD front end of the DRM library answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS` for the decoder from the driver's tables, and only while the ring takes jobs. The answers are asked from the driver each time, because the engine can stop. An encoder and the JPEG decoder stay absent.
+- Two answers come from the AMD vendor block, and step A3 has to fill them in: the version of the engine (`hw_ip[6].ip_discovery_version`, from the chip's own discovery table) and the version of its firmware (`firmware[14]`, from the header of the file that was loaded). RADV reads both when the ring is there. With a firmware version of 0 it finds the engine and offers no video, which is the safe answer.
+- `r5-video-test` prints which formats and sizes Vulkan offers. Decoding the test videos and comparing the pictures needs R5's own FFmpeg (step A1), and comes with it.
 
 In the DRM library, the AMD front end answers `HW_IP_INFO`, `HW_IP_COUNT`, `FW_VCN` and `VIDEO_CAPS` from these tables, and passes the IB's engine on as a ring. The Intel front end reports the video engine in `ENGINE_INFO`, accepts it in a context's engine map, and answers `HUC_STATUS`.
 

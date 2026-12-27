@@ -61,6 +61,8 @@ static uint32_t gCsRing;
  * that table has a video ring (R5_TEST_RINGS, test-ac-drm.sh). */
 static int gRingTable;
 static int gVideoRing;
+/* The video ring is in the table and takes no jobs now. */
+static int gVideoOff;
 static uint32_t gSyncPeak;
 static uint32_t gBoPeak;
 static int gEnosys;
@@ -305,6 +307,24 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			table.ring[0].flags = R5_GPU_RING_USABLE;
 			table.ring[1].engine = R5_GPU_ENGINE_VIDEO_DEC;
 			table.ring[1].ring = 3;
+			table.ring[1].flags = gVideoOff ? 0 : R5_GPU_RING_USABLE;
+			table.ring[1].address_align = 512;
+			table.ring[1].size_align = 64;
+			if (gVideoRing) {
+				static const r5_gpu_video_format kFormats[] = {
+					{ R5_GPU_VIDEO_H264, R5_GPU_ENGINE_VIDEO_DEC,
+						R5_GPU_VIDEO_8BIT, 4096, 2304, 52 },
+					{ R5_GPU_VIDEO_VP9, R5_GPU_ENGINE_VIDEO_DEC,
+						R5_GPU_VIDEO_8BIT | R5_GPU_VIDEO_10BIT, 8192, 4352, 0 },
+					/* Not a decoder, and a codec of a later driver. */
+					{ R5_GPU_VIDEO_H265, R5_GPU_ENGINE_VIDEO_ENC,
+						R5_GPU_VIDEO_8BIT, 1920, 1080, 0 },
+					{ 99, R5_GPU_ENGINE_VIDEO_DEC,
+						R5_GPU_VIDEO_8BIT, 1920, 1080, 0 }
+				};
+				table.format_count = 4;
+				memcpy(table.format, kFormats, sizeof(kFormats));
+			}
 			memcpy((unsigned char *)buf + sizeof(r5_gpu_info)
 				+ sizeof(r5_gpu_amd_info), &table, sizeof(table));
 		}
@@ -384,6 +404,10 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		amd->hw_ip[AMDGPU_HW_IP_GFX].available_rings = 1;
 		amd->hw_ip[AMDGPU_HW_IP_COMPUTE] = amd->hw_ip[AMDGPU_HW_IP_GFX];
 		amd->hw_ip[AMDGPU_HW_IP_COMPUTE].available_rings = 0;
+		if (gVideoRing) {
+			amd->hw_ip[AMDGPU_HW_IP_VCN_DEC].hw_ip_version_major = 7;
+			amd->hw_ip[AMDGPU_HW_IP_VCN_DEC].ip_discovery_version = 0x070605;
+		}
 		amd->firmware[AMDGPU_INFO_FW_GFX_PFP].ver = 0xc5;
 		amd->firmware[AMDGPU_INFO_FW_GFX_PFP].feature = 0x36;
 		amd->firmware[AMDGPU_INFO_FW_GFX_MEC].ver = 0x1e3;
@@ -2008,6 +2032,8 @@ radv_replay(int fd)
 			sizeof(maxibs)) == 0);
 		CHECK(maxibs[AMDGPU_HW_IP_GFX] == 8);
 		CHECK(maxibs[AMDGPU_HW_IP_COMPUTE] == 0);
+		CHECK(maxibs[AMDGPU_HW_IP_VCN_DEC]
+			== (gVideoRing && !gVideoOff ? 8u : 0u));
 		CHECK(maxibs[2] == 0);
 		struct drm_amdgpu_info_video_caps caps;
 		memset(&caps, 0xa5, sizeof(caps));
@@ -2015,6 +2041,42 @@ radv_replay(int fd)
 			AMDGPU_INFO_VIDEO_CAPS_DECODE, &caps, sizeof(caps)) == 0);
 		CHECK(caps.codec_info[0].valid == 0);
 		CHECK(caps.codec_info[AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1].max_width == 0);
+		{
+			/* Step A4: the driver's formats, while its video ring takes
+			 * jobs. An encoder and an unknown codec are not in there. */
+			const struct drm_amdgpu_info_video_codec_info *avc
+				= &caps.codec_info[AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC];
+			const struct drm_amdgpu_info_video_codec_info *vp9
+				= &caps.codec_info[AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9];
+			int on = gVideoRing && !gVideoOff;
+			struct drm_amdgpu_info_hw_ip video;
+			uint32_t count = 77;
+			uint32_t valid = 0;
+			for (int i = 0; i < AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_COUNT; i++)
+				valid += caps.codec_info[i].valid;
+			CHECK(valid == (on ? 2u : 0u));
+			CHECK(avc->max_width == (on ? 4096u : 0u));
+			CHECK(avc->max_height == (on ? 2304u : 0u));
+			CHECK(avc->max_pixels_per_frame == (on ? 4096u * 2304u : 0u));
+			CHECK(avc->max_level == (on ? 52u : 0u));
+			CHECK(vp9->valid == (on ? 1u : 0u));
+			CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT,
+				AMDGPU_HW_IP_VCN_DEC, &count, sizeof(count)) == 0);
+			CHECK(count == (on ? 1u : 0u));
+			memset(&video, 0xa5, sizeof(video));
+			CHECK(info_query(node, AMDGPU_INFO_HW_IP_INFO,
+				AMDGPU_HW_IP_VCN_DEC, &video, sizeof(video)) == 0);
+			CHECK(video.available_rings == (on ? 1u : 0u));
+			CHECK(video.ip_discovery_version == (on ? 0x070605u : 0u));
+			CHECK(video.ib_start_alignment == (on ? 512u : 0u));
+			CHECK(video.ib_size_alignment == (on ? 64u : 0u));
+			CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT,
+				AMDGPU_HW_IP_VCN_ENC, &count, sizeof(count)) == 0);
+			CHECK(count == 0);
+			CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT,
+				AMDGPU_HW_IP_VCN_JPEG, &count, sizeof(count)) == 0);
+			CHECK(count == 0);
+		}
 		memset(&caps, 0xa5, sizeof(caps));
 		CHECK(info_query(node, AMDGPU_INFO_VIDEO_CAPS,
 			AMDGPU_INFO_VIDEO_CAPS_ENCODE, &caps, sizeof(caps)) == 0);
@@ -2390,6 +2452,7 @@ main(void)
 	const char *rings = getenv("R5_TEST_RINGS");
 	gRingTable = rings != NULL && atoi(rings) >= 1;
 	gVideoRing = rings != NULL && atoi(rings) >= 2;
+	gVideoOff = rings != NULL && atoi(rings) >= 3;
 	int fd = open("/dev/null", O_RDWR);
 	uint32_t major = 0;
 	uint32_t minor = 0;

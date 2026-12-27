@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - GPU: RADV can see a video decoder, and r5-video-test (no driver has one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** RADV asks the kernel which videos the graphics card decodes. The R5 DRM library always answered "none", and R5's Mesa was built without H.264 and H.265.
+
+**What changed.** This is the part of step A4 of `docs/design/VIDEO-DECODE.md` that needs no hardware.
+
+- The R5 DRM library answers RADV's questions about the decoder from the table that the driver gives. It does so only while the video ring takes jobs. R5's drivers have no such ring, so the answers are the same as before.
+- `distro/mesa/build-radv.sh` builds Mesa with `-Dvideo-codecs=all_free,h264dec,h265dec`. Mesa's encoders for H.264 and H.265 and its VC-1 decoder stay out. On Intel nothing changes: ANV only offers video with its own debug switch.
+- New program `r5-video-test`. It prints which formats and sizes Vulkan offers. Without a video engine it says "no video engine" and stops with exit code 2.
+- `scripts/hw-trace/make-video-tests.sh` makes the ten test videos with the checksum of every picture. `make-damaged-videos.sh` makes 25 damaged ones from them (cut off, wrong bytes, lost packets, no first key frame, another size halfway) for the fallback of step A5.
+
+**Limits.** The Mesa and libdrm packages have not been rebuilt or uploaded, so an image does not have these changes in Vulkan yet. `r5-video-test` does not decode; that needs R5's own FFmpeg.
+
+**Tested.** The library on a stand-in kernel, four times: a driver without the table, with only ring 0, with a video ring, and with a video ring that is off. `r5-video-test` on a stand-in Vulkan loader, six cases, and cross-compiled for R5. RADV, ANV, Lavapipe and EGL compile with the new option in a folder of their own. FFmpeg on Linux decodes all damaged videos without a crash or a hang. Not tested: an image, QEMU, and real hardware.
+
 ## 2026-12-27 - GPU: the interface can use more than one ring (no driver offers one yet)
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** The part of a graphics card that decodes video takes its work through a ring of its own. The R5 GPU interface, the common core and the R5 DRM library only knew ring 0, the graphics ring, and each file had one queue. A long video job would have held back the window that shows the video.

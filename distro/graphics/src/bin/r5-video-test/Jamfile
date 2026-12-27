@@ -1,0 +1,11 @@
+SubDir HAIKU_TOP src bin r5-video-test ;
+
+# Step A4 of docs/design/VIDEO-DECODE.md: what the graphics card can decode.
+Application r5-video-test :
+	r5-video-test.cpp
+	: be [ TargetLibsupc++ ]
+	;
+
+ObjectC++Flags r5-video-test.cpp :
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
