@@ -469,6 +469,15 @@ VMAnonymousCache::Init(bool canOvercommit, int32 numPrecommittedPages,
 		")\n", this, canOvercommit ? "yes" : "no", numPrecommittedPages,
 		numGuardPages);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the destructor uses these, also when the next call fails)
+	fCommittedSize = 0;
+	fNoSwapPages = NULL;
+	fReservedSwapSize = 0;
+	// SPDX-SnippetEnd
+
 	status_t error = VMCache::Init("VMAnonymousCache", CACHE_TYPE_RAM, allocationFlags);
 	if (error != B_OK)
 		return error;
