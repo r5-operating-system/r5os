@@ -40,6 +40,10 @@ def between(text: str, start: str, end: str) -> str:
 
 def run(build: pathlib.Path, cxx: str, sanitize: list[str], run_compile,
         result) -> None:
+    if not (ROOT / "haiku" / FILE_SYSTEMS / "ramfs").is_dir():
+        print("== attributes in memory: haiku's ramfs is not in this tree, "
+            "skipped")
+        return
     print("== attributes in memory: ramfs, attribute_overlay and cdda")
     folder = build / "attribute-memory"
     for name in RAMFS_HEADERS:
