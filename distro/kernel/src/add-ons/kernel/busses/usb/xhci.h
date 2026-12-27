@@ -112,8 +112,10 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 // which it refuses the new start of the ring. See _Tries().
 struct xhci_tries {
 	int32			count;
+	int32			refusals;
+		// so far, of all commands together
 	int64			end;
-		// tries_time of the endpoint at which they end
+		// tries_time of the endpoint at which they end, after two refusals
 	bool			patient;
 		// whether a refusal after that may stop the controller
 };
@@ -320,12 +322,12 @@ private:
 			status_t			_RestartRing(xhci_endpoint* endpoint,
 									MutexLocker& endpointLocker,
 									DoublyLinkedList<xhci_td>& tdList,
-									const xhci_tries& tries);
+									xhci_tries& tries);
 			status_t			_StopForRestart(xhci_endpoint* endpoint,
-									const xhci_tries& tries);
+									xhci_tries& tries);
 			xhci_tries			_Tries(xhci_endpoint* endpoint, bool patient);
 			bool				_IsLastTry(xhci_endpoint* endpoint,
-									const xhci_tries& tries, int32 i);
+									xhci_tries& tries, int32 i);
 			void				_PauseTries(xhci_endpoint* endpoint);
 			void				_RepairEndpoint(xhci_endpoint* endpoint);
 			int32				_TakeTransfers(xhci_endpoint* endpoint,

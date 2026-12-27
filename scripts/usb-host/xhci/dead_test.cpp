@@ -91,7 +91,15 @@ atomic_test_and_set64(int64* value, int64 set, int64 test)
 
 
 static bigtime_t sNow;
-static inline bigtime_t system_time() { return sNow; }
+// The computer stands still for a minute before this many reads of the clock.
+static int sReadsUntilPause;
+static inline bigtime_t
+system_time()
+{
+	if (sReadsUntilPause > 0 && --sReadsUntilPause == 0)
+		sNow += 60000000;
+	return sNow;
+}
 
 
 class Stack {
@@ -172,11 +180,11 @@ public:
 	status_t	_RestartRing(xhci_endpoint* endpoint,
 					MutexLocker& endpointLocker,
 					DoublyLinkedList<xhci_td>& tdList,
-					const xhci_tries& tries);
+					xhci_tries& tries);
 	status_t	_StopForRestart(xhci_endpoint* endpoint,
-					const xhci_tries& tries);
+					xhci_tries& tries);
 	xhci_tries	_Tries(xhci_endpoint* endpoint, bool patient);
-	bool		_IsLastTry(xhci_endpoint* endpoint, const xhci_tries& tries,
+	bool		_IsLastTry(xhci_endpoint* endpoint, xhci_tries& tries,
 					int32 i);
 	void		_PauseTries(xhci_endpoint* endpoint);
 	void		_RepairEndpoint(xhci_endpoint* endpoint);
@@ -893,6 +901,49 @@ test_refusals()
 			return type == kStart ? COMP_TRB : result;
 		}, false);
 
+	for (int mode = 0; mode < 4; mode++) {
+		// One refusal, by a controller that is slow. After that it is quick.
+		const int slowType = mode < 2 ? kStop : kStart;
+		static const char* const kWhat[] = {
+			"one refusal to stop, after 2.1 s",
+			"one refusal to stop, after 4.9 s",
+			"one refusal of the new start, after 2.1 s",
+			"one refusal of the new start, after 4.9 s"
+		};
+		Controller it;
+		Request request;
+		it.Queue(request);
+		it.delays[slowType] = mode % 2 == 0 ? 2100000 : 4900000;
+		sCount = 0;
+		it.refuse = [=](int type, int result) {
+			if (type != slowType || sCount++ > 0)
+				return result;
+			sIt->delays.clear();
+			set(ENDPOINT_STATE_RUNNING);
+			return COMP_CONTEXT_STATE;
+		};
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(sCount == 2 && !it.driver.fDead && request.callbacks == 1
+				&& !request.tooEarly
+				&& !it.testDevice.endpoints[0].needs_restart,
+			kWhat[mode]);
+	}
+	{
+		// Whenever the computer stands still, between any two reads.
+		bool ok = true;
+		for (int reads = 1; reads <= 10; reads++) {
+			Controller it;
+			Request request;
+			it.Queue(request);
+			sReadsUntilPause = reads;
+			it.driver.CancelQueuedTransfers(&it.pipe, false);
+			sReadsUntilPause = 0;
+			ok = ok && !it.driver.fDead && request.callbacks == 1
+				&& it.testDevice.endpoints[0].tries_time < kSecond;
+		}
+		check(ok, "a minute between two reads of the clock does not count");
+	}
+
 	printf("-- it has to be stopped\n");
 	refused("it refuses to stop", true,
 		[=](int type, int result) {
@@ -919,8 +970,25 @@ test_refusals()
 		it.refuse = [](int, int) { return COMP_CONTEXT_STATE; };
 		it.driver.CancelQueuedTransfers(&it.pipe, false);
 		check(it.driver.fDead && request.callbacks == 1 && !request.tooEarly
-				&& sNow < 12 * kSecond,
-			"a refusal takes 4.9 s each time: it ends within 12 s");
+				&& sNow < 20 * kSecond,
+			"a refusal takes 4.9 s each time: it ends within 20 s");
+	}
+	{
+		// The most that a cancel can take: it runs again before each new start.
+		Controller it;
+		Request request;
+		it.Queue(request);
+		it.delays[kStop] = it.delays[kStart] = 4900000;
+		it.refuse = [=](int type, int result) {
+			if (type != kStart)
+				return result;
+			set(ENDPOINT_STATE_RUNNING);
+			return COMP_CONTEXT_STATE;
+		};
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(it.driver.fDead && request.callbacks == 1 && !request.tooEarly
+				&& sNow > 19 * kSecond && sNow < 20 * kSecond,
+			"the same when only the new start is refused");
 	}
 	{
 		// 0.6 s for each refusal, without the limit that is 14 s.

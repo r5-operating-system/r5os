@@ -54,11 +54,12 @@ Object::WaitForIdle()
 	// SPDX-License-Identifier: MIT
 	// Whoever still uses the object may be waiting for the controller, and lets
 	// go of it by itself: a request to a device takes up to 5 seconds, and so
-	// does an xHCI controller that does not answer, before it is stopped.
+	// does an xHCI controller that does not answer, before it is stopped. One
+	// that answers slowly and refuses to stop an endpoint takes up to 20.
 	// Another command that has to be taken back can go first. An isochronous
 	// transfer can finish several frames after it was cancelled.
-	// Only what takes longer than all of that is a fault.
-	PatientWait wait(15000000);
+	// Only what takes longer than all of that (Pipe::kCloseTimeout) is a fault.
+	PatientWait wait(30000000);
 	bool reported = false;
 	while (CountReferences() != 1 && wait.Turn()) {
 		if (wait.Waited() > 500000 && !reported) {

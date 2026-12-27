@@ -66,9 +66,10 @@ static const bigtime_t kAbortPollInterval = 10000;
 // (Linux: xhci_handle_cmd_stop_ep()).
 static const int32 kEndpointTries = 10;
 static const bigtime_t kEndpointTryInterval = 10000;
-// When the controller is slow with its refusals, the tries end after this time.
-// With an answer to the last commands just before kControllerTimeout, that is
-// still before a pipe gives up waiting (Object::WaitForIdle()).
+// When the controller is slow with its refusals, the tries end after this time,
+// but not before the second refusal. With every answer just before
+// kControllerTimeout that is four commands, or 20 s. A pipe waits longer than
+// that (Pipe::kCloseTimeout).
 static const bigtime_t kEndpointTriesTime = 2000000;
 // SPDX-SnippetEnd
 
@@ -2041,20 +2042,24 @@ XHCI::_Tries(xhci_endpoint* endpoint, bool patient)
 	xhci_tries tries;
 	tries.patient = patient;
 	tries.count = patient ? kEndpointTries : 1;
+	tries.refusals = 0;
 	tries.end = atomic_get64(&endpoint->tries_time) + kEndpointTriesTime;
 	return tries;
 }
 
 
-/*!	Whether try \a i, from 0 on, was the last one. The time is the sum of what the
-	commands took and the pauses, see _WaitForCommand(). (With two threads that
-	try at the same time, it is the sum of both.)
+/*!	Called for every refusal, with the number of the try, from 0 on. Returns
+	whether it was the last one. One refusal alone can be a doorbell that was late,
+	so the time does not end the tries before the second. The time is the sum of
+	what the commands took and the pauses, see _WaitForCommand(). (With two threads
+	that try at the same time, it is the sum of both.)
 */
 bool
-XHCI::_IsLastTry(xhci_endpoint* endpoint, const xhci_tries& tries, int32 i)
+XHCI::_IsLastTry(xhci_endpoint* endpoint, xhci_tries& tries, int32 i)
 {
-	return i >= tries.count
-		|| atomic_get64(&endpoint->tries_time) >= tries.end;
+	tries.refusals++;
+	return i >= tries.count || (tries.refusals >= 2
+		&& atomic_get64(&endpoint->tries_time) >= tries.end);
 }
 
 
@@ -2070,7 +2075,7 @@ XHCI::_PauseTries(xhci_endpoint* endpoint)
 	and does not have the lock: a transfer that completes meanwhile needs it.
 */
 status_t
-XHCI::_StopForRestart(xhci_endpoint* endpoint, const xhci_tries& tries)
+XHCI::_StopForRestart(xhci_endpoint* endpoint, xhci_tries& tries)
 {
 	for (int32 i = 0; ; i++) {
 		if (endpoint->device == NULL) {
@@ -2219,7 +2224,7 @@ XHCI::_KeepDescriptors(DoublyLinkedList<xhci_td>& tdList)
 */
 status_t
 XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
-	DoublyLinkedList<xhci_td>& tdList, const xhci_tries& tries)
+	DoublyLinkedList<xhci_td>& tdList, xhci_tries& tries)
 {
 	while (endpoint->restarting && _HasCallersMemory(endpoint)) {
 		// Another thread is doing it. Until it is done, the caller must not end
@@ -2352,7 +2357,7 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 	// This is on the way of a new transfer, and can be the thread that finishes
 	// all of them. So it does not try for long, unless the controller still uses
 	// the memory of a caller: that ends here, one way or the other.
-	const xhci_tries tries = _Tries(endpoint,
+	xhci_tries tries = _Tries(endpoint,
 		_GetEndpointState(endpoint) == ENDPOINT_STATE_RUNNING
 			&& _HasCallersMemory(endpoint));
 	endpoint->doorbell_holds++;
@@ -2991,7 +2996,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 
 	// The doorbell would start the endpoint again.
 	endpoint->doorbell_holds++;
-	const xhci_tries tries = _Tries(endpoint, true);
+	xhci_tries tries = _Tries(endpoint, true);
 	// SPDX-SnippetEnd
 
 	// It is possible that while waiting for the stop-endpoint command to
@@ -5638,8 +5643,9 @@ XHCI::_WaitForCommand(bigtime_t timeout)
 		const bigtime_t start = system_time();
 		status_t status = acquire_sem_etc(fCmdCompSem, 1, B_RELATIVE_TIMEOUT,
 			kCommandPollInterval);
-		fCommandTime = waited
-			+ min_c(system_time() - start, kCommandPollInterval);
+		// (min_c() would read the clock twice)
+		const bigtime_t turn = system_time() - start;
+		fCommandTime = waited + min_c(turn, kCommandPollInterval);
 		if (status != B_TIMED_OUT)
 			return status;
 
@@ -6193,7 +6199,7 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		return;
 	}
 	endpoint->recovering = true;
-	const xhci_tries tries = _Tries(endpoint, true);
+	xhci_tries tries = _Tries(endpoint, true);
 	endpointLocker.Unlock();
 
 	TRACE("recovering halted endpoint %" B_PRIu8 " of slot %" B_PRIu8 "\n",
@@ -6235,6 +6241,7 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		endpoint->needs_restart = true;
 		transfersCount = _TakeTransfers(endpoint, transfers);
 		if (status == B_IO_ERROR) {
+			tries.refusals++;
 			// The controller refuses, and may still use what is on the ring.
 			endpoint->doorbell_holds++;
 			status = _RestartRing(endpoint, endpointLocker, tdList, tries);
@@ -6274,7 +6281,7 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 		endpoint->id, endpoint->device->slot);
 
 	endpoint->doorbell_holds++;
-	const xhci_tries tries = _Tries(endpoint, true);
+	xhci_tries tries = _Tries(endpoint, true);
 	endpointLocker.Unlock();
 	status_t status = _StopForRestart(endpoint, tries);
 	endpointLocker.Lock();
