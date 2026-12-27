@@ -339,6 +339,57 @@ start_searches(Inode* index)
 }
 
 
+/*!	A query leaves out the other files with a key that it does not want. That a
+	change is taken back right after that brings none of them back.
+*/
+static status_t
+skip_duplicates(Volume* volume, Inode* index,
+	const std::vector<std::pair<std::string, off_t>>& names, size_t count)
+{
+	BPlusTree* tree = index->Tree();
+	const uint8* key = (const uint8*)"dup";
+	const auto change = [&](bool add) {
+		Transaction transaction(volume, index->BlockNumber());
+		index->WriteLockInTransaction(transaction);
+		status_t status = B_OK;
+		for (size_t i = 0; i < count && status == B_OK; i++) {
+			status = add ? tree->Insert(transaction, key, 3, names[i].second)
+				: tree->Remove(transaction, key, 3, names[i].second);
+		}
+		return status == B_OK ? transaction.Done() : status;
+	};
+	status_t status = change(true);
+	if (status != B_OK)
+		return status;
+	{
+		TreeIterator iterator(tree);
+		char name[B_FILE_NAME_LENGTH];
+		uint16 length;
+		uint16 duplicate = 0;
+		off_t id;
+		while (status == B_OK && duplicate == 0) {
+			status = iterator.GetNextEntry(name, &length, sizeof(name), &id,
+				&duplicate);
+		}
+		if (status == B_OK) {
+			Transaction transaction(volume, index->BlockNumber());
+			index->WriteLockInTransaction(transaction);
+			status = tree->Insert(transaction, (const uint8*)"duo", 3,
+				names[0].second);
+			iterator.SkipDuplicates();
+			transaction.Abort();
+		}
+		if (status == B_OK && iterator.GetNextEntry(name, &length, sizeof(name),
+				&id, &duplicate) == B_OK && duplicate != 0) {
+			printf("r5takenew: %d of the %d files with one name came back\n",
+				(int)count - duplicate + 1, (int)count);
+			sIsWrong = true;
+		}
+	}
+	return status == B_OK ? change(false) : status;
+}
+
+
 static status_t
 take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
 {
@@ -434,6 +485,11 @@ take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
 		}
 		return status == B_OK ? transaction.Done() : status;
 	};
+	// (a few are in a part of a node, and more have a node of their own)
+	for (size_t count : {4, 20}) {
+		if (status == B_OK && names.size() >= count)
+			status = skip_duplicates(volume, index.Node(), names, count);
+	}
 	if (status == B_OK && sNames % 10 == 0) {
 		const int all = sNames;
 		status = thin(false);

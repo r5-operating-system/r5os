@@ -24,7 +24,7 @@ Nothing wrong was written. Found by reading; Haiku has both as well.
 
 **Limits.** A list of the attributes of a file has the same problem with its position, and needs another solution ([#6239](https://github.com/r5-operating-system/r5os/issues/6239)).
 
-**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. The test fails without each part of the change. Not run in QEMU or on a real disk.
+**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. When a query leaves out the other files with a key that does not match, a take-back does not bring them back. The test fails without each part of the change. Not run in QEMU or on a real disk.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

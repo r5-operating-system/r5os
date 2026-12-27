@@ -3989,6 +3989,18 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 void
 TreeIterator::SkipDuplicates()
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The search does not have the inode locked here. When a change is taken
+	// back after this, the duplicates must not come back with the position.
+#if !_BOOT_MODE
+	MutexLocker locker;
+	if (fTree != NULL)
+		locker.SetTo(fTree->fIteratorLock, false);
+	fSaved.duplicate_node = BPLUSTREE_NULL;
+#endif
+	// SPDX-SnippetEnd
 	fDuplicateNode = BPLUSTREE_NULL;
 }
 
