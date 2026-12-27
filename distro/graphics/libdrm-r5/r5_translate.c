@@ -303,8 +303,11 @@ r5_fd_vendor(int fd)
 }
 
 
-/* The last sequence of each file, for the sync files below. */
+/* The last sequence of each file, for the sync files below: on ring 0, and
+ * on any other ring. The rings run next to each other, so one of the two
+ * says nothing about the other. */
 static uint64_t sFdLastSubmit[R5_VENDOR_FDS];
+static uint64_t sFdLastOther[R5_VENDOR_FDS];
 
 /* r5_device_key() of each file, asked once (review of boot i7d: every
  * sync file export, import and wait asked GET_INFO again, which sums every
@@ -319,22 +322,46 @@ r5_fd_vendor_forget(int fd)
 	if (fd >= 0 && fd < R5_VENDOR_FDS) {
 		__atomic_store_n(&sFdVendor[fd], 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&sFdLastSubmit[fd], 0, __ATOMIC_RELEASE);
+		__atomic_store_n(&sFdLastOther[fd], 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&sFdDeviceKey[fd], 0, __ATOMIC_RELEASE);
 	}
+}
+
+
+static void
+r5_note_last(uint64_t *last, uint64_t sequence)
+{
+	uint64_t old = __atomic_load_n(last, __ATOMIC_RELAXED);
+	while (sequence > old
+		&& !__atomic_compare_exchange_n(last, &old, sequence, 0,
+			__ATOMIC_RELEASE, __ATOMIC_RELAXED))
+		;
 }
 
 
 void
 r5_drm_note_submit(int fd, uint64_t sequence)
 {
-	uint64_t old;
+	if (fd >= 0 && fd < R5_VENDOR_FDS)
+		r5_note_last(&sFdLastSubmit[fd], sequence);
+}
+
+
+/* The same for a job on a ring other than ring 0. */
+static void
+r5_note_submit_other(int fd, uint64_t sequence)
+{
+	if (fd >= 0 && fd < R5_VENDOR_FDS)
+		r5_note_last(&sFdLastOther[fd], sequence);
+}
+
+
+static uint64_t
+r5_fd_last_other(int fd)
+{
 	if (fd < 0 || fd >= R5_VENDOR_FDS)
-		return;
-	old = __atomic_load_n(&sFdLastSubmit[fd], __ATOMIC_RELAXED);
-	while (sequence > old
-		&& !__atomic_compare_exchange_n(&sFdLastSubmit[fd], &old, sequence,
-			0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
-		;
+		return 0;
+	return __atomic_load_n(&sFdLastOther[fd], __ATOMIC_ACQUIRE);
 }
 
 
@@ -378,19 +405,41 @@ r5_unknown(unsigned nr, const char *name)
 }
 
 
+/* engines may be NULL. Its size stays 0 when the driver has no table of
+ * rings, or its vendor block is not the one this library knows. */
 static int
-r5_info(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
+r5_info_all(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd,
+	r5_gpu_engine_info *engines)
 {
-	unsigned char bytes[sizeof(*info) + sizeof(*amd)];
+	unsigned char bytes[sizeof(*info) + sizeof(*amd) + sizeof(*engines)];
+	size_t length = sizeof(bytes);
+	if (engines == NULL)
+		length -= sizeof(*engines);
 	memset(bytes, 0, sizeof(bytes));
 	r5_gpu_info *head = (r5_gpu_info *)bytes;
 	head->size = (uint32_t)sizeof(*head);
 	head->version = 1;
-	if (r5_call(fd, R5_GPU_GET_INFO, bytes, sizeof(bytes)) != 0)
+	if (r5_call(fd, R5_GPU_GET_INFO, bytes, length) != 0)
 		return -1;
 	memcpy(info, bytes, sizeof(*info));
 	memcpy(amd, bytes + sizeof(*info), sizeof(*amd));
+	if (engines == NULL)
+		return 0;
+	memcpy(engines, bytes + sizeof(*info) + sizeof(*amd), sizeof(*engines));
+	if (info->vendor_block_size != sizeof(*amd)
+		|| engines->size != sizeof(*engines)
+		|| engines->version != R5_GPU_ENGINE_INFO_VERSION
+		|| engines->ring_count > R5_GPU_RING_MAX
+		|| engines->format_count > R5_GPU_VIDEO_FORMAT_MAX)
+		memset(engines, 0, sizeof(*engines));
 	return 0;
+}
+
+
+static int
+r5_info(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
+{
+	return r5_info_all(fd, info, amd, NULL);
 }
 
 
@@ -458,6 +507,7 @@ r5_version(void *arg, uint32_t vendor)
 
 static r5_gpu_info sStaticInfo;
 static r5_gpu_amd_info sStaticAmd;
+static r5_gpu_engine_info sStaticEngines;
 static int sStaticInfoValid = 0;
 static pthread_mutex_t sStaticInfoLock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -467,14 +517,16 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 	if (!__atomic_load_n(&sStaticInfoValid, __ATOMIC_ACQUIRE)) {
 		r5_gpu_info tmpInfo;
 		r5_gpu_amd_info tmpAmd;
+		r5_gpu_engine_info tmpEngines;
 		memset(&tmpInfo, 0, sizeof(tmpInfo));
 		memset(&tmpAmd, 0, sizeof(tmpAmd));
-		if (r5_info(fd, &tmpInfo, &tmpAmd) != 0)
+		if (r5_info_all(fd, &tmpInfo, &tmpAmd, &tmpEngines) != 0)
 			return -1;
 		pthread_mutex_lock(&sStaticInfoLock);
 		if (!sStaticInfoValid) {
 			sStaticInfo = tmpInfo;
 			sStaticAmd = tmpAmd;
+			sStaticEngines = tmpEngines;
 			__atomic_store_n(&sStaticInfoValid, 1, __ATOMIC_RELEASE);
 		}
 		pthread_mutex_unlock(&sStaticInfoLock);
@@ -482,6 +534,28 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 	*info = sStaticInfo;
 	*amd = sStaticAmd;
 	return 0;
+}
+
+
+/* The ring that CS_SUBMIT takes for an amdgpu engine, or -1 when R5 has
+ * none for it. Graphics is always ring 0; Compute has no ring of its own
+ * (HW_IP_INFO says so). Whether the ring is usable now is the kernel's
+ * answer to the submit: a table read once can be out of date. */
+static int
+r5_ring_of(int fd, uint32_t ipType)
+{
+	r5_gpu_info info;
+	r5_gpu_amd_info amd;
+	uint32_t i;
+	if (ipType == AMDGPU_HW_IP_GFX)
+		return 0;
+	if (ipType != AMDGPU_HW_IP_VCN_DEC || r5_info_static(fd, &info, &amd) != 0)
+		return -1;
+	for (i = 0; i < sStaticEngines.ring_count; i++) {
+		if (sStaticEngines.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC)
+			return (int)sStaticEngines.ring[i].ring;
+	}
+	return -1;
 }
 
 
@@ -1497,6 +1571,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	uint32_t ibCount = 0;
 	uint32_t waitCount = 0;
 	uint32_t signalCount = 0;
+	int ring = -1;
 	memset(ibs, 0, sizeof(ibs));
 	memset(waits, 0, sizeof(waits));
 	memset(signals, 0, sizeof(signals));
@@ -1510,8 +1585,11 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 				(struct drm_amdgpu_cs_chunk_ib *)(uintptr_t)chunk->chunk_data;
 			if (ib == NULL || ibCount >= 8 || (ib->ib_bytes & 3u) != 0)
 				return r5_fail(EINVAL);
-			if (ib->ip_type != AMDGPU_HW_IP_GFX)
+			/* Every IB of one job runs on one ring, as on Linux. */
+			int ibRing = r5_ring_of(fd, ib->ip_type);
+			if (ibRing < 0 || (ring >= 0 && ibRing != ring))
 				return r5_fail(EINVAL);
+			ring = ibRing;
 			if (ib->flags != 0)
 				return r5_fail(EINVAL);
 			ibs[ibCount].gpu_va = ib->va_start;
@@ -1602,7 +1680,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	call.size = (uint32_t)sizeof(call);
 	call.version = R5_GPU_SEQUENCE_VERSION;
 	call.context = cs->in.ctx_id;
-	call.ring = 0;
+	call.ring = (uint32_t)ring;
 	call.ib_count = ibCount;
 	call.wait_count = waitCount;
 	call.signal_count = signalCount;
@@ -1612,7 +1690,10 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	if (r5_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0)
 		return -1;
 	cs->out.handle = call.sequence;
-	r5_drm_note_submit(fd, call.sequence);
+	if (ring == 0)
+		r5_drm_note_submit(fd, call.sequence);
+	else
+		r5_note_submit_other(fd, call.sequence);
 	return 0;
 }
 
@@ -2921,8 +3002,23 @@ r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 			deviceFd = row->device_fd;
 		pthread_mutex_unlock(&sShareLock);
 		R5_DETAIL("export sync file of fd %d", fd);
-		return r5_sync_file_new(deviceFd,
-			deviceFd >= 0 ? r5_fd_last_submit(deviceFd) : 0, &sync->fd);
+		{
+			/* A sync file has one number. With jobs on two rings, the
+			 * lower one is waited for here, as an import waits. */
+			uint64_t last = 0;
+			uint64_t other = 0;
+			if (deviceFd >= 0) {
+				last = r5_fd_last_submit(deviceFd);
+				other = r5_fd_last_other(deviceFd);
+			}
+			if (last != 0 && other != 0) {
+				uint64_t lower = last < other ? last : other;
+				if (r5_sync_file_wait(deviceFd, lower, 0) != 0)
+					return -1;
+			}
+			return r5_sync_file_new(deviceFd, last > other ? last : other,
+				&sync->fd);
+		}
 	}
 	pthread_mutex_lock(&sShareLock);
 	row = r5_share_fd_find(fd);

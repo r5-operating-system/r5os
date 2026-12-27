@@ -373,7 +373,7 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE].available_rings = 0;
 	if (user_memcpy((uint8*)buffer + sizeof(out), &amd, sizeof(amd)) != B_OK)
 		return B_BAD_ADDRESS;
-	return B_OK;
+	return gpu_engine_info_out(buffer, length, sizeof(out) + sizeof(amd));
 }
 
 
@@ -2964,6 +2964,12 @@ amd_read_activity(void* info, void* buffer)
 		if (out->engine[i].engine == R5_GPU_ENGINE_3D && gfx >= 0) {
 			out->engine[i].percent_x100 = gfx;
 			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+		}
+		/* The core lists the engine itself once it has a ring for it. */
+		if (out->engine[i].engine == R5_GPU_ENGINE_VIDEO_DEC && video >= 0) {
+			out->engine[i].percent_x100 = video;
+			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+			video = -1;
 		}
 	}
 	if (video >= 0 && out->engine_count < R5_GPU_ENGINE_MAX) {

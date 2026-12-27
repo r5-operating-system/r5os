@@ -213,6 +213,9 @@ typedef struct {
 	uint64_t	visible_vram_usage;
 	uint64_t	gtt_usage;
 } r5_gpu_info;
+/* GET_INFO writes r5_gpu_info, then the vendor block of vendor_block_size
+ * bytes, then r5_gpu_engine_info (below, "Rings and video formats"), as far
+ * as the caller's buffer goes. */
 
 /* AMDGPU_FAMILY_RV from libdrm amdgpu_drm.h. The vendor block below is that
  * header's drm_amdgpu_info_device, plus the firmware and HW_IP queries. */
@@ -389,6 +392,9 @@ typedef struct {
 	uint64_t	point;
 } r5_gpu_cs_sync;
 
+/* ring: 0, or another usable ring of r5_gpu_engine_info. Every indirect
+ * buffer of the job goes to that ring. Jobs on two rings run next to each
+ * other, also those of one file; only sync objects give an order. */
 typedef struct {
 	uint32_t	size;
 	uint32_t	version;
@@ -664,7 +670,10 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	handle;		/* in: the caller's own handle */
 	uint32_t	op;		/* in: SET or GET */
-	uint64_t	sequence;	/* out: the scheduler number recorded */
+	/* out: the scheduler number recorded. With jobs on more than one
+	 * ring, the highest one that is not done yet, so ask again after a
+	 * wait. */
+	uint64_t	sequence;
 } r5_gpu_bo_mark;
 
 
@@ -738,9 +747,9 @@ typedef struct {
 	uint32_t	generation;	/* new for each file that gets the block */
 	uint32_t	slot_count;	/* R5_GPU_FENCE_SLOTS; handle n is slot n - 1 */
 	/* The highest scheduler number of this file's own jobs that the
-	 * kernel has retired. Every job of this file up to it is done: a
-	 * file's queue goes to the ring in order, and the ring retires in
-	 * order. */
+	 * kernel has retired. Every job of this file up to it is done, on
+	 * every ring: when a later job on another ring is done first, this
+	 * stops before the oldest job that still runs. */
 	uint64_t	retired;
 	uint8_t		_reserved[32];
 	r5_gpu_fence_slot	slot[R5_GPU_FENCE_SLOTS];
@@ -1123,5 +1132,57 @@ typedef struct {
 	uint64_t	up_to;		/* GET in and out; SET: 0 */
 	uint32_t	handles[R5_GPU_BO_FENCE_HANDLES];	/* the caller's own */
 } r5_gpu_bo_fence;
+
+/* Rings and video formats (docs/design/VIDEO-DECODE.md, step A2). The last
+ * part of GET_INFO's answer, at sizeof(r5_gpu_info) + vendor_block_size.
+ * After the vendor block, so that r5_gpu_info and the vendor blocks keep
+ * their places. size 0: the driver has no table; then ring 0, the 3D ring,
+ * is the only one, and there are no video formats. */
+#define R5_GPU_ENGINE_INFO_VERSION 1u
+#define R5_GPU_RING_MAX 4u
+#define R5_GPU_VIDEO_FORMAT_MAX 16u
+
+/* flags of a ring */
+#define R5_GPU_RING_USABLE 1u	/* CS_SUBMIT takes jobs for it now */
+
+typedef struct {
+	uint32_t	engine;		/* R5_GPU_ENGINE_* */
+	uint32_t	ring;		/* the number for CS_SUBMIT */
+	uint32_t	flags;		/* R5_GPU_RING_* */
+	/* What CS_SUBMIT asks of an indirect buffer, in bytes. */
+	uint32_t	address_align;
+	uint32_t	size_align;
+	uint32_t	_pad;
+} r5_gpu_ring;
+
+#define R5_GPU_VIDEO_H264 1u
+#define R5_GPU_VIDEO_H265 2u
+#define R5_GPU_VIDEO_VP9 3u
+#define R5_GPU_VIDEO_AV1 4u
+
+/* bits: bit n is set when the engine takes n + 1 bits per sample, so
+ * these two are 8 and 10 bits. */
+#define R5_GPU_VIDEO_8BIT (1u << 7)
+#define R5_GPU_VIDEO_10BIT (1u << 9)
+
+typedef struct {
+	uint32_t	codec;		/* R5_GPU_VIDEO_* */
+	uint32_t	engine;		/* R5_GPU_ENGINE_VIDEO_DEC or _ENC */
+	uint32_t	bits;
+	uint32_t	max_width;
+	uint32_t	max_height;
+	/* As the codec's standard writes it (H.264 5.2 is 52, H.265 6.2 is
+	 * 186). 0: the driver names none. */
+	uint32_t	max_level;
+} r5_gpu_video_format;
+
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;
+	uint32_t	ring_count;
+	uint32_t	format_count;
+	r5_gpu_ring		ring[R5_GPU_RING_MAX];
+	r5_gpu_video_format	format[R5_GPU_VIDEO_FORMAT_MAX];
+} r5_gpu_engine_info;
 
 #endif

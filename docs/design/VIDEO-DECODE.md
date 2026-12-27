@@ -196,19 +196,21 @@ The changes are the same for both vendors, MIT, and may still change until the f
 
 | Part | Change |
 |---|---|
-| `GET_INFO`, common part | A table of rings: engine (`R5_GPU_ENGINE_*`), number for `CS_SUBMIT`, alignment of a job's address and size, and whether it is usable now |
-| `GET_INFO`, common part | A table of formats: format, bits, largest width and height, level. The AMD front end turns it into `VIDEO_CAPS`. Intel's front end does not need it, because ANV has its own limits |
+| `GET_INFO`, after the vendor block | A table of rings: engine (`R5_GPU_ENGINE_*`), number for `CS_SUBMIT`, alignment of a job's address and size, and whether it is usable now |
+| `GET_INFO`, after the vendor block | A table of formats: format, bits, largest width and height, level. The AMD front end turns it into `VIDEO_CAPS`. Intel's front end does not need it, because ANV has its own limits |
 | `GET_INFO`, Intel block | The state of the HuC, and the video engine in the engine table that is already there |
 | `CS_SUBMIT` | `ring` may be any usable ring of the table. All IBs of one job go to that ring |
 | `FENCE_WAIT`, sync objects, fence page | **No new field.** Since interface 2 every number in user space is a scheduler number of the device, not a place in a ring |
-| `BO_PRESENT_MARK` | No new field. It records the file's last number, whichever ring that was for |
+| `BO_PRESENT_MARK` | No new field. It records the file's last number for each ring, and gives the highest one that is not done |
 | Activity | Video time is counted under `R5_GPU_ENGINE_VIDEO_DEC`. ActivityMonitor can then show it (decision 14 of `docs/design/GPU-SENSORS.md`) |
+
+The tables stand after the vendor block, not in the common part as this design first said. The R5 DRM library is a prebuilt package, and a longer common part would move the vendor block for a library that is older than the kernel.
 
 In the common core:
 
 - **One queue per file per ring.** Today a file has one queue, first in, first out. With one queue a long video job would hold back the window that shows it. Vulkan already describes the order between queues with semaphores, and the core already waits for sync objects before it writes a job.
 - **`retired` in the fence page** stays "all jobs of this file up to this number are done". With two rings a later job can finish first, so the core has to compute it over both.
-- **Backend table:** new entries at the end for a submit on a given ring, the job check, the reset of one engine, and its state. The entries of the graphics ring stay.
+- **Backend table:** new entries at the end for a submit on a given ring, the job check, its state, and the stop of these engines before a reset of the GPU. The entries of the graphics ring stay. The entry for the reset of one engine comes with step A6, together with the code that calls it.
 - **The 64 live jobs** are shared by all rings. A limit per ring keeps a video from taking all places, and the other way round.
 
 In the DRM library, the AMD front end answers `HW_IP_INFO`, `HW_IP_COUNT`, `FW_VCN` and `VIDEO_CAPS` from these tables, and passes the IB's engine on as a ring. The Intel front end reports the video engine in `ENGINE_INFO`, accepts it in a context's engine map, and answers `HUC_STATUS`.
