@@ -24,7 +24,7 @@ Removing an index of ramfs had two faults that go with this. Only the first of t
 
 **Limits.** A search on ramfs can still read memory of a file that is deleted at the same moment ([#6269](https://github.com/r5-operating-system/r5os/issues/6269)). That is older and has nothing to do with this change.
 
-**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. Not built as an image and not run in R5 yet; packagefs and ramfs were only read. An independent review in two rounds found the faults in the index of ramfs.
+**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. In QEMU (AMD64), 27 Dec 2026, on BFS and on ramfs, with this change and without it: seven searches with two conditions, and an index removed while three searches use it, then writes to the attributes, then 300 times making, filling, searching and removing an index. With the change all of it passes on both. Without it, a search for a name and an old date gives a file it should not on BFS, and on ramfs the test never comes back. packagefs was only read. An independent review found the faults in the index of ramfs, and a last round found no others.
 
 ## 2026-12-27 - A plan for playing videos with the graphics card
 
