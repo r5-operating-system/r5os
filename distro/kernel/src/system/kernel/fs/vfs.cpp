@@ -10853,12 +10853,19 @@ _user_remove_dir(int fd, const char* userPath)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// What _user_read_link() gives at most: the longest target that Linux makes.
+static const size_t kMaxLinkLength = 4096;
+
+
 status_t
 _user_read_link(int fd, const char* userPath, char* userBuffer,
 	size_t* userBufferSize)
 {
-	KPath pathBuffer, linkBuffer;
-	if (pathBuffer.InitCheck() != B_OK || linkBuffer.InitCheck() != B_OK)
+	KPath pathBuffer;
+	if (pathBuffer.InitCheck() != B_OK)
 		return B_NO_MEMORY;
 
 	size_t bufferSize;
@@ -10868,7 +10875,6 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 		return B_BAD_ADDRESS;
 
 	char* path = pathBuffer.LockBuffer();
-	char* buffer = linkBuffer.LockBuffer();
 
 	if (userPath) {
 		if (!IS_USER_ADDRESS(userPath))
@@ -10878,17 +10884,23 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 			return status;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// also without a path: linkBuffer is not larger
-	if (bufferSize > B_PATH_NAME_LENGTH)
-		bufferSize = B_PATH_NAME_LENGTH;
-	// SPDX-SnippetEnd
+	// Some file systems have targets of more than B_PATH_NAME_LENGTH. Nothing
+	// can follow those, but a program can still read and copy them.
+	const size_t userSize = bufferSize;
+	if (bufferSize > kMaxLinkLength)
+		bufferSize = kMaxLinkLength;
+	char* buffer = (char*)malloc(max_c(bufferSize, 1));
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter bufferDeleter(buffer);
 
 	size_t newBufferSize = bufferSize;
 	status_t status = common_read_link(fd, userPath ? path : NULL, buffer,
 		&newBufferSize, false);
+	// The length can be more than fits, but then the buffer of the program has
+	// to be the reason for it. It takes the rest for filled in otherwise.
+	if (userSize > bufferSize && newBufferSize > bufferSize)
+		newBufferSize = bufferSize;
 
 	// we also update the bufferSize in case of errors
 	// (the real length will be returned in case of B_BUFFER_OVERFLOW)
@@ -10904,6 +10916,7 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
