@@ -19,6 +19,8 @@
 			that block can never be read, until "r5noread used"
 		r5noread used
 			fails when not one read did
+		r5rmdir <folder>
+			removes one folder, which the shell itself cannot
 		r5say <words>
 			to find the answers in the log
 
@@ -30,8 +32,10 @@
 
 #include "fssh_errno.h"
 #include "fssh_fs_cache.h"
+#include "fssh_string.h"
 
 #include "fssh.h"
+#include "syscalls.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -157,6 +161,18 @@ command_say(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_rmdir(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	const fssh_status_t status = FSShell::_kern_remove_dir(-1, argv[1]);
+	if (status != FSSH_B_OK)
+		printf("%s stays: %s\n", argv[1], fssh_strerror(status));
+	return status;
+}
+
+
+static fssh_status_t
 command_no_read(int argc, const char* const* argv)
 {
 	if (argc < 2)
@@ -203,6 +219,7 @@ static struct RegisterNoBlockCommand {
 		FSShell::CommandManager::Default()->AddCommands(
 			command_no_block, "r5noblock", "let a block not be there",
 			command_no_read, "r5noread", "let a block not be read",
+			command_rmdir, "r5rmdir", "remove one folder",
 			command_say, "r5say", "write words in the log", NULL);
 	}
 } sRegisterNoBlockCommand;

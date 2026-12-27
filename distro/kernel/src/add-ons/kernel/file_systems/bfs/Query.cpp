@@ -235,12 +235,16 @@ struct Query::QueryPolicy {
 	{
 		uint16 keyLength;
 		uint16 duplicate;
-		status_t status = iterator->GetNextEntry((uint8*)indexValue, &keyLength,
-			bufferSize, &iterator->offset, &duplicate);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		_NoteMissed(iterator->context, iterator->attribute, status);
+		status_t status;
+		do {
+			status = iterator->GetNextEntry((uint8*)indexValue, &keyLength,
+				bufferSize, &iterator->offset, &duplicate);
+			_NoteMissed(iterator->context, iterator->attribute, status);
+			// (the files with the other values can still be found)
+		} while (status != B_OK && iterator->IsPastDamage());
 		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
