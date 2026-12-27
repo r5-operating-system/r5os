@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - USB: nothing comes in between two parts of a large transfer on XHCI (#6220)
+
+**Problem ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)).** A transfer of more than 384 KB goes out in fragments. While the XHCI driver finished one fragment, that transfer was not on the list of its endpoint. A transfer of another thread on the same pipe was then accepted, and its data went in between two fragments. Found by reading; no program is known that ran into it.
+
+**What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
+
+**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 10 checks pass, and the driver before this change fails 2 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
