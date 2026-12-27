@@ -842,8 +842,13 @@ nfs4_close(fs_volume* volume, fs_vnode* vnode, void* _cookie)
 	if (inode->Type() == S_IFDIR || inode->Type() == S_IFLNK)
 		return B_OK;
 
-	Cookie* cookie = reinterpret_cast<Cookie*>(_cookie);
-	return cookie->CancelAll();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	OpenFileCookie* cookie = reinterpret_cast<OpenFileCookie*>(_cookie);
+	cookie->CancelAll();
+	return inode->WriteBackForClose(cookie);
+	// SPDX-SnippetEnd
 }
 
 

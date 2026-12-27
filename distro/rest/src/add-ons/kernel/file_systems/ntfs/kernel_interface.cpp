@@ -449,6 +449,14 @@ private:
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a publish: \a *_vnode is set after an error as well when the vnode was
+	published already. Then the kernel has the node, and the caller has the
+	reference to it.
+*/
+// SPDX-SnippetEnd
 static status_t
 fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool publish = false)
 {
@@ -501,8 +509,17 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 
 	if ((node->mode & S_IFDIR) == 0) {
 		node->file_cache = file_cache_create(_volume->id, nid, node->size);
-		if (node->file_cache == NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (node->file_cache == NULL) {
+			if (publish) {
+				vnodeDeleter.Detach();
+				*_vnode = node;
+			}
 			return B_NO_INIT;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	vnodeDeleter.Detach();
@@ -1013,12 +1030,21 @@ fs_generic_create(fs_volume* _volume, vnode* directory, const char* name, int mo
 			0, (char*)NULL, &inode);
 	if (result != 0)
 		return ntfs_error(result);
-	// SPDX-SnippetEnd
 
-	vnode* node;
+	vnode* node = NULL;
 	status_t status = fs_init_vnode(_volume, directory->inode, inode, &node, true);
-	if (status != B_OK)
+	if (status != B_OK) {
+		// The program gets an error, so the new file has to go again. Nobody has
+		// it open: the lock of the volume is held since it was made.
+		ntfs_fuse_rm(&volume->lowntfs, directory->inode, name,
+			(RM_TYPES)(RM_ANY | RM_NO_CHECK_OPEN));
+		if (node != NULL) {
+			remove_vnode(_volume, inode);
+			put_vnode(_volume, inode);
+		}
 		return status;
+	}
+	// SPDX-SnippetEnd
 
 	entry_cache_add(_volume->id, directory->inode, name, inode);
 	notify_entry_created(_volume->id, directory->inode, name, inode);
@@ -1057,13 +1083,7 @@ fs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	vnode* node = NULL;
-	status = fs_generic_create(_volume, directory, name, S_IFREG | (mode & 07777), _vnodeID,
-		&node);
-	// SPDX-SnippetEnd
-	if (status != B_OK)
-		return status;
-
+	// Before the file, as nothing can go wrong after that.
 	file_cookie* cookie = new file_cookie;
 	if (cookie == NULL)
 		return B_NO_MEMORY;
@@ -1071,11 +1091,14 @@ fs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 	cookie->open_mode = openMode;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
+	vnode* node = NULL;
+	status = fs_generic_create(_volume, directory, name, S_IFREG | (mode & 07777), _vnodeID,
+		&node);
+	if (status != B_OK)
+		return status;
 	cookie->SetNode(node);
 	// SPDX-SnippetEnd
+
 	cookieDeleter.Detach();
 	*_cookie = cookie;
 	return B_OK;
