@@ -62,6 +62,7 @@ FILES = (
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_gpu.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_passport.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_passport.h",
+    "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_s0ix_regs.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_smu12.cpp",
     "src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
     "src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_backend.h",

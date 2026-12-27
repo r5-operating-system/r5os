@@ -201,12 +201,7 @@ MemoryWindow::MemoryWindow(const MemoryIcons* icons)
 	if (!placed || Frame().Width() < 300) {
 		// First start, or a frame too small to play in: the preferred
 		// size, in the middle of the room on the screen, as Doubles.
-		ResizeToPreferred();
-		BSize maxSize;
-		BRect room = game_window_room(this, maxSize);
-		ResizeTo(std::min(Frame().Width(), maxSize.width),
-			std::min(Frame().Height(), maxSize.height));
-		CenterIn(room);
+		place_new_game_window(this, fCards, fBoard);
 	} else {
 		// The saved size, smaller only when the screen became smaller;
 		// back on the screen, tab and border included.

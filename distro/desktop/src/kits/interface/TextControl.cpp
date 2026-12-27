@@ -373,6 +373,11 @@ BTextControl::AttachedToWindow()
 
 	_UpdateTextViewColors(IsEnabled());
 	fText->MakeEditable(IsEnabled());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fText->SetSelectableForState(IsEnabled());
+	// SPDX-SnippetEnd
 }
 
 
@@ -748,6 +753,11 @@ BTextControl::SetEnabled(bool enable)
 
 	if (Window() != NULL) {
 		fText->MakeEditable(enable);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fText->SetSelectableForState(enable);
+		// SPDX-SnippetEnd
 		if (enable)
 			fText->SetFlags(fText->Flags() | B_NAVIGABLE);
 		else

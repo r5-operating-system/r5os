@@ -915,8 +915,12 @@ FUSEVolume::Sync()
 
 		int fuseError;
 		if (fOps != NULL) {
-			fuse_file_info cookie;
-			fuseError = fuse_ll_open(fOps, node->id, &cookie);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			FileCookie cookie(O_RDONLY);
+			fuseError = _OpenForSync(node, true, NULL, &cookie);
+			// SPDX-SnippetEnd
 			if (fuseError == 0) {
 				fuse_ll_fsync(fOps, node->id, 0, &cookie);
 					// full sync, not only data
@@ -933,7 +937,11 @@ FUSEVolume::Sync()
 
 			// open, sync, and close the node
 			FileCookie cookie(O_RDONLY);
-			fuseError = fuse_fs_open(fFS, path, &cookie);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fuseError = _OpenForSync(node, true, path, &cookie);
+			// SPDX-SnippetEnd
 			if (fuseError == 0) {
 				fuseError = fuse_fs_fsync(fFS, path, 0, &cookie);
 					// full sync, not only data
@@ -1210,8 +1218,12 @@ FUSEVolume::FSync(void* _node)
 
 		locker.Unlock();
 
-		fuse_file_info cookie;
-		fuseError = fuse_ll_open(fOps, node->id, &cookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		FileCookie cookie(O_RDONLY);
+		fuseError = _OpenForSync(node, dirty, NULL, &cookie);
+		// SPDX-SnippetEnd
 		if (fuseError == 0) {
 			fuseError = fuse_ll_fsync(fOps, node->id, 0, &cookie);
 				// full sync, not only data
@@ -1234,7 +1246,11 @@ FUSEVolume::FSync(void* _node)
 
 		// open, sync, and close the node
 		FileCookie cookie(O_RDONLY);
-		fuseError = fuse_fs_open(fFS, path, &cookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fuseError = _OpenForSync(node, dirty, path, &cookie);
+		// SPDX-SnippetEnd
 		if (fuseError == 0) {
 			fuseError = fuse_fs_fsync(fFS, path, 0, &cookie);
 				// full sync, not only data
@@ -1271,13 +1287,25 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 	if (nodeLocker.Status() != B_OK)
 		RETURN_ERROR(nodeLocker.Status());
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Asked for with a larger buffer: the program cuts what does not fit and
+	// does not say so. A part of a target can be another file.
+	char target[4097];
+	// SPDX-SnippetEnd
+
 	int fuseError;
 	if (fOps != NULL) {
-		fuseError = fuse_ll_readlink(fOps, node->id, buffer, bufferSize);
-		if (fuseError != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fuseError = fuse_ll_readlink(fOps, node->id, target, sizeof(target));
+		if (fuseError < 0) {
 			*_bytesRead = 0;
 			return fuseError;
 		}
+		// SPDX-SnippetEnd
 		// fuse_ll_readlink returns the actual size (even if the data didn't fit the buffer)
 		*_bytesRead = fuseError;
 	} else {
@@ -1293,7 +1321,11 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 		locker.Unlock();
 
 		// read the symlink
-		int fuseError = fuse_fs_readlink(fFS, path, buffer, bufferSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int fuseError = fuse_fs_readlink(fFS, path, target, sizeof(target));
+		// SPDX-SnippetEnd
 		if (fuseError != 0) {
 			*_bytesRead = 0;
 			return fuseError;
@@ -1302,8 +1334,20 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 		// fuse_fs_readlink() is supposed to return a NULL-terminated string, which
 		// the Haiku interface doesn't require. We have to return the string length,
 		// though.
-		*_bytesRead = strnlen(buffer, bufferSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		*_bytesRead = strnlen(target, sizeof(target));
+		// SPDX-SnippetEnd
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what fuse_ll_readlink() filled in is never more than the buffer
+	memcpy(buffer, target, min_c(min_c(*_bytesRead, bufferSize),
+		sizeof(target) - 1));
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -3721,6 +3765,37 @@ FUSEVolume::_AddReadDirEntry(ReadDirBuffer* buffer, const char* name,
 
 	return 0;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Opens the file for fsync(). A server only puts something on its disk for a
+	handle that may write. A file that may not be written, or is on a share for
+	reading only, is opened for reading, as there is little to sync. So is one
+	without changes. Any other error is one of the fsync().
+	\param path The path of the node. Not used by a low-level file system.
+*/
+int
+FUSEVolume::_OpenForSync(FUSENode* node, bool dirty, const char* path,
+	FileCookie* cookie)
+{
+	if (dirty && S_ISREG(node->type)) {
+		cookie->flags = O_WRONLY;
+		int fuseError = fOps != NULL ? fuse_ll_open(fOps, node->id, cookie)
+			: fuse_fs_open(fFS, path, cookie);
+		const int error = fuseError > 0 ? -fuseError : fuseError;
+			// FUSE file systems use both
+		if (error != EACCES && error != EPERM && error != EROFS)
+			return fuseError;
+	}
+
+	cookie->flags = O_RDONLY;
+	cookie->fh = 0;
+	return fOps != NULL ? fuse_ll_open(fOps, node->id, cookie)
+		: fuse_fs_open(fFS, path, cookie);
+}
+// SPDX-SnippetEnd
 
 
 status_t

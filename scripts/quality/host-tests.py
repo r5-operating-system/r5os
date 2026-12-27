@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import itertools
 import json
 import os
 import pathlib
@@ -57,6 +58,7 @@ import sys
 import bfs_log
 import ext2_volume
 import removed_pages
+from shell_pipe import shell_pipe
 
 R5OS = pathlib.Path(__file__).resolve().parents[2]
 ROOT = R5OS
@@ -504,7 +506,8 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-stopped",
+            "bfs-no-block"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -562,6 +565,12 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
             "-Wl,--wrap=fssh_recursive_lock_init,--wrap=fssh_recursive_lock_lock",
+            "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
+            "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
+            "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
+            "-Wl,--wrap=fssh_block_cache_get_writable",
+            "-Wl,--wrap=fssh_block_cache_get_writable_etc",
+            "-Wl,--wrap=fssh_block_cache_make_writable",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -588,8 +597,8 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
     "must fail"; a function in place of a command is called. statuses gets
     the status of every command. Returns (problems, output)."""
     log_path = work / (re.sub(r"\W+", "-", name) + ".log")
-    command_read, command_write = os.pipe()
-    reply_read, reply_write = os.pipe()
+    command_read, command_write = shell_pipe()
+    reply_read, reply_write = shell_pipe()
     problems: list[str] = []
     with open(log_path, "w") as log:
         process = subprocess.Popen(["bash", "-c",
@@ -925,6 +934,44 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         problems.append(f"{len(kept)} of {len(made)} folders are left")
     print(f"   read-only after {len(made)} folders, {len(kept)} are left")
     finish(name, problems, output, output2)
+
+    # The block cache of the kernel writes blocks that lie next to each other at
+    # once. The good ones around a bad one have to get to the disk (#5877).
+    near = [f"r5-near-{i:02}" for i in range(40)]
+    for name, whole in (("a bad block between good ones", False),
+            ("no block can be written", True)):
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(kernel_cache_shell(binary), work, env,
+            "fault-" + name + ", prepare", [("mkdir /myfs/t", False)]
+            + [(f"touch /myfs/t/{file}", False) for file in near]
+            + [("sync", False), ("quit", False)], image)
+        places = [bfs_inode_offset(work / image, file) for file in near]
+        if places != list(range(places[0], places[0] + 40 * 2048, 2048)):
+            problems.append("the inodes are not next to each other")
+        bad = places[0] if whole else places[15]
+        faults.unlink(missing_ok=True)
+        more, output2 = fssh_session(kernel_cache_shell(binary), work, env,
+            "fault-" + name,
+            [(arm("error", bad, places[-1] if whole else bad + 2047), None)]
+            + [(f"chmod 600 /myfs/t/{file}", False) for file in near]
+            + [("sync", None), ("quit", None)], image)
+        faults.unlink(missing_ok=True)
+        data = (work / image).read_bytes()
+        done = [place for place in places
+            if struct.unpack_from("<I", data, place + 20)[0] & 0o777 == 0o600]
+        tries = output2.count("could not write back")
+        print(f"   {len(done)} of 40 written, {tries} writes failed")
+        if len(done) != (0 if whole else 39):
+            problems.append(f"{len(done)} of 40 blocks are on the disk")
+        # A sync and an unmount write three times. One by one is 120 tries.
+        if not (8 < tries <= 40 if whole else 0 < tries <= 8):
+            problems.append(f"{tries} writes failed")
+        more, output3 = session(name + ", mount again", [
+            ("ls -l /myfs/t", False), ("checkfs", False), ("quit", False)],
+            image)
+        finish(name, problems + more + checkfs_damage(output3, 1), output,
+            output2, output3)
 
     # The same with older entries in the log: they can be written, so the
     # volume works on until the log is full again.
@@ -1413,6 +1460,373 @@ def run_bfs_reserved_blocks(binary: pathlib.Path, work: pathlib.Path,
             "look at BlockAllocator::_ReserveSystemBlocks()")
     else:
         result.passed.append(f"bfs: {name}")
+def run_bfs_repairs(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Damage that takes checkfs more than one run, or that it cannot repair at
+    once (#6040): what it cannot do it says, and the next run does it."""
+    image = "repairs.img"
+    faults = work / "faults.txt"
+    env = env | {"R5_WRITE_FAULTS": str(faults)}
+    count = 4200
+
+    def session(name: str, commands: list) -> tuple[list[str], str, dict]:
+        faults.unlink(missing_ok=True)
+        statuses: dict = {}
+        problems, output = fssh_session(binary, work, env, "repair-" + name,
+            commands, image, statuses)
+        faults.unlink(missing_ok=True)
+        return problems, output, statuses
+
+    def finish(name: str, problems: list[str]) -> None:
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at CheckVisitor.cpp; the logs start with repair-")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    def prepare(name: str, files: int) -> list[str]:
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        return session(name + ", prepare", [("mkdir /myfs/t", False)]
+            + [(f"touch /myfs/t/r5-gone-{i:04}", False) for i in range(files)]
+            + [("sync", False), ("quit", False)])[0]
+
+    def clear_inodes(files: int) -> None:
+        """The inodes of the files hold nothing any more."""
+        data = bytearray((work / image).read_bytes())
+        ag_shift = struct.unpack_from("<i", data, 512 + 76)[0]
+        cleared = 0
+        for at in range(0, len(data), 2048):
+            magic, group, start = struct.unpack_from("<IiH", data, at)
+            if magic == 0x3bbe0ad9 \
+                    and ((group << ag_shift) + start) * 2048 == at \
+                    and b"r5-gone-" in data[at + 72:at + 2048]:
+                data[at:at + 2048] = bytes(2048)
+                cleared += 1
+        if cleared != files:
+            raise RuntimeError(f"{cleared} of {files} inodes found")
+        (work / image).write_bytes(data)
+
+    check = [("checkfs", None), ("quit", False)]
+
+    # One run removes at most 4096 wrong entries from an index.
+    name = "more wrong entries in an index than one run removes"
+    problems = prepare(name, count)
+    clear_inodes(count)
+    outputs = []
+    for run in ("first", "second", "third"):
+        more, output, statuses = session(f"{name}, {run} run", check)
+        problems += more
+        outputs.append((output, statuses["checkfs"]))
+    if "run checkfs again" not in outputs[0][0] or outputs[0][1] == 0:
+        problems.append("the first run did not say that there is more")
+    if "run checkfs again" in outputs[1][0] or outputs[1][1] != 0:
+        problems.append("the second run did not repair the rest")
+    if outputs[2][1] != 0 or "name a node that is gone" in outputs[2][0]:
+        problems.append("the third run still found something")
+    finish(name, problems + checkfs_damage(outputs[2][0], 1))
+
+    # The first block of an index is gone.
+    name = "an index that cannot be read"
+    problems = prepare(name, 20)
+    data = (work / image).read_bytes()
+    # (its inode has no name in it, but the run above told where it is)
+    inode = int(re.search(r"^size \(inode = (\d+)\)", outputs[0][0],
+        re.MULTILINE)[1]) * 2048
+    group, start = struct.unpack_from("<iH", data, inode + 72)
+    tree = ((group << struct.unpack_from("<i", data, 512 + 76)[0]) + start) * 2048
+    if struct.unpack_from("<I", data, tree)[0] != 0x69f6c2e8:
+        problems.append("the header of the index was not found")
+    with open(work / image, "r+b") as file:
+        file.seek(tree)
+        file.write(bytes(1024))
+    # checkfs says so and leaves it alone. The files can still be used.
+    more, output, statuses = session(name, [("checkfs", None),
+        ("touch /myfs/t/new", False), ("rm /myfs/t/r5-gone-0000", False),
+        ("ls /myfs/t", False), ("quit", False)])
+    problems += more
+    if statuses["checkfs"] == 0 \
+            or not re.search(r"^size \(.*left alone", output, re.MULTILINE):
+        problems.append("checkfs did not say that it left the index alone")
+    listed = output.count(" r5-gone-"), " new\n" in output
+    if listed != (19, True):
+        problems.append(f"the folder has {listed[0]} files, new: {listed[1]}")
+    finish(name, problems)
+
+    # The log cannot be written, so nothing can be repaired.
+    name = "checkfs on a disk that refuses the log"
+    problems = prepare(name, 20)
+    clear_inodes(20)
+    first, last = bfs_log_range(work / image)
+    more, output, statuses = session(name, [
+        (lambda: faults.write_text(f"error {first} {last}\n"), None), *check])
+    more2, output2, statuses2 = session(name + ", again", check)
+    more3, output3, statuses3 = session(name + ", once more", check)
+    problems += more + more2 + more3
+    if statuses["checkfs"] == 0 or "read-only from now on" not in output:
+        problems.append("the first run did not say that it failed")
+    if statuses2["checkfs"] != 0 or "name a node that is gone" not in output2:
+        problems.append("the second run did not repair the volume")
+    if statuses3["checkfs"] != 0 or "name a node that is gone" in output3:
+        problems.append("the third run still found something")
+    problems += checkfs_damage(output3, 1)
+    finish(name, problems)
+
+    # A check that cannot start may not keep the next one from starting.
+    name = "checkfs after a check that could not start"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output, _ = session(name, [("r5badcheck", False),
+        ("checkfs", False), ("quit", False)])
+    finish(name, problems + checkfs_damage(output, 1))
+
+    # A node of a folder that lost its keys still has its last child. The leaf
+    # before that child has to lead to it.
+    name = "a leaf that does not lead to the only child of a node without keys"
+    problems = prepare(name, count)
+    data = bytearray((work / image).read_bytes())
+    ag_shift = struct.unpack_from("<i", data, 512 + 76)[0]
+    file = next(at for at in range(0, len(data), 2048)
+        if data[at:at + 4] == b"\xd9\x0a\xbe\x3b"
+        and b"r5-gone-" in data[at + 72:at + 2048])
+    group, start = struct.unpack_from("<iH", data, file + 44)
+    folder = ((group << ag_shift) + start) * 2048
+
+    def blocks(at: int, count: int) -> list[int]:
+        """Where the nodes are that these block runs hold."""
+        places: list[int] = []
+        for group, start, length in struct.iter_unpack("<iHH",
+                data[at:at + count * 8]):
+            first = ((group << ag_shift) + start) * 2048
+            places += range(first, first + length * 2048, 1024)
+        return places
+
+    # (the direct runs, and the indirect ones)
+    tree = blocks(folder + 72, 12)
+    for at in blocks(folder + 176, 1):
+        tree += blocks(at, 128)
+
+    def links(offset: int) -> tuple:
+        """Left, right and overflow link, number of keys and their length."""
+        return struct.unpack_from("<qqqHH", data, tree[offset // 1024])
+
+    def children(offset: int) -> list[int]:
+        _, _, overflow, keys, length = links(offset)
+        at = tree[offset // 1024] + (28 + length + 7) // 8 * 8 + keys * 2
+        return [*struct.unpack_from(f"<{keys}q", data, at), overflow]
+
+    root = struct.unpack_from("<q", data, tree[0] + 16)[0]
+    before, node = children(root)[:2]
+    last, child = children(before)[-1], children(node)[-1]
+    if links(child)[2] != -1 or links(last)[1] != children(node)[0]:
+        problems.append("the tree of the folder looks different")
+    # Only the right link of the leaf before it is wrong then.
+    struct.pack_into("<HH", data, tree[node // 1024] + 24, 0, 0)
+    struct.pack_into("<q", data, tree[child // 1024], last)
+    (work / image).write_bytes(data)
+    more, output, _ = session(name, [("checkfs -c", None), ("quit", False)])
+    problems += more
+    # (it can look at a folder twice)
+    wrong = set(re.findall(r"node at (\d+) has wrong (\w+) link", output))
+    if wrong != {(str(last), "right")}:
+        problems.append(f"checkfs found {wrong}, not the leaf at {last}")
+    finish(name, problems)
+def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An index refuses the new size or time of a file (bfs-stopped.cpp): the old
+    one was removed by then, and that half must not be written (#6149)."""
+    image = "stopped.img"
+    grow = "r5write /myfs/f - n 5000 2000 all 0"
+    # Reading the names of so many files lets the inode of f leave memory. The
+    # old number has to stay known, or it is in the index for good.
+    leave = ("ls /myfs/many", False)
+    again = ("r5write /myfs/f - n 0 9000 all 0", False)
+    # (name, change, what fails, size of the file)
+    cases = (
+            ("the index refuses a new size", "r5size /myfs/f 1000 all 0",
+                "insert 2", 1000),
+            ("the index refuses the time of a new size",
+                "r5size /myfs/f 1000 all 0", "insert 2 1", 1000),
+            ("the index refuses the size after a write", grow, "insert 1", 7000),
+            ("the index refuses the time after a write", grow, "insert 1 1",
+                7000),
+            ("no transaction at the close after a write", grow,
+                "start 2", 7000),
+            ("a transaction that fails at the close after a write", grow,
+                "done 2", 7000))
+    # (what comes before the index takes the number, and the last size)
+    retries = (("", [again], 9000), (", then sync", [("sync", False)], None),
+        (", out of memory", [leave, again], 9000),
+        (", out of memory, then sync", [leave, ("sync", False)], None))
+    for (name, change, failure, size), (when, retry, last) in itertools.product(
+            cases, retries):
+        name += when
+        last = last or size
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("mkdir /myfs/many", False),
+            *((f"touch /myfs/many/{i}", False) for i in range(20)),
+            ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
+            (f"r5fail {failure}", False), (change, False),
+            ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
+            ("query size==5000", False),
+            # the new number gets in, and takes the old one out
+            *retry,
+            *[(f"query size=={last}", False)] * 2, ("query size==5000", False),
+            ("sync", False), ("checkfs", False), ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        if (work / "stopped.bin").stat().st_size != size:
+            problems.append("the file has another size")
+        # (with the old size before that, and twice with the new one)
+        if output.count("  /myfs/f\n") != 3:
+            problems.append(f"{output.count('  /myfs/f' + chr(10))} of 3 "
+                "queries found the file")
+        if re.search("missing from index|name a node that is gone|"
+                "invalid b\\+tree", output):
+            problems.append("the index was not right")
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at Inode::UpdateIndices() and NoteOldIndices() in bfs")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    # An index that refuses everything: sync may not try all the files, with a
+    # line in the log for each. (r5size tries twice, also at its close.) When it works again they all get in.
+    name = "an index that refuses every file"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = fssh_session(binary, work, env, name, [
+        *((f"r5write /myfs/f{i} - o 0 5000 all 0", False) for i in range(20)),
+        ("sync", False), ("r5fail insert 1000", False),
+        *((f"r5size /myfs/f{i} 1000 all 0", False) for i in range(20)),
+        ("r5fail refused 40", False), ("sync", False),
+        ("r5fail refused 48", False), ("sync", False),
+        ("r5fail refused 56", False), ("r5fail left", True), ("sync", False),
+        ("query size==1000", False), ("sync", False), ("checkfs", False),
+        ("quit", False)], image)
+    problems += checkfs_damage(output, 1)
+    if len(re.findall("^  /myfs/f[0-9]+$", output, re.M)) != 20:
+        problems.append("not every file has its new size in the index")
+    if output.count("Could not update the indices") != 16:
+        problems.append("the log does not have 8 files, twice")
+    if output.count("old size or date of 20 files") != 2:
+        problems.append("the log does not say how many files are left")
+    if re.search("missing from index|name a node that is gone|"
+            "invalid b\\+tree", output):
+        problems.append("the index was not right")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at retry_indices() in bfs/kernel_interface.cpp")
+    else:
+        result.passed.append(f"bfs: {name}")
+def run_bfs_two_names(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An entry leads to nothing, and a file has that name in its inode. checkfs
+    removes the entry only when the file is there under another name (#6040)."""
+    image = "names.img"
+    for name, lost in (("a file has the name of an entry without a file", False),
+            ("a lost file has the name of an entry without a file", True)):
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        problems, _ = fssh_session(binary, work, env, name + ", prepare", [
+            ("mkdir /myfs/t", False), ("mkdir /myfs/u", False),
+            ("r5write /myfs/t/r5-name-aa - a 0 5000 all 0", False),
+            ("r5write /myfs/t/r5-name-bb - b 0 5000 all 0", False),
+            ("sync", False), ("quit", False)], image)
+        with open(work / image, "r+b") as file:
+            data = file.read()
+            first = bfs_inode_offset(work / image, "r5-name-aa")
+            second = bfs_inode_offset(work / image, "r5-name-bb")
+            file.seek(first)
+            file.write(bytes(2048))
+            inode = data[second:second + 2048]
+            file.seek(second)
+            file.write(inode.replace(b"r5-name-bb\0", b"r5-name-aa\0"))
+            if lost:
+                # its entry leads to the block without an inode as well
+                log_first, log_last = bfs_log_range(work / image)
+                nodes = [at for at in range(0, len(data), 1024)
+                    if not log_first <= at <= log_last
+                    and b"r5-name-aar5-name-bb" in data[at:at + 1024]
+                    and struct.pack("<q", second // 2048) in data[at:at + 1024]]
+                # (a block that is free can have an older copy)
+                if not nodes:
+                    problems.append("the node of the folder was not found")
+                for at in nodes:
+                    file.seek(at)
+                    file.write(data[at:at + 1024].replace(
+                        struct.pack("<q", second // 2048),
+                        struct.pack("<q", first // 2048)))
+        more, output = fssh_session(binary, work, env, name, [
+            ("checkfs", None), ("ls /myfs/t", False), ("checkfs", None),
+            ("quit", False)], image)
+        problems += more
+        kept = output.count('"r5-name-aa" is left alone')
+        if kept != (2 if lost else 0):
+            problems.append(f"{kept} of 2 runs left the entry alone")
+        if (" r5-name-bb\n" in output) == lost:
+            problems.append("the file is " + ("" if lost else "not ")
+                + "in the folder")
+        if not lost:
+            # (the second run finds nothing to do any more)
+            problems += checkfs_damage(output.split("r5-name-bb\n")[-1], 1)
+        if (work / image).read_bytes()[second + 24:second + 1024].count(
+                b"r5-name-") != 1:
+            problems.append("the inode of the file is gone")
+        if problems:
+            print(output[-6000:])
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look at CheckVisitor::_MayRemoveEntry()")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
+def run_bfs_no_block(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Each block in turn that a new folder or index needs cannot be had
+    (bfs-no-block.cpp): it is not made with a part missing (#5909)."""
+    image = "noblock.img"
+    for command, check in (
+            ("mkdir /myfs/new", "touch /myfs/new/file"),
+            ("mkindex -t int32 r5new", None)):
+        name = f"no block for '{command}'"
+        print(f"== bfs: {name}")
+        failures: list[str] = []
+        skip = 0
+        while True:
+            shutil.copy2(work / "volume.img", work / image)
+            statuses: dict = {}
+            commands = [("sync", False), (f"r5noblock {skip}", False),
+                (command, None), ("r5noblock used", None)]
+            if check is not None:
+                # works when there is a folder, and only then
+                commands.append((check, None))
+            problems, output = fssh_session(binary, work, env, name, commands
+                + [("sync", False), ("checkfs", False), ("quit", False)],
+                image, statuses)
+            problems += checkfs_damage(output, 1)
+            made = statuses.get(command) == 0
+            if check is not None and (statuses.get(check) == 0) != made:
+                problems.append("made: " + str(made)
+                    + ", but the check says otherwise")
+            failures += [f"block {skip}: {problem}" for problem in problems]
+            if statuses.get("r5noblock used", 0) != 0 or skip == 100:
+                break
+            skip += 1
+        print(f"   {skip} blocks")
+        if skip < 5 or skip == 100:
+            failures.append(f"{skip} blocks: the test does not work")
+        if failures:
+            print("   " + "\n   ".join(failures))
+            result.fail(f"bfs: {name}: " + "; ".join(failures[:8]),
+                "look at BPlusTree::SetTo() and InodeAllocator::CreateTree()")
+        else:
+            result.passed.append(f"bfs: {name}")
 
 
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
@@ -1490,8 +1904,12 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_short_writes(binary, work, env, result)
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
+    run_bfs_repairs(binary, work, env, result)
+    run_bfs_two_names(binary, work, env, result)
+    run_bfs_no_block(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
     run_bfs_reserved_blocks(binary, work, env, result)
+    run_bfs_index_errors(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)

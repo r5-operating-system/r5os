@@ -47,6 +47,11 @@ _BTextInput_::_BTextInput_(BRect frame, BRect textRect, uint32 resizeMask,
 // SPDX-SnippetEnd
 {
 	MakeResizable(true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNotSelectableWhileDisabled = false;
+	// SPDX-SnippetEnd
 }
 
 
@@ -62,6 +67,12 @@ _BTextInput_::_BTextInput_(BMessage* archive)
 // SPDX-SnippetEnd
 {
 	MakeResizable(true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNotSelectableWhileDisabled
+		= archive->GetBool("r5:not_selectable_while_disabled", false);
+	// SPDX-SnippetEnd
 }
 
 
@@ -84,8 +95,36 @@ _BTextInput_::Instantiate(BMessage* archive)
 status_t
 _BTextInput_::Archive(BMessage* data, bool deep) const
 {
-	return BTextView::Archive(data, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = BTextView::Archive(data, true);
+	if (status == B_OK && fNotSelectableWhileDisabled)
+		status = data->AddBool("r5:not_selectable_while_disabled", true);
+	return status;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5921: a selection is inverted, and black on black in a gray field, so the
+	text of a disabled control cannot be selected. A program that turned the
+	selection off itself keeps that.
+*/
+void
+_BTextInput_::SetSelectableForState(bool enabled)
+{
+	if (!enabled && IsSelectable()) {
+		MakeSelectable(false);
+		fNotSelectableWhileDisabled = true;
+	} else if (enabled && fNotSelectableWhileDisabled) {
+		MakeSelectable(true);
+		fNotSelectableWhileDisabled = false;
+	}
+}
+// SPDX-SnippetEnd
 
 
 void

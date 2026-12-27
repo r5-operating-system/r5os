@@ -642,6 +642,9 @@ struct Compositor::Entry : public BReferenceable {
 	// 9 Dec 2026, under fTintLock: the area (screen) and colour of each of
 	// the window's glass views, later ones on top (_UpdateGlassTints()).
 	BObjectList<glass_tint, true> glassTints;
+	// the area of all of them in the last ClippingChanged(); with the lock
+	// of the entries
+	BRegion				glassArea;
 	// review 17 Nov 2026: glass left unblurred while it was hidden; it is
 	// blurred when it shows, even without damage from below
 	BRegion				glassStale;

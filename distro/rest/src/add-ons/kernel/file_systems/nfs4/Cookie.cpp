@@ -13,6 +13,13 @@
 #include "Request.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static int64 sLastLockOwner = 0;
+// SPDX-SnippetEnd
+
+
 LockOwner::LockOwner(uint32 owner)
 	:
 	fSequence(0),
@@ -23,6 +30,13 @@ LockOwner::LockOwner(uint32 owner)
 {
 	memset(fStateId, 0, sizeof(fStateId));
 	mutex_init(&fLock, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not from 0: the module can be unloaded, and starts again then.
+	atomic_test_and_set64(&sLastLockOwner, system_time(), 0);
+	fNumber = atomic_add64(&sLastLockOwner, 1) + 1;
+	// SPDX-SnippetEnd
 }
 
 
@@ -162,6 +176,11 @@ OpenFileCookie::OpenFileCookie(FileSystem* fileSystem)
 	OpenStateCookie(fileSystem),
 	fLocks(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCloseResult = B_OK;
+	// SPDX-SnippetEnd
 }
 
 
