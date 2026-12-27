@@ -311,6 +311,8 @@ private:
 			void				_EndTransfers(Transfer** transfers,
 									int32 count, status_t status,
 									bool force = false);
+			void				_KeepDescriptors(
+									DoublyLinkedList<xhci_td>& tdList);
 			void				_FreeDescriptors(
 									DoublyLinkedList<xhci_td>& tdList,
 									bool force = false);
