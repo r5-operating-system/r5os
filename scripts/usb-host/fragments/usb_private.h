@@ -118,6 +118,8 @@ private:
 extern int gTransfers;
 extern void (*gPrepareHook)();
 	// runs once, when a transfer is prepared: another thread
+extern bool gNoAccess;
+	// the kernel cannot map the buffer of a transfer
 
 
 class Transfer {
@@ -149,7 +151,8 @@ public:
 	status_t	InitKernelAccess() { return B_OK; }
 	status_t	PrepareKernelAccess()
 					{ void (*hook)() = gPrepareHook; gPrepareHook = NULL;
-						if (hook != NULL) hook(); return B_OK; }
+						if (hook != NULL) hook();
+						return gNoAccess ? B_NO_MEMORY : B_OK; }
 	void		SetCallback(usb_callback_func callback, void* cookie)
 					{ fCallback = callback; fCookie = cookie; }
 	void*		CallbackCookie() const { return fCookie; }
