@@ -530,21 +530,12 @@ TESTS = (("a file gets longer", longer), ("a file is cut", cut),
     ("an attribute that cannot be read", attribute_unreadable))
 
 
-def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
-        result) -> None:
-    small = work / "log" / "small.img"
-    work = work / "sizes"
-    host.clean(work)
-    work.mkdir()
-    (work / "small.img").write_bytes(small.read_bytes())
-    for name, test in TESTS:
-        name = f"no old contents, {name}"
-        print(f"== bfs: {name}")
-        problems = test(bfs_log.Crash(host, binary, work, env, name))
-        if problems:
-            print("   " + "\n   ".join(problems[:20]))
-            result.fail(f"bfs: {name}: " + "; ".join(problems[:6]),
-                "look at Inode::MakeSizeSafe(); the logs are in "
-                "generated/quality/bfs/run/sizes")
-        else:
-            result.passed.append(f"bfs: {name}")
+def parts(host, binary: pathlib.Path) -> list:
+    def one(name: str, test):
+        def run(work: pathlib.Path, env: dict) -> list[str]:
+            return bfs_log.make_small(host, binary, work, env) \
+                or test(bfs_log.Crash(host, binary, work, env, name))
+        return run
+    return [host.check(f"bfs: no old contents, {name}", one(name, test),
+            "look at Inode::MakeSizeSafe()")
+        for name, test in TESTS]
