@@ -429,20 +429,30 @@ DataContainer::_DoCacheIO(off_t offset, uint8* buffer, ssize_t length,
 	thread_get_current_thread()->page_fault_waits_allowed++;
 	cache_put_pages(fCache, rounded_offset, rounded_len, pages, error == B_OK);
 
-	if (error == B_BUSY && retriesAllowed) {
-		// See comment in the file_cache's cache_io() routine.
-		if (user) {
-			error = user_memset(buffer, 0, length);
-		} else {
-			memset(buffer, 0, length);
-			error = B_OK;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (error != B_OK && isWrite) {
+		// The pages that were new are gone again, also those already filled.
+		offset -= originalLength - length;
+		buffer -= originalLength - length;
+		length = originalLength;
+	}
+	if ((error == B_BUSY || error == B_BAD_ADDRESS) && retriesAllowed) {
+		// The buffer may not be in memory yet, and that cannot be waited for
+		// while the pages are busy. As in the file cache, bring it in and keep
+		// it there; its contents are what has to be written.
+		const uint32 lockFlags = isWrite ? 0 : B_READ_DEVICE;
+		const size_t lockLength = length;
+		error = lock_memory(buffer, lockLength, lockFlags);
 		if (error == B_OK) {
-			size_t processed;
+			size_t processed = 0;
 			error = _DoCacheIO(offset, buffer, length, &processed, isWrite, false);
 			length -= processed;
+			unlock_memory(buffer, lockLength, lockFlags);
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (bytesProcessed != NULL)
 		*bytesProcessed = length > 0 ? originalLength - length : originalLength;

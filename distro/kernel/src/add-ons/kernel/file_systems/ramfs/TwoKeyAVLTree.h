@@ -380,7 +380,7 @@ TWO_KEY_AVL_TREE_CLASS_NAME::~TwoKeyAVLTree()
 // FindFirst
 TWO_KEY_AVL_TREE_TEMPLATE_LIST
 Value *
-TWO_KEY_AVL_TREE_CLASS_NAME::FindFirst(const PrimaryKey &key,
+TWO_KEY_AVL_TREE_CLASS_NAME::FindFirst(const PrimaryKey& key,
 	Iterator *iterator)
 {
 	const NodeStrategy& strategy = fTreeMap.GetNodeStrategy();
@@ -415,7 +415,7 @@ TWO_KEY_AVL_TREE_CLASS_NAME::FindFirst(const PrimaryKey &key,
 // FindLast
 TWO_KEY_AVL_TREE_TEMPLATE_LIST
 Value *
-TWO_KEY_AVL_TREE_CLASS_NAME::FindLast(const PrimaryKey &key,
+TWO_KEY_AVL_TREE_CLASS_NAME::FindLast(const PrimaryKey& key,
 	Iterator *iterator)
 {
 	const NodeStrategy& strategy = fTreeMap.GetNodeStrategy();

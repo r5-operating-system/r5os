@@ -345,17 +345,17 @@ Directory::_CreateCommon(Node *node, const char *name)
 		// add node to directory
 		error = CreateEntry(node, name);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (error != B_OK) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// Once the VFS knows the node, it is the VFS that lets it go.
 		if (node->IsKnownToVFS())
 			GetVolume()->PutVNode(node);
 		else
 			delete node;
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 	return error;
 }
 
