@@ -111,6 +111,8 @@
 #   truncate_sync_test             files cut and written again while another
 #                                  thread calls sync() (GitHub #5937; root;
 #                                  scripts/truncate-sync-guest.sh)
+#   fd_position_test               threads and programs that share one
+#                                  descriptor (GitHub #6156)
 #   r5_sleep_test                  a driver for the kernel that keeps the
 #                                  computer awake when it is told to (root;
 #                                  scripts/sleep-root.sh, STAB_SLEEP)
@@ -249,6 +251,8 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
 	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/fd_position_test" \
+	"$WIN/distro/tests/kernel/fd_position_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/multicast_ping_test" \
 	"$WIN/distro/tests/kernel/multicast_ping_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
