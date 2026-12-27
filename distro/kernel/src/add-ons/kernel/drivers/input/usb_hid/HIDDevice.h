@@ -104,6 +104,13 @@ private:
 			size_t				_R5Translate(size_t length);
 			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_SetReport(status_t status, uint8* report,
+									size_t length);
+			// SPDX-SnippetEnd
+
 	static	void				_TransferCallback(void *cookie,
 									status_t status, void *data,
 									size_t actualLength);
@@ -119,6 +126,15 @@ private:
 			uint8				fEndpointAddress;
 
 			int32				fTransferScheduled;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// how many times in a row a transfer could not be queued
+			int32				fFailedTransfers = 0;
+			// Held while the reports get their status. Taken before the lock of
+			// a report and that of its condition variable.
+			spinlock			fReportLock = B_SPINLOCK_INITIALIZER;
+			// SPDX-SnippetEnd
 			size_t				fTransferBufferSize;
 			uint8 *				fTransferBuffer;
 

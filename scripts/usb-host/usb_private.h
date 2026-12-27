@@ -125,7 +125,7 @@ struct device_node;
 struct device_attr {
 	const char* name;
 	uint32 type;
-	union { const char* string; uint32 ui32; } value;
+	union { const char* string; uint32 ui32; uint16 ui16; } value;
 };
 struct driver_module_info {
 	module_info info;
@@ -140,6 +140,8 @@ struct driver_module_info {
 struct usb_bus_interface { driver_module_info info; };
 struct device_manager_info {
 	device_node* (*get_parent_node)(device_node*);
+	device_node* (*get_root_node)();
+	status_t (*find_child_node)(device_node*, const device_attr*, device_node**);
 	void (*put_node)(device_node*);
 	status_t (*get_driver)(device_node*, driver_module_info**, void**);
 	status_t (*register_node)(device_node*, const char*, const device_attr*,
@@ -158,8 +160,12 @@ struct device_manager_info {
 #define USB_FOR_CONTROLLER_MODULE_NAME "usb"
 
 struct pci_info {
-	uint8 bus, device, function;
-	struct { struct { uint32 base_registers[6]; uint8 interrupt_line; } h0; } u;
+	uint16 vendor_id, device_id;
+	uint8 bus, device, function, revision;
+	struct { struct {
+		uint32 base_registers[6], base_register_sizes[6];
+		uint8 interrupt_line;
+	} h0; } u;
 };
 struct pci_device;
 struct pci_device_module_info {
@@ -231,6 +237,7 @@ public:
 	status_t	AllocateChunk(void** logical, phys_addr_t* physical,
 					size_t size);
 	status_t	FreeChunk(void* logical, phys_addr_t physical, size_t size);
+	void		TriggerExplore() {}
 	area_id		AllocateArea(void** logical, phys_addr_t* physical,
 					size_t size, const char* name);
 };
@@ -310,6 +317,8 @@ public:
 	void		SetCallback(usb_callback_func callback, void* cookie)
 					{ fCallback = callback; fCookie = cookie; }
 	void*		CallbackCookie() const { return fCookie; }
+	Transfer*	Next() const { return fNext; }
+	void		SetNext(Transfer* next) { fNext = next; }
 	void		Finished(uint32 status, size_t length)
 					{ fCallback(fCookie, status, (void*)fVector.base, length); }
 
@@ -322,6 +331,7 @@ private:
 	void*		fCookie;
 	size_t		fFragment;
 	usb_isochronous_data* fIsochronous = NULL;
+	Transfer*	fNext = NULL;
 };
 
 
