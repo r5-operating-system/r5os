@@ -1462,6 +1462,8 @@ Journal::_WriteTransactionToLog(bool split)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	int64 oldLogEnd = fVolume->SuperBlock().log_end;
+	block_run* movedFolder = detached ? NULL : fMovedFolder;
+	block_run oldFolder = {};
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1471,6 +1473,12 @@ Journal::_WriteTransactionToLog(bool split)
 	fVolume->SuperBlock().flags = HOST_ENDIAN_TO_BFS_INT32(
 		SUPER_BLOCK_DISK_DIRTY);
 	fVolume->SuperBlock().log_end = HOST_ENDIAN_TO_BFS_INT64(logPosition);
+	if (movedFolder != NULL) {
+		// (this entry has the folder at its new place)
+		oldFolder = *movedFolder;
+		*movedFolder = fMovedFolderRun;
+		fMovedFolder = NULL;
+	}
 	mutex_unlock(&fEntriesLock);
 	// SPDX-SnippetEnd
 
@@ -1489,6 +1497,8 @@ Journal::_WriteTransactionToLog(bool split)
 		// The disk has the old log end or the new one. Both are fine for the
 		// next mount, as long as nothing is written after this.
 		fVolume->SuperBlock().log_end = oldLogEnd;
+		if (movedFolder != NULL)
+			*movedFolder = oldFolder;
 		delete logEntry;
 		return status;
 	}
@@ -1962,6 +1972,19 @@ Journal::EmptyLog()
 
 	return _FlushDriveCache();
 }
+
+
+/*!	The root folder or the folder of the indices gets another inode in the open
+	transaction. \a run is its place in the superblock, which changes with the
+	write that makes the log entry of the transaction count. NULL takes that
+	back, for a transaction that failed.
+*/
+void
+Journal::SetMovedFolder(block_run* run, block_run newRun)
+{
+	fMovedFolder = run;
+	fMovedFolderRun = newRun;
+}
 // SPDX-SnippetEnd
 
 
@@ -2013,6 +2036,13 @@ Journal::MoveLog(block_run newLog)
 		status = allocator.AllocateBlockRun(transaction, allocatedRun);
 		if (status != B_OK) {
 			FATAL(("MoveLog: Could not allocate space to move log area!\n"));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A resize that was stopped here leaves these blocks in use.
+			if (status == B_DEVICE_FULL)
+				FATAL(("MoveLog: run checkfs, and then try again\n"));
+			// SPDX-SnippetEnd
 			return status;
 		}
 
@@ -2024,16 +2054,25 @@ Journal::MoveLog(block_run newLog)
 	MutexLocker volumeLock(fVolume->Lock());
 
 	status = FlushLogAndLockJournal();
-	if (status != B_OK)
-		return status;
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// the next mount only looks at the new place
-	status = EmptyLog();
+	if (status == B_OK) {
+		// the next mount only looks at the new place
+		status = EmptyLog();
+		if (status != B_OK)
+			Unlock(NULL, true);
+	}
 	if (status != B_OK) {
-		Unlock(NULL, true);
+		// The log stays where it is: give the blocks back. (When the journal
+		// was aborted that cannot be done, and checkfs finds them.)
+		volumeLock.Unlock();
+		if (allocatedRun.Length() != 0) {
+			Transaction transaction(fVolume, 0);
+			if (transaction.IsStarted()
+				&& allocator.Free(transaction, allocatedRun) == B_OK)
+				transaction.Done();
+		}
 		return status;
 	}
 	const off_t oldPosition = fVolume->LogEnd();

@@ -3275,6 +3275,11 @@ Inode::NeedsTrimming() const
 	// SPDX-License-Identifier: MIT
 	if (IsAborted())
 		return false;
+
+	// Volume::IndicesNode() is another inode of the same folder, and would not
+	// know that these blocks are free.
+	if (BlockRun() == fVolume->Indices())
+		return false;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -3500,8 +3505,11 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// (one run is never longer)
+			const uint16 maximum = min_c(buffer.NumBlocks(),
+				MAX_BLOCK_RUN_LENGTH);
 			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
-				buffer.NumBlocks(), doubleIndirectBlockLength, run);
+				maximum, doubleIndirectBlockLength, run);
 			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;
@@ -3517,8 +3525,11 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// (one run is never longer)
+			const uint16 maximum = min_c(buffer.NumBlocks(),
+				MAX_BLOCK_RUN_LENGTH);
 			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
-				buffer.NumBlocks(), 1, run);
+				maximum, 1, run);
 			// SPDX-SnippetEnd
 			if (status != B_OK)
 				return status;

@@ -1796,8 +1796,14 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
 
 	// Express the allowed allocation range in terms of allocation groups and
 	// offsets.
-	int32 firstAllowedGroup = fAllowedBeginBlock / bitsPerFullBlock;
-	uint16 firstGroupBegin = fAllowedBeginBlock % bitsPerFullBlock;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (a group can have several bitmap blocks)
+	const off_t blocksPerGroup = (off_t)1 << fVolume->AllocationGroupShift();
+	int32 firstAllowedGroup = fAllowedBeginBlock / blocksPerGroup;
+	uint16 firstGroupBegin = fAllowedBeginBlock % blocksPerGroup;
+	// SPDX-SnippetEnd
 
 	int32 lastAllowedGroup;
 	int32 lastGroupEnd;
@@ -1808,11 +1814,15 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, int32 groupIndex,
 	} else {
 		// If fEndBlock is the first block of an allocation group, the last
 		// allowed group is the previous, and the end block offset is
-		// bitsPerFullBlock.
-		lastAllowedGroup = (fAllowedEndBlock - 1) / bitsPerFullBlock;
-		lastGroupEnd = fAllowedEndBlock % bitsPerFullBlock;
+		// the end of that group.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		lastAllowedGroup = (fAllowedEndBlock - 1) / blocksPerGroup;
+		lastGroupEnd = fAllowedEndBlock % blocksPerGroup;
 		if (lastGroupEnd == 0)
-			lastGroupEnd = bitsPerFullBlock;
+			lastGroupEnd = blocksPerGroup;
+		// SPDX-SnippetEnd
 	}
 
 	// Find the block_run that can fulfill the request best
