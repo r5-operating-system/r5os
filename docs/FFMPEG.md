@@ -8,6 +8,8 @@ The Media Kit plays and saves most sound and video through one add-on, `ffmpeg`,
 |---|---|
 | Version, sha256 and the packages it is built with | `distro/ffmpeg/pins.sh` |
 | The build, in WSL | `distro/ffmpeg/build-ffmpeg.sh` |
+| The licence check of every compiled file, and the notices | `distro/ffmpeg/notices.py` |
+| What goes into the add-on's package | `distro/rest/build/jam/BuildFeatures` and `packages/HaikuDataTranslators` |
 | Our one patch: own names for the symbol versions | `distro/ffmpeg/patches/` |
 | The add-on's files that differ from Haiku's | `distro/media/src/add-ons/media/plugins/ffmpeg/` |
 | What a build can do, and the difference with another one | `scripts/ffmpeg-formats.py` |
@@ -16,6 +18,18 @@ The Media Kit plays and saves most sound and video through one add-on, `ffmpeg`,
 ## Names of our own
 
 The libraries are called `libavcodec_r5.so.62` and so on, and their symbol versions `LIBAVCODEC_R5_62`. HaikuPorts' `ffmpeg8` has the same FFmpeg version, so without this the two could not be installed together. A program that is linked with `ffmpeg8` and plays a sound has both in one process. R5's `runtime_loader` compares the version name of a symbol, so each library finds its own side. `distro/ffmpeg/test/build.sh` builds a program that shows it.
+
+## Where the libraries are
+
+They are in `haiku_datatranslators`, the package of the add-on, in `/boot/system/lib`. The recipe's own packages, `r5_ffmpeg` and `r5_ffmpeg_devel`, are only inputs of the build. Nothing on the image asks for them.
+
+The reason is the update service. It replaces the packages that a computer has and skips a listed package that the computer does not have (`plan_update()` in `distro/update/server/Install.cpp`). A separate `r5_ffmpeg` would never arrive.
+
+`haiku_datatranslators` names no `lib:` in its `provides`, so no other package can come to depend on these libraries. It does require the ten libraries that they are linked with. That list is in its package info and in `build-ffmpeg.sh`; change both together.
+
+**An update from Alpha 1** goes like this in the code. `haiku_datatranslators` is on every R5 computer and its hash differs, so it is downloaded. `commit_update()` puts all changed packages in one transaction: the new file is activated and the old one deactivated. package_daemon hands that to packagefs in one call, and `Volume::_ChangeActivation()` loads the new packages first, then swaps them under one lock, and puts the old ones back when that fails. The old add-on therefore goes out together with the arrival of the new one and its libraries. `ffmpeg6` is not in the new list, so it stays on that computer, with the packages it requires. Those include everything that ours needs: Alpha 1's `ffmpeg6-6.1.5-2` asks for bzip2, dav1d, game_music_emu, libiconv, liblzma, libopenmpt, OpenSSL 3, libtheora, libxml2 and zlib, and also for what brings `libvorbisfile` and `libharfbuzz`. Going back to the older state puts the old add-on back, which finds `ffmpeg6` still there.
+
+The minimum image has no media plugins. Its `haiku_datatranslators` gets no FFmpeg and asks for nothing new.
 
 ## Formats
 
@@ -30,7 +44,7 @@ The libraries are called `libavcodec_r5.so.62` and so on, and their symbol versi
 | Demuxers | 354 | 362 | none | |
 | Muxers | 176 | 182 | `fifo_test` | No, a test of FFmpeg itself |
 | Protocols | 40 | 40 | `hls` | No. FFmpeg 8 removed this old handler. HLS streams use the `hls` demuxer, which is there |
-| Filters | 446 | 443 | `afifo`, `ass`, `derain`, `dnn_classify`, `dnn_detect`, `dnn_processing`, `fifo`, `ladspa`, `sr`, `subtitles` | No. It uses `buffer`, `yadif` and `buffersink` |
+| Filters | 446 | 441 | `afifo`, `ass`, `codecview`, `derain`, `dnn_classify`, `dnn_detect`, `dnn_processing`, `fifo`, `ladspa`, `sr`, `subtitles` | No. It uses `buffer`, `yadif` and `buffersink` |
 | Bitstream filters | 44 | 49 | `mp3decomp` | No, it uses none |
 
 New are, among others, the decoders for VVC, APV, ProRes RAW and RV60.
@@ -51,14 +65,14 @@ A new 8.1.x:
 
 1. Put the version and the sha256 of the `.tar.xz` in `distro/ffmpeg/pins.sh`, and set `FFMPEG_REV` to 1. Check FFmpeg's signature on the archive.
 2. Read `Changelog` from the old version on, and look in `configure` whether the licence rules changed.
-3. Run `distro/ffmpeg/build-ffmpeg.sh`. It stops when the licence line, a library name, a symbol version or an option is not what we ask for.
+3. Run `distro/ffmpeg/build-ffmpeg.sh`. It stops when the licence line, the licence of a compiled file, a library name, a symbol version or an option is not what we ask for.
 4. Run `scripts/ffmpeg-formats.py <old lib folder> <new lib folder>`. It ends with 1 when something is gone; write in `CHANGELOG.md` why that is all right.
 5. Run `distro/ffmpeg/test/build.sh`, with HaikuPorts' `ffmpeg8` of the same version when there is one.
 6. Upload the packages and the source archive, after the owner's yes (`distro/packages/README.md`), and change the version in `scripts/pin-haikuports-list.sh`.
 7. Build the image; play a file of each kind, and save one.
 
-A new major version changes the numbers behind the library names and may drop calls that the add-on uses. That is a change of its own, with a look at the code.
+A new major version changes the numbers behind the library names, which are also in `BuildFeatures`, and may drop calls that the add-on uses. That is a change of its own, with a look at the code.
 
 ## Way back
 
-The add-on also builds with `ffmpeg6`. `distro/rest/build/jam/BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list and `ffmpeg6_devel` otherwise.
+The add-on also builds with `ffmpeg6`. `distro/rest/build/jam/BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list and `ffmpeg6_devel` otherwise. With `ffmpeg6` the package `haiku_datatranslators` is the one of before: no libraries in it, and it asks for `lib:libavcodec`. To go back, take the two `r5_ffmpeg` lines out of `scripts/pin-haikuports-list.sh`.

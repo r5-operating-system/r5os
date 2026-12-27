@@ -225,6 +225,8 @@ In the DRM library, the AMD front end answers `HW_IP_INFO`, `HW_IP_COUNT`, `FW_V
 
 The FFmpeg recipe lives in the repository, as those of Mesa and PDFium do. It is built with `--enable-vulkan`, without `--enable-gpl` and `--enable-nonfree`, and with the libraries that the HaikuPorts package uses, after a check of each licence. HaikuPorts programs that need `ffmpeg6` can keep that package next to it.
 
+The libraries are not a package of their own on a computer. They are in `haiku_datatranslators`, the package of the plugin, under names that only the plugin asks for (`docs/FFMPEG.md`). The update service replaces packages that a computer has and never brings a new one, so a separate package would not reach a computer that updates. The recipe's own package, `r5_ffmpeg`, is an input of the build, like Skia's and PDFium's.
+
 ### The decoder
 
 - The plugin makes one Vulkan device per program, the first time a video could use it. app_server's device is not involved.
@@ -267,7 +269,7 @@ These are facts for the owner, not legal advice.
 | R5 kernel parts, interface, library | MIT | |
 
 - **Mesa** calls H.264, H.265 and VC-1 its patent codecs. `-Dvideo-codecs` leaves them out by default (`all_free`), and its description says that distributors may want to ask their legal department.
-- **R5 already ships** software decoders for H.264 and H.265, in the FFmpeg package. Decision 1 adds the code that drives the hardware decoders in Mesa.
+- **R5 already ships** software decoders for H.264 and H.265, in FFmpeg. Decision 1 adds the code that drives the hardware decoders in Mesa.
 - Whether a licence for the hardware covers the software that drives it is a legal question. This document does not answer it.
 - Decision 1 is one build option: `-Dvideo-codecs=all_free,h264dec,h265dec`. No encoder and no VC-1. Going back means building Mesa without the last two; the applications then use the processor again.
 - Before anything is added: the report that `docs/LICENSING.md` asks for, the rows there, `THIRD_PARTY_NOTICES.md`, and the licence texts.

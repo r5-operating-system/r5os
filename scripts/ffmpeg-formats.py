@@ -117,7 +117,7 @@ class Elf:
 
 
 def library(folder, name):
-	for pattern in ("lib%s.so.*.*", "lib%s_r5.so.*.*"):
+	for pattern in ("lib%s.so.*.*", "lib%s_r5.so.*"):
 		found = glob.glob(os.path.join(folder, pattern % name))
 		if len(found) == 1:
 			return Elf(found[0])

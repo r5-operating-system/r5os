@@ -207,12 +207,20 @@ if [ IsPackageAvailable mesa_devel ] {
 local ffmpegPackage = ffmpeg6 ;
 local ffmpegSuffix = "" ;
 local ffmpegHeaders = $(developHeadersDir) ;
+# What the package HaikuDataTranslators takes over; empty with ffmpeg6.
+local ffmpegShared ;
+local ffmpegDocumentation ;
 if [ IsPackageAvailable r5_ffmpeg_devel ] {
 	ffmpegPackage = r5_ffmpeg ;
 	ffmpegSuffix = _r5 ;
 	ffmpegHeaders = $(developHeadersDir)/r5_ffmpeg ;
+	ffmpegShared = libavcodec_r5.so.62 libavfilter_r5.so.11
+		libavformat_r5.so.62 libavutil_r5.so.60 libswresample_r5.so.6
+		libswscale_r5.so.9 ;
+	ffmpegDocumentation = COPYING.LGPLv2.1 CREDITS LICENSE.md NOTICES.txt
+		SOURCE.txt ;
+	EnableBuildFeatures r5_ffmpeg ;
 }
-# SPDX-SnippetEnd
 if [ IsPackageAvailable $(ffmpegPackage)_devel ] {
 	local ffmpegLibs = libavformat libavcodec libavfilter libswscale libavutil
 		libswresample ;
@@ -221,6 +229,9 @@ if [ IsPackageAvailable $(ffmpegPackage)_devel ] {
 	ExtractBuildFeatureArchives ffmpeg :
 		file: base $(ffmpegPackage)
 			runtime: lib
+			sharedLibraries: lib/$(ffmpegShared)
+			documentation:
+				documentation/packages/r5_ffmpeg/$(ffmpegDocumentation)
 		file: devel $(ffmpegPackage)_devel
 			depends: base
 			libraries: $(developLibDir)/$(ffmpegLibs)
@@ -232,6 +243,7 @@ if [ IsPackageAvailable $(ffmpegPackage)_devel ] {
 } else {
 	unavailableBuildFeatures += ffmpeg ;
 }
+# SPDX-SnippetEnd
 
 
 # Fluidlite

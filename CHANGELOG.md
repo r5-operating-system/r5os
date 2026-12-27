@@ -18,7 +18,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.**
 
-- `distro/ffmpeg` builds FFmpeg 8.1.4 for R5, LGPL-2.1-or-later, with library names and symbol versions of its own. The package is not uploaded, so the image still has `ffmpeg6`.
+- `distro/ffmpeg` builds FFmpeg 8.1.4 for R5, LGPL-2.1-or-later, with library names and symbol versions of its own. The packages are not uploaded, so the image still has `ffmpeg6`.
+- The six libraries go into `haiku_datatranslators`, next to the add-on, with FFmpeg's licence and notices. The update service never brings a package that a computer does not have, so a package of its own would not arrive.
+- License info, About R5 and `THIRD_PARTY_NOTICES.md` name FFmpeg 8.1.4.
 - `AVCodecEncoder.cpp`, `AVFormatWriter.cpp` and `AVFormatWriter.h` of the add-on are in `distro/media`. They no longer use `avcodec_close()` and the format lists that FFmpeg 8 drops. The same files build with FFmpeg 6.
 - `BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list, and `ffmpeg6_devel` otherwise.
 - The `haiku` package asks for `libvorbisfile` and `libharfbuzz`. `libmidi` and FreeType use them, but only `ffmpeg6` brought them to the image.
@@ -28,7 +30,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not tested.** No image, no QEMU, no playing or saving on R5. The test program has not run.
 
-**Limits.** An update from an older R5 would not install a new package: the update service skips what the computer does not have. How FFmpeg gets there is open.
+**Mistakes, fixed.** The first build of our FFmpeg had code under the GPL in it, although FFmpeg called it LGPL: the filters `perlin` and `codecview` use such files and `configure` does not check that. Both are out, and the recipe now reads the header of every compiled file. The same build used `libiconv` without naming it, because `configure` with `--disable-autodetect` looks for iconv in the C library only and goes on when it is not there. The recipe names the library, and a function without a library now stops the build. That build was never published.
+
+**Limits.** The update from Alpha 1 is followed in the code (`docs/FFMPEG.md`), not tried. The rules that fill the package ran with stand-ins, not in a build of R5.
 
 ## 2026-12-27 - A plan for playing videos with the graphics card
 

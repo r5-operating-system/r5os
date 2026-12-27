@@ -4,7 +4,10 @@
 #
 # Cross-build FFmpeg for R5's Media Kit plugin (#6265, step A1 of
 # docs/design/VIDEO-DECODE.md) and pack:
-#   r5_ffmpeg         six libraries, both images
+#   r5_ffmpeg         the six libraries. The build of R5 puts them in the
+#                     package of the plugin, haiku_datatranslators
+#                     (build/jam/packages/HaikuDataTranslators); this package
+#                     itself is not on an image
 #   r5_ffmpeg_devel   headers and link libraries, only for the build
 #   r5_ffmpeg-<version>-source.tar.xz   the release archive, our patches and
 #                     this recipe: the source that LGPL-2.1 asks for
@@ -108,6 +111,13 @@ for patch in "$HERE"/patches/*.patch; do
 	patch -p1 --forward --batch -d "$SRC" < "$patch"
 done
 
+# perlin and codecview are under the LGPL themselves but use files under the
+# GPL (perlin.c, qp_table.c), and configure does not notice; notices.py does.
+#
+# With --disable-autodetect, configure looks for iconv in the C library only,
+# and goes on without a word when it is not there. So we name the library, and
+# a function without a library stops the build (--no-undefined).
+#
 # The encoders on the graphics card stay out: a program that asks for "an
 # H.264 encoder" would get one that no computer can run yet.
 CONFIGURE=(
@@ -128,6 +138,8 @@ CONFIGURE=(
 	--enable-libxml2 --enable-openssl
 	--enable-vulkan
 	--disable-encoder=av1_vulkan,ffv1_vulkan,h264_vulkan,hevc_vulkan,prores_ks_vulkan
+	--disable-filter=codecview,perlin
+	--extra-libs=-liconv --extra-ldsoflags=-Wl,--no-undefined
 )
 cd "$BUILD"
 "$SRC/configure" "${CONFIGURE[@]}" > "$FFMPEG_WORK/configure.log" 2>&1 \
@@ -152,11 +164,16 @@ make -j"$(nproc)" > "$FFMPEG_WORK/make.log" 2>&1 \
 	|| { grep -m20 -E 'error|Error' "$FFMPEG_WORK/make.log" >&2; die make; }
 make DESTDIR="$INSTALL" install > "$FFMPEG_WORK/install.log" 2>&1 || die "make install"
 INST="$INSTALL/boot/system"
+# Stops when a file under the GPL was compiled in.
+python3 "$HERE/notices.py" "$SRC" "$BUILD" > "$FFMPEG_WORK/notices.txt" || die "licences"
 
 # --- Checks on what was built ---
-allowed=" libbz2.so.1.0 libcrypto.so.3 libdav1d.so.7 libgcc_s.so.1 libgme.so.0 libiconv.so.2 \
-liblzma.so.5 libnetwork.so libogg.so.0 libopenmpt.so.0 libroot.so libssl.so.3 libstdc++.so.6 \
-libtheora.so.0 libtheoradec.so.1 libtheoraenc.so.1 libxml2.so.16 libz.so.1 "
+# Exactly these, as in the "requires" below and in the package info of
+# haiku_datatranslators.
+expected="libbz2.so.1.0 libcrypto.so.3 libdav1d.so.7 libgme.so.0 libiconv.so.2 liblzma.so.5 \
+libnetwork.so libopenmpt.so.0 libroot.so libssl.so.3 libtheoradec.so.1 libtheoraenc.so.1 \
+libxml2.so.16 libz.so.1"
+linked=""
 major() { sed -n "s/^lib$1_VERSION_MAJOR=//p" "$BUILD/lib$1/lib$1.version"; }
 version() { sed -n "s/^lib$1_VERSION=//p" "$BUILD/lib$1/lib$1.version"; }
 for lib in "${LIBS[@]}"; do
@@ -166,8 +183,7 @@ for lib in "${LIBS[@]}"; do
 	dynamic="$("$READELF" -d "$file")"
 	grep -q "SONAME.*\[lib${lib}_r5.so.$(major "$lib")\]" <<< "$dynamic" || die "soname of $lib"
 	for needed in $(sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' <<< "$dynamic"); do
-		[[ "$needed" == lib*_r5.so.* || "$allowed" == *" $needed "* ]] \
-			|| die "$lib needs $needed"
+		[[ "$needed" == lib*_r5.so.* ]] || linked+="$needed"$'\n'
 	done
 	versions="$("$READELF" -V "$file")"
 	grep -q "LIB${lib^^}_R5_$(major "$lib")" <<< "$versions" || die "symbol versions of $lib"
@@ -175,19 +191,49 @@ for lib in "${LIBS[@]}"; do
 		die "a path of the build computer is in $lib"
 	fi
 done
+linked="$(printf '%s' "$linked" | LC_ALL=C sort -u | paste -sd' ')"
+[[ "$linked" == "$expected" ]] || die "linked with: $linked"
 
 # --- Runtime package ---
 rm -rf "$STAGE_RT" "$STAGE_DEV"
 DOC="$STAGE_RT/documentation/packages/r5_ffmpeg"
 mkdir -p "$STAGE_RT/lib" "$DOC"
-cp -a "$INST"/lib/lib*_r5.so.* "$STAGE_RT/lib/"
-cp "$SRC/LICENSE.md" "$SRC/CREDITS" "$DOC/"
+# One file per library, under the name that programs ask for. With the usual
+# link to a longer name, jam would copy the link and not the library.
+for lib in "${LIBS[@]}"; do
+	cp "$INST/lib/lib${lib}_r5.so.$(version "$lib")" "$STAGE_RT/lib/lib${lib}_r5.so.$(major "$lib")"
+done
+cp "$SRC/LICENSE.md" "$SRC/CREDITS" "$SRC/COPYING.LGPLv2.1" "$DOC/"
+{
+	cat <<'NOTICES'
+FFmpeg is under the GNU Lesser General Public License, version 2.1 or later;
+the text is in COPYING.LGPLv2.1. Some of its source files have a licence of
+their own. Their notices are at the end of this file.
+
+This software is based in part on the work of the Independent JPEG Group.
+R5 did not change the files of that group; FFmpeg's changes are in them.
+
+The libraries below are separate files from packages of their own. FFmpeg
+opens them; no code of them is in these libraries.
+
+  bzip2 (bzip2-1.0.6), dav1d (BSD-2-Clause), game_music_emu
+  (LGPL-2.1-or-later), libiconv (LGPL-2.1-or-later), liblzma (0BSD),
+  libopenmpt and libtheora (BSD-3-Clause), libxml2 (MIT), OpenSSL
+  (Apache-2.0), zlib (Zlib), and at run time, when it is there, the Vulkan
+  loader (Apache-2.0)
+
+Notices in the source files of FFmpeg that are in these libraries:
+
+NOTICES
+	cat "$FFMPEG_WORK/notices.txt"
+} > "$DOC/NOTICES.txt"
 {
 	echo "FFmpeg $VER: $FFMPEG_URL"
 	echo "  sha256 $FFMPEG_SHA"
 	echo "With the patches of distro/ffmpeg/patches in"
 	echo "https://github.com/r5-operating-system/r5os. The archive, the patches and the"
-	echo "recipe are also in r5_ffmpeg-$VER-$REV-source.tar.xz, next to this package."
+	echo "recipe are in r5_ffmpeg-$VER-$REV-source.tar.xz at"
+	echo "https://github.com/r5-operating-system/r5os/releases/tag/pkg-r5_ffmpeg-$VER-$REV"
 	echo
 	echo "configure ${CONFIGURE[*]}"
 } > "$DOC/SOURCE.txt"
@@ -217,7 +263,7 @@ urls {
 INFO
 }
 {
-	info r5_ffmpeg "FFmpeg for R5's Media Kit" "The part of FFmpeg $VER that R5 plays and saves sound and video with. It can use the graphics card through Vulkan. Programs from HaikuPorts use their own ffmpeg packages, which can be installed next to this one."
+	info r5_ffmpeg "FFmpeg for the build of R5" "The part of FFmpeg $VER that R5 plays and saves sound and video with. The build of R5 puts these libraries in haiku_datatranslators, so nobody has to install this package."
 	echo "provides {"
 	echo "	r5_ffmpeg = $VER compat >= 8.1"
 	provides lib
@@ -231,7 +277,6 @@ requires {
 	lib:libgme
 	lib:libiconv
 	lib:liblzma
-	lib:libogg
 	lib:libopenmpt
 	lib:libssl >= 3
 	lib:libtheoradec
@@ -247,7 +292,7 @@ INFO
 mkdir -p "$STAGE_DEV/develop/headers" "$STAGE_DEV/develop/lib/pkgconfig"
 cp -a "$INST/develop/headers/r5_ffmpeg" "$STAGE_DEV/develop/headers/"
 for lib in "${LIBS[@]}"; do
-	ln -s "../../lib/lib${lib}_r5.so.$(version "$lib")" "$STAGE_DEV/develop/lib/lib${lib}_r5.so"
+	ln -s "../../lib/lib${lib}_r5.so.$(major "$lib")" "$STAGE_DEV/develop/lib/lib${lib}_r5.so"
 	pc="$STAGE_DEV/develop/lib/pkgconfig/lib${lib}_r5.pc"
 	# Private libraries are only for static linking, which we do not offer.
 	sed -e '/^Libs.private/d' -e '/^Requires.private/d' "$(find "$INST" -name "lib${lib}_r5.pc")" > "$pc"
@@ -266,7 +311,7 @@ done
 NAME="r5_ffmpeg-$VER-$REV-source"
 rm -rf "${FFMPEG_WORK:?}/$NAME"
 mkdir -p "$FFMPEG_WORK/$NAME"
-cp "$DL/ffmpeg-$VER.tar.xz" "$HERE"/*.sh "$FFMPEG_WORK/$NAME/"
+cp "$DL/ffmpeg-$VER.tar.xz" "$HERE"/*.sh "$HERE"/*.py "$FFMPEG_WORK/$NAME/"
 cp -r "$HERE/patches" "$FFMPEG_WORK/$NAME/"
 
 mkdir -p "$OUT_DIR"

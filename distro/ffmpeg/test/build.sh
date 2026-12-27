@@ -7,7 +7,7 @@
 #
 #   distro/ffmpeg/test/build.sh <output folder>
 #
-# On R5, with ffmpeg8 installed from HaikuPorts and r5_ffmpeg of the image:
+# On R5, with ffmpeg8 installed from HaikuPorts and an R5 build with r5_ffmpeg:
 #
 #   ./two-ffmpegs "$PWD/two-ffmpegs-addon"
 set -euo pipefail
