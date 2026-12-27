@@ -286,6 +286,16 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 
 **Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
 
+## 2026-12-26 - Icons: all icons R5 drew are in icons/
+
+**Problem.** `icons/` had 22 icons, those of 19 and 20 December. The icons R5 made after that could only be taken from the source of each program.
+
+**What changed.** The folder now has 138 icons, each as HVIF and as SVG: 116 more programs, settings, disks, servers and daemons, file types, store apps, and the 37 icons for TowerUp. `scripts/export-icons.py` has them in its table, and `--apps <checkout of r5-apps>` reads the icons of the store apps. `icons/overview.png` shows all of them. `icons/LICENSE` now names every icon that has a part of a Haiku icon in it.
+
+**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. Nothing in R5 itself changes.
+
+**Tested.** `scripts/export-icons.py --check` passes, with and without `--apps`. All 138 SVG files were drawn in a browser at 96 pixels and compared with the HVIF files: at most 2 % of the pixels of an icon differ clearly. Not built, because no program changes.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
