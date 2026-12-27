@@ -66,6 +66,10 @@ static const bigtime_t kAbortPollInterval = 10000;
 // (Linux: xhci_handle_cmd_stop_ep()).
 static const int32 kEndpointTries = 10;
 static const bigtime_t kEndpointTryInterval = 10000;
+// When the controller is slow with its refusals, the tries end after this time.
+// With an answer to the last commands just before kControllerTimeout, that is
+// still before a pipe gives up waiting (Object::WaitForIdle()).
+static const bigtime_t kEndpointTriesTime = 2000000;
 // SPDX-SnippetEnd
 
 
@@ -2027,11 +2031,46 @@ XHCI::_ReleaseDoorbell(xhci_endpoint* endpoint, bool ring)
 }
 
 
+/*!	How often to send the commands that stop an endpoint and give it the new start
+	of its ring. Without \a patient that is twice, without a pause, and then the
+	controller is not stopped for a refusal. The endpoint is locked.
+*/
+xhci_tries
+XHCI::_Tries(xhci_endpoint* endpoint, bool patient)
+{
+	xhci_tries tries;
+	tries.patient = patient;
+	tries.count = patient ? kEndpointTries : 1;
+	tries.end = atomic_get64(&endpoint->tries_time) + kEndpointTriesTime;
+	return tries;
+}
+
+
+/*!	Whether try \a i, from 0 on, was the last one. The time is the sum of what the
+	commands took and the pauses, see _WaitForCommand(). (With two threads that
+	try at the same time, it is the sum of both.)
+*/
+bool
+XHCI::_IsLastTry(xhci_endpoint* endpoint, const xhci_tries& tries, int32 i)
+{
+	return i >= tries.count
+		|| atomic_get64(&endpoint->tries_time) >= tries.end;
+}
+
+
+void
+XHCI::_PauseTries(xhci_endpoint* endpoint)
+{
+	snooze(kEndpointTryInterval);
+	atomic_add64(&endpoint->tries_time, kEndpointTryInterval);
+}
+
+
 /*!	Stops an endpoint, also one that is halted. The caller holds the doorbell
 	and does not have the lock: a transfer that completes meanwhile needs it.
 */
 status_t
-XHCI::_StopForRestart(xhci_endpoint* endpoint)
+XHCI::_StopForRestart(xhci_endpoint* endpoint, const xhci_tries& tries)
 {
 	for (int32 i = 0; ; i++) {
 		if (endpoint->device == NULL) {
@@ -2052,10 +2091,10 @@ XHCI::_StopForRestart(xhci_endpoint* endpoint)
 		// error, or that another thread was first. In that case, try again; if
 		// the endpoint is already stopped, StopEndpoint will notice this.
 		// (XHCI 1.2 § 4.6.9 p137.)
-		if (status != B_IO_ERROR || i == kEndpointTries)
+		if (status != B_IO_ERROR || _IsLastTry(endpoint, tries, i))
 			return status;
 		if (i > 0)
-			snooze(kEndpointTryInterval);
+			_PauseTries(endpoint);
 	}
 }
 
@@ -2077,17 +2116,17 @@ XHCI::_HasCallersMemory(xhci_endpoint* endpoint)
 
 /*!	For an endpoint that the controller still refused to stop, or to give the new
 	start of its ring, after all tries. Returns whether the controller was stopped
-	for that. It is only when it could write to the memory of a caller, or read
-	it, after the transfer has ended. The endpoint is locked.
+	for that. It is only when the endpoint runs, and could write to the memory of
+	a caller, or read it, after the transfer has ended. An endpoint in another
+	state does not run before its doorbell rings, and needs_restart prevents that
+	until the controller has accepted a new start. The endpoint is locked.
 */
 bool
 XHCI::_StopIfInUse(xhci_endpoint* endpoint)
 {
-	// (the controller does not run an endpoint that is halted, and needs a
-	// Reset Endpoint for that)
 	const uint8 state = _GetEndpointState(endpoint);
-	if (state == ENDPOINT_STATE_DISABLED || state == ENDPOINT_STATE_HALTED
-		|| !_HasCallersMemory(endpoint) || !Lock()) {
+	if (state != ENDPOINT_STATE_RUNNING || !_HasCallersMemory(endpoint)
+		|| !Lock()) {
 		return false;
 	}
 
@@ -2172,14 +2211,15 @@ XHCI::_KeepDescriptors(DoublyLinkedList<xhci_td>& tdList)
 
 	\a tdList is for _FreeDescriptors(). On success it has what was on the ring.
 	If the controller refuses, that stays with the endpoint, as it may still be
-	used, and \a tdList has what was queued meanwhile. When it is the memory of a
-	caller, the controller is stopped first, and that is a success.
+	used, and \a tdList has what was queued meanwhile. When the endpoint still
+	runs then, with the memory of a caller, the controller is stopped, and that is
+	a success. That needs \a tries that are patient.
 
 	The endpoint may also be one that _StopForRestart() did not stop.
 */
 status_t
 XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
-	DoublyLinkedList<xhci_td>& tdList)
+	DoublyLinkedList<xhci_td>& tdList, const xhci_tries& tries)
 {
 	while (endpoint->restarting && _HasCallersMemory(endpoint)) {
 		// Another thread is doing it. Until it is done, the caller must not end
@@ -2223,15 +2263,15 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 
 		for (int32 i = 0; ; i++) {
 			status = SetTRDequeue(start, 0, id + 1, slot);
-			if (status != B_IO_ERROR || i == kEndpointTries
-				|| endpoint->device == NULL) {
+			if (status != B_IO_ERROR || endpoint->device == NULL
+				|| _IsLastTry(endpoint, tries, i)) {
 				break;
 			}
 
 			// Most likely it runs after all, or a transfer halted it.
 			if (i > 0)
-				snooze(kEndpointTryInterval);
-			status = _StopForRestart(endpoint);
+				_PauseTries(endpoint);
+			status = _StopForRestart(endpoint, tries);
 			if (status != B_OK)
 				break;
 		}
@@ -2255,7 +2295,7 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 	}
 
 	if (status == B_IO_ERROR && endpoint->ring_clears == ringClears
-		&& _StopIfInUse(endpoint)) {
+		&& tries.patient && _StopIfInUse(endpoint)) {
 		status = B_OK;
 	}
 
@@ -2309,9 +2349,15 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 		return;
 	}
 
+	// This is on the way of a new transfer, and can be the thread that finishes
+	// all of them. So it does not try for long, unless the controller still uses
+	// the memory of a caller: that ends here, one way or the other.
+	const xhci_tries tries = _Tries(endpoint,
+		_GetEndpointState(endpoint) == ENDPOINT_STATE_RUNNING
+			&& _HasCallersMemory(endpoint));
 	endpoint->doorbell_holds++;
 	endpointLocker.Unlock();
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 	endpointLocker.Lock();
 	if (endpoint->trbs == NULL)
 		return;
@@ -2327,7 +2373,7 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 	int32 transfersCount = 0;
 	DoublyLinkedList<xhci_td> tdList;
 	if (status == B_OK || status == B_IO_ERROR)
-		status = _RestartRing(endpoint, endpointLocker, tdList);
+		status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 	else {
 		// (also when the computer slept, and the ring is a new one)
 		endpoint->needs_restart = true;
@@ -2945,6 +2991,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 
 	// The doorbell would start the endpoint again.
 	endpoint->doorbell_holds++;
+	const xhci_tries tries = _Tries(endpoint, true);
 	// SPDX-SnippetEnd
 
 	// It is possible that while waiting for the stop-endpoint command to
@@ -2954,7 +3001,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 	// SPDX-SnippetEnd
 	endpointLocker.Lock();
 
@@ -2977,7 +3024,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	DoublyLinkedList<xhci_td> tdList;
 	if (endpoint->trbs != NULL && (status == B_OK || status == B_IO_ERROR)) {
 		// When this fails, the TDs stay with the endpoint, as below.
-		status = _RestartRing(endpoint, endpointLocker, tdList);
+		status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 	} else {
 		// We couldn't stop the endpoint. Most likely the device has been
 		// removed and the endpoint was stopped by the hardware, or is
@@ -5542,6 +5589,11 @@ XHCI::DoCommand(xhci_trb* trb)
 
 	status_t status = _WaitForCommand(
 		mustAnswer ? kControllerTimeout : kCommandTimeout);
+	if (mustAnswer || type == TRB_TYPE_RESET_ENDPOINT) {
+		xhci_device& device = fDevices[TRB_3_SLOT_GET(trb->flags)];
+		atomic_add64(&device.endpoints[TRB_3_ENDPOINT_GET(trb->flags) - 1]
+			.tries_time, fCommandTime);
+	}
 	if (status != B_OK) {
 		if (status == B_TIMED_OUT) {
 			TRACE_ERROR("no answer to command %" B_PRIu32 "\n", type);
@@ -5575,15 +5627,19 @@ XHCI::DoCommand(xhci_trb* trb)
 /*!	Waits for the answer to the last command. The caller has the bus locked. The
 	time is counted in short waits and not read from the clock: when the whole
 	computer stood still (a virtual machine, the kernel debugger), the controller
-	still gets its time after that.
+	still gets its time after that. fCommandTime is how long it took, counted in
+	the same way.
 */
 status_t
 XHCI::_WaitForCommand(bigtime_t timeout)
 {
 	for (bigtime_t waited = 0; waited < timeout;
 			waited += kCommandPollInterval) {
+		const bigtime_t start = system_time();
 		status_t status = acquire_sem_etc(fCmdCompSem, 1, B_RELATIVE_TIMEOUT,
 			kCommandPollInterval);
+		fCommandTime = waited
+			+ min_c(system_time() - start, kCommandPollInterval);
 		if (status != B_TIMED_OUT)
 			return status;
 
@@ -6137,11 +6193,12 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		return;
 	}
 	endpoint->recovering = true;
+	const xhci_tries tries = _Tries(endpoint, true);
 	endpointLocker.Unlock();
 
 	TRACE("recovering halted endpoint %" B_PRIu8 " of slot %" B_PRIu8 "\n",
 		endpoint->id, endpoint->device->slot);
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 
 	endpointLocker.Lock();
 	if (endpoint->trbs == NULL)
@@ -6180,7 +6237,7 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		if (status == B_IO_ERROR) {
 			// The controller refuses, and may still use what is on the ring.
 			endpoint->doorbell_holds++;
-			status = _RestartRing(endpoint, endpointLocker, tdList);
+			status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 			_ReleaseDoorbell(endpoint, status == B_OK);
 		}
 	} else if (!endpoint->td_list.IsEmpty())
@@ -6217,8 +6274,9 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 		endpoint->id, endpoint->device->slot);
 
 	endpoint->doorbell_holds++;
+	const xhci_tries tries = _Tries(endpoint, true);
 	endpointLocker.Unlock();
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 	endpointLocker.Lock();
 	if (endpoint->trbs == NULL)
 		return;
@@ -6228,7 +6286,7 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 	DoublyLinkedList<xhci_td> tdList;
 	endpoint->status = 0;
 	if (status == B_OK || status == B_IO_ERROR)
-		status = _RestartRing(endpoint, endpointLocker, tdList);
+		status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 	else
 		endpoint->needs_restart = true;
 	_ReleaseDoorbell(endpoint, status == B_OK);

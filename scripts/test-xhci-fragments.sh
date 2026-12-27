@@ -26,7 +26,7 @@ for header in SupportDefs.h KernelExport.h debug.h module.h bus/PCI.h USB3.h \
 	: > "$out/$header"
 done
 
-for name in "struct xhci_td" "struct xhci_endpoint"; do
+for name in "struct xhci_td" "struct xhci_endpoint" "struct xhci_tries"; do
 	tr -d '\r' < "$sources/xhci.h" \
 		| awk -v name="$name" 'index($0, name) == 1 && /{$/ { on = 1 }
 			on { print } on && /^};/ { exit }'
@@ -66,7 +66,8 @@ functions xhci_error_string XHCI::_TakeTransfers XHCI::_EndTransfers \
 	XHCI::_StopForGood XHCI::Noop XHCI::SetAddress XHCI::ResetEndpoint \
 	XHCI::StopEndpoint XHCI::SetTRDequeue XHCI::ProcessEvents XHCI::WaitOpBits \
 	XHCI::_SkipOldEvents XHCI::_KeepDescriptors XHCI::CleanupDevice \
-	XHCI::DisableSlot XHCI::_HasCallersMemory XHCI::_StopIfInUse \
+	XHCI::DisableSlot XHCI::_HasCallersMemory XHCI::_StopIfInUse XHCI::_Tries \
+	XHCI::_IsLastTry XHCI::_PauseTries \
 	XHCI::_RecoverHaltedEndpoint XHCI::RecoverHaltedEndpoint
 g++ -std=c++17 -g -w -fpermissive -fsanitize=address,undefined -I"$out" \
 	-o "$out/test" "$out/dead_test.cpp"

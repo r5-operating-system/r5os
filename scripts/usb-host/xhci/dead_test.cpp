@@ -70,6 +70,13 @@ static inline int32 atomic_set(int32* value, int32 set)
 
 
 static inline int64 atomic_get64(int64* value) { return *value; }
+static inline int64
+atomic_add64(int64* value, int64 add)
+{
+	const int64 old = *value;
+	*value += add;
+	return old;
+}
 static inline void atomic_set64(int64* value, int64 set) { *value = set; }
 
 
@@ -164,8 +171,14 @@ public:
 	void		_ReleaseDoorbell(xhci_endpoint* endpoint, bool ring);
 	status_t	_RestartRing(xhci_endpoint* endpoint,
 					MutexLocker& endpointLocker,
-					DoublyLinkedList<xhci_td>& tdList);
-	status_t	_StopForRestart(xhci_endpoint* endpoint);
+					DoublyLinkedList<xhci_td>& tdList,
+					const xhci_tries& tries);
+	status_t	_StopForRestart(xhci_endpoint* endpoint,
+					const xhci_tries& tries);
+	xhci_tries	_Tries(xhci_endpoint* endpoint, bool patient);
+	bool		_IsLastTry(xhci_endpoint* endpoint, const xhci_tries& tries,
+					int32 i);
+	void		_PauseTries(xhci_endpoint* endpoint);
 	void		_RepairEndpoint(xhci_endpoint* endpoint);
 	int32		_TakeTransfers(xhci_endpoint* endpoint, Transfer** transfers);
 	void		_EndTransfers(Transfer** transfers, int32 count,
@@ -246,6 +259,7 @@ public:
 	int32		fEventPosition = 1 << 16;
 	uint16		fCmdEventIdx = 0;
 	uint8		fCmdEventCcs = 1;
+	bigtime_t	fCommandTime = 0;
 	struct { uint64 baseAddress[256]; }* fDcba;
 	int			freed = 0;
 	pci_info*	fPCIInfo;
@@ -752,7 +766,7 @@ refused(const char* what, bool stop, refusal refuse, bool callersMemory = true,
 	ok = ok && request.callbacks == 1 && request.status == B_CANCELED
 		&& it.driver.fDead == stop && it.UsesMemory() == !stop
 		&& (!callersMemory || !request.tooEarly)
-		&& it.driver.fLock.count == 0 && sNow < 2 * kSecond
+		&& it.driver.fLock.count == 0 && sNow < 3 * kSecond
 		&& logged("controller stopped") == stop;
 	check(ok, what);
 	while (xhci_td* td = it.testDevice.endpoints[0].td_list.RemoveHead())
@@ -864,6 +878,16 @@ test_refusals()
 	check(logged("could not restart the ring") && logged("code 19, state 1")
 			&& std::count(sLog.begin(), sLog.end(), '\n') == 1,
 		"that is one line in the log");
+	refused("it refuses the new start for good, and stays stopped", false,
+		[=](int type, int result) {
+			return type == kStart ? COMP_TRB : result;
+		});
+	check(logged("(completion code 5, state 3)"),
+		"the code and the state are in the log");
+	refused("the same after an error", false,
+		[=](int type, int result) {
+			return type == kStart ? COMP_TRB : result;
+		}, true, [=](Controller&) { set(ENDPOINT_STATE_ERROR); });
 	refused("it refuses the new start, with a buffer of the driver", false,
 		[=](int type, int result) {
 			return type == kStart ? COMP_TRB : result;
@@ -878,11 +902,6 @@ test_refusals()
 			"state 1)") && !logged("does not answer")
 			&& !logged("unsuccessful command"),
 		"one line has the code and the state");
-	refused("it refuses the new start", true,
-		[=](int type, int result) {
-			return type == kStart ? COMP_TRB : result;
-		});
-	check(logged("(completion code 5, state 3)"), "that is logged too");
 	refused("it runs again before each new start", true,
 		[=](int type, int result) {
 			if (type != kStart)
@@ -890,6 +909,101 @@ test_refusals()
 			set(ENDPOINT_STATE_RUNNING);
 			return COMP_CONTEXT_STATE;
 		});
+
+	{
+		// Every refusal takes almost as long as the controller may take.
+		Controller it;
+		Request request;
+		it.Queue(request);
+		it.delays[kStop] = it.delays[kStart] = 4900000;
+		it.refuse = [](int, int) { return COMP_CONTEXT_STATE; };
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(it.driver.fDead && request.callbacks == 1 && !request.tooEarly
+				&& sNow < 12 * kSecond,
+			"a refusal takes 4.9 s each time: it ends within 12 s");
+	}
+	{
+		// 0.6 s for each refusal, without the limit that is 14 s.
+		Controller it;
+		Request request;
+		it.Queue(request);
+		it.delays[kStop] = it.delays[kStart] = 600000;
+		it.refuse = [](int, int) { return COMP_CONTEXT_STATE; };
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(it.driver.fDead && !request.tooEarly && sNow > 2 * kSecond
+				&& sNow < 4 * kSecond,
+			"a refusal takes 0.6 s each time: it ends after 2 to 4 s");
+	}
+
+	printf("-- after a refusal\n");
+	{
+		Controller it;
+		Request first, second, third;
+		xhci_endpoint& endpoint = it.testDevice.endpoints[0];
+		it.Queue(first);
+		it.refuse = [=](int type, int result) {
+			return type == kStart ? COMP_TRB : result;
+		};
+		const auto silent = [&] {
+			return it.EndpointState() == ENDPOINT_STATE_STOPPED
+				&& !it.driver.fDead && endpoint.needs_restart
+				&& endpoint.doorbell_holds == 0;
+		};
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(silent() && first.callbacks == 1, "it stays stopped");
+
+		const bigtime_t before = sNow;
+		const size_t commands = it.executed.size();
+		check(it.Queue(second) != B_OK && silent(),
+			"a new transfer does not start it");
+		check(it.executed.size() - commands <= 3 && sNow - before < 5000,
+			"that is refused without a long wait");
+		endpoint.doorbell_holds++;
+		it.driver._ReleaseDoorbell(&endpoint, true);
+		check(silent(), "nor does a released doorbell");
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(silent(), "nor another cancel");
+
+		it.refuse = nullptr;
+		check(it.Queue(third) == B_OK && it.TransferRuns()
+				&& !endpoint.needs_restart && endpoint.td_list.Head()
+					== endpoint.td_list.Tail(),
+			"it works again when the controller accepts the start");
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(third.callbacks == 1 && !it.driver.fDead, "and stops as usual");
+	}
+	for (int mode = 0; mode < 3; mode++) {
+		// After a refusal the endpoint starts late all the same.
+		Controller it;
+		Request first, second;
+		xhci_endpoint& endpoint = it.testDevice.endpoints[0];
+		it.Queue(first, mode != 2);
+		it.refuse = [=](int type, int result) {
+			return type == kStart ? COMP_TRB : result;
+		};
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		set(ENDPOINT_STATE_RUNNING);
+		const bigtime_t until = mode == 0 ? sNow + 50000 : kNever;
+		it.refuse = [=](int type, int result) {
+			return type == kStop && sNow < until ? COMP_CONTEXT_STATE : result;
+		};
+		const bigtime_t before = sNow;
+		const status_t status = it.Queue(second);
+		if (mode == 0) {
+			check(status == B_OK && !it.driver.fDead && it.TransferRuns(),
+				"it started late, and stops within 0.1 s: it goes on");
+		} else if (mode == 1) {
+			check(status != B_OK && it.driver.fDead,
+				"it started late, and does not stop: the controller is stopped");
+		} else {
+			check(status != B_OK && !it.driver.fDead && sNow - before < 5000,
+				"the same with a buffer of the driver: it goes on");
+		}
+		it.refuse = nullptr;
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		while (xhci_td* td = endpoint.td_list.RemoveHead())
+			it.driver.FreeDescriptor(td);
+	}
 
 	{
 		// Two threads cancel. This one has the transfer, and the other one is
@@ -930,7 +1044,7 @@ test_refusals()
 		static const char* const kWhat[] = {
 			"a halted endpoint goes on with the next transfer",
 			"its new start is refused twice: the controller goes on",
-			"its new start is refused: the controller is stopped",
+			"its new start is refused: the controller goes on",
 			"the same in the other way to recover",
 			"it is refused with a buffer of the driver: it goes on"
 		};
@@ -942,11 +1056,14 @@ test_refusals()
 			other.Endpoint() = ENDPOINT_STATE_HALTED;
 			other.refuse = it.refuse;
 			other.driver.RecoverHaltedEndpoint(&other.testDevice.endpoints[0]);
-			check(other.driver.fDead && third.callbacks == 1
-				&& !third.tooEarly, kWhat[mode]);
+			check(!other.driver.fDead && third.callbacks == 1
+				&& !third.tooEarly && other.EndpointState()
+					== ENDPOINT_STATE_STOPPED, kWhat[mode]);
+			other.refuse = nullptr;
+			other.driver.CancelQueuedTransfers(&other.pipe, false);
 			sIt = &it;
 		} else {
-			check(it.driver.fDead == (mode == 2)
+			check(!it.driver.fDead
 					&& second.callbacks == (mode == 0 ? 0 : 1)
 					&& (mode == 4 || mode == 0 || !second.tooEarly)
 					&& (mode != 0 || it.TransferRuns()),

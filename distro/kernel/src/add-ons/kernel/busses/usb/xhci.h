@@ -106,6 +106,17 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 #define XHCI_WAKE_LIMIT			10000000
 // how far a device can be from the controller: five hubs, and then itself
 #define XHCI_MAX_HUB_DEPTH		6
+
+
+// How long to go on with an endpoint that the controller does not stop, or for
+// which it refuses the new start of the ring. See _Tries().
+struct xhci_tries {
+	int32			count;
+	int64			end;
+		// tries_time of the endpoint at which they end
+	bool			patient;
+		// whether a refusal after that may stop the controller
+};
 // SPDX-SnippetEnd
 
 
@@ -147,6 +158,9 @@ struct xhci_endpoint {
 	bool			restarting;
 	// The completion code of the last command for it that was refused.
 	uint8			refusal;
+	// How long the commands to stop and start it took, with the pauses between
+	// them. It is never set back, see _IsLastTry().
+	int64			tries_time;
 	// The controller did not accept a new start, so where it is on the ring is
 	// not known. The next transfer tries it again, see _RepairEndpoint().
 	bool			needs_restart;
@@ -305,8 +319,14 @@ private:
 									bool ring);
 			status_t			_RestartRing(xhci_endpoint* endpoint,
 									MutexLocker& endpointLocker,
-									DoublyLinkedList<xhci_td>& tdList);
-			status_t			_StopForRestart(xhci_endpoint* endpoint);
+									DoublyLinkedList<xhci_td>& tdList,
+									const xhci_tries& tries);
+			status_t			_StopForRestart(xhci_endpoint* endpoint,
+									const xhci_tries& tries);
+			xhci_tries			_Tries(xhci_endpoint* endpoint, bool patient);
+			bool				_IsLastTry(xhci_endpoint* endpoint,
+									const xhci_tries& tries, int32 i);
+			void				_PauseTries(xhci_endpoint* endpoint);
 			void				_RepairEndpoint(xhci_endpoint* endpoint);
 			int32				_TakeTransfers(xhci_endpoint* endpoint,
 									Transfer** transfers);
@@ -600,6 +620,8 @@ private:
 			uint16				fCmdEventIdx;
 			uint8				fCmdEventCcs;
 				// where the answer to the last command can be
+			bigtime_t			fCommandTime;
+				// how long that answer took
 			// SPDX-SnippetEnd
 			uint8				fCmdCcs;
 

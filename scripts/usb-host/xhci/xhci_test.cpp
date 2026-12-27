@@ -113,9 +113,11 @@ public:
 	void		_WriteRingEntries(xhci_td* td, xhci_endpoint*)
 					{ td->on_ring = true; }
 	void		_ClearRingEntries(xhci_endpoint*, uint8, uint8) {}
-	status_t	_StopForRestart(xhci_endpoint*) { return B_OK; }
+	xhci_tries	_Tries(xhci_endpoint*, bool) { return xhci_tries(); }
+	status_t	_StopForRestart(xhci_endpoint*, const xhci_tries&)
+					{ return B_OK; }
 	status_t	_RestartRing(xhci_endpoint* endpoint, MutexLocker&,
-					DoublyLinkedList<xhci_td>& tdList)
+					DoublyLinkedList<xhci_td>& tdList, const xhci_tries&)
 				{
 					while (xhci_td* td = endpoint->td_list.Head()) {
 						_UnlinkDescriptorForPipe(td, endpoint);
