@@ -298,7 +298,11 @@ struct block_cache : DoublyLinkedListLinkImpl<block_cache> {
 private:
 	static void		_LowMemoryHandler(void* data, uint32 resources,
 						int32 level);
-	cached_block*	_GetUnusedBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cached_block*	_GetUnusedBlock(bool cleanOnly);
+	// SPDX-SnippetEnd
 };
 
 struct cache_transaction {
@@ -1570,6 +1574,7 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 	It will automatically send out TRANSACTION_WRITTEN notices, as well as
 	delete transactions when they are no longer used, and \a deleteTransaction
 	is \c true.
+	The cache stays locked, so \a block is still the same afterwards.
 */
 /*static*/ status_t
 BlockWriter::WriteBlock(block_cache* cache, cached_block* block)
@@ -1577,7 +1582,11 @@ BlockWriter::WriteBlock(block_cache* cache, cached_block* block)
 	BlockWriter writer(cache);
 
 	writer.Add(block);
-	return writer.Write();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return writer.Write(NULL, false);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1847,24 +1856,35 @@ BlockPrefetcher::Allocate()
 	}
 
 	// allocate the blocks
-	for (size_t i = 0; i < finalNumBlocks; ++i) {
-		cached_block* block = fCache->NewBlock(fBlockNumber + i);
-		if (block == NULL) {
-			_RemoveAllocated(0, i);
-			return B_NO_MEMORY;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// They only get into the list of unused blocks when all of them are there:
+	// NewBlock() takes blocks from that list when memory is low.
+	size_t numBlocks = 0;
+	while (numBlocks < finalNumBlocks) {
+		cached_block* block = fCache->NewBlock(fBlockNumber + numBlocks);
+		if (block == NULL)
+			break;
 		fCache->hash.Insert(block);
+		fBlocks[numBlocks++] = block;
+	}
 
-		block->unused = true;
-		fCache->unused_blocks.Add(block);
+	for (size_t i = 0; i < numBlocks; ++i) {
+		fBlocks[i]->unused = true;
+		fCache->unused_blocks.Add(fBlocks[i]);
 		fCache->unused_block_count++;
+	}
 
-		fBlocks[i] = block;
+	if (numBlocks < finalNumBlocks) {
+		_RemoveAllocated(0, numBlocks);
+		return B_NO_MEMORY;
 	}
 
 	fNumAllocated = finalNumBlocks;
 
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2119,29 +2139,40 @@ block_cache::NewBlock(off_t blockNumber)
 	if (low_resource_state(B_KERNEL_RESOURCE_PAGES | B_KERNEL_RESOURCE_MEMORY
 			| B_KERNEL_RESOURCE_ADDRESS_SPACE) != B_NO_LOW_RESOURCE) {
 		// recycle existing instead of allocating a new one
-		block = _GetUnusedBlock();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// One with changes would be written with the lock held, and memory that
+		// is getting low is no reason for that.
+		block = _GetUnusedBlock(true);
+		// SPDX-SnippetEnd
 	}
 	if (block == NULL) {
 		block = (cached_block*)object_cache_alloc(sBlockCache, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (block != NULL) {
 			block->current_data = Allocate();
 			if (block->current_data == NULL) {
 				object_cache_free(sBlockCache, block, 0);
-				return NULL;
+				block = NULL;
 			}
-		} else {
+		}
+		if (block == NULL) {
 			TB(Error(this, blockNumber, "allocation failed"));
 			TRACE_ALWAYS("block allocation failed, unused list is %sempty.\n",
 				unused_blocks.IsEmpty() ? "" : "not ");
 
 			// allocation failed, try to reuse an unused block
-			block = _GetUnusedBlock();
+			block = _GetUnusedBlock(false);
 			if (block == NULL) {
 				TB(Error(this, blockNumber, "get unused failed"));
 				FATAL(("could not allocate block!\n"));
 				return NULL;
 			}
 		}
+		// SPDX-SnippetEnd
 	}
 
 	block->block_number = blockNumber;
@@ -2187,6 +2218,16 @@ block_cache::FreeBlockParentData(cached_block* block)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Frees up to \a count blocks that nobody uses, the oldest first.
+	Without transactions, such a block can still have changes. It stays: the
+	block writer writes it within seconds, and then it can go. Writing it here
+	would be under the lock, or somebody else could start to use the block. And
+	the disk can be an image in a file: when memory is low, that write can wait
+	for the page writer, which can wait for this lock.
+*/
 void
 block_cache::RemoveUnusedBlocks(int32 count, int32 minSecondsOld)
 {
@@ -2198,20 +2239,14 @@ block_cache::RemoveUnusedBlocks(int32 count, int32 minSecondsOld)
 			// The list is sorted by last access
 			break;
 		}
-		if (block->busy_reading || block->busy_writing)
+		if (block->busy_reading || block->busy_writing
+			|| (block->is_dirty && !block->discard)) {
 			continue;
+		}
 
 		TB(Flush(this, block));
 		TRACE("  remove block %" B_PRIdOFF ", last accessed %" B_PRId32 "\n",
 			block->block_number, block->last_accessed);
-
-		// this can only happen if no transactions are used
-		if (block->is_dirty && !block->discard) {
-			if (block->busy_writing)
-				continue;
-
-			BlockWriter::WriteBlock(this, block);
-		}
 
 		// remove block from lists
 		iterator.Remove();
@@ -2222,6 +2257,7 @@ block_cache::RemoveUnusedBlocks(int32 count, int32 minSecondsOld)
 			break;
 	}
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -2304,44 +2340,63 @@ block_cache::_LowMemoryHandler(void* data, uint32 resources, int32 level)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes a block that nobody uses out of the cache, a clean one if there is
+	any. Without \a cleanOnly, for when there is no memory for a new one, a
+	block with changes is written here, with the lock held
+	(RemoveUnusedBlocks()).
+*/
 cached_block*
-block_cache::_GetUnusedBlock()
+block_cache::_GetUnusedBlock(bool cleanOnly)
 {
 	TRACE("block_cache: get unused block\n");
 
-	for (block_list::Iterator iterator = unused_blocks.GetIterator();
-			cached_block* block = iterator.Next();) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// The disk can still be writing into it, see BlockPrefetcher.
-		if (block->busy_reading || block->busy_writing)
-			continue;
-		// SPDX-SnippetEnd
-		TB(Flush(this, block, true));
+	bool foundDirty = false;
 
-		// this can only happen if no transactions are used
-		if (block->is_dirty && !block->busy_writing && !block->discard)
-			BlockWriter::WriteBlock(this, block);
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (block_list::Iterator iterator = unused_blocks.GetIterator();
+				cached_block* block = iterator.Next();) {
+			// The disk can still be writing into it, see BlockPrefetcher.
+			if (block->busy_reading || block->busy_writing)
+				continue;
 
-		// remove block from lists
-		iterator.Remove();
-		unused_block_count--;
-		hash.Remove(block);
+			if (block->is_dirty && !block->discard) {
+				if (pass == 0) {
+					foundDirty = true;
+					continue;
+				}
+				// The only copy of the changes stays when this fails.
+				if (BlockWriter::WriteBlock(this, block) != B_OK)
+					return NULL;
+			}
 
-		ASSERT(block->original_data == NULL && block->parent_data == NULL);
-		block->unused = false;
+			TB(Flush(this, block, true));
 
-		// TODO: see if compare data is handled correctly here!
+			// remove block from lists
+			iterator.Remove();
+			unused_block_count--;
+			hash.Remove(block);
+
+			ASSERT(block->original_data == NULL && block->parent_data == NULL);
+			block->unused = false;
+
+			// TODO: see if compare data is handled correctly here!
 #if BLOCK_CACHE_DEBUG_CHANGED
-		if (block->compare != NULL)
-			Free(block->compare);
+			if (block->compare != NULL)
+				Free(block->compare);
 #endif
-		return block;
+			return block;
+		}
+
+		if (!foundDirty || cleanOnly)
+			break;
 	}
 
 	return NULL;
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - private block functions
