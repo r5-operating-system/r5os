@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Host test of the transfers of the UHCI, OHCI and EHCI drivers (issue #5893):
-# scripts/usb-host/fragments. It reads one unchanged Haiku header for each from
+# scripts/usb-host/fragments. It reads the headers that R5 did not change from
 # the Haiku tree and changes nothing there. Under a minute.
 #
 #   scripts/test-usb-fragments.sh          this tree: must pass
@@ -26,8 +26,12 @@ failed=0
 for driver in uhci ohci ehci; do
 	[ -f "$sources/$driver.cpp" ] || continue
 	echo "$driver"
-	cp "$sources/$driver.cpp" "$sources/$driver.h" \
-		"$haiku/src/add-ons/kernel/busses/usb/${driver}_hardware.h" "$out/test/"
+	cp "$sources/$driver.cpp" "$sources/$driver.h" "$out/test/"
+	# R5 has its own copy of this header for EHCI
+	header=$root/distro/kernel/src/add-ons/kernel/busses/usb/${driver}_hardware.h
+	[ -f "$header" ] \
+		|| header=$haiku/src/add-ons/kernel/busses/usb/${driver}_hardware.h
+	cp "$header" "$out/test/"
 	g++ -std=c++17 -g -w -fpermissive -fno-strict-aliasing -I"$out/stubs" \
 		-I"$out/test" -o "$out/${driver}_test" "$out/test/${driver}_test.cpp"
 	timeout 60 "$out/${driver}_test" || failed=1

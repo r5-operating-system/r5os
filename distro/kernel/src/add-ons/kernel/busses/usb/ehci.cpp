@@ -54,6 +54,26 @@ typedef struct {
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// how long the controller can use a queue head that was taken out of the
+// periodic list: a frame and a micro frame
+static const bigtime_t kPeriodicUnlinkDelay = 1125;
+
+
+/*!	Whether the queue head is one of the periodic list. Only those have an
+	interrupt schedule mask; in the asynchronous list it has to be 0.
+*/
+static inline bool
+is_periodic(const ehci_qh* queueHead)
+{
+	return ((queueHead->endpoint_caps >> EHCI_QH_CAPS_ISM_SHIFT)
+		& EHCI_QH_CAPS_ISM_MASK) != 0;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_bus(device_node* node, void** bus_cookie)
 {
@@ -1085,13 +1105,24 @@ EHCI::CleanupDebugTransfer(Transfer *transfer)
 	if (nextHead != NULL)
 		nextHead->prev_log = queueHead->prev_log;
 
-	queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (as in UnlinkQueueHead())
+	const bool periodic = is_periodic(queueHead);
+	if (!periodic)
+		queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetEnd
 	queueHead->prev_log = NULL;
 	queueHead->next_log = NULL;
 
-	// wait for async advance to ensure the controller does not access this
-	// queue head anymore.
-	spin(125);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// wait for async advance, or for the next frame, to ensure the controller
+	// does not access this queue head anymore.
+	spin(periodic ? kPeriodicUnlinkDelay : 125);
+	// SPDX-SnippetEnd
 
 	FreeQueueHead(queueHead);
 }
@@ -2448,7 +2479,26 @@ EHCI::Cleanup()
 			}
 			continue;
 		}
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The doorbell says nothing about the periodic list. The controller
+		// starts at the top of that list in each frame, so it is done with them
+		// after a full frame. This is longer than that, as in Linux (9 micro
+		// frames, ehci-timer.c, EHCI_HRTIMER_UNLINK_INTR).
+		for (ehci_qh* head = freeList; head != NULL; head = head->next_log) {
+			if (is_periodic(head)) {
+				snooze(kPeriodicUnlinkDelay);
+				break;
+			}
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-License-Identifier: MIT
 		while (freeList != NULL) {
 			ehci_qh* next = freeList->next_log;
 			FreeQueueHead(freeList);
@@ -2854,7 +2904,14 @@ EHCI::UnlinkQueueHead(ehci_qh *queueHead, ehci_qh **freeListHead)
 	if (nextHead)
 		nextHead->prev_log = queueHead->prev_log;
 
-	queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A controller that is reading this queue head goes on from here. In the
+	// periodic list that must stay the rest of the periodic list.
+	if (!is_periodic(queueHead))
+		queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetEnd
 	queueHead->prev_log = NULL;
 
 	queueHead->next_log = *freeListHead;
