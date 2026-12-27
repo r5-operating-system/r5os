@@ -46,7 +46,7 @@ msgstr "„Ruhezustand“ ist in diesen Menüs ausgegraut."
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Put the computer to sleep after"
-msgstr "Computer in den Ruhezustand versetzen nach"
+msgstr "Ruhezustand nach"
 
 #, fuzzy
 msgctxt "Settings: Power"

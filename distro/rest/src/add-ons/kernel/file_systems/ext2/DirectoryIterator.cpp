@@ -300,6 +300,54 @@ DirectoryIterator::Rewind()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For a listing that goes on after the folder was unlocked. It may have
+	changed since: when a name is removed, its space goes to the entry before
+	it, and the old position can then be in the middle of an entry. As Linux
+	does, this walks through the block to the first entry at or after it. The
+	names behind it have not moved. The folder can also have become longer.
+*/
+status_t
+DirectoryIterator::Continue()
+{
+	fNumBlocks = fDirectory->Size() == 0 ? 0
+		: (fDirectory->Size() - 1) / fBlockSize + 1;
+	if (_Offset() >= fDirectory->Size())
+		return B_OK;
+
+	fInitStatus = fDirectory->FindBlock(_Offset(), fPhysicalBlock);
+	if (fInitStatus != B_OK || fDisplacement == 0)
+		return fInitStatus;
+
+	CachedBlock cached(fVolume);
+	const uint8* block = cached.SetTo(fPhysicalBlock);
+	if (block == NULL)
+		return B_IO_ERROR;
+	status_t status = _CheckBlock(block);
+	if (status != B_OK)
+		return status;
+
+	uint32 displacement = 0;
+	while (displacement < fDisplacement) {
+		fPreviousDisplacement = displacement;
+		displacement
+			+= ((const ext2_dir_entry*)&block[displacement])->Length();
+	}
+	fDisplacement = displacement;
+	if (fDisplacement < fBlockSize)
+		return B_OK;
+
+	fDisplacement = fPreviousDisplacement = 0;
+	fLogicalBlock++;
+	if (_Offset() < fDirectory->Size())
+		fInitStatus = fDirectory->FindBlock(_Offset(), fPhysicalBlock);
+	return fInitStatus;
+}
+// SPDX-SnippetEnd
+
+
 void
 DirectoryIterator::Restart()
 {
@@ -467,44 +515,19 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 	if (blockStatus != B_OK)
 		return blockStatus;
 
-	uint32 maxSize = _MaxSize();
 	// SPDX-SnippetEnd
 
 	if (fDisplacement == 0) {
-		previousEntry = (ext2_dir_entry*)&block[fDisplacement];
-
-		fPreviousDisplacement = fDisplacement;
-		fDisplacement += previousEntry->Length();
-
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (fDisplacement >= maxSize) {
-			previousEntry->SetInodeID(0);
-			fDirectory->SetDirEntryChecksum(block);
-			fDisplacement = 0;
-			return B_OK;
-		}
-		// SPDX-SnippetEnd
-
-		dirEntry = (ext2_dir_entry*)&block[fDisplacement];
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-		// SPDX-License-Identifier: MIT
-		// Ported from RenkuOS a345d71a9a.
-		memmove(&block[fPreviousDisplacement], &block[fDisplacement],
-			dirEntry->Length());
-		// SPDX-SnippetEnd
-
-		previousEntry->SetLength(fDisplacement - fPreviousDisplacement
-			+ previousEntry->Length());
-
+		// There is no entry before it that could take the space. Like Linux,
+		// this leaves it there without a file, and the next new name takes it.
+		// The second entry must not move here: a listing that already is at
+		// it would not give that name (Continue()).
+		((ext2_dir_entry*)block)->SetInodeID(0);
 		fDirectory->SetDirEntryChecksum(block);
-
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		return _CheckBlock(block);
+		return B_OK;
 		// SPDX-SnippetEnd
 	}
 

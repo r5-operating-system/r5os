@@ -28,6 +28,7 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     geteuid check_access_permissions
     read_pos write_pos readv_pos writev_pos block_cache_get_writable
     block_cache_get_empty block_cache_discard cache_end_transaction
+    cache_remove_transaction_listener
     cache_start_sub_transaction cache_next_block_in_transaction
     block_cache_get_writable_etc new_vnode publish_vnode
     put_vnode file_cache_create entry_cache_add ioctl""".split()
@@ -245,6 +246,9 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
         wraps += ",--wrap=ntfs_fuse_getstat"
     if name == "ext2":
         wraps += "".join(f",--wrap={call}" for call in ext2_sync.WRAPPED_CALLS)
+        # The shell has no threads, and the log of ext2 has one.
+        wraps += ",--wrap=fssh_spawn_kernel_thread,--wrap=fssh_resume_thread" \
+            ",--wrap=fssh_wait_for_thread"
     if name == "bfs":
         wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb"
     status, output = host.run_compile([cxx, *host.SANITIZE,

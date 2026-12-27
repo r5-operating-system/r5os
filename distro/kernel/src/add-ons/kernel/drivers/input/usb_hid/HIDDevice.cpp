@@ -373,6 +373,13 @@ HIDDevice::Removed()
 {
 	fRemoved = true;
 	gUSBModule->cancel_queued_transfers(fInterruptPipe);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The stack ended the transfer before it told us. A listener that woke up
+	// then was refused another one, and waits for a transfer that is not there.
+	fParser.SetReport(B_CANCELED, NULL, 0);
+	// SPDX-SnippetEnd
 }
 
 
@@ -477,11 +484,18 @@ HIDDevice::_TransferCallback(void *cookie, status_t status, void *data,
 	HIDDevice *device = (HIDDevice *)cookie;
 	if (status == B_DEV_STALLED && !device->fRemoved) {
 		// try clearing stalls right away, the report listeners will resubmit
-		gUSBModule->queue_request(device->fDevice,
-			USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
-			USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
-			device->fEndpointAddress, 0, NULL, _UnstallCallback, device);
-		return;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (without the request no callback comes, and they are told below)
+		if (gUSBModule->queue_request(device->fDevice,
+				USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+				USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+				device->fEndpointAddress, 0, NULL, _UnstallCallback, device)
+					== B_OK) {
+			return;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	atomic_set(&device->fTransferScheduled, 0);

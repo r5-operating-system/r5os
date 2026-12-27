@@ -1271,13 +1271,25 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 	if (nodeLocker.Status() != B_OK)
 		RETURN_ERROR(nodeLocker.Status());
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Asked for with a larger buffer: the program cuts what does not fit and
+	// does not say so. A part of a target can be another file.
+	char target[4097];
+	// SPDX-SnippetEnd
+
 	int fuseError;
 	if (fOps != NULL) {
-		fuseError = fuse_ll_readlink(fOps, node->id, buffer, bufferSize);
-		if (fuseError != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fuseError = fuse_ll_readlink(fOps, node->id, target, sizeof(target));
+		if (fuseError < 0) {
 			*_bytesRead = 0;
 			return fuseError;
 		}
+		// SPDX-SnippetEnd
 		// fuse_ll_readlink returns the actual size (even if the data didn't fit the buffer)
 		*_bytesRead = fuseError;
 	} else {
@@ -1293,7 +1305,11 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 		locker.Unlock();
 
 		// read the symlink
-		int fuseError = fuse_fs_readlink(fFS, path, buffer, bufferSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int fuseError = fuse_fs_readlink(fFS, path, target, sizeof(target));
+		// SPDX-SnippetEnd
 		if (fuseError != 0) {
 			*_bytesRead = 0;
 			return fuseError;
@@ -1302,8 +1318,20 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 		// fuse_fs_readlink() is supposed to return a NULL-terminated string, which
 		// the Haiku interface doesn't require. We have to return the string length,
 		// though.
-		*_bytesRead = strnlen(buffer, bufferSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		*_bytesRead = strnlen(target, sizeof(target));
+		// SPDX-SnippetEnd
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what fuse_ll_readlink() filled in is never more than the buffer
+	memcpy(buffer, target, min_c(min_c(*_bytesRead, bufferSize),
+		sizeof(target) - 1));
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
