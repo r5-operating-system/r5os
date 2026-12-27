@@ -22,6 +22,93 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
 
+## 2026-12-27 - checkfs: an index with a damaged first block is made again
+
+**Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
+
+**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. The same goes for a damaged root node, and for a header in which only the size of the tree, the number of levels, the size of a node or, for `name`, `size` and `last_modified`, the type is wrong. The index itself is not touched before the walk through all files has succeeded.
+
+- **A repair that stops halfway is seen.** The files go into the index in many transactions. After Ctrl-C or a power cut in between, the index looked whole, and for an index of an attribute (`MAIL:subject`) the next `checkfs` found nothing wrong, while searches missed files. This could already happen with damage further on. Now the header has no magic number from the first write until all files are in, so the next run makes the index again. Haiku and older versions of R5 see an index that cannot be opened, as with other damage.
+- **A large index on a small volume** can be repaired. It was emptied in steps of 1 MB, which is more than the log of such a volume holds.
+- **One index that cannot be repaired no longer stops the others**, also when it only refuses one file.
+- **A file whose value cannot be read at that moment is not left out in silence.** The index stays marked as damaged, and `checkfs` says so. In the comparison of `name` with the files, such a file was seen as a wrong entry; now it is left as it is.
+- **A file with two entries in a folder** goes into a new index once, not twice.
+- **Blocks that something else uses are left alone.** `checkfs` wrote over them when it made the index again, and the file lost its contents. It now looks at all blocks of the index, also those with its block runs and those it keeps for later, and says why it leaves an index.
+- **With the name index damaged, blocks that nothing leads to stay in use** in that run, because only that index may have known the file. That also goes when its inode is damaged.
+- An index that programs made is left alone when its inode has another type than its tree. It no longer stops the other repairs.
+
+**Limits.** An index of which the inode itself is damaged is not repaired. It is left alone, or it is removed when the inode cannot be recognised at all; both are as before ([#6240](https://github.com/r5-operating-system/r5os/issues/6240)). A damaged name index together with a folder entry that leads to nothing is not repaired, and the blocks that were kept are freed by the next run ([#6232](https://github.com/r5-operating-system/r5os/issues/6232)).
+
+**Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, another type in the inode or in the header, a value that cannot be read, a folder with a wrong number of levels, and a file with two entries. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - BFS: resizefs can make a volume larger
+
+**Problem ([#6102](https://github.com/r5-operating-system/r5os/issues/6102)).** `resizefs` in `bfs_shell` could only make a volume larger as long as the block bitmap and the log kept their size. Otherwise it stopped with "MoveLog: Could not allocate space to move log area!". The files had been moved out of the way of the new log, and to keep that place free, the allocator refused every block in it. That included the log itself, for which it was meant. Haiku has this as well.
+
+With that fixed, the test found more:
+
+- When the bitmap grew by more than the length of the old log, the blocks between the old and the new log were left out. They were free in the bitmap, so a file could get them while the bitmap was there.
+- The volume keeps an inode of its own for the folder of the indices. When that folder moved, this one still led to the old blocks. New files were left out of the indices without a word, and moved files kept their old number there.
+- An indexed attribute of 256 bytes or more was looked up with one byte too many. So a file with such an attribute, when it moved, was lost from that index. The same code moves files when a volume is made smaller.
+- Nothing looked at the size of the disk. The volume could become larger than its disk, and the next mount refused it.
+
+A review of this and the tests that it asked for found the rest. These are older and also count when a volume is made smaller:
+
+- A stop at the wrong moment, while the root folder or the folder of the indices moved, left a volume on which searches found nothing. The superblock got the new place in a later write than the folder itself.
+- `resizefs`, also a dry run, gave back spare blocks of the folder of the indices. The volume did not know that and could write the folder to them later, over the contents of something else.
+- A volume that was mounted read-only because its log could not be replayed was resized all the same, and that log was lost.
+- An indexed attribute without contents stopped the resize.
+- A large file could not be moved when the number of its blocks was a multiple of 65,536, and a file in very many pieces stopped the resize with "No space left on device".
+- `bfs_shell` could work with an old copy of the folder of the indices, when indices were made after something had looked at that folder. `resizefs` and `checkfs` then stopped with an error, on a healthy volume.
+- With groups of more than one bitmap block, the allocator could put something behind the new end.
+
+**What changed.** All of that is fixed, in `ResizeVisitor.cpp`, `Inode.cpp`, `Journal.cpp`, `BlockAllocator.cpp` and the new `Volume::IndicesMoved()`. The new place of such a folder now goes into the superblock with the write that makes its log entry count. When the log cannot be moved, the blocks for the new one are given back. The format of the disk stays the same.
+
+**Limits.** Only in `bfs_shell`. In R5 itself BFS still refuses to resize a volume (#6132). A volume cannot get so large that the bitmap and the log no longer fit in the first allocation group; that was refused before, too. With `--start-offset` and `--end-offset` on a real disk, `bfs_shell` still sees the size of the whole disk ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)). After a stop halfway, run `checkfs` before the next try, and also before a computer starts from that volume: the root folder can be in the log only, which the boot loader does not read.
+
+**Tested.** New host tests make seven volumes larger, with blocks of 1024 to 8192 bytes: one where nothing has to move, one with a second bitmap block, one with a larger log, one with many more bitmap blocks, one of 20 MB that becomes 5000 MB, and two with large blocks. After that the files have their contents, searches find them, also a new one, and `checkfs` finds nothing. On a disk that is too small nothing changes, and a dry run changes nothing. Then growing is stopped at many writes, the superblock is refused at every write, and every transaction is refused once: the files stay, searches find them, the volume can still be used after a stop, and the next try works. A read-only volume is not touched. A volume of 4 GB with large groups is made smaller, and one with only small holes. Indices are made before and after `checkfs` and `resizefs`, and none is lost. The tests fail without each part of the change, except one that only ends a failed resize a step earlier. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - BFS: a search no longer misses everything while a change is taken back
+
+**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all.
+
+A search that was already halfway had a second problem. It has a position in the tree, and that moves along when names come in or go away. When the change was taken back, the position stayed moved. The search then missed a name, found one twice, or ended early. A program that lists a folder reads it in the same way.
+
+Nothing wrong was written. Found by reading; Haiku has both as well.
+
+**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. A search keeps the position that it had before the open transaction moved it, and `Inode::TransactionDone()` gives that back. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
+
+**Limits.** A list of the attributes of a file has the same problem with its position, and needs another solution ([#6239](https://github.com/r5-operating-system/r5os/issues/6239)).
+
+**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. When a query leaves out the other files with a key that does not match, a take-back does not bring them back. The test fails without each part of the change. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - USB: a controller that stops answering is stopped (#6123)
+
+**Problem ([#6123](https://github.com/r5-operating-system/r5os/issues/6123)).** When a request to a USB disk takes too long, the xHCI driver tells the controller to stop, and gives the memory back. It also did that when the controller gave no answer. If the controller then went on with the old request after all, it could write over memory that something else was using by then, or put wrong data on the disk. Found by reading, never seen happening.
+
+**What changed.** In the xHCI driver, by two decisions of the owner (27 Dec 2026):
+
+- When the controller does not answer for 5 seconds to "stop this endpoint" or "go on here", it is stopped as a whole. It also loses its access to memory (PCI bus mastering), in case it does not halt. Only after that the requests end.
+- The same happens when the controller answers, but an endpoint goes on running, and a transfer on it uses the memory of the caller (`usb_disk` does that). It gets 0.1 seconds and about ten more tries, and no more than about 2 seconds when the controller is slow with its answers. One refusal alone is never enough: there are always at least two. An endpoint that is stopped, halted, in error or disabled does not run, so the controller goes on. If it refuses the new start of such an endpoint, that endpoint stays silent until the start is accepted. The next transfer on it tries that again, briefly. It is no refusal either when the controller does not know the slot or the endpoint. With a buffer of the driver, that buffer is kept, as before. The syslog has one line with the completion code and the state of the endpoint.
+- When two threads cancel at the same time, a transfer that uses the memory of the caller does not end while the other thread is still busy with the controller.
+- **Every USB device on that controller is gone until the computer restarts**, also a USB disk that R5 runs from, or the only keyboard. The syslog says "the controller does not answer any more" and "controller stopped. All USB devices on it are gone until the computer restarts". For the rest of the system the devices are unplugged.
+- Another command that gets no answer in 0.8 seconds is taken back, as the specification describes (xHCI 1.2, 4.6.1.2). It used to stay in front of all later commands. A controller that works can be stuck like that when a device never accepts its address, and then a stop would have waited behind it. If the controller does not take it back within 5 seconds either, it is stopped too.
+- An answer without an interrupt is seen within 50 ms, also when the thread that handles the events is busy. Before, there was one extra look.
+- An answer that comes too late is never taken for the answer to the next command. That includes the answers to the empty commands that fill up the ring after a command is taken back, and old ones that the event thread has not processed yet.
+- When the controller does not disable the slot of a device, the driver keeps the memory of that slot and logs it. The controller may still use it. It used to free it.
+- A device whose port says "empty" is always taken away, on every USB hub. If it was unplugged while its port was settling, the stack could miss that, and the device stayed for ever. The same happened when it was swapped quickly for a device that did not come up.
+- The 5 seconds are counted in short waits. Time in which the whole computer stood still, such as a paused virtual machine, does not count. The stack now counts its own waits like that too: it could stop the system after such a pause. The driver does the same when it waits for a register. After a long pause it could report a time-out although the register was right, and after a sleep that would now cost all devices on the controller.
+- After a sleep, a controller that does not start again is treated the same way.
+- The stack waits longer before it reports an endpoint as still in use (27 seconds, was 5) or stops the system (30 seconds, was 10), because a cancel can take longer now: 20 seconds when a controller takes almost 5 seconds for every answer, and 6 more when another command has to be taken back first.
+
+**Other systems.** Linux does not stop a controller that refuses: it tries a refused stop again for 0.1 seconds, and then ends the transfers. Linux stops the whole controller after 5 seconds without an answer to a stop, and also when a command cannot be taken back in 5 seconds (`xhci-ring.c`, `xhci_handle_command_timeout()`). FreeBSD takes the command back, and otherwise resets the controller (`xhci.c`, `xhci_do_command()`). No code was taken from either.
+
+**Other controllers.** UHCI, OHCI and EHCI need no change. Their drivers copy the data, so the controller never has the address of the caller's memory.
+
+**Limits.** The controller is not started again. QEMU always starts the command ring with cycle bit 1 again (reported in the review, from `hw/usb/hcd-xhci.c`), so after a command is taken back there, a working controller could be stopped. QEMU answers a command at once, so no normal way to get there is known. If the event ring fills up while the event thread waits for an endpoint, a working controller cannot answer either. No case of that is known.
+
+**Tested.** In QEMU with UHCI, OHCI, EHCI and XHCI: disks written, read back and compared, also behind a hub; a disk pulled out while it was written and read, and put back; a disk, a keyboard and a disk again in one port within seconds; typing on a USB keyboard that was pulled out and put back four times; and the sleep test with 1 and 4 processors. No controller was stopped, which is right, because all of them answered. A controller that really hangs was only played on the host. `scripts/test-xhci-fragments.sh` has 80 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, a stuck command, a slot that is not disabled, and the refusals: 25 cases in which the controller must go on, before those in which it must stop, and what happens after a refusal. `scripts/test-usb-stack.sh` has four more: a device that is lost without a change of its port, one that is swapped for a device that does not come up, and two with a computer that stands still. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
+
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 
 **What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
@@ -109,66 +196,6 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 **What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
 
 **Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
-
-## 2026-12-27 - checkfs: an index with a damaged first block is made again
-
-**Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
-
-**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. The same goes for a damaged root node, and for a header in which only the size of the tree, the number of levels, the size of a node or, for `name`, `size` and `last_modified`, the type is wrong. The index itself is not touched before the walk through all files has succeeded.
-
-- **A repair that stops halfway is seen.** The files go into the index in many transactions. After Ctrl-C or a power cut in between, the index looked whole, and for an index of an attribute (`MAIL:subject`) the next `checkfs` found nothing wrong, while searches missed files. This could already happen with damage further on. Now the header has no magic number from the first write until all files are in, so the next run makes the index again. Haiku and older versions of R5 see an index that cannot be opened, as with other damage.
-- **A large index on a small volume** can be repaired. It was emptied in steps of 1 MB, which is more than the log of such a volume holds.
-- **One index that cannot be repaired no longer stops the others**, also when it only refuses one file.
-- **A file whose value cannot be read at that moment is not left out in silence.** The index stays marked as damaged, and `checkfs` says so. In the comparison of `name` with the files, such a file was seen as a wrong entry; now it is left as it is.
-- **A file with two entries in a folder** goes into a new index once, not twice.
-- **Blocks that something else uses are left alone.** `checkfs` wrote over them when it made the index again, and the file lost its contents. It now looks at all blocks of the index, also those with its block runs and those it keeps for later, and says why it leaves an index.
-- **With the name index damaged, blocks that nothing leads to stay in use** in that run, because only that index may have known the file. That also goes when its inode is damaged.
-- An index that programs made is left alone when its inode has another type than its tree. It no longer stops the other repairs.
-
-**Limits.** An index of which the inode itself is damaged is not repaired. It is left alone, or it is removed when the inode cannot be recognised at all; both are as before ([#6240](https://github.com/r5-operating-system/r5os/issues/6240)). A damaged name index together with a folder entry that leads to nothing is not repaired, and the blocks that were kept are freed by the next run ([#6232](https://github.com/r5-operating-system/r5os/issues/6232)).
-
-**Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, another type in the inode or in the header, a value that cannot be read, a folder with a wrong number of levels, and a file with two entries. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
-
-## 2026-12-27 - BFS: resizefs can make a volume larger
-
-**Problem ([#6102](https://github.com/r5-operating-system/r5os/issues/6102)).** `resizefs` in `bfs_shell` could only make a volume larger as long as the block bitmap and the log kept their size. Otherwise it stopped with "MoveLog: Could not allocate space to move log area!". The files had been moved out of the way of the new log, and to keep that place free, the allocator refused every block in it. That included the log itself, for which it was meant. Haiku has this as well.
-
-With that fixed, the test found more:
-
-- When the bitmap grew by more than the length of the old log, the blocks between the old and the new log were left out. They were free in the bitmap, so a file could get them while the bitmap was there.
-- The volume keeps an inode of its own for the folder of the indices. When that folder moved, this one still led to the old blocks. New files were left out of the indices without a word, and moved files kept their old number there.
-- An indexed attribute of 256 bytes or more was looked up with one byte too many. So a file with such an attribute, when it moved, was lost from that index. The same code moves files when a volume is made smaller.
-- Nothing looked at the size of the disk. The volume could become larger than its disk, and the next mount refused it.
-
-A review of this and the tests that it asked for found the rest. These are older and also count when a volume is made smaller:
-
-- A stop at the wrong moment, while the root folder or the folder of the indices moved, left a volume on which searches found nothing. The superblock got the new place in a later write than the folder itself.
-- `resizefs`, also a dry run, gave back spare blocks of the folder of the indices. The volume did not know that and could write the folder to them later, over the contents of something else.
-- A volume that was mounted read-only because its log could not be replayed was resized all the same, and that log was lost.
-- An indexed attribute without contents stopped the resize.
-- A large file could not be moved when the number of its blocks was a multiple of 65,536, and a file in very many pieces stopped the resize with "No space left on device".
-- `bfs_shell` could work with an old copy of the folder of the indices, when indices were made after something had looked at that folder. `resizefs` and `checkfs` then stopped with an error, on a healthy volume.
-- With groups of more than one bitmap block, the allocator could put something behind the new end.
-
-**What changed.** All of that is fixed, in `ResizeVisitor.cpp`, `Inode.cpp`, `Journal.cpp`, `BlockAllocator.cpp` and the new `Volume::IndicesMoved()`. The new place of such a folder now goes into the superblock with the write that makes its log entry count. When the log cannot be moved, the blocks for the new one are given back. The format of the disk stays the same.
-
-**Limits.** Only in `bfs_shell`. In R5 itself BFS still refuses to resize a volume (#6132). A volume cannot get so large that the bitmap and the log no longer fit in the first allocation group; that was refused before, too. With `--start-offset` and `--end-offset` on a real disk, `bfs_shell` still sees the size of the whole disk ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)). After a stop halfway, run `checkfs` before the next try, and also before a computer starts from that volume: the root folder can be in the log only, which the boot loader does not read.
-
-**Tested.** New host tests make seven volumes larger, with blocks of 1024 to 8192 bytes: one where nothing has to move, one with a second bitmap block, one with a larger log, one with many more bitmap blocks, one of 20 MB that becomes 5000 MB, and two with large blocks. After that the files have their contents, searches find them, also a new one, and `checkfs` finds nothing. On a disk that is too small nothing changes, and a dry run changes nothing. Then growing is stopped at many writes, the superblock is refused at every write, and every transaction is refused once: the files stay, searches find them, the volume can still be used after a stop, and the next try works. A read-only volume is not touched. A volume of 4 GB with large groups is made smaller, and one with only small holes. Indices are made before and after `checkfs` and `resizefs`, and none is lost. The tests fail without each part of the change, except one that only ends a failed resize a step earlier. Not run in QEMU or on a real disk.
-
-## 2026-12-27 - BFS: a search no longer misses everything while a change is taken back
-
-**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all.
-
-A search that was already halfway had a second problem. It has a position in the tree, and that moves along when names come in or go away. When the change was taken back, the position stayed moved. The search then missed a name, found one twice, or ended early. A program that lists a folder reads it in the same way.
-
-Nothing wrong was written. Found by reading; Haiku has both as well.
-
-**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. A search keeps the position that it had before the open transaction moved it, and `Inode::TransactionDone()` gives that back. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
-
-**Limits.** A list of the attributes of a file has the same problem with its position, and needs another solution ([#6239](https://github.com/r5-operating-system/r5os/issues/6239)).
-
-**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. When a query leaves out the other files with a key that does not match, a take-back does not bring them back. The test fails without each part of the change. Not run in QEMU or on a real disk.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

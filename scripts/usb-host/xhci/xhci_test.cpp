@@ -10,62 +10,10 @@
  */
 
 
-#define Pipe UHCITestPipe
-#define Transfer UHCITestTransfer
-#define BusManager UHCITestBusManager
-#include "usb_private.h"
-#undef Pipe
-#undef Transfer
-#undef BusManager
-
-#include <new>
-
-#undef TRACE
-#undef TRACE_ERROR
-#undef TRACE_ALWAYS
-#define TRACE(x...)
-#define TRACE_ERROR(x...)
-#define TRACE_ALWAYS(x...)
-#define ASSERT_LOCKED_MUTEX(lock)
-#define max_c(a, b) ((a) > (b) ? (a) : (b))
-#define B_LENDIAN_TO_HOST_INT32(x) (x)
-#define B_LENDIAN_TO_HOST_INT64(x) (x)
-#define B_HOST_TO_LENDIAN_INT32(x) (x)
-#define B_HOST_TO_LENDIAN_INT64(x) (x)
-
-enum { B_DEV_TOO_LATE = -900, B_NO_INIT = -902 };
-#ifndef B_DEV_NOT_READY
-#define B_DEV_NOT_READY -901
-#endif
-
-#include "DoublyLinkedList.h"
-#include "xhci_hardware.h"
+#include "xhci_host.h"
 
 
-static inline status_t
-mutex_trylock(mutex* lock)
-{
-	return mutex_lock(lock);
-}
-
-
-class MutexLocker {
-public:
-				MutexLocker(mutex& lock) : fLock(&lock), fLocked(false)
-					{ Lock(); }
-				MutexLocker(mutex* lock, bool locked)
-					: fLock(lock), fLocked(locked) { if (!locked) Lock(); }
-				MutexLocker(mutex& lock, bool locked)
-					: MutexLocker(&lock, locked) {}
-				~MutexLocker() { Unlock(); }
-	void		Lock() { mutex_lock(fLock); fLocked = true; }
-	void		Unlock()
-					{ if (fLocked) mutex_unlock(fLock); fLocked = false; }
-	bool		IsLocked() const { return fLocked; }
-private:
-	mutex*		fLock;
-	bool		fLocked;
-};
+static inline bigtime_t system_time() { return 0; }
 
 
 class Pipe {
@@ -165,9 +113,11 @@ public:
 	void		_WriteRingEntries(xhci_td* td, xhci_endpoint*)
 					{ td->on_ring = true; }
 	void		_ClearRingEntries(xhci_endpoint*, uint8, uint8) {}
-	status_t	_StopForRestart(xhci_endpoint*) { return B_OK; }
+	xhci_tries	_Tries(xhci_endpoint*, bool) { return xhci_tries(); }
+	status_t	_StopForRestart(xhci_endpoint*, xhci_tries&)
+					{ return B_OK; }
 	status_t	_RestartRing(xhci_endpoint* endpoint, MutexLocker&,
-					DoublyLinkedList<xhci_td>& tdList)
+					DoublyLinkedList<xhci_td>& tdList, xhci_tries&)
 				{
 					while (xhci_td* td = endpoint->td_list.Head()) {
 						_UnlinkDescriptorForPipe(td, endpoint);
@@ -189,6 +139,7 @@ public:
 	DoublyLinkedList<xhci_td> fFinishedList;
 	sem_id		fFinishTransfersSem;
 	bool		fStopThreads = false;
+	bool		fDead = false;
 	bigtime_t	fLastTransferErrorLog = 0;
 	uint32		fSuppressedTransferErrors = 0;
 	uint8		fLastTransferErrorCode = 0;
