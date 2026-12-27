@@ -308,7 +308,7 @@ run(const char* path, bool large)
 	if (status != B_OK)
 		return fail("free renamed", status);
 	/* The new name has to be on the disk before the old one goes (#6082). When
-	   that fails, the file keeps its old name. */
+	that fails, the file keeps its old name. */
 	media.flush_fails = true;
 	status = exfat_rename(&store, &disk, &root, &folder, "photo.bin", NULL,
 		&root, "moved.bin", &time, &renamed);
