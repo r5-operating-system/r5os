@@ -3210,6 +3210,23 @@ Desktop::ViewUnderMouse(const Window* window)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+Desktop::R5OtherViewUnderMouse(Window* window)
+{
+	// While a button is down the events stay with the view that got it.
+	if (window == NULL || fWindowUnderMouse != window
+		|| fMouseEventWindow != NULL) {
+		return false;
+	}
+	View* view = window->ViewAt(fLastMousePosition);
+	return view != NULL && view->Token() != fViewUnderMouse;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Returns the current keyboard event target candidate - which is either the
 	top-most window (in case it has the kAcceptKeyboardFocusFlag flag set), or
 	the one having focus.
@@ -4400,6 +4417,17 @@ Desktop::_FlushPendingColors()
 	LockedDesktopSettings settings(this);
 	settings.SetUIColors(fPendingColors, &changed[0]);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// dark glass follows the panel colour (the compositor's thread does not
+	// read the settings). #6044: before the programs draw in the new colours
+	if (fCompositor != NULL) {
+		fCompositor->SetDarkGlass(
+			settings.UIColor(B_PANEL_BACKGROUND_COLOR).IsDark());
+	}
+// SPDX-SnippetEnd
+
 	int32 index = 0;
 	char* name = NULL;
 	type_code type = B_RGB_32_BIT_TYPE;
@@ -4427,17 +4455,6 @@ Desktop::_FlushPendingColors()
 
 	// Notify client applications
 	BroadcastToAllClients(&clientMessage);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	// dark glass follows the panel colour (the compositor's thread does not
-	// read the settings)
-	if (fCompositor != NULL) {
-		fCompositor->SetDarkGlass(
-			settings.UIColor(B_PANEL_BACKGROUND_COLOR).IsDark());
-	}
-// SPDX-SnippetEnd
 
 	fPendingColors.MakeEmpty();
 }
