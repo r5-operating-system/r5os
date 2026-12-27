@@ -30,6 +30,7 @@
 
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <String.h>
 #include <Window.h>
@@ -426,8 +427,9 @@ BSegmentedControl::_SegmentFrame(int32 index) const
 }
 
 
+//! What the segments need, without the sizes the program asked for.
 BSize
-BSegmentedControl::PreferredSize()
+BSegmentedControl::_OwnSize() const
 {
 	if (fData == NULL)
 		return BSize(0, 0);
@@ -457,19 +459,26 @@ BSegmentedControl::PreferredSize()
 
 
 BSize
+BSegmentedControl::PreferredSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), _OwnSize());
+}
+
+
+BSize
 BSegmentedControl::MinSize()
 {
-	return PreferredSize();
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(), _OwnSize());
 }
 
 
 BSize
 BSegmentedControl::MaxSize()
 {
-	BSize size = PreferredSize();
+	BSize size = _OwnSize();
 	if (fData != NULL && fData->equal)
 		size.width = B_SIZE_UNLIMITED;
-	return size;
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(), size);
 }
 
 
