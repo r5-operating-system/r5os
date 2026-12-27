@@ -55,6 +55,7 @@ import struct
 import subprocess
 import sys
 
+import bfs_damaged_index
 import bfs_index
 import bfs_log
 import ext2_volume
@@ -574,6 +575,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
             "-Wl,--wrap=_ZN5Inode13ReadAttributeEPKcilPhPm",
             "-Wl,--wrap=_ZNK5Inode7GetNameEPcm",
+            "-Wl,--wrap=_ZN6Volume17UpdateLiveQueriesEP5InodePKciPKhmS5_m",
+            "-Wl,--wrap=fssh_block_cache_get,--wrap=fssh_file_cache_read",
+            "-Wl,--wrap=fssh_block_cache_get_etc",
             "-Wl,--wrap=fssh_geteuid",
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
@@ -2066,6 +2070,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_index_taken_back(binary, work, env, result)
     run_bfs_index_errors(binary, work, env, result)
     bfs_index.run(sys.modules[__name__], binary, work, env, result)
+    bfs_damaged_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)

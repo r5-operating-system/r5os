@@ -260,8 +260,10 @@ FileSystemVisitor::Start(uint32 flags)
 
 	if (fFlags & VISIT_INDICES) {
 		status_t status = fVolume->UpdateIndicesVnode();
-		if (status != B_OK)
+		if (status != B_OK && fStartStatus == B_OK) {
 			fStartStatus = status;
+			fStartNode = fVolume->Indices();
+		}
 		_PushStart(fVolume->Indices());
 	}
 	// SPDX-SnippetEnd

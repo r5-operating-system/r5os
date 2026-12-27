@@ -4369,7 +4369,12 @@ block_cache_delete(void* _cache, bool allowWrites)
 	cache_transaction* transaction = cache->transaction_hash.Clear(true);
 	while (transaction != NULL) {
 		cache_transaction* next = transaction->next;
-		delete transaction;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// one that ended without a block still has its listener
+		delete_transaction(cache, transaction);
+		// SPDX-SnippetEnd
 		transaction = next;
 	}
 

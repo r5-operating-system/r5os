@@ -52,6 +52,12 @@ public:
 
 			size_t			CurrentTransactionSize() const;
 			bool			CurrentTransactionTooLarge() const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const Transaction*	CurrentTransaction() const
+								{ return fOwner; }
+			// SPDX-SnippetEnd
 
 			status_t		FlushLogAndBlocks();
 			status_t		FlushLogAndLockJournal();
@@ -290,6 +296,19 @@ public:
 	{
 		return fParent != NULL;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*!	Whether Abort() takes back what was changed with this one, and nothing
+		else. One that is started within another one is often only a part of
+		it. While the listeners are told it is not, also when it has a parent.
+	*/
+	bool IsSeparate() const
+	{
+		return fJournal != NULL && fJournal->CurrentTransaction() == this;
+	}
+	// SPDX-SnippetEnd
 
 	bool IsTooLarge() const
 	{

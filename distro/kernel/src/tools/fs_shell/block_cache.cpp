@@ -1683,7 +1683,7 @@ fssh_block_cache_delete(void* _cache, bool allowWrites)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// (one that changed nothing is still here, with its listener)
+		// one that ended without a block still has its listener
 		delete_transaction(cache, transaction);
 		// SPDX-SnippetEnd
 	}
