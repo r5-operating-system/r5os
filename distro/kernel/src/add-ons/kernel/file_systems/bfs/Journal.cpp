@@ -1995,10 +1995,12 @@ Journal::MoveLog(block_run newLog)
 
 	// allocate blocks if necessary
 	if (newEnd > oldEnd) {
-		if (oldEnd > newLog.Start())
-			allocatedRun.SetTo(newLog.AllocationGroup(), oldEnd, newEnd - oldEnd);
-		else
-			allocatedRun = newLog;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Also what is between the old and the new log: that is for the bitmap.
+		allocatedRun.SetTo(newLog.AllocationGroup(), oldEnd, newEnd - oldEnd);
+		// SPDX-SnippetEnd
 
 		Transaction transaction(fVolume, 0);
 		// SPDX-SnippetBegin

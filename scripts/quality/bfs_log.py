@@ -653,6 +653,79 @@ def moving(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     return problems
 
 
+def larger(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """A larger volume (#6102). The block bitmap or the log can need more room
+    then. What is behind the log has to move for that: the root folder and the
+    folder of the indices are the first ones there."""
+    work = work / "larger"
+    work.mkdir()
+    problems = []
+    mebibyte = 1024 * 1024
+    contents = {"/myfs/t/f39": (b"z", 9000), "/myfs/t/folder/in": (b"i", 5000),
+        "/myfs/before": (b"b", 700000), "/myfs/after": (b"n", 700000)}
+    # (block size, old size, new size)
+    for block_size, old, new, what in (
+            (2048, 24, 30, "nothing has to move"),
+            (2048, 24, 40, "one more block for the bitmap"),
+            (2048, 24, 64, "a larger log"),
+            (1024, 24, 200, "many more blocks for the bitmap"),
+            # (the file has holes, and stays small)
+            (1024, 20, 5000, "a bitmap that ends behind the old log")):
+        name = f"{what}, {block_size}"
+        image = work / "volume.img"
+        with open(image, "wb") as file:
+            file.truncate(old * mebibyte)
+        subprocess.run([str(binary), "--initialize", image.name, "R5 test",
+            f"block_size {block_size}"], cwd=work, env=env, check=True,
+            capture_output=True, timeout=host.BFS_TIMEOUT)
+        more, _ = host.fssh_session(binary, work, env, f"files {name}", [
+            ("mkindex R5:data", False), write("/myfs/before", "b", 0, 700000),
+            ("mkdir /myfs/t", False), ("r5batch /myfs/t f 40", False),
+            write("/myfs/t/f39", "z", 0, 9000), ("mkdir /myfs/t/folder", False),
+            ("r5write /myfs/t/folder/in - i 0 5000 all 0", False),
+            ("r5write /myfs/t/folder/in R5:data a 0 5000 all 0", False),
+            ("quit", False)])
+        # The disk has to be large enough. If not, nothing changes.
+        resize = f"resizefs {new * mebibyte}"
+        refused, _ = host.fssh_session(binary, work, env, f"disk {name}", [
+            (resize, True), ("checkfs", False), ("quit", False)])
+        with open(image, "r+b") as file:
+            file.truncate(new * mebibyte)
+        grown, _ = host.fssh_session(binary, work, env, name, [
+            (resize, False), write("/myfs/after", "n", 0, 700000),
+            ("query name==after", False), ("query size==700000", False),
+            ("quit", False)])
+        after, output = host.fssh_session(binary, work, env, f"after {name}", [
+            *((f"r5read {path} - {number}.bin", False)
+                for number, path in enumerate(contents)),
+            ("r5read /myfs/t/folder/in R5:data data.bin", False),
+            ("ls /myfs/t", False), ("query size==700000", False),
+            ("query name==f*", False), ("query R5:data==a*", False),
+            # up to the new end
+            ("r5full /myfs/full", False), ("rm /myfs/full", False),
+            ("sync", False), ("checkfs", False), ("quit", False)])
+        more += refused + grown + after + host.checkfs_damage(output, 1)
+        more += re.findall(r"node \d+ is missing from .*|.*invalid b\+tree.*"
+            r"|.*was not reserved.*", output)
+        for number, (path, (letter, size)) in enumerate(contents.items()):
+            file = work / f"{number}.bin"
+            more += only(path, file.read_bytes() if file.exists() else None,
+                letter * size)
+        found = [path for path in ("/myfs/before", "/myfs/after")
+            if f"  {path}\n" in output]
+        count = len(re.findall(r"^  /myfs/t/f\d+$", output, re.MULTILINE))
+        if len(found) != 2 or count != 40 \
+                or output.count("  /myfs/t/folder/in\n") != 1:
+            more.append(f"the queries found {found} and {count} files")
+        with open(image, "rb") as file:
+            blocks = struct.unpack_from("<q", file.read(1024), 512 + 48)[0]
+        if blocks != new * mebibyte // block_size:
+            more.append(f"the volume has {blocks} blocks")
+        problems += [f"{name}: {p}" for p in more]
+    return problems
+
+
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
     work = work / "log"
@@ -713,3 +786,13 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
             "generated/quality/bfs/run/log/moving")
     else:
         result.passed.append("bfs: a smaller volume with inodes to move")
+
+    print("== bfs: a larger volume")
+    problems = larger(host, binary, work, env)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail("bfs, larger: " + "; ".join(problems[:8]),
+            "look at ResizeVisitor.cpp and Journal::MoveLog(); the logs are in "
+            "generated/quality/bfs/run/log/larger")
+    else:
+        result.passed.append("bfs: a larger volume")

@@ -2121,8 +2121,14 @@ BlockAllocator::AllocateBlockRun(Transaction& transaction, block_run run)
 {
 	RecursiveLocker lock(fLock);
 
-	if (run.AllocationGroup() >= fNumGroups || !IsCompletelyInsideAllowedRange(run))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The allowed range does not count here: while a volume is made larger, it
+	// keeps the blocks for the new log free, and those are asked for here.
+	if (run.AllocationGroup() >= fNumGroups)
 		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	AllocationGroup& group = fGroups[run.AllocationGroup()];
 	bool used;

@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - BFS: resizefs can make a volume larger
+
+**Problem ([#6102](https://github.com/r5-operating-system/r5os/issues/6102)).** `resizefs` in `bfs_shell` could only make a volume larger as long as the block bitmap and the log kept their size. Otherwise it stopped with "MoveLog: Could not allocate space to move log area!". The files had been moved out of the way of the new log, and to keep that place free, the allocator refused every block in it. That included the log itself, for which it was meant. Haiku has this as well.
+
+With that fixed, the test found more:
+
+- When the bitmap grew by more than the length of the old log, the blocks between the old and the new log were left out. They were free in the bitmap, so a file could get them while the bitmap was there.
+- The volume keeps an inode of its own for the folder of the indices. When that folder moved, this one still led to the old blocks. New files were left out of the indices without a word, and moved files kept their old number there.
+- An indexed attribute of 256 bytes or more was looked up with one byte too many. So a file with such an attribute, when it moved, was lost from that index. The same code moves files when a volume is made smaller.
+- Nothing looked at the size of the disk. The volume could become larger than its disk, and the next mount refused it.
+
+**What changed.** All of that is fixed, in `ResizeVisitor.cpp`, `Journal::MoveLog()`, `BlockAllocator::AllocateBlockRun()` and the new `Volume::IndicesMoved()`. The format of the disk stays the same.
+
+**Limits.** Only in `bfs_shell`. In R5 itself BFS still refuses to resize a volume (#6132). A volume cannot get so large that the bitmap and the log no longer fit in the first allocation group; that was refused before, too.
+
+**Tested.** A new host test makes five volumes larger: one where nothing has to move, one with a second bitmap block, one with a larger log, one with many more bitmap blocks, and one of 20 MB that becomes 5000 MB. After that the files have their contents, searches find them, also a new one, and `checkfs` finds nothing. On a disk that is too small nothing changes. The test fails without each part of the change. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.

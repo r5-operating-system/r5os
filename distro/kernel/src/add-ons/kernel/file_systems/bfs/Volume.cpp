@@ -19,6 +19,11 @@
 
 
 #include "Attribute.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "BPlusTree.h"
+// SPDX-SnippetEnd
 #include "CheckVisitor.h"
 #include "Debug.h"
 #include "file_systems/DeviceOpener.h"
@@ -537,6 +542,31 @@ Volume::CreateIndicesRoot(Transaction& transaction)
 	fSuperBlock.indices = ToBlockRun(id);
 	return WriteSuperBlock();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A resize moved the folder of the indices, or its contents. The volume has an
+	inode of its own for it, not the one of the VFS: it is read again.
+*/
+status_t
+Volume::IndicesMoved()
+{
+	if (fIndicesNode == NULL)
+		return B_OK;
+
+	WriteLocker locker(fIndicesNode->Lock());
+	const ino_t id = ToVnode(Indices());
+	if (fIndicesNode->ID() != id)
+		fIndicesNode->SetID(id);
+
+	status_t status = fIndicesNode->UpdateNodeFromDisk();
+	if (status == B_OK)
+		status = fIndicesNode->Tree()->SetTo(fIndicesNode);
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 status_t

@@ -17,6 +17,12 @@
 #include "Inode.h"
 #include "Journal.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "file_systems/DeviceOpener.h"
+// SPDX-SnippetEnd
+
 
 ResizeVisitor::ResizeVisitor(Volume* volume)
 	:
@@ -129,6 +135,12 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 		strcpy(name, treeName);
 
 	off_t inodeBlock = inode->BlockNumber();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool isIndicesFolder = inode->BlockRun() == GetVolume()->Indices();
+	bool hasMoved = false;
+	// SPDX-SnippetEnd
 
 	// start by moving the inode so we can place the stream close to it
 	// if possible
@@ -166,6 +178,11 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 #endif
 			// SPDX-SnippetEnd
 			inode->SetID(newInodeID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			hasMoved = true;
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -189,8 +206,28 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 				fError = true;
 				return status;
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			hasMoved = true;
+			// SPDX-SnippetEnd
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (isIndicesFolder && hasMoved) {
+		status = GetVolume()->IndicesMoved();
+		if (status != B_OK) {
+			// Its old blocks are free: files would silently be left out.
+			GetVolume()->GetJournal(0)->Abort(status,
+				"the folder of the indices cannot be read at its new place");
+			fError = true;
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -294,6 +331,20 @@ ResizeVisitor::_IsResizePossible(off_t size) const
 
 	if (fShrinking)
 		return B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The next mount refuses a volume that is larger than its disk.
+	DeviceOpener opener(GetVolume()->Device(), O_RDONLY);
+	off_t diskSize;
+	if (opener.Device() < B_OK || opener.GetSize(&diskSize) != B_OK)
+		return B_ERROR;
+	if (size > diskSize) {
+		FATAL(("Resize: The disk has only %" B_PRIdOFF " bytes!\n", diskSize));
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 
 	// We cannot change the allocation group size
 	if (groupSize * 65535 < fNumBlocks) {
@@ -494,7 +545,12 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 		if (index.SetTo(attributeName) != B_OK)
 			continue;
 
-		keyLength = BPLUSTREE_MAX_KEY_LENGTH;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// as much of it as Inode::WriteAttribute() puts in the index
+		keyLength = MAX_INDEX_KEY_LENGTH;
+		// SPDX-SnippetEnd
 		status = inode->ReadAttribute(attributeName, attributeType, 0, key,
 			&keyLength);
 		if (status != B_OK)
