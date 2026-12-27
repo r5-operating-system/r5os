@@ -316,11 +316,35 @@ void
 HIDDevice::Removed()
 {
 	fRemoved = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	WakeListeners();
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the listeners look whether they were closed. The last report stays. */
+void
+HIDDevice::WakeListeners()
+{
+	const uint8 count = fParser.CountReports(HID_REPORT_TYPE_INPUT);
+	for (uint8 i = 0; i < count; i++)
+		fParser.ReportAt(HID_REPORT_TYPE_INPUT, i)->WakeListeners();
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-HIDDevice::MaybeScheduleTransfer(HIDReport *report)
+HIDDevice::MaybeScheduleTransfer(HIDReport* report, int32* value, int32 mask,
+	int32 expected)
+// SPDX-SnippetEnd
 {
 	if (fRemoved)
 		return ENODEV;
@@ -340,9 +364,17 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 		// Some devices return their last report again otherwise, and a
 		// pointer then continues to move after the finger is lifted.
 		while (!fInputReady->IsAsserted()) {
+			// The others wait for this thread. When it leaves, one of them has
+			// to take over.
 			if (fRemoved || atomic_get(&fOpenCount) == 0) {
 				atomic_set(&fTransferScheduled, 0);
+				WakeListeners();
 				return B_DEV_NOT_READY;
+			}
+			if (value != NULL && (atomic_get(value) & mask) != expected) {
+				atomic_set(&fTransferScheduled, 0);
+				WakeListeners();
+				return B_BUSY;
 			}
 
 			bigtime_t idleTime = system_time() - fTransferLastschedule;
@@ -356,6 +388,7 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				B_SYSTEM_TIMEBASE, B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
 			if (status == B_INTERRUPTED) {
 				atomic_set(&fTransferScheduled, 0);
+				WakeListeners();
 				return status;
 			}
 		}

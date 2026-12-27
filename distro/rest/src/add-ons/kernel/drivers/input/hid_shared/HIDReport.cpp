@@ -364,7 +364,12 @@ HIDReport::WaitForReport(bigtime_t timeout, int32* value, int32 mask,
 		return B_CANCELED;
 	// SPDX-SnippetEnd
 
-	status_t result = fParser->Device()->MaybeScheduleTransfer(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t result = fParser->Device()->MaybeScheduleTransfer(this, value,
+		mask, expected);
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT

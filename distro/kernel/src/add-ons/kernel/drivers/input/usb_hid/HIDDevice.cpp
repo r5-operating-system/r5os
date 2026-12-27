@@ -413,8 +413,12 @@ HIDDevice::Removed()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-HIDDevice::MaybeScheduleTransfer(HIDReport*)
+HIDDevice::MaybeScheduleTransfer(HIDReport*, int32*, int32, int32)
+// SPDX-SnippetEnd
 {
 	if (fRemoved)
 		return ENODEV;
