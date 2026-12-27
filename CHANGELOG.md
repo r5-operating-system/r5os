@@ -109,6 +109,16 @@ Nothing wrong was written. Found by reading; Haiku has both as well.
 
 **Tested.** In QEMU with UHCI, OHCI, EHCI and XHCI: disks written, read back and compared, also behind a hub; a disk pulled out while it was written and read, and put back; a disk, a keyboard and a disk again in one port within seconds; typing on a USB keyboard that was pulled out and put back four times; and the sleep test with 1 and 4 processors. No controller was stopped, which is right, because all of them answered. A controller that really hangs was only played on the host. `scripts/test-xhci-fragments.sh` has 80 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, a stuck command, a slot that is not disabled, and the refusals: 25 cases in which the controller must go on, before those in which it must stop, and what happens after a refusal. `scripts/test-usb-stack.sh` has four more: a device that is lost without a change of its port, one that is swapped for a device that does not come up, and two with a computer that stands still. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
 
+## 2026-12-27 - Buttons on glass: no light rim or corners (#6246)
+
+**Problem ([#6246](https://github.com/r5-operating-system/r5os/issues/6246)).** A button on a glass panel had a light rim of one pixel in R5, and light square corners in R5 Modern (owner, seen in TowerUp 1.1). The control look painted the parent's color over the whole rectangle of the button before it drew the face. That is meant for a button on a card, whose color is not the button's own. On glass app_server has erased the view at alpha 0, and the fill covered the blur.
+
+**What changed.** `R5ModernControlLook` (the R5 look is built from the same source) no longer paints that color when the parent has the same color as the button's own view: it is there already. On a card nothing changes. `_DrawFace()` draws with `B_ALPHA_COMPOSITE`, so the round corners also blend on glass.
+
+A text field and a menu field drew the same line around themselves (`_DrawField()`); they follow the same rule now.
+
+**Tested.** In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark: plain, blue and gray buttons, a pop-up button and a text field with the focus on glass, and a Terminal window as a plain one. The rim and the corners are gone. A button on a card was not looked at again.
+
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 
 **What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
