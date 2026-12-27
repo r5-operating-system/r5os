@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - USB: two transfers at once on one endpoint, on UHCI and EHCI too (#6223)
+
+**Problem ([#6223](https://github.com/r5-operating-system/r5os/issues/6223)).** USB numbers the packets of a bulk or interrupt endpoint 0, 1, 0, 1, so that the other side can tell a repeated packet from a new one. A driver may queue a second transfer while the first one still runs. Bluetooth, Ralink Wi-Fi, Xbox controllers and USB floppy drives do that in normal use. In UHCI and EHCI the second one got its numbers when it was queued, before it was known where the first one would end. With an odd number of packets in the first one they were wrong, and the other side takes a packet with the wrong number for a repeated one and drops it. Both transfers were also in the schedule at the same time, so nothing kept their packets in order. In OHCI this was fixed with #6207.
+
+**What changed.** UHCI and EHCI give the controller one transfer at a time for each endpoint. The next one waits in the driver. When the first one ends, its last number is stored and the next one gets its numbers from that and starts, before the callback of the first one is called. This is also done after an error; UHCI did not store the number then. After a stall nothing is stored, because clearing the stall starts at 0 again.
+
+**Limits.** Between two transfers on one endpoint there is now an interrupt and a run of the finisher thread, so a driver that queues several small ones can get a little less through. That is not measured. After a cancel UHCI, OHCI and EHCI still do not store the number of the packets that did go through.
+
+**Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
+
 ## 2026-12-27 - USB: a short answer ends a large read on OHCI (#6207)
 
 **Problem ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).** The OHCI driver cuts a transfer into parts of 8 KB. A device may answer a read with less than was asked for. When that happened in a part that was not the last one, the controller went on asking for the rest, and the read waited until it was canceled. Haiku has the same code. Found by reading; not seen in use.

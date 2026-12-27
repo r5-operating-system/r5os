@@ -1352,6 +1352,16 @@ UHCI::AddPendingTransfer(Transfer *transfer, Queue *queue,
 		// its next fragment: from here on it is on the list again
 		fProcessingFragmented = NULL;
 	}
+
+	// One transfer at a time for each pipe. With a queue head of its own the
+	// controller would run the next one at the same time, and with the data
+	// toggle of now.
+	data->waiting = false;
+	for (transfer_data* it = fFirstTransfer; it != NULL && !data->waiting;
+			it = it->link) {
+		data->waiting = it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe();
+	}
 	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
@@ -1369,12 +1379,56 @@ UHCI::AddPendingTransfer(Transfer *transfer, Queue *queue,
 	// not in yet and freed it: the queue head linked here afterwards was
 	// freed memory, and once that was used again the controller no longer
 	// reached the transfers behind it (#5885).
-	queue->AppendTransfer(transferQueue);
+	if (!data->waiting)
+		StartTransfer(data);
 	// SPDX-SnippetEnd
 
 	Unlock();
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives a transfer to the controller. The controller is locked. */
+void
+UHCI::StartTransfer(transfer_data* data)
+{
+	if (data->data_descriptor == data->first_descriptor) {
+		// Not a request, which has its own toggles. The pipe can have got
+		// another one since the descriptors were made.
+		const uint32 toggle = data->transfer->TransferPipe()->DataToggle()
+			? TD_TOKEN_DATA1 : 0;
+		uhci_td* descriptor = data->first_descriptor;
+		if ((descriptor->token & TD_TOKEN_DATA1) != toggle) {
+			while (descriptor != NULL) {
+				descriptor->token ^= TD_TOKEN_DATA1;
+				descriptor = (uhci_td*)descriptor->link_log;
+			}
+		}
+	}
+
+	data->waiting = false;
+	data->queue->AppendTransfer(data->transfer_queue);
+}
+
+
+/*!	The transfer before it on this pipe is off the list and has stored its data
+	toggle: starts the one that waited for that. The controller is locked.
+*/
+void
+UHCI::StartWaitingTransfer(Pipe* pipe)
+{
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer != NULL && it->transfer->TransferPipe() == pipe) {
+			if (it->waiting)
+				StartTransfer(it);
+			return;
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1990,6 +2044,22 @@ UHCI::FinishTransfers()
 				// SPDX-License-Identifier: MIT
 				if (!transfer->canceled && transfer->transfer->IsFragmented())
 					fProcessingFragmented = transfer->transfer;
+
+				// Store the data toggle for next time, before another transfer
+				// can start. After an error the last descriptor did not go
+				// through. Clearing a stall starts at 0 again.
+				if (!transfer->canceled) {
+					Pipe* pipe = transfer->transfer->TransferPipe();
+					if (transfer->data_descriptor != NULL
+						&& callbackStatus != B_DEV_STALLED) {
+						uint8 lastDataToggle = 0;
+						ReadActualLength(transfer->data_descriptor,
+							&lastDataToggle);
+						pipe->SetDataToggle(callbackStatus == B_OK
+							? lastDataToggle == 0 : lastDataToggle != 0);
+					}
+					StartWaitingTransfer(pipe);
+				}
 				// SPDX-SnippetEnd
 
 				transfer->link = NULL;
@@ -2000,7 +2070,6 @@ UHCI::FinishTransfers()
 			if (!transfer->canceled) {
 				size_t actualLength = 0;
 				if (callbackStatus == B_OK) {
-					uint8 lastDataToggle = 0;
 					if (transfer->data_descriptor && transfer->incoming) {
 						// data to read out
 						generic_io_vec *vector = transfer->transfer->Vector();
@@ -2014,21 +2083,18 @@ UHCI::FinishTransfers()
 						if (callbackStatus == B_OK) {
 							actualLength = ReadDescriptorChain(
 								transfer->data_descriptor, vector, vectorCount,
-								transfer->transfer->IsPhysical(),
-								&lastDataToggle);
-						} else {
-							// The device did send it, so the toggle moved.
-							ReadActualLength(transfer->data_descriptor,
-								&lastDataToggle);
+								transfer->transfer->IsPhysical(), NULL);
 						}
 						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor) {
 						// read the actual length that was sent
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
 						actualLength = ReadActualLength(
-							transfer->data_descriptor, &lastDataToggle);
+							transfer->data_descriptor, NULL);
+						// SPDX-SnippetEnd
 					}
-
-					transfer->transfer->TransferPipe()->SetDataToggle(lastDataToggle == 0);
 
 					if (transfer->transfer->IsFragmented()) {
 						// this transfer may still have data left

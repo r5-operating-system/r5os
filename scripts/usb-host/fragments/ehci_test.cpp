@@ -63,20 +63,38 @@ run_queue_head(ehci_qh* head)
 		size_t done = length;
 		const bool in = ((descriptor->token >> EHCI_QTD_PID_SHIFT)
 			& EHCI_QTD_PID_MASK) == EHCI_QTD_PID_IN;
-		if (in) {
+		const bool fails = sFailPacket > 0
+			&& (size_t)sFailPacket <= (length + 63) / 64;
+		if (fails) {
+			// the packets before it go through
+			done = (sFailPacket - 1) * 64;
+			sFailPacket = 0;
+			send(buffer, done);
+		} else if (in) {
 			done = receive(buffer, length);
 			if (done == 0)
 				return;
 		} else
 			send(buffer, length);
 
-		const bool toggle = count_packets(in,
-			(descriptor->token & EHCI_QTD_DATA_TOGGLE) != 0, done);
+		bool toggle = (descriptor->token & EHCI_QTD_DATA_TOGGLE) != 0;
+		if (!fails || done > 0)
+			toggle = count_packets(in, toggle, done);
 		descriptor->token &= ~EHCI_QTD_DATA_TOGGLE;
 		if (toggle)
 			descriptor->token |= EHCI_QTD_DATA_TOGGLE;
 		descriptor->token -= done << EHCI_QTD_BYTES_SHIFT;
 		descriptor->token &= ~EHCI_QTD_STATUS_ACTIVE;
+		if (fails) {
+			// three tries, and no answer
+			descriptor->token &= ~(EHCI_QTD_ERRCOUNT_MASK
+				<< EHCI_QTD_ERRCOUNT_SHIFT);
+			descriptor->token |= EHCI_QTD_STATUS_HALTED
+				| EHCI_QTD_STATUS_TERROR;
+			release_sem(sController->fFinishTransfersSem);
+			head->overlay.next_phy = EHCI_ITEM_TERMINATE;
+			return;
+		}
 		if (done < length || (descriptor->token & EHCI_QTD_IOC) != 0)
 			release_sem(sController->fFinishTransfersSem);
 		head->overlay.next_phy = done < length
@@ -162,6 +180,8 @@ cancel_while_reading(Pipe& pipe, uint32* _next)
 static void
 extra_tests()
 {
+	test_error();
+
 	static Pipe keyboard(1, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
 	static Pipe mouse(2, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
 	std::vector<uint8> data(8);

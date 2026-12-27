@@ -67,6 +67,15 @@ run_queue_head(uhci_qh* head)
 
 		const size_t length = ((descriptor->token >> 21) + 1) & 0x7ff;
 		uint8* buffer = (uint8*)(addr_t)descriptor->buffer_phy;
+		if (sFailPacket > 0 && --sFailPacket == 0) {
+			// three tries, and no answer
+			descriptor->status &= ~(TD_STATUS_ACTIVE | TD_STATUS_ACTLEN_MASK
+				| (TD_ERROR_COUNT_MASK << TD_ERROR_COUNT_SHIFT));
+			descriptor->status |= TD_STATUS_ERROR_STALLED
+				| TD_STATUS_ERROR_TIMEOUT | TD_STATUS_ACTLEN_MASK;
+			release_sem(sController->fFinishTransfersSem);
+			return;
+		}
 		size_t done = length;
 		if ((descriptor->token & 0xff) == TD_TOKEN_IN) {
 			done = receive(buffer, length);
@@ -118,4 +127,4 @@ run_finisher()
 }
 
 
-void (*gExtraTests)() = NULL;
+void (*gExtraTests)() = test_error;

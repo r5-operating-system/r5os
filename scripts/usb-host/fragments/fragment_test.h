@@ -260,6 +260,8 @@ receive(uint8* buffer, size_t length)
 // the number (0 or 1) that the device expects or gives the next packet
 static bool sToggles[2];
 static int sWrongToggles;
+// the packet, counted from 1, that the device does not answer (UHCI and EHCI)
+static int sFailPacket;
 
 
 /*!	The packets of a descriptor go over the bus, the first one with the number
@@ -355,6 +357,62 @@ static void
 cancel_out()
 {
 	sController->CancelQueuedTransfers(&sOut, false);
+}
+
+
+/*!	Two reads at once. The answer to the first one is short, and what comes
+	after it is for the second one.
+*/
+static void
+test_two_reads(size_t length, const char* what)
+{
+	std::vector<uint8> data(20000);
+	std::vector<uint8> next(64);
+	Request request;
+	Request nextRequest;
+	sToSend = pattern(length);
+	sSent = 0;
+	const int wrongToggles = sWrongToggles;
+	submit(sIn, data, request);
+	submit(sIn, next, nextRequest);
+	run_all();
+	const bool first = request.callbacks == 1 && request.status == B_OK
+		&& request.length == length && nextRequest.callbacks == 0;
+	sToSend.resize(length + 64, 0x5a);
+	run_all();
+	check(first && nextRequest.callbacks == 1 && nextRequest.status == B_OK
+			&& nextRequest.length == 64 && next[63] == 0x5a
+			&& sWrongToggles == wrongToggles,
+		what);
+	sController->CancelQueuedTransfers(&sIn, false);
+	run_finisher();
+}
+
+
+/*!	A write fails at its third packet while another one waits. The device did
+	get the first two.
+*/
+static void
+test_error()
+{
+	std::vector<uint8> data = pattern(200);
+	std::vector<uint8> next = pattern(64);
+	Request request;
+	Request nextRequest;
+	sReceived.clear();
+	const int wrongToggles = sWrongToggles;
+	submit(sOut, next, request);
+	run_all();
+	request = Request();
+	sFailPacket = 3;
+	submit(sOut, data, request);
+	submit(sOut, next, nextRequest);
+	run_all();
+	check(request.callbacks == 1 && request.status != B_OK
+			&& nextRequest.callbacks == 1 && nextRequest.status == B_OK
+			&& sReceived.size() == 64 + 128 + 64
+			&& sWrongToggles == wrongToggles,
+		"a write after one that failed");
 }
 
 
@@ -534,6 +592,83 @@ main()
 			"the callback of a large write queues the next transfer");
 	}
 	{
+		// two writes at once, the first one with one packet
+		std::vector<uint8> data = pattern(10);
+		std::vector<uint8> next = pattern(20000);
+		std::vector<uint8> last = pattern(64);
+		Request requests[3];
+		sReceived.clear();
+		const int wrongToggles = sWrongToggles;
+		submit(sOut, data, requests[0]);
+		submit(sOut, next, requests[1]);
+		submit(sOut, last, requests[2]);
+		run_all();
+		std::vector<uint8> all = data;
+		all.insert(all.end(), next.begin(), next.end());
+		all.insert(all.end(), last.begin(), last.end());
+		check(requests[0].callbacks == 1 && requests[1].callbacks == 1
+				&& requests[2].callbacks == 1 && requests[1].status == B_OK
+				&& requests[1].length == next.size() && sReceived == all
+				&& sWrongToggles == wrongToggles,
+			"three writes at once");
+	}
+	{
+		std::vector<uint8> data(64);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(128);
+		sSent = 0;
+		const int wrongToggles = sWrongToggles;
+		submit(sIn, data, request);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(request.callbacks == 1 && nextRequest.callbacks == 1
+				&& memcmp(data.data(), sToSend.data(), 64) == 0
+				&& memcmp(next.data(), sToSend.data() + 64, 64) == 0
+				&& sWrongToggles == wrongToggles,
+			"two reads at once");
+	}
+	{
+		// a large one waits for a small one, and nothing may follow it
+		std::vector<uint8> data = pattern(kLarge);
+		Request request;
+		sReceived.clear();
+		sSmallRequest = Request();
+		submit_small();
+		submit(sOut, data, request);
+		Request refused;
+		const status_t status = submit(sOut, sSmall, refused);
+		run_all();
+		check(sSmallRequest.callbacks == 1 && request.callbacks == 1
+				&& request.status == B_OK && request.length == kLarge
+				&& sReceived.size() == kLarge + sSmall.size()
+				&& status == B_DEV_RESOURCE_CONFLICT,
+			"a large write waits for a small one");
+	}
+	{
+		// one of them waits when they are canceled, and another one follows
+		std::vector<uint8> data(64);
+		std::vector<uint8> next(64);
+		Request requests[4];
+		sToSend.clear();
+		sSent = 0;
+		submit(sIn, data, requests[0]);
+		submit(sIn, data, requests[1]);
+		run_controller();
+		sController->CancelQueuedTransfers(&sIn, false);
+		submit(sIn, data, requests[2]);
+		submit(sIn, next, requests[3]);
+		sToSend = pattern(128);
+		run_all();
+		check(requests[0].callbacks == 1 && requests[1].callbacks == 1
+				&& requests[1].status == B_CANCELED
+				&& requests[2].callbacks == 1 && requests[2].status == B_OK
+				&& requests[3].callbacks == 1 && requests[3].status == B_OK
+				&& memcmp(next.data(), sToSend.data() + 64, 64) == 0,
+			"two reads after a cancel of two");
+	}
+	{
 		// the buffer cannot be reached when the next fragment is due
 		std::vector<uint8> data = pattern(kLarge);
 		Request request;
@@ -567,6 +702,9 @@ main()
 				&& next[63] == 0x5a,
 			"no access to what was read: an error");
 	}
+	test_two_reads(10, "two reads, one packet for the first");
+	test_two_reads(100, "two reads, two packets for the first");
+	test_two_reads(8192 + 10, "two reads, the first one ends further on");
 	if (gExtraTests != NULL)
 		gExtraTests();
 	check(sWrongToggles == 0, "every packet has the right number");

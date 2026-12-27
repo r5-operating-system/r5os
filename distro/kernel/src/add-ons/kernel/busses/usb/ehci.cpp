@@ -1861,6 +1861,16 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 		delete data;
 		return B_DEV_RESOURCE_CONFLICT;
 	}
+
+	// One transfer at a time for each pipe. With a queue head of its own the
+	// controller would run the next one at the same time, and with the data
+	// toggle of now.
+	data->waiting = false;
+	for (transfer_data* it = fFirstTransfer; it != NULL && !data->waiting;
+			it = it->link) {
+		data->waiting = it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe();
+	}
 	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
@@ -1876,22 +1886,66 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 	// Link the queue head under the same lock. In between, a cancel could
 	// mark the transfer, and the finisher then unlinked and freed a queue
 	// head that was not linked yet: what was linked here afterwards was freed
-	// memory (#5885). The two link functions expect the lock to be held.
-#ifdef TRACE_USB
-	TRACE("linking queue\n");
-	print_queue(queueHead);
-#endif
-	Pipe* pipe = transfer->TransferPipe();
-	if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
-		LinkInterruptQueueHead(queueHead, pipe);
-	else
-		LinkQueueHead(queueHead);
+	// memory (#5885).
+	if (!data->waiting)
+		StartTransfer(data);
 	// SPDX-SnippetEnd
 
 	Unlock();
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives a transfer to the controller. The controller is locked. */
+void
+EHCI::StartTransfer(transfer_data* data)
+{
+	Pipe* pipe = data->transfer->TransferPipe();
+	ehci_qh* queueHead = data->queue_head;
+	if (data->data_descriptor == queueHead->element_log) {
+		// Not a request, which has its own toggles. The pipe can have got
+		// another one since the descriptors were made. They all have the same:
+		// each one but the last has an even number of packets.
+		const uint32 toggle = pipe->DataToggle() ? EHCI_QTD_DATA_TOGGLE : 0;
+		for (ehci_qtd* descriptor = data->data_descriptor;
+				descriptor != NULL && descriptor != queueHead->stray_log;
+				descriptor = descriptor->next_log) {
+			descriptor->token = (descriptor->token & ~EHCI_QTD_DATA_TOGGLE)
+				| toggle;
+		}
+	}
+
+	data->waiting = false;
+#ifdef TRACE_USB
+	TRACE("linking queue\n");
+	print_queue(queueHead);
+#endif
+	if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
+		LinkInterruptQueueHead(queueHead, pipe);
+	else
+		LinkQueueHead(queueHead);
+}
+
+
+/*!	The transfer before it on this pipe is off the list and has stored its data
+	toggle: starts the one that waited for that. The controller is locked.
+*/
+void
+EHCI::StartWaitingTransfer(Pipe* pipe)
+{
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer != NULL && it->transfer->TransferPipe() == pipe) {
+			if (it->waiting)
+				StartTransfer(it);
+			return;
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2284,6 +2338,22 @@ EHCI::FinishTransfers()
 				// SPDX-License-Identifier: MIT
 				if (!transfer->canceled && transfer->transfer->IsFragmented())
 					fProcessingFragmented = transfer->transfer;
+
+				// Store the data toggle for next time, before another transfer
+				// can start. Also after an error: the packets before it moved
+				// the toggle on the device too. Clearing a stall starts at 0
+				// again.
+				if (!transfer->canceled) {
+					Pipe* pipe = transfer->transfer->TransferPipe();
+					if (transfer->data_descriptor != NULL
+						&& callbackStatus != B_DEV_STALLED) {
+						bool nextDataToggle = false;
+						ReadActualLength(transfer->data_descriptor,
+							&nextDataToggle);
+						pipe->SetDataToggle(nextDataToggle);
+					}
+					StartWaitingTransfer(pipe);
+				}
 				// SPDX-SnippetEnd
 
 				transfer->link = NULL;
@@ -2308,39 +2378,18 @@ EHCI::FinishTransfers()
 								vector, vectorCount, transfer->transfer->IsPhysical(),
 								&nextDataToggle);
 						}
-						// SPDX-SnippetBegin
-						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-						// SPDX-License-Identifier: MIT
-						if (callbackStatus != B_OK) {
-							// The device did send it, so the toggle moved.
-							ReadActualLength(transfer->data_descriptor,
-								&nextDataToggle);
-						}
-						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor != NULL) {
 						// calculate transfered length
 						actualLength = ReadActualLength(
 							transfer->data_descriptor, &nextDataToggle);
 					}
-
-					transfer->transfer->TransferPipe()->SetDataToggle(
-						nextDataToggle);
 				} else if (transfer->data_descriptor != NULL) {
-					// The packets that went through before the error moved the
-					// toggle on the device too: the next transfer, with a queue
-					// head of its own, starts from the pipe's. Left behind, the
-					// device took its first packet for a repeated one and threw
-					// it away. A stall is different: clearing it resets both.
 					bool nextDataToggle = false;
 					size_t length = ReadActualLength(transfer->data_descriptor,
 						&nextDataToggle);
 					// what was sent; what came in was not copied out
 					if (!transfer->incoming)
 						actualLength = length;
-					if (callbackStatus != B_DEV_STALLED) {
-						transfer->transfer->TransferPipe()->SetDataToggle(
-							nextDataToggle);
-					}
 				}
 
 				if (callbackStatus == B_OK && transfer->transfer->IsFragmented()) {
