@@ -57,5 +57,16 @@ extern "C" bool test_fails(const char* call);
 	(test_fails("file_cache_disable") \
 		? B_NO_MEMORY : fssh_file_cache_disable(cache))
 
+// fs_shell has no threads, and says so with an error. A volume does not mount
+// without its log flusher, so the journal is told that it runs. The log is then
+// written when it is full, by sync(), and when the volume is unmounted.
+#undef spawn_kernel_thread
+#define spawn_kernel_thread(function, name, priority, data) \
+	((void)(function), (thread_id)1)
+#undef resume_thread
+#define resume_thread(thread) ((void)(thread), B_OK)
+#undef wait_for_thread
+#define wait_for_thread(thread, result) ((void)(thread), B_OK)
+
 
 #endif	// EXT2_HOST_H

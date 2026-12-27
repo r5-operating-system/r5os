@@ -60,23 +60,6 @@ Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 
 
 Still without a test: the right link before a node without keys, and a check that cannot start.
 
-## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
-
-**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** `radeon_hd` had no sleep hook, so a computer with an AMD graphics chip always stayed awake.
-
-**What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
-
-- Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
-- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs. The driver waits up to a second until the chip answers. A chip that does not is left alone: no reset, and the GPU stays off until the next start.
-- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`. The reason goes into the mark on the disk, so the next start prints it.
-- When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
-
-Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
-
-**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first. app_server does that, in a change of its own (Display Core, `docs/POWER.md`, "The screens"). GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
-
-**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 54 checks, also of a chip that answers late or not at all. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
-
 ## 2026-12-27 - FUSE and SMB: close() reports a lost connection
 
 **Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
@@ -147,21 +130,42 @@ Calculated from the length of the texts. The drafts are still not used in R5, so
 
 **Tested.** `scripts/test-sleep-order.sh` passes; it does not have this lock. The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
 
-## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+## 2026-12-26 - fsync() now empties the cache of the drive on FAT, NTFS, SMB and disks (#6145, #6150, #6151, #6152)
 
-**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+**Problem.** `fsync()` promises that data is safe when the power goes. In four places it said so too early.
 
-**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+- FAT and NTFS wrote everything to the drive, but never told it to empty its own write cache.
+- `fsync()` on a disk itself (`/dev/disk/.../raw`), as `dd conv=fsync` does, was empty.
+- On an SMB share the file was opened for reading to do the sync. The server only takes the request for a file that is open for writing, so `smbfs` did not send it.
 
-- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
-- **The power service starts again during a sleep:** it asks for the screens once.
-- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+**What changed.**
 
-**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+- FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
+- `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
+- The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
+- An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
+- The kernel calls the same function of a file system for every file that it no longer keeps in memory. FAT and NTFS then do not tell the drive anything, as that would cost a flush for each file. They count the programs that have a file open for that.
+- The first run in QEMU stopped in the kernel debugger when an NTFS disk was unmounted: the root folder was let go after the device was closed. Now it goes first, as on every other file system.
 
-**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+**Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
 
-**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
+## 2026-12-26 - BFS: the first change on a damaged volume cannot hang it
+
+**Problem ([#6125](https://github.com/r5-operating-system/r5os/issues/6125)).** After a mount a thread reads the block bitmap, and keeps the allocator locked for that. When the bitmap said that a part of the log was free, that thread repaired it, and waited for the journal. Everybody else locks the journal first and then the allocator, so a program that changed a file at that moment could wait for the thread, and the thread for the program, for good. The unmount had the same order the other way: it kept the allocator locked while it waited for the log flusher, which needs that lock when a write of the log fails. Found by reading. Haiku has the first one as well.
+
+**What changed.** The mount looks at those bits itself, before the thread starts and before anybody can use the volume, and writes the repair to the disk (`BlockAllocator::_ReserveSystemBlocks()`). It waits until that is really there, because the thread reads the bitmap from the disk and not from the block cache. That costs reading one block of the bitmap on most volumes. The count of free space includes the repair now. The unmount only waits until the thread is done, and lets go of the lock.
+
+**Tested.** The host tests of BFS now stop as soon as anybody locks the journal while they have the allocator, in every test. Without the changes that happens at the first unmount, and with only the unmount changed at the mount of a volume with a hole in the bitmap. A new test makes such a hole, and checks that no file gets those blocks and that the repair is on the disk. The hang itself needs two threads and was not reproduced. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - ext4: three small faults, and the host test mounts again
+
+**Problem ([#5980](https://github.com/r5-operating-system/r5os/issues/5980)).** Making a file went on after a read error in the folder, so a name could end up in it twice. A new block with extents kept what the disk had behind its entries, so a bit of an old file stayed readable on the raw disk. And the number of the block with attributes was read without its high 16 bits, which gives the wrong block on a volume of more than 2^32 blocks.
+
+The host test of ext2 also failed in all cases since [#6213](https://github.com/r5-operating-system/r5os/pull/6213), which I only noticed now. That change starts a thread at the mount, and `fs_shell` has no threads. The checks on GitHub skip this test, and I had run other tests for that pull request.
+
+**What changed.** The error of the search is returned, new extent blocks are cleared, and `Inode::AttributesBlock()` gives the whole number for reading and for removing. A number behind the end of the volume is not read. For the test, the thread calls are stand-ins in `ext2_host.h`: the log is then written when it is full, by `sync()` and at the unmount.
+
+**Tested.** The host tests pass: 732 cases of renaming, removing and making files, with `e2fsck` after each. None of them looks at the three faults themselves. Not in QEMU.
 
 ## 2026-12-26 - BFS: a folder without a root node is not made
 
@@ -409,53 +413,6 @@ A file that was written and is still open has its old size and time in the indic
 
 **Tested.** The host tests of BFS with the block cache of the kernel: 40 inodes next to each other, with one on a bad place. 39 get to the disk, and none without the change. When no block can be written there are 30 tries in three rounds, and 122 without the limit. Not run in QEMU or on a real disk.
 
-## 2026-12-26 - fsync() now empties the cache of the drive on FAT, NTFS, SMB and disks (#6145, #6150, #6151, #6152)
-
-**Problem.** `fsync()` promises that data is safe when the power goes. In four places it said so too early.
-
-- FAT and NTFS wrote everything to the drive, but never told it to empty its own write cache.
-- `fsync()` on a disk itself (`/dev/disk/.../raw`), as `dd conv=fsync` does, was empty.
-- On an SMB share the file was opened for reading to do the sync. The server only takes the request for a file that is open for writing, so `smbfs` did not send it.
-
-**What changed.**
-
-- FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
-- `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
-- The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
-- An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
-- The kernel calls the same function of a file system for every file that it no longer keeps in memory. FAT and NTFS then do not tell the drive anything, as that would cost a flush for each file. They count the programs that have a file open for that.
-- The first run in QEMU stopped in the kernel debugger when an NTFS disk was unmounted: the root folder was let go after the device was closed. Now it goes first, as on every other file system.
-
-**Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
-
-## 2026-12-26 - BFS: the first change on a damaged volume cannot hang it
-
-**Problem ([#6125](https://github.com/r5-operating-system/r5os/issues/6125)).** After a mount a thread reads the block bitmap, and keeps the allocator locked for that. When the bitmap said that a part of the log was free, that thread repaired it, and waited for the journal. Everybody else locks the journal first and then the allocator, so a program that changed a file at that moment could wait for the thread, and the thread for the program, for good. The unmount had the same order the other way: it kept the allocator locked while it waited for the log flusher, which needs that lock when a write of the log fails. Found by reading. Haiku has the first one as well.
-
-**What changed.** The mount looks at those bits itself, before the thread starts and before anybody can use the volume, and writes the repair to the disk (`BlockAllocator::_ReserveSystemBlocks()`). It waits until that is really there, because the thread reads the bitmap from the disk and not from the block cache. That costs reading one block of the bitmap on most volumes. The count of free space includes the repair now. The unmount only waits until the thread is done, and lets go of the lock.
-
-**Tested.** The host tests of BFS now stop as soon as anybody locks the journal while they have the allocator, in every test. Without the changes that happens at the first unmount, and with only the unmount changed at the mount of a volume with a hole in the bitmap. A new test makes such a hole, and checks that no file gets those blocks and that the repair is on the disk. The hang itself needs two threads and was not reproduced. Not run in QEMU or on a real disk.
-
-## 2026-12-26 - Files: O_SYNC and O_DSYNC work
-
-**Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
-
-**What changed.** After a write to a regular file with one of these flags, the kernel does the same as `fsync()`, or `fdatasync()` for `O_DSYNC`, once for each call. This goes for `write()`, `pwrite()`, `writev()` and `writev_pos()`. When it fails, the write returns the error and the position in the file goes back to where it was, unless another thread moved it since. So a program that tries again writes to the same place. The data can be in the file then, but maybe not on the disk. The kernel itself waits only for the pages of the write, and for the zeros in front of it when it lies behind the end of the file. A signal does not end the wait, unless it ends the thread. The change and the test `bfs_fdatasync_test` come from air/OS (`0ec682feb9` and `e97157b617`, by jmgasper). R5 uses its own way to write the pages, which also waits for pages that the page writer has at that moment.
-
-**Limits.** It is as good as `fsync()` is on that file system. That is not enough yet on SMB, where the server is not asked to write the data to its disk ([#6150](https://github.com/r5-operating-system/r5os/issues/6150)), and on FAT and NTFS, where the cache of the drive is not emptied ([#6151](https://github.com/r5-operating-system/r5os/issues/6151), [#6152](https://github.com/r5-operating-system/r5os/issues/6152)). The `fsync()` of the file system still goes through all pages of the file in memory and writes what is modified, so small writes to a large file are slow ([#6153](https://github.com/r5-operating-system/r5os/issues/6153)). Two threads that write to one descriptor without `O_APPEND` can still overwrite each other, as before ([#6156](https://github.com/r5-operating-system/r5os/issues/6156)). Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing.
-
-**Tested.** `scripts/bfs-sync-write-guest.sh` in QEMU: all 24 rounds passed. On the build without this change 13 of the 24 failed, and files written with these flags had 0 bytes after the crash. Of the 100 records of two threads on one descriptor, 8 were lost without the change and none with it, in one run. Not tested: the position after an error, a signal during the wait, a real disk.
-
-## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
-
-**Problem.** Found by reading the code for [#6104](https://github.com/r5-operating-system/r5os/issues/6104). A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. The field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skips every click until it is closed. Haiku has this as well.
-
-**What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
-
-**Limits.** This is not what happened in the runs of #6104. Those clicked the button part of the field, and that does not make the window skip anything. The cause of #6104 is not known yet.
-
-**Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
-
 ## 2026-12-26 - Sleep: the AMD part of S0ix, and how deep the sleep was (#4669)
 
 **Problem.** S0ix refused every computer with an AMD processor. An AMD processor only goes into its deepest state when its power controller hears that the system is ready, and R5 did not tell it. On no computer could you see whether the deepest state was reached.
@@ -477,20 +434,6 @@ A file that was written and is still open has its old size and time in the indic
 
 **Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played (also one that answers too late or not at all), and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. In QEMU: S3 with one and with four processors, and S0ix (`s0ix test`), with ten sleeps in a row while disks, network and sound work. **Not tested:** no computer. QEMU has no AMD firmware for S0ix, no counters and no power controller.
 
-## 2026-12-26 - BFS: a search does not find files that do not match
-
-**Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.
-
-**What changed.** `bfs_free_cookie()` looks again when it has the lock. If the file is gone by then, or was never really made, the indices are left alone. The fix and the test `bfs_index_race_test` come from air/OS (`10de4a1287`, by jmgasper). The other places in BFS that write to these indices were read as well, and check it under the lock already.
-
-**Limits.** Wrong entries from before stay until `checkfs` is run on the volume, which finds and removes them. The race itself is only checked by reading. `scripts/bfs-index-race-guest.sh` runs the test in QEMU; it was not run yet.
-
-## 2026-12-26 - Appsolutely: TowerUp 1.0.1
-
-**What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
-
-**Tested.** In QEMU: an update from 1.0 with a saved tower, the names in English, Dutch, German and French, light and dark. The package was downloaded again after the upload and has the same sha256. **Not tested:** a real GPU, larger text.
-
 ## 2026-12-26 - Sleep: devices go to their lowest power, and a USB keyboard wakes S0ix (#4669)
 
 **Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
@@ -511,6 +454,73 @@ A file that was written and is still open has its old size and time in the indic
 **Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep. The second version took every signal on an event without a method for the USB keyboard.
 
 **Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. In QEMU, 26 Dec 2026: the new `scripts/test-sleep-devices.sh` slept six times, with the network card and the NVMe disk in D3hot each time, and stopped four times as asked, without a panic. Sleep to memory and `s0ix test` still work with it. **Not tested:** not on a computer.
+
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
+- **The power service starts again during a sleep:** it asks for the screens once.
+- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+
+**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
+
+## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** `radeon_hd` had no sleep hook, so a computer with an AMD graphics chip always stayed awake.
+
+**What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
+
+- Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
+- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs. The driver waits up to a second until the chip answers. A chip that does not is left alone: no reset, and the GPU stays off until the next start.
+- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`. The reason goes into the mark on the disk, so the next start prints it.
+- When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
+
+Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
+
+**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first. app_server does that, in a change of its own (Display Core, `docs/POWER.md`, "The screens"). GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
+
+**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 54 checks, also of a chip that answers late or not at all. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
+
+## 2026-12-26 - Files: O_SYNC and O_DSYNC work
+
+**Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
+
+**What changed.** After a write to a regular file with one of these flags, the kernel does the same as `fsync()`, or `fdatasync()` for `O_DSYNC`, once for each call. This goes for `write()`, `pwrite()`, `writev()` and `writev_pos()`. When it fails, the write returns the error and the position in the file goes back to where it was, unless another thread moved it since. So a program that tries again writes to the same place. The data can be in the file then, but maybe not on the disk. The kernel itself waits only for the pages of the write, and for the zeros in front of it when it lies behind the end of the file. A signal does not end the wait, unless it ends the thread. The change and the test `bfs_fdatasync_test` come from air/OS (`0ec682feb9` and `e97157b617`, by jmgasper). R5 uses its own way to write the pages, which also waits for pages that the page writer has at that moment.
+
+**Limits.** It is as good as `fsync()` is on that file system. That is not enough yet on SMB, where the server is not asked to write the data to its disk ([#6150](https://github.com/r5-operating-system/r5os/issues/6150)), and on FAT and NTFS, where the cache of the drive is not emptied ([#6151](https://github.com/r5-operating-system/r5os/issues/6151), [#6152](https://github.com/r5-operating-system/r5os/issues/6152)). The `fsync()` of the file system still goes through all pages of the file in memory and writes what is modified, so small writes to a large file are slow ([#6153](https://github.com/r5-operating-system/r5os/issues/6153)). Two threads that write to one descriptor without `O_APPEND` can still overwrite each other, as before ([#6156](https://github.com/r5-operating-system/r5os/issues/6156)). Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing.
+
+**Tested.** `scripts/bfs-sync-write-guest.sh` in QEMU: all 24 rounds passed. On the build without this change 13 of the 24 failed, and files written with these flags had 0 bytes after the crash. Of the 100 records of two threads on one descriptor, 8 were lost without the change and none with it, in one run. Not tested: the position after an error, a signal during the wait, a real disk.
+
+## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
+
+**Problem.** Found by reading the code for [#6104](https://github.com/r5-operating-system/r5os/issues/6104). A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. The field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skips every click until it is closed. Haiku has this as well.
+
+**What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
+
+**Limits.** This is not what happened in the runs of #6104. Those clicked the button part of the field, and that does not make the window skip anything. The cause of #6104 is not known yet.
+
+**Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
+
+## 2026-12-26 - BFS: a search does not find files that do not match
+
+**Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` looks again when it has the lock. If the file is gone by then, or was never really made, the indices are left alone. The fix and the test `bfs_index_race_test` come from air/OS (`10de4a1287`, by jmgasper). The other places in BFS that write to these indices were read as well, and check it under the lock already.
+
+**Limits.** Wrong entries from before stay until `checkfs` is run on the volume, which finds and removes them. The race itself is only checked by reading. `scripts/bfs-index-race-guest.sh` runs the test in QEMU; it was not run yet.
+
+## 2026-12-26 - Appsolutely: TowerUp 1.0.1
+
+**What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
+
+**Tested.** In QEMU: an update from 1.0 with a saved tower, the names in English, Dutch, German and French, light and dark. The package was downloaded again after the upload and has the same sha256. **Not tested:** a real GPU, larger text.
 
 ## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
 
