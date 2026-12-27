@@ -47,6 +47,8 @@ The disk format is the same: older versions of R5 and Haiku read these volumes a
 - **Too little memory or a full disk is not damage.** The change is taken back, the program gets the error, and the index stays in use.
 - `resizefs` refuses while an index is damaged, and says to run `checkfs` first.
 - Live queries hear of a change when it is made, and no longer of one that is taken back.
+- When `checkfs` cannot put a file in an index, the syslog has the name and the number of that file, so that a person can replace it.
+- After a repair the volume reads the folder of the indices again. It kept an older copy of it in memory.
 
 **Also fixed, found by the new tests.** With too little memory while a deleted file was cleaned up, half of that was kept: its attributes could stay in an index while its blocks were given to another file. Now all of it is taken back, and `checkfs` cleans it up. A failed write to a large attribute kept that attribute in use, so the volume could not be unmounted. A search that stopped before its end lost a little kernel memory (for `packagefs` and `ramfs`: [#6244](https://github.com/r5-operating-system/r5os/issues/6244)), and so did unmounting a volume after a transaction that changed nothing.
 
@@ -67,9 +69,9 @@ The disk format is the same: older versions of R5 and Haiku read these volumes a
 
 **Problem.** `BFile::SetSize()` asked the file system to make a file longer without filling the new part with zeros. On BFS, ext2/3/4 and FAT a program could then read what was in deleted files at that place on the disk, also those of another person. This was found by reading the code. `ftruncate()` did not have this problem.
 
-**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on every file system. The program gets no error. The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
+**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on BFS, ext2/3/4 and FAT too. The program gets no error. On ramfs a file of at most 1 KB can still show old kernel memory, with `ftruncate()` as well ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)). The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
 
-**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written. How much is not measured yet.
+**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written: for 500 MB in QEMU 3.4 seconds instead of 45 ms, with the `sync` after it. On ext2/3/4 other changes on that volume wait for it. When the power goes before the zeros are on the disk, BFS can still show old contents ([#6124](https://github.com/r5-operating-system/r5os/issues/6124)).
 
 **Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
 
