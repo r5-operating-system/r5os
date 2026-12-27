@@ -97,9 +97,14 @@ MayRepair(uint32& attempt)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
 NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
-	OpenStateCookie* cookie, OpenState* state, uint32* sequence)
+	OpenStateCookie* cookie, OpenState* state, uint32* sequence,
+	const RPC::Credentials* user)
+// SPDX-SnippetEnd
 {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner (RenkuOS)
@@ -315,7 +320,7 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 				fFileSystem->OpenOwnerSequenceUnlock(*sequence);
 
 			retry = MayRepair(attempt)
-				&& fInfo.UpdateFileHandles(fFileSystem) == B_OK;
+				&& fInfo.UpdateFileHandles(fFileSystem, user) == B_OK;
 
 			if (sequence != NULL)
 				*sequence = fFileSystem->OpenOwnerSequenceLock();
@@ -391,9 +396,13 @@ NFS4Object::HandleErrors(uint32& attempt, uint32 nfs4Error, RPC::Server* server,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 NFS4Object::ConfirmOpen(const FileHandle& fh, OpenState* state,
-	uint32* sequence)
+	uint32* sequence, const RPC::Credentials* user)
+// SPDX-SnippetEnd
 {
 	ASSERT(state != NULL);
 	ASSERT(sequence != NULL);
@@ -401,7 +410,12 @@ NFS4Object::ConfirmOpen(const FileHandle& fh, OpenState* state,
 	uint32 attempt = 0;
 	do {
 		RPC::Server* serv = fFileSystem->Server();
-		Request request(serv, fFileSystem, geteuid(), getegid());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Request request(serv, fFileSystem,
+			user != NULL ? *user : RPC::Credentials::Current());
+		// SPDX-SnippetEnd
 
 		RequestBuilder& req = request.Builder();
 
@@ -429,7 +443,7 @@ NFS4Object::ConfirmOpen(const FileHandle& fh, OpenState* state,
 		if (reply.NFS4Error() != NFS4ERR_MOVED
 			&& reply.NFS4Error() != NFS4ERR_LEASE_MOVED
 			&& HandleErrors(attempt, reply.NFS4Error(), serv, NULL, NULL,
-				sequence)) {
+				sequence, user)) {
 			continue;
 		}
 		// SPDX-SnippetEnd

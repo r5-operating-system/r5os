@@ -129,18 +129,23 @@ Stack::GetUSBID(Object *object)
 	if (!Lock())
 		return fObjectMaxCount;
 
-	uint32 id = fObjectIndex;
-	uint32 tries = fObjectMaxCount;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Never 0: that stands for an endpoint that is not there, and
+	// ClearEndpoints() would delete whatever object has that ID.
+	uint32 tries = fObjectMaxCount - 1;
 	while (tries-- > 0) {
+		const uint32 id = fObjectIndex;
+		if (++fObjectIndex >= fObjectMaxCount)
+			fObjectIndex = 1;
 		if (fObjectArray[id] == NULL) {
-			fObjectIndex = (id + 1) % fObjectMaxCount;
 			fObjectArray[id] = object;
 			Unlock();
 			return (usb_id)id;
 		}
-
-		id = (id + 1) % fObjectMaxCount;
 	}
+	// SPDX-SnippetEnd
 
 	TRACE_ERROR("the stack has run out of usb_ids\n");
 	Unlock();
