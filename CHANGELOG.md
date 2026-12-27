@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Appsolutely: TowerUp 1.1
+
+**What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
+
+**Tested.** In QEMU at 1280x800: two damaged towers of 1.0.1 open and are repaired, undo, a shorter elevator, names, four languages, R5 light, R5 Modern dark and 125 %. The package was downloaded again after the upload and has the same sha256. **Not tested:** 150 and 175 %, a real GPU.
+
 ## 2026-12-27 - USB: a keyboard keeps working when another program opens and closes it (#6233)
 
 **Problem ([#6233](https://github.com/r5-operating-system/r5os/issues/6233)).** Each time a program closed a USB keyboard, the driver canceled the transfer that the other programs waited for, input_server among them. On UHCI that cancel could fail without a sign. It cleared the "active" bit of a descriptor that was still in the schedule. If the controller had just read that descriptor, it wrote the old status back, and the descriptor was active again. The transfer stayed in front of the new one and took the next key, for a program that was no longer there. Each cancel that went wrong this way cost one report. After many of them the keyboard was silent, or the last key went on repeating because "key up" was lost. Unplugging helped, because the old transfers then ended with an error. Haiku has the same code.
