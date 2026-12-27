@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - BFS: a search no longer misses everything while a change is taken back
+
+**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all. Nothing wrong was written. Found by reading; Haiku has it as well.
+
+**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
+
+**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.

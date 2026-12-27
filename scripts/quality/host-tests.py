@@ -565,6 +565,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
             "-Wl,--wrap=fssh_cache_start_transaction",
+            "-Wl,--wrap=fssh_rw_lock_write_unlock",
             "-Wl,--wrap=fssh_recursive_lock_init,--wrap=fssh_recursive_lock_lock",
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
             "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
@@ -1475,6 +1476,35 @@ def run_bfs_no_memory(binary: pathlib.Path, work: pathlib.Path,
             result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_index_taken_back(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A search that waits while a change of an index is taken back, and reads
+    the index as soon as it can (#6206). With this many names the root of the
+    tree changes, and that is taken back once, too."""
+    print("== bfs: an index right after a change was taken back")
+    volume = work / "names.img"
+    with open(volume, "wb") as image:
+        image.truncate(32 * 1024 * 1024)
+    process = subprocess.run([str(binary), "--initialize", volume.name,
+        "R5 test"], cwd=work, env=env, capture_output=True, text=True,
+        timeout=BFS_TIMEOUT)
+    if process.returncode != 0:
+        result.fail("bfs, index taken back: initialize",
+            process.stdout + process.stderr)
+        return
+    problems, output = fssh_session(binary, work, env, "index taken back", [
+        ("mkdir /myfs/t", False), ("r5takenew /myfs/t file 150", False),
+        ("checkfs", False), ("quit", False)], volume.name)
+    problems += re.findall(r"r5takenew: .* not \d+", output)[:3]
+    problems += checkfs_damage(output, 1)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail("bfs, index taken back: " + "; ".join(problems[:4]),
+            "look at Transaction::NotifyListeners()")
+    else:
+        result.passed.append("bfs: an index right after a change was taken back")
+
+
 def run_bfs_reserved_blocks(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """The bitmap says that a part of the log is free: the mount repairs that,
@@ -1957,6 +1987,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_no_block(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
     run_bfs_reserved_blocks(binary, work, env, result)
+    run_bfs_index_taken_back(binary, work, env, result)
     run_bfs_index_errors(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)

@@ -21,6 +21,11 @@
 		r5takeback <folder> <file> <other> <size>	cuts the file to nothing and
 										gives the other one that size, in one
 										transaction, and takes that back
+		r5takenew <folder> <name> <count>	makes that many files, and each of
+										them first in a transaction that is
+										taken back. Fails when the name index
+										has other names as soon as its lock is
+										free
 		r5panic <folder>				the volume is found to be damaged
 		r5full <file>					makes it longer until the volume is full
 		r5free <folder> [same|<count>]	remembers how many blocks are free, or
@@ -42,6 +47,7 @@
 #include "fssh.h"
 
 #include "BPlusTree.h"
+#include "Index.h"
 #include "Inode.h"
 #include "Journal.h"
 #include "ResizeVisitor.h"
@@ -216,6 +222,105 @@ command_take_back(int argc, const char* const* argv)
 	int fd = FSShell::_kern_open_dir(-1, argv[1]);
 	gBFSVnodeOps.open_dir = sOpenDir;
 	return fd < 0 ? fd : FSShell::_kern_close(fd);
+}
+
+
+// The inode of the index that is read as soon as its lock is free
+static Inode* sWatched;
+static int sNames;
+static int sReads;
+static bool sIsWrong;
+
+
+static int
+count_names(Inode* index)
+{
+	TreeIterator iterator(index->Tree());
+	char name[B_FILE_NAME_LENGTH];
+	uint16 length;
+	off_t id;
+	int count = 0;
+	while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK)
+		count++;
+	return count;
+}
+
+
+extern "C" status_t __real_fssh_rw_lock_write_unlock(rw_lock* lock);
+
+
+/*!	A search that waits for the lock reads the index right after this. */
+extern "C" status_t
+__wrap_fssh_rw_lock_write_unlock(rw_lock* lock)
+{
+	status_t status = __real_fssh_rw_lock_write_unlock(lock);
+	if (sWatched != NULL && lock == &sWatched->Lock() && lock->count == 0) {
+		Inode* index = sWatched;
+		sWatched = NULL;
+		sReads++;
+		const int names = count_names(index);
+		if (names != sNames) {
+			printf("r5takenew: %d names in the index, and not %d\n", names,
+				sNames);
+			sIsWrong = true;
+		}
+	}
+	return status;
+}
+
+
+static status_t
+take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
+{
+	Volume* volume = (Volume*)_volume->private_volume;
+	Inode* folder = (Inode*)node->private_node;
+
+	Index index(volume);
+	status_t status = index.SetTo("name");
+	if (status != B_OK)
+		return status;
+	sNames = count_names(index.Node());
+
+	Transaction transaction(volume, folder->BlockNumber());
+	status = Inode::Create(transaction, folder, sName, S_FILE | 0644, O_EXCL,
+		0);
+	sWatched = index.Node();
+	transaction.Abort();
+	sWatched = NULL;
+	return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
+}
+
+
+static status_t
+command_take_new(int argc, const char* const* argv)
+{
+	if (argc != 4)
+		return B_BAD_VALUE;
+
+	const int count = atoi(argv[3]);
+	sReads = 0;
+	sIsWrong = false;
+	for (int i = 0; i < count; i++) {
+		char name[B_FILE_NAME_LENGTH];
+		snprintf(name, sizeof(name), "%s%d", argv[2], i);
+		sName = name;
+		sOpenDir = gBFSVnodeOps.open_dir;
+		gBFSVnodeOps.open_dir = &take_back_new;
+		int fd = FSShell::_kern_open_dir(-1, argv[1]);
+		gBFSVnodeOps.open_dir = sOpenDir;
+		if (fd < 0)
+			return fd;
+		FSShell::_kern_close(fd);
+
+		char path[B_PATH_NAME_LENGTH];
+		snprintf(path, sizeof(path), "%s/%s", argv[1], name);
+		fd = FSShell::_kern_open(-1, path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+		if (fd < 0)
+			return fd;
+		FSShell::_kern_close(fd);
+	}
+	printf("r5takenew: the index was read %d times\n", sReads);
+	return sReads == count && !sIsWrong ? B_OK : B_ERROR;
 }
 
 
@@ -550,6 +655,7 @@ static struct RegisterLogCommands {
 			command_batch, "r5growchmods", "the same, and a file grows",
 			command_batch, "r5chmods", "change files in one transaction",
 			command_take_back, "r5takeback", "change two files, and undo it",
+			command_take_new, "r5takenew", "make files at the second attempt",
 			command_panic, "r5panic", "find damage on a volume",
 			command_fill, "r5fill", "write a file, and leave some blocks",
 			command_full, "r5full", "fill the volume with a file",
