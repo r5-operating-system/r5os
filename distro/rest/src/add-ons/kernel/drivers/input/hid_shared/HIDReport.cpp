@@ -420,6 +420,14 @@ HIDReport::KeepReports(uint32 count)
 }
 
 
+/*!	Ends the waits with B_CANCELED. The last report stays as it is. */
+void
+HIDReport::WakeListeners()
+{
+	fConditionVariable.NotifyAll(B_CANCELED);
+}
+
+
 void
 HIDReport::ForgetReports()
 {

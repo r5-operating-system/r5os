@@ -307,7 +307,7 @@ class Controller : public BusManager {
 public:
 	Controller(Stack* stack)
 		: BusManager(stack, NULL), mouse(false), stalls(false),
-			refuses(false), refused(0),
+			refuses(false), refused(0), cancels(0),
 			finishTakes(0), answerAfter(0), beforeAdding(0),
 			afterAdding(0), whileCanceling(0), whileRemoving(0)
 	{
@@ -333,6 +333,7 @@ public:
 	virtual status_t CancelQueuedTransfers(Pipe* pipe, bool force)
 	{
 		std::list<entry> canceled;
+		atomic_add(&cancels, 1);
 		mutex_lock(&fListLock);
 		std::list<entry>::iterator it = fTransfers.begin();
 		while (it != fTransfers.end()) {
@@ -374,6 +375,7 @@ public:
 	bool		refuses;
 		// no transfer can be queued, except a request
 	int32		refused;
+	int32		cancels;
 	bigtime_t	finishTakes;
 	bigtime_t	answerAfter;
 	bigtime_t	beforeAdding;
@@ -995,6 +997,32 @@ mouse_reader_interrupted()
 }
 
 
+/*!	Another program opens and closes the mouse again and again while the reader
+	waits (#6233).
+*/
+static bool
+mouse_closed_by_another()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	HIDDevice& hid = sHIDReader->hid;
+	hid.Open(NULL, 0);
+	snooze(20 * kMillisecond);
+	const int32 cancels = sController->cancels;
+	for (int i = 0; i < 50; i++) {
+		hid.Open(NULL, 0);
+		hid.Close(NULL);
+	}
+	const bool goesOn = expect(sController->cancels == cancels
+			&& sController->CountTransfers() == 1,
+		"the transfer of the reader goes on");
+	hid.Close(NULL);
+	return expect(sController->cancels == cancels + 1,
+		"the last one cancels it") && goesOn;
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -1020,7 +1048,8 @@ static const struct {
 	{ "a mouse is pulled out", mouse_pulled_out },
 	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out },
 	{ "a transfer of a mouse cannot be queued", mouse_transfer_refused },
-	{ "the reader that tries it gets a signal", mouse_reader_interrupted }
+	{ "the reader that tries it gets a signal", mouse_reader_interrupted },
+	{ "another program closes the mouse", mouse_closed_by_another }
 };
 
 

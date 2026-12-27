@@ -163,6 +163,9 @@ static	int32						InterruptHandler(void *data);
 		// SPDX-License-Identifier: MIT
 		void						StartTransfer(transfer_data* data);
 		void						StartWaitingTransfer(Pipe* pipe);
+		bool						IsBeingCanceled(Pipe* pipe);
+		void						WaitForNextFrame();
+		void						StoreDataToggle(transfer_data* data);
 		// SPDX-SnippetEnd
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,

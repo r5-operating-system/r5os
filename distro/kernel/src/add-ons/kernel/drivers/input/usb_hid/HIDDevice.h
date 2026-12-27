@@ -48,6 +48,12 @@ public:
 			status_t			Close(ProtocolHandler *handler);
 			int32				OpenCount() const { return fOpenCount; }
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				WakeListeners();
+			// SPDX-SnippetEnd
+
 			void				Removed();
 			bool				IsRemoved() const { return fRemoved; }
 

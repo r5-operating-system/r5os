@@ -34,6 +34,9 @@ controller_was_reset()
 }
 
 
+static void write_status_back() {}
+
+
 static void
 set_stopped(bool stopped)
 {

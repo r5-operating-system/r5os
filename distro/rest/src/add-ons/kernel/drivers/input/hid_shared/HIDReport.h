@@ -83,6 +83,7 @@ public:
 		// frame that takes several reports.
 		status_t				KeepReports(uint32 count);
 		void					ForgetReports();
+		void					WakeListeners();
 		// SPDX-SnippetEnd
 #endif
 

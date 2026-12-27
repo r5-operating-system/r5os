@@ -40,6 +40,9 @@ controller_was_reset()
 }
 
 
+static void write_status_back() {}
+
+
 static void
 set_stopped(bool stopped)
 {
@@ -47,25 +50,42 @@ set_stopped(bool stopped)
 }
 
 
-/*!	Runs the transfer of one queue head until it has nothing to do. */
+/*!	Runs the transfer of one queue head until it has nothing to do. The
+	controller copies a descriptor into the queue head, works from there, and
+	writes the descriptor when it is done with it.
+*/
 static void
 run_queue_head(ehci_qh* head)
 {
-	while ((head->overlay.next_phy & EHCI_ITEM_TERMINATE) == 0) {
-		ehci_qtd* descriptor
-			= (ehci_qtd*)(addr_t)(head->overlay.next_phy & ~0x1f);
-		if ((descriptor->token & EHCI_QTD_STATUS_ACTIVE) == 0)
-			return;
+	while ((head->overlay.token & EHCI_QTD_STATUS_HALTED) == 0) {
+		if ((head->overlay.token & EHCI_QTD_STATUS_ACTIVE) == 0) {
+			if ((head->overlay.next_phy & EHCI_ITEM_TERMINATE) != 0)
+				return;
+			ehci_qtd* next
+				= (ehci_qtd*)(addr_t)(head->overlay.next_phy & ~0x1f);
+			if ((next->token & EHCI_QTD_STATUS_ACTIVE) == 0)
+				return;
+			head->current_qtd_phy = head->overlay.next_phy & ~0x1f;
+			head->overlay.next_phy = next->next_phy;
+			head->overlay.alt_next_phy = next->alt_next_phy;
+			head->overlay.token = next->token;
+			head->overlay.buffer_phy[0] = next->buffer_phy[0];
+		}
 
-		const size_t length = (descriptor->token >> EHCI_QTD_BYTES_SHIFT)
+		uint32 token = head->overlay.token;
+		const size_t length = (token >> EHCI_QTD_BYTES_SHIFT)
 			& EHCI_QTD_BYTES_MASK;
-		uint8* buffer = (uint8*)(addr_t)descriptor->buffer_phy[0];
+		uint8* buffer = (uint8*)(addr_t)head->overlay.buffer_phy[0];
 		size_t done = length;
-		const bool in = ((descriptor->token >> EHCI_QTD_PID_SHIFT)
+		const bool in = ((token >> EHCI_QTD_PID_SHIFT)
 			& EHCI_QTD_PID_MASK) == EHCI_QTD_PID_IN;
-		const bool fails = sFailPacket > 0
+		const bool stalls = sStallPacket;
+		sStallPacket = false;
+		const bool fails = !stalls && sFailPacket > 0
 			&& (size_t)sFailPacket <= (length + 63) / 64;
-		if (fails) {
+		if (stalls)
+			done = 0;
+		else if (fails) {
 			// the packets before it go through
 			done = (sFailPacket - 1) * 64;
 			sFailPacket = 0;
@@ -77,28 +97,29 @@ run_queue_head(ehci_qh* head)
 		} else
 			send(buffer, length);
 
-		bool toggle = (descriptor->token & EHCI_QTD_DATA_TOGGLE) != 0;
-		if (!fails || done > 0)
+		bool toggle = (token & EHCI_QTD_DATA_TOGGLE) != 0;
+		if (done > 0)
 			toggle = count_packets(in, toggle, done);
-		descriptor->token &= ~EHCI_QTD_DATA_TOGGLE;
+		token &= ~EHCI_QTD_DATA_TOGGLE;
 		if (toggle)
-			descriptor->token |= EHCI_QTD_DATA_TOGGLE;
-		descriptor->token -= done << EHCI_QTD_BYTES_SHIFT;
-		descriptor->token &= ~EHCI_QTD_STATUS_ACTIVE;
+			token |= EHCI_QTD_DATA_TOGGLE;
+		token -= done << EHCI_QTD_BYTES_SHIFT;
+		token &= ~EHCI_QTD_STATUS_ACTIVE;
 		if (fails) {
 			// three tries, and no answer
-			descriptor->token &= ~(EHCI_QTD_ERRCOUNT_MASK
-				<< EHCI_QTD_ERRCOUNT_SHIFT);
-			descriptor->token |= EHCI_QTD_STATUS_HALTED
-				| EHCI_QTD_STATUS_TERROR;
-			release_sem(sController->fFinishTransfersSem);
-			head->overlay.next_phy = EHCI_ITEM_TERMINATE;
-			return;
+			token &= ~(EHCI_QTD_ERRCOUNT_MASK << EHCI_QTD_ERRCOUNT_SHIFT);
+			token |= EHCI_QTD_STATUS_TERROR;
 		}
-		if (done < length || (descriptor->token & EHCI_QTD_IOC) != 0)
+		if (fails || stalls)
+			token |= EHCI_QTD_STATUS_HALTED;
+		if (fails || stalls || done < length
+			|| (token & EHCI_QTD_IOC) != 0) {
 			release_sem(sController->fFinishTransfersSem);
-		head->overlay.next_phy = done < length
-			? descriptor->alt_next_phy : descriptor->next_phy;
+		}
+		head->overlay.token = token;
+		((ehci_qtd*)(addr_t)head->current_qtd_phy)->token = token;
+		if (done < length)
+			head->overlay.next_phy = head->overlay.alt_next_phy;
 	}
 }
 
@@ -181,6 +202,8 @@ static void
 extra_tests()
 {
 	test_error();
+	test_submit_during_cancel();
+	test_stall();
 
 	static Pipe keyboard(1, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
 	static Pipe mouse(2, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);

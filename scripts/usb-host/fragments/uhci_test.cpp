@@ -55,6 +55,21 @@ set_stopped(bool stopped)
 }
 
 
+// The controller reads a descriptor, asks the device and writes the status back.
+// Here the device had nothing, and the status is still to be written.
+static uhci_td* sReading;
+static uint32 sReadStatus;
+
+
+static void
+write_status_back()
+{
+	if (sReading != NULL)
+		sReading->status = sReadStatus | TD_STATUS_ERROR_NAK;
+	sReading = NULL;
+}
+
+
 /*!	Runs the transfer of one queue head until it has nothing to do. */
 static void
 run_queue_head(uhci_qh* head)
@@ -76,11 +91,23 @@ run_queue_head(uhci_qh* head)
 			release_sem(sController->fFinishTransfersSem);
 			return;
 		}
+		if (sStallPacket) {
+			sStallPacket = false;
+			descriptor->status &= ~TD_STATUS_ACTIVE;
+			descriptor->status |= TD_STATUS_ERROR_STALLED
+				| TD_STATUS_ACTLEN_MASK;
+			release_sem(sController->fFinishTransfersSem);
+			return;
+		}
 		size_t done = length;
 		if ((descriptor->token & 0xff) == TD_TOKEN_IN) {
 			done = receive(buffer, length);
-			if (done == 0)
+			if (done == 0) {
+				write_status_back();
+				sReading = descriptor;
+				sReadStatus = descriptor->status;
 				return;
+			}
 		} else
 			send(buffer, length);
 		count_packets((descriptor->token & 0xff) == TD_TOKEN_IN,
@@ -103,6 +130,7 @@ run_queue_head(uhci_qh* head)
 static void
 run_controller()
 {
+	write_status_back();
 	uint32 link = sController->fQueues[UHCI_BULK_QUEUE]->fQueueHead->element_phy;
 	// the queue behind it
 	uint32 debug = sController->fQueues[UHCI_DEBUG_QUEUE]->fQueueHead->this_phy;
@@ -127,4 +155,40 @@ run_finisher()
 }
 
 
-void (*gExtraTests)() = test_error;
+/*!	The controller halts after one packet of a read. */
+static void
+test_halt()
+{
+	std::vector<uint8> data(128);
+	std::vector<uint8> next(64);
+	Request request;
+	Request nextRequest;
+	const int wrongToggles = sWrongToggles;
+	sToSend = pattern(64);
+	sSent = 0;
+	submit(sIn, data, request);
+	run_controller();
+	write_status_back();
+	sController->RecoverFromHalt();
+	submit(sIn, next, nextRequest);
+	sToSend.resize(128, 0x5a);
+	run_all();
+	check(request.callbacks == 1 && request.status == B_CANCELED
+			&& nextRequest.callbacks == 1 && nextRequest.status == B_OK
+			&& sWrongToggles == wrongToggles,
+		"the packet after a halt has the right number");
+	sWrongToggles = wrongToggles;
+}
+
+
+static void
+extra_tests()
+{
+	test_error();
+	test_submit_during_cancel();
+	test_stall();
+	test_halt();
+}
+
+
+void (*gExtraTests)() = extra_tests;

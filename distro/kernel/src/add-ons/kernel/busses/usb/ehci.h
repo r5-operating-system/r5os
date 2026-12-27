@@ -111,6 +111,9 @@ static	int32						InterruptPollThread(void *data);
 		// SPDX-License-Identifier: MIT
 		void						StartTransfer(transfer_data* data);
 		void						StartWaitingTransfer(Pipe* pipe);
+		bool						IsBeingCanceled(Pipe* pipe);
+		status_t					WaitForAsyncAdvance(bigtime_t timeout);
+		void						StoreOverlayToggle(transfer_data* data);
 		// SPDX-SnippetEnd
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,
@@ -244,6 +247,12 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		// Async transfer queue management
 		ehci_qh *					fAsyncQueueHead;
 		sem_id						fAsyncAdvanceSem;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mutex						fDoorbellLock;
+			// for whoever waits for fAsyncAdvanceSem
+		// SPDX-SnippetEnd
 
 		// Maintain a linked list of transfers
 		transfer_data *				fFirstTransfer;
