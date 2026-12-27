@@ -32,6 +32,16 @@ The first one alone would have turned the display off while somebody works.
 
 **Tested.** On a host: Display Core on a made-up chip, off and on again with the panel and with an HDMI monitor. Afterwards the registers are what they were. What it writes on the way off is also what Linux writes when it starts a sleep; the recording of Linux with only the display off has no registers, only its log (`docs/DISPLAY-CORE.md`, "Only the screens off"). Not built, not in QEMU, not on a computer.
 
+## 2026-12-26 - BFS: a file stays findable by size and date when the index cannot be changed
+
+**Problem ([#6149](https://github.com/r5-operating-system/r5os/issues/6149), point 3 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** Closing a file, and setting its size or times, puts the new numbers in the indices of BFS. That takes the old number out first. When the new one did not get in, because the disk was full or a block could not be read, BFS wrote that half all the same. A query by size or date then missed the file. A node of the index could also be split without its parent knowing. Programs were told about the change before it was certain. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` and `bfs_write_stat()` take such a change back and make it again without the indices. The file gets its size and time, and the index keeps the old number. BFS tries the index again when the file is closed the next time, and at every `sync`, which also comes before an unmount. The old number is only known in memory, so BFS keeps it when the file itself leaves memory. The same happens when there is no transaction for the indices, or when it fails at its end. A damaged index can refuse every file, so a `sync` stops after eight failures in a row, and the next one goes on behind them. The syslog gets one line with the number of files that are left. An inode also remembers the numbers and dates from when its transaction began, and gets those back when the transaction is taken back. A failed write of the inode at the close is no longer ignored. The node monitor hears about a change after the transaction is done, and a live query once the indices have both numbers.
+
+**Limits.** Until the index takes the number, a query finds the file by its old size or date. When the volume is unmounted before that, or the computer stops, the old number stays until `checkfs` repairs it. Making, removing and renaming files and changing attributes still write a half change of an index ([#6093](https://github.com/r5-operating-system/r5os/issues/6093)).
+
+**Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write, and then takes it at the next close or at `sync`, also after the file left memory. The same for a close whose transaction does not start or fails, and for an index that refuses twenty files. They fail without the change. A `resizefs` that moves such a file was tried by hand, together with [#6172](https://github.com/r5-operating-system/r5os/pull/6172). A failed write that is taken back, what a live query hears, and the time of a file while the change is taken back, are only checked by reading. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - BFS: a folder without a root node is not made
 
 **Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.
@@ -379,15 +389,15 @@ Calculated from the length of the texts. The drafts are still not used in R5, so
 
 **Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
 
-## 2026-12-26 - BFS: a file stays findable by size and date when the index cannot be changed
+## 2026-12-26 - Host tests: three kinds of damage that checkfs cannot repair at once
 
-**Problem ([#6149](https://github.com/r5-operating-system/r5os/issues/6149), point 3 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** Closing a file, and setting its size or times, puts the new numbers in the indices of BFS. That takes the old number out first. When the new one did not get in, because the disk was full or a block could not be read, BFS wrote that half all the same. A query by size or date then missed the file. A node of the index could also be split without its parent knowing. Programs were told about the change before it was certain. Haiku has this as well.
+Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 4. Only tests changed.
 
-**What changed.** `bfs_free_cookie()` and `bfs_write_stat()` take such a change back and make it again without the indices. The file gets its size and time, and the index keeps the old number. BFS tries the index again when the file is closed the next time, and at every `sync`, which also comes before an unmount. The old number is only known in memory, so BFS keeps it when the file itself leaves memory. The same happens when there is no transaction for the indices, or when it fails at its end. A damaged index can refuse every file, so a `sync` stops after eight failures in a row, and the next one goes on behind them. The syslog gets one line with the number of files that are left. An inode also remembers the numbers and dates from when its transaction began, and gets those back when the transaction is taken back. A failed write of the inode at the close is no longer ignored. The node monitor hears about a change after the transaction is done, and a live query once the indices have both numbers.
+- An index with 4200 wrong entries. One run removes 4096 of them and says that there are more, the second does the rest, and the third finds nothing.
+- An index whose first block is damaged. `checkfs` says that it leaves it alone, and files can still be made and removed. The test also showed that no later run repairs it: [#6197](https://github.com/r5-operating-system/r5os/issues/6197).
+- A disk that refuses the log during the repair. The volume becomes read-only and `checkfs` fails. The next run on a good disk repairs all.
 
-**Limits.** Until the index takes the number, a query finds the file by its old size or date. When the volume is unmounted before that, or the computer stops, the old number stays until `checkfs` repairs it. Making, removing and renaming files and changing attributes still write a half change of an index ([#6093](https://github.com/r5-operating-system/r5os/issues/6093)).
-
-**Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write, and then takes it at the next close or at `sync`, also after the file left memory. The same for a close whose transaction does not start or fails, and for an index that refuses twenty files. They fail without the change. A `resizefs` that moves such a file was tried by hand, together with [#6172](https://github.com/r5-operating-system/r5os/pull/6172). A failed write that is taken back, what a live query hears, and the time of a file while the change is taken back, are only checked by reading. Not run in QEMU or on a real disk.
+Still without a test: the right link before a node without keys, and a check that cannot start.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
