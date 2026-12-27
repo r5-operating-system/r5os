@@ -715,7 +715,9 @@ R5ModernControlLook::_DrawField(BView* view, BRect& rect,
 	else if ((flags & B_FOCUSED) != 0)
 		line = accent_color();
 
-	if (!glass) {
+	// A view of the parent's colour has that round the face already, see
+	// fill_backdrop()
+	if (!glass && (view->Parent() == NULL || background != view->ViewColor())) {
 		view->PushState();
 		view->SetHighColor(background);
 		view->StrokeRect(rect);
