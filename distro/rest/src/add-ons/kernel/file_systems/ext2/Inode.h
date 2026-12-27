@@ -117,6 +117,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			void		WaitForRemovedPages();
 			void		RestoreCacheSize(off_t size);
+			uint64		AttributesBlock() const;
 			status_t	FreeAttributesBlock(Transaction& transaction);
 			// SPDX-SnippetEnd
 
