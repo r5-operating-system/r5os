@@ -893,6 +893,23 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 	Volume* volume = (Volume*)_volume->private_volume;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Root only (#6254). A check locks the volume for everybody else until it
+	// ends, also when it repairs nothing, and the boot block is code that
+	// starts the computer.
+	switch (cmd) {
+		case BFS_IOCTL_START_CHECKING:
+		case BFS_IOCTL_CHECK_NEXT_NODE:
+		case BFS_IOCTL_STOP_CHECKING:
+		case BFS_IOCTL_UPDATE_BOOT_BLOCK:
+			if (geteuid() != 0)
+				return B_NOT_ALLOWED;
+			break;
+	}
+	// SPDX-SnippetEnd
+
 	switch (cmd) {
 #ifndef FS_SHELL
 		// SPDX-SnippetBegin

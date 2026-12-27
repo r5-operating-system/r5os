@@ -59,6 +59,7 @@ import bfs_damaged_index
 import bfs_index
 import bfs_log
 import ext2_volume
+import attribute_memory
 import removed_pages
 from shell_pipe import shell_pipe
 
@@ -577,6 +578,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=_ZN6Volume17UpdateLiveQueriesEP5InodePKciPKhmS5_m",
             "-Wl,--wrap=fssh_block_cache_get,--wrap=fssh_file_cache_read",
             "-Wl,--wrap=fssh_block_cache_get_etc",
+            "-Wl,--wrap=fssh_geteuid",
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
             "-Wl,--wrap=fssh_block_cache_make_writable",
@@ -1720,6 +1722,22 @@ def run_bfs_repairs(binary: pathlib.Path, work: pathlib.Path,
         ("checkfs", False), ("quit", False)])
     finish(name, problems + checkfs_damage(output, 1))
 
+    # Any program could start a repair, or change the code that starts the
+    # computer.
+    name = "a check, a repair and the boot block are for root only"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output, _ = session(name, [("r5notroot", False),
+        ("checkfs", False), ("quit", False)])
+    problems += checkfs_damage(output, 1)
+    boot = (work / image).read_bytes()[512 + 504:512 + 508]
+    if boot == b"r5r5":
+        problems.append("the boot block was changed for another user")
+    problems += session(name, [("r5notroot boot", False), ("quit", False)])[0]
+    if (work / image).read_bytes()[512 + 504:512 + 508] != b"r5r5":
+        problems.append("root could not change the boot block")
+    finish(name, problems)
+
     # A node of a folder that lost its keys still has its last child. The leaf
     # before that child has to lead to it.
     name = "a leaf that does not lead to the only child of a node without keys"
@@ -2333,6 +2351,7 @@ def main() -> int:
                 run_bfs(binary, build, result)
                 removed_pages.run(sys.modules[__name__], build, cc, cxx,
                     args.jobs, result)
+            attribute_memory.run(build, cxx, SANITIZE, run_compile, result)
         elif group == "ext2":
             run_ext2(build, cc, cxx, args.jobs, built_bfs, result)
         elif group == "installcore":
