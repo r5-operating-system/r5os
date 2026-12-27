@@ -334,6 +334,9 @@ AVCodecEncoder::_Setup()
 		fCodecContext->gop_size = 12;
 
 		// TODO: Fix pixel format or setup conversion method...
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		const AVPixelFormat* pixelFormats = encoder_pixel_formats(fCodec);
 		if (pixelFormats != NULL) {
 			for (int i = 0; pixelFormats[i] != AV_PIX_FMT_NONE; i++) {
@@ -342,6 +345,7 @@ AVCodecEncoder::_Setup()
 				fCodecContext->pix_fmt = pixelFormats[i];
 			}
 		}
+// SPDX-SnippetEnd
 
 		// TODO: Setup rate control:
 //		fCodecContext->rate_emu = 0;

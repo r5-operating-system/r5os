@@ -244,7 +244,11 @@ AVFormatWriter::StreamCookie::Init(media_format* format,
 		}
 		// If not, force one of the acceptable ones
 		if (*p == -1) {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			fStream->codecpar->format = formats[0];
+// SPDX-SnippetEnd
 
 			// And finally set the format struct to the accepted format. It is
 			// then up to the caller to make sure we get data matching that
