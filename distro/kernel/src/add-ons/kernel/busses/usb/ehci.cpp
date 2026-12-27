@@ -2729,8 +2729,25 @@ EHCI::LinkInterruptQueueHead(ehci_qh *queueHead, Pipe *pipe)
 {
 	uint8 interval = pipe->Interval();
 	if (pipe->Speed() == USB_SPEED_HIGHSPEED) {
-		// Allow interrupts to be scheduled on each possible micro frame.
-		queueHead->endpoint_caps |= (0xff << EHCI_QH_CAPS_ISM_SHIFT);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The interval of a high speed endpoint is 2 ^ (interval - 1) micro
+		// frames, and there are 8 of those in a frame (USB 2.0, 9.6.6). The
+		// queue of entry n is reached every 2 ^ n frames. Taking the one for the
+		// other asked a keyboard for reports 8 times too rarely.
+		if (interval > 3) {
+			// Once in the frame that it is reached in, and not in micro frame 0,
+			// where the start splits below are.
+			interval -= 3;
+			queueHead->endpoint_caps |= (0x20 << EHCI_QH_CAPS_ISM_SHIFT);
+		} else {
+			// Less than a frame: each micro frame, as Linux does (ehci-q.c,
+			// qh_make()).
+			interval = 1;
+			queueHead->endpoint_caps |= (0xff << EHCI_QH_CAPS_ISM_SHIFT);
+		}
+		// SPDX-SnippetEnd
 	} else {
 		// As we do not yet support FSTNs to correctly reference low/full
 		// speed interrupt transfers, we simply put them into the 1 or 8 interval
