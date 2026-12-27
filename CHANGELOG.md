@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** app_server knows which windows have glass views. In those windows an edge on a pixel with an alpha below 255 now keeps the color of the letter and gets its coverage as alpha, as `B_ALPHA_COMPOSITE` already did, and the compositor mixes it with what is behind. This is in the shader (`over()` in `SkiaShaders.h`) and in the drawing on the CPU (`SkiaRasterBlend.cpp`), so every program gets it without a change. Windows without glass and bitmaps are drawn as before.
 
-**Tested.** On a host, the old and the new CPU code side by side with 60,000 random drawings: without glass, and on opaque pixels of a window with glass, no byte differs. On glass every edge pixel has the color of the letter and its coverage. **Limits.** The shader was not run on a real GPU.
+**Tested.** On a host, the old and the new CPU code side by side with 60,000 random drawings: without glass, and on opaque pixels of a window with glass, no byte differs. On glass every edge pixel has the color of the letter and its coverage. In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark, next to the build before: the rim around letters and stars is gone, and a line that changes all the time (the clock at 10x) is drawn clean. **Limits.** The shader was not run on a real GPU.
 
 ## 2026-12-27 - A file that a program makes longer no longer shows what was on the disk before
 
