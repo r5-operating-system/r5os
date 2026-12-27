@@ -1480,7 +1480,8 @@ def run_bfs_index_taken_back(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """A search that waits while a change of an index is taken back, and reads
     the index as soon as it can (#6206). With this many names the root of the
-    tree changes, and that is taken back once, too."""
+    tree changes, and that is taken back once, too. Searches that were halfway
+    go on after it, and find every name once."""
     print("== bfs: an index right after a change was taken back")
     volume = work / "names.img"
     with open(volume, "wb") as image:

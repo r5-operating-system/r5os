@@ -14,11 +14,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-27 - BFS: a search no longer misses everything while a change is taken back
 
-**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all. Nothing wrong was written. Found by reading; Haiku has it as well.
+**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all.
 
-**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
+A search that was already halfway had a second problem. It has a position in the tree, and that moves along when names come in or go away. When the change was taken back, the position stayed moved. The search then missed a name, found one twice, or ended early. A program that lists a folder reads it in the same way.
 
-**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Not run in QEMU or on a real disk.
+Nothing wrong was written. Found by reading; Haiku has both as well.
+
+**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. A search keeps the position that it had before the open transaction moved it, and `Inode::TransactionDone()` gives that back. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
+
+**Limits.** A list of the attributes of a file has the same problem with its position, and needs another solution ([#6239](https://github.com/r5-operating-system/r5os/issues/6239)).
+
+**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. The test fails without each part of the change. Not run in QEMU or on a real disk.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

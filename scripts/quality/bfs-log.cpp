@@ -43,6 +43,12 @@
 */
 
 
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
 // (first: the names of the shell's API are macros in the other headers)
 #include "fssh.h"
 
@@ -269,6 +275,70 @@ __wrap_fssh_rw_lock_write_unlock(rw_lock* lock)
 }
 
 
+/*!	Searches that have read a part of an index each. When the change was taken
+	back they go on, and have to find every other name once.
+*/
+struct Search {
+	Search(Inode* index, int read, int8 direction)
+		:
+		fIterator(index->Tree()),
+		fDirection(direction),
+		fStart(read)
+	{
+		if (direction == BPLUSTREE_BACKWARD)
+			fIterator.Goto(BPLUSTREE_END);
+		while (read-- > 0 && _Next())
+			;
+	}
+
+	void Finish(const char* what)
+	{
+		while (_Next())
+			;
+		if ((int)fNames.size() != sNames || fRead != sNames) {
+			printf("r5takenew: %s: a search %s from name %d on read %d names, "
+				"%d of them once, and not %d\n", what,
+				fDirection == BPLUSTREE_FORWARD ? "forward" : "backward", fStart,
+				fRead, (int)fNames.size(), sNames);
+			sIsWrong = true;
+		}
+	}
+
+private:
+	bool _Next()
+	{
+		char name[B_FILE_NAME_LENGTH];
+		uint16 length;
+		off_t id;
+		if (fIterator.Traverse(fDirection, name, &length, sizeof(name), &id)
+				!= B_OK)
+			return false;
+		fRead++;
+		fNames.insert(std::string(name, length) + "/" + std::to_string(id));
+		return true;
+	}
+
+	TreeIterator			fIterator;
+	int8					fDirection;
+	int						fStart;
+	int						fRead = 0;
+	std::set<std::string>	fNames;
+};
+
+
+static std::vector<std::unique_ptr<Search>>
+start_searches(Inode* index)
+{
+	std::vector<std::unique_ptr<Search>> searches;
+	// other places each time
+	for (int read = sNames % 7; read <= sNames; read += 1 + sNames / 9) {
+		searches.emplace_back(new Search(index, read, BPLUSTREE_FORWARD));
+		searches.emplace_back(new Search(index, read, BPLUSTREE_BACKWARD));
+	}
+	return searches;
+}
+
+
 static status_t
 take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
 {
@@ -280,6 +350,8 @@ take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
 	if (status != B_OK)
 		return status;
 	sNames = count_names(index.Node());
+	std::vector<std::unique_ptr<Search>> searches
+		= start_searches(index.Node());
 
 	Transaction transaction(volume, folder->BlockNumber());
 	status = Inode::Create(transaction, folder, sName, S_FILE | 0644, O_EXCL,
@@ -287,6 +359,102 @@ take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
 	sWatched = index.Node();
 	transaction.Abort();
 	sWatched = NULL;
+	for (auto& search : searches)
+		search->Finish("a new file");
+	if (status != B_OK)
+		return status;
+
+	// The same with all names taken out, so that nodes go away.
+	std::vector<std::pair<std::string, off_t>> names;
+	{
+		TreeIterator iterator(index.Node()->Tree());
+		char name[B_FILE_NAME_LENGTH];
+		uint16 length;
+		off_t id;
+		while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK)
+			names.emplace_back(std::string(name, length), id);
+	}
+	searches = start_searches(index.Node());
+	Transaction removal(volume, folder->BlockNumber());
+	index.Node()->WriteLockInTransaction(removal);
+	BPlusTree* tree = index.Node()->Tree();
+	for (size_t i = 0; i < names.size() && status == B_OK; i++) {
+		// from both ends, so that a node also merges with one that is untouched
+		const auto& name = names[sNames % 2 == 0 ? i : names.size() - 1 - i];
+		if (i % 5 == 4)
+			continue;
+		status = tree->Remove(removal, (const uint8*)name.first.data(),
+			name.first.size(), name.second);
+	}
+	removal.Abort();
+	for (auto& search : searches)
+		search->Finish("removed names");
+	if (status != B_OK || names.empty())
+		return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
+
+	// The first name, which was read already, goes away for real. After that a
+	// change is taken back, and only that one.
+	searches.clear();
+	for (int read = 1; read <= sNames; read += 1 + sNames / 9)
+		searches.emplace_back(new Search(index.Node(), read, BPLUSTREE_FORWARD));
+	const auto change = [&](const std::string& name, bool add, bool keep) {
+		Transaction transaction(volume, folder->BlockNumber());
+		index.Node()->WriteLockInTransaction(transaction);
+		const uint8* key = (const uint8*)name.data();
+		status_t status = add
+			? tree->Insert(transaction, key, name.size(), names[0].second)
+			: tree->Remove(transaction, key, name.size(), names[0].second);
+		if (keep && status == B_OK)
+			return transaction.Done();
+		transaction.Abort();
+		return status;
+	};
+	status = change(names[0].first, false, true);
+	if (status == B_OK)
+		status = change("!", true, false);
+	for (auto& search : searches)
+		search->Finish("one kept, one not");
+	if (status == B_OK)
+		status = change(names[0].first, true, true);
+
+	// Nodes that are less than half full: one that gets nearly empty merges
+	// with the next one, in which nothing has changed yet.
+	const auto thin = [&](bool add) {
+		Transaction transaction(volume, folder->BlockNumber());
+		index.Node()->WriteLockInTransaction(transaction);
+		status_t status = B_OK;
+		for (size_t i = 0; i < names.size() && status == B_OK; i++) {
+			const uint8* key = (const uint8*)names[i].first.data();
+			const uint16 length = names[i].first.size();
+			if (i % 3 != 0) {
+				status = add
+					? tree->Insert(transaction, key, length, names[i].second)
+					: tree->Remove(transaction, key, length, names[i].second);
+			}
+		}
+		return status == B_OK ? transaction.Done() : status;
+	};
+	if (status == B_OK && sNames % 10 == 0) {
+		const int all = sNames;
+		status = thin(false);
+		sNames = count_names(index.Node());
+		searches = start_searches(index.Node());
+		{
+			Transaction transaction(volume, folder->BlockNumber());
+			index.Node()->WriteLockInTransaction(transaction);
+			for (size_t i = 0; i < names.size() / 2 && status == B_OK; i += 3) {
+				status = tree->Remove(transaction,
+					(const uint8*)names[i].first.data(), names[i].first.size(),
+					names[i].second);
+			}
+			transaction.Abort();
+		}
+		for (auto& search : searches)
+			search->Finish("nodes that merge");
+		sNames = all;
+		if (status == B_OK)
+			status = thin(true);
+	}
 	return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
 }
 

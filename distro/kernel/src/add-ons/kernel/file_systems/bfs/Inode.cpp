@@ -3864,6 +3864,9 @@ Inode::TransactionDone(bool success)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (Tree() != NULL)
+		Tree()->IteratorsDone(success);
+
 	bool created = fCreatedInTransaction;
 	fCreatedInTransaction = false;
 
