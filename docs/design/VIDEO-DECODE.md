@@ -125,7 +125,7 @@ A video hang does not use up the one restart that the graphics ring has per boot
 
 ### Sleep and shutdown
 
-- **Sleep (S0ix):** wait for the last video job, save the engine's own memory, stop it, `PowerDownVcn`. This comes before the existing steps. After waking nothing happens until the next video job. The Linux recording of 25 Dec 2026 has the SMU messages for these blocks around a sleep; R5 sends none of them today.
+- **Sleep (S0ix):** wait for the last video job, save the engine's own memory, stop it, `PowerDownVcn`. This comes before the existing steps. After waking nothing happens until the next video job. The notes of the Linux recording of 25 Dec 2026 list the SMU messages for these blocks around a sleep; R5 sends none of them today. A0 records them again.
 - **Shutdown and restart:** the video engine is stopped before the CP halt. It is a new first step in the hook. The eight existing steps stay as they are.
 
 ### What changes in the fixed contracts
@@ -186,7 +186,7 @@ One start per computer, with a new step `video` in `scripts/hw-trace/capture-lap
 
 **Extra on Intel:** the kernel line gets `i915.enable_guc=2`. Save `gt/uc/*` from debugfs, the WOPCM registers, and the workaround and engine lists.
 
-The recording of 25 Dec should already contain a start of the AMD engine, but in DPG mode and without a video. It is still useful for the sleep. Its raw files were not found next to its notes while writing this; the lead knows where they are or records that part again.
+The recording of 25 Dec should already contain a start of the AMD engine, but in DPG mode and without a video. Its raw files were not found, only its notes. So the sleep part is recorded again in A0: the SMU messages and the registers around one sleep, after a video has played.
 
 **Done when** there is a decoded list of register writes from power-up to the first fence and back to power-off, the pictures match the processor's, and the "not known yet" points above that name the recording have an answer.
 
