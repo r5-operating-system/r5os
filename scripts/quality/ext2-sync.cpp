@@ -1545,6 +1545,67 @@ command_lookup(int argc, const char* const* argv)
 }
 
 
+/*!	Reads \a before names of a folder, one at a time. Then every second name goes
+	away and other ones come, and the listing goes on. It has to give each name
+	that stays once (#6130).
+*/
+static fssh_status_t
+list_while_changed(const std::string& folder, int before)
+{
+	static const int kCount = 40;
+	auto make = [&folder](const std::string& name) {
+		int fd = open_file(folder + "/" + name, FSSH_O_RDWR | FSSH_O_CREAT
+			| FSSH_O_EXCL);
+		return fd < 0 ? fd : FSShell::_kern_close(fd);
+	};
+	auto name_of = [](int index) {
+		return "name" + std::to_string(100 + index);
+	};
+
+	fssh_status_t status = FSShell::_kern_create_dir(-1, folder.c_str(), 0755);
+	for (int i = 0; i < kCount && status >= 0; i++)
+		status = make(name_of(i));
+	if (status < 0)
+		return fail("making " + folder, status);
+
+	int fd = FSShell::_kern_open_dir(-1, folder.c_str());
+	if (fd < 0)
+		return fail("opening " + folder, fd);
+	std::map<std::string, int> seen;
+	alignas(struct fssh_dirent) char buffer[sizeof(struct fssh_dirent)
+		+ FSSH_B_FILE_NAME_LENGTH];
+	struct fssh_dirent* entry = (struct fssh_dirent*)buffer;
+	fssh_ssize_t count = 1;
+	for (int i = 0; count > 0; i++) {
+		if (i == before) {
+			for (int j = 1; j < kCount && status >= 0; j += 2) {
+				status = FSShell::_kern_unlink(-1,
+					(folder + "/" + name_of(j)).c_str());
+				if (status >= 0 && j % 4 == 1)
+					status = make(std::string(1, char('A' + j / 4)));
+			}
+		}
+		count = FSShell::_kern_read_dir(fd, entry, sizeof(buffer), 1);
+		if (count > 0)
+			seen[entry->d_name]++;
+	}
+	FSShell::_kern_close(fd);
+	const std::string what = "listing a folder that changes after "
+		+ std::to_string(before) + " names";
+	if (status < 0)
+		return fail(what + ": the change", status);
+	if (count < 0)
+		return fail(what, count);
+	for (int i = 0; i < kCount; i += 2) {
+		if (seen[name_of(i)] != 1) {
+			return fail(what + ": " + name_of(i) + " came "
+				+ std::to_string(seen[name_of(i)]) + " times");
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
 static fssh_status_t
 command_names(int argc, const char* const* argv)
 {
@@ -1553,6 +1614,13 @@ command_names(int argc, const char* const* argv)
 	static const int kNameRounds = 400;
 	const std::string folder = argv[1];
 	alarm(kTimeout);
+
+	for (int before = 0; before <= 42; before++) {
+		fssh_status_t status = list_while_changed(folder + "/list"
+			+ std::to_string(before), before);
+		if (status != FSSH_B_OK)
+			return status;
+	}
 
 	std::atomic<int> failed(0), makers(2);
 	auto check = [&failed](const std::string& what, fssh_status_t status) {
