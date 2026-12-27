@@ -214,6 +214,18 @@ The same gap had other results:
 
 **Tested.** On the host, with the stack test of #6174 and a controller thread that holds a transfer for 7 seconds while the device is pulled out. With #6174 alone that ends in the panic, with this change it does not. Not tested: QEMU, real hardware.
 
+## 2026-12-26 - USB 2: a keyboard no longer misses keys
+
+**Problem ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)).** In QEMU a USB keyboard on a USB 2.0 controller (EHCI) lost key presses and releases with fast typing. A lost release of Shift gave capitals after it, and a lost release of a letter repeated that letter.
+
+**Cause.** A high speed device gives its interval as a power of 2 in micro frames of 1/8 ms. `EHCI::LinkInterruptQueueHead()` took it as a power of 2 in frames of 1 ms, so it asked 8 times too rarely. QEMU's keyboard wants to be asked every 8 ms and was asked every 64 ms, about 16 times a second. Each press and each release is a report of its own, so 15 keys a second need at least 30. QEMU keeps 16 key events and throws away what comes after that. A keyboard on UHCI and OHCI runs at full speed, where the interval is in milliseconds, and that was right.
+
+**What changed.** The interval is converted, and the endpoint is asked once in each interval. Before, it was asked 8 times in one frame and then not for a long time. The load on the bus stays the same. An interval of less than 1 ms is asked in every micro frame, as in Linux.
+
+**Limits.** This is for all high speed interrupt endpoints, also those of hubs and network adapters. Keyboards and mice at low or full speed are not affected: most real ones are. Found on the way and not changed: a finished interrupt transfer is freed too early ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).
+
+**Tested.** By calculation from the sources of R5 and QEMU only. Not tested: QEMU, real hardware.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
