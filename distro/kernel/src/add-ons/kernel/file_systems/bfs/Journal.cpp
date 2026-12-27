@@ -2001,6 +2001,12 @@ Journal::MoveLog(block_run newLog)
 			allocatedRun = newLog;
 
 		Transaction transaction(fVolume, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 
 		status = allocator.AllocateBlockRun(transaction, allocatedRun);
 		if (status != B_OK) {
@@ -2078,7 +2084,12 @@ Journal::MoveLog(block_run newLog)
 
 		Transaction transaction(fVolume, 0);
 
-		status = allocator.Free(transaction, runToFree);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = transaction.IsStarted()
+			? allocator.Free(transaction, runToFree) : B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		if (status == B_OK)
 			status = transaction.Done();
 

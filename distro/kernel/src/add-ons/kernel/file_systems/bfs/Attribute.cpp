@@ -145,8 +145,18 @@ Attribute::Create(const char* name, type_code type, int openMode,
 	cookie->open_mode = openMode;
 	cookie->create = true;
 
-	if (exists && (openMode & O_TRUNC) != 0)
-		_Truncate();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (exists && (openMode & O_TRUNC) != 0) {
+		// The old value is still there: a shorter one would end with it.
+		status = _Truncate();
+		if (status != B_OK) {
+			delete cookie;
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	*_cookie = cookie;
 	return B_OK;
@@ -174,8 +184,18 @@ Attribute::Open(const char* name, int openMode, attr_cookie** _cookie)
 	cookie->create = false;
 
 	// Should we truncate the attribute?
-	if ((openMode & O_TRUNC) != 0)
-		_Truncate();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((openMode & O_TRUNC) != 0) {
+		// The old value is still there: a shorter one would end with it.
+		status = _Truncate();
+		if (status != B_OK) {
+			delete cookie;
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	*_cookie = cookie;
 	return B_OK;
@@ -240,6 +260,12 @@ Attribute::_Truncate()
 	if (fAttribute != NULL) {
 		Transaction transaction(fAttribute->GetVolume(),
 			fAttribute->BlockNumber());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		fAttribute->WriteLockInTransaction(transaction);
 
 		status_t status = fAttribute->SetFileSize(transaction, 0);
@@ -255,7 +281,13 @@ Attribute::_Truncate()
 		if (status < B_OK)
 			return status;
 
-		transaction.Done();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = transaction.Done();
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;

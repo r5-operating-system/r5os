@@ -506,8 +506,8 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-stopped",
-            "bfs-no-block"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-memory",
+            "bfs-stopped", "bfs-no-block"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -564,6 +564,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_cache_start_transaction",
             "-Wl,--wrap=fssh_recursive_lock_init,--wrap=fssh_recursive_lock_lock",
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
             "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
@@ -1428,6 +1429,52 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_no_memory(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """No memory for the transaction of a command (bfs-no-memory.cpp): it fails,
+    changes nothing, and the next one works (#6040)."""
+    image = "nomemory.img"
+    # After the sync there is no open transaction that the command could join.
+    for command in ("mkdir /myfs/new", "touch /myfs/new",
+            "ln -s target /myfs/new", "r5write /myfs/f - n 5000 2000 all 0",
+            "r5write /myfs/f long n 0 9000 all 0",
+            "r5write /myfs/f -cut n 0 10 all 0",
+            "r5write /myfs/f -cut:value n 0 10 all 0",
+            "r5write /myfs/f -new:value n 0 10 all 0",
+            "r5rename /myfs/f /myfs/new all 0", "rm /myfs/f",
+            "rm -r /myfs/folder", "mkindex -t int32 r5new"):
+        name = f"no memory to start '{command.split(' all')[0]}'"
+        print(f"== bfs: {name}")
+        shutil.copy2(work / "volume.img", work / image)
+        (work / "nomemory.bin").unlink(missing_ok=True)
+        (work / "nomemory-value.bin").unlink(missing_ok=True)
+        problems, output = fssh_session(binary, work, env, name, [
+            ("r5write /myfs/f - o 0 5000 all 0", False),
+            # (too large for the inode of the file)
+            ("r5write /myfs/f value v 0 9000 all 0", False),
+            ("mkdir /myfs/folder", False), ("sync", False),
+            ("r5nomem 0", False), (command, True),
+            ("r5nomem used", False), ("r5read /myfs/f - nomemory.bin", False),
+            ("r5read /myfs/f value nomemory-value.bin", False),
+            # (these only work when the command has done nothing)
+            ("mkdir /myfs/new", False), ("rm -r /myfs/folder", False),
+            ("mkindex -t int32 r5new", False),
+            ("sync", False), ("checkfs", False), ("quit", False)], image)
+        problems += checkfs_damage(output, 1)
+        copy = work / "nomemory.bin"
+        if not copy.exists() or copy.read_bytes() != b"o" * 5000:
+            problems.append("the file has changed")
+        copy = work / "nomemory-value.bin"
+        if not copy.exists() or copy.read_bytes() != b"v" * 9000:
+            problems.append("its attribute has changed")
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+                "look for a Transaction without IsStarted() in bfs")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_reserved_blocks(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """The bitmap says that a part of the log is free: the mount repairs that,
@@ -1904,6 +1951,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_short_writes(binary, work, env, result)
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
+    run_bfs_no_memory(binary, work, env, result)
     run_bfs_repairs(binary, work, env, result)
     run_bfs_two_names(binary, work, env, result)
     run_bfs_no_block(binary, work, env, result)
