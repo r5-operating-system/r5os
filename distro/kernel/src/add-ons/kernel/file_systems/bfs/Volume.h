@@ -141,11 +141,42 @@ public:
 			static const int32 kMaxIndexRefusals = 8;
 			int32			AddIndexRetry(ino_t id);
 			void			RemoveIndexRetry(ino_t id);
+			bool			HasIndexRetry(ino_t id);
 			status_t		GetIndexRetries(Stack<ino_t>& ids);
 			int32			CountIndexRetries();
 			uint32&			IndexRetryStart() { return fIndexRetryStart; }
 			void			KeepIndexedKeys(Inode* inode);
 			void			RestoreIndexedKeys(Inode* inode);
+
+			status_t		AddDamagedIndex(ino_t id, const char* name,
+								status_t reason, bool cannotBeOpened = false);
+			void			RemoveDamagedIndex(ino_t id);
+			bool			IsDamagedIndex(ino_t id,
+								bool* _cannotBeOpened = NULL);
+			void			DamagedIndexOpened(ino_t id);
+			status_t		MarkDamagedIndex(Transaction& transaction,
+								Inode* index);
+			void			MarkDamagedIndices();
+			void			IndicesNotFound(const char* name, status_t reason);
+			bool			HasDamagedIndex() const
+								{ return fDamagedIndices != NULL; }
+			int32			DamagedIndicesFound() const
+								{ return fDamagedIndicesFound; }
+
+			void			AddUnsafeSize(Inode* inode, bool failed = false,
+								bool again = false);
+			void			RemoveUnsafeSize(Inode* inode,
+								bool onlyWhenSafe = false);
+			void			HurrySizes();
+			bigtime_t		SizesDue() const { return fSizesDue; }
+			status_t		SaveSizes();
+			bool			KeepSize(Inode* inode);
+			off_t			KeptSize(ino_t id);
+			Inode*			UnmountedSizeIndex() const
+								{ return fUnmountedSizeIndex; }
+								// there are no vnodes any more
+			void			ForgetSize(ino_t id);
+			void			AddShorterFile();
 			// SPDX-SnippetEnd
 
 			// block bitmap
@@ -167,13 +198,6 @@ public:
 			status_t		CreateCheckVisitor();
 			void			DeleteCheckVisitor();
 			::CheckVisitor*	CheckVisitor() { return fCheckVisitor; }
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			void			SetIndexInRepair(ino_t id)
-								{ fIndexInRepair = id; }
-			ino_t			IndexInRepair() const { return fIndexInRepair; }
-			// SPDX-SnippetEnd
 
 			// cache access
 			status_t		WriteSuperBlock();
@@ -240,12 +264,6 @@ protected:
 			void*			fBlockCache;
 			thread_id		fCheckingThread;
 			::CheckVisitor*	fCheckVisitor;
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			ino_t			fIndexInRepair = 0;
-				// its tree may be opened without its magic number
-			// SPDX-SnippetEnd
 
 			InodeList		fRemovedInodes;
 			// SPDX-SnippetBegin
@@ -266,6 +284,8 @@ protected:
 				bool			hasKeys;
 				off_t			size;
 				off_t			lastModified;
+				off_t			newLastModified;
+					// the disk can have the old one
 			};
 			struct IndexRetryHash {
 				typedef ino_t		KeyType;
@@ -286,6 +306,74 @@ protected:
 				// see AddIndexRetry()
 			uint32			fIndexRetryStart;
 				// where retry_indices() goes on
+
+			struct damaged_index {
+				damaged_index*	next;
+				ino_t			id;
+				bool			cannotBeOpened;
+				bigtime_t		nextTry;
+					// to open it, or to write the mark
+			};
+			mutex			fDamagedIndicesLock;
+			damaged_index*	fDamagedIndices;
+				// see AddDamagedIndex()
+			int32			fDamagedIndicesFound;
+				// only goes up
+			bool			fIndicesNotFound = false;
+				// the syslog has it
+
+			struct kept_size : DoublyLinkedListLinkImpl<kept_size> {
+				kept_size*		nextInTable;
+				ino_t			id;
+				off_t			size;
+				uint32			round;
+					// in fKeptOfRound when this is not fSaveRound
+				bool			isShorter;
+					// than programs made it: AddShorterFile() was called
+			};
+			static const bigtime_t kSaveSizesAfter = 3000000;
+				// the log is written after 5 s
+			static const bigtime_t kSaveSizesAgainAfter = 30000000;
+				// after an error
+			mutex			fUnsafeSizesLock;
+			Inode*			fUnsafeSizes;
+				// see AddUnsafeSize()
+			Inode*			fSizesOfRound;
+				// those that SaveSizes() still has to do. Their SaveRound() is
+				// not fSaveRound yet.
+			static const int32 kKeptTableSize = 256;
+			kept_size*		fKeptTable[kKeptTableSize];
+				// by ID, see KeepSize()
+			int32			fKeptCount;
+			DoublyLinkedList<kept_size> fKeptSizes;
+			DoublyLinkedList<kept_size> fKeptOfRound;
+				// the same two lists
+			bigtime_t		fSizesDue;
+				// when _SizeSaver() saves them, 0 without any
+			uint32			fSaveRound;
+				// of SaveSizes(): what it is done with is marked with it
+			int32			fShorterFiles;
+			mutex			fSaveSizesLock;
+				// held while they are saved, so that a sync also waits for the
+				// file that _SizeSaver() is busy with
+			thread_id		fSizeSaver;
+			sem_id			fSizeSaverSem;
+
+			void			_SetSizesDue(bigtime_t due);
+			bool			_WaitsForSize(ino_t id, Inode* inode);
+			void			_LinkUnsafeSize(Inode* inode);
+			void			_UnlinkUnsafeSize(Inode* inode);
+			kept_size*		_FindKeptSize(ino_t id);
+			void			_RemoveKeptSize(kept_size* kept);
+			ino_t			_NextOfRound();
+			void			_StartSizeSaver();
+			void			_StopSizeSaver();
+			void			_SaveKeptSizes();
+			Inode*			fUnmountedSizeIndex;
+	static	status_t		_SizeSaver(void* _volume);
+			status_t		_WriteMark(Transaction& transaction,
+								Inode* index);
+			void			_NotMarked(ino_t id, status_t reason);
 			// SPDX-SnippetEnd
 };
 

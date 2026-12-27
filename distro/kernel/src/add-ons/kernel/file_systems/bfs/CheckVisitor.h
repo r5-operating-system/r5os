@@ -234,4 +234,12 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t r5_open_index_inode(Volume* volume, ino_t id, const char* name,
+	Inode** _inode);
+// SPDX-SnippetEnd
+
+
 #endif	// CHECK_VISITOR_H

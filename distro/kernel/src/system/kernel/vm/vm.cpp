@@ -6221,6 +6221,11 @@ r5_try_reserve_pool(int64& pool, uint32 resource,
 	size_t reserve = kMemoryReserveForPriority[priority];
 	if (priority == VM_PRIORITY_USER)
 		reserve += sR5MappingReserve;
+
+	// Nobody has that much. The sums below would run over, and the largest
+	// file of all, on a ramfs, took all memory from everybody (#6253).
+	if (amount < 0 || amount > (INT64_MAX - (int64)reserve) / 2)
+		return B_NO_MEMORY;
 	// SPDX-SnippetEnd
 	const int64 amountPlusReserve = amount + reserve;
 

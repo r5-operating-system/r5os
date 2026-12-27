@@ -866,6 +866,11 @@ def install_bfs_phase0() -> None:
         "src/add-ons/kernel/file_systems/bfs/CheckVisitor.h",
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
+        # R5: a damaged index does not stop the work on the volume (#6093)
+        "src/add-ons/kernel/file_systems/bfs/Index.cpp",
+        "src/add-ons/kernel/file_systems/bfs/Index.h",
+        "src/add-ons/kernel/file_systems/bfs/Query.cpp",
+        "src/add-ons/kernel/file_systems/bfs/Query.h",
         "src/add-ons/disk_systems/bfs/BFSAddOn.cpp",
         "src/add-ons/disk_systems/bfs/BFSAddOn.h",
         "src/tools/bfs_shell/command_checkfs.cpp",
@@ -1056,6 +1061,9 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
         "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
         "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
+        # R5: no old memory in an attribute that gets longer (#6253)
+        "src/add-ons/kernel/file_systems/cdda/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/DataContainer.cpp",
         "src/system/kernel/device_manager/IOSchedulerSimple.h",
         # AIROS-STORAGE-FILES
     )

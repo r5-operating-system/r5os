@@ -35,12 +35,18 @@
 										moved, another program fills the volume
 										with that file and deletes it
 		r5badcheck						starts checkfs in a way that BFS refuses
+		r5notroot [boot]				makes the calls that only root may make, as
+										another user and as root. The boot block
+										is changed only with "boot"
 		r5stopcheck <count>				starts checkfs with repairs, and stops
 										it like Ctrl-C, so many nodes after it
 										emptied the indices to fill them again
 		r5hold <file>					opens a file and keeps it open
 		r5hold							writes 3000 h to the end of it, and closes it
 		r5hold - write					the same, and it stays open
+		r5saver <folder>				what the thread of the volume does after some
+										seconds (bfs_shell has no threads),
+										and when it does that again
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -151,13 +157,14 @@ change_files(fs_volume* _volume, fs_vnode* node, void** _cookie)
 	}
 	status_t status = transaction.Done();
 	if (status == B_OK && grown != NULL) {
-		// as Inode::WriteAt(): the contents go out with nothing in between
+		// (the contents go out with nothing in between)
 		size_t size = sGrowSize;
 		void* data = malloc(size);
 		if (data == NULL)
 			return B_NO_MEMORY;
 		memset(data, 'x', size);
-		status = file_cache_write(grown->FileCache(), 0, data, &size);
+		Transaction none;
+		status = grown->WriteAt(none, 0, (const uint8*)data, &size);
 		free(data);
 	}
 	return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
@@ -711,6 +718,37 @@ shrink_volume(fs_volume* _volume, fs_vnode* node, void** _cookie)
 }
 
 
+static bigtime_t sSizesDue;
+
+
+static status_t
+save_sizes(fs_volume* volume, fs_vnode* node, void** _cookie)
+{
+	const status_t status
+		= ((Volume*)volume->private_volume)->SaveSizes();
+	sSizesDue = ((Volume*)volume->private_volume)->SizesDue();
+	return status != B_OK ? status : sOpenDir(volume, node, _cookie);
+}
+
+
+static status_t
+command_saver(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return B_BAD_VALUE;
+
+	sOpenDir = gBFSVnodeOps.open_dir;
+	gBFSVnodeOps.open_dir = &save_sizes;
+	int fd = FSShell::_kern_open_dir(-1, argv[1]);
+	gBFSVnodeOps.open_dir = sOpenDir;
+	if (sSizesDue != 0) {
+		printf("the next time is in %d s\n",
+			(int)((sSizesDue - system_time() + 500000) / 1000000));
+	}
+	return fd < 0 ? fd : FSShell::_kern_close(fd);
+}
+
+
 static status_t
 command_shrink(int argc, const char* const* argv)
 {
@@ -901,6 +939,79 @@ command_bad_check(int argc, const char* const* argv)
 }
 
 
+static uid_t sUser = 0;
+
+
+// (weak: removed-pages.cpp has its own, for the shell of removed_pages.py)
+extern "C" __attribute__((weak)) uid_t
+__wrap_fssh_geteuid(void)
+{
+	return sUser;
+}
+
+
+/*!	A check and the boot block are for root. Nothing may have happened to the
+	volume when another user asks for them.
+*/
+static status_t
+command_not_root(int argc, const char* const* argv)
+{
+	int fd = FSShell::_kern_open_dir(-1, "/myfs");
+	if (fd < 0)
+		return fd;
+
+	uint8 code[4] = {'r', '5', 'r', '5'};
+	update_boot_block update;
+	update.offset = 504;
+	update.data = code;
+	update.length = sizeof(code);
+
+	check_control control;
+	status_t status = B_OK;
+	// (the second time with a check of root that is not done yet)
+	for (int32 i = 0; i < 2 && status == B_OK; i++) {
+		sUser = 1000;
+		for (uint32 cmd : {BFS_IOCTL_START_CHECKING, BFS_IOCTL_CHECK_NEXT_NODE,
+				BFS_IOCTL_STOP_CHECKING}) {
+			memset(&control, 0, sizeof(control));
+			control.magic = BFS_IOCTL_CHECK_MAGIC;
+			control.flags = BFS_FIX_BITMAP_ERRORS;
+			if (FSShell::_kern_ioctl(fd, cmd, &control, sizeof(control))
+					!= B_NOT_ALLOWED) {
+				fssh_dprintf("r5notroot: call %d was allowed\n", (int)cmd);
+				status = B_ERROR;
+			}
+		}
+		if (FSShell::_kern_ioctl(fd, BFS_IOCTL_UPDATE_BOOT_BLOCK, &update,
+				sizeof(update)) != B_NOT_ALLOWED) {
+			fssh_dprintf("r5notroot: the boot block was changed\n");
+			status = B_ERROR;
+		}
+		uint32 version = 0;
+		if (FSShell::_kern_ioctl(fd, BFS_IOCTL_VERSION, &version,
+				sizeof(version)) != B_OK) {
+			fssh_dprintf("r5notroot: the version was refused\n");
+			status = B_ERROR;
+		}
+		sUser = 0;
+
+		memset(&control, 0, sizeof(control));
+		control.magic = BFS_IOCTL_CHECK_MAGIC;
+		if (status == B_OK) {
+			status = FSShell::_kern_ioctl(fd, i == 0
+				? BFS_IOCTL_START_CHECKING : BFS_IOCTL_STOP_CHECKING, &control,
+				sizeof(control));
+		}
+	}
+	if (status == B_OK && argc > 1) {
+		status = FSShell::_kern_ioctl(fd, BFS_IOCTL_UPDATE_BOOT_BLOCK, &update,
+			sizeof(update));
+	}
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
 static struct RegisterLogCommands {
 	RegisterLogCommands()
 	{
@@ -917,8 +1028,10 @@ static struct RegisterLogCommands {
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
 			command_hold, "r5hold", "keep a file open",
+			command_saver, "r5saver", "save the sizes of files",
 			command_shrink, "r5shrink", "make the volume smaller",
 			command_bad_check, "r5badcheck", "start a check that is refused",
+			command_not_root, "r5notroot", "ask what only root may ask",
 			command_stop_check, "r5stopcheck", "start a check and stop it",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);

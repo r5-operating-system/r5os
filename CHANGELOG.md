@@ -12,15 +12,76 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-26 - Icons: all icons R5 drew are in icons/
+## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
 
-**Problem.** `icons/` had 22 icons, those of 19 and 20 December. The icons R5 made after that could only be taken from the source of each program.
+**Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124), [#6248](https://github.com/r5-operating-system/r5os/issues/6248)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
 
-**What changed.** The folder now has 138 icons, each as HVIF and as SVG: 116 more programs, settings, disks, servers and daemons, file types, store apps, and the 37 icons for TowerUp. `scripts/export-icons.py` has them in its table, and `--apps <checkout of r5-apps>` reads the icons of the store apps. `icons/overview.png` shows all of them. `icons/LICENSE` now names every icon that has a part of a Haiku icon in it.
+**What changed.** The disk gets the size of a file only when the contents up to there are on the disk.
 
-**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. The TowerUp icons are not in the game yet. Nothing in R5 itself changes.
+- **A file that gets longer** keeps its old size on the disk until its contents are written. That happens after about 3 seconds, and at once with `fsync()`, a sync, or an unmount. A file that is written all the time is saved again every 3 seconds. After a power cut the file is shorter, and what it has is right. This goes for large attributes and long links too.
+- **A file that takes the name of another one**, the way most programs save, is written before it gets that name, and so are its large attributes. That is also done when only a part was changed after its size was saved, like the header of a zip file or a picture. After a power cut there is the whole old file or the whole new one.
+- **A file that is emptied and written again** is saved as soon as it is closed. A power cut in the short time before that leaves a part of the new contents, or an empty file.
+- **Reading a file while another program makes it longer** gives zeros or the new contents, and no longer what the blocks held before.
+- **The size and the date of a file go to the disk together with the indices.** Before, a file could have a new size and date on the disk while the indices had the old ones. When that file was deleted after the next start, its old entry stayed in the indices for good. That also goes for a file that a program opens and empties, before anything is written to it. It happened at a normal shutdown too: the kernel writes a small file (`r5-shutdown-trail`) after the last sync, and deletes it at the next start.
+- **Deleting a file that was new at a power cut** gives back all of its blocks. Such a file has the size 0 and can have blocks already.
+- **A large attribute that is opened and emptied** leaves the index with its old value. That value stayed in the index for good, also without a power cut.
+- **After a change that failed**, a file does not say any more that it is longer than what the disk will have.
+- **A disk that takes no writes any more** does not stop a sync or an unmount: each file is tried once, and after 8 failures in a row the rest is not tried. The sync returns the error. The syslog says how many files are shorter on the disk than programs made them. A rename goes on, and the syslog names the file.
 
-**Tested.** `scripts/export-icons.py --check` passes, with and without `--apps`. All 138 SVG files were drawn in a browser at 96 pixels and compared with the HVIF files: at most 2 % of the pixels of an icon differ clearly. Not built, because no program changes.
+The disk format is the same: older versions of R5 and Haiku read these volumes as before.
+
+**Limits.**
+
+- After a restart the log can still be replayed. That is harmless: `fsync()` puts a change in the log first, and the boot volume is not unmounted at a shutdown.
+- After a power cut a file that was open can have an older date.
+- A search by size finds the new size of a file a few seconds later than before.
+- Saving a file over an old one takes about 1 millisecond more, because the contents are written first: in QEMU 1000 times took 1.1 seconds instead of 0.2. Copying 5000 or 15,000 small files, copying 300 MB, and saving with `fsync()` take as long as before. Saving the sizes of 15,000 files while 15,000 others are made takes 9.0 seconds in the test shell. It was 18.7 seconds before the list was changed.
+- A large attribute with an index can differ from that index after a power cut, as before ([#6263](https://github.com/r5-operating-system/r5os/issues/6263)).
+- Changing a file in place, without giving it the name of another one, is as it was: after a power cut a part can be new and a part old.
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 352 passed, none failed. The new tests write on a volume that is full of one letter, stop the disk after each write, start again, and look for that letter in the files. They do this for a file that gets longer, that is cut, and that replaces another. Others have a page that cannot be written, a disk that is gone, too little memory, and a program that reads while another writes. Each of 45 parts of the change was changed or left out once. A test failed 44 times. The other one is what `checkfs` puts in the size index when it has no memory for its list, and that has no test. The test shell has no threads, so two more parts have no test: waiting for the lock of a file without holding the journal, and an attribute that another program replaces while it is emptied. The tests found two mistakes in this change before it was done. After a transaction that failed, the size index did not get the new size. And a program that watches a file did not hear at its close that it was longer. The files compile for R5. In QEMU, against the build before: QEMU was stopped three times while a program saved files on a disk full of old text. Before, the saved document had old disk contents in 2 of 3 tries. Now in none of 3, and `checkfs` found nothing. After two restarts with thousands of new, renamed and deleted files, `checkfs` found nothing either. When a USB disk was pulled out during a copy, the volume was unmounted, and the syslog had the number of files. Not tested: a real disk, or one that keeps writes in its own cache.
+## 2026-12-27 - checkfs: only an administrator can start it, and change the boot block
+
+**Problem ([#6254](https://github.com/r5-operating-system/r5os/issues/6254)).** Any program that could open a folder on a BFS volume could start `checkfs` on it, with repairs. That also locks the volume for everybody until the check ends. It could write next to the superblock as well, where the code is that starts the computer. BFS did not ask who did it. `checkfs` talks to BFS itself, not through the system call for repairs, which did ask.
+
+**What changed.** BFS does these four calls for root only: start a check, check the next file, stop a check, and change the boot block. That includes a check that repairs nothing. `checkfs` without `sudo` now says "Only an administrator can check or repair a volume. Use "sudo checkfs"."
+
+**Limits.** A standard account cannot run `checkfs -c` any more, also not on its own USB stick. The installer runs `makebootable` as root and is not affected. DriveSetup does not use these calls. `fstrim` is still open to everybody: it only tells the disk which blocks are free.
+
+**Tested.** On a host, in `bfs_shell`: another user gets "not allowed" for each of the four, before and during a check of root, and nothing on the volume changes. Root can still do all four. Each of the four was left out of the change once, and the test failed each time. BFS and `checkfs` compile with the cross compiler. In QEMU: `checkfs -c /boot` as a standard user gives the text and the status 1, and as root it works. Not tested: a real disk.
+
+## 2026-12-27 - Attributes in memory no longer show old kernel memory
+
+**Problem ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)).** Some file systems keep attributes in kernel memory. A program that wrote behind the end of such an attribute could read back what was in that memory before. This was so on ramfs (up to 1 KB; `/var/shared_memory` is one, and everybody can write there) and on the layer that holds attributes when R5 runs from a DVD. On a music CD it needed a write that fails. BFS does this right already, and so do the files on ramfs. A write to an attribute on ramfs close to the largest possible position went outside its buffer, which in the kernel is a crash. And somebody who made a file there almost as long as the largest number took all free memory from everybody, until the file was gone. Haiku has all of this too.
+
+**What changed.** ramfs, `attribute_overlay` and `cdda` fill the whole new part of an attribute with zeros. ramfs refuses a write or a size that goes past the largest number, and a negative size. The kernel refuses to set aside more memory than the sums can hold (`vm.cpp`).
+
+**Tested.** On a host, with the code of the three file systems and a `malloc()` that never gives empty memory: writes behind the end, two holes, longer again after a cut, and a write from a buffer that is not there. Each of the seven parts of the change was left out once, and the test failed each time. All three compile with the cross compiler. In QEMU, with a file in `/var/shared_memory`: 200 attributes with a gap showed no old memory. A file of the largest possible size is refused; before, it was given, and the desktop stopped for lack of memory. Not tested: a DVD or a music CD.
+
+## 2026-12-27 - BFS: a damaged index no longer stops you from saving, renaming or deleting files
+
+**Problem ([#6093](https://github.com/r5-operating-system/r5os/issues/6093), point 1).** An index is the list that searches use, for example of all names or sizes. When a block of one was damaged, every change that had to go into it failed: with a damaged `name` index no file could be made, renamed or deleted on the whole volume.
+
+**What changed.** The owner's choice: go on working until `checkfs` makes the index again, and accept that searches can miss files until then.
+
+- The first change that finds the damage is taken back as a whole and made again without that index. From then on the index is left alone, so there is never half a change in it. That is also written on the disk, in the header of the index, together with that change. So the next start and `checkfs` know it, also after a power cut. An older R5 or Haiku sees an index that it cannot open. The syslog says it once for each index: `The index "size" of volume "Data" is damaged (...). It is not changed any more, and queries can miss files. Run checkfs to make it again.`
+- This goes for making, deleting and renaming files, folders and links, for writing and removing attributes, and for the size and date of a file.
+- `checkfs` always makes such an index again, also when its blocks can be read again by then.
+- **A search can miss files, but gives no wrong ones.** On an index that is left alone it looks at each file whether it still has the value from the index, also after a new start. When a search comes to damage, the program gets an error at the end of the answer, and the syslog says that files can be missing. There is no error when another part of the search already gives all files.
+- **Too little memory or a full disk is not damage.** The change is taken back, the program gets the error, and the index stays in use. The same goes for too little memory while an index or an attribute is looked up: that no longer counts as "there is none". When an index cannot be opened, or the folder of the indices cannot be read, that is tried a second time. One failed read inside an index does mark it.
+- An index with the name `size`, `name` or `last_modified` but with another type no longer stops the work. Files are left out of it. (An unsigned 64-bit `size` or `last_modified` index is kept up to date, as before.)
+- When `checkfs` is stopped halfway, an index that it had not finished stays marked. The next `checkfs` makes it again.
+- `resizefs` refuses while an index is damaged, and says to run `checkfs` first.
+- Live queries hear of a change when it is made, and no longer of one that is taken back.
+- When `checkfs` cannot put a file in an index, the syslog has the name and the number of that file, so that a person can replace it.
+- After a repair the volume reads the folder of the indices again. It kept an older copy of it in memory.
+
+**Also fixed, found by the new tests.** With too little memory while a deleted file was cleaned up, half of that was kept: its attributes could stay in an index while its blocks were given to another file. Now all of it is taken back, and `checkfs` cleans it up. A failed write to a large attribute kept that attribute in use, so the volume could not be unmounted. A search that stopped before its end lost a little kernel memory (for `packagefs` and `ramfs`: [#6244](https://github.com/r5-operating-system/r5os/issues/6244)), and so did unmounting a volume after a transaction that changed nothing. When the block of a file could not be read, BFS went on with what happened to be in memory at that place. When that happened just after a change was taken back, a file or attribute could be deleted that was still in its folder. When the old value of an indexed attribute cannot be read, writing it fails now, and removing it marks the index: the old value used to stay in the index without a word.
+
+**Limits.** The mark needs one block that can be read and written. When that fails, it is tried again with a later change and at each `sync`, and the syslog says that `checkfs` has to run before the next start. If the power goes before it works, the index looks whole while it is behind. When a block of the folder of the indices cannot be read, twice in a row, the work goes on without the indices in it. There is no mark then, because BFS does not know where they are. The syslog says once to run `checkfs`. When the block can be read again later, `checkfs` finds a new file that is not in an index, but not an attribute that has another value by now. Nothing is written in an index when `checkfs` found that a file uses the same blocks, or when its blocks have the header of a folder. Programs that use `BQuery` still see the error of a search as a normal end ([#6257](https://github.com/r5-operating-system/r5os/issues/6257)). When a file with several attributes is deleted and one of their indices turns out to be damaged at that moment, a live query can hear twice that the file is gone.
+
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 329 passed, none failed. The new tests damage each index in several ways, and then make every kind of change, with each change once as the one that finds the damage. They also take away the memory at every step, and fill the disk. Each part of the change was left out once, and a test failed each time, except for four: the special files that the test shell cannot make, one that only saves an extra try, one that only gives another message, and too little memory at the moment that `checkfs` stops halfway. A test also stops the disk after each write, and compares the index with the files. The files compile for R5. In QEMU, on a USB disk: the root block of the indices `size` and `last_modified` was overwritten, and in a second run that of `name`. 300 files were made, 300 renamed, 300 deleted and 300 made longer without one error, also after a new mount. `checkfs` made the indices again, the searches were whole after it, and a second `checkfs` found nothing. Not tested: a real disk with a bad block.
 
 ## 2026-12-27 - Text on glass: no light rim around the letters (#6146)
 
@@ -34,9 +95,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** `BFile::SetSize()` asked the file system to make a file longer without filling the new part with zeros. On BFS, ext2/3/4 and FAT a program could then read what was in deleted files at that place on the disk, also those of another person. This was found by reading the code. `ftruncate()` did not have this problem.
 
-**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on every file system. The program gets no error. The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
+**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on BFS, ext2/3/4 and FAT too. The program gets no error. On ramfs a file is safe; an attribute can still show old kernel memory when it is made longer ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)). The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
 
-**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written. How much is not measured yet.
+**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written: for 500 MB in QEMU 3.4 seconds instead of 45 ms, with the `sync` after it. On ext2/3/4 other changes on that volume wait for it. When the power goes before the zeros are on the disk, BFS can still show old contents ([#6124](https://github.com/r5-operating-system/r5os/issues/6124)).
 
 **Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
 
@@ -224,6 +285,16 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 **What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
 
 **Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-26 - Icons: all icons R5 drew are in icons/
+
+**Problem.** `icons/` had 22 icons, those of 19 and 20 December. The icons R5 made after that could only be taken from the source of each program.
+
+**What changed.** The folder now has 138 icons, each as HVIF and as SVG: 116 more programs, settings, disks, servers and daemons, file types, store apps, and the 37 icons for TowerUp. `scripts/export-icons.py` has them in its table, and `--apps <checkout of r5-apps>` reads the icons of the store apps. `icons/overview.png` shows all of them. `icons/LICENSE` now names every icon that has a part of a Haiku icon in it.
+
+**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. The TowerUp icons are not in the game yet. Nothing in R5 itself changes.
+
+**Tested.** `scripts/export-icons.py --check` passes, with and without `--apps`. All 138 SVG files were drawn in a browser at 96 pixels and compared with the HVIF files: at most 2 % of the pixels of an icon differ clearly. Not built, because no program changes.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

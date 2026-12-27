@@ -44,6 +44,43 @@ r5_update_indices_node(Volume* volume)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Opens every index: B_BAD_DATA means that one is damaged, or that files are
+	missing from it since an earlier mount.
+*/
+static status_t
+r5_look_at_indices(Volume* volume)
+{
+	Inode* indices = volume->IndicesNode();
+	if (indices == NULL || indices->Tree() == NULL)
+		return B_OK;
+
+	TreeIterator iterator(indices->Tree());
+	char name[B_FILE_NAME_LENGTH];
+	uint16 length;
+	ino_t id;
+	status_t status;
+	while ((status = iterator.GetNextEntry(name, &length, sizeof(name), &id))
+			== B_OK) {
+		if (!strcmp(name, ".") || !strcmp(name, ".."))
+			continue;
+
+		Index index(volume);
+		status = index.SetTo(name);
+		if (status == B_BAD_INDEX || (status == B_OK
+				&& (index.Node()->Tree() == NULL
+					|| index.Node()->Tree()->IsLeftAlone())))
+			return B_BAD_DATA;
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+			return status;
+	}
+	return status == B_ENTRY_NOT_FOUND ? B_OK : status;
+}
+// SPDX-SnippetEnd
+
+
 ResizeVisitor::ResizeVisitor(Volume* volume)
 	:
 	FileSystemVisitor(volume)
@@ -63,9 +100,30 @@ ResizeVisitor::Resize(off_t size, bool dryRun, disk_job_id job)
 {
 	fDryRun = dryRun;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Files get another number, and the index would keep the old one.
+	status_t status = r5_look_at_indices(GetVolume());
+	if (status == B_BAD_DATA || GetVolume()->HasDamagedIndex()) {
+		FATAL(("Resize: an index is damaged, run checkfs first\n"));
+		return B_BAD_DATA;
+	}
+	if (status != B_OK)
+		return status;
+	// The blocks of the inodes are copied, so they have to be right.
+	const status_t sizesStatus = GetVolume()->SaveSizes();
+	if (sizesStatus != B_OK)
+		return sizesStatus;
+	// SPDX-SnippetEnd
+
 	_CalculateNewSizes(size);
 
-	status_t status = _IsResizePossible(size);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = _IsResizePossible(size);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -559,12 +617,15 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 	while (iterator.GetNext(attributeName, &nameLength, &attributeType,
 			&attributeID) == B_OK) {
 		// ignore attribute if not in index
-		if (index.SetTo(attributeName) != B_OK)
-			continue;
-
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		status = index.SetTo(attributeName);
+		if (status == B_ENTRY_NOT_FOUND)
+			continue;
+		if (status != B_OK)
+			return status;
+
 		// as much of it as Inode::WriteAttribute() puts in the index
 		keyLength = MAX_INDEX_KEY_LENGTH;
 		// SPDX-SnippetEnd

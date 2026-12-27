@@ -33,8 +33,21 @@
 #include "ResizeVisitor.h"
 #include "Volume.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+#	include <vm/PageWriteFailures.h>
+#endif
+// SPDX-SnippetEnd
+
 
 static const int32 kDesiredAllocationGroups = 56;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const bigtime_t kDamagedIndexRetryTime = 10000000;
+// SPDX-SnippetEnd
 	// This is the number of allocation groups that will be tried
 	// to be given for newly initialized disks.
 	// That's only relevant for smaller disks, though, since any
@@ -195,6 +208,21 @@ Volume::Volume(fs_volume* volume)
 	fIndexRetries.Init();
 		// (without memory, AddIndexRetry() tries again)
 	fIndexRetryStart = 0;
+	mutex_init(&fDamagedIndicesLock, "bfs damaged indices");
+	fDamagedIndices = NULL;
+	fDamagedIndicesFound = 0;
+	mutex_init(&fUnsafeSizesLock, "bfs unsafe sizes");
+	mutex_init(&fSaveSizesLock, "bfs save sizes");
+	fUnsafeSizes = NULL;
+	fSizesOfRound = NULL;
+	memset(fKeptTable, 0, sizeof(fKeptTable));
+	fKeptCount = 0;
+	fSizesDue = 0;
+	fSaveRound = 0;
+	fShorterFiles = 0;
+	fSizeSaver = -1;
+	fSizeSaverSem = -1;
+	fUnmountedSizeIndex = NULL;
 	// SPDX-SnippetEnd
 }
 
@@ -218,6 +246,14 @@ Volume::~Volume()
 		retry = next;
 	}
 	mutex_destroy(&fIndexRetriesLock);
+	while (fDamagedIndices != NULL) {
+		damaged_index* next = fDamagedIndices->next;
+		delete fDamagedIndices;
+		fDamagedIndices = next;
+	}
+	mutex_destroy(&fDamagedIndicesLock);
+	mutex_destroy(&fUnsafeSizesLock);
+	mutex_destroy(&fSaveSizesLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -411,6 +447,11 @@ Volume::Mount(const char* deviceName, uint32 flags)
 
 	// all went fine
 	opener.Keep();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StartSizeSaver();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -418,8 +459,19 @@ Volume::Mount(const char* deviceName, uint32 flags)
 status_t
 Volume::Unmount()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (it can have a file, too)
+	_StopSizeSaver();
+	// SPDX-SnippetEnd
 	put_vnode(fVolume, ToVnode(Root()));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SaveKeptSizes();
+	// SPDX-SnippetEnd
 	fBlockAllocator.Uninitialize();
 
 	// This will also flush the log & all blocks to disk
@@ -833,6 +885,14 @@ Volume::RemoveIndexRetry(ino_t id)
 }
 
 
+bool
+Volume::HasIndexRetry(ino_t id)
+{
+	MutexLocker _(fIndexRetriesLock);
+	return fIndexRetries.Lookup(id) != NULL;
+}
+
+
 status_t
 Volume::GetIndexRetries(Stack<ino_t>& ids)
 {
@@ -863,6 +923,7 @@ Volume::KeepIndexedKeys(Inode* inode)
 	if (retry != NULL) {
 		retry->size = inode->OldSize();
 		retry->lastModified = inode->OldLastModified();
+		retry->newLastModified = inode->LastModified();
 		retry->hasKeys = true;
 	}
 }
@@ -873,8 +934,680 @@ Volume::RestoreIndexedKeys(Inode* inode)
 {
 	MutexLocker _(fIndexRetriesLock);
 	index_retry* retry = fIndexRetries.Lookup(inode->ID());
-	if (retry != NULL && retry->hasKeys)
+	if (retry != NULL && retry->hasKeys) {
 		inode->SetIndexedKeys(retry->size, retry->lastModified);
+		inode->Node().last_modified_time
+			= HOST_ENDIAN_TO_BFS_INT64(retry->newLastModified);
+	}
+}
+
+
+/*!	From now on, this index is left alone: Index::Update() returns B_BAD_INDEX,
+	as if there was none. A change that found the damage is taken back, and made
+	again (DamagedIndicesFound()). The files that change from here on are not in
+	the index, so it cannot be used again when its tree can be read later: only
+	checkfs, which makes it again from the files, ends this. The next mount knows
+	it from the disk (MarkDamagedIndex()).
+	Its vnode is not kept, or the volume could not be unmounted.
+*/
+status_t
+Volume::AddDamagedIndex(ino_t id, const char* name, status_t reason,
+	bool cannotBeOpened)
+{
+	// Memory is allocated without the lock, as in AddIndexRetry().
+	damaged_index* index = new(std::nothrow) damaged_index;
+	if (index == NULL)
+		return B_NO_MEMORY;
+	index->id = id;
+	index->cannotBeOpened = cannotBeOpened;
+	// What is wrong on the disk stays wrong, and a mount sees it by itself. A
+	// block that was not read may be there later, but a disk can need long to say
+	// that it is not. B_NOT_ALLOWED: a file uses the same blocks, and nothing may
+	// be written in them.
+	const bool stays = reason == B_BAD_DATA || reason == B_BAD_VALUE
+		|| reason == B_ERROR;
+	if (reason == B_NOT_ALLOWED || (cannotBeOpened && stays))
+		index->nextTry = INT64_MAX;
+	else if (cannotBeOpened)
+		index->nextTry = system_time() + kDamagedIndexRetryTime;
+	else
+		index->nextTry = 0;
+
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		for (damaged_index* other = fDamagedIndices; other != NULL;
+				other = other->next) {
+			if (other->id == id) {
+				// Nobody changes a marked index. Without this error a caller
+				// would make its change again and again if that went wrong.
+				if (cannotBeOpened)
+					other->cannotBeOpened = true;
+				if (index->nextTry != 0 && other->nextTry != INT64_MAX)
+					other->nextTry = index->nextTry;
+				delete index;
+				return B_ERROR;
+			}
+		}
+		index->next = fDamagedIndices;
+		fDamagedIndices = index;
+		fDamagedIndicesFound++;
+	}
+
+	FATAL(("The index \"%s\" of volume \"%s\" is damaged (%s). It is not "
+		"changed any more, and queries can miss files. Run checkfs to make it "
+		"again.\n", name, Name(), strerror(reason)));
+	return B_OK;
+}
+
+
+/*!	The index was emptied to be made again, or is gone. */
+void
+Volume::RemoveDamagedIndex(ino_t id)
+{
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index** link = &fDamagedIndices; *link != NULL;
+			link = &(*link)->next) {
+		damaged_index* index = *link;
+		if (index->id == id) {
+			*link = index->next;
+			delete index;
+			return;
+		}
+	}
+}
+
+
+bool
+Volume::IsDamagedIndex(ino_t id, bool* _cannotBeOpened)
+{
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index* index = fDamagedIndices; index != NULL;
+			index = index->next) {
+		if (index->id == id) {
+			if (_cannotBeOpened != NULL) {
+				*_cannotBeOpened = index->cannotBeOpened
+					&& system_time() < index->nextTry;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	The error passed, and the index can be opened again. It stays marked. */
+void
+Volume::DamagedIndexOpened(ino_t id)
+{
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index* index = fDamagedIndices; index != NULL;
+			index = index->next) {
+		if (index->id == id && index->cannotBeOpened) {
+			index->cannotBeOpened = false;
+			index->nextTry = 0;
+		}
+	}
+}
+
+
+/*!	Takes the magic number out of the header of \a index: from then on it is
+	known on the disk that files are missing from it, for the next mount, for
+	checkfs, and for a system that does not know damaged indices. This is done in
+	the same transaction as the first change that does without the index, so the
+	disk never has only one of the two. Nothing else is written: when there is no
+	valid header at that place, a mount sees that by itself. The header of
+	another tree is left alone, and the syslog says so. When checkfs found
+	that a file uses the same blocks, nothing is written at all: only checkfs
+	knows about that index after a new start, and says so each time.
+	The only error is B_NO_MEMORY, and the change has to be taken back then. When
+	the block cannot be written, the change goes on without the mark. It is tried
+	again with a later change, and by sync(), which also runs before an unmount
+	(MarkDamagedIndices()). Only when none of these works, or the system stops
+	before them, the index looks whole at the next start.
+*/
+status_t
+Volume::MarkDamagedIndex(Transaction& transaction, Inode* index)
+{
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		for (damaged_index* other = fDamagedIndices; other != NULL;
+				other = other->next) {
+			if (other->id == index->ID() && system_time() < other->nextTry)
+				return B_OK;
+		}
+	}
+
+	const status_t status = _WriteMark(transaction, index);
+	if (status == B_NO_MEMORY || status == B_OK)
+		return status;
+
+	_NotMarked(index->ID(), status);
+	return B_OK;
+}
+
+
+/*!	Tries once more to write the marks that are not on the disk yet. An index
+	that could not be opened was left out without one.
+*/
+void
+Volume::MarkDamagedIndices()
+{
+	if (IsReadOnly() || !HasDamagedIndex())
+		return;
+
+	Stack<ino_t> ids;
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		for (damaged_index* index = fDamagedIndices; index != NULL;
+				index = index->next) {
+			if (index->nextTry == INT64_MAX)
+				continue;
+			// (without memory for all of them, the others are for the next time)
+			if (ids.Push(index->id) != B_OK)
+				break;
+			if (!index->cannotBeOpened)
+				index->nextTry = 0;
+		}
+	}
+
+	ino_t id;
+	while (ids.Pop(&id)) {
+		Transaction transaction(this, id);
+		if (!transaction.IsStarted())
+			return;
+		// (checkfs can have made it again by now)
+		if (!IsDamagedIndex(id))
+			continue;
+
+		// Not through its vnode: that may be what cannot be had.
+		Inode* index;
+		status_t status = r5_open_index_inode(this, id, "", &index);
+		if (status == B_BAD_DATA) {
+			// a mount sees this, too
+			continue;
+		}
+		if (status == B_OK) {
+			status = _WriteMark(transaction, index);
+			if (status == B_OK)
+				status = transaction.Done();
+			delete index;
+		}
+		if (status != B_OK)
+			_NotMarked(id, status);
+	}
+}
+
+
+/*!	The folder of the indices cannot be read at the place of \a name. This is
+	told once, not with each change.
+*/
+void
+Volume::IndicesNotFound(const char* name, status_t reason)
+{
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		if (fIndicesNotFound)
+			return;
+		fIndicesNotFound = true;
+	}
+
+	FATAL(("The folder of the indices of volume \"%s\" is damaged (%s): \"%s\" "
+		"and maybe others are not changed any more, and queries can miss files. "
+		"Run checkfs.\n", Name(), strerror(reason), name));
+}
+
+
+/*!	Returns B_BAD_DATA when the block has the header of another tree, like that
+	of a folder that uses the same blocks: that one needs its magic number.
+*/
+status_t
+Volume::_WriteMark(Transaction& transaction, Inode* index)
+{
+	block_run run;
+	off_t offset;
+	status_t status = index->FindBlockRun(0, run, offset);
+	if (status != B_OK)
+		return status;
+
+	CachedBlock cached(this);
+	status = cached.SetTo(run);
+	if (status != B_OK)
+		return status;
+
+	const bplustree_header* header = (const bplustree_header*)cached.Block();
+	if (!header->IsValid())
+		return B_OK;
+	if (header->MaximumSize() != index->Size()
+		|| (int32)header->DataType()
+			!= BPlusTree::ModeToKeyType(index->Mode()))
+		return B_BAD_DATA;
+
+	status = cached.SetToWritable(transaction, run);
+	if (status == B_OK)
+		((bplustree_header*)cached.WritableBlock())->magic = 0;
+	return status;
+}
+
+
+void
+Volume::_NotMarked(ino_t id, status_t reason)
+{
+	FATAL(("The disk of volume \"%s\" does not know yet that the index at %"
+		B_PRIdINO " is damaged: %s. Run checkfs before the next start.\n",
+		Name(), id, strerror(reason)));
+
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index* index = fDamagedIndices; index != NULL;
+			index = index->next) {
+		if (index->id == id && index->nextTry != INT64_MAX) {
+			// (what is damaged on the disk stays so)
+			index->nextTry = reason == B_BAD_DATA ? INT64_MAX
+				: system_time() + kDamagedIndexRetryTime;
+		}
+	}
+}
+
+
+/*!	This file got longer, and the disk has a shorter size as long as it does not
+	have the new contents, too (Inode::MakeSizeSafe()). That is done soon by
+	_SizeSaver(), and by a sync, fsync() or unmount.
+	A file that is added while SaveSizes() is busy is for the next round.
+*/
+void
+Volume::AddUnsafeSize(Inode* inode, bool failed, bool again)
+{
+	{
+		MutexLocker _(fUnsafeSizesLock);
+		if (inode->UnsafeLink() == NULL)
+			_LinkUnsafeSize(inode);
+		else if (!again)
+			return;
+	}
+	_SetSizesDue(system_time()
+		+ (failed ? kSaveSizesAgainAfter : kSaveSizesAfter));
+}
+
+
+void
+Volume::_LinkUnsafeSize(Inode* inode)
+{
+	inode->SaveRound() = fSaveRound;
+	inode->NextUnsafe() = fUnsafeSizes;
+	if (fUnsafeSizes != NULL)
+		fUnsafeSizes->UnsafeLink() = &inode->NextUnsafe();
+	inode->UnsafeLink() = &fUnsafeSizes;
+	fUnsafeSizes = inode;
+}
+
+
+void
+Volume::_UnlinkUnsafeSize(Inode* inode)
+{
+	*inode->UnsafeLink() = inode->NextUnsafe();
+	if (inode->NextUnsafe() != NULL)
+		inode->NextUnsafe()->UnsafeLink() = inode->UnsafeLink();
+	inode->NextUnsafe() = NULL;
+	inode->UnsafeLink() = NULL;
+}
+
+
+/*!	With \a onlyWhenSafe, a file that got longer meanwhile stays where it is: a
+	sync that began since then has to come to it.
+*/
+void
+Volume::RemoveUnsafeSize(Inode* inode, bool onlyWhenSafe)
+{
+	MutexLocker _(fUnsafeSizesLock);
+	if (inode->UnsafeLink() == NULL
+		|| (onlyWhenSafe && inode->IsSizeBehind()))
+		return;
+	_UnlinkUnsafeSize(inode);
+}
+
+
+/*!	A file was cut to nothing and written again. Until its size is saved, a
+	power cut leaves neither the old nor the new contents.
+*/
+void
+Volume::HurrySizes()
+{
+	_SetSizesDue(system_time());
+}
+
+
+void
+Volume::_SetSizesDue(bigtime_t due)
+{
+	{
+		MutexLocker _(fUnsafeSizesLock);
+		if (fSizesDue != 0 && fSizesDue <= due)
+			return;
+		atomic_set64(&fSizesDue, due);
+	}
+	const sem_id sem = fSizeSaverSem;
+	if (sem >= 0)
+		release_sem(sem);
+}
+
+
+/*!	Remembers up to where the contents of an \a inode that leaves the memory are
+	on the disk, when its size could not be saved now. Returns false without
+	memory.
+*/
+bool
+Volume::KeepSize(Inode* inode)
+{
+	kept_size* newKept = new(std::nothrow) kept_size;
+	if (newKept == NULL)
+		return false;
+	{
+		MutexLocker _(fUnsafeSizesLock);
+		// (a sync that began before this still has to come to it)
+		bool isOfRound = inode->UnsafeLink() != NULL
+			&& inode->SaveRound() != fSaveRound;
+		kept_size* kept = _FindKeptSize(inode->ID());
+		if (kept != NULL) {
+			// it was in memory for a while
+			isOfRound |= kept->round != fSaveRound;
+			_RemoveKeptSize(kept);
+			delete kept;
+		}
+		newKept->id = inode->ID();
+		newKept->size = inode->WrittenSize();
+		newKept->isShorter = inode->WrittenSize() < inode->Size();
+		newKept->round = isOfRound ? fSaveRound - 1 : fSaveRound;
+
+		kept_size*& first = fKeptTable[newKept->id % kKeptTableSize];
+		newKept->nextInTable = first;
+		first = newKept;
+		(isOfRound ? fKeptOfRound : fKeptSizes).Add(newKept);
+		fKeptCount++;
+	}
+	_SetSizesDue(system_time() + kSaveSizesAfter);
+	return true;
+}
+
+
+Volume::kept_size*
+Volume::_FindKeptSize(ino_t id)
+{
+	kept_size* kept = fKeptTable[id % kKeptTableSize];
+	while (kept != NULL && kept->id != id)
+		kept = kept->nextInTable;
+	return kept;
+}
+
+
+void
+Volume::_RemoveKeptSize(kept_size* kept)
+{
+	kept_size** link = &fKeptTable[kept->id % kKeptTableSize];
+	while (*link != kept)
+		link = &(*link)->nextInTable;
+	*link = kept->nextInTable;
+	(kept->round != fSaveRound ? fKeptOfRound : fKeptSizes).Remove(kept);
+	fKeptCount--;
+}
+
+
+/*!	Returns what KeepSize() got for this inode, or -1. */
+off_t
+Volume::KeptSize(ino_t id)
+{
+	if (fKeptCount == 0)
+		return -1;
+
+	MutexLocker _(fUnsafeSizesLock);
+	const kept_size* kept = _FindKeptSize(id);
+	return kept != NULL ? kept->size : -1;
+}
+
+
+/*!	The \a inode is \c NULL when it could not be read. */
+bool
+Volume::_WaitsForSize(ino_t id, Inode* inode)
+{
+	if (KeptSize(id) >= 0)
+		return true;
+
+	MutexLocker _(fUnsafeSizesLock);
+	if (inode != NULL)
+		return inode->UnsafeLink() != NULL;
+	for (inode = fUnsafeSizes; inode != NULL; inode = inode->NextUnsafe()) {
+		if (inode->ID() == id)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	The size is on the disk, or the inode is gone. */
+void
+Volume::ForgetSize(ino_t id)
+{
+	if (fKeptCount == 0)
+		return;
+
+	MutexLocker _(fUnsafeSizesLock);
+	kept_size* kept = _FindKeptSize(id);
+	if (kept != NULL) {
+		_RemoveKeptSize(kept);
+		delete kept;
+	}
+}
+
+
+/*!	Returns the next file of this round of SaveSizes(), or -1. It is not of this
+	round any more then.
+*/
+ino_t
+Volume::_NextOfRound()
+{
+	MutexLocker _(fUnsafeSizesLock);
+	if (fSizesOfRound != NULL) {
+		Inode* inode = fSizesOfRound;
+		_UnlinkUnsafeSize(inode);
+		_LinkUnsafeSize(inode);
+		return inode->ID();
+	}
+	kept_size* kept = fKeptOfRound.RemoveHead();
+	if (kept == NULL)
+		return -1;
+	kept->round = fSaveRound;
+	fKeptSizes.Add(kept);
+	return kept->id;
+}
+
+
+/*!	The last contents of a file could not be written before it left the memory.
+	Its size on the disk stays the one without them.
+*/
+void
+Volume::AddShorterFile()
+{
+	atomic_add(&fShorterFiles, 1);
+}
+
+
+/*!	Saves the size of every file that waits for it when this is called. Each one
+	is tried once: with a page that can never be written this has to end, too.
+	Then the disk keeps the shorter size, and the error is returned.
+	Without a lock or a transaction.
+*/
+status_t
+Volume::SaveSizes()
+{
+	static const int32 kMaxFailures = 8;
+		// in a row: the disk is gone, or worse
+
+#ifndef FS_SHELL
+	// ends when nothing could be written for 30 seconds
+	PageWriteFailures pageFailures;
+	PageWriteFailures* writeFailures = &pageFailures;
+#else
+	class PageWriteFailures* writeFailures = NULL;
+#endif
+
+	MutexLocker locker(fSaveSizesLock);
+
+	{
+		// What waits now is for this round. Files that come meanwhile are not
+		// looked at again and again.
+		MutexLocker _(fUnsafeSizesLock);
+		fSaveRound++;
+		fSizesOfRound = fUnsafeSizes;
+		fUnsafeSizes = NULL;
+		if (fSizesOfRound != NULL)
+			fSizesOfRound->UnsafeLink() = &fSizesOfRound;
+		fKeptOfRound.TakeFrom(&fKeptSizes);
+		atomic_set64(&fSizesDue, 0);
+	}
+
+	status_t status = B_OK;
+	int32 failures = 0;
+	int32 left = 0;
+	while (!IsReadOnly() && failures < kMaxFailures) {
+		const ino_t id = _NextOfRound();
+		if (id < 0)
+			break;
+
+		Vnode vnode(this, id);
+		Inode* inode = NULL;
+		status_t error = vnode.Get(&inode);
+		if (error == B_OK)
+			error = inode->MakeSizeSafe(writeFailures);
+		else
+			inode = NULL;
+		if (error == B_OK || !_WaitsForSize(id, inode)) {
+			// (it can have been deleted meanwhile)
+			failures = 0;
+			continue;
+		}
+
+		failures++;
+#ifndef FS_SHELL
+		if (pageFailures.IsDiskGone())
+			failures = kMaxFailures;
+#endif
+		left++;
+		if (status == B_OK)
+			status = error;
+	}
+
+	// (those that were not tried)
+	while (_NextOfRound() >= 0) {
+		if (!IsReadOnly())
+			left++;
+	}
+
+	if (left > 0) {
+		FATAL(("%" B_PRId32 " files of volume \"%s\" are shorter on the disk "
+			"than in memory, as their contents could not be written: %s\n",
+			left, Name(), strerror(status)));
+	}
+
+	if ((fUnsafeSizes != NULL || fKeptCount != 0) && !IsReadOnly())
+		_SetSizesDue(system_time() + kSaveSizesAgainAfter);
+	return status;
+}
+
+
+void
+Volume::_StartSizeSaver()
+{
+	if (IsReadOnly())
+		return;
+
+	// Without it, a sync or an unmount saves the sizes.
+	fSizeSaverSem = create_sem(0, "bfs size saver");
+	if (fSizeSaverSem < 0)
+		return;
+	fSizeSaver = spawn_kernel_thread(&Volume::_SizeSaver, "bfs size saver",
+		B_NORMAL_PRIORITY, this);
+	if (fSizeSaver > 0)
+		resume_thread(fSizeSaver);
+}
+
+
+void
+Volume::_StopSizeSaver()
+{
+	const sem_id sem = fSizeSaverSem;
+	fSizeSaverSem = -1;
+	if (sem >= 0)
+		delete_sem(sem);
+	if (fSizeSaver > 0)
+		wait_for_thread(fSizeSaver, NULL);
+	fSizeSaver = -1;
+}
+
+
+status_t
+Volume::_SizeSaver(void* _volume)
+{
+	Volume* volume = (Volume*)_volume;
+	while (true) {
+		const sem_id sem = volume->fSizeSaverSem;
+		if (sem < 0)
+			break;
+
+		// (when it changes, the semaphore is released)
+		const bigtime_t due = atomic_get64(&volume->fSizesDue);
+		const status_t status = due == 0 ? acquire_sem(sem)
+			: acquire_sem_etc(sem, 1, B_ABSOLUTE_TIMEOUT, due);
+		if (status == B_TIMED_OUT)
+			volume->SaveSizes();
+		else if (status != B_OK && status != B_INTERRUPTED)
+			break;
+	}
+	return B_OK;
+}
+
+
+/*!	For an unmount: the VFS does not know the files any more. Their contents are
+	on the disk.
+*/
+void
+Volume::_SaveKeptSizes()
+{
+	ino_t indexID;
+	if (fKeptCount != 0 && fIndicesNode != NULL
+		&& fIndicesNode->Tree() != NULL
+		&& fIndicesNode->Tree()->Find((const uint8*)"size", 4, &indexID)
+			== B_OK && !IsDamagedIndex(indexID)) {
+		Inode* index = new(std::nothrow) Inode(this, indexID);
+		if (index != NULL && index->InitCheck() == B_OK) {
+			index->SetVnodeGone();
+			fUnmountedSizeIndex = index;
+		} else
+			delete index;
+	}
+
+	while (const kept_size* kept = fKeptSizes.First()) {
+		const ino_t id = kept->id;
+		const bool isShorter = kept->isShorter;
+		Inode* inode = new(std::nothrow) Inode(this, id);
+		status_t status = B_NO_MEMORY;
+		if (inode != NULL) {
+			status = inode->Node().InitCheck(this);
+			if (status == B_OK)
+				status = inode->SaveSize(true, true);
+			delete inode;
+		}
+		if (status != B_OK && !isShorter)
+			AddShorterFile();
+		ForgetSize(id);
+	}
+	delete fUnmountedSizeIndex;
+	fUnmountedSizeIndex = NULL;
+	// (an index can have been found damaged only now)
+	MarkDamagedIndices();
+
+	if (fShorterFiles > 0) {
+		FATAL(("%" B_PRId32 " files of volume \"%s\" are shorter than programs "
+			"made them, as their contents could not be written\n",
+			fShorterFiles, Name()));
+	}
 }
 // SPDX-SnippetEnd
 

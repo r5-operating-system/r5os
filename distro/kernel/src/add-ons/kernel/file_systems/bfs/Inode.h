@@ -40,6 +40,11 @@ public:
 								~Inode();
 
 			status_t			InitCheck(bool checkNode = true) const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			InitCheckRead() const { return fReadStatus; }
+			// SPDX-SnippetEnd
 
 			ino_t				ID() const { return fID; }
 			off_t				BlockNumber() const
@@ -63,6 +68,7 @@ public:
 				// lets go of the lock for the page writer, the transaction can still
 				// fail afterwards. (Blocks need the journal, which it keeps.)
 			bool				IsVnodeGone() const { return fVnodeGone; }
+			void				SetVnodeGone() { fVnodeGone = true; }
 			Inode*&				NextAborted() { return fNextAborted; }
 				// only for the list of the volume
 			void				Opened() { atomic_add(&fOpenCount, 1); }
@@ -155,8 +161,13 @@ public:
 									const char* name, int32 type, off_t pos,
 									const uint8* buffer, size_t* _length,
 									bool* _created);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			RemoveAttribute(Transaction& transaction,
-									const char* name);
+									const char* name,
+									bool* _indexFailed = NULL);
+			// SPDX-SnippetEnd
 
 			// attribute methods
 			status_t			GetAttribute(const char* name,
@@ -192,7 +203,35 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			void				WaitForRemovedPages(bool inTransaction);
+			void				WaitForRemovedPages();
+
+			// what the disk may say about the size, see fSafeSize
+			off_t				IndexSize() const
+									{ return NeedsFileCache()
+										? fSafeSize : Size(); }
+			bool				IsSizeBehind() const
+									{ return NeedsFileCache()
+										&& fSafeSize < fFilledSize; }
+			void				SetSizeSafe();
+			void				RestoreSize(off_t size);
+			status_t			MakeSizeSafe(
+									class PageWriteFailures* failures = NULL);
+			status_t			WriteContents(
+									class PageWriteFailures* failures = NULL);
+			status_t			SaveWrittenSize(status_t written);
+			status_t			SaveSize(bool canWait, bool leaving = false);
+			off_t				WrittenSize() const { return fWrittenSize; }
+			bool				WasCut() const { return fWasCut; }
+
+			// for reading and writing pages
+			off_t				ContentsAt(off_t offset, off_t length,
+									bool* _hasContents);
+			void				PagesWritten(off_t offset, off_t length);
+
+			// for the volume, with its lock
+			Inode*&				NextUnsafe() { return fNextUnsafe; }
+			Inode**&			UnsafeLink() { return fUnsafeLink; }
+			uint32&				SaveRound() { return fSaveRound; }
 			status_t			StartAttributeWrite(Transaction& transaction,
 									const char* name);
 			// SPDX-SnippetEnd
@@ -231,6 +270,7 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			uint32				TakeStatChanges();
 			void				SetIndexedKeys(off_t size, off_t lastModified)
 									{ fOldSize = size;
 										fOldLastModified = lastModified; }
@@ -373,6 +413,9 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			off_t				fIndexedSize;
+			off_t				fToldSize;
+			off_t				fToldDate;
+				// see TakeStatChanges()
 			off_t				fIndexedLastModified;
 				// fOldSize and fOldLastModified when the transaction locked
 				// it: what the indices have again when it is aborted
@@ -396,6 +439,49 @@ private:
 				// StartAttributeWrite() has waited; only with the journal
 				// locked
 			int32				fOpenCount;
+
+			// The disk may not say that a file has contents that it does not
+			// have yet: after a power cut the file would show what its blocks
+			// held before. So WriteBack() writes fSafeSize as the size. Only
+			// for what has a file cache, and never larger than Size().
+			off_t				fSafeSize;
+				// Up to here the contents are on the disk. Changes only in a
+				// transaction, and the size index has this one, too.
+			off_t				fKnownSize;
+				// Size() at the end of the last transaction: an aborted one
+				// reads the inode from the disk, which has only fSafeSize
+			mutex				fSizesLock;
+				// guards what follows, taken last
+			off_t				fFilledSize;
+				// up to here there are contents, in the file cache or on the
+				// disk; what is read behind it is zeros
+			off_t				fWrittenSize;
+				// up to here they are on the disk
+			struct ContentsWriter;
+			ContentsWriter*		fContentsWriters;
+				// see WriteContents()
+			bool				fCutInTransaction;
+				// the one that has it locked now
+			bool				fWasCut;
+				// to nothing, and there are new contents to save
+			struct FilledPages;
+			FilledPages*		fFilledPages;
+				// of the write that grows the file now
+			Inode*				fNextUnsafe;
+			Inode**				fUnsafeLink;
+			uint32				fSaveRound;
+				// see Volume::AddUnsafeSize()
+
+			void				_InitSizes();
+			void				_CutSizes(off_t size);
+			void				_SetFilled(off_t size);
+			status_t			_Fill(off_t pos, const uint8* buffer,
+									size_t* _length);
+			bool				_LockWithJournal(Transaction& transaction);
+			status_t			_SaveSize(Transaction& transaction,
+									bool updateIndex);
+			status_t			fReadStatus = B_OK;
+				// of the constructor
 			// SPDX-SnippetEnd
 
 			mutable recursive_lock fSmallDataLock;

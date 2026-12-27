@@ -885,6 +885,7 @@
 // SPDX-License-Identifier: MIT
 #define file_cache_wait_for_removed_pages	\
 	fssh_file_cache_wait_for_removed_pages
+#define file_cache_write_back			fssh_file_cache_write_back
 // SPDX-SnippetEnd
 
 #define file_cache_read					fssh_file_cache_read
