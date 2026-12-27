@@ -291,6 +291,18 @@ private:
 //	#pragma mark OverlayVolume
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+mutex*
+OverlayVolume::Lock()
+{
+	mutex* lock = &fLock;
+	return lock;
+}
+// SPDX-SnippetEnd
+
+
 OverlayVolume::OverlayVolume(fs_volume *volume)
 	:
 	fVolume(volume)
@@ -311,18 +323,6 @@ OverlayVolume::~OverlayVolume()
 	mutex_destroy(&fLock);
 	// SPDX-SnippetEnd
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-mutex*
-OverlayVolume::Lock()
-{
-	mutex* lock = &fLock;
-	return lock;
-}
-// SPDX-SnippetEnd
 
 
 //	#pragma mark OverlayInode
