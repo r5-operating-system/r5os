@@ -976,6 +976,12 @@ AttributeEntry::SetSize(size_t size)
 		}
 
 		fData = newData;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The new part has old kernel memory in it.
+		memset(fData + fEntry->size, 0, size - fEntry->size);
+		// SPDX-SnippetEnd
 		fEntry->size = size;
 		return B_OK;
 	}
@@ -987,6 +993,11 @@ AttributeEntry::SetSize(size_t size)
 	}
 
 	memcpy(newData, fData, min_c(fEntry->size, size));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	memset(newData + fEntry->size, 0, size - fEntry->size);
+	// SPDX-SnippetEnd
 	fEntry->size = size;
 	fAllocatedData = true;
 	fData = newData;
