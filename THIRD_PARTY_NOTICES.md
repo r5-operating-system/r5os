@@ -676,11 +676,11 @@ ntfsresize and the libntfs-3g it is linked with (static) are from the NTFS-3G pr
 
 ### AMD Display Core (libr5display_amd.so)
 
-Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78ee6ed8bf8cd99d177c74865a6e8c3cb6ea`), fetched unmodified by `distro/display/amd/fetch-dc.sh`. The 192 files built for DCN 2.1 are listed in `distro/display/amd/sources-dcn21.txt`. They are linked with R5's own glue (`distro/display/amd`, MIT, R5OS Contributors) into `/system/lib/libr5display_amd.so` in the regular and the minimum image. It is used only when the radeon_hd setting `display_core` is on (`docs/DISPLAY-CORE.md`).
+Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78ee6ed8bf8cd99d177c74865a6e8c3cb6ea`), fetched unmodified by `distro/display/amd/fetch-dc.sh`. The 199 files built for DCN 2.1 are listed in `distro/display/amd/sources-dcn21.txt`. They are linked with R5's own glue (`distro/display/amd`, MIT, R5OS Contributors) into `/system/lib/libr5display_amd.so` in the regular and the minimum image. It is used only when the radeon_hd setting `display_core` is on (`docs/DISPLAY-CORE.md`).
 
 | Piece | Copyright | License |
 |---|---|---|
-| Display Core, DML, DMUB service, BIOS parser (`dc/`, `dmub/`) | Advanced Micro Devices, Inc., 2012–2026 (each file names its years) | MIT: the AMD permission text in 187 files, `SPDX-License-Identifier: MIT` in 5 |
+| Display Core, DML, DMUB service, BIOS parser, infoframes (`dc/`, `dmub/`, `modules/info_packet`) | Advanced Micro Devices, Inc., 2012–2026 (each file names its years) | MIT: the AMD permission text in 194 files, `SPDX-License-Identifier: MIT` in 5 |
 | AMD register and AtomBIOS headers (`drivers/gpu/drm/amd/include`, `amdgpu/ObjectID.h`), compile time | Advanced Micro Devices, Inc.; `atom-types.h` Red Hat Inc. 2008 | MIT |
 | `include/drm/display/drm_dp.h`, compile time | Keith Packard, 2008 | permissive notice in the file (HPND style) |
 | `include/drm/display/drm_dsc.h`, `drm_hdcp.h`, compile time | Intel Corp. 2018; Google, Inc. 2017 | MIT |
