@@ -908,7 +908,15 @@ ramfs_create_special_node(fs_volume *_volume, fs_vnode *_dir, const char *name,
 		error = dir->CreateEntry(node, name, &entry);
 	}
 	if (error != B_OK) {
-		delete node;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Once the VFS knows the node, it is the VFS that lets it go.
+		if (node->IsKnownToVFS())
+			volume->PutVNode(node);
+		else
+			delete node;
+		// SPDX-SnippetEnd
 		RETURN_ERROR(error);
 	}
 
