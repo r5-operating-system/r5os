@@ -817,7 +817,9 @@ def larger_stopped(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
             [(resize, False), ("checkfs", False), ("quit", False)])
         problems += [f"again {stop}: {p}" for p in more]
 
-    # The superblock cannot be written, or a transaction does not start.
+    # The superblock cannot be written, or a transaction does not start. So many
+    # indices make their folder larger, and that has to be the right one.
+    indices = [(f"mkindex R5:later{number}", None) for number in range(60)]
     for what in ("superblock", "transaction"):
         for number in range(1, 200):
             name = f"{what} {number}"
@@ -831,14 +833,46 @@ def larger_stopped(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
                 fail = [(f"r5fail start {number - 1}", False)]
                 healed = [("r5fail left", None)]
             more, _ = host.fssh_session(binary, work, env, name,
-                [*fail, (resize, None), *healed, *later, ("quit", False)],
-                statuses=statuses)
+                [*fail, (resize, None), *healed, *indices, *later,
+                    ("quit", False)], statuses=statuses)
+            # An index that is there cannot be made again.
+            gone, _ = host.fssh_session(binary, work, env, "indices", [
+                *((command, True) for command, _ in indices
+                    if statuses.get(command) == 0), ("quit", False)])
+            more += gone
             faults.unlink(missing_ok=True)
             problems += [f"{name}: {p}" for p in more] + after(name, [])
             if statuses.get(resize) == 0:
                 break
         if number < 4 or number == 199:
             problems.append(f"{what}: only {number} failures")
+
+    # Blocks cannot be written back: the inodes of a few files at their new
+    # place, or the bitmap once. When that comes out while the log moves, the
+    # next try works at once: the blocks for the new log are free again.
+    stopped = set()
+    for number in range(100):
+        name = f"block {number}"
+        first, last = (2235, 2240) if number == 0 else (1, 2)
+        kind = f"error:{number}" if number != 0 else "error"
+        shutil.copy2(before, image)
+        statuses = {}
+        more, output = host.fssh_session(binary, work, env, name, [
+            (lambda text=f"{kind} {first * BLOCK_SIZE} "
+                f"{last * BLOCK_SIZE - 1}\n": faults.write_text(text), None),
+            (resize, None), (lambda: faults.unlink(missing_ok=True), None),
+            (f"{resize} ", None), ("quit", False)], statuses=statuses)
+        faults.unlink(missing_ok=True)
+        problems += [f"{name}: {p}" for p in more] + after(name, [])
+        if "could not write back" not in output:
+            break
+        if "Failed to move the log area" in output \
+                and "read-only from now on" not in output:
+            stopped.add("MoveLog: Could not allocate" in output)
+            if statuses.get(f"{resize} ") != 0:
+                problems.append(f"{name}: the next try failed")
+    if len(stopped) != 2:
+        problems.append(f"blocks: {number} errors, and not both in the log")
 
     # A log that cannot be replayed: the volume is read-only, and the log has
     # to be there for the next try.
