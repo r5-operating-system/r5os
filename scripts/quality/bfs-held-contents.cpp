@@ -23,9 +23,13 @@
 		r5contents late <file> <letter> <pos> <length> [cut]	another program
 									writes this (and cuts the file first), while
 									somebody waits for the contents
-		r5contents trail <file> <letter>	adds 100 bytes, with fsync() and
-									then close(), as the kernel does while it
-									shuts down
+		r5contents trail <file> <letter> [other]	adds 100 bytes, with fsync()
+									and then close(), as the kernel does while
+									it shuts down. With another file, that one
+									gets longer and gets the fsync().
+		r5contents date <file>		the date of the file
+		r5contents stop <file>		adds 100 bytes with fsync(), and then the
+									power is gone
 		r5contents told <file>		makes the file longer, with fsync() before
 									the close, and fails when a program that
 									watches it does not hear of it at the close
@@ -50,6 +54,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <map>
@@ -87,6 +92,7 @@ static fssh_off_t sLatePos;
 static fssh_size_t sLateLength;
 static bool sLateCut;
 static uint32_t sTold;
+static bool sPowerCut;
 
 
 extern "C" {
@@ -362,9 +368,24 @@ __wrap_fssh_notify_stat_changed(fssh_mount_id device, fssh_vnode_id folder,
 }
 
 
+static fssh_status_t
+print_date(const char* path)
+{
+	struct fssh_stat stat;
+	fssh_status_t status = FSShell::_kern_read_stat(-1, path, false, &stat,
+		sizeof(stat));
+	if (status == FSSH_B_OK) {
+		printf("r5contents: date %lld.%09ld\n",
+			(long long)stat.fssh_st_mtim.tv_sec,
+			(long)stat.fssh_st_mtim.tv_nsec);
+	}
+	return status;
+}
+
+
 /*!	Adds 100 bytes to the file. */
 static fssh_status_t
-add_and_sync(const char* path, char letter)
+add_and_sync(const char* path, char letter, const char* other = NULL)
 {
 	int fd = FSShell::_kern_open(-1, path,
 		FSSH_O_WRONLY | FSSH_O_CREAT | FSSH_O_APPEND, 0644);
@@ -372,8 +393,14 @@ add_and_sync(const char* path, char letter)
 		return fd;
 	const std::vector<char> data(100, letter);
 	fssh_ssize_t written = FSShell::_kern_write(fd, -1, &data[0], data.size());
-	fssh_status_t status = FSShell::_kern_fsync(fd);
+	fssh_status_t status = other != NULL ? add_and_sync(other, letter)
+		: FSShell::_kern_fsync(fd);
 	sTold = 0;
+	if (sPowerCut) {
+		print_date(path);
+		fflush(NULL);
+		_exit(0);
+	}
 	fssh_status_t closed = FSShell::_kern_close(fd);
 	if (written != (fssh_ssize_t)data.size())
 		return FSSH_B_ERROR;
@@ -449,8 +476,14 @@ command_contents(int argc, const char* const* argv)
 			file->second.fails = false;
 		return FSSH_B_OK;
 	}
-	if (what == "trail" && argc == 4)
-		return add_and_sync(argv[2], argv[3][0]);
+	if (what == "trail" && (argc == 4 || argc == 5))
+		return add_and_sync(argv[2], argv[3][0], argc == 5 ? argv[4] : NULL);
+	if (what == "date" && argc == 3)
+		return print_date(argv[2]);
+	if (what == "stop" && argc == 3) {
+		sPowerCut = true;
+		return add_and_sync(argv[2], 's');
+	}
 	if (what == "told" && argc == 3) {
 		fssh_status_t status = add_and_sync(argv[2], 't');
 		const uint32_t wanted = FSSH_B_STAT_SIZE | FSSH_B_STAT_MODIFICATION_TIME;

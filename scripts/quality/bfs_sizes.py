@@ -127,9 +127,48 @@ def shutdown(crash) -> list[str]:
         write("/myfs/doc", "p", 20000, 7001), ("sync", False),
         *((f"r5contents trail /myfs/trail {letter}", False)
             for letter in "abc"),
-        write("/myfs/doc", "q", 27001, 100), *LOG,
+        ("r5contents trail /myfs/doc q /myfs/log", False),
         ("chmod 600 /myfs/doc", None), *LOG, crash.mark("all"),
     ], ["/myfs/trail"], judge)
+
+
+def dates(crash) -> list[str]:
+    """The date of a file is not lost: not when the power goes after fsync(),
+    and not when the index never takes it."""
+    test = Sessions(crash, "dates")
+
+    def found(output: str) -> list[str]:
+        return re.findall(r"r5contents: date (\S+)", output)
+
+    # (bfs_shell ends in the middle of a command)
+    _, output = test.session("stop", [HOLD,
+        ("r5contents stop /myfs/doc", None)])
+    date = ("r5contents date /myfs/doc", False)
+    after = test.check(date)
+    if len(found(output)) != 1 or found(output) != found(after):
+        test.problems.append(f"after fsync() the date was {found(output)}, and "
+            f"after the power cut {found(after)}")
+
+    # Reading the names of so many files lets the inode leave memory.
+    problems, output = test.session("no close", [
+        *((f"touch /myfs/m{i}", False) for i in range(60)), ("sync", False),
+        # (the same size: nothing else writes the inode)
+        ("r5fail start 1", False), write("/myfs/doc", "r", 0, 100),
+        ("r5fail left", False), date, ("ls /myfs", False), date])
+    dates = found(output)
+    if len(dates) != 2 or dates[0] != dates[1]:
+        problems.append(f"the close did not work, and the date was {dates}")
+
+    more, output = test.session("refused", [("r5fail insert 1000", False),
+        write("/myfs/doc", "r", 0, 30000), date])
+    problems += more
+    # (that index has the old date, which is for checkfs)
+    more, after = test.session("after", [date])
+    problems += more
+    if len(found(output)) != 1 or found(output) != found(after):
+        problems.append(f"the date was {found(output)}, and after a new mount "
+            f"{found(after)}")
+    return test.problems + problems
 
 
 def told(crash) -> list[str]:
@@ -347,6 +386,7 @@ def taken_back(crash) -> list[str]:
 TESTS = (("a file gets longer", longer), ("a file is cut", cut),
     ("a file replaces another", renamed),
     ("the last writes of a shutdown", shutdown),
+    ("the date is not lost", dates),
     ("the size is told at the close", told),
     ("a page that cannot be written", cannot_write),
     ("files leave the memory", out_of_memory),
