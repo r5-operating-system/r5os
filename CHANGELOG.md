@@ -42,6 +42,24 @@ The first one alone would have turned the display off while somebody works.
 
 **Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write, and then takes it at the next close or at `sync`, also after the file left memory. The same for a close whose transaction does not start or fails, and for an index that refuses twenty files. They fail without the change. A `resizefs` that moves such a file was tried by hand, together with [#6172](https://github.com/r5-operating-system/r5os/pull/6172). A failed write that is taken back, what a live query hears, and the time of a file while the change is taken back, are only checked by reading. Not run in QEMU or on a real disk.
 
+## 2026-12-26 - checkfs: two faults in one folder no longer keep each other in place
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 1).** `checkfs` keeps an entry that leads to nothing when a file says that it has that name, because the file may need it. It did that too when the file was in the same folder under another name. The run was then incomplete, so the name of the file was not repaired either, and every next run ended the same way.
+
+**What changed.** Only a file that no entry in the folder leads to keeps the broken entry (`CheckVisitor::_HasEntryFor()`). In the other case the entry goes, and the file gets the name that the folder has.
+
+**Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: three kinds of damage that checkfs cannot repair at once
+
+Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 4. Only tests changed.
+
+- An index with 4200 wrong entries. One run removes 4096 of them and says that there are more, the second does the rest, and the third finds nothing.
+- An index whose first block is damaged. `checkfs` says that it leaves it alone, and files can still be made and removed. The test also showed that no later run repairs it: [#6197](https://github.com/r5-operating-system/r5os/issues/6197).
+- A disk that refuses the log during the repair. The volume becomes read-only and `checkfs` fails. The next run on a good disk repairs all.
+
+Still without a test: the right link before a node without keys, and a check that cannot start.
+
 ## 2026-12-26 - BFS: a folder without a root node is not made
 
 **Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.
@@ -184,22 +202,6 @@ A file that was written and is still open has its old size and time in the indic
 **Limit.** A bad area of more than eight blocks still keeps the blocks behind it in the same write from the disk.
 
 **Tested.** The host tests of BFS with the block cache of the kernel: 40 inodes next to each other, with one on a bad place. 39 get to the disk, and none without the change. When no block can be written there are 30 tries in three rounds, and 122 without the limit. Not run in QEMU or on a real disk.
-
-## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
-
-**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
-
-**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
-
-- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
-- **The power service starts again during a sleep:** it asks for the screens once.
-- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
-
-**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
-
-**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
-
-**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
 
 ## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
 
@@ -381,23 +383,31 @@ Calculated from the length of the texts. The drafts are still not used in R5, so
 
 **Limits.** The driver does not empty the cache of the stick itself, which could still change the order. Moving many files to another folder is slower, as each file waits for the stick; how much has not been measured yet. Other changes of a name in two blocks, such as a new size, still go over the old one.
 
-## 2026-12-26 - checkfs: two faults in one folder no longer keep each other in place
+## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
-**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 1).** `checkfs` keeps an entry that leads to nothing when a file says that it has that name, because the file may need it. It did that too when the file was in the same folder under another name. The run was then incomplete, so the name of the file was not repaired either, and every next run ended the same way.
+**Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
 
-**What changed.** Only a file that no entry in the folder leads to keeps the broken entry (`CheckVisitor::_HasEntryFor()`). In the other case the entry goes, and the file gets the name that the folder has.
+**What changed.** The sleep takes the lock on the list of hooks (`sSleepLock`) only when all programs stand still, right before the first device sleeps, and lets go of it when the last device is awake. The checks run again at that moment, as before, so the new driver counts. A lock of its own (`sRunLock`) keeps a second sleep or the restart after a failed wake away for the whole time.
 
-**Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
+**Limits.** A driver that is loaded by a thread of the kernel while the devices already sleep still waits until they are awake.
 
-## 2026-12-26 - Host tests: three kinds of damage that checkfs cannot repair at once
+**Tested.** `scripts/test-sleep-order.sh` passes; it does not have this lock. The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
 
-Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 4. Only tests changed.
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
 
-- An index with 4200 wrong entries. One run removes 4096 of them and says that there are more, the second does the rest, and the third finds nothing.
-- An index whose first block is damaged. `checkfs` says that it leaves it alone, and files can still be made and removed. The test also showed that no later run repairs it: [#6197](https://github.com/r5-operating-system/r5os/issues/6197).
-- A disk that refuses the log during the repair. The volume becomes read-only and `checkfs` fails. The next run on a good disk repairs all.
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
 
-Still without a test: the right link before a node without keys, and a check that cannot start.
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
+- **The power service starts again during a sleep:** it asks for the screens once.
+- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+
+**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
