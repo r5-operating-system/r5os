@@ -473,12 +473,20 @@ bfs_put_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 		&& inode->NeedsTrimming()) {
 		Transaction transaction(volume, inode->BlockNumber());
 
-		if (inode->TrimPreallocation(transaction) == B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (they stay in use when it did not start)
+		status_t status = transaction.IsStarted()
+			? inode->TrimPreallocation(transaction) : B_NO_MEMORY;
+
+		if (status == B_OK)
 			transaction.Done();
 		else if (transaction.HasParent()) {
 			// TODO: for now, we don't let sub-transactions fail
 			transaction.Done();
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// SPDX-SnippetBegin
@@ -516,6 +524,23 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// bfs_unlink() returns - in this case, we can just use the
 	// transaction which has already deleted the inode.
 	Transaction transaction(volume, volume->ToBlock(inode->Parent()));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted()) {
+		// The blocks stay in use until the next checkfs. The list needs the
+		// journal, which can be locked without a transaction.
+		Journal* journal = volume->GetJournal(inode->BlockNumber());
+		if (journal->Lock(NULL, false) == B_OK) {
+			if (inode->IsDeleted())
+				volume->RemovedInodes().Remove(inode);
+			journal->Unlock(NULL, true);
+		}
+		delete inode;
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	// The file system check functionality uses this flag to prevent the space
 	// used up by the inode from being freed - this flag is set only in
@@ -1052,6 +1077,12 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 			// (a test for the BlockAllocator)!
 			BlockAllocator& allocator = volume->Allocator();
 			Transaction transaction(volume, 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!transaction.IsStarted())
+				return B_NO_MEMORY;
+			// SPDX-SnippetEnd
 			CachedBlock cached(volume);
 			block_run run;
 			while (allocator.AllocateBlocks(transaction, 8, 0, 64, 1, run)
@@ -1376,6 +1407,14 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	cookie->last_notification = system_time();
 
 	Transaction transaction(volume, directory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted()) {
+		delete cookie;
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	Inode* inode;
 	bool created;
@@ -1453,6 +1492,12 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		RETURN_ERROR(status);
 
 	Transaction transaction(volume, directory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	Inode* link;
 	off_t id;
@@ -1534,6 +1579,12 @@ bfs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 		return status;
 
 	Transaction transaction(volume, directory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	off_t id;
 	status = directory->Remove(transaction, name, &id);
@@ -1566,6 +1617,12 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		return B_OK;
 
 	Transaction transaction(volume, oldDirectory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	oldDirectory->WriteLockInTransaction(transaction);
 	if (oldDirectory != newDirectory)
@@ -1861,6 +1918,12 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		RemovedPagesWaiter pagesWaiter(inode);
 		// SPDX-SnippetEnd
 		Transaction transaction(volume, inode->BlockNumber());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		inode->WriteLockInTransaction(transaction);
 
 		status_t status = inode->SetFileSize(transaction, 0);
@@ -2182,6 +2245,12 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		RETURN_ERROR(status);
 
 	Transaction transaction(volume, directory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	// Inode::Create() locks the inode if we pass the "id" parameter, but we
 	// need it anyway
@@ -2232,6 +2301,12 @@ bfs_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	Inode* directory = (Inode*)_directory->private_node;
 
 	Transaction transaction(volume, directory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	off_t id;
 	status_t status = directory->Remove(transaction, name, &id, true);
@@ -2600,6 +2675,12 @@ bfs_remove_attr(fs_volume* _volume, fs_vnode* _node, const char* name)
 		return status;
 
 	Transaction transaction(volume, inode->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	status = inode->RemoveAttribute(transaction, name);
 	if (status == B_OK)
@@ -2642,6 +2723,12 @@ bfs_create_special_node(fs_volume* _volume, fs_vnode* _directory,
 		RETURN_ERROR(status);
 
 	Transaction transaction(volume, directory->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	off_t id;
 	Inode* inode;
@@ -2778,6 +2865,12 @@ bfs_create_index(fs_volume* _volume, const char* name, uint32 type,
 		return B_UNSUPPORTED;
 
 	Transaction transaction(volume, volume->Indices());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	Index index(volume);
 	status_t status = index.Create(transaction, name, type);
@@ -2808,6 +2901,12 @@ bfs_remove_index(fs_volume* _volume, const char* name)
 		return B_ENTRY_NOT_FOUND;
 
 	Transaction transaction(volume, volume->Indices());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	status_t status = indices->Remove(transaction, name);
 	if (status == B_OK)

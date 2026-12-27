@@ -56,6 +56,7 @@ and UBSan and runs it:
   new file that fails. On NTFS symlinks
   with a target that is too long have to give an error (`ntfs_links.py`). ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
+  `bfs-no-memory.cpp` lets a transaction not start, as without memory.
   Damage that takes `checkfs` more than one run, or that it cannot repair, is
   made in the image itself: it has to say so, and to repair the rest.
   `bfs-stopped.cpp` lets an index refuse a number halfway through a change.
