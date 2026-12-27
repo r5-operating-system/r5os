@@ -40,6 +40,22 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 
 **Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
 
+## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
+
+**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
+
+## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
+
+**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
+
 ## 2026-12-27 - USB: a short answer ends a large read on OHCI (#6207)
 
 **Problem ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).** The OHCI driver cuts a transfer into parts of 8 KB. A device may answer a read with less than was asked for. When that happened in a part that was not the last one, the controller went on asking for the rest, and the read waited until it was canceled. Haiku has the same code. Found by reading; not seen in use.
@@ -49,14 +65,6 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 **Limits.** QEMU does not tell how many bytes came in when its controller stops at a short part (`hcd-ohci.c`, `ohci_service_td()`), so there such a read ends with 0 bytes of that part. Linux does read that number from the controller in this case. This needs a device on a real OHCI controller.
 
 **Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 19 new checks for OHCI, and the driver before this change fails 16 of them. Two of the new checks run for UHCI and EHCI as well, and pass there. Not run in QEMU or on hardware.
-
-## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
-
-**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
-
-**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
-
-**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
 
 ## 2026-12-27 - USB: the last faults of #5893, in UHCI, EHCI and the HID driver
 
@@ -72,6 +80,14 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 **Limits.** XHCI still lets another transfer in between two parts of a large one ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)). A device that answers every transfer with an error is still asked again without a pause.
 
 **Tested.** On the host, with the real drivers against models of the controllers. `scripts/test-usb-fragments.sh` takes the place of `test-ohci-transfers.sh` and runs the same 14 checks for UHCI, OHCI and EHCI, also of the number that each packet has: all pass. Before this change 7 fail on UHCI and 1 on OHCI, and on EHCI the test fails and then crashes. `scripts/test-usb-stack.sh` has a new test in which no transfer of a mouse can be queued for half a second: 6 attempts, and the mouse goes on. Before, it made 1 attempt and stayed dead. In another new test the reader that tries it gets a signal, and the other reader takes over. The two older USB tests pass. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: nothing comes in between two parts of a large transfer on XHCI (#6220)
+
+**Problem ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)).** A transfer of more than 384 KB goes out in fragments. While the XHCI driver finished one fragment, that transfer was not on the list of its endpoint. A transfer of another thread on the same pipe was then accepted, and its data went in between two fragments. Found by reading; no program is known that ran into it.
+
+**What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
+
+**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
