@@ -1906,6 +1906,19 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 	if (!Lock())
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wait for a transfer of this pipe that is being finished. It can have
+	// another fragment, and is on the list again after that.
+	while (fProcessingPipe == pipe) {
+		Unlock();
+		snooze(1000);
+		if (!Lock())
+			return B_ERROR;
+	}
+	// SPDX-SnippetEnd
+
 	struct transfer_entry {
 		Transfer *			transfer;
 		transfer_entry *	next;
@@ -1952,10 +1965,6 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 		free(list);
 		list = next;
 	}
-
-	// wait for any transfers that might have made it before canceling
-	while (fProcessingPipe == pipe)
-		snooze(1000);
 
 	// notify the finisher so it can clean up the canceled transfers
 	release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -2306,11 +2315,23 @@ EHCI::FinishTransfers()
 								fFirstTransfer = transfer;
 
 							fLastTransfer = transfer;
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+							// SPDX-License-Identifier: MIT
+							// a cancel finds it on the list again
+							fProcessingPipe = NULL;
+							// SPDX-SnippetEnd
 							Unlock();
 
 							transfer = next;
 							continue;
 						}
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// The rest cannot be sent.
+						callbackStatus = B_ERROR;
+						// SPDX-SnippetEnd
 					}
 
 					// the transfer is done, but we already set the
