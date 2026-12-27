@@ -49,6 +49,8 @@ static void run_finisher();
 static void set_stopped(bool stopped);
 static void init_registers(pci_info& info, pci_device_module_info& pci);
 static void controller_was_reset();
+// what only one of the drivers has: the test of that driver sets it
+extern void (*gExtraTests)();
 
 
 struct Request {
@@ -243,7 +245,7 @@ static size_t
 receive(uint8* buffer, size_t length)
 {
 	length = min_c(length, sToSend.size() - sSent);
-	memcpy(buffer, &sToSend[0] + sSent, length);
+	memcpy(buffer, sToSend.data() + sSent, length);
 	sSent += length;
 	return length;
 }
@@ -437,6 +439,29 @@ main()
 		run_finisher();
 	}
 	{
+		// The device has less than was asked for, and sends it.
+		std::vector<uint8> data(20000);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(100);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_all();
+		check(request.callbacks == 1 && request.status == B_OK
+				&& request.length == 100
+				&& memcmp(&data[0], &sToSend[0], 100) == 0,
+			"a short answer ends a read");
+		sToSend.resize(164, 0x5a);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(nextRequest.callbacks == 1 && nextRequest.status == B_OK
+				&& nextRequest.length == 64 && next[63] == 0x5a,
+			"the next read gets what comes after it");
+		sController->CancelQueuedTransfers(&sIn, false);
+		run_finisher();
+	}
+	{
 		std::vector<uint8> data = pattern(kLarge);
 		Request request;
 		submit(sOut, data, request);
@@ -536,6 +561,8 @@ main()
 				&& next[63] == 0x5a,
 			"no access to what was read: an error");
 	}
+	if (gExtraTests != NULL)
+		gExtraTests();
 	check(sWrongToggles == 0, "every packet has the right number");
 	check(gTransfers == 0 && sController->fFirstTransfer == NULL,
 		"no transfer is left");
