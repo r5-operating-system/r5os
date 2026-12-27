@@ -1161,6 +1161,9 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	uint32 oldEntries, const uint8* bytes, uint32 entries, bool* relocated)
 {
 	*relocated = false;
+	// Only for this set: a folder that has to grow for it is placed as always.
+	const bool newName = job->new_name;
+	job->new_name = false;
 	uint64 offset = (uint64)(*index) * 32;
 	if (oldEntries == entries && *index != ~(uint32)0
 		&& offset + entries * 32 <= directory->data_length) {
@@ -1172,7 +1175,7 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 		}
 		// The disk could get one of the two blocks only, and with half of the
 		// new name the file is found under neither.
-		if (!job->new_name)
+		if (!newName)
 			return replace_set(job, directory, *index, bytes, entries);
 	}
 	uint32 avoidIndex = *index;
