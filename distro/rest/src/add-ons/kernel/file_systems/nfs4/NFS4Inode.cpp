@@ -124,8 +124,10 @@ NFS4Inode::CommitWrites(bool retryFailedSend, const RPC::Credentials& user,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (HandleErrors(errorAttempt, reply.NFS4Error(), serv))
+		if (HandleErrors(errorAttempt, reply.NFS4Error(), serv, NULL, NULL,
+				NULL, &user)) {
 			continue;
+		}
 		// SPDX-SnippetEnd
 
 		reply.PutFH();
@@ -947,13 +949,15 @@ uint32
 NFS4Inode::_GetCacheReaders(const OpenState* state, RPC::Credentials* users)
 {
 	const RPC::Credentials* known[3] = {};
+	const RPC::Credentials opener = state != NULL
+		? state->User() : RPC::Credentials();
 	const bool writeOnly = state != NULL
 		&& (state->fMode & O_RWMASK) == O_WRONLY;
 
 	MutexLocker _(fUserLock);
 	// open for writing only: a part of a page is written, not by the reader
 	known[writeOnly ? 1 : 0] = fHasReader ? &fReader : NULL;
-	known[writeOnly ? 0 : 1] = state != NULL ? &state->fUser : NULL;
+	known[writeOnly ? 0 : 1] = state != NULL ? &opener : NULL;
 	known[2] = fHasWriter ? &fWriter : NULL;
 
 	uint32 count = 0;
@@ -1070,10 +1074,11 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
-		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state)) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state,
+				NULL, &users[user])) {
 			// The server can be waiting for a delegation, and the thread that
 			// gives it back needs these locks. See Inode::ReadDirect().
 			if (reply.NFS4Error() == NFS4ERR_DELAY) {
@@ -1085,9 +1090,9 @@ NFS4Inode::ReadFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 					state = static_cast<Inode*>(this)->GetOpenState();
 				}
 			}
-			// SPDX-SnippetEnd
 			continue;
 		}
+		// SPDX-SnippetEnd
 
 		reply.PutFH();
 		result = reply.Read(buffer, length, eof);
@@ -1127,18 +1132,18 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bool useDelegationStateID = !resend && state != NULL;
-	// The user of the open file is the one who opened it first, maybe only for
-	// reading. When the server refuses that one, the user who opened it for
-	// writing is tried.
+	// The user of the open file may have opened it only for reading. When the
+	// server refuses that one, the user who opened it for writing is tried.
 	const RPC::Credentials writer = cookie != NULL ? cookie->fUser : Writer();
-	bool asWriter = state == NULL || state->fUser == writer;
+	const RPC::Credentials opener = state != NULL ? state->User() : writer;
+	bool asWriter = opener == writer;
 	// SPDX-SnippetEnd
 	do {
 		RPC::Server* serv = fFileSystem->Server();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		Request request(serv, fFileSystem, asWriter ? writer : state->fUser);
+		Request request(serv, fFileSystem, asWriter ? writer : opener);
 		// SPDX-SnippetEnd
 		RequestBuilder& req = request.Builder();
 
@@ -1203,10 +1208,11 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 		}
 		// SPDX-SnippetEnd
 
-		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state)) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (HandleErrors(attempt, reply.NFS4Error(), serv, cookie, state,
+				NULL, asWriter ? &writer : &opener)) {
 			// The server can be waiting for a delegation, and the thread that
 			// gives it back needs these locks.
 			if (reply.NFS4Error() == NFS4ERR_DELAY) {
@@ -1225,9 +1231,9 @@ NFS4Inode::WriteFile(OpenStateCookie* cookie, OpenState* state, uint64 position,
 					return B_BUSY;
 				}
 			}
-			// SPDX-SnippetEnd
 			continue;
 		}
+		// SPDX-SnippetEnd
 
 		reply.PutFH();
 
@@ -1592,6 +1598,7 @@ NFS4Inode::AcquireLock(OpenFileCookie* cookie, LockInfo* lockInfo, bool wait)
 		return B_FILE_ERROR;
 
 	bool ownerSequenceCorrected = false;
+	bool openSequenceCorrected = false;
 	// SPDX-SnippetEnd
 
 	uint32 attempt = 0;
@@ -1644,6 +1651,14 @@ NFS4Inode::AcquireLock(OpenFileCookie* cookie, LockInfo* lockInfo, bool wait)
 			fFileSystem->OpenOwnerSequenceUnlock(sequence);
 			return result;
 		}
+		if (reply.NFS4Error() == NFS4ERR_BAD_SEQID && openSequenceCorrected) {
+			// Counting one more, as HandleErrors() did, was not it. So the open
+			// owner's number was right, and it is what opening files needs.
+			sequence--;
+			fFileSystem->OpenOwnerSequenceUnlock(sequence);
+			return result;
+		}
+		openSequenceCorrected = reply.NFS4Error() == NFS4ERR_BAD_SEQID;
 
 		ownerLocker.Unlock();
 		// SPDX-SnippetEnd
