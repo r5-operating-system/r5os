@@ -22,13 +22,16 @@ On EHCI a packet that came in right after a cancel could still go to the cancele
 
 - UHCI and EHCI first take a canceled transfer out of the schedule and wait until the controller is done with it: until the next frame, or for the asynchronous list of EHCI until it answers the doorbell. Until then the endpoint counts as busy, and a new transfer waits. What the controller writes into a canceled transfer no longer matters.
 - UHCI, EHCI and OHCI store the number of the next packet after a cancel, and UHCI also when it recovers from a halt.
-- `usb_hid` cancels its transfer only when the last program closes the device. A thread that still reads through the closed handle is woken without a cancel.
+- `usb_hid` cancels its transfer only when the last program closes the device. A thread that still reads through the closed handle is woken without a cancel. A thread that is about to wait looks once more whether its handle was closed.
+- `usb_hid` counts the handles until they are freed, and deletes a device that was unplugged only when none is left ([#6228](https://github.com/r5-operating-system/r5os/issues/6228)). It counted until they were closed, so a thread that was still on its way out could use memory that was freed.
+- Closing a joystick wakes its update thread. `hid_shared` does that now, because the driver no longer cancels when the device is open elsewhere.
+- When an EHCI controller does not answer the doorbell, the driver tries again to free the memory of old transfers, and a cancel writes one line to the syslog.
 
 XHCI stops the endpoint and starts its ring again, and the controller keeps the number itself. I found no fault there, by reading only.
 
 **Limits.** A cancel takes a frame (about 1 ms) longer on UHCI and EHCI. A doorbell that is not answered is given up after 0.1 seconds. A report that comes in at the moment that a closed handle with a waiting thread is woken can still be missed by another reader.
 
-**Tested.** On the host, with the real drivers against a model of the controller. The UHCI model now writes the status back as the real one does: on the old driver 20 cancels lose the next 20 keys, on the new one none. `scripts/test-usb-fragments.sh` has checks for this, for the number after a cancel and after a halt, for a read that is queued during a cancel, and for one that waits behind a stall. `scripts/test-usb-stack.sh` opens and closes a mouse 50 times while another reader waits. `Driver.cpp` of `usb_hid` is only compiled. Not run in QEMU or on hardware.
+**Tested.** On the host, with the real drivers against a model of the controller. The UHCI model now writes the status back as the real one does: on the old driver 20 cancels lose the next 20 keys, on the new one none. `scripts/test-usb-fragments.sh` has checks for this, for the number after a cancel and after a halt, for a read that is queued during a cancel, and for one that waits behind a stall. `scripts/test-usb-stack.sh` opens and closes a mouse 50 times while another reader waits. It also runs the whole `usb_hid` driver: a device is unplugged, or another handle freed, while a thread still reads through a closed one; a handle is closed just before its reader waits; a joystick is opened and closed 8 times. Each of these fails without its fix. The keyboard handler is only compiled. Not run in QEMU or on hardware.
 
 ## 2026-12-27 - USB: two transfers at once on one endpoint, on UHCI and EHCI too (#6223)
 
@@ -39,14 +42,6 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 **Limits.** Between two transfers on one endpoint there is now an interrupt and a run of the finisher thread, so a driver that queues several small ones can get a little less through. That is not measured.
 
 **Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
-
-## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
-
-**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
-
-**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
-
-**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
 
 ## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
 

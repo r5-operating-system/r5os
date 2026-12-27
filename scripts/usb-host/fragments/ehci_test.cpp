@@ -231,6 +231,31 @@ extra_tests()
 	check(next == sController->fAsyncQueueHead->this_phy && sWaited == 0
 			&& is_freed(sUnlinked),
 		"the asynchronous list only waits for the doorbell");
+
+	// a controller that does not answer three times
+	sErrorLines = 0;
+	for (int i = 0; i < 2; i++) {
+		Request request;
+		submit(sIn, data, request);
+		sUnlinked = sController->fLastTransfer->queue_head;
+		sUnlinkedAddress = sUnlinked->this_phy;
+		sSilentDoorbells = 1;
+		sController->CancelQueuedTransfers(&sIn, false);
+		check(request.callbacks == 1, "a cancel ends without an answer");
+		set_stopped(false);
+		sController->FinishTransfers();
+		set_stopped(false);
+		sWaited = 0;
+		sFreedTooEarly = false;
+		sSnoozeHook = note_wait;
+		sSilentDoorbells = 2;
+		sController->Cleanup();
+		sSnoozeHook = NULL;
+		set_stopped(false);
+		check(!sFreedTooEarly && sWaited > 0 && is_freed(sUnlinked),
+			"the cleanup asks again until there is an answer");
+	}
+	check(sErrorLines == 1, "it is logged once");
 }
 
 

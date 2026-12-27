@@ -129,6 +129,9 @@ acquire_sem(sem_id id)
 // meanwhile
 static void (*sSnoozeHook)(bigtime_t);
 
+// how many times EHCI does not answer its doorbell
+static int sSilentDoorbells;
+
 
 status_t
 acquire_sem_etc(sem_id id, int32 count, uint32, bigtime_t timeout)
@@ -141,6 +144,10 @@ acquire_sem_etc(sem_id id, int32 count, uint32, bigtime_t timeout)
 	// The doorbell of EHCI: the controller goes around its list and answers.
 	if (sSnoozeHook != NULL)
 		sSnoozeHook(0);
+	if (sSilentDoorbells > 0) {
+		sSilentDoorbells--;
+		return B_TIMED_OUT;
+	}
 	run_controller();
 	return B_OK;
 }

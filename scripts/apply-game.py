@@ -6,7 +6,7 @@ option B; docs/BLUETOOTH.md, step 8). Idempotent copy into the Haiku tree:
 
 - the two RenkuOS joystick fixes and R5_JOYSTICK_GET_INFO: joystick_driver.h,
   libdevice's Joystick.cpp, hid_shared's JoystickProtocolHandler, and the
-  HIDDevice of usb_hid and hyperv/hid, usb_hid's Driver.cpp (#6233), and
+  HIDDevice of usb_hid and hyperv/hid, usb_hid's Driver.cpp (#6233, #6228), and
   usb_hid's QuirkyDevices.cpp with
   the R5 descriptors of the Switch Pro Controller and GIP (phase 2) (i2c_hid comes with
   apply-kernel-bugs.py, bluetooth_hid with apply-bluetooth.py);

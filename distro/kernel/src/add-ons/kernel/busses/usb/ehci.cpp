@@ -64,6 +64,9 @@ static const bigtime_t kPeriodicUnlinkDelay = 1125;
 // how long a cancel waits for a controller that does not answer the doorbell
 static const bigtime_t kAsyncAdvanceTimeout = 100000;
 
+// how long the cleanup waits before it asks such a controller again
+static const bigtime_t kCleanupRetryDelay = 100000;
+
 
 /*!	Whether the queue head is one of the periodic list. Only those have an
 	interrupt schedule mask; in the asynchronous list it has to be 0.
@@ -2098,13 +2101,21 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 		}
 	}
 	if (isLinked) {
+		status_t status = B_OK;
 		Unlock();
 		if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
 			snooze(kPeriodicUnlinkDelay);
 		else
-			WaitForAsyncAdvance(kAsyncAdvanceTimeout);
+			status = WaitForAsyncAdvance(kAsyncAdvanceTimeout);
 		if (!Lock())
 			return B_ERROR;
+
+		if (status != B_OK && !fDoorbellTimeoutLogged) {
+			// It has stopped, or is broken. Waiting for ever would be worse.
+			fDoorbellTimeoutLogged = true;
+			TRACE_ERROR("the controller did not confirm a canceled transfer: "
+				"%s\n", strerror(status));
+		}
 	}
 
 	// Linked through the transfers, so that no memory is needed: one that
@@ -2661,7 +2672,12 @@ EHCI::Cleanup()
 		}
 		if (freeList == NULL)
 			continue;
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// set the doorbell and wait for the host controller to notify us
 		if (WaitForAsyncAdvance(kAsyncAdvanceTimeout) != B_OK) {
 			// the controller may still use them: put them back
@@ -2673,6 +2689,11 @@ EHCI::Cleanup()
 				fFreeListHead = freeList;
 				Unlock();
 			}
+
+			// Try again, also when no transfer ends any more. The pause leaves
+			// the doorbell to the cancels, and the CPU to others.
+			snooze(kCleanupRetryDelay);
+			release_sem(fCleanupSem);
 			continue;
 		}
 		// SPDX-SnippetEnd

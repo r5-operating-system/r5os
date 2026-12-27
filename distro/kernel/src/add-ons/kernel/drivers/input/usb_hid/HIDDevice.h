@@ -52,6 +52,12 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void				WakeListeners();
+
+			// Open file handles of its handlers, counted from open to free
+			// under the driver lock: the device is deleted only at zero.
+			void				AcquireCookie() { fCookieCount++; }
+			bool				ReleaseCookie() { return --fCookieCount == 0; }
+			int32				CookieCount() const { return fCookieCount; }
 			// SPDX-SnippetEnd
 
 			void				Removed();
@@ -137,6 +143,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			// how many times in a row a transfer could not be queued
 			int32				fFailedTransfers = 0;
+			int32				fCookieCount = 0;
 			// Held while the reports get their status. Taken before the lock of
 			// a report and that of its condition variable.
 			spinlock			fReportLock = B_SPINLOCK_INITIALIZER;

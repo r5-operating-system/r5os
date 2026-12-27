@@ -14,7 +14,9 @@
 #include <r5_sleep.h>
 
 #include "HIDDevice.h"
+#include "DeviceList.h"
 #include "HIDReport.h"
+#include "JoystickProtocolHandler.h"
 #include "ProtocolHandler.h"
 #include "QuirkyDevices.h"
 
@@ -34,9 +36,14 @@ extern Stack* gUSBStack;
 extern usb_module_info gModuleInfoV3;
 static usb_module_info* const sUSB = &gModuleInfoV3;
 
-usb_module_info* gUSBModule = &gModuleInfoV3;
+// of usb_hid
+extern usb_module_info* gUSBModule;
+extern DeviceList* gDeviceList;
+extern "C" status_t usb_hid_device_added(usb_device device, void** cookie);
+extern "C" status_t usb_hid_device_removed(void* cookie);
+extern "C" device_hooks* find_device(const char* name);
 usb_hid_quirky_device gQuirkyDevices[1];
-void ProtocolHandler::AddHandlers(HIDDevice&, ProtocolHandler*&, uint32&) {}
+int32 gQuirkyDeviceCount = 0;
 
 static const bigtime_t kMillisecond = 1000;
 
@@ -223,11 +230,14 @@ mutex_unlock(mutex* lock)
 // What HIDReport uses, with one lock for all.
 static pthread_mutex_t sConditionLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sConditionNotified = PTHREAD_COND_INITIALIZER;
+static bigtime_t sBeforeWaiting;
+	// a reader takes this long before it can be woken
 
 
 void
 ConditionVariable::Add(ConditionVariableEntry* entry)
 {
+	snooze(sBeforeWaiting);
 	pthread_mutex_lock(&sConditionLock);
 	entry->variable = this;
 	entry->round = round;
@@ -254,6 +264,72 @@ ConditionVariableEntry::Wait(uint32, bigtime_t)
 		pthread_cond_wait(&sConditionNotified, &sConditionLock);
 	pthread_mutex_unlock(&sConditionLock);
 	return B_OK;
+}
+
+
+struct kernel_thread {
+	int32	(*function)(void*);
+	void*	data;
+	bool	runs;
+};
+
+static kernel_thread sThreads[64];
+static int32 sThreadCount = 2;
+static int32 sRunningThreads;
+static thread_local thread_id tThread = 2;
+
+
+thread_id
+spawn_kernel_thread(int32 (*function)(void*), const char* name, int32,
+	void* data)
+{
+	if (strcmp(name, "joystick update") != 0)
+		return 1;
+	thread_id id = atomic_add(&sThreadCount, 1) + 1;
+	sThreads[id] = { function, data, true };
+	atomic_add(&sRunningThreads, 1);
+	return id;
+}
+
+
+static void*
+run_thread(void* id)
+{
+	tThread = (thread_id)(addr_t)id;
+	sThreads[tThread].function(sThreads[tThread].data);
+	sThreads[tThread].runs = false;
+	atomic_add(&sRunningThreads, -1);
+	return NULL;
+}
+
+
+status_t
+resume_thread(thread_id id)
+{
+	pthread_t thread;
+	if (id > 2)
+		pthread_create(&thread, NULL, &run_thread, (void*)(addr_t)id);
+	return B_OK;
+}
+
+
+status_t
+wait_for_thread_etc(thread_id id, uint32, bigtime_t timeout, int32*)
+{
+	const bigtime_t until = system_time() + timeout;
+	while (atomic_get((int32*)&sRunningThreads) > 0 && sThreads[id].runs) {
+		if (system_time() > until)
+			return B_TIMED_OUT;
+		snooze(kMillisecond);
+	}
+	return B_OK;
+}
+
+
+thread_id
+find_thread(const char*)
+{
+	return tThread;
 }
 
 
@@ -1023,6 +1099,250 @@ mouse_closed_by_another()
 }
 
 
+// #pragma mark - usb_hid as a whole
+
+
+ProtocolHandler::ProtocolHandler(HIDDevice* device, const char* path, size_t)
+	:
+	fStatus(B_OK),
+	fDevice(device),
+	fBasePath(path),
+	fPublishPath(NULL),
+	fRingBuffer(NULL),
+	fNextHandler(NULL)
+{
+}
+
+
+ProtocolHandler::~ProtocolHandler()
+{
+	free(fPublishPath);
+}
+
+
+status_t
+ProtocolHandler::Open(uint32 flags, uint32*)
+{
+	return fDevice->Open(this, flags);
+}
+
+
+status_t
+ProtocolHandler::Close(uint32* cookie)
+{
+	atomic_or((int32*)cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED);
+	return fDevice->Close(this);
+}
+
+
+void ProtocolHandler::SetPublishPath(char* path) { fPublishPath = path; }
+void ProtocolHandler::SetNextHandler(ProtocolHandler* next)
+	{ fNextHandler = next; }
+status_t ProtocolHandler::Read(uint32*, off_t, void*, size_t*)
+	{ return B_ERROR; }
+status_t ProtocolHandler::Write(uint32*, off_t, const void*, size_t*)
+	{ return B_ERROR; }
+status_t ProtocolHandler::Control(uint32*, uint32, void*, size_t)
+	{ return B_ERROR; }
+status_t ProtocolHandler::IOGetDeviceName(const char*, void*, size_t)
+	{ return B_OK; }
+
+
+static int32 sDeletedHandlers;
+static bool sUsedAfterDelete;
+
+
+/*!	Reads like the mouse, and takes its time to leave. */
+struct SlowHandler : ProtocolHandler {
+	SlowHandler(HIDDevice& device)
+		: ProtocolHandler(&device, "input/slow/", 0) {}
+
+	virtual ~SlowHandler() { atomic_add(&sDeletedHandlers, 1); }
+
+	virtual status_t Control(uint32* cookie, uint32, void*, size_t)
+	{
+		HIDReport* report = Device()->Parser().ReportAt(HID_REPORT_TYPE_INPUT,
+			0);
+		while (true) {
+			status_t status = report->WaitForReport(B_INFINITE_TIMEOUT,
+				(int32*)cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED, 0);
+			if (status == B_OK)
+				report->DoneProcessing();
+			if ((atomic_get((int32*)cookie)
+					& PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED) != 0) {
+				break;
+			}
+		}
+		snooze(100 * kMillisecond);
+		if (atomic_get(&sDeletedHandlers) != 0)
+			sUsedAfterDelete = true;
+		return B_CANCELED;
+	}
+};
+
+
+void
+ProtocolHandler::AddHandlers(HIDDevice& device, ProtocolHandler*& list, uint32&)
+{
+	if (gDeviceList == NULL)
+		return;
+	list = new SlowHandler(device);
+	ProtocolHandler* joystick = new JoystickProtocolHandler(
+		*device.Parser().ReportAt(HID_REPORT_TYPE_INPUT, 0));
+	joystick->SetNextHandler(list);
+	list = joystick;
+}
+
+
+struct Handle {
+	Handle(const char* name)
+		: hooks(find_device(name)), cookie(NULL), returned(true)
+	{
+		if (hooks == NULL || (hooks->open)(name, 0, &cookie) != B_OK) {
+			printf("  %s does not open\n", name);
+			_exit(1);
+		}
+	}
+
+	void Read()
+	{
+		returned = false;
+		pthread_t thread;
+		pthread_create(&thread, NULL, &_Run, this);
+	}
+
+	static void* _Run(void* self)
+	{
+		Handle& handle = *(Handle*)self;
+		handle.hooks->control(handle.cookie, 0, NULL, 0);
+		handle.returned = true;
+		return NULL;
+	}
+
+	bool HasReturned()
+	{
+		const bigtime_t until = system_time() + 1000 * kMillisecond;
+		while (!returned && system_time() < until)
+			snooze(kMillisecond);
+		return returned;
+	}
+
+	void Close() { hooks->close(cookie); }
+	void Free() { hooks->free(cookie); }
+
+	device_hooks*	hooks;
+	void*			cookie;
+	volatile bool	returned;
+};
+
+
+static const char* const kSlow = "input/slow/0";
+static const char* const kJoystick = "joystick/usb/0";
+static void* sHIDCookie;
+
+
+static Device*
+plug_in_hid()
+{
+	gDeviceList = new DeviceList;
+	sController->mouse = true;
+	Device* device = plug_in();
+	if (usb_hid_device_added(device->USBID(), &sHIDCookie) != B_OK) {
+		printf("  usb_hid does not take the device\n");
+		_exit(1);
+	}
+	return device;
+}
+
+
+static void
+hid_driver_removed(Device*)
+{
+	usb_hid_device_removed(sHIDCookie);
+}
+
+
+/*!	The last handle is closed, and the device goes while a thread is still on
+	its way out (#6228).
+*/
+static bool
+pulled_out_after_close()
+{
+	Device* device = plug_in_hid();
+	Handle handle(kSlow);
+	handle.Read();
+	snooze(20 * kMillisecond);
+	handle.Close();
+	pull_out(device, hid_driver_removed, false);
+	bool ok = expect(handle.HasReturned(), "the reader ends")
+		&& expect(!sUsedAfterDelete, "the device is there until then");
+	handle.Free();
+	return expect(sDeletedHandlers == 1, "the free hook deletes it") && ok;
+}
+
+
+/*!	The device goes first, and another handle is freed while a thread is still
+	on its way out (#6228).
+*/
+static bool
+freed_while_another_reads()
+{
+	Device* device = plug_in_hid();
+	Handle handle(kSlow);
+	Handle other(kSlow);
+	handle.Read();
+	snooze(20 * kMillisecond);
+	pull_out(device, hid_driver_removed, false);
+	handle.Close();
+	other.Close();
+	other.Free();
+	bool ok = expect(handle.HasReturned(), "the reader ends")
+		&& expect(!sUsedAfterDelete, "the device is there until then");
+	handle.Free();
+	return expect(sDeletedHandlers == 1, "the last free deletes it") && ok;
+}
+
+
+/*!	A handle is closed while its reader is about to wait. The device is open
+	elsewhere, so there is no cancel.
+*/
+static bool
+closed_before_the_wait()
+{
+	plug_in_hid();
+	Handle handle(kSlow);
+	Handle other(kSlow);
+	sBeforeWaiting = 50 * kMillisecond;
+	handle.Read();
+	snooze(20 * kMillisecond);
+	handle.Close();
+	return expect(handle.HasReturned(), "the reader ends")
+		&& expect(sController->cancels == 0, "nothing was canceled");
+}
+
+
+/*!	A joystick is opened and closed while the device is open elsewhere. */
+static bool
+joystick_opened_and_closed()
+{
+	plug_in_hid();
+	Handle other(kSlow);
+	int32 most = 0;
+	for (int i = 0; i < 8; i++) {
+		// half of them are closed before the thread waits
+		sBeforeWaiting = i % 2 * 30 * kMillisecond;
+		Handle joystick(kJoystick);
+		snooze(10 * kMillisecond);
+		most = max_c(most, atomic_get(&sRunningThreads));
+		joystick.Close();
+		joystick.Free();
+	}
+	snooze(200 * kMillisecond);
+	return expect(most > 0, "the joystick has a thread")
+		&& expect(sRunningThreads == 0, "all its threads are gone");
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -1049,7 +1369,13 @@ static const struct {
 	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out },
 	{ "a transfer of a mouse cannot be queued", mouse_transfer_refused },
 	{ "the reader that tries it gets a signal", mouse_reader_interrupted },
-	{ "another program closes the mouse", mouse_closed_by_another }
+	{ "another program closes the mouse", mouse_closed_by_another },
+	{ "a mouse is pulled out while a closed handle still reads",
+		pulled_out_after_close },
+	{ "a handle is freed while a closed one still reads",
+		freed_while_another_reads },
+	{ "a handle is closed before its reader waits", closed_before_the_wait },
+	{ "a joystick is opened and closed", joystick_opened_and_closed }
 };
 
 
@@ -1063,6 +1389,7 @@ main()
 		if (child == 0) {
 			alarm(12);
 			gUSBStack = new Stack;
+			gUSBModule = &gModuleInfoV3;
 			sController = new Controller(gUSBStack);
 			_exit(kTests[i].function() ? 0 : 1);
 		}

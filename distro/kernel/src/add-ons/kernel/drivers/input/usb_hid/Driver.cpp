@@ -220,11 +220,17 @@ usb_hid_device_removed(void *cookie)
 		}
 
 		// this handler's device belongs to the one removed
-		if (device->IsOpen()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A closed one counts until it is freed: a thread can still be on its
+		// way out of the control hook (#6228).
+		if (device->CookieCount() > 0) {
 			// the device and it's handlers will be deleted in the free hook
 			device->Removed();
 		} else
 			delete device;
+		// SPDX-SnippetEnd
 	}
 
 	mutex_unlock(&sDriverLock);
@@ -266,6 +272,11 @@ usb_hid_open(const char *name, uint32 flags, void **_cookie)
 		return result;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	handler->Device()->AcquireCookie();
+	// SPDX-SnippetEnd
 	*_cookie = cookie;
 
 	return B_OK;
@@ -324,11 +335,10 @@ usb_hid_close(void *_cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Whoever waits with this cookie has to leave. The others are only woken
-	// when there is one. Before the close: after it the device can be deleted.
-	if (atomic_get(&cookie->users) > 0) {
-		cookie->cookie |= PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED;
+	// when there is one. Who comes in after this sees the flag before waiting.
+	atomic_or((int32*)&cookie->cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED);
+	if (atomic_get(&cookie->users) > 0)
 		cookie->handler->Device()->WakeListeners();
-	}
 	// SPDX-SnippetEnd
 	return cookie->handler->Close(&cookie->cookie);
 }
@@ -343,13 +353,15 @@ usb_hid_free(void *_cookie)
 	mutex_lock(&sDriverLock);
 
 	HIDDevice *device = cookie->handler->Device();
-	if (device->IsOpen()) {
-		// another handler of this device is still open so we can't free it
-	} else if (device->IsRemoved()) {
-		// the parent device is removed already and none of its handlers are
-		// open anymore so we can free it here
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (device->ReleaseCookie() && device->IsRemoved()) {
+		// the parent device is removed already and nobody has a handle of it
+		// anymore so we can free it here
 		delete device;
 	}
+	// SPDX-SnippetEnd
 
 	mutex_unlock(&sDriverLock);
 

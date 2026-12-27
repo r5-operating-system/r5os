@@ -342,14 +342,28 @@ HIDReport::Usages()
 
 
 #ifndef USERLAND_HID
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-HIDReport::WaitForReport(bigtime_t timeout)
+HIDReport::WaitForReport(bigtime_t timeout, int32* value, int32 mask,
+	int32 expected)
+// SPDX-SnippetEnd
 {
 	while (atomic_get(&fBusyCount) != 0)
 		snooze(1000);
 
 	ConditionVariableEntry conditionVariableEntry;
 	fConditionVariable.Add(&conditionVariableEntry);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only now: a wakeup that comes after this look ends the wait below, and
+	// what was changed before it is seen here.
+	if (value != NULL && (atomic_get(value) & mask) != expected)
+		return B_CANCELED;
+	// SPDX-SnippetEnd
+
 	status_t result = fParser->Device()->MaybeScheduleTransfer(this);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

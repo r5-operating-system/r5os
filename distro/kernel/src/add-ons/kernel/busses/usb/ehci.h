@@ -252,6 +252,7 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		// SPDX-License-Identifier: MIT
 		mutex						fDoorbellLock;
 			// for whoever waits for fAsyncAdvanceSem
+		bool						fDoorbellTimeoutLogged = false;
 		// SPDX-SnippetEnd
 
 		// Maintain a linked list of transfers
