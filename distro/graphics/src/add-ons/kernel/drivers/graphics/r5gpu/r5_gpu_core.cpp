@@ -6114,7 +6114,8 @@ gpu_wake_fence_waiters(uint64 seen)
 
 
 /* GPU sensors design: the busy time of the jobs of one ring that retire
- * now, up to its sequence seen. The ring runs its jobs in order, so a job is on the GPU from the later of its
+ * now, up to its sequence seen. The ring runs its jobs in order,
+ * so a job is on the GPU from the later of its
  * submit and the end of the job before it, until it retires. Jobs that
  * retire in one pass are taken in sequence order, and each ends at the
  * next one's submit at the latest, so the files' times add up to the
