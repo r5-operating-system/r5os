@@ -318,15 +318,16 @@ fs_unmount(fs_volume* _volume)
 	// SPDX-License-Identifier: MIT
 	// This calls fs_fsync() for the root folder, which needs the device.
 	put_vnode(_volume, FILE_root);
-	// SPDX-SnippetEnd
-
+	// The volume is gone after an error too.
+	status_t status = B_OK;
 	if (ntfs_umount(volume->ntfs, false) < 0)
-		return errno;
+		status = errno;
+	// SPDX-SnippetEnd
 
 	delete volume;
 	_volume->private_volume = NULL;
 
-	return B_OK;
+	return status;
 }
 
 
