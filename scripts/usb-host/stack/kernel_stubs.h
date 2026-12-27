@@ -68,8 +68,9 @@ enum {
 	B_NO_INIT, B_BUSY, B_ENTRY_NOT_FOUND, B_BAD_SEM_ID, B_NO_MORE_SEMS,
 	B_BAD_ADDRESS, B_BAD_INDEX, B_DEV_INVALID_PIPE, B_DEV_INVALID_IOCTL,
 	B_DEV_PENDING, B_DEV_NOT_READY, B_NAME_NOT_FOUND, B_DEV_STALLED,
-	B_INTERRUPTED
+	B_INTERRUPTED, B_BUFFER_OVERFLOW
 };
+#define B_GET_DEVICE_NAME 1
 #define B_INFINITE_TIMEOUT INT64_MAX
 #ifndef ENODEV
 #	define ENODEV -2000
@@ -131,6 +132,7 @@ public:
 	MutexLocker(mutex& lock, bool locked = false)
 		: fLock(&lock) { if (!locked) mutex_lock(fLock); }
 	~MutexLocker() { Unlock(); }
+	bool IsLocked() const { return fLock != NULL; }
 	void Unlock() { if (fLock != NULL) mutex_unlock(fLock); fLock = NULL; }
 private:
 	mutex* fLock;
@@ -148,7 +150,20 @@ static inline int32 atomic_test_and_set(int32* value, int32 to, int32 from)
 		__ATOMIC_SEQ_CST);
 	return from;
 }
-struct device_hooks;
+struct device_hooks {
+	status_t (*open)(const char*, uint32, void**);
+	status_t (*close)(void*);
+	status_t (*free)(void*);
+	status_t (*control)(void*, uint32, void*, size_t);
+	status_t (*read)(void*, off_t, void*, size_t*);
+	status_t (*write)(void*, off_t, const void*, size_t*);
+	void* select;
+	void* deselect;
+};
+#define B_CUR_DRIVER_API_VERSION 2
+#define B_DEV_NAME_LENGTH 128
+static inline status_t user_memcpy(void* to, const void* from, size_t size)
+	{ memcpy(to, from, size); return B_OK; }
 // usb_hid keeps a copy of the report descriptor in a file
 #define open(name...) -1
 
@@ -170,11 +185,14 @@ struct RecursiveLocker { RecursiveLocker(recursive_lock*) {} void Unlock() {} };
 static inline recursive_lock* device_manager_get_lock() { return NULL; }
 static inline int32 recursive_lock_get_recursion(recursive_lock*) { return 0; }
 
-static inline thread_id spawn_kernel_thread(int32 (*)(void*), const char*,
-	int32, void*) { return 1; }
-static inline status_t resume_thread(thread_id) { return B_OK; }
+// Only the thread of a joystick runs. The test does the work of the others.
+thread_id spawn_kernel_thread(int32 (*function)(void*), const char* name,
+	int32, void* data);
+status_t resume_thread(thread_id id);
+status_t wait_for_thread_etc(thread_id id, uint32, bigtime_t timeout, int32*);
 static inline status_t wait_for_thread(thread_id, int32*) { return B_OK; }
-static inline thread_id find_thread(const char*) { return 2; }
+thread_id find_thread(const char*);
+#define B_NORMAL_PRIORITY 10
 
 struct physical_entry { phys_addr_t address; phys_size_t size; };
 struct generic_io_vec { generic_addr_t base; generic_size_t length; };

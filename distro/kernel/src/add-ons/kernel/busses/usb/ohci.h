@@ -105,6 +105,7 @@ static	int32						_FinishThread(void *data);
 		// SPDX-License-Identifier: MIT
 		void						_StartStatusStage(
 										transfer_data* transfer);
+		void						_StoreDataToggle(transfer_data* first);
 		// SPDX-SnippetEnd
 
 		// Endpoint related methods

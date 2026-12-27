@@ -12,6 +12,37 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - USB: a keyboard keeps working when another program opens and closes it (#6233)
+
+**Problem ([#6233](https://github.com/r5-operating-system/r5os/issues/6233)).** Each time a program closed a USB keyboard, the driver canceled the transfer that the other programs waited for, input_server among them. On UHCI that cancel could fail without a sign. It cleared the "active" bit of a descriptor that was still in the schedule. If the controller had just read that descriptor, it wrote the old status back, and the descriptor was active again. The transfer stayed in front of the new one and took the next key, for a program that was no longer there. Each cancel that went wrong this way cost one report. After many of them the keyboard was silent, or the last key went on repeating because "key up" was lost. Unplugging helped, because the old transfers then ended with an error. Haiku has the same code.
+
+On EHCI a packet that came in right after a cancel could still go to the canceled transfer. And UHCI, EHCI and OHCI did not store the number (data toggle) of the packets that went through before a cancel, so the device and the driver could disagree about the next one, which was then dropped. QEMU does not check those numbers.
+
+**What changed.**
+
+- UHCI and EHCI first take a canceled transfer out of the schedule and wait until the controller is done with it: until the next frame, or for the asynchronous list of EHCI until it answers the doorbell. Until then the endpoint counts as busy, and a new transfer waits. What the controller writes into a canceled transfer no longer matters.
+- UHCI, EHCI and OHCI store the number of the next packet after a cancel, and UHCI also when it recovers from a halt.
+- `usb_hid` cancels its transfer only when the last program closes the device. A thread that still reads through the closed handle is woken without a cancel. A thread that is about to wait looks once more whether its handle was closed.
+- `usb_hid` counts the handles until they are freed, and deletes a device that was unplugged only when none is left ([#6228](https://github.com/r5-operating-system/r5os/issues/6228)). It counted until they were closed, so a thread that was still on its way out could use memory that was freed.
+- Closing a joystick wakes its update thread. `hid_shared` does that now, because the driver no longer cancels when the device is open elsewhere.
+- When an EHCI controller does not answer the doorbell, the driver tries again to free the memory of old transfers, and a cancel writes one line to the syslog.
+
+XHCI stops the endpoint and starts its ring again, and the controller keeps the number itself. I found no fault there, by reading only.
+
+**Limits.** A cancel takes a frame (about 1 ms) longer on UHCI and EHCI. A doorbell that is not answered is given up after 0.1 seconds. A report that comes in at the moment that a closed handle with a waiting thread is woken can still be missed by another reader.
+
+**Tested.** On the host, with the real drivers against a model of the controller. The UHCI model now writes the status back as the real one does: on the old driver 20 cancels lose the next 20 keys, on the new one none. `scripts/test-usb-fragments.sh` has checks for this, for the number after a cancel and after a halt, for a read that is queued during a cancel, and for one that waits behind a stall. `scripts/test-usb-stack.sh` opens and closes a mouse 50 times while another reader waits. It also runs the whole `usb_hid` driver: a device is unplugged, or another handle freed, while a thread still reads through a closed one; a handle is closed just before its reader waits; a joystick is opened and closed 8 times. Each of these fails without its fix. The keyboard handler is only compiled. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: two transfers at once on one endpoint, on UHCI and EHCI too (#6223)
+
+**Problem ([#6223](https://github.com/r5-operating-system/r5os/issues/6223)).** USB numbers the packets of a bulk or interrupt endpoint 0, 1, 0, 1, so that the other side can tell a repeated packet from a new one. A driver may queue a second transfer while the first one still runs. Bluetooth, Ralink Wi-Fi, Xbox controllers and USB floppy drives do that in normal use. In UHCI and EHCI the second one got its numbers when it was queued, before it was known where the first one would end. With an odd number of packets in the first one they were wrong, and the other side takes a packet with the wrong number for a repeated one and drops it. Both transfers were also in the schedule at the same time, so nothing kept their packets in order. In OHCI this was fixed with #6207.
+
+**What changed.** UHCI and EHCI give the controller one transfer at a time for each endpoint. The next one waits in the driver. When the first one ends, its last number is stored and the next one gets its numbers from that and starts, before the callback of the first one is called. This is also done after an error; UHCI did not store the number then. After a stall nothing is stored, because clearing the stall starts at 0 again; the next one starts after the callback, which can clear it.
+
+**Limits.** Between two transfers on one endpoint there is now an interrupt and a run of the finisher thread, so a driver that queues several small ones can get a little less through. That is not measured.
+
+**Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
+
 ## 2026-12-27 - Wi-Fi: Ralink and ZyDAS USB adapters use the endpoint that the driver asks for (#6229)
 
 **Problem ([#6229](https://github.com/r5-operating-system/r5os/issues/6229)).** A Ralink USB adapter has a bulk endpoint for each priority, and the driver from FreeBSD says with `ep_index` which one a transfer is for. `usbd_transfer_setup()` in the FreeBSD layer did not read that field and took the first endpoint of the right type, so all priorities went to one. The ZyDAS driver uses the same field for its commands, and these went to the endpoint for frames. Haiku has the same fault. An endpoint that was not there stopped the whole system with a panic, also where the driver says that it may be missing.
