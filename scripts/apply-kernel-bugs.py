@@ -1068,6 +1068,7 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/ramfs/SizeIndex.cpp",
         # R5: a search moves on when its file goes away (#6269, #6261, #6259)
         "src/add-ons/kernel/file_systems/ramfs/Attribute.cpp",
+        "src/add-ons/kernel/drivers/disk/virtual/ram_disk/cache_support.h",
         "src/add-ons/kernel/file_systems/ramfs/Directory.cpp",
         "src/add-ons/kernel/file_systems/ramfs/Index.cpp",
         "src/add-ons/kernel/file_systems/ramfs/Index.h",
@@ -1343,7 +1344,6 @@ def install_sleep() -> None:
         "src/add-ons/kernel/bus_managers/virtio/VirtioModule.cpp",
         "src/add-ons/kernel/bus_managers/virtio/VirtioDevice.cpp",
         "src/add-ons/kernel/bus_managers/virtio/VirtioPrivate.h",
-        "src/add-ons/kernel/drivers/disk/virtual/ram_disk/cache_support.h",
         "src/add-ons/kernel/drivers/disk/virtual/virtio_block/virtio_block.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_common.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_keyboard.cpp",
