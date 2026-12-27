@@ -386,26 +386,29 @@ TWO_KEY_AVL_TREE_CLASS_NAME::FindFirst(const PrimaryKey &key,
 	const NodeStrategy& strategy = fTreeMap.GetNodeStrategy();
 	Node *node = fTreeMap.RootNode();
 
-	while (node) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The left-most node with that key can be anywhere below a node that has
+	// it, also below one with another key.
+	Node* found = NULL;
+	while (node != NULL) {
 		int cmp = fPrimaryKeyCompare(key, fGetPrimaryKey(
 			strategy.GetValue(node)));
-		if (cmp == 0) {
-			// found a matching node, now get the left-most node with that key
-			while (node->left && fPrimaryKeyCompare(key,
-				   	fGetPrimaryKey(strategy.GetValue(
-						strategy.GetNode(node->left)))) == 0) {
-				node = strategy.GetNode(node->left);
-			}
-			if (iterator)
-				iterator->_SetTo(fTreeMap.GetIterator(node));
-			return &strategy.GetValue(node);
-		}
-
-		if (cmp < 0)
+		if (cmp == 0)
+			found = node;
+		if (cmp <= 0)
 			node = strategy.GetNode(node->left);
 		else
 			node = strategy.GetNode(node->right);
 	}
+	if (found != NULL) {
+		if (iterator != NULL)
+			iterator->_SetTo(fTreeMap.GetIterator(found));
+		return &strategy.GetValue(found);
+	}
+	// SPDX-SnippetEnd
+
 	return NULL;
 }
 
@@ -418,26 +421,29 @@ TWO_KEY_AVL_TREE_CLASS_NAME::FindLast(const PrimaryKey &key,
 	const NodeStrategy& strategy = fTreeMap.GetNodeStrategy();
 	Node *node = fTreeMap.RootNode();
 
-	while (node) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The right-most node with that key can be anywhere below a node that has
+	// it, also below one with another key.
+	Node* found = NULL;
+	while (node != NULL) {
 		int cmp = fPrimaryKeyCompare(key, fGetPrimaryKey(
 			strategy.GetValue(node)));
-		if (cmp == 0) {
-			// found a matching node, now get the right-most node with that key
-			while (node->right && fPrimaryKeyCompare(key,
-				   	fGetPrimaryKey(strategy.GetValue(
-						strategy.GetNode(node->right)))) == 0) {
-				node = strategy.GetNode(node->right);
-			}
-			if (iterator)
-				iterator->_SetTo(fTreeMap.GetIterator(node));
-			return &strategy.GetValue(node);
-		}
-
+		if (cmp == 0)
+			found = node;
 		if (cmp < 0)
 			node = strategy.GetNode(node->left);
 		else
 			node = strategy.GetNode(node->right);
 	}
+	if (found != NULL) {
+		if (iterator != NULL)
+			iterator->_SetTo(fTreeMap.GetIterator(found));
+		return &strategy.GetValue(found);
+	}
+	// SPDX-SnippetEnd
+
 	return NULL;
 }
 

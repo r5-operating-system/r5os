@@ -1068,6 +1068,7 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/ramfs/SizeIndex.cpp",
         # R5: a search moves on when its file goes away (#6269, #6261, #6259)
         "src/add-ons/kernel/file_systems/ramfs/Attribute.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/Directory.cpp",
         "src/add-ons/kernel/file_systems/ramfs/Index.cpp",
         "src/add-ons/kernel/file_systems/ramfs/Index.h",
         "src/add-ons/kernel/file_systems/ramfs/IndexDirectory.cpp",
@@ -1158,6 +1159,7 @@ def install_airos_kernel() -> None:
         "src/system/kernel/low_resource_manager.cpp",
         "src/system/kernel/sem.cpp",
         "src/system/kernel/vm/VMAnonymousCache.cpp",
+        "src/system/kernel/vm/VMAnonymousNoSwapCache.cpp",
         "src/system/kernel/vm/VMArea.cpp",
         "src/system/kernel/vm/VMCache.cpp",
         "src/tests/system/kernel/Jamfile",

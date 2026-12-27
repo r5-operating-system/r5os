@@ -598,7 +598,11 @@ ramfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char *oldName,
 					} else {
 						// try to recreate the original entry, in case of
 						// failure
-						newDir->CreateEntry(node, oldName);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						oldDir->CreateEntry(node, oldName);
+						// SPDX-SnippetEnd
 					}
 				}
 				node->RemoveReference();

@@ -345,12 +345,16 @@ DataContainer::_SwitchToCacheMode()
 	fCache->type = 0;
 	fCache->virtual_end = fSize;
 
-	error = fCache->Commit(fSize, VM_PRIORITY_USER);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (error == B_OK && fSize != 0)
+	error = fCache->Commit(PAGE_ALIGN(fSize), VM_PRIORITY_USER);
+	if (error == B_OK && fSize != 0) {
+		// this locks the cache itself
+		locker.Unlock();
 		error = _DoCacheIO(0, fSmallBuffer, fSize, NULL, true);
+		locker.Lock();
+	}
 	if (error != B_OK) {
 		// the data is still in the small buffer: keep using that
 		fCache = NULL;

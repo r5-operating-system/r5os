@@ -31,6 +31,25 @@ compare_integral(const Key &a, const Key &b)
 	return 0;
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// compare_float
+// A value that is not a number is equal to itself and after all numbers, so
+// that every value has one place in the tree.
+template<typename Key>
+static inline
+int
+compare_float(const Key& a, const Key& b)
+{
+	const bool noNumberA = a != a;
+	const bool noNumberB = b != b;
+	if (noNumberA || noNumberB)
+		return (int)noNumberA - (int)noNumberB;
+	return compare_integral(a, b);
+}
+// SPDX-SnippetEnd
+
 // compare_keys
 static
 int
@@ -47,9 +66,17 @@ compare_keys(const uint8 *key1, size_t length1, const uint8 *key2,
 		case B_UINT64_TYPE:
 			return compare_integral(*(uint64*)key1, *(uint64*)key2);
 		case B_FLOAT_TYPE:
-			return compare_integral(*(float*)key1, *(float*)key2);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			return compare_float(*(float*)key1, *(float*)key2);
+			// SPDX-SnippetEnd
 		case B_DOUBLE_TYPE:
-			return compare_integral(*(double*)key1, *(double*)key2);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			return compare_float(*(double*)key1, *(double*)key2);
+			// SPDX-SnippetEnd
 		case B_STRING_TYPE:
 		{
 			int result = strncmp((const char*)key1, (const char*)key2,
