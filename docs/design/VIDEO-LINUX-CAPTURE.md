@@ -1,0 +1,63 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Recording how Linux plays a video
+
+Step A0 of `docs/design/VIDEO-DECODE.md` ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)), section 5. The same stick can later do step I0 on the Intel computer. The script is the step `video` of `scripts/hw-trace/capture-laptop.sh`.
+
+## The card
+
+About 15 minutes. You only start it.
+
+1. Charge the computer to at least half. Start it from the stick. **Take the charger out** when the start menu is there; without it the recording also shows how much power a video takes.
+2. In the start menu press `e` and add to the end of the line: `copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915`
+3. Log in as `root` (no password) and type: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only video`
+4. Leave it alone. The screen goes dark twice for about half a minute and comes back.
+5. When it says `Done. Type: poweroff`, type `poweroff`.
+
+If the screen stays dark for more than three minutes, or if nothing new appears on it for ten minutes, hold the power button for 10 seconds. Everything up to that moment is on the stick. Then start again with the same line and add the word that belongs to the place where it stopped:
+
+| Last line on the screen or in `run.txt` | Add |
+|---|---|
+| `video 3-sleep` | `nosuspend noplaysleep` |
+| `video playsleep` | nothing, all other parts are there |
+| somewhere else | tell the lead first |
+
+## For the lead: making the stick
+
+In WSL, from a worktree, with the ISO of 1 Dec 2026 (kernel 7.3.6, for which the probes were checked):
+
+```
+bash scripts/hw-trace/make-video-tests.sh ~/r5os/video-tests
+bash scripts/hw-trace/make-video-tests.sh --check ~/r5os/video-tests
+bash scripts/hw-trace/make-laptop-stick.sh <live.iso> <out.img> ~/r5os/video-tests
+```
+
+The first two need an FFmpeg with libx264, libx265 and libvpx (`FFMPEG=` names one). The one in Arch's own package does. The stick gets a data partition of 3 GB instead of 512 MB. The packages come with their signatures, and the live system checks them.
+
+`scripts/hw-trace/test-capture-video.sh` is the dry run: the real script in the unpacked live system, with the hardware replaced, also when a part fails.
+
+## What is recorded
+
+Everything is in `out-laptop-<amd|intel>-<n>/video/`. `parts.txt` is the short list: one line per part, and what failed.
+
+| Part | Contents | Word to leave it out |
+|---|---|---|
+| `1-load` | Every register (`.mmio.zst`) while the driver loads, the commands to the PSP and the messages to the power controller (`.events.txt`) | `notrace` (all four) |
+| `2-first` | The same for one H.264 video, from idle to the engine off again. The contents of the video rings, the chip's own table (`ip_discovery.txt`, `amdgpu_discovery.txt`) | |
+| `3-sleep` | The same around a sleep of 20 seconds, with the power controller | `nosuspend` |
+| `4-after-sleep` | The same video again | |
+| `files` | All ten videos, each picture compared with the processor's; `vulkaninfo`, `vainfo` | `nofiles` |
+| `speed` | The five 4K videos on the graphics card and on the processor, as fast as possible and at normal speed, with the power and processor time every half second | |
+| `streams` | Ten pictures of each format: what the driver asks of the kernel, and the commands for the engine | `nostreams` |
+| `playsleep` | A sleep while a video plays. Last, because it is the most likely to go wrong | `noplaysleep` |
+
+The script saves to the stick after each part, and in `files` and `streams` after each video.
+
+**Settings of the driver.** The script loads the driver itself, with `pg_mask=0xffff7fff` on AMD and `enable_guc=2` on Intel. The reasons are in `VIDEO-DECODE.md`, sections 3 and 4. So nobody has to type them.
+
+## Limits
+
+- mmiotrace turns the other processors off. In the first four parts the order of the registers is right and the times are not. The parts after that run with all processors.
+- The end of mmiotrace in this kernel can leave damage in other drivers (`docs/design/SLEEP-LINUX-CAPTURE.md`, "The first start"). The last sleep comes after it. If that sleep goes wrong, that says nothing about video.
+- The sleep is recorded with DPG off, as R5 will drive the engine. Linux normally has it on.
+- Messages to the power controller have Linux's own number in `events.txt`. The number that the hardware gets is in the register file.
+- The time between the chip's interrupts is only right in the later parts.

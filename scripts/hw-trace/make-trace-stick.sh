@@ -12,12 +12,13 @@
 #   A file is copied under its own name; NAME=path copies it as NAME.
 #   A directory is copied with its files (NAME=dir names it).
 #   Shell scripts and .py files get LF line endings.
+#   FAT_MB is the size of the partition in MiB (default 512).
 set -eu
 [ $# -ge 3 ] || { echo "usage: $0 <live.iso> <out.img> <file>..."; exit 1; }
 ISO=$1
 IMG=$2
 shift 2
-FAT_MB=512
+FAT_MB=${FAT_MB:-512}
 
 iso_bytes=$(stat -c %s "$ISO")
 # The data partition starts on the next MiB after the ISO.

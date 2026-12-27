@@ -13,11 +13,14 @@
 #   copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915
 # (the gpu step loads the graphics driver itself, under the trace), then:
 #   mount -L R5TRACE /mnt && bash /mnt/laptop.sh
-# Optional words: nofold, notouch, nogpu, nokeys, noaudio, nobt, nosleep,
-# nolong, noxhci skip that step; "only gpu sleep long" runs only the steps
+# Optional words: nofold, notouch, nogpu, novideo, nokeys, noaudio, nobt,
+# nosleep, nolong, noxhci skip that step; "only gpu sleep long" runs only the steps
 # named (and the inventory). What the gpu, sleep and long steps record for the
 # sleep of R5, and why: docs/design/SLEEP-LINUX-CAPTURE.md. The fold step is
-# step 0 of docs/design/TOUCH.md. What needs a person comes first, each with a
+# step 0 of docs/design/TOUCH.md. The video step is A0 and I0 of
+# docs/design/VIDEO-DECODE.md and has a start of its own: "only video". With it
+# notrace, nofiles, nostreams, nosuspend and noplaysleep leave out one part of
+# that step. What needs a person comes first, each with a
 # countdown; the sleeps that wake by the clock and the battery test come last.
 #
 # Everything is written to /tmp first. Before every save to the stick,
@@ -73,11 +76,11 @@ grep -qw 'log_buf_len=[0-9]*[MG]' /proc/cmdline \
 GPU=amdgpu
 PMC=amd_pmc
 [ "$M" = intel ] && GPU=i915 PMC=intel_pmc_core
-if ! skip gpu && lsmod | grep -q "^$GPU "; then
+if { ! skip gpu || ! skip video; } && lsmod | grep -q "^$GPU "; then
 	echo "STOP: $GPU is already loaded, so its start and its sleep cannot be"
 	echo "traced. Restart and add to the kernel line:"
 	echo "  copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915"
-	echo "Or go on without that step: add the word nogpu."
+	echo "Or go on without that step: add the words nogpu novideo."
 	exit 1
 fi
 
@@ -366,7 +369,7 @@ sleep_messages() {
 # --- 0. packages and quiet services ----------------------------------------
 
 echo "== packages"
-if skip bt && skip audio; then
+if skip bt && skip audio && skip video; then
 	echo "not needed for these steps"
 elif ls /mnt/pkgs-laptop/*.pkg.tar.zst > /dev/null 2>&1; then
 	# archiso's pacman-init waits for time-sync.target, which never comes
@@ -384,6 +387,10 @@ elif ls /mnt/pkgs-laptop/*.pkg.tar.zst > /dev/null 2>&1; then
 		fi
 	done
 	if [ $bad = 0 ]; then
+		# The live system keeps what is installed in RAM, 256 MB by default.
+		# FFmpeg and what it needs take 630 MB.
+		mountpoint -q /run/archiso/cowspace \
+			&& mount -o remount,size=3G /run/archiso/cowspace
 		timeout 600 pacman -U --noconfirm --needed /mnt/pkgs-laptop/*.pkg.tar.zst \
 			> "$OUT/pacman.txt" 2>&1 || echo "pacman -U failed: see pacman.txt"
 	else
@@ -395,6 +402,13 @@ fi
 pacman -Q linux bluez bluez-utils alsa-utils iw util-linux python \
 	> "$OUT/versions.txt" 2>&1
 cat "$OUT/versions.txt"
+if ! skip video; then
+	pacman -Q ffmpeg mesa vulkan-radeon vulkan-intel vulkan-icd-loader \
+		vulkan-tools libva-utils intel-media-driver strace linux-firmware \
+		> "$OUT/versions-video.txt" 2>&1
+	cat "$OUT/versions-video.txt"
+	cp -r /mnt/video $W/video || echo "no test videos on the stick"
+fi
 umount /mnt
 
 # No scans, no network names: iwd stays off. logind leaves the lid and the
@@ -740,6 +754,7 @@ DEFAULT_SLEEP=$(sed 's/.*\[\(.*\)\].*/\1/' /sys/power/mem_sleep)
 # the reader does, and mask-capture.py puts a new file in the place of one that
 # looks like text, which an empty one does: zstd then went on writing to the
 # old one, and the whole phase was gone (2-blank, 25 Dec 2026).
+GROUP=gpu
 gpu_reader_start() {
 	PART=$1
 	rm -f "$RAW/gpu.fifo"
@@ -754,30 +769,30 @@ gpu_reader_stop() {
 	kill $PIPE 2>/dev/null
 	wait $PIPE 2>/dev/null
 	wait $ZSTD 2>/dev/null
-	mv "$RAW/$PART.mmio.zst" "$OUT/gpu/$PART.mmio.zst"
+	mv "$RAW/$PART.mmio.zst" "$OUT/$GROUP/$PART.mmio.zst"
 	# FAT keeps even seconds only: with those, save() copies this file once.
-	touch -d "@$(( $(date +%s) / 2 * 2 ))" "$OUT/gpu/$PART.mmio.zst"
-	echo "$PART: $(zstd -dc "$OUT/gpu/$PART.mmio.zst" | wc -l) lines," \
-		"$(zstd -dc "$OUT/gpu/$PART.mmio.zst" | grep -c 'LOST') times lost" \
-		| tee -a "$OUT/gpu/parts.txt"
-	dump_trace "$OUT/gpu/$PART.events.txt"
+	touch -d "@$(( $(date +%s) / 2 * 2 ))" "$OUT/$GROUP/$PART.mmio.zst"
+	echo "$PART: $(zstd -dc "$OUT/$GROUP/$PART.mmio.zst" | wc -l) lines," \
+		"$(zstd -dc "$OUT/$GROUP/$PART.mmio.zst" | grep -c 'LOST') times lost" \
+		| tee -a "$OUT/$GROUP/parts.txt"
+	dump_trace "$OUT/$GROUP/$PART.events.txt"
 }
 # gpu_part <name>: ends the phase, saves it and starts the next one.
 gpu_part() {
 	gpu_reader_stop
 	gpu_reader_start "$1"
-	save "gpu, before $1"
-	mark "gpu $1"
-	echo "R5MARK gpu $1" > $T/trace_marker
+	save "$GROUP, before $1"
+	mark "$GROUP $1"
+	echo "R5MARK $GROUP $1" > $T/trace_marker
 }
 gpu_sleep() {
 	echo "$1" > /sys/power/mem_sleep
-	rtcwake -m mem -s 20 > "$OUT/gpu/$PART.result.txt" 2>&1
-	echo "R5MARK gpu $PART resumed" > $T/trace_marker
-	mark "gpu $PART resumed"
+	rtcwake -m mem -s 20 > "$OUT/$GROUP/$PART.result.txt" 2>&1
+	echo "R5MARK $GROUP $PART resumed" > $T/trace_marker
+	mark "$GROUP $PART resumed"
 	echo "$DEFAULT_SLEEP" > /sys/power/mem_sleep
 	sleep 12
-	snap "$OUT/gpu/$PART.after"
+	snap "$OUT/$GROUP/$PART.after"
 }
 
 # A connected screen that is not the built-in one.
@@ -871,6 +886,344 @@ else
 			"brightness=$(cat "$b/brightness") actual=$(cat "$b/actual_brightness")"
 	done > "$OUT/inventory/backlight.txt" 2>&1
 	save gpu
+fi
+
+# --- 1c. playing videos with the graphics card (docs/design/VIDEO-DECODE.md) -
+# Nobody has to do anything. The driver is loaded here under mmiotrace, so this
+# step has a start of its own. Every part saves before the next one begins, and
+# a part that fails is named in video/parts.txt and does not stop the others.
+# AMD: pg_mask leaves out one kind of power saving of the video engine (DPG,
+# bit 15). With it the start would go through the PSP and not through registers.
+# Intel: enable_guc=2 loads the HuC firmware and keeps the jobs as they are.
+
+vlog() { echo "$*" | tee -a "$V/parts.txt"; }
+
+vpart() {
+	case $SKIP in
+		*" no$1 "*) vlog "$1: left out"; return 1 ;;
+	esac
+	return 0
+}
+
+# vdecode <seconds> <log> <video> [output options]: one video through Vulkan.
+# There is no quiet way back to the processor: without a picture on the
+# graphics card hwdownload and the null output with that format both fail.
+vdecode() {
+	local limit=$1 log=$2 file=$3
+	shift 3
+	timeout -k 5 "$limit" ffmpeg -nostdin -y -v verbose -init_hw_device vulkan=vk \
+		-hwaccel vulkan -hwaccel_device vk -hwaccel_output_format vulkan \
+		-i "$file" -an "$@" > "$log" 2>&1
+}
+
+vlayout() { case $1 in *-10bit-*) echo p010le ;; *) echo nv12 ;; esac; }
+
+# The checksum of each picture, without the times.
+vsums() { sed -n '/^[^#]/s/.*, *//p' "$1" 2>/dev/null; }
+
+# vcompare <part> <video>: decode, and compare with the processor's checksums.
+vcompare() {
+	local n want got same
+	n=$(basename "$2")
+	vdecode 240 "$V/$1/$n.log" "$2" \
+		-vf "hwdownload,format=$(vlayout "$n")" -f framemd5 "$V/$1/$n.framemd5" \
+		|| vlog "$1 $n: ffmpeg failed ($?)"
+	want=$(vsums "$2.framemd5" | wc -l)
+	got=$(vsums "$V/$1/$n.framemd5" | wc -l)
+	same=$(paste <(vsums "$2.framemd5") <(vsums "$V/$1/$n.framemd5") \
+		| awk '$1 != "" && $1 == $2' | wc -l)
+	vlog "$1 $n: $same of $want pictures the same, $got decoded"
+}
+
+# What the driver says about itself; none of these files does anything.
+vstate() {
+	local d=$V/$1 D
+	mkdir -p "$d"
+	cat /proc/interrupts > "$d/interrupts.txt"
+	for D in /sys/kernel/debug/dri/*; do
+		[ -e "$D/name" ] || continue
+		catf "$D/name" "$D/amdgpu_firmware_info" "$D/amdgpu_fence_info" \
+			"$D/amdgpu_pm_info" "$D/amdgpu_sa_info" \
+			"$D/i915_capabilities" "$D/i915_engine_info" "$D/i915_wa_registers" \
+			"$D/i915_forcewake_domains" "$D/i915_runtime_pm_status" \
+			"$D"/gt0/uc/{guc_info,huc_info,guc_registered_contexts} \
+			"$D"/gt0/{engines,forcewake,drpc,frequency}
+	done > "$d/driver.txt" 2>&1
+}
+
+# The ring's contents and the chip's own table, as text: the masking deletes
+# binary files.
+vdump() {
+	local f
+	for f in /sys/kernel/debug/dri/*/amdgpu_ring_vcn_* \
+			/sys/kernel/debug/dri/*/amdgpu_discovery; do
+		[ -r "$f" ] || continue
+		timeout 10 od -A x -v -t x4 -w32 "$f" > "$V/$1/$(basename "$f").txt" 2>&1
+	done
+	grep -r . /sys/class/drm/card*/device/ip_discovery/ \
+		> "$V/$1/ip_discovery.txt" 2>/dev/null
+}
+
+# vmeasure <name> <command...>: power and processor time while it runs.
+vmeasure() {
+	local name=$1 p s
+	shift
+	mkdir -p "$V/speed"
+	(
+		while :; do
+			echo "$(date +%s.%N) $(head -1 /proc/stat)" \
+				"$(cat /sys/class/power_supply/BAT*/power_now \
+				/sys/class/power_supply/BAT*/current_now \
+				/sys/class/power_supply/BAT*/voltage_now \
+				/sys/class/drm/card*/device/hwmon/hwmon*/power1_* 2>/dev/null \
+				| tr '\n' ' ')"
+			sleep 0.5
+		done > "$V/speed/$name.power.txt"
+	) &
+	p=$!
+	"$@"
+	s=$?
+	kill $p 2>/dev/null
+	wait $p 2>/dev/null
+	return $s
+}
+
+vevents_on() {
+	local e
+	for e in $T/events/r5/*/; do
+		case $(basename "$e") in smu_*|psp_*|vcn_*|huc_*|guc_*) ev_on r5/$(basename "$e") ;; esac
+	done
+	if [ "$M" = amd ]; then
+		for e in amdgpu_iv amdgpu_cs_ioctl amdgpu_sched_run_job amdgpu_vm_grab_id \
+				amdgpu_vm_flush amdgpu_device_wreg; do
+			ev_on amdgpu/$e
+		done
+	else
+		for e in i915_request_queue i915_request_add i915_request_retire i915_reg_rw; do
+			ev_on i915/$e
+		done
+	fi
+}
+
+vevents_off() {
+	local e
+	calls_off
+	for e in $I/events/amdgpu/*/ $I/events/i915/*/; do
+		[ -d "$e" ] && ev_off "$(basename "$(dirname "$e")")/$(basename "$e")"
+	done
+}
+
+VLOADED=no
+vload() {
+	if [ "$M" = amd ]; then
+		modprobe amdgpu pg_mask=0xffff7fff
+	else
+		modprobe i915 enable_guc=2
+	fi && VLOADED=yes
+	[ $VLOADED = yes ] || vlog "modprobe $GPU failed"
+	sleep 25
+	vevents_on
+	for i in /sys/module/$GPU/parameters/{pg_mask,enable_guc}; do
+		[ -r "$i" ] && vlog "$(basename "$i"): $(cat "$i")"
+	done
+}
+
+if skip video; then
+	echo "video: skipped"
+elif lsmod | grep -q "^$GPU "; then
+	echo "video: skipped, it needs a start of its own: only video"
+elif [ ! -s $W/video/SHA256SUMS ] || ! command -v ffmpeg > /dev/null; then
+	echo "video: skipped, no test videos or no ffmpeg (see pacman.txt)"
+else
+	GROUP=video
+	V=$OUT/video
+	mkdir -p "$V"
+	mark "video"
+	[ "$M" = intel ] && export ANV_DEBUG=video-decode
+	(cd $W/video && sha256sum --quiet -c SHA256SUMS) \
+		&& vlog "test videos: checksums right" || vlog "test videos: DAMAGED"
+	cp $W/video/SHA256SUMS $W/video/made-with.txt "$V/"
+	FIRST=$W/video/h264-8bit-1080p.mp4
+
+	probes_set
+	if [ "$M" = amd ]; then
+		# The message to the power controller (Linux's own number; the number
+		# on the wire is the register write to C2PMSG_66) and its parameter.
+		probe 'p:r5/smu_send amdgpu:smu_msg_v1_send_msg msg=+0(%si):u32 arg=+4(%si):x32 count=+20(%si):s32'
+		probe 'r:r5/smu_done amdgpu:smu_msg_v1_send_msg ret=$retval:s32'
+		# struct psp_gfx_cmd_resp: the command at 8. For the load of a
+		# firmware then its address at 28, its size at 36 and its type at 40.
+		probe 'p:r5/psp_send amdgpu:psp_cmd_submit_buf cmd=+8(%dx):x32 address=+28(%dx):x64 size=+36(%dx):u32 type=+40(%dx):u32'
+		probe 'r:r5/psp_done amdgpu:psp_cmd_submit_buf ret=$retval:s32'
+		for i in start stop reset; do
+			probe "p:r5/vcn_$i amdgpu:vcn_v2_0_$i"
+			probe "r:r5/vcn_${i}_done amdgpu:vcn_v2_0_$i ret=\$retval:s32"
+		done
+	else
+		probe 'p:r5/huc_load i915:intel_huc_fw_upload'
+		probe 'p:r5/guc_load i915:intel_guc_fw_upload'
+		probe 'p:r5/huc_auth i915:intel_huc_auth'
+		probe 'r:r5/huc_auth_done i915:intel_huc_auth ret=$retval:s32'
+	fi
+	vevents_on
+	modprobe drm
+	echo 0x6 > /sys/module/drm/parameters/debug
+
+	# 1. Every register, from the load of the driver to the engine off again,
+	# and around a sleep.
+	if ! vpart trace; then
+		vload
+	elif ! grep -qw mmiotrace $T/available_tracers; then
+		vlog "trace: no mmiotrace in this kernel"
+		vload
+	else
+		echo 0 > $T/tracing_on
+		echo > $T/trace
+		echo 1024 > $T/buffer_size_kb
+		echo 262144 > $T/per_cpu/cpu0/buffer_size_kb
+		echo mmiotrace > $T/current_tracer
+		gpu_reader_start 1-load
+		echo 1 > $T/tracing_on
+		echo "R5MARK video 1-load" > $T/trace_marker
+		vload
+		vstate 1-load
+		if [ $VLOADED = yes ]; then
+			gpu_part 2-first
+			mkdir -p "$V/2-first"
+			vcompare 2-first "$FIRST"
+			vdump 2-first
+			echo "R5MARK video 2-first idle" > $T/trace_marker
+			# Linux turns the engine off after one second without work.
+			sleep 8
+			vstate 2-first
+			if vpart suspend; then
+				gpu_part 3-sleep
+				sleep_messages
+				calls_on
+				gpu_sleep s2idle
+				calls_off
+				vevents_on
+				gpu_part 4-after-sleep
+				mkdir -p "$V/4-after-sleep"
+				vcompare 4-after-sleep "$FIRST"
+				sleep 8
+				vstate 4-after-sleep
+			fi
+		fi
+		echo 0 > $T/tracing_on
+		gpu_reader_stop
+		for i in 1 2 3 4 5; do
+			echo nop > $T/current_tracer 2>/dev/null && break
+			sleep 1
+		done
+		used_tracer="${used_tracer:+$used_tracer and }video"
+		echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
+		echo 1 > $T/tracing_on
+		rm -f "$RAW/gpu.fifo"
+		vlog "CPUs online again: $(cat /sys/devices/system/cpu/online)"
+	fi
+	echo 0 > /sys/module/drm/parameters/debug
+	save "video trace"
+
+	# 2. What the driver offers, and every video compared with the processor.
+	if [ $VLOADED = yes ] && vpart files; then
+		mark "video files"
+		mkdir -p "$V/files"
+		timeout 60 vulkaninfo > "$V/files/vulkaninfo.txt" 2>&1
+		timeout 60 vulkaninfo --show-video-props > "$V/files/vulkaninfo-video.txt" 2>&1
+		for i in /dev/dri/renderD*; do
+			timeout 30 vainfo --display drm --device "$i"
+		done > "$V/files/vainfo.txt" 2>&1
+		ffmpeg -version > "$V/files/ffmpeg-version.txt" 2>&1
+		for f in $W/video/*.mp4 $W/video/*.webm; do
+			vcompare files "$f"
+			dump_trace "$V/files/$(basename "$f").events.txt"
+			save "video files, $(basename "$f")"
+		done
+		mark "video speed"
+		for f in $W/video/*2160p.mp4 $W/video/*2160p.webm; do
+			n=$(basename "$f")
+			mkdir -p "$V/speed"
+			# As fast as it goes, then at the speed of the video.
+			vmeasure "$n.gpu-fast" vdecode 60 "$V/speed/$n.gpu-fast.txt" "$f" \
+				-benchmark -f null - || vlog "speed $n: graphics card, fast: failed"
+			vmeasure "$n.gpu-play" timeout -k 5 60 ffmpeg -nostdin -v verbose \
+				-init_hw_device vulkan=vk -hwaccel vulkan -hwaccel_device vk \
+				-hwaccel_output_format vulkan -re -stream_loop 2 -i "$f" -an \
+				-benchmark -f null - > "$V/speed/$n.gpu-play.txt" 2>&1 \
+				|| vlog "speed $n: graphics card, played: failed"
+			vmeasure "$n.cpu-fast" timeout -k 5 60 ffmpeg -nostdin -v verbose \
+				-i "$f" -an -benchmark -f null - > "$V/speed/$n.cpu-fast.txt" 2>&1 \
+				|| vlog "speed $n: processor, fast: failed"
+			vmeasure "$n.cpu-play" timeout -k 5 60 ffmpeg -nostdin -v verbose \
+				-re -stream_loop 2 -i "$f" -an -benchmark -f null - \
+				> "$V/speed/$n.cpu-play.txt" 2>&1 \
+				|| vlog "speed $n: processor, played: failed"
+			vlog "speed $n: $(for k in gpu-fast cpu-fast; do
+				echo "$k $(grep -a '^bench: utime' "$V/speed/$n.$k.txt" | tail -1)"
+			done | tr '\n' ' ')"
+		done
+		dump_trace "$V/speed/events.txt"
+		save "video speed"
+	fi
+
+	# 3. The commands: what the driver is asked, and what the engine gets.
+	if [ $VLOADED = yes ] && vpart streams; then
+		mark "video streams"
+		mkdir -p "$V/streams"
+		for f in $W/video/*1080p.mp4 $W/video/*1080p.webm; do
+			n=$(basename "$f")
+			timeout -k 5 120 strace -f -tt -v -X verbose -e trace=openat,ioctl,mmap,munmap \
+				-o "$V/streams/$n.strace.txt" ffmpeg -nostdin -v verbose \
+				-init_hw_device vulkan=vk -hwaccel vulkan -hwaccel_device vk \
+				-hwaccel_output_format vulkan -i "$f" -an -frames:v 10 -f null - \
+				> "$V/streams/$n.strace.log" 2>&1 || vlog "streams $n: strace failed"
+			RADV_DEBUG=dumpibs INTEL_DEBUG=bat vdecode 120 \
+				"$V/streams/$n.commands.txt" "$f" -frames:v 10 -f null - \
+				|| vlog "streams $n: command dump failed"
+			vlog "streams $n: $(wc -c < "$V/streams/$n.commands.txt") bytes of commands"
+			dump_trace "$V/streams/$n.events.txt"
+			save "video streams, $n"
+		done
+		vdump streams
+		vstate streams
+		save "video streams"
+	fi
+
+	# 4. A sleep while a video plays. Last: when the computer does not come
+	# back, everything else is on the stick.
+	if [ $VLOADED = yes ] && vpart playsleep; then
+		mkdir -p "$V/playsleep"
+		sleep_messages
+		calls_on
+		dump_trace "$V/playsleep/events-before.txt"
+		save "video, before the sleep while playing"
+		mark "video playsleep"
+		timeout -k 5 90 ffmpeg -nostdin -v verbose -init_hw_device vulkan=vk \
+			-hwaccel vulkan -hwaccel_device vk -hwaccel_output_format vulkan \
+			-re -stream_loop 9 -i "$FIRST" -an -f null - \
+			> "$V/playsleep/play.txt" 2>&1 &
+		PLAY=$!
+		sleep 5
+		echo s2idle > /sys/power/mem_sleep
+		rtcwake -m mem -s 20 > "$V/playsleep/result.txt" 2>&1
+		mark "video playsleep resumed"
+		echo "$DEFAULT_SLEEP" > /sys/power/mem_sleep
+		wait $PLAY
+		vlog "playsleep: the video that was playing ended with $?"
+		calls_off
+		vcompare playsleep "$FIRST"
+		vstate playsleep
+		snap "$V/playsleep/after"
+		dump_trace "$V/playsleep/events.txt"
+	fi
+	vevents_off
+	unset ANV_DEBUG
+	grep -a 'amdgpu\|i915\|drm' "$RAW/kmsg.txt" | grep -avi "$AMP" > "$V/kmsg-driver.txt"
+	save video
+	echo
+	echo "== the video step in short"
+	cat "$V/parts.txt"
 fi
 
 # --- 3. brightness and volume keys, ACPI video, intel_hid (group 6) ---------
