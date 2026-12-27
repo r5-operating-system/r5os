@@ -62,6 +62,14 @@ run_endpoint(ohci_endpoint_descriptor* endpoint)
 				return;
 		} else
 			send(buffer, length);
+		// the number is in the descriptor, or the endpoint carries it on
+		const uint32 carry = OHCI_ENDPOINT_TOGGLE_CARRY;
+		const uint32 toggle = descriptor->flags & OHCI_TD_TOGGLE_MASK;
+		const bool next = count_packets(
+			(endpoint->flags & OHCI_ENDPOINT_DIRECTION_IN) != 0,
+			toggle == OHCI_TD_TOGGLE_CARRY
+				? (endpoint->head_physical_descriptor & carry) != 0
+				: toggle == OHCI_TD_TOGGLE_1, done);
 
 		if (done == length)
 			descriptor->buffer_physical = 0;
@@ -69,7 +77,7 @@ run_endpoint(ohci_endpoint_descriptor* endpoint)
 			descriptor->buffer_physical += done;
 		descriptor->flags &= ~OHCI_TD_CONDITION_CODE_MASK;
 		endpoint->head_physical_descriptor
-			= descriptor->next_physical_descriptor;
+			= descriptor->next_physical_descriptor | (next ? carry : 0);
 		release_sem(sController->fFinishTransfersSem);
 	}
 }

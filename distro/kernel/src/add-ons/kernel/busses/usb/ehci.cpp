@@ -2308,6 +2308,15 @@ EHCI::FinishTransfers()
 								vector, vectorCount, transfer->transfer->IsPhysical(),
 								&nextDataToggle);
 						}
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						if (callbackStatus != B_OK) {
+							// The device did send it, so the toggle moved.
+							ReadActualLength(transfer->data_descriptor,
+								&nextDataToggle);
+						}
+						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor != NULL) {
 						// calculate transfered length
 						actualLength = ReadActualLength(
@@ -2391,7 +2400,7 @@ EHCI::FinishTransfers()
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						// SPDX-License-Identifier: MIT
 						// The rest cannot be sent.
-						callbackStatus = B_ERROR;
+						callbackStatus = result != B_OK ? result : B_ERROR;
 						// SPDX-SnippetEnd
 					}
 

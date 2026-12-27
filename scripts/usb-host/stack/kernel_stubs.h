@@ -106,8 +106,7 @@ static inline void atomic_set(int32* value, int32 to)
 	{ __atomic_store_n(value, to, __ATOMIC_RELEASE); }
 
 void snooze(bigtime_t time);
-static inline status_t snooze_etc(bigtime_t time, int, uint32)
-	{ snooze(time); return B_OK; }
+status_t snooze_etc(bigtime_t time, int timebase, uint32 flags);
 bigtime_t system_time();
 
 sem_id create_sem(int32 count, const char* name);
