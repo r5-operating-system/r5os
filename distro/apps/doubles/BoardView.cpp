@@ -401,29 +401,9 @@ BoardView::MaxSize()
 BSize
 BoardView::PreferredSize()
 {
+	// Square, but not as height for width: BLayoutItem::AlignInFrame() keeps
+	// such a view at the smallest height it names. The scene draws the board
+	// square in the middle of the room it gets.
 	float side = roundf(be_plain_font->Size() / 12 * 440) - 1;
 	return BSize(side, side);
-}
-
-
-bool
-BoardView::HasHeightForWidth()
-{
-	return true;
-}
-
-
-void
-BoardView::GetHeightForWidth(float width, float* min, float* max,
-	float* preferred)
-{
-	// Square is what the window asks for, not what it must be: on a wide
-	// screen the zoomed window is lower. The scene then keeps the board square
-	// in the middle, with room at the sides.
-	if (min != NULL)
-		*min = MinSize().height;
-	if (max != NULL)
-		*max = B_SIZE_UNLIMITED;
-	if (preferred != NULL)
-		*preferred = width;
 }
