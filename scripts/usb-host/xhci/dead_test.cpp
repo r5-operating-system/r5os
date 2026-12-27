@@ -14,6 +14,7 @@
 #include "xhci_host.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -179,7 +180,11 @@ public:
 	status_t	DisableSlot(uint8 slot);
 	status_t	_AbortCommand();
 	status_t	_DoEndpointCommand(xhci_trb* trb);
-	void		_StopForGood();
+	void		_StopForGood(const char* reason);
+	bool		_HasCallersMemory(xhci_endpoint* endpoint);
+	bool		_StopIfInUse(xhci_endpoint* endpoint);
+	void		_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td);
+	void		RecoverHaltedEndpoint(xhci_endpoint* endpoint);
 	uint8		_GetEndpointState(xhci_endpoint* endpoint);
 	void		ProcessEvents();
 	void		HandleCmdComplete(xhci_trb* trb);
@@ -217,6 +222,7 @@ public:
 	void		_FreeDMAArea(area_id, phys_addr_t) { freed++; }
 	void		HandleTransferComplete(xhci_trb*) {}
 
+	xhci_device	fDevices[2] = {};
 	mutex		fLock = {};
 	uint8		fSlotCount = 1;
 	uint8		fPortCount = 2;
@@ -272,6 +278,11 @@ struct Controller {
 	bigtime_t	between = 0;
 		// how long a thread is away at a barrier
 	int			disableResult = COMP_SUCCESS;
+	std::function<int(int type, int result)> refuse;
+		// may give another result to a command for the endpoint, before that
+		// does something
+	bigtime_t	actAt = kNever;
+	std::function<void()> act;
 
 	XHCI		driver;
 	Stack		stack;
@@ -281,7 +292,7 @@ struct Controller {
 	xhci_erst_element erst = {};
 	xhci_trb*	rings;
 	xhci_device_ctx context = {};
-	xhci_device testDevice = {};
+	xhci_device& testDevice = driver.fDevices[1];
 	uint16		pciCommand = PCI_command_master | PCI_command_memory;
 
 	uint32		command = CMD_RUN;
@@ -322,7 +333,8 @@ struct Controller {
 	void		Answer();
 	void		Step();
 	void		RunUntil(bigtime_t time);
-	status_t	Queue(Request& request);
+	status_t	Queue(Request& request, bool callersMemory = true);
+	int			EndpointCommand(int type);
 };
 
 
@@ -405,13 +417,40 @@ Controller::Fetch()
 }
 
 
+/*!	What the specification says about the state of an endpoint and the commands
+	for it (XHCI 1.2, 4.6.8 to 4.6.10 and 4.8.3).
+*/
+int
+Controller::EndpointCommand(int type)
+{
+	const uint32 state = EndpointState();
+	uint32 next = ENDPOINT_STATE_STOPPED;
+	bool allowed;
+	if (type == TRB_TYPE_STOP_ENDPOINT)
+		allowed = state == ENDPOINT_STATE_RUNNING;
+	else if (type == TRB_TYPE_RESET_ENDPOINT)
+		allowed = state == ENDPOINT_STATE_HALTED;
+	else if (type == TRB_TYPE_SET_TR_DEQUEUE) {
+		allowed = state == ENDPOINT_STATE_STOPPED
+			|| state == ENDPOINT_STATE_ERROR;
+	} else
+		return COMP_SUCCESS;
+
+	int result = allowed ? COMP_SUCCESS : COMP_CONTEXT_STATE;
+	if (refuse)
+		result = refuse(type, result);
+	if (result == COMP_SUCCESS)
+		Endpoint() = next;
+	return result;
+}
+
+
 void
 Controller::Answer()
 {
 	const int type = TRB_3_TYPE_GET(current->flags);
-	if (type == TRB_TYPE_STOP_ENDPOINT)
-		Endpoint() = ENDPOINT_STATE_STOPPED;
-	Event(type == TRB_TYPE_DISABLE_SLOT ? disableResult : COMP_SUCCESS, current);
+	Event(type == TRB_TYPE_DISABLE_SLOT ? disableResult : EndpointCommand(type),
+		current);
 	current = NULL;
 	answerAt = kNever;
 }
@@ -439,6 +478,10 @@ Controller::Step()
 	if (sNow >= answerAt)
 		Answer();
 	Fetch();
+	if (sNow >= actAt) {
+		actAt = kNever;
+		act();
+	}
 	if (sNow >= stuckUntil) {
 		eventThreadStuck = false;
 		stuckUntil = kNever;
@@ -456,7 +499,8 @@ Controller::RunUntil(bigtime_t time)
 {
 	Step();
 	while (sNow < time) {
-		sNow = std::min({ time, haltAt, answerAt, abortedAt, stuckUntil });
+		sNow = std::min({ time, haltAt, answerAt, abortedAt, stuckUntil,
+			actAt });
 		Step();
 		if (sems[0] > 0)
 			return;
@@ -642,16 +686,21 @@ check(bool ok, const char* what)
 }
 
 
-/*!	One transfer with the memory of the caller. */
+static generic_io_vec sVecs;
+
+
+/*!	One transfer, with the memory of the caller or with a buffer of the driver. */
 status_t
-Controller::Queue(Request& request)
+Controller::Queue(Request& request, bool callersMemory)
 {
 	xhci_td* td = new xhci_td();
 	td->trbs = new xhci_trb[2]();
 	td->trb_addr = (addr_t)td->trbs;
-	td->trb_count = 1;
+	td->trb_count = 2;
 	td->trb_used = 1;
 	td->transfer = new Transfer(&request);
+	if (callersMemory)
+		td->dma_vecs = &sVecs;
 	status_t status = driver._LinkDescriptorForPipe(td,
 		(xhci_endpoint*)pipe.fCookie);
 	if (status != B_OK) {
@@ -683,10 +732,240 @@ cancel(Controller& it, int type, bigtime_t delay)
 }
 
 
+typedef std::function<int(int type, int result)> refusal;
+
+
+/*!	A cancel while the controller answers in another way than it should, or while
+	something else happens. Whether the controller was stopped has to be \a stop.
+*/
+static void
+refused(const char* what, bool stop, refusal refuse, bool callersMemory = true,
+	std::function<void(Controller&)> prepare = nullptr)
+{
+	Controller it;
+	Request request;
+	bool ok = it.Queue(request, callersMemory) == B_OK && it.TransferRuns();
+	it.refuse = refuse;
+	if (prepare)
+		prepare(it);
+	it.driver.CancelQueuedTransfers(&it.pipe, false);
+	ok = ok && request.callbacks == 1 && request.status == B_CANCELED
+		&& it.driver.fDead == stop && it.UsesMemory() == !stop
+		&& (!callersMemory || !request.tooEarly)
+		&& it.driver.fLock.count == 0 && sNow < 2 * kSecond
+		&& logged("controller stopped") == stop;
+	check(ok, what);
+	while (xhci_td* td = it.testDevice.endpoints[0].td_list.RemoveHead())
+		it.driver.FreeDescriptor(td);
+}
+
+
+/*!	The controller does not stop an endpoint, or refuses its new start. */
+static void
+test_refusals()
+{
+	const int kStop = TRB_TYPE_STOP_ENDPOINT, kStart = TRB_TYPE_SET_TR_DEQUEUE,
+		kReset = TRB_TYPE_RESET_ENDPOINT;
+	static int sCount;
+	const auto set = [](uint32 state) { sIt->Endpoint() = state; };
+
+	printf("-- it may go on\n");
+	refused("the endpoint stops by itself just before the stop", false,
+		[=](int type, int result) {
+			if (type != kStop)
+				return result;
+			set(ENDPOINT_STATE_STOPPED);
+			return COMP_CONTEXT_STATE;
+		});
+	refused("it halts just before the stop", false,
+		[=](int type, int result) {
+			if (type != kStop)
+				return result;
+			set(ENDPOINT_STATE_HALTED);
+			return COMP_CONTEXT_STATE;
+		});
+	refused("it gets an error just before the stop", false,
+		[=](int type, int result) {
+			if (type != kStop)
+				return result;
+			set(ENDPOINT_STATE_ERROR);
+			return COMP_CONTEXT_STATE;
+		});
+	refused("it is disabled just before the stop", false,
+		[=](int type, int result) {
+			if (type == kStop)
+				set(ENDPOINT_STATE_DISABLED);
+			return COMP_CONTEXT_STATE;
+		});
+	refused("it is halted already", false, nullptr, true,
+		[=](Controller&) { set(ENDPOINT_STATE_HALTED); });
+	refused("it has an error already", false, nullptr, true,
+		[=](Controller&) { set(ENDPOINT_STATE_ERROR); });
+
+	sCount = 0;
+	refused("it runs again before the new start, three times", false,
+		[=](int type, int result) {
+			if (type != kStart || sCount++ >= 3)
+				return result;
+			set(ENDPOINT_STATE_RUNNING);
+			return COMP_CONTEXT_STATE;
+		});
+	sCount = 0;
+	refused("it halts before the new start", false,
+		[=](int type, int result) {
+			if (type != kStart || sCount++ > 0)
+				return result;
+			set(ENDPOINT_STATE_HALTED);
+			return COMP_CONTEXT_STATE;
+		});
+	refused("it says that it is stopped, and starts 5 ms later", false,
+		[=](int type, int result) {
+			return type == kStart && sNow < 5000 ? COMP_CONTEXT_STATE : result;
+		}, true, [=](Controller& it) {
+			set(ENDPOINT_STATE_STOPPED);
+			it.actAt = 5000;
+			it.act = [=] { set(ENDPOINT_STATE_RUNNING); };
+		});
+	refused("it refuses to stop for 80 ms", false,
+		[=](int type, int result) {
+			return type == kStop && sNow < 80000 ? COMP_CONTEXT_STATE : result;
+		});
+	refused("it refuses the new start for 80 ms", false,
+		[=](int type, int result) {
+			return type == kStart && sNow < 80000 ? COMP_TRB : result;
+		});
+
+	for (int code : { COMP_SLOT_NOT_ENABLED, COMP_ENDPOINT_NOT_ENABLED }) {
+		refused(code == COMP_SLOT_NOT_ENABLED ? "the slot is not enabled"
+				: "the endpoint is not enabled", false,
+			[=](int, int) {
+				set(ENDPOINT_STATE_DISABLED);
+				return code;
+			});
+		refused("the same, only at the new start", false,
+			[=](int type, int result) {
+				return type == kStart ? code : result;
+			});
+	}
+	refused("the controller was reset for a sleep", false,
+		[](int, int) { return COMP_CONTEXT_STATE; }, true,
+		[=](Controller& it) {
+			it.testDevice.endpoints[0].asleep = true;
+			set(ENDPOINT_STATE_STOPPED);
+		});
+	refused("it is halted, and refuses the reset", false,
+		[=](int type, int result) {
+			if (type == kStop)
+				set(ENDPOINT_STATE_HALTED);
+			return COMP_CONTEXT_STATE;
+		});
+	refused("it refuses to stop, with a buffer of the driver", false,
+		[](int, int) { return COMP_CONTEXT_STATE; }, false);
+	check(logged("could not restart the ring") && logged("code 19, state 1")
+			&& std::count(sLog.begin(), sLog.end(), '\n') == 1,
+		"that is one line in the log");
+	refused("it refuses the new start, with a buffer of the driver", false,
+		[=](int type, int result) {
+			return type == kStart ? COMP_TRB : result;
+		}, false);
+
+	printf("-- it has to be stopped\n");
+	refused("it refuses to stop", true,
+		[=](int type, int result) {
+			return type == kStop ? COMP_CONTEXT_STATE : result;
+		});
+	check(logged("endpoint 0 of slot 1 does not stop (completion code 19, "
+			"state 1)") && !logged("does not answer")
+			&& !logged("unsuccessful command"),
+		"one line has the code and the state");
+	refused("it refuses the new start", true,
+		[=](int type, int result) {
+			return type == kStart ? COMP_TRB : result;
+		});
+	check(logged("(completion code 5, state 3)"), "that is logged too");
+	refused("it runs again before each new start", true,
+		[=](int type, int result) {
+			if (type != kStart)
+				return result;
+			set(ENDPOINT_STATE_RUNNING);
+			return COMP_CONTEXT_STATE;
+		});
+
+	{
+		// Two threads cancel. This one has the transfer, and the other one is
+		// still busy with the controller.
+		Controller it;
+		Request request;
+		it.Queue(request);
+		xhci_endpoint& endpoint = it.testDevice.endpoints[0];
+		endpoint.restarting = true;
+		bigtime_t endedAt = 0;
+		it.actAt = 50000;
+		it.act = [&] {
+			endedAt = request.callbacks == 0 ? sNow : 0;
+			endpoint.restarting = false;
+		};
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		check(endedAt == 50000 && request.callbacks == 1 && !it.driver.fDead,
+			"a transfer does not end while another thread restarts the ring");
+	}
+
+	// After an error of the first transfer, with a second one on the ring.
+	for (int mode = 0; mode < 5; mode++) {
+		Controller it;
+		Request first, second;
+		it.Queue(first);
+		it.Queue(second, mode != 4);
+		xhci_endpoint& endpoint = it.testDevice.endpoints[0];
+		xhci_td* td = endpoint.td_list.Head();
+		it.driver._UnlinkDescriptorForPipe(td, &endpoint);
+		it.Endpoint() = ENDPOINT_STATE_HALTED;
+		sCount = 0;
+		it.refuse = [=](int type, int result) {
+			if (type == kStart && (mode >= 2 || (mode == 1 && sCount++ < 2)))
+				return COMP_TRB;
+			return result;
+		};
+		it.driver._RecoverHaltedEndpoint(&endpoint, td);
+		static const char* const kWhat[] = {
+			"a halted endpoint goes on with the next transfer",
+			"its new start is refused twice: the controller goes on",
+			"its new start is refused: the controller is stopped",
+			"the same in the other way to recover",
+			"it is refused with a buffer of the driver: it goes on"
+		};
+		if (mode == 3) {
+			// (a fresh one, as mode 2 did it the first way)
+			Controller other;
+			Request third;
+			other.Queue(third);
+			other.Endpoint() = ENDPOINT_STATE_HALTED;
+			other.refuse = it.refuse;
+			other.driver.RecoverHaltedEndpoint(&other.testDevice.endpoints[0]);
+			check(other.driver.fDead && third.callbacks == 1
+				&& !third.tooEarly, kWhat[mode]);
+			sIt = &it;
+		} else {
+			check(it.driver.fDead == (mode == 2)
+					&& second.callbacks == (mode == 0 ? 0 : 1)
+					&& (mode == 4 || mode == 0 || !second.tooEarly)
+					&& (mode != 0 || it.TransferRuns()),
+				kWhat[mode]);
+		}
+		it.refuse = nullptr;
+		it.driver.CancelQueuedTransfers(&it.pipe, false);
+		delete td->transfer;
+		it.driver.FreeDescriptor(td);
+	}
+}
+
+
 int
 main()
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
+	test_refusals();
+	printf("-- it does not answer\n");
 
 	{
 		Controller it;

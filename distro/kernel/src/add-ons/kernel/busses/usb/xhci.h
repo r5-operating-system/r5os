@@ -145,6 +145,8 @@ struct xhci_endpoint {
 	// _RestartRing() waits for the controller. Transfers are only put on
 	// td_list, and get their place on the ring after that.
 	bool			restarting;
+	// The completion code of the last command for it that was refused.
+	uint8			refusal;
 	// The controller did not accept a new start, so where it is on the ring is
 	// not known. The next transfer tries it again, see _RepairEndpoint().
 	bool			needs_restart;
@@ -323,7 +325,9 @@ private:
 			bool				_FindCommandEvent(uint32* result);
 			status_t			_AbortCommand();
 			status_t			_DoEndpointCommand(xhci_trb* trb);
-			void				_StopForGood();
+			void				_StopForGood(const char* reason);
+			bool				_HasCallersMemory(xhci_endpoint* endpoint);
+			bool				_StopIfInUse(xhci_endpoint* endpoint);
 			// SPDX-SnippetEnd
 
 			// Interrupt functions

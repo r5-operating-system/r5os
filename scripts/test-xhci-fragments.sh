@@ -52,7 +52,7 @@ timeout 60 "$out/test" || result=1
 
 echo "-- a controller that does not answer"
 tr -d '\r' < "$sources/xhci.cpp" \
-	| grep -E '^static const bigtime_t k(Command|Controller|Abort)' > "$out/constants.inc"
+	| grep -E '^static const (bigtime_t|int32) k(Command|Controller|Abort|Endpoint)' > "$out/constants.inc"
 functions xhci_error_string XHCI::_TakeTransfers XHCI::_EndTransfers \
 	XHCI::_FreeDescriptors XHCI::CancelQueuedTransfers \
 	XHCI::_LinkDescriptorLocked XHCI::_LinkDescriptorForPipe \
@@ -66,7 +66,8 @@ functions xhci_error_string XHCI::_TakeTransfers XHCI::_EndTransfers \
 	XHCI::_StopForGood XHCI::Noop XHCI::SetAddress XHCI::ResetEndpoint \
 	XHCI::StopEndpoint XHCI::SetTRDequeue XHCI::ProcessEvents XHCI::WaitOpBits \
 	XHCI::_SkipOldEvents XHCI::_KeepDescriptors XHCI::CleanupDevice \
-	XHCI::DisableSlot
+	XHCI::DisableSlot XHCI::_HasCallersMemory XHCI::_StopIfInUse \
+	XHCI::_RecoverHaltedEndpoint XHCI::RecoverHaltedEndpoint
 g++ -std=c++17 -g -w -fpermissive -fsanitize=address,undefined -I"$out" \
 	-o "$out/test" "$out/dead_test.cpp"
 timeout 60 "$out/test" || result=1
