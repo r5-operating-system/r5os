@@ -245,7 +245,7 @@ static size_t
 receive(uint8* buffer, size_t length)
 {
 	length = min_c(length, sToSend.size() - sSent);
-	memcpy(buffer, &sToSend[0] + sSent, length);
+	memcpy(buffer, sToSend.data() + sSent, length);
 	sSent += length;
 	return length;
 }

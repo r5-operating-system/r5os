@@ -1090,6 +1090,24 @@ OHCI::_AddPendingTransfer(Transfer *transfer,
 		// its next fragment: from here on it is on the list again
 		fProcessingFragmented = NULL;
 	}
+
+	// Apply the data toggle to the first descriptor (the others use the carry).
+	// A transfer that waits behind another one uses the carry as well: the pipe
+	// gets the new toggle only when that one is taken off the list, under this
+	// lock. A request has its own toggles.
+	if (dataDescriptor == firstDescriptor) {
+		bool isBehind = false;
+		for (transfer_data* it = fFirstTransfer; it != NULL && !isBehind;
+				it = it->link) {
+			isBehind = it->transfer != NULL
+				&& it->transfer->TransferPipe() == transfer->TransferPipe();
+		}
+		if (!isBehind) {
+			firstDescriptor->flags &= ~OHCI_TD_TOGGLE_MASK;
+			firstDescriptor->flags |= transfer->TransferPipe()->DataToggle()
+				? OHCI_TD_TOGGLE_1 : OHCI_TD_TOGGLE_0;
+		}
+	}
 	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
@@ -1362,6 +1380,15 @@ OHCI::_FinishTransfers()
 				// SPDX-License-Identifier: MIT
 				if (!transfer->canceled && transfer->transfer->IsFragmented())
 					fProcessingFragmented = transfer->transfer;
+
+				// Store the last data toggle for next time, before another
+				// transfer can be queued. Also after an error: the packets
+				// before it went through. Clearing a stall starts at 0 again.
+				if (!transfer->canceled && callbackStatus != B_DEV_STALLED) {
+					transfer->transfer->TransferPipe()->SetDataToggle(
+						(endpoint->head_physical_descriptor
+							& OHCI_ENDPOINT_TOGGLE_CARRY) != 0);
+				}
 				// SPDX-SnippetEnd
 
 				transfer->link = NULL;
@@ -1404,11 +1431,6 @@ OHCI::_FinishTransfers()
 						actualLength = _ReadActualLength(
 							transfer->data_descriptor);
 					}
-
-					// get the last data toggle and store it for next time
-					transfer->transfer->TransferPipe()->SetDataToggle(
-						(endpoint->head_physical_descriptor
-							& OHCI_ENDPOINT_TOGGLE_CARRY) != 0);
 
 					if (transfer->transfer->IsFragmented()) {
 						// SPDX-SnippetBegin
@@ -1462,8 +1484,9 @@ OHCI::_FinishTransfers()
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			if (callbackStatus != B_OK
-				|| (haltedByShortPacket && !transfer->canceled)) {
+			// (a cancel has done that, and the halt can be one of a new transfer)
+			if (!transfer->canceled
+				&& (callbackStatus != B_OK || haltedByShortPacket)) {
 				// remove the transfer and make the head pointer valid again
 				// (including clearing the halt state)
 				_RemoveTransferFromEndpoint(transfer);
@@ -1896,11 +1919,6 @@ OHCI::_SubmitTransfer(Transfer *transfer)
 	if (result < B_OK)
 		return result;
 
-	// Apply data toggle to the first descriptor (the others will use the carry)
-	firstDescriptor->flags &= ~OHCI_TD_TOGGLE_CARRY;
-	firstDescriptor->flags |= pipe->DataToggle() ? OHCI_TD_TOGGLE_1
-		: OHCI_TD_TOGGLE_0;
-
 	// Set the last descriptor to generate an interrupt
 	lastDescriptor->flags &= ~OHCI_TD_INTERRUPT_MASK;
 	lastDescriptor->flags |=
@@ -2119,8 +2137,10 @@ OHCI::_RemoveTransferFromEndpoint(transfer_data *transfer)
 	ohci_general_td *descriptor = transfer->first_descriptor;
 	while (descriptor) {
 		if ((head & OHCI_ENDPOINT_HEAD_MASK) == descriptor->physical_address) {
+			// (the next transfer goes on with the data toggle)
 			endpoint->head_physical_descriptor
-				= transfer->last_descriptor->next_physical_descriptor;
+				= transfer->last_descriptor->next_physical_descriptor
+					| (head & OHCI_ENDPOINT_TOGGLE_CARRY);
 			break;
 		}
 
