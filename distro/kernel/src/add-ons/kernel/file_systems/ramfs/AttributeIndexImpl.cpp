@@ -222,15 +222,22 @@ AttributeIndexImpl::~AttributeIndexImpl()
 		delete fIterators;
 	}
 	// unset all attributes and delete the tree
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (Attribute* attribute = fAllAttributes.RemoveHead())
+		attribute->SetIndex(NULL, false);
+	// SPDX-SnippetEnd
 	if (fAttributes) {
 		AttributeTree::Iterator it;
 		fAttributes->GetIterator(&it);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// (the tree does not free its nodes itself)
 		for (Attribute** attribute = it.GetCurrent(); attribute != NULL;
 				attribute = it.GetNext()) {
-			(*attribute)->SetIndex(NULL, false);
+			it.Remove();
 		}
 		// SPDX-SnippetEnd
 		delete fAttributes;
@@ -301,6 +308,12 @@ AttributeIndexImpl::Added(Attribute *attribute)
 			if (error == B_OK)
 				attribute->SetIndex(this, true);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (error == B_OK)
+			fAllAttributes.Insert(attribute);
+		// SPDX-SnippetEnd
 	}
 	return error;
 }
@@ -318,8 +331,13 @@ AttributeIndexImpl::Removed(Attribute *attribute)
 	bool result = true;
 	if (attribute->IsInIndex())
 		result = (fAttributes->Remove(attribute, attribute) == B_OK);
-	if (result)
-		attribute->SetIndex(NULL, false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The attribute may be deleted next: let go of it in any case.
+	fAllAttributes.Remove(attribute);
+	attribute->SetIndex(NULL, false);
+	// SPDX-SnippetEnd
 	return result;
 }
 
