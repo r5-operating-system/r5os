@@ -150,9 +150,15 @@ get_sem_count(sem_id id, int32* count)
 }
 
 
+// for a test that has to know how long the driver waits
+static void (*sSnoozeHook)(bigtime_t);
+
+
 void
-snooze(bigtime_t)
+snooze(bigtime_t time)
 {
+	if (sSnoozeHook != NULL)
+		sSnoozeHook(time);
 	// The controller goes on while a cancel waits for it.
 	if (sController != NULL)
 		run_controller();
