@@ -226,62 +226,6 @@ Index::Create(Transaction& transaction, const char* name, uint32 type)
 }
 
 
-/*!	Updates the specified index, the oldKey will be removed from, the newKey
-	inserted into the tree.
-	If the method returns B_BAD_INDEX, it means the index couldn't be found -
-	the most common reason will be that the index doesn't exist.
-	You may not want to let the whole transaction fail because of that.
-*/
-status_t
-Index::Update(Transaction& transaction, const char* name, int32 type,
-	const uint8* oldKey, uint16 oldLength, const uint8* newKey,
-	uint16 newLength, Inode* inode, bool updateLiveQueries)
-{
-	if (name == NULL
-		|| (oldKey == NULL && newKey == NULL)
-		|| (oldKey != NULL && oldLength == 0)
-		|| (newKey != NULL && newLength == 0))
-		return B_BAD_VALUE;
-	if (newKey != NULL) {
-		const size_t keySize = KeySize();
-		if (keySize != 0 && newLength != keySize)
-			return B_BAD_VALUE;
-	}
-
-	// B_MIME_STRING_TYPE is the only supported non-standard type
-	if (type == B_MIME_STRING_TYPE)
-		type = B_STRING_TYPE;
-
-	// If the two keys are identical, don't do anything - only compare if the
-	// type has been set, until we have a real type code, we can't do much
-	// about the comparison here
-	if (oldLength == 0) {
-		if (newLength == 0)
-			return B_OK;
-	} else if (newLength != 0 && !QueryParser::compareKeys(type,
-			oldKey, oldLength, newKey, newLength)) {
-		return B_OK;
-	}
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// The live queries hear about it when it is in the index, or when there is
-	// none: a caller that gets another error takes the whole change back, and
-	// may make it again.
-	const status_t status = _UpdateTree(transaction, name, oldKey, oldLength,
-		newKey, newLength, inode);
-	if (updateLiveQueries && (status == B_OK || status == B_BAD_INDEX
-			|| status == B_ENTRY_NOT_FOUND)) {
-		fVolume->UpdateLiveQueries(inode, name, type, oldKey, oldLength,
-			newKey, newLength);
-	}
-
-	RETURN_ERROR(status);
-	// SPDX-SnippetEnd
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -338,6 +282,63 @@ Index::_UpdateTree(Transaction& transaction, const char* name,
 	return status == B_OK ? B_BAD_DATA : status;
 }
 // SPDX-SnippetEnd
+
+
+/*!	Updates the specified index, the oldKey will be removed from, the newKey
+	inserted into the tree.
+	If the method returns B_BAD_INDEX, it means the index couldn't be found -
+	the most common reason will be that the index doesn't exist.
+	You may not want to let the whole transaction fail because of that.
+*/
+status_t
+Index::Update(Transaction& transaction, const char* name, int32 type,
+	const uint8* oldKey, uint16 oldLength, const uint8* newKey,
+	uint16 newLength, Inode* inode, bool updateLiveQueries)
+{
+	if (name == NULL
+		|| (oldKey == NULL && newKey == NULL)
+		|| (oldKey != NULL && oldLength == 0)
+		|| (newKey != NULL && newLength == 0))
+		return B_BAD_VALUE;
+	if (newKey != NULL) {
+		const size_t keySize = KeySize();
+		if (keySize != 0 && newLength != keySize)
+			return B_BAD_VALUE;
+	}
+
+	// B_MIME_STRING_TYPE is the only supported non-standard type
+	if (type == B_MIME_STRING_TYPE)
+		type = B_STRING_TYPE;
+
+	// If the two keys are identical, don't do anything - only compare if the
+	// type has been set, until we have a real type code, we can't do much
+	// about the comparison here
+	if (oldLength == 0) {
+		if (newLength == 0)
+			return B_OK;
+	} else if (newLength != 0 && !QueryParser::compareKeys(type,
+			oldKey, oldLength, newKey, newLength)) {
+		return B_OK;
+	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The live queries hear about it when it is in the index, or when there is
+	// none: a caller that gets another error takes the whole change back, and
+	// may make it again.
+	const status_t status = _UpdateTree(transaction, name, oldKey, oldLength,
+		newKey, newLength, inode);
+	if (updateLiveQueries && (status == B_OK || status == B_BAD_INDEX
+			|| status == B_ENTRY_NOT_FOUND)) {
+		fVolume->UpdateLiveQueries(inode, name, type, oldKey, oldLength,
+			newKey, newLength);
+	}
+
+	// SPDX-SnippetEnd
+
+	RETURN_ERROR(status);
+}
 
 
 status_t
