@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
 
-**Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
+**Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124), [#6248](https://github.com/r5-operating-system/r5os/issues/6248)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
 
 **What changed.** The disk gets the size of a file only when the contents up to there are on the disk.
 
@@ -22,12 +22,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **A file that takes the name of another one**, the way most programs save, is written before it gets that name. After a power cut there is the whole old file or the whole new one.
 - **A file that is emptied and written again** is saved as soon as it is closed. A power cut in the short time before that leaves a part of the new contents, or an empty file.
 - **Reading a file while another program makes it longer** gives zeros or the new contents, and no longer what the blocks held before.
+- **The size and the date of a file go to the disk together with the indices.** Before, a file could have a new size and date on the disk while the indices had the old ones. When that file was deleted after the next start, its old entry stayed in the indices for good. This happened at a normal shutdown too: the kernel writes a small file (`r5-shutdown-trail`) after the last sync, and deletes it at the next start.
 - **A disk that takes no writes any more** does not stop a sync or an unmount: each file is tried once, and after 8 failures in a row the rest is not tried. The sync returns the error. The syslog says how many files are shorter on the disk than programs made them. A rename goes on, and the syslog names the file.
 
 The disk format is the same: older versions of R5 and Haiku read these volumes as before.
 
 **Limits.**
 
+- After a restart the log can still be replayed. That is harmless: `fsync()` puts a change in the log first, and the boot volume is not unmounted at a shutdown.
+- After a power cut a file that was open can have an older date.
 - A search by size finds the new size of a file a few seconds later than before.
 - Saving a file over an old one takes longer, because the contents are written first. The speed is not measured yet.
 - When a file replaces another one, its large attributes are not written first. After a power cut they can be shorter; they never show old contents.
