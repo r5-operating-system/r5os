@@ -32,7 +32,7 @@ Other faults were near it, all of them older. An attribute that was written only
 
 **Limits.** With the text size of 12 points nothing changes.
 
-**Tested.** Read against `R5ModernControlLook::DrawButtonFrame()`. Not yet measured in R5.
+**Tested.** Measured in QEMU on TowerUp's New tower page at 15 points, in R5 and in R5 Modern: both buttons go from line 678 to line 713.
 
 ## 2026-12-27 - Searches - a search for a name and a size finds its files
 
