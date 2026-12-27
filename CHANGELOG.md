@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Searches - a search for a name and a size finds its files
+
+**The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.
+
+A search that was closed before its end also lost a small piece of kernel memory each time, on the volumes of packages and in ramfs ([#6244](https://github.com/r5-operating-system/r5os/issues/6244)). BFS had a repair of its own for that since #6249.
+
+**What changed.** `QueryParser.h`, which BFS, packagefs and ramfs share, is now in `distro/kernel`. `Equation::Match()` sets the length for `size` and `last_modified`, and the destructor of the query gives its place in the index back. The two workarounds in `Query.cpp` of BFS are gone: the `Rewind()` in the destructor, and the rule that a damaged index of sizes or dates counted for a search that does not go through it.
+
+Removing an index of ramfs had two faults that go with this. Only the first of the open searches heard that the index was gone, so with the new destructor another one would have used freed memory when it closed. And the loop over the attributes in the index never went on to the next one: with one file in the index it did not end. Only the administrator can remove an index. Both are repaired, also in the two built-in indices that had the first loop. Two older faults showed once removing an index ended. An index for numbers also has attributes of another size, for example a new one that is still empty, and those were not told that the index was gone. The next write to such an attribute used freed memory. The index now knows every attribute that points to it. The memory of the tree with the entries was also never given back.
+
+**Limits.** A search on ramfs can still read memory of a file that is deleted at the same moment ([#6269](https://github.com/r5-operating-system/r5os/issues/6269)). That is older and has nothing to do with this change.
+
+**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. In QEMU (AMD64), 27 Dec 2026, on BFS and on ramfs, with this change and without it: seven searches with two conditions, and an index removed while three searches use it, then writes to the attributes, then 300 times making, filling, searching and removing an index. With the change all of it passes on both. Without it, a search for a name and an old date gives a file it should not on BFS, and on ramfs the test never comes back. packagefs was only read. An independent review found the faults in the index of ramfs, and a last round found no others.
+
 ## 2026-12-27 - A plan for playing videos with the graphics card
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.
