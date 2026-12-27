@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Host tests - the file system tests run side by side
+
+**Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
+
+**Change.**
+
+- The BFS tests are a list of parts now (`bfs_parts()`). Each part runs in a process of its own, with a folder and a volume of its own, one per processor. Its output is printed in one piece. The folder of a part that failed stays in `generated/quality/bfs/parts`, and the report names it.
+- The ext2 cases run in processes instead of threads, because the checksums in Python made the threads wait for each other. The table for those checksums is made once.
+- `--part WORD` runs only the BFS tests with that word in their name.
+
+**Tested** with 10 processes on 12 threads: BFS and ext2 together took 8 and a half minutes, while other work ran on the same computer. The list of passed tests has every test that the old script passed. One BFS part alone takes 22 seconds, building included.
+
 ## 2026-12-27 - DVD - attributes that are open, removed or moved stay safe
 
 **Problem ([#6260](https://github.com/r5-operating-system/r5os/issues/6260)).** When R5 runs from a DVD, a layer in the kernel (`attribute_overlay`) keeps the attributes of files. An attribute that was open and then removed was used after its memory had been given back. The same happened to an attribute that moved to another file. There was no lock, so two programs could move the same buffer at the same time. There was no limit on the size, and a read behind the end gave an error.
