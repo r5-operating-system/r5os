@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
+
+**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
+
 ## 2026-12-27 - USB: the last faults of #5893, in UHCI, EHCI and the HID driver
 
 **Problem ([#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading; none of it was seen in use.

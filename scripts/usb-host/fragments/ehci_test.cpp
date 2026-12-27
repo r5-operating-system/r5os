@@ -105,4 +105,84 @@ run_finisher()
 }
 
 
-void (*gExtraTests)() = NULL;
+static ehci_qh* sUnlinked;
+static uint32 sUnlinkedAddress;
+static bigtime_t sWaited;
+static bool sFreedTooEarly;
+
+
+static bool
+is_freed(const ehci_qh* head)
+{
+	// (see Stack::FreeChunk())
+	return head->this_phy != sUnlinkedAddress;
+}
+
+
+static void
+note_wait(bigtime_t time)
+{
+	if (is_freed(sUnlinked))
+		sFreedTooEarly = true;
+	sWaited += time;
+}
+
+
+/*!	Cancels the last transfer of \a pipe while the controller is reading its
+	queue head. Returns where the controller goes from there; \a _next is where
+	it went before.
+*/
+static uint32
+cancel_while_reading(Pipe& pipe, uint32* _next)
+{
+	sUnlinked = sController->fLastTransfer->queue_head;
+	sUnlinkedAddress = sUnlinked->this_phy;
+	*_next = sUnlinked->next_phy;
+	sController->CancelQueuedTransfers(&pipe, false);
+	set_stopped(false);
+	sController->FinishTransfers();
+	set_stopped(false);
+	const uint32 next = sUnlinked->next_phy;
+
+	sWaited = 0;
+	sFreedTooEarly = false;
+	sSnoozeHook = note_wait;
+	run_finisher();
+	sSnoozeHook = NULL;
+	return next;
+}
+
+
+static void
+extra_tests()
+{
+	static Pipe keyboard(1, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
+	static Pipe mouse(2, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
+	std::vector<uint8> data(8);
+	Request requests[3];
+	sToSend.clear();
+	sSent = 0;
+
+	submit(keyboard, data, requests[0]);
+	const uint32 other = sController->fLastTransfer->queue_head->this_phy;
+	submit(mouse, data, requests[1]);
+	uint32 before;
+	uint32 next = cancel_while_reading(mouse, &before);
+	check(next == before && next == other,
+		"the controller stays in the periodic list");
+	check(!sFreedTooEarly && sWaited >= 1000 && is_freed(sUnlinked),
+		"a queue head of that list is freed after a frame");
+	cancel_while_reading(keyboard, &before);
+	check(requests[0].callbacks == 1 && requests[1].callbacks == 1
+			&& is_freed(sUnlinked),
+		"nothing is left of the two transfers");
+
+	submit(sIn, data, requests[2]);
+	next = cancel_while_reading(sIn, &before);
+	check(next == sController->fAsyncQueueHead->this_phy && sWaited == 0
+			&& is_freed(sUnlinked),
+		"the asynchronous list only waits for the doorbell");
+}
+
+
+void (*gExtraTests)() = extra_tests;
