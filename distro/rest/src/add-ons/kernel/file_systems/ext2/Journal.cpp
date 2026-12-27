@@ -852,9 +852,9 @@ Journal::_WriteTransactionToLog()
 			B_PRIu32 ")!\n", _FullTransactionSize(), fLogSize);
 		return B_BUFFER_OVERFLOW;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
-	// SPDX-SnippetEnd
 }
 
 
@@ -895,7 +895,7 @@ Journal::_EndTransaction(bool detached, LogEntry* logEntry)
 	}
 
 	fUnwrittenTransactions = 0;
-	return B_OK;
+	return status;
 }
 
 
