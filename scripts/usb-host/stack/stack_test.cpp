@@ -1309,15 +1309,22 @@ freed_while_another_reads()
 static bool
 closed_before_the_wait()
 {
-	plug_in_hid();
+	Device* device = plug_in_hid();
 	Handle handle(kSlow);
 	Handle other(kSlow);
 	sBeforeWaiting = 50 * kMillisecond;
 	handle.Read();
 	snooze(20 * kMillisecond);
 	handle.Close();
-	return expect(handle.HasReturned(), "the reader ends")
-		&& expect(sController->cancels == 0, "nothing was canceled");
+	if (!expect(handle.HasReturned(), "the reader ends")
+		|| !expect(sController->cancels == 0, "nothing was canceled")) {
+		return false;
+	}
+	handle.Free();
+	other.Close();
+	other.Free();
+	pull_out(device, hid_driver_removed, false);
+	return expect(sDeletedHandlers == 1, "the device is deleted");
 }
 
 
@@ -1325,7 +1332,7 @@ closed_before_the_wait()
 static bool
 joystick_opened_and_closed()
 {
-	plug_in_hid();
+	Device* device = plug_in_hid();
 	Handle other(kSlow);
 	int32 most = 0;
 	for (int i = 0; i < 8; i++) {
@@ -1338,8 +1345,14 @@ joystick_opened_and_closed()
 		joystick.Free();
 	}
 	snooze(200 * kMillisecond);
-	return expect(most > 0, "the joystick has a thread")
-		&& expect(sRunningThreads == 0, "all its threads are gone");
+	if (!expect(most > 0, "the joystick has a thread")
+		|| !expect(sRunningThreads == 0, "all its threads are gone")) {
+		return false;
+	}
+	pull_out(device, hid_driver_removed, false);
+	other.Close();
+	other.Free();
+	return expect(sDeletedHandlers == 1, "the device is deleted");
 }
 
 
