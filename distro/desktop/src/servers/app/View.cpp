@@ -1692,7 +1692,7 @@ View::AddGlassRegion(BRegion* region,
 	draw over it with correct alpha, every other mode opaque. 9 Dec 2026: a
 	glass view with a new colour; the compositor takes the colours of the
 	window's glass views again (AddGlassTints()). A move or a resize goes
-	through Compositor::ClippingChanged(). #5613: moved here from Draw(),
+	through Compositor::GlassAreaMoved(). #5613: moved here from Draw(),
 	so _DrawStraightAlphaBitmap() fills the same way. A see-through view
 	with B_TRANSPARENT_COLOR fills the colour of _BackgroundColor().
 */

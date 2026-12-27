@@ -515,10 +515,24 @@ KDiskDeviceManager::FindPartition(partition_id id)
 KFileDiskDevice*
 KDiskDeviceManager::FindFileDevice(const char* filePath)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A device whose file was replaced by another one is not the one meant.
+	struct stat st;
+	const bool fileExists = stat(filePath, &st) == 0;
+	// SPDX-SnippetEnd
+
 	for (int32 cookie = 0; KDiskDevice* device = NextDevice(&cookie); ) {
 		KFileDiskDevice* fileDevice = dynamic_cast<KFileDiskDevice*>(device);
 		if (fileDevice && fileDevice->FilePath()
 			&& !strcmp(filePath, fileDevice->FilePath())) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fileExists && !fileDevice->IsForFile(st.st_dev, st.st_ino))
+				continue;
+			// SPDX-SnippetEnd
 			return fileDevice;
 		}
 	}
@@ -827,6 +841,12 @@ KDiskDeviceManager::CreateFileDevice(const char* filePath, bool* newlyCreated)
 		return error;
 	filePath = normalizedFilePath.Path();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	RemoveReplacedFileDevices(filePath);
+	// SPDX-SnippetEnd
+
 	KFileDiskDevice* device = NULL;
 	if (ManagerLocker locker = this) {
 		// check, if the device does already exist
@@ -874,6 +894,48 @@ KDiskDeviceManager::CreateFileDevice(const char* filePath, bool* newlyCreated)
 		error = B_ERROR;
 	return error;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Removes the devices that were made for a file at \a filePath which is not
+	the one that is there now. One that has a mounted volume stays: that volume
+	still works on the old file.
+*/
+void
+KDiskDeviceManager::RemoveReplacedFileDevices(const char* filePath)
+{
+	struct stat st;
+	if (stat(filePath, &st) != 0)
+		return;
+
+	struct MountedVisitor : KPartitionVisitor {
+		virtual bool VisitPre(KPartition* partition)
+		{
+			return partition->IsMounted() || partition->IsBusy();
+		}
+	} visitor;
+
+	int32 cookie = 0;
+	while (KDiskDevice* device = RegisterNextDevice(&cookie)) {
+		PartitionRegistrar _(device, true);
+		KFileDiskDevice* fileDevice = dynamic_cast<KFileDiskDevice*>(device);
+		if (fileDevice == NULL || fileDevice->FilePath() == NULL
+			|| strcmp(filePath, fileDevice->FilePath()) != 0
+			|| fileDevice->IsForFile(st.st_dev, st.st_ino)) {
+			continue;
+		}
+
+		DeviceWriteLocker locker(device);
+		if (!locker.IsLocked() || device->IsObsolete()
+			|| device->VisitEachDescendant(&visitor) != NULL) {
+			continue;
+		}
+		_RemoveDevice(device);
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t

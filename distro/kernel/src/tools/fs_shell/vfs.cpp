@@ -2181,6 +2181,32 @@ fssh_unremove_vnode(fssh_fs_volume *volume, fssh_vnode_id vnodeID)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the vnode \a oldID the number \a newID. Everybody who has it keeps it,
+	also files that are open.
+*/
+extern "C" fssh_status_t
+fssh_change_vnode_id(fssh_fs_volume* volume, fssh_vnode_id oldID,
+	fssh_vnode_id newID)
+{
+	MutexLocker locker(sVnodeMutex);
+
+	struct vnode* vnode = lookup_vnode(volume->id, oldID);
+	if (vnode == NULL)
+		return FSSH_B_ENTRY_NOT_FOUND;
+	if (lookup_vnode(volume->id, newID) != NULL)
+		return FSSH_B_BAD_VALUE;
+
+	hash_remove(sVnodeTable, vnode);
+	vnode->id = newID;
+	hash_insert(sVnodeTable, vnode);
+	return FSSH_B_OK;
+}
+// SPDX-SnippetEnd
+
+
 extern "C" fssh_status_t
 fssh_get_vnode_removed(fssh_fs_volume *volume, fssh_vnode_id vnodeID, bool* removed)
 {

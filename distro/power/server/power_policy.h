@@ -94,6 +94,7 @@ public:
 									std::vector<BMessenger>& watchers);
 	virtual	bool				SleepStillWanted(sleep_cause cause);
 	virtual	void				AboutToSleep();
+	virtual	status_t			SleepScreens(bool sleep);
 	virtual	uint32				WakeSources();
 	virtual	void				DidWake(const BMessage& message,
 									sleep_cause cause);
