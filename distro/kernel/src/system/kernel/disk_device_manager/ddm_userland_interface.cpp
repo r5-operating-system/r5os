@@ -443,13 +443,12 @@ _user_register_file_device(const char *_filename)
 	KPath path(filename, KPath::NORMALIZE);
 
 	KDiskDeviceManager *manager = KDiskDeviceManager::Default();
-	if (ManagerLocker locker = manager) {
-		KFileDiskDevice *device = manager->FindFileDevice(path.Path());
-		if (device != NULL)
-			return device->ID();
-		return manager->CreateFileDevice(path.Path());
-	}
-	return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It looks for an existing one itself, and must be called without the lock.
+	return manager->CreateFileDevice(path.Path());
+	// SPDX-SnippetEnd
 }
 
 

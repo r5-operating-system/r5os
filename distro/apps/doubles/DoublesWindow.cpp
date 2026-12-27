@@ -40,6 +40,7 @@
 
 #include "BoardView.h"
 #include "DoublesApp.h"
+#include "GameSettings.h"
 #include "ScoreView.h"
 
 
@@ -205,9 +206,8 @@ DoublesWindow::DoublesWindow()
 
 	if (!placed || Frame().Width() < 300) {
 		// First start, or a frame too small to play in: the preferred
-		// size, in the middle of the screen.
-		ResizeToPreferred();
-		CenterOnScreen();
+		// size, in the middle of the room on the screen.
+		place_new_game_window(this, fCards, fBoardView);
 	} else {
 		// A saved place on a screen that has since become smaller: back
 		// on the screen, tab and border included.
