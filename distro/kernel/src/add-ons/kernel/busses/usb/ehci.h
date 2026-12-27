@@ -25,6 +25,12 @@ typedef struct transfer_data {
 	ehci_qtd *		data_descriptor;
 	bool			incoming;
 	bool			canceled;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			waiting;
+		// for another transfer of the same pipe, and not linked yet
+	// SPDX-SnippetEnd
 	transfer_data *	link;
 } transfer_data;
 
@@ -100,6 +106,15 @@ static	int32						InterruptPollThread(void *data);
 										ehci_qh *queueHead,
 										ehci_qtd *dataDescriptor,
 										bool directionIn);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void						StartTransfer(transfer_data* data);
+		void						StartWaitingTransfer(Pipe* pipe);
+		bool						IsBeingCanceled(Pipe* pipe);
+		status_t					WaitForAsyncAdvance(bigtime_t timeout);
+		void						StoreOverlayToggle(transfer_data* data);
+		// SPDX-SnippetEnd
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,
 										ehci_itd **isoRequest, uint32 lastIndex,
@@ -232,6 +247,13 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		// Async transfer queue management
 		ehci_qh *					fAsyncQueueHead;
 		sem_id						fAsyncAdvanceSem;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mutex						fDoorbellLock;
+			// for whoever waits for fAsyncAdvanceSem
+		bool						fDoorbellTimeoutLogged = false;
+		// SPDX-SnippetEnd
 
 		// Maintain a linked list of transfers
 		transfer_data *				fFirstTransfer;
@@ -239,6 +261,13 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		sem_id						fFinishTransfersSem;
 		thread_id					fFinishThread;
 		Pipe *						fProcessingPipe;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A fragmented transfer that is being finished. It is not on the list,
+		// but its next fragment can still follow.
+		Transfer*					fProcessingFragmented = NULL;
+		// SPDX-SnippetEnd
 
 		ehci_qh *					fFreeListHead;
 		sem_id						fCleanupSem;

@@ -14,7 +14,9 @@
 #include <r5_sleep.h>
 
 #include "HIDDevice.h"
+#include "DeviceList.h"
 #include "HIDReport.h"
+#include "JoystickProtocolHandler.h"
 #include "ProtocolHandler.h"
 #include "QuirkyDevices.h"
 
@@ -34,9 +36,14 @@ extern Stack* gUSBStack;
 extern usb_module_info gModuleInfoV3;
 static usb_module_info* const sUSB = &gModuleInfoV3;
 
-usb_module_info* gUSBModule = &gModuleInfoV3;
+// of usb_hid
+extern usb_module_info* gUSBModule;
+extern DeviceList* gDeviceList;
+extern "C" status_t usb_hid_device_added(usb_device device, void** cookie);
+extern "C" status_t usb_hid_device_removed(void* cookie);
+extern "C" device_hooks* find_device(const char* name);
 usb_hid_quirky_device gQuirkyDevices[1];
-void ProtocolHandler::AddHandlers(HIDDevice&, ProtocolHandler*&, uint32&) {}
+int32 gQuirkyDeviceCount = 0;
 
 static const bigtime_t kMillisecond = 1000;
 
@@ -69,12 +76,23 @@ panic(const char* format, ...)
 }
 
 
-bigtime_t
-system_time()
+static bigtime_t
+real_time()
 {
 	timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	return (bigtime_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+
+static volatile bigtime_t sStoodStill;
+	// the computer did for so long, and nothing got that time
+
+
+bigtime_t
+system_time()
+{
+	return real_time() + sStoodStill;
 }
 
 
@@ -119,7 +137,7 @@ delete_sem(sem_id id)
 status_t
 acquire_sem_etc(sem_id id, int32 count, uint32 flags, bigtime_t timeout)
 {
-	bigtime_t until = system_time() + timeout;
+	bigtime_t until = real_time() + timeout;
 	timespec time = { until / 1000000, (until % 1000000) * 1000 };
 	status_t status = B_OK;
 
@@ -223,11 +241,14 @@ mutex_unlock(mutex* lock)
 // What HIDReport uses, with one lock for all.
 static pthread_mutex_t sConditionLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sConditionNotified = PTHREAD_COND_INITIALIZER;
+static bigtime_t sBeforeWaiting;
+	// a reader takes this long before it can be woken
 
 
 void
 ConditionVariable::Add(ConditionVariableEntry* entry)
 {
+	snooze(sBeforeWaiting);
 	pthread_mutex_lock(&sConditionLock);
 	entry->variable = this;
 	entry->round = round;
@@ -254,6 +275,72 @@ ConditionVariableEntry::Wait(uint32, bigtime_t)
 		pthread_cond_wait(&sConditionNotified, &sConditionLock);
 	pthread_mutex_unlock(&sConditionLock);
 	return B_OK;
+}
+
+
+struct kernel_thread {
+	int32	(*function)(void*);
+	void*	data;
+	bool	runs;
+};
+
+static kernel_thread sThreads[64];
+static int32 sThreadCount = 2;
+static int32 sRunningThreads;
+static thread_local thread_id tThread = 2;
+
+
+thread_id
+spawn_kernel_thread(int32 (*function)(void*), const char* name, int32,
+	void* data)
+{
+	if (strcmp(name, "joystick update") != 0)
+		return 1;
+	thread_id id = atomic_add(&sThreadCount, 1) + 1;
+	sThreads[id] = { function, data, true };
+	atomic_add(&sRunningThreads, 1);
+	return id;
+}
+
+
+static void*
+run_thread(void* id)
+{
+	tThread = (thread_id)(addr_t)id;
+	sThreads[tThread].function(sThreads[tThread].data);
+	sThreads[tThread].runs = false;
+	atomic_add(&sRunningThreads, -1);
+	return NULL;
+}
+
+
+status_t
+resume_thread(thread_id id)
+{
+	pthread_t thread;
+	if (id > 2)
+		pthread_create(&thread, NULL, &run_thread, (void*)(addr_t)id);
+	return B_OK;
+}
+
+
+status_t
+wait_for_thread_etc(thread_id id, uint32, bigtime_t timeout, int32*)
+{
+	const bigtime_t until = system_time() + timeout;
+	while (atomic_get((int32*)&sRunningThreads) > 0 && sThreads[id].runs) {
+		if (system_time() > until)
+			return B_TIMED_OUT;
+		snooze(kMillisecond);
+	}
+	return B_OK;
+}
+
+
+thread_id
+find_thread(const char*)
+{
+	return tThread;
 }
 
 
@@ -307,6 +394,7 @@ class Controller : public BusManager {
 public:
 	Controller(Stack* stack)
 		: BusManager(stack, NULL), mouse(false), stalls(false),
+			refuses(false), refused(0), cancels(0),
 			finishTakes(0), answerAfter(0), beforeAdding(0),
 			afterAdding(0), whileCanceling(0), whileRemoving(0)
 	{
@@ -317,6 +405,10 @@ public:
 
 	virtual status_t SubmitTransfer(Transfer* transfer)
 	{
+		if (refuses && transfer->RequestData() == NULL) {
+			atomic_add(&refused, 1);
+			return B_NO_MEMORY;
+		}
 		snooze(beforeAdding);
 		mutex_lock(&fListLock);
 		fTransfers.push_back({ transfer, system_time() + answerAfter });
@@ -328,6 +420,7 @@ public:
 	virtual status_t CancelQueuedTransfers(Pipe* pipe, bool force)
 	{
 		std::list<entry> canceled;
+		atomic_add(&cancels, 1);
 		mutex_lock(&fListLock);
 		std::list<entry>::iterator it = fTransfers.begin();
 		while (it != fTransfers.end()) {
@@ -353,6 +446,14 @@ public:
 		return B_OK;
 	}
 
+	virtual Device* AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort,
+		usb_speed speed)
+	{
+		usb_device_descriptor descriptor;
+		memcpy(&descriptor, kDeviceDescriptor, sizeof(descriptor));
+		return new Device(parent, hubAddress, hubPort, descriptor, 3, speed, 1);
+	}
+
 	virtual const char* TypeName() const { return "test"; }
 
 	int32 CountTransfers()
@@ -366,12 +467,25 @@ public:
 	bool		mouse;
 	bool		stalls;
 		// the next transfer that is no request ends with a stall
+	bool		refuses;
+		// no transfer can be queued, except a request
+	int32		refused;
+	int32		cancels;
 	bigtime_t	finishTakes;
 	bigtime_t	answerAfter;
 	bigtime_t	beforeAdding;
 	bigtime_t	afterAdding;
 	bigtime_t	whileCanceling;
 	bigtime_t	whileRemoving;
+	bool		hub = false;
+		// devices say that they are one
+	bool		portConnected = false;
+	bool		portChanged = false;
+	bool		portReset = false;
+	bool		portUnstable = false;
+		// its connection changes all the time
+	bool		portLostAtClear = false;
+		// the device goes, and that is no change any more
 
 private:
 	struct entry { Transfer* transfer; bigtime_t due; };
@@ -404,6 +518,11 @@ private:
 
 		usb_request_data* request = transfer->RequestData();
 		size_t length = 0;
+		if (request != NULL && _AnswerForHub(request, transfer, length)) {
+			transfer->Finished(B_OK, length);
+			delete transfer;
+			return;
+		}
 		if (request == NULL) {
 			// It is off the list: a cancel does not find it.
 			stalls = false;
@@ -426,9 +545,47 @@ private:
 			}
 			length = min_c(request->Length, length);
 			memcpy(transfer->Data(), descriptor, length);
+			if (hub && descriptor == kDeviceDescriptor && length > 4)
+				((uint8*)transfer->Data())[4] = USB_HUB_DEVICE_CLASS;
 		}
 		transfer->Finished(B_OK, length);
 		delete transfer;
+	}
+
+	/*!	A hub with one port. */
+	bool _AnswerForHub(usb_request_data* request, Transfer* transfer,
+		size_t& length)
+	{
+		if ((request->RequestType & USB_REQTYPE_CLASS) == 0)
+			return false;
+		if (request->Request == USB_REQUEST_GET_DESCRIPTOR) {
+			usb_hub_descriptor descriptor = {};
+			descriptor.length = 9;
+			descriptor.descriptor_type = USB_DESCRIPTOR_HUB;
+			descriptor.num_ports = 1;
+			length = min_c(request->Length, sizeof(descriptor));
+			memcpy(transfer->Data(), &descriptor, length);
+		} else if (request->Request == USB_REQUEST_GET_STATUS) {
+			usb_port_status status = {};
+			status.status = portConnected
+				? PORT_STATUS_CONNECTION | PORT_STATUS_ENABLE : 0;
+			status.change = (portChanged || portUnstable ? PORT_STATUS_CONNECTION : 0)
+				| (portReset ? PORT_STATUS_RESET : 0);
+			length = min_c(request->Length, sizeof(status));
+			memcpy(transfer->Data(), &status, length);
+		} else if (request->Request == USB_REQUEST_SET_FEATURE) {
+			if (request->Value == PORT_RESET)
+				portReset = true;
+		} else if (request->Request == USB_REQUEST_CLEAR_FEATURE) {
+			if (request->Value == C_PORT_RESET)
+				portReset = false;
+			if (request->Value == C_PORT_CONNECTION) {
+				portChanged = false;
+				if (portLostAtClear)
+					portConnected = false;
+			}
+		}
+		return true;
 	}
 
 	mutex		fListLock;
@@ -832,11 +989,24 @@ late_callback()
 }
 
 
+// the next pause of a driver ends with a signal
+static int32 sInterruptPause;
+
+
+status_t
+snooze_etc(bigtime_t time, int, uint32)
+{
+	snooze(time);
+	return atomic_get_and_set(&sInterruptPause, 0) != 0 ? B_INTERRUPTED : B_OK;
+}
+
+
 /*!	usb_hid with the loop of JoystickProtocolHandler::_Update(), which the mouse
 	and the keyboard have, too. */
 struct HIDReader {
 	HIDReader(Device* device)
-		: hid(device->USBID(), device->Configuration(), 0, -1), returned(false)
+		: hid(device->USBID(), device->Configuration(), 0, -1), returned(false),
+			interrupted(0), busy(0)
 	{
 		if (hid.InitCheck() != B_OK) {
 			printf("  usb_hid does not start\n");
@@ -856,6 +1026,12 @@ struct HIDReader {
 				report->DoneProcessing();
 			else if (reader.hid.IsRemoved())
 				break;
+			else if (status == B_INTERRUPTED) {
+				// its program gets the signal and does not come back
+				atomic_add(&reader.interrupted, 1);
+				return NULL;
+			} else if (status == B_BUSY)
+				atomic_add(&reader.busy, 1);
 		}
 		reader.returned = true;
 		return NULL;
@@ -863,6 +1039,9 @@ struct HIDReader {
 
 	HIDDevice	hid;
 	volatile bool returned;
+	int32		interrupted;
+	int32		busy;
+		// how many times a reader was told to try again
 	pthread_t	thread;
 };
 
@@ -912,6 +1091,482 @@ stalled_mouse_pulled_out()
 }
 
 
+/*!	For half a second no transfer can be queued. A second reader waits, as for
+	a device with two kinds of reports. Both have to go on afterwards, and must
+	not have used the CPU all the time.
+*/
+static bool
+mouse_transfer_refused()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	snooze(20 * kMillisecond);
+	sController->refuses = true;
+	sController->stalls = true;
+	snooze(30 * kMillisecond);
+	pthread_t second;
+	pthread_create(&second, NULL, &HIDReader::_Run, sHIDReader);
+	snooze(500 * kMillisecond);
+	const int32 refused = sController->refused;
+	sController->refuses = false;
+	snooze(300 * kMillisecond);
+	printf("  %d attempts in half a second\n", (int)refused);
+	// each failed attempt also wakes the reader that did not make it
+	return expect(refused > 1 && refused < 20, "the reader pauses")
+		&& expect(sHIDReader->busy > refused, "the other reader is woken")
+		&& expect(sController->CountTransfers() == 1, "a transfer waits again");
+}
+
+
+/*!	The reader that tried to queue a transfer gets a signal and goes away. The
+	other one, that waited for that transfer, has to queue one.
+*/
+static bool
+mouse_reader_interrupted()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	snooze(20 * kMillisecond);
+	sController->refuses = true;
+	sController->stalls = true;
+	snooze(30 * kMillisecond);
+	pthread_t second;
+	pthread_create(&second, NULL, &HIDReader::_Run, sHIDReader);
+	snooze(20 * kMillisecond);
+	sController->refuses = false;
+	atomic_set(&sInterruptPause, 1);
+	snooze(300 * kMillisecond);
+	return expect(sHIDReader->interrupted == 1, "one reader is interrupted")
+		&& expect(sController->CountTransfers() == 1,
+			"the other one queues a transfer");
+}
+
+
+/*!	Another program opens and closes the mouse again and again while the reader
+	waits (#6233).
+*/
+static bool
+mouse_closed_by_another()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	HIDDevice& hid = sHIDReader->hid;
+	hid.Open(NULL, 0);
+	snooze(20 * kMillisecond);
+	const int32 cancels = sController->cancels;
+	for (int i = 0; i < 50; i++) {
+		hid.Open(NULL, 0);
+		hid.Close(NULL);
+	}
+	const bool goesOn = expect(sController->cancels == cancels
+			&& sController->CountTransfers() == 1,
+		"the transfer of the reader goes on");
+	hid.Close(NULL);
+	return expect(sController->cancels == cancels + 1,
+		"the last one cancels it") && goesOn;
+}
+
+
+// #pragma mark - usb_hid as a whole
+
+
+ProtocolHandler::ProtocolHandler(HIDDevice* device, const char* path, size_t)
+	:
+	fStatus(B_OK),
+	fDevice(device),
+	fBasePath(path),
+	fPublishPath(NULL),
+	fRingBuffer(NULL),
+	fNextHandler(NULL)
+{
+}
+
+
+ProtocolHandler::~ProtocolHandler()
+{
+	free(fPublishPath);
+}
+
+
+status_t
+ProtocolHandler::Open(uint32 flags, uint32*)
+{
+	return fDevice->Open(this, flags);
+}
+
+
+status_t
+ProtocolHandler::Close(uint32* cookie)
+{
+	atomic_or((int32*)cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED);
+	return fDevice->Close(this);
+}
+
+
+void ProtocolHandler::SetPublishPath(char* path) { fPublishPath = path; }
+void ProtocolHandler::SetNextHandler(ProtocolHandler* next)
+	{ fNextHandler = next; }
+status_t ProtocolHandler::Read(uint32*, off_t, void*, size_t*)
+	{ return B_ERROR; }
+status_t ProtocolHandler::Write(uint32*, off_t, const void*, size_t*)
+	{ return B_ERROR; }
+status_t ProtocolHandler::Control(uint32*, uint32, void*, size_t)
+	{ return B_ERROR; }
+status_t ProtocolHandler::IOGetDeviceName(const char*, void*, size_t)
+	{ return B_OK; }
+
+
+static int32 sDeletedHandlers;
+static bool sUsedAfterDelete;
+
+
+/*!	Reads like the mouse, and takes its time to leave. */
+struct SlowHandler : ProtocolHandler {
+	SlowHandler(HIDDevice& device)
+		: ProtocolHandler(&device, "input/slow/", 0) {}
+
+	virtual ~SlowHandler() { atomic_add(&sDeletedHandlers, 1); }
+
+	virtual status_t Control(uint32* cookie, uint32, void*, size_t)
+	{
+		HIDReport* report = Device()->Parser().ReportAt(HID_REPORT_TYPE_INPUT,
+			0);
+		while (true) {
+			status_t status = report->WaitForReport(B_INFINITE_TIMEOUT,
+				(int32*)cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED, 0);
+			if (status == B_OK)
+				report->DoneProcessing();
+			if ((atomic_get((int32*)cookie)
+					& PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED) != 0) {
+				break;
+			}
+		}
+		snooze(100 * kMillisecond);
+		if (atomic_get(&sDeletedHandlers) != 0)
+			sUsedAfterDelete = true;
+		return B_CANCELED;
+	}
+};
+
+
+void
+ProtocolHandler::AddHandlers(HIDDevice& device, ProtocolHandler*& list, uint32&)
+{
+	if (gDeviceList == NULL)
+		return;
+	list = new SlowHandler(device);
+	ProtocolHandler* joystick = new JoystickProtocolHandler(
+		*device.Parser().ReportAt(HID_REPORT_TYPE_INPUT, 0));
+	joystick->SetNextHandler(list);
+	list = joystick;
+}
+
+
+struct Handle {
+	Handle(const char* name)
+		: hooks(find_device(name)), cookie(NULL), returned(true)
+	{
+		if (hooks == NULL || (hooks->open)(name, 0, &cookie) != B_OK) {
+			printf("  %s does not open\n", name);
+			_exit(1);
+		}
+	}
+
+	void Read()
+	{
+		returned = false;
+		pthread_t thread;
+		pthread_create(&thread, NULL, &_Run, this);
+	}
+
+	static void* _Run(void* self)
+	{
+		Handle& handle = *(Handle*)self;
+		handle.hooks->control(handle.cookie, 0, NULL, 0);
+		handle.returned = true;
+		return NULL;
+	}
+
+	bool HasReturned()
+	{
+		const bigtime_t until = system_time() + 1000 * kMillisecond;
+		while (!returned && system_time() < until)
+			snooze(kMillisecond);
+		return returned;
+	}
+
+	void Close() { hooks->close(cookie); }
+	void Free() { hooks->free(cookie); }
+
+	device_hooks*	hooks;
+	void*			cookie;
+	volatile bool	returned;
+};
+
+
+static const char* const kSlow = "input/slow/0";
+static const char* const kJoystick = "joystick/usb/0";
+static void* sHIDCookie;
+
+
+static Device*
+plug_in_hid()
+{
+	gDeviceList = new DeviceList;
+	sController->mouse = true;
+	Device* device = plug_in();
+	if (usb_hid_device_added(device->USBID(), &sHIDCookie) != B_OK) {
+		printf("  usb_hid does not take the device\n");
+		_exit(1);
+	}
+	return device;
+}
+
+
+static void
+hid_driver_removed(Device*)
+{
+	usb_hid_device_removed(sHIDCookie);
+}
+
+
+/*!	The last handle is closed, and the device goes while a thread is still on
+	its way out (#6228).
+*/
+static bool
+pulled_out_after_close()
+{
+	Device* device = plug_in_hid();
+	Handle handle(kSlow);
+	handle.Read();
+	snooze(20 * kMillisecond);
+	handle.Close();
+	pull_out(device, hid_driver_removed, false);
+	bool ok = expect(handle.HasReturned(), "the reader ends")
+		&& expect(!sUsedAfterDelete, "the device is there until then");
+	handle.Free();
+	return expect(sDeletedHandlers == 1, "the free hook deletes it") && ok;
+}
+
+
+/*!	The device goes first, and another handle is freed while a thread is still
+	on its way out (#6228).
+*/
+static bool
+freed_while_another_reads()
+{
+	Device* device = plug_in_hid();
+	Handle handle(kSlow);
+	Handle other(kSlow);
+	handle.Read();
+	snooze(20 * kMillisecond);
+	pull_out(device, hid_driver_removed, false);
+	handle.Close();
+	other.Close();
+	other.Free();
+	bool ok = expect(handle.HasReturned(), "the reader ends")
+		&& expect(!sUsedAfterDelete, "the device is there until then");
+	handle.Free();
+	return expect(sDeletedHandlers == 1, "the last free deletes it") && ok;
+}
+
+
+/*!	A handle is closed while its reader is about to wait. The device is open
+	elsewhere, so there is no cancel.
+*/
+static bool
+closed_before_the_wait()
+{
+	Device* device = plug_in_hid();
+	Handle handle(kSlow);
+	Handle other(kSlow);
+	sBeforeWaiting = 50 * kMillisecond;
+	handle.Read();
+	snooze(20 * kMillisecond);
+	handle.Close();
+	if (!expect(handle.HasReturned(), "the reader ends")
+		|| !expect(sController->cancels == 0, "nothing was canceled")) {
+		return false;
+	}
+	handle.Free();
+	other.Close();
+	other.Free();
+	pull_out(device, hid_driver_removed, false);
+	return expect(sDeletedHandlers == 1, "the device is deleted");
+}
+
+
+/*!	A joystick is opened and closed while the device is open elsewhere. */
+static bool
+joystick_opened_and_closed()
+{
+	Device* device = plug_in_hid();
+	Handle other(kSlow);
+	int32 most = 0;
+	for (int i = 0; i < 8; i++) {
+		// half of them are closed before the thread waits
+		sBeforeWaiting = i % 2 * 30 * kMillisecond;
+		Handle joystick(kJoystick);
+		snooze(10 * kMillisecond);
+		most = max_c(most, atomic_get(&sRunningThreads));
+		joystick.Close();
+		joystick.Free();
+	}
+	snooze(200 * kMillisecond);
+	if (!expect(most > 0, "the joystick has a thread")
+		|| !expect(sRunningThreads == 0, "all its threads are gone")) {
+		return false;
+	}
+	pull_out(device, hid_driver_removed, false);
+	other.Close();
+	other.Free();
+	return expect(sDeletedHandlers == 1, "the device is deleted");
+}
+
+
+/*!	What Stack::Explore() does, for one hub. */
+static void
+explore(Hub* hub)
+{
+	change_item* change = NULL;
+	hub->Explore(&change);
+	while (change != NULL) {
+		change_item* next = change->link;
+		if (!change->added)
+			delete change->device;
+		delete change;
+		change = next;
+	}
+}
+
+
+static Hub*
+plug_in_hub()
+{
+	usb_device_descriptor descriptor;
+	memcpy(&descriptor, kDeviceDescriptor, sizeof(descriptor));
+	descriptor.device_class = USB_HUB_DEVICE_CLASS;
+	sController->hub = true;
+	Hub* hub = new Hub(sController->RootObject(), 0, 0, descriptor, 2,
+		USB_SPEED_HIGHSPEED, 1);
+	if (hub->InitCheck() != B_OK) {
+		printf("  the hub does not start\n");
+		_exit(1);
+	}
+	sController->hub = false;
+	return hub;
+}
+
+
+/*!	A device that is put back goes away for good while its port waits until it
+	is stable, or without a change at all. The port then only says "empty"
+	(#6123).
+*/
+static bool
+lost_without_a_change()
+{
+	Hub* hub = plug_in_hub();
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	Device* device = hub->ChildAt(0);
+	if (!expect(device != NULL, "the device is found"))
+		return false;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == device, "it stays"))
+		return false;
+
+	sController->portChanged = sController->portLostAtClear = true;
+	explore(hub);
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == NULL, "it is taken away"))
+		return false;
+
+	sController->portLostAtClear = false;
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) != NULL, "another one is found"))
+		return false;
+	sController->portConnected = false;
+	explore(hub);
+	return expect(hub->ChildAt(0) == NULL, "that one is taken away too");
+}
+
+
+/*!	A device is swapped for one that does not come up. */
+static bool
+swapped_for_a_bad_one()
+{
+	Hub* hub = plug_in_hub();
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) != NULL, "the device is found"))
+		return false;
+
+	sController->portUnstable = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == NULL, "the old one is taken away"))
+		return false;
+	sController->portUnstable = false;
+	explore(hub);
+	return expect(hub->ChildAt(0) != NULL, "the new one is found later");
+}
+
+
+static void*
+stand_still(void*)
+{
+	snooze(100 * kMillisecond);
+	sStoodStill = 60000 * kMillisecond;
+	return NULL;
+}
+
+
+/*!	The computer stands still for a minute while a cancel is under way. */
+static bool
+close_stood_still()
+{
+	Device* device = plug_in();
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	sController->whileCanceling = 300 * kMillisecond;
+	Worker canceler(cancel_bulk, device);
+	snooze(50 * kMillisecond);
+	pthread_t thread;
+	pthread_create(&thread, NULL, &stand_still, NULL);
+
+	// Close() has to wait for the cancel
+	const bigtime_t start = real_time();
+	BReference<Object> object(gUSBStack->GetObject(reader.in), true);
+	PatientWait wait(Pipe::kCloseTimeout);
+	((Pipe*)object.Get())->Close(wait);
+	return expect(real_time() - start > 200 * kMillisecond,
+		"it waits for the other thread");
+}
+
+
+/*!	The same, while somebody still uses an object that is deleted. */
+static bool
+delete_stood_still()
+{
+	Pipe* pipe = new ControlPipe(sController->RootObject());
+	pipe->InitCommon(0, 0, USB_SPEED_FULLSPEED, Pipe::Default, 8, 0, 0, 0);
+	pipe->AcquireReference();
+	pthread_t thread;
+	pthread_create(&thread, NULL, &stand_still, NULL);
+	pthread_create(&thread, NULL, [](void* pipe) -> void* {
+			snooze(300 * kMillisecond);
+			((Pipe*)pipe)->ReleaseReference();
+			return NULL;
+		}, pipe);
+	const bigtime_t start = real_time();
+	delete pipe;
+	return expect(real_time() - start > 200 * kMillisecond, "it waits");
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -935,7 +1590,23 @@ static const struct {
 	{ "ID 0 is never given to an object", no_object_has_id_0 },
 	{ "a callback is late", late_callback },
 	{ "a mouse is pulled out", mouse_pulled_out },
-	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out }
+	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out },
+	{ "a transfer of a mouse cannot be queued", mouse_transfer_refused },
+	{ "the reader that tries it gets a signal", mouse_reader_interrupted },
+	{ "another program closes the mouse", mouse_closed_by_another },
+	{ "a mouse is pulled out while a closed handle still reads",
+		pulled_out_after_close },
+	{ "a handle is freed while a closed one still reads",
+		freed_while_another_reads },
+	{ "a handle is closed before its reader waits", closed_before_the_wait },
+	{ "a joystick is opened and closed", joystick_opened_and_closed },
+	{ "a device is lost without a change of its port", lost_without_a_change },
+	{ "a device is swapped for one that does not come up",
+		swapped_for_a_bad_one },
+	{ "the computer stands still while an endpoint closes",
+		close_stood_still },
+	{ "the computer stands still while an object is deleted",
+		delete_stood_still }
 };
 
 
@@ -949,6 +1620,7 @@ main()
 		if (child == 0) {
 			alarm(12);
 			gUSBStack = new Stack;
+			gUSBModule = &gModuleInfoV3;
 			sController = new Controller(gUSBStack);
 			_exit(kTests[i].function() ? 0 : 1);
 		}

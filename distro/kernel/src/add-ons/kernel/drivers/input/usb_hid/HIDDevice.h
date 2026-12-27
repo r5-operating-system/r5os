@@ -48,6 +48,18 @@ public:
 			status_t			Close(ProtocolHandler *handler);
 			int32				OpenCount() const { return fOpenCount; }
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				WakeListeners();
+
+			// Open file handles of its handlers, counted from open to free
+			// under the driver lock: the device is deleted only at zero.
+			void				AcquireCookie() { fCookieCount++; }
+			bool				ReleaseCookie() { return --fCookieCount == 0; }
+			int32				CookieCount() const { return fCookieCount; }
+			// SPDX-SnippetEnd
+
 			void				Removed();
 			bool				IsRemoved() const { return fRemoved; }
 
@@ -104,6 +116,13 @@ private:
 			size_t				_R5Translate(size_t length);
 			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_SetReport(status_t status, uint8* report,
+									size_t length);
+			// SPDX-SnippetEnd
+
 	static	void				_TransferCallback(void *cookie,
 									status_t status, void *data,
 									size_t actualLength);
@@ -119,6 +138,16 @@ private:
 			uint8				fEndpointAddress;
 
 			int32				fTransferScheduled;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// how many times in a row a transfer could not be queued
+			int32				fFailedTransfers = 0;
+			int32				fCookieCount = 0;
+			// Held while the reports get their status. Taken before the lock of
+			// a report and that of its condition variable.
+			spinlock			fReportLock = B_SPINLOCK_INITIALIZER;
+			// SPDX-SnippetEnd
 			size_t				fTransferBufferSize;
 			uint8 *				fTransferBuffer;
 

@@ -1471,6 +1471,24 @@ BPlusTree::TransactionDone(bool success)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Called by the inode, before it is unlocked: a search may be waiting for
+	that. The tree itself only hears of a transaction that changes its header.
+*/
+void
+BPlusTree::IteratorsDone(bool success)
+{
+	MutexLocker _(fIteratorLock);
+	SinglyLinkedList<TreeIterator>::ConstIterator iterator
+		= fIterators.GetIterator();
+	while (iterator.HasNext())
+		iterator.Next()->TransactionDone(success);
+}
+// SPDX-SnippetEnd
+
+
 void
 BPlusTree::RemovedFromTransaction()
 {
@@ -3696,6 +3714,12 @@ TreeIterator::TreeIterator(BPlusTree* tree)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fNodesPassed = 0;
 	fBetweenKeys = false;
+	fCurrentKey = 0;
+	fDuplicateNode = BPLUSTREE_NULL;
+	fDuplicate = 0;
+	fNumDuplicates = 0;
+	fIsFragment = false;
+	fIsSaved = false;
 	// SPDX-SnippetEnd
 #if !_BOOT_MODE
 	tree->_AddIterator(this);
@@ -3750,6 +3774,7 @@ TreeIterator::Goto(int8 to)
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			fBetweenKeys = false;
+			fIsSaved = false;
 			// SPDX-SnippetEnd
 
 			return B_OK;
@@ -3824,6 +3849,8 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 		if (!forward)
 			fCurrentKey++;
 	}
+	// (only the owner of an open transaction comes here with one)
+	fIsSaved = false;
 	// SPDX-SnippetEnd
 
 	CachedNode cached(fTree);
@@ -4114,6 +4141,7 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			fBetweenKeys = false;
+			fIsSaved = false;
 			// SPDX-SnippetEnd
 
 			return status;
@@ -4129,6 +4157,18 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 void
 TreeIterator::SkipDuplicates()
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The search does not have the inode locked here. When a change is taken
+	// back after this, the duplicates must not come back with the position.
+#if !_BOOT_MODE
+	MutexLocker locker;
+	if (fTree != NULL)
+		locker.SetTo(fTree->fIteratorLock, false);
+	fSaved.duplicate_node = BPLUSTREE_NULL;
+#endif
+	// SPDX-SnippetEnd
 	fDuplicateNode = BPLUSTREE_NULL;
 }
 
@@ -4139,6 +4179,15 @@ TreeIterator::Update(off_t offset, off_t nextOffset, uint16 keyIndex,
 {
 	if (offset != fCurrentNodeOffset)
 		return;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#if !_BOOT_MODE
+	// The boot loader only reads, and has no transaction to take back.
+	_SavePosition();
+#endif
+	// SPDX-SnippetEnd
 
 	if (nextOffset != BPLUSTREE_NULL) {
 		fCurrentNodeOffset = nextOffset;
@@ -4178,10 +4227,50 @@ TreeIterator::Moved(off_t oldOffset, off_t newOffset, int32 keyShift)
 	if (fCurrentNodeOffset != oldOffset)
 		return;
 
+	_SavePosition();
 	if (fCurrentKey == -1 && keyShift > 0)
 		fBetweenKeys = true;
 	fCurrentKey += keyShift;
 	fCurrentNodeOffset = newOffset;
+}
+
+
+void
+TreeIterator::_SavePosition()
+{
+	if (fIsSaved)
+		return;
+
+	fSaved.node = fCurrentNodeOffset;
+	fSaved.key = fCurrentKey;
+	fSaved.duplicate_node = fDuplicateNode;
+	fSaved.duplicate = fDuplicate;
+	fSaved.num_duplicates = fNumDuplicates;
+	fSaved.is_fragment = fIsFragment;
+	fSaved.between_keys = fBetweenKeys;
+	fSaved.nodes_passed = fNodesPassed;
+	fIsSaved = true;
+}
+
+
+/*!	The transaction that moved the iterator is over. When it was taken back, the
+	tree has its old nodes again, and the iterator has to be where it was in
+	them, or it would skip an entry or return one twice.
+*/
+void
+TreeIterator::TransactionDone(bool success)
+{
+	if (fIsSaved && !success) {
+		fCurrentNodeOffset = fSaved.node;
+		fCurrentKey = fSaved.key;
+		fDuplicateNode = fSaved.duplicate_node;
+		fDuplicate = fSaved.duplicate;
+		fNumDuplicates = fSaved.num_duplicates;
+		fIsFragment = fSaved.is_fragment;
+		fBetweenKeys = fSaved.between_keys;
+		fNodesPassed = fSaved.nodes_passed;
+	}
+	fIsSaved = false;
 }
 #endif // !_BOOT_MODE
 // SPDX-SnippetEnd

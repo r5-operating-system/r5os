@@ -1092,6 +1092,15 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 #endif
 			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Its log may hold changes that could not be replayed: the new
+			// place of the log would be empty.
+			if (volume->IsReadOnly())
+				return B_READ_ONLY_DEVICE;
+			// SPDX-SnippetEnd
+
 			if (bufferLength != sizeof(resize_control))
 				return B_BAD_VALUE;
 

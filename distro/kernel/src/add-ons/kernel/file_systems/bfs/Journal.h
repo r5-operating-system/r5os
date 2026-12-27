@@ -79,6 +79,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t		EmptyLog();
+			void			SetMovedFolder(block_run* run, block_run newRun);
 			// SPDX-SnippetEnd
 			status_t		MoveLog(block_run newLog);
 
@@ -176,6 +177,10 @@ private:
 			off_t			fFlushedLogStart;
 			int32			fEntriesFinished;
 				// not 0 when _MoveLogStart() has something to do
+
+			block_run*		fMovedFolder = NULL;
+				// a place in the superblock for SetMovedFolder()
+			block_run		fMovedFolderRun;
 			// SPDX-SnippetEnd
 
 			thread_id		fLogFlusher;
