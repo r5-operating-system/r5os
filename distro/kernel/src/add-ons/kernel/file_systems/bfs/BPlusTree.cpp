@@ -613,6 +613,10 @@ CachedNode::InternalSetTo(Transaction* transaction, off_t offset)
 		if (status == B_NO_MEMORY)
 			fTree->fPassingError = status;
 #endif
+		// The stream is shorter than its size. In a tree that error would say
+		// that there is no such key.
+		if (status == B_ENTRY_NOT_FOUND)
+			status = B_BAD_DATA;
 		// SPDX-SnippetEnd
 		return status;
 	}
@@ -1008,12 +1012,8 @@ BPlusTree::SetTo(Inode* stream)
 	// be read all the same, and fHeader has none either.
 	bplustree_header checked = fHeader;
 #if !_BOOT_MODE
-	if ((stream->Mode() & (S_STR_INDEX | S_INT_INDEX | S_UINT_INDEX
-			| S_LONG_LONG_INDEX | S_ULONG_LONG_INDEX | S_FLOAT_INDEX
-			| S_DOUBLE_INDEX)) != 0
-		&& fHeader.magic == 0) {
+	if (stream->IsIndex() && fHeader.magic == 0)
 		checked.magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
-	}
 #endif
 	if (!checked.IsValid()) {
 #if defined(DEBUG) && !defined(_BOOT_MODE)

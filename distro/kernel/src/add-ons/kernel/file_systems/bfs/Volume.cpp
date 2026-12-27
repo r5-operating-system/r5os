@@ -932,7 +932,7 @@ Volume::AddDamagedIndex(ino_t id, const char* name, status_t reason,
 				// would make its change again and again if that went wrong.
 				if (cannotBeOpened)
 					other->cannotBeOpened = true;
-				if (index->nextTry != 0)
+				if (index->nextTry != 0 && other->nextTry != INT64_MAX)
 					other->nextTry = index->nextTry;
 				delete index;
 				return B_ERROR;
@@ -1005,7 +1005,8 @@ Volume::DamagedIndexOpened(ino_t id)
 	checkfs, and for a system that does not know damaged indices. This is done in
 	the same transaction as the first change that does without the index, so the
 	disk never has only one of the two. Nothing else is written: when there is no
-	valid header at that place, a mount sees that by itself. When checkfs found
+	valid header at that place, a mount sees that by itself. The header of
+	another tree is left alone, and the syslog says so. When checkfs found
 	that a file uses the same blocks, nothing is written at all: only checkfs
 	knows about that index after a new start, and says so each time.
 	The only error is B_NO_MEMORY, and the change has to be taken back then. When
@@ -1087,6 +1088,28 @@ Volume::MarkDamagedIndices()
 }
 
 
+/*!	The folder of the indices cannot be read at the place of \a name. This is
+	told once, not with each change.
+*/
+void
+Volume::IndicesNotFound(const char* name, status_t reason)
+{
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		if (fIndicesNotFound)
+			return;
+		fIndicesNotFound = true;
+	}
+
+	FATAL(("The folder of the indices of volume \"%s\" is damaged (%s): \"%s\" "
+		"and maybe others are not changed any more, and queries can miss files. "
+		"Run checkfs.\n", Name(), strerror(reason), name));
+}
+
+
+/*!	Returns B_BAD_DATA when the block has the header of another tree, like that
+	of a folder that uses the same blocks: that one needs its magic number.
+*/
 status_t
 Volume::_WriteMark(Transaction& transaction, Inode* index)
 {
@@ -1098,9 +1121,16 @@ Volume::_WriteMark(Transaction& transaction, Inode* index)
 
 	CachedBlock cached(this);
 	status = cached.SetTo(run);
-	if (status != B_OK
-		|| !((const bplustree_header*)cached.Block())->IsValid())
+	if (status != B_OK)
 		return status;
+
+	const bplustree_header* header = (const bplustree_header*)cached.Block();
+	if (!header->IsValid())
+		return B_OK;
+	if (header->MaximumSize() != index->Size()
+		|| (int32)header->DataType()
+			!= BPlusTree::ModeToKeyType(index->Mode()))
+		return B_BAD_DATA;
 
 	status = cached.SetToWritable(transaction, run);
 	if (status == B_OK)
@@ -1119,8 +1149,11 @@ Volume::_NotMarked(ino_t id, status_t reason)
 	MutexLocker _(fDamagedIndicesLock);
 	for (damaged_index* index = fDamagedIndices; index != NULL;
 			index = index->next) {
-		if (index->id == id && index->nextTry != INT64_MAX)
-			index->nextTry = system_time() + kDamagedIndexRetryTime;
+		if (index->id == id && index->nextTry != INT64_MAX) {
+			// (what is damaged on the disk stays so)
+			index->nextTry = reason == B_BAD_DATA ? INT64_MAX
+				: system_time() + kDamagedIndexRetryTime;
+		}
 	}
 }
 // SPDX-SnippetEnd

@@ -91,18 +91,19 @@ Index::SetTo(const char* name)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (status == B_IO_ERROR)
+		status = tree->Find((uint8*)name, (uint16)strlen(name), &id);
 	if (status == B_ENTRY_NOT_FOUND)
 		return status;
-	if (status == B_IO_ERROR || r5_error_passes(status)) {
+	if (r5_error_passes(status)) {
 		// Update() has to look for it again.
 		fName = NULL;
 		return status;
 	}
 	if (status != B_OK) {
-		// The folder itself is damaged, and stays so.
-		FATAL(("The folder of the indices of volume \"%s\" is damaged (%s): "
-			"\"%s\" is not changed\n", fVolume->Name(), strerror(status),
-			name));
+		// The folder itself is damaged, or cannot be read. The work goes on
+		// without this index, and it cannot be marked: nobody knows where it is.
+		fVolume->IndicesNotFound(name, status);
 		return B_BAD_INDEX;
 	}
 
@@ -223,8 +224,10 @@ Index::HasRightType()
 		return true;
 	if (strcmp(fName, "name") == 0)
 		return Type() == B_STRING_TYPE;
-	if (strcmp(fName, "size") == 0 || strcmp(fName, "last_modified") == 0)
-		return Type() == B_INT64_TYPE;
+	if (strcmp(fName, "size") == 0 || strcmp(fName, "last_modified") == 0) {
+		// (neither is ever below zero)
+		return Type() == B_INT64_TYPE || Type() == B_UINT64_TYPE;
+	}
 	return true;
 }
 // SPDX-SnippetEnd

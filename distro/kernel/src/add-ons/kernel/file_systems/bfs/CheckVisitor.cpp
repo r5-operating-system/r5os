@@ -1754,8 +1754,10 @@ CheckVisitor::_PrepareIndex(check_index* index)
 	if (inode->Tree() == NULL)
 		return B_BAD_DATA;
 
-	if (index->unusable) {
-		// This tells which key a file has in it.
+	if (index->unusable || _FindIndexCheck(index->name) == NULL) {
+		// This tells which key a file has in it. (Index::SetTo() does not try to
+		// open it when that failed a moment ago.)
+		GetVolume()->DamagedIndexOpened(id);
 		status = _OpenIndexCheck(index->name);
 		if (status != B_OK)
 			return status;
@@ -1790,6 +1792,8 @@ CheckVisitor::_LeaveIndex(check_index* index, status_t reason)
 		reason, index->unusable && index->inode == NULL);
 
 	if (index->inode != NULL) {
+		// (without memory for the call above, its header still tells it)
+		index->inode->Tree()->RebuildStopped();
 		put_vnode(GetVolume()->FSVolume(),
 			GetVolume()->ToVnode(index->inode->BlockRun()));
 		index->inode = NULL;
