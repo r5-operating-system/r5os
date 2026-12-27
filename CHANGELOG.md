@@ -119,6 +119,33 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 
 **Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, another type in the inode or in the header, a value that cannot be read, a folder with a wrong number of levels, and a file with two entries. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
 
+## 2026-12-27 - BFS: resizefs can make a volume larger
+
+**Problem ([#6102](https://github.com/r5-operating-system/r5os/issues/6102)).** `resizefs` in `bfs_shell` could only make a volume larger as long as the block bitmap and the log kept their size. Otherwise it stopped with "MoveLog: Could not allocate space to move log area!". The files had been moved out of the way of the new log, and to keep that place free, the allocator refused every block in it. That included the log itself, for which it was meant. Haiku has this as well.
+
+With that fixed, the test found more:
+
+- When the bitmap grew by more than the length of the old log, the blocks between the old and the new log were left out. They were free in the bitmap, so a file could get them while the bitmap was there.
+- The volume keeps an inode of its own for the folder of the indices. When that folder moved, this one still led to the old blocks. New files were left out of the indices without a word, and moved files kept their old number there.
+- An indexed attribute of 256 bytes or more was looked up with one byte too many. So a file with such an attribute, when it moved, was lost from that index. The same code moves files when a volume is made smaller.
+- Nothing looked at the size of the disk. The volume could become larger than its disk, and the next mount refused it.
+
+A review of this and the tests that it asked for found the rest. These are older and also count when a volume is made smaller:
+
+- A stop at the wrong moment, while the root folder or the folder of the indices moved, left a volume on which searches found nothing. The superblock got the new place in a later write than the folder itself.
+- `resizefs`, also a dry run, gave back spare blocks of the folder of the indices. The volume did not know that and could write the folder to them later, over the contents of something else.
+- A volume that was mounted read-only because its log could not be replayed was resized all the same, and that log was lost.
+- An indexed attribute without contents stopped the resize.
+- A large file could not be moved when the number of its blocks was a multiple of 65,536, and a file in very many pieces stopped the resize with "No space left on device".
+- `bfs_shell` could work with an old copy of the folder of the indices, when indices were made after something had looked at that folder. `resizefs` and `checkfs` then stopped with an error, on a healthy volume.
+- With groups of more than one bitmap block, the allocator could put something behind the new end.
+
+**What changed.** All of that is fixed, in `ResizeVisitor.cpp`, `Inode.cpp`, `Journal.cpp`, `BlockAllocator.cpp` and the new `Volume::IndicesMoved()`. The new place of such a folder now goes into the superblock with the write that makes its log entry count. When the log cannot be moved, the blocks for the new one are given back. The format of the disk stays the same.
+
+**Limits.** Only in `bfs_shell`. In R5 itself BFS still refuses to resize a volume (#6132). A volume cannot get so large that the bitmap and the log no longer fit in the first allocation group; that was refused before, too. With `--start-offset` and `--end-offset` on a real disk, `bfs_shell` still sees the size of the whole disk ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)). After a stop halfway, run `checkfs` before the next try, and also before a computer starts from that volume: the root folder can be in the log only, which the boot loader does not read.
+
+**Tested.** New host tests make seven volumes larger, with blocks of 1024 to 8192 bytes: one where nothing has to move, one with a second bitmap block, one with a larger log, one with many more bitmap blocks, one of 20 MB that becomes 5000 MB, and two with large blocks. After that the files have their contents, searches find them, also a new one, and `checkfs` finds nothing. On a disk that is too small nothing changes, and a dry run changes nothing. Then growing is stopped at many writes, the superblock is refused at every write, and every transaction is refused once: the files stay, searches find them, the volume can still be used after a stop, and the next try works. A read-only volume is not touched. A volume of 4 GB with large groups is made smaller, and one with only small holes. Indices are made before and after `checkfs` and `resizefs`, and none is lost. The tests fail without each part of the change, except one that only ends a failed resize a step earlier. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
