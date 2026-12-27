@@ -36,7 +36,7 @@ With a Bluetooth keyboard it was the other way round. Each close put "canceled" 
 
 A report could also be lost without a close. While a key is held, the driver stops waiting at each repeat, and what came in before the next wait went to nobody. When that report said that the key was let go, the key went on repeating until the next one. The same could happen when a keyboard and a mouse share one input. Keyboards, mice, game controllers and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`), and at most 64 KB. When two handlers read the same report nothing is kept, because one would take it from the other. Two programs that read the same mouse directly now share its reports; `input_server` is the only one that does so in R5.
 
-**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. @@QEMU@@ **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. In QEMU a USB keyboard, mouse and tablet work: 73 letters typed in a second and a half all arrive in order, a key that is held repeats and stops when it is let go, and a window can be dragged. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
 
 ## 2026-12-27 - GPU: the interface can use more than one ring (no driver offers one yet)
 
