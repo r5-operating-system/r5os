@@ -21,6 +21,8 @@
 		r5fail told <count>
 			fails when the live queries heard another number of changes since the
 			last time
+		r5fail query <query>
+			a program asks for the first file of a query, and closes it
 		r5rmattr <file> <attribute>
 		r5rmindex <name>
 		r5fail left
@@ -32,6 +34,7 @@
 
 #include "compatibility.h"
 
+#include "fssh_dirent.h"
 #include "fssh_errno.h"
 #include "fssh_fcntl.h"
 #include "fssh_stat.h"
@@ -213,6 +216,22 @@ command_fail(int argc, const char* const* argv)
 		sTold = 0;
 		printf("the live queries heard %d changes\n", told);
 		return told == atoi(argv[2]) ? FSSH_B_OK : FSSH_B_ERROR;
+	} else if (argc == 3 && strcmp(argv[1], "query") == 0) {
+		struct fssh_stat stat;
+		fssh_status_t status = FSShell::_kern_read_stat(-1, "/myfs", false,
+			&stat, sizeof(stat));
+		if (status != FSSH_B_OK)
+			return status;
+		int fd = FSShell::_kern_open_query(stat.fssh_st_dev, argv[2],
+			strlen(argv[2]), 0, -1, -1);
+		if (fd < 0)
+			return fd;
+		char buffer[sizeof(fssh_dirent)
+			+ FSSH_B_FILE_NAME_LENGTH];
+		const fssh_ssize_t count = FSShell::_kern_read_dir(fd,
+			(fssh_dirent*)buffer, sizeof(buffer), 1);
+		status = FSShell::_kern_close(fd);
+		return count == 1 ? status : FSSH_B_ENTRY_NOT_FOUND;
 	} else if (argc == 2 && strcmp(argv[1], "left") == 0) {
 		const bool left = sFailInserts > 0 || sFailStart >= 0 || sFailDone >= 0
 			|| sFailAttribute >= 0 || sFailName >= 0;
