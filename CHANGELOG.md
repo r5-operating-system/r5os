@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - checkfs: only an administrator can start it, and change the boot block
+
+**Problem ([#6254](https://github.com/r5-operating-system/r5os/issues/6254)).** Any program that could open a folder on a BFS volume could start `checkfs` on it, with repairs. That also locks the volume for everybody until the check ends. It could write next to the superblock as well, where the code is that starts the computer. BFS did not ask who did it. `checkfs` talks to BFS itself, not through the system call for repairs, which did ask.
+
+**What changed.** BFS does these four calls for root only: start a check, check the next file, stop a check, and change the boot block. That includes a check that repairs nothing. `checkfs` without `sudo` now says "Only an administrator can check or repair a volume. Use "sudo checkfs"."
+
+**Limits.** A standard account cannot run `checkfs -c` any more, also not on its own USB stick. The installer runs `makebootable` as root and is not affected. DriveSetup does not use these calls. `fstrim` is still open to everybody: it only tells the disk which blocks are free.
+
+**Tested.** On a host, in `bfs_shell`: another user gets "not allowed" for each of the four, before and during a check of root, and nothing on the volume changes. Root can still do all four. Each of the four was left out of the change once, and the test failed each time. BFS and `checkfs` compile with the cross compiler. In QEMU: `checkfs -c /boot` as a standard user gives the text and the status 1, and as root it works. Not tested: a real disk.
+
 ## 2026-12-27 - Attributes in memory no longer show old kernel memory
 
 **Problem ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)).** Some file systems keep attributes in kernel memory. A program that wrote behind the end of such an attribute could read back what was in that memory before. This was so on ramfs (up to 1 KB; `/var/shared_memory` is one, and everybody can write there) and on the layer that holds attributes when R5 runs from a DVD. On a music CD it needed a write that fails. BFS does this right already, and so do the files on ramfs. A write to an attribute on ramfs close to the largest possible position went outside its buffer, which in the kernel is a crash. And somebody who made a file there almost as long as the largest number took all free memory from everybody, until the file was gone. Haiku has all of this too.
