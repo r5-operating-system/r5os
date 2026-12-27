@@ -1887,14 +1887,9 @@ CheckVisitor::_AddInodeToIndex(Inode* inode)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			const status_t readStatus = inode->ReadAttribute(index->name,
 				B_ANY_TYPE, 0, key, &keyLength);
-			// SPDX-SnippetEnd
 			if (readStatus == B_OK) {
 				status = tree->Insert(transaction, key, keyLength, inode->ID());
-			}
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			if (readStatus != B_OK && readStatus != B_ENTRY_NOT_FOUND)
+			} else if (readStatus != B_ENTRY_NOT_FOUND)
 				status = readStatus;
 			// SPDX-SnippetEnd
 		}

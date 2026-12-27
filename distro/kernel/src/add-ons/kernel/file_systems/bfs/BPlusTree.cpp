@@ -249,13 +249,7 @@ struct TreeCheck {
 		fLevelCount(0),
 		fFreeCount(0),
 		fNodeSize(tree->NodeSize()),
-		// SPDX-SnippetBegin
-		// SPDX-License-Identifier: MIT
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// (a damaged header can have any number of levels)
-		fMaxLevels(min_c(tree->fHeader.MaxNumberOfLevels(),
-			(uint32)(tree->Stream()->Size() / tree->NodeSize()))),
-		// SPDX-SnippetEnd
+		fMaxLevels(tree->fHeader.MaxNumberOfLevels()),
 		fFoundErrors(0),
 		fVisited(tree->Stream()->Size() / tree->NodeSize()),
 		fVisitedFragment(tree->Stream()->Size() / tree->NodeSize())
@@ -263,6 +257,9 @@ struct TreeCheck {
 		// SPDX-SnippetBegin
 		// SPDX-License-Identifier: MIT
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// (a damaged header can have any number of levels)
+		fMaxLevels = min_c(fMaxLevels,
+			(uint32)(tree->Stream()->Size() / tree->NodeSize()));
 		fPreviousOffsets = (off_t*)malloc(sizeof(off_t) * fMaxLevels);
 		// SPDX-SnippetEnd
 		if (fPreviousOffsets != NULL) {
@@ -962,20 +959,17 @@ BPlusTree::SetTo(Inode* stream)
 		// we can't change the header since we don't have a transaction
 		//fHeader.maximum_size = HOST_ENDIAN_TO_BFS_INT64(stream->Size());
 	}
-#if !_BOOT_MODE
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// checkfs makes this index again. It has no magic number on the disk before
 	// it is whole (RebuildDone()), and neither does fHeader.
 	bplustree_header checked = fHeader;
+#if !_BOOT_MODE
 	if (stream->GetVolume()->IndexInRepair() == stream->ID()
 		&& fHeader.magic == 0) {
 		checked.magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
 	}
-	// SPDX-SnippetEnd
-#else
-	const bplustree_header& checked = fHeader;
 #endif
 	if (!checked.IsValid()) {
 #if defined(DEBUG) && !defined(_BOOT_MODE)
@@ -984,6 +978,7 @@ BPlusTree::SetTo(Inode* stream)
 #endif
 		RETURN_ERROR(fStatus = B_BAD_DATA);
 	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
@@ -3390,14 +3385,13 @@ BPlusTree::_ValidateChildren(TreeCheck& check, uint32 level, off_t offset,
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	const bool tooDeep = level >= check.LevelLimit();
-	// SPDX-SnippetEnd
-	if (tooDeep) {
+	if (level >= check.LevelLimit()) {
 		dprintf("inode %" B_PRIdOFF ": maximum level surpassed at %" B_PRIdOFF
 			"!\n", fStream->ID(), offset);
 		check.FoundError();
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
 
 	check.SetLevel(level);
 
