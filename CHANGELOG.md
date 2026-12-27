@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Tools: `unmount` works when the server of a share is gone
+
+**Problem.** `unmount` looked at the path first. The root of an SMB share whose server is gone answers that with an error, so `unmount` said that the path is not accessible, also with `-f`, and the share stayed.
+
+**What changed.** `unmount` leaves the path to the kernel, which finds the volume without the server. A path that is not there still gives an error, now the one of the kernel.
+
+**Tested.** In QEMU with an SMB server that was stopped while a file on the share was open.
+
 ## 2026-12-26 - Temperature sensors: the drivers no longer write straight into a program (#6159)
 
 **Problem.** The `ioctl()` of `pch_thermal` and `acpi_thermal` that gives the temperatures wrote its answer through the pointer of the program. On a processor with SMAP that faults in the kernel, and a wrong pointer was not caught.
