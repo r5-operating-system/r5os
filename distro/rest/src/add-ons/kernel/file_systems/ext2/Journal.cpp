@@ -1049,6 +1049,14 @@ Journal::_LoadSuperBlock()
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (superblock.BlockSize() != fJournalVolume->BlockSize()) {
+		ERROR("Journal::_LoadSuperBlock(): Invalid block size\n");
+		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
 	fBlockSize = superblock.BlockSize();
 	fFirstCommitID = superblock.FirstCommitID();
 	fFirstLogBlock = superblock.FirstLogBlock();
@@ -1218,6 +1226,9 @@ Journal::Recover()
 	status = _RecoverPassReplay(lastCommitID);
 	if (status == B_OK)
 		status = _FlushDriveCache();
+	// StartLog() has to flush again, after it wrote that the log is empty: the
+	// drive still has the start of the log that was replayed.
+	fFlushedLogStart = 0;
 	return status;
 	// SPDX-SnippetEnd
 }
