@@ -171,6 +171,49 @@ def changes(volume: Volume) -> list[str]:
     return problems
 
 
+# (index, change): the change is the one that finds the damage
+FIRST = (("name", "touch /myfs/t/new"), ("name", "mkdir /myfs/t/dir"),
+    ("name", "ln -s f0 /myfs/t/link"), ("name", "mv /myfs/t/f3 /myfs/t/g3"),
+    ("size", "mv -f /myfs/t/f4 /myfs/t/f5"), ("name", "rm -f /myfs/t/f6"),
+    ("name", "rm -r /myfs/t/old"), ("size", "r5size /myfs/t/f10 5000 all 0"),
+    ("size", "r5write /myfs/t/f11 - n 0 3000 all 0"),
+    ("R5:data", "r5rmattr /myfs/t/f8 R5:data"),
+    ("R5:data", "r5write /myfs/t/f7 R5:data z 0 8 all 0"),
+    ("R5:more", "r5write /myfs/t/f7 R5:more z 0 3000 all 0"))
+
+
+def first(volume: Volume) -> list[str]:
+    """Every kind of change goes on when it finds the damage itself."""
+    problems = []
+    volume.restore()
+    more, _ = volume.session("first, prepare", [("mkdir /myfs/t/old", False),
+        ("sync", False)])
+    problems += more
+    contents = volume.image.read_bytes()
+    volume.data = contents
+    volume.find_nodes()
+    for index, command in FIRST:
+        volume.image.write_bytes(contents)
+        volume.break_index(index, "leaves")
+        name = f"first, {command}"
+        more, output = volume.session(name, [(command, False), ("sync", False),
+            ("checkfs", False)])
+        if DAMAGED.findall(output) != [index]:
+            more.append(f"it did not find the damage in {index}")
+        for other in re.findall(r'index "([^"]+)": \d+ entries', output):
+            if other != index:
+                more.append(f"{other} is not right, too")
+        if re.search(r"[1-9]\d* blocks (?:could be freed|not alloc)", output):
+            more.append("blocks are lost")
+        later, output = volume.session(f"{name}, again", [("checkfs", False)])
+        if WRONG.search(output):
+            later.append("there is still damage")
+        problems += [f"{name}: {p}" for p in more + later]
+    volume.data = volume.whole.read_bytes()
+    volume.find_nodes()
+    return problems
+
+
 def half(volume: Volume) -> list[str]:
     """The old key can go, and the leaf for the new one is damaged: the old one
     is there again, and stays."""
@@ -362,6 +405,8 @@ def gone(volume: Volume) -> list[str]:
         more, output = volume.session(f"removed, {how}", [
             ("r5write /myfs/t/f7 R5:data z 0 8 all 0", False),
             ("r5shrink /myfs 0", None), ("r5rmindex R5:data", False),
+            # (the new one gets the same place)
+            ("sync", False), ("sync", False),
             ("mkindex R5:data", False),
             ("r5write /myfs/t/f7 R5:data y 0 8 all 0", False),
             ("query R5:data==yyyyyyyy", False), ("checkfs", False)])
@@ -375,8 +420,8 @@ def gone(volume: Volume) -> list[str]:
     return problems
 
 
-TESTS = (("changes go on", changes), ("no half change", half),
-    ("old values", reused), ("no memory, a full disk", passing),
+TESTS = (("changes go on", changes), ("each change", first),
+    ("no half change", half), ("old values", reused), ("no memory, a full disk", passing),
     ("files that wait", sync), ("the index is removed", gone))
 
 
