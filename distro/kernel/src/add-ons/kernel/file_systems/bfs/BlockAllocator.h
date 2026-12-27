@@ -111,6 +111,11 @@ private:
 								uint64 offset, uint64 size, bool force,
 								uint64& trimmedSize);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void			_ReserveSystemBlocks();
+			// SPDX-SnippetEnd
 	static	status_t		_Initialize(BlockAllocator* self);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

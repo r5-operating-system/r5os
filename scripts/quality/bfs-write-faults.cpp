@@ -23,6 +23,9 @@
 	A flush or a write while the block cache of the kernel holds one of the locks
 	that it has for all volumes ends the program: every volume would wait.
 
+	The same for the journal of a volume, when the block allocator is locked and
+	the journal was not: everybody else takes them the other way round.
+
 	R5_WRITE_RECORD names a file, too. While it exists, every write that worked is
 	added to it: the position, the number of bytes (64 bit each), and the bytes.
 	Position -1 with 0 bytes is a flush of the drive's cache that worked.
@@ -33,6 +36,7 @@
 
 #include "fssh_drivers.h"
 #include "fssh_errno.h"
+#include "fssh_lock.h"
 #include "fssh_uio.h"
 #include "fssh_unistd.h"
 
@@ -61,6 +65,41 @@ check_locks(const char* what)
 			what);
 		abort();
 	}
+}
+
+
+extern "C" void __real_fssh_recursive_lock_init(fssh_recursive_lock* lock,
+	const char* name);
+extern "C" fssh_status_t __real_fssh_recursive_lock_lock(
+	fssh_recursive_lock* lock);
+
+// of the volume that is mounted: there is only one
+static fssh_recursive_lock* sAllocatorLock;
+static fssh_recursive_lock* sJournalLock;
+
+
+extern "C" void
+__wrap_fssh_recursive_lock_init(fssh_recursive_lock* lock, const char* name)
+{
+	if (strcmp(name, "bfs allocator") == 0)
+		sAllocatorLock = lock;
+	else if (strcmp(name, "bfs journal") == 0)
+		sJournalLock = lock;
+	__real_fssh_recursive_lock_init(lock, name);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_recursive_lock_lock(fssh_recursive_lock* lock)
+{
+	if (lock == sJournalLock && fssh_recursive_lock_get_recursion(lock) <= 0
+		&& sAllocatorLock != NULL
+		&& fssh_recursive_lock_get_recursion(sAllocatorLock) > 0) {
+		fprintf(stderr, "runtime error: the journal is locked after the block "
+			"allocator\n");
+		abort();
+	}
+	return __real_fssh_recursive_lock_lock(lock);
 }
 
 

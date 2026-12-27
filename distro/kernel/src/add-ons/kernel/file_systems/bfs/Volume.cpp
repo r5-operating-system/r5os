@@ -186,6 +186,10 @@ Volume::Volume(fs_volume* volume)
 	fFlushErrorShown = false;
 	fFlushWorked = false;
 	fAbortedInodes = NULL;
+	mutex_init(&fIndexRetriesLock, "bfs index retries");
+	fIndexRetries.Init();
+		// (without memory, AddIndexRetry() tries again)
+	fIndexRetryStart = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -197,6 +201,18 @@ Volume::~Volume()
 	// SPDX-License-Identifier: MIT
 	mutex_destroy(&fAbortedInodesLock);
 	mutex_destroy(&fSuperBlockLock);
+	if (!fIndexRetries.IsEmpty()) {
+		FATAL(("The indices still have the old size or date of %" B_PRId32
+			" files, checkfs repairs that\n",
+			(int32)fIndexRetries.CountElements()));
+	}
+	index_retry* retry = fIndexRetries.Clear(true);
+	while (retry != NULL) {
+		index_retry* next = retry->next;
+		delete retry;
+		retry = next;
+	}
+	mutex_destroy(&fIndexRetriesLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -374,8 +390,8 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 	if (status != B_OK) {
-		// The block allocator may have started a transaction to repair the
-		// block bitmap. Wait for it, then drop the root node and the journal
+		// The block allocator may still read the block bitmap. Wait for it, then
+		// drop the root node and the journal
 		// before the block cache goes away with the device opener.
 		fBlockAllocator.Uninitialize();
 
@@ -707,6 +723,108 @@ Volume::IsAbortedInode(ino_t id)
 	}
 	return false;
 }
+
+
+/*!	Remembers that an index has the old size or date of this inode, because it
+	refused the new one. bfs_sync() tries again, also before an unmount, and so
+	does closing the file. The old key is only known in the inode, and is needed
+	to take it out of the index. So it is kept here when the inode leaves memory
+	(KeepIndexedKeys()), and given to the inode when it comes back
+	(RestoreIndexedKeys()).
+	Returns how many inodes there are now.
+*/
+int32
+Volume::AddIndexRetry(ino_t id)
+{
+	// Memory is allocated without the lock: bfs_put_vnode() needs that when the
+	// system wants its memory back.
+	mutex_lock(&fIndexRetriesLock);
+	if (fIndexRetries.Lookup(id) != NULL) {
+		const int32 count = fIndexRetries.CountElements();
+		mutex_unlock(&fIndexRetriesLock);
+		return count;
+	}
+	const size_t size = fIndexRetries.ResizeNeeded();
+	mutex_unlock(&fIndexRetriesLock);
+
+	void* table = size > 0 ? malloc(size) : NULL;
+	index_retry* retry = new(std::nothrow) index_retry;
+
+	MutexLocker _(fIndexRetriesLock);
+	if (table != NULL)
+		fIndexRetries.Resize(table, size);
+	if (retry == NULL || fIndexRetries.TableSize() == 0) {
+		// closing it tries again as long as it stays in memory
+		FATAL(("inode %" B_PRIdINO ": no memory to remember what the indices "
+			"have\n", id));
+		delete retry;
+	} else if (fIndexRetries.Lookup(id) != NULL)
+		delete retry;
+	else {
+		retry->id = id;
+		retry->hasKeys = false;
+		fIndexRetries.InsertUnchecked(retry);
+	}
+	return fIndexRetries.CountElements();
+}
+
+
+/*!	The indices are right, or the inode is gone. */
+void
+Volume::RemoveIndexRetry(ino_t id)
+{
+	MutexLocker _(fIndexRetriesLock);
+	index_retry* retry = fIndexRetries.Lookup(id);
+	if (retry != NULL) {
+		fIndexRetries.RemoveUnchecked(retry);
+		delete retry;
+	}
+}
+
+
+status_t
+Volume::GetIndexRetries(Stack<ino_t>& ids)
+{
+	MutexLocker _(fIndexRetriesLock);
+	IndexRetryTable::Iterator iterator = fIndexRetries.GetIterator();
+	while (iterator.HasNext()) {
+		status_t status = ids.Push(iterator.Next()->id);
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+int32
+Volume::CountIndexRetries()
+{
+	MutexLocker _(fIndexRetriesLock);
+	return fIndexRetries.CountElements();
+}
+
+
+void
+Volume::KeepIndexedKeys(Inode* inode)
+{
+	MutexLocker _(fIndexRetriesLock);
+	index_retry* retry = fIndexRetries.Lookup(inode->ID());
+	if (retry != NULL) {
+		retry->size = inode->OldSize();
+		retry->lastModified = inode->OldLastModified();
+		retry->hasKeys = true;
+	}
+}
+
+
+void
+Volume::RestoreIndexedKeys(Inode* inode)
+{
+	MutexLocker _(fIndexRetriesLock);
+	index_retry* retry = fIndexRetries.Lookup(inode->ID());
+	if (retry != NULL && retry->hasKeys)
+		inode->SetIndexedKeys(retry->size, retry->lastModified);
+}
 // SPDX-SnippetEnd
 
 
@@ -972,6 +1090,12 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	// ready to write data to disk
 
 	Transaction transaction(this, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!transaction.IsStarted())
+		RETURN_ERROR(B_NO_MEMORY);
+	// SPDX-SnippetEnd
 
 	if (fBlockAllocator.InitializeAndClearBitmap(transaction) < B_OK)
 		RETURN_ERROR(B_ERROR);

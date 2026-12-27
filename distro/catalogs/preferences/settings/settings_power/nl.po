@@ -46,7 +46,7 @@ msgstr "\"Slaapstand\" is grijs in deze menu's."
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Put the computer to sleep after"
-msgstr "Computer in slaapstand zetten na"
+msgstr "Naar slaapstand na"
 
 #, fuzzy
 msgctxt "Settings: Power"

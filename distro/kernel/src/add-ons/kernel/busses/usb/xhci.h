@@ -84,6 +84,13 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	uint8		trb_completion_code;
 	int32		td_transferred;
 	int32		trb_left;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What the device sent or took in the data stage of a control transfer, -1
+	// as long as no event told.
+	int32		data_stage_length;
+	// SPDX-SnippetEnd
 };
 
 
@@ -143,6 +150,12 @@ struct xhci_endpoint {
 	bool			needs_restart;
 	// How often the ring was cleared.
 	uint32			ring_clears;
+	// How often its transfers were cancelled. A transfer with another fragment
+	// is not on td_list for a moment, and must not come back after that.
+	uint32			cancels;
+	// The fragmented transfer that is being finished. It is not on td_list then,
+	// and other transfers are refused until its next fragment is.
+	Transfer*		finishing_fragment;
 	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -302,6 +315,8 @@ private:
 									DoublyLinkedList<xhci_td>& tdList,
 									bool force = false);
 			void				_LosePort(uint32 rootPort);
+			uint32				_EnableWakeDevices();
+			void				_SuspendPorts();
 			// SPDX-SnippetEnd
 
 			// Interrupt functions
@@ -344,8 +359,13 @@ private:
 
 			size_t				WriteDescriptor(xhci_td *descriptor,
 									generic_io_vec *vector, size_t vectorCount, bool physical);
-			size_t				ReadDescriptor(xhci_td *descriptor,
-									generic_io_vec *vector, size_t vectorCount, bool physical);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			size_t				ReadDescriptor(xhci_td* descriptor,
+									generic_io_vec* vector, size_t vectorCount,
+									bool physical, size_t maxLength);
+			// SPDX-SnippetEnd
 
 			status_t			_LinkDescriptorForPipe(xhci_td *descriptor,
 									xhci_endpoint *endpoint);
@@ -511,6 +531,9 @@ private:
 			// From Suspend() to Resume(). Written with the bus locked, so
 			// that no command is on its way when the controller stops.
 			bool				fAsleep;
+			// S0ix: the function can be in D3hot, where its registers do not
+			// answer.
+			bool				fPoweredDown;
 			bool				fSwitchedPorts;
 			uint32				fCapabilities[2];
 				// the first registers and HCSPARAMS1, to know after a

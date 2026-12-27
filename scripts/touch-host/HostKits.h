@@ -50,6 +50,7 @@ typedef int32 team_id;
 #define B_NO_INIT			(-10)
 #define B_BAD_DATA			(-11)
 #define B_NOT_SUPPORTED		(-12)
+#define B_CANCELED			(-13)
 #define B_INFINITE_TIMEOUT	INT64_MAX
 
 #ifndef _PACKED

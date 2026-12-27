@@ -94,7 +94,9 @@ private:
 
 			bool				_MayRemoveEntry(ino_t id, Inode* parent,
 									const char* name);
-			bool				_KnowsFile(ino_t parent, const char* name);
+			bool				_KnowsFile(ino_t parent, const char* name,
+									Inode* folder = NULL);
+			bool				_HasEntryFor(Inode* folder, ino_t id);
 			void				_AddKnownFile(ino_t id, Inode* inode);
 			void				_SortKnownFiles();
 			void				_FindLostFile();

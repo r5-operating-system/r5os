@@ -1211,6 +1211,12 @@ smbfs_statfs(const char* path, struct statvfs* info)
 static int
 smbfs_flush(const char* path, struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing waits here: a write() only ends when the server has the data, and
+	// it has told the program about an error.
+	// SPDX-SnippetEnd
 	return 0;
 }
 
