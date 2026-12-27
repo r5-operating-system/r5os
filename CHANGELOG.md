@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - ramfs - a write into shared memory is no longer lost
+
+**Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
+
+**What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
+
+**Tested.** In QEMU. A test writes 256 KB to a new file while a second thread reads the same pages through a mapping, 3000 times. The version before this change lost data in 2784 of them, the new version in none. A write from a mapping of the same new pages, and one with a buffer of which half does not exist, do what they should. All parts of the ramfs test of the entry below still pass. On a RAM disk: raw writes across pages, BFS with four writers at a time, `fstrim`, and a flush to its file. After that the RAM disk was made again from the file, and all files were the same.
+
 ## 2026-12-27 - DVD - attributes that are open, removed or moved stay safe
 
 **Problem ([#6260](https://github.com/r5-operating-system/r5os/issues/6260)).** When R5 runs from a DVD, a layer in the kernel (`attribute_overlay`) keeps the attributes of files. An attribute that was open and then removed was used after its memory had been given back. The same happened to an attribute that moved to another file. There was no lock, so two programs could move the same buffer at the same time. There was no limit on the size, and a read behind the end gave an error.
