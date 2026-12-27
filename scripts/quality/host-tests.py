@@ -57,6 +57,7 @@ import sys
 import bfs_log
 import ext2_volume
 import removed_pages
+from shell_pipe import shell_pipe
 
 R5OS = pathlib.Path(__file__).resolve().parents[2]
 ROOT = R5OS
@@ -590,8 +591,8 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
     "must fail"; a function in place of a command is called. statuses gets
     the status of every command. Returns (problems, output)."""
     log_path = work / (re.sub(r"\W+", "-", name) + ".log")
-    command_read, command_write = os.pipe()
-    reply_read, reply_write = os.pipe()
+    command_read, command_write = shell_pipe()
+    reply_read, reply_write = shell_pipe()
     problems: list[str] = []
     with open(log_path, "w") as log:
         process = subprocess.Popen(["bash", "-c",
