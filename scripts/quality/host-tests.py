@@ -55,6 +55,7 @@ import struct
 import subprocess
 import sys
 
+import bfs_index
 import bfs_log
 import ext2_volume
 import removed_pages
@@ -570,6 +571,8 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
             "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
             "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
+            "-Wl,--wrap=_ZN5Inode13ReadAttributeEPKcilPhPm",
+            "-Wl,--wrap=_ZNK5Inode7GetNameEPcm",
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
             "-Wl,--wrap=fssh_block_cache_make_writable",
@@ -1605,31 +1608,85 @@ def run_bfs_repairs(binary: pathlib.Path, work: pathlib.Path,
         problems.append("the third run still found something")
     finish(name, problems + checkfs_damage(outputs[2][0], 1))
 
-    # The first block of an index is gone.
-    name = "an index that cannot be read"
+    # The first block of an index is gone, or its root node: checkfs fills it
+    # again from the files.
+    places = {index: int(re.search(rf"^{index} \(inode = (\d+)\)",
+        outputs[0][0], re.MULTILINE)[1]) * 2048
+        for index in ("name", "size", "last_modified")}
+
+    def index_tree(inode: int) -> int:
+        """Where the header of this index is."""
+        data = (work / image).read_bytes()
+        group, start = struct.unpack_from("<iH", data, inode + 72)
+        ag_shift = struct.unpack_from("<i", data, 512 + 76)[0]
+        tree = ((group << ag_shift) + start) * 2048
+        if struct.unpack_from("<I", data, tree)[0] != 0x69f6c2e8:
+            raise RuntimeError("the header of the index was not found")
+        return tree
+
+    def damage(at: int, contents: bytes) -> None:
+        with open(work / image, "r+b") as file:
+            file.seek(at)
+            file.write(contents)
+
+    queries = [("query size==0", False), ("query name==r5-gone-*", False),
+        ("query last_modified>0", False)]
+    for broken, what, at, contents in (
+            (("size",), "header", 0, bytes(1024)),
+            (("name",), "header", 0, bytes(1024)),
+            (("name", "size", "last_modified"), "header", 0, bytes(1024)),
+            (("name",), "root node", 1024, b"\x55" * 1024)):
+        name = f"no {what} in index {' and '.join(broken)}"
+        problems = prepare(name, 300)
+        for index in broken:
+            damage(index_tree(places[index]) + at, contents)
+        more, output, statuses = session(name, [("checkfs -c", None),
+            ("ls /myfs/t", False), ("checkfs", False),
+            ("touch /myfs/t/r5-gone-new", False), *queries, ("quit", False)])
+        problems += more
+        if statuses["checkfs -c"] != 0:
+            problems.append(f"checkfs -c ended with {statuses['checkfs -c']}")
+        for index in broken:
+            if len(re.findall(rf"^{index} \(.*invalid b\+tree", output,
+                    re.MULTILINE)) != 2:
+                problems.append(f"index {index} was not reported twice")
+        # (in every query)
+        found = len(re.findall(r"^  /myfs/t/r5-gone-", output, re.MULTILINE))
+        if found != 3 * 301:
+            problems.append(f"the queries found {found} times a file")
+        more, output, _ = session(name + ", again", [("checkfs", False),
+            ("quit", False)])
+        problems += more + checkfs_damage(output, 1)
+        if re.search("missing from index|invalid b\\+tree", output):
+            problems.append("the second run still found something")
+        finish(name, problems)
+
+    # What is in the place of the first block can be the contents of a file that
+    # uses the same blocks. That must not be written over.
+    name = "a file in the place of an index"
     problems = prepare(name, 20)
+    tree = index_tree(places["size"])
     data = (work / image).read_bytes()
-    # (its inode has no name in it, but the run above told where it is)
-    inode = int(re.search(r"^size \(inode = (\d+)\)", outputs[0][0],
-        re.MULTILINE)[1]) * 2048
-    group, start = struct.unpack_from("<iH", data, inode + 72)
-    tree = ((group << struct.unpack_from("<i", data, 512 + 76)[0]) + start) * 2048
-    if struct.unpack_from("<I", data, tree)[0] != 0x69f6c2e8:
-        problems.append("the header of the index was not found")
-    with open(work / image, "r+b") as file:
-        file.seek(tree)
-        file.write(bytes(1024))
-    # checkfs says so and leaves it alone. The files can still be used.
+    # (the last one: the log, which comes first, has copies)
+    file = max(at for at in range(0, len(data), 2048)
+        if data[at:at + 4] == b"\xd9\x0a\xbe\x3b"
+        and b"r5-gone-0007" in data[at + 72:at + 2048])
+    run = data[places["size"] + 72:places["size"] + 80]
+    damage(tree, b"r5" * 512)
+    damage(file + 72, run)
+    # max_direct_range, and the size
+    damage(file + 72 + 96, struct.pack("<q",
+        struct.unpack_from("<H", run, 6)[0] * 2048))
+    damage(file + 72 + 136, struct.pack("<q", 1024))
     more, output, statuses = session(name, [("checkfs", None),
-        ("touch /myfs/t/new", False), ("rm /myfs/t/r5-gone-0000", False),
-        ("ls /myfs/t", False), ("quit", False)])
+        ("r5read /myfs/t/r5-gone-0007 - repaired.bin", False),
+        ("quit", False)])
     problems += more
-    if statuses["checkfs"] == 0 \
-            or not re.search(r"^size \(.*left alone", output, re.MULTILINE):
+    if statuses["checkfs"] == 0 or "something else uses its blocks" not in output:
         problems.append("checkfs did not say that it left the index alone")
-    listed = output.count(" r5-gone-"), " new\n" in output
-    if listed != (19, True):
-        problems.append(f"the folder has {listed[0]} files, new: {listed[1]}")
+    if (work / "repaired.bin").read_bytes() != b"r5" * 512 \
+            or (work / image).read_bytes()[tree:tree + 1024] != b"r5" * 512:
+        problems.append("the file has other contents now")
     finish(name, problems)
 
     # The log cannot be written, so nothing can be repaired.
@@ -1990,6 +2047,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_reserved_blocks(binary, work, env, result)
     run_bfs_index_taken_back(binary, work, env, result)
     run_bfs_index_errors(binary, work, env, result)
+    bfs_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)

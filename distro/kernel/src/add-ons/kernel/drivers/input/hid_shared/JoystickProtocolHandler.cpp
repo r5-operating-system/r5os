@@ -274,8 +274,16 @@ JoystickProtocolHandler::Close(uint32 *cookie)
 {
 	status_t result = mutex_lock(&fUpdateLock);
 	if (result == B_OK) {
-		if (--fOpenCount == 0)
-			fUpdateThread = -1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (--fOpenCount == 0) {
+			atomic_set(&fUpdateThread, -1);
+			// The device can be open elsewhere, so that nothing else ends the
+			// wait of the thread.
+			fReport.WakeListeners();
+		}
+		// SPDX-SnippetEnd
 		mutex_unlock(&fUpdateLock);
 	}
 
@@ -428,7 +436,13 @@ JoystickProtocolHandler::_UpdateThread(void *data)
 status_t
 JoystickProtocolHandler::_Update()
 {
-	status_t result = fReport.WaitForReport(B_INFINITE_TIMEOUT);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// until Close(), or until Open() started another thread after that
+	status_t result = fReport.WaitForReport(B_INFINITE_TIMEOUT, &fUpdateThread,
+		-1, find_thread(NULL));
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		if (fReport.Device()->IsRemoved()) {
 			TRACE("device has been removed\n");
@@ -437,6 +451,14 @@ JoystickProtocolHandler::_Update()
 
 		if (result == B_INTERRUPTED)
 			return result;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// closed: the thread ends
+		if (atomic_get(&fUpdateThread) != find_thread(NULL))
+			return B_OK;
+		// SPDX-SnippetEnd
 
 		if (result != B_BUSY) {
 			// "busy" happens when other reports come in on the same input as ours

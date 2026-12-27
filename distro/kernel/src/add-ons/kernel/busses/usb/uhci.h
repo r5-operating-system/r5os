@@ -70,6 +70,12 @@ typedef struct transfer_data {
 	uhci_td *		data_descriptor;
 	bool			incoming;
 	bool			canceled;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			waiting;
+		// for another transfer of the same pipe, and not linked yet
+	// SPDX-SnippetEnd
 	uint16			free_after_frame;
 	transfer_data *	link;
 } transfer_data;
@@ -152,6 +158,15 @@ static	int32						InterruptHandler(void *data);
 										uhci_td *firstDescriptor,
 										uhci_td *dataDescriptor,
 										bool directionIn);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void						StartTransfer(transfer_data* data);
+		void						StartWaitingTransfer(Pipe* pipe);
+		bool						IsBeingCanceled(Pipe* pipe);
+		void						WaitForNextFrame();
+		void						StoreDataToggle(transfer_data* data);
+		// SPDX-SnippetEnd
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,
 										uhci_td **isoRequest,
@@ -285,6 +300,13 @@ inline	uint32						ReadReg32(uint32 reg);
 		thread_id					fFinishThread;
 		bool						fStopThreads;
 		Pipe *						fProcessingPipe;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A fragmented transfer that is being finished. It is not on the list,
+		// but its next fragment can still follow.
+		Transfer*					fProcessingFragmented = NULL;
+		// SPDX-SnippetEnd
 
 		transfer_data *				fFreeList;
 		thread_id					fCleanupThread;

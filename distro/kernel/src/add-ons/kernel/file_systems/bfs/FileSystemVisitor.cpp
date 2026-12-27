@@ -258,8 +258,12 @@ FileSystemVisitor::Start(uint32 flags)
 	if (fFlags & VISIT_REGULAR)
 		_PushStart(fVolume->Root());
 
-	if (fFlags & VISIT_INDICES)
+	if (fFlags & VISIT_INDICES) {
+		status_t status = fVolume->UpdateIndicesVnode();
+		if (status != B_OK)
+			fStartStatus = status;
 		_PushStart(fVolume->Indices());
+	}
 	// SPDX-SnippetEnd
 
 	if (fFlags & VISIT_REMOVED) {

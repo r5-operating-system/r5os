@@ -26,12 +26,13 @@ hid=src/add-ons/kernel/drivers/input
 for file in hid_shared/HIDCollection hid_shared/HIDDataTypes \
 	hid_shared/HIDParser hid_shared/HIDReport hid_shared/HIDReportItem \
 	hid_shared/ProtocolHandler hid_shared/R5HIDReports hid_shared/DeviceList \
+	hid_shared/JoystickProtocolHandler \
 	usb_hid/Driver usb_hid/HIDDevice hid_shared/HIDWriter \
 	usb_hid/QuirkyDevices; do
 	for name in "$file.h" "$file.cpp"; do
 		case $name in
 			# the test has what is needed of these
-			*/ProtocolHandler.cpp|*/DeviceList.cpp|*/Driver.cpp) continue ;;
+			*/ProtocolHandler.cpp) continue ;;
 			*/QuirkyDevices.cpp) continue ;;
 		esac
 		for tree in "$root/distro/kernel" "$root/distro/rest" "$haiku"; do
@@ -49,7 +50,7 @@ mkdir -p "$stubs/bus" "$stubs/usb" "$stubs/util" "$stubs/vm" "$stubs/fs"
 for header in SupportDefs.h ByteOrder.h OS.h KernelExport.h Drivers.h \
 	bus_manager.h iovec.h lock.h device_manager.h module.h kernel.h \
 	boot_device.h kdevice_manager.h condition_variable.h util/kernel_cpp.h \
-	util/AutoLock.h util/iovec_support.h vm/vm.h fs/devfs.h; do
+	util/AutoLock.h util/iovec_support.h vm/vm.h fs/devfs.h InterfaceDefs.h; do
 	echo '#include "kernel_stubs.h"' > "$stubs/$header"
 done
 os="$haiku/headers/os"

@@ -143,11 +143,13 @@ command_write(int argc, const char* const* argv)
 	if (fd < 0)
 		return fd;
 
-	std::vector<char> data(atoll(argv[5]), argv[3][0]);
+	const size_t size = atoll(argv[5]);
+	std::vector<char> data(size + 1, argv[3][0]);
+		// (also an address for nothing)
 	sHow = argv[6];
 	sBytesLeft = atoll(argv[7]);
 	fssh_ssize_t written = FSShell::_kern_write(fd, atoll(argv[4]),
-		data.data(), data.size());
+		data.data(), size);
 	sHow = "all";
 	printf("r5write returned %lld\n", (long long)written);
 	fssh_status_t status = FSShell::_kern_close(fd);
