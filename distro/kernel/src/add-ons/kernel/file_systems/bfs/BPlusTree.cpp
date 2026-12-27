@@ -4015,7 +4015,10 @@ TreeIterator::Update(off_t offset, off_t nextOffset, uint16 keyIndex,
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#if !_BOOT_MODE
+	// The boot loader only reads, and has no transaction to take back.
 	_SavePosition();
+#endif
 	// SPDX-SnippetEnd
 
 	if (nextOffset != BPLUSTREE_NULL) {
