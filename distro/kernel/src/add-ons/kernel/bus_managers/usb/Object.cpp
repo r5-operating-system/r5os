@@ -52,25 +52,26 @@ Object::WaitForIdle()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// An isochronous transfer can finish several frames after it was
-	// cancelled. Two milliseconds is not enough. 5000 tries is half a
-	// second. Do not use the 2 second budget from the original note.
-	int32 retries = 5000;
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 David Beckman
-	// SPDX-License-Identifier: MIT
-	while (CountReferences() != 1 && retries-- > 0)
-	// SPDX-SnippetEnd
+	// Whoever still uses the object may be waiting for the controller, and lets
+	// go of it by itself: a request to a device takes up to 5 seconds, and one
+	// command to an xHCI controller that does not answer 0.8 seconds. A cancel
+	// or a repair sends two of those, and other threads' commands go first. An
+	// isochronous transfer can finish several frames after it was cancelled.
+	// Only what takes longer than all of that is a fault.
+	const bigtime_t start = system_time();
+	bool reported = false;
+	while (CountReferences() != 1) {
+		const bigtime_t waited = system_time() - start;
+		if (waited > 10000000)
+			break;
+		if (waited > 500000 && !reported) {
+			TRACE_ERROR("USB object is still in use, waiting\n");
+			reported = true;
+		}
 		snooze(100);
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// The post-decrement is skipped when the count test short-circuits,
-	// so an object that went idle on the last try left retries at 0 and
-	// the old test panicked on a wait that had succeeded.
+	}
 	// SPDX-SnippetEnd
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 David Beckman
 	// SPDX-License-Identifier: MIT

@@ -339,6 +339,16 @@ public:
 			void				SetViewUnderMouse(const Window* window,
 									int32 viewToken);
 			int32				ViewUnderMouse(const Window* window);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// With the window locked: its views changed, and another one than
+			// the last mouse event went to is under the pointer now.
+			bool				R5OtherViewUnderMouse(Window* window);
+			// After that, without a lock.
+			void				R5SendFakeMouseMoved(Window* window)
+									{ _SendFakeMouseMoved(window); }
+			// SPDX-SnippetEnd
 
 			EventTarget*		KeyboardEventTarget();
 

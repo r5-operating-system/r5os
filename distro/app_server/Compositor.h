@@ -158,6 +158,9 @@ public:
 			bool				DebugEnabled() const { return fDebug; }
 	// All windows locked: a view of this window was marked or unmarked.
 			void				GlassViewChanged(Window* window, View* view);
+	// With the window locked: whether its glass views are elsewhere than in
+	// the last ClippingChanged(), which then has to run again.
+			bool				GlassAreaMoved(Window* window);
 	// 9 Dec 2026, from View::Draw() (window locked): a glass view of this
 	// window has a new colour; the glass effect takes the colours of its
 	// glass views again, for the edges of what is drawn on them.
