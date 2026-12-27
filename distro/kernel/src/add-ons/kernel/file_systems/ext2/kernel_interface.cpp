@@ -2159,6 +2159,14 @@ ext2_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 	ReadLocker locker(((Inode*)_node->private_node)->Lock());
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t position = iterator->Continue();
+	if (position != B_OK)
+		return position;
+	// SPDX-SnippetEnd
+
 	uint32 maxCount = *_num;
 	uint32 count = 0;
 

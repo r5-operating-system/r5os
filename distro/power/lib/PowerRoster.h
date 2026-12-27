@@ -57,7 +57,7 @@ enum power_change {
 	B_POWER_SLEEP_OFF			= 9
 		// added 25 Dec 2026, once for each person on screen: the computer did
 		// not wake up the last time, so sleep is off until AllowSleep().
-		// Deskbar shows this one, too
+		// "reason" as with B_POWER_SLEEP_REFUSED. Deskbar shows this one, too
 };
 
 enum power_profile {
