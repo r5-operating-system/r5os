@@ -226,6 +226,18 @@ The same gap had other results:
 
 **Tested.** By calculation from the sources of R5 and QEMU only. Not tested: QEMU, real hardware.
 
+## 2026-12-27 - USB: large transfers on OHCI controllers are complete
+
+**Problem (part of [#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading. A transfer of more than 384 KB is sent in fragments. The OHCI driver sent the first one, dropped the rest and reported success. R5's USB disk driver keeps its transfers below that size, so files on a USB disk were not hit by this. The driver also read its list of transfers without the lock that protects it, and a cancel without free memory lost the callback, so whoever waited for the transfer waited for ever.
+
+**What changed.** The next fragment is sent when the one before it is done, and a short packet ends the transfer. A fragment that cannot be sent gives an error. No other transfer of the same pipe can come in between two fragments. The list is only read under its lock. A cancel links the transfers themselves and needs no memory. The endpoint is started again under that lock too, so that it cannot run while a cancel changes it.
+
+**Limits.** The same cancel fault in UHCI and EHCI and the fault in the HID driver are still open in #5893. A short answer in an earlier part of a large read still hangs ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).
+
+**Not a fault of R5.** "command status wrapper is not valid: 0x3000680", seen in QEMU with OHCI. QEMU 10.2.1 has one buffer for all packets of the controller (`hw/usb/hcd-ohci.c`). While the answer of the disk is on its way, a control request to another device is copied into that buffer first. The number is the start of such a request, "get string 0", which R5 sends to a keyboard that is plugged in. This follows from the source of QEMU; it was not traced in a run.
+
+**Tested.** `scripts/test-ohci-transfers.sh` runs the real driver on the host against a model of the controller: all 10 checks pass, and 7 of them fail on the driver before this change. It is one thread, so the locks are only checked by reading. Not run in QEMU or on hardware.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
