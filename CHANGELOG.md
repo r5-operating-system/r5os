@@ -12,6 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
+
+**Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124), [#6248](https://github.com/r5-operating-system/r5os/issues/6248)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
+
+**What changed.** The disk gets the size of a file only when the contents up to there are on the disk.
+
+- **A file that gets longer** keeps its old size on the disk until its contents are written. That happens after about 3 seconds, and at once with `fsync()`, a sync, or an unmount. A file that is written all the time is saved again every 3 seconds. After a power cut the file is shorter, and what it has is right. This goes for large attributes and long links too.
+- **A file that takes the name of another one**, the way most programs save, is written before it gets that name, and so are its large attributes. That is also done when only a part was changed after its size was saved, like the header of a zip file or a picture. After a power cut there is the whole old file or the whole new one.
+- **A file that is emptied and written again** is saved as soon as it is closed. A power cut in the short time before that leaves a part of the new contents, or an empty file.
+- **Reading a file while another program makes it longer** gives zeros or the new contents, and no longer what the blocks held before.
+- **The size and the date of a file go to the disk together with the indices.** Before, a file could have a new size and date on the disk while the indices had the old ones. When that file was deleted after the next start, its old entry stayed in the indices for good. That also goes for a file that a program opens and empties, before anything is written to it. It happened at a normal shutdown too: the kernel writes a small file (`r5-shutdown-trail`) after the last sync, and deletes it at the next start.
+- **Deleting a file that was new at a power cut** gives back all of its blocks. Such a file has the size 0 and can have blocks already.
+- **A large attribute that is opened and emptied** leaves the index with its old value. That value stayed in the index for good, also without a power cut.
+- **After a change that failed**, a file does not say any more that it is longer than what the disk will have.
+- **A disk that takes no writes any more** does not stop a sync or an unmount: each file is tried once, and after 8 failures in a row the rest is not tried. The sync returns the error. The syslog says how many files are shorter on the disk than programs made them. A rename goes on, and the syslog names the file.
+
+The disk format is the same: older versions of R5 and Haiku read these volumes as before.
+
+**Limits.**
+
+- After a restart the log can still be replayed. That is harmless: `fsync()` puts a change in the log first, and the boot volume is not unmounted at a shutdown.
+- After a power cut a file that was open can have an older date.
+- A search by size finds the new size of a file a few seconds later than before.
+- Saving a file over an old one takes about 1 millisecond more, because the contents are written first: in QEMU 1000 times took 1.1 seconds instead of 0.2. Copying 5000 or 15,000 small files, copying 300 MB, and saving with `fsync()` take as long as before. Saving the sizes of 15,000 files while 15,000 others are made takes 9.0 seconds in the test shell. It was 18.7 seconds before the list was changed.
+- A large attribute with an index can differ from that index after a power cut, as before ([#6263](https://github.com/r5-operating-system/r5os/issues/6263)).
+- Changing a file in place, without giving it the name of another one, is as it was: after a power cut a part can be new and a part old.
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 352 passed, none failed. The new tests write on a volume that is full of one letter, stop the disk after each write, start again, and look for that letter in the files. They do this for a file that gets longer, that is cut, and that replaces another. Others have a page that cannot be written, a disk that is gone, too little memory, and a program that reads while another writes. Each of 45 parts of the change was changed or left out once. A test failed 44 times. The other one is what `checkfs` puts in the size index when it has no memory for its list, and that has no test. The test shell has no threads, so two more parts have no test: waiting for the lock of a file without holding the journal, and an attribute that another program replaces while it is emptied. The tests found two mistakes in this change before it was done. After a transaction that failed, the size index did not get the new size. And a program that watches a file did not hear at its close that it was longer. The files compile for R5. In QEMU, against the build before: QEMU was stopped three times while a program saved files on a disk full of old text. Before, the saved document had old disk contents in 2 of 3 tries. Now in none of 3, and `checkfs` found nothing. After two restarts with thousands of new, renamed and deleted files, `checkfs` found nothing either. When a USB disk was pulled out during a copy, the volume was unmounted, and the syslog had the number of files. Not tested: a real disk, or one that keeps writes in its own cache.
 ## 2026-12-27 - checkfs: only an administrator can start it, and change the boot block
 
 **Problem ([#6254](https://github.com/r5-operating-system/r5os/issues/6254)).** Any program that could open a folder on a BFS volume could start `checkfs` on it, with repairs. That also locks the volume for everybody until the check ends. It could write next to the superblock as well, where the code is that starts the computer. BFS did not ask who did it. `checkfs` talks to BFS itself, not through the system call for repairs, which did ask.

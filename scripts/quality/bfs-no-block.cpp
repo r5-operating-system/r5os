@@ -133,8 +133,9 @@ __wrap_fssh_block_cache_get_etc(void* cache, fssh_off_t block,
 }
 
 
-extern "C" fssh_status_t __real_fssh_file_cache_read(void* cache,
-	fssh_off_t offset, void* buffer, fssh_size_t* _size);
+// bfs-held-contents.cpp
+fssh_status_t held_file_cache_read(void* cache, fssh_off_t offset, void* buffer,
+	fssh_size_t* _size);
 
 
 extern "C" fssh_status_t
@@ -142,7 +143,7 @@ __wrap_fssh_file_cache_read(void* cache, fssh_off_t offset, void* buffer,
 	fssh_size_t* _size)
 {
 	return read_fails() ? sReadError
-		: __real_fssh_file_cache_read(cache, offset, buffer, _size);
+		: held_file_cache_read(cache, offset, buffer, _size);
 }
 
 

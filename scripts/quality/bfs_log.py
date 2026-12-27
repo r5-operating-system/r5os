@@ -49,6 +49,10 @@ class Crash:
         # A file is removed in two transactions, first its name and then its
         # blocks. Stopped in between, they stay in use until the next checkfs.
         self.removes_files = False
+        # The size and the date of each file have to be in the indices, too.
+        self.exact_indices = False
+        # After each stop these files are removed, and all of their blocks are free.
+        self.remove_after: list[str] = []
 
     def start(self) -> None:
         """From here on the writes are written down."""
@@ -152,18 +156,36 @@ class Crash:
             commands.append((f"ls {path}" if path.endswith("/")
                 else f"r5read {path} {attribute or '-'} {number}.bin", None))
         statuses: dict = {}
+        if self.remove_after:
+            # (before anything else gives back what a file has too many)
+            shutil.copy2(image, work / "remove.img")
         problems, output = self.host.fssh_session(self.binary, work, env,
             "check", [*commands, ("checkfs", False), ("quit", False)],
             statuses=statuses)
         problems += [problem for problem in self.host.checkfs_damage(output, 1)
             if not self.removes_files or "could be freed" not in problem]
+        if self.exact_indices and re.search(
+                r"missing from index|name a node that is gone", output):
+            problems.append("an index has another size or date than a file")
+        if self.remove_after:
+            more, output_after = self.host.fssh_session(self.binary, work, env,
+                "remove", [*((f"rm {path}", None) for path in self.remove_after),
+                    ("sync", False), ("checkfs", False), ("quit", False)],
+                "remove.img")
+            (work / "remove.img").unlink()
+            problems += [f"after rm: {problem}" for problem in more
+                + self.host.checkfs_damage(output_after, 1)]
+            if self.exact_indices and re.search(
+                    r"missing from index|name a node that is gone",
+                    output_after):
+                problems.append("after rm: an index still has a file")
         seen: dict = {}
         for number, path in enumerate(files):
             if statuses.get(commands[number][0]) != 0:
                 seen[path] = None
             elif path.endswith("/"):
                 seen[path] = {name: mode for mode, name in re.findall(
-                    r"^[-d](\S{9}).* (\S+)$", output, re.MULTILINE)}
+                    r"^[-dl](\S{9}).* (\S+)$", output, re.MULTILINE)}
             else:
                 seen[path] = (work / f"{number}.bin").read_bytes()
         done = {label for label, size in self.marks if size <= offset}
