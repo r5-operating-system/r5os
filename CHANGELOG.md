@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Text on glass: no light rim around the letters (#6146)
+
+**Problem ([#6146](https://github.com/r5-operating-system/r5os/issues/6146)).** Letters, stars and other smoothed shapes on a glass panel had a light rim when something dark was behind the glass (owner, seen in TowerUp 1.1). With `B_OP_COPY` and `B_OP_OVER` the edge of a letter was mixed with the color stored in the pixel, which on glass is the light tint, and written with alpha 255.
+
+**What changed.** app_server knows which windows have glass views. In those windows an edge on a pixel with an alpha below 255 now keeps the color of the letter and gets its coverage as alpha, as `B_ALPHA_COMPOSITE` already did, and the compositor mixes it with what is behind. This is in the shader (`over()` in `SkiaShaders.h`) and in the drawing on the CPU (`SkiaRasterBlend.cpp`), so every program gets it without a change. Windows without glass and bitmaps are drawn as before.
+
+**Tested.** On a host, the old and the new CPU code side by side with 60,000 random drawings: without glass, and on opaque pixels of a window with glass, no byte differs. On glass every edge pixel has the color of the letter and its coverage. **Limits.** The shader was not run on a real GPU.
+
 ## 2026-12-27 - A file that a program makes longer no longer shows what was on the disk before
 
 **Problem.** `BFile::SetSize()` asked the file system to make a file longer without filling the new part with zeros. On BFS, ext2/3/4 and FAT a program could then read what was in deleted files at that place on the disk, also those of another person. This was found by reading the code. `ftruncate()` did not have this problem.

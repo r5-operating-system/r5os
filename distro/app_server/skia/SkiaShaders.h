@@ -80,6 +80,9 @@ uniform float2 srcShift;
 // step 5b: translucency (source alpha) blended in linear light; 0 the
 // classic 8-bit blend of Haiku
 uniform int linear;
+// 27 Dec 2026 (#6146): the target is a window with glass views. A pixel of
+// glass has alpha 0 to 254 and shows what is behind the window.
+uniform int glass;
 
 
 int4 toI(half4 c) { return int4(float4(c) * 255.0 + 0.5); }
@@ -112,12 +115,6 @@ int3 alphaRGB(int3 d, int3 s, int a) {
 	return linear != 0 ? linearRGB(d, s, float(a) / 255.0) : blendRGB(d, s, a);
 }
 
-int4 over(int4 d, int3 s, int cov) {
-	if (cov == 255)
-		return int4(s, 255);
-	return int4(alphaRGB(d.rgb, s, cov), 255);
-}
-
 int4 composite(int4 d, int3 s, int a) {
 	// 9 Dec 2026: nothing is drawn. Haiku's BLEND_COMPOSITE wrote the
 	// source colour with alpha 0 over a transparent pixel; on a glass view
@@ -134,6 +131,16 @@ int4 composite(int4 d, int3 s, int a) {
 	int dstA = d.a * rest;
 	int srcA = 255 * a;
 	return int4((d.rgb * dstA + s * srcA) / temp, temp / 255);
+}
+
+int4 over(int4 d, int3 s, int cov) {
+	if (cov == 255)
+		return int4(s, 255);
+	// the edge of a letter or a shape on glass keeps its own colour and gets
+	// its coverage as alpha; mixed with the tint and opaque it was a light rim
+	if (glass != 0 && d.a != 255)
+		return composite(d, s, cov);
+	return int4(alphaRGB(d.rgb, s, cov), 255);
 }
 
 int4 alpha16(int4 d, int3 s, int a16, int compositeKind) {

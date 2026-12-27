@@ -2188,6 +2188,7 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	builder.uniform("sampling") = source.sampling;
 	// step 5b; text keeps Skia's own text contrast and gamma instead
 	builder.uniform("linear") = !sClassic && !source.text ? 1 : 0;
+	builder.uniform("glass") = fTarget->IsGlass() ? 1 : 0;
 	builder.uniform("destOrigin") = SkV2{ source.destOrigin[0],
 		source.destOrigin[1] };
 	builder.uniform("srcSize") = SkV2{ source.srcSize[0], source.srcSize[1] };
@@ -5181,6 +5182,7 @@ SkiaPainter::_RasterComposite(const SkIRect& bounds,
 	blend.special = source.special;
 	blend.blendAlpha = source.blendAlpha;
 	blend.linear = !sClassic && !source.text ? 1 : 0;
+	blend.glass = fTarget->IsGlass() ? 1 : 0;
 	rgb_color high = source.special == kSpecialBlendLine32
 		? source.specialColor : fHighColor;
 	blend.high[0] = high.red;
