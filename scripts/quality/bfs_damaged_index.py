@@ -1090,10 +1090,13 @@ def folder_not_read(volume: Volume) -> list[str]:
     for block in blocks:
         volume.image.write_bytes(contents)
         statuses = {}
-        more, _ = volume.session(f"block {block} of a folder", [
+        more, output = volume.session(f"block {block} of a folder", [
             (f"r5noread at {block}", False), ("r5rmdir /myfs/t", True),
             ("r5noread used", None), ("sync", False)], statuses=statuses)
-        refused += statuses["r5noread used"] == 0
+        if statuses["r5noread used"] == 0:
+            refused += 1
+            if "not empty" in output.lower():
+                more.append("the reason was not told")
         again, output = volume.session(f"block {block} of a folder, after", [
             ("ls /myfs/t/f1", False), ("checkfs", False)])
         more += again

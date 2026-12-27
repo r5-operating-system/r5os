@@ -2043,8 +2043,12 @@ Inode::CreateAttribute(Transaction& transaction, const char* name, uint32 type,
 //	#pragma mark - directory tree
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
-Inode::IsEmpty()
+Inode::IsEmpty(status_t* _status)
+// SPDX-SnippetEnd
 {
 	TreeIterator iterator(fTree);
 
@@ -2068,6 +2072,8 @@ Inode::IsEmpty()
 			return false;
 	}
 	// What cannot be read may have files: they would be lost with the folder.
+	if (status != B_ENTRY_NOT_FOUND && _status != NULL)
+		*_status = status;
 	return status == B_ENTRY_NOT_FOUND;
 	// SPDX-SnippetEnd
 }
@@ -4761,8 +4767,9 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status = vnode.Get(&inode);
-	if (r5_error_passes(status)) {
-		// Only its entry would go, and the file would keep its blocks.
+	if (r5_error_passes(status) || status == B_IO_ERROR) {
+		// Only its entry would go, and the file would keep its blocks. All
+		// files in a folder would be lost with it, and the next read may work.
 		return status;
 	}
 	// SPDX-SnippetEnd
@@ -4798,8 +4805,13 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 			return isDirectory ? B_NOT_A_DIRECTORY : B_IS_A_DIRECTORY;
 
 		// only delete empty directories
-		if (isDirectory && !inode->IsEmpty())
-			return B_DIRECTORY_NOT_EMPTY;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = B_DIRECTORY_NOT_EMPTY;
+		if (isDirectory && !inode->IsEmpty(&status))
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	// remove_vnode() allows the inode to be accessed until the last put_vnode()
@@ -5225,6 +5237,9 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 			volume->ToVnode(fInode->Attributes()), (void**)&fAttributes);
 		if (status != B_OK) {
 			fAttributes = NULL;
+			// (the last one can have been removed meanwhile, and the folder)
+			if (fInode->Attributes().IsZero())
+				return B_ENTRY_NOT_FOUND;
 			FATAL(("The attributes of inode %" B_PRIdINO " cannot be opened: "
 				"%s\n", fInode->ID(), strerror(status)));
 			return status == B_ENTRY_NOT_FOUND ? B_BAD_DATA : status;
@@ -5258,7 +5273,13 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 		*_id = id;
 	}
 
-	return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (B_ENTRY_NOT_FOUND would say that there are no more; the VFS returns it
+	// for what is not in memory while the volume is unmounted by force)
+	return status == B_ENTRY_NOT_FOUND ? B_BAD_DATA : status;
+	// SPDX-SnippetEnd
 }
 
 
