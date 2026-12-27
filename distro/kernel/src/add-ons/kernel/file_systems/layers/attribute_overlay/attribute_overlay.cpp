@@ -968,25 +968,25 @@ AttributeFile::CreateAttribute(const char* name, type_code type, int openMode,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-AttributeFile::OpenAttribute(const char *name, int openMode,
-	AttributeEntry **_entry)
+AttributeFile::OpenAttribute(const char* name, int openMode,
+	AttributeEntry** _entry)
 {
-	AttributeEntry *entry = FindAttribute(name);
+	AttributeEntry* entry = FindAttribute(name);
 	if (entry == NULL)
 		return B_ENTRY_NOT_FOUND;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if ((openMode & O_TRUNC) != 0)
 		entry->SetSize(0);
 
 	entry->AcquireReference();
 	*_entry = entry;
-	// SPDX-SnippetEnd
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
