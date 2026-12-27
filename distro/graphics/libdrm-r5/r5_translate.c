@@ -562,7 +562,7 @@ r5_ring_of(int fd, uint32_t ipType)
 /* The row of the ring that decodes video, when it takes jobs now. NULL: there
  * is no such ring, or its engine is off. RADV then offers no video. */
 static const r5_gpu_ring *
-r5_video_ring(const r5_gpu_engine_info *engines)
+r5_video_ring(const r5_gpu_engine_table *engines)
 {
 	uint32_t i;
 	for (i = 0; i < engines->ring_count; i++) {
@@ -578,7 +578,7 @@ r5_video_ring(const r5_gpu_engine_info *engines)
  * per chip (soc15.c, codec_info_build()): the largest picture is the largest
  * width times the largest height. */
 static void
-r5_video_caps(const r5_gpu_engine_info *engines,
+r5_video_caps(const r5_gpu_engine_table *engines,
 	struct drm_amdgpu_info_video_caps *caps)
 {
 	uint32_t i;
@@ -624,7 +624,7 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 {
 	r5_gpu_info info;
 	r5_gpu_amd_info amd;
-	r5_gpu_engine_info engines;
+	r5_gpu_engine_table engines;
 	void *out;
 	int isStatic = (query->query == AMDGPU_INFO_DEV_INFO
 		|| query->query == AMDGPU_INFO_FW_VERSION
