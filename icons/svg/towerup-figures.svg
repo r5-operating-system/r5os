@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon towerup-figures, written by scripts/export-icons.py from icons/hvif/towerup-figures.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.099 -0.099 0 29.481 25.865)"><stop offset="0" stop-color="#7aaeef"/><stop offset="1" stop-color="#3c88e7"/></linearGradient><linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.099 -0.099 0 29.481 19.287)"><stop offset="0" stop-color="#fcd270"/><stop offset="1" stop-color="#fabc2e"/></linearGradient><linearGradient id="g12" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.099 -0.099 0 29.481 10.757)"><stop offset="0" stop-color="#7ac894"/><stop offset="1" stop-color="#3cae62"/></linearGradient></defs>
+<g opacity="0.408"><path d="M11.049 41.035L18.638 33.436L24.495 30.7L58.543 47.724L50.955 55.322L45.098 58.059L11.049 41.035Z" fill="#000000"/></g>
+<path d="M8.456 26.25L17.777 16.938L30.38 23.245L30.38 39.13L21.069 48.442L8.456 42.135L8.456 26.25Z" fill="#000000"/>
+<path d="M20.648 45.829L10.609 40.815L10.609 27.149L20.648 32.164L20.648 45.829Z" fill="#2c72ca"/>
+<path d="M20.648 45.829L28.236 38.24L28.236 24.575L20.648 32.164L20.648 45.829Z" fill="#1c487e"/>
+<path d="M20.648 32.164L10.609 27.149L18.198 19.56L28.236 24.575L20.648 32.164Z" fill="url(#g4)"/>
+<path d="M20.676 19.675L30.007 10.364L42.61 16.67L42.61 45.236L33.289 54.557L20.676 48.25L20.676 19.675Z" fill="#000000"/>
+<path d="M32.868 51.944L22.83 46.93L22.83 20.575L32.868 25.589L32.868 51.944Z" fill="#dca31f"/>
+<path d="M32.868 51.944L40.466 44.346L40.466 17.991L32.868 25.589L32.868 51.944Z" fill="#8a6613"/>
+<path d="M32.868 25.589L22.83 20.575L30.418 12.977L40.466 17.991L32.868 25.589Z" fill="url(#g8)"/>
+<path d="M32.906 11.149L42.227 1.828L54.83 8.134L54.83 51.351L45.51 60.672L32.906 54.365L32.906 11.149Z" fill="#000000"/>
+<path d="M45.098 58.059L35.05 53.035L35.05 12.039L45.098 17.063L45.098 58.059Z" fill="#2c964f"/>
+<path d="M45.098 58.059L52.687 50.461L52.687 9.465L45.098 17.063L45.098 58.059Z" fill="#1c5e32"/>
+<path d="M45.098 17.063L35.05 12.039L42.639 4.45L52.687 9.465L45.098 17.063Z" fill="url(#g12)"/>
+</svg>
