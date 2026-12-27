@@ -70,6 +70,12 @@ typedef struct transfer_data {
 	uhci_td *		data_descriptor;
 	bool			incoming;
 	bool			canceled;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			waiting;
+		// for another transfer of the same pipe, and not linked yet
+	// SPDX-SnippetEnd
 	uint16			free_after_frame;
 	transfer_data *	link;
 } transfer_data;
@@ -152,6 +158,15 @@ static	int32						InterruptHandler(void *data);
 										uhci_td *firstDescriptor,
 										uhci_td *dataDescriptor,
 										bool directionIn);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void						StartTransfer(transfer_data* data);
+		void						StartWaitingTransfer(Pipe* pipe);
+		bool						IsBeingCanceled(Pipe* pipe);
+		void						WaitForNextFrame();
+		void						StoreDataToggle(transfer_data* data);
+		// SPDX-SnippetEnd
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,
 										uhci_td **isoRequest,

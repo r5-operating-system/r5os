@@ -49,6 +49,8 @@ static void run_finisher();
 static void set_stopped(bool stopped);
 static void init_registers(pci_info& info, pci_device_module_info& pci);
 static void controller_was_reset();
+// The controller writes the status of the descriptor that it had read.
+static void write_status_back();
 // what only one of the drivers has: the test of that driver sets it
 extern void (*gExtraTests)();
 
@@ -123,10 +125,30 @@ acquire_sem(sem_id id)
 }
 
 
+// for a test that has to know how long the driver waits, or that does something
+// meanwhile
+static void (*sSnoozeHook)(bigtime_t);
+
+// how many times EHCI does not answer its doorbell
+static int sSilentDoorbells;
+
+
 status_t
-acquire_sem_etc(sem_id id, int32 count, uint32, bigtime_t)
+acquire_sem_etc(sem_id id, int32 count, uint32, bigtime_t timeout)
 {
-	sSems[id] -= count;
+	if (sSems[id] >= count) {
+		sSems[id] -= count;
+		return B_OK;
+	}
+
+	// The doorbell of EHCI: the controller goes around its list and answers.
+	if (sSnoozeHook != NULL)
+		sSnoozeHook(0);
+	if (sSilentDoorbells > 0) {
+		sSilentDoorbells--;
+		return B_TIMED_OUT;
+	}
+	run_controller();
 	return B_OK;
 }
 
@@ -150,15 +172,12 @@ get_sem_count(sem_id id, int32* count)
 }
 
 
-// for a test that has to know how long the driver waits
-static void (*sSnoozeHook)(bigtime_t);
-
-
 void
 snooze(bigtime_t time)
 {
 	if (sSnoozeHook != NULL)
 		sSnoozeHook(time);
+	sFrame = (sFrame + 1) & 0x7ff;
 	// The controller goes on while a cancel waits for it.
 	if (sController != NULL)
 		run_controller();
@@ -260,6 +279,10 @@ receive(uint8* buffer, size_t length)
 // the number (0 or 1) that the device expects or gives the next packet
 static bool sToggles[2];
 static int sWrongToggles;
+// the packet, counted from 1, that the device does not answer (UHCI and EHCI)
+static int sFailPacket;
+// the device refuses the next packet (UHCI and EHCI)
+static bool sStallPacket;
 
 
 /*!	The packets of a descriptor go over the bus, the first one with the number
@@ -355,6 +378,222 @@ static void
 cancel_out()
 {
 	sController->CancelQueuedTransfers(&sOut, false);
+}
+
+
+/*!	Two reads at once. The answer to the first one is short, and what comes
+	after it is for the second one.
+*/
+static void
+test_two_reads(size_t length, const char* what)
+{
+	std::vector<uint8> data(20000);
+	std::vector<uint8> next(64);
+	Request request;
+	Request nextRequest;
+	sToSend = pattern(length);
+	sSent = 0;
+	const int wrongToggles = sWrongToggles;
+	submit(sIn, data, request);
+	submit(sIn, next, nextRequest);
+	run_all();
+	const bool first = request.callbacks == 1 && request.status == B_OK
+		&& request.length == length && nextRequest.callbacks == 0;
+	sToSend.resize(length + 64, 0x5a);
+	run_all();
+	check(first && nextRequest.callbacks == 1 && nextRequest.status == B_OK
+			&& nextRequest.length == 64 && next[63] == 0x5a
+			&& sWrongToggles == wrongToggles,
+		what);
+	sController->CancelQueuedTransfers(&sIn, false);
+	run_finisher();
+}
+
+
+/*!	A write fails at its third packet while another one waits. The device did
+	get the first two.
+*/
+static void
+test_error()
+{
+	std::vector<uint8> data = pattern(200);
+	std::vector<uint8> next = pattern(64);
+	Request request;
+	Request nextRequest;
+	sReceived.clear();
+	const int wrongToggles = sWrongToggles;
+	submit(sOut, next, request);
+	run_all();
+	request = Request();
+	sFailPacket = 3;
+	submit(sOut, data, request);
+	submit(sOut, next, nextRequest);
+	run_all();
+	check(request.callbacks == 1 && request.status != B_OK
+			&& nextRequest.callbacks == 1 && nextRequest.status == B_OK
+			&& sReceived.size() == 64 + 128 + 64
+			&& sWrongToggles == wrongToggles,
+		"a write after one that failed");
+}
+
+
+/*!	Reads that are canceled just after the controller has asked the device, which
+	had nothing. That is what happens with a keyboard when one of the programs
+	that have it open closes it (#6233). Then the keys come, one by one.
+*/
+static void
+test_cancel_while_reading()
+{
+	const int kCancels = 5;
+	std::vector<uint8> data(64);
+	Request canceled[kCancels];
+	Request request;
+	const int wrongToggles = sWrongToggles;
+	sToSend.clear();
+	sSent = 0;
+	for (int i = 0; i < kCancels; i++) {
+		submit(sIn, data, canceled[i]);
+		run_controller();
+		sController->CancelQueuedTransfers(&sIn, false);
+		write_status_back();
+		run_finisher();
+	}
+	submit(sIn, data, request);
+	run_all();
+	sToSend = pattern(64);
+	run_all();
+	bool ok = true;
+	for (int i = 0; i < kCancels; i++)
+		ok &= canceled[i].callbacks == 1 && canceled[i].status == B_CANCELED;
+	check(ok && request.callbacks == 1 && request.status == B_OK
+			&& memcmp(&data[0], &sToSend[0], 64) == 0
+			&& sWrongToggles == wrongToggles,
+		"the first packet after five cancels comes in");
+	sController->CancelQueuedTransfers(&sIn, false);
+	run_finisher();
+
+	// it comes before the finisher has cleaned up
+	Request first;
+	Request second;
+	sToSend.clear();
+	sSent = 0;
+	submit(sIn, data, first);
+	run_controller();
+	sController->CancelQueuedTransfers(&sIn, false);
+	submit(sIn, data, second);
+	sToSend = pattern(64);
+	run_all();
+	check(first.callbacks == 1 && first.status == B_CANCELED
+			&& second.callbacks == 1 && second.status == B_OK,
+		"a packet right after a cancel comes in");
+	sController->CancelQueuedTransfers(&sIn, false);
+	run_finisher();
+}
+
+
+/*!	One packet of a read has come in when it is canceled. */
+static void
+test_toggle_after_cancel()
+{
+	std::vector<uint8> data(128);
+	std::vector<uint8> next(64);
+	Request request;
+	Request nextRequest;
+	const int wrongToggles = sWrongToggles;
+	sToSend = pattern(64);
+	sSent = 0;
+	submit(sIn, data, request);
+	run_controller();
+	sController->CancelQueuedTransfers(&sIn, false);
+	submit(sIn, next, nextRequest);
+	sToSend.resize(128, 0x5a);
+	run_all();
+	check(request.callbacks == 1 && nextRequest.callbacks == 1
+			&& nextRequest.status == B_OK && next[63] == 0x5a
+			&& sWrongToggles == wrongToggles,
+		"the packet after a cancel has the right number");
+	sWrongToggles = wrongToggles;
+	sToggles[1] = sIn.DataToggle();
+	sController->CancelQueuedTransfers(&sIn, false);
+	run_finisher();
+}
+
+
+static std::vector<uint8> sDuring(64);
+static Request sDuringRequest;
+
+
+static void
+submit_during(bigtime_t)
+{
+	sSnoozeHook = NULL;
+	submit(sIn, sDuring, sDuringRequest);
+}
+
+
+/*!	Another thread queues a read while a cancel waits for the controller. */
+static void
+test_submit_during_cancel()
+{
+	std::vector<uint8> data(64);
+	Request request;
+	sToSend.clear();
+	sSent = 0;
+	submit(sIn, data, request);
+	run_controller();
+	sSnoozeHook = submit_during;
+	sController->CancelQueuedTransfers(&sIn, false);
+	const bool submitted = sSnoozeHook == NULL;
+	sSnoozeHook = NULL;
+	sToSend = pattern(64);
+	run_all();
+	check(submitted && request.callbacks == 1 && request.status == B_CANCELED
+			&& sDuringRequest.callbacks == 1 && sDuringRequest.status == B_OK,
+		"a read that is queued during a cancel goes on");
+	sController->CancelQueuedTransfers(&sIn, false);
+	run_finisher();
+}
+
+
+static void
+clear_stall_when_done(void* cookie, status_t status, void* data, size_t length)
+{
+	transfer_done(cookie, status, data, length);
+	sIn.SetDataToggle(false);
+	sToggles[1] = false;
+}
+
+
+/*!	The device refuses a read while another one waits, and the driver clears the
+	stall in its callback.
+*/
+static void
+test_stall()
+{
+	std::vector<uint8> data(64);
+	std::vector<uint8> next(64);
+	Request request;
+	Request nextRequest;
+	const int wrongToggles = sWrongToggles;
+	sToSend = pattern(64);
+	sSent = 0;
+	if (!sIn.DataToggle()) {
+		submit(sIn, data, request);
+		run_all();
+		request = Request();
+		sToSend = pattern(64);
+		sSent = 0;
+	}
+	sStallPacket = true;
+	sController->SubmitTransfer(new Transfer(&sIn, &data[0], data.size(),
+		clear_stall_when_done, &request));
+	submit(sIn, next, nextRequest);
+	run_all();
+	check(request.callbacks == 1 && request.status == B_DEV_STALLED
+			&& nextRequest.callbacks == 1 && nextRequest.status == B_OK
+			&& sWrongToggles == wrongToggles,
+		"a read that waits behind a stall starts after the callback");
+	sWrongToggles = wrongToggles;
 }
 
 
@@ -534,6 +773,83 @@ main()
 			"the callback of a large write queues the next transfer");
 	}
 	{
+		// two writes at once, the first one with one packet
+		std::vector<uint8> data = pattern(10);
+		std::vector<uint8> next = pattern(20000);
+		std::vector<uint8> last = pattern(64);
+		Request requests[3];
+		sReceived.clear();
+		const int wrongToggles = sWrongToggles;
+		submit(sOut, data, requests[0]);
+		submit(sOut, next, requests[1]);
+		submit(sOut, last, requests[2]);
+		run_all();
+		std::vector<uint8> all = data;
+		all.insert(all.end(), next.begin(), next.end());
+		all.insert(all.end(), last.begin(), last.end());
+		check(requests[0].callbacks == 1 && requests[1].callbacks == 1
+				&& requests[2].callbacks == 1 && requests[1].status == B_OK
+				&& requests[1].length == next.size() && sReceived == all
+				&& sWrongToggles == wrongToggles,
+			"three writes at once");
+	}
+	{
+		std::vector<uint8> data(64);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(128);
+		sSent = 0;
+		const int wrongToggles = sWrongToggles;
+		submit(sIn, data, request);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(request.callbacks == 1 && nextRequest.callbacks == 1
+				&& memcmp(data.data(), sToSend.data(), 64) == 0
+				&& memcmp(next.data(), sToSend.data() + 64, 64) == 0
+				&& sWrongToggles == wrongToggles,
+			"two reads at once");
+	}
+	{
+		// a large one waits for a small one, and nothing may follow it
+		std::vector<uint8> data = pattern(kLarge);
+		Request request;
+		sReceived.clear();
+		sSmallRequest = Request();
+		submit_small();
+		submit(sOut, data, request);
+		Request refused;
+		const status_t status = submit(sOut, sSmall, refused);
+		run_all();
+		check(sSmallRequest.callbacks == 1 && request.callbacks == 1
+				&& request.status == B_OK && request.length == kLarge
+				&& sReceived.size() == kLarge + sSmall.size()
+				&& status == B_DEV_RESOURCE_CONFLICT,
+			"a large write waits for a small one");
+	}
+	{
+		// one of them waits when they are canceled, and another one follows
+		std::vector<uint8> data(64);
+		std::vector<uint8> next(64);
+		Request requests[4];
+		sToSend.clear();
+		sSent = 0;
+		submit(sIn, data, requests[0]);
+		submit(sIn, data, requests[1]);
+		run_controller();
+		sController->CancelQueuedTransfers(&sIn, false);
+		submit(sIn, data, requests[2]);
+		submit(sIn, next, requests[3]);
+		sToSend = pattern(128);
+		run_all();
+		check(requests[0].callbacks == 1 && requests[1].callbacks == 1
+				&& requests[1].status == B_CANCELED
+				&& requests[2].callbacks == 1 && requests[2].status == B_OK
+				&& requests[3].callbacks == 1 && requests[3].status == B_OK
+				&& memcmp(next.data(), sToSend.data() + 64, 64) == 0,
+			"two reads after a cancel of two");
+	}
+	{
 		// the buffer cannot be reached when the next fragment is due
 		std::vector<uint8> data = pattern(kLarge);
 		Request request;
@@ -567,6 +883,11 @@ main()
 				&& next[63] == 0x5a,
 			"no access to what was read: an error");
 	}
+	test_two_reads(10, "two reads, one packet for the first");
+	test_two_reads(100, "two reads, two packets for the first");
+	test_two_reads(8192 + 10, "two reads, the first one ends further on");
+	test_cancel_while_reading();
+	test_toggle_after_cancel();
 	if (gExtraTests != NULL)
 		gExtraTests();
 	check(sWrongToggles == 0, "every packet has the right number");

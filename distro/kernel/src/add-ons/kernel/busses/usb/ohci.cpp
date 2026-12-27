@@ -721,6 +721,14 @@ OHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 				snooze(1000);
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the packets that went through moved the toggle of the device
+			if (first == NULL && (pipe->Type() & USB_OBJECT_ISO_PIPE) == 0)
+				_StoreDataToggle(current);
+			// SPDX-SnippetEnd
+
 			// Clear the endpoint
 			current->endpoint->head_physical_descriptor
 				= current->endpoint->tail_physical_descriptor;
@@ -2113,6 +2121,47 @@ OHCI::_StartStatusStage(transfer_data* transfer)
 		_WriteReg(OHCI_COMMAND_STATUS, OHCI_CONTROL_LIST_FILLED);
 	}
 	Unlock();
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the pipe the data toggle of the next packet, before the endpoint is
+	emptied. \a first is the first transfer of the pipe. The endpoint is
+	stopped and the controller is locked.
+*/
+void
+OHCI::_StoreDataToggle(transfer_data* first)
+{
+	Pipe* pipe = first->transfer->TransferPipe();
+	const uint32 head = first->endpoint->head_physical_descriptor;
+	bool toggle = (head & OHCI_ENDPOINT_TOGGLE_CARRY) != 0;
+
+	// The descriptor that is next can have a toggle of its own: the first one
+	// after a pause has, and so does one that is partly done.
+	for (transfer_data* it = first; it != NULL; it = it->link) {
+		if (it->transfer == NULL || it->transfer->TransferPipe() != pipe)
+			continue;
+
+		ohci_general_td* descriptor = it->first_descriptor;
+		while (descriptor != NULL) {
+			if (descriptor->physical_address
+					== (head & OHCI_ENDPOINT_HEAD_MASK)) {
+				const uint32 own = descriptor->flags & OHCI_TD_TOGGLE_MASK;
+				if (own != OHCI_TD_TOGGLE_CARRY)
+					toggle = own == OHCI_TD_TOGGLE_1;
+				pipe->SetDataToggle(toggle);
+				return;
+			}
+			if (descriptor == it->last_descriptor)
+				break;
+			descriptor
+				= (ohci_general_td*)descriptor->next_logical_descriptor;
+		}
+	}
+	pipe->SetDataToggle(toggle);
 }
 // SPDX-SnippetEnd
 
