@@ -359,10 +359,16 @@ HIDReport::WaitForReport(bigtime_t timeout)
 	if (_TakeReport())
 		return B_OK;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result != B_OK) {
-		TRACE_ALWAYS("scheduling transfer failed\n");
+		// "busy": the device says itself why, and the reader tries again
+		if (result != B_BUSY && result != B_INTERRUPTED)
+			TRACE_ALWAYS("scheduling transfer failed\n");
 		return result;
 	}
+	// SPDX-SnippetEnd
 
 	result = conditionVariableEntry.Wait(B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT, timeout);
 	TRACE("waiting for report returned with result: %s\n", strerror(result));

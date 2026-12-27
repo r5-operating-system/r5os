@@ -285,6 +285,13 @@ inline	uint32						ReadReg32(uint32 reg);
 		thread_id					fFinishThread;
 		bool						fStopThreads;
 		Pipe *						fProcessingPipe;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A fragmented transfer that is being finished. It is not on the list,
+		// but its next fragment can still follow.
+		Transfer*					fProcessingFragmented = NULL;
+		// SPDX-SnippetEnd
 
 		transfer_data *				fFreeList;
 		thread_id					fCleanupThread;

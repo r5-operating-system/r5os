@@ -76,7 +76,7 @@ enum {
 #	define EINVAL -2001
 #endif
 enum {
-	B_CAN_INTERRUPT = 1, B_JOYSTICK_DRIVER_BASE = 8000,
+	B_CAN_INTERRUPT = 1, B_SYSTEM_TIMEBASE = 0, B_JOYSTICK_DRIVER_BASE = 8000,
 	B_RELATIVE_TIMEOUT = 8, B_DO_NOT_RESCHEDULE = 2,
 	B_RELEASE_IF_WAITING_ONLY = 16, B_LOW_PRIORITY = 5, B_PAGE_SIZE = 4096,
 	B_ANY_KERNEL_ADDRESS = 1, B_ANY_ADDRESS = 0, B_32_BIT_CONTIGUOUS = 2,
@@ -106,6 +106,7 @@ static inline void atomic_set(int32* value, int32 to)
 	{ __atomic_store_n(value, to, __ATOMIC_RELEASE); }
 
 void snooze(bigtime_t time);
+status_t snooze_etc(bigtime_t time, int timebase, uint32 flags);
 bigtime_t system_time();
 
 sem_id create_sem(int32 count, const char* name);
