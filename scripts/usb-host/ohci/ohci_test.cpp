@@ -23,6 +23,7 @@ static int32 sSems[8];
 static int32 sSemCount;
 static int sFailures;
 int gTransfers;
+void (*gPrepareHook)();
 
 static bool sLowMemory;
 static bool sNoMalloc;
@@ -327,6 +328,26 @@ run_all()
 }
 
 
+static std::vector<uint8> sSmall(64, 0xee);
+static Request sSmallRequest;
+static status_t sSmallStatus;
+
+
+static void
+submit_small()
+{
+	sSmallStatus = submit(sOut, sSmall, sSmallRequest);
+}
+
+
+static void
+submit_small_when_done(void* cookie, status_t status, void* data, size_t length)
+{
+	transfer_done(cookie, status, data, length);
+	submit_small();
+}
+
+
 static void
 cancel_out()
 {
@@ -446,6 +467,34 @@ main()
 		check(requests[0].callbacks == 1 && requests[1].callbacks == 1
 				&& requests[2].callbacks == 1,
 			"a cancel without memory calls every callback");
+	}
+	{
+		// Another thread queues a transfer while the finisher has taken the
+		// large one off the list and has not sent its next fragment yet.
+		std::vector<uint8> data = pattern(kLarge);
+		Request request;
+		sReceived.clear();
+		sSmallRequest = Request();
+		submit(sOut, data, request);
+		gPrepareHook = submit_small;
+		run_all();
+		check(gPrepareHook == NULL && sSmallStatus == B_DEV_RESOURCE_CONFLICT
+				&& sSmallRequest.callbacks == 0 && request.callbacks == 1
+				&& request.status == B_OK && sReceived == data,
+			"nothing comes in between two fragments");
+	}
+	{
+		std::vector<uint8> data = pattern(kLarge);
+		Request request;
+		sReceived.clear();
+		sSmallRequest = Request();
+		sOHCI->SubmitTransfer(new Transfer(&sOut, &data[0], data.size(),
+			submit_small_when_done, &request));
+		run_all();
+		check(request.callbacks == 1 && sSmallStatus == B_OK
+				&& sSmallRequest.callbacks == 1
+				&& sReceived.size() == kLarge + sSmall.size(),
+			"the callback of a large write queues the next transfer");
 	}
 	check(gTransfers == 0 && sOHCI->fFirstTransfer == NULL,
 		"no transfer is left");

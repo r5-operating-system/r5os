@@ -84,6 +84,8 @@ private:
 
 
 extern int gTransfers;
+extern void (*gPrepareHook)();
+	// runs once, when a transfer is prepared: another thread
 
 
 class Transfer {
@@ -113,7 +115,9 @@ public:
 					{ size_t step = FragmentLength(); fVector.base += step;
 						fVector.length -= step; fActualLength += length; }
 	status_t	InitKernelAccess() { return B_OK; }
-	status_t	PrepareKernelAccess() { return B_OK; }
+	status_t	PrepareKernelAccess()
+					{ void (*hook)() = gPrepareHook; gPrepareHook = NULL;
+						if (hook != NULL) hook(); return B_OK; }
 	Transfer*	Next() const { return fNext; }
 	void		SetNext(Transfer* next) { fNext = next; }
 	void		Finished(uint32 status, size_t length)

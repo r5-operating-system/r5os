@@ -1071,15 +1071,24 @@ OHCI::_AddPendingTransfer(Transfer *transfer,
 	// We do not support queuing other transfers in tandem with a fragmented one.
 	// (Was in _SubmitTransfer(), without the lock that the finisher holds when
 	// it takes a transfer off the list and deletes it.)
-	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
-		if (it->transfer != NULL
+	bool conflict = fProcessingFragmented != NULL
+		&& fProcessingFragmented != transfer
+		&& fProcessingFragmented->TransferPipe() == transfer->TransferPipe();
+	for (transfer_data* it = fFirstTransfer; it != NULL && !conflict;
+			it = it->link) {
+		conflict = it->transfer != NULL
 			&& it->transfer->TransferPipe() == transfer->TransferPipe()
-			&& it->transfer->IsFragmented()) {
-			TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
-			Unlock();
-			delete data;
-			return B_DEV_RESOURCE_CONFLICT;
-		}
+			&& it->transfer->IsFragmented();
+	}
+	if (conflict) {
+		TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
+		Unlock();
+		delete data;
+		return B_DEV_RESOURCE_CONFLICT;
+	}
+	if (fProcessingFragmented == transfer) {
+		// its next fragment: from here on it is on the list again
+		fProcessingFragmented = NULL;
 	}
 	// SPDX-SnippetEnd
 
@@ -1313,6 +1322,13 @@ OHCI::_FinishTransfers()
 				if (!transfer->canceled)
 					fProcessingPipe = transfer->transfer->TransferPipe();
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (!transfer->canceled && transfer->transfer->IsFragmented())
+					fProcessingFragmented = transfer->transfer;
+				// SPDX-SnippetEnd
+
 				transfer->link = NULL;
 				Unlock();
 			}
@@ -1392,6 +1408,11 @@ OHCI::_FinishTransfers()
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
+				// No fragment follows, so the callback may queue a transfer.
+				if (fProcessingFragmented != NULL && Lock()) {
+					fProcessingFragmented = NULL;
+					Unlock();
+				}
 				transfer->transfer->Finished(finishStatus, actualLength);
 				// SPDX-SnippetEnd
 				fProcessingPipe = NULL;
