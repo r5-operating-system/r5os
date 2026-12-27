@@ -15,7 +15,9 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include <map>
 #include <string>
+#include <vector>
 
 #define EXFAT_HOST_TEST 1
 #include "exfat.h"
@@ -28,6 +30,10 @@ struct image {
 	bool	flush_fails;
 	std::string	order;
 		// W for each block written, F for each flush
+	bool	keep_back;
+		// Writes stay here until a flush, as in the block cache.
+	std::map<uint64, std::vector<uint8> >	waiting;
+	uint64	last_block;
 };
 
 
@@ -38,6 +44,12 @@ image_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 	uint64 offset = block * disk->block_size;
 	size_t length = (size_t)blocks * disk->block_size;
 	uint8* out = (uint8*)buffer;
+	std::map<uint64, std::vector<uint8> >::iterator found
+		= disk->waiting.find(block);
+	if (blocks == 1 && found != disk->waiting.end()) {
+		memcpy(buffer, &found->second[0], length);
+		return B_OK;
+	}
 	while (length > 0) {
 		ssize_t got = pread(disk->fd, out, length, (off_t)offset);
 		if (got < 0)
@@ -64,6 +76,11 @@ image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 	uint64 offset = block * disk->block_size;
 	size_t length = (size_t)blocks * disk->block_size;
 	const uint8* in = (const uint8*)buffer;
+	if (disk->keep_back && blocks == 1) {
+		disk->waiting[block].assign(in, in + length);
+		disk->last_block = block;
+		return B_OK;
+	}
 	while (length > 0) {
 		ssize_t put = pwrite(disk->fd, in, length, (off_t)offset);
 		if (put < 0)
@@ -81,12 +98,24 @@ image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 static status_t
 image_flush(void* cookie, uint64 block, uint32 blocks)
 {
-	(void)block;
-	(void)blocks;
 	image* disk = (image*)cookie;
 	if (disk->flush_fails)
 		return B_IO_ERROR;
 	disk->order += 'F';
+	std::map<uint64, std::vector<uint8> >::iterator next
+		= disk->waiting.begin();
+	while (next != disk->waiting.end()) {
+		if (blocks != 0 && (next->first < block
+				|| next->first >= block + blocks)) {
+			next++;
+			continue;
+		}
+		if (pwrite(disk->fd, &next->second[0], next->second.size(),
+				(off_t)(next->first * disk->block_size))
+				!= (ssize_t)next->second.size())
+			return B_IO_ERROR;
+		disk->waiting.erase(next++);
+	}
 	if (fsync(disk->fd) != 0)
 		return B_IO_ERROR;
 	return B_OK;
@@ -138,6 +167,7 @@ run(const char* path, bool large)
 	media.block_size = 1u << shift;
 	media.writes_left = -1;
 	media.flush_fails = false;
+	media.keep_back = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;
@@ -531,6 +561,8 @@ cut_power(const char* path)
 	/* The first write marks the boot sector dirty. Later writes fail, which
 	   is the power loss. */
 	media.writes_left = 1;
+	media.flush_fails = false;
+	media.keep_back = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;
@@ -632,6 +664,7 @@ seed(const char* path)
 	media.block_size = 1u << shift;
 	media.writes_left = -1;
 	media.flush_fails = false;
+	media.keep_back = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;
@@ -803,6 +836,7 @@ pull(const char* path)
 	media.block_size = 1u << shift;
 	media.writes_left = -1;
 	media.flush_fails = false;
+	media.keep_back = false;
 	exfat_store store;
 	store.cookie = &media;
 	store.read = image_read;
@@ -1163,15 +1197,128 @@ test_chain_loops(void)
 }
 
 
+/*!	A file is moved, and the power goes when the disk has everything up to the
+	last flush, and of the rest only the block that was written last: the one
+	with the old name. The file has to be there under one of its names, in a new
+	look at the disk.
+*/
+static int
+move_and_cut(const char* path, const char* what, int files, bool replace)
+{
+	int fd = open(path, O_RDWR);
+	uint8 boot[512];
+	if (fd < 0 || pread(fd, boot, sizeof(boot), 0) != (ssize_t)sizeof(boot))
+		return fail(path, B_IO_ERROR);
+	image media;
+	media.fd = fd;
+	media.block_size = 1u << boot[108];
+	media.writes_left = -1;
+	media.flush_fails = false;
+	media.keep_back = true;
+	media.last_block = 0;
+	exfat_store store;
+	store.cookie = &media;
+	store.read = image_read;
+	store.write = image_write;
+	store.flush = image_flush;
+	store.drive_flush = NULL;
+	exfat_disk disk;
+	status_t status = exfat_disk_open(&store, boot, &disk);
+	if (status != B_OK || !disk.can_write)
+		return fail("move open", status);
+	exfat_node root;
+	exfat_root(&store, &disk, &root);
+	exfat_time time = now_time();
+	exfat_node from;
+	exfat_node node;
+	std::string folder(what);
+	status = exfat_create(&store, &disk, NULL, &root, (folder + "-from").c_str(),
+		true, 0, &time, &from);
+	if (status == B_OK) {
+		status = exfat_create(&store, &disk, &root, &from, "old.bin", false, 0,
+			&time, &node);
+	}
+	if (status == B_OK)
+		status = image_flush(&media, 0, 0);
+	// Nothing of this folder is on the disk yet when the file moves into it.
+	exfat_node to;
+	if (status == B_OK) {
+		status = exfat_create(&store, &disk, NULL, &root,
+			(folder + "-to").c_str(), true, 0, &time, &to);
+	}
+	for (int i = 0; status == B_OK && i < files; i++) {
+		status = exfat_create(&store, &disk, &root, &to,
+			("file" + std::to_string(i)).c_str(), false, 0, &time, &node);
+	}
+	if (status == B_OK && replace) {
+		status = exfat_create(&store, &disk, &root, &to, "new.bin", false, 0,
+			&time, &node);
+	}
+	if (status != B_OK)
+		return fail("move prepare", status);
+	exfat_node moved;
+	status = exfat_rename(&store, &disk, &root, &from, "old.bin", &root, &to,
+		"new.bin", &time, &moved);
+	if (status != B_OK)
+		return fail("move", status);
+
+	std::vector<uint8> last = media.waiting[media.last_block];
+	media.waiting.clear();
+	media.keep_back = false;
+	if (last.size() != media.block_size
+		|| pwrite(fd, &last[0], last.size(),
+			(off_t)(media.last_block * media.block_size))
+			!= (ssize_t)last.size())
+		return fail("the last block", B_IO_ERROR);
+	exfat_disk_close(&disk);
+
+	// exfat_disk_open() refuses to write to a disk that was not unmounted, but
+	// it can be read.
+	exfat_disk again;
+	if (pread(fd, boot, sizeof(boot), 0) != (ssize_t)sizeof(boot))
+		return fail("move reread", B_IO_ERROR);
+	status = exfat_disk_open(&store, boot, &again);
+	if (status != B_OK)
+		return fail("move reopen", status);
+	exfat_root(&store, &again, &root);
+	exfat_node found;
+	bool there = false;
+	if (exfat_lookup(&store, &again, &root, (folder + "-to").c_str(), &to)
+			== B_OK
+		&& exfat_lookup(&store, &again, &to, "new.bin", &found) == B_OK)
+		there = true;
+	if (exfat_lookup(&store, &again, &root, (folder + "-from").c_str(), &from)
+			== B_OK
+		&& exfat_lookup(&store, &again, &from, "old.bin", &found) == B_OK)
+		there = true;
+	exfat_disk_close(&again);
+	// for the next one: as if the disk had been repaired
+	boot[106] &= ~2;
+	bool written = pwrite(fd, boot, sizeof(boot), 0) == (ssize_t)sizeof(boot);
+	close(fd);
+	if (!there || !written) {
+		fprintf(stderr, "%s: ", what);
+		return fail("the file is gone", B_ENTRY_NOT_FOUND);
+	}
+	printf("moved, %s\n", what);
+	return 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
 	if (argc < 2) {
-		fprintf(stderr, "usage: exfat_host <image> [large|cut|seed|pull]\n");
+		fprintf(stderr, "usage: exfat_host <image> [large|cut|move|seed|pull]\n");
 		return 2;
 	}
 	if (argc > 2 && strcmp(argv[2], "cut") == 0)
 		return cut_power(argv[1]);
+	if (argc > 2 && strcmp(argv[2], "move") == 0) {
+		return move_and_cut(argv[1], "new folder", 0, false)
+			|| move_and_cut(argv[1], "longer folder", 200, false)
+			|| move_and_cut(argv[1], "over another", 200, true);
+	}
 	if (argc > 2 && strcmp(argv[2], "seed") == 0)
 		return seed(argv[1]);
 	if (argc > 2 && strcmp(argv[2], "pull") == 0)
