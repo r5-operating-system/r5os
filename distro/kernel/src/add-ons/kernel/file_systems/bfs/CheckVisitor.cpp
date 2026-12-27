@@ -751,10 +751,10 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 		}
 
 		case BFS_CHECK_PASS_INDEX:
-			status = _AddInodeToIndices(inode);
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status = _AddInodeToIndices(inode);
 			if (status != B_OK) {
 				FATAL(("check: could not add node %" B_PRIdINO " to the "
 					"rebuilt indices: %s\n", inode->ID(), strerror(status)));
@@ -1777,20 +1777,20 @@ status_t
 CheckVisitor::_AddInodeToIndices(Inode* inode)
 {
 	while (true) {
-		check_index* refused = NULL;
-		status_t status = _AddInodeToIndex(inode, &refused);
-		if (refused == NULL)
+		fRefused = NULL;
+		status_t status = _AddInodeToIndex(inode);
+		if (fRefused == NULL)
 			return status;
 
 		// (what the others got was taken back with it)
-		_LeaveIndex(refused, status);
+		_LeaveIndex(fRefused, status);
 	}
 }
 // SPDX-SnippetEnd
 
 
 status_t
-CheckVisitor::_AddInodeToIndex(Inode* inode, check_index** _refused)
+CheckVisitor::_AddInodeToIndex(Inode* inode)
 {
 	Transaction transaction(GetVolume(), inode->BlockNumber());
 	// SPDX-SnippetBegin
@@ -1808,7 +1808,7 @@ CheckVisitor::_AddInodeToIndex(Inode* inode, check_index** _refused)
 		// SPDX-SnippetBegin
 		// SPDX-License-Identifier: MIT
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		*_refused = index;
+		fRefused = index;
 		// SPDX-SnippetEnd
 		index->inode->WriteLockInTransaction(transaction);
 
@@ -1873,7 +1873,7 @@ CheckVisitor::_AddInodeToIndex(Inode* inode, check_index** _refused)
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	*_refused = NULL;
+	fRefused = NULL;
 	// SPDX-SnippetEnd
 
 	return transaction.Done();

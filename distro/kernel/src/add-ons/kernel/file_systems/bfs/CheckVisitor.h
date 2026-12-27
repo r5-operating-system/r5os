@@ -135,8 +135,7 @@ private:
 			void				_IndicesDone();
 			status_t			_AddInodeToIndices(Inode* inode);
 			// SPDX-SnippetEnd
-			status_t			_AddInodeToIndex(Inode* inode,
-									check_index** _refused);
+			status_t			_AddInodeToIndex(Inode* inode);
 
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
@@ -207,6 +206,8 @@ private:
 			bool				fSharedBlocksComplete = true;
 			bool*				fSharedFound = NULL;
 				// while _CheckIndexBlocks() looks for them
+			check_index*		fRefused = NULL;
+				// the index that _AddInodeToIndex() failed for
 			bool				fIndicesFilled = false;
 				// the index pass has seen every file until now
 

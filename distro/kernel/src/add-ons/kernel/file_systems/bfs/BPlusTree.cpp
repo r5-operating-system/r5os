@@ -1269,12 +1269,7 @@ BPlusTree::MakeEmpty()
 		// SPDX-SnippetBegin
 		// SPDX-License-Identifier: MIT
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		const bool isFull = offset % perTransaction == 0;
-		// SPDX-SnippetEnd
-		if (isFull) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+		if (offset % perTransaction == 0) {
 			status_t status = transaction.Done();
 			if (status == B_OK) {
 				status = transaction.Start(fStream->GetVolume(),
@@ -1282,9 +1277,9 @@ BPlusTree::MakeEmpty()
 			}
 			if (status != B_OK)
 				return status;
-			// SPDX-SnippetEnd
 			fStream->WriteLockInTransaction(transaction);
 		}
+		// SPDX-SnippetEnd
 	}
 
 	return transaction.Done();
