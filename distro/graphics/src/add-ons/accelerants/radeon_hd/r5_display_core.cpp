@@ -404,6 +404,20 @@ static int32 sOutputGeneration = 1;
 static thread_id sOutputPollThread = -1;
 static sem_id sOutputPollSem = -1;
 static int32 sDisplayStop = 0;
+// The screens are off for a sleep (display_sleep_hook()); sOutputLock held
+static bool sDisplayAsleep = false;
+// The screens are off by B_SET_DPMS_MODE (dpms_set_hook()), and the engine runs
+// on; sOutputLock held
+static bool sDisplayDark = false;
+
+
+//!	What a hook changes now comes on the screens later. sOutputLock is held.
+static inline bool
+screens_are_off()
+{
+	return sDisplayAsleep || sDisplayDark;
+}
+
 
 static void cursor_program_locked();
 static void outputs_unlock();
@@ -478,16 +492,19 @@ output_display_mode(const r5_display_mode& m, display_mode* mode)
 }
 
 
-// Shows the main screen and every output that is started or mirrored.
-// Called with sOutputLock held.
+// Shows the main screen and every output that is started or mirrored, or the
+// main screen alone. Called with sOutputLock held.
 static int
-outputs_commit()
+outputs_commit(bool mainOnly = false)
 {
+	if (screens_are_off())
+		return 0;
+		// it comes on the screens when they are on again
 	r5_display_output list[1 + kMaxOutputs];
 	uint32 count = 0;
 	if (sHaveMain)
 		list[count++] = sMain;
-	for (uint32 i = 0; i < sOutputCount; i++) {
+	for (uint32 i = 0; i < sOutputCount && !mainOnly; i++) {
 		const core_output& output = sOutputs[i];
 		if (!output.connected || (!output.active && !output.mirrored))
 			continue;
@@ -520,7 +537,7 @@ outputs_poll_thread(void*)
 		if (atomic_get(&sDisplayStop) != 0)
 			break;
 		pthread_mutex_lock(&sOutputLock);
-		for (uint32 i = 0; i < sOutputCount; i++) {
+		for (uint32 i = 0; i < sOutputCount && !sDisplayAsleep; i++) {
 			core_output& output = sOutputs[i];
 			int hpd = r5_display_hpd(sDisplay, output.connector);
 			if (hpd < 0 || (hpd == 1) == output.connected) {
@@ -909,6 +926,11 @@ flip_hook(uint32 index, uint64 displayOffset, uint32 width, uint32 height,
 	}
 	r5_display_buffer wanted = *shown;
 	wanted.gpuAddress = address;
+	if (screens_are_off()) {
+		shown->gpuAddress = address;
+		outputs_unlock();
+		return B_OK;
+	}
 	int status = r5_display_flip(sDisplay, connector, &wanted);
 	if (status == 0)
 		shown->gpuAddress = address;
@@ -932,7 +954,10 @@ flip_pending_hook(uint32 index)
 	uint64 ownAddress = 0;
 	bool* logged = NULL;
 	int32 pending = B_BAD_INDEX;
-	if (flip_screen(index, &connector, &ownAddress, &logged) != NULL) {
+	if (screens_are_off()) {
+		pending = 0;
+			// no screen reads a buffer now
+	} else if (flip_screen(index, &connector, &ownAddress, &logged) != NULL) {
 		pending = r5_display_flip_pending(sDisplay, connector);
 		if (pending < 0)
 			pending = B_ERROR;
@@ -1018,7 +1043,7 @@ cursor_program_locked()
 {
 	atomic_set(&sCursorPending, 0);
 	if (!sHardwareCursor || sDisplay == NULL || !sHaveMain
-		|| sCursorShown < 0)
+		|| sCursorShown < 0 || screens_are_off())
 		return;
 	bool ok = cursor_program_on(sMain.connector, sMainLeft, sMainTop, true);
 	for (uint32 i = 0; i < sOutputCount; i++) {
@@ -1458,6 +1483,156 @@ retrace_start(const r5_display_output* shown, uint32 count)
 }
 
 
+// #pragma mark - Screens off and on
+
+
+static int
+display_power(bool on)
+{
+	bigtime_t start = system_time();
+	output_marker(true);
+	int status = r5_display_power(sDisplay, on);
+	output_marker(false);
+	report("sleep: screens %s: %s, %" B_PRId64 " ms", on ? "on" : "off",
+		status == 0 ? "done" : "FAILED", (system_time() - start) / 1000);
+	return status;
+}
+
+
+/*!	Another screen may be why a commit fails, for example a monitor that was
+	changed while the screens were off: the main screen alone. The others are then off;
+	app_server sees that and starts each of them once more
+	(R5OutputHWInterface::_Poll()). sOutputLock is held.
+*/
+static int
+commit_main_alone()
+{
+	uint32 others = 0;
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		if (sOutputs[i].connected && (sOutputs[i].active || sOutputs[i].mirrored))
+			others++;
+	}
+	if (!sHaveMain || others == 0)
+		return -1;
+	report("screens on: the main screen alone, without %" B_PRIu32 " other(s)",
+		others);
+	int status = outputs_commit(true);
+	if (status != 0)
+		return status;
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		sOutputs[i].active = false;
+		sOutputs[i].mirrored = false;
+	}
+	atomic_add(&sOutputGeneration, 1);
+	return 0;
+}
+
+
+/*!	The screens on again as they were, after a sleep with the engine first
+	("engine"). It is tried twice, and then with the main screen alone: without a
+	picture the computer is of no use to anybody. sOutputLock is held.
+*/
+static int
+screens_back(bool engine)
+{
+	int status = -1;
+	bool ready = !engine;
+	for (int32 i = 0; i < 2 && status != 0; i++) {
+		if (engine)
+			ready = display_power(true) == 0;
+		if (ready)
+			status = outputs_commit();
+	}
+	if (status != 0 && ready)
+		status = commit_main_alone();
+	return status;
+}
+
+
+/*!	All screens off for a sleep, or on again (r5_display_outputs.h), also when
+	they were off by dpms_set_hook() before: the power service sees by the
+	picture whether the computer can be used. When they do not come on, they
+	count as asleep: the other hooks leave an engine alone that does not run, and
+	the next call for the screens tries it again.
+*/
+static status_t
+display_sleep_hook(bool sleep)
+{
+	pthread_mutex_lock(&sOutputLock);
+	status_t result = B_OK;
+	bool back = !sleep && sDisplayAsleep;
+	if (sleep && !sDisplayAsleep) {
+		if (display_power(false) == 0)
+			sDisplayAsleep = true;
+		else {
+			result = B_ERROR;
+			back = true;
+		}
+	}
+	if (back) {
+		sDisplayAsleep = false;
+		sDisplayDark = false;
+			// or outputs_commit() does nothing
+		if (screens_back(true) != 0) {
+			sDisplayAsleep = true;
+			result = B_DEV_NOT_READY;
+		}
+	}
+	outputs_unlock();
+	return result;
+}
+
+
+/*!	B_SET_DPMS_MODE: the screens go off without a sleep, by the timer or the lid.
+	As Linux 7.2.11 does it (amdgpu_dm: a commit of 0 streams, and on again a
+	commit of the same streams; docs/DISPLAY-CORE.md, "Only the screens off"):
+	that turns off the backlight and the power of the panel too, and the engine
+	runs on. A panel or monitor has one kind of off here, so B_DPMS_STAND_BY and
+	B_DPMS_SUSPEND are that one.
+*/
+static status_t
+dpms_set_hook(uint32 mode)
+{
+	bool dark = mode != B_DPMS_ON;
+	status_t result = B_OK;
+	pthread_mutex_lock(&sOutputLock);
+	if (!sDisplayAsleep && dark != sDisplayDark) {
+		// During a sleep: they are off, and come on with the wake.
+		bigtime_t start = system_time();
+		int status;
+		if (dark) {
+			output_marker(true);
+			status = r5_display_commit(sDisplay, NULL, 0);
+			output_marker(false);
+			sDisplayDark = status == 0;
+			if (status != 0)
+				screens_back(false);
+		} else {
+			sDisplayDark = false;
+				// or outputs_commit() does nothing
+			status = screens_back(false);
+			sDisplayDark = status != 0;
+		}
+		if (status != 0)
+			result = B_ERROR;
+		report("screens %s: %s, %" B_PRId64 " ms", dark ? "off" : "on",
+			status == 0 ? "done" : "FAILED", (system_time() - start) / 1000);
+	}
+	outputs_unlock();
+	return result;
+}
+
+
+static uint32
+dpms_mode_hook()
+{
+	pthread_mutex_lock(&sOutputLock);
+	uint32 mode = screens_are_off() ? B_DPMS_OFF : B_DPMS_ON;
+	outputs_unlock();
+	return mode;
+}
+
+
 static int32
 main_built_in_hook()
 {
@@ -1466,6 +1641,13 @@ main_built_in_hook()
 			return sBootConnectors[i].type == R5_DISPLAY_CONNECTOR_EDP ? 1 : 0;
 	}
 	return 0;
+}
+
+
+bool
+r5_display_core_runs()
+{
+	return sHaveMain;
 }
 
 
@@ -1480,6 +1662,12 @@ r5_display_core_output_hook(uint32 feature)
 		return sHaveMain ? (void*)flip_hook : NULL;
 	if (feature == R5_DISPLAY_FLIP_PENDING)
 		return sHaveMain ? (void*)flip_pending_hook : NULL;
+	if (feature == R5_DISPLAY_SLEEP)
+		return sHaveMain ? (void*)display_sleep_hook : NULL;
+	if (feature == B_SET_DPMS_MODE)
+		return sHaveMain ? (void*)dpms_set_hook : NULL;
+	if (feature == B_DPMS_MODE)
+		return sHaveMain ? (void*)dpms_mode_hook : NULL;
 	if (feature == R5_DISPLAY_MAIN_BUILT_IN) {
 		return sHaveMain && sBootConnectorCount > 0
 			? (void*)main_built_in_hook : NULL;

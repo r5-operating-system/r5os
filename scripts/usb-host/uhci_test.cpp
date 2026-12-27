@@ -2,7 +2,7 @@
  * Copyright 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Host test of the transfer lists of uhci.cpp (#5885). It runs the real file
+ * Host test of the transfer lists of uhci.cpp (#5885, #6167). It runs the real file
  * against a small model of the controller, which walks the schedule by its
  * physical addresses as QEMU does. The "other CPU" runs at a chosen release
  * of a lock: there a cancel and the finisher come in between.
@@ -22,6 +22,7 @@
 
 static UHCI* sUHCI;
 static uint16 sFrame;
+static bool sSnoozeRunsFrames;
 static int32 sSems[8];
 static int32 sSemCount;
 static int sFailures;
@@ -158,6 +159,14 @@ get_sem_count(sem_id id, int32* count)
 void
 snooze(bigtime_t)
 {
+	// Nothing else runs meanwhile, so what is waited for never comes.
+	if (sSnoozeRunsFrames)
+		sFrame = (sFrame + 1) & 0x7ff;
+	static int sSnoozes;
+	if (++sSnoozes > 100000) {
+		printf("FAIL: waits for ever\n");
+		exit(1);
+	}
 }
 
 
@@ -372,6 +381,73 @@ reuse_memory()
 
 
 static void
+end_status(void* cookie, status_t status, void*, size_t)
+{
+	*(status_t*)cookie = status;
+}
+
+
+/*!	The keyboard sends the first of two fragments. Returns the transfer's
+	status, 1 while it has none.
+*/
+static status_t*
+send_first_fragment()
+{
+	static uint8 sBuffer[16];
+	static status_t sStatus;
+	sStatus = 1;
+	Transfer* transfer = new Transfer(&sKeyboard.pipe, sBuffer, 16, end_status,
+		&sStatus, 8);
+	if (sUHCI->SubmitTransfer(transfer) != B_OK) {
+		printf("FAIL: submitting\n");
+		exit(1);
+	}
+	sKeyboard.pending = 1;
+	for (int frame = 0; frame < 4 && sKeyboard.pending > 0; frame++)
+		run_frame();
+	return &sStatus;
+}
+
+
+/*!	What usb_audio has queued: transfers of four packets. */
+struct Stream {
+	Stream() : pipe(4, 1, 8, USB_OBJECT_ISO_PIPE) {}
+
+	void Queue(int index)
+	{
+		status[index] = 1;
+		data[index] = {};
+		for (int i = 0; i < 4; i++)
+			packets[index][i].request_length = 8;
+		data[index].packet_descriptors = packets[index];
+		data[index].packet_count = 4;
+		data[index].flags = USB_ISO_ASAP;
+		Transfer* transfer = new Transfer(&pipe, buffer, 32, end_status,
+			&status[index]);
+		transfer->SetIsochronous(&data[index]);
+		if (sUHCI->SubmitTransfer(transfer) != B_OK) {
+			printf("FAIL: submitting\n");
+			exit(1);
+		}
+	}
+
+	void RunFinisher()
+	{
+		sSnoozeRunsFrames = true;
+		sUHCI->fStopThreads = false;
+		sUHCI->FinishIsochronousTransfers();
+		sSnoozeRunsFrames = false;
+	}
+
+	Pipe						pipe;
+	uint8						buffer[32];
+	status_t					status[2];
+	usb_iso_packet_descriptor	packets[2][4];
+	usb_isochronous_data		data[2];
+};
+
+
+static void
 check(bool ok, const char* what)
 {
 	printf("%s: %s\n", ok ? "ok" : "FAIL", what);
@@ -468,6 +544,51 @@ main()
 	check(sTablet.received == 50 && sKeyboard.received == 50
 			&& sSecondKeyboard.received == 50 && freed == 0,
 		"closed while queueing: all devices work");
+
+	// A transfer in two fragments, cancelled when the second one waits.
+	close_keyboard();
+	const int transfers = Transfer::sCount;
+	status_t* status = send_first_fragment();
+	run_threads();
+	check(*status == 1 && Transfer::sCount == transfers + 1,
+		"the second fragment waits");
+	close_keyboard();
+	check(*status == B_CANCELED && Transfer::sCount == transfers,
+		"a transfer is cancelled between two fragments");
+
+	// The controller refuses the second fragment.
+	status = send_first_fragment();
+	sUHCI->fHostControllerHalted = true;
+	run_threads();
+	sUHCI->fHostControllerHalted = false;
+	check(*status == B_ERROR && Transfer::sCount == transfers,
+		"a transfer is gone when its second fragment is refused");
+
+	// isochronous transfers: done, cancelled, and cancelled before a halt
+	static Stream stream;
+	stream.Queue(0);
+	stream.RunFinisher();
+	check(stream.status[0] == B_OK && Transfer::sCount == transfers,
+		"an isochronous transfer is done");
+
+	stream.Queue(0);
+	stream.Queue(1);
+	sUHCI->CancelQueuedTransfers(&stream.pipe, false);
+	check(stream.status[0] == B_CANCELED && stream.status[1] == B_CANCELED
+			&& Transfer::sCount == transfers,
+		"the cancel ends isochronous transfers, with the callbacks");
+	stream.RunFinisher();
+	check(sUHCI->fFirstIsochronousTransfer == NULL
+			&& sUHCI->fLinkedIsoTDs == 0,
+		"their descriptors are freed afterwards");
+
+	stream.Queue(0);
+	sUHCI->CancelQueuedTransfers(&stream.pipe, false);
+	sUHCI->fHostControllerHalted = true;
+	sUHCI->CancelQueuedTransfers(&stream.pipe, true);
+	check(sUHCI->fFirstIsochronousTransfer == NULL
+			&& Transfer::sCount == transfers,
+		"nothing is left when the controller halts after a cancel");
 
 	return sFailures == 0 ? 0 : 1;
 }

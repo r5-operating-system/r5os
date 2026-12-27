@@ -29,6 +29,10 @@
 		r5shrink <folder> <size> [<file>]	resizefs. Before the first inode is
 										moved, another program fills the volume
 										with that file and deletes it
+		r5badcheck						starts checkfs in a way that BFS refuses
+		r5hold <file>					opens a file and keeps it open
+		r5hold							writes 3000 h to the end of it, and closes it
+		r5hold - write					the same, and it stays open
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -42,6 +46,7 @@
 #include "Journal.h"
 #include "ResizeVisitor.h"
 #include "Volume.h"
+#include "bfs_control.h"
 
 #include "syscalls.h"
 
@@ -391,6 +396,35 @@ command_shrink(int argc, const char* const* argv)
 
 
 static status_t
+command_hold(int argc, const char* const* argv)
+{
+	static int sHeld = -1;
+
+	if (argc == 2) {
+		sHeld = FSShell::_kern_open(-1, argv[1], O_RDWR, 0);
+		return sHeld < 0 ? sHeld : B_OK;
+	}
+	const bool stays = argc == 3 && strcmp(argv[2], "write") == 0;
+	if ((argc != 1 && !stays) || sHeld < 0)
+		return B_BAD_VALUE;
+
+	struct stat stat;
+	status_t status = FSShell::_kern_read_stat(sHeld, NULL, false, &stat,
+		sizeof(stat));
+	char data[3000];
+	memset(data, 'h', sizeof(data));
+	if (status == B_OK && FSShell::_kern_write(sHeld, stat.st_size, data,
+			sizeof(data)) != (ssize_t)sizeof(data))
+		status = B_IO_ERROR;
+	if (stays)
+		return status;
+	status_t closed = FSShell::_kern_close(sHeld);
+	sHeld = -1;
+	return status != B_OK ? status : closed;
+}
+
+
+static status_t
 command_free(int argc, const char* const* argv)
 {
 	static off_t sFree;
@@ -489,6 +523,23 @@ command_cache_split(int argc, const char* const* argv)
 }
 
 
+static status_t
+command_bad_check(int argc, const char* const* argv)
+{
+	int fd = FSShell::_kern_open_dir(-1, "/myfs");
+	if (fd < 0)
+		return fd;
+
+	// (without BFS_IOCTL_CHECK_MAGIC)
+	check_control control;
+	memset(&control, 0, sizeof(control));
+	status_t status = FSShell::_kern_ioctl(fd, BFS_IOCTL_START_CHECKING,
+		&control, sizeof(control));
+	FSShell::_kern_close(fd);
+	return status == B_BAD_VALUE ? B_OK : B_ERROR;
+}
+
+
 static struct RegisterLogCommands {
 	RegisterLogCommands()
 	{
@@ -503,7 +554,9 @@ static struct RegisterLogCommands {
 			command_fill, "r5fill", "write a file, and leave some blocks",
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
+			command_hold, "r5hold", "keep a file open",
 			command_shrink, "r5shrink", "make the volume smaller",
+			command_bad_check, "r5badcheck", "start a check that is refused",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
 	}

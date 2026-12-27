@@ -137,7 +137,7 @@ public:
 		BGroupView* top = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
 		make_transparent(top);
 		BLayoutBuilder::Group<>(top)
-			.Add(fIcon)
+			.Add(fIcon, 0.0f)
 			.Add(text);
 
 		BLayoutBuilder::Group<>((BGroupLayout*)GetLayout())
@@ -253,7 +253,8 @@ public:
 		make_transparent(cell);
 		BLayoutBuilder::Group<>(cell)
 			.Add(labelView)
-			.Add(valueView);
+			.Add(valueView)
+			.AddGlue();
 		fGrid->AddView(cell, index % 2, index / 2);
 		fLabels.AddItem(labelView);
 		fValues.AddItem(valueView);

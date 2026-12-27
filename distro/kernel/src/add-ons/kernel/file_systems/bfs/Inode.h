@@ -228,6 +228,16 @@ public:
 										= Node().LastModifiedTime(); }
 			off_t				OldSize() { return fOldSize; }
 			off_t				OldLastModified() { return fOldLastModified; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				SetIndexedKeys(off_t size, off_t lastModified)
+									{ fOldSize = size;
+										fOldLastModified = lastModified; }
+			status_t			UpdateIndices(Transaction& transaction,
+									bool size, bool date);
+			void				NoteOldIndices();
+			// SPDX-SnippetEnd
 
 			bool				InNameIndex() const;
 			bool				InSizeIndex() const;
@@ -362,9 +372,19 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			off_t				fIndexedSize;
+			off_t				fIndexedLastModified;
+				// fOldSize and fOldLastModified when the transaction locked
+				// it: what the indices have again when it is aborted
+			int64				fLockedModifiedTime;
+			int64				fLockedStatusTime;
+				// the times of that moment (as in fNode): they can be only in
+				// memory, and an aborted transaction reads the inode from the
+				// disk
 			bool				fCreatedInTransaction;
 				// by the transaction that has it locked now
 			void				_AbortCreation();
+			bool				_HasOldIndices();
 			bool				fAborted;
 			bool				fReleasedForPageWriter;
 			bool				fVnodeGone;

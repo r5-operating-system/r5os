@@ -177,10 +177,14 @@ Delegation::ReturnDelegation()
 		}
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (HandleErrors(attempt, reply.NFS4Error(), serv, NULL,
-				fInode->GetOpenState())) {
+				fInode->GetOpenState(), NULL, &fUser)) {
 			continue;
 		}
+		// SPDX-SnippetEnd
 
 		reply.PutFH();
 
