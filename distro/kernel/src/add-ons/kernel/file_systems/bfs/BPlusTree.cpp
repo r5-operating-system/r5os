@@ -509,12 +509,18 @@ CachedNode::MakeWritable(Transaction& transaction)
 	if (fNode == NULL)
 		return NULL;
 
-	if (block_cache_make_writable(transaction.GetVolume()->BlockCache(),
-			fBlockNumber, transaction.ID()) == B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = block_cache_make_writable(
+		transaction.GetVolume()->BlockCache(), fBlockNumber, transaction.ID());
+	if (status == B_OK)
 		return fNode;
-	}
 
+	// (the block is there, so it is not damaged)
+	fTree->fPassingError = status;
 	return NULL;
+	// SPDX-SnippetEnd
 }
 #endif // !_BOOT_MODE
 
@@ -595,6 +601,14 @@ CachedNode::InternalSetTo(Transaction* transaction, off_t offset)
 	status_t status = fTree->fStream->FindBlockRun(offset, run, fileOffset);
 	if (status != B_OK) {
 		Unset();
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#if !_BOOT_MODE
+		if (status == B_NO_MEMORY)
+			fTree->fPassingError = status;
+#endif
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -616,14 +630,28 @@ CachedNode::InternalSetTo(Transaction* transaction, off_t offset)
 		if (fBlock != NULL)
 			Unset();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const void* readBlock = NULL;
+		void* writableBlock = NULL;
 		if (transaction != NULL) {
-			block = fBlock = (uint8*)block_cache_get_writable(volume->BlockCache(),
-				newBlockNumber, transaction->ID());
-			fWritable = true;
+			status = block_cache_get_writable_etc(volume->BlockCache(),
+				newBlockNumber, transaction->ID(), &writableBlock);
+			readBlock = writableBlock;
 		} else {
-			block = fBlock = (uint8*)block_cache_get(volume->BlockCache(), newBlockNumber);
-			fWritable = false;
+			status = block_cache_get_etc(volume->BlockCache(), newBlockNumber,
+				&readBlock);
 		}
+		block = fBlock = status == B_OK ? (uint8*)readBlock : NULL;
+		fWritable = transaction != NULL;
+		if (status == B_NO_MEMORY) {
+			// The others cannot be told from a damaged disk.
+			fTree->fPassingError = status;
+			fNode = NULL;
+			return status;
+		}
+		// SPDX-SnippetEnd
 #else // !_BOOT_MODE
 		if (fBlock == NULL) {
 			fBlock = (uint8*)malloc(volume->BlockSize());
@@ -778,8 +806,17 @@ CachedNode::Allocate(Transaction& transaction, bplustree_node** _node,
 
 	// allocate space for a new node
 	Inode* stream = fTree->fStream;
-	if ((status = stream->Append(transaction, fTree->fNodeSize)) != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = stream->Append(transaction, fTree->fNodeSize);
+	if (status != B_OK) {
+		// (a full disk, for example)
+		if (status != B_BAD_DATA)
+			fTree->fPassingError = status;
 		return status;
+	}
+	// SPDX-SnippetEnd
 
 	CachedNode cached(fTree);
 	header = cached.SetToWritableHeader(transaction);
@@ -1628,8 +1665,12 @@ BPlusTree::_SeekDown(Stack<node_and_key>& stack, const uint8* key,
 			// node that the keyIndex is not properly set here (but it's not
 			// needed in the calling functions anyway)!
 			nodeAndKey.keyIndex = 0;
-			stack.Push(nodeAndKey);
-			return B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fPassingError = stack.Push(nodeAndKey);
+			return fPassingError;
+			// SPDX-SnippetEnd
 		}
 
 		off_t nextOffset;
@@ -1653,7 +1694,14 @@ BPlusTree::_SeekDown(Stack<node_and_key>& stack, const uint8* key,
 		}
 
 		// put the node offset & the correct keyIndex on the stack
-		stack.Push(nodeAndKey);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (without it, the change would go into another node)
+		fPassingError = stack.Push(nodeAndKey);
+		if (fPassingError != B_OK)
+			return fPassingError;
+		// SPDX-SnippetEnd
 
 		nodeAndKey.nodeOffset = nextOffset;
 	}

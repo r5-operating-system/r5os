@@ -660,6 +660,14 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 				bool entriesMissed = true;
 				status = inode->Tree()->Validate(repairErrors, errorsFound,
 					&entriesMissed);
+				// Files that changed since the damage was found are not in it,
+				// whatever its tree looks like now.
+				if (inode->IsIndex() && treeName != NULL
+					&& GetVolume()->IsDamagedIndex(inode->ID())) {
+					FATAL(("index \"%s\" was left alone since it was found to "
+						"be damaged\n", treeName));
+					errorsFound = true;
+				}
 				// SPDX-SnippetEnd
 
 				// SPDX-SnippetBegin
@@ -1292,6 +1300,7 @@ CheckVisitor::_RemoveInvalidNode(Inode* parent, BPlusTree* tree,
 	// WriteLockInTransaction() panics without a running transaction.
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = GetVolume()->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 	status_t status;
 
@@ -1312,6 +1321,11 @@ CheckVisitor::_RemoveInvalidNode(Inode* parent, BPlusTree* tree,
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (status != B_OK && foundBefore != GetVolume()->DamagedIndicesFound()) {
+		// A damaged index is left alone from now on: it goes without that one.
+		transaction.Abort();
+		return _RemoveInvalidNode(parent, tree, inode, name);
+	}
 	if (status == B_OK)
 		status = transaction.Done();
 	if (status == B_OK)
@@ -1703,8 +1717,10 @@ CheckVisitor::_PrepareIndex(check_index* index)
 		return status;
 
 	const ino_t id = GetVolume()->ToVnode(index->run);
-	if (index->unusable)
+	if (index->unusable) {
 		GetVolume()->SetIndexInRepair(id);
+		GetVolume()->RemoveDamagedIndex(id);
+	}
 	Vnode vnode(GetVolume(), id);
 	Inode* inode;
 	status = vnode.Get(&inode);
@@ -1729,6 +1745,8 @@ CheckVisitor::_PrepareIndex(check_index* index)
 	if (status != B_OK)
 		return status;
 
+	// From here on every change belongs in it again.
+	GetVolume()->RemoveDamagedIndex(id);
 	index->inode = inode;
 	vnode.Keep();
 	return B_OK;
@@ -1743,6 +1761,9 @@ CheckVisitor::_LeaveIndex(check_index* index, status_t reason)
 		reason == B_NOT_ALLOWED ? "something else uses its blocks, too"
 			: strerror(reason)));
 	fRepairFailed = true;
+	// Files are missing from it, or it may not be written at all.
+	GetVolume()->AddDamagedIndex(GetVolume()->ToVnode(index->run), index->name,
+		reason);
 
 	if (index->inode != NULL) {
 		put_vnode(GetVolume()->FSVolume(),

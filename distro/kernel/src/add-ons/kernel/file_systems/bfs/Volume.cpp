@@ -190,6 +190,9 @@ Volume::Volume(fs_volume* volume)
 	fIndexRetries.Init();
 		// (without memory, AddIndexRetry() tries again)
 	fIndexRetryStart = 0;
+	mutex_init(&fDamagedIndicesLock, "bfs damaged indices");
+	fDamagedIndices = NULL;
+	fDamagedIndicesFound = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -213,6 +216,12 @@ Volume::~Volume()
 		retry = next;
 	}
 	mutex_destroy(&fIndexRetriesLock);
+	while (fDamagedIndices != NULL) {
+		damaged_index* next = fDamagedIndices->next;
+		delete fDamagedIndices;
+		fDamagedIndices = next;
+	}
+	mutex_destroy(&fDamagedIndicesLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -824,6 +833,78 @@ Volume::RestoreIndexedKeys(Inode* inode)
 	index_retry* retry = fIndexRetries.Lookup(inode->ID());
 	if (retry != NULL && retry->hasKeys)
 		inode->SetIndexedKeys(retry->size, retry->lastModified);
+}
+
+
+/*!	From now on, this index is left alone: Index::Update() returns B_BAD_INDEX,
+	as if there was none. A change that found the damage is taken back, and made
+	again (DamagedIndicesFound()). The files that change from here on are not in
+	the index, so it cannot be used again when its tree can be read later: only
+	checkfs, which makes it again from the files, or a new mount ends this.
+	Its vnode is not kept, or the volume could not be unmounted.
+*/
+status_t
+Volume::AddDamagedIndex(ino_t id, const char* name, status_t reason,
+	bool cannotBeOpened)
+{
+	// Memory is allocated without the lock, as in AddIndexRetry().
+	damaged_index* index = new(std::nothrow) damaged_index;
+	if (index == NULL)
+		return B_NO_MEMORY;
+	index->id = id;
+	index->cannotBeOpened = cannotBeOpened;
+
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		for (damaged_index* other = fDamagedIndices; other != NULL;
+				other = other->next) {
+			if (other->id == id) {
+				delete index;
+				return B_OK;
+			}
+		}
+		index->next = fDamagedIndices;
+		fDamagedIndices = index;
+		fDamagedIndicesFound++;
+	}
+
+	FATAL(("The index \"%s\" of volume \"%s\" is damaged (%s). It is not "
+		"changed any more, and queries can miss files. Run checkfs to make it "
+		"again.\n", name, Name(), strerror(reason)));
+	return B_OK;
+}
+
+
+/*!	The index was emptied to be made again, or is gone. */
+void
+Volume::RemoveDamagedIndex(ino_t id)
+{
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index** link = &fDamagedIndices; *link != NULL;
+			link = &(*link)->next) {
+		damaged_index* index = *link;
+		if (index->id == id) {
+			*link = index->next;
+			delete index;
+			return;
+		}
+	}
+}
+
+
+bool
+Volume::IsDamagedIndex(ino_t id, bool* _cannotBeOpened)
+{
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index* index = fDamagedIndices; index != NULL;
+			index = index->next) {
+		if (index->id == id) {
+			if (_cannotBeOpened != NULL)
+				*_cannotBeOpened = index->cannotBeOpened;
+			return true;
+		}
+	}
+	return false;
 }
 // SPDX-SnippetEnd
 

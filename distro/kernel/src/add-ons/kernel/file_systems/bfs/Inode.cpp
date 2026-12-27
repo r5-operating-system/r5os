@@ -145,6 +145,75 @@ private:
 	of an inode creation in progress.
 	This class will make sure everything is cleaned up properly.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a change of an index can be there in part: the old key is gone
+	without the new one, or a node of the tree was split and its parent does not
+	know. That may not be written. (Without the index nothing was changed,
+	and when the old key was not in it, neither.)
+*/
+static inline bool
+is_index_incomplete(status_t status)
+{
+	return status != B_OK && status != B_BAD_INDEX
+		&& status != B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	Puts \a inode in the indices of all files, or takes it out of them, under
+	\a name. The live queries are for the caller, when all of it worked: see
+	tell_live_queries().
+*/
+static status_t
+update_main_indices(Transaction& transaction, Inode* inode, const char* name,
+	bool add)
+{
+	Index index(inode->GetVolume());
+	status_t status = B_OK;
+	if (inode->InNameIndex()) {
+		status = index.UpdateName(transaction, add ? NULL : name,
+			add ? name : NULL, inode, false);
+	}
+	if (!is_index_incomplete(status) && inode->InSizeIndex()) {
+		status = add ? index.InsertSize(transaction, inode, false)
+			: index.RemoveSize(transaction, inode, false);
+	}
+	if (!is_index_incomplete(status) && inode->InLastModifiedIndex()) {
+		status = add ? index.InsertLastModified(transaction, inode, false)
+			: index.RemoveLastModified(transaction, inode, false);
+	}
+	return is_index_incomplete(status) ? status : B_OK;
+}
+
+
+static void
+tell_live_queries(Inode* inode, const char* name, bool add)
+{
+	Volume* volume = inode->GetVolume();
+	if (inode->InNameIndex()) {
+		const size_t length = strlen(name);
+		volume->UpdateLiveQueries(inode, "name", B_STRING_TYPE,
+			add ? NULL : (const uint8*)name, add ? 0 : length,
+			add ? (const uint8*)name : NULL, add ? length : 0);
+	}
+	if (inode->InSizeIndex()) {
+		const off_t size = add ? inode->Size() : inode->OldSize();
+		volume->UpdateLiveQueries(inode, "size", B_INT64_TYPE,
+			add ? NULL : (const uint8*)&size, add ? 0 : sizeof(size),
+			add ? (const uint8*)&size : NULL, add ? sizeof(size) : 0);
+	}
+	if (inode->InLastModifiedIndex()) {
+		const off_t date = add ? inode->LastModified()
+			: inode->OldLastModified();
+		volume->UpdateLiveQueries(inode, "last_modified", B_INT64_TYPE,
+			add ? NULL : (const uint8*)&date, add ? 0 : sizeof(date),
+			add ? (const uint8*)&date : NULL, add ? sizeof(date) : 0);
+	}
+}
+// SPDX-SnippetEnd
+
+
 class InodeAllocator {
 public:
 							InodeAllocator(Transaction& transaction);
@@ -1383,11 +1452,22 @@ Inode::_RemoveAttribute(Transaction& transaction, const char* name,
 			uint8 data[MAX_INDEX_KEY_LENGTH];
 			size_t length = MAX_INDEX_KEY_LENGTH;
 			if (attribute->ReadAt(0, data, &length) == B_OK) {
-				index->Update(transaction, name, attribute->Type(), data,
-					length, NULL, 0, this);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				status = index->Update(transaction, name, attribute->Type(),
+					data, length, NULL, 0, this);
+				// SPDX-SnippetEnd
 			}
 
 			ReleaseAttribute(attribute);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (the length of an empty value is not one)
+			if (is_index_incomplete(status) && status != B_BAD_VALUE)
+				return status;
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -1491,7 +1571,14 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	// might happen.
 
 	Index index(fVolume);
-	bool hasIndex = index.SetTo(name) == B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t openStatus = index.SetTo(name);
+	if (openStatus == B_NO_MEMORY)
+		return openStatus;
+	bool hasIndex = openStatus == B_OK;
+	// SPDX-SnippetEnd
 
 	Inode* attribute = NULL;
 	status_t status = B_OK;
@@ -1575,8 +1662,16 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		// check if the data fits into the small_data section again
 		NodeGetter node(fVolume);
 		status = node.SetToWritable(transaction, this);
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// (else the volume could not be unmounted any more)
+			writeLocker.Unlock();
+			ReleaseAttribute(attribute);
 			RETURN_ERROR(status);
+		}
+		// SPDX-SnippetEnd
 
 		status = _AddSmallData(transaction, node, name, type, pos, buffer,
 			*_length);
@@ -1630,9 +1725,19 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 				oldData, oldLength, indexBuffer, length, this);
 			if (indexStatus == B_BAD_VALUE) {
 				// Just remove the key instead.
-				index.Update(transaction, name, type,
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				indexStatus = index.Update(transaction, name, type,
 					oldData, oldLength, NULL, 0, this);
+				// SPDX-SnippetEnd
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (is_index_incomplete(indexStatus) && indexStatus != B_BAD_VALUE)
+				status = indexStatus;
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -1651,7 +1756,14 @@ status_t
 Inode::RemoveAttribute(Transaction& transaction, const char* name)
 {
 	Index index(fVolume);
-	bool hasIndex = index.SetTo(name) == B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t openStatus = index.SetTo(name);
+	if (openStatus == B_NO_MEMORY)
+		return openStatus;
+	bool hasIndex = openStatus == B_OK;
+	// SPDX-SnippetEnd
 	NodeGetter node(fVolume);
 	status_t status = node.SetTo(this);
 	if (status != B_OK)
@@ -1666,8 +1778,15 @@ Inode::RemoveAttribute(Transaction& transaction, const char* name)
 			uint32 length = smallData->DataSize();
 			if (length > MAX_INDEX_KEY_LENGTH)
 				length = MAX_INDEX_KEY_LENGTH;
-			index.Update(transaction, name, smallData->Type(),
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (an empty value is not in the index: B_BAD_VALUE)
+			status = index.Update(transaction, name, smallData->Type(),
 				smallData->Data(), length, NULL, 0, this);
+			if (is_index_incomplete(status) && status != B_BAD_VALUE)
+				return status;
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -2251,21 +2370,11 @@ Inode::UndoGrowth(Transaction& transaction, off_t grownSize, off_t size)
 }
 
 
-/*!	Whether a change of an index can be there in part: the old key is gone
-	without the new one, or a node of the tree was split and its parent does not
-	know. That may not be written. (Without the index nothing was changed.)
-*/
-static inline bool
-is_index_incomplete(status_t status)
-{
-	return status != B_OK && status != B_BAD_INDEX;
-}
-
-
 /*!	Puts the size and/or the date of the inode in the indices. When both are in,
 	it tells the live queries. Otherwise they hear nothing, and an error is
 	returned: the caller has to abort the transaction then, and
-	Volume::AddIndexRetry() has the inode. When the transaction fails later, the
+	Volume::AddIndexRetry() has the inode. After B_BAD_DATA the caller can do it
+	again at once: the index that is damaged is left alone from then on. When the transaction fails later, the
 	caller has to call NoteOldIndices() after its end.
 */
 status_t
@@ -2284,7 +2393,8 @@ Inode::UpdateIndices(Transaction& transaction, bool size, bool date)
 		status = index.Update(transaction, "size", B_INT64_TYPE,
 			(const uint8*)&oldSize, sizeof(oldSize), (const uint8*)&newSize,
 			sizeof(newSize), this, false);
-		if (status == B_OK)
+		// (also when checkfs has to make the index again: it asks for this)
+		if (!is_index_incomplete(status))
 			UpdateOldSize();
 	}
 	if (date && !is_index_incomplete(status)) {
@@ -2294,6 +2404,10 @@ Inode::UpdateIndices(Transaction& transaction, bool size, bool date)
 		// (also without the index, see Index::UpdateLastModified())
 		if (!is_index_incomplete(status))
 			UpdateOldLastModified();
+	}
+	if (status == B_BAD_DATA) {
+		// the caller does it again, and then without that index
+		return status;
 	}
 	if (is_index_incomplete(status)) {
 		// a damaged index can refuse every file: see retry_indices()
@@ -3352,7 +3466,27 @@ Inode::Free(Transaction& transaction)
 		size_t length;
 		ino_t id;
 		while (iterator.GetNext(name, &length, &type, &id) == B_OK) {
-			RemoveAttribute(transaction, name);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// An index can have a part of the change: all of it is taken
+			// back then, and bfs_remove_vnode() does it again when the index
+			// is damaged. Within another transaction it cannot be taken back;
+			// the damaged index is left alone, and the attribute still goes.
+			while (true) {
+				const int32 found = fVolume->DamagedIndicesFound();
+				const status_t status = RemoveAttribute(transaction, name);
+				if (status == B_OK)
+					break;
+					// (also when its index cannot be opened)
+				const bool damaged = found != fVolume->DamagedIndicesFound();
+				if (transaction.IsSeparate()
+					&& (status == B_NO_MEMORY || damaged))
+					return status;
+				if (!damaged)
+					break;
+			}
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -4062,18 +4196,16 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 	// In balance to the Inode::Create() method, the main indices
 	// are updated here (name, size, & last_modified)
 
-	Index index(fVolume);
-	if (inode->InNameIndex()) {
-		index.RemoveName(transaction, name, inode);
-			// If removing from the index fails, it is not regarded as a
-			// fatal error and will not be reported back!
-			// Deleted inodes won't be visible in queries anyway.
-	}
-
-	if (inode->InSizeIndex())
-		index.RemoveSize(transaction, inode);
-	if (inode->InLastModifiedIndex())
-		index.RemoveLastModified(transaction, inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// When that fails, a part of it can be there, and the caller takes all of
+	// it back. A damaged index does not stop it when the caller tries again.
+	status = update_main_indices(transaction, inode, name, false);
+	if (status != B_OK)
+		return status;
+	tell_live_queries(inode, name, false);
+	// SPDX-SnippetEnd
 
 	return inode->WriteBack(transaction);
 }
@@ -4286,36 +4418,29 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 	// Update the main indices (name, size & last_modified)
 	// (live queries might want to access us after this)
 
-	Index index(volume);
-	if (inode->InNameIndex() && name != NULL) {
-		// the name index only contains regular files
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->UpdateOldLastModified();
+
+	if (inode->IsRegularNode() && name != NULL) {
+		// the indices only contain regular files
 		// (but not the root node where name == NULL)
-		status = index.InsertName(transaction, name, inode);
-		if (status != B_OK && status != B_BAD_INDEX) {
+		status = update_main_indices(transaction, inode, name, true);
+		if (status != B_OK) {
 			// We have to remove the node from the parent at this point,
 			// because the InodeAllocator destructor can't handle this
 			// case (and if it fails, we can't do anything about it...)
 			if (tree)
 				tree->Remove(transaction, name, inode->ID());
-			else if (parent != NULL && (mode & S_ATTR_DIR) != 0)
-				parent->Node().attributes.SetTo(0, 0, 0);
 
 			RETURN_ERROR(status);
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (parent != NULL && parent->IsContainer())
 		parent->ContainerContentsChanged(transaction);
-
-	inode->UpdateOldLastModified();
-
-	// The "size" & "last_modified" indices don't contain directories.
-	// If adding to these indices fails, the inode creation will not be
-	// harmed; they are considered less important than the "name" index.
-	if (inode->InSizeIndex())
-		index.InsertSize(transaction, inode);
-	if (inode->InLastModifiedIndex())
-		index.InsertLastModified(transaction, inode);
 
 	if (inode->NeedsFileCache()) {
 		inode->SetFileCache(file_cache_create(volume->ID(), inode->ID(),
@@ -4337,6 +4462,8 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		// the inode will be gone when this returns
 		RETURN_ERROR(status);
 	}
+	if (inode->IsRegularNode() && name != NULL)
+		tell_live_queries(inode, name, true);
 	// SPDX-SnippetEnd
 
 	if (_created)

@@ -320,6 +320,14 @@ public:
 									off_t* value);
 
 #if !_BOOT_MODE
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Why Insert() or Remove() failed when it is not the tree that is
+			// damaged: no memory, or no space on the disk
+			status_t			PassingError() const { return fPassingError; }
+			void				ForgetPassingError() { fPassingError = B_OK; }
+			// SPDX-SnippetEnd
 	static	int32				TypeCodeToKeyType(type_code code);
 	static	int32				ModeToKeyType(mode_t mode);
 
@@ -413,6 +421,11 @@ private:
 #if !_BOOT_MODE
 			mutex				fIteratorLock;
 			SinglyLinkedList<TreeIterator> fIterators;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			fPassingError = B_OK;
+			// SPDX-SnippetEnd
 #endif
 };
 

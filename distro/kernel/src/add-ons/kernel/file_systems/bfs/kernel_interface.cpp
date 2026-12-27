@@ -349,6 +349,12 @@ retry_indices(Volume* volume)
 					? B_STAT_MODIFICATION_TIME : 0);
 		// (the date can be only in memory, when the file is open)
 		status_t status = inode->UpdateIndices(transaction, true, true);
+		if (status == B_BAD_DATA) {
+			// the same one again, now without the index that is damaged
+			transaction.Abort();
+			done--;
+			continue;
+		}
 		if (status == B_OK)
 			status = inode->WriteBack(transaction);
 		if (status == B_OK) {
@@ -499,6 +505,27 @@ bfs_put_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Deletes an \a inode that is removed, but could not be freed. Its blocks stay
+	in use until the next checkfs. The list needs the journal, which can be
+	locked without a transaction.
+*/
+static void
+leave_removed_inode(Volume* volume, Inode* inode)
+{
+	Journal* journal = volume->GetJournal(inode->BlockNumber());
+	if (journal->Lock(NULL, false) == B_OK) {
+		if (inode->IsDeleted())
+			volume->RemovedInodes().Remove(inode);
+		journal->Unlock(NULL, true);
+	}
+	delete inode;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 {
@@ -529,15 +556,7 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted()) {
-		// The blocks stay in use until the next checkfs. The list needs the
-		// journal, which can be locked without a transaction.
-		Journal* journal = volume->GetJournal(inode->BlockNumber());
-		if (journal->Lock(NULL, false) == B_OK) {
-			if (inode->IsDeleted())
-				volume->RemovedInodes().Remove(inode);
-			journal->Unlock(NULL, true);
-		}
-		delete inode;
+		leave_removed_inode(volume, inode);
 		return B_NO_MEMORY;
 	}
 	// SPDX-SnippetEnd
@@ -561,7 +580,30 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 
 	ASSERT((inode->Flags() & INODE_DELETED) != 0);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	status_t status = inode->Free(transaction);
+	if (status != B_OK && transaction.IsSeparate()
+		&& foundBefore != volume->DamagedIndicesFound()) {
+		// An index of an attribute is damaged, and is left alone from now on.
+		// Its blocks are in use again, so the inode has to know them, too.
+		transaction.Abort();
+		status = inode->UpdateNodeFromDisk();
+		if (status == B_OK)
+			return bfs_remove_vnode(_volume, _node, reenter);
+		leave_removed_inode(volume, inode);
+		return status;
+	}
+	if (status == B_NO_MEMORY && transaction.IsSeparate()) {
+		// With only a part of it an index could name blocks that belong to
+		// another file by then.
+		transaction.Abort();
+		leave_removed_inode(volume, inode);
+		return status;
+	}
+	// SPDX-SnippetEnd
 	volume->RemovedInodes().Remove(inode);
 
 	if (status == B_OK) {
@@ -1335,13 +1377,15 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		}
 
 		const bool changedSize = (mask & B_STAT_SIZE) != 0;
-		if (updateIndices && !inode->IsDeleted()
-			&& inode->UpdateIndices(transaction, changedSize,
-				changedSize || (mask & B_STAT_MODIFICATION_TIME) != 0)
-					!= B_OK) {
-			updateIndices = false;
-			again = true;
-			continue;
+		if (updateIndices && !inode->IsDeleted()) {
+			status = inode->UpdateIndices(transaction, changedSize,
+				changedSize || (mask & B_STAT_MODIFICATION_TIME) != 0);
+			if (status != B_OK) {
+				// (a damaged index is left alone the next time)
+				updateIndices = status == B_BAD_DATA;
+				again = true;
+				continue;
+			}
 		}
 
 		status = inode->WriteBack(transaction);
@@ -1414,6 +1458,7 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		delete cookie;
 		return B_NO_MEMORY;
 	}
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	Inode* inode;
@@ -1468,6 +1513,17 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		delete cookie;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_create(_volume, _directory, name, openMode, mode, _cookie,
+			_vnodeID);
+	}
+	// SPDX-SnippetEnd
+
 	return status;
 }
 
@@ -1497,12 +1553,22 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	Inode* link;
 	off_t id;
 	status = Inode::Create(transaction, directory, name, S_SYMLINK | 0777,
 		0, 0, NULL, &id, &link);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_create_symlink(_volume, _directory, name, path, mode);
+	}
+	// SPDX-SnippetEnd
 	if (status < B_OK)
 		RETURN_ERROR(status);
 
@@ -1584,10 +1650,20 @@ bfs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	off_t id;
 	status = directory->Remove(transaction, name, &id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_unlink(_volume, _directory, name);
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		entry_cache_remove(volume->ID(), directory->ID(), name);
 
@@ -1622,6 +1698,7 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	oldDirectory->WriteLockInTransaction(transaction);
@@ -1726,6 +1803,25 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			RETURN_ERROR(B_BAD_VALUE);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The index comes first: when it fails, nobody was told yet that a file
+	// with the new name is gone. (The live queries hear about it at the end.)
+	inode->WriteLockInTransaction(transaction);
+	if (strcmp(oldName, newName) != 0) {
+		Index index(volume);
+		status = index.UpdateName(transaction, oldName, newName, inode, false);
+		if (status != B_OK && status != B_BAD_INDEX) {
+			if (foundBefore == volume->DamagedIndicesFound())
+				return status;
+			// A damaged index is left alone from now on.
+			transaction.Abort();
+			return bfs_rename(_volume, _oldDir, oldName, _newDir, newName);
+		}
+	}
+	// SPDX-SnippetEnd
+
 	status = newTree->Insert(transaction, (const uint8*)newName,
 		strlen(newName), id);
 	if (status == B_NAME_IN_USE) {
@@ -1749,6 +1845,15 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 		status = newDirectory->Remove(transaction, newName, NULL,
 			other->IsDirectory());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A damaged index is left alone from now on: it goes without that one.
+		if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+			transaction.Abort();
+			return bfs_rename(_volume, _oldDir, oldName, _newDir, newName);
+		}
+		// SPDX-SnippetEnd
 		if (status < B_OK)
 			return status;
 
@@ -1782,11 +1887,6 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	// update the name only when they differ
 	if (strcmp(oldName, newName)) {
 		status = inode->SetName(transaction, newName);
-		if (status == B_OK) {
-			Index index(volume);
-			index.UpdateName(transaction, oldName, newName, inode,
-				false /* we'll notify live queries when finished */);
-		}
 	}
 
 	if (status == B_OK) {
@@ -2119,16 +2219,18 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 		const bool changedTime
 			= inode->OldLastModified() != inode->LastModified();
 
-		if (updateIndices
-			&& inode->UpdateIndices(transaction, true, true) != B_OK) {
-			updateIndices = false;
+		status_t status = B_OK;
+		if (updateIndices)
+			status = inode->UpdateIndices(transaction, true, true);
+		if (status != B_OK) {
+			// (a damaged index is left alone the next time)
+			updateIndices = status == B_BAD_DATA;
 			transaction.Abort();
 			transaction.Start(volume, inode->BlockNumber());
 			continue;
 		}
 
 		// updating the index doesn't write back the inode
-		status_t status = B_OK;
 		if (changedTime)
 			status = inode->WriteBack(transaction);
 		if (status == B_OK)
@@ -2250,6 +2352,7 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	// Inode::Create() locks the inode if we pass the "id" parameter, but we
@@ -2257,6 +2360,15 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	off_t id;
 	status = Inode::Create(transaction, directory, name,
 		S_DIRECTORY | (mode & S_IUMSK), 0, 0, NULL, &id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_create_dir(_volume, _directory, name, mode);
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		put_vnode(volume->FSVolume(), id);
 
@@ -2306,10 +2418,20 @@ bfs_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	off_t id;
 	status_t status = directory->Remove(transaction, name, &id, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_remove_dir(_volume, _directory, name);
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		// Remove the cache entry for the directory and potentially also
 		// the parent entry still belonging to the directory
@@ -2603,11 +2725,20 @@ bfs_write_attr(fs_volume* _volume, fs_vnode* _file, void* _cookie,
 	if (status != B_OK)
 		return status;
 
+	const int32 foundBefore = volume->DamagedIndicesFound();
+	const size_t length = *_length;
 	Attribute attribute(inode, cookie);
 
 	bool created;
 	status = attribute.Write(transaction, cookie, pos,
 		(const uint8*)buffer, _length, &created);
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		attribute.Put();
+		transaction.Abort();
+		*_length = length;
+		return bfs_write_attr(_volume, _file, _cookie, pos, buffer, _length);
+	}
 	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		status = transaction.Done();
@@ -2680,9 +2811,19 @@ bfs_remove_attr(fs_volume* _volume, fs_vnode* _node, const char* name)
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	status = inode->RemoveAttribute(transaction, name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_remove_attr(_volume, _node, name);
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		status = transaction.Done();
 	if (status == B_OK) {
@@ -2728,12 +2869,23 @@ bfs_create_special_node(fs_volume* _volume, fs_vnode* _directory,
 	// SPDX-License-Identifier: MIT
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
+	const int32 foundBefore = volume->DamagedIndicesFound();
 	// SPDX-SnippetEnd
 
 	off_t id;
 	Inode* inode;
 	status = Inode::Create(transaction, directory, name, mode, O_EXCL, 0, NULL,
 		&id, &inode, subVnode ? subVnode->ops : NULL, flags);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from now on: it goes without that one.
+	if (status != B_OK && foundBefore != volume->DamagedIndicesFound()) {
+		transaction.Abort();
+		return bfs_create_special_node(_volume, _directory, name, subVnode,
+			mode, flags, _superVnode, _nodeID);
+	}
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		_superVnode->private_node = inode;
 		_superVnode->ops = &gBFSVnodeOps;
@@ -2908,9 +3060,16 @@ bfs_remove_index(fs_volume* _volume, const char* name)
 		return B_NO_MEMORY;
 	// SPDX-SnippetEnd
 
-	status_t status = indices->Remove(transaction, name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ino_t id = -1;
+	status_t status = indices->Remove(transaction, name, &id);
 	if (status == B_OK)
 		status = transaction.Done();
+	if (status == B_OK)
+		volume->RemoveDamagedIndex(id);
+	// SPDX-SnippetEnd
 
 	RETURN_ERROR(status);
 }

@@ -9,6 +9,8 @@
 		r5noblock <skip>
 			the first <skip> blocks that BFS wants to change are there, the next
 			one is not: a read error, or no memory
+		r5noblock <skip> memory
+			the same, and there is no memory for it
 		r5noblock used
 			fails when the r5noblock before it was not used up, and forgets it
 
@@ -29,6 +31,7 @@
 
 
 static int sFailGet = -1;
+static fssh_status_t sGetError = FSSH_B_IO_ERROR;
 
 
 static bool
@@ -59,7 +62,7 @@ extern "C" fssh_status_t
 __wrap_fssh_block_cache_get_writable_etc(void* cache, fssh_off_t block,
 	int32_t transaction, void** _block)
 {
-	return get_fails() ? FSSH_B_IO_ERROR
+	return get_fails() ? sGetError
 		: __real_fssh_block_cache_get_writable_etc(cache, block, transaction,
 			_block);
 }
@@ -77,7 +80,7 @@ __wrap_fssh_block_cache_make_writable(void* cache, fssh_off_t block,
 static fssh_status_t
 command_no_block(int argc, const char* const* argv)
 {
-	if (argc != 2)
+	if (argc != 2 && (argc != 3 || strcmp(argv[2], "memory") != 0))
 		return FSSH_B_BAD_VALUE;
 	if (strcmp(argv[1], "used") == 0) {
 		const bool left = sFailGet >= 0;
@@ -85,6 +88,7 @@ command_no_block(int argc, const char* const* argv)
 		return left ? FSSH_B_ERROR : FSSH_B_OK;
 	}
 	sFailGet = atoi(argv[1]);
+	sGetError = argc == 3 ? FSSH_B_NO_MEMORY : FSSH_B_IO_ERROR;
 	return FSSH_B_OK;
 }
 

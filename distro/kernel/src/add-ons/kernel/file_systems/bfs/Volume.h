@@ -140,6 +140,16 @@ public:
 			uint32&			IndexRetryStart() { return fIndexRetryStart; }
 			void			KeepIndexedKeys(Inode* inode);
 			void			RestoreIndexedKeys(Inode* inode);
+
+			status_t		AddDamagedIndex(ino_t id, const char* name,
+								status_t reason, bool cannotBeOpened = false);
+			void			RemoveDamagedIndex(ino_t id);
+			bool			IsDamagedIndex(ino_t id,
+								bool* _cannotBeOpened = NULL);
+			bool			HasDamagedIndex() const
+								{ return fDamagedIndices != NULL; }
+			int32			DamagedIndicesFound() const
+								{ return fDamagedIndicesFound; }
 			// SPDX-SnippetEnd
 
 			// block bitmap
@@ -280,6 +290,17 @@ protected:
 				// see AddIndexRetry()
 			uint32			fIndexRetryStart;
 				// where retry_indices() goes on
+
+			struct damaged_index {
+				damaged_index*	next;
+				ino_t			id;
+				bool			cannotBeOpened;
+			};
+			mutex			fDamagedIndicesLock;
+			damaged_index*	fDamagedIndices;
+				// see AddDamagedIndex()
+			int32			fDamagedIndicesFound;
+				// only goes up
 			// SPDX-SnippetEnd
 };
 

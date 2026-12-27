@@ -37,6 +37,16 @@ ResizeVisitor::Resize(off_t size, bool dryRun, disk_job_id job)
 {
 	fDryRun = dryRun;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Files get another number, and the index would keep the old one.
+	if (GetVolume()->HasDamagedIndex()) {
+		FATAL(("Resize: an index is damaged, run checkfs first\n"));
+		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
+
 	_CalculateNewSizes(size);
 
 	status_t status = _IsResizePossible(size);
