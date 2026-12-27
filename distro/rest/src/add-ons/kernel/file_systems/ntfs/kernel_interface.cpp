@@ -327,7 +327,11 @@ fs_unmount(fs_volume* _volume)
 	delete volume;
 	_volume->private_volume = NULL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return status;
+	// SPDX-SnippetEnd
 }
 
 
