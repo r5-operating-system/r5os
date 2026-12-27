@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Host tests - the file system tests run side by side
+
+**Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
+
+**Change.**
+
+- The BFS tests are a list of parts now (`bfs_parts()`). Each part runs in a process of its own, with a folder and a volume of its own, one per processor. Its output is printed in one piece. The folder of a part that failed stays in `generated/quality/bfs/parts`, and the report names it.
+- The ext2 cases run in processes instead of threads, because the checksums in Python made the threads wait for each other. The table for those checksums is made once.
+- `--part WORD` runs only the BFS tests with that word in their name.
+
+**Tested** with 10 processes on 12 threads: BFS and ext2 together took 8 and a half minutes, while other work ran on the same computer. The list of passed tests has every test that the old script passed. One BFS part alone takes 22 seconds, building included.
+
+## 2026-12-27 - Input - closing a device ends every wait, and loses no key
+
+**Problem ([#6238](https://github.com/r5-operating-system/r5os/issues/6238), [#6237](https://github.com/r5-operating-system/r5os/issues/6237)).** A program can wait for a report from an input device in one thread, and close the device in another. With a touch screen or touchpad on I2C, and with the mouse of Hyper-V, nothing woke the thread that waited. It stayed until the next touch or movement. On I2C one thread watches the interrupt line for all programs that use the device. When that thread was interrupted, for instance because its program was stopped, the others were not told and waited for nobody.
+
+With a Bluetooth keyboard it was the other way round. Each close put "canceled" over the last report, also when another program had just been told about that report. Its key was then lost.
+
+**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, also after a report that could not be read, it wakes the others and one of them takes over.
+
+A report could also be lost without a close. While a key is held, the driver stops waiting at each repeat, and what came in before the next wait went to nobody. When that report said that the key was let go, the key went on repeating until the next one. The same could happen when a keyboard and a mouse share one input. Keyboards, mice, game controllers and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`), and at most 64 KB. When two handlers read the same report nothing is kept, because one would take it from the other. Two programs that read the same mouse directly now share its reports; `input_server` is the only one that does so in R5.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. In QEMU a USB keyboard, mouse and tablet work: 73 letters typed in a second and a half all arrive in order, a key that is held repeats and stops when it is let go, and a window can be dragged. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+
 ## 2026-12-28 - Wi-Fi - the driver for MT7601U adapters cleans up after itself
 
 **Problem ([#6236](https://github.com/r5-operating-system/r5os/issues/6236)).** `if_mtw.c`, the driver for USB Wi-Fi adapters with a MediaTek MT7601U, did not free its USB transfers when the adapter was unplugged. Reading the rest of its start and stop showed more:

@@ -531,21 +531,12 @@ TESTS = (("a damaged header", header), ("checkfs is stopped", stopped),
     ("two entries for one file", two_entries))
 
 
-def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
-        result) -> None:
-    work = work / "index"
-    host.clean(work)
-    work.mkdir()
-    for block_size in (2048, 1024):
-        volume = Volume(host, binary, work, env, block_size)
-        for name, test in TESTS:
-            name = f"an index made again, {name}, {block_size}"
-            print(f"== bfs: {name}")
-            problems = volume.problems + test(volume)
-            if problems:
-                print("   " + "\n   ".join(problems))
-                result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
-                    "look at CheckVisitor.cpp; the logs are in "
-                    "generated/quality/bfs/run/index")
-            else:
-                result.passed.append(f"bfs: {name}")
+def parts(host, binary: pathlib.Path) -> list:
+    def one(test, block_size: int):
+        def run(work: pathlib.Path, env: dict) -> list[str]:
+            volume = Volume(host, binary, work, env, block_size)
+            return volume.problems + test(volume)
+        return run
+    return [host.check(f"bfs: an index made again, {name}, {block_size}",
+            one(test, block_size), "look at CheckVisitor.cpp")
+        for block_size in (2048, 1024) for name, test in TESTS]
