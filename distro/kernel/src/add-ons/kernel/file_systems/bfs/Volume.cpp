@@ -33,6 +33,14 @@
 #include "ResizeVisitor.h"
 #include "Volume.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+#	include <vm/PageWriteFailures.h>
+#endif
+// SPDX-SnippetEnd
+
 
 static const int32 kDesiredAllocationGroups = 56;
 	// This is the number of allocation groups that will be tried
@@ -948,7 +956,7 @@ Volume::IsDamagedIndex(ino_t id, bool* _cannotBeOpened)
 	_SizeSaver(), and by a sync, fsync() or unmount.
 */
 void
-Volume::AddUnsafeSize(Inode* inode)
+Volume::AddUnsafeSize(Inode* inode, bool failed)
 {
 	{
 		MutexLocker _(fUnsafeSizesLock);
@@ -962,7 +970,8 @@ Volume::AddUnsafeSize(Inode* inode)
 		inode->UnsafeLink() = &fUnsafeSizes;
 		fUnsafeSizes = inode;
 	}
-	_SetSizesDue(system_time() + kSaveSizesAfter);
+	_SetSizesDue(system_time()
+		+ (failed ? kSaveSizesAgainAfter : kSaveSizesAfter));
 }
 
 
@@ -1020,6 +1029,7 @@ Volume::KeepSize(Inode* inode)
 	ForgetSize(inode->ID());
 	kept->id = inode->ID();
 	kept->size = inode->WrittenSize();
+	kept->isShorter = inode->WrittenSize() < inode->Size();
 	{
 		MutexLocker _(fUnsafeSizesLock);
 		// (a sync that began before this still has to come to it)
@@ -1045,6 +1055,22 @@ Volume::KeptSize(ino_t id)
 			return kept->size;
 	}
 	return -1;
+}
+
+
+bool
+Volume::_WaitsForSize(ino_t id)
+{
+	if (KeptSize(id) >= 0)
+		return true;
+
+	MutexLocker _(fUnsafeSizesLock);
+	for (Inode* inode = fUnsafeSizes; inode != NULL;
+			inode = inode->NextUnsafe()) {
+		if (inode->ID() == id)
+			return true;
+	}
+	return false;
 }
 
 
@@ -1088,6 +1114,14 @@ Volume::SaveSizes()
 	static const int32 kMaxFailures = 8;
 		// in a row: the disk is gone, or worse
 
+#ifndef FS_SHELL
+	// ends when nothing could be written for 30 seconds
+	PageWriteFailures pageFailures;
+	PageWriteFailures* writeFailures = &pageFailures;
+#else
+	class PageWriteFailures* writeFailures = NULL;
+#endif
+
 	MutexLocker locker(fSaveSizesLock);
 
 	mutex_lock(&fUnsafeSizesLock);
@@ -1108,7 +1142,7 @@ Volume::SaveSizes()
 			for (Inode* inode = fUnsafeSizes; inode != NULL;
 					inode = inode->NextUnsafe()) {
 				if (inode->SaveRound() != fSaveRound) {
-					if (failures == kMaxFailures)
+					if (failures >= kMaxFailures)
 						left++;
 					else {
 						id = inode->ID();
@@ -1120,7 +1154,7 @@ Volume::SaveSizes()
 			for (kept_size* kept = fKeptSizes; id < 0 && kept != NULL;
 					kept = kept->next) {
 				if (kept->round != fSaveRound) {
-					if (failures == kMaxFailures)
+					if (failures >= kMaxFailures)
 						left++;
 					else {
 						id = kept->id;
@@ -1137,16 +1171,18 @@ Volume::SaveSizes()
 		Inode* inode;
 		status_t error = vnode.Get(&inode);
 		if (error == B_OK)
-			error = inode->MakeSizeSafe();
-		if (error == B_OK) {
+			error = inode->MakeSizeSafe(writeFailures);
+		if (error == B_OK || !_WaitsForSize(id)) {
+			// (it can have been deleted meanwhile)
 			failures = 0;
 			continue;
 		}
-		bool removed;
-		if (get_vnode_removed(fVolume, id, &removed) == B_OK && removed)
-			continue;
 
 		failures++;
+#ifndef FS_SHELL
+		if (pageFailures.IsDiskGone())
+			failures = kMaxFailures;
+#endif
 		failed++;
 		if (status == B_OK)
 			status = error;
@@ -1159,12 +1195,8 @@ Volume::SaveSizes()
 			left, Name(), strerror(status)));
 	}
 
-	mutex_lock(&fUnsafeSizesLock);
-	if (fSizesDue == 0 && (fUnsafeSizes != NULL || fKeptSizes != NULL)
-		&& !IsReadOnly()) {
-		atomic_set64(&fSizesDue, system_time() + kSaveSizesAgainAfter);
-	}
-	mutex_unlock(&fUnsafeSizesLock);
+	if ((fUnsafeSizes != NULL || fKeptSizes != NULL) && !IsReadOnly())
+		_SetSizesDue(system_time() + kSaveSizesAgainAfter);
 	return status;
 }
 
@@ -1242,6 +1274,7 @@ Volume::_SaveKeptSizes()
 
 	while (fKeptSizes != NULL) {
 		const ino_t id = fKeptSizes->id;
+		const bool isShorter = fKeptSizes->isShorter;
 		Inode* inode = new(std::nothrow) Inode(this, id);
 		status_t status = B_NO_MEMORY;
 		if (inode != NULL) {
@@ -1250,7 +1283,7 @@ Volume::_SaveKeptSizes()
 				status = inode->SaveSize(true, true);
 			delete inode;
 		}
-		if (status != B_OK)
+		if (status != B_OK && !isShorter)
 			AddShorterFile();
 		ForgetSize(id);
 	}

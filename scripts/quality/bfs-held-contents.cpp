@@ -79,7 +79,8 @@ void* __real_fssh_file_cache_create(fssh_mount_id mountID,
 void __real_fssh_file_cache_delete(void* ref);
 fssh_status_t __real_fssh_file_cache_set_size(void* ref, fssh_off_t size);
 fssh_status_t __real_fssh_file_cache_sync(void* ref);
-fssh_status_t __real_fssh_file_cache_write_back(void* ref);
+fssh_status_t __real_fssh_file_cache_write_back(void* ref,
+	class PageWriteFailures* failures);
 fssh_status_t __real_fssh_file_cache_read(void* ref, fssh_off_t offset,
 	void* buffer, fssh_size_t* _size);
 fssh_status_t __real_fssh_file_cache_write(void* ref, fssh_off_t offset,
@@ -194,7 +195,8 @@ __wrap_fssh_file_cache_sync(void* ref)
 
 
 extern "C" fssh_status_t
-__wrap_fssh_file_cache_write_back(void* ref)
+__wrap_fssh_file_cache_write_back(void* ref,
+	class PageWriteFailures* failures)
 {
 	fssh_status_t status = write_pages(ref);
 	if (!sLateFile.empty()) {
@@ -210,7 +212,7 @@ __wrap_fssh_file_cache_write_back(void* ref)
 		}
 	}
 	return status != FSSH_B_OK ? status
-		: __real_fssh_file_cache_write_back(ref);
+		: __real_fssh_file_cache_write_back(ref, failures);
 }
 
 

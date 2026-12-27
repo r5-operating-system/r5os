@@ -151,7 +151,7 @@ public:
 			int32			DamagedIndicesFound() const
 								{ return fDamagedIndicesFound; }
 
-			void			AddUnsafeSize(Inode* inode);
+			void			AddUnsafeSize(Inode* inode, bool failed = false);
 			void			RemoveUnsafeSize(Inode* inode);
 			void			HurrySizes();
 			status_t		SaveSizes();
@@ -319,6 +319,8 @@ protected:
 				ino_t			id;
 				off_t			size;
 				uint32			round;
+				bool			isShorter;
+					// than programs made it: AddShorterFile() was called
 			};
 			static const bigtime_t kSaveSizesAfter = 3000000;
 				// the log is written after 5 s
@@ -341,6 +343,7 @@ protected:
 			sem_id			fSizeSaverSem;
 
 			void			_SetSizesDue(bigtime_t due);
+			bool			_WaitsForSize(ino_t id);
 			void			_StartSizeSaver();
 			void			_StopSizeSaver();
 			void			_SaveKeptSizes();

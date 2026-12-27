@@ -334,7 +334,7 @@ fssh_file_cache_wait_for_removed_pages(void* _cacheRef)
 
 
 fssh_status_t
-fssh_file_cache_write_back(void* _cacheRef)
+fssh_file_cache_write_back(void* _cacheRef, class PageWriteFailures* failures)
 {
 	// (this cache keeps nothing)
 	return _cacheRef != NULL ? FSSH_B_OK : FSSH_B_BAD_VALUE;

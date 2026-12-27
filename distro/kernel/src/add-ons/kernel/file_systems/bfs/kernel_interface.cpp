@@ -35,6 +35,11 @@
 #	include <io_requests.h>
 #	include <util/fs_trim_support.h>
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#	include <vm/PageWriteFailures.h>
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 #	include <vfs.h>
@@ -533,15 +538,20 @@ bfs_put_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (!volume->IsReadOnly() && inode->IsSizeBehind()) {
-		if (inode->WrittenSize() < inode->Size())
+	if (inode->IsSizeBehind()) {
+		const bool isShorter = inode->WrittenSize() < inode->Size()
+			|| volume->IsReadOnly();
+		if (isShorter)
 			volume->AddShorterFile();
-		if (!volume->KeepSize(inode)) {
+		if (inode->WrittenSize() <= inode->IndexSize() || volume->IsReadOnly())
+			volume->ForgetSize(inode->ID());
+		else if (!volume->KeepSize(inode)) {
 			// Without memory it is saved now, but whoever has the journal can be
 			// waiting for this inode to leave.
 			if (volume->IsCheckingThread()
 				|| inode->SaveSize(false, true) != B_OK) {
-				volume->AddShorterFile();
+				if (!isShorter)
+					volume->AddShorterFile();
 			}
 		}
 	} else
@@ -1787,7 +1797,13 @@ save_size_before_rename(Volume* volume, Inode* oldDirectory,
 	Inode* inode;
 	if (vnode.Get(&inode) != B_OK || !inode->IsSizeBehind())
 		return true;
+#ifndef FS_SHELL
+	// ends when nothing could be written for 30 seconds
+	PageWriteFailures failures;
+	const status_t status = inode->MakeSizeSafe(&failures);
+#else
 	const status_t status = inode->MakeSizeSafe();
+#endif
 	if (status != B_OK) {
 		FATAL(("\"%s\" gets the name of another file, and its contents could "
 			"not be written: %s\n", oldName, strerror(status)));

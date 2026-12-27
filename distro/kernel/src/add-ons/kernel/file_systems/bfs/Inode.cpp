@@ -2548,17 +2548,18 @@ Inode::PagesWritten(off_t offset, off_t length)
 
 
 /*!	Writes the contents of the file. Without a lock or a transaction: whoever
-	writes the pages needs the lock of the inode.
+	writes the pages needs the lock of the inode. For \a failures see
+	file_cache_write_back().
 */
 status_t
-Inode::WriteContents()
+Inode::WriteContents(class PageWriteFailures* failures)
 {
 	mutex_lock(&fSizesLock);
 	const off_t filled = fFilledSize;
 	const uint32 timesCut = fTimesCut;
 	mutex_unlock(&fSizesLock);
 
-	status_t status = file_cache_write_back(FileCache());
+	status_t status = file_cache_write_back(FileCache(), failures);
 	if (status != B_OK)
 		return status;
 
@@ -2639,11 +2640,11 @@ Inode::SaveSize(bool canWait, bool leaving)
 	What is written to the file meanwhile is for the next time.
 */
 status_t
-Inode::MakeSizeSafe()
+Inode::MakeSizeSafe(class PageWriteFailures* failures)
 {
 	status_t status = B_OK;
-	if (IsSizeBehind() && FileCache() != NULL) {
-		status = WriteContents();
+	if (IsSizeBehind() && FileCache() != NULL && !IsDeleted()) {
+		status = WriteContents(failures);
 		if (status == B_OK)
 			status = SaveSize(true);
 	}
@@ -2653,7 +2654,7 @@ Inode::MakeSizeSafe()
 	if (IsDeleted() || IsAborted())
 		return B_OK;
 	if (IsSizeBehind())
-		fVolume->AddUnsafeSize(this);
+		fVolume->AddUnsafeSize(this, status != B_OK);
 	else {
 		fVolume->ForgetSize(ID());
 		fWasCut = false;

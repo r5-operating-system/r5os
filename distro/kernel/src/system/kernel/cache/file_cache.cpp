@@ -1887,13 +1887,13 @@ file_cache_wait_for_removed_pages(void* _cacheRef)
 
 
 extern "C" status_t
-file_cache_write_back(void* _cacheRef)
+file_cache_write_back(void* _cacheRef, PageWriteFailures* failures)
 {
 	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
 	if (ref == NULL)
 		return B_BAD_VALUE;
 
-	return ref->cache->WriteBack();
+	return ref->cache->WriteBack(failures);
 }
 // SPDX-SnippetEnd
 

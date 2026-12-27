@@ -204,8 +204,10 @@ public:
 										&& fSafeSize < fFilledSize; }
 			void				SetSizeSafe();
 			void				RestoreSize(off_t size);
-			status_t			MakeSizeSafe();
-			status_t			WriteContents();
+			status_t			MakeSizeSafe(
+									class PageWriteFailures* failures = NULL);
+			status_t			WriteContents(
+									class PageWriteFailures* failures = NULL);
 			status_t			SaveSize(bool canWait, bool leaving = false);
 			off_t				WrittenSize() const { return fWrittenSize; }
 			bool				WasCut() const { return fWasCut; }
