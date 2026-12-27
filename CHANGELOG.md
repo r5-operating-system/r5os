@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Temperature sensors: the drivers no longer write straight into a program (#6159)
+
+**Problem.** The `ioctl()` of `pch_thermal` and `acpi_thermal` that gives the temperatures wrote its answer through the pointer of the program. On a processor with SMAP that faults in the kernel, and a wrong pointer was not caught.
+
+**What changed.** Both fill a structure in the kernel and copy it with `user_memcpy()`, as `amd_thermal` does since #6154. A length that is given and too small is refused with `B_BAD_VALUE`. A length of 0 is still accepted: programs call these without one. The two drivers moved to `distro/`.
+
+**Limits.** Read in the code, not tried on a computer: QEMU has neither sensor.
+
+## 2026-12-26 - Two threads that write to one open file no longer lose data (#6156)
+
+**Problem.** `write()` without a position read the position of the file, wrote, and moved the position after that. Two threads, or a program and its child, that used the same descriptor could take the same position. One wrote over the other. `read()` could give both the same part.
+
+**What changed.** For a regular file, `read()`, `readv()`, `write()`, `writev()` and `lseek()` on one descriptor now come one after the other. The descriptor has a lock for its position. With `O_SYNC`, the next one does not wait for the disk. Calls with a position (`pread()`, `pwrite()`), pipes, sockets and devices are as before: one call on a pipe can wait for ever, and must not hold up the others. A thread that waits for its turn can be killed.
+
+**Limits.** Two programs that open the same file themselves each have their own position, and still have to use `O_APPEND` or a lock.
+
+## 2026-12-26 - Disk images: a new image with the name of a deleted one works (#6105)
+
+**Problem.** After an image was mounted, its virtual disk stays. When the file was deleted and a new one was made with the same name, `mkfs` got the old virtual disk, because it was looked up by the path only. That disk still had the deleted file open, so the new file stayed empty and `mkfs` said "invalid superblock". `mount` then removed the old disk, so the next time it worked.
+
+**What changed.** A virtual disk remembers which file it was made for. Another file with the same path gets a disk of its own, and the old one is removed. If a volume on the old one is still mounted, both stay: the mounted volume works on the old file.
+
+**Limits.** That is only so when the new file is there at once. The kernel looks every second whether the file of a virtual disk is still at its path. When it is not, a volume on it is unmounted, also when it is in use. That was so before.
+
 ## 2026-12-26 - ext2, ext3 and ext4: a folder can be listed while it changes (#6130)
 
 **Problem.** Listing a folder could stop with "bad data" when another program removed a file from it at the same moment. The driver kept its place as a position in a block. When a name goes away, the entry before it takes the space, and that position could then be in the middle of an entry.
