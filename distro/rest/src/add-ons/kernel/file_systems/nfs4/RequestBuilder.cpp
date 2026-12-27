@@ -214,9 +214,17 @@ RequestBuilder::_GenerateLockOwner(XDR::WriteStream& stream,
 {
 	stream.AddUHyper(state->fClientID);
 
-	uint64 lockOwner[2];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The number makes the name one that the server cannot know yet. It could
+	// still remember an older owner with the same team and file, with another
+	// sequence number, when a RELEASE_LOCKOWNER got lost.
+	uint64 lockOwner[3];
 	lockOwner[0] = owner->fOwner;
 	lockOwner[1] = state->fInfo.fFileId;
+	lockOwner[2] = owner->fNumber;
+	// SPDX-SnippetEnd
 	stream.AddOpaque(lockOwner, sizeof(lockOwner));
 }
 
