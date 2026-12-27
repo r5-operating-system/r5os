@@ -1935,8 +1935,14 @@ CheckVisitor::_AddInodeToIndex(Inode* inode)
 					inode->ID());
 			}
 		} else if (!strcmp(index->name, "size")) {
-			if (inode->InSizeIndex())
-				status = tree->Insert(transaction, inode->Size(), inode->ID());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (inode->InSizeIndex()) {
+				status = tree->Insert(transaction, inode->OldSize(),
+					inode->ID());
+			}
+			// SPDX-SnippetEnd
 		} else {
 			uint8 key[MAX_INDEX_KEY_LENGTH];
 			size_t keyLength = sizeof(key);

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon towerup-underground, written by scripts/export-icons.py from icons/hvif/towerup-underground.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.272 -0.272 0 31.282 38.425)"><stop offset="0" stop-color="#90d28d"/><stop offset="1" stop-color="#5ebc59"/></linearGradient><linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.277 -0.277 0 31.282 20.674)"><stop offset="0" stop-color="#fcdc91"/><stop offset="1" stop-color="#fab923"/></linearGradient></defs>
+<g opacity="0.408"><path d="M7.84 46.775L29.176 25.439L30.508 24.821L57.5 38.317L36.164 59.654L34.832 60.28L7.84 46.775Z" fill="#000000"/></g>
+<path d="M5.351 41.311L28.689 17.982L58.649 32.966L58.649 39.971L35.32 63.3L5.351 48.324L5.351 41.311Z" fill="#000000"/>
+<path d="M34.832 60.28L7.84 46.775L7.84 42.337L34.832 55.842L34.832 60.28Z" fill="#4ba346"/>
+<path d="M34.832 60.28L56.169 38.935L56.169 34.497L34.832 55.842L34.832 60.28Z" fill="#2f662c"/>
+<path d="M34.832 55.842L7.84 42.337L29.176 21.001L56.169 34.497L34.832 55.842Z" fill="url(#g4)"/>
+<path d="M33.832 49.69L16.367 40.963L30.177 27.153L47.632 35.89L33.832 49.69Z" fill="#000000"/>
+<path d="M44.796 36.351L30.508 29.198L31.761 27.945L46.049 35.089L44.796 36.351Z" fill="#784e30"/>
+<path d="M25.791 2.919L38.217 2.919L38.217 22.445L45.318 22.445L32.004 38.422L18.691 22.445L25.791 22.445L25.791 2.919Z" fill="none" stroke="#000000" stroke-width="4.438" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M25.791 2.919L38.217 2.919L38.217 22.445L45.318 22.445L32.004 38.422L18.691 22.445L25.791 22.445L25.791 2.919Z" fill="url(#g8)"/>
+</svg>

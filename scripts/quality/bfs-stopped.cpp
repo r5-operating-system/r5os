@@ -91,6 +91,10 @@ extern "C" fssh_status_t
 __wrap__ZN11Transaction5StartEP6Volumelb(void* transaction, void* volume,
 	long refBlock, bool canWait)
 {
+	if (sFailStart == 0 && !canWait) {
+		// BFS only tries it here, and waits for it later: that has to fail, too
+		return FSSH_B_NO_MEMORY;
+	}
 	if (sFailStart >= 0 && sFailStart-- == 0)
 		return FSSH_B_NO_MEMORY;
 	return __real__ZN11Transaction5StartEP6Volumelb(transaction, volume,

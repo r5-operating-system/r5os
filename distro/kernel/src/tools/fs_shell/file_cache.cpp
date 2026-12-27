@@ -331,6 +331,14 @@ fssh_file_cache_wait_for_removed_pages(void* _cacheRef)
 	// This cache has no pages, so nobody writes one later. A host test puts
 	// its own function here (scripts/quality/removed-pages.cpp).
 }
+
+
+fssh_status_t
+fssh_file_cache_write_back(void* _cacheRef, struct PageWriteFailures* failures)
+{
+	// (this cache keeps nothing)
+	return _cacheRef != NULL ? FSSH_B_OK : FSSH_B_BAD_VALUE;
+}
 // SPDX-SnippetEnd
 
 

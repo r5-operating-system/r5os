@@ -56,6 +56,7 @@ import subprocess
 import sys
 
 import bfs_damaged_index
+import bfs_sizes
 import bfs_index
 import bfs_log
 import ext2_volume
@@ -510,7 +511,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
     for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-memory",
-            "bfs-stopped", "bfs-no-block"):
+            "bfs-stopped", "bfs-no-block", "bfs-held-contents"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -567,6 +568,10 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_file_cache_create,--wrap=fssh_file_cache_delete",
+            "-Wl,--wrap=fssh_file_cache_set_size,--wrap=fssh_file_cache_sync",
+            "-Wl,--wrap=fssh_file_cache_read,--wrap=fssh_file_cache_write_back",
+            "-Wl,--wrap=fssh_notify_stat_changed",
             "-Wl,--wrap=fssh_cache_start_transaction",
             "-Wl,--wrap=fssh_rw_lock_write_unlock",
             "-Wl,--wrap=fssh_recursive_lock_init,--wrap=fssh_recursive_lock_lock",
@@ -1285,7 +1290,8 @@ def run_bfs_cut_and_stopped(binary: pathlib.Path, work: pathlib.Path,
         end = [("sync", False), ("checkfs", False), ("quit", False)]
         if kind == "size index":
             # the index has the new size, and no longer the old one
-            commands += [("query size==10000", False),
+            commands += [("r5saver /myfs", False),
+                ("query size==10000", False),
                 ("query size==100000", False)]
         problems += fssh_session(binary, work, env, name + " before",
             before + end, image)[0]
@@ -1799,24 +1805,33 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
     # old number has to stay known, or it is in the index for good.
     leave = ("ls /myfs/many", False)
     again = ("r5write /myfs/f - n 0 9000 all 0", False)
-    # (name, change, what fails, size of the file)
+    # The time gets in at the close, and the size of a file that got longer
+    # when its contents are on the disk (#6124): r5saver, or a sync.
+    # (name, change, what fails, size of the file, queries that find the old
+    # size: r5saver puts the new one in when only the time was refused)
     cases = (
             ("the index refuses a new size", "r5size /myfs/f 1000 all 0",
-                "insert 2", 1000),
+                "insert 2", 1000, 1),
             ("the index refuses the time of a new size",
-                "r5size /myfs/f 1000 all 0", "insert 2 1", 1000),
-            ("the index refuses the size after a write", grow, "insert 1", 7000),
-            ("the index refuses the time after a write", grow, "insert 1 1",
-                7000),
+                "r5size /myfs/f 1000 all 0", "insert 2 1", 1000, 1),
+            ("the index refuses the size after a write", grow, "insert 1 1",
+                7000, 1),
+            ("the index refuses the time after a write", grow, "insert 1",
+                7000, 0),
             ("no transaction at the close after a write", grow,
-                "start 2", 7000),
+                "start 2", 7000, 0),
             ("a transaction that fails at the close after a write", grow,
-                "done 2", 7000))
+                "done 2", 7000, 0),
+            ("no transaction for the size after a write", grow, "start 3",
+                7000, 1),
+            ("a transaction that fails for the size after a write", grow,
+                "done 3", 7000, 1))
+    saver = ("r5saver /myfs", None)
     # (what comes before the index takes the number, and the last size)
     retries = (("", [again], 9000), (", then sync", [("sync", False)], None),
         (", out of memory", [leave, again], 9000),
         (", out of memory, then sync", [leave, ("sync", False)], None))
-    for (name, change, failure, size), (when, retry, last) in itertools.product(
+    for (name, change, failure, size, old), (when, retry, last) in itertools.product(
             cases, retries):
         name += when
         last = last or size
@@ -1826,19 +1841,19 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
             ("mkdir /myfs/many", False),
             *((f"touch /myfs/many/{i}", False) for i in range(20)),
             ("r5write /myfs/f - o 0 5000 all 0", False), ("sync", False),
-            (f"r5fail {failure}", False), (change, False),
+            (f"r5fail {failure}", False), (change, False), saver,
             ("r5fail left", False), ("r5read /myfs/f - stopped.bin", False),
             ("query size==5000", False),
             # the new number gets in, and takes the old one out
-            *retry,
+            *retry, saver,
             *[(f"query size=={last}", False)] * 2, ("query size==5000", False),
             ("sync", False), ("checkfs", False), ("quit", False)], image)
         problems += checkfs_damage(output, 1)
         if (work / "stopped.bin").stat().st_size != size:
             problems.append("the file has another size")
-        # (with the old size before that, and twice with the new one)
-        if output.count("  /myfs/f\n") != 3:
-            problems.append(f"{output.count('  /myfs/f' + chr(10))} of 3 "
+        # (and twice with the new size)
+        if output.count("  /myfs/f\n") != old + 2:
+            problems.append(f"{output.count('  /myfs/f' + chr(10))} of {old + 2} "
                 "queries found the file")
         if re.search("missing from index|name a node that is gone|"
                 "invalid b\\+tree", output):
@@ -2072,6 +2087,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     bfs_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_damaged_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
+    bfs_sizes.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 
