@@ -106,6 +106,7 @@ def install_kernel_sources() -> None:
         # R5: the NVMe interrupt wakes only the threads of a queue with a
         # new completion (docs/KERNEL.md, "NVMe completions")
         "src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/r5_nvme_sleep.h",
         # R5: libnvme memory through the DMA layer, identify into DMA memory
         # (docs/KERNEL.md, "DMA mapping and the IOMMU", round 3)
         "src/add-ons/kernel/drivers/disk/nvme/compat/libnvme_haiku.cpp",
@@ -383,6 +384,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/disk_device_manager/KPartition.cpp",
         # R5 (#6127): a disk that is pulled out is unmounted without its lock
         "src/system/kernel/disk_device_manager/KDiskDeviceManager.cpp",
+        "src/system/kernel/disk_device_manager/KFileDiskDevice.cpp",
+        "headers/private/kernel/disk_device_manager/KDiskDeviceManager.h",
+        "headers/private/kernel/disk_device_manager/KFileDiskDevice.h",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
@@ -1288,6 +1292,8 @@ def install_sleep() -> None:
         "headers/private/kernel/arch/x86/ioapic.h",
         "headers/private/kernel/arch/x86/r5_amd_smn.h",
         "src/add-ons/kernel/drivers/power/amd_thermal/amd_thermal.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_thermal/acpi_thermal.c",
+        "src/add-ons/kernel/drivers/power/pch_thermal/pch_thermal.cpp",
         "headers/private/system/r5_sleep_request.h",
         "headers/os/drivers/ACPI.h",
         "src/system/boot/platform/bios_ia32/mmu.cpp",
@@ -1323,6 +1329,9 @@ def install_sleep() -> None:
         "src/add-ons/kernel/bus_managers/acpi/ACPICAHaiku.cpp",
         "src/add-ons/kernel/bus_managers/acpi/ACPIPrivate.h",
         "src/add-ons/kernel/bus_managers/acpi/BusManager.cpp",
+        "src/add-ons/kernel/bus_managers/acpi/r5_device_power.h",
+        "headers/private/kernel/r5_pci_extended.h",
+        "headers/private/kernel/r5_sleep_power.h",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "sleep")
