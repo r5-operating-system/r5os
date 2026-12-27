@@ -21,6 +21,11 @@
 		r5takeback <folder> <file> <other> <size>	cuts the file to nothing and
 										gives the other one that size, in one
 										transaction, and takes that back
+		r5takenew <folder> <name> <count>	makes that many files, and each of
+										them first in a transaction that is
+										taken back. Fails when the name index
+										has other names as soon as its lock is
+										free
 		r5panic <folder>				the volume is found to be damaged
 		r5full <file>					makes it longer until the volume is full
 		r5free <folder> [same|<count>]	remembers how many blocks are free, or
@@ -30,6 +35,9 @@
 										moved, another program fills the volume
 										with that file and deletes it
 		r5badcheck						starts checkfs in a way that BFS refuses
+		r5stopcheck <count>				starts checkfs with repairs, and stops
+										it like Ctrl-C, so many nodes after it
+										emptied the indices to fill them again
 		r5hold <file>					opens a file and keeps it open
 		r5hold							writes 3000 h to the end of it, and closes it
 		r5hold - write					the same, and it stays open
@@ -38,10 +46,17 @@
 */
 
 
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
 // (first: the names of the shell's API are macros in the other headers)
 #include "fssh.h"
 
 #include "BPlusTree.h"
+#include "Index.h"
 #include "Inode.h"
 #include "Journal.h"
 #include "ResizeVisitor.h"
@@ -216,6 +231,323 @@ command_take_back(int argc, const char* const* argv)
 	int fd = FSShell::_kern_open_dir(-1, argv[1]);
 	gBFSVnodeOps.open_dir = sOpenDir;
 	return fd < 0 ? fd : FSShell::_kern_close(fd);
+}
+
+
+// The inode of the index that is read as soon as its lock is free
+static Inode* sWatched;
+static int sNames;
+static int sReads;
+static bool sIsWrong;
+
+
+static int
+count_names(Inode* index)
+{
+	TreeIterator iterator(index->Tree());
+	char name[B_FILE_NAME_LENGTH];
+	uint16 length;
+	off_t id;
+	int count = 0;
+	while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK)
+		count++;
+	return count;
+}
+
+
+extern "C" status_t __real_fssh_rw_lock_write_unlock(rw_lock* lock);
+
+
+/*!	A search that waits for the lock reads the index right after this. */
+extern "C" status_t
+__wrap_fssh_rw_lock_write_unlock(rw_lock* lock)
+{
+	status_t status = __real_fssh_rw_lock_write_unlock(lock);
+	if (sWatched != NULL && lock == &sWatched->Lock() && lock->count == 0) {
+		Inode* index = sWatched;
+		sWatched = NULL;
+		sReads++;
+		const int names = count_names(index);
+		if (names != sNames) {
+			printf("r5takenew: %d names in the index, and not %d\n", names,
+				sNames);
+			sIsWrong = true;
+		}
+	}
+	return status;
+}
+
+
+/*!	Searches that have read a part of an index each. When the change was taken
+	back they go on, and have to find every other name once.
+*/
+struct Search {
+	Search(Inode* index, int read, int8 direction)
+		:
+		fIterator(index->Tree()),
+		fDirection(direction),
+		fStart(read)
+	{
+		if (direction == BPLUSTREE_BACKWARD)
+			fIterator.Goto(BPLUSTREE_END);
+		while (read-- > 0 && _Next())
+			;
+	}
+
+	void Finish(const char* what)
+	{
+		while (_Next())
+			;
+		if ((int)fNames.size() != sNames || fRead != sNames) {
+			printf("r5takenew: %s: a search %s from name %d on read %d names, "
+				"%d of them once, and not %d\n", what,
+				fDirection == BPLUSTREE_FORWARD ? "forward" : "backward", fStart,
+				fRead, (int)fNames.size(), sNames);
+			sIsWrong = true;
+		}
+	}
+
+private:
+	bool _Next()
+	{
+		char name[B_FILE_NAME_LENGTH];
+		uint16 length;
+		off_t id;
+		if (fIterator.Traverse(fDirection, name, &length, sizeof(name), &id)
+				!= B_OK)
+			return false;
+		fRead++;
+		fNames.insert(std::string(name, length) + "/" + std::to_string(id));
+		return true;
+	}
+
+	TreeIterator			fIterator;
+	int8					fDirection;
+	int						fStart;
+	int						fRead = 0;
+	std::set<std::string>	fNames;
+};
+
+
+static std::vector<std::unique_ptr<Search>>
+start_searches(Inode* index)
+{
+	std::vector<std::unique_ptr<Search>> searches;
+	// other places each time
+	for (int read = sNames % 7; read <= sNames; read += 1 + sNames / 9) {
+		searches.emplace_back(new Search(index, read, BPLUSTREE_FORWARD));
+		searches.emplace_back(new Search(index, read, BPLUSTREE_BACKWARD));
+	}
+	return searches;
+}
+
+
+/*!	A query leaves out the other files with a key that it does not want. That a
+	change is taken back right after that brings none of them back.
+*/
+static status_t
+skip_duplicates(Volume* volume, Inode* index,
+	const std::vector<std::pair<std::string, off_t>>& names, size_t count)
+{
+	BPlusTree* tree = index->Tree();
+	const uint8* key = (const uint8*)"dup";
+	const auto change = [&](bool add) {
+		Transaction transaction(volume, index->BlockNumber());
+		index->WriteLockInTransaction(transaction);
+		status_t status = B_OK;
+		for (size_t i = 0; i < count && status == B_OK; i++) {
+			status = add ? tree->Insert(transaction, key, 3, names[i].second)
+				: tree->Remove(transaction, key, 3, names[i].second);
+		}
+		return status == B_OK ? transaction.Done() : status;
+	};
+	status_t status = change(true);
+	if (status != B_OK)
+		return status;
+	{
+		TreeIterator iterator(tree);
+		char name[B_FILE_NAME_LENGTH];
+		uint16 length;
+		uint16 duplicate = 0;
+		off_t id;
+		while (status == B_OK && duplicate == 0) {
+			status = iterator.GetNextEntry(name, &length, sizeof(name), &id,
+				&duplicate);
+		}
+		if (status == B_OK) {
+			Transaction transaction(volume, index->BlockNumber());
+			index->WriteLockInTransaction(transaction);
+			status = tree->Insert(transaction, (const uint8*)"duo", 3,
+				names[0].second);
+			iterator.SkipDuplicates();
+			transaction.Abort();
+		}
+		if (status == B_OK && iterator.GetNextEntry(name, &length, sizeof(name),
+				&id, &duplicate) == B_OK && duplicate != 0) {
+			printf("r5takenew: %d of the %d files with one name came back\n",
+				(int)count - duplicate + 1, (int)count);
+			sIsWrong = true;
+		}
+	}
+	return status == B_OK ? change(false) : status;
+}
+
+
+static status_t
+take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
+{
+	Volume* volume = (Volume*)_volume->private_volume;
+	Inode* folder = (Inode*)node->private_node;
+
+	Index index(volume);
+	status_t status = index.SetTo("name");
+	if (status != B_OK)
+		return status;
+	sNames = count_names(index.Node());
+	std::vector<std::unique_ptr<Search>> searches
+		= start_searches(index.Node());
+
+	Transaction transaction(volume, folder->BlockNumber());
+	status = Inode::Create(transaction, folder, sName, S_FILE | 0644, O_EXCL,
+		0);
+	sWatched = index.Node();
+	transaction.Abort();
+	sWatched = NULL;
+	for (auto& search : searches)
+		search->Finish("a new file");
+	if (status != B_OK)
+		return status;
+
+	// The same with all names taken out, so that nodes go away.
+	std::vector<std::pair<std::string, off_t>> names;
+	{
+		TreeIterator iterator(index.Node()->Tree());
+		char name[B_FILE_NAME_LENGTH];
+		uint16 length;
+		off_t id;
+		while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK)
+			names.emplace_back(std::string(name, length), id);
+	}
+	searches = start_searches(index.Node());
+	Transaction removal(volume, folder->BlockNumber());
+	index.Node()->WriteLockInTransaction(removal);
+	BPlusTree* tree = index.Node()->Tree();
+	for (size_t i = 0; i < names.size() && status == B_OK; i++) {
+		// from both ends, so that a node also merges with one that is untouched
+		const auto& name = names[sNames % 2 == 0 ? i : names.size() - 1 - i];
+		if (i % 5 == 4)
+			continue;
+		status = tree->Remove(removal, (const uint8*)name.first.data(),
+			name.first.size(), name.second);
+	}
+	removal.Abort();
+	for (auto& search : searches)
+		search->Finish("removed names");
+	if (status != B_OK || names.empty())
+		return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
+
+	// The first name, which was read already, goes away for real. After that a
+	// change is taken back, and only that one.
+	searches.clear();
+	for (int read = 1; read <= sNames; read += 1 + sNames / 9)
+		searches.emplace_back(new Search(index.Node(), read, BPLUSTREE_FORWARD));
+	const auto change = [&](const std::string& name, bool add, bool keep) {
+		Transaction transaction(volume, folder->BlockNumber());
+		index.Node()->WriteLockInTransaction(transaction);
+		const uint8* key = (const uint8*)name.data();
+		status_t status = add
+			? tree->Insert(transaction, key, name.size(), names[0].second)
+			: tree->Remove(transaction, key, name.size(), names[0].second);
+		if (keep && status == B_OK)
+			return transaction.Done();
+		transaction.Abort();
+		return status;
+	};
+	status = change(names[0].first, false, true);
+	if (status == B_OK)
+		status = change("!", true, false);
+	for (auto& search : searches)
+		search->Finish("one kept, one not");
+	if (status == B_OK)
+		status = change(names[0].first, true, true);
+
+	// Nodes that are less than half full: one that gets nearly empty merges
+	// with the next one, in which nothing has changed yet.
+	const auto thin = [&](bool add) {
+		Transaction transaction(volume, folder->BlockNumber());
+		index.Node()->WriteLockInTransaction(transaction);
+		status_t status = B_OK;
+		for (size_t i = 0; i < names.size() && status == B_OK; i++) {
+			const uint8* key = (const uint8*)names[i].first.data();
+			const uint16 length = names[i].first.size();
+			if (i % 3 != 0) {
+				status = add
+					? tree->Insert(transaction, key, length, names[i].second)
+					: tree->Remove(transaction, key, length, names[i].second);
+			}
+		}
+		return status == B_OK ? transaction.Done() : status;
+	};
+	// (a few are in a part of a node, and more have a node of their own)
+	for (size_t count : {4, 20}) {
+		if (status == B_OK && names.size() >= count)
+			status = skip_duplicates(volume, index.Node(), names, count);
+	}
+	if (status == B_OK && sNames % 10 == 0) {
+		const int all = sNames;
+		status = thin(false);
+		sNames = count_names(index.Node());
+		searches = start_searches(index.Node());
+		{
+			Transaction transaction(volume, folder->BlockNumber());
+			index.Node()->WriteLockInTransaction(transaction);
+			for (size_t i = 0; i < names.size() / 2 && status == B_OK; i += 3) {
+				status = tree->Remove(transaction,
+					(const uint8*)names[i].first.data(), names[i].first.size(),
+					names[i].second);
+			}
+			transaction.Abort();
+		}
+		for (auto& search : searches)
+			search->Finish("nodes that merge");
+		sNames = all;
+		if (status == B_OK)
+			status = thin(true);
+	}
+	return status != B_OK ? status : sOpenDir(_volume, node, _cookie);
+}
+
+
+static status_t
+command_take_new(int argc, const char* const* argv)
+{
+	if (argc != 4)
+		return B_BAD_VALUE;
+
+	const int count = atoi(argv[3]);
+	sReads = 0;
+	sIsWrong = false;
+	for (int i = 0; i < count; i++) {
+		char name[B_FILE_NAME_LENGTH];
+		snprintf(name, sizeof(name), "%s%d", argv[2], i);
+		sName = name;
+		sOpenDir = gBFSVnodeOps.open_dir;
+		gBFSVnodeOps.open_dir = &take_back_new;
+		int fd = FSShell::_kern_open_dir(-1, argv[1]);
+		gBFSVnodeOps.open_dir = sOpenDir;
+		if (fd < 0)
+			return fd;
+		FSShell::_kern_close(fd);
+
+		char path[B_PATH_NAME_LENGTH];
+		snprintf(path, sizeof(path), "%s/%s", argv[1], name);
+		fd = FSShell::_kern_open(-1, path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+		if (fd < 0)
+			return fd;
+		FSShell::_kern_close(fd);
+	}
+	printf("r5takenew: the index was read %d times\n", sReads);
+	return sReads == count && !sIsWrong ? B_OK : B_ERROR;
 }
 
 
@@ -524,6 +856,35 @@ command_cache_split(int argc, const char* const* argv)
 
 
 static status_t
+command_stop_check(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return B_BAD_VALUE;
+	int fd = FSShell::_kern_open(-1, "/myfs", O_RDONLY, 0);
+	if (fd < 0)
+		return fd;
+
+	check_control control;
+	memset(&control, 0, sizeof(control));
+	control.magic = BFS_IOCTL_CHECK_MAGIC;
+	control.flags = BFS_FIX_BITMAP_ERRORS | BFS_REMOVE_WRONG_TYPES
+		| BFS_REMOVE_INVALID | BFS_FIX_NAME_MISMATCHES | BFS_FIX_BPLUSTREES;
+	status_t status = FSShell::_kern_ioctl(fd, BFS_IOCTL_START_CHECKING,
+		&control, sizeof(control));
+	int left = atoi(argv[1]);
+	while (status == B_OK) {
+		status = FSShell::_kern_ioctl(fd, BFS_IOCTL_CHECK_NEXT_NODE, &control,
+			sizeof(control));
+		if (control.pass == BFS_CHECK_PASS_INDEX && left-- <= 0)
+			break;
+	}
+	// (without BFS_IOCTL_STOP_CHECKING)
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+static status_t
 command_bad_check(int argc, const char* const* argv)
 {
 	int fd = FSShell::_kern_open_dir(-1, "/myfs");
@@ -550,6 +911,7 @@ static struct RegisterLogCommands {
 			command_batch, "r5growchmods", "the same, and a file grows",
 			command_batch, "r5chmods", "change files in one transaction",
 			command_take_back, "r5takeback", "change two files, and undo it",
+			command_take_new, "r5takenew", "make files at the second attempt",
 			command_panic, "r5panic", "find damage on a volume",
 			command_fill, "r5fill", "write a file, and leave some blocks",
 			command_full, "r5full", "fill the volume with a file",
@@ -557,6 +919,7 @@ static struct RegisterLogCommands {
 			command_hold, "r5hold", "keep a file open",
 			command_shrink, "r5shrink", "make the volume smaller",
 			command_bad_check, "r5badcheck", "start a check that is refused",
+			command_stop_check, "r5stopcheck", "start a check and stop it",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
 	}

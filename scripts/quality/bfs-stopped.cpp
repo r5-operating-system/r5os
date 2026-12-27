@@ -12,6 +12,10 @@
 		r5fail start <skip>
 		r5fail done <skip>
 			<skip> transactions start (or end) as usual, the next one fails
+		r5fail attribute <skip>
+			<skip> times the first bytes of an attribute can be read, then not
+		r5fail name <skip>
+			<skip> times the name of a node can be read, then not
 		r5fail refused <count>
 			fails when another number of inserts was refused since "insert"
 		r5fail left
@@ -38,6 +42,8 @@ static int sSkipInserts = 0;
 static int sRefusedInserts = 0;
 static int sFailStart = -1;
 static int sFailDone = -1;
+static int sFailAttribute = -1;
+static int sFailName = -1;
 
 
 // BPlusTree::Insert(Transaction&, const uint8*, uint16, off_t)
@@ -96,6 +102,39 @@ __wrap__ZN7Journal6UnlockEP11Transactionb(void* journal, void* transaction,
 }
 
 
+// Inode::ReadAttribute(const char*, int32, off_t, uint8*, size_t*)
+extern "C" fssh_status_t __real__ZN5Inode13ReadAttributeEPKcilPhPm(
+	void* inode, const char* name, int32_t type, long pos, uint8_t* buffer,
+	unsigned long* _length);
+
+
+extern "C" fssh_status_t
+__wrap__ZN5Inode13ReadAttributeEPKcilPhPm(void* inode, const char* name,
+	int32_t type, long pos, uint8_t* buffer, unsigned long* _length)
+{
+	// (checkfs reads one byte to see if there is an attribute)
+	if (*_length > 1 && sFailAttribute >= 0 && sFailAttribute-- == 0)
+		return FSSH_B_IO_ERROR;
+	return __real__ZN5Inode13ReadAttributeEPKcilPhPm(inode, name, type, pos,
+		buffer, _length);
+}
+
+
+// Inode::GetName(char*, size_t) const
+extern "C" fssh_status_t __real__ZNK5Inode7GetNameEPcm(const void* inode,
+	char* buffer, unsigned long size);
+
+
+extern "C" fssh_status_t
+__wrap__ZNK5Inode7GetNameEPcm(const void* inode, char* buffer,
+	unsigned long size)
+{
+	if (sFailName >= 0 && sFailName-- == 0)
+		return FSSH_B_IO_ERROR;
+	return __real__ZNK5Inode7GetNameEPcm(inode, buffer, size);
+}
+
+
 static fssh_status_t
 command_fail(int argc, const char* const* argv)
 {
@@ -107,13 +146,18 @@ command_fail(int argc, const char* const* argv)
 		sFailStart = atoi(argv[2]);
 	} else if (argc == 3 && strcmp(argv[1], "done") == 0) {
 		sFailDone = atoi(argv[2]);
+	} else if (argc == 3 && strcmp(argv[1], "attribute") == 0) {
+		sFailAttribute = atoi(argv[2]);
+	} else if (argc == 3 && strcmp(argv[1], "name") == 0) {
+		sFailName = atoi(argv[2]);
 	} else if (argc == 3 && strcmp(argv[1], "refused") == 0) {
 		printf("%d inserts were refused\n", sRefusedInserts);
 		return sRefusedInserts == atoi(argv[2]) ? FSSH_B_OK : FSSH_B_ERROR;
 	} else if (argc == 2 && strcmp(argv[1], "left") == 0) {
-		const bool left = sFailInserts > 0 || sFailStart >= 0 || sFailDone >= 0;
+		const bool left = sFailInserts > 0 || sFailStart >= 0 || sFailDone >= 0
+			|| sFailAttribute >= 0 || sFailName >= 0;
 		sFailInserts = 0;
-		sFailStart = sFailDone = -1;
+		sFailStart = sFailDone = sFailAttribute = sFailName = -1;
 		return left ? FSSH_B_ERROR : FSSH_B_OK;
 	} else
 		return FSSH_B_BAD_VALUE;
