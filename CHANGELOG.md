@@ -22,7 +22,7 @@ Other faults were near it, all of them older. An attribute that was written only
 
 **Limits.** A file that is renamed, or changes its size, date or attribute, during a search can still be found twice or not at all, depending on where it goes in the index. The paths for too little memory were read and not run.
 
-**Tested.** Not yet run in R5.
+**Tested.** In QEMU, on a ramfs volume, with a test that deletes, renames, resizes and changes files while five kinds of searches are open, also from four threads. The version before this change stopped the whole kernel in the search test and with an attribute that is not a number, and it hung with the attribute that grows. Of the files with one exact size it missed up to 65 of 66. The new version passes every part, and the two debug calls are refused. The searches with two conditions and the index test of the entry below still pass on BFS and ramfs. The zeros from memory that is not there yet were found by reading: writing 60 mapped files is right with the new version, and was also right with the old one in this test.
 
 ## 2026-12-27 - Searches - a search for a name and a size finds its files
 
