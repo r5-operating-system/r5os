@@ -7372,6 +7372,59 @@ write_back_vnode(struct vnode* vnode, bool useHook, bool dataOnly,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a flush that failed says that data is lost. Many drives have no
+	cache, and devices that are not a disk do not know the call. They say that
+	in all kinds of ways.
+*/
+static bool
+is_lost_data_error(status_t status)
+{
+	switch (status) {
+		case B_IO_ERROR:
+		case B_TIMED_OUT:
+		case B_DEV_TIMEOUT:
+		case B_DEV_NOT_READY:
+		case B_DEV_BAD_DRIVE_NUM:
+		case B_DEV_UNREADABLE:
+		case B_DEV_RECALIBRATE_ERROR:
+		case B_DEV_SEEK_ERROR:
+		case B_DEV_READ_ERROR:
+		case B_DEV_WRITE_ERROR:
+		case B_DEV_CRC_ERROR:
+			return true;
+	}
+	return false;
+}
+
+
+static bool
+is_device(struct vnode* vnode)
+{
+	return S_ISCHR(vnode->Type()) || S_ISBLK(vnode->Type());
+}
+
+
+/*!	fsync() for a device. What was written to a disk is there already, or in the
+	write cache of the drive. The file system that has the device cannot do
+	this in its fsync() hook, as that does not get the cookie.
+*/
+static status_t
+sync_device(struct file_descriptor* descriptor)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+	if (!HAS_FS_CALL(vnode, ioctl))
+		return B_OK;
+
+	status_t status = FS_CALL(vnode, ioctl, descriptor->cookie,
+		B_FLUSH_DRIVE_CACHE, NULL, 0);
+	return is_lost_data_error(status) ? status : B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 common_sync(int fd, bool dataOnly, bool kernel)
 {
@@ -7386,7 +7439,9 @@ common_sync(int fd, bool dataOnly, bool kernel)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (HAS_FS_CALL(vnode, fsync))
+	if (descriptor->ops == &sFileOps && is_device(vnode))
+		status = sync_device(descriptor.Get());
+	else if (HAS_FS_CALL(vnode, fsync))
 		status = write_back_vnode(vnode, true, dataOnly, NULL);
 	else
 		status = B_UNSUPPORTED;
@@ -7437,6 +7492,9 @@ vfs_sync_after_write(struct file_descriptor* descriptor, off_t pos,
 	}
 
 	struct vnode* vnode = descriptor->u.vnode;
+	if (is_device(vnode)) {
+		return sync_device(descriptor);
+	}
 	if (!S_ISREG(vnode->Type()))
 		return B_OK;
 
@@ -9394,25 +9452,9 @@ fs_sync(dev_t device, PageWriteFailures* failures)
 	// SPDX-License-Identifier: MIT
 	if (mount->partition != NULL && mount->partition->Device() != NULL
 		&& ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE) != 0) {
-		// Only what says that data is lost. Many drives have no cache, and say
-		// that in all kinds of ways.
 		const status_t flushStatus = errno;
-		switch (flushStatus) {
-			case B_IO_ERROR:
-			case B_TIMED_OUT:
-			case B_DEV_TIMEOUT:
-			case B_DEV_NOT_READY:
-			case B_DEV_BAD_DRIVE_NUM:
-			case B_DEV_UNREADABLE:
-			case B_DEV_RECALIBRATE_ERROR:
-			case B_DEV_SEEK_ERROR:
-			case B_DEV_READ_ERROR:
-			case B_DEV_WRITE_ERROR:
-			case B_DEV_CRC_ERROR:
-				if (status == B_OK)
-					status = flushStatus;
-				break;
-		}
+		if (status == B_OK && is_lost_data_error(flushStatus))
+			status = flushStatus;
 	}
 	// SPDX-SnippetEnd
 

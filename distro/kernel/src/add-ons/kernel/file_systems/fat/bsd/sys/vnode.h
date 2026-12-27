@@ -120,6 +120,7 @@ struct vnode {
 		has the new size. If the file got shorter, until the pages it lost are written; if it got
 		longer, until the new part has its zeros and, for a write, its data. Taken before the lock
 		of this vnode; dosfs_io, dosfs_read_pages and dosfs_write_pages do not need it. */
+	int32 v_open_count; /* how many programs have the file open (FileCookie) */
 	// SPDX-SnippetEnd
 };
 
