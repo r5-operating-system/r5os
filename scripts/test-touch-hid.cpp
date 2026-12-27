@@ -20,6 +20,12 @@
 #include "HIDReportItem.cpp"
 #include "HIDReport.cpp"
 #include "TabletProtocolHandler.cpp"
+#define kKeptReports kKeptMouseReports
+#include "MouseProtocolHandler.cpp"
+#undef kKeptReports
+#define kKeptReports kKeptKeyboardReports
+#include "KeyboardProtocolHandler.cpp"
+#undef kKeptReports
 #undef private
 
 
@@ -67,6 +73,10 @@ status_t ProtocolHandler::Control(uint32*, uint32, void*, size_t)
 void ProtocolHandler::SetNextHandler(ProtocolHandler* next)
 	{ fNextHandler = next; }
 status_t ProtocolHandler::IOGetDeviceName(const char*, void*, size_t)
+	{ return B_OK; }
+int32 ProtocolHandler::RingBufferReadable() { return 0; }
+status_t ProtocolHandler::RingBufferRead(void*, size_t) { return B_ERROR; }
+status_t ProtocolHandler::RingBufferWrite(const void*, size_t)
 	{ return B_OK; }
 
 
@@ -480,6 +490,88 @@ test_clicks()
 }
 
 
+/*!	A keyboard and a mouse on one input: a report that comes in while nobody
+	waits is there at the next read, in the order that they came.
+*/
+static void
+test_keyboard_mouse()
+{
+	Bytes d;
+	// report 1: eight modifiers and two keys
+	add(d, {0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x85, 0x01, 0x05, 0x07,
+		0x19, 0xe0, 0x29, 0xe7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08,
+		0x81, 0x02, 0x95, 0x02, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x19, 0x00,
+		0x29, 0x65, 0x81, 0x00, 0xc0});
+	// report 2: a button, x and y
+	add(d, {0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, 0x85, 0x02, 0x05, 0x09,
+		0x19, 0x01, 0x29, 0x01, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01,
+		0x81, 0x02, 0x95, 0x07, 0x81, 0x03, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31,
+		0x15, 0x81, 0x25, 0x7f, 0x75, 0x08, 0x95, 0x02, 0x81, 0x06, 0xc0});
+	HIDDevice device;
+	CHECK(device.Parser().ParseReportDescriptor(d.data(), d.size()) == B_OK);
+	HIDCollection* root = device.Parser().RootCollection();
+	ProtocolHandler* first = NULL;
+	ProtocolHandler* second = NULL;
+	KeyboardProtocolHandler::AddHandlers(device,
+		*root->ChildAtFlat(COLLECTION_APPLICATION, 0), first);
+	MouseProtocolHandler::AddHandlers(device,
+		*root->ChildAtFlat(COLLECTION_APPLICATION, 1), second);
+	if (first == NULL || second == NULL) {
+		printf("FAIL: no keyboard or no mouse\n");
+		exit(1);
+	}
+	KeyboardProtocolHandler* keyboard
+		= static_cast<KeyboardProtocolHandler*>(first);
+	MouseProtocolHandler* mouse = static_cast<MouseProtocolHandler*>(second);
+	uint32 cookie;
+	uint32 mouseCookie;
+
+	uint8 down[] = {1, 0, 4, 0};
+	uint8 up[] = {1, 0, 0, 0};
+	uint8 press[] = {2, 1, 5, 0};
+	uint8 release[] = {2, 0, 0, 7};
+
+	// typed before anybody reads: not for the new reader
+	device.Parser().SetReport(B_OK, down, sizeof(down));
+	device.Parser().SetReport(B_OK, press, sizeof(press));
+	CHECK(keyboard->Open(0, &cookie) == B_OK);
+	CHECK(mouse->Open(0, &mouseCookie) == B_OK);
+	CHECK(keyboard->_ReadReport(0, &cookie) == B_INTERRUPTED);
+	mouse_movement m;
+	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_INTERRUPTED);
+
+	device.Parser().SetReport(B_OK, down, sizeof(down));
+	device.Parser().SetReport(B_OK, press, sizeof(press));
+	device.Parser().SetReport(B_OK, up, sizeof(up));
+	device.Parser().SetReport(B_OK, release, sizeof(release));
+
+	CHECK(keyboard->_ReadReport(0, &cookie) == B_OK);
+	CHECK(keyboard->fLastKeys[0] != 0);
+	CHECK(keyboard->_ReadReport(0, &cookie) == B_OK);
+	CHECK(keyboard->fLastKeys[0] == 0);
+	CHECK(keyboard->_ReadReport(0, &cookie) == B_INTERRUPTED);
+
+	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_OK);
+	CHECK(m.buttons == 1 && m.xdelta == 5);
+	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_OK);
+	CHECK(m.buttons == 0 && m.ydelta == -7);
+	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_INTERRUPTED);
+
+	// A second handler for the same report: none of them takes it away from
+	// the other.
+	ProtocolHandler* third = NULL;
+	MouseProtocolHandler::AddHandlers(device,
+		*root->ChildAtFlat(COLLECTION_APPLICATION, 1), third);
+	CHECK(third != NULL && mouse->fReport.fKept == NULL);
+	device.Parser().SetReport(B_OK, press, sizeof(press));
+	CHECK(mouse->fReport.CurrentReport() != NULL);
+
+	delete third;
+	delete keyboard;
+	delete mouse;
+}
+
+
 int
 main()
 {
@@ -491,6 +583,7 @@ main()
 	test_many_switches();
 	test_pen();
 	test_clicks();
+	test_keyboard_mouse();
 	printf(sFailures == 0 ? "touch HID: all passed\n"
 		: "touch HID: %d failed\n", sFailures);
 	return sFailures == 0 ? 0 : 1;

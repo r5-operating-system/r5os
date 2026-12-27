@@ -43,6 +43,11 @@ struct device_cookie {
 	ProtocolHandler*	handler;
 	uint32				cookie;
 	hid_driver_cookie*	driver_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32				users;		// threads in Control()
+	// SPDX-SnippetEnd
 };
 
 
@@ -175,6 +180,11 @@ i2c_hid_open(void *initCookie, const char *path, int flags, void **_cookie)
 
 	cookie->handler = handler;
 	cookie->cookie = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->users = 0;
+	// SPDX-SnippetEnd
 
 	status_t result = handler == NULL ? B_ENTRY_NOT_FOUND : B_OK;
 	if (result == B_OK)
@@ -220,7 +230,15 @@ i2c_hid_control(void *_cookie, uint32 op, void *buffer, size_t length)
 	device_cookie *cookie = (device_cookie *)_cookie;
 
 	TRACE("control(%p, %" B_PRIu32 ", %p, %" B_PRIuSIZE ")\n", cookie, op, buffer, length);
-	return cookie->handler->Control(&cookie->cookie, op, buffer, length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_add(&cookie->users, 1);
+	status_t status = cookie->handler->Control(&cookie->cookie, op, buffer,
+		length);
+	atomic_add(&cookie->users, -1);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -230,6 +248,15 @@ i2c_hid_close(void *_cookie)
 	device_cookie *cookie = (device_cookie *)_cookie;
 
 	TRACE("close(%p)\n", cookie);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever waits with this cookie has to leave. The others are only woken
+	// when there is one. Who comes in after this sees the flag before waiting.
+	atomic_or((int32*)&cookie->cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED);
+	if (atomic_get(&cookie->users) > 0)
+		cookie->handler->Device()->WakeListeners();
+	// SPDX-SnippetEnd
 	return cookie->handler->Close(&cookie->cookie);
 }
 
