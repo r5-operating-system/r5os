@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - A plan for playing videos with the graphics card
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.
+
+**What changed.** Only documents. `docs/design/VIDEO-DECODE.md` describes the whole way of a picture, from the file to the screen: what there is, what each chip can decode, the kernel drivers, the R5 GPU interface, the Media Kit, licences, steps and risks. AMD comes first, then Intel. The owner chose on 27 Dec 2026: H.264 and H.265 are built into Mesa next to the free formats; R5 builds its own FFmpeg 8.1 with Vulkan; the firmware and the stop of AMD's video engine may be added around the fixed GFX9 sequences, without changing an existing step; Intel gets the GuC and HuC firmware from the start, for H.265.
+
+**Limits.** Nothing is built or measured. The Linux recordings that must come before the code are described in the document and have not been made. Neither chip can decode AV1.
+
+**Tested.** Nothing to test. The facts come from the sources of Linux, Mesa and FFmpeg that the document names, and from the headers of the firmware files.
+
 ## 2026-12-27 - checkfs: only an administrator can start it, and change the boot block
 
 **Problem ([#6254](https://github.com/r5-operating-system/r5os/issues/6254)).** Any program that could open a folder on a BFS volume could start `checkfs` on it, with repairs. That also locks the volume for everybody until the check ends. It could write next to the superblock as well, where the code is that starts the computer. BFS did not ask who did it. `checkfs` talks to BFS itself, not through the system call for repairs, which did ask.
