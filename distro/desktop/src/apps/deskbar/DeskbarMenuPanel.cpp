@@ -383,6 +383,30 @@ display_name(const entry_ref& ref)
 }
 
 
+/*!	How well the search \a query fits \a item: 0 is one of its names, 1 the
+	start of one, 2 a part of one, and 3 not at all. Its names are the one it
+	shows, the one the file has, and the extra ones for the search. With another
+	language than English the first two differ, and both have to be found (#6110).
+*/
+int32
+search_rank(const PanelItem& item, const char* query)
+{
+	const char* names[] = { item.name.String(),
+		item.kind == kKindApp ? item.link.name : NULL, item.keywords.String() };
+	int32 rank = 3;
+	for (size_t i = 0; i < B_COUNT_OF(names); i++) {
+		BString name(names[i]);
+		int32 at = name.IFindFirst(query);
+		if (at < 0)
+			continue;
+		if (name.ICompare(query) == 0)
+			return 0;
+		rank = min_c(rank, at == 0 ? 1 : 2);
+	}
+	return rank;
+}
+
+
 status_t
 pinned_directory(BPath& path)
 {
@@ -1214,18 +1238,17 @@ TMenuPanelView::_BuildRows()
 		std::vector<PanelItem*> starts;
 		std::vector<PanelItem*> contains;
 		for (size_t i = 0; i < fApps.size(); i++) {
-			const PanelItem* app = fApps[i];
-			int32 at = app->name.IFindFirst(query);
-			int32 atKeyword = app->keywords.Length() > 0
-				? app->keywords.IFindFirst(query) : B_ERROR;
-			if (app->name.ICompare(query) == 0
-				|| (app->keywords.Length() > 0
-					&& app->keywords.ICompare(query) == 0)) {
-				exact.push_back(fApps[i]);
-			} else if (at == 0 || atKeyword == 0)
-				starts.push_back(fApps[i]);
-			else if (at > 0 || atKeyword > 0)
-				contains.push_back(fApps[i]);
+			switch (search_rank(*fApps[i], query)) {
+				case 0:
+					exact.push_back(fApps[i]);
+					break;
+				case 1:
+					starts.push_back(fApps[i]);
+					break;
+				case 2:
+					contains.push_back(fApps[i]);
+					break;
+			}
 		}
 		starts.insert(starts.begin(), exact.begin(), exact.end());
 		starts.insert(starts.end(), contains.begin(), contains.end());
