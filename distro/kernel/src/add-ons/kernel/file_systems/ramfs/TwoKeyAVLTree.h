@@ -405,8 +405,8 @@ TWO_KEY_AVL_TREE_CLASS_NAME::FindFirst(const PrimaryKey& key,
 	if (found != NULL) {
 		if (iterator != NULL)
 			iterator->_SetTo(fTreeMap.GetIterator(found));
-		Value& value = strategy.GetValue(found);
-		return &value;
+		Value* value = &strategy.GetValue(found);
+		return value;
 	}
 	// SPDX-SnippetEnd
 
@@ -441,8 +441,8 @@ TWO_KEY_AVL_TREE_CLASS_NAME::FindLast(const PrimaryKey& key,
 	if (found != NULL) {
 		if (iterator != NULL)
 			iterator->_SetTo(fTreeMap.GetIterator(found));
-		Value& value = strategy.GetValue(found);
-		return &value;
+		Value* value = &strategy.GetValue(found);
+		return value;
 	}
 	// SPDX-SnippetEnd
 
