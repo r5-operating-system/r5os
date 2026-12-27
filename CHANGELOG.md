@@ -30,6 +30,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On the host only: `scripts/test-r5-rings.cpp` (new) runs the real core with a driver that has a second ring; it fails for each of 22 rules that was broken on purpose, one at a time. A review of the first version found seven mistakes; each has a test now. `scripts/test-r5-sched.cpp`, `scripts/test-r5-libdrm.c` (without the table, with ring 0 only, and with a video ring), the fence page and Intel library tests, and the other host tests in `scripts/` pass. The three kernel files and `CompositorShare.cpp` pass a syntax check with the R5 compiler. Not built into an image, and not started in QEMU or on hardware.
 
+## 2026-12-27 - Searches - a search for a name and a size finds its files
+
+**The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.
+
+A search that was closed before its end also lost a small piece of kernel memory each time, on the volumes of packages and in ramfs ([#6244](https://github.com/r5-operating-system/r5os/issues/6244)). BFS had a repair of its own for that since #6249.
+
+**What changed.** `QueryParser.h`, which BFS, packagefs and ramfs share, is now in `distro/kernel`. `Equation::Match()` sets the length for `size` and `last_modified`, and the destructor of the query gives its place in the index back. The two workarounds in `Query.cpp` of BFS are gone: the `Rewind()` in the destructor, and the rule that a damaged index of sizes or dates counted for a search that does not go through it.
+
+Removing an index of ramfs had two faults that go with this. Only the first of the open searches heard that the index was gone, so with the new destructor another one would have used freed memory when it closed. And the loop over the attributes in the index never went on to the next one: with one file in the index it did not end. Only the administrator can remove an index. Both are repaired, also in the two built-in indices that had the first loop. Two older faults showed once removing an index ended. An index for numbers also has attributes of another size, for example a new one that is still empty, and those were not told that the index was gone. The next write to such an attribute used freed memory. The index now knows every attribute that points to it. The memory of the tree with the entries was also never given back.
+
+**Limits.** A search on ramfs can still read memory of a file that is deleted at the same moment ([#6269](https://github.com/r5-operating-system/r5os/issues/6269)). That is older and has nothing to do with this change.
+
+**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. In QEMU (AMD64), 27 Dec 2026, on BFS and on ramfs, with this change and without it: seven searches with two conditions, and an index removed while three searches use it, then writes to the attributes, then 300 times making, filling, searching and removing an index. With the change all of it passes on both. Without it, a search for a name and an old date gives a file it should not on BFS, and on ramfs the test never comes back. packagefs was only read. An independent review found the faults in the index of ramfs, and a last round found no others.
+
 ## 2026-12-27 - A plan for playing videos with the graphics card
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.
@@ -39,6 +53,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** Nothing is built or measured. The Linux recordings that must come before the code are described in the document and have not been made. Neither chip can decode AV1.
 
 **Tested.** Nothing to test. The facts come from the sources of Linux, Mesa and FFmpeg that the document names, and from the headers of the firmware files.
+
+## 2026-12-27 - Appearance Kit: a segmented control takes the size a program asks for
+
+**Problem ([#6252](https://github.com/r5-operating-system/r5os/issues/6252)).** `BSegmentedControl` always gave its own size to the layout. `SetExplicitMinSize()`, `SetExplicitPreferredSize()` and `SetExplicitMaxSize()` did nothing, while every Haiku control looks at them. TowerUp asked for 152 pixels for its speed buttons and got 99.
+
+**What changed.** The three size calls go through `BLayoutUtils::ComposeSize()`, as in `BAccentButton`. With `SetEqualWidths(true)` a wider size is shared among the segments. Without it, the segments keep their own width and the rest of the well stays empty; the header says so.
+
+**Who notices.** In this repository only the tabs on the page of an app in Appsolutely ask for a size of their own. They can only get wider in a narrow window. No other control changes.
+
+**Tested.** A small program that asks a control for its sizes ran in QEMU on the build before and on the build with this change. With a minimum of 300, a preferred width of 320 and a maximum of 340 the control said 93 before, and says 300, 320 and 340 now; without a size of its own it says 93 in both. The page of an app in Appsolutely looks the same in both at the normal window size, because the tabs already get 347 pixels there and ask for at least 300. A narrower window was not looked at, and no other screen with this control was opened.
 
 ## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
 
