@@ -1343,6 +1343,7 @@ def install_sleep() -> None:
         "src/add-ons/kernel/bus_managers/virtio/VirtioModule.cpp",
         "src/add-ons/kernel/bus_managers/virtio/VirtioDevice.cpp",
         "src/add-ons/kernel/bus_managers/virtio/VirtioPrivate.h",
+        "src/add-ons/kernel/drivers/disk/virtual/ram_disk/cache_support.h",
         "src/add-ons/kernel/drivers/disk/virtual/virtio_block/virtio_block.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_common.cpp",
         "src/add-ons/kernel/bus_managers/ps2/ps2_keyboard.cpp",
