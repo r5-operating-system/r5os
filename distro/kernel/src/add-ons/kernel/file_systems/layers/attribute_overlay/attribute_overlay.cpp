@@ -214,6 +214,9 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			AttributeDirCookieList fCookies;
+
+			// The attributes of one file on the disk, all together.
+			static const off_t	kMaxFileSize = 16 * 1024 * 1024;
 			// SPDX-SnippetEnd
 };
 
@@ -511,6 +514,12 @@ AttributeFile::AttributeFile(fs_volume *overlay, fs_volume *volume,
 
 		OverlayInode *overlayInode = NULL;
 		fStatus = get_vnode(overlay, inodeNumber, (void **)&overlayInode);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// lookup() got us a reference as well, and one is enough
+		put_vnode(volume, inodeNumber);
+		// SPDX-SnippetEnd
 		if (fStatus != B_OK) {
 			TRACE_ALWAYS("getting vnode failed: %s\n", strerror(fStatus));
 			return;
@@ -547,9 +556,13 @@ AttributeFile::AttributeFile(fs_volume *overlay, fs_volume *volume,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	size_t readLength = stat.st_size;
-	uint8* buffer = (uint8*)malloc(readLength);
-	if (buffer != NULL) {
+	// The size comes from the disk as well, and must not take all memory.
+	const bool isTooLarge = stat.st_size < 0 || stat.st_size > kMaxFileSize;
+	size_t readLength = isTooLarge ? 0 : stat.st_size;
+	uint8* buffer = isTooLarge ? NULL : (uint8*)malloc(readLength);
+	if (isTooLarge)
+		fStatus = B_FILE_TOO_LARGE;
+	else if (buffer != NULL) {
 		fStatus = currentVnode.ops->read(volume, &currentVnode, attrFileCookie,
 			0, buffer, &readLength);
 	} else
@@ -1319,18 +1332,26 @@ status_t
 AttributeEntry::FillDirent(struct dirent *dirent, size_t bufferSize,
 	uint32 *numEntries)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The buffer can be too short for the fixed fields as well.
+	const size_t length = offsetof(struct dirent, d_name)
+		+ fEntry->name_length;
+	if (bufferSize < length) {
+		*numEntries = 0;
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
+
 	dirent->d_ino = (ino_t)this;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	dirent->d_dev = dirent->d_pdev = fVolumeID;
 	dirent->d_pino = fFileInode;
+	dirent->d_reclen = length;
 	// SPDX-SnippetEnd
-	dirent->d_reclen = offsetof(struct dirent, d_name) + fEntry->name_length;
-	if (bufferSize < dirent->d_reclen) {
-		*numEntries = 0;
-		return B_BAD_VALUE;
-	}
 
 	strncpy(dirent->d_name, fEntry->name, fEntry->name_length);
 	dirent->d_name[fEntry->name_length - 1] = 0;

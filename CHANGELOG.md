@@ -20,7 +20,9 @@ Reading the rest of the layer showed more. The entries of the attribute file on 
 
 **What changed.** An attribute has a reference for the list and one for each program that has it open. One lock per volume protects the attributes; it is not held while the disk is read. `IsValid()` checks each entry before it is used. A move changes nothing until everything that can fail is done. An attribute can be 1 MB. A write past that gives `E2BIG`. An open list moves along when an entry before it goes away.
 
-**Limits.** Only the layer for a DVD. Attributes that a program writes there are still gone after a restart.
+The independent review found three older faults. A program that asked for a list of attributes with a very small buffer made the kernel write past that buffer. Each time the attributes of a file were read, three nodes stayed in memory. The size of the attribute file came from the disk and had no limit; it is 16 MB now.
+
+**Limits.** Only the layer for a DVD. Attributes that a program writes there are only in memory. They are gone after a restart, and earlier when the kernel lets go of a file that nobody uses.
 
 **Tested.** The host test has the entries of a disk, cut off at each length, the limit and reads at and behind the end. It passes with the address sanitizer. Not yet run in R5.
 
