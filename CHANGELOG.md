@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - ramfs - a write into shared memory is no longer lost
+
+**Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
+
+**What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
+
+**Tested.** Not yet run in R5.
+
 ## 2026-12-27 - ramfs - a search stays right while files come and go
 
 **Problem ([#6269](https://github.com/r5-operating-system/r5os/issues/6269), [#6261](https://github.com/r5-operating-system/r5os/issues/6261), [#6259](https://github.com/r5-operating-system/r5os/issues/6259)).** A search on a ramfs volume keeps its place in an index between two results. When the file at that place was deleted, the next result was read from memory that had been given back. ramfs has `Suspend()` and `Resume()` for this, but nothing called them. Calling them would not have been enough: the iterator of the tree also remembers the node after the current one, a removal skipped or repeated a file, and the volume walked a list of listeners that changed under it.
