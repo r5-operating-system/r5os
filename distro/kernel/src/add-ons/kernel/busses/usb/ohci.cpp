@@ -1215,6 +1215,15 @@ OHCI::_FinishTransfers()
 			ohci_general_td *descriptor = transfer->first_descriptor;
 			ohci_endpoint_descriptor *endpoint = transfer->endpoint;
 			status_t callbackStatus = B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the endpoint is halted, because the device sent less than was asked
+			bool haltedByShortPacket = false;
+			// the first descriptor of a request is the one of its setup stage
+			const bool isControl
+				= transfer->data_descriptor != transfer->first_descriptor;
+			// SPDX-SnippetEnd
 
 			if (endpoint->flags & OHCI_ENDPOINT_ISOCHRONOUS_FORMAT) {
 				transfer_data *next = transfer->link;
@@ -1250,6 +1259,32 @@ OHCI::_FinishTransfers()
 					TRACE("td %p still active\n", descriptor);
 					break;
 				}
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (isControl && descriptor != transfer->last_descriptor
+					&& (status == OHCI_TD_CONDITION_DATA_UNDERRUN
+						|| (status == OHCI_TD_CONDITION_NO_ERROR
+							&& descriptor->buffer_physical != 0))) {
+					// A short packet ends the data stage. The status stage
+					// still follows, and tells how the request ended.
+					if (status == OHCI_TD_CONDITION_DATA_UNDERRUN)
+						_StartStatusStage(transfer);
+					descriptor = transfer->last_descriptor;
+					continue;
+				}
+				if (status == OHCI_TD_CONDITION_DATA_UNDERRUN
+					&& transfer->incoming
+					&& (endpoint->head_physical_descriptor
+						& OHCI_ENDPOINT_HALTED) != 0) {
+					// A short packet ends the read, and that is no error. The
+					// controller halted, so that it does not ask for the rest.
+					haltedByShortPacket = true;
+					transferDone = true;
+					break;
+				}
+				// SPDX-SnippetEnd
 
 				if (status != OHCI_TD_CONDITION_NO_ERROR) {
 					// an error occured, but we must ensure that the td
@@ -1415,14 +1450,21 @@ OHCI::_FinishTransfers()
 				}
 				transfer->transfer->Finished(finishStatus, actualLength);
 				// SPDX-SnippetEnd
-				fProcessingPipe = NULL;
 			}
 
-			if (callbackStatus != B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (callbackStatus != B_OK
+				|| (haltedByShortPacket && !transfer->canceled)) {
 				// remove the transfer and make the head pointer valid again
 				// (including clearing the halt state)
 				_RemoveTransferFromEndpoint(transfer);
 			}
+			// Only now: a cancel changes the head pointer too, and waits for
+			// this.
+			fProcessingPipe = NULL;
+			// SPDX-SnippetEnd
 
 			// free the descriptors
 			_FreeDescriptorChain(transfer->first_descriptor);
@@ -2014,6 +2056,35 @@ OHCI::_SwitchIsochronousEndpointTail(ohci_endpoint_descriptor *endpoint,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The device sent less than was asked for in the data stage of a request, and
+	the endpoint is halted. Skips the rest of that stage.
+*/
+void
+OHCI::_StartStatusStage(transfer_data* transfer)
+{
+	// A cancel takes the transfer from the endpoint under this lock.
+	if (!Lock())
+		return;
+
+	ohci_endpoint_descriptor* endpoint = transfer->endpoint;
+	const ohci_general_td* status = transfer->last_descriptor;
+	// (it has been started before, when it was accessed)
+	if (!transfer->canceled
+		&& (endpoint->head_physical_descriptor & OHCI_ENDPOINT_HALTED) != 0
+		&& OHCI_TD_GET_CONDITION_CODE(status->flags)
+			== OHCI_TD_CONDITION_NOT_ACCESSED) {
+		// this clears the halt bit too
+		endpoint->head_physical_descriptor = (uint32)status->physical_address;
+		_WriteReg(OHCI_COMMAND_STATUS, OHCI_CONTROL_LIST_FILLED);
+	}
+	Unlock();
+}
+// SPDX-SnippetEnd
+
+
 void
 OHCI::_RemoveTransferFromEndpoint(transfer_data *transfer)
 {
@@ -2331,11 +2402,25 @@ OHCI::_CreateDescriptorChain(ohci_general_td **_firstDescriptor,
 			return B_NO_MEMORY;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// With "buffer rounding" a short packet is no error, and the controller
+		// goes on with the next descriptor. That is right for the last one only:
+		// after a short packet the device has nothing for the others. Without it
+		// the endpoint halts, and _FinishTransfers() skips them. An interrupt
+		// comes within 6 frames then, also from a controller that does not send
+		// one at once for this. Both as Linux does (ohci-q.c, td_submit_urb()
+		// and td_fill()).
+		const bool isLast = i == descriptorCount - 1;
 		descriptor->flags = direction
-			| OHCI_TD_BUFFER_ROUNDING
+			| (isLast ? OHCI_TD_BUFFER_ROUNDING : 0)
 			| OHCI_TD_SET_CONDITION_CODE(OHCI_TD_CONDITION_NOT_ACCESSED)
-			| OHCI_TD_SET_DELAY_INTERRUPT(OHCI_TD_INTERRUPT_NONE)
+			| OHCI_TD_SET_DELAY_INTERRUPT(
+				isLast || direction != OHCI_TD_DIRECTION_PID_IN
+					? OHCI_TD_INTERRUPT_NONE : 6)
 			| OHCI_TD_TOGGLE_CARRY;
+		// SPDX-SnippetEnd
 
 		// link to previous
 		if (lastDescriptor)

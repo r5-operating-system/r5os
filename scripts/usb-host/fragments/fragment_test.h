@@ -407,6 +407,29 @@ main()
 		run_finisher();
 	}
 	{
+		// The device has less than was asked for, and sends it.
+		std::vector<uint8> data(20000);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(100);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_all();
+		check(request.callbacks == 1 && request.status == B_OK
+				&& request.length == 100
+				&& memcmp(&data[0], &sToSend[0], 100) == 0,
+			"a short answer ends a read");
+		sToSend.resize(164, 0x5a);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(nextRequest.callbacks == 1 && nextRequest.status == B_OK
+				&& nextRequest.length == 64 && next[63] == 0x5a,
+			"the next read gets what comes after it");
+		sController->CancelQueuedTransfers(&sIn, false);
+		run_finisher();
+	}
+	{
 		std::vector<uint8> data = pattern(kLarge);
 		Request request;
 		submit(sOut, data, request);

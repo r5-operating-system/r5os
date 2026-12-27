@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - USB: a short answer ends a large read on OHCI (#6207)
+
+**Problem ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).** The OHCI driver cuts a transfer into parts of 8 KB. A device may answer a read with less than was asked for. When that happened in a part that was not the last one, the controller went on asking for the rest, and the read waited until it was canceled. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** Only the last part may be short without the controller stopping, as in Linux (`ohci-q.c`). When it stops at a short part, the driver ends the read with the bytes that came in and lets the endpoint go on with the next transfer. For a request on the control pipe the last stage is still done after that, so an error there is no longer missed either. A cancel now waits until the endpoint has been put right.
+
+**Limits.** QEMU does not tell how many bytes came in when its controller stops at a short part (`hcd-ohci.c`, `ohci_service_td()`), so there such a read ends with 0 bytes of that part. Linux does read that number from the controller in this case. This needs a device on a real OHCI controller.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 10 new checks for OHCI, and the driver before this change fails 8 of them. Two of the new checks run for UHCI and EHCI as well, and pass there. Not run in QEMU or on hardware.
+
 ## 2026-12-27 - USB: the last faults of #5893, in UHCI, EHCI and the HID driver
 
 **Problem ([#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading; none of it was seen in use.
