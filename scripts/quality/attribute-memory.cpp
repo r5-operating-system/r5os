@@ -58,7 +58,9 @@ enum {
 #define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define ROUNDDOWN(a, b) (((a) / (b)) * (b))
 #define ROUNDUP(a, b) ROUNDDOWN((a) + (b) - 1, b)
+#define PAGE_ALIGN(a) ROUNDUP(a, B_PAGE_SIZE)
 #define VM_PRIORITY_USER 0
+#define B_READ_DEVICE 1
 #define DEV_BSIZE 512
 #define S_ATTR 0
 
@@ -149,6 +151,8 @@ thread_get_current_thread()
 
 static void vfs_acquire_vnode(vnode*) {}
 static void vfs_put_vnode(vnode*) {}
+static status_t lock_memory(void*, size_t, uint32) { return B_OK; }
+static status_t unlock_memory(void*, size_t, uint32) { return B_OK; }
 static void object_cache_delete(object_cache*, void*) {}
 static status_t vm_memcpy_to_physical(phys_addr_t, const void*, size_t, bool)
 	{ return B_OK; }
@@ -161,6 +165,7 @@ static status_t vm_memcpy_from_physical(void*, phys_addr_t, size_t, bool)
 class VMCache {
 public:
 	virtual						~VMCache() {}
+			void				Delete() { delete this; }
 			void				Lock() {}
 			void				ReleaseRefAndUnlock() { delete this; }
 			status_t			Resize(off_t size, int)
@@ -194,6 +199,9 @@ struct VMVnodeCache {
 template<typename Lockable>
 struct AutoLocker {
 	AutoLocker(Lockable*) {}
+	void Lock() {}
+	void Unlock() {}
+	void Detach() {}
 };
 
 
