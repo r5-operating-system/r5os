@@ -125,6 +125,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t		IndicesMoved();
+			status_t		UpdateIndicesVnode();
 			// SPDX-SnippetEnd
 
 			status_t		CreateVolumeID(Transaction& transaction);

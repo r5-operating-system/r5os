@@ -936,6 +936,109 @@ def large_groups(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     return problems
 
 
+def full_of_holes(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """A file has to move to holes of five blocks. After 524 runs it goes on in
+    the double indirect range, where a run is a multiple of four blocks."""
+    work = work / "holes"
+    work.mkdir()
+    mebibyte = 1024 * 1024
+    new = 12
+    image = work / "volume.img"
+    with open(image, "wb") as file:
+        file.truncate(24 * mebibyte)
+    subprocess.run([str(binary), "--initialize", image.name, "R5 test",
+        "block_size 1024"], cwd=work, env=env, check=True,
+        capture_output=True, timeout=host.BFS_TIMEOUT)
+    problems = []
+    before = image.read_bytes()
+    # The bitmap starts in the second block. This part of it is for the blocks
+    # before the new end.
+    bitmap = slice(1024, 1024 + new * 1024 // 8)
+    for blocks in (524 * 5 + 1, 524 * 5 + 3, 524 * 5 + 4, 524 * 5 + 1003):
+        name = f"{blocks} blocks"
+        # The file goes behind the new end: there is no room before it.
+        disk = bytearray(before)
+        disk[bitmap] = b"\xff" * (new * 1024 // 8)
+        image.write_bytes(disk)
+        more, _ = host.fssh_session(binary, work, env, f"file of {name}", [
+            write("/myfs/file", "f", 0, blocks * 1024 - 10), ("quit", False)])
+        disk = bytearray(image.read_bytes())
+        disk[bitmap] = before[bitmap]
+        free = 0
+        for block in range(new * 1024):
+            byte, bit = 1024 + block // 8, 1 << block % 8
+            if disk[byte] & bit:
+                free = 0
+            elif free == 5:
+                disk[byte] |= bit
+                free = 0
+            else:
+                free += 1
+        image.write_bytes(disk)
+        grown, output = host.fssh_session(binary, work, env, name, [
+            (f"resizefs {new * mebibyte}", False), ("quit", False)])
+        more += grown
+        if "Need to move data stream" not in output:
+            more.append("nothing had to move")
+        after, output = host.fssh_session(binary, work, env, f"after {name}", [
+            ("r5read /myfs/file - file.bin", False), ("checkfs", False),
+            ("quit", False)])
+        more += after + [p for p in host.checkfs_damage(output, 1)
+            if "could be freed" not in p]
+        if re.search(r"\sdouble indirect block runs\s+0 ", output):
+            more.append("the file does not have enough runs")
+        more += only("file", (work / "file.bin").read_bytes(),
+            b"f" * (blocks * 1024 - 10))
+        problems += [f"{name}: {p}" for p in more]
+    return problems
+
+
+def many_indices(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """New indices, after something looked at their folder: its tree gets more
+    nodes."""
+    work = work / "indices"
+    work.mkdir()
+    mebibyte = 1024 * 1024
+    image = work / "volume.img"
+    with open(image, "wb") as file:
+        file.truncate(24 * mebibyte)
+    subprocess.run([str(binary), "--initialize", image.name, "R5 test",
+        "block_size 1024"], cwd=work, env=env, check=True,
+        capture_output=True, timeout=host.BFS_TIMEOUT)
+    new = image.read_bytes()
+
+    def make(first: int, last: int, there: bool = False) -> list:
+        # (the names are long, so that there are few in one node)
+        return [(f"mkindex R5:{number:03}:{'long' * 8}", there)
+            for number in range(first, last)]
+
+    problems = []
+    for look in ("checkfs", f"resizefs -n {20 * mebibyte}"):
+        for resize in (20, 64):
+            name = f"{look}, then {resize} MB"
+            for indices in range(10, 34, 4):
+                image.write_bytes(new)
+                with open(image, "r+b") as file:
+                    file.truncate(max(resize, 24) * mebibyte)
+                more, output = host.fssh_session(binary, work, env,
+                    f"{name} {indices}", [*make(0, indices), (look, False),
+                    *make(indices, indices + 12),
+                    *([("checkfs", False)] if resize == 64 else []),
+                    (f"resizefs {resize * mebibyte}", False),
+                    *make(0, indices + 12, True), ("quit", False)])
+                more += host.checkfs_damage(output, output.count("checked"))
+                after, output = host.fssh_session(binary, work, env,
+                    f"after {name} {indices}", [*make(0, indices + 12, True),
+                    ("checkfs", False), ("quit", False)])
+                more += after + host.checkfs_damage(output, 1)
+                more += re.findall(r".*could not be.*|.*invalid b\+tree.*",
+                    output)
+                problems += [f"{name}, {indices}: {p}" for p in more]
+    return problems
+
+
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
     work = work / "log"
@@ -1008,7 +1111,9 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result.passed.append("bfs: a larger volume")
 
     for test, name in ((larger_stopped, "a volume that does not get larger"),
-            (large_groups, "a smaller volume with large groups")):
+            (large_groups, "a smaller volume with large groups"),
+            (full_of_holes, "a smaller volume with small holes"),
+            (many_indices, "a folder of indices with more nodes")):
         print(f"== bfs: {name}")
         problems = test(host, binary, work, env)
         if problems:

@@ -3505,9 +3505,13 @@ Inode::_WriteBufferedRuns(Transaction& transaction, BlockRunBuffer& buffer,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// (one run is never longer)
-			const uint16 maximum = min_c(buffer.NumBlocks(),
-				MAX_BLOCK_RUN_LENGTH);
+			// The allocator can give all of the maximum, so that has to fit in
+			// this range, too. Only the end of the file fills a run in part.
+			const off_t blocks = flush
+				? round_up(buffer.NumBlocks(), doubleIndirectBlockLength)
+				: round_down(buffer.NumBlocks(), doubleIndirectBlockLength);
+			const uint16 maximum = min_c(blocks,
+				round_down(MAX_BLOCK_RUN_LENGTH, doubleIndirectBlockLength));
 			status = fVolume->Allocator().AllocateAnyBlocks(transaction, 0, 0,
 				maximum, doubleIndirectBlockLength, run);
 			// SPDX-SnippetEnd

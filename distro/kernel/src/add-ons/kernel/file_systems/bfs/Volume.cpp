@@ -566,6 +566,27 @@ Volume::IndicesMoved()
 		status = fIndicesNode->Tree()->SetTo(fIndicesNode);
 	return status;
 }
+
+
+/*!	The other way round: a new index changes fIndicesNode, and the vnode of the
+	same folder, if there is one, does not hear of it.
+*/
+status_t
+Volume::UpdateIndicesVnode()
+{
+	Vnode vnode(this, Indices());
+	Inode* inode;
+	if (vnode.Get(&inode) != B_OK || inode->Tree() == NULL) {
+		// (who needs it finds that out)
+		return B_OK;
+	}
+
+	WriteLocker locker(inode->Lock());
+	status_t status = inode->UpdateNodeFromDisk();
+	if (status == B_OK)
+		status = inode->Tree()->SetTo(inode);
+	return status;
+}
 // SPDX-SnippetEnd
 
 
