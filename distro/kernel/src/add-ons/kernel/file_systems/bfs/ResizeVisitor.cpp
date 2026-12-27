@@ -45,6 +45,10 @@ ResizeVisitor::Resize(off_t size, bool dryRun, disk_job_id job)
 		FATAL(("Resize: an index is damaged, run checkfs first\n"));
 		return B_BAD_DATA;
 	}
+	// The blocks of the inodes are copied, so they have to be right.
+	const status_t sizesStatus = GetVolume()->SaveSizes();
+	if (sizesStatus != B_OK)
+		return sizesStatus;
 	// SPDX-SnippetEnd
 
 	_CalculateNewSizes(size);

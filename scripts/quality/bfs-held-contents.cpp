@@ -1,0 +1,432 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*!	A file cache that keeps the contents of files, for bfs_sizes.py.
+
+	The file cache of bfs_shell writes everything at once. The one of R5 has it
+	in memory for a while, and the log can be on the disk long before it. After
+	"r5contents hold" the functions here do that, too (--wrap): the contents of
+	files stay here until something asks to write them.
+
+		r5contents hold				from now on
+		r5contents page <file> <n>	the page writer writes this page
+		r5contents fail <file>		the pages of this file cannot be written
+		r5contents fail				all of them can be written again
+		r5contents peek <file>		while a write makes a file longer, another
+									program reads this one all the time, and
+									every page is written and thrown out
+		r5contents peeked <old>		how often, and fails when it ever read one of
+									these letters, or less than was written
+		r5contents late <file> <letter> <pos> <length>	another program writes
+									this while a rename waits for the contents
+
+	A sync writes the contents before BFS is called, as in the kernel.
+*/
+
+
+#include "compatibility.h"
+
+#include "fssh_errno.h"
+#include "fssh_fcntl.h"
+#include "fssh_fs_cache.h"
+#include "fssh_fs_interface.h"
+#include "fssh_stat.h"
+#include "fssh_string.h"
+
+#include "fssh.h"
+#include "syscalls.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+
+
+static const fssh_off_t kPage = 4096;
+
+typedef std::vector<char> page_data;
+
+struct held_file {
+	fssh_off_t						size;
+	fssh_ino_t						id;
+	bool							fails;
+	std::map<fssh_off_t, page_data>	pages;
+};
+
+static std::map<void*, held_file> sFiles;
+static bool sHold;
+static std::string sPeekFile;
+static int sPeeked;
+static std::string sSeen;
+static bool sPeekedShort;
+static bool sPeeking;
+static std::string sLateFile;
+static char sLateLetter;
+static fssh_off_t sLatePos;
+static fssh_size_t sLateLength;
+
+
+extern "C" {
+void* __real_fssh_file_cache_create(fssh_mount_id mountID,
+	fssh_vnode_id vnodeID, fssh_off_t size);
+void __real_fssh_file_cache_delete(void* ref);
+fssh_status_t __real_fssh_file_cache_set_size(void* ref, fssh_off_t size);
+fssh_status_t __real_fssh_file_cache_sync(void* ref);
+fssh_status_t __real_fssh_file_cache_write_back(void* ref);
+fssh_status_t __real_fssh_file_cache_read(void* ref, fssh_off_t offset,
+	void* buffer, fssh_size_t* _size);
+fssh_status_t __real_fssh_file_cache_write(void* ref, fssh_off_t offset,
+	const void* buffer, fssh_size_t* _size);
+}
+
+
+extern "C" void*
+__wrap_fssh_file_cache_create(fssh_mount_id mountID, fssh_vnode_id vnodeID,
+	fssh_off_t size)
+{
+	void* ref = __real_fssh_file_cache_create(mountID, vnodeID, size);
+	if (ref != NULL) {
+		held_file& file = sFiles[ref];
+		file.size = size;
+		file.id = vnodeID;
+		file.fails = false;
+	}
+	return ref;
+}
+
+
+extern "C" void
+__wrap_fssh_file_cache_delete(void* ref)
+{
+	sFiles.erase(ref);
+	__real_fssh_file_cache_delete(ref);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_set_size(void* ref, fssh_off_t size)
+{
+	if (sFiles.count(ref) != 0) {
+		held_file& file = sFiles[ref];
+		file.size = size;
+		std::map<fssh_off_t, page_data>::iterator page
+			= file.pages.lower_bound(size - size % kPage);
+		if (page != file.pages.end() && page->first < size) {
+			memset(&page->second[size - page->first], 0,
+				kPage - (size - page->first));
+			++page;
+		}
+		file.pages.erase(page, file.pages.end());
+	}
+	return __real_fssh_file_cache_set_size(ref, size);
+}
+
+
+static fssh_status_t
+write_page(void* ref, fssh_off_t offset)
+{
+	if (sFiles.count(ref) == 0 || sFiles[ref].pages.count(offset) == 0)
+		return FSSH_B_OK;
+	if (sFiles[ref].fails)
+		return FSSH_B_IO_ERROR;
+
+	page_data data = sFiles[ref].pages[offset];
+	fssh_size_t size = data.size();
+	fssh_status_t status = __real_fssh_file_cache_write(ref, offset,
+		&data[0], &size);
+	if (status == FSSH_B_OK)
+		sFiles[ref].pages.erase(offset);
+	return status;
+}
+
+
+static fssh_status_t
+write_pages(void* ref)
+{
+	if (sFiles.count(ref) == 0)
+		return FSSH_B_OK;
+
+	fssh_status_t firstError = FSSH_B_OK;
+	std::vector<fssh_off_t> offsets;
+	const std::map<fssh_off_t, page_data>& pages = sFiles[ref].pages;
+	for (std::map<fssh_off_t, page_data>::const_iterator page = pages.begin();
+			page != pages.end(); ++page)
+		offsets.push_back(page->first);
+	for (size_t i = 0; i < offsets.size(); i++) {
+		fssh_status_t status = write_page(ref, offsets[i]);
+		if (firstError == FSSH_B_OK)
+			firstError = status;
+	}
+	return firstError;
+}
+
+
+static fssh_status_t
+write_all_pages()
+{
+	std::vector<void*> refs;
+	for (std::map<void*, held_file>::iterator file = sFiles.begin();
+			file != sFiles.end(); ++file)
+		refs.push_back(file->first);
+	fssh_status_t firstError = FSSH_B_OK;
+	for (size_t i = 0; i < refs.size(); i++) {
+		fssh_status_t status = write_pages(refs[i]);
+		if (firstError == FSSH_B_OK)
+			firstError = status;
+	}
+	return firstError;
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_sync(void* ref)
+{
+	fssh_status_t status = write_pages(ref);
+	return status != FSSH_B_OK ? status : __real_fssh_file_cache_sync(ref);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_write_back(void* ref)
+{
+	fssh_status_t status = write_pages(ref);
+	if (!sLateFile.empty()) {
+		// another program is faster than the caller
+		std::string file;
+		file.swap(sLateFile);
+		int fd = FSShell::_kern_open(-1, file.c_str(), FSSH_O_RDWR, 0);
+		if (fd >= 0) {
+			std::vector<char> data(sLateLength, sLateLetter);
+			FSShell::_kern_write(fd, sLatePos, &data[0], data.size());
+			FSShell::_kern_close(fd);
+			printf("r5contents: written late\n");
+		}
+	}
+	return status != FSSH_B_OK ? status
+		: __real_fssh_file_cache_write_back(ref);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_read(void* ref, fssh_off_t offset,
+	void* buffer, fssh_size_t* _size)
+{
+	fssh_status_t status = __real_fssh_file_cache_read(ref, offset,
+		buffer, _size);
+	if (status != FSSH_B_OK || sFiles.count(ref) == 0)
+		return status;
+
+	const fssh_off_t end = offset + *_size;
+	const std::map<fssh_off_t, page_data>& pages = sFiles[ref].pages;
+	for (std::map<fssh_off_t, page_data>::const_iterator page
+				= pages.lower_bound(offset - offset % kPage);
+			page != pages.end() && page->first < end; ++page) {
+		const fssh_off_t from = std::max(page->first, offset);
+		const fssh_off_t to = std::min(page->first + kPage, end);
+		if (from < to) {
+			memcpy((char*)buffer + (from - offset),
+				&page->second[from - page->first], to - from);
+		}
+	}
+	return status;
+}
+
+
+/*!	Another program reads the file that is written now. */
+static void
+peek()
+{
+	if (sPeekFile.empty() || sPeeking)
+		return;
+
+	sPeeking = true;
+	int fd = FSShell::_kern_open(-1, sPeekFile.c_str(), FSSH_O_RDONLY, 0);
+	if (fd >= 0) {
+		std::vector<char> data(65536);
+		fssh_off_t pos = 0;
+		fssh_ssize_t bytes;
+		while ((bytes = FSShell::_kern_read(fd, pos, &data[0], data.size()))
+				> 0) {
+			for (fssh_ssize_t i = 0; i < bytes; i++) {
+				const char letter = data[i] == 0 ? '0' : data[i];
+				if (sSeen.find(letter) == std::string::npos)
+					sSeen += letter;
+			}
+			pos += bytes;
+		}
+		FSShell::_kern_close(fd);
+		sPeeked++;
+	}
+	sPeeking = false;
+}
+
+
+/*!	Reads back what was just written, when it is only on the disk. */
+static void
+check_written(void* ref, fssh_off_t offset, const char* buffer,
+	fssh_size_t size)
+{
+	std::vector<char> data(size);
+	fssh_size_t length = size;
+	if (__wrap_fssh_file_cache_read(ref, offset, &data[0], &length)
+			!= FSSH_B_OK || length != size
+		|| memcmp(&data[0], buffer, size) != 0)
+		sPeekedShort = true;
+}
+
+
+fssh_status_t
+held_file_cache_write(void* ref, fssh_off_t offset,
+	const void* _buffer, fssh_size_t* _size)
+{
+	if (!sHold || sFiles.count(ref) == 0)
+		return __real_fssh_file_cache_write(ref, offset, _buffer, _size);
+
+	const char* buffer = (const char*)_buffer;
+	const fssh_off_t size = std::min((fssh_off_t)*_size,
+		sFiles[ref].size - offset);
+	if (offset < 0 || size <= 0) {
+		*_size = 0;
+		return FSSH_B_OK;
+	}
+	*_size = size;
+
+	peek();
+	for (fssh_off_t done = 0; done < size;) {
+		const fssh_off_t pos = offset + done;
+		const fssh_off_t start = pos - pos % kPage;
+		const fssh_off_t length = std::min(start + kPage - pos, size - done);
+		if (sFiles[ref].pages.count(start) == 0) {
+			page_data page(kPage);
+			if (length < kPage) {
+				// the page is read first
+				fssh_size_t bytes = kPage;
+				fssh_status_t status = __real_fssh_file_cache_read(ref,
+					start, &page[0], &bytes);
+				if (status != FSSH_B_OK)
+					return status;
+			}
+			sFiles[ref].pages[start] = page;
+		}
+		memcpy(&sFiles[ref].pages[start][pos - start], buffer + done, length);
+		done += length;
+
+		if (!sPeekFile.empty() && !sPeeking) {
+			write_page(ref, start);
+			check_written(ref, pos, buffer + done - length, length);
+			if (done < size && (done / kPage) % 16 == 0)
+				peek();
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
+//	#pragma mark - commands
+
+
+extern fssh_fs_volume_ops gBFSVolumeOps;
+static fssh_status_t (*sSync)(fssh_fs_volume* volume);
+
+
+static fssh_status_t
+sync_contents_first(fssh_fs_volume* volume)
+{
+	fssh_status_t written = sHold ? write_all_pages() : FSSH_B_OK;
+	fssh_status_t status = sSync(volume);
+	return status != FSSH_B_OK ? status : written;
+}
+
+
+static struct ReplaceSync {
+	ReplaceSync()
+	{
+		sSync = gBFSVolumeOps.sync;
+		gBFSVolumeOps.sync = &sync_contents_first;
+	}
+} sReplaceSync;
+
+
+/*!	Returns the file cache of the \a path. */
+static void*
+cache_of(const char* path)
+{
+	struct fssh_stat stat;
+	if (FSShell::_kern_read_stat(-1, path, false, &stat, sizeof(stat))
+			!= FSSH_B_OK)
+		return NULL;
+	for (std::map<void*, held_file>::iterator file = sFiles.begin();
+			file != sFiles.end(); ++file) {
+		if (file->second.id == stat.fssh_st_ino)
+			return file->first;
+	}
+	return NULL;
+}
+
+
+static fssh_status_t
+command_contents(int argc, const char* const* argv)
+{
+	const std::string what = argc > 1 ? argv[1] : "";
+	if (what == "hold") {
+		sHold = true;
+		return FSSH_B_OK;
+	}
+	if (what == "page" && argc == 4) {
+		void* ref = cache_of(argv[2]);
+		return ref != NULL ? write_page(ref, atoll(argv[3]) * kPage)
+			: FSSH_B_ENTRY_NOT_FOUND;
+	}
+	if (what == "fail" && argc == 3) {
+		void* ref = cache_of(argv[2]);
+		if (ref == NULL)
+			return FSSH_B_ENTRY_NOT_FOUND;
+		sFiles[ref].fails = true;
+		return FSSH_B_OK;
+	}
+	if (what == "fail") {
+		for (std::map<void*, held_file>::iterator file = sFiles.begin();
+				file != sFiles.end(); ++file)
+			file->second.fails = false;
+		return FSSH_B_OK;
+	}
+	if (what == "peek" && argc == 3) {
+		sPeekFile = argv[2];
+		sPeeked = 0;
+		sSeen.clear();
+		sPeekedShort = false;
+		return FSSH_B_OK;
+	}
+	if (what == "peeked" && argc == 3) {
+		sPeekFile.clear();
+		printf("r5contents: read %d times, and saw %s%s\n", sPeeked,
+			sSeen.c_str(), sPeekedShort ? ", new contents were gone" : "");
+		return sPeeked < 2 || sPeekedShort
+			|| sSeen.find_first_of(argv[2]) != std::string::npos
+				? FSSH_B_ERROR : FSSH_B_OK;
+	}
+	if (what == "late" && argc == 6) {
+		sLateFile = argv[2];
+		sLateLetter = argv[3][0];
+		sLatePos = atoll(argv[4]);
+		sLateLength = atoll(argv[5]);
+		return FSSH_B_OK;
+	}
+	return FSSH_B_BAD_VALUE;
+}
+
+
+static struct RegisterCommands {
+	RegisterCommands()
+	{
+		FSShell::CommandManager::Default()->AddCommands(
+			command_contents, "r5contents", "keep the contents of files", NULL);
+	}
+} sRegisterCommands;

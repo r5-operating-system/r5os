@@ -122,6 +122,38 @@ iterative_io_get_vecs_hook(void* cookie, io_request* request, off_t offset,
 {
 	Inode* inode = (Inode*)cookie;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#ifndef FS_SHELL
+	if (io_request_is_write(request))
+		inode->PagesWritten(offset, size);
+	else {
+		bool hasContents;
+		const off_t length = inode->ContentsAt(offset, size, &hasContents);
+		if (!hasContents) {
+			// the write that made the file longer has not been there yet
+			vecs[0].offset = -1;
+			vecs[0].length = length;
+			*_count = 1;
+			return B_OK;
+		}
+		if (length < (off_t)size) {
+			status_t status = file_map_translate(inode->Map(), offset, length,
+				vecs, _count, inode->GetVolume()->BlockSize());
+			if (status != B_OK)
+				return status;
+			// (a block can be larger than a page)
+			off_t left = length;
+			for (size_t i = 0; i < *_count; i++) {
+				vecs[i].length = min_c(vecs[i].length, left);
+				left -= vecs[i].length;
+			}
+			return B_OK;
+		}
+	}
+#endif
+	// SPDX-SnippetEnd
 	return file_map_translate(inode->Map(), offset, size, vecs, _count,
 		inode->GetVolume()->BlockSize());
 }
@@ -344,7 +376,7 @@ retry_indices(Volume* volume)
 		}
 
 		const uint32 changed
-			= (inode->OldSize() != inode->Size() ? B_STAT_SIZE : 0)
+			= (inode->OldSize() != inode->IndexSize() ? B_STAT_SIZE : 0)
 				| (inode->OldLastModified() != inode->LastModified()
 					? B_STAT_MODIFICATION_TIME : 0);
 		// (the date can be only in memory, when the file is open)
@@ -393,9 +425,12 @@ bfs_sync(fs_volume* _volume)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The VFS has written the contents of all files already.
+	const status_t sizesStatus = volume->SaveSizes();
 	retry_indices(volume);
+	const status_t status = volume->Sync();
+	return status != B_OK ? status : sizesStatus;
 	// SPDX-SnippetEnd
-	return volume->Sync();
 }
 
 
@@ -498,6 +533,19 @@ bfs_put_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (!volume->IsReadOnly() && inode->IsSizeBehind()) {
+		if (inode->WrittenSize() < inode->Size())
+			volume->AddShorterFile();
+		if (!volume->KeepSize(inode)) {
+			// Without memory it is saved now, but whoever has the journal can be
+			// waiting for this inode to leave.
+			if (volume->IsCheckingThread()
+				|| inode->SaveSize(false, true) != B_OK) {
+				volume->AddShorterFile();
+			}
+		}
+	} else
+		volume->ForgetSize(inode->ID());
 	volume->KeepIndexedKeys(inode);
 	// SPDX-SnippetEnd
 	delete inode;
@@ -538,6 +586,7 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	volume->RemoveIndexRetry(inode->ID());
+	volume->ForgetSize(inode->ID());
 
 	// Nothing of this inode is on the disk. The transaction below must not be
 	// started for it: see Volume::AddAbortedInode().
@@ -649,12 +698,27 @@ bfs_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 		file_io_vec fileVecs[8];
 		size_t fileVecCount = 8;
 
-		status = file_map_translate(inode->Map(), pos, bytesLeft, fileVecs,
-			&fileVecCount, 0);
-		if (status != B_OK && status != B_BUFFER_OVERFLOW)
-			break;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool hasContents;
+		const off_t length = inode->ContentsAt(pos, bytesLeft, &hasContents);
+		if (hasContents) {
+			status = file_map_translate(inode->Map(), pos, length, fileVecs,
+				&fileVecCount, 0);
+			if (status != B_OK && status != B_BUFFER_OVERFLOW)
+				break;
+		} else {
+			// the write that made the file longer has not been there yet
+			fileVecs[0].offset = -1;
+			fileVecs[0].length = length;
+			fileVecCount = 1;
+			status = B_OK;
+		}
 
-		bool bufferOverflow = status == B_BUFFER_OVERFLOW;
+		bool bufferOverflow = status == B_BUFFER_OVERFLOW
+			|| length < (off_t)bytesLeft;
+		// SPDX-SnippetEnd
 
 		size_t bytes = bytesLeft;
 		status = read_file_io_vec_pages(volume->Device(), fileVecs,
@@ -685,6 +749,11 @@ bfs_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 
 	InodeReadLocker _(inode);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->PagesWritten(pos, *_numBytes);
+	// SPDX-SnippetEnd
 	uint32 vecIndex = 0;
 	size_t vecOffset = 0;
 	size_t bytesLeft = *_numBytes;
@@ -1189,6 +1258,11 @@ bfs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 
 	// The size of the file, where its blocks are and its name can still be in a
 	// transaction that is only in memory. fdatasync() needs those, too.
+	if (inode->IsSizeBehind()) {
+		status = inode->MakeSizeSafe();
+		if (status != B_OK)
+			return status;
+	}
 	return journal->FlushLogForInode(inode);
 	// SPDX-SnippetEnd
 }
@@ -1312,6 +1386,10 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 			status = inode->SetFileSize(transaction, stat->st_size);
 			if (status != B_OK)
 				return status;
+
+			// (only the kernel asks for this, for the swap file)
+			if ((mask & B_STAT_SIZE_INSECURE) != 0 && inode->Size() > oldSize)
+				inode->SetSizeSafe();
 
 			// the new blocks (if any) are filled with zeros below
 			if ((mask & B_STAT_SIZE_INSECURE) == 0 && inode->Size() > oldSize) {
@@ -1677,6 +1755,48 @@ bfs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A file that replaces another one has to be on the disk before the name leads
+	to it: otherwise a power cut can leave neither the old contents nor the new
+	ones. That cannot be done within the transaction of the rename. Returns
+	whether there is a file with the new name.
+*/
+static bool
+save_size_before_rename(Volume* volume, Inode* oldDirectory,
+	const char* oldName, Inode* newDirectory, const char* newName)
+{
+	ino_t id;
+	{
+		InodeReadLocker locker(newDirectory);
+		if (newDirectory->Tree() == NULL
+			|| newDirectory->Tree()->Find((const uint8*)newName,
+				strlen(newName), &id) != B_OK)
+			return false;
+	}
+	{
+		InodeReadLocker locker(oldDirectory);
+		if (oldDirectory->Tree() == NULL
+			|| oldDirectory->Tree()->Find((const uint8*)oldName,
+				strlen(oldName), &id) != B_OK)
+			return true;
+	}
+
+	Vnode vnode(volume, id);
+	Inode* inode;
+	if (vnode.Get(&inode) != B_OK || !inode->IsSizeBehind())
+		return true;
+	const status_t status = inode->MakeSizeSafe();
+	if (status != B_OK) {
+		FATAL(("\"%s\" gets the name of another file, and its contents could "
+			"not be written: %s\n", oldName, strerror(status)));
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	fs_vnode* _newDir, const char* newName)
@@ -1692,6 +1812,12 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (oldDirectory == newDirectory && !strcmp(oldName, newName))
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool sawNewName = save_size_before_rename(volume, oldDirectory,
+		oldName, newDirectory, newName);
+	// SPDX-SnippetEnd
 	Transaction transaction(volume, oldDirectory->BlockNumber());
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1842,6 +1968,16 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		// only allowed, if either both nodes are directories or neither is
 		if (inode->IsDirectory() != other->IsDirectory())
 			return other->IsDirectory() ? B_IS_A_DIRECTORY : B_NOT_A_DIRECTORY;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!sawNewName && inode->IsSizeBehind()) {
+			// It was made since: save the size first, after all.
+			transaction.Abort();
+			return bfs_rename(_volume, _oldDir, oldName, _newDir, newName);
+		}
+		// SPDX-SnippetEnd
 
 		status = newDirectory->Remove(transaction, newName, NULL,
 			other->IsDirectory());
@@ -2171,7 +2307,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 				|| (inode->InSizeIndex()
 					// TODO: this can prevent the size update notification
 					// for nodes not in the index!
-					&& inode->OldSize() != inode->Size()))) {
+					&& inode->OldSize() != inode->IndexSize()))) {
 			locker.Unlock();
 			transaction.Start(volume, inode->BlockNumber());
 			isLeft = true;
@@ -2271,6 +2407,8 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	inode->Closed();
+	if (inode->WasCut() && inode->IsSizeBehind())
+		volume->HurrySizes();
 	// SPDX-SnippetEnd
 	return B_OK;
 }

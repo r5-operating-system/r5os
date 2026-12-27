@@ -52,8 +52,9 @@
 #include <vector>
 
 
-extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
-	fssh_off_t offset, const void* buffer, fssh_size_t* _size);
+fssh_status_t held_file_cache_write(void* cacheRef, fssh_off_t offset,
+	const void* buffer, fssh_size_t* _size);
+	// bfs-held-contents.cpp: the file cache of bfs_shell, or that one
 
 
 static std::string sHow = "all";
@@ -75,13 +76,13 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 	if (sHow == "all" || isGap != (sHow == "gap") || *_size <= sBytesLeft) {
 		if (sHow != "all" && isGap == (sHow == "gap"))
 			sBytesLeft -= *_size;
-		return __real_fssh_file_cache_write(cacheRef, offset, buffer, _size);
+		return held_file_cache_write(cacheRef, offset, buffer, _size);
 	}
 
 	fssh_size_t written = sBytesLeft;
 	sBytesLeft = 0;
 	if (written > 0) {
-		fssh_status_t status = __real_fssh_file_cache_write(cacheRef, offset,
+		fssh_status_t status = held_file_cache_write(cacheRef, offset,
 			buffer, &written);
 		if (status != FSSH_B_OK)
 			return status;

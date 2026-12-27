@@ -19,6 +19,11 @@
 
 
 #include "Attribute.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "BPlusTree.h"
+// SPDX-SnippetEnd
 #include "CheckVisitor.h"
 #include "Debug.h"
 #include "file_systems/DeviceOpener.h"
@@ -193,6 +198,16 @@ Volume::Volume(fs_volume* volume)
 	mutex_init(&fDamagedIndicesLock, "bfs damaged indices");
 	fDamagedIndices = NULL;
 	fDamagedIndicesFound = 0;
+	mutex_init(&fUnsafeSizesLock, "bfs unsafe sizes");
+	mutex_init(&fSaveSizesLock, "bfs save sizes");
+	fUnsafeSizes = NULL;
+	fKeptSizes = NULL;
+	fSizesDue = 0;
+	fSaveRound = 0;
+	fShorterFiles = 0;
+	fSizeSaver = -1;
+	fSizeSaverSem = -1;
+	fUnmountedSizeIndex = NULL;
 	// SPDX-SnippetEnd
 }
 
@@ -222,6 +237,8 @@ Volume::~Volume()
 		fDamagedIndices = next;
 	}
 	mutex_destroy(&fDamagedIndicesLock);
+	mutex_destroy(&fUnsafeSizesLock);
+	mutex_destroy(&fSaveSizesLock);
 	// SPDX-SnippetEnd
 	mutex_destroy(&fQueryLock);
 	mutex_destroy(&fLock);
@@ -415,6 +432,11 @@ Volume::Mount(const char* deviceName, uint32 flags)
 
 	// all went fine
 	opener.Keep();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StartSizeSaver();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -422,8 +444,19 @@ Volume::Mount(const char* deviceName, uint32 flags)
 status_t
 Volume::Unmount()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (it can have a file, too)
+	_StopSizeSaver();
+	// SPDX-SnippetEnd
 	put_vnode(fVolume, ToVnode(Root()));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SaveKeptSizes();
+	// SPDX-SnippetEnd
 	fBlockAllocator.Uninitialize();
 
 	// This will also flush the log & all blocks to disk
@@ -907,6 +940,328 @@ Volume::IsDamagedIndex(ino_t id, bool* _cannotBeOpened)
 		}
 	}
 	return false;
+}
+
+
+/*!	This file got longer, and the disk has a shorter size as long as it does not
+	have the new contents, too (Inode::MakeSizeSafe()). That is done soon by
+	_SizeSaver(), and by a sync, fsync() or unmount.
+*/
+void
+Volume::AddUnsafeSize(Inode* inode)
+{
+	{
+		MutexLocker _(fUnsafeSizesLock);
+		if (inode->UnsafeLink() != NULL)
+			return;
+
+		inode->SaveRound() = fSaveRound;
+		inode->NextUnsafe() = fUnsafeSizes;
+		if (fUnsafeSizes != NULL)
+			fUnsafeSizes->UnsafeLink() = &inode->NextUnsafe();
+		inode->UnsafeLink() = &fUnsafeSizes;
+		fUnsafeSizes = inode;
+	}
+	_SetSizesDue(system_time() + kSaveSizesAfter);
+}
+
+
+void
+Volume::RemoveUnsafeSize(Inode* inode)
+{
+	MutexLocker _(fUnsafeSizesLock);
+	if (inode->UnsafeLink() == NULL)
+		return;
+
+	*inode->UnsafeLink() = inode->NextUnsafe();
+	if (inode->NextUnsafe() != NULL)
+		inode->NextUnsafe()->UnsafeLink() = inode->UnsafeLink();
+	inode->NextUnsafe() = NULL;
+	inode->UnsafeLink() = NULL;
+}
+
+
+/*!	A file was cut to nothing and written again. Until its size is saved, a
+	power cut leaves neither the old nor the new contents.
+*/
+void
+Volume::HurrySizes()
+{
+	_SetSizesDue(system_time());
+}
+
+
+void
+Volume::_SetSizesDue(bigtime_t due)
+{
+	{
+		MutexLocker _(fUnsafeSizesLock);
+		if (fSizesDue != 0 && fSizesDue <= due)
+			return;
+		atomic_set64(&fSizesDue, due);
+	}
+	const sem_id sem = fSizeSaverSem;
+	if (sem >= 0)
+		release_sem(sem);
+}
+
+
+/*!	Remembers up to where the contents of an \a inode that leaves the memory are
+	on the disk, when its size could not be saved now. Returns false without
+	memory.
+*/
+bool
+Volume::KeepSize(Inode* inode)
+{
+	kept_size* kept = new(std::nothrow) kept_size;
+	if (kept == NULL)
+		return false;
+
+	ForgetSize(inode->ID());
+	kept->id = inode->ID();
+	kept->size = inode->WrittenSize();
+	{
+		MutexLocker _(fUnsafeSizesLock);
+		// (a sync that began before this still has to come to it)
+		kept->round = inode->SaveRound();
+		kept->next = fKeptSizes;
+		fKeptSizes = kept;
+	}
+	_SetSizesDue(system_time() + kSaveSizesAfter);
+	return true;
+}
+
+
+/*!	Returns what KeepSize() got for this inode, or -1. */
+off_t
+Volume::KeptSize(ino_t id)
+{
+	if (fKeptSizes == NULL)
+		return -1;
+
+	MutexLocker _(fUnsafeSizesLock);
+	for (kept_size* kept = fKeptSizes; kept != NULL; kept = kept->next) {
+		if (kept->id == id)
+			return kept->size;
+	}
+	return -1;
+}
+
+
+/*!	The size is on the disk, or the inode is gone. */
+void
+Volume::ForgetSize(ino_t id)
+{
+	if (fKeptSizes == NULL)
+		return;
+
+	MutexLocker _(fUnsafeSizesLock);
+	for (kept_size** link = &fKeptSizes; *link != NULL; link = &(*link)->next) {
+		kept_size* kept = *link;
+		if (kept->id == id) {
+			*link = kept->next;
+			delete kept;
+			return;
+		}
+	}
+}
+
+
+/*!	The last contents of a file could not be written before it left the memory.
+	Its size on the disk stays the one without them.
+*/
+void
+Volume::AddShorterFile()
+{
+	atomic_add(&fShorterFiles, 1);
+}
+
+
+/*!	Saves the size of every file that waits for it when this is called. Each one
+	is tried once: with a page that can never be written this has to end, too.
+	Then the disk keeps the shorter size, and the error is returned.
+	Without a lock or a transaction.
+*/
+status_t
+Volume::SaveSizes()
+{
+	static const int32 kMaxFailures = 8;
+		// in a row: the disk is gone, or worse
+
+	MutexLocker locker(fSaveSizesLock);
+
+	mutex_lock(&fUnsafeSizesLock);
+	fSaveRound++;
+	atomic_set64(&fSizesDue, 0);
+	mutex_unlock(&fUnsafeSizesLock);
+
+	status_t status = B_OK;
+	int32 failures = 0;
+	int32 failed = 0;
+	int32 left = 0;
+	while (!IsReadOnly()) {
+		// the next one that was there before this round
+		ino_t id = -1;
+		left = 0;
+		{
+			MutexLocker _(fUnsafeSizesLock);
+			for (Inode* inode = fUnsafeSizes; inode != NULL;
+					inode = inode->NextUnsafe()) {
+				if (inode->SaveRound() != fSaveRound) {
+					if (failures == kMaxFailures)
+						left++;
+					else {
+						id = inode->ID();
+						inode->SaveRound() = fSaveRound;
+						break;
+					}
+				}
+			}
+			for (kept_size* kept = fKeptSizes; id < 0 && kept != NULL;
+					kept = kept->next) {
+				if (kept->round != fSaveRound) {
+					if (failures == kMaxFailures)
+						left++;
+					else {
+						id = kept->id;
+						kept->round = fSaveRound;
+						break;
+					}
+				}
+			}
+		}
+		if (id < 0)
+			break;
+
+		Vnode vnode(this, id);
+		Inode* inode;
+		status_t error = vnode.Get(&inode);
+		if (error == B_OK)
+			error = inode->MakeSizeSafe();
+		if (error == B_OK) {
+			failures = 0;
+			continue;
+		}
+		bool removed;
+		if (get_vnode_removed(fVolume, id, &removed) == B_OK && removed)
+			continue;
+
+		failures++;
+		failed++;
+		if (status == B_OK)
+			status = error;
+	}
+
+	left += failed;
+	if (left > 0) {
+		FATAL(("%" B_PRId32 " files of volume \"%s\" are shorter on the disk "
+			"than in memory, as their contents could not be written: %s\n",
+			left, Name(), strerror(status)));
+	}
+
+	mutex_lock(&fUnsafeSizesLock);
+	if (fSizesDue == 0 && (fUnsafeSizes != NULL || fKeptSizes != NULL)
+		&& !IsReadOnly()) {
+		atomic_set64(&fSizesDue, system_time() + kSaveSizesAgainAfter);
+	}
+	mutex_unlock(&fUnsafeSizesLock);
+	return status;
+}
+
+
+void
+Volume::_StartSizeSaver()
+{
+	if (IsReadOnly())
+		return;
+
+	// Without it, a sync or an unmount saves the sizes.
+	fSizeSaverSem = create_sem(0, "bfs size saver");
+	if (fSizeSaverSem < 0)
+		return;
+	fSizeSaver = spawn_kernel_thread(&Volume::_SizeSaver, "bfs size saver",
+		B_NORMAL_PRIORITY, this);
+	if (fSizeSaver > 0)
+		resume_thread(fSizeSaver);
+}
+
+
+void
+Volume::_StopSizeSaver()
+{
+	const sem_id sem = fSizeSaverSem;
+	fSizeSaverSem = -1;
+	if (sem >= 0)
+		delete_sem(sem);
+	if (fSizeSaver > 0)
+		wait_for_thread(fSizeSaver, NULL);
+	fSizeSaver = -1;
+}
+
+
+status_t
+Volume::_SizeSaver(void* _volume)
+{
+	Volume* volume = (Volume*)_volume;
+	while (true) {
+		const sem_id sem = volume->fSizeSaverSem;
+		if (sem < 0)
+			break;
+
+		// (when it changes, the semaphore is released)
+		const bigtime_t due = atomic_get64(&volume->fSizesDue);
+		const status_t status = due == 0 ? acquire_sem(sem)
+			: acquire_sem_etc(sem, 1, B_ABSOLUTE_TIMEOUT, due);
+		if (status == B_TIMED_OUT)
+			volume->SaveSizes();
+		else if (status != B_OK && status != B_INTERRUPTED)
+			break;
+	}
+	return B_OK;
+}
+
+
+/*!	For an unmount: the VFS does not know the files any more. Their contents are
+	on the disk.
+*/
+void
+Volume::_SaveKeptSizes()
+{
+	ino_t indexID;
+	if (fKeptSizes != NULL && fIndicesNode != NULL
+		&& fIndicesNode->Tree() != NULL
+		&& fIndicesNode->Tree()->Find((const uint8*)"size", 4, &indexID)
+			== B_OK && !IsDamagedIndex(indexID)) {
+		Inode* index = new(std::nothrow) Inode(this, indexID);
+		if (index != NULL && index->InitCheck() == B_OK) {
+			index->SetVnodeGone();
+			fUnmountedSizeIndex = index;
+		} else
+			delete index;
+	}
+
+	while (fKeptSizes != NULL) {
+		const ino_t id = fKeptSizes->id;
+		Inode* inode = new(std::nothrow) Inode(this, id);
+		status_t status = B_NO_MEMORY;
+		if (inode != NULL) {
+			status = inode->Node().InitCheck(this);
+			if (status == B_OK)
+				status = inode->SaveSize(true, true);
+			delete inode;
+		}
+		if (status != B_OK)
+			AddShorterFile();
+		ForgetSize(id);
+	}
+	delete fUnmountedSizeIndex;
+	fUnmountedSizeIndex = NULL;
+
+	if (fShorterFiles > 0) {
+		FATAL(("%" B_PRId32 " files of volume \"%s\" are shorter than programs "
+			"made them, as their contents could not be written\n",
+			fShorterFiles, Name()));
+	}
 }
 // SPDX-SnippetEnd
 

@@ -1,0 +1,312 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""After a power cut no file shows what its blocks held before (#6124): the disk
+has the size of a file that got longer only once the contents are there, too.
+The file cache of these tests keeps the contents in memory, see
+bfs-held-contents.cpp. The free blocks of the volume are full of Z."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+
+import bfs_log
+
+OLD = "Z"
+HOLD = ("r5contents hold", False)
+# Old contents are everywhere, and each test starts with "doc" on the disk.
+BEFORE = [("r5fill /myfs/z Z 300", False), ("sync", False),
+    ("rm /myfs/z", False), ("sync", False), ("sync", False),
+    ("r5write /myfs/doc - o 0 20000 all 0", False),
+    ("r5write /myfs/log - x 0 10 all 0", False), ("sync", False)]
+# The log is written, and with it every transaction before: the contents are not.
+LOG = [("r5write /myfs/log - x 0 10 all 0", False), ("r5fsync /myfs/log", False)]
+SAVE = ("r5saver /myfs", False)
+
+
+def write(path: str, letter: str, pos: int, length: int):
+    path, _, attribute = path.partition(" ")
+    return (f"r5write {path} {attribute or '-'} {letter} {pos} {length} all 0",
+        False)
+
+
+def start_of(path: str, contents: bytes | None, *versions: bytes) -> list[str]:
+    """The file has the start of one of these."""
+    if contents is None or any(version.startswith(contents)
+            for version in versions):
+        return []
+    return bfs_log.only(path, contents, *versions)
+
+
+def longer(crash) -> list[str]:
+    """A new file, one that gets longer, zeros in a gap, a larger size, and an
+    attribute that has blocks of its own."""
+    whole = bytearray(b"n" * 30000 + b"m" * 9000 + bytes(90000 - 39000))
+    whole[60001:65001] = b"g" * 5000
+    whole = bytes(whole)
+    doc = b"o" * 20000 + b"p" * 7001
+    attribute = b"a" * 30000 + b"b" * 30000
+    link = "/" + "l" * 900
+    lengths = set()
+
+    def judge(done, seen):
+        lengths.add(len(seen["/myfs/new"] or b""))
+        problems = start_of("new", seen["/myfs/new"], whole) \
+            + start_of("doc", seen["/myfs/doc"], doc) \
+            + start_of("attribute", seen["/myfs/doc A"], attribute)
+        if len(seen["/myfs/doc"] or b"") < 20000:
+            problems.append("doc is shorter than before")
+        names = set(seen["/myfs/"] or {})
+        if any(OLD in name for name in names):
+            problems.append("the link has old contents")
+        if "saved" in done:
+            problems += bfs_log.only("new", seen["/myfs/new"], whole) \
+                + bfs_log.only("doc", seen["/myfs/doc"], doc) \
+                + bfs_log.only("attribute", seen["/myfs/doc A"], attribute)
+            if link not in names:
+                problems.append("the link is not whole")
+        return problems
+
+    problems = crash.run([*BEFORE, HOLD], [
+        write("/myfs/new", "n", 0, 30000), *LOG,
+        ("r5contents page /myfs/new 6", False), *LOG,
+        write("/myfs/new", "m", 30000, 9000),
+        write("/myfs/doc", "p", 20000, 7001),
+        write("/myfs/new", "g", 60001, 5000), *LOG, SAVE, *LOG,
+        ("r5size /myfs/new 90000 all 0", False),
+        write("/myfs/doc A", "a", 0, 30000), *LOG,
+        write("/myfs/doc A", "b", 30000, 30000),
+        (f"ln -s {link} /myfs/link", False), *LOG,
+        SAVE, *LOG, crash.mark("saved"),
+    ], ["/myfs/new", "/myfs/doc", "/myfs/doc A", "/myfs/"], judge)
+    if not {0, len(whole)} <= lengths or len(lengths) < 3:
+        problems.append(f"only these sizes were seen: {sorted(lengths)}")
+    return problems
+
+
+def cut(crash) -> list[str]:
+    """A file that is cut and gets longer again, in more than one way."""
+    versions = [b"o" * 20000, b"c" * 25000, b"c" * 3000 + bytes(12000),
+        b"c" * 3000 + bytes(12000) + b"d" * 30000]
+
+    def judge(done, seen):
+        problems = start_of("doc", seen["/myfs/doc"], *versions)
+        if "again" in done:
+            problems += start_of("doc", seen["/myfs/doc"], *versions[1:])
+        if "saved" in done:
+            problems += bfs_log.only("doc", seen["/myfs/doc"], versions[-1])
+        return problems
+
+    return crash.run([*BEFORE, HOLD], [
+        write("/myfs/doc -cut", "c", 0, 25000), *LOG, SAVE, *LOG,
+        crash.mark("again"),
+        ("r5size /myfs/doc 3000 all 0", False), *LOG,
+        ("r5size /myfs/doc 15000 all 0", False), *LOG,
+        write("/myfs/doc", "d", 15000, 30000), *LOG,
+        ("r5fsync /myfs/doc", False), crash.mark("saved"),
+    ], ["/myfs/doc"], judge)
+
+
+def renamed(crash) -> list[str]:
+    """A file takes the name of another one, as programs do to save: the old
+    contents are there, or all of the new ones."""
+    old, new = b"o" * 20000, b"n" * 25000
+    late = b"p" * 8000 + b"q" * 9000
+    seen_states = set()
+
+    def judge(done, seen):
+        contents = seen["/myfs/doc"]
+        seen_states.add(contents)
+        if "late" in done:
+            return bfs_log.only("doc", contents, late)
+        if contents is not None and contents not in (old, new) \
+                and len(contents) >= 8000 and late.startswith(contents):
+            return []
+        return bfs_log.only("doc", contents, *((new,) if "new" in done
+            else (old, new)))
+
+    problems = crash.run([*BEFORE, HOLD], [
+        write("/myfs/tmp", "n", 0, 25000),
+        ("r5rename /myfs/tmp /myfs/doc all 0", False), *LOG, crash.mark("new"),
+        write("/myfs/tmp", "p", 0, 8000),
+        ("r5contents late /myfs/tmp q 8000 9000", False),
+        ("r5rename /myfs/tmp /myfs/doc all 0", False), *LOG,
+        SAVE, *LOG, crash.mark("late"),
+    ], ["/myfs/doc"], judge)
+    if not {old, new, late} <= seen_states:
+        problems.append("not every state was seen")
+    return problems
+
+
+class Sessions:
+    """What needs no power cut: a volume, and sessions of bfs_shell with it."""
+
+    def __init__(self, crash, name: str):
+        self.crash = crash
+        self.work = crash.work
+        self.name = name
+        self.problems, _ = self.session("prepare", BEFORE)
+
+    def session(self, name: str, commands: list) -> tuple[list[str], str]:
+        env = dict(self.crash.env)
+        env.pop("R5_WRITE_RECORD", None)
+        problems, output = self.crash.host.fssh_session(self.crash.binary,
+            self.work, env, name, [*commands, ("quit", False)])
+        return [f"{name}: {problem}" for problem in problems], output
+
+    def read(self, path: str, name: str):
+        path, _, attribute = path.partition(" ")
+        return (f"r5read {path} {attribute or '-'} {name}", False)
+
+    def contents(self, name: str) -> bytes:
+        return (self.work / name).read_bytes()
+
+    def check(self, *more) -> str:
+        """Another mount: what is on the disk."""
+        problems, output = self.session("check", [*more, ("checkfs", False)])
+        self.problems += problems + self.crash.host.checkfs_damage(output, 1)
+        if re.search(r"missing from index|name a node that is gone", output):
+            self.problems.append("an index is not right")
+        return output
+
+
+def cannot_write(crash) -> list[str]:
+    """A page can never be written: sync, rename and unmount end, nothing says
+    that all is well, and the disk has a shorter file."""
+    test = Sessions(crash, "cannot write")
+    problems, output = test.session("fail", [HOLD,
+        write("/myfs/doc", "n", 20000, 9000), write("/myfs/bad", "b", 0, 30000),
+        ("r5contents fail /myfs/bad", False),
+        write("/myfs/tmp", "t", 0, 30000), ("r5contents fail /myfs/tmp", False),
+        ("sync", True), ("r5fsync /myfs/bad", True),
+        ("mv /myfs/tmp /myfs/doc", False),
+        test.read("/myfs/doc", "seen.bin"), ("r5saver /myfs", True),
+        write("/myfs/good", "g", 0, 30000)])
+    test.problems += problems
+    if test.contents("seen.bin") != b"t" * 30000:
+        test.problems.append("a program does not see the new contents")
+    if "gets the name of another file" not in output:
+        test.problems.append("the log does not name the renamed file")
+    if "2 files of volume" not in output \
+            or "are shorter on the disk than in memory" not in output:
+        test.problems.append("the log does not count the files")
+    if not re.search(r"2 files of volume .* are shorter than programs made them",
+            output):
+        test.problems.append("the unmount does not count the files")
+    test.check(*(test.read(f"/myfs/{name}", f"{name}.bin")
+        for name in ("bad", "doc", "good")))
+    for name, letter in (("bad", b"b"), ("doc", b"t")):
+        test.problems += start_of(name, test.contents(f"{name}.bin"),
+            letter * 30000)
+    test.problems += bfs_log.only("good", test.contents("good.bin"),
+        b"g" * 30000)
+
+    # It can be written after all.
+    problems, _ = test.session("later", [HOLD,
+        write("/myfs/bad", "c", 0, 30000), ("r5contents fail /myfs/bad", False),
+        ("sync", True), ("r5contents fail", False), ("sync", False)])
+    test.problems += problems
+    test.check(test.read("/myfs/bad", "bad.bin"))
+    return test.problems + bfs_log.only("bad", test.contents("bad.bin"),
+        b"c" * 30000)
+
+
+def out_of_memory(crash) -> list[str]:
+    """The files leave the memory before their sizes are saved, and come back.
+    An unmount without a sync saves the rest."""
+    test = Sessions(crash, "out of memory")
+    names = [f"f{i}" for i in range(60)]
+    problems, output = test.session("leave", [HOLD,
+        *(write(f"/myfs/{name}", "n", 0, 5000 + i)
+            for i, name in enumerate(names)),
+        *(test.read(f"/myfs/{name}", f"{name}.bin") for name in names),
+        write("/myfs/f0", "m", 5000, 700), write("/myfs/f1 -cut", "c", 0, 100),
+        ("rm /myfs/f2", False), ("r5size /myfs/f3 50 all 0", False),
+        *LOG, ("query size>=0", False)])
+    test.problems += problems
+    for i, name in enumerate(names):
+        test.problems += bfs_log.only(name, test.contents(f"{name}.bin"),
+            b"n" * (5000 + i))
+    wanted = {name: b"n" * (5000 + i) for i, name in enumerate(names)
+        if name != "f2"}
+    wanted |= {"f0": b"n" * 5000 + b"m" * 700, "f1": b"c" * 100,
+        "f3": b"n" * 50}
+    output = test.check(*(test.read(f"/myfs/{name}", f"{name}.bin")
+        for name in wanted), ("query size==5059", False),
+        ("query size==5700", False))
+    for name, contents in wanted.items():
+        test.problems += bfs_log.only(name, test.contents(f"{name}.bin"),
+            contents)
+    if not {"/myfs/f59", "/myfs/f0"} <= set(re.findall(r"/myfs/f\d+$", output,
+            re.M)):
+        test.problems.append("a search for the sizes does not find the files")
+    return test.problems
+
+
+def reading(crash) -> list[str]:
+    """Another program reads a file while it gets longer: zeros, or the new
+    contents. A page that is on the disk already is read from there."""
+    test = Sessions(crash, "reading")
+    for number, commands in enumerate((
+            [write("/myfs/new", "n", 0, 100), write("/myfs/new", "n", 100,
+                2500000)],
+            [write("/myfs/new", "n", 0, 5000), write("/myfs/new", "n", 700000,
+                5000)],
+            [write("/myfs/new", "n", 0, 5000),
+                ("r5size /myfs/new 400000 all 0", False)])):
+        problems, output = test.session(f"peek {number}", [HOLD, commands[0],
+            ("r5contents peek /myfs/new", False), *commands[1:],
+            ("r5contents peeked Z", False), ("rm /myfs/new", False)])
+        test.problems += problems
+        if "and saw" not in output:
+            test.problems.append(f"peek {number}: nothing was read")
+    test.check()
+    return test.problems
+
+
+def taken_back(crash) -> list[str]:
+    """A change that is taken back has cut a file whose size was not saved."""
+    test = Sessions(crash, "taken back")
+    problems, _ = test.session("take back", [HOLD, ("mkdir /myfs/d", False),
+        write("/myfs/d/a", "a", 0, 30000), write("/myfs/d/b", "b", 0, 3000),
+        ("r5takeback /myfs/d a b 9000", False),
+        test.read("/myfs/d/a", "a.bin"), test.read("/myfs/d/b", "b.bin"),
+        write("/myfs/d/a", "e", 30000, 5000), ("sync", False)])
+    test.problems += problems
+    first = test.contents("a.bin")
+    if len(first) != 30000 or OLD.encode() in first:
+        test.problems += bfs_log.only("a", first, b"a" * 30000)
+    test.problems += bfs_log.only("b", test.contents("b.bin"), b"b" * 3000)
+    test.check(test.read("/myfs/d/a", "a.bin"))
+    after = test.contents("a.bin")
+    if after != first + b"e" * 5000:
+        test.problems += bfs_log.only("a", after, first + b"e" * 5000)
+    return test.problems
+
+
+TESTS = (("a file gets longer", longer), ("a file is cut", cut),
+    ("a file replaces another", renamed),
+    ("a page that cannot be written", cannot_write),
+    ("files leave the memory", out_of_memory),
+    ("reading while it gets longer", reading),
+    ("a change is taken back", taken_back))
+
+
+def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
+        result) -> None:
+    small = work / "log" / "small.img"
+    work = work / "sizes"
+    host.clean(work)
+    work.mkdir()
+    (work / "small.img").write_bytes(small.read_bytes())
+    for name, test in TESTS:
+        name = f"no old contents, {name}"
+        print(f"== bfs: {name}")
+        problems = test(bfs_log.Crash(host, binary, work, env, name))
+        if problems:
+            print("   " + "\n   ".join(problems[:20]))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:6]),
+                "look at Inode::MakeSizeSafe(); the logs are in "
+                "generated/quality/bfs/run/sizes")
+        else:
+            result.passed.append(f"bfs: {name}")

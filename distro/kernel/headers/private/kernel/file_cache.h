@@ -60,6 +60,12 @@ extern struct VMCache* file_cache_vm_cache(void* cacheRef);
 // make it longer again: VMCache::WaitForRemovedPages(). Without a lock held
 // that write_pages(), read_pages() or io() of the file needs.
 extern void file_cache_wait_for_removed_pages(void* cacheRef);
+
+// Before a file system writes something that says the contents are on the disk:
+// VMCache::WriteBack(). Unlike file_cache_sync(), it also waits for pages that
+// somebody else is writing, and tells when they failed. Without a lock held
+// that write_pages(), read_pages() or io() of the file needs.
+extern status_t file_cache_write_back(void* cacheRef);
 // SPDX-SnippetEnd
 
 #ifdef __cplusplus

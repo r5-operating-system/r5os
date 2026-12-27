@@ -150,6 +150,18 @@ public:
 								{ return fDamagedIndices != NULL; }
 			int32			DamagedIndicesFound() const
 								{ return fDamagedIndicesFound; }
+
+			void			AddUnsafeSize(Inode* inode);
+			void			RemoveUnsafeSize(Inode* inode);
+			void			HurrySizes();
+			status_t		SaveSizes();
+			bool			KeepSize(Inode* inode);
+			off_t			KeptSize(ino_t id);
+			Inode*			UnmountedSizeIndex() const
+								{ return fUnmountedSizeIndex; }
+								// there are no vnodes any more
+			void			ForgetSize(ino_t id);
+			void			AddShorterFile();
 			// SPDX-SnippetEnd
 
 			// block bitmap
@@ -301,6 +313,39 @@ protected:
 				// see AddDamagedIndex()
 			int32			fDamagedIndicesFound;
 				// only goes up
+
+			struct kept_size {
+				kept_size*		next;
+				ino_t			id;
+				off_t			size;
+				uint32			round;
+			};
+			static const bigtime_t kSaveSizesAfter = 3000000;
+				// the log is written after 5 s
+			static const bigtime_t kSaveSizesAgainAfter = 30000000;
+				// after an error
+			mutex			fUnsafeSizesLock;
+			Inode*			fUnsafeSizes;
+				// see AddUnsafeSize()
+			kept_size*		fKeptSizes;
+				// see KeepSize()
+			bigtime_t		fSizesDue;
+				// when _SizeSaver() saves them, 0 without any
+			uint32			fSaveRound;
+				// of SaveSizes(): what it does not have to do is marked with it
+			int32			fShorterFiles;
+			mutex			fSaveSizesLock;
+				// held while they are saved, so that a sync also waits for the
+				// file that _SizeSaver() is busy with
+			thread_id		fSizeSaver;
+			sem_id			fSizeSaverSem;
+
+			void			_SetSizesDue(bigtime_t due);
+			void			_StartSizeSaver();
+			void			_StopSizeSaver();
+			void			_SaveKeptSizes();
+			Inode*			fUnmountedSizeIndex;
+	static	status_t		_SizeSaver(void* _volume);
 			// SPDX-SnippetEnd
 };
 

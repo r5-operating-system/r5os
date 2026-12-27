@@ -31,6 +31,14 @@ Index::~Index()
 	if (fNode == NULL)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fNode->IsVnodeGone()) {
+		// it belongs to Volume::_SaveKeptSizes()
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (fVolume->ID() >= 0)
 		put_vnode(fVolume->FSVolume(), fNode->ID());
 }
@@ -42,8 +50,12 @@ Index::Unset()
 	if (fNode == NULL)
 		return;
 
-	if (fVolume->ID() >= 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fVolume->ID() >= 0 && !fNode->IsVnodeGone())
 		put_vnode(fVolume->FSVolume(), fNode->ID());
+	// SPDX-SnippetEnd
 	fNode = NULL;
 	fName = NULL;
 }
@@ -86,6 +98,13 @@ Index::SetTo(const char* name)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fVolume->UnmountedSizeIndex() != NULL) {
+		if (id != fVolume->UnmountedSizeIndex()->ID())
+			return B_ENTRY_NOT_FOUND;
+		fNode = fVolume->UnmountedSizeIndex();
+		return B_OK;
+	}
+
 	bool cannotBeOpened = false;
 	if (fVolume->IsDamagedIndex(id, &cannotBeOpened) && cannotBeOpened)
 		return B_ENTRY_NOT_FOUND;

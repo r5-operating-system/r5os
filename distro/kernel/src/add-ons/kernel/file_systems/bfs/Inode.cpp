@@ -198,7 +198,7 @@ tell_live_queries(Inode* inode, const char* name, bool add)
 			add ? (const uint8*)name : NULL, add ? length : 0);
 	}
 	if (inode->InSizeIndex()) {
-		const off_t size = add ? inode->Size() : inode->OldSize();
+		const off_t size = add ? inode->IndexSize() : inode->OldSize();
 		volume->UpdateLiveQueries(inode, "size", B_INT64_TYPE,
 			add ? NULL : (const uint8*)&size, add ? 0 : sizeof(size),
 			add ? (const uint8*)&size : NULL, add ? sizeof(size) : 0);
@@ -676,6 +676,7 @@ Inode::Inode(Volume* volume, ino_t id)
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
 	fOpenCount = 0;
+	_InitSizes();
 	// SPDX-SnippetEnd
 
 	if (UpdateNodeFromDisk() != B_OK) {
@@ -690,6 +691,10 @@ Inode::Inode(Volume* volume, ino_t id)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fVolume->RestoreIndexedKeys(this);
+	const off_t keptSize = fVolume->KeptSize(id);
+	if (keptSize > Size() && NeedsFileCache())
+		RestoreSize(keptSize);
+	fKnownSize = Size();
 	// SPDX-SnippetEnd
 
 	if (IsContainer())
@@ -732,6 +737,7 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	fRemovedPages = 0;
 	fWaitedForRemovedPages = 0;
 	fOpenCount = 0;
+	_InitSizes();
 	// SPDX-SnippetEnd
 
 	NodeGetter node(volume);
@@ -773,6 +779,8 @@ Inode::~Inode()
 	// SPDX-License-Identifier: MIT
 	if (fAborted)
 		fVolume->RemoveAbortedInode(this);
+	fVolume->RemoveUnsafeSize(this);
+	mutex_destroy(&fSizesLock);
 	// SPDX-SnippetEnd
 
 	file_cache_delete(FileCache());
@@ -846,6 +854,7 @@ Inode::SetID(ino_t ID)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fVolume->RemoveIndexRetry(fID);
+	fVolume->ForgetSize(fID);
 	// SPDX-SnippetEnd
 	fID = ID;
 	fNode.inode_num = fVolume->ToBlockRun(ID);
@@ -874,8 +883,13 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 	if ((Flags() & INODE_DELETED) != 0)
 		fVolume->RemovedInodes().Remove(this);
 
-	if (!fVolume->IsInitializing() && this != fVolume->IndicesNode())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fVolume->IsInitializing() && this != fVolume->IndicesNode()
+		&& !fVnodeGone)
 		acquire_vnode(fVolume->FSVolume(), ID());
+	// SPDX-SnippetEnd
 
 	rw_lock_write_lock(&Lock());
 	Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_IN_TRANSACTION);
@@ -901,6 +915,14 @@ Inode::WriteBack(Transaction& transaction)
 		return status;
 
 	memcpy(node.WritableNode(), &Node(), sizeof(bfs_inode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (IndexSize() < Size()) {
+		// not before its contents are there, too
+		node.WritableNode()->data.size = HOST_ENDIAN_TO_BFS_INT64(fSafeSize);
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -919,11 +941,26 @@ Inode::UpdateNodeFromDisk()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fCache != NULL && node.Node()->data.Size() < Size())
-		fRemovedPages++;
+	const off_t oldSize = Size();
 	// SPDX-SnippetEnd
 	memcpy(&fNode, node.Node(), sizeof(bfs_inode));
 	fNode.flags &= HOST_ENDIAN_TO_BFS_INT32(INODE_PERMANENT_FLAGS);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSafeSize = Size();
+	if (NeedsFileCache() && fKnownSize > Size())
+		fNode.data.size = HOST_ENDIAN_TO_BFS_INT64(fKnownSize);
+	if (fCache != NULL && Size() < oldSize)
+		fRemovedPages++;
+	{
+		// What was cut is gone, also when the file is long again: that is
+		// zeros now, up to what the disk has.
+		MutexLocker sizesLocker(fSizesLock);
+		fFilledSize = max_c(min_c(fFilledSize, Size()), fSafeSize);
+		fWrittenSize = max_c(min_c(fWrittenSize, Size()), fSafeSize);
+	}
+	// SPDX-SnippetEnd
 
 	if (fCache != NULL)
 		file_cache_set_size(fCache, fNode.data.Size());
@@ -2106,6 +2143,13 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// TODO: support INODE_LOGGED!
 
 	size_t length = *_length;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool behindContents
+		= (uint64)pos + (uint64)length > (uint64)fFilledSize;
+		// usually the same as behind the end, see FillGapWithZeros()
+	// SPDX-SnippetEnd
 	bool changeSize = (uint64)pos + (uint64)length > (uint64)Size();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -2131,7 +2175,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// writers, like QEMU's I/O threads on a growing disk image, lost data
 	// that way). fGapLock keeps them apart: exclusive for a growing write,
 	// shared for the others, and always taken before fLock.
-	bool gapLockedExclusively = changeSize;
+	bool gapLockedExclusively = changeSize || behindContents;
 	if (gapLockedExclusively)
 		rw_lock_write_lock(&fGapLock);
 	else
@@ -2168,7 +2212,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 	// Work around possible race condition: Someone might have shrunken the file
 	// while we had no lock.
-	if ((uint64)pos + (uint64)length > (uint64)Size()) {
+	if ((uint64)pos + (uint64)length > (uint64)fFilledSize) {
 		if (!gapLockedExclusively) {
 			// this write grows the file after all: it needs fGapLock
 			// exclusively, which comes before fLock
@@ -2178,7 +2222,8 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			gapLockedExclusively = true;
 			writeLocker.Lock();
 		}
-		if (!transaction.IsStarted()) {
+		if (!transaction.IsStarted()
+			&& (uint64)pos + (uint64)length > (uint64)Size()) {
 			writeLocker.Unlock();
 			transaction.Start(fVolume, BlockNumber());
 			writeLocker.Lock();
@@ -2248,13 +2293,15 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		if (transaction.IsStarted())
 			transaction.ReleaseForPageWriter();
 
-		if (oldSize < pos && gapLockedExclusively)
-			status = FillGapWithZeros(oldSize, pos);
+		if (fFilledSize < pos && gapLockedExclusively)
+			status = FillGapWithZeros(fFilledSize, pos);
 
 		// If we don't want to write anything, we can now return (we may
 		// just have changed the file size using the position parameter)
-		if (status == B_OK && length != 0)
-			status = file_cache_write(FileCache(), pos, buffer, _length);
+		if (status == B_OK && length != 0) {
+			status = gapLockedExclusively ? _Fill(pos, buffer, _length)
+				: file_cache_write(FileCache(), pos, buffer, _length);
+		}
 
 		if (transaction.IsStarted())
 			transaction.RegainFromPageWriter();
@@ -2310,6 +2357,311 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Which pages behind fFilledSize were written to the disk, while a write fills
+	them. Such a page can leave the memory and be read again before all of the
+	write is there. Only the ones that _Fill() writes at once.
+*/
+struct Inode::FilledPages {
+	static const off_t kCount = 256;
+
+	off_t	first;
+	bool	written[kCount];
+
+	void SetTo(off_t size)
+	{
+		first = size / B_PAGE_SIZE;
+		memset(written, 0, sizeof(written));
+	}
+
+	bool Has(off_t page) const
+	{
+		return page >= first && page < first + kCount && written[page - first];
+	}
+};
+
+
+void
+Inode::_InitSizes()
+{
+	mutex_init(&fSizesLock, "bfs inode sizes");
+	fSafeSize = 0;
+	fKnownSize = 0;
+	fFilledSize = 0;
+	fWrittenSize = 0;
+	fTimesCut = 0;
+	fWasCut = false;
+	fFilledPages = NULL;
+	fNextUnsafe = NULL;
+	fUnsafeLink = NULL;
+	fSaveRound = 0;
+}
+
+
+/*!	The file got shorter, in a transaction. */
+void
+Inode::_CutSizes(off_t size)
+{
+	fSafeSize = min_c(fSafeSize, size);
+
+	MutexLocker _(fSizesLock);
+	fFilledSize = min_c(fFilledSize, size);
+	fWrittenSize = min_c(fWrittenSize, size);
+	fTimesCut++;
+	if (size == 0)
+		fWasCut = true;
+}
+
+
+/*!	For what may have old contents in it (the swap file). In a transaction. */
+void
+Inode::SetSizeSafe()
+{
+	fSafeSize = Size();
+
+	MutexLocker _(fSizesLock);
+	fFilledSize = Size();
+	fWrittenSize = Size();
+}
+
+
+/*!	The inode was not in memory for a while, and its size is not on the disk yet:
+	Volume::KeepSize(). The contents are.
+*/
+void
+Inode::RestoreSize(off_t size)
+{
+	fNode.data.size = HOST_ENDIAN_TO_BFS_INT64(size);
+	fFilledSize = size;
+	fWrittenSize = size;
+	fVolume->AddUnsafeSize(this);
+}
+
+
+void
+Inode::_SetFilled(off_t size)
+{
+	MutexLocker _(fSizesLock);
+	if (size > fFilledSize) {
+		fFilledSize = size;
+		if (fFilledPages != NULL)
+			fFilledPages->SetTo(size);
+	}
+}
+
+
+/*!	Writes what makes the file longer (zeros without a \a buffer), from anywhere
+	up to fFilledSize on. With fGapLock held exclusively. When it fails, a part
+	can be there already.
+*/
+status_t
+Inode::_Fill(off_t pos, const uint8* buffer, size_t* _length)
+{
+	FilledPages pages;
+	{
+		MutexLocker _(fSizesLock);
+		pages.SetTo(fFilledSize);
+		fFilledPages = &pages;
+	}
+
+	size_t left = *_length;
+	status_t status = B_OK;
+	while (left > 0) {
+		// up to the end of a page
+		size_t length = min_c((off_t)left,
+			FilledPages::kCount * B_PAGE_SIZE - pos % B_PAGE_SIZE);
+		size_t written = length;
+		status = file_cache_write(FileCache(), pos, buffer, &written);
+		if (status != B_OK)
+			break;
+
+		pos += written;
+		left -= written;
+		if (buffer != NULL)
+			buffer += written;
+		_SetFilled(pos);
+		if (written < length)
+			break;
+	}
+
+	{
+		MutexLocker _(fSizesLock);
+		fFilledPages = NULL;
+	}
+	if (IsSizeBehind())
+		fVolume->AddUnsafeSize(this);
+	if (status == B_OK)
+		*_length -= left;
+	return status;
+}
+
+
+/*!	Returns how many bytes from \a offset on, up to \a length, are the same:
+	either to be read from the disk, or without contents, as the write that made
+	the file longer has not been there yet. Such a part is zeros, whatever its
+	blocks held before. The inode must be locked.
+*/
+off_t
+Inode::ContentsAt(off_t offset, off_t length, bool* _hasContents)
+{
+	*_hasContents = true;
+	if (offset + length <= fFilledSize || fFilledSize >= Size()
+		|| offset >= Size())
+		return length;
+
+	MutexLocker _(fSizesLock);
+
+	// The rest of the page at the end was written with it, but only as many
+	// blocks as the file had.
+	const off_t filled = round_up(fFilledSize,
+		min_c((off_t)fVolume->BlockSize(), (off_t)B_PAGE_SIZE));
+	if (offset < filled)
+		return min_c(length, filled - offset);
+
+	off_t page = offset / B_PAGE_SIZE;
+	*_hasContents = fFilledPages != NULL && fFilledPages->Has(page);
+	const off_t end = min_c(offset + length,
+		round_up(Size(), fVolume->BlockSize()));
+	do {
+		page++;
+	} while (page * B_PAGE_SIZE < end
+		&& (fFilledPages != NULL && fFilledPages->Has(page)) == *_hasContents);
+	return min_c(page * B_PAGE_SIZE, end) - offset;
+}
+
+
+/*!	These pages are on their way to the disk, so there are contents in them. */
+void
+Inode::PagesWritten(off_t offset, off_t length)
+{
+	if (offset + length <= fFilledSize || fFilledPages == NULL)
+		return;
+
+	MutexLocker _(fSizesLock);
+	if (fFilledPages == NULL)
+		return;
+	const off_t first = fFilledPages->first;
+	const off_t end = min_c((offset + length + B_PAGE_SIZE - 1) / B_PAGE_SIZE,
+		first + FilledPages::kCount);
+	for (off_t page = max_c(offset / B_PAGE_SIZE, first); page < end; page++)
+		fFilledPages->written[page - first] = true;
+}
+
+
+/*!	Writes the contents of the file. Without a lock or a transaction: whoever
+	writes the pages needs the lock of the inode.
+*/
+status_t
+Inode::WriteContents()
+{
+	mutex_lock(&fSizesLock);
+	const off_t filled = fFilledSize;
+	const uint32 timesCut = fTimesCut;
+	mutex_unlock(&fSizesLock);
+
+	status_t status = file_cache_write_back(FileCache());
+	if (status != B_OK)
+		return status;
+
+	// When the file was cut, there can be new blocks at the same place.
+	MutexLocker _(fSizesLock);
+	if (timesCut == fTimesCut && fWrittenSize < filled)
+		fWrittenSize = filled;
+	return B_OK;
+}
+
+
+status_t
+Inode::_SaveSize(Transaction& transaction, bool updateIndex)
+{
+	mutex_lock(&fSizesLock);
+	fSafeSize = max_c(fSafeSize, min_c(fWrittenSize, Size()));
+	mutex_unlock(&fSizesLock);
+
+	status_t status = updateIndex ? UpdateIndices(transaction, true, false)
+		: B_OK;
+	return status == B_OK ? WriteBack(transaction) : status;
+}
+
+
+/*!	Lets the disk know the size up to which the contents are there. An inode
+	that is \a leaving the memory cannot be locked: nobody has it any more.
+	Not within another transaction. Only when it is \a leaving, this does not
+	always wait: canWait.
+*/
+status_t
+Inode::SaveSize(bool canWait, bool leaving)
+{
+	if (!NeedsFileCache() || fSafeSize >= fWrittenSize)
+		return B_OK;
+	if (fVolume->IsReadOnly())
+		return B_READ_ONLY_DEVICE;
+
+	bool updateIndex = true;
+	while (true) {
+		Transaction transaction;
+		if (transaction.Start(fVolume, BlockNumber(), canWait) != B_OK)
+			return canWait ? B_NO_MEMORY : B_WOULD_BLOCK;
+
+		const off_t safeSize = fSafeSize;
+		const off_t oldSize = OldSize();
+		if (!leaving)
+			WriteLockInTransaction(transaction);
+		else if (!transaction.IsSeparate())
+			return B_WOULD_BLOCK;
+
+		if (IsDeleted() || IsAborted()) {
+			transaction.Abort();
+			return B_OK;
+		}
+
+		status_t status = _SaveSize(transaction, updateIndex);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status == B_OK)
+			return B_OK;
+
+		transaction.Abort();
+		if (leaving) {
+			fSafeSize = safeSize;
+			SetIndexedKeys(oldSize, OldLastModified());
+		}
+		if (!updateIndex)
+			return status;
+		// The index gets the size later (Volume::AddIndexRetry()). A damaged
+		// one is left alone the next time.
+		updateIndex = status == B_BAD_DATA;
+	}
+}
+
+
+/*!	Writes the contents of a file that got longer, and then its size. After that
+	a power cut leaves all of it. Without a lock or a transaction.
+	What is written to the file meanwhile is for the next time.
+*/
+status_t
+Inode::MakeSizeSafe()
+{
+	status_t status = B_OK;
+	if (IsSizeBehind() && FileCache() != NULL) {
+		status = WriteContents();
+		if (status == B_OK)
+			status = SaveSize(true);
+	}
+
+	// (in this order: another write can add it again at any time)
+	fVolume->RemoveUnsafeSize(this);
+	if (IsDeleted() || IsAborted())
+		return B_OK;
+	if (IsSizeBehind())
+		fVolume->AddUnsafeSize(this);
+	else {
+		fVolume->ForgetSize(ID());
+		fWasCut = false;
+	}
+	return status;
+}
+
+
 /*!	Takes back a size that was set for data (or zeros) that did not all get
 	into the file: \a grownSize is the size that was set, \a size what the file
 	keeps. When the file has another size by now, someone cut it meanwhile, and
@@ -2381,7 +2733,7 @@ status_t
 Inode::UpdateIndices(Transaction& transaction, bool size, bool date)
 {
 	const off_t oldSize = OldSize();
-	const off_t newSize = Size();
+	const off_t newSize = IndexSize();
 	const off_t oldDate = OldLastModified();
 	const off_t newDate = LastModified();
 	size = size && InSizeIndex() && oldSize != newSize;
@@ -2395,7 +2747,7 @@ Inode::UpdateIndices(Transaction& transaction, bool size, bool date)
 			sizeof(newSize), this, false);
 		// (also when checkfs has to make the index again: it asks for this)
 		if (!is_index_incomplete(status))
-			UpdateOldSize();
+			fOldSize = newSize;
 	}
 	if (date && !is_index_incomplete(status)) {
 		status = index.Update(transaction, "last_modified", B_INT64_TYPE,
@@ -2450,7 +2802,7 @@ Inode::NoteOldIndices()
 bool
 Inode::_HasOldIndices()
 {
-	return (InSizeIndex() && OldSize() != Size())
+	return (InSizeIndex() && OldSize() != IndexSize())
 		|| (InLastModifiedIndex() && OldLastModified() != LastModified());
 }
 // SPDX-SnippetEnd
@@ -2465,6 +2817,14 @@ Inode::_HasOldIndices()
 status_t
 Inode::FillGapWithZeros(off_t pos, off_t newSize)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// When a file could not be cut again after a failed write, there is a part
+	// before pos without contents.
+	pos = min_c(pos, fFilledSize);
+	// SPDX-SnippetEnd
+
 	while (pos < newSize) {
 		size_t size;
 		if (newSize > pos + 1024 * 1024 * 1024)
@@ -2472,7 +2832,11 @@ Inode::FillGapWithZeros(off_t pos, off_t newSize)
 		else
 			size = newSize - pos;
 
-		status_t status = file_cache_write(FileCache(), pos, NULL, &size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = _Fill(pos, NULL, &size);
+		// SPDX-SnippetEnd
 		if (status < B_OK)
 			return status;
 
@@ -3253,8 +3617,10 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (size < oldSize)
+	if (size < oldSize) {
 		fRemovedPages++;
+		_CutSizes(size);
+	}
 	// SPDX-SnippetEnd
 	file_cache_set_size(FileCache(), size);
 	file_map_set_size(Map(), size);
@@ -3501,6 +3867,12 @@ Inode::Free(Transaction& transaction)
 status_t
 Inode::Sync()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (FileCache() != NULL && IsSizeBehind())
+		return WriteContents();
+	// SPDX-SnippetEnd
 	if (FileCache())
 		return file_cache_sync(FileCache());
 
@@ -4001,8 +4373,10 @@ Inode::TransactionDone(bool success)
 	bool created = fCreatedInTransaction;
 	fCreatedInTransaction = false;
 
-	if (success)
+	if (success) {
+		fKnownSize = Size();
 		return;
+	}
 
 	if (created || fAborted) {
 		_AbortCreation();
@@ -4024,6 +4398,8 @@ Inode::TransactionDone(bool success)
 	if (wasDeleted && !IsDeleted()) {
 		// The removal failed, so the last reference must not free the blocks
 		unremove_vnode(fVolume->FSVolume(), ID());
+		if (IsSizeBehind())
+			fVolume->AddUnsafeSize(this);
 	}
 	// SPDX-SnippetEnd
 }

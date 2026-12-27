@@ -1884,6 +1884,17 @@ file_cache_wait_for_removed_pages(void* _cacheRef)
 	AutoLocker<VMCache> locker(ref->cache);
 	ref->cache->WaitForRemovedPages();
 }
+
+
+extern "C" status_t
+file_cache_write_back(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return B_BAD_VALUE;
+
+	return ref->cache->WriteBack();
+}
 // SPDX-SnippetEnd
 
 

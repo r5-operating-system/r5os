@@ -163,7 +163,7 @@ class Crash:
                 seen[path] = None
             elif path.endswith("/"):
                 seen[path] = {name: mode for mode, name in re.findall(
-                    r"^[-d](\S{9}).* (\S+)$", output, re.MULTILINE)}
+                    r"^[-dl](\S{9}).* (\S+)$", output, re.MULTILINE)}
             else:
                 seen[path] = (work / f"{number}.bin").read_bytes()
         done = {label for label, size in self.marks if size <= offset}

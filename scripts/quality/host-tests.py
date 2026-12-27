@@ -56,6 +56,7 @@ import subprocess
 import sys
 
 import bfs_damaged_index
+import bfs_sizes
 import bfs_index
 import bfs_log
 import ext2_volume
@@ -509,7 +510,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
     for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-memory",
-            "bfs-stopped", "bfs-no-block"):
+            "bfs-stopped", "bfs-no-block", "bfs-held-contents"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -566,6 +567,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_file_cache_create,--wrap=fssh_file_cache_delete",
+            "-Wl,--wrap=fssh_file_cache_set_size,--wrap=fssh_file_cache_sync",
+            "-Wl,--wrap=fssh_file_cache_read,--wrap=fssh_file_cache_write_back",
             "-Wl,--wrap=fssh_cache_start_transaction",
             "-Wl,--wrap=fssh_recursive_lock_init,--wrap=fssh_recursive_lock_lock",
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
@@ -2020,6 +2024,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     bfs_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_damaged_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
+    bfs_sizes.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 

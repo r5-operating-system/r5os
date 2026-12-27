@@ -36,6 +36,8 @@
 		r5hold <file>					opens a file and keeps it open
 		r5hold							writes 3000 h to the end of it, and closes it
 		r5hold - write					the same, and it stays open
+		r5saver <folder>				what the thread of the volume does after some
+										seconds (bfs_shell has no threads)
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -383,6 +385,29 @@ shrink_volume(fs_volume* _volume, fs_vnode* node, void** _cookie)
 
 
 static status_t
+save_sizes(fs_volume* volume, fs_vnode* node, void** _cookie)
+{
+	const status_t status
+		= ((Volume*)volume->private_volume)->SaveSizes();
+	return status != B_OK ? status : sOpenDir(volume, node, _cookie);
+}
+
+
+static status_t
+command_saver(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return B_BAD_VALUE;
+
+	sOpenDir = gBFSVnodeOps.open_dir;
+	gBFSVnodeOps.open_dir = &save_sizes;
+	int fd = FSShell::_kern_open_dir(-1, argv[1]);
+	gBFSVnodeOps.open_dir = sOpenDir;
+	return fd < 0 ? fd : FSShell::_kern_close(fd);
+}
+
+
+static status_t
 command_shrink(int argc, const char* const* argv)
 {
 	if (argc != 3 && argc != 4)
@@ -587,6 +612,7 @@ static struct RegisterLogCommands {
 			command_full, "r5full", "fill the volume with a file",
 			command_free, "r5free", "compare the number of free blocks",
 			command_hold, "r5hold", "keep a file open",
+			command_saver, "r5saver", "save the sizes of files",
 			command_shrink, "r5shrink", "make the volume smaller",
 			command_bad_check, "r5badcheck", "start a check that is refused",
 			command_stop_check, "r5stopcheck", "start a check and stop it",
