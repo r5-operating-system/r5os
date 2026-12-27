@@ -375,6 +375,10 @@ The work, after M4 on AMD:
 
 Do not add Intel code before I0, and do not change shipped interface calls for Intel. A new need is a new call or a new field at the end.
 
+## Video decoding (design, 27 Dec 2026)
+
+Playing videos with the graphics card, on AMD first and then on Intel, is designed in `docs/design/VIDEO-DECODE.md`. Nothing of it is built yet. It adds a table of rings and formats to `GET_INFO`, lets `CS_SUBMIT` use another ring than 0, and gives each file one queue per ring. Those changes come into this document with the code.
+
 ## GPU Driver Kit
 
 Decided on 7 Nov 2026: it must be easy for anyone to add a GPU to R5. Someone who knows a chip should only have to write the hardware part, and find the rest ready. That is the BeOS idea of a driver model that draws hardware support to the platform.

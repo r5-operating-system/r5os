@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - A plan for playing videos with the graphics card
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.
+
+**What changed.** Only documents. `docs/design/VIDEO-DECODE.md` describes the whole way of a picture, from the file to the screen: what there is, what each chip can decode, the kernel drivers, the R5 GPU interface, the Media Kit, licences, steps and risks. AMD comes first, then Intel. The owner chose on 27 Dec 2026: H.264 and H.265 are built into Mesa next to the free formats; R5 builds its own FFmpeg 8.1 with Vulkan; the firmware and the stop of AMD's video engine may be added around the fixed GFX9 sequences, without changing an existing step; Intel gets the GuC and HuC firmware from the start, for H.265.
+
+**Limits.** Nothing is built or measured. The Linux recordings that must come before the code are described in the document and have not been made. Neither chip can decode AV1.
+
+**Tested.** Nothing to test. The facts come from the sources of Linux, Mesa and FFmpeg that the document names, and from the headers of the firmware files.
+
 ## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
 
 **Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124), [#6248](https://github.com/r5-operating-system/r5os/issues/6248)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
