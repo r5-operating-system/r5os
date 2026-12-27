@@ -37,7 +37,7 @@ Fixes part of [#6262](https://github.com/r5-operating-system/r5os/issues/6262).
 **Limits.**
 
 - One read error still marks an index as damaged until `checkfs` runs. That is on purpose: BFS cannot tell a passing read error from a damaged disk.
-- When the inode of a folder is damaged, and not only unreadable, `rmdir()` still removes the folder. The files in it cannot be reached then, and their blocks stay in use until `checkfs` runs.
+- When the inode of a folder or the start of its list of files is damaged, and not only unreadable, `rmdir()` still removes the folder. The files in it cannot be reached then, and their blocks stay in use until `checkfs` runs.
 - A file on a block that can never be read again can no longer be removed, nor can the folders above it.
 
 **Tested** on the host with the BFS code in `bfs_shell`, with blocks of 2048 bytes: files with the same value, a file that is removed while each block in turn cannot be read or gets no memory, and `rmdir` of a folder while each of its blocks cannot be read, with the error of a bad block and with that of a slow USB disk. All BFS host tests pass. A forced unmount and an index that runs in a circle were not tested.

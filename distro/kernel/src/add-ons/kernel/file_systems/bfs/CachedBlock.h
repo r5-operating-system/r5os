@@ -30,14 +30,14 @@ r5_error_passes(status_t status)
 
 
 /*!	The block cache passes on the error of the disk driver, and each driver has
-	its own: B_TIMED_OUT, B_DEV_NOT_READY, B_ERROR. BFS only knows B_IO_ERROR for
+	its own: B_TIMED_OUT, B_DEV_NOT_READY, B_BUSY. BFS only knows B_IO_ERROR for
 	a block that cannot be read; the others look like a damaged node. The cache
 	itself returns B_BAD_VALUE for a block that is not on the disk.
 */
 static inline status_t
 r5_block_status(Volume* volume, off_t block, status_t status)
 {
-	if (status == B_OK || r5_error_passes(status))
+	if (status == B_OK || status == B_NO_MEMORY)
 		return status;
 	if (status == B_BAD_VALUE && (block < 0 || block >= volume->NumBlocks()))
 		return status;
