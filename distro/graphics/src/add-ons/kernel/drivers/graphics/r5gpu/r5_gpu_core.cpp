@@ -3995,9 +3995,9 @@ gpu_queue_write(gpu_client* client, uint32 ring, uint32* written)
 
 
 /* K14: writes what the queues hold, each file's oldest job for each ring
- * first, as long as something gets written. Files take turns. Returns how many jobs were
- * written. With the GPU lock; not during a reset or a sleep, or after a
- * loss. */
+ * first, as long as something gets written. Files take turns. Returns how
+ * many jobs were written. With the GPU lock; not during a reset or a sleep,
+ * or after a loss. */
 static uint32
 gpu_queue_pump()
 {

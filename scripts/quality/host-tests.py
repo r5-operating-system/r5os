@@ -1901,6 +1901,51 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
             "look at retry_indices() in bfs/kernel_interface.cpp")
     else:
         result.passed.append(f"bfs: {name}")
+
+
+def run_bfs_two_conditions(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A search with two conditions finds the same files, whichever of the two
+    the parser takes from an index (#6264)."""
+    name = "searches with two conditions"
+    print(f"== bfs: {name}")
+    image = "conditions.img"
+    (work / "condition.bin").write_bytes(b"a" * 5000)
+    shutil.copy2(work / "volume.img", work / image)
+    cases = []
+    for file, condition, found in (("empty", "size==0", True),
+            ("empty", "size>0", False), ("empty", "size<1", True),
+            ("large", "size==5000", True), ("large", "size>=5000", True),
+            ("large", "size>4999", True), ("large", "size<5000", False),
+            ("large", "size!=5000", False),
+            ("large", "last_modified>0", True),
+            ("large", "last_modified<1", False)):
+        file = f"r5-condition-{file}"
+        both = (f'(name=="{file}")', f"({condition})")
+        cases += [(f"({first}&&{second})", file, found)
+            for first, second in (both, both[::-1])]
+    commands = [("touch /myfs/r5-condition-empty", False),
+        ("cp :condition.bin /myfs/r5-condition-large", False),
+        # The size comes in its index after the contents.
+        ("r5saver /myfs", False)]
+    for number, (query, _, _) in enumerate(cases):
+        commands += [(f"r5say case {number}.", False), (f"query {query}", False)]
+    problems, output = fssh_session(binary, work, env, name,
+        commands + [("checkfs", False), ("quit", False)], image)
+    for number, (query, file, found) in enumerate(cases):
+        answer = output.partition(f"case {number}.\n")[2].partition("case ")[0]
+        files = re.findall(r"^\s*/myfs/(\S+)\s*$", answer, re.M)
+        if files != ([file] if found else []):
+            problems.append(f"{query} finds {files}")
+    if problems:
+        print(output[-6000:])
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at Equation::Match() in file_systems/QueryParser.h")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_two_names(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """An entry leads to nothing, and a file has that name in its inode. checkfs
@@ -2084,6 +2129,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_no_memory(binary, work, env, result)
     run_bfs_repairs(binary, work, env, result)
+    run_bfs_two_conditions(binary, work, env, result)
     run_bfs_two_names(binary, work, env, result)
     run_bfs_no_block(binary, work, env, result)
     run_bfs_links(binary, work, env, result)

@@ -75,6 +75,7 @@ def install_kernel_sources() -> None:
         # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
         "src/system/runtime_loader/images.cpp",
         "src/system/runtime_loader/images.h",
+        "headers/private/file_systems/QueryParser.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
@@ -1060,7 +1061,11 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
         "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/Attribute.h",
+        "src/add-ons/kernel/file_systems/ramfs/AttributeIndexImpl.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/AttributeIndexImpl.h",
         "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/SizeIndex.cpp",
         # R5: no old memory in an attribute that gets longer (#6253)
         "src/add-ons/kernel/file_systems/cdda/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/ramfs/DataContainer.cpp",
