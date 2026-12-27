@@ -56,6 +56,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "R5ScaleBits.h"
+#include <R5ServerProtocol.h>
+#include <r5_display_outputs.h>
 // SPDX-SnippetEnd
 #include "ScreenManager.h"
 #include "ServerProtocol.h"
@@ -751,6 +753,39 @@ AppServer::_HandleAdminRequest(BMessage* request,
 		{
 			_FillDesktopInfo(reply);
 			reply->what = (uint32)B_OK;
+			break;
+		}
+
+		case AS_R5_SLEEP_SCREENS:
+		{
+			bool sleep;
+			if (request->FindBool("sleep", &sleep) != B_OK) {
+				reply->what = (uint32)B_BAD_VALUE;
+				return;
+			}
+			// The hook turns every screen of the graphics card off, so any
+			// desktop that has the hardware now will do. fDesktopLock is for
+			// the list and for which desktop is shown (_ActivateDesktop() has
+			// it for a whole switch), not for the hook, which can take
+			// seconds: a program that starts or a switch of desktops would
+			// wait. The hook stays there without the lock. It is a function
+			// of the accelerant, and ScreenManager keeps that one loaded for
+			// as long as app_server runs, whatever happens to the desktop.
+			// It has a lock of its own against the other hooks.
+			r5_display_sleep_hook hook = NULL;
+			BAutolock locker(fDesktopLock);
+			for (int32 i = 0; i < fDesktops.CountItems() && hook == NULL;
+					i++) {
+				Desktop* desktop = fDesktops.ItemAt(i);
+				if (desktop->TargetScreen() == NULL && desktop->IsShown()
+					&& desktop->HWInterface() != NULL) {
+					hook = (r5_display_sleep_hook)desktop->HWInterface()
+						->R5AccelerantHook(R5_DISPLAY_SLEEP);
+				}
+			}
+			locker.Unlock();
+			reply->what = (uint32)(hook != NULL ? hook(sleep)
+				: B_NOT_SUPPORTED);
 			break;
 		}
 

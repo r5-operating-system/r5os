@@ -384,6 +384,7 @@ def install_kernel_sources() -> None:
         "src/system/kernel/disk_device_manager/KPartition.cpp",
         # R5 (#6127): a disk that is pulled out is unmounted without its lock
         "src/system/kernel/disk_device_manager/KDiskDeviceManager.cpp",
+        "src/add-ons/kernel/busses/scsi/virtio/VirtioSCSIRequest.cpp",
         "src/system/kernel/disk_device_manager/KFileDiskDevice.cpp",
         "headers/private/kernel/disk_device_manager/KDiskDeviceManager.h",
         "headers/private/kernel/disk_device_manager/KFileDiskDevice.h",
@@ -667,6 +668,7 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/bus_managers/usb/Hub.cpp",
         "src/add-ons/kernel/bus_managers/usb/usb_private.h",
         "src/add-ons/kernel/bus_managers/usb/Object.cpp",
+        "src/add-ons/kernel/bus_managers/usb/Pipe.cpp",
         "src/add-ons/kernel/bus_managers/usb/BusManager.cpp",
         "src/add-ons/kernel/bus_managers/usb/Stack.cpp",
         "src/add-ons/kernel/bus_managers/usb/usb.cpp",
@@ -1277,6 +1279,7 @@ def install_sleep() -> None:
         "headers/private/kernel/r5_sleep_drivers.h",
         "headers/private/kernel/r5_sleep_gate.h",
         "headers/private/kernel/r5_sleep_idle.h",
+        "headers/private/kernel/r5_sleep_mark.h",
         "headers/private/kernel/r5_usb.h",
         "headers/private/kernel/r5_amd_pmc.h",
         "headers/private/kernel/r5_sleep_tables.h",

@@ -12,6 +12,234 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - BFS: a folder without a root node is not made
+
+**Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.
+
+**What changed.** The tree remembers the error, so making the folder or index fails and is taken back. The transaction forgets the tree first: it would use it after it was deleted.
+
+**Tested.** A new host test, `bfs-no-block.cpp`, refuses every block that `mkdir` (14) and `mkindex` (9) change, one at a time, and checks the volume after each. It fails without the change, and also with only the error and not the second part. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: a file system test no longer stops for no reason
+
+**Problem.** One of about 5000 sessions of `bfs_shell` in a full run stopped at its first command, and the test called that a damaged volume. The log of the session says "Failed to open command output". The tests run in many threads. When another thread closed a file at the right moment, the pipe for the answers had the number 3, and `bash` replaced it before it was used.
+
+**What changed.** The pipes get numbers from 10 up (`scripts/quality/shell_pipe.py`), for BFS and ext2.
+
+**Tested.** With the number forced to 3, a session stops with the same message, and works with the change. Only the tests changed, nothing in R5.
+
+## 2026-12-27 - Disks: a sync waits for blocks that are being written at that moment
+
+**Problem.** `block_cache_sync()` and `block_cache_sync_etc()` write the changed blocks of a disk. A block that another thread was writing just then was left out, and the call said that all was well. It was not on the disk yet, and that write could still fail. All file systems that use the block cache rely on these calls, for `sync()` and to have one block on the disk before another. Haiku has this as well.
+
+**What changed.** Both calls first wait for the blocks in their range that are being written. What changed since that write began, or could not be written, goes along with the rest, so the error reaches the caller.
+
+**Tested** with the group `bfs` of `scripts/quality/host-tests.py`, which uses this block cache: 226 checks passed. There is no test yet that has two threads at it. Found in the review of [#6211](https://github.com/r5-operating-system/r5os/pull/6211).
+
+## 2026-12-27 - Build: stop when a kernel file is not installed
+
+`scripts/apply-kernel-bugs.py` copies the files of `distro/kernel` with a list. When a new file was not in that list, the build went on with Haiku's own file and said nothing. That happened to four files in three pull requests of this week (#6168, #6180 and #6182, corrected there before they were merged), and to `PackageFileHeapAccessorBase.cpp`. That last one has the cache for unpacked parts of packages of 26 November, which this changelog called done, but no image has ever had it ([#6212](https://github.com/r5-operating-system/r5os/issues/6212)).
+
+`scripts/check-applied.py` now runs after all apply scripts and compares each file with the tree that is built. The build stops when one is missing. Three files are exceptions, with the reason next to them.
+
+**Tested** on the shared tree while it was being built: 10 seconds, and it named exactly the two files that are left out on purpose.
+
+## 2026-12-26 - Virtual disks: "busy" from virtio SCSI is no longer taken for success (#6108)
+
+**Problem.** A virtio SCSI disk can refuse a request and only give a status with it, for example "busy". The driver passed that on as done. A program could be told that its data was on the disk when it was not.
+
+**What changed.** Such a request now ends with an error and the status of the disk, so the SCSI layer tries again when the disk is busy, and reports the rest. "Queue full" counts as busy. A request that could not be sent at all, for example because there was no memory for it, was also reported as done; that is an error now. The other half of #6108, AHCI, was already fixed in #6101.
+
+**Limits.** Only for a computer that runs in a virtual machine with such a disk. Found by reading: QEMU does not send this answer by itself.
+
+## 2026-12-26 - USB: pulling out a device that is still being used
+
+**Problem ([#6167](https://github.com/r5-operating-system/r5os/issues/6167)).** When a USB device goes away, the USB stack removes its endpoints and waits half a second until nobody uses them. If somebody still does, the system stops with "USB object did not become idle!". Seen once in QEMU with a USB network adapter. The endpoints were cancelled, but nothing kept a thread from queueing the next transfer right after that. Such a transfer never ended, because the device was gone. Haiku has this as well.
+
+The same gap had other results:
+
+- A transfer that came after the driver had cancelled was dropped without a callback. A thread that waited for it without a time limit waited for ever.
+- That also happened to a transfer that was waiting while a driver chose another configuration or alternate setting.
+- `clear_feature()`, `set_feature()` and `get_status()` held on to the endpoint during the whole request, up to 5 seconds.
+- Nothing kept a driver from changing the endpoints while the device was being removed.
+- After about 1000 USB objects, ID 0 was handed out. Zero also means "no endpoint", so another object could be deleted.
+- UHCI and EHCI send a large transfer in fragments. After the first fragment a cancel could wait for ever, and on all three controllers a transfer between two fragments could be missed by a cancel.
+
+**What changed.** Nearly all of the fix is in the stack.
+
+- An endpoint can be closed (`Pipe::Close()`). After that it takes no transfers, and threads that were just queueing one are done. All transfers go through one function, `Pipe::SubmitTransfer()`.
+- When a device is gone, all its endpoints are closed and what is queued is cancelled, with the callbacks, before any driver is told. A waiting thread goes on, and gets `B_DEV_INVALID_PIPE` when it tries again. The same happens to endpoints that a new configuration or alternate setting replaces.
+- A callback that was just about to run comes before the driver is told, too: the stack waits for it, at most 2 seconds.
+- A lock in `Device` covers changing the endpoints and removing them.
+- Requests about an endpoint keep the device, and let go of the endpoint.
+- ID 0 is not handed out.
+- UHCI and EHCI wait for the fragment that is being finished before they look for transfers to cancel. XHCI refuses the next fragment of a transfer that was cancelled in between. UHCI also frees a transfer whose next fragment is refused. OHCI does not send fragments this way and is unchanged. EHCI reports an error when it cannot send the next fragment; it reported success.
+- UHCI ends an isochronous transfer (sound, cameras) as soon as it is cancelled, with the callback. There was no callback, and the list was read without its lock.
+- `usb_hid` wakes its readers when the device is gone. They were woken by the cancel before that, and asked for the next report while the driver did not know yet. A review found that they would then sleep for ever.
+- The FreeBSD network drivers get "cancelled" for a transfer that is refused because the device is gone. After any other error they start it again, without end.
+
+`Pipe.cpp` is a new copy of the Haiku file in `distro/`.
+
+**Limits.** With a controller that does not answer at all, closing gives up after 5 seconds for the whole device and writes a line in the log. Not solved here: a callback after a driver's own cancel on XHCI ([#6188](https://github.com/r5-operating-system/r5os/issues/6188)), a request from a callback in the USB network drivers ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)), and the lock when a device wakes up ([#6195](https://github.com/r5-operating-system/r5os/issues/6195)).
+
+**Tested.** On the host. `scripts/test-usb-stack.sh` runs the real files of the stack with a stand-in controller and real threads, and the real `usb_hid`: 17 of 17 cases pass. Of the first 14, 10 fail with the code from before, 5 with this panic; the 3 others fail without the changes after the review. `scripts/test-uhci-transfers.sh` has fragments and isochronous transfers now, and fails before the change. **Not tested:** the EHCI and XHCI part of the fragments, the FreeBSD drivers, QEMU, real hardware.
+
+## 2026-12-26 - USB: a device that sends less than was asked for
+
+**Problem ([#5947](https://github.com/r5-operating-system/r5os/issues/5947)).** On an xHCI controller a control request that succeeded always returned the length that was asked for, also when the device sent less. A string descriptor of 20 bytes, asked for with 255, came back as 255 bytes, and the last 235 were old content of the driver's buffer. UHCI, OHCI and EHCI return the real length. Haiku has this as well.
+
+**Cause.** The stages of a control transfer are separate for the controller. The event at the end is about the status stage, which has no data, so the driver could not know the length and took the one that was asked for.
+
+**What changed.**
+
+- The data stage of a request that reads now reports a short packet, as in Linux (`xhci-ring.c`, `xhci_queue_ctrl_tx()` and `process_ctrl_td()`). The driver keeps the length from that event, and the transfer still ends with the status stage.
+- A request that fails before the data stage returns length 0. It was the length asked for, and `AllocateDevice()` looked at nothing else. It checks the error now.
+- Only what the device sent is copied to the caller, for control, bulk and interrupt transfers. Before, old content of the buffer came along.
+- A hub whose descriptor has 8 bytes is still accepted, as `Hub` does. The check in xHCI wanted 9, and never failed because the length was always 9.
+
+**Limits.** A driver that checks the length can now refuse a device that sends too little, as it already did on the other controllers. Reading the drivers that check it showed none that relied on the wrong length. The kernel debugger still copies the whole buffer.
+
+**Tested.** Read only, also against the xHCI controller of QEMU, which sends the short packet event before the one of the status stage. Not tested: QEMU, real hardware.
+
+## 2026-12-26 - USB: a controller that does not answer no longer stops R5
+
+**Problem ([#6122](https://github.com/r5-operating-system/r5os/issues/6122)).** When a USB device goes away, the stack waits until nobody uses it. After half a second it stopped the system with "USB object did not become idle!". One command to an xHCI controller that does not answer takes up to 0.8 seconds, and a cancel sends two. So a cancel in another thread could stop the system, although it would have ended by itself.
+
+**What changed.** `Object::WaitForIdle()` waits up to 10 seconds. That covers a request to a device (5 seconds) with its cancel, and a few cancels after each other. After half a second there is a line in the log. The wait ends as soon as the object is free, so nothing takes longer than before.
+
+**Limits.** The panic is still there for an object that is never let go. It only comes later. A note in the code said not to use a wait of 2 seconds, without a reason. The changelog of week 46 only says that it was not taken.
+
+**Tested.** On the host, with the stack test of #6174 and a controller thread that holds a transfer for 7 seconds while the device is pulled out. With #6174 alone that ends in the panic, with this change it does not. Not tested: QEMU, real hardware.
+
+## 2026-12-26 - USB 2: a keyboard no longer misses keys
+
+**Problem ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)).** In QEMU a USB keyboard on a USB 2.0 controller (EHCI) lost key presses and releases with fast typing. A lost release of Shift gave capitals after it, and a lost release of a letter repeated that letter.
+
+**Cause.** A high speed device gives its interval as a power of 2 in micro frames of 1/8 ms. `EHCI::LinkInterruptQueueHead()` took it as a power of 2 in frames of 1 ms, so it asked 8 times too rarely. QEMU's keyboard wants to be asked every 8 ms and was asked every 64 ms, about 16 times a second. Each press and each release is a report of its own, so 15 keys a second need at least 30. QEMU keeps 16 key events and throws away what comes after that. A keyboard on UHCI and OHCI runs at full speed, where the interval is in milliseconds, and that was right.
+
+**What changed.** The interval is converted, and the endpoint is asked once in each interval. Before, it was asked 8 times in one frame and then not for a long time. The load on the bus stays the same. An interval of less than 1 ms is asked in every micro frame, as in Linux.
+
+**Limits.** This is for all high speed interrupt endpoints, also those of hubs and network adapters. Keyboards and mice at low or full speed are not affected: most real ones are. Found on the way and not changed: a finished interrupt transfer is freed too early ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).
+
+**Tested.** By calculation from the sources of R5 and QEMU only. Not tested: QEMU, real hardware.
+
+## 2026-12-27 - USB: large transfers on OHCI controllers are complete
+
+**Problem (part of [#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading. A transfer of more than 384 KB is sent in fragments. The OHCI driver sent the first one, dropped the rest and reported success. R5's USB disk driver keeps its transfers below that size, so files on a USB disk were not hit by this. The driver also read its list of transfers without the lock that protects it, and a cancel without free memory lost the callback, so whoever waited for the transfer waited for ever.
+
+**What changed.** The next fragment is sent when the one before it is done, and a short packet ends the transfer. A fragment that cannot be sent gives an error. No other transfer of the same pipe can come in between two fragments. The list is only read under its lock. A cancel links the transfers themselves and needs no memory. The endpoint is started again under that lock too, so that it cannot run while a cancel changes it.
+
+**Limits.** The same cancel fault in UHCI and EHCI and the fault in the HID driver are still open in #5893. A short answer in an earlier part of a large read still hangs ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).
+
+**Not a fault of R5.** "command status wrapper is not valid: 0x3000680", seen in QEMU with OHCI. QEMU 10.2.1 has one buffer for all packets of the controller (`hw/usb/hcd-ohci.c`). While the answer of the disk is on its way, a control request to another device is copied into that buffer first. The number is the start of such a request, "get string 0", which R5 sends to a keyboard that is plugged in. This follows from the source of QEMU; it was not traced in a run.
+
+**Tested.** `scripts/test-ohci-transfers.sh` runs the real driver on the host against a model of the controller: all 10 checks pass, and 7 of them fail on the driver before this change. It is one thread, so the locks are only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-26 - BFS: a volume can be unmounted after resizefs moved files
+
+**Problem ([#6132](https://github.com/r5-operating-system/r5os/issues/6132)).** The number of a BFS file is its place on the disk. When `resizefs` in `bfs_shell` makes a volume smaller, files behind the new end move and get another number. The rest of `bfs_shell` still knew them under the old one, so BFS could not let them go, and the volume could not be unmounted. Haiku has this as well: the call that was meant for it was never written.
+
+**What changed.** The VFS of `bfs_shell` has that call now, `fssh_change_vnode_id()`. A file that is open during the resize keeps working under its new number. The kernel of R5 cannot do this yet, and `resizefs` never worked there. It now refuses `BFS_IOCTL_RESIZE`, which nothing in R5 uses, before anything is changed. The question whether a resize is possible is refused as well, because it limited for a moment where other programs could write.
+
+A file that was written and is still open has its old size and time in the indices. The resize looked for the new ones, did not find them, and left entries with the old number behind. That is fixed too.
+
+**Tested.** The host test for a smaller volume no longer accepts that the unmount fails. It also moves a folder, an attribute with its own inode, and a file that is open and gets data before and after the move. It fails without the change. In R5 itself nothing was run.
+
+## 2026-12-26 - Block cache: one bad block no longer stops the good ones next to it
+
+**Problem ([#5877](https://github.com/r5-operating-system/r5os/issues/5877)).** The block cache writes metadata blocks that lie next to each other in one go, up to 1024 of them. When one was on a bad part of the disk, none of them was written, and every next try did the same. The start of the log cannot pass a block that is not written, so the log filled up and the volume became read-only sooner than needed.
+
+**What changed.** After a write of several blocks fails, `BlockWriter::Write()` writes them one by one. When eight in a row fail it stops doing that, so a disk that is gone costs a few more tries and not one for each block. The bad block itself stays in memory and in the log, as before.
+
+**Limit.** A bad area of more than eight blocks still keeps the blocks behind it in the same write from the disk.
+
+**Tested.** The host tests of BFS with the block cache of the kernel: 40 inodes next to each other, with one on a bad place. 39 get to the disk, and none without the change. When no block can be written there are 30 tries in three rounds, and 122 without the limit. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
+- **The power service starts again during a sleep:** it asks for the screens once.
+- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+
+**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
+
+## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** `radeon_hd` had no sleep hook, so a computer with an AMD graphics chip always stayed awake.
+
+**What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
+
+- Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
+- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs. The driver waits up to a second until the chip answers. A chip that does not is left alone: no reset, and the GPU stays off until the next start.
+- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`. The reason goes into the mark on the disk, so the next start prints it.
+- When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
+
+Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
+
+**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first. app_server does that, in a change of its own (Display Core, `docs/POWER.md`, "The screens"). GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
+
+**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 54 checks, also of a chip that answers late or not at all. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
+
+## 2026-12-27 - FUSE and SMB: close() reports a lost connection
+
+**Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
+
+**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. A symlink with a target of more than 1023 characters now gives "Name too long" on such a volume, as on others; it could lead to another file before ([#5985](https://github.com/r5-operating-system/r5os/issues/5985)). And a program with the low-level interface of FUSE can show symlinks at all. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
+
+**Limits.** Not tested with a FUSE file system that keeps data itself; that one reports its own error in `flush()`.
+
+## 2026-12-26 - MediaPlayer and games: go on after a sleep where they were
+
+**Problem ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).** After a sleep, a film or a song in MediaPlayer jumped ahead by the time that the programs had stood still, 2 to 3 seconds for a normal sleep. The sound of a game did the same. Programs that use `BSoundPlayer` were fixed in #5964, but MediaPlayer and the Game Kit have code of their own.
+
+**What changed.** A buffer of sound that is more than 500 ms late now moves all that follows by that much, as in `SoundPlayNode`.
+
+- In MediaPlayer the sound decides, and the video and the position in the window follow. So sound and picture stay together. A film without sound decides for itself, but only when one frame is suddenly that late. A computer that is too slow for a film still drops frames.
+- MediaPlayer's position no longer goes back for a moment when this happens.
+- In the Game Kit, `GameProducer` does the same.
+
+It also helps when a program stood still for another reason, such as a computer that is very busy.
+
+**Limits.** `BMediaClientNode`, an unfinished part of the Media Kit, still jumps ahead. Only the test program `media_client` uses it. When a sound card's own clock stood still, nothing is moved, as in #5964.
+
+**Tested.** The changed files pass a syntax check with the cross compiler. Not built, and not tried with a sleep.
+
+## 2026-12-26 - Block cache: a block is no longer taken from somebody who just started to use it (#6140, #6112)
+
+**Problem.** On a disk without a log (FAT, exFAT), a block that nobody uses can still have changes. When memory is low, the cache wrote those and then used the block for something else. It let go of its lock during the write, and did not look again after it. Another thread could have started to use that block. When the write failed, the block was dropped all the same, with the changes in it.
+
+**What changed.** When memory is low, the cache only drops blocks without changes. The others are written by the block writer within seconds, and can go after that. Only when memory for a new block was refused, the cache writes one old block itself, and keeps the lock for it. A block that cannot be written stays in memory.
+
+**FAT.** Making a file larger can fail before the disk gave it any space. The driver then took off space that was never added, and wrote to the disk for it, also when that was already found to be damaged. It does not do that any more. The other half of #6112, space that stayed in use, was already fixed with #6085.
+
+**Limits.** Found by reading the code. Neither has been seen to go wrong.
+
+## 2026-12-26 - Deskbar: search finds a program by its English name in every language (#6110)
+
+**Problem.** With another language, the search in the Deskbar menu only knew the translated name of a program. In Lithuanian, "StyledEdit" gave no results.
+
+**What changed.** The search looks at both: the name that is shown and the name of the file. The result shows the translated name, as before.
+
+## 2026-12-27 - Games, About windows and gray fields: three small layout faults
+
+- **Memory and Doubles** ([#6020](https://github.com/r5-operating-system/r5os/issues/6020)). The board asked for a height equal to its width as the smallest height, so a zoomed window on a wide screen was higher than the screen. The board no longer ties its height to its width; the scene already keeps it square in the middle of the room it gets. (The first version named a lower smallest height instead. `BLayoutItem::AlignInFrame()` uses that as the height of the view, so the board was 240 pixels in every window; seen in QEMU.) The first size of the window is now counted by `place_new_game_window()`, for both games: a vertical layout in Haiku prefers the smallest height of its items, so `ResizeToPreferred()` opened a window that was too low.
+- **About windows** ([#6024](https://github.com/r5-operating-system/r5os/issues/6024)). In `BAboutPanel` a cell with one line next to a cell with more lines was stretched, with the label far above its value. The spare height now goes below the text. The icon no longer takes half of the spare width.
+- **A gray text field** ([#5921](https://github.com/r5-operating-system/r5os/issues/5921), first point). A click in a disabled `BTextControl` selected its text, black on black, and a selection stayed when the field was disabled. The text of a disabled field can no longer be selected. That also means it can no longer be copied from there, in any program.
+
+## 2026-12-27 - Power: shorter words in Dutch, German and French
+
+[#5997](https://github.com/r5-operating-system/r5os/issues/5997). "Put the computer to sleep after" made the Power page of a computer with a battery wider than the Settings window in the three draft translations: 798 to 868 pixels, where the page has 783. It is now "Naar slaapstand na", "Ruhezustand nach" and "Mettre en veille après", all shorter than the English line, which fits.
+
+Calculated from the length of the texts. The drafts are still not used in R5, so nobody has seen this on a screen.
+
 ## 2026-12-27 - Tools: `unmount` works when the server of a share is gone
 
 **Problem.** `unmount` looked at the path first. The root of an SMB share whose server is gone answers that with an error, so `unmount` said that the path is not accessible, also with `-f`, and the share stayed.
