@@ -326,6 +326,40 @@ set_alt_interface(usb_device dev, const usb_interface_info *interface)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	SetFeature(), ClearFeature() and GetStatus() of an endpoint. The answer can
+	take longer than an endpoint waits for its last user when it is removed
+	(Object::WaitForIdle()). So \a object lets go of the endpoint before that,
+	and the device stays.
+*/
+static status_t
+send_endpoint_request(BReference<Object>& object, uint8 request, uint16 value,
+	uint16* status)
+{
+	Pipe* pipe = (Pipe*)object.Get();
+	const uint16 index = pipe->EndpointAddress()
+		| (pipe->Direction() == Pipe::In ? USB_ENDPOINT_ADDR_DIR_IN
+			: USB_ENDPOINT_ADDR_DIR_OUT);
+	// clearing a stalled condition resets the data toggle
+	if (request == USB_REQUEST_CLEAR_FEATURE
+		&& value == USB_FEATURE_ENDPOINT_HALT) {
+		pipe->SetDataToggle(false);
+	}
+
+	BReference<Object> device(pipe->Parent());
+	object.Unset();
+
+	const uint16 length = status != NULL ? sizeof(*status) : 0;
+	return ((Device*)device.Get())->DefaultPipe()->SendRequest(
+		USB_REQTYPE_STANDARD | (status != NULL ? USB_REQTYPE_ENDPOINT_IN
+			: USB_REQTYPE_ENDPOINT_OUT),
+		request, value, index, length, status, length, NULL);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 set_feature(usb_id handle, uint16 selector)
 {
@@ -334,6 +368,14 @@ set_feature(usb_id handle, uint16 selector)
 	if (!object.IsSet())
 		return B_DEV_INVALID_PIPE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((object->Type() & USB_OBJECT_PIPE) != 0) {
+		return send_endpoint_request(object, USB_REQUEST_SET_FEATURE, selector,
+			NULL);
+	}
+	// SPDX-SnippetEnd
 	return object->SetFeature(selector);
 }
 
@@ -346,6 +388,14 @@ clear_feature(usb_id handle, uint16 selector)
 	if (!object.IsSet())
 		return B_DEV_INVALID_PIPE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((object->Type() & USB_OBJECT_PIPE) != 0) {
+		return send_endpoint_request(object, USB_REQUEST_CLEAR_FEATURE,
+			selector, NULL);
+	}
+	// SPDX-SnippetEnd
 	return object->ClearFeature(selector);
 }
 
@@ -361,6 +411,14 @@ get_status(usb_id handle, uint16 *status)
 	if (!object.IsSet())
 		return B_DEV_INVALID_PIPE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((object->Type() & USB_OBJECT_PIPE) != 0) {
+		return send_endpoint_request(object, USB_REQUEST_GET_STATUS, 0,
+			status);
+	}
+	// SPDX-SnippetEnd
 	return object->GetStatus(status);
 }
 

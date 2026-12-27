@@ -30,6 +30,11 @@
 
 class AudioSupplier;
 class BHandler;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class NodeManager;
+// SPDX-SnippetEnd
 
 enum {
 	MSG_PEAK_NOTIFICATION		= 'pknt'
@@ -120,6 +125,14 @@ public:
 
 			status_t			ChangeFormat(media_format* format);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Before the node is registered
+			void				SetNodeManager(NodeManager* manager)
+									{ fNodeManager = manager; }
+			// SPDX-SnippetEnd
+
 private:
 			status_t			_SpecializeFormat(media_format* format);
 			status_t			_ChangeFormat(const media_format& format);
@@ -152,6 +165,8 @@ private:
 			// messenger is made while the view is still there.
 			BLocker				fPeakListenerLock;
 			BMessenger			fPeakListener;
+
+			NodeManager*		fNodeManager;
 // SPDX-SnippetEnd
 };
 
