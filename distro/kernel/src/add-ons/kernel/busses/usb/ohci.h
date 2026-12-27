@@ -216,6 +216,13 @@ inline	uint32						_ReadReg(uint32 reg);
 		thread_id					fFinishThread;
 		bool						fStopFinishThread;
 		Pipe *						fProcessingPipe;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A fragmented transfer that is being finished. It is not on the list,
+		// but its next fragment can still follow.
+		Transfer*					fProcessingFragmented = NULL;
+		// SPDX-SnippetEnd
 		// frame bandwidth watchdogs array
 		uint16 *					fFrameBandwidth;
 
