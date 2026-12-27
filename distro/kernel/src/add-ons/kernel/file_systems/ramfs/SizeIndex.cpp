@@ -6,7 +6,6 @@
 #include <TypeConstants.h>
 
 #include "Entry.h"
-#include "EntryListener.h"
 #include "IndexImpl.h"
 #include "Node.h"
 #include "NodeListener.h"
@@ -75,25 +74,21 @@ class SizeIndex::IteratorList : public DoublyLinkedList<Iterator> {};
 
 
 // Iterator
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class SizeIndex::Iterator
 	: public NodeEntryIterator<SizeIndex::NodeTree::Iterator>,
-	  public DoublyLinkedListLinkImpl<Iterator>, public EntryListener,
-	  public NodeListener {
+		public DoublyLinkedListLinkImpl<Iterator> {
 public:
 	Iterator();
 	virtual ~Iterator();
 
-	virtual Entry *GetCurrent();
-	virtual Entry *GetCurrent(uint8 *buffer, size_t *keyLength);
-
-	virtual status_t Suspend();
-	virtual status_t Resume();
+	virtual Entry* GetCurrent();
+	virtual Entry* GetCurrent(uint8 *buffer, size_t *keyLength);
 
 	bool SetTo(SizeIndex *index, off_t size, bool ignoreValue = false);
 	void Unset();
-
-	virtual void EntryRemoved(Entry *entry);
-	virtual void NodeRemoved(Node *node);
 
 private:
 	typedef NodeEntryIterator<SizeIndex::NodeTree::Iterator> BaseClass;
@@ -101,6 +96,7 @@ private:
 private:
 	SizeIndex						*fIndex;
 };
+// SPDX-SnippetEnd
 
 
 // SizeIndex
@@ -160,12 +156,11 @@ SizeIndex::Changed(Node *node, off_t oldSize)
 										node, &it);
 		if (foundNode && *foundNode == node) {
 			// update the iterators
-			for (Iterator *iterator = fIterators->First();
-				 iterator;
-				 iterator = fIterators->GetNext(iterator)) {
-				if (iterator->GetCurrentNode() == node)
-					iterator->NodeRemoved(node);
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_MoveIterators(node);
+			// SPDX-SnippetEnd
 
 			// remove and re-insert the node
 			it.Remove();
@@ -193,8 +188,14 @@ SizeIndex::NodeAdded(Node *node)
 void
 SizeIndex::NodeRemoved(Node *node)
 {
-	if (node)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (node) {
+		_MoveIterators(node);
 		fNodes->Remove(node, node);
+	}
+	// SPDX-SnippetEnd
 }
 
 // InternalGetIterator
@@ -226,6 +227,32 @@ SizeIndex::InternalFind(const uint8 *key, size_t length)
 	}
 	return iterator;
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// EntryUnlinked
+void
+SizeIndex::EntryUnlinked(Entry* entry)
+{
+	RecursiveLocker locker(fVolume->GetAttributeIteratorLock());
+	for (Iterator* iterator = fIterators->First(); iterator != NULL;
+			iterator = fIterators->GetNext(iterator)) {
+		iterator->EntryRemoved(entry);
+	}
+}
+
+// _MoveIterators
+void
+SizeIndex::_MoveIterators(Node* node)
+{
+	RecursiveLocker locker(fVolume->GetAttributeIteratorLock());
+	for (Iterator* iterator = fIterators->First(); iterator != NULL;
+			iterator = fIterators->GetNext(iterator)) {
+		iterator->NodeRemoved(node);
+	}
+}
+// SPDX-SnippetEnd
 
 // _AddIterator
 void
@@ -278,51 +305,10 @@ SizeIndex::Iterator::GetCurrent(uint8 *buffer, size_t *keyLength)
 	return entry;
 }
 
-// Suspend
-status_t
-SizeIndex::Iterator::Suspend()
-{
-	status_t error = BaseClass::Suspend();
-	if (error == B_OK) {
-		if (fNode) {
-			error = fIndex->GetVolume()->AddNodeListener(this, fNode,
-														 NODE_LISTEN_REMOVED);
-			if (error == B_OK && fEntry) {
-				error = fIndex->GetVolume()->AddEntryListener(this, fEntry,
-					ENTRY_LISTEN_REMOVED);
-				if (error != B_OK)
-					fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-			}
-			if (error != B_OK)
-				BaseClass::Resume();
-		}
-	}
-	return error;
-}
-
-// Resume
-status_t
-SizeIndex::Iterator::Resume()
-{
-	status_t error = BaseClass::Resume();
-	if (error == B_OK) {
-		if (fEntry)
-			error = fIndex->GetVolume()->RemoveEntryListener(this, fEntry);
-		if (fNode) {
-			if (error == B_OK)
-				error = fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-			else
-				fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-		}
-	}
-	return error;
-}
-
 // SetTo
 bool
 SizeIndex::Iterator::SetTo(SizeIndex *index, off_t size, bool ignoreValue)
 {
-	Resume();
 	Unset();
 	// set the new values
 	fIndex = index;
@@ -362,23 +348,3 @@ SizeIndex::Iterator::Unset()
 	}
 	BaseClass::Unset();
 }
-
-// EntryRemoved
-void
-SizeIndex::Iterator::EntryRemoved(Entry */*entry*/)
-{
-	Resume();
-	fIsNext = BaseClass::GetNext();
-	Suspend();
-}
-
-// NodeRemoved
-void
-SizeIndex::Iterator::NodeRemoved(Node */*node*/)
-{
-	Resume();
-	fEntry = NULL;
-	fIsNext = BaseClass::GetNext();
-	Suspend();
-}
-
