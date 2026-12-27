@@ -127,6 +127,7 @@ PowerManagementDaemon::PowerManagementDaemon()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fPolicy.SetSleep(&fSleep);
+	fSleep.Recover();
 	// SPDX-SnippetEnd
 
 	PowerMonitor* powerButtonMonitor = new PowerButtonMonitor(&fPolicy);

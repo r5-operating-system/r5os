@@ -1469,16 +1469,43 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 	}
 
 	bigtime_t start = system_time();
+	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One bad place on the disk must not keep the blocks around it from being
+	// written: those of a write that failed are written again one by one. After
+	// kMaxFailedInRow of them without one that works, the disk is probably gone,
+	// and the rest is only tried as a whole.
+	const uint32 kMaxFailedInRow = 8;
+	uint32 failedInRow = 0;
+	uint32 singlesEnd = 0;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	for (uint32 i = 0; i < fCount;) {
+		const bool single = i < singlesEnd;
 		uint32 blocks = 1;
-		for (; (i + blocks) < fCount && blocks < IOV_MAX; blocks++) {
+		for (; !single && (i + blocks) < fCount && blocks < IOV_MAX; blocks++) {
 			const uint32 j = i + blocks;
 			if (fBlocks[j]->block_number != (fBlocks[j - 1]->block_number + 1))
 				break;
 		}
 
 		status_t status = _WriteBlocks(i, blocks);
+		if (status != B_OK && blocks > 1 && failedInRow < kMaxFailedInRow) {
+			// (they are still marked as being written)
+			singlesEnd = i + blocks;
+			continue;
+		}
+		if (status == B_OK)
+			failedInRow = 0;
+		else if (single && ++failedInRow == kMaxFailedInRow)
+			singlesEnd = 0;
 
 		// Each run of blocks is done as soon as it is on the disk: a
 		// transaction that needs one of them waits for that write only, not
@@ -2404,6 +2431,36 @@ wait_for_busy_writing_block(block_cache* cache, cached_block* block)
 		rw_lock_write_lock(&cache->lock);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The same for the block with the number \a blockNumber, which can leave the
+	cache meanwhile. What was changed since the write began can be dirty after
+	this. The caller must not have marked blocks as being written: two threads
+	could wait for each other. Returns whether the cache was unlocked meanwhile.
+*/
+static bool
+wait_for_busy_writing_block(block_cache* cache, off_t blockNumber)
+{
+	bool waited = false;
+	while (true) {
+		cached_block* block = cache->hash.Lookup(blockNumber);
+		if (block == NULL || !block->busy_writing)
+			return waited;
+
+		ConditionVariableEntry entry;
+		cache->busy_writing_condition.Add(&entry);
+		block->busy_writing_waiters = true;
+
+		rw_lock_write_unlock(&cache->lock);
+		entry.Wait();
+		rw_lock_write_lock(&cache->lock);
+		waited = true;
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*!	Cache must be locked.
@@ -4295,6 +4352,26 @@ block_cache_sync(void* _cache)
 
 	WriteLocker locker(&cache->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The block writer, or another sync, can be writing some of them right now.
+	// Those are not on the disk yet, and the write can fail.
+	while (cache->busy_writing_count != 0) {
+		off_t busy = -1;
+		auto dirty = cache->dirty_blocks.GetIterator();
+		while (cached_block* block = dirty.Next()) {
+			if (block->busy_writing) {
+				busy = block->block_number;
+				break;
+			}
+		}
+		if (busy < 0)
+			break;
+		wait_for_busy_writing_block(cache, busy);
+	}
+	// SPDX-SnippetEnd
+
 	BlockWriter writer(cache);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -4377,6 +4454,21 @@ block_cache_sync_etc(void* _cache, off_t blockNumber, size_t numBlocks)
 	}
 
 	WriteLocker locker(&cache->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As in block_cache_sync(). While this waits for one block, the write of
+	// another can begin, so it goes on until nothing had to be waited for.
+	bool waited;
+	do {
+		waited = false;
+		for (size_t i = 0; i < numBlocks && cache->busy_writing_count != 0;
+				i++) {
+			if (wait_for_busy_writing_block(cache, blockNumber + i))
+				waited = true;
+		}
+	} while (waited);
+	// SPDX-SnippetEnd
 	BlockWriter writer(cache);
 
 	for (; numBlocks > 0; numBlocks--, blockNumber++) {

@@ -27,6 +27,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <ACPI.h>
+#include <r5_sleep.h>
+#include <r5_sleep_power.h>
 // SPDX-SnippetEnd
 
 #include <ByteOrder.h>
@@ -463,6 +465,7 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	// SPDX-License-Identifier: MIT
 	memset(fPortLost, 0, sizeof(fPortLost));
 	fAsleep = false;
+	fPoweredDown = false;
 	fSwitchedPorts = false;
 	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
@@ -1285,6 +1288,102 @@ XHCI::_SetInterruptModeration()
 }
 
 
+/*!	R5_WAKE_* for a keyboard or mouse that can signal a wake, or 0. */
+static uint32
+wake_sources_of(Device* device)
+{
+	const usb_configuration_info* configuration = device->Configuration();
+	if (configuration == NULL
+		|| (configuration->descr->attributes & 0x20) == 0) {
+		return 0;
+			// no remote wakeup
+	}
+	uint32 sources = 0;
+	for (size_t i = 0; i < configuration->interface_count; i++) {
+		const usb_interface_info* active = configuration->interface[i].active;
+		if (active != NULL) {
+			sources |= r5_usb_wake_source(active->descr->interface_class,
+				active->descr->interface_subclass,
+				active->descr->interface_protocol);
+		}
+	}
+	return sources;
+}
+
+
+/*!	Tells the keyboards and mice that may wake the computer to do so, and the
+	hubs in front of them to pass it on. Returns R5_WAKE_* for all of them
+	together; the controller does not say which one it was.
+*/
+uint32
+XHCI::_EnableWakeDevices()
+{
+	const r5_sleep_pci_device controller = { fPCIInfo->bus, fPCIInfo->device,
+		fPCIInfo->function };
+	if (!r5_sleep_can_wake_by(&controller))
+		return 0;
+
+	const uint32 allowed = r5_sleep_allowed_sources();
+	uint32 result = 0;
+	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
+		Device* device = fDevices[slot].slot != 0
+			? fDevices[slot].usb_device : NULL;
+		const uint32 sources = device != NULL
+			? wake_sources_of(device) & allowed : 0;
+		if (sources == 0)
+			continue;
+
+		status_t status = B_OK;
+		for (Device* part = device;
+				status == B_OK && part != NULL && part != fRootHub;
+				part = (Device*)part->Parent()) {
+			status = part->SetFeature(USB_FEATURE_DEVICE_REMOTE_WAKEUP);
+		}
+		TRACE_ALWAYS("slot %u may wake the computer: %s\n",
+			fDevices[slot].slot, strerror(status));
+		if (status == B_OK)
+			result |= sources;
+	}
+	return result;
+}
+
+
+/*!	Suspends every port with a device (U3), while the controller still runs. A
+	device then uses little power, and can signal that it wants to wake.
+*/
+void
+XHCI::_SuspendPorts()
+{
+	for (uint32 i = 0; i < fPortCount; i++) {
+		const uint32 status = ReadOpReg(XHCI_PORTSC(i));
+		if ((status & PS_CCS) == 0 || (status & PS_PED) == 0
+			|| (status & PS_PLS_MASK) >= PS_XDEV_U3) {
+			continue;
+		}
+		WriteOpReg(XHCI_PORTSC(i),
+			(status & ~PS_CLEAR) | PS_LWS | PS_XDEV_U3);
+	}
+
+	const bigtime_t end = system_time() + 200000;
+	for (uint32 i = 0; i < fPortCount; i++) {
+		uint32 status;
+		while ((status = ReadOpReg(XHCI_PORTSC(i))) != 0xffffffff
+			&& (status & PS_CCS) != 0 && (status & PS_PED) != 0
+			&& (status & PS_PLS_MASK) < PS_XDEV_U3) {
+			if (system_time() > end) {
+				TRACE_ALWAYS("port %" B_PRIu32 " is not suspended: %#010"
+					B_PRIx32 "\n", i, status);
+				break;
+			}
+			snooze(5000);
+		}
+		// Only a new change of the link is a signal.
+		if (status != 0xffffffff && (status & PS_PLC) != 0)
+			WriteOpReg(XHCI_PORTSC(i), (status & ~PS_CLEAR) | PS_PLC);
+	}
+}
+
+
 /*!	Before the computer sleeps. The controller loses its state, but the
 	devices stay attached: they are reset and set up again on resume (Linux'
 	reset-resume), so that a disk with mounted volumes comes back as the same
@@ -1321,7 +1420,11 @@ XHCI::Suspend()
 		}
 	}
 
+	const bool powersDown = r5_sleep_powers_down();
+	const uint32 sources = powersDown ? _EnableWakeDevices() : 0;
 	_StopEndpoints();
+	if (powersDown)
+		_SuspendPorts();
 
 	// (a command that is on its way still finishes)
 	Lock();
@@ -1332,6 +1435,15 @@ XHCI::Suspend()
 	if (status != B_OK) {
 		Resume();
 		return status;
+	}
+	if (powersDown) {
+		if (sources != 0) {
+			const r5_sleep_pci_device device = { fPCIInfo->bus,
+				fPCIInfo->device, fPCIInfo->function };
+			r5_sleep_wakes_by(&device, sources);
+		}
+		InterruptsSpinLocker _(fSpinlock);
+		fPoweredDown = true;
 	}
 	return B_OK;
 }
@@ -1361,6 +1473,10 @@ status_t
 XHCI::Resume()
 {
 	TRACE_ALWAYS("resuming\n");
+	{
+		InterruptsSpinLocker _(fSpinlock);
+		fPoweredDown = false;
+	}
 
 	// A register that reads as 0 looks like a reset that is done and like a
 	// controller that runs. These two are never 0.
@@ -2180,8 +2296,6 @@ XHCI::_ConfigureResetDevice(xhci_device* device, uint32 endpointFlags)
 
 	// A different device can share the vendor and product IDs. Check
 	// the entire descriptor before restoring the old configuration.
-	// (actualLength is what was asked for, also when the device sent less;
-	// the comparison covers the length in the descriptor.)
 	usb_device_descriptor descriptor;
 	size_t actualLength = 0;
 	status = usbDevice->DefaultPipe()->SendRequest(
@@ -2312,6 +2426,17 @@ XHCI::SubmitControlRequest(Transfer* transfer)
 		descriptor->trbs[index].flags = TRB_3_TYPE(TRB_TYPE_DATA_STAGE)
 			| (directionIn ? TRB_3_DIR_IN : 0)
 			| TRB_3_CYCLE_BIT;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (directionIn) {
+			// Without this, nothing tells that the device sent less than was
+			// asked for: the event at the end is about the status stage, which
+			// has no data. Linux does the same (xhci-ring.c,
+			// xhci_queue_ctrl_tx()).
+			descriptor->trbs[index].flags |= TRB_3_ISP_BIT;
+		}
+		// SPDX-SnippetEnd
 
 		if (!directionIn) {
 			transfer->PrepareKernelAccess();
@@ -2699,6 +2824,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	const int32 transfersCount = _TakeTransfers(endpoint, transfers);
+	endpoint->cancels++;
 
 	// The doorbell would start the endpoint again.
 	endpoint->doorbell_holds++;
@@ -2724,6 +2850,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// them forever. There are never more TDs than fit in this array.
 	Transfer* lateTransfers[XHCI_MAX_TRANSFERS];
 	const int32 lateTransfersCount = _TakeTransfers(endpoint, lateTransfers);
+	endpoint->cancels++;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -2837,8 +2964,12 @@ XHCI::CheckDebugTransfer(Transfer* transfer)
 			|| td->trb_completion_code == COMP_SHORT_PACKET) ? B_OK : B_ERROR;
 
 		if (status == B_OK && directionIn && !transfer->IsPhysical()) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			ReadDescriptor(td, transfer->Vector(), transfer->VectorCount(),
-				transfer->IsPhysical());
+				transfer->IsPhysical(), SIZE_MAX);
+			// SPDX-SnippetEnd
 		}
 
 		FreeDescriptor(td);
@@ -3121,6 +3252,21 @@ XHCI::NotifyPipeChange(Pipe* pipe, usb_change change)
 
 	switch (change) {
 		case USB_CHANGE_CREATED:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The Power page and a sleep want to know what can wake the
+			// computer (S0ix). Only noted: with sleep off nobody asks.
+			if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0
+				&& pipe->Parent() != fRootHub) {
+				const uint32 sources = wake_sources_of((Device*)pipe->Parent());
+				if (sources != 0) {
+					const r5_sleep_pci_device controller = { fPCIInfo->bus,
+						fPCIInfo->device, fPCIInfo->function };
+					r5_sleep_add_wake_controller(&controller, sources);
+				}
+			}
+			// SPDX-SnippetEnd
 			return _InsertEndpointForPipe(pipe);
 		case USB_CHANGE_DESTROYED:
 			return _RemoveEndpointForPipe(pipe);
@@ -3364,9 +3510,16 @@ XHCI::WriteDescriptor(xhci_td* descriptor, generic_io_vec* vector, size_t vector
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Copies at most \a maxLength bytes: what is behind the data that the device
+	sent is old content of the buffer, and not for the caller.
+*/
 size_t
 XHCI::ReadDescriptor(xhci_td* descriptor, generic_io_vec* vector, size_t vectorCount,
-	bool physical)
+	bool physical, size_t maxLength)
+// SPDX-SnippetEnd
 {
 	size_t read = 0;
 
@@ -3374,8 +3527,13 @@ XHCI::ReadDescriptor(xhci_td* descriptor, generic_io_vec* vector, size_t vectorC
 	for (size_t vecIdx = 0; vecIdx < vectorCount; vecIdx++) {
 		size_t length = vector[vecIdx].length;
 
-		while (length > 0 && bufIdx < descriptor->buffer_count) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		while (length > 0 && read < maxLength
+			&& bufIdx < descriptor->buffer_count) {
 			size_t toCopy = min_c(length, descriptor->buffer_size - bufUsed);
+			toCopy = min_c(toCopy, maxLength - read);
 			status_t status = generic_memcpy(
 				vector[vecIdx].base + (vector[vecIdx].length - length), physical,
 				(generic_addr_t)descriptor->buffers[bufIdx] + bufUsed, false, toCopy);
@@ -3389,6 +3547,7 @@ XHCI::ReadDescriptor(xhci_td* descriptor, generic_io_vec* vector, size_t vectorC
 				bufUsed = 0;
 			}
 		}
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("read descriptor (%" B_PRIuSIZE " bytes)\n", read);
@@ -3695,12 +3854,16 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 		8,													// buffer length
 		&actualLength);										// actual length
 
-	if (actualLength != 8) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK || actualLength != 8) {
 		TRACE_ERROR("failed to get the device descriptor: %s\n",
 			strerror(status));
 		CleanupDevice(device);
 		return NULL;
 	}
+	// SPDX-SnippetEnd
 
 	TRACE("device_class: %d device_subclass %d device_protocol %d\n",
 		deviceDescriptor.device_class, deviceDescriptor.device_subclass,
@@ -3739,12 +3902,17 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 			sizeof(usb_hub_descriptor),							// buffer length
 			&actualLength);
 
-		if (actualLength != sizeof(usb_hub_descriptor)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The last byte is one that a hub may leave out, see Hub::Hub().
+		if (status != B_OK || actualLength < 8) {
 			TRACE_ERROR("error while getting the hub descriptor: %s\n",
 				strerror(status));
 			CleanupDevice(device);
 			return NULL;
 		}
+		// SPDX-SnippetEnd
 
 		uint32 dwslot0 = _ReadContext(&device->input_ctx->slot.dwslot0);
 		dwslot0 |= SLOT_0_HUB_BIT;
@@ -4125,6 +4293,14 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 		return B_DEV_RESOURCE_CONFLICT;
 	}
 
+	Transfer* transfer = descriptor->transfer;
+	if (transfer->QueuedAfter() >= 0
+		&& transfer->QueuedAfter() != endpoint->cancels) {
+		// It was cancelled between two fragments.
+		return B_CANCELED;
+	}
+	transfer->SetQueuedAfter(endpoint->cancels);
+
 	endpoint->used++;
 	endpoint->td_list.Add(descriptor);
 	descriptor->on_ring = false;
@@ -4208,6 +4384,7 @@ XHCI::_WriteRingEntries(xhci_td* descriptor, xhci_endpoint* endpoint)
 	endpoint->trbs[link].flags |= B_HOST_TO_LENDIAN_INT32(TRB_3_CYCLE_BIT);
 	descriptor->ring_link = (uint8)link;
 	descriptor->ring_event_data = (uint8)eventdata;
+	descriptor->data_stage_length = -1;
 	descriptor->on_ring = true;
 	descriptor->ring_clears = endpoint->ring_clears;
 
@@ -4746,6 +4923,14 @@ XHCI::Interrupt()
 {
 	SpinLocker _(&fSpinlock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPoweredDown)
+		return B_UNHANDLED_INTERRUPT;
+			// another device on the same line
+	// SPDX-SnippetEnd
+
 	uint32 status = ReadOpReg(XHCI_STS);
 	uint32 temp = ReadRunReg32(XHCI_IMAN(0));
 	WriteOpReg(XHCI_STS, status);
@@ -5018,6 +5203,35 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 			for (int32 i = 0; i < offset; i++)
 				transferred += TRB_2_BYTES_GET(td->trbs[i].status);
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (TRB_3_TYPE_GET(B_LENDIAN_TO_HOST_INT32(td->trbs[0].flags))
+				== TRB_TYPE_SETUP_STAGE) {
+			// The stages of a control transfer are TDs of their own, so the event
+			// at the end knows nothing about the data. With the data stage, a
+			// short packet has an event, and the status stage still follows.
+			// (As process_ctrl_td() in Linux' xhci-ring.c.)
+			const bool success = completionCode == COMP_SUCCESS
+				|| completionCode == COMP_SHORT_PACKET;
+			int32 requested = 0;
+			if (TRB_3_TYPE_GET(B_LENDIAN_TO_HOST_INT32(td->trbs[1].flags))
+					== TRB_TYPE_DATA_STAGE) {
+				requested = TRB_2_BYTES_GET(
+					B_LENDIAN_TO_HOST_INT32(td->trbs[1].status));
+				if (offset == 1 && remainder >= 0) {
+					td->data_stage_length = max_c(0, requested - remainder);
+					if (success)
+						return;
+				}
+			}
+			if (td->data_stage_length >= 0)
+				transferred = td->data_stage_length;
+			else
+				transferred = success ? requested : 0;
+		}
+		// SPDX-SnippetEnd
 
 		// The TRB at offset trb_used will be the link TRB, which we do not
 		// care about (and should not generate an interrupt at all.) We really
@@ -5589,20 +5803,37 @@ XHCI::FinishTransfers()
 			status_t callbackStatus = xhci_error_status(completionCode, directionIn);
 
 			size_t actualLength = transfer->FragmentLength();
-			if (completionCode != COMP_SUCCESS) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const bool isControl = (transfer->TransferPipe()->Type()
+				& USB_OBJECT_CONTROL_PIPE) != 0;
+			if (isControl) {
+				// HandleTransferComplete() knows it, also after a success.
+				actualLength = td->td_transferred;
+			} else if (completionCode != COMP_SUCCESS) {
 				actualLength = td->td_transferred;
 				if (td->td_transferred == -1)
 					actualLength = transfer->FragmentLength() - td->trb_left;
 				TRACE("transfer not successful, actualLength=%" B_PRIuSIZE "\n",
 					actualLength);
 			}
+			// SPDX-SnippetEnd
 
 			if (directionIn && actualLength > 0 && !transfer->IsPhysical()) {
 				TRACE("copying in iov count %ld\n", transfer->VectorCount());
 				status_t status = transfer->PrepareKernelAccess();
 				if (status == B_OK) {
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// The packets of an isochronous transfer that were short leave
+					// room between them.
 					ReadDescriptor(td, transfer->Vector(),
-						transfer->VectorCount(), transfer->IsPhysical());
+						transfer->VectorCount(), transfer->IsPhysical(),
+						transfer->IsochronousData() != NULL
+							? SIZE_MAX : actualLength);
+					// SPDX-SnippetEnd
 				} else {
 					callbackStatus = status;
 				}
