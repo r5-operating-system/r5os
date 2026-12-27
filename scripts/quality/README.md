@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 The workflow `.github/workflows/quality-checks.yml` runs on every pull request
 to `main`, next to the policy checks. It looks for bugs, not for style
-(`scripts/check-pr-policy.py` checks style). It takes about a minute and is
+(`scripts/check-pr-policy.py` checks style). It takes about ten minutes and is
 not a required check yet.
 
 It has two steps. Each one fails with the file, the line and what to do.

@@ -1034,7 +1034,7 @@ def run_bfs_write_faults(binary: pathlib.Path, work: pathlib.Path,
     name = "initialize with a write error in the log"
     print(f"== bfs: {name}")
     arm("error", *log)()
-    init_env = sanitizer_env(build)
+    init_env = dict(env)
     init_env["R5_WRITE_FAULTS"] = str(faults)
     with open(work / "fault.img", "wb") as file:
         file.truncate(64 * 1024 * 1024)
