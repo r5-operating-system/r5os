@@ -95,3 +95,6 @@ run_finisher()
 	sController->_FinishTransfers();
 	set_stopped(false);
 }
+
+
+void (*gExtraTests)() = NULL;

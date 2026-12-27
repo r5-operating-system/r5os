@@ -48,6 +48,8 @@ static void run_finisher();
 static void set_stopped(bool stopped);
 static void init_registers(pci_info& info, pci_device_module_info& pci);
 static void controller_was_reset();
+// what only one of the drivers has: the test of that driver sets it
+extern void (*gExtraTests)();
 
 
 struct Request {
@@ -470,6 +472,8 @@ main()
 				&& sReceived.size() == kLarge + sSmall.size(),
 			"the callback of a large write queues the next transfer");
 	}
+	if (gExtraTests != NULL)
+		gExtraTests();
 	check(gTransfers == 0 && sController->fFirstTransfer == NULL,
 		"no transfer is left");
 
