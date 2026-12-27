@@ -149,4 +149,25 @@ enum {
 };
 
 
+enum {
+	// Over app_server's admin port, from uid 0 only (AppServer.cpp), with a
+	// reply: bool "sleep". The power service turns every screen off right
+	// before a sleep in S0ix, and on again after it (docs/POWER.md, "The
+	// screens"). The reply's what: B_OK; B_NOT_SUPPORTED, nothing was done:
+	// the graphics driver has no such call (R5_DISPLAY_SLEEP); B_DEV_NOT_READY:
+	// the main screen did not come back; another error on the way to sleep:
+	// the screens are on. 'r5Ds' as a number.
+	AS_R5_SLEEP_SCREENS = 0x72354473,
+
+	// The same way, for the person at the computer, whichever desktop is on
+	// screen: a program that asks through its own desktop, with BScreen or
+	// idle_time(), hears nothing of use while that one is hidden (#6163).
+	// Request: bool "on", or without it only the question. The reply's what is
+	// the answer to "on" (HWInterface::SetDPMSMode()), or B_OK. Its int64
+	// "idle" is the time since the last input, its int32 "screens" the number
+	// of screens. 'r5Dp' as a number.
+	AS_R5_SCREENS_IN_USE = 0x72354470
+};
+
+
 #endif	// _R5_SERVER_PROTOCOL_H

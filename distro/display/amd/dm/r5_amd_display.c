@@ -17,7 +17,11 @@
 #include "dc_stream.h"
 #include "dc_plane.h"
 #include "dc_state.h"
+#include "dc_dmub_srv.h"
 #include "dal_asic_id.h"
+#include "mod_info_packet.h"
+#include "dcn20/dcn20_hubbub.h"
+#include "dmub/dmub_srv.h"
 
 #include <stdio.h>
 
@@ -369,6 +373,14 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->v_total = m->vTotal;
 	t->pix_clk_100hz = m->pixelClockKHz * 10;
 	t->vic = m->hdmiVic;
+	/* The four 4K formats that HDMI 1.4 has a code of its own for. Display
+	 * Core then leaves the video code out of the AVI infoframe. */
+	switch (m->hdmiVic) {
+		case 95: t->hdmi_vic = 1; break;
+		case 94: t->hdmi_vic = 2; break;
+		case 93: t->hdmi_vic = 3; break;
+		case 98: t->hdmi_vic = 4; break;
+	}
 	t->timing_3d_format = TIMING_3D_FORMAT_NONE;
 	switch (m->bitsPerColour) {
 		case 6: t->display_color_depth = COLOR_DEPTH_666; break;
@@ -385,6 +397,24 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->flags.VSYNC_POSITIVE_POLARITY
 		= (m->flags & R5_DISPLAY_MODE_VSYNC_POSITIVE) != 0;
 	t->flags.INTERLACE = (m->flags & R5_DISPLAY_MODE_INTERLACED) != 0;
+}
+
+
+/*
+ * Black is 0 and white 255 (full range), or 16 and 235 (limited). HDMI goes by
+ * CTA-861: a monitor takes RGB in a video format of a television as limited,
+ * except code 1 (640x480), and in any other mode as full. When its EDID says
+ * that the range can be chosen (qs_bit), full range keeps every step of the
+ * colours, and Display Core names it in the AVI infoframe. DVI has no
+ * infoframe, and DisplayPort and the panel are not television.
+ */
+static enum dc_color_space
+output_color_space(const struct dc_stream_state* stream)
+{
+	if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A && stream->timing.vic > 1
+		&& stream->qs_bit == 0)
+		return COLOR_SPACE_SRGB_LIMITED;
+	return COLOR_SPACE_SRGB;
 }
 
 
@@ -443,7 +473,17 @@ r5_amd_commit(void *engine, const struct r5_display_output *outputs,
 		if (stream == NULL)
 			return -ENOMEM;
 		fill_timing(&stream->timing, &o->mode);
-		stream->output_color_space = COLOR_SPACE_SRGB;
+		stream->output_color_space = output_color_space(stream);
+		if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A) {
+			/* The vendor infoframe for hdmi_vic, as amdgpu_dm. */
+			mod_build_hf_vsif_infopacket(stream, &stream->vsp_infopacket,
+				false, false);
+		}
+		r5_amd_log(amd, R5_DISPLAY_LOG_INFO,
+			"amd: connector %u video code %u, %s range%s", o->connector,
+			stream->timing.vic,
+			stream->output_color_space == COLOR_SPACE_SRGB ? "full" : "limited",
+			stream->qs_bit != 0 ? " (the monitor lets R5 choose)" : "");
 		stream->src.width = o->mode.hActive;
 		stream->src.height = o->mode.vActive;
 		stream->dst = stream->src;
@@ -724,6 +764,67 @@ r5_amd_flip_pending(void* engine, uint32_t connector)
 }
 
 
+/*
+ * Off and on around a sleep, with the calls Display Core has for it: no
+ * streams, then dc_set_power_state(D3); and back dc_set_power_state(D0),
+ * which programs the hub, the clocks, the power domains and the backlight
+ * again, then dc_resume() for the connectors. docs/DISPLAY-CORE.md, "Around a
+ * sleep", compares the registers with a recording of the same sleep in Linux.
+ */
+static int
+r5_amd_power(void* engine, bool on)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	struct dc* dc = amd->dc;
+
+	if (!on) {
+		int status = r5_amd_commit(engine, NULL, 0);
+		if (status != 0)
+			return status;
+		dc_set_power_state(dc, DC_ACPI_CM_POWER_STATE_D3);
+		dc_dmub_srv_set_power_state(dc->ctx->dmub_srv,
+			DC_ACPI_CM_POWER_STATE_D3);
+		amd->asleep = true;
+		return 0;
+	}
+	if (!amd->asleep)
+		return 0;
+
+	if (amd->dmub != NULL) {
+		/* It keeps its memory in S0ix, and then goes on by itself. */
+		bool running = false;
+		if (dmub_srv_is_hw_init(amd->dmub, &running) != DMUB_STATUS_OK
+			|| !running) {
+			r5_amd_log(amd, R5_DISPLAY_LOG_WARN,
+				"dmub: not running after the sleep, started again");
+			int status = r5_amd_dmub_start(amd);
+			if (status != 0)
+				return status;
+		}
+		dc_dmub_srv_set_power_state(dc->ctx->dmub_srv,
+			DC_ACPI_CM_POWER_STATE_D0);
+	}
+	dc_set_power_state(dc, DC_ACPI_CM_POWER_STATE_D0);
+	dc_resume(dc);
+
+	/* Display Core reads no answer of a chip that is gone as an error. The
+	 * hub's frame buffer base was written just now: is it there? */
+	const struct dcn20_hubbub* hub = TO_DCN20_HUBBUB(dc->res_pool->hubbub);
+	uint32_t base = amd->host.read32(amd->host.cookie,
+		hub->regs->DCN_VM_FB_LOCATION_BASE * 4);
+	uint32_t wanted = (uint32_t)(amd->device.fbStart >> 24);
+	if (base != wanted) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: the display hub does not answer after the sleep (0x%x, not"
+			" 0x%x)", base, wanted);
+		return -EIO;
+	}
+	amd->asleep = false;
+	return 0;
+}
+
+
 static const char *
 r5_amd_engine_name(void *engine)
 {
@@ -747,4 +848,5 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.flip_pending = r5_amd_flip_pending,
 	.cursor = r5_amd_cursor,
 	.cursor_max = r5_amd_cursor_max,
+	.power = r5_amd_power,
 };

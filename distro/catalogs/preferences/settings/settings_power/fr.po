@@ -46,7 +46,7 @@ msgstr "« Veille » est grisé dans ces menus."
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Put the computer to sleep after"
-msgstr "Mettre l'ordinateur en veille après"
+msgstr "Mettre en veille après"
 
 #, fuzzy
 msgctxt "Settings: Power"

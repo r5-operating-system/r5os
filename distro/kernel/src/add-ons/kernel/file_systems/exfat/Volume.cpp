@@ -652,7 +652,11 @@ Volume::FlushDrive()
 		|| error == B_UNSUPPORTED || error == B_NOT_SUPPORTED
 		|| error == B_BAD_VALUE)
 		return B_OK;
-	return error != 0 ? error : B_ERROR;
+	// usb_disk and scsi_periph only pass this on when no flush of the drive
+	// ever worked. It then does not know the command.
+	if (error == B_ERROR)
+		return B_OK;
+	return error != 0 ? error : B_IO_ERROR;
 }
 
 
