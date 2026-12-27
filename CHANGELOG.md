@@ -18,7 +18,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `R5ModernControlLook` (the R5 look is built from the same source) no longer paints that color when the parent has the same color as the button's own view: it is there already. On a card nothing changes. `_DrawFace()` draws with `B_ALPHA_COMPOSITE`, so the round corners also blend on glass.
 
-**Tested.** Not yet: it goes into the next image and is checked there in both themes, on a panel, on a card and on glass.
+A text field and a menu field drew the same line around themselves (`_DrawField()`); they follow the same rule now.
+
+**Tested.** In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark: plain, blue and gray buttons, a pop-up button and a text field with the focus on glass, and a Terminal window as a plain one. The rim and the corners are gone. A button on a card was not looked at again.
 
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 
