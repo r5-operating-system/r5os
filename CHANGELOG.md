@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Buttons - the blue button is also as high at 125 percent
+
+**The problem.** At a text size of 15 points (125 percent) the blue main button was 2 pixels lower than the plain button beside it. At 12 points they were equal since [#6063](https://github.com/r5-operating-system/r5os/pull/6063). Seen in TowerUp's New tower page, measured in a screenshot: 36 pixels for the plain button, 34 for the blue one.
+
+**What changed.** `BAccentButton::_FaceFrame()` took the frame insets of the control look and left one pixel for the edge. Those insets grow with the text (2 becomes 3 at 15 points), but the control looks draw the face one pixel inside the frame at every size. The blue face now does the same.
+
+**Limits.** With the text size of 12 points nothing changes.
+
+**Tested.** Read against `R5ModernControlLook::DrawButtonFrame()`. Not yet measured in R5.
+
 ## 2026-12-27 - Searches - a search for a name and a size finds its files
 
 **The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.

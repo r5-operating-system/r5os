@@ -293,10 +293,11 @@ BAccentButton::_FaceFrame() const
 	float bottom = 0;
 	be_control_look->GetFrameInsets(BControlLook::B_BUTTON_FRAME, 0, left,
 		top, right, bottom);
-	frame.left += std::max(left - 1, 0.0f);
-	frame.top += std::max(top - 1, 0.0f);
-	frame.right -= std::max(right - 1, 0.0f);
-	frame.bottom -= std::max(bottom - 1, 0.0f);
+	// The insets grow with the text, but the edge outside the face stays 1.
+	frame.left += left > 0 ? 1 : 0;
+	frame.top += top > 0 ? 1 : 0;
+	frame.right -= right > 0 ? 1 : 0;
+	frame.bottom -= bottom > 0 ? 1 : 0;
 	return frame;
 }
 
