@@ -42,6 +42,14 @@
 							writes a block, and then makes another file so large
 							that the log has to be written, which fails. The first
 							file has to stay.
+		r5flushfail <file> <other>
+							writes a block to the first file. Then the drive cannot
+							write its cache once: the fsync() of the other file has
+							to fail, and so has everything after it, also when the
+							drive works again.
+		r5badblock <folder>	makes files while one block of the disk cannot be
+							written, until the log is full. That has to be an
+							error, and what was made before it has to stay.
 		r5split <file> <other>
 							makes both so large that only the first change fits in
 							the log. The power goes when that part is written.
@@ -113,6 +121,9 @@ fssh_status_t	_kern_fdatasync(int fd) __attribute__((weak));
 // in removed-pages.cpp
 extern std::string gDiskEvents;
 extern bool gFailDisk;
+extern bool gFailFlush;
+extern fssh_off_t gBadBlock;
+extern int gFindBadBlock;
 extern int gStopAtFlush;
 extern std::function<void()> gBeforeBlockChange;
 
@@ -801,6 +812,80 @@ command_logfail(int argc, const char* const* argv)
 	}
 	FSShell::_kern_close(fd);
 	return status != FSSH_B_OK ? status : command_read(2, argv);
+}
+
+
+static fssh_status_t
+command_badblock(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	const std::string folder = argv[1];
+	const int kMost = 20000;
+	fssh_status_t status = FSShell::_kern_sync();
+	gFindBadBlock = 3;
+		// one before the commit block and one after it
+	int made = 0;
+	for (; status == FSSH_B_OK && made < kMost; made++) {
+		int fd = open_file(folder + "/bad" + std::to_string(made),
+			FSSH_O_RDWR | FSSH_O_CREAT);
+		if (fd < 0)
+			break;
+		if (made % 10 == 9) {
+			// gives an error, but the log has to be written
+			FSShell::_kern_fsync(fd);
+		}
+		FSShell::_kern_close(fd);
+	}
+	if (status == FSSH_B_OK && gBadBlock < 0)
+		status = fail("no block was written");
+	if (status == FSSH_B_OK && made == kMost)
+		status = fail("the log never got full");
+	gBadBlock = -1;
+	gFindBadBlock = 0;
+	for (int i = 0; status == FSSH_B_OK && i < made; i++) {
+		int fd = open_file(folder + "/bad" + std::to_string(i), FSSH_O_RDONLY);
+		if (fd < 0)
+			status = fail("file " + std::to_string(i) + " is gone", fd);
+		else
+			FSShell::_kern_close(fd);
+	}
+	printf("%d files before the log was full\n", made);
+	return status;
+}
+
+
+static fssh_status_t
+command_flushfail(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	int fd = open_file(argv[2], FSSH_O_RDWR | FSSH_O_CREAT);
+	if (fd < 0)
+		return fail(argv[2], fd);
+	fssh_status_t status = command_write(2, argv);
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_fsync(fd);
+	if (status == FSSH_B_OK)
+		status = write_all(fd, std::vector<char>(kBlockSize, 'W'));
+	if (status == FSSH_B_OK) {
+		gFailFlush = true;
+		if (FSShell::_kern_fsync(fd) == FSSH_B_OK)
+			status = fail("fsync() did not see the error of the drive");
+		gFailFlush = false;
+		gDiskEvents.clear();
+		if (FSShell::_kern_fsync(fd) == FSSH_B_OK)
+			status = fail("the next fsync() gave no error");
+		int other = open_file("/myfs/later", FSSH_O_RDWR | FSSH_O_CREAT);
+		if (other >= 0) {
+			FSShell::_kern_close(other);
+			status = fail("a file could be made on the stopped volume");
+		}
+		if (!gDiskEvents.empty())
+			status = fail("the stopped volume was written: " + gDiskEvents);
+	}
+	FSShell::_kern_close(fd);
+	return status;
 }
 
 
@@ -1661,6 +1746,8 @@ static struct RegisterCommands {
 			command_far, "r5far", "a hole of 4 GB",
 			command_extend, "r5extend", "add blocks to a file",
 			command_logfail, "r5logfail", "an error while the log is written",
+			command_flushfail, "r5flushfail", "the drive cannot flush its cache",
+			command_badblock, "r5badblock", "a block that cannot be written",
 			command_split, "r5split", "stop between two parts of a change",
 			command_lookup, "r5lookup", "look for what is just being made",
 			command_number, "r5number", "use the number of a removed file",
