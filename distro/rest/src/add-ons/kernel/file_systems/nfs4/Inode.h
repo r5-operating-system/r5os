@@ -112,7 +112,12 @@ public:
 
 					status_t	LookUp(const char* name, ino_t* id);
 
-					status_t	Access(int mode);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// askServer: do not take a kept answer
+					status_t	Access(int mode, bool askServer = false);
+					// SPDX-SnippetEnd
 
 					status_t	Sync(bool force = false, bool wait = true);
 					// SPDX-SnippetBegin
@@ -158,6 +163,12 @@ public:
 									OpenDelegationData* data, ino_t* id);
 					status_t	Open(int mode, OpenFileCookie* cookie);
 					status_t	Close(OpenFileCookie* cookie);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					status_t	WriteBackForClose(
+									OpenFileCookie* cookie);
+					// SPDX-SnippetEnd
 
 					status_t	OpenAttr(const char* name,  int mode,
 									OpenAttrCookie* cookie, bool create,
