@@ -154,6 +154,8 @@ def changes(volume: Volume) -> list[str]:
                 if damaged and same_tree != [True] and how != "last leaf":
                     more.append("the damaged index was changed")
                 if not same:
+                    if how == "header" and output.count("corrupt!") != 1:
+                        more.append("the index was opened again")
                     later, output = volume.session(f"{name}, checkfs", check)
                     more += later
                 if "invalid b+tree" not in output:
@@ -183,6 +185,12 @@ def half(volume: Volume) -> list[str]:
     if DAMAGED.findall(output) != ["name"]:
         more.append("the damage was not found")
     problems += more
+
+    # A search that stops at the damage may not lose memory.
+    later, output = volume.session("half, a search", [("query name==*", None)])
+    if "reading query failed" not in output:
+        later.append("the search did not come to the damage")
+    problems += later
 
     # It is not kept up to date, but no search may give a wrong file.
     later, output = volume.session("half, queries", [
