@@ -181,6 +181,30 @@ fill_ring(BView* view, const BRect& rect, float r, const rgb_color& color)
 }
 
 
+/*!	Paints the parent's colour behind a button, so on a card the pixels round
+	its face are the card's. A view of the parent's colour has that already:
+	app_server erases it, on glass (libr5ui's set_view_glass()) at alpha 0. The
+	program does not know whether that is so, and a fill would cover the blur.
+*/
+static void
+fill_backdrop(BView* view, const BRect& rect, const rgb_color& background)
+{
+	rgb_color backdrop = background;
+	if (view->Parent() != NULL) {
+		backdrop = view->Parent()->ViewColor();
+		if (backdrop == view->ViewColor())
+			return;
+	}
+	if (backdrop.alpha == 0)
+		return;
+
+	view->PushState();
+	view->SetHighColor(backdrop);
+	view->FillRect(rect);
+	view->PopState();
+}
+
+
 // #pragma mark - menus
 
 
@@ -349,7 +373,8 @@ R5ModernControlLook::~R5ModernControlLook()
 
 
 /*!	A round face: \a fill inside a 1 px \a line, both inside \a rect. The
-	line sits on the outer pixel row, like a CSS border.
+	line sits on the outer pixel row, like a CSS border. B_ALPHA_COMPOSITE is
+	for glass, where the pixels under the arcs have alpha 0.
 */
 void
 R5ModernControlLook::_DrawFace(BView* view, BRect rect, float radius,
@@ -360,7 +385,7 @@ R5ModernControlLook::_DrawFace(BView* view, BRect rect, float radius,
 
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 
 	if (radius <= 0) {
 		view->SetHighColor(line);
@@ -477,12 +502,8 @@ R5ModernControlLook::_FillButtonInside(BView* view, const BRect& rect,
 	rgb_color fill;
 	rgb_color line;
 	if (!_ButtonColors(view, base, flags, fill, line)) {
-		if ((flags & B_FLAT) != 0 && view->Parent() != NULL) {
-			view->PushState();
-			view->SetHighColor(view->Parent()->ViewColor());
-			view->FillRect(rect);
-			view->PopState();
-		}
+		if ((flags & B_FLAT) != 0 && view->Parent() != NULL)
+			fill_backdrop(view, rect, base);
 		return;
 	}
 
@@ -538,14 +559,7 @@ R5ModernControlLook::DrawButtonFrame(BView* view, BRect& rect,
 		// Fill the outer 1 px and rounded corners with the real parent
 		// backdrop so buttons placed on BCard surfaces never show a 1 px
 		// rectangular halo from BButton's default B_PANEL_BACKGROUND_COLOR.
-		rgb_color backdrop = view->Parent() != NULL
-			? view->Parent()->ViewColor() : background;
-		if (backdrop.alpha > 0) {
-			view->PushState();
-			view->SetHighColor(backdrop);
-			view->FillRect(rect);
-			view->PopState();
-		}
+		fill_backdrop(view, rect, background);
 		// the frame owns the outer pixel: Haiku's outer recessed edge
 		BRect face(rect);
 		inset_sides(face, 1, 1, 1, 1, borders);
@@ -554,12 +568,8 @@ R5ModernControlLook::DrawButtonFrame(BView* view, BRect& rect,
 		_DrawFace(view, open_sides(face, borders, radius(7) + 1),
 			radius(7) - 1, fill, line);
 		view->PopState();
-	} else if ((flags & B_FLAT) != 0 && view->Parent() != NULL) {
-		view->PushState();
-		view->SetHighColor(view->Parent()->ViewColor());
-		view->FillRect(rect);
-		view->PopState();
-	}
+	} else if ((flags & B_FLAT) != 0 && view->Parent() != NULL)
+		fill_backdrop(view, rect, background);
 
 	inset_sides(rect, left, top, right, bottom, borders);
 }

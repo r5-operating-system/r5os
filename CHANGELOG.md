@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Buttons on glass: no light rim or corners (#6246)
+
+**Problem ([#6246](https://github.com/r5-operating-system/r5os/issues/6246)).** A button on a glass panel had a light rim of one pixel in R5, and light square corners in R5 Modern (owner, seen in TowerUp 1.1). The control look painted the parent's color over the whole rectangle of the button before it drew the face. That is meant for a button on a card, whose color is not the button's own. On glass app_server has erased the view at alpha 0, and the fill covered the blur.
+
+**What changed.** `R5ModernControlLook` (the R5 look is built from the same source) no longer paints that color when the parent has the same color as the button's own view: it is there already. On a card nothing changes. `_DrawFace()` draws with `B_ALPHA_COMPOSITE`, so the round corners also blend on glass.
+
+**Tested.** Not yet: it goes into the next image and is checked there in both themes, on a panel, on a card and on glass.
+
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 
 **What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
