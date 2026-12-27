@@ -393,6 +393,48 @@ struct usb_xfer {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The endpoint of the interface that a transfer of the driver is for: number
+	\c ep_index of those that match, as FreeBSD counts them (usb_device.c,
+	usbd_get_endpoint()).
+*/
+static const usb_endpoint_info*
+find_endpoint(const usb_interface_info* iface, const struct usb_config* setup)
+{
+	if (iface == NULL)
+		return NULL;
+
+	uint8 index = setup->ep_index;
+	for (size_t i = 0; i < iface->endpoint_count; i++) {
+		if (iface->endpoint[i].descr == NULL)
+			continue;
+
+		const uint8 address = iface->endpoint[i].descr->endpoint_address;
+		if (setup->endpoint != UE_ADDR_ANY) {
+			if (address != setup->endpoint)
+				continue;
+		} else {
+			const uint8 type
+				= UE_GET_XFERTYPE(iface->endpoint[i].descr->attributes);
+			if (type != setup->type
+				&& !(setup->type == UE_BULK_INTR
+					&& (type == UE_BULK || type == UE_INTERRUPT))) {
+				continue;
+			}
+			if (UE_GET_DIR(address) != setup->direction)
+				continue;
+		}
+
+		if (index-- == 0)
+			return iface->endpoint + i;
+	}
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
 extern "C" usb_error_t
 usbd_transfer_setup(struct freebsd_usb_device* udev,
 	const uint8_t* ifaces, struct usb_xfer** ppxfer,
@@ -416,11 +458,40 @@ usbd_transfer_setup(struct freebsd_usb_device* udev,
 	const usb_configuration_info* device_config = sUSB->get_configuration(
 		(usb_device)udev->haiku_usb_device);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A transfer without an endpoint stays NULL: the driver may use it.
+	for (uint16_t i = 0; i < n_setup; i++)
+		ppxfer[i] = NULL;
+	if (device_config == NULL)
+		return USB_ERR_NOT_CONFIGURED;
+	// SPDX-SnippetEnd
+
 	for (const struct usb_config* setup = setup_start;
 			setup < (setup_start + n_setup); setup++) {
 		/* skip transfers w/o callbacks */
 		if (setup->callback == NULL)
 			continue;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const uint8_t iface_index = ifaces[setup->if_index];
+		const usb_endpoint_info* endpoint = NULL;
+		if (iface_index < device_config->interface_count) {
+			endpoint = find_endpoint(
+				device_config->interface[iface_index].active, setup);
+		}
+		if (endpoint == NULL) {
+			if (setup->flags.no_pipe_ok)
+				continue;
+			dprintf("usb: the device has no endpoint for transfer %d\n",
+				(int)(setup - setup_start));
+			usbd_transfer_unsetup(ppxfer, n_setup);
+			return USB_ERR_NO_PIPE;
+		}
+		// SPDX-SnippetEnd
 
 		struct usb_xfer* xfer = new usb_xfer;
 		xfer->mutex = xfer_mtx;
@@ -431,39 +502,14 @@ usbd_transfer_setup(struct freebsd_usb_device* udev,
 		xfer->max_data_length = setup->bufsize;
 
 		xfer->device = (usb_device)udev->haiku_usb_device;
-		xfer->type = setup->type;
-
-		xfer->pipe = -1;
-		uint8_t endpoint = setup->endpoint;
-		uint8_t iface_index = ifaces[setup->if_index];
-		if (endpoint == UE_ADDR_ANY) {
-			for (int i = 0; i < udev->endpoints_max; i++) {
-				const uint8 type = UE_GET_XFERTYPE(udev->endpoints[i].edesc->bmAttributes);
-				const uint8 dir = UE_GET_DIR(udev->endpoints[i].edesc->bEndpointAddress);
-				if (type != xfer->type
-						&& !(xfer->type == UE_BULK_INTR
-							&& (type == UE_BULK || type == UE_INTERRUPT)))
-					continue;
-				if (dir != setup->direction)
-					continue;
-
-				endpoint = udev->endpoints[i].edesc->bEndpointAddress;
-				xfer->type = type;
-				break;
-			}
-		}
-		usb_interface_info* iface = device_config->interface[iface_index].active;
-		for (int i = 0; i < iface->endpoint_count; i++) {
-			if (iface->endpoint[i].descr->endpoint_address != endpoint)
-				continue;
-
-			xfer->pipe = iface->endpoint[i].handle;
-			if (xfer->max_data_length == 0)
-				xfer->max_data_length = iface->endpoint[i].descr->max_packet_size;
-			break;
-		}
-		if (xfer->pipe == -1)
-			panic("failed to locate endpoint!");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		xfer->type = UE_GET_XFERTYPE(endpoint->descr->attributes);
+		xfer->pipe = endpoint->handle;
+		if (xfer->max_data_length == 0)
+			xfer->max_data_length = endpoint->descr->max_packet_size;
+		// SPDX-SnippetEnd
 
 		xfer->nframes = setup->frames;
 		if (xfer->nframes == 0)
@@ -492,6 +538,13 @@ usbd_transfer_unsetup(struct usb_xfer** pxfer, uint16_t n_setup)
 {
 	for (int i = 0; i < n_setup; i++) {
 		struct usb_xfer* xfer = pxfer[i];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (xfer == NULL)
+			continue;
+		pxfer[i] = NULL;
+		// SPDX-SnippetEnd
 		usbd_transfer_drain(xfer);
 		cv_destroy(&xfer->condition);
 
@@ -675,6 +728,13 @@ usbd_callback(void* arg, status_t status, void* data, size_t actualLength)
 extern "C" void
 usbd_transfer_start(struct usb_xfer* xfer)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (see usbd_transfer_setup())
+	if (xfer == NULL)
+		return;
+	// SPDX-SnippetEnd
 	if (xfer->in_progress)
 		return;
 

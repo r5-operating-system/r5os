@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Wi-Fi: Ralink and ZyDAS USB adapters use the endpoint that the driver asks for (#6229)
+
+**Problem ([#6229](https://github.com/r5-operating-system/r5os/issues/6229)).** A Ralink USB adapter has a bulk endpoint for each priority, and the driver from FreeBSD says with `ep_index` which one a transfer is for. `usbd_transfer_setup()` in the FreeBSD layer did not read that field and took the first endpoint of the right type, so all priorities went to one. The ZyDAS driver uses the same field for its commands, and these went to the endpoint for frames. Haiku has the same fault. An endpoint that was not there stopped the whole system with a panic, also where the driver says that it may be missing.
+
+**What changed.** The layer counts the endpoints of the interface as FreeBSD does (`usb_device.c`, `usbd_get_endpoint()`). It only looks at the interface that the driver asks for. An endpoint that may be missing leaves that transfer out. When another one is missing the driver gets an error, and the adapter is not used.
+
+**Limits.** A Ralink adapter with fewer than four bulk endpoints for sending is now refused, as in FreeBSD. Before, everything went to its first one. The newer Ralink driver (`if_mtw.c`) asks for the first endpoint in all its transfers, so nothing changes there.
+
+**Tested.** On the host, with the real `usb.cpp` and the transfer tables of `if_run.c` and `if_zyd.c`: `scripts/test-wlan-endpoints.sh`. The code from before this change fails it. Not tested with a Ralink or ZyDAS adapter.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
