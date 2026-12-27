@@ -907,7 +907,8 @@ command_bad_check(int argc, const char* const* argv)
 static uid_t sUser = 0;
 
 
-extern "C" uid_t
+// (weak: removed-pages.cpp has its own, for the shell of removed_pages.py)
+extern "C" __attribute__((weak)) uid_t
 __wrap_fssh_geteuid(void)
 {
 	return sUser;
