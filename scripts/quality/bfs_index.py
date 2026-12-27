@@ -63,16 +63,21 @@ class Volume:
         self.data = self.whole.read_bytes()
         self.ag_shift = struct.unpack_from("<i", self.data, 512 + 76)[0]
         self.inodes = self.index_inodes()
-        self.own = next(at for at in range(0, len(self.data), block_size)
-            if struct.unpack_from("<I", self.data, at)[0] == 0x3bbe0ad9
-            and self.run_at(at + 4)[0] == at
-            and b"own\0" in self.data[at + 232:at + block_size])
+        self.own = self.inode("own")
 
     def session(self, name: str, commands: list, **more) \
             -> tuple[list[str], str]:
         return self.host.fssh_session(self.binary, self.work,
             self.env | more.pop("env", {}), f"index-{self.block_size} {name}",
             [*commands, ("quit", False)], self.image.name, **more)
+
+    def inode(self, name: str) -> int:
+        """The place of the only node that is called \a name."""
+        item = b"\x13\0\0\0" + name.encode() + b"\0"
+        return next(at for at in range(0, len(self.data), self.block_size)
+            if struct.unpack_from("<I", self.data, at)[0] == 0x3bbe0ad9
+            and self.run_at(at + 4)[0] == at
+            and item in self.data[at + 232:at + self.block_size])
 
     def index_inodes(self) -> dict[str, int]:
         """The entries of the folder of the indices, which fit in one node."""
@@ -193,8 +198,12 @@ def stopped(volume: Volume) -> list[str]:
             used += 1
             if statuses["checkfs"] == 0:
                 more.append("checkfs did not say so")
+            if struct.unpack("<I", volume.read(tree, 4))[0] == MAGIC:
+                more.append("the index looks whole")
+            # What goes into the index now does not make it look whole either.
             later, output = volume.session(f"{name}, again", [
-                ("checkfs", False)])
+                ("r5write /myfs/new R5:data n 0 40 all 0", False),
+                ("rm /myfs/new", False), ("checkfs", False)])
             more += later
             if "invalid b+tree" not in output:
                 more.append("the next run did not see it")
@@ -236,7 +245,14 @@ def power_cut(volume: Volume) -> list[str]:
             volume.image.write_bytes(disk)
             halfway += disk[volume.tree("R5:data"):][:4] == bytes(4)
             name = f"{what}, write {stop} of {len(writes)}"
-            more, _ = volume.session(name, [("checkfs", False)])
+            whole = what == "no header" and struct.unpack_from("<I", disk,
+                volume.tree("R5:data"))[0] == MAGIC
+            more, output = volume.session(name, [
+                *([("query R5:data==*", False)] if whole else []),
+                ("checkfs", False)])
+            if whole and len(re.findall(r"^  /myfs/t/f\d+$", output,
+                    re.MULTILINE)) != MANY_FILES:
+                more.append("the index looks whole")
             problems += [f"{name}: {p}" for p in more + volume.missing(name)]
     record.unlink()
     if halfway < 4:
@@ -361,10 +377,13 @@ def kept_blocks(volume: Volume) -> list[str]:
         raise RuntimeError("the end of the volume is in use")
     # A block of a file that is not in the bitmap makes that it is written.
     own = volume.run_at(volume.own + 72)[0] // volume.block_size
-    for what, damage in (("name index", True), ("nothing else", False)):
+    for what, damage in (("name index", True), ("its inode", True),
+            ("nothing else", False)):
         for unset in (False, True):
             volume.restore()
-            if damage:
+            if what == "its inode":
+                volume.damage(volume.inodes["name"], bytes(volume.block_size))
+            elif damage:
                 volume.damage(volume.tree("name"), bytes(1024))
             volume.damage(bitmap + last, b"\xff")
             if unset:
@@ -375,7 +394,8 @@ def kept_blocks(volume: Volume) -> list[str]:
                 ("checkfs", None)])
             if (volume.read(bitmap + last, 1) == b"\xff") != damage:
                 more.append(f"the blocks were {'freed' if damage else 'kept'}")
-            if ("8 blocks that nothing uses stay in use" in output) != damage:
+            if damage != bool(re.search(
+                    r"\d+ blocks that nothing uses stay in use", output)):
                 more.append("checkfs says something else")
             later, _ = volume.session(f"{what} {unset}, again", [
                 ("checkfs", False)])
@@ -386,12 +406,129 @@ def kept_blocks(volume: Volume) -> list[str]:
     return problems
 
 
+def unread_value(volume: Volume) -> list[str]:
+    """What a file has in an index cannot be read at that moment."""
+    problems = []
+    for skip in (0, 1, 50, FILES - 1):
+        name = f"attribute {skip} is not read"
+        volume.restore()
+        for index in INDICES:
+            volume.damage(volume.tree(index), bytes(1024))
+        statuses: dict = {}
+        more, output = volume.session(name, [(f"r5fail attribute {skip}", False),
+            ("checkfs", None), ("r5fail left", False)], statuses=statuses)
+        left = re.findall(r'index "(\S+)" is not repaired', output)
+        whole = [index for index in INDICES if struct.unpack("<I",
+            volume.read(volume.tree(index), 4))[0] == MAGIC]
+        if statuses["checkfs"] == 0 or len(left) != 1 or len(whole) != 1 \
+                or left == whole:
+            more.append(f"checkfs left {left}, and {whole} look whole")
+        later, _ = volume.session(f"{name}, again", [("checkfs", False)])
+        more += later
+        problems += [f"{name}: {p}" for p in more + volume.missing(name)]
+
+    # Nothing is wrong with this volume, and checkfs does not say that it is.
+    not_compared = 0
+    for skip in (*range(0, 12), *range(100, 1100, 37)):
+        name = f"name {skip} is not read"
+        volume.restore()
+        statuses = {}
+        more, output = volume.session(name, [(f"r5fail name {skip}", False),
+            ("checkfs", None), ("r5fail left", None),
+            ("query name==f*", False)], statuses=statuses)
+        if re.search("has another value|is missing from index", output):
+            more.append("checkfs saw damage")
+        if "is not compared with index" in output:
+            not_compared += 1
+            if statuses["checkfs"] == 0:
+                more.append("checkfs did not say so")
+        found = len(re.findall(r"^  /myfs/t/f\d+$", output, re.MULTILINE))
+        if found != FILES:
+            more.append(f"{found} names left")
+        problems += [f"{name}: {p}" for p in more + volume.missing(name)]
+    if not_compared == 0:
+        problems.append("no file was left out of the comparison")
+    return problems
+
+
+def header_type(volume: Volume) -> list[str]:
+    """Only the type in the first block of an index is wrong: the other repairs
+    go on, and the type of the indices of BFS itself is known."""
+    problems = []
+    own = volume.run_at(volume.own + 72)[0] // volume.block_size
+    at = volume.block_size + own // 8
+    for index in ("name", "size", "last_modified", "R5:data"):
+        volume.restore()
+        tree = volume.tree(index)
+        volume.damage(tree + 12, struct.pack("<I", 1))
+        before = volume.read(tree, 4096)
+        # a block that is not in the bitmap, and an index without its header
+        volume.damage(at, bytes([volume.data[at] & ~(1 << own % 8)]))
+        volume.damage(volume.tree("R5:more"), bytes(1024))
+        statuses: dict = {}
+        more, _ = volume.session(f"header of {index}", [("checkfs", None),
+            ("query R5:more==*", False)], statuses=statuses)
+        known = index != "R5:data"
+        if (statuses["checkfs"] == 0) != known:
+            more.append(f"checkfs ended with {statuses['checkfs']}")
+        if volume.read(at, 1) != volume.data[at:at + 1]:
+            more.append("the bitmap is not repaired")
+        if struct.unpack("<I",
+                volume.read(volume.tree("R5:more"), 4))[0] != MAGIC:
+            more.append("R5:more is not repaired")
+        if known:
+            if volume.read(tree + 12, 4) != volume.data[tree + 12:tree + 16]:
+                more.append("the type is not repaired")
+            more += volume.missing(index)
+        elif volume.read(tree, 4096) != before:
+            more.append("the tree was written")
+        problems += [f"header of {index}: {p}" for p in more]
+    return problems
+
+
+def folder_levels(volume: Volume) -> list[str]:
+    """A folder says that it has too many levels: an index is still repaired."""
+    problems = []
+    for levels in (50000, 0xffffffff):
+        volume.restore()
+        volume.damage(volume.tree("R5:data"), bytes(1024))
+        volume.damage(volume.run_at(volume.inode("t") + 72)[0] + 8,
+            struct.pack("<I", levels))
+        name = f"{levels} levels"
+        more, _ = volume.session(name, [("checkfs", False)])
+        problems += [f"{name}: {p}" for p in more + volume.missing(name)]
+    return problems
+
+
+def two_entries(volume: Volume) -> list[str]:
+    """Two entries of a folder lead to one file: it is in the index once."""
+    volume.restore()
+    volume.damage(volume.tree("R5:data"), bytes(1024))
+    folder, length = volume.run_at(volume.inode("t") + 72)
+    first, second = (struct.pack("<q", volume.inode(name) // volume.block_size)
+        for name in ("f0", "f1"))
+    at = volume.data.index(second, folder, folder + length)
+    volume.damage(at, first)
+    # (the second file is gone, or checkfs keeps it and repairs nothing)
+    volume.damage(volume.inode("f1"), bytes(volume.block_size))
+    problems, output = volume.session("two entries", [("checkfs", None),
+        ("query R5:data==*", False)])
+    times = len(re.findall(r"^  /myfs/t/f[01]$", output, re.MULTILINE))
+    if times != 1:
+        problems.append(f"the file is found {times} times")
+    return problems
+
+
 TESTS = (("a damaged header", header), ("checkfs is stopped", stopped),
     ("a power cut in the repair", power_cut),
     ("one of two cannot be repaired", one_of_two),
     ("a file uses the same blocks", shared),
     ("a tree of another type", other_type),
-    ("blocks that only the name index knows", kept_blocks))
+    ("blocks that only the name index knows", kept_blocks),
+    ("a value that cannot be read", unread_value),
+    ("only its type is wrong", header_type),
+    ("a folder with too many levels", folder_levels),
+    ("two entries for one file", two_entries))
 
 
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,

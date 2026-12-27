@@ -249,13 +249,22 @@ struct TreeCheck {
 		fLevelCount(0),
 		fFreeCount(0),
 		fNodeSize(tree->NodeSize()),
-		fMaxLevels(tree->fHeader.MaxNumberOfLevels()),
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// (a damaged header can have any number of levels)
+		fMaxLevels(min_c(tree->fHeader.MaxNumberOfLevels(),
+			(uint32)(tree->Stream()->Size() / tree->NodeSize()))),
+		// SPDX-SnippetEnd
 		fFoundErrors(0),
 		fVisited(tree->Stream()->Size() / tree->NodeSize()),
 		fVisitedFragment(tree->Stream()->Size() / tree->NodeSize())
 	{
-		fPreviousOffsets = (off_t*)malloc(
-			sizeof(off_t) * tree->fHeader.MaxNumberOfLevels());
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		fPreviousOffsets = (off_t*)malloc(sizeof(off_t) * fMaxLevels);
+		// SPDX-SnippetEnd
 		if (fPreviousOffsets != NULL) {
 			for (size_t i = 0; i < fMaxLevels; i++)
 				fPreviousOffsets[i] = BPLUSTREE_NULL;
@@ -308,6 +317,15 @@ struct TreeCheck {
 	{
 		return fLevelCount;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	uint32 LevelLimit() const
+	{
+		return fMaxLevels;
+	}
+	// SPDX-SnippetEnd
 
 	void SetLevel(uint32 level)
 	{
@@ -944,7 +962,22 @@ BPlusTree::SetTo(Inode* stream)
 		// we can't change the header since we don't have a transaction
 		//fHeader.maximum_size = HOST_ENDIAN_TO_BFS_INT64(stream->Size());
 	}
-	if (!fHeader.IsValid()) {
+#if !_BOOT_MODE
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// checkfs makes this index again. It has no magic number on the disk before
+	// it is whole (RebuildDone()), and neither does fHeader.
+	bplustree_header checked = fHeader;
+	if (stream->GetVolume()->IndexInRepair() == stream->ID()
+		&& fHeader.magic == 0) {
+		checked.magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
+	}
+	// SPDX-SnippetEnd
+#else
+	const bplustree_header& checked = fHeader;
+#endif
+	if (!checked.IsValid()) {
 #if defined(DEBUG) && !defined(_BOOT_MODE)
 		dump_bplustree_header(&fHeader);
 		dump_block((const char*)&fHeader, 128);
@@ -1064,10 +1097,11 @@ BPlusTree::Validate(bool repair, bool& _errorsFound, bool* _entriesMissed)
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// There is one node per level at least. With too many a folder still works,
+	// and that is only logged (below).
 	const uint32 levels = fHeader.MaxNumberOfLevels();
-	if (levels == 0 || levels > fStream->Size() / fNodeSize) {
-		// There is one node per level at least, and TreeCheck has a list that
-		// long.
+	if (levels == 0
+		|| (fStream->IsIndex() && levels > fStream->Size() / fNodeSize)) {
 		dprintf("inode %" B_PRIdOFF ": the header says %" B_PRIu32
 			" levels!\n", fStream->ID(), levels);
 		_errorsFound = true;
@@ -1223,7 +1257,7 @@ BPlusTree::MakeEmpty()
 	// All of it is written, whatever was wrong with it. There is no magic until
 	// RebuildDone(): an index that is not filled to its end looks damaged, also
 	// after a power cut, and the next checkfs makes it again.
-	FillHeader(header, fStream, 0, 1);
+	FillHeader(header, fStream);
 	cached.Unset();
 		// now fHeader has it as well
 	fNodeSize = BPLUSTREE_NODE_SIZE;
@@ -1310,15 +1344,14 @@ BPlusTree::RebuildDone()
 
 
 /*!	A header for an empty tree in \a stream: after it comes the root node, and
-	then the free nodes.
+	then the free nodes. It has no magic number until RebuildDone().
 */
 /*static*/ void
-BPlusTree::FillHeader(bplustree_header* header, Inode* stream, uint32 magic,
-	uint32 levels)
+BPlusTree::FillHeader(bplustree_header* header, Inode* stream)
 {
-	header->magic = HOST_ENDIAN_TO_BFS_INT32(magic);
+	header->magic = 0;
 	header->node_size = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_NODE_SIZE);
-	header->max_number_of_levels = HOST_ENDIAN_TO_BFS_INT32(levels);
+	header->max_number_of_levels = HOST_ENDIAN_TO_BFS_INT32(1);
 	header->data_type
 		= HOST_ENDIAN_TO_BFS_INT32(ModeToKeyType(stream->Mode()));
 	header->root_node_pointer = HOST_ENDIAN_TO_BFS_INT64(BPLUSTREE_NODE_SIZE);
@@ -3354,7 +3387,12 @@ BPlusTree::_ValidateChildren(TreeCheck& check, uint32 level, off_t offset,
 		check.FoundError();
 		return B_OK;
 	}
-	if (level >= fHeader.MaxNumberOfLevels()) {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	const bool tooDeep = level >= check.LevelLimit();
+	// SPDX-SnippetEnd
+	if (tooDeep) {
 		dprintf("inode %" B_PRIdOFF ": maximum level surpassed at %" B_PRIdOFF
 			"!\n", fStream->ID(), offset);
 		check.FoundError();

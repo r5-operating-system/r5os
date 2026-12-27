@@ -284,7 +284,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			RebuildDone();
 	static	void				FillHeader(bplustree_header* header,
-									Inode* stream, uint32 magic, uint32 levels);
+									Inode* stream);
 			// SPDX-SnippetEnd
 
 			status_t			Remove(Transaction& transaction,

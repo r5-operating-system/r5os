@@ -157,6 +157,7 @@ CheckVisitor::StartBitmapPass()
 	fKnownFilesComplete = false;
 	fSharedBlocks.MakeEmpty();
 	fSharedBlocksComplete = true;
+	fNameIndexDamaged = false;
 	// SPDX-SnippetEnd
 
 	// Lock the volume's journal and block allocator
@@ -252,6 +253,9 @@ CheckVisitor::_WriteCheckBitmap()
 bool
 CheckVisitor::_NameIndexIsUnread()
 {
+	if (fNameIndexDamaged)
+		return true;
+
 	Inode* indices = GetVolume()->IndicesNode();
 	if (fKnownFilesComplete || indices == NULL || indices->Tree() == NULL)
 		return false;
@@ -304,7 +308,7 @@ CheckVisitor::WriteBackCheckBitmap()
 	}
 	// With the name index unread, a file or folder that no folder leads to
 	// may be missing here.
-	bool keepUsed = false;
+	const bool keepUsed = _NameIndexIsUnread();
 	// Blocks that are free in the bitmap but in use cannot be told apart from
 	// free ones when a repair needs a new block.
 	fBitmapReady = Control().stats.missing == 0;
@@ -331,12 +335,11 @@ CheckVisitor::WriteBackCheckBitmap()
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	if (Control().stats.freed != 0 && _NameIndexIsUnread()) {
+	if (Control().stats.freed != 0 && keepUsed) {
 		FATAL(("check: %" B_PRIu64 " blocks that nothing uses stay in use in "
 			"this run: the index \"name\" is damaged, and only that may lead "
 			"to them\n", Control().stats.freed));
 		Control().stats.freed = 0;
-		keepUsed = true;
 		if ((Control().flags & BFS_FIX_BITMAP_ERRORS) != 0)
 			fRepairFailed = true;
 	}
@@ -442,6 +445,8 @@ CheckVisitor::StartIndexPass()
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fIndicesFilled = true;
+	// From here on it has the nodes that are in the new indices.
+	memset(fCheckBitmap, 0, _BitmapSize());
 	// SPDX-SnippetEnd
 	status_t status = _PrepareIndices();
 	if (status != B_OK) {
@@ -754,6 +759,10 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Two folders, or two entries, can lead to one node.
+			if (_CheckBitmapIsUsedAt(inode->BlockNumber()))
+				break;
+			_SetCheckBitmapAt(inode->BlockNumber());
 			status = _AddInodeToIndices(inode);
 			if (status != B_OK) {
 				FATAL(("check: could not add node %" B_PRIdINO " to the "
@@ -798,11 +807,15 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 		return B_OK;
 	}
 
-	if (reason == B_BAD_DATA && parent != NULL && treeName != NULL
-		&& parent->ID() == GetVolume()->ToVnode(GetVolume()->Indices())
-		&& _VisitUnusableIndex(id, treeName)) {
-		Control().status = B_OK;
-		return B_OK;
+	if (parent != NULL && treeName != NULL
+		&& parent->ID() == GetVolume()->ToVnode(GetVolume()->Indices())) {
+		// Its entry may go below, and then nothing tells that it was there.
+		if (!strcmp(treeName, "name"))
+			fNameIndexDamaged = true;
+		if (reason == B_BAD_DATA && _VisitUnusableIndex(id, treeName)) {
+			Control().status = B_OK;
+			return B_OK;
+		}
 	}
 
 	uint32 errors = BFS_COULD_NOT_OPEN;
@@ -860,13 +873,10 @@ CheckVisitor::_VisitUnusableIndex(ino_t id, const char* name)
 	Inode* inode;
 	if (r5_open_index_inode(GetVolume(), id, name, &inode) != B_OK)
 		return false;
-	if (r5_has_other_type(inode)) {
-		// The files do not tell which of the two is right.
-		FATAL(("index \"%s\" is left alone: its inode and its tree do not "
-			"agree on its type\n", name));
-		delete inode;
-		return false;
-	}
+	// The files do not tell which of the two is right. The type of these three is
+	// known, and the inode has it.
+	const bool otherType = r5_has_other_type(inode) && strcmp(name, "name") != 0
+		&& strcmp(name, "size") != 0 && strcmp(name, "last_modified") != 0;
 
 	// The walk goes on with the next node, which has its own errors.
 	const uint32 previousErrors = Control().errors;
@@ -889,7 +899,12 @@ CheckVisitor::_VisitUnusableIndex(ino_t id, const char* name)
 	if (fUnreadFolders.Push(report) != B_OK)
 		Control().errors |= report.errors;
 
-	if (isComplete && (Control().flags & BFS_FIX_BPLUSTREES) != 0) {
+	if (otherType) {
+		FATAL(("index \"%s\" is left alone: its inode and its tree do not "
+			"agree on its type\n", name));
+		if ((Control().flags & BFS_FIX_BPLUSTREES) != 0)
+			fRepairFailed = true;
+	} else if (isComplete && (Control().flags & BFS_FIX_BPLUSTREES) != 0) {
 		status = _MarkIndexForRebuild(name, inode->BlockRun(), true);
 		if (status != B_OK) {
 			FATAL(("index \"%s\" is not repaired: %s\n", name,
@@ -1687,9 +1702,13 @@ CheckVisitor::_PrepareIndex(check_index* index)
 	if (status != B_OK)
 		return status;
 
-	Vnode vnode(GetVolume(), index->run);
+	const ino_t id = GetVolume()->ToVnode(index->run);
+	if (index->unusable)
+		GetVolume()->SetIndexInRepair(id);
+	Vnode vnode(GetVolume(), id);
 	Inode* inode;
 	status = vnode.Get(&inode);
+	GetVolume()->SetIndexInRepair(0);
 	if (status != B_OK)
 		return status;
 	if (inode->Tree() == NULL)
@@ -1832,12 +1851,14 @@ CheckVisitor::_AddInodeToIndex(Inode* inode)
 		if (check != NULL) {
 			uint8 key[MAX_INDEX_KEY_LENGTH];
 			uint16 keyLength;
-			if (_IndexKeyOf(check, inode, key, &keyLength) == B_OK) {
-				status = tree->Insert(transaction, key, keyLength,
-					inode->ID());
-				if (status != B_OK)
-					return status;
-			}
+			status = _IndexKeyOf(check, inode, key, &keyLength);
+			if (status == B_ENTRY_NOT_FOUND)
+				continue;
+			if (status == B_OK)
+				status = tree->Insert(transaction, key, keyLength, inode->ID());
+			// Without this file the index is not whole.
+			if (status != B_OK)
+				return status;
 			continue;
 		}
 		// SPDX-SnippetEnd
@@ -1861,10 +1882,21 @@ CheckVisitor::_AddInodeToIndex(Inode* inode)
 		} else {
 			uint8 key[MAX_INDEX_KEY_LENGTH];
 			size_t keyLength = sizeof(key);
-			if (inode->ReadAttribute(index->name, B_ANY_TYPE, 0, key,
-					&keyLength) == B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			const status_t readStatus = inode->ReadAttribute(index->name,
+				B_ANY_TYPE, 0, key, &keyLength);
+			// SPDX-SnippetEnd
+			if (readStatus == B_OK) {
 				status = tree->Insert(transaction, key, keyLength, inode->ID());
 			}
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (readStatus != B_OK && readStatus != B_ENTRY_NOT_FOUND)
+				status = readStatus;
+			// SPDX-SnippetEnd
 		}
 
 		if (status != B_OK)
@@ -1967,7 +1999,8 @@ CheckVisitor::_FindIndexCheck(const char* name)
 
 /*!	The key \a inode has in the index of \a check, as Index::InsertName(),
 	InsertSize(), InsertLastModified() and Inode::WriteAttribute() write it.
-	Returns B_ENTRY_NOT_FOUND when the node does not belong in that index.
+	Returns B_ENTRY_NOT_FOUND when the node does not belong in that index, and
+	another error when that cannot be told.
 	For an attribute this is the first MAX_INDEX_KEY_LENGTH bytes of its
 	data. Inode::WriteAttribute() only indexes a write at position 0, with
 	the bytes of that write, so an attribute changed later at another
@@ -1983,7 +2016,10 @@ CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 			return B_ENTRY_NOT_FOUND;
 
 		char name[B_FILE_NAME_LENGTH];
-		if (inode->GetName(name, sizeof(name)) != B_OK || name[0] == '\0')
+		status_t status = inode->GetName(name, sizeof(name));
+		if (status != B_OK)
+			return status;
+		if (name[0] == '\0')
 			return B_ENTRY_NOT_FOUND;
 
 		size_t length = strlen(name);
@@ -2015,12 +2051,12 @@ CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 	}
 
 	size_t length = MAX_INDEX_KEY_LENGTH;
-	if (inode->ReadAttribute(check->name, B_ANY_TYPE, 0, key, &length)
-			!= B_OK
-		|| length == 0
-		|| (check->keySize != 0 && length < check->keySize)) {
+	status_t status = inode->ReadAttribute(check->name, B_ANY_TYPE, 0, key,
+		&length);
+	if (status != B_OK)
+		return status;
+	if (length == 0 || (check->keySize != 0 && length < check->keySize))
 		return B_ENTRY_NOT_FOUND;
-	}
 	// A number that was made longer later (a write past its first bytes)
 	// was indexed by the write at position 0: its first keySize bytes.
 	if (check->keySize != 0)
@@ -2168,9 +2204,8 @@ r5_has_other_type(Inode* inode)
 
 
 /*!	Gives an index a new header and a root node without keys, so that its tree
-	can be opened again. BPlusTree::MakeEmpty() does the rest. Until then the
-	header says that there are no levels: that is damage, too, if this is where
-	it ends.
+	can be opened again (Volume::SetIndexInRepair()). BPlusTree::MakeEmpty() does
+	the rest.
 */
 static status_t
 r5_reset_index_tree(Inode* inode)
@@ -2202,8 +2237,7 @@ r5_reset_index_tree(Inode* inode)
 			continue;
 		}
 
-		BPlusTree::FillHeader((bplustree_header*)node, inode, BPLUSTREE_MAGIC,
-			0);
+		BPlusTree::FillHeader((bplustree_header*)node, inode);
 	}
 
 	return transaction.Done();
@@ -2366,10 +2400,18 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 						uncertain = true;
 						continue;
 					}
-				} else if (_IndexKeyOf(check, inode, nodeKey, &nodeKeyLength)
-						== B_OK) {
-					valid = QueryParser::compareKeys(check->type, key,
-						keyLength, nodeKey, nodeKeyLength) == 0;
+				} else {
+					status = _IndexKeyOf(check, inode, nodeKey, &nodeKeyLength);
+					if (status == B_OK) {
+						valid = QueryParser::compareKeys(check->type, key,
+							keyLength, nodeKey, nodeKeyLength) == 0;
+					} else if (status != B_ENTRY_NOT_FOUND) {
+						INFORM(("index \"%s\": the value of node %" B_PRIdOFF
+							" could not be read: %s\n", check->name, id,
+							strerror(status)));
+						uncertain = true;
+						continue;
+					}
 				}
 			}
 
@@ -2486,8 +2528,15 @@ CheckVisitor::_CheckIndexMembership(Inode* inode)
 
 		uint8 key[MAX_INDEX_KEY_LENGTH];
 		uint16 keyLength;
-		if (_IndexKeyOf(check, inode, key, &keyLength) != B_OK)
+		status_t status = _IndexKeyOf(check, inode, key, &keyLength);
+		if (status != B_OK) {
+			if (status != B_ENTRY_NOT_FOUND && _RepairAllowed()) {
+				FATAL(("node %" B_PRIdINO " is not compared with index \"%s\": "
+					"%s\n", inode->ID(), check->name, strerror(status)));
+				fRepairFailed = true;
+			}
 			continue;
+		}
 
 		ino_t id = inode->ID();
 		if (check->idCount > 0 && bsearch(&id, check->ids, check->idCount,
@@ -2676,13 +2725,16 @@ CheckVisitor::_AddMissingEntries(index_check* check)
 		if (status == B_OK) {
 			uint8 key[MAX_INDEX_KEY_LENGTH];
 			uint16 keyLength;
-			if (inode->IsDeleted()
-				|| _IndexKeyOf(check, inode, key, &keyLength) != B_OK) {
+			if (inode->IsDeleted())
 				continue;
-			}
+			status = _IndexKeyOf(check, inode, key, &keyLength);
+			if (status == B_ENTRY_NOT_FOUND)
+				continue;
 
 			Transaction transaction(GetVolume(), indexInode->BlockNumber());
-			if (transaction.IsStarted()) {
+			if (status != B_OK) {
+				// (counted below)
+			} else if (transaction.IsStarted()) {
 				indexInode->WriteLockInTransaction(transaction);
 				status = indexInode->Tree()->Insert(transaction, key,
 					keyLength, id);

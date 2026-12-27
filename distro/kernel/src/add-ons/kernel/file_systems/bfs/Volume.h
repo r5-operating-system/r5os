@@ -161,6 +161,13 @@ public:
 			status_t		CreateCheckVisitor();
 			void			DeleteCheckVisitor();
 			::CheckVisitor*	CheckVisitor() { return fCheckVisitor; }
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void			SetIndexInRepair(ino_t id)
+								{ fIndexInRepair = id; }
+			ino_t			IndexInRepair() const { return fIndexInRepair; }
+			// SPDX-SnippetEnd
 
 			// cache access
 			status_t		WriteSuperBlock();
@@ -227,6 +234,12 @@ protected:
 			void*			fBlockCache;
 			thread_id		fCheckingThread;
 			::CheckVisitor*	fCheckVisitor;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			ino_t			fIndexInRepair = 0;
+				// its tree may be opened without its magic number
+			// SPDX-SnippetEnd
 
 			InodeList		fRemovedInodes;
 			// SPDX-SnippetBegin

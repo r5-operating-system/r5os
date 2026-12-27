@@ -225,6 +225,8 @@ private:
 				// where _FindLostFile() goes on
 			bool				fKnownFilesComplete = false;
 				// the name index was read to its end
+			bool				fNameIndexDamaged = false;
+				// its node could not be opened
 			bool				fKnownFilesSorted = false;
 			// SPDX-SnippetEnd
 
