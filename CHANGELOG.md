@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - ramfs - a search stays right while files come and go
+
+**Problem ([#6269](https://github.com/r5-operating-system/r5os/issues/6269), [#6261](https://github.com/r5-operating-system/r5os/issues/6261), [#6259](https://github.com/r5-operating-system/r5os/issues/6259)).** A search on a ramfs volume keeps its place in an index between two results. When the file at that place was deleted, the next result was read from memory that had been given back. ramfs has `Suspend()` and `Resume()` for this, but nothing called them. Calling them would not have been enough: the iterator of the tree also remembers the node after the current one, a removal skipped or repeated a file, and the volume walked a list of listeners that changed under it.
+
+Three other faults were near it. An attribute that was written only in part did not tell its index. When memory was short while the data of a file moved from the small buffer to its cache, the file could read as zeros, or the kernel used a NULL pointer. And two debug calls used the address of a program without checking it, so any program could stop the kernel.
+
+**What changed.** Each index now knows every search that is open on it, and moves it on before a file, a link or an attribute goes away or changes its place (`_MoveIterators()`, `EntryUnlinked()`). No memory is needed for that, so it cannot fail. The iterator looks up the next node again when it moves. The listeners per file and per name are no longer used, and `Suspend()` and `Resume()` of the index iterators are gone. `ramfs_read_query()` takes the write lock, as packagefs does. `Attribute::WriteAt()` tells the index after a write that failed halfway. `DataContainer` stays with the small buffer when it cannot make a cache, and a new file that gets no cache is not made. The two debug calls are removed; nothing used them.
+
+**Limits.** A file that changes its size, date or attribute during a search can still be found twice or not at all, depending on where it goes in the index. The paths for too little memory were read and not run.
+
+**Tested.** Not yet run in R5.
+
 ## 2026-12-27 - Searches - a search for a name and a size finds its files
 
 **The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.

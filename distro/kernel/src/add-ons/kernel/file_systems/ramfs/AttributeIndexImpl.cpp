@@ -8,11 +8,9 @@
 #include "AttributeIndexImpl.h"
 #include "DebugSupport.h"
 #include "Entry.h"
-#include "EntryListener.h"
 #include "IndexImpl.h"
 #include "Misc.h"
 #include "Node.h"
-#include "NodeListener.h"
 #include "ramfs.h"
 #include "TwoKeyAVLTree.h"
 #include "Volume.h"
@@ -158,27 +156,23 @@ public:
 
 
 // Iterator
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class AttributeIndexImpl::Iterator
 	: public NodeEntryIterator<
 		AttributeNodeIterator<AttributeTree::Iterator> >,
-	  public DoublyLinkedListLinkImpl<Iterator>, public EntryListener,
-	  public NodeListener {
+		public DoublyLinkedListLinkImpl<Iterator> {
 public:
 	Iterator();
 	virtual ~Iterator();
 
-	virtual Entry *GetCurrent();
-	virtual Entry *GetCurrent(uint8 *buffer, size_t *keyLength);
-
-	virtual status_t Suspend();
-	virtual status_t Resume();
+	virtual Entry* GetCurrent();
+	virtual Entry* GetCurrent(uint8 *buffer, size_t *keyLength);
 
 	bool SetTo(AttributeIndexImpl *index, const uint8 *key, size_t length,
 			   bool ignoreValue = false);
 	void Unset();
-
-	virtual void EntryRemoved(Entry *entry);
-	virtual void NodeRemoved(Node *node);
 
 private:
 	typedef NodeEntryIterator<
@@ -187,6 +181,7 @@ private:
 private:
 	AttributeIndexImpl	*fIndex;
 };
+// SPDX-SnippetEnd
 
 
 // IteratorList
@@ -268,12 +263,11 @@ AttributeIndexImpl::Changed(Attribute *attribute, const uint8 *oldKey, size_t ol
 			if (foundAttribute && *foundAttribute == attribute) {
 				Node *node = attribute->GetNode();
 				// update the iterators
-				for (Iterator *iterator = fIterators->First();
-					 iterator;
-					 iterator = fIterators->GetNext(iterator)) {
-					if (iterator->GetCurrentNode() == node)
-						iterator->NodeRemoved(node);
-				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				_MoveIterators(node);
+				// SPDX-SnippetEnd
 				// remove and re-insert the attribute
 				it.Remove();
 				attribute->SetIndex(this, false);
@@ -329,8 +323,14 @@ AttributeIndexImpl::Removed(Attribute *attribute)
 		return false;
 
 	bool result = true;
-	if (attribute->IsInIndex())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (attribute->IsInIndex()) {
+		_MoveIterators(attribute->GetNode());
 		result = (fAttributes->Remove(attribute, attribute) == B_OK);
+	}
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -370,6 +370,32 @@ AttributeIndexImpl::InternalFind(const uint8 *key, size_t length)
 	}
 	return iterator;
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// EntryUnlinked
+void
+AttributeIndexImpl::EntryUnlinked(Entry* entry)
+{
+	RecursiveLocker locker(fVolume->GetAttributeIteratorLock());
+	for (Iterator* iterator = fIterators->First(); iterator != NULL;
+			iterator = fIterators->GetNext(iterator)) {
+		iterator->EntryRemoved(entry);
+	}
+}
+
+// _MoveIterators
+void
+AttributeIndexImpl::_MoveIterators(Node* node)
+{
+	RecursiveLocker locker(fVolume->GetAttributeIteratorLock());
+	for (Iterator* iterator = fIterators->First(); iterator != NULL;
+			iterator = fIterators->GetNext(iterator)) {
+		iterator->NodeRemoved(node);
+	}
+}
+// SPDX-SnippetEnd
 
 // _AddIterator
 void
@@ -436,52 +462,11 @@ AttributeIndexImpl::Iterator::GetCurrent(uint8 *buffer, size_t *keyLength)
 	return entry;
 }
 
-// Suspend
-status_t
-AttributeIndexImpl::Iterator::Suspend()
-{
-	status_t error = BaseClass::Suspend();
-	if (error == B_OK) {
-		if (fNode) {
-			error = fIndex->GetVolume()->AddNodeListener(this, fNode,
-														 NODE_LISTEN_REMOVED);
-			if (error == B_OK && fEntry) {
-				error = fIndex->GetVolume()->AddEntryListener(this, fEntry,
-					ENTRY_LISTEN_REMOVED);
-				if (error != B_OK)
-					fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-			}
-			if (error != B_OK)
-				BaseClass::Resume();
-		}
-	}
-	return error;
-}
-
-// Resume
-status_t
-AttributeIndexImpl::Iterator::Resume()
-{
-	status_t error = BaseClass::Resume();
-	if (error == B_OK) {
-		if (fEntry)
-			error = fIndex->GetVolume()->RemoveEntryListener(this, fEntry);
-		if (fNode) {
-			if (error == B_OK)
-				error = fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-			else
-				fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-		}
-	}
-	return error;
-}
-
 // SetTo
 bool
 AttributeIndexImpl::Iterator::SetTo(AttributeIndexImpl *index,
 	const uint8 *key, size_t length, bool ignoreValue)
 {
-	Resume();
 	Unset();
 	// set the new values
 	fIndex = index;
@@ -531,23 +516,3 @@ AttributeIndexImpl::Iterator::Unset()
 	}
 	BaseClass::Unset();
 }
-
-// EntryRemoved
-void
-AttributeIndexImpl::Iterator::EntryRemoved(Entry */*entry*/)
-{
-	Resume();
-	fIsNext = BaseClass::GetNext();
-	Suspend();
-}
-
-// NodeRemoved
-void
-AttributeIndexImpl::Iterator::NodeRemoved(Node */*node*/)
-{
-	Resume();
-	fEntry = NULL;
-	fIsNext = BaseClass::GetNext();
-	Suspend();
-}
-

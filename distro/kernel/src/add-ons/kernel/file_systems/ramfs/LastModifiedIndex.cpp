@@ -7,7 +7,6 @@
 
 #include "DebugSupport.h"
 #include "Entry.h"
-#include "EntryListener.h"
 #include "IndexImpl.h"
 #include "LastModifiedIndex.h"
 #include "Node.h"
@@ -76,26 +75,22 @@ class LastModifiedIndex::IteratorList : public DoublyLinkedList<Iterator> {};
 
 
 // Iterator
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class LastModifiedIndex::Iterator
 	: public NodeEntryIterator<LastModifiedIndex::NodeTree::Iterator>,
-	  public DoublyLinkedListLinkImpl<Iterator>, public EntryListener,
-	  public NodeListener {
+		public DoublyLinkedListLinkImpl<Iterator> {
 public:
 	Iterator();
 	virtual ~Iterator();
 
-	virtual Entry *GetCurrent();
-	virtual Entry *GetCurrent(uint8 *buffer, size_t *keyLength);
-
-	virtual status_t Suspend();
-	virtual status_t Resume();
+	virtual Entry* GetCurrent();
+	virtual Entry* GetCurrent(uint8 *buffer, size_t *keyLength);
 
 	bool SetTo(LastModifiedIndex *index, time_t modified,
 			   bool ignoreValue = false);
 	void Unset();
-
-	virtual void EntryRemoved(Entry *entry);
-	virtual void NodeRemoved(Node *node);
 
 private:
 	typedef NodeEntryIterator<LastModifiedIndex::NodeTree::Iterator> BaseClass;
@@ -103,6 +98,7 @@ private:
 private:
 	LastModifiedIndex						*fIndex;
 };
+// SPDX-SnippetEnd
 
 
 // LastModifiedIndex
@@ -170,12 +166,11 @@ LastModifiedIndex::Changed(Node *node, time_t oldModified)
 			oldModified), node, &it);
 		if (foundNode && *foundNode == node) {
 			// update the iterators
-			for (Iterator *iterator = fIterators->First();
-				 iterator;
-				 iterator = fIterators->GetNext(iterator)) {
-				if (iterator->GetCurrentNode() == node)
-					iterator->NodeRemoved(node);
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_MoveIterators(node);
+			// SPDX-SnippetEnd
 			// remove and re-insert the node
 			it.Remove();
 			error = fNodes->Insert(node);
@@ -202,8 +197,14 @@ LastModifiedIndex::NodeAdded(Node *node)
 void
 LastModifiedIndex::NodeRemoved(Node *node)
 {
-	if (node)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (node) {
+		_MoveIterators(node);
 		fNodes->Remove(node, node);
+	}
+	// SPDX-SnippetEnd
 }
 
 // InternalGetIterator
@@ -235,6 +236,32 @@ LastModifiedIndex::InternalFind(const uint8 *key, size_t length)
 	}
 	return iterator;
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// EntryUnlinked
+void
+LastModifiedIndex::EntryUnlinked(Entry* entry)
+{
+	RecursiveLocker locker(fVolume->GetAttributeIteratorLock());
+	for (Iterator* iterator = fIterators->First(); iterator != NULL;
+			iterator = fIterators->GetNext(iterator)) {
+		iterator->EntryRemoved(entry);
+	}
+}
+
+// _MoveIterators
+void
+LastModifiedIndex::_MoveIterators(Node* node)
+{
+	RecursiveLocker locker(fVolume->GetAttributeIteratorLock());
+	for (Iterator* iterator = fIterators->First(); iterator != NULL;
+			iterator = fIterators->GetNext(iterator)) {
+		iterator->NodeRemoved(node);
+	}
+}
+// SPDX-SnippetEnd
 
 // _AddIterator
 void
@@ -287,52 +314,11 @@ LastModifiedIndex::Iterator::GetCurrent(uint8 *buffer, size_t *keyLength)
 	return entry;
 }
 
-// Suspend
-status_t
-LastModifiedIndex::Iterator::Suspend()
-{
-	status_t error = BaseClass::Suspend();
-	if (error == B_OK) {
-		if (fNode) {
-			error = fIndex->GetVolume()->AddNodeListener(this, fNode,
-														 NODE_LISTEN_REMOVED);
-			if (error == B_OK && fEntry) {
-				error = fIndex->GetVolume()->AddEntryListener(this, fEntry,
-					ENTRY_LISTEN_REMOVED);
-				if (error != B_OK)
-					fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-			}
-			if (error != B_OK)
-				BaseClass::Resume();
-		}
-	}
-	return error;
-}
-
-// Resume
-status_t
-LastModifiedIndex::Iterator::Resume()
-{
-	status_t error = BaseClass::Resume();
-	if (error == B_OK) {
-		if (fEntry)
-			error = fIndex->GetVolume()->RemoveEntryListener(this, fEntry);
-		if (fNode) {
-			if (error == B_OK)
-				error = fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-			else
-				fIndex->GetVolume()->RemoveNodeListener(this, fNode);
-		}
-	}
-	return error;
-}
-
 // SetTo
 bool
 LastModifiedIndex::Iterator::SetTo(LastModifiedIndex *index, time_t modified,
 								   bool ignoreValue)
 {
-	Resume();
 	Unset();
 	// set the new values
 	fIndex = index;
@@ -372,23 +358,3 @@ LastModifiedIndex::Iterator::Unset()
 	}
 	BaseClass::Unset();
 }
-
-// EntryRemoved
-void
-LastModifiedIndex::Iterator::EntryRemoved(Entry */*entry*/)
-{
-	Resume();
-	fIsNext = BaseClass::GetNext();
-	Suspend();
-}
-
-// NodeRemoved
-void
-LastModifiedIndex::Iterator::NodeRemoved(Node */*node*/)
-{
-	Resume();
-	fEntry = NULL;
-	fIsNext = BaseClass::GetNext();
-	Suspend();
-}
-

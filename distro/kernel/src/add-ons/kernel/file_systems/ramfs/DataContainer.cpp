@@ -122,8 +122,12 @@ DataContainer::GetCache(struct vnode* vnode)
 {
 	// TODO: Because we always get the cache for files on creation vs. on demand,
 	// this means files (no matter how small) always use cache mode at present.
-	if (!_IsCacheMode())
-		_SwitchToCacheMode();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!_IsCacheMode() && _SwitchToCacheMode() != B_OK)
+		return NULL;
+	// SPDX-SnippetEnd
 	((VMForVnodeCache*)fCache)->fVnode = vnode;
 	return fCache;
 }
@@ -325,8 +329,14 @@ DataContainer::_SwitchToCacheMode()
 		return B_NO_MEMORY;
 
 	status_t error = cache->Init();
-	if (error != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (error != B_OK) {
+		cache->Delete();
 		return error;
+	}
+	// SPDX-SnippetEnd
 
 	AutoLocker<VMCache> locker(cache);
 
@@ -336,11 +346,19 @@ DataContainer::_SwitchToCacheMode()
 	fCache->virtual_end = fSize;
 
 	error = fCache->Commit(fSize, VM_PRIORITY_USER);
-	if (error != B_OK)
-		return error;
-
-	if (fSize != 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (error == B_OK && fSize != 0)
 		error = _DoCacheIO(0, fSmallBuffer, fSize, NULL, true);
+	if (error != B_OK) {
+		// the data is still in the small buffer: keep using that
+		fCache = NULL;
+		locker.Detach();
+		cache->ReleaseRefAndUnlock();
+		return error;
+	}
+	// SPDX-SnippetEnd
 
 	free(fSmallBuffer);
 	fSmallBuffer = NULL;
