@@ -504,7 +504,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
-    for name in ("bfs-write-faults", "bfs-short-writes"):
+    for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-block"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -561,6 +561,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_block_cache_get_writable",
+            "-Wl,--wrap=fssh_block_cache_get_writable_etc",
+            "-Wl,--wrap=fssh_block_cache_make_writable",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -1380,6 +1383,49 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_no_block(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Each block in turn that a new folder or index needs cannot be had
+    (bfs-no-block.cpp): it is not made with a part missing (#5909)."""
+    image = "noblock.img"
+    for command, check in (
+            ("mkdir /myfs/new", "touch /myfs/new/file"),
+            ("mkindex -t int32 r5new", None)):
+        name = f"no block for '{command}'"
+        print(f"== bfs: {name}")
+        failures: list[str] = []
+        skip = 0
+        while True:
+            shutil.copy2(work / "volume.img", work / image)
+            statuses: dict = {}
+            commands = [("sync", False), (f"r5noblock {skip}", False),
+                (command, None), ("r5noblock used", None)]
+            if check is not None:
+                # works when there is a folder, and only then
+                commands.append((check, None))
+            problems, output = fssh_session(binary, work, env, name, commands
+                + [("sync", False), ("checkfs", False), ("quit", False)],
+                image, statuses)
+            problems += checkfs_damage(output, 1)
+            made = statuses.get(command) == 0
+            if check is not None and (statuses.get(check) == 0) != made:
+                problems.append("made: " + str(made)
+                    + ", but the check says otherwise")
+            failures += [f"block {skip}: {problem}" for problem in problems]
+            if statuses.get("r5noblock used", 0) != 0 or skip == 100:
+                break
+            skip += 1
+        print(f"   {skip} blocks")
+        if skip < 5 or skip == 100:
+            failures.append(f"{skip} blocks: the test does not work")
+        if failures:
+            print("   " + "\n   ".join(failures))
+            result.fail(f"bfs: {name}: " + "; ".join(failures[:8]),
+                "look at BPlusTree::SetTo() and InodeAllocator::CreateTree()")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -1455,6 +1501,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_short_writes(binary, work, env, result)
     run_bfs_cut_and_stopped(binary, work, env, result)
     run_bfs_removed_inodes(binary, work, env, result)
+    run_bfs_no_block(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
