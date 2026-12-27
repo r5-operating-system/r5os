@@ -1812,19 +1812,25 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 	}
 
 	// We do not support queuing other transfers in tandem with a fragmented one.
-	transfer_data *it = fFirstTransfer;
-	while (it) {
-		if (it->transfer && it->transfer->TransferPipe() == transfer->TransferPipe()
-				&& it->transfer->IsFragmented()) {
-			TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
-
-			Unlock();
-			delete data;
-			return B_DEV_RESOURCE_CONFLICT;
-		}
-
-		it = it->link;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool conflict = fProcessingFragmented != NULL
+		&& fProcessingFragmented != transfer
+		&& fProcessingFragmented->TransferPipe() == transfer->TransferPipe();
+	for (transfer_data* it = fFirstTransfer; it != NULL && !conflict;
+			it = it->link) {
+		conflict = it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe()
+			&& it->transfer->IsFragmented();
 	}
+	if (conflict) {
+		TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
+		Unlock();
+		delete data;
+		return B_DEV_RESOURCE_CONFLICT;
+	}
+	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
 		fLastTransfer->link = data;
@@ -1917,14 +1923,12 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 		if (!Lock())
 			return B_ERROR;
 	}
+
+	// Linked through the transfers, so that no memory is needed: one that
+	// cannot be put on the list would end without its callback.
+	Transfer* first = NULL;
+	Transfer* last = NULL;
 	// SPDX-SnippetEnd
-
-	struct transfer_entry {
-		Transfer *			transfer;
-		transfer_entry *	next;
-	};
-
-	transfer_entry *list = NULL;
 	transfer_data *current = fFirstTransfer;
 	while (current) {
 		if (current->transfer && current->transfer->TransferPipe() == pipe) {
@@ -1935,14 +1939,16 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 				descriptor = descriptor->next_log;
 			}
 
-			transfer_entry *entry
-				= (transfer_entry *)malloc(sizeof(transfer_entry));
-			if (entry != NULL) {
-				entry->transfer = current->transfer;
-				current->transfer = NULL;
-				entry->next = list;
-				list = entry;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (last != NULL)
+				last->SetNext(current->transfer);
+			else
+				first = current->transfer;
+			last = current->transfer;
+			current->transfer = NULL;
+			// SPDX-SnippetEnd
 
 			current->canceled = true;
 		}
@@ -1952,19 +1958,22 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 
 	Unlock();
 
-	while (list != NULL) {
-		transfer_entry *next = list->next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (first != NULL) {
+		Transfer* next = first->Next();
 
 		// if the transfer is canceled by force, the one causing the
 		// cancel is possibly not the one who initiated the transfer
 		// and the callback is likely not safe anymore
 		if (!force)
-			list->transfer->Finished(B_CANCELED, 0);
+			first->Finished(B_CANCELED, 0);
 
-		delete list->transfer;
-		free(list);
-		list = next;
+		delete first;
+		first = next;
 	}
+	// SPDX-SnippetEnd
 
 	// notify the finisher so it can clean up the canceled transfers
 	release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -2239,6 +2248,13 @@ EHCI::FinishTransfers()
 				if (!transfer->canceled)
 					fProcessingPipe = transfer->transfer->TransferPipe();
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (!transfer->canceled && transfer->transfer->IsFragmented())
+					fProcessingFragmented = transfer->transfer;
+				// SPDX-SnippetEnd
+
 				transfer->link = NULL;
 				Unlock();
 			}
@@ -2261,6 +2277,15 @@ EHCI::FinishTransfers()
 								vector, vectorCount, transfer->transfer->IsPhysical(),
 								&nextDataToggle);
 						}
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						if (callbackStatus != B_OK) {
+							// The device did send it, so the toggle moved.
+							ReadActualLength(transfer->data_descriptor,
+								&nextDataToggle);
+						}
+						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor != NULL) {
 						// calculate transfered length
 						actualLength = ReadActualLength(
@@ -2289,7 +2314,20 @@ EHCI::FinishTransfers()
 
 				if (callbackStatus == B_OK && transfer->transfer->IsFragmented()) {
 					// this transfer may still have data left
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					const bool isFull = actualLength
+						== transfer->transfer->FragmentLength();
+					// SPDX-SnippetEnd
 					transfer->transfer->AdvanceByFragment(actualLength);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// A short packet ends the transfer: drop what is left of it.
+					while (!isFull && transfer->transfer->FragmentLength() > 0)
+						transfer->transfer->AdvanceByFragment(0);
+					// SPDX-SnippetEnd
 					if (transfer->transfer->FragmentLength() > 0) {
 						FreeDescriptorChain(transfer->data_descriptor);
 						// SPDX-SnippetBegin
@@ -2320,6 +2358,7 @@ EHCI::FinishTransfers()
 							// SPDX-License-Identifier: MIT
 							// a cancel finds it on the list again
 							fProcessingPipe = NULL;
+							fProcessingFragmented = NULL;
 							// SPDX-SnippetEnd
 							Unlock();
 
@@ -2330,7 +2369,7 @@ EHCI::FinishTransfers()
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						// SPDX-License-Identifier: MIT
 						// The rest cannot be sent.
-						callbackStatus = B_ERROR;
+						callbackStatus = result != B_OK ? result : B_ERROR;
 						// SPDX-SnippetEnd
 					}
 
@@ -2339,6 +2378,15 @@ EHCI::FinishTransfers()
 					actualLength = 0;
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// No fragment follows, so the callback may queue a transfer.
+				if (fProcessingFragmented != NULL && Lock()) {
+					fProcessingFragmented = NULL;
+					Unlock();
+				}
+				// SPDX-SnippetEnd
 				transfer->transfer->Finished(callbackStatus, actualLength);
 				fProcessingPipe = NULL;
 			}
