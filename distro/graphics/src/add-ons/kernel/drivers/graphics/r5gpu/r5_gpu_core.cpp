@@ -218,6 +218,9 @@ static bigtime_t sFaultLineAt = 0;
 /* The last mode-2 reset worked: the CP no longer reads old buffers, and
  * the engines of the other rings were stopped before it. */
 static bool sCpStopped = false;
+/* An engine of another ring did not stop (rings_stop), or nobody could tell.
+ * It may still reach memory, so nothing is given back until the restart. */
+static bool sRingsStuck = false;
 int32 sContexts = 0;
 static r5_ctx_counter sCtxCounter;
 r5_pasid_ida sPasids;
@@ -418,12 +421,14 @@ gpu_rings_offered()
 }
 
 
-/* Whether CS_SUBMIT takes jobs for a ring other than ring 0. */
+/* Whether CS_SUBMIT takes jobs for a ring other than ring 0. During a reset
+ * and a sleep it does not, and the driver is not asked: it may read a
+ * register. */
 static bool
 gpu_ring_usable(uint32 ring)
 {
 	return ring != 0 && ring < R5_GPU_RING_MAX && gpu_rings_offered()
-		&& gR5GpuOps.ring_usable(ring) != 0;
+		&& !sResetting && !sSleeping && gR5GpuOps.ring_usable(ring) != 0;
 }
 
 
@@ -453,13 +458,34 @@ gpu_job_passed(const gpu_job* job, const gpu_rings_seen& seen)
 }
 
 
+/* Stops the engines of the rings next to ring 0. Drops the GPU lock, so with
+ * sResetting set. False: one of them may still reach memory. */
+static bool
+gpu_rings_stop()
+{
+	if (!gpu_rings_offered())
+		return true;
+	if (!sRingsStuck) {
+		gpu_unlock();
+		bool stopped = gR5GpuOps.rings_stop(sInfo) == 0;
+		gpu_lock();
+		if (!stopped) {
+			sRingsStuck = true;
+			gpu_dprintf("gpu: another ring did not stop\n");
+		}
+	}
+	return !sRingsStuck;
+}
+
+
 /* A job of this file tree may still use its page table on a ring other than
- * ring 0. Ring 0's jobs are as_busy_until's. */
+ * ring 0. Ring 0's jobs are as_busy_until's. After a stop that failed, the
+ * driver is not asked: the table stays until the restart. */
 static bool
 gpu_rings_hold(const r5_file_tree* tree)
 {
 	return tree->owner != 0 && gpu_rings_offered()
-		&& gR5GpuOps.ring_holds(tree->owner) != 0;
+		&& (sRingsStuck || gR5GpuOps.ring_holds(tree->owner) != 0);
 }
 
 
@@ -1093,7 +1119,10 @@ gpu_retire_has_work()
 		if (sJobs[i].live)
 			return true;
 	}
-	return false;
+	/* A closed file's page table that another ring may still use: no job
+	 * and no interrupt says when that ends, so look once a second. Not once
+	 * the GPU is off: then it may never end. */
+	return sDeferTrees != NULL && gpu_rings_offered() && !sGpuOff;
 }
 
 
@@ -1359,6 +1388,8 @@ r5_file_tree_free(r5_file_tree* tree)
 		tree->deferFence = busyFence;
 		tree->deferNext = sDeferTrees;
 		sDeferTrees = tree;
+		/* The thread may sleep without a time limit (gpu_retire_has_work). */
+		r5_gpu_retire_wake();
 		return;
 	}
 	r5_file_tree_destroy(tree, seen);
@@ -2217,18 +2248,15 @@ gpu_hang_run(uint32 actions)
 		sFenceAllDirty = true;
 		if ((actions & R5_HANG_ACT_RESET) != 0) {
 			sResetting = true;
-			gpu_unlock();
 			/* After the reset the core gives memory back, so an engine
 			 * of another ring must have stopped before it. */
-			bool stopped = !gpu_rings_offered()
-				|| gR5GpuOps.rings_stop(sInfo) == 0;
+			bool stopped = gpu_rings_stop();
+			gpu_unlock();
 			bool ok = stopped && gR5GpuOps.reset_mode2 != NULL
 				&& gR5GpuOps.reset_mode2(sInfo) == B_OK;
 			gpu_lock();
-			if (!stopped) {
-				gpu_dprintf("gpu reset not tried: another ring did not "
-					"stop\n");
-			}
+			if (!stopped)
+				gpu_dprintf("gpu reset not tried\n");
 			gpu_dprintf("gpu reset mode2 %s\n", ok ? "ok" : "failed");
 			sCpStopped = ok;
 			next = r5_hang_step(&sHang, ok ? R5_HANG_EV_RESET_OK
@@ -2266,6 +2294,13 @@ gpu_hang_run(uint32 actions)
 					: R5_HANG_EV_SELFTEST_FAILED, &sHang);
 			}
 		} else if ((actions & R5_HANG_ACT_OFF) != 0) {
+			/* A second hang comes here without a reset, and a restart
+			 * may have started the other engines before it failed. */
+			if (gpu_rings_offered()) {
+				sResetting = true;
+				if (!gpu_rings_stop())
+					sCpStopped = false;
+			}
 			sGpuOff = true;
 			gpu_lost(sInfo, "gpu off");
 			/* Without a reset that worked (a second hang, a failed
@@ -2308,7 +2343,8 @@ gpu_hang_run(uint32 actions)
 void
 gpu_engine_stopped()
 {
-	if (!sGpuOff || !sLost)
+	/* The backend speaks of ring 0's engine. */
+	if (!sGpuOff || !sLost || sRingsStuck)
 		return;
 	sCpStopped = true;
 	gpu_release_parked(~0ull);
@@ -2336,6 +2372,9 @@ gpu_hang_start(gpu_client* guilty, const char* why, bool answers = true)
 		}
 		gpu_lost(sInfo, why);
 	}
+	/* Nobody can tell whether the other engines stopped. */
+	if (!answers && gpu_rings_offered())
+		sRingsStuck = true;
 	if (!answers && (actions & R5_HANG_ACT_RESET) != 0) {
 		gpu_dprintf("gpu reset not tried: no answer\n");
 		actions = r5_hang_step(&sHang, R5_HANG_EV_RESET_FAILED, &sHang);
@@ -2486,6 +2525,7 @@ gpu_watchdog()
 	bigtime_t now = system_time();
 	const gpu_rings_seen seen = gpu_hw_rings_seen();
 	gpu_job* oldest = NULL;
+	gpu_job* oldestGfx = NULL;
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		gpu_job* job = &sJobs[i];
 		if (!job->live || !job->written
@@ -2494,20 +2534,29 @@ gpu_watchdog()
 			continue;
 		if (oldest == NULL || job->submitted < oldest->submitted)
 			oldest = job;
+		if (job->ring == 0 && (oldestGfx == NULL
+				|| job->submitted < oldestGfx->submitted))
+			oldestGfx = job;
 	}
 	if (oldest == NULL)
 		return;
 	uint32 pasid = 0;
 	uint32 state = gR5GpuOps.hang_state != NULL
 		? gR5GpuOps.hang_state(&pasid) : 0;
+	/* hang_state speaks of ring 0's engine. A fatal error there is the
+	 * fault of a job of ring 0, however long another ring's job runs. */
+	if ((state & R5_GPU_HANG_FATAL) != 0) {
+		if (oldestGfx != NULL)
+			oldest = oldestGfx;
+		else
+			state = 0;
+	}
 	if ((state & R5_GPU_HANG_FATAL) == 0
 		&& !r5_job_hung(seen.ring[oldest->ring], oldest->sequence,
 			now - oldest->submitted, kWatchdogUs))
 		return;
 	gpu_client* guilty = oldest->owner;
-	/* hang_state speaks of ring 0's engine. */
-	if ((state & R5_GPU_HANG_PASID) != 0
-		&& (oldest->ring == 0 || (state & R5_GPU_HANG_FATAL) != 0)) {
+	if ((state & R5_GPU_HANG_PASID) != 0 && oldest->ring == 0) {
 		guilty = NULL;
 		for (gpu_client* scan = sClientList; scan != NULL && pasid != 0;
 				scan = scan->next) {
@@ -3947,11 +3996,12 @@ gpu_queue_write(gpu_client* client, uint32 ring, uint32* written)
 
 /* K14: writes what the queues hold, each file's oldest job for each ring
  * first, as long as something gets written. Files take turns. Returns how many jobs were
- * written. With the GPU lock; not during a reset or after a loss. */
+ * written. With the GPU lock; not during a reset or a sleep, or after a
+ * loss. */
 static uint32
 gpu_queue_pump()
 {
-	if (!sReady || sResetting || sLost || sGpuOff)
+	if (!sReady || sResetting || sSleeping || sLost || sGpuOff)
 		return 0;
 	uint32 written = 0;
 	uint32 depth = 0;

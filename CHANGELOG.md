@@ -21,13 +21,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `GET_INFO` ends with a table of the rings and the video formats. It stands after the vendor block, so nothing in front of it moves and the published libdrm package keeps working.
 - Each file has a queue per ring. Each ring next to ring 0 has 16 of the 64 job places, and ring 0 has the rest. Without such a ring, ring 0 has all 64, as before.
 - The fence page's `retired` stops before the oldest job of the file that still runs, on whichever ring. The present mark and the buffer fences remember the last job for each ring.
-- The watchdog, the busy time and the list of clients count per ring. Before a reset after a hang, the driver must stop the engines of the other rings. If one does not stop, the reset is not tried and the GPU stays off.
+- The watchdog, the busy time and the list of clients count per ring. Before a reset after a hang, and before the GPU goes off, the driver must stop the engines of the other rings. If one does not stop, the reset is not tried, the GPU stays off, and no memory that a job may use is given back until the restart. A fatal error of the graphics engine is blamed on a job of the graphics ring.
+- app_server reads a present mark again after each wait, until every job on the image is done. With jobs on two rings the later one can finish first, and the image could have been shown, or given back, while its copy still ran.
 - A driver that has another ring fills eight new entries at the end of `r5_gpu_backend.h`. The entries of ring 0 are the same, and so are the GFX9 sequences.
 - The R5 DRM library sends a video job to the ring that the table names, and refuses it when there is none. `r5gpuinfo` prints the table.
 
 **Limits.** No driver offers another ring, so nothing about videos changes yet, and every other ring number is refused as before. Intel's driver does not give the table. The reset of one engine alone comes later (step A6). The R5 DRM library in the image is a package; the new library code is used after the next build of that package.
 
-**Tested.** On the host only: `scripts/test-r5-rings.cpp` (new) runs the real core with a driver that has a second ring; it fails for each of nine rules that was broken on purpose. `scripts/test-r5-sched.cpp`, `scripts/test-r5-libdrm.c` (without the table, with ring 0 only, and with a video ring), the fence page and Intel library tests, and the other host tests in `scripts/` pass. The three kernel files pass a syntax check with the R5 compiler. Not built into an image, and not started in QEMU or on hardware.
+**Tested.** On the host only: `scripts/test-r5-rings.cpp` (new) runs the real core with a driver that has a second ring; it fails for each of 22 rules that was broken on purpose, one at a time. A review of the first version found seven mistakes; each has a test now. `scripts/test-r5-sched.cpp`, `scripts/test-r5-libdrm.c` (without the table, with ring 0 only, and with a video ring), the fence page and Intel library tests, and the other host tests in `scripts/` pass. The three kernel files and `CompositorShare.cpp` pass a syntax check with the R5 compiler. Not built into an image, and not started in QEMU or on hardware.
 
 ## 2026-12-27 - A plan for playing videos with the graphics card
 
