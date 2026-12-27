@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - BFS: a damaged index no longer stops you from saving, renaming or deleting files
+
+**Problem ([#6093](https://github.com/r5-operating-system/r5os/issues/6093), point 1).** An index is the list that searches use, for example of all names or sizes. When a block of one was damaged, every change that had to go into it failed: with a damaged `name` index no file could be made, renamed or deleted on the whole volume.
+
+**What changed.** The owner's choice: go on working until `checkfs` makes the index again, and accept that searches can miss files until then.
+
+- The first change that finds the damage is taken back as a whole and made again without that index. From then on the index is left alone, so there is never half a change in it. The syslog says it once for each index: `The index "size" of volume "Data" is damaged (...). It is not changed any more, and queries can miss files. Run checkfs to make it again.`
+- This goes for making, deleting and renaming files, folders and links, for writing and removing attributes, and for the size and date of a file.
+- `checkfs` always makes such an index again, also when its blocks can be read again by then.
+- **A search can miss files, but gives no wrong ones.** On an index that is left alone it looks at each file whether it still has the value from the index.
+- **Too little memory or a full disk is not damage.** The change is taken back, the program gets the error, and the index stays in use.
+- `resizefs` refuses while an index is damaged, and says to run `checkfs` first.
+- Live queries hear of a change when it is made, and no longer of one that is taken back.
+
+**Also fixed, found by the new tests.** With too little memory while a deleted file was cleaned up, half of that was kept: its attributes could stay in an index while its blocks were given to another file. Now all of it is taken back, and `checkfs` cleans it up. A failed write to a large attribute kept that attribute in use, so the volume could not be unmounted. A search that stopped before its end lost a little kernel memory (for `packagefs` and `ramfs`: [#6244](https://github.com/r5-operating-system/r5os/issues/6244)), and so did unmounting a volume after a transaction that changed nothing.
+
+**Limits.** That an index is left alone is known in memory only. When the volume is mounted again, the first change that comes to the damage finds it again. If the block can be read by then, the index looks whole while it is behind. `checkfs` sees that for `name`, `size` and `last_modified`, because it compares them with the files. For an index of an attribute it only finds entries that are wrong, not files that are missing. When a file with several attributes is deleted and one of their indices turns out to be damaged at that moment, a live query can hear twice that the file is gone.
+
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 310 of 311 passed. The other one, "names that come and go" of ext2, went over its limit of 60 seconds while a compiler ran next to it. Alone it passed 8 of 8 times, in 21 to 33 seconds. The new tests damage each index in several ways, and then make every kind of change, with each change once as the one that finds the damage. They also take away the memory at every step, and fill the disk. Each part of the change was left out once, and a test failed each time, except for the special files that the test shell cannot make. The files compile for R5. Not tested: no image, no QEMU, no real disk.
 ## 2026-12-27 - checkfs: an index with a damaged first block is made again
 
 **Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
