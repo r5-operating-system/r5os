@@ -1,0 +1,121 @@
+/*
+ * Copyright 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * UHCI for fragment_test.h.
+ */
+
+
+// The threads are not started: the test calls their functions itself.
+#define private public
+#include "uhci.cpp"
+#undef private
+
+typedef UHCI Controller;
+#include "fragment_test.h"
+
+
+UHCIRootHub::UHCIRootHub(Object*, int8) {}
+status_t UHCIRootHub::ProcessTransfer(UHCI*, Transfer*) { return B_ERROR; }
+
+
+static uint16
+read_io_16(pci_device*, addr_t reg)
+{
+	return (reg & 0x1f) == UHCI_FRNUM ? sFrame : 0;
+}
+
+
+static uint8 read_io_8(pci_device*, addr_t) { return 0; }
+static uint32 read_io_32(pci_device*, addr_t) { return 0; }
+static void write_io_8(pci_device*, addr_t, uint8) {}
+static void write_io_16(pci_device*, addr_t, uint16) {}
+static void write_io_32(pci_device*, addr_t, uint32) {}
+
+
+static void
+init_registers(pci_info&, pci_device_module_info& pci)
+{
+	pci.read_io_8 = read_io_8;
+	pci.read_io_16 = read_io_16;
+	pci.read_io_32 = read_io_32;
+	pci.write_io_8 = write_io_8;
+	pci.write_io_16 = write_io_16;
+	pci.write_io_32 = write_io_32;
+}
+
+
+static void controller_was_reset() {}
+
+
+static void
+set_stopped(bool stopped)
+{
+	sController->fStopThreads = stopped;
+}
+
+
+/*!	Runs the transfer of one queue head until it has nothing to do. */
+static void
+run_queue_head(uhci_qh* head)
+{
+	while ((head->element_phy & QH_TERMINATE) == 0) {
+		uhci_td* descriptor
+			= (uhci_td*)(addr_t)(head->element_phy & TD_LINK_MASK);
+		if ((descriptor->status & TD_STATUS_ACTIVE) == 0)
+			return;
+
+		const size_t length = ((descriptor->token >> 21) + 1) & 0x7ff;
+		uint8* buffer = (uint8*)(addr_t)descriptor->buffer_phy;
+		size_t done = length;
+		if ((descriptor->token & 0xff) == TD_TOKEN_IN) {
+			done = receive(buffer, length);
+			if (done == 0)
+				return;
+		} else
+			send(buffer, length);
+		count_packets((descriptor->token & 0xff) == TD_TOKEN_IN,
+			(descriptor->token & TD_TOKEN_DATA1) != 0, done);
+
+		descriptor->status = (descriptor->status
+			& ~(TD_STATUS_ACTIVE | TD_STATUS_ACTLEN_MASK))
+			| ((done - 1) & TD_STATUS_ACTLEN_MASK);
+		const bool isShort = done < length
+			&& (descriptor->status & TD_CONTROL_SPD) != 0;
+		if (isShort || (descriptor->status & TD_CONTROL_IOC) != 0)
+			release_sem(sController->fFinishTransfersSem);
+		if (isShort)
+			return;
+		head->element_phy = descriptor->link_phy;
+	}
+}
+
+
+static void
+run_controller()
+{
+	uint32 link = sController->fQueues[UHCI_BULK_QUEUE]->fQueueHead->element_phy;
+	// the queue behind it
+	uint32 debug = sController->fQueues[UHCI_DEBUG_QUEUE]->fQueueHead->this_phy;
+	while ((link & QH_TERMINATE) == 0 && (link & QH_NEXT_IS_QH) != 0) {
+		if ((link & TD_LINK_MASK) == (debug & TD_LINK_MASK))
+			break;
+		uhci_qh* head = (uhci_qh*)(addr_t)(link & TD_LINK_MASK);
+		run_queue_head(head);
+		link = head->link_phy;
+	}
+}
+
+
+static void
+run_finisher()
+{
+	set_stopped(false);
+	sController->FinishTransfers();
+	set_stopped(false);
+	sController->Cleanup();
+	set_stopped(false);
+}
+
+
+void (*gExtraTests)() = NULL;

@@ -2,28 +2,31 @@
  * Copyright 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Host test of the transfers of ohci.cpp (#5893). It runs the real file against
- * a small model of the controller, and memory can be used up at a chosen moment.
- * It is one thread: what two CPUs do at the same time is not tested.
+ * The transfers of the UHCI, OHCI and EHCI drivers on the host (#5893): what
+ * the three tests share. Each runs the real driver against a small model of its
+ * controller, and memory can be used up at a chosen moment. It is one thread:
+ * what two CPUs do at the same time is not tested.
+ *
+ * Before this is included, Controller is the class of the driver. The test has
+ * the functions that are declared here.
  */
+#ifndef USB_HOST_FRAGMENT_TEST_H
+#define USB_HOST_FRAGMENT_TEST_H
 
-
-// The threads are not started: the test calls their functions itself.
-#define private public
-#include "ohci.cpp"
-#undef private
 
 #include <sys/mman.h>
 #include <unistd.h>
 
 
-static OHCI* sOHCI;
+static Controller* sController;
 static uint32 sRegisters[1024];
+static uint16 sFrame;
 static int32 sSems[8];
 static int32 sSemCount;
 static int sFailures;
 int gTransfers;
 void (*gPrepareHook)();
+bool gNoAccess;
 
 static bool sLowMemory;
 static bool sNoMalloc;
@@ -32,10 +35,22 @@ static uint8* sMemory;
 static const size_t kMemorySize = 64 * 1024 * 1024;
 static size_t sMemoryUsed = 4096;
 
-// what the device has received or is going to send
+// what the device has received or is going to send; it waits when it has
+// nothing left
 static std::vector<uint8> sReceived;
 static std::vector<uint8> sToSend;
 static size_t sSent;
+
+
+// Runs all transfers as far as the device goes along.
+static void run_controller();
+// Runs the threads of the driver until they have nothing to do.
+static void run_finisher();
+static void set_stopped(bool stopped);
+static void init_registers(pci_info& info, pci_device_module_info& pci);
+static void controller_was_reset();
+// what only one of the drivers has: the test of that driver sets it
+extern void (*gExtraTests)();
 
 
 struct Request {
@@ -103,7 +118,7 @@ acquire_sem(sem_id id)
 	}
 
 	// nothing left to do: leave the thread function
-	sOHCI->fStopFinishThread = true;
+	set_stopped(true);
 	return B_ERROR;
 }
 
@@ -135,22 +150,34 @@ get_sem_count(sem_id id, int32* count)
 }
 
 
-static void run_controller();
+// for a test that has to know how long the driver waits
+static void (*sSnoozeHook)(bigtime_t);
 
 
 void
-snooze(bigtime_t)
+snooze(bigtime_t time)
 {
+	if (sSnoozeHook != NULL)
+		sSnoozeHook(time);
 	// The controller goes on while a cancel waits for it.
-	if (sOHCI != NULL && sOHCI->fHcca != NULL)
+	if (sController != NULL)
 		run_controller();
+	else
+		controller_was_reset();
+}
+
+
+void
+snooze_until(bigtime_t, int)
+{
+	sFrame = (sFrame + 1) & 0x7ff;
 }
 
 
 void
 controller_spin()
 {
-	sRegisters[OHCI_COMMAND_STATUS / 4] &= ~OHCI_HOST_CONTROLLER_RESET;
+	controller_was_reset();
 }
 
 
@@ -206,68 +233,6 @@ static void write_config(pci_device*, uint16, uint8, uint32) {}
 static uint32 msi_count(pci_device*) { return 0; }
 
 
-/*!	Runs one endpoint until it has nothing to do. */
-static void
-run_endpoint(ohci_endpoint_descriptor* endpoint)
-{
-	while ((endpoint->flags & OHCI_ENDPOINT_SKIP) == 0
-		&& (endpoint->head_physical_descriptor & OHCI_ENDPOINT_HALTED) == 0
-		&& (endpoint->head_physical_descriptor & OHCI_ENDPOINT_HEAD_MASK)
-			!= endpoint->tail_physical_descriptor) {
-		ohci_general_td* descriptor = (ohci_general_td*)(addr_t)
-			(endpoint->head_physical_descriptor & OHCI_ENDPOINT_HEAD_MASK);
-		size_t length = descriptor->buffer_physical == 0 ? 0
-			: descriptor->last_physical_byte_address
-				- descriptor->buffer_physical + 1;
-		uint8* buffer = (uint8*)(addr_t)descriptor->buffer_physical;
-		size_t done = length;
-		if ((endpoint->flags & OHCI_ENDPOINT_DIRECTION_IN) != 0) {
-			done = min_c(length, sToSend.size() - sSent);
-			if (done == 0)
-				return;
-			memcpy(buffer, &sToSend[sSent], done);
-			sSent += done;
-		} else
-			sReceived.insert(sReceived.end(), buffer, buffer + length);
-
-		if (done == length)
-			descriptor->buffer_physical = 0;
-		else
-			descriptor->buffer_physical += done;
-		descriptor->flags &= ~OHCI_TD_CONDITION_CODE_MASK;
-		endpoint->head_physical_descriptor
-			= descriptor->next_physical_descriptor;
-		release_sem(sOHCI->fFinishTransfersSem);
-	}
-}
-
-
-static void
-run_controller()
-{
-	for (ohci_endpoint_descriptor* endpoint = sOHCI->fDummyBulk;
-			endpoint != NULL;
-			endpoint = (ohci_endpoint_descriptor*)(addr_t)
-				endpoint->next_physical_endpoint) {
-		if (endpoint != sOHCI->fDummyBulk)
-			run_endpoint(endpoint);
-	}
-}
-
-
-static void
-run_finisher()
-{
-	sOHCI->fStopFinishThread = false;
-	sOHCI->_FinishTransfers();
-	sOHCI->fStopFinishThread = false;
-}
-
-
-OHCIRootHub::OHCIRootHub(Object*, int8) {}
-status_t OHCIRootHub::ProcessTransfer(OHCI*, Transfer*) { return B_ERROR; }
-
-
 // #pragma mark - tests
 
 
@@ -281,12 +246,50 @@ transfer_done(void* cookie, status_t status, void*, size_t length)
 }
 
 
+/*!	The device sends up to \a length bytes. 0: it has nothing now. */
+static size_t
+receive(uint8* buffer, size_t length)
+{
+	length = min_c(length, sToSend.size() - sSent);
+	memcpy(buffer, sToSend.data() + sSent, length);
+	sSent += length;
+	return length;
+}
+
+
+// the number (0 or 1) that the device expects or gives the next packet
+static bool sToggles[2];
+static int sWrongToggles;
+
+
+/*!	The packets of a descriptor go over the bus, the first one with the number
+	\a toggle. Returns the number of the next one.
+*/
+static bool
+count_packets(bool in, bool toggle, size_t length)
+{
+	if (toggle != sToggles[in])
+		sWrongToggles++;
+	const size_t packets = length == 0 ? 1 : (length + 63) / 64;
+	sToggles[in] ^= (packets & 1) != 0;
+	return sToggles[in];
+}
+
+
+static size_t
+send(const uint8* buffer, size_t length)
+{
+	sReceived.insert(sReceived.end(), buffer, buffer + length);
+	return length;
+}
+
+
 static status_t
 submit(Pipe& pipe, std::vector<uint8>& data, Request& request)
 {
 	Transfer* transfer = new Transfer(&pipe, &data[0], data.size(),
 		transfer_done, &request);
-	status_t status = sOHCI->SubmitTransfer(transfer);
+	status_t status = sController->SubmitTransfer(transfer);
 	if (status != B_OK)
 		delete transfer;
 	return status;
@@ -351,7 +354,7 @@ submit_small_when_done(void* cookie, status_t status, void* data, size_t length)
 static void
 cancel_out()
 {
-	sOHCI->CancelQueuedTransfers(&sOut, false);
+	sController->CancelQueuedTransfers(&sOut, false);
 }
 
 
@@ -372,18 +375,17 @@ main()
 	pci.read_pci_config = read_config;
 	pci.write_pci_config = write_config;
 	pci.get_msi_count = msi_count;
-	sRegisters[OHCI_REVISION / 4] = 0x10;
-	sRegisters[OHCI_RH_DESCRIPTOR_A / 4] = 2;
+	init_registers(info, pci);
 
 	Stack stack;
-	OHCI* controller = new OHCI(&info, &pci, NULL, &stack, NULL);
+	Controller* controller = new Controller(&info, &pci, NULL, &stack, NULL);
 	if (controller->InitCheck() != B_OK) {
 		printf("FAIL: no controller\n");
 		return 1;
 	}
-	sOHCI = controller;
-	sOHCI->NotifyPipeChange(&sOut, USB_CHANGE_CREATED);
-	sOHCI->NotifyPipeChange(&sIn, USB_CHANGE_CREATED);
+	sController = controller;
+	sController->NotifyPipeChange(&sOut, USB_CHANGE_CREATED);
+	sController->NotifyPipeChange(&sIn, USB_CHANGE_CREATED);
 
 	{
 		std::vector<uint8> data = pattern(20000);
@@ -427,7 +429,42 @@ main()
 		check(request.callbacks == 1 && request.status == B_OK
 				&& request.length == length,
 			"a short packet ends a large read");
-		sOHCI->CancelQueuedTransfers(&sIn, false);
+	}
+	{
+		// The short one had an odd number of packets.
+		std::vector<uint8> data(64);
+		Request request;
+		sToSend = pattern(64);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_all();
+		check(request.callbacks == 1 && request.length == 64
+				&& data == sToSend,
+			"the next read after it");
+		sController->CancelQueuedTransfers(&sIn, false);
+		run_finisher();
+	}
+	{
+		// The device has less than was asked for, and sends it.
+		std::vector<uint8> data(20000);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(100);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_all();
+		check(request.callbacks == 1 && request.status == B_OK
+				&& request.length == 100
+				&& memcmp(&data[0], &sToSend[0], 100) == 0,
+			"a short answer ends a read");
+		sToSend.resize(164, 0x5a);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(nextRequest.callbacks == 1 && nextRequest.status == B_OK
+				&& nextRequest.length == 64 && next[63] == 0x5a,
+			"the next read gets what comes after it");
+		sController->CancelQueuedTransfers(&sIn, false);
 		run_finisher();
 	}
 	{
@@ -461,7 +498,7 @@ main()
 		for (int i = 0; i < 3; i++)
 			submit(sIn, data, requests[i]);
 		sNoMalloc = true;
-		sOHCI->CancelQueuedTransfers(&sIn, false);
+		sController->CancelQueuedTransfers(&sIn, false);
 		sNoMalloc = false;
 		run_finisher();
 		check(requests[0].callbacks == 1 && requests[1].callbacks == 1
@@ -488,7 +525,7 @@ main()
 		Request request;
 		sReceived.clear();
 		sSmallRequest = Request();
-		sOHCI->SubmitTransfer(new Transfer(&sOut, &data[0], data.size(),
+		sController->SubmitTransfer(new Transfer(&sOut, &data[0], data.size(),
 			submit_small_when_done, &request));
 		run_all();
 		check(request.callbacks == 1 && sSmallStatus == B_OK
@@ -496,8 +533,48 @@ main()
 				&& sReceived.size() == kLarge + sSmall.size(),
 			"the callback of a large write queues the next transfer");
 	}
-	check(gTransfers == 0 && sOHCI->fFirstTransfer == NULL,
+	{
+		// the buffer cannot be reached when the next fragment is due
+		std::vector<uint8> data = pattern(kLarge);
+		Request request;
+		sReceived.clear();
+		submit(sOut, data, request);
+		run_controller();
+		gNoAccess = true;
+		run_all();
+		gNoAccess = false;
+		check(request.callbacks == 1 && request.status == B_NO_MEMORY
+				&& sReceived.size() == Transfer::kFragment,
+			"no access to the next fragment: an error");
+	}
+	{
+		std::vector<uint8> data(64);
+		std::vector<uint8> next(64);
+		Request request;
+		Request nextRequest;
+		sToSend = pattern(64);
+		sSent = 0;
+		submit(sIn, data, request);
+		run_controller();
+		gNoAccess = true;
+		run_finisher();
+		gNoAccess = false;
+		sToSend.resize(128, 0x5a);
+		submit(sIn, next, nextRequest);
+		run_all();
+		check(request.callbacks == 1 && request.status == B_NO_MEMORY
+				&& nextRequest.callbacks == 1 && nextRequest.status == B_OK
+				&& next[63] == 0x5a,
+			"no access to what was read: an error");
+	}
+	if (gExtraTests != NULL)
+		gExtraTests();
+	check(sWrongToggles == 0, "every packet has the right number");
+	check(gTransfers == 0 && sController->fFirstTransfer == NULL,
 		"no transfer is left");
 
 	return sFailures == 0 ? 0 : 1;
 }
+
+
+#endif	// USB_HOST_FRAGMENT_TEST_H

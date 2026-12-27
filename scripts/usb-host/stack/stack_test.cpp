@@ -307,6 +307,7 @@ class Controller : public BusManager {
 public:
 	Controller(Stack* stack)
 		: BusManager(stack, NULL), mouse(false), stalls(false),
+			refuses(false), refused(0),
 			finishTakes(0), answerAfter(0), beforeAdding(0),
 			afterAdding(0), whileCanceling(0), whileRemoving(0)
 	{
@@ -317,6 +318,10 @@ public:
 
 	virtual status_t SubmitTransfer(Transfer* transfer)
 	{
+		if (refuses && transfer->RequestData() == NULL) {
+			atomic_add(&refused, 1);
+			return B_NO_MEMORY;
+		}
 		snooze(beforeAdding);
 		mutex_lock(&fListLock);
 		fTransfers.push_back({ transfer, system_time() + answerAfter });
@@ -366,6 +371,9 @@ public:
 	bool		mouse;
 	bool		stalls;
 		// the next transfer that is no request ends with a stall
+	bool		refuses;
+		// no transfer can be queued, except a request
+	int32		refused;
 	bigtime_t	finishTakes;
 	bigtime_t	answerAfter;
 	bigtime_t	beforeAdding;
@@ -832,11 +840,24 @@ late_callback()
 }
 
 
+// the next pause of a driver ends with a signal
+static int32 sInterruptPause;
+
+
+status_t
+snooze_etc(bigtime_t time, int, uint32)
+{
+	snooze(time);
+	return atomic_get_and_set(&sInterruptPause, 0) != 0 ? B_INTERRUPTED : B_OK;
+}
+
+
 /*!	usb_hid with the loop of JoystickProtocolHandler::_Update(), which the mouse
 	and the keyboard have, too. */
 struct HIDReader {
 	HIDReader(Device* device)
-		: hid(device->USBID(), device->Configuration(), 0, -1), returned(false)
+		: hid(device->USBID(), device->Configuration(), 0, -1), returned(false),
+			interrupted(0), busy(0)
 	{
 		if (hid.InitCheck() != B_OK) {
 			printf("  usb_hid does not start\n");
@@ -856,6 +877,12 @@ struct HIDReader {
 				report->DoneProcessing();
 			else if (reader.hid.IsRemoved())
 				break;
+			else if (status == B_INTERRUPTED) {
+				// its program gets the signal and does not come back
+				atomic_add(&reader.interrupted, 1);
+				return NULL;
+			} else if (status == B_BUSY)
+				atomic_add(&reader.busy, 1);
 		}
 		reader.returned = true;
 		return NULL;
@@ -863,6 +890,9 @@ struct HIDReader {
 
 	HIDDevice	hid;
 	volatile bool returned;
+	int32		interrupted;
+	int32		busy;
+		// how many times a reader was told to try again
 	pthread_t	thread;
 };
 
@@ -912,6 +942,59 @@ stalled_mouse_pulled_out()
 }
 
 
+/*!	For half a second no transfer can be queued. A second reader waits, as for
+	a device with two kinds of reports. Both have to go on afterwards, and must
+	not have used the CPU all the time.
+*/
+static bool
+mouse_transfer_refused()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	snooze(20 * kMillisecond);
+	sController->refuses = true;
+	sController->stalls = true;
+	snooze(30 * kMillisecond);
+	pthread_t second;
+	pthread_create(&second, NULL, &HIDReader::_Run, sHIDReader);
+	snooze(500 * kMillisecond);
+	const int32 refused = sController->refused;
+	sController->refuses = false;
+	snooze(300 * kMillisecond);
+	printf("  %d attempts in half a second\n", (int)refused);
+	// each failed attempt also wakes the reader that did not make it
+	return expect(refused > 1 && refused < 20, "the reader pauses")
+		&& expect(sHIDReader->busy > refused, "the other reader is woken")
+		&& expect(sController->CountTransfers() == 1, "a transfer waits again");
+}
+
+
+/*!	The reader that tried to queue a transfer gets a signal and goes away. The
+	other one, that waited for that transfer, has to queue one.
+*/
+static bool
+mouse_reader_interrupted()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	snooze(20 * kMillisecond);
+	sController->refuses = true;
+	sController->stalls = true;
+	snooze(30 * kMillisecond);
+	pthread_t second;
+	pthread_create(&second, NULL, &HIDReader::_Run, sHIDReader);
+	snooze(20 * kMillisecond);
+	sController->refuses = false;
+	atomic_set(&sInterruptPause, 1);
+	snooze(300 * kMillisecond);
+	return expect(sHIDReader->interrupted == 1, "one reader is interrupted")
+		&& expect(sController->CountTransfers() == 1,
+			"the other one queues a transfer");
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -935,7 +1018,9 @@ static const struct {
 	{ "ID 0 is never given to an object", no_object_has_id_0 },
 	{ "a callback is late", late_callback },
 	{ "a mouse is pulled out", mouse_pulled_out },
-	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out }
+	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out },
+	{ "a transfer of a mouse cannot be queued", mouse_transfer_refused },
+	{ "the reader that tries it gets a signal", mouse_reader_interrupted }
 };
 
 

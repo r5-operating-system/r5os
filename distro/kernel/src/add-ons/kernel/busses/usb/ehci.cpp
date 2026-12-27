@@ -54,6 +54,26 @@ typedef struct {
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// how long the controller can use a queue head that was taken out of the
+// periodic list: a frame and a micro frame
+static const bigtime_t kPeriodicUnlinkDelay = 1125;
+
+
+/*!	Whether the queue head is one of the periodic list. Only those have an
+	interrupt schedule mask; in the asynchronous list it has to be 0.
+*/
+static inline bool
+is_periodic(const ehci_qh* queueHead)
+{
+	return ((queueHead->endpoint_caps >> EHCI_QH_CAPS_ISM_SHIFT)
+		& EHCI_QH_CAPS_ISM_MASK) != 0;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_bus(device_node* node, void** bus_cookie)
 {
@@ -1085,13 +1105,24 @@ EHCI::CleanupDebugTransfer(Transfer *transfer)
 	if (nextHead != NULL)
 		nextHead->prev_log = queueHead->prev_log;
 
-	queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (as in UnlinkQueueHead())
+	const bool periodic = is_periodic(queueHead);
+	if (!periodic)
+		queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetEnd
 	queueHead->prev_log = NULL;
 	queueHead->next_log = NULL;
 
-	// wait for async advance to ensure the controller does not access this
-	// queue head anymore.
-	spin(125);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// wait for async advance, or for the next frame, to ensure the controller
+	// does not access this queue head anymore.
+	spin(periodic ? kPeriodicUnlinkDelay : 125);
+	// SPDX-SnippetEnd
 
 	FreeQueueHead(queueHead);
 }
@@ -1812,19 +1843,25 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 	}
 
 	// We do not support queuing other transfers in tandem with a fragmented one.
-	transfer_data *it = fFirstTransfer;
-	while (it) {
-		if (it->transfer && it->transfer->TransferPipe() == transfer->TransferPipe()
-				&& it->transfer->IsFragmented()) {
-			TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
-
-			Unlock();
-			delete data;
-			return B_DEV_RESOURCE_CONFLICT;
-		}
-
-		it = it->link;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool conflict = fProcessingFragmented != NULL
+		&& fProcessingFragmented != transfer
+		&& fProcessingFragmented->TransferPipe() == transfer->TransferPipe();
+	for (transfer_data* it = fFirstTransfer; it != NULL && !conflict;
+			it = it->link) {
+		conflict = it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe()
+			&& it->transfer->IsFragmented();
 	}
+	if (conflict) {
+		TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
+		Unlock();
+		delete data;
+		return B_DEV_RESOURCE_CONFLICT;
+	}
+	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
 		fLastTransfer->link = data;
@@ -1917,14 +1954,12 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 		if (!Lock())
 			return B_ERROR;
 	}
+
+	// Linked through the transfers, so that no memory is needed: one that
+	// cannot be put on the list would end without its callback.
+	Transfer* first = NULL;
+	Transfer* last = NULL;
 	// SPDX-SnippetEnd
-
-	struct transfer_entry {
-		Transfer *			transfer;
-		transfer_entry *	next;
-	};
-
-	transfer_entry *list = NULL;
 	transfer_data *current = fFirstTransfer;
 	while (current) {
 		if (current->transfer && current->transfer->TransferPipe() == pipe) {
@@ -1935,14 +1970,16 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 				descriptor = descriptor->next_log;
 			}
 
-			transfer_entry *entry
-				= (transfer_entry *)malloc(sizeof(transfer_entry));
-			if (entry != NULL) {
-				entry->transfer = current->transfer;
-				current->transfer = NULL;
-				entry->next = list;
-				list = entry;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (last != NULL)
+				last->SetNext(current->transfer);
+			else
+				first = current->transfer;
+			last = current->transfer;
+			current->transfer = NULL;
+			// SPDX-SnippetEnd
 
 			current->canceled = true;
 		}
@@ -1952,19 +1989,22 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 
 	Unlock();
 
-	while (list != NULL) {
-		transfer_entry *next = list->next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (first != NULL) {
+		Transfer* next = first->Next();
 
 		// if the transfer is canceled by force, the one causing the
 		// cancel is possibly not the one who initiated the transfer
 		// and the callback is likely not safe anymore
 		if (!force)
-			list->transfer->Finished(B_CANCELED, 0);
+			first->Finished(B_CANCELED, 0);
 
-		delete list->transfer;
-		free(list);
-		list = next;
+		delete first;
+		first = next;
 	}
+	// SPDX-SnippetEnd
 
 	// notify the finisher so it can clean up the canceled transfers
 	release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -2239,6 +2279,13 @@ EHCI::FinishTransfers()
 				if (!transfer->canceled)
 					fProcessingPipe = transfer->transfer->TransferPipe();
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (!transfer->canceled && transfer->transfer->IsFragmented())
+					fProcessingFragmented = transfer->transfer;
+				// SPDX-SnippetEnd
+
 				transfer->link = NULL;
 				Unlock();
 			}
@@ -2261,6 +2308,15 @@ EHCI::FinishTransfers()
 								vector, vectorCount, transfer->transfer->IsPhysical(),
 								&nextDataToggle);
 						}
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						if (callbackStatus != B_OK) {
+							// The device did send it, so the toggle moved.
+							ReadActualLength(transfer->data_descriptor,
+								&nextDataToggle);
+						}
+						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor != NULL) {
 						// calculate transfered length
 						actualLength = ReadActualLength(
@@ -2289,7 +2345,20 @@ EHCI::FinishTransfers()
 
 				if (callbackStatus == B_OK && transfer->transfer->IsFragmented()) {
 					// this transfer may still have data left
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					const bool isFull = actualLength
+						== transfer->transfer->FragmentLength();
+					// SPDX-SnippetEnd
 					transfer->transfer->AdvanceByFragment(actualLength);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// A short packet ends the transfer: drop what is left of it.
+					while (!isFull && transfer->transfer->FragmentLength() > 0)
+						transfer->transfer->AdvanceByFragment(0);
+					// SPDX-SnippetEnd
 					if (transfer->transfer->FragmentLength() > 0) {
 						FreeDescriptorChain(transfer->data_descriptor);
 						// SPDX-SnippetBegin
@@ -2320,6 +2389,7 @@ EHCI::FinishTransfers()
 							// SPDX-License-Identifier: MIT
 							// a cancel finds it on the list again
 							fProcessingPipe = NULL;
+							fProcessingFragmented = NULL;
 							// SPDX-SnippetEnd
 							Unlock();
 
@@ -2330,7 +2400,7 @@ EHCI::FinishTransfers()
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						// SPDX-License-Identifier: MIT
 						// The rest cannot be sent.
-						callbackStatus = B_ERROR;
+						callbackStatus = result != B_OK ? result : B_ERROR;
 						// SPDX-SnippetEnd
 					}
 
@@ -2339,6 +2409,15 @@ EHCI::FinishTransfers()
 					actualLength = 0;
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// No fragment follows, so the callback may queue a transfer.
+				if (fProcessingFragmented != NULL && Lock()) {
+					fProcessingFragmented = NULL;
+					Unlock();
+				}
+				// SPDX-SnippetEnd
 				transfer->transfer->Finished(callbackStatus, actualLength);
 				fProcessingPipe = NULL;
 			}
@@ -2400,7 +2479,26 @@ EHCI::Cleanup()
 			}
 			continue;
 		}
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The doorbell says nothing about the periodic list. The controller
+		// starts at the top of that list in each frame, so it is done with them
+		// after a full frame. This is longer than that, as in Linux (9 micro
+		// frames, ehci-timer.c, EHCI_HRTIMER_UNLINK_INTR).
+		for (ehci_qh* head = freeList; head != NULL; head = head->next_log) {
+			if (is_periodic(head)) {
+				snooze(kPeriodicUnlinkDelay);
+				break;
+			}
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-License-Identifier: MIT
 		while (freeList != NULL) {
 			ehci_qh* next = freeList->next_log;
 			FreeQueueHead(freeList);
@@ -2806,7 +2904,14 @@ EHCI::UnlinkQueueHead(ehci_qh *queueHead, ehci_qh **freeListHead)
 	if (nextHead)
 		nextHead->prev_log = queueHead->prev_log;
 
-	queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A controller that is reading this queue head goes on from here. In the
+	// periodic list that must stay the rest of the periodic list.
+	if (!is_periodic(queueHead))
+		queueHead->next_phy = fAsyncQueueHead->this_phy;
+	// SPDX-SnippetEnd
 	queueHead->prev_log = NULL;
 
 	queueHead->next_log = *freeListHead;
