@@ -116,3 +116,6 @@ run_finisher()
 	sController->Cleanup();
 	set_stopped(false);
 }
+
+
+void (*gExtraTests)() = NULL;

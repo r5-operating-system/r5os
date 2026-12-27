@@ -1090,6 +1090,24 @@ OHCI::_AddPendingTransfer(Transfer *transfer,
 		// its next fragment: from here on it is on the list again
 		fProcessingFragmented = NULL;
 	}
+
+	// Apply the data toggle to the first descriptor (the others use the carry).
+	// A transfer that waits behind another one uses the carry as well: the pipe
+	// gets the new toggle only when that one is taken off the list, under this
+	// lock. A request has its own toggles.
+	if (dataDescriptor == firstDescriptor) {
+		bool isBehind = false;
+		for (transfer_data* it = fFirstTransfer; it != NULL && !isBehind;
+				it = it->link) {
+			isBehind = it->transfer != NULL
+				&& it->transfer->TransferPipe() == transfer->TransferPipe();
+		}
+		if (!isBehind) {
+			firstDescriptor->flags &= ~OHCI_TD_TOGGLE_MASK;
+			firstDescriptor->flags |= transfer->TransferPipe()->DataToggle()
+				? OHCI_TD_TOGGLE_1 : OHCI_TD_TOGGLE_0;
+		}
+	}
 	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
@@ -1215,6 +1233,15 @@ OHCI::_FinishTransfers()
 			ohci_general_td *descriptor = transfer->first_descriptor;
 			ohci_endpoint_descriptor *endpoint = transfer->endpoint;
 			status_t callbackStatus = B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the endpoint is halted, because the device sent less than was asked
+			bool haltedByShortPacket = false;
+			// the first descriptor of a request is the one of its setup stage
+			const bool isControl
+				= transfer->data_descriptor != transfer->first_descriptor;
+			// SPDX-SnippetEnd
 
 			if (endpoint->flags & OHCI_ENDPOINT_ISOCHRONOUS_FORMAT) {
 				transfer_data *next = transfer->link;
@@ -1250,6 +1277,32 @@ OHCI::_FinishTransfers()
 					TRACE("td %p still active\n", descriptor);
 					break;
 				}
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (isControl && descriptor != transfer->last_descriptor
+					&& (status == OHCI_TD_CONDITION_DATA_UNDERRUN
+						|| (status == OHCI_TD_CONDITION_NO_ERROR
+							&& descriptor->buffer_physical != 0))) {
+					// A short packet ends the data stage. The status stage
+					// still follows, and tells how the request ended.
+					if (status == OHCI_TD_CONDITION_DATA_UNDERRUN)
+						_StartStatusStage(transfer);
+					descriptor = transfer->last_descriptor;
+					continue;
+				}
+				if (status == OHCI_TD_CONDITION_DATA_UNDERRUN
+					&& transfer->incoming
+					&& (endpoint->head_physical_descriptor
+						& OHCI_ENDPOINT_HALTED) != 0) {
+					// A short packet ends the read, and that is no error. The
+					// controller halted, so that it does not ask for the rest.
+					haltedByShortPacket = true;
+					transferDone = true;
+					break;
+				}
+				// SPDX-SnippetEnd
 
 				if (status != OHCI_TD_CONDITION_NO_ERROR) {
 					// an error occured, but we must ensure that the td
@@ -1327,6 +1380,15 @@ OHCI::_FinishTransfers()
 				// SPDX-License-Identifier: MIT
 				if (!transfer->canceled && transfer->transfer->IsFragmented())
 					fProcessingFragmented = transfer->transfer;
+
+				// Store the last data toggle for next time, before another
+				// transfer can be queued. Also after an error: the packets
+				// before it went through. Clearing a stall starts at 0 again.
+				if (!transfer->canceled && callbackStatus != B_DEV_STALLED) {
+					transfer->transfer->TransferPipe()->SetDataToggle(
+						(endpoint->head_physical_descriptor
+							& OHCI_ENDPOINT_TOGGLE_CARRY) != 0);
+				}
 				// SPDX-SnippetEnd
 
 				transfer->link = NULL;
@@ -1369,11 +1431,6 @@ OHCI::_FinishTransfers()
 						actualLength = _ReadActualLength(
 							transfer->data_descriptor);
 					}
-
-					// get the last data toggle and store it for next time
-					transfer->transfer->TransferPipe()->SetDataToggle(
-						(endpoint->head_physical_descriptor
-							& OHCI_ENDPOINT_TOGGLE_CARRY) != 0);
 
 					if (transfer->transfer->IsFragmented()) {
 						// SPDX-SnippetBegin
@@ -1422,14 +1479,22 @@ OHCI::_FinishTransfers()
 				}
 				transfer->transfer->Finished(finishStatus, actualLength);
 				// SPDX-SnippetEnd
-				fProcessingPipe = NULL;
 			}
 
-			if (callbackStatus != B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (a cancel has done that, and the halt can be one of a new transfer)
+			if (!transfer->canceled
+				&& (callbackStatus != B_OK || haltedByShortPacket)) {
 				// remove the transfer and make the head pointer valid again
 				// (including clearing the halt state)
 				_RemoveTransferFromEndpoint(transfer);
 			}
+			// Only now: a cancel changes the head pointer too, and waits for
+			// this.
+			fProcessingPipe = NULL;
+			// SPDX-SnippetEnd
 
 			// free the descriptors
 			_FreeDescriptorChain(transfer->first_descriptor);
@@ -1854,11 +1919,6 @@ OHCI::_SubmitTransfer(Transfer *transfer)
 	if (result < B_OK)
 		return result;
 
-	// Apply data toggle to the first descriptor (the others will use the carry)
-	firstDescriptor->flags &= ~OHCI_TD_TOGGLE_CARRY;
-	firstDescriptor->flags |= pipe->DataToggle() ? OHCI_TD_TOGGLE_1
-		: OHCI_TD_TOGGLE_0;
-
 	// Set the last descriptor to generate an interrupt
 	lastDescriptor->flags &= ~OHCI_TD_INTERRUPT_MASK;
 	lastDescriptor->flags |=
@@ -2028,6 +2088,35 @@ OHCI::_SwitchIsochronousEndpointTail(ohci_endpoint_descriptor *endpoint,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The device sent less than was asked for in the data stage of a request, and
+	the endpoint is halted. Skips the rest of that stage.
+*/
+void
+OHCI::_StartStatusStage(transfer_data* transfer)
+{
+	// A cancel takes the transfer from the endpoint under this lock.
+	if (!Lock())
+		return;
+
+	ohci_endpoint_descriptor* endpoint = transfer->endpoint;
+	const ohci_general_td* status = transfer->last_descriptor;
+	// (it has been started before, when it was accessed)
+	if (!transfer->canceled
+		&& (endpoint->head_physical_descriptor & OHCI_ENDPOINT_HALTED) != 0
+		&& OHCI_TD_GET_CONDITION_CODE(status->flags)
+			== OHCI_TD_CONDITION_NOT_ACCESSED) {
+		// this clears the halt bit too
+		endpoint->head_physical_descriptor = (uint32)status->physical_address;
+		_WriteReg(OHCI_COMMAND_STATUS, OHCI_CONTROL_LIST_FILLED);
+	}
+	Unlock();
+}
+// SPDX-SnippetEnd
+
+
 void
 OHCI::_RemoveTransferFromEndpoint(transfer_data *transfer)
 {
@@ -2048,8 +2137,10 @@ OHCI::_RemoveTransferFromEndpoint(transfer_data *transfer)
 	ohci_general_td *descriptor = transfer->first_descriptor;
 	while (descriptor) {
 		if ((head & OHCI_ENDPOINT_HEAD_MASK) == descriptor->physical_address) {
+			// (the next transfer goes on with the data toggle)
 			endpoint->head_physical_descriptor
-				= transfer->last_descriptor->next_physical_descriptor;
+				= transfer->last_descriptor->next_physical_descriptor
+					| (head & OHCI_ENDPOINT_TOGGLE_CARRY);
 			break;
 		}
 
@@ -2345,11 +2436,25 @@ OHCI::_CreateDescriptorChain(ohci_general_td **_firstDescriptor,
 			return B_NO_MEMORY;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// With "buffer rounding" a short packet is no error, and the controller
+		// goes on with the next descriptor. That is right for the last one only:
+		// after a short packet the device has nothing for the others. Without it
+		// the endpoint halts, and _FinishTransfers() skips them. An interrupt
+		// comes within 6 frames then, also from a controller that does not send
+		// one at once for this. Both as Linux does (ohci-q.c, td_submit_urb()
+		// and td_fill()).
+		const bool isLast = i == descriptorCount - 1;
 		descriptor->flags = direction
-			| OHCI_TD_BUFFER_ROUNDING
+			| (isLast ? OHCI_TD_BUFFER_ROUNDING : 0)
 			| OHCI_TD_SET_CONDITION_CODE(OHCI_TD_CONDITION_NOT_ACCESSED)
-			| OHCI_TD_SET_DELAY_INTERRUPT(OHCI_TD_INTERRUPT_NONE)
+			| OHCI_TD_SET_DELAY_INTERRUPT(
+				isLast || direction != OHCI_TD_DIRECTION_PID_IN
+					? OHCI_TD_INTERRUPT_NONE : 6)
 			| OHCI_TD_TOGGLE_CARRY;
+		// SPDX-SnippetEnd
 
 		// link to previous
 		if (lastDescriptor)

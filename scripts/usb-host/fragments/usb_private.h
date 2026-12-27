@@ -89,10 +89,11 @@ class Pipe : public Object {
 public:
 	enum pipeDirection { In, Out, Default };
 
-				Pipe(int8 address, pipeDirection direction)
-					: fAddress(address), fDirection(direction), fToggle(false),
-						fCookie(NULL) {}
-	uint32		Type() const { return USB_OBJECT_BULK_PIPE; }
+				Pipe(int8 address, pipeDirection direction,
+						uint32 type = USB_OBJECT_BULK_PIPE)
+					: fAddress(address), fDirection(direction), fType(type),
+						fToggle(false), fCookie(NULL) {}
+	uint32		Type() const { return fType; }
 	int8		DeviceAddress() const { return fAddress; }
 	uint8		EndpointAddress() const { return 1; }
 	usb_speed	Speed() const { return PIPE_SPEED; }
@@ -110,6 +111,7 @@ public:
 private:
 	int8		fAddress;
 	pipeDirection fDirection;
+	uint32		fType;
 	bool		fToggle;
 	void*		fCookie;
 };
@@ -130,12 +132,14 @@ public:
 						usb_callback_func callback, void* cookie)
 					: fPipe(pipe), fData(data), fFragmented(length > kFragment),
 						fActualLength(0), fCallback(callback), fCookie(cookie),
-						fNext(NULL)
+						fRequest(NULL), fNext(NULL)
 					{ fVector.base = (addr_t)data; fVector.length = length;
 						gTransfers++; }
 				~Transfer() { gTransfers--; }
 	Pipe*		TransferPipe() const { return fPipe; }
-	usb_request_data* RequestData() const { return NULL; }
+	usb_request_data* RequestData() const { return fRequest; }
+	void		SetRequestData(usb_request_data* request)
+					{ fRequest = request; }
 	usb_isochronous_data* IsochronousData() const { return NULL; }
 	generic_io_vec* Vector() { return &fVector; }
 	size_t		VectorCount() const { return 1; }
@@ -170,6 +174,7 @@ private:
 	size_t		fActualLength;
 	usb_callback_func fCallback;
 	void*		fCookie;
+	usb_request_data* fRequest;
 	Transfer*	fNext;
 };
 
