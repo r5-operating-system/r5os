@@ -22,6 +22,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Nothing to test. The facts come from the sources of Linux, Mesa and FFmpeg that the document names, and from the headers of the firmware files.
 
+## 2026-12-27 - Appearance Kit: a segmented control takes the size a program asks for
+
+**Problem ([#6252](https://github.com/r5-operating-system/r5os/issues/6252)).** `BSegmentedControl` always gave its own size to the layout. `SetExplicitMinSize()`, `SetExplicitPreferredSize()` and `SetExplicitMaxSize()` did nothing, while every Haiku control looks at them. TowerUp asked for 152 pixels for its speed buttons and got 99.
+
+**What changed.** The three size calls go through `BLayoutUtils::ComposeSize()`, as in `BAccentButton`. With `SetEqualWidths(true)` a wider size is shared among the segments. Without it, the segments keep their own width and the rest of the well stays empty; the header says so.
+
+**Who notices.** In this repository only the tabs on the page of an app in Appsolutely ask for a size of their own. They can only get wider in a narrow window. No other control changes.
+
+**Tested.** A small program that asks a control for its sizes ran in QEMU on the build before and on the build with this change. With a minimum of 300, a preferred width of 320 and a maximum of 340 the control said 93 before, and says 300, 320 and 340 now; without a size of its own it says 93 in both. The page of an app in Appsolutely looks the same in both at the normal window size, because the tabs already get 347 pixels there and ask for at least 300. A narrower window was not looked at, and no other screen with this control was opened.
+
 ## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
 
 **Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124), [#6248](https://github.com/r5-operating-system/r5os/issues/6248)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
