@@ -55,6 +55,14 @@ get_accelerant_hook(uint32 feature, void* data)
 		case B_DPMS_MODE:
 			return (void*)radeon_dpms_mode;
 		case B_SET_DPMS_MODE:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// It only remembered the mode there (#6163); app_server answers
+			// B_UNSUPPORTED without the hook.
+			if (!radeon_hd_uses_dce(gInfo->shared_info->chipsetID))
+				return NULL;
+// SPDX-SnippetEnd
 			return (void*)radeon_dpms_set_hook;
 
 		/* mode configuration */
