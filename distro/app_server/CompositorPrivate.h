@@ -80,7 +80,7 @@ static const bigtime_t kReportInterval = 10000000;
 // #5548: the retire thread waits in the kernel for an overtaken image's
 // mark in slices this long (a timeout logs a GPU dump, so it is long: a
 // copy behind a frame of over a second is a hang, not a game).
-static const uint64 kShareRetireSlice = 1000000;
+static const bigtime_t kShareRetireSlice = 1000000;
 // #5548: who gave an overtaken image back (gpu_debug counts):
 // the retire thread on its first look, the retire thread after the
 // kernel's fence wait, or the compose thread on its per-refresh look.

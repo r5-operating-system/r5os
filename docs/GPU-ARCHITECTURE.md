@@ -142,13 +142,13 @@ The three sensor calls (`+ 35` to `+ 37`, API minor 1, 13 Dec 2026) are answered
 
 | Call | Purpose | Corresponds to (libdrm_amdgpu) |
 |---|---|---|
-| `GET_INFO` | Common part: version, capabilities, vendor, PCI ID, VRAM and GART sizes, the GPU address-space layout, clock frequency of the timestamps. Then a **vendor block** with its own size and version: for AMD the fields RADV needs (family, GC version, shader engines and CUs, `GB_ADDR_CONFIG`, firmware versions); for Intel `r5_gpu_intel_info` (I3a, 11 Dec 2026): PCI device and revision, graphics version, platform, LLC, the MOCS table the kernel programmed, the slice, subslice and EU fuse masks with their maxima, the PPGTT and global GTT sizes, and the engines with the `CS_SUBMIT` ring of each. The timestamp clock and the memory stay in the common part | `amdgpu_query_info`, `amdgpu_query_gpu_info`, `amdgpu_query_firmware_version` |
+| `GET_INFO` | Common part: version, capabilities, vendor, PCI ID, VRAM and GART sizes, the GPU address-space layout, clock frequency of the timestamps. Then a **vendor block** with its own size and version: for AMD the fields RADV needs (family, GC version, shader engines and CUs, `GB_ADDR_CONFIG`, firmware versions); for Intel `r5_gpu_intel_info` (I3a, 11 Dec 2026): PCI device and revision, graphics version, platform, LLC, the MOCS table the kernel programmed, the slice, subslice and EU fuse masks with their maxima, the PPGTT and global GTT sizes, and the engines with the `CS_SUBMIT` ring of each. The timestamp clock and the memory stay in the common part. After the vendor block comes the **table of rings** (`r5_gpu_engine_table`, 27 Dec 2026, "More than one ring" below) | `amdgpu_query_info`, `amdgpu_query_gpu_info`, `amdgpu_query_firmware_version` |
 | `READ_REG` | Read a register from a fixed allow-list (for example `GB_ADDR_CONFIG`). Anything outside the list is refused | `amdgpu_read_mm_registers` |
 | `CTX_CREATE` / `CTX_DESTROY` | Context with its own GPU address space (VMID) | `amdgpu_cs_ctx_create`, `amdgpu_device_initialize` |
 | `BO_CREATE` / `BO_FREE` | Buffer in VRAM or GTT, flags for CPU access. Returns a handle and, for CPU access, an area | `amdgpu_bo_alloc`, `amdgpu_bo_free` |
 | `BO_MAP` | Area for the CPU mapping | `amdgpu_bo_cpu_map` |
 | `VA_MAP` / `VA_UNMAP` | Buffer at a GPU address in the context | `amdgpu_bo_va_op` |
-| `CS_SUBMIT` | IB list, buffer list, dependencies in and out. Returns a scheduler number at once; the job may still wait in its file's queue (interface 2, "Work queue") | `amdgpu_cs_submit_raw2` |
+| `CS_SUBMIT` | IB list, buffer list, dependencies in and out, and the ring (0, or another usable ring of the table in `GET_INFO`). Returns a scheduler number at once; the job may still wait in its file's queue (interface 2, "Work queue") | `amdgpu_cs_submit_raw2` |
 | `FENCE_WAIT` | Wait for a scheduler number, with a timeout: done when that job retired or ended | `amdgpu_cs_query_fence_status` |
 | `SYNCOBJ_*` | Create, wait, signal, export and import of sync objects | `drmSyncobj*` |
 | `BO_EXPORT` / `BO_IMPORT` | Share a buffer with app_server for presentation | `amdgpu_bo_export` / `import` (dma-buf) |
@@ -175,13 +175,30 @@ Design and the reasons: `docs/design/GPU-SUBMIT-QUEUE.md` (K14 of GPU performanc
 
 - **`CS_SUBMIT` does not wait.** It checks the call, gives the job the next **scheduler number** (one 64-bit counter for the device, from 1) and puts it in its file's queue. When the queue is empty, its waits are met and the ring has room, the same thread writes it to the ring at once, as before. Otherwise the retire thread writes it later, each file's oldest job first, the files in turn. The only wait left in `CS_SUBMIT` is for a free job slot (64 live jobs, at most 16 queued per file).
 - **The ring write is the old code.** `gpu_job_write()` runs what `CS_SUBMIT` ran before, in the same order: the IB checks, the cache-line flushes, the debug and PASID, the VMID, the vendor's `user_submit`. Nothing in the vendor ops or below changes, so the GFX9 contracts in `GRAPHICS.md` (ring order, registers, PSP, firmware, ring contents, the reset and the stop at shutdown) do not change. Ring numbers stay inside the kernel and the vendor drivers.
-- **Done.** A scheduler number is done when it was handed out and no live job carries it: the job retired from the ring, or it ended without running. A file's queue goes to the ring in order and the ring retires in order, so a file's own numbers finish in order (the fence page's `retired`). Numbers of different files can finish out of order.
+- **Done.** A scheduler number is done when it was handed out and no live job carries it: the job retired from the ring, or it ended without running. A file has one queue per ring, and each ring retires in order. On one ring a file's own numbers finish in order; on two rings a later one can finish first. The fence page's `retired` therefore stops before the oldest job of the file that still runs or waits. Numbers of different files can finish out of order.
 - **Waits** of a queued job look only at jobs submitted before it, and a binary wait compares with the point the syncobj had at `CS_SUBMIT`. A job that waits for and signals the same syncobj (RADV's queue syncobj) does not wait for itself.
 - **A job that fails after `CS_SUBMIT` returned** (its waits not met in 15 s, no ring room or no VMID for 100 ms, an indirect buffer no longer mapped): it ends, its signal points are set so no waiter hangs, its file is lost as after a hang (`ECANCELED`, Vulkan reports device lost), and the rest of that file's queue ends with it. Log: `r5 gpu: queued job <n> failed: wait|room|vmid|mapped|flush|ring|lost`. Before the queue, the same cases refused the `CS_SUBMIT` itself.
 - **Hang, reset, close, stop.** A loss or a reset ends every job, queued ones too; every file that had a context is lost by the hang policy anyway. During a reset nothing is written. Closing a file ends its queued jobs. At driver stop the queues end before the vendor's stop hook.
 - **gpu_debug**, every 10 s while jobs went through: `10 s submit direct <n> queued <n> failed <n> queue depth max <n> queue to ring us avg <n> max <n>`.
 - **Host test:** `scripts/test-r5-sched.cpp` runs the decisions of `r5_sched.h` (done, next job, binary wait point, write, wait or fail) on a model ring.
 - **Memory accounting** per team, released when a team ends.
+
+### More than one ring (27 Dec 2026)
+
+The first step of video decoding in the code (step A2 of `docs/design/VIDEO-DECODE.md`). The interface, the core and the R5 DRM library can use rings next to ring 0, the graphics ring. **No driver offers one yet**, so on every GPU only ring 0 takes jobs, as before, and `CS_SUBMIT` refuses every other number.
+
+- **The table.** `GET_INFO` ends with `r5_gpu_engine_table`: one row per ring (engine, the number for `CS_SUBMIT`, the alignment of a job's address and size, whether it takes jobs now) and one row per video format. It stands after the vendor block, at `sizeof(r5_gpu_info) + vendor_block_size`, so nothing in front of it moves. The R5 DRM library is a prebuilt package; with the table inside the common part, a kernel that is newer than that package would give it a vendor block in the wrong place. A caller with a buffer that ends before the table does not get it. `size` 0 means that the driver has no table; Intel's has none yet.
+- **A queue per file per ring.** A file's jobs for one ring go to it in order. Between two rings, also in one file, only sync objects give an order, as Vulkan describes it.
+- **Places.** Of the 64 live jobs, each usable ring next to ring 0 has 16 of its own and ring 0 has the rest. Without such a ring, ring 0 has all 64. At most 16 jobs per file wait in the queue of each ring.
+- **Numbers.** `sequence` stays a scheduler number of the device. With two rings a file's later job can finish first. The fence page's `retired` then stops before the oldest job that still runs, so "every job of this file up to `retired` is done" stays true. `BO_PRESENT_MARK` and `BO_FENCE` remember the last job for each ring, and answer with the highest one that is not done; a reader that waits asks again. app_server does so through `r5_mark_wait()` (`r5_share.h`), with one budget for all waits on an image.
+- **Who may use another ring.** Only a file with an address space of its own. The driver looks at the job once (`ring_check`), and the core checks at `CS_SUBMIT` and again before the ring write that its buffers are mapped.
+- **Hang.** The watchdog looks at each job on its own ring. A hang on another ring resets the whole GPU, like one on ring 0. Before that reset, and before the GPU goes off, the driver must stop the other engines (`rings_stop`), because the core gives memory back afterwards. If one does not stop, the reset is not tried, the GPU stays off, and the core keeps every buffer and page table that a job may use until the computer restarts, also when ring 0's driver says that its own engine stopped. The same holds when the chip does not answer after a sleep. A fatal error of ring 0's engine is blamed on a job of ring 0, however old a job on another ring is. A reset of one engine alone is a later step (A6).
+- **Closing.** A file's page table stays until no other ring can use it any more (`ring_holds`). While such a table waits, the retire thread looks once a second, because no job or interrupt says when the wait ends.
+- **During a reset and a sleep** no other ring takes jobs, and the core does not ask `ring_usable`. `engine_info`, `ring_seen` and `ring_holds` can still be called then, so they only read the driver's memory.
+- **The driver's side** is eight entries at the end of `r5_gpu_backend.h`. A driver fills all of them or none. The entries of ring 0 did not change, nor did the GFX9 contracts in `GRAPHICS.md`.
+- **The R5 DRM library** sends `AMDGPU_HW_IP_VCN_DEC` to the ring that the table gives for video decoding, and refuses it when there is none. All buffers of one job go to one ring.
+- **What a driver with a video ring still has to do:** drop the video engine's TLB after an unmap and before freed video memory is used again, and start its engines in `restart`.
+- **Host tests:** `scripts/test-r5-rings.cpp` runs the real core with a driver that offers a second ring. `scripts/test-r5-sched.cpp` tests the decisions, `scripts/test-r5-libdrm.c` the library.
 
 ### GPU address space in M4 and M5
 
@@ -214,7 +231,7 @@ A wait that is already decided needs no call. `R5_GPU_FENCE_PAGE` (`+ 34`, addit
 
 - `DRM_IOCTL_SYNCOBJ_WAIT` and `SYNCOBJ_TIMELINE_WAIT` when every handle is decided: signalled (`0`), or not signalled with a timeout of 0 (`ETIME`). The rule is the kernel's (`gpu_list_ready`, `gpu_list_submitted`), as an inline function in `r5_gpu.h` (`r5_gpu_fence_wait_list`).
 - `DRM_IOCTL_SYNCOBJ_QUERY` (the point).
-- `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. A file's jobs reach the ring in order and the ring retires in order, so that sequence is done (interface 2: scheduler numbers of this file).
+- `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. A file's jobs reach a ring in order and the ring retires in order, and with jobs on two rings `retired` stops before the oldest one that still runs, so that sequence is done (interface 2: scheduler numbers of this file).
 
 Everything else goes to the kernel as before: a wait that would block, an error case (a handle that does not exist; without `FOR_SUBMIT` a point never submitted), a binary syncobj whose point caught up while a job that lists it is still live (the kernel decides that with the ring's fence), a WAIT_CS whose sequence is above `retired`, every number that can be another file's job (a sync file's wait: another file's queue can still hold a job below this file's `retired`), and every answer while the block says `GONE`.
 
@@ -377,7 +394,7 @@ Do not add Intel code before I0, and do not change shipped interface calls for I
 
 ## Video decoding (design, 27 Dec 2026)
 
-Playing videos with the graphics card, on AMD first and then on Intel, is designed in `docs/design/VIDEO-DECODE.md`. Nothing of it is built yet. It adds a table of rings and formats to `GET_INFO`, lets `CS_SUBMIT` use another ring than 0, and gives each file one queue per ring. Those changes come into this document with the code.
+Playing videos with the graphics card, on AMD first and then on Intel, is designed in `docs/design/VIDEO-DECODE.md`. The rings in the interface, the core and the R5 DRM library are built ("More than one ring" above). The video engine itself is not, so no driver offers a ring for it.
 
 ## GPU Driver Kit
 
