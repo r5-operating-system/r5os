@@ -157,6 +157,7 @@ public:
 			status_t		MarkDamagedIndex(Transaction& transaction,
 								Inode* index);
 			void			MarkDamagedIndices();
+			void			IndicesNotFound(const char* name, status_t reason);
 			bool			HasDamagedIndex() const
 								{ return fDamagedIndices != NULL; }
 			int32			DamagedIndicesFound() const
@@ -316,6 +317,8 @@ protected:
 				// see AddDamagedIndex()
 			int32			fDamagedIndicesFound;
 				// only goes up
+			bool			fIndicesNotFound = false;
+				// the syslog has it
 
 			struct kept_size : DoublyLinkedListLinkImpl<kept_size> {
 				kept_size*		nextInTable;

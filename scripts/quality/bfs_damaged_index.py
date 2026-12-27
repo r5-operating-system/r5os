@@ -496,6 +496,7 @@ def after_change(volume: Volume, old: int, new: int) -> list[str]:
     ask = [command for value in VALUES for command in
         (("r5say asked R5:more", False), (f"query R5:more=={value}*", False))]
     left = {}
+    folder_missed = 0
     # (all of them take minutes, and the others are the same for each length)
     faults = FAULTS if (old, new) == (8, 8) else FAULTS[::2] + FAULTS[-1:]
     inode = volume.inodes["R5:more"] // volume.block_size
@@ -516,6 +517,13 @@ def after_change(volume: Volume, old: int, new: int) -> list[str]:
                 ("checkfs", False), *ask, ("checkfs", False)])
             more += later
             before_check, wanted = values(after)
+            if "The folder of the indices of volume" in output:
+                # (there is no mark, and the log says to run checkfs)
+                folder_missed += 1
+                if not fault[-1].isdigit():
+                    more.append("the folder was not read a second time")
+                problems += [f"{name}: {p}" for p in more]
+                continue
             if change not in statuses:
                 return [*problems, *(f"{name}: {p}" for p in more)]
             made = {"zf3", "zf1"} if new else {"zf3"}
@@ -541,6 +549,8 @@ def after_change(volume: Volume, old: int, new: int) -> list[str]:
                 break
         else:
             problems.append(f"{fault}: too many blocks")
+    if folder_missed == 0 or folder_missed > 6:
+        problems.append(f"{folder_missed} times no folder of the indices")
     # (a passing error that is known as one is taken back)
     if not left or any("memory" in fault for fault in left) or (
             (old, new) == (8, 8) and len({"r5noblock {}", "r5noread {}"}
@@ -659,6 +669,7 @@ def no_mark(volume: Volume) -> list[str]:
     """The index cannot be opened, more than once, and the change goes on
     without it: the mark follows later, when it can be read again."""
     problems = []
+    found = 0
     for skip in range(400):
         volume.restore()
         statuses: dict = {}
@@ -666,12 +677,155 @@ def no_mark(volume: Volume) -> list[str]:
         more, output = volume.session("no mark", [
             (f"r5noread {skip} 6", False), (change, None),
             ("r5noread used", None), ("sync", False)], statuses=statuses)
-        if DAMAGED.findall(output) and not volume.marked("R5:more"):
-            more.append("the mark did not follow")
+        if DAMAGED.search(output):
+            found += 1
+            if not volume.marked("R5:more"):
+                more.append("the mark did not follow")
         problems += [f"no mark, block {skip}: {p}" for p in more]
         if statuses["r5noread used"] != 0:
+            if found == 0:
+                problems.append("no mark: no damage, the test does not work")
             return problems
     return [*problems, "no mark: too many blocks"]
+
+
+def folder_unreadable(volume: Volume) -> list[str]:
+    """A part of the folder of the indices cannot be read, or is not there, and
+    that does not pass: the work goes on without those indices."""
+    volume.restore()
+    # (too many for one node; "last_modified", "name" and "size" come last)
+    problems, _ = volume.session("many indices", [
+        *((f"mkindex R5:a-long-name-for-an-index-{i}", False)
+            for i in range(150)), ("sync", False)])
+    contents = volume.image.read_bytes()
+    folder = volume.run_at(512 + 124)[0]
+    runs = [struct.unpack_from("<iHH", contents, folder + 72 + 8 * i)
+        for i in range(12)]
+    blocks = [(group << volume.ag_shift) + start + i
+        for group, start, length in runs for i in range(length)]
+    met = {"read": 0, "found": 0}
+    for how, block in [*(("read", block) for block in blocks),
+            *(("found", i) for i in range(1, 12) if runs[i][2] != 0)]:
+        volume.image.write_bytes(contents)
+        if how == "found":
+            # (the size stays, so this is a stream that is too short)
+            volume.damage(folder + 72 + 8 * block, bytes(8 * (12 - block)))
+        name = f"block {block} of the folder is not {how}"
+        change = [(command, False) for command, _ in CHANGES]
+        more, output = volume.session(name, [(f"r5noread at {block}", False),
+            *change, ("sync", False), ("r5noread used", None)]
+            if how == "read" else [*change, *((f"r5write /myfs/t/f1 "
+                f"R5:a-long-name-for-an-index-{i} z 0 8 all 0", False)
+                for i in range(150)), ("sync", False),
+            *((f"query R5:a-long-name-for-an-index-{i}==*", None)
+                for i in range(150))])
+        if "volume doesn't have indices" in output:
+            continue
+        told = output.count("The folder of the indices of volume")
+        if told > 1:
+            more.append(f"the log says it {told} times")
+        met[how] += told
+        if how == "found":
+            if told and "reading query failed" not in output:
+                more.append("it looks as if there is no such index")
+        else:
+            again, _ = volume.session(f"{name}, repair", [("checkfs", False)])
+            later, output = volume.session(f"{name}, repaired", [
+                ("checkfs", False), ("query name==new", False)])
+            more += again + later
+            if WRONG.search(output):
+                more.append("there is still damage")
+            if not re.search(r"^  /myfs/t/new$", output, re.M):
+                more.append("the new file is not found after checkfs")
+        problems += [f"{name}: {p}" for p in more]
+    if 0 in met.values():
+        problems.append(f"{met}: the test does not work")
+
+    # The inode of an index cannot be read, and a moment later it can.
+    volume.restore()
+    block = volume.inodes["name"] // volume.block_size
+    more, output = volume.session("the inode of name", [
+        (f"r5noread at {block}", False), ("touch /myfs/t/new", False),
+        ("r5noread used", False), ("checkfs", False),
+        ("query name==new", False)])
+    if DAMAGED.findall(output) != ["name"]:
+        more.append("the damage was not found once")
+    if not re.search(r"^  /myfs/t/new$", output, re.M):
+        more.append("the new file is not found after checkfs")
+    return problems + [f"the inode of name: {p}" for p in more]
+
+
+def shared(volume: Volume) -> list[str]:
+    """checkfs found that a file has the same blocks as an index. Nothing is
+    written there, also not after the index could not be read for a while."""
+    volume.restore()
+    volume.break_index("R5:data", "last leaf")
+    index = volume.inodes["R5:data"]
+    length = volume.run_at(index + 72)[1]
+    volume.damage(volume.own + 72, volume.data[index + 72:index + 80])
+    for at in (96, 136):
+        volume.damage(volume.own + 72 + at, struct.pack("<q", length))
+    change = "r5write /myfs/t/f1 R5:data z 0 8 all 0"
+    before = volume.contents("R5:data")
+    problems, output = volume.session("shared", [("checkfs", None),
+        # (so that its inode leaves the memory)
+        ("ls /myfs/t", False), (f"r5noread at {index // volume.block_size}",
+            False), (change, False), ("r5noread used", False),
+        ("sync", False), (change, False)])
+    if "something else uses its blocks" not in output:
+        problems.append("checkfs did not say so")
+    if volume.contents("R5:data") != before:
+        problems.append("the blocks were written")
+    return [f"shared: {p}" for p in problems]
+
+
+def folder_blocks(volume: Volume) -> list[str]:
+    """An index claims the blocks of a folder. The folder keeps its magic
+    number: without it the folder cannot be opened."""
+    problems = []
+    volume.restore()
+    folder = volume.inode("t")
+    run = volume.data[folder + 72:folder + 80]
+    at = volume.run_at(folder + 72)[0]
+    volume.damage(volume.inodes["R5:data"] + 72, run)
+    volume.damage(volume.inodes["R5:data"] + 72 + 136,
+        struct.pack("<q", 64 * NODE))
+    # The new value belongs in the last node, and that one is damaged.
+    volume.inodes["t"] = folder
+    volume.nodes["t"] = [at + first
+        for first in range(0, volume.run_at(folder + 72)[1], NODE)]
+    volume.break_index("t", "last leaf")
+    del volume.inodes["t"], volume.nodes["t"]
+    change = ("r5write /myfs/t/f1 R5:data z 0 8 all 0", False)
+    more, output = volume.session("the blocks of a folder", [change,
+        ("sync", False), ("r5read /myfs/t/f1 R5:data f1.bin", False)])
+    if DAMAGED.findall(output) != ["R5:data"]:
+        more.append("the damage was not found")
+    if output.count("does not know yet") != 1:
+        more.append("the log does not say once that there is no mark")
+    if volume.read(at, 4) != volume.data[at:at + 4]:
+        more.append("the folder has no magic number any more")
+    # checkfs says what is wrong, and after that nothing is written in it,
+    # also not when a block cannot be read for a while
+    for skip in range(0, 40):
+        again, output = volume.session("a folder, checkfs", [("checkfs", None),
+            (f"r5noread {skip} 6", False), (change[0], None),
+            ("r5noread used", None), ("sync", False),
+            ("r5read /myfs/t/f1 R5:data f1.bin", False)])
+        more += again
+        if volume.read(at, 4) != volume.data[at:at + 4]:
+            more.append(f"no magic number after checkfs, block {skip}")
+            break
+    problems += [f"the blocks of a folder: {p}" for p in more]
+
+    volume.restore()
+    volume.damage(at, bytes(4))
+    statuses: dict = {}
+    more, output = volume.session("a folder without its number", [
+        (change[0], None), ("checkfs", None)], statuses=statuses)
+    if statuses[change[0]] == 0:
+        more.append("it can be opened")
+    return problems + [f"a folder without its number: {p}" for p in more]
 
 
 def half_filled(volume: Volume) -> list[str]:
@@ -727,6 +881,28 @@ def wrong_type(volume: Volume) -> list[str]:
                     - (file == "f10" and index == "size"):
                 more.append(f"{file} is found {found.count(file)} times")
         problems += [f"{name}: {p}" for p in more]
+
+    # These are as long, and have always been kept up to date.
+    for index, query, old in (("size", "size==5000", "size==8000"),
+            ("last_modified", "last_modified>=0", None)):
+        volume.restore()
+        name = f"an uint64 for {index}"
+        # (S_LONG_LONG_INDEX and S_ULONG_LONG_INDEX)
+        at = volume.inodes[index]
+        mode = struct.unpack_from("<I", volume.data, at + 20)[0]
+        volume.damage(at + 20, struct.pack("<I", mode ^ 0o30000000))
+        volume.damage(at + 60, b"GLLU")
+        volume.damage(volume.tree(index) + 12, struct.pack("<I", 4))
+        more, output = volume.session(name, [("r5size /myfs/t/f10 8000 all 0", False), ("sync", False),
+            ("r5size /myfs/t/f10 5000 all 0", False), ("sync", False),
+            (f"query {query}", False),
+            *([("r5say old", False), (f"query {old}", False)] if old else [])])
+        first, _, last = output.partition("old\n")
+        if not re.search(r"^  /myfs/t/f10$", first, re.M):
+            more.append("the file is not found")
+        if re.search(r"^  /myfs/t/f10$", last, re.M):
+            more.append("the old value is still there")
+        problems += [f"{name}: {p}" for p in more]
     return problems
 
 
@@ -768,6 +944,20 @@ def query_ends(volume: Volume) -> list[str]:
             if "||" in query and not re.search(r"^  /myfs/t/f1$", output, re.M):
                 more.append("the other half of the question is not answered")
             problems += [f"{query}, {how}: {p}" for p in more]
+    # The other half has all the files that can be in the answer.
+    for query in ('((R5:data!=x)&&(name=="f0"))', '((name=="f0")&&(R5:data!=x))'):
+        volume.restore()
+        # (a string: the parser cannot compare raw data)
+        node = volume.inode("f0")
+        at = volume.data.index(b"TWAR\x07\0\x08\0R5:data", node)
+        volume.damage(at, b"RTSC")
+        volume.break_index("R5:data", "header")
+        more, output = volume.session(query, [(f"query {query}", False)])
+        if "reading query failed" in output or "Files can be missing" in output:
+            more.append("a whole answer ends with an error")
+        if not re.search(r"^  /myfs/t/f0$", output, re.M):
+            more.append("the file is not found")
+        problems += [f"{query}: {p}" for p in more]
     volume.restore()
     more, output = volume.session("queries without damage", [
         ("query R5:none==1", False), ("query name==nobody", False),
@@ -807,7 +997,10 @@ TESTS = (("changes go on", changes), ("each change", first),
     ("another length", other_length), ("no mark at first", no_mark),
     ("checkfs is stopped", half_filled), ("another type", wrong_type),
     ("its inode is gone", entry_gone), ("a search ends at it", query_ends),
-    ("not opened again", not_opened_again))
+    ("not opened again", not_opened_again),
+    ("a bad block in the folder of the indices", folder_unreadable),
+    ("the blocks of a folder", folder_blocks),
+    ("the blocks of a file", shared))
 
 
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,

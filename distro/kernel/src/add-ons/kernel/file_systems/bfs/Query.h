@@ -56,6 +56,8 @@ private:
 			// SPDX-License-Identifier: MIT
 			status_t		fMissed = B_OK;
 				// why files can be missing from the answer
+			bool			fIsSearching = false;
+				// not when an index is only opened to see how large it is
 			// SPDX-SnippetEnd
 };
 

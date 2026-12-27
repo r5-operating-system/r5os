@@ -151,7 +151,17 @@ struct Query::QueryPolicy {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		_NoteMissed(index.context, attribute, status);
+		// Before the search the parser only looks which side of an "and" has
+		// the smallest index, and the other side can have all files. (Not for
+		// these two: a file is then compared with an empty size or date.) With
+		// B_QUERY_NON_INDEXED, all files are looked at in the name index.
+		Context* context = index.context;
+		const bool isNumber = strcmp(attribute, "size") == 0
+			|| strcmp(attribute, "last_modified") == 0;
+		if (isNumber || (context->fIsSearching
+				&& ((context->fImpl->Flags() & B_QUERY_NON_INDEXED) == 0
+					|| strcmp(attribute, "name") == 0)))
+			_NoteMissed(context, attribute, status);
 		// SPDX-SnippetEnd
 		return status;
 	}
@@ -502,7 +512,9 @@ Query::GetNextEntry(struct dirent* entry, size_t size)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fIsSearching = true;
 	status_t status = fImpl->GetNextEntry(entry, size);
+	fIsSearching = false;
 	if (status == B_ENTRY_NOT_FOUND && fMissed != B_OK) {
 		// This is not the end of a whole answer. It is told once: who asks
 		// again gets the end.

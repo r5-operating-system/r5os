@@ -15,6 +15,8 @@
 			fails when the r5noblock before it was not used up, and forgets it
 		r5noread <skip> [<times>] [memory]
 			the same for blocks that BFS only reads, so many times in a row
+		r5noread at <block>
+			that block can never be read, until "r5noread used"
 		r5noread used
 			fails when not one read did
 		r5say <words>
@@ -41,6 +43,7 @@ static int sFailGet = -1;
 static fssh_status_t sGetError = FSSH_B_IO_ERROR;
 static int sFailRead = -1;
 static int sReadFailures = 0;
+static fssh_off_t sBadBlock = -1;
 static bool sReadFailed = false;
 static fssh_status_t sReadError = FSSH_B_IO_ERROR;
 
@@ -53,8 +56,12 @@ get_fails()
 
 
 static bool
-read_fails()
+read_fails(fssh_off_t block = -1)
 {
+	if (block >= 0 && block == sBadBlock) {
+		sReadFailed = true;
+		return true;
+	}
 	if (sFailRead < 0)
 		return false;
 	if (sFailRead > 0) {
@@ -113,7 +120,7 @@ extern "C" fssh_status_t __real_fssh_block_cache_get_etc(void* cache,
 extern "C" const void*
 __wrap_fssh_block_cache_get(void* cache, fssh_off_t block)
 {
-	return read_fails() ? NULL : __real_fssh_block_cache_get(cache, block);
+	return read_fails(block) ? NULL : __real_fssh_block_cache_get(cache, block);
 }
 
 
@@ -121,7 +128,7 @@ extern "C" fssh_status_t
 __wrap_fssh_block_cache_get_etc(void* cache, fssh_off_t block,
 	const void** _block)
 {
-	return read_fails() ? sReadError
+	return read_fails(block) ? sReadError
 		: __real_fssh_block_cache_get_etc(cache, block, _block);
 }
 
@@ -156,7 +163,14 @@ command_no_read(int argc, const char* const* argv)
 		return FSSH_B_BAD_VALUE;
 	if (strcmp(argv[1], "used") == 0) {
 		sFailRead = -1;
+		sBadBlock = -1;
 		return sReadFailed ? FSSH_B_OK : FSSH_B_ERROR;
+	}
+	if (strcmp(argv[1], "at") == 0 && argc == 3) {
+		sReadFailed = false;
+		sReadError = FSSH_B_IO_ERROR;
+		sBadBlock = atoll(argv[2]);
+		return FSSH_B_OK;
 	}
 	const bool memory = strcmp(argv[argc - 1], "memory") == 0;
 	sReadFailed = false;

@@ -341,6 +341,7 @@ public:
 			// that changes belongs in it.
 			bool				IsLeftAlone() const
 									{ return fHeader.magic == 0 && !fInRebuild; }
+			void				RebuildStopped() { fInRebuild = false; }
 			// SPDX-SnippetEnd
 	static	int32				TypeCodeToKeyType(type_code code);
 	static	int32				ModeToKeyType(mode_t mode);
