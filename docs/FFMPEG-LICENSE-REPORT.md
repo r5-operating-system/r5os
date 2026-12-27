@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # FFmpeg 8.1: licence report and inventory
 
-For step A1 of `docs/design/VIDEO-DECODE.md` ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)): R5's own FFmpeg 8.1.4 for the Media Kit plugin, with Vulkan and without GPL or "nonfree" parts. The owner chose an own FFmpeg on 27 Dec 2026. **The list and the package form below are a proposal and wait for an OK.** Nothing is built yet.
+For step A1 of `docs/design/VIDEO-DECODE.md` ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)): R5's own FFmpeg 8.1.4 for the Media Kit plugin, with Vulkan and without GPL or "nonfree" parts. The owner chose an own FFmpeg on 27 Dec 2026. The list was approved the same day. The recipe is `distro/ffmpeg`, and `docs/FFMPEG.md` describes the result.
 
 ## Proposal in short
 
@@ -46,7 +46,7 @@ At build time only: NASM (BSD-2-Clause) and the cross compiler.
 | Opus, Speex, Vorbis, libvpx, WebP, OpenJPEG, Snappy | BSD | FFmpeg's own decoders come first. These libraries only add encoders that the plugin does not offer |
 | LADSPA | LGPL-2.1-or-later | A filter for sound plug-ins, not used |
 
-Seven packages are then needed by nothing else in the build: `fdk_aac`, `lame`, `soxr`, `snappy`, `speex`, `libvpx1.16` and `opus`. They can leave the image if nothing asks for them by name, which I check with the image list when the change is made.
+Seven packages are then needed by nothing else in the build: `fdk_aac`, `lame`, `soxr`, `snappy`, `speex`, `libvpx1.16` and `opus`. Of the packages in the build tree, only `ffmpeg6` asks for them, and no file in the others names their libraries. The Godot packages and 23 small apps of the store were not there to check; they are not on the image. Two other libraries did come to the image only through `ffmpeg6` and are used by something else: `libvorbisfile` (Haiku's `libmidi` links it) and `libharfbuzz` (FreeType opens it by itself). The `haiku` package now asks for both.
 
 ## Duties
 
@@ -89,12 +89,12 @@ HaikuPorts has `ffmpeg8-8.1.4-1` with files of the same names that ours would ha
 | **Own names (proposal):** `--build-suffix=_r5`, and version names of our own in the libraries | Never a collision. An update of `ffmpeg8` cannot change how R5 plays video. Our list can stay short | Someone who installs a program with `ffmpeg8` has FFmpeg twice, about 25 MB unpacked for today's version |
 | Our own `ffmpeg8` in place of theirs | One copy | Ours must then have everything that those 14 programs need, fdk-aac included. The next `ffmpeg8` from HaikuPorts replaces ours, and video goes back to the processor without a word |
 
-The version names inside the libraries (`LIBAVCODEC_62`) get an R5 name too. A program that uses `ffmpeg8` itself and also plays through the Media Kit then has both in one process, and each finds its own functions. That is to be proven in the build with a small test program.
+The version names inside the libraries (`LIBAVCODEC_62`) get an R5 name too. A program that uses `ffmpeg8` itself and also plays through the Media Kit then has both in one process, and each finds its own functions. `distro/ffmpeg/test` has the test program for that.
 
 **Way back.** The plugin keeps building with `ffmpeg6`: `BuildFeatures` takes the R5 package when it is there and `ffmpeg6` otherwise. Going back is one line in the package list, not another change of the code.
 
 ## What still has to be shown
 
-- That FFmpeg 8.1.4 and the plugin compile with R5's cross compiler. That comes after the OK, in an own folder.
-- The size of the package.
+- That the test program with two FFmpegs in one process passes on R5.
+- How the libraries reach a computer that updates from an older R5: the update service skips a package that the computer does not have (`docs/LIBR5.md`, "Update service").
 - That every format plays as before. That needs R5 itself, so the build and test of the lead.

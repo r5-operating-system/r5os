@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Media - the FFmpeg add-on builds with FFmpeg 8.1 (#6265)
+
+**Problem.** Decoding video on the graphics card needs an FFmpeg with Vulkan. HaikuPorts has none, and the Media Kit add-on did not compile with FFmpeg 8.
+
+**What changed.**
+
+- `distro/ffmpeg` builds FFmpeg 8.1.4 for R5, LGPL-2.1-or-later, with library names and symbol versions of its own. The package is not uploaded, so the image still has `ffmpeg6`.
+- `AVCodecEncoder.cpp`, `AVFormatWriter.cpp` and `AVFormatWriter.h` of the add-on are in `distro/media`. They no longer use `avcodec_close()` and the format lists that FFmpeg 8 drops. The same files build with FFmpeg 6.
+- `BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list, and `ffmpeg6_devel` otherwise.
+- The `haiku` package asks for `libvorbisfile` and `libharfbuzz`. `libmidi` and FreeType use them, but only `ffmpeg6` brought them to the image.
+- `scripts/ffmpeg-formats.py` compares what two builds of FFmpeg can do. Nothing that the add-on can reach is gone (`docs/FFMPEG.md`).
+
+**Tested.** On the host only. FFmpeg and the add-on compile and link with the R5 cross compiler, the add-on against both versions, with warnings as errors. The test with two FFmpegs in one process compiles, and each of its files asks for its own symbol versions.
+
+**Not tested.** No image, no QEMU, no playing or saving on R5. The test program has not run.
+
+**Limits.** An update from an older R5 would not install a new package: the update service skips what the computer does not have. How FFmpeg gets there is open.
+
 ## 2026-12-27 - A plan for playing videos with the graphics card
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.

@@ -199,17 +199,32 @@ if [ IsPackageAvailable mesa_devel ] {
 
 
 # FFmpeg
-if [ IsPackageAvailable ffmpeg6_devel ] {
-	local ffmpegLibs = libavformat.so libavcodec.so libavfilter.so libswscale.so
-		libavutil.so libswresample.so ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's own FFmpeg (distro/ffmpeg, docs/FFMPEG.md) when it is in the package
+# list. Without it the plugin is built with HaikuPorts' ffmpeg6.
+local ffmpegPackage = ffmpeg6 ;
+local ffmpegSuffix = "" ;
+local ffmpegHeaders = $(developHeadersDir) ;
+if [ IsPackageAvailable r5_ffmpeg_devel ] {
+	ffmpegPackage = r5_ffmpeg ;
+	ffmpegSuffix = _r5 ;
+	ffmpegHeaders = $(developHeadersDir)/r5_ffmpeg ;
+}
+# SPDX-SnippetEnd
+if [ IsPackageAvailable $(ffmpegPackage)_devel ] {
+	local ffmpegLibs = libavformat libavcodec libavfilter libswscale libavutil
+		libswresample ;
+	ffmpegLibs = $(ffmpegLibs)$(ffmpegSuffix).so ;
 
 	ExtractBuildFeatureArchives ffmpeg :
-		file: base ffmpeg6
+		file: base $(ffmpegPackage)
 			runtime: lib
-		file: devel ffmpeg6_devel
+		file: devel $(ffmpegPackage)_devel
 			depends: base
 			libraries: $(developLibDir)/$(ffmpegLibs)
-			headers: $(developHeadersDir)
+			headers: $(ffmpegHeaders)
 		;
 
 	EnableBuildFeatures ffmpeg ;
