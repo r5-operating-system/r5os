@@ -12,6 +12,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Temperature sensors: the drivers no longer write straight into a program (#6159)
+
+**Problem.** The `ioctl()` of `pch_thermal` and `acpi_thermal` that gives the temperatures wrote its answer through the pointer of the program. On a processor with SMAP that faults in the kernel, and a wrong pointer was not caught.
+
+**What changed.** Both fill a structure in the kernel and copy it with `user_memcpy()`, as `amd_thermal` does since #6154. A length that is given and too small is refused with `B_BAD_VALUE`. A length of 0 is still accepted: programs call these without one. The two drivers moved to `distro/`.
+
+**Limits.** Read in the code, not tried on a computer: QEMU has neither sensor.
+
+## 2026-12-26 - Two threads that write to one open file no longer lose data (#6156)
+
+**Problem.** `write()` without a position read the position of the file, wrote, and moved the position after that. Two threads, or a program and its child, that used the same descriptor could take the same position. One wrote over the other. `read()` could give both the same part.
+
+**What changed.** For a regular file, `read()`, `readv()`, `write()`, `writev()` and `lseek()` on one descriptor now come one after the other. The descriptor has a lock for its position. With `O_SYNC`, the next one does not wait for the disk. Calls with a position (`pread()`, `pwrite()`), pipes, sockets and devices are as before: one call on a pipe can wait for ever, and must not hold up the others. A thread that waits for its turn can be killed.
+
+**Limits.** Two programs that open the same file themselves each have their own position, and still have to use `O_APPEND` or a lock.
+
+## 2026-12-26 - Disk images: a new image with the name of a deleted one works (#6105)
+
+**Problem.** After an image was mounted, its virtual disk stays. When the file was deleted and a new one was made with the same name, `mkfs` got the old virtual disk, because it was looked up by the path only. That disk still had the deleted file open, so the new file stayed empty and `mkfs` said "invalid superblock". `mount` then removed the old disk, so the next time it worked.
+
+**What changed.** A virtual disk remembers which file it was made for. Another file with the same path gets a disk of its own, and the old one is removed. If a volume on the old one is still mounted, both stay: the mounted volume works on the old file.
+
+**Limits.** That is only so when the new file is there at once. The kernel looks every second whether the file of a virtual disk is still at its path. When it is not, a volume on it is unmounted, also when it is in use. That was so before.
+
+## 2026-12-26 - ext2, ext3 and ext4: a folder can be listed while it changes (#6130)
+
+**Problem.** Listing a folder could stop with "bad data" when another program removed a file from it at the same moment. The driver kept its place as a position in a block. When a name goes away, the entry before it takes the space, and that position could then be in the middle of an entry.
+
+**What changed.** Each time the listing goes on, the driver walks through the block to the first name at or after its place, as Linux does. It also sees blocks that the folder got since. When the first name of a block is removed, the second one stays where it is: it was moved to the front, and a listing that was already there skipped it.
+
+**Limits.** In a folder with an index, a block that is full is split, and half of its names move to a new block. A listing that had passed them gives them a second time. The other half is sorted, so a name that the listing had not seen yet can end up before its place, and is left out. Both were so before, and #6130 stays open for them.
+
+## 2026-12-27 - NTFS: a file that could not be made leaves nothing behind
+
+**Problem ([#5978](https://github.com/r5-operating-system/r5os/issues/5978)).** When memory ran out while a file was made on an NTFS disk, three things could go wrong: the driver deleted a node that the kernel still used, a reference was never given back, and the file stayed on the disk although the program got an error.
+
+**What changed.** `fs_create()` makes its cookie before the file, so nothing can fail after it. When `fs_generic_create()` cannot publish the new node or give it a file cache, it removes the file from the disk again and gives the node back to the kernel with `remove_vnode()` and `put_vnode()`.
+
+**Limits.** Found and fixed by reading. These errors only happen when memory is nearly gone, and were not provoked.
+
 ## 2026-12-27 - Files: the target of a very long symlink is read right
 
 **Problem ([#5981](https://github.com/r5-operating-system/r5os/issues/5981)).** The kernel read at most 1024 characters of the target of a symlink, but told the program the length of the whole target. A program with a larger buffer, such as `cp`, then took what happened to be in the rest of its buffer for a part of the target.

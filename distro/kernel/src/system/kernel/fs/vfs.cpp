@@ -3541,6 +3541,18 @@ fd_is_file(struct file_descriptor* descriptor)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+fd_is_regular_file(struct file_descriptor* descriptor)
+{
+	return descriptor->ops == &sFileOps
+		&& S_ISREG(descriptor->u.vnode->Type());
+}
+// SPDX-SnippetEnd
+
+
 static int
 get_new_fd(struct fd_ops* ops, struct fs_mount* mount, struct vnode* vnode,
 	void* cookie, int openMode, bool kernel)
