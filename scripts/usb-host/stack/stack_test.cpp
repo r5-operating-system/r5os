@@ -307,6 +307,7 @@ class Controller : public BusManager {
 public:
 	Controller(Stack* stack)
 		: BusManager(stack, NULL), mouse(false), stalls(false),
+			refuses(false), refused(0),
 			finishTakes(0), answerAfter(0), beforeAdding(0),
 			afterAdding(0), whileCanceling(0), whileRemoving(0)
 	{
@@ -317,6 +318,10 @@ public:
 
 	virtual status_t SubmitTransfer(Transfer* transfer)
 	{
+		if (refuses && transfer->RequestData() == NULL) {
+			atomic_add(&refused, 1);
+			return B_NO_MEMORY;
+		}
 		snooze(beforeAdding);
 		mutex_lock(&fListLock);
 		fTransfers.push_back({ transfer, system_time() + answerAfter });
@@ -366,6 +371,9 @@ public:
 	bool		mouse;
 	bool		stalls;
 		// the next transfer that is no request ends with a stall
+	bool		refuses;
+		// no transfer can be queued, except a request
+	int32		refused;
 	bigtime_t	finishTakes;
 	bigtime_t	answerAfter;
 	bigtime_t	beforeAdding;
@@ -912,6 +920,32 @@ stalled_mouse_pulled_out()
 }
 
 
+/*!	For half a second no transfer can be queued. A second reader waits, as for
+	a device with two kinds of reports. Both have to go on afterwards, and must
+	not have used the CPU all the time.
+*/
+static bool
+mouse_transfer_refused()
+{
+	sController->mouse = true;
+	Device* device = plug_in();
+	sHIDReader = new HIDReader(device);
+	snooze(20 * kMillisecond);
+	sController->refuses = true;
+	sController->stalls = true;
+	snooze(30 * kMillisecond);
+	pthread_t second;
+	pthread_create(&second, NULL, &HIDReader::_Run, sHIDReader);
+	snooze(500 * kMillisecond);
+	const int32 refused = sController->refused;
+	sController->refuses = false;
+	snooze(300 * kMillisecond);
+	printf("  %d attempts in half a second\n", (int)refused);
+	return expect(refused > 1 && refused < 20, "the reader pauses")
+		&& expect(sController->CountTransfers() == 1, "a transfer waits again");
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -935,7 +969,8 @@ static const struct {
 	{ "ID 0 is never given to an object", no_object_has_id_0 },
 	{ "a callback is late", late_callback },
 	{ "a mouse is pulled out", mouse_pulled_out },
-	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out }
+	{ "a mouse is pulled out after a stall", stalled_mouse_pulled_out },
+	{ "a transfer of a mouse cannot be queued", mouse_transfer_refused }
 };
 
 

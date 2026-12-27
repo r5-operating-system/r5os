@@ -119,6 +119,12 @@ private:
 			uint8				fEndpointAddress;
 
 			int32				fTransferScheduled;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// how many times in a row a transfer could not be queued
+			int32				fFailedTransfers = 0;
+			// SPDX-SnippetEnd
 			size_t				fTransferBufferSize;
 			uint8 *				fTransferBuffer;
 

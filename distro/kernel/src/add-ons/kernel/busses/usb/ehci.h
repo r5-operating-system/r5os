@@ -239,6 +239,13 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		sem_id						fFinishTransfersSem;
 		thread_id					fFinishThread;
 		Pipe *						fProcessingPipe;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A fragmented transfer that is being finished. It is not on the list,
+		// but its next fragment can still follow.
+		Transfer*					fProcessingFragmented = NULL;
+		// SPDX-SnippetEnd
 
 		ehci_qh *					fFreeListHead;
 		sem_id						fCleanupSem;

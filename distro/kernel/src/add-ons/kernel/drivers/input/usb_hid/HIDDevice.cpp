@@ -29,6 +29,14 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// between two attempts to queue a transfer
+static const bigtime_t kRetryDelay = 100000;
+// SPDX-SnippetEnd
+
+
 HIDDevice::HIDDevice(usb_device device, const usb_configuration_info *config,
 	size_t interfaceIndex, int32 quirkyIndex)
 	:	fStatus(B_NO_INIT),
@@ -397,13 +405,32 @@ HIDDevice::MaybeScheduleTransfer(HIDReport*)
 	TRACE("scheduling interrupt transfer of %lu bytes\n", fTransferBufferSize);
 	status_t result = gUSBModule->queue_interrupt(fInterruptPipe,
 		fTransferBuffer, fTransferBufferSize, _TransferCallback, this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result != B_OK) {
-		TRACE_ALWAYS("failed to schedule interrupt transfer 0x%08" B_PRIx32
-			"\n", result);
-		return result;
+		if (atomic_add(&fFailedTransfers, 1) == 0) {
+			TRACE_ALWAYS("failed to schedule interrupt transfer 0x%08" B_PRIx32
+				", trying again\n", result);
+		}
+
+		// The readers try again at once. Without a pause that takes a whole
+		// CPU, with a controller that no longer works for instance.
+		result = snooze_etc(kRetryDelay, B_SYSTEM_TIMEBASE,
+			B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
+		if (result != B_INTERRUPTED)
+			result = B_BUSY;
+
+		// Others can have started to wait for this transfer. They have to
+		// queue one as well.
+		atomic_set(&fTransferScheduled, 0);
+		fParser.SetReport(B_BUSY, NULL, 0);
+		return fRemoved ? ENODEV : result;
 	}
 
+	atomic_set(&fFailedTransfers, 0);
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
