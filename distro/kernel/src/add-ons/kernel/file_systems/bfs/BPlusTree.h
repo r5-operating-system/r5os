@@ -215,6 +215,8 @@ public:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			SetToHeader(const bplustree_header** _header);
+			// why the SetTo() that returns the node returned none
+			status_t			Status() const { return fStatus; }
 // SPDX-SnippetEnd
 			void				Unset();
 
@@ -237,6 +239,12 @@ public:
 protected:
 			status_t			InternalSetTo(Transaction* transaction,
 									off_t offset);
+
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			fStatus = B_NO_INIT;
+			// SPDX-SnippetEnd
 
 			BPlusTree*			fTree;
 			bplustree_node*		fNode;
@@ -328,6 +336,11 @@ public:
 			// damaged: no memory, or no space on the disk
 			status_t			PassingError() const { return fPassingError; }
 			void				ForgetPassingError() { fPassingError = B_OK; }
+			// An index without the magic number in its header is not whole
+			// (Volume::MarkDamagedIndex()). While checkfs makes it again, all
+			// that changes belongs in it.
+			bool				IsLeftAlone() const
+									{ return fHeader.magic == 0 && !fInRebuild; }
 			// SPDX-SnippetEnd
 	static	int32				TypeCodeToKeyType(type_code code);
 	static	int32				ModeToKeyType(mode_t mode);
@@ -426,6 +439,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			fPassingError = B_OK;
+			bool				fInRebuild = false;
 			// SPDX-SnippetEnd
 #endif
 };

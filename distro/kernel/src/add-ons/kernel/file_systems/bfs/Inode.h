@@ -40,6 +40,11 @@ public:
 								~Inode();
 
 			status_t			InitCheck(bool checkNode = true) const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			InitCheckRead() const { return fReadStatus; }
+			// SPDX-SnippetEnd
 
 			ino_t				ID() const { return fID; }
 			off_t				BlockNumber() const
@@ -156,8 +161,13 @@ public:
 									const char* name, int32 type, off_t pos,
 									const uint8* buffer, size_t* _length,
 									bool* _created);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			RemoveAttribute(Transaction& transaction,
-									const char* name);
+									const char* name,
+									bool* _indexFailed = NULL);
+			// SPDX-SnippetEnd
 
 			// attribute methods
 			status_t			GetAttribute(const char* name,
@@ -464,6 +474,8 @@ private:
 									size_t* _length);
 			status_t			_SaveSize(Transaction& transaction,
 									bool updateIndex);
+			status_t			fReadStatus = B_OK;
+				// of the constructor
 			// SPDX-SnippetEnd
 
 			mutable recursive_lock fSmallDataLock;

@@ -274,6 +274,11 @@ bfs_unmount(fs_volume* _volume)
 	FUNCTION();
 	Volume* volume = (Volume*)_volume->private_volume;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	volume->MarkDamagedIndices();
+	// SPDX-SnippetEnd
 	status_t status = volume->Unmount();
 	delete volume;
 
@@ -435,6 +440,7 @@ bfs_sync(fs_volume* _volume)
 	// The VFS has written the contents of all files already.
 	const status_t sizesStatus = volume->SaveSizes();
 	retry_indices(volume);
+	volume->MarkDamagedIndices();
 	const status_t status = volume->Sync();
 	return status != B_OK ? status : sizesStatus;
 	// SPDX-SnippetEnd
@@ -657,9 +663,9 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 		leave_removed_inode(volume, inode);
 		return status;
 	}
-	if (status == B_NO_MEMORY && transaction.IsSeparate()) {
-		// With only a part of it an index could name blocks that belong to
-		// another file by then.
+	if (status != B_OK && transaction.IsSeparate()) {
+		// No memory, for example. With only a part of it an index could name
+		// blocks that belong to another file by then.
 		transaction.Abort();
 		leave_removed_inode(volume, inode);
 		return status;

@@ -153,6 +153,10 @@ public:
 			void			RemoveDamagedIndex(ino_t id);
 			bool			IsDamagedIndex(ino_t id,
 								bool* _cannotBeOpened = NULL);
+			void			DamagedIndexOpened(ino_t id);
+			status_t		MarkDamagedIndex(Transaction& transaction,
+								Inode* index);
+			void			MarkDamagedIndices();
 			bool			HasDamagedIndex() const
 								{ return fDamagedIndices != NULL; }
 			int32			DamagedIndicesFound() const
@@ -190,13 +194,6 @@ public:
 			status_t		CreateCheckVisitor();
 			void			DeleteCheckVisitor();
 			::CheckVisitor*	CheckVisitor() { return fCheckVisitor; }
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			void			SetIndexInRepair(ino_t id)
-								{ fIndexInRepair = id; }
-			ino_t			IndexInRepair() const { return fIndexInRepair; }
-			// SPDX-SnippetEnd
 
 			// cache access
 			status_t		WriteSuperBlock();
@@ -263,12 +260,6 @@ protected:
 			void*			fBlockCache;
 			thread_id		fCheckingThread;
 			::CheckVisitor*	fCheckVisitor;
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			ino_t			fIndexInRepair = 0;
-				// its tree may be opened without its magic number
-			// SPDX-SnippetEnd
 
 			InodeList		fRemovedInodes;
 			// SPDX-SnippetBegin
@@ -316,6 +307,8 @@ protected:
 				damaged_index*	next;
 				ino_t			id;
 				bool			cannotBeOpened;
+				bigtime_t		nextTry;
+					// to open it, or to write the mark
 			};
 			mutex			fDamagedIndicesLock;
 			damaged_index*	fDamagedIndices;
@@ -358,6 +351,9 @@ protected:
 			void			_SaveKeptSizes();
 			Inode*			fUnmountedSizeIndex;
 	static	status_t		_SizeSaver(void* _volume);
+			status_t		_WriteMark(Transaction& transaction,
+								Inode* index);
+			void			_NotMarked(ino_t id, status_t reason);
 			// SPDX-SnippetEnd
 };
 

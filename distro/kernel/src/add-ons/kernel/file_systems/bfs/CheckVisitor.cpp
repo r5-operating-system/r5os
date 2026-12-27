@@ -44,6 +44,8 @@ struct check_index {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	bool				unusable = false;
 		// its tree cannot even be opened: it needs a new header first
+	bool				done = false;
+		// it was made again to its end
 	// SPDX-SnippetEnd
 };
 
@@ -107,8 +109,6 @@ struct index_check {
 
 static status_t r5_add_id(index_check* check, ino_t id);
 static bool r5_node_is_gone(status_t status);
-static status_t r5_open_index_inode(Volume* volume, ino_t id, const char* name,
-	Inode** _inode);
 static bool r5_has_other_type(Inode* inode);
 static status_t r5_reset_index_tree(Inode* inode);
 // SPDX-SnippetEnd
@@ -483,6 +483,13 @@ CheckVisitor::StopChecking()
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The check was stopped before it got to _IndicesDone(): files are missing
+	// from these, and that is known on the disk already.
+	for (int32 i = 0; i < Indices().CountItems(); i++) {
+		check_index* index = Indices().Array()[i];
+		if (index->inode != NULL && !index->done)
+			_LeaveIndex(index, B_CANCELED);
+	}
 	if (Control().flags != 0) {
 		// The repair changed the folder of the indices through its vnode, and
 		// the volume has an inode of its own for it.
@@ -1311,18 +1318,22 @@ CheckVisitor::_RemoveInvalidNode(Inode* parent, BPlusTree* tree,
 	if (!transaction.IsStarted())
 		return B_NO_MEMORY;
 	const int32 foundBefore = GetVolume()->DamagedIndicesFound();
+	off_t id = -1;
 	// SPDX-SnippetEnd
 	status_t status;
 
 	if (inode != NULL) {
 		inode->Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_DONT_FREE_SPACE);
 
-		status = parent->Remove(transaction, name, NULL, false, true);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = parent->Remove(transaction, name, &id, false, true);
+		// SPDX-SnippetEnd
 	} else {
 		parent->WriteLockInTransaction(transaction);
 
 		// does the file even exist?
-		off_t id;
 		status = tree->Find((uint8*)name, (uint16)strlen(name), &id);
 		if (status == B_OK)
 			status = tree->Remove(transaction, name, id);
@@ -1338,8 +1349,12 @@ CheckVisitor::_RemoveInvalidNode(Inode* parent, BPlusTree* tree,
 	}
 	if (status == B_OK)
 		status = transaction.Done();
-	if (status == B_OK)
+	if (status == B_OK) {
 		entry_cache_remove(GetVolume()->ID(), parent->ID(), name);
+		// Another index may get this place.
+		if (parent->BlockRun() == GetVolume()->Indices())
+			GetVolume()->RemoveDamagedIndex(id);
+	}
 	// SPDX-SnippetEnd
 
 	return status;
@@ -1728,13 +1743,12 @@ CheckVisitor::_PrepareIndex(check_index* index)
 
 	const ino_t id = GetVolume()->ToVnode(index->run);
 	if (index->unusable) {
-		GetVolume()->SetIndexInRepair(id);
+		// It has a valid header now, only without the magic number.
 		GetVolume()->RemoveDamagedIndex(id);
 	}
 	Vnode vnode(GetVolume(), id);
 	Inode* inode;
 	status = vnode.Get(&inode);
-	GetVolume()->SetIndexInRepair(0);
 	if (status != B_OK)
 		return status;
 	if (inode->Tree() == NULL)
@@ -1773,7 +1787,7 @@ CheckVisitor::_LeaveIndex(check_index* index, status_t reason)
 	fRepairFailed = true;
 	// Files are missing from it, or it may not be written at all.
 	GetVolume()->AddDamagedIndex(GetVolume()->ToVnode(index->run), index->name,
-		reason);
+		reason, index->unusable && index->inode == NULL);
 
 	if (index->inode != NULL) {
 		put_vnode(GetVolume()->FSVolume(),
@@ -1797,6 +1811,8 @@ CheckVisitor::_IndicesDone()
 			? index->inode->Tree()->RebuildDone() : B_CANCELED;
 		if (status != B_OK)
 			_LeaveIndex(index, status);
+		else
+			index->done = true;
 	}
 }
 // SPDX-SnippetEnd
@@ -1989,8 +2005,13 @@ CheckVisitor::_OpenIndexCheck(const char* name)
 		return B_NO_MEMORY;
 
 	strlcpy(check->name, name, sizeof(check->name));
-	if (check->index.SetTo(check->name) != B_OK
-		|| check->index.Node()->Tree() == NULL) {
+	const status_t status = check->index.SetTo(check->name);
+	if (r5_error_passes(status)) {
+		// The check would say nothing about this index.
+		delete check;
+		return status;
+	}
+	if (status != B_OK || check->index.Node()->Tree() == NULL) {
 		// A broken index is the business of the B+tree check.
 		delete check;
 		return B_OK;
@@ -2049,6 +2070,10 @@ status_t
 CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 	uint16* _keyLength)
 {
+	// An index of another type has none of them (Index::Update()).
+	if (!check->index.HasRightType())
+		return B_ENTRY_NOT_FOUND;
+
 	if (!strcmp(check->name, "name")) {
 		if (!inode->InNameIndex()
 			|| inode->BlockRun() == GetVolume()->Root())
@@ -2182,7 +2207,7 @@ r5_append_id(ino_t*& list, int32& count, int32& capacity, ino_t id)
 /*!	The inode of index \a id by itself, without its vnode. Its tree may be
 	unusable. When the inode is damaged, too, this fails with B_BAD_DATA.
 */
-static status_t
+status_t
 r5_open_index_inode(Volume* volume, ino_t id, const char* name, Inode** _inode)
 {
 	if (id < volume->ToBlock(volume->Log()) + volume->Log().Length()
@@ -2243,7 +2268,7 @@ r5_has_other_type(Inode* inode)
 
 
 /*!	Gives an index a new header and a root node without keys, so that its tree
-	can be opened again (Volume::SetIndexInRepair()). BPlusTree::MakeEmpty() does
+	can be opened again (BPlusTree::IsLeftAlone()). BPlusTree::MakeEmpty() does
 	the rest.
 */
 static status_t
