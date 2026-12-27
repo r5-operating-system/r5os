@@ -2272,10 +2272,18 @@ Transaction::RemoveListener(TransactionListener* listener)
 void
 Transaction::NotifyListeners(bool success)
 {
-	while (TransactionListener* listener = fListeners.RemoveHead()) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// All of them first: the lock of an inode also protects the header of its
+	// B+tree, which is a listener of its own and comes after the inode.
+	TransactionListeners::Iterator iterator = fListeners.GetIterator();
+	while (TransactionListener* listener = iterator.Next())
 		listener->TransactionDone(success);
+	// (it may be deleted by this)
+	while (TransactionListener* listener = fListeners.RemoveHead())
 		listener->RemovedFromTransaction();
-	}
+	// SPDX-SnippetEnd
 }
 
 
