@@ -238,6 +238,16 @@ The same gap had other results:
 
 **Tested.** `scripts/test-ohci-transfers.sh` runs the real driver on the host against a model of the controller: all 10 checks pass, and 7 of them fail on the driver before this change. It is one thread, so the locks are only checked by reading. Not run in QEMU or on hardware.
 
+## 2026-12-26 - BFS: a volume can be unmounted after resizefs moved files
+
+**Problem ([#6132](https://github.com/r5-operating-system/r5os/issues/6132)).** The number of a BFS file is its place on the disk. When `resizefs` in `bfs_shell` makes a volume smaller, files behind the new end move and get another number. The rest of `bfs_shell` still knew them under the old one, so BFS could not let them go, and the volume could not be unmounted. Haiku has this as well: the call that was meant for it was never written.
+
+**What changed.** The VFS of `bfs_shell` has that call now, `fssh_change_vnode_id()`. A file that is open during the resize keeps working under its new number. The kernel of R5 cannot do this yet, and `resizefs` never worked there. It now refuses `BFS_IOCTL_RESIZE`, which nothing in R5 uses, before anything is changed. The question whether a resize is possible is refused as well, because it limited for a moment where other programs could write.
+
+A file that was written and is still open has its old size and time in the indices. The resize looked for the new ones, did not find them, and left entries with the old number behind. That is fixed too.
+
+**Tested.** The host test for a smaller volume no longer accepts that the unmount fails. It also moves a folder, an attribute with its own inode, and a file that is open and gets data before and after the move. It fails without the change. In R5 itself nothing was run.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
