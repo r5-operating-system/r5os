@@ -154,6 +154,16 @@ build goes to `generated/quality/`, which git ignores; delete it when done. Do n
 run it inside the shared WSL Haiku tree: copy your branch's files elsewhere,
 or use your own worktree.
 
+The BFS tests run side by side, one per processor (`--jobs N` for another
+number). Each has a process and a folder of its own in
+`generated/quality/bfs/parts`, with its output in `output.txt`. The folder of a
+test that failed stays, and the report names it. A new test goes into the list
+of its module (`TESTS`) or into `bfs_parts()` in `host-tests.py`, and must not
+need what another test left behind.
+
+`--part WORD` runs only the BFS tests with that word in their name, for example
+`--only bfs --part "damaged index"`.
+
 ## The repository r5-apps
 
 The apps that people install from Appsolutely are in
