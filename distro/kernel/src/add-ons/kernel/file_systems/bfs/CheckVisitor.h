@@ -132,6 +132,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			_OpenIndexChecks();
+			status_t			_OpenIndexCheck(const char* name);
 			void				_CloseIndexChecks();
 			index_check*		_FindIndexCheck(const char* name);
 			status_t			_IndexKeyOf(index_check* check, Inode* inode,
@@ -149,7 +150,11 @@ private:
 			status_t			_FixName(const name_fix& fix);
 			void				_AddMissingEntries(index_check* check);
 			status_t			_MarkIndexForRebuild(const char* name,
-									block_run run);
+									block_run run, bool unusable = false);
+			bool				_VisitUnusableIndex(ino_t id,
+									const char* name);
+			void				_NoteSharedBlocks(off_t first, off_t end);
+			bool				_HasSharedBlocks(Inode* inode);
 			status_t			_CheckSmallData(Inode* inode, bool report);
 			bool				_FindBadSmallData(const bfs_inode* node,
 									small_data** _item, int32* _index,
@@ -179,6 +184,14 @@ private:
 			int32				fIncompleteCount = 0;
 				// how often this run could not visit a node, or all that a
 				// node leads to: what it knows of the volume is incomplete
+
+			struct shared_blocks {
+				off_t			first;
+				off_t			end;
+			};
+			Stack<shared_blocks> fSharedBlocks;
+				// that more than one node uses
+			bool				fSharedBlocksComplete = true;
 
 			Stack<name_fix>		fNameFixes;
 			bool				fBitmapReady = false;

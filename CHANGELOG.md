@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - checkfs: an index with a damaged first block is made again
+
+**Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
+
+**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. A damaged root node is handled the same way. The index itself is not touched before the walk through all files has succeeded.
+
+Blocks of an index can also be damaged because a file uses them, too. `checkfs` wrote over those when it made the index again, and the file lost its contents. Now it says that something else uses the blocks, and leaves them alone. That holds for every index that is made again, not only for this new case.
+
+**Limits.** An index of which the inode itself is damaged is still left alone. When a file uses the blocks of an index, copying that file, deleting the original and running `checkfs` again should do, but that was not tried.
+
+**Tested.** New host tests damage the header of `size`, of `name`, and of all three indices at once, and the root node of `name`: one run repairs it, searches find all files, and the next run finds nothing. Another one puts the contents of a file in the place of an index. The tests fail without each part of the change. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
