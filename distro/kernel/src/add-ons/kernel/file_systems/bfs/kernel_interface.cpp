@@ -1892,16 +1892,23 @@ save_size_before_rename(Volume* volume, Inode* oldDirectory,
 		char name[B_FILE_NAME_LENGTH];
 		uint32 type;
 		size_t length;
-		while (iterator.GetNext(name, &length, &type, &id) == B_OK) {
+		status_t error;
+		while ((error = iterator.GetNext(name, &length, &type, &id)) == B_OK) {
 			Inode* attribute;
-			if (inode->GetAttribute(name, &attribute) != B_OK)
-				continue;
-			const status_t error = attribute->FileCache() == NULL ? B_OK
-				: attribute->SaveWrittenSize(attribute->WriteContents(failures));
-			if (status == B_OK)
+			error = inode->GetAttribute(name, &attribute);
+			if (error == B_OK) {
+				if (attribute->FileCache() != NULL) {
+					error = attribute->SaveWrittenSize(
+						attribute->WriteContents(failures));
+				}
+				inode->ReleaseAttribute(attribute);
+			}
+			// (a small one is not found there, or was removed meanwhile)
+			if (status == B_OK && error != B_ENTRY_NOT_FOUND)
 				status = error;
-			inode->ReleaseAttribute(attribute);
 		}
+		if (status == B_OK && error != B_ENTRY_NOT_FOUND)
+			status = error;
 	}
 	if (status != B_OK) {
 		FATAL(("\"%s\" gets the name of another file, and its contents could "

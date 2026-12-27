@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import struct
 
 import bfs_log
 
@@ -247,11 +248,13 @@ class Sessions:
         self.name = name
         self.problems, _ = self.session("prepare", BEFORE)
 
-    def session(self, name: str, commands: list) -> tuple[list[str], str]:
+    def session(self, name: str, commands: list,
+            statuses: dict | None = None) -> tuple[list[str], str]:
         env = dict(self.crash.env)
         env.pop("R5_WRITE_RECORD", None)
         problems, output = self.crash.host.fssh_session(self.crash.binary,
-            self.work, env, name, [*commands, ("quit", False)])
+            self.work, env, name, [*commands, ("quit", False)],
+            statuses=statuses)
         return [f"{name}: {problem}" for problem in problems], output
 
     def read(self, path: str, name: str):
@@ -430,6 +433,8 @@ def others_meanwhile(crash) -> list[str]:
     problems = [problem for problem in problems if "r5contents stop" not in problem]
     if output.count("during a write: 0") != 3:
         test.problems.append("not all of it was done during a write")
+    if "the next time is in 3 s" not in output:
+        test.problems.append("what was written meanwhile has to wait longer")
     test.check(test.read("/myfs/doc", "doc.bin"))
     whole = b"o" * 20000 + b"p" * 5000 + b"q" * 5000 + b"r" * 5000
     contents = test.contents("doc.bin")
@@ -461,7 +466,53 @@ def cut_attribute(crash) -> list[str]:
     if len(re.findall(r"^  /myfs/doc$", output, re.M)) != 2:
         test.problems.append("a search finds an old value")
     test.check()
-    return test.problems + problems
+    test.problems += problems
+
+    # A longer value that stops halfway, and then the whole change is taken back:
+    # the attribute is as long as what it has.
+    prepare = [HOLD, write("/myfs/short R5:key", "a", 0, 3000), ("sync", False)]
+    for skip in range(200):
+        statuses: dict = {}
+        change = "r5write /myfs/short R5:key b 0 20000 short 9000"
+        problems, output = test.session(f"half a value {skip}", [*prepare,
+            (f"r5noblock {skip} memory", False), (change, None),
+            ("r5noblock used", None),
+            ("r5say read", False), test.read("/myfs/short R5:key", "short.bin"),
+            write("/myfs/short R5:key", "d", 0, 100), ("sync", False),
+            test.read("/myfs/short R5:key", "after.bin")], statuses)
+        if statuses["r5noblock used"] != 0:
+            break
+        test.problems += problems
+        size = len(test.contents("short.bin"))
+        if size not in (3000, 9000):
+            test.problems.append(f"half a value {skip}: {size} bytes")
+    return test.problems
+
+
+def attribute_unreadable(crash) -> list[str]:
+    """A large attribute cannot be opened before a rename: the rename goes on,
+    and the log says that its contents may not be on the disk."""
+    test = Sessions(crash, "attribute unreadable")
+    problems, _ = test.session("prepare", [
+        write("/myfs/doc R5:large", "a", 0, 9000),
+        write("/myfs/old", "x", 0, 100), ("sync", False)])
+    data = (test.work / "volume.img").read_bytes()
+    # Its inode is the only one with that size. (The log has a copy of it.)
+    shift = struct.unpack_from("<i", data, 512 + 76)[0]
+    size = struct.unpack_from("<I", data, 512 + 40)[0]
+    block = next(at // size for at in range(0, len(data), size)
+        if data[at:at + 4] == b"\xd9\x0a\xbe\x3b"
+        and struct.unpack_from("<q", data, at + 72 + 136)[0] == 9000
+        and at // size == (struct.unpack_from("<i", data, at + 4)[0] << shift)
+            + struct.unpack_from("<H", data, at + 8)[0])
+    more, output = test.session("rename", [(f"r5noread at {block}", False),
+        ("mv -f /myfs/doc /myfs/old", False), ("r5noread used", False),
+        test.read("/myfs/old R5:large", "large.bin")])
+    if output.count("gets the name of another file") != 1:
+        more.append("the log does not say it once")
+    test.check()
+    return test.problems + problems + more \
+        + bfs_log.only("large", test.contents("large.bin"), b"a" * 9000)
 
 
 TESTS = (("a file gets longer", longer), ("a file is cut", cut),
@@ -475,7 +526,8 @@ TESTS = (("a file gets longer", longer), ("a file is cut", cut),
     ("reading while it gets longer", reading),
     ("a change is taken back", taken_back),
     ("others are busy meanwhile", others_meanwhile),
-    ("an attribute is cut", cut_attribute))
+    ("an attribute is cut", cut_attribute),
+    ("an attribute that cannot be read", attribute_unreadable))
 
 
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,

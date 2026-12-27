@@ -1214,13 +1214,14 @@ Volume::_NotMarked(ino_t id, status_t reason)
 	A file that is added while SaveSizes() is busy is for the next round.
 */
 void
-Volume::AddUnsafeSize(Inode* inode, bool failed)
+Volume::AddUnsafeSize(Inode* inode, bool failed, bool again)
 {
 	{
 		MutexLocker _(fUnsafeSizesLock);
-		if (inode->UnsafeLink() != NULL)
+		if (inode->UnsafeLink() == NULL)
+			_LinkUnsafeSize(inode);
+		else if (!again)
 			return;
-		_LinkUnsafeSize(inode);
 	}
 	_SetSizesDue(system_time()
 		+ (failed ? kSaveSizesAgainAfter : kSaveSizesAfter));

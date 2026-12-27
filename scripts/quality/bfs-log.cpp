@@ -42,7 +42,8 @@
 		r5hold							writes 3000 h to the end of it, and closes it
 		r5hold - write					the same, and it stays open
 		r5saver <folder>				what the thread of the volume does after some
-										seconds (bfs_shell has no threads)
+										seconds (bfs_shell has no threads),
+										and when it does that again
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
 */
@@ -714,11 +715,15 @@ shrink_volume(fs_volume* _volume, fs_vnode* node, void** _cookie)
 }
 
 
+static bigtime_t sSizesDue;
+
+
 static status_t
 save_sizes(fs_volume* volume, fs_vnode* node, void** _cookie)
 {
 	const status_t status
 		= ((Volume*)volume->private_volume)->SaveSizes();
+	sSizesDue = ((Volume*)volume->private_volume)->SizesDue();
 	return status != B_OK ? status : sOpenDir(volume, node, _cookie);
 }
 
@@ -733,6 +738,10 @@ command_saver(int argc, const char* const* argv)
 	gBFSVnodeOps.open_dir = &save_sizes;
 	int fd = FSShell::_kern_open_dir(-1, argv[1]);
 	gBFSVnodeOps.open_dir = sOpenDir;
+	if (sSizesDue != 0) {
+		printf("the next time is in %d s\n",
+			(int)((sSizesDue - system_time() + 500000) / 1000000));
+	}
 	return fd < 0 ? fd : FSShell::_kern_close(fd);
 }
 

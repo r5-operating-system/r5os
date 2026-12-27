@@ -999,7 +999,8 @@ Inode::UpdateNodeFromDisk()
 		// It cannot get back what was cut: this is what it has, and what it
 		// will have after the next mount.
 		MutexLocker sizesLocker(fSizesLock);
-		fKnownSize = max_c(fFilledSize, fSafeSize);
+		// (some may have been filled in that transaction, behind its old end)
+		fKnownSize = max_c(min_c(fKnownSize, fFilledSize), fSafeSize);
 	}
 	if (NeedsFileCache() && fKnownSize > Size())
 		fNode.data.size = HOST_ENDIAN_TO_BFS_INT64(fKnownSize);
@@ -2832,9 +2833,10 @@ Inode::SaveWrittenSize(status_t written)
 	}
 	// (another write can make it longer at any time)
 	fVolume->RemoveUnsafeSize(this, true);
-	if (IsSizeBehind())
-		fVolume->AddUnsafeSize(this, status != B_OK);
-	else {
+	if (IsSizeBehind()) {
+		// (also when it waits already: this was its turn, and it needs another)
+		fVolume->AddUnsafeSize(this, status != B_OK, true);
+	} else {
 		fVolume->ForgetSize(ID());
 		fWasCut = false;
 	}

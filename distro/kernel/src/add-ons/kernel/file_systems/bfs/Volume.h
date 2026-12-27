@@ -163,10 +163,12 @@ public:
 			int32			DamagedIndicesFound() const
 								{ return fDamagedIndicesFound; }
 
-			void			AddUnsafeSize(Inode* inode, bool failed = false);
+			void			AddUnsafeSize(Inode* inode, bool failed = false,
+								bool again = false);
 			void			RemoveUnsafeSize(Inode* inode,
 								bool onlyWhenSafe = false);
 			void			HurrySizes();
+			bigtime_t		SizesDue() const { return fSizesDue; }
 			status_t		SaveSizes();
 			bool			KeepSize(Inode* inode);
 			off_t			KeptSize(ino_t id);

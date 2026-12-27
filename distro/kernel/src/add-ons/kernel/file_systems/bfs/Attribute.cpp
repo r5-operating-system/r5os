@@ -287,7 +287,8 @@ truncate_file(Transaction& transaction, Inode* inode, Inode* attribute,
 	status = attribute->SetFileSize(transaction, 0);
 	if (status == B_OK)
 		status = attribute->WriteBack(transaction);
-	if (status != B_OK || length == 0)
+	// (when it was removed meanwhile, what is in the index is of another one)
+	if (status != B_OK || length == 0 || attribute->IsDeleted())
 		return status;
 
 	// (also without an index: a live query can ask for it)
