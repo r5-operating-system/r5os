@@ -67,7 +67,8 @@ make -C distro/display/amd/host                    # in WSL
 - `green_sardine_dmcub.bin`;
 - `linux-first-reads.txt`: the first value Linux read from each register, i.e. what the firmware left;
 - `linux-state-iommu.txt`: Linux's end state;
-- `dpcd-edp.txt`: the panel's DPCD, decoded from Linux's AUX traffic by `host/aux-from-trace.py`.
+- `dpcd-edp.txt`: the panel's DPCD, decoded from Linux's AUX traffic by `host/aux-from-trace.py`;
+- `linux-wake-reads.txt` (only for `BOX_SLEEP`): the first value Linux read from each register after a sleep, before it wrote it.
 
 **The fake chip:**
 - answers reads from that data;
@@ -342,6 +343,83 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - **Likely cause:** the panel's pipe kept running on the firmware's set-up while R5's plane and bandwidth settings were written over it. The box checks register writes, not what the panel scans out, so it could not show this.
 - **Removed** from the code, the box and the stick script: no setting, no field in `libr5display`.
 - **Rule for a next try:** first a reference from Linux on this machine (AGENTS.md, hardware work: reference first). Linux itself does not boot this panel seamlessly. Then one change, never an untested hook on a stick.
+
+## Around a sleep (26 Dec 2026)
+
+`r5_display_power()` turns all screens off for a sleep in S0ix, and sets the display engine up again after it. Who calls it and when: `docs/POWER.md`, "The screens". It has not run on a computer.
+
+**Off:** a commit without streams (planes, backlight, DisplayPort, panel power, PHY and timing off), then `dc_set_power_state(D3)`. **On:** `dc_set_power_state(D0)`, which programs the hub, the clocks, the power domains and the backlight again, and `dc_resume()` for the connectors. Then the accelerant commits the screens as it remembers them. All of it is Display Core's own code (MIT, unmodified). DMUB keeps running in the sleep; it is only started again when it says that it is not running. At the end one register that was just written is read back, because Display Core does not notice a chip that is gone.
+
+**Compared with Linux.** The box ran the whole way: screens off, then every register that Linux read after its sleep set to the value that Linux found, then screens on. `BOX_SLEEP=1 BOX_PANEL_ONLY=1` does this, with `linux-wake-reads.txt` in the data. The recording is of 25 Dec 2026, Linux 7.3.6, the same computer with only its panel. A second recording of the same day has the panel and an HDMI monitor (1920x1080, 148.5 MHz). For that one leave out `BOX_PANEL_ONLY`, take the wake reads of that recording, and set the hot plug sense of the HDMI connector in `linux-first-reads.txt` (`HPD1_DC_HPD_INT_STATUS`, `R 14f70 ff000012`): without it the box finds no monitor there.
+
+| | Registers Linux writes | Registers R5 writes | R5 writes and Linux does not |
+|---|---|---|---|
+| Panel: off | 208 | 85 | 0 |
+| Panel: on, up to the picture | 521 | 446 | 0 |
+| Panel and HDMI: off | 347 | 135 | 0 |
+| Panel and HDMI: on, up to both pictures | 854 | 756 | 6 |
+
+The six are bank A of `MPC_OUT1_CSC`, where Linux wrote bank B: the same double buffer as `MPC_OUT0_CSC_MODE` below.
+
+The registers that both write have the same last value, except these:
+
+| Registers | Difference | Why |
+|---|---|---|
+| `DCHUBBUB_ARB_*` watermarks, `DCN_GLOBAL_TTU_CNTL`, `FLIP_PARAMETERS` | R5's are larger | R5 does not read the table of clocks from the SMU yet ("Next steps", 2). The same difference is there after every start |
+| `DCN_VM_CONTEXT0_PAGE_TABLE_BASE` | 0 in R5 | R5 shows pictures from VRAM, without the GART |
+| `*_CLOCK_ON`, `*_PENDING`, `*_STATUS`, `HUBP_IN_BLANK`, `NO_OUTSTANDING_REQ`, `AUX_EN`, `OTG_BUSY`, `DPP_TEST_CLK_SEL` | 0 or 1 | Bits that the hardware sets. The box does not model them |
+| `MPC_OUT0_CSC_MODE` | bank A or B | Double buffered; Linux had committed more often |
+| `BL1_PWM_USER_LEVEL` | 0 in R5, 0xffff in Linux | The brightness slider of Linux. R5 has 0 there from the start on, and the backlight is that of the firmware |
+| `DP_MSA_MISC`, `DP_SEC_CNTL` | 0 in R5 | Linux describes the colours to the panel in a packet (VSC). R5 does not, also not at the start |
+| `AFMT_AUDIO_PACKET_CONTROL` | 0 in R5 | Linux had set up audio on this encoder |
+| `HUBP0_HUBP_CLK_CNTL` when it goes off | the bits `*_GATE_DIS` are 1 in R5 | The firmware set them at the start. In Linux the pipe had lost its power since then, which clears them. The box does not model that |
+| `BIOS_SCRATCH_2` (`0x138`) | `0x33` or `0x80` in bits 15:8 | The brightness that the firmware remembers |
+| `DMCUB_INBOX1_WPTR` | another number | The place in the queue of DMUB |
+
+Only with HDMI:
+
+| Registers | Difference | Why |
+|---|---|---|
+| `MPC_OUT1_CSC_*` | Linux: limited range (`0x1b67`, offset `0x0201`). R5: full range (`0x2000`, no offset) | A real difference in the colours, but not of the sleep: it is there after every start with HDMI. [#6164](https://github.com/r5-operating-system/r5os/issues/6164). The sleep does not change it |
+| `DIG1_AFMT_GENERIC_0` (AVI infoframe) | R5 says 16:9, Linux says nothing about the shape; with that the checksum differs | Video code 16 is a 16:9 mode. Both are right |
+| `DIG1_DIG_BE_CNTL`, `DIG_HPD_SELECT` | 1 in Linux, 0 in the box | DMUB writes it when it turns the encoder on: Linux writes `0x30200` and reads `0x10030000` back. The box does not run DMUB's program |
+| `DIG1_HDMI_GC`, `AVMUTE_CONT`; `DIG1_HDMI_CONTROL`, `HDMI_UNSCRAMBLED_CONTROL_LINE_NUM` | 1 in Linux when it goes off | Neither side sets them. They are what the encoder has after its power came, and the box started from a chip without a monitor. On the way back they are the same |
+| `DIG1_AFMT_AUDIO_PACKET_CONTROL`, `DIG1_AFMT_CNTL` | audio bits | The same as for the panel: R5 has no sound over HDMI yet (#4665), and `AFMT_AUDIO_CLOCK_ON` is a status bit |
+| `DIG1_HDMI_DB_CONTROL`, `DIG1_AFMT_VBI_PACKET_CONTROL` | 0 or 1 | A pending bit, and one that clears itself |
+| `ODM1`, `DPG1`, `OPP_PIPE1`, `OTG1_OTG_CONTROL` | 0 or 1; black as `0x1000` or 0 | Status bits, and the colour of the black pattern: limited range again |
+
+So the way off and on needs no change for HDMI. The order is that of Linux too. Off: HDMI first, with the picture muted (`HDMI_GC`), then the sound, the infoframes, the encoder and the timing; then the panel. On: the panel first, HDMI second.
+
+What only Linux writes:
+
+- **Off:** the planes once more with a black pattern before they go off (`HUBP`, `CNVC`, `CM`, `MPCC`, `MPC_OUT`), the interrupts of the timing and of hot plug (R5 polls and has none), and the AUX and DDC pins. The panel is told over AUX to sleep in both; in the box that goes through the host and is not in its trace.
+- **On:** the video decoder (0x1e000 to 0x21000, which R5 does not use), the same interrupts, the colour packet (`AFMT_GENERIC`), and the AUX traffic of the link training. With HDMI also the EDID over I2C: R5 keeps the one it has, and reads it again when the monitor was changed.
+
+**Not the same in the box:** the SMU message "no display" (`SetDisplayCount(0)`). Display Core sends it when no encoder is on, and the box does not turn the encoder off when DMUB is told to. On the hardware the same code sees it off.
+
+**A chip that is gone** (`BOX_SLEEP_DEAD=1`: every read gives ones): `r5_display_power()` fails and says why, and works when it is called again with the chip back.
+
+**A second screen that fails** (`BOX_SLEEP_SECOND=1`: the HDMI screen gets a mode that is not possible): the commit of both screens fails each time, the panel alone works after it, and so does a commit of both once the mode is right again. The accelerant does the same after two tries (`commit_main_alone()`), so that a monitor does not take the picture of the panel with it.
+
+**When the main screen does not come back either,** the screens count as off: the pointer, new pictures and hot plug leave the engine alone, and the next call tries it again. What the computer then does: `docs/POWER.md`, "The screens".
+
+**Not checked:** a monitor that is plugged in or pulled out during the sleep, DisplayPort over USB-C, and how long the picture takes to come back. In Linux it was 0.65 seconds with the panel.
+
+## Only the screens off (26 Dec 2026)
+
+`B_SET_DPMS_MODE` of the `radeon_hd` accelerant turns every screen off while the computer runs on: "Turn off the display after", and the lid ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)). Until now it only remembered the mode. It has not run on a computer.
+
+**Off** is a commit without streams, **on** a commit of the screens as the accelerant remembers them. The engine runs on, so without the `D3` and `D0` of a sleep. There is one kind of off: `B_DPMS_STAND_BY` and `B_DPMS_SUSPEND` do the same.
+
+**Compared with Linux.** The recording of this step (`2-blank`, 25 Dec 2026) has no registers, because the file came out empty. What is left is the log of Linux's driver at that moment: `dc_commit_streams: 0 streams`, backlight off, panel power off, timing off; ten seconds later `dc_commit_streams: 1 streams`, panel power on, backlight on. Each way took under 0.4 seconds with the panel. So it is the first part of what Linux does for a sleep, and that part was compared by register: with the panel R5 writes 85 registers and with HDMI too 135, all of them also written by Linux. The values that differ are in the table of "Around a sleep", for the same reasons.
+
+**In the box** (`BOX_DARK=1`): off and on again, with the panel and with HDMI. After it the registers are what they were before, except the place in the queue of DMUB and one sound register that is 0 and was not written before. While it is off, the engine still finds the HDMI monitor.
+
+**While the screens are off** the other hooks stay allowed, as in a sleep: a new picture, mode, place or pointer is remembered and is there when they are on. The hot plug thread runs on; it does not turn anything on. When the screens do not come on, it goes as after a sleep (twice, then the main screen alone), and the next input tries it again.
+
+**A sleep that starts with the screens off** leaves them off, and the wake turns them on, so that the power service sees whether there is a picture. When the lid is still closed they go off again.
+
+**Not checked:** a DisplayPort monitor that takes back its hot plug signal when it gets no picture. It would count as pulled out, as in Linux.
 
 ## Next steps
 

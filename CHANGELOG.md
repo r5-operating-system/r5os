@@ -12,6 +12,157 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Display: "Turn off the display" works, by the timer and the lid
+
+**Problem ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).** Two mistakes, one behind the other.
+
+- **On AMD graphics with Display Core nothing went off.** The driver only remembered that the display was off, and said that it had worked.
+- **The power service talked to the wrong desktop, on every computer.** It starts before anybody signs in, so it got the desktop of Sign in, and that one is hidden once somebody works. "Off" then had no screen to turn off (`turning the display off failed: Operation not supported`), and the time without use counted from the sign-in. A log of the X1 of 17 Dec 2026 shows both: signed in at 13:39:41, "idle, turning the display off" at 13:49:41, in the middle of the work. The time before the computer sleeps by itself (off by default) counted the same way.
+
+The first one alone would have turned the display off while somebody works.
+
+**What changed.**
+
+- `radeon_hd`: `B_SET_DPMS_MODE` turns every screen off, the backlight and the power of the panel too, and on again as they were. Linux does it the same way: a commit without screens. Where Display Core does not run on such a card, the driver now says that it cannot.
+- The power service asks app_server over the admin port for the time since the last input on any desktop, for the number of screens on the desktop in use, and to turn the display off or on.
+- When the display does not come on, the next key or mouse movement tries it again.
+- A display that was off before a sleep that was refused, or before a wake with the lid closed, goes off again.
+
+**Limits.** All screens go off together. Sound over HDMI stops with the picture. Built on the sleep change below, which it needs.
+
+**Tested.** On a host: Display Core on a made-up chip, off and on again with the panel and with an HDMI monitor. Afterwards the registers are what they were. What it writes on the way off is also what Linux writes when it starts a sleep; the recording of Linux with only the display off has no registers, only its log (`docs/DISPLAY-CORE.md`, "Only the screens off"). Not built, not in QEMU, not on a computer.
+
+## 2026-12-26 - BFS: a file stays findable by size and date when the index cannot be changed
+
+**Problem ([#6149](https://github.com/r5-operating-system/r5os/issues/6149), point 3 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** Closing a file, and setting its size or times, puts the new numbers in the indices of BFS. That takes the old number out first. When the new one did not get in, because the disk was full or a block could not be read, BFS wrote that half all the same. A query by size or date then missed the file. A node of the index could also be split without its parent knowing. Programs were told about the change before it was certain. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` and `bfs_write_stat()` take such a change back and make it again without the indices. The file gets its size and time, and the index keeps the old number. BFS tries the index again when the file is closed the next time, and at every `sync`, which also comes before an unmount. The old number is only known in memory, so BFS keeps it when the file itself leaves memory. The same happens when there is no transaction for the indices, or when it fails at its end. A damaged index can refuse every file, so a `sync` stops after eight failures in a row, and the next one goes on behind them. The syslog gets one line with the number of files that are left. An inode also remembers the numbers and dates from when its transaction began, and gets those back when the transaction is taken back. A failed write of the inode at the close is no longer ignored. The node monitor hears about a change after the transaction is done, and a live query once the indices have both numbers.
+
+**Limits.** Until the index takes the number, a query finds the file by its old size or date. When the volume is unmounted before that, or the computer stops, the old number stays until `checkfs` repairs it. Making, removing and renaming files and changing attributes still write a half change of an index ([#6093](https://github.com/r5-operating-system/r5os/issues/6093)).
+
+**Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write, and then takes it at the next close or at `sync`, also after the file left memory. The same for a close whose transaction does not start or fails, and for an index that refuses twenty files. They fail without the change. A `resizefs` that moves such a file was tried by hand, together with [#6172](https://github.com/r5-operating-system/r5os/pull/6172). A failed write that is taken back, what a live query hears, and the time of a file while the change is taken back, are only checked by reading. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - checkfs: two faults in one folder no longer keep each other in place
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 1).** `checkfs` keeps an entry that leads to nothing when a file says that it has that name, because the file may need it. It did that too when the file was in the same folder under another name. The run was then incomplete, so the name of the file was not repaired either, and every next run ended the same way.
+
+**What changed.** Only a file that no entry in the folder leads to keeps the broken entry (`CheckVisitor::_HasEntryFor()`). In the other case the entry goes, and the file gets the name that the folder has.
+
+**Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: three kinds of damage that checkfs cannot repair at once
+
+Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 4. Only tests changed.
+
+- An index with 4200 wrong entries. One run removes 4096 of them and says that there are more, the second does the rest, and the third finds nothing.
+- An index whose first block is damaged. `checkfs` says that it leaves it alone, and files can still be made and removed. The test also showed that no later run repairs it: [#6197](https://github.com/r5-operating-system/r5os/issues/6197).
+- A disk that refuses the log during the repair. The volume becomes read-only and `checkfs` fails. The next run on a good disk repairs all.
+
+Still without a test: the right link before a node without keys, and a check that cannot start.
+
+## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** `radeon_hd` had no sleep hook, so a computer with an AMD graphics chip always stayed awake.
+
+**What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
+
+- Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
+- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs. The driver waits up to a second until the chip answers. A chip that does not is left alone: no reset, and the GPU stays off until the next start.
+- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`. The reason goes into the mark on the disk, so the next start prints it.
+- When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
+
+Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
+
+**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first. app_server does that, in a change of its own (Display Core, `docs/POWER.md`, "The screens"). GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
+
+**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 54 checks, also of a chip that answers late or not at all. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
+
+## 2026-12-27 - FUSE and SMB: close() reports a lost connection
+
+**Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
+
+**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. A symlink with a target of more than 1023 characters now gives "Name too long" on such a volume, as on others; it could lead to another file before ([#5985](https://github.com/r5-operating-system/r5os/issues/5985)). And a program with the low-level interface of FUSE can show symlinks at all. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
+
+**Limits.** Not tested with a FUSE file system that keeps data itself; that one reports its own error in `flush()`.
+
+## 2026-12-26 - MediaPlayer and games: go on after a sleep where they were
+
+**Problem ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).** After a sleep, a film or a song in MediaPlayer jumped ahead by the time that the programs had stood still, 2 to 3 seconds for a normal sleep. The sound of a game did the same. Programs that use `BSoundPlayer` were fixed in #5964, but MediaPlayer and the Game Kit have code of their own.
+
+**What changed.** A buffer of sound that is more than 500 ms late now moves all that follows by that much, as in `SoundPlayNode`.
+
+- In MediaPlayer the sound decides, and the video and the position in the window follow. So sound and picture stay together. A film without sound decides for itself, but only when one frame is suddenly that late. A computer that is too slow for a film still drops frames.
+- MediaPlayer's position no longer goes back for a moment when this happens.
+- In the Game Kit, `GameProducer` does the same.
+
+It also helps when a program stood still for another reason, such as a computer that is very busy.
+
+**Limits.** `BMediaClientNode`, an unfinished part of the Media Kit, still jumps ahead. Only the test program `media_client` uses it. When a sound card's own clock stood still, nothing is moved, as in #5964.
+
+**Tested.** The changed files pass a syntax check with the cross compiler. Not built, and not tried with a sleep.
+
+## 2026-12-26 - Block cache: a block is no longer taken from somebody who just started to use it (#6140, #6112)
+
+**Problem.** On a disk without a log (FAT, exFAT), a block that nobody uses can still have changes. When memory is low, the cache wrote those and then used the block for something else. It let go of its lock during the write, and did not look again after it. Another thread could have started to use that block. When the write failed, the block was dropped all the same, with the changes in it.
+
+**What changed.** When memory is low, the cache only drops blocks without changes. The others are written by the block writer within seconds, and can go after that. Only when memory for a new block was refused, the cache writes one old block itself, and keeps the lock for it. A block that cannot be written stays in memory.
+
+**FAT.** Making a file larger can fail before the disk gave it any space. The driver then took off space that was never added, and wrote to the disk for it, also when that was already found to be damaged. It does not do that any more. The other half of #6112, space that stayed in use, was already fixed with #6085.
+
+**Limits.** Found by reading the code. Neither has been seen to go wrong.
+
+## 2026-12-26 - Deskbar: search finds a program by its English name in every language (#6110)
+
+**Problem.** With another language, the search in the Deskbar menu only knew the translated name of a program. In Lithuanian, "StyledEdit" gave no results.
+
+**What changed.** The search looks at both: the name that is shown and the name of the file. The result shows the translated name, as before.
+
+## 2026-12-27 - Games, About windows and gray fields: three small layout faults
+
+- **Memory and Doubles** ([#6020](https://github.com/r5-operating-system/r5os/issues/6020)). The board asked for a height equal to its width as the smallest height, so a zoomed window on a wide screen was higher than the screen. The board no longer ties its height to its width; the scene already keeps it square in the middle of the room it gets. (The first version named a lower smallest height instead. `BLayoutItem::AlignInFrame()` uses that as the height of the view, so the board was 240 pixels in every window; seen in QEMU.) The first size of the window is now counted by `place_new_game_window()`, for both games: a vertical layout in Haiku prefers the smallest height of its items, so `ResizeToPreferred()` opened a window that was too low.
+- **About windows** ([#6024](https://github.com/r5-operating-system/r5os/issues/6024)). In `BAboutPanel` a cell with one line next to a cell with more lines was stretched, with the label far above its value. The spare height now goes below the text. The icon no longer takes half of the spare width.
+- **A gray text field** ([#5921](https://github.com/r5-operating-system/r5os/issues/5921), first point). A click in a disabled `BTextControl` selected its text, black on black, and a selection stayed when the field was disabled. The text of a disabled field can no longer be selected. That also means it can no longer be copied from there, in any program.
+
+## 2026-12-27 - Power: shorter words in Dutch, German and French
+
+[#5997](https://github.com/r5-operating-system/r5os/issues/5997). "Put the computer to sleep after" made the Power page of a computer with a battery wider than the Settings window in the three draft translations: 798 to 868 pixels, where the page has 783. It is now "Naar slaapstand na", "Ruhezustand nach" and "Mettre en veille après", all shorter than the English line, which fits.
+
+Calculated from the length of the texts. The drafts are still not used in R5, so nobody has seen this on a screen.
+
+## 2026-12-27 - Tools: `unmount` works when the server of a share is gone
+
+**Problem.** `unmount` looked at the path first. The root of an SMB share whose server is gone answers that with an error, so `unmount` said that the path is not accessible, also with `-f`, and the share stayed.
+
+**What changed.** `unmount` leaves the path to the kernel, which finds the volume without the server. A path that is not there still gives an error, now the one of the kernel.
+
+**Tested.** In QEMU with an SMB server that was stopped while a file on the share was open.
+
+## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
+
+**Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
+
+**What changed.** The sleep takes the lock on the list of hooks (`sSleepLock`) only when all programs stand still, right before the first device sleeps, and lets go of it when the last device is awake. The checks run again at that moment, as before, so the new driver counts. A lock of its own (`sRunLock`) keeps a second sleep or the restart after a failed wake away for the whole time.
+
+**Limits.** A driver that is loaded by a thread of the kernel while the devices already sleep still waits until they are awake.
+
+**Tested.** `scripts/test-sleep-order.sh` passes; it does not have this lock. The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
+
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
+- **The power service starts again during a sleep:** it asks for the screens once.
+- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+
+**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
+
 ## 2026-12-26 - BFS: a folder without a root node is not made
 
 **Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.

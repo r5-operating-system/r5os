@@ -617,6 +617,11 @@ Inode::Inode(Volume* volume, ino_t id)
 	// these two will help to maintain the indices
 	fOldSize = Size();
 	fOldLastModified = LastModified();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fVolume->RestoreIndexedKeys(this);
+	// SPDX-SnippetEnd
 
 	if (IsContainer())
 		fTree = new(std::nothrow) BPlusTree(this);
@@ -768,8 +773,18 @@ Inode::SetID(ino_t ID)
 	if (Parent() == BlockRun())
 		fNode.parent = fVolume->ToBlockRun(ID);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fVolume->RemoveIndexRetry(fID);
+	// SPDX-SnippetEnd
 	fID = ID;
 	fNode.inode_num = fVolume->ToBlockRun(ID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	NoteOldIndices();
+	// SPDX-SnippetEnd
 }
 
 
@@ -795,6 +810,14 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 
 	rw_lock_write_lock(&Lock());
 	Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_IN_TRANSACTION);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIndexedSize = fOldSize;
+	fIndexedLastModified = fOldLastModified;
+	fLockedModifiedTime = Node().last_modified_time;
+	fLockedStatusTime = Node().status_change_time;
+	// SPDX-SnippetEnd
 
 	transaction.AddListener(this);
 }
@@ -2176,7 +2199,8 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	The size index follows in another transaction. It may fail (there may be
 	no such index), and that must not keep the file at the wrong size. A
 	change that got only half way into the index is not written either: the
-	index keeps the size it had, and closing the file tries again.
+	index keeps the size it had, and gets the new one later
+	(Volume::AddIndexRetry()).
 */
 status_t
 Inode::UndoGrowth(Transaction& transaction, off_t grownSize, off_t size)
@@ -2203,18 +2227,114 @@ Inode::UndoGrowth(Transaction& transaction, off_t grownSize, off_t size)
 		return status;
 
 	Transaction indexTransaction;
-	if (indexTransaction.Start(fVolume, BlockNumber()) != B_OK)
+	if (indexTransaction.Start(fVolume, BlockNumber()) != B_OK) {
+		NoteOldIndices();
 		return B_OK;
+	}
 
 	// bfs_write_stat(), or closing the file elsewhere, may have put the size
 	// that was taken back in the index already
 	WriteLockInTransaction(indexTransaction);
 	if (OldSize() == grownSize && Size() != grownSize && !IsDeleted()) {
-		Index index(fVolume);
-		if (index.UpdateSize(indexTransaction, this) == B_OK)
-			indexTransaction.Done();
+		status = UpdateIndices(indexTransaction, true, false);
+		if (status == B_OK)
+			status = indexTransaction.Done();
+		if (status != B_OK) {
+			indexTransaction.Abort();
+			NoteOldIndices();
+		}
 	}
 	return B_OK;
+}
+
+
+/*!	Whether a change of an index can be there in part: the old key is gone
+	without the new one, or a node of the tree was split and its parent does not
+	know. That may not be written. (Without the index nothing was changed.)
+*/
+static inline bool
+is_index_incomplete(status_t status)
+{
+	return status != B_OK && status != B_BAD_INDEX;
+}
+
+
+/*!	Puts the size and/or the date of the inode in the indices. When both are in,
+	it tells the live queries. Otherwise they hear nothing, and an error is
+	returned: the caller has to abort the transaction then, and
+	Volume::AddIndexRetry() has the inode. When the transaction fails later, the
+	caller has to call NoteOldIndices() after its end.
+*/
+status_t
+Inode::UpdateIndices(Transaction& transaction, bool size, bool date)
+{
+	const off_t oldSize = OldSize();
+	const off_t newSize = Size();
+	const off_t oldDate = OldLastModified();
+	const off_t newDate = LastModified();
+	size = size && InSizeIndex() && oldSize != newSize;
+	date = date && InLastModifiedIndex() && oldDate != newDate;
+
+	Index index(fVolume);
+	status_t status = B_OK;
+	if (size) {
+		status = index.Update(transaction, "size", B_INT64_TYPE,
+			(const uint8*)&oldSize, sizeof(oldSize), (const uint8*)&newSize,
+			sizeof(newSize), this, false);
+		if (status == B_OK)
+			UpdateOldSize();
+	}
+	if (date && !is_index_incomplete(status)) {
+		status = index.Update(transaction, "last_modified", B_INT64_TYPE,
+			(const uint8*)&oldDate, sizeof(oldDate), (const uint8*)&newDate,
+			sizeof(newDate), this, false);
+		// (also without the index, see Index::UpdateLastModified())
+		if (!is_index_incomplete(status))
+			UpdateOldLastModified();
+	}
+	if (is_index_incomplete(status)) {
+		// a damaged index can refuse every file: see retry_indices()
+		if (fVolume->AddIndexRetry(ID()) <= Volume::kMaxIndexRefusals) {
+			FATAL(("Could not update the indices for inode %" B_PRIdINO
+				": %s!\n", ID(), strerror(status)));
+		}
+		return status;
+	}
+
+	if (size) {
+		fVolume->UpdateLiveQueries(this, "size", B_INT64_TYPE,
+			(const uint8*)&oldSize, sizeof(oldSize), (const uint8*)&newSize,
+			sizeof(newSize));
+	}
+	if (date) {
+		fVolume->UpdateLiveQueries(this, "last_modified", B_INT64_TYPE,
+			(const uint8*)&oldDate, sizeof(oldDate), (const uint8*)&newDate,
+			sizeof(newDate));
+	}
+	if (!_HasOldIndices())
+		fVolume->RemoveIndexRetry(ID());
+	return B_OK;
+}
+
+
+/*!	After a transaction with UpdateIndices() failed, or did not start: when the
+	indices have another size or date than the inode, they are tried again later.
+	The caller may not have a transaction.
+*/
+void
+Inode::NoteOldIndices()
+{
+	InodeReadLocker locker(this);
+	if (_HasOldIndices() && !IsDeleted() && !IsAborted())
+		fVolume->AddIndexRetry(ID());
+}
+
+
+bool
+Inode::_HasOldIndices()
+{
+	return (InSizeIndex() && OldSize() != Size())
+		|| (InLastModifiedIndex() && OldLastModified() != LastModified());
 }
 // SPDX-SnippetEnd
 
@@ -3746,11 +3866,17 @@ Inode::TransactionDone(bool success)
 		return;
 	}
 
+	// The indices have the old keys again.
+	fOldSize = fIndexedSize;
+	fOldLastModified = fIndexedLastModified;
+
 	bool wasDeleted = IsDeleted();
 
 	// Revert any changes made to the cached bfs_inode
 	// TODO: return code gets eaten
 	UpdateNodeFromDisk();
+	Node().last_modified_time = fLockedModifiedTime;
+	Node().status_change_time = fLockedStatusTime;
 
 	if (wasDeleted && !IsDeleted()) {
 		// The removal failed, so the last reference must not free the blocks
