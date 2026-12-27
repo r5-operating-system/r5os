@@ -30,6 +30,12 @@ struct LockOwner {
 			uint32			fSequence;
 
 			uint32			fOwner;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// no other lock owner of this start of the system has it
+			uint64			fNumber;
+			// SPDX-SnippetEnd
 
 			uint32			fUseCount;
 
@@ -103,6 +109,12 @@ struct OpenStateCookie : public Cookie {
 
 struct OpenFileCookie : public OpenStateCookie {
 			LockInfo*		fLocks;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// what Inode::WriteBackForClose() told the program
+			status_t		fCloseResult;
+			// SPDX-SnippetEnd
 
 			void			AddLock(LockInfo* lock);
 			void			RemoveLock(LockInfo* lock, LockInfo* prev);

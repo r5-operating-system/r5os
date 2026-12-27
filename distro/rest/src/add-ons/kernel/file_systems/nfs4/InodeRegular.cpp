@@ -250,6 +250,7 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 				return result;
 			}
 			fOpenState->fMode = allModes;
+			fOpenState->SetUser(RPC::Credentials::Current());
 			oldMode = allModes;
 			RevalidateFileCache();
 
@@ -273,6 +274,10 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// After a restart the server is asked for all of this as one user:
+			// the one who can write, so that nothing is lost.
+			if (newMode != O_RDONLY)
+				fOpenState->SetUser(RPC::Credentials::Current());
 			if (Dirty())
 				CommitUnstable();
 			// SPDX-SnippetEnd
@@ -286,7 +291,13 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 			if (newMode == O_RDWR || newMode == O_WRONLY)
 				allowed |= W_OK;
 
-			status_t result = Access(allowed);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// No OPEN goes to the server, so this is what checks the rights. An
+			// answer of a minute ago could be from before they were taken away.
+			status_t result = Access(allowed, true);
+			// SPDX-SnippetEnd
 			if (result != B_OK) {
 				locker.Lock();
 				ReleaseOpenState();
@@ -346,6 +357,26 @@ Inode::Open(int mode, OpenFileCookie* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes back what is in the cache, so that close() can say when that fails.
+	Close() is too late for it: nobody gets its result.
+*/
+status_t
+Inode::WriteBackForClose(OpenFileCookie* cookie)
+{
+	ASSERT(cookie != NULL);
+
+	if ((cookie->fMode & O_RWMASK) == O_RDONLY)
+		return B_OK;
+
+	cookie->fCloseResult = SyncAndCommit(false, cookie);
+	return cookie->fCloseResult;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Inode::Close(OpenFileCookie* cookie)
 {
@@ -357,12 +388,13 @@ Inode::Close(OpenFileCookie* cookie)
 	// SPDX-License-Identifier: MIT
 	// The file is closed also when not everything could be written. That then
 	// stays in the cache, and is written later, see _GetWriteState().
-	status_t result = B_OK;
+	// Not again when that failed at the close(): the program knows, and it would
+	// only wait for the server a second time.
+	status_t result = cookie->fCloseResult;
 	int mode = cookie->fMode & O_RWMASK;
-	if (mode == O_RDWR || mode == O_WRONLY)
+	if (result == B_OK && (mode == O_RDWR || mode == O_WRONLY))
 		result = SyncAndCommit(false, cookie);
 	if (result != B_OK) {
-		// nobody gets the result of the last close()
 		INFORM("node %" B_PRIdDEV ":%" B_PRIdINO " was closed, but not "
 			"everything could be stored on the server: %s\n",
 			fFileSystem->DevId(), ID(), strerror(result));
