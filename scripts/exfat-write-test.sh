@@ -89,6 +89,11 @@ truncate -s 32M /tmp/exfat-cut.img
 /tmp/exfat_host /tmp/exfat-cut.img cut
 "$CK" -n /tmp/exfat-cut.img
 
+echo "== power cut during a move"
+truncate -s 32M /tmp/exfat-move.img
+"$MK" -q -c 4K /tmp/exfat-move.img
+/tmp/exfat_host /tmp/exfat-move.img move
+
 if [[ "${EXFAT_LARGE:-0}" == "1" ]]; then
 	echo "== past 4 GiB"
 	truncate -s 5G /tmp/exfat-large.img
