@@ -17,6 +17,7 @@
 #include "r5_log.h"
 #include "r5_vm.h"
 #include "r5_vmid.h"
+#include "r5_sched.h"
 #include "r5_wait.h"
 #include "r5_hang.h"
 #include "r5_hang_ib.h"
@@ -373,7 +374,7 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE].available_rings = 0;
 	if (user_memcpy((uint8*)buffer + sizeof(out), &amd, sizeof(amd)) != B_OK)
 		return B_BAD_ADDRESS;
-	return B_OK;
+	return gpu_engine_info_out(buffer, length, sizeof(out) + sizeof(amd));
 }
 
 
@@ -904,9 +905,10 @@ gpu_stage_pace_wait(radeon_info* info, int slot, uint64 sequence,
 		 * retire may have freed this slot and a client's job (app_server's
 		 * compose) taken it. Clearing it then dropped that job: its sync
 		 * points were never signaled and the compositor waited for good.
-		 * Only this job's own sequence is cleared. */
-		if (slot >= 0 && slot < (int)kMaxJob && sJobs[slot].live
-			&& sJobs[slot].sequence == sequence)
+		 * Only this job itself is cleared; another ring's job can have
+		 * the same sequence. */
+		if (slot >= 0 && slot < (int)kMaxJob
+			&& r5_sched_kernel_job(sJobs[slot], sequence))
 			sJobs[slot].live = false;
 	} else if (slot >= 0) {
 		bigtime_t deadline = system_time() + 2000000;
@@ -2964,6 +2966,12 @@ amd_read_activity(void* info, void* buffer)
 		if (out->engine[i].engine == R5_GPU_ENGINE_3D && gfx >= 0) {
 			out->engine[i].percent_x100 = gfx;
 			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+		}
+		/* The core lists the engine itself once it has a ring for it. */
+		if (out->engine[i].engine == R5_GPU_ENGINE_VIDEO_DEC && video >= 0) {
+			out->engine[i].percent_x100 = video;
+			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+			video = -1;
 		}
 	}
 	if (video >= 0 && out->engine_count < R5_GPU_ENGINE_MAX) {
