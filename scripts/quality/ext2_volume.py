@@ -22,7 +22,10 @@ import shutil
 import struct
 import subprocess
 
-TIMEOUT = 30
+from shell_pipe import shell_pipe
+
+# (debugfs reads files of gigabytes; 30 seconds was too short on a busy machine)
+TIMEOUT = 120
 TOOLS = ["mke2fs", "e2fsck", "debugfs"]
 SHELL = pathlib.Path(__file__).resolve().parent / "ext2_shell"
 
@@ -1440,8 +1443,8 @@ def session(binary: pathlib.Path, image: pathlib.Path, log_path: pathlib.Path,
     """As fssh_session() in host-tests.py, but the status has to be exact."""
     problems = []
     seen = set()
-    command_read, command_write = os.pipe()
-    reply_read, reply_write = os.pipe()
+    command_read, command_write = shell_pipe()
+    reply_read, reply_write = shell_pipe()
     with open(log_path, "w") as log:
         process = subprocess.Popen(["bash", "-c",
             f'exec "$@" 3<&{command_read} 4>&{reply_write}', "bash",

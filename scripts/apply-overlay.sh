@@ -186,6 +186,9 @@ fi
 # time. pin-mesa-packages.sh (jam-r5-raw.sh) runs it again and keeps it.
 bash "$ROOT/scripts/pin-haikuports-list.sh" "$ROOT/haiku"
 
+# Every file of distro/kernel has to be in the tree now.
+python3 "$ROOT/scripts/check-applied.py" "$ROOT/haiku"
+
 gen="$ROOT/haiku/generated.x86_64/build"
 if [[ -d "$gen" ]]; then
 	# Only when it differs (#4968): every package's -package-info depends
