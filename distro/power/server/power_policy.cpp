@@ -68,6 +68,7 @@ static BPowerRoster* sRoster = NULL;
 
 #include <InputServerTypes.h>
 #include <R5Admin.h>
+#include <R5ServerProtocol.h>
 #include <ScreenSaverSettings.h>
 
 static const char* const kInputServerSignature
@@ -81,6 +82,10 @@ static const uint32 kLoginLockAction = 'lokc';
 	// kLockAction of LoginApp.h, as Deskbar and screen_blanker send it
 static const bigtime_t kLockTimeout = 2000000;
 	// the sleep waits at most this long for the lock screen
+static const char* const kAppServerSignature
+	= "application/x-vnd.Haiku-app_server";
+static const bigtime_t kScreensTimeout = 10000000;
+	// for all screens off, or on again: a panel takes about a second
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -779,10 +784,15 @@ PowerPolicy::_TellPerson(bigtime_t idle)
 	if (!_AccountOnScreen(uid))
 		return;
 
+	BString offReason;
+	if (wakeFailed)
+		PowerSleep::GetOffReason(offReason);
+
 	BAutolock _(fLock);
 	if (wakeFailed && fToldSleepOff.count(uid) == 0) {
 		BMessage message(kMsgPowerChanged);
 		message.AddInt32("change", B_POWER_SLEEP_OFF);
+		message.AddString("reason", offReason);
 		if (_SendToAccount(uid, message) > 0)
 			fToldSleepOff.insert(uid);
 	}
@@ -1122,6 +1132,33 @@ PowerPolicy::AboutToSleep()
 	bool locked = !ask || _LockScreen();
 	BAutolock _(fLock);
 	fLockAfterWake = !locked;
+}
+
+
+/*!	On the sleep's thread. app_server has the driver of the screens
+	(AS_R5_SLEEP_SCREENS, R5ServerProtocol.h).
+*/
+status_t
+PowerPolicy::SleepScreens(bool sleep)
+{
+	BMessenger server(kAppServerSignature);
+	if (!sleep && !server.IsValid()) {
+		// At the start of the computer it may come after this service. Its
+		// screens are on then.
+		return B_NO_INIT;
+	}
+	BMessage request(AS_R5_SLEEP_SCREENS);
+	request.AddBool("sleep", sleep);
+	BMessage reply;
+	status_t status = r5_admin_send(server, &request, &reply,
+		kScreensTimeout);
+	if (status == B_OK)
+		status = (status_t)reply.what;
+	if (status != B_OK && status != B_NOT_SUPPORTED) {
+		syslog(LOG_ERR, "power_daemon: turning the screens %s: %s\n",
+			sleep ? "off" : "on", strerror(status));
+	}
+	return status;
 }
 
 

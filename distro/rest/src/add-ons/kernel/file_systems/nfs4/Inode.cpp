@@ -610,20 +610,29 @@ Inode::CreateObject(const char* name, const char* path, int mode, FileType type,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The answer of the server is kept for a minute. */
 status_t
-Inode::Access(int mode)
+Inode::Access(int mode, bool askServer)
+// SPDX-SnippetEnd
 {
 	int acc = 0;
 
 	uint32 allowed;
 	bool cache = fFileSystem->GetConfiguration().fCacheMetadata;
 	status_t result = fMetaCache.GetAccess(geteuid(), &allowed);
-	if (result != B_OK || !cache) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (result != B_OK || !cache || askServer) {
 		result = NFS4Inode::Access(&allowed);
 		if (result != B_OK)
 			return result;
 		fMetaCache.SetAccess(geteuid(), allowed);
 	}
+	// SPDX-SnippetEnd
 
 	if ((allowed & ACCESS4_READ) != 0)
 		acc |= R_OK;

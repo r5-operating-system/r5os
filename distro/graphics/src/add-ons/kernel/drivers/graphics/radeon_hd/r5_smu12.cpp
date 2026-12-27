@@ -188,6 +188,17 @@ r5_smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 }
 
 
+/* After a sleep the SMU hears again where its table goes, before the next
+ * read. */
+extern "C" void
+r5_smu12_forget_table()
+{
+	mutex_lock(&sSmuLock);
+	sTableSent = false;
+	mutex_unlock(&sSmuLock);
+}
+
+
 static bool
 smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 /* SPDX-SnippetEnd */
