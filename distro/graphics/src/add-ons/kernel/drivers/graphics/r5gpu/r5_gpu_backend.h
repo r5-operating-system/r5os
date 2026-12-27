@@ -15,6 +15,25 @@
 
 #include "r5_share.h"
 
+/* Video decoding, step A2: one job for a ring other than ring 0. vm, owner
+ * and tlb_seq are the file's address space, as as_bind takes them; pasid
+ * names the file in a fault. va and dwords are the count indirect buffers. */
+typedef struct r5_gpu_ring_job {
+	uint32_t		ring;
+	uint32_t		count;
+	const uint64_t*	va;
+	const uint32_t*	dwords;
+	void*			vm;
+	uint32_t		owner;
+	uint32_t		pasid;
+	uint64_t		tlb_seq;
+} r5_gpu_ring_job;
+
+/* What ring_submit returns. */
+#define R5_GPU_RING_FAILED	0
+#define R5_GPU_RING_WRITTEN	1
+#define R5_GPU_RING_FULL	2	/* no room or no hardware ID now: later */
+
 typedef struct r5_gpu_backend_ops {
 	void*		(*device)(void);
 	int			(*read_reg)(void* info, uint32_t offset, uint32_t* value);
@@ -205,6 +224,47 @@ typedef struct r5_gpu_backend_ops {
 	 * Only for a vendor whose contexts finish out of order. With the GPU
 	 * lock. Null: the watchdog's limit and the oldest job decide. */
 	uint32_t	(*hang_state)(uint32_t* pasid);
+
+	/* Video decoding, step A2 (docs/design/VIDEO-DECODE.md): rings next
+	 * to ring 0, the graphics ring, whose entries above stay as they are.
+	 * A driver without such a ring leaves all of these null; the core then
+	 * refuses every other ring. A driver with one fills all of them. Each
+	 * ring has its own sequence numbers, which only rise. With the GPU
+	 * lock, unless the line says otherwise.
+	 *
+	 * engine_info, ring_seen and ring_holds can come at any time, also
+	 * while rings_stop, reset_mode2 or restart runs without the lock, and
+	 * while the computer sleeps. They only read the driver's own memory,
+	 * never a register. The others never come during a reset or a sleep.
+	 *
+	 * Adds the driver's rings and video formats to an r5_gpu_engine_table
+	 * that already holds ring 0. The core sets R5_GPU_RING_USABLE. */
+	void		(*engine_info)(void* engines);
+	/* 1 while the ring takes jobs: its engine runs. */
+	int			(*ring_usable)(uint32_t ring);
+	/* The job check, once at CS_SUBMIT: 1 when the ring can take these
+	 * indirect buffers (alignment, size, number). The core has checked
+	 * that they are mapped in the file's address space. */
+	int			(*ring_check)(const r5_gpu_ring_job* job);
+	/* 1 when the ring has room for a job of count indirect buffers. */
+	int			(*ring_room)(uint32_t ring, uint32_t count);
+	/* Writes the job to its ring in its own address space, the hardware
+	 * ID and the flush of its TLB included, and gives its sequence. */
+	int			(*ring_submit)(const r5_gpu_ring_job* job,
+				uint64_t* sequence);
+	/* The highest sequence of the ring that is done. */
+	uint64_t	(*ring_seen)(uint32_t ring);
+	/* 1 while a job of owner may still read or write memory on one of
+	 * these rings, also after a loss. The file's page table stays until
+	 * this is 0. */
+	int			(*ring_holds)(uint32_t owner);
+	/* Stops the engines of all these rings: before the reset after a hang,
+	 * and before the GPU is turned off. 0 when none of them can reach
+	 * memory any more. Otherwise a reset is not tried, the GPU stays off
+	 * and the core keeps all memory that a job may use, until the computer
+	 * restarts. restart starts them again. It can come for engines that
+	 * already stopped. Without the GPU lock. */
+	int			(*rings_stop)(void* info);
 } r5_gpu_backend_ops;
 
 #define R5_GPU_HANG_FATAL	1u
