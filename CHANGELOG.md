@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
 
-**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 10 checks pass, and the driver before this change fails 2 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

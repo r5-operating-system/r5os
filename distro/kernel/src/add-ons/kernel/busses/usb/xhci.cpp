@@ -4276,6 +4276,14 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 status_t
 XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
+	Transfer* transfer = descriptor->transfer;
+	if (transfer->QueuedAfter() >= 0
+		&& transfer->QueuedAfter() != endpoint->cancels) {
+		// It was cancelled between two fragments. This comes first: what is
+		// queued since then is no conflict for it.
+		return B_CANCELED;
+	}
+
 	if (endpoint->needs_restart && endpoint->doorbell_holds == 0) {
 		// It would never run, and _RepairEndpoint() could not change that.
 		return B_DEV_NOT_READY;
@@ -4296,12 +4304,6 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 		return B_DEV_RESOURCE_CONFLICT;
 	}
 
-	Transfer* transfer = descriptor->transfer;
-	if (transfer->QueuedAfter() >= 0
-		&& transfer->QueuedAfter() != endpoint->cancels) {
-		// It was cancelled between two fragments.
-		return B_CANCELED;
-	}
 	if (endpoint->finishing_fragment != NULL
 		&& endpoint->finishing_fragment != transfer) {
 		TRACE_ERROR("cannot submit transfer: a fragmented transfer is being "

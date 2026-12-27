@@ -506,6 +506,23 @@ main()
 				&& next.status == B_OK && next.length == kLarge,
 			"also when that one is large");
 	}
+	{
+		// and when it is still on the list
+		static Request next;
+		Request request;
+		submit(kLarge, request);
+		complete();
+		sController.CancelQueuedTransfers(&sPipe, false);
+		const status_t status = submit(kLarge, next);
+		finish();
+		const bool canceled = request.callbacks == 1
+			&& request.status == B_CANCELED && next.callbacks == 0;
+		run_all();
+		check(canceled && request.callbacks == 1 && status == B_OK
+				&& next.callbacks == 1 && next.status == B_OK
+				&& next.length == kLarge,
+			"the canceled one ends as canceled while that one waits");
+	}
 	check(sTransfers == 0 && sEndpoint->td_list.IsEmpty()
 			&& sEndpoint->used == 0,
 		"no transfer is left");
