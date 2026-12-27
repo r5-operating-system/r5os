@@ -206,18 +206,13 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 				fError = true;
 				return status;
 			}
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			hasMoved = true;
-			// SPDX-SnippetEnd
 		}
 	}
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (isIndicesFolder && hasMoved) {
+	if (isIndicesFolder && !fDryRun && (hasMoved || !inRange)) {
 		status = GetVolume()->IndicesMoved();
 		if (status != B_OK) {
 			// Its old blocks are free: files would silently be left out.
