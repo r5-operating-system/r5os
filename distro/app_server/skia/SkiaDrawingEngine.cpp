@@ -643,6 +643,14 @@ SkiaDrawingEngine::SetOpaque(bool opaque)
 
 
 void
+SkiaDrawingEngine::SetGlass(bool glass)
+{
+	if (fTarget != NULL)
+		fTarget->SetGlass(glass);
+}
+
+
+void
 SkiaDrawingEngine::SetTrackedBitmap(ServerBitmap* bitmap)
 {
 	fTrackedBitmap = bitmap;

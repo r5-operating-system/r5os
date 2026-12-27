@@ -76,12 +76,23 @@ panic(const char* format, ...)
 }
 
 
-bigtime_t
-system_time()
+static bigtime_t
+real_time()
 {
 	timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	return (bigtime_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+
+static volatile bigtime_t sStoodStill;
+	// the computer did for so long, and nothing got that time
+
+
+bigtime_t
+system_time()
+{
+	return real_time() + sStoodStill;
 }
 
 
@@ -126,7 +137,7 @@ delete_sem(sem_id id)
 status_t
 acquire_sem_etc(sem_id id, int32 count, uint32 flags, bigtime_t timeout)
 {
-	bigtime_t until = system_time() + timeout;
+	bigtime_t until = real_time() + timeout;
 	timespec time = { until / 1000000, (until % 1000000) * 1000 };
 	status_t status = B_OK;
 
@@ -435,6 +446,14 @@ public:
 		return B_OK;
 	}
 
+	virtual Device* AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort,
+		usb_speed speed)
+	{
+		usb_device_descriptor descriptor;
+		memcpy(&descriptor, kDeviceDescriptor, sizeof(descriptor));
+		return new Device(parent, hubAddress, hubPort, descriptor, 3, speed, 1);
+	}
+
 	virtual const char* TypeName() const { return "test"; }
 
 	int32 CountTransfers()
@@ -458,6 +477,15 @@ public:
 	bigtime_t	afterAdding;
 	bigtime_t	whileCanceling;
 	bigtime_t	whileRemoving;
+	bool		hub = false;
+		// devices say that they are one
+	bool		portConnected = false;
+	bool		portChanged = false;
+	bool		portReset = false;
+	bool		portUnstable = false;
+		// its connection changes all the time
+	bool		portLostAtClear = false;
+		// the device goes, and that is no change any more
 
 private:
 	struct entry { Transfer* transfer; bigtime_t due; };
@@ -490,6 +518,11 @@ private:
 
 		usb_request_data* request = transfer->RequestData();
 		size_t length = 0;
+		if (request != NULL && _AnswerForHub(request, transfer, length)) {
+			transfer->Finished(B_OK, length);
+			delete transfer;
+			return;
+		}
 		if (request == NULL) {
 			// It is off the list: a cancel does not find it.
 			stalls = false;
@@ -512,9 +545,47 @@ private:
 			}
 			length = min_c(request->Length, length);
 			memcpy(transfer->Data(), descriptor, length);
+			if (hub && descriptor == kDeviceDescriptor && length > 4)
+				((uint8*)transfer->Data())[4] = USB_HUB_DEVICE_CLASS;
 		}
 		transfer->Finished(B_OK, length);
 		delete transfer;
+	}
+
+	/*!	A hub with one port. */
+	bool _AnswerForHub(usb_request_data* request, Transfer* transfer,
+		size_t& length)
+	{
+		if ((request->RequestType & USB_REQTYPE_CLASS) == 0)
+			return false;
+		if (request->Request == USB_REQUEST_GET_DESCRIPTOR) {
+			usb_hub_descriptor descriptor = {};
+			descriptor.length = 9;
+			descriptor.descriptor_type = USB_DESCRIPTOR_HUB;
+			descriptor.num_ports = 1;
+			length = min_c(request->Length, sizeof(descriptor));
+			memcpy(transfer->Data(), &descriptor, length);
+		} else if (request->Request == USB_REQUEST_GET_STATUS) {
+			usb_port_status status = {};
+			status.status = portConnected
+				? PORT_STATUS_CONNECTION | PORT_STATUS_ENABLE : 0;
+			status.change = (portChanged || portUnstable ? PORT_STATUS_CONNECTION : 0)
+				| (portReset ? PORT_STATUS_RESET : 0);
+			length = min_c(request->Length, sizeof(status));
+			memcpy(transfer->Data(), &status, length);
+		} else if (request->Request == USB_REQUEST_SET_FEATURE) {
+			if (request->Value == PORT_RESET)
+				portReset = true;
+		} else if (request->Request == USB_REQUEST_CLEAR_FEATURE) {
+			if (request->Value == C_PORT_RESET)
+				portReset = false;
+			if (request->Value == C_PORT_CONNECTION) {
+				portChanged = false;
+				if (portLostAtClear)
+					portConnected = false;
+			}
+		}
+		return true;
 	}
 
 	mutex		fListLock;
@@ -1356,6 +1427,146 @@ joystick_opened_and_closed()
 }
 
 
+/*!	What Stack::Explore() does, for one hub. */
+static void
+explore(Hub* hub)
+{
+	change_item* change = NULL;
+	hub->Explore(&change);
+	while (change != NULL) {
+		change_item* next = change->link;
+		if (!change->added)
+			delete change->device;
+		delete change;
+		change = next;
+	}
+}
+
+
+static Hub*
+plug_in_hub()
+{
+	usb_device_descriptor descriptor;
+	memcpy(&descriptor, kDeviceDescriptor, sizeof(descriptor));
+	descriptor.device_class = USB_HUB_DEVICE_CLASS;
+	sController->hub = true;
+	Hub* hub = new Hub(sController->RootObject(), 0, 0, descriptor, 2,
+		USB_SPEED_HIGHSPEED, 1);
+	if (hub->InitCheck() != B_OK) {
+		printf("  the hub does not start\n");
+		_exit(1);
+	}
+	sController->hub = false;
+	return hub;
+}
+
+
+/*!	A device that is put back goes away for good while its port waits until it
+	is stable, or without a change at all. The port then only says "empty"
+	(#6123).
+*/
+static bool
+lost_without_a_change()
+{
+	Hub* hub = plug_in_hub();
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	Device* device = hub->ChildAt(0);
+	if (!expect(device != NULL, "the device is found"))
+		return false;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == device, "it stays"))
+		return false;
+
+	sController->portChanged = sController->portLostAtClear = true;
+	explore(hub);
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == NULL, "it is taken away"))
+		return false;
+
+	sController->portLostAtClear = false;
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) != NULL, "another one is found"))
+		return false;
+	sController->portConnected = false;
+	explore(hub);
+	return expect(hub->ChildAt(0) == NULL, "that one is taken away too");
+}
+
+
+/*!	A device is swapped for one that does not come up. */
+static bool
+swapped_for_a_bad_one()
+{
+	Hub* hub = plug_in_hub();
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) != NULL, "the device is found"))
+		return false;
+
+	sController->portUnstable = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == NULL, "the old one is taken away"))
+		return false;
+	sController->portUnstable = false;
+	explore(hub);
+	return expect(hub->ChildAt(0) != NULL, "the new one is found later");
+}
+
+
+static void*
+stand_still(void*)
+{
+	snooze(100 * kMillisecond);
+	sStoodStill = 60000 * kMillisecond;
+	return NULL;
+}
+
+
+/*!	The computer stands still for a minute while a cancel is under way. */
+static bool
+close_stood_still()
+{
+	Device* device = plug_in();
+	Worker reader(read_bulk, device);
+	snooze(50 * kMillisecond);
+	sController->whileCanceling = 300 * kMillisecond;
+	Worker canceler(cancel_bulk, device);
+	snooze(50 * kMillisecond);
+	pthread_t thread;
+	pthread_create(&thread, NULL, &stand_still, NULL);
+
+	// Close() has to wait for the cancel
+	const bigtime_t start = real_time();
+	BReference<Object> object(gUSBStack->GetObject(reader.in), true);
+	PatientWait wait(Pipe::kCloseTimeout);
+	((Pipe*)object.Get())->Close(wait);
+	return expect(real_time() - start > 200 * kMillisecond,
+		"it waits for the other thread");
+}
+
+
+/*!	The same, while somebody still uses an object that is deleted. */
+static bool
+delete_stood_still()
+{
+	Pipe* pipe = new ControlPipe(sController->RootObject());
+	pipe->InitCommon(0, 0, USB_SPEED_FULLSPEED, Pipe::Default, 8, 0, 0, 0);
+	pipe->AcquireReference();
+	pthread_t thread;
+	pthread_create(&thread, NULL, &stand_still, NULL);
+	pthread_create(&thread, NULL, [](void* pipe) -> void* {
+			snooze(300 * kMillisecond);
+			((Pipe*)pipe)->ReleaseReference();
+			return NULL;
+		}, pipe);
+	const bigtime_t start = real_time();
+	delete pipe;
+	return expect(real_time() - start > 200 * kMillisecond, "it waits");
+}
+
+
 static const struct {
 	const char* name;
 	bool (*function)();
@@ -1388,7 +1599,14 @@ static const struct {
 	{ "a handle is freed while a closed one still reads",
 		freed_while_another_reads },
 	{ "a handle is closed before its reader waits", closed_before_the_wait },
-	{ "a joystick is opened and closed", joystick_opened_and_closed }
+	{ "a joystick is opened and closed", joystick_opened_and_closed },
+	{ "a device is lost without a change of its port", lost_without_a_change },
+	{ "a device is swapped for one that does not come up",
+		swapped_for_a_bad_one },
+	{ "the computer stands still while an endpoint closes",
+		close_stood_still },
+	{ "the computer stands still while an object is deleted",
+		delete_stood_still }
 };
 
 

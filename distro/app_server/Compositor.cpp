@@ -2967,8 +2967,10 @@ Compositor::GlassViewChanged(Window* window, View* view)
 	// drawing then always goes through the R5 shader
 	SkiaDrawingEngine* skia
 		= dynamic_cast<SkiaDrawingEngine*>(window->GetDrawingEngine());
-	if (skia != NULL)
+	if (skia != NULL) {
 		skia->SetOpaque(!hasGlass);
+		skia->SetGlass(hasGlass);
+	}
 
 	if (GlassActive()) {
 		BRegion content;

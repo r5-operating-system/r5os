@@ -65,6 +65,8 @@ struct r5_raster_blend {
 	int32		special = 0;
 	int32		blendAlpha = 0;
 	int32		linear = 0;
+	// a window with glass views (glass in SkiaShaders.h)
+	int32		glass = 0;
 	// r, g, b, a
 	int32		high[4] = { 0, 0, 0, 0 };
 	int32		low[4] = { 0, 0, 0, 0 };
