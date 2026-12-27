@@ -147,27 +147,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested** on the shared tree while it was being built: 10 seconds, and it named exactly the two files that are left out on purpose.
 
-## 2026-12-26 - Sleep: devices go to their lowest power, and a USB keyboard wakes S0ix (#4669)
-
-**Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
-
-**What changed.** The devices only go to a lower power state with `s0ix true`, which is off by default. With sleep off, two things are new: the USB driver notes that there is a keyboard or mouse that could wake the computer, without asking the firmware, and the ACPI module has a lock around its lists of wake devices. S3 does the same steps as before, but the kernel now takes the ACPI module before the devices stop, and keeps it.
-
-- The PCI bus manager puts the devices into D3hot after their drivers have stopped them, and the firmware does its part (`_PR3`, `_PS3`, `_PR0`). Which ones stay on follows from their class and from what is behind a bridge (`r5_sleep_power.h`). No list of devices, and never D3cold.
-- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise its cache is written after the last write, it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
-- USB keyboards and mice wake the computer from S0ix when the Power page allows it. The wake signal is the PME bit of the controller.
-- The firmware is asked whether a controller may wake the computer when S0ix is on and somebody wants to know, once for each. The Power page has no choice for a USB keyboard while sleep is off.
-- A device that forgets its settings in D3hot also gets those of PCI Express back: LTR, ACS, the masks of AER, and the L1 substates of both ends of a link. The syslog says what was lost.
-- A message of the firmware that a device woke counts as a wake, when the firmware has a method for that event. Without one ACPICA sends the message itself for every signal on the event, and then the PME bit of the controller decides.
-- While the controller is in D3hot, its interrupt handler leaves its registers alone. They then read as all ones, which would have looked like an interrupt of its own.
-- Settings: `s0ix_devices false` leaves the devices in D0. With `s0ix test`, the test in QEMU, they stay there unless `s0ix_devices true` is set.
-
-**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet. So do some smaller drivers, and R5 that was started from a USB disk. Only USB keyboards and mice with the boot protocol count, on an xHCI controller; Bluetooth ones do not. In S3 USB does not wake the computer. How the wake signal of the AMD laptop arrives is not known: its firmware has a GPE and a GPIO for it, so R5 looks after every event. PCI domains other than the first stay in D0.
-
-**Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep. The second version took every signal on an event without a method for the USB keyboard.
-
-**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. In QEMU, 26 Dec 2026: the new `scripts/test-sleep-devices.sh` slept six times, with the network card and the NVMe disk in D3hot each time, and stopped four times as asked, without a panic. Sleep to memory and `s0ix test` still work with it. **Not tested:** not on a computer.
-
 ## 2026-12-26 - Virtual disks: "busy" from virtio SCSI is no longer taken for success (#6108)
 
 **Problem.** A virtio SCSI disk can refuse a request and only give a status with it, for example "busy". The driver passed that on as done. A program could be told that its data was on the disk when it was not.
@@ -207,6 +186,23 @@ The same gap had other results:
 **Limits.** With a controller that does not answer at all, closing gives up after 5 seconds for the whole device and writes a line in the log. Not solved here: a callback after a driver's own cancel on XHCI ([#6188](https://github.com/r5-operating-system/r5os/issues/6188)), a request from a callback in the USB network drivers ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)), and the lock when a device wakes up ([#6195](https://github.com/r5-operating-system/r5os/issues/6195)).
 
 **Tested.** On the host. `scripts/test-usb-stack.sh` runs the real files of the stack with a stand-in controller and real threads, and the real `usb_hid`: 17 of 17 cases pass. Of the first 14, 10 fail with the code from before, 5 with this panic; the 3 others fail without the changes after the review. `scripts/test-uhci-transfers.sh` has fragments and isochronous transfers now, and fails before the change. **Not tested:** the EHCI and XHCI part of the fragments, the FreeBSD drivers, QEMU, real hardware.
+
+## 2026-12-26 - USB: a device that sends less than was asked for
+
+**Problem ([#5947](https://github.com/r5-operating-system/r5os/issues/5947)).** On an xHCI controller a control request that succeeded always returned the length that was asked for, also when the device sent less. A string descriptor of 20 bytes, asked for with 255, came back as 255 bytes, and the last 235 were old content of the driver's buffer. UHCI, OHCI and EHCI return the real length. Haiku has this as well.
+
+**Cause.** The stages of a control transfer are separate for the controller. The event at the end is about the status stage, which has no data, so the driver could not know the length and took the one that was asked for.
+
+**What changed.**
+
+- The data stage of a request that reads now reports a short packet, as in Linux (`xhci-ring.c`, `xhci_queue_ctrl_tx()` and `process_ctrl_td()`). The driver keeps the length from that event, and the transfer still ends with the status stage.
+- A request that fails before the data stage returns length 0. It was the length asked for, and `AllocateDevice()` looked at nothing else. It checks the error now.
+- Only what the device sent is copied to the caller, for control, bulk and interrupt transfers. Before, old content of the buffer came along.
+- A hub whose descriptor has 8 bytes is still accepted, as `Hub` does. The check in xHCI wanted 9, and never failed because the length was always 9.
+
+**Limits.** A driver that checks the length can now refuse a device that sends too little, as it already did on the other controllers. Reading the drivers that check it showed none that relied on the wrong length. The kernel debugger still copies the whole buffer.
+
+**Tested.** Read only, also against the xHCI controller of QEMU, which sends the short packet event before the one of the status stage. Not tested: QEMU, real hardware.
 
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
@@ -262,6 +258,27 @@ The same gap had other results:
 **What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
 
 **Tested.** In QEMU: an update from 1.0 with a saved tower, the names in English, Dutch, German and French, light and dark. The package was downloaded again after the upload and has the same sha256. **Not tested:** a real GPU, larger text.
+
+## 2026-12-26 - Sleep: devices go to their lowest power, and a USB keyboard wakes S0ix (#4669)
+
+**Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
+
+**What changed.** The devices only go to a lower power state with `s0ix true`, which is off by default. With sleep off, two things are new: the USB driver notes that there is a keyboard or mouse that could wake the computer, without asking the firmware, and the ACPI module has a lock around its lists of wake devices. S3 does the same steps as before, but the kernel now takes the ACPI module before the devices stop, and keeps it.
+
+- The PCI bus manager puts the devices into D3hot after their drivers have stopped them, and the firmware does its part (`_PR3`, `_PS3`, `_PR0`). Which ones stay on follows from their class and from what is behind a bridge (`r5_sleep_power.h`). No list of devices, and never D3cold.
+- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise its cache is written after the last write, it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
+- USB keyboards and mice wake the computer from S0ix when the Power page allows it. The wake signal is the PME bit of the controller.
+- The firmware is asked whether a controller may wake the computer when S0ix is on and somebody wants to know, once for each. The Power page has no choice for a USB keyboard while sleep is off.
+- A device that forgets its settings in D3hot also gets those of PCI Express back: LTR, ACS, the masks of AER, and the L1 substates of both ends of a link. The syslog says what was lost.
+- A message of the firmware that a device woke counts as a wake, when the firmware has a method for that event. Without one ACPICA sends the message itself for every signal on the event, and then the PME bit of the controller decides.
+- While the controller is in D3hot, its interrupt handler leaves its registers alone. They then read as all ones, which would have looked like an interrupt of its own.
+- Settings: `s0ix_devices false` leaves the devices in D0. With `s0ix test`, the test in QEMU, they stay there unless `s0ix_devices true` is set.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet. So do some smaller drivers, and R5 that was started from a USB disk. Only USB keyboards and mice with the boot protocol count, on an xHCI controller; Bluetooth ones do not. In S3 USB does not wake the computer. How the wake signal of the AMD laptop arrives is not known: its firmware has a GPE and a GPIO for it, so R5 looks after every event. PCI domains other than the first stay in D0.
+
+**Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep. The second version took every signal on an event without a method for the USB keyboard.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. In QEMU, 26 Dec 2026: the new `scripts/test-sleep-devices.sh` slept six times, with the network card and the NVMe disk in D3hot each time, and stopped four times as asked, without a panic. Sleep to memory and `s0ix test` still work with it. **Not tested:** not on a computer.
 
 ## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
 
