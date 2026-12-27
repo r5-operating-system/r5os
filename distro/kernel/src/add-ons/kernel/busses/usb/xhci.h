@@ -143,6 +143,9 @@ struct xhci_endpoint {
 	bool			needs_restart;
 	// How often the ring was cleared.
 	uint32			ring_clears;
+	// How often its transfers were cancelled. A transfer with another fragment
+	// is not on td_list for a moment, and must not come back after that.
+	uint32			cancels;
 	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

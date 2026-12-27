@@ -256,10 +256,11 @@ class Pipe : public Object {
 public:
 	enum pipeDirection { In, Out, Default };
 
-				Pipe(int8 address, uint8 endpoint, size_t packetSize)
-					: fAddress(address), fEndpoint(endpoint),
+				Pipe(int8 address, uint8 endpoint, size_t packetSize,
+						uint32 type = USB_OBJECT_INTERRUPT_PIPE)
+					: fType(type), fAddress(address), fEndpoint(endpoint),
 						fPacketSize(packetSize), fToggle(false) {}
-	uint32		Type() const { return USB_OBJECT_INTERRUPT_PIPE; }
+	uint32		Type() const { return fType; }
 	int8		DeviceAddress() const { return fAddress; }
 	uint8		EndpointAddress() const { return fEndpoint; }
 	usb_speed	Speed() const { return USB_SPEED_FULLSPEED; }
@@ -270,6 +271,7 @@ public:
 	void		SetDataToggle(bool toggle) { fToggle = toggle; }
 
 private:
+	uint32		fType;
 	int8		fAddress;
 	uint8		fEndpoint;
 	size_t		fPacketSize;
@@ -280,20 +282,29 @@ private:
 class Transfer {
 public:
 				Transfer(Pipe* pipe, void* data, size_t length,
-						usb_callback_func callback, void* cookie)
-					: fPipe(pipe), fCallback(callback), fCookie(cookie)
-					{ fVector.base = (addr_t)data; fVector.length = length; }
+						usb_callback_func callback, void* cookie,
+						size_t fragment = 0)
+					: fPipe(pipe), fCallback(callback), fCookie(cookie),
+						fFragment(fragment)
+					{ fVector.base = (addr_t)data; fVector.length = length;
+						sCount++; }
+				~Transfer() { sCount--; }
 	Pipe*		TransferPipe() const { return fPipe; }
 	usb_request_data* RequestData() const { return NULL; }
-	usb_isochronous_data* IsochronousData() const { return NULL; }
+	usb_isochronous_data* IsochronousData() const { return fIsochronous; }
+	void		SetIsochronous(usb_isochronous_data* data)
+					{ fIsochronous = data; }
 	generic_io_vec* Vector() { return &fVector; }
 	size_t		VectorCount() const { return 1; }
 	size_t		DataLength() const { return fVector.length; }
 	uint16		Bandwidth() const { return 0; }
 	bool		IsPhysical() const { return false; }
-	bool		IsFragmented() const { return false; }
-	void		AdvanceByFragment(size_t) {}
-	size_t		FragmentLength() const { return fVector.length; }
+	bool		IsFragmented() const { return fFragment != 0; }
+	void		AdvanceByFragment(size_t size)
+					{ fVector.base += size; fVector.length -= size; }
+	size_t		FragmentLength() const
+					{ return fFragment != 0 && fFragment < fVector.length
+						? fFragment : fVector.length; }
 	status_t	InitKernelAccess() { return B_OK; }
 	status_t	PrepareKernelAccess() { return B_OK; }
 	void		SetCallback(usb_callback_func callback, void* cookie)
@@ -302,11 +313,15 @@ public:
 	void		Finished(uint32 status, size_t length)
 					{ fCallback(fCookie, status, (void*)fVector.base, length); }
 
+	static inline int sCount = 0;
+
 private:
 	Pipe*		fPipe;
 	generic_io_vec fVector;
 	usb_callback_func fCallback;
 	void*		fCookie;
+	size_t		fFragment;
+	usb_isochronous_data* fIsochronous = NULL;
 };
 
 
