@@ -233,6 +233,10 @@ ICONS = [
 	("towerup-energy", "icons/hvif/towerup-energy.hvif", None, None),
 	("towerup-metro", "icons/hvif/towerup-metro.hvif", None, None),
 	("towerup-underground", "icons/hvif/towerup-underground.hvif", None, None),
+	("towerup-pause", "icons/hvif/towerup-pause.hvif", None, None),
+	("towerup-speed-1", "icons/hvif/towerup-speed-1.hvif", None, None),
+	("towerup-speed-2", "icons/hvif/towerup-speed-2.hvif", None, None),
+	("towerup-speed-3", "icons/hvif/towerup-speed-3.hvif", None, None),
 ]
 
 
@@ -379,7 +383,7 @@ def overview(icons):
 	from PIL import Image, ImageDraw, ImageFont
 
 	width, height = 1600, 900
-	columns, side = 17, 74
+	columns, side = 18, 70
 	image = Image.new("RGB", (width, height))
 	draw = ImageDraw.Draw(image)
 	top, bottom = (246, 248, 251), (222, 228, 236)
@@ -391,7 +395,7 @@ def overview(icons):
 	draw.text((width / 2, 68), "R5 Operating System", font=bold, fill=(30, 34, 42),
 		anchor="mm")
 	rows = (len(icons) + columns - 1) // columns
-	cell_w, cell_h = 89, 92
+	cell_w, cell_h = 84, 92
 	x0 = (width - columns * cell_w) / 2
 	y0 = 110 + (height - 130 - rows * cell_h) / 2 + (cell_h - side) / 2
 	for index, data in enumerate(icons):

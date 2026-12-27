@@ -171,6 +171,10 @@ also names the icons with a part of a Haiku icon in them.
 | `towerup-energy` | Gas and power |
 | `towerup-metro` | The metro |
 | `towerup-underground` | What is below the street |
+| `towerup-pause` | Pause |
+| `towerup-speed-1` | Normal speed |
+| `towerup-speed-2` | Faster |
+| `towerup-speed-3` | Fastest |
 
 ## How the files are made
 
