@@ -21,6 +21,12 @@ public:
 
 	virtual int32 CountEntries() const;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	virtual void EntryUnlinked(Entry* entry);
+	// SPDX-SnippetEnd
+
 	virtual status_t Changed(Attribute *attribute,
 							 const uint8 *oldKey, size_t oldLength);
 
@@ -45,6 +51,11 @@ private:
 	friend class Iterator;
 
 private:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void _MoveIterators(Node* node);
+	// SPDX-SnippetEnd
 	void _AddIterator(Iterator *iterator);
 	void _RemoveIterator(Iterator *iterator);
 

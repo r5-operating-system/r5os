@@ -122,8 +122,12 @@ DataContainer::GetCache(struct vnode* vnode)
 {
 	// TODO: Because we always get the cache for files on creation vs. on demand,
 	// this means files (no matter how small) always use cache mode at present.
-	if (!_IsCacheMode())
-		_SwitchToCacheMode();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!_IsCacheMode() && _SwitchToCacheMode() != B_OK)
+		return NULL;
+	// SPDX-SnippetEnd
 	((VMForVnodeCache*)fCache)->fVnode = vnode;
 	return fCache;
 }
@@ -325,8 +329,14 @@ DataContainer::_SwitchToCacheMode()
 		return B_NO_MEMORY;
 
 	status_t error = cache->Init();
-	if (error != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (error != B_OK) {
+		cache->Delete();
 		return error;
+	}
+	// SPDX-SnippetEnd
 
 	AutoLocker<VMCache> locker(cache);
 
@@ -335,12 +345,24 @@ DataContainer::_SwitchToCacheMode()
 	fCache->type = 0;
 	fCache->virtual_end = fSize;
 
-	error = fCache->Commit(fSize, VM_PRIORITY_USER);
-	if (error != B_OK)
-		return error;
-
-	if (fSize != 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	error = fCache->Commit(PAGE_ALIGN(fSize), VM_PRIORITY_USER);
+	if (error == B_OK && fSize != 0) {
+		// this locks the cache itself
+		locker.Unlock();
 		error = _DoCacheIO(0, fSmallBuffer, fSize, NULL, true);
+		locker.Lock();
+	}
+	if (error != B_OK) {
+		// the data is still in the small buffer: keep using that
+		fCache = NULL;
+		locker.Detach();
+		cache->ReleaseRefAndUnlock();
+		return error;
+	}
+	// SPDX-SnippetEnd
 
 	free(fSmallBuffer);
 	fSmallBuffer = NULL;
@@ -407,20 +429,30 @@ DataContainer::_DoCacheIO(off_t offset, uint8* buffer, ssize_t length,
 	thread_get_current_thread()->page_fault_waits_allowed++;
 	cache_put_pages(fCache, rounded_offset, rounded_len, pages, error == B_OK);
 
-	if (error == B_BUSY && retriesAllowed) {
-		// See comment in the file_cache's cache_io() routine.
-		if (user) {
-			error = user_memset(buffer, 0, length);
-		} else {
-			memset(buffer, 0, length);
-			error = B_OK;
-		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (error != B_OK && isWrite) {
+		// The pages that were new are gone again, also those already filled.
+		offset -= originalLength - length;
+		buffer -= originalLength - length;
+		length = originalLength;
+	}
+	if ((error == B_BUSY || error == B_BAD_ADDRESS) && retriesAllowed) {
+		// The buffer may not be in memory yet, and that cannot be waited for
+		// while the pages are busy. As in the file cache, bring it in and keep
+		// it there; its contents are what has to be written.
+		const uint32 lockFlags = isWrite ? 0 : B_READ_DEVICE;
+		const size_t lockLength = length;
+		error = lock_memory(buffer, lockLength, lockFlags);
 		if (error == B_OK) {
-			size_t processed;
+			size_t processed = 0;
 			error = _DoCacheIO(offset, buffer, length, &processed, isWrite, false);
 			length -= processed;
+			unlock_memory(buffer, lockLength, lockFlags);
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (bytesProcessed != NULL)
 		*bytesProcessed = length > 0 ? originalLength - length : originalLength;
