@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
+
+**Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
+
+**What changed.** The disk gets the size of a file only when the contents up to there are on the disk.
+
+- **A file that gets longer** keeps its old size on the disk until its contents are written. That happens after about 3 seconds, and at once with `fsync()`, a sync, or an unmount. After a power cut the file is shorter, and what it has is right. This goes for large attributes and long links too.
+- **A file that takes the name of another one**, the way most programs save, is written before it gets that name. After a power cut there is the whole old file or the whole new one.
+- **A file that is emptied and written again** is saved as soon as it is closed. A power cut in the short time before that leaves a part of the new contents, or an empty file.
+- **Reading a file while another program makes it longer** gives zeros or the new contents, and no longer what the blocks held before.
+- **A disk that takes no writes any more** does not stop a sync or an unmount: each file is tried once, and after 8 failures in a row the rest is not tried. The sync returns the error. The syslog says how many files are shorter on the disk than programs made them. A rename goes on, and the syslog names the file.
+
+The disk format is the same: older versions of R5 and Haiku read these volumes as before.
+
+**Limits.**
+
+- A search by size finds the new size of a file a few seconds later than before.
+- Saving a file over an old one takes longer, because the contents are written first. The speed is not measured yet.
+- When a file replaces another one, its large attributes are not written first. After a power cut they can be shorter; they never show old contents.
+- Changing a file in place, without making it longer, is as it was: after a power cut a part can be new and a part old.
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 328 passed, none failed. The new tests write on a volume that is full of one letter, stop the disk after each write, start again, and look for that letter in the files. They do this for a file that gets longer, that is cut, and that replaces another. Others have a page that cannot be written, a disk that is gone, too little memory, and a program that reads while another writes. Each of 22 parts of the change was changed or left out once. A test failed 21 times. The other one is what `checkfs` puts in the size index when it has no memory for its list, and that has no test. The tests found one mistake in this change before it was done: after a transaction that failed, the size index did not get the new size. The files compile for R5. Not tested: no image, no QEMU, no real disk.
 ## 2026-12-27 - BFS: a damaged index no longer stops you from saving, renaming or deleting files
 
 **Problem ([#6093](https://github.com/r5-operating-system/r5os/issues/6093), point 1).** An index is the list that searches use, for example of all names or sizes. When a block of one was damaged, every change that had to go into it failed: with a damaged `name` index no file could be made, renamed or deleted on the whole volume.
