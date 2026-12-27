@@ -105,6 +105,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** What R5 writes to the log is still not replayed after a power cut ([#5946](https://github.com/r5-operating-system/r5os/issues/5946)).
 
+## 2026-12-27 - exFAT: moving or renaming a file is safer when the stick is pulled out
+
+**Problem ([#6082](https://github.com/r5-operating-system/r5os/issues/6082)).** R5 writes the new name first and then removes the old one, but all of that happened in the block cache, which writes to the stick in any order. When the stick was pulled out halfway, or could not write the block with the new name, the old name could be gone while the new one was not there. Found by reading, never seen on a real stick.
+
+**What changed.** Everything that leads to the new name goes to the stick before the old name is removed (`flush_before_removal()` in `exfat_update.cpp`): the name, and also a folder that is new or got longer. The same goes for a file that is replaced, and for a name that has to move because it got longer. When that write fails, the rename gives an error and the file keeps its old name. In a small folder both names are often in one block, and then nothing extra is written. When a file replaces another one, the replaced one also goes from the stick before the old name does. A change of only capital letters no longer writes over a name that is in two blocks.
+
+**Tested** with `scripts/exfat-write-test.sh` on Linux: the order of the writes, a write that fails, and a power cut in the worst order during a move to a new folder, to a folder that got longer, and over another file. With only the block of the new name written, the file was gone in that test. Not on a real stick.
+
+**Limits.** The driver does not empty the cache of the stick itself, which could still change the order. Moving many files to another folder is slower, as each file waits for the stick; how much has not been measured yet. Other changes of a name in two blocks, such as a new size, still go over the old one.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
