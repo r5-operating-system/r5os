@@ -46,6 +46,7 @@ HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	fKeptSize = 0;
 	fKeptFirst = 0;
 	fKeptCount = 0;
+	fKeepers = 0;
 	// SPDX-SnippetEnd
 #endif
 }
@@ -421,11 +422,20 @@ HIDReport::DoneProcessing()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Only for the handler of the report, before anybody can read. A report that
+	is kept goes to one reader. When a second handler wants to read the same
+	one, nothing is kept, and both see what comes in while they wait.
+*/
 status_t
 HIDReport::KeepReports(uint32 count)
 {
 	size_t size = ReportSize();
-	if (fKept != NULL || count == 0 || size == 0)
+	if (fKeepers++ > 0) {
+		free(fKept);
+		fKept = NULL;
+		return B_BUSY;
+	}
+	if (count == 0 || size == 0)
 		return B_BAD_VALUE;
 
 	uint8* kept = (uint8*)malloc(size * (count + 1));

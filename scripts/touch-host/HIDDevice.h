@@ -17,6 +17,8 @@ public:
 
 	HIDParser& Parser() { return fParser; }
 	bool IsRemoved() const { return false; }
+	int32 OpenCount() const { return 1; }
+	bool IsOpen() const { return true; }
 	status_t MaybeScheduleTransfer(HIDReport*, int32*, int32, int32)
 		{ return B_OK; }
 	status_t SendReport(HIDReport*) { return B_OK; }

@@ -23,6 +23,13 @@
 #include <keyboard_mouse_driver.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kKeptReports = 32;
+// SPDX-SnippetEnd
+
+
 MouseProtocolHandler::MouseProtocolHandler(HIDReport &report,
 	HIDReportItem &xAxis, HIDReportItem &yAxis)
 	:
@@ -62,6 +69,14 @@ MouseProtocolHandler::MouseProtocolHandler(HIDReport &report,
 		buttonCount, fHorizontalPan == NULL ? "" : ", horizontal pan ",
 		fWheel == NULL ? "no " : "");
 	TRACE("report id: %u\n", report.ID());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A report that comes in between two reads would be lost, and a lost one
+	// can say that a button was let go.
+	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
 }
 
 

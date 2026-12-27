@@ -414,6 +414,7 @@ HIDDevice::MaybeScheduleTransfer(HIDReport* report, int32* value, int32 mask,
 	if (status != B_OK) {
 		atomic_set(&fTransferScheduled, 0);
 		ERROR("failed to fetch HID report\n");
+		WakeListeners();
 		return status;
 	}
 

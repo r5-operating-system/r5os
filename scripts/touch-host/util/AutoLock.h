@@ -8,6 +8,9 @@
 #define TOUCH_HOST_AUTO_LOCK_H
 
 
+#include "lock.h"
+
+
 typedef int spinlock;
 #define B_INITIALIZE_SPINLOCK(lock)	(*(lock) = 0)
 
@@ -16,6 +19,14 @@ class InterruptsSpinLocker {
 public:
 	InterruptsSpinLocker(spinlock& lock) { (void)lock; }
 	~InterruptsSpinLocker() {}
+};
+
+
+class MutexLocker {
+public:
+	MutexLocker(mutex& lock) { (void)lock; }
+	~MutexLocker() {}
+	void Unlock() {}
 };
 
 

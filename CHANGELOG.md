@@ -18,9 +18,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 With a Bluetooth keyboard it was the other way round. Each close put "canceled" over the last report, also when another program had just been told about that report. Its key was then lost.
 
-**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, it wakes the others and one of them takes over. A device that is removed wakes its readers too, on I2C and Hyper-V.
+**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, also after a report that could not be read, it wakes the others and one of them takes over.
 
-**Tested.** The four drivers compile. A USB keyboard and mouse work in QEMU as before. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+A report that came in between two reads was lost with every keyboard and mouse, also without a close: nobody waited at that moment. When it said that a key was let go, that key went on repeating until the next one. Keyboards, mice and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`). When two handlers read the same report nothing is kept, because one would take it from the other.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. @@QEMU@@ **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
 
 ## 2026-12-27 - GPU: the interface can use more than one ring (no driver offers one yet)
 
