@@ -232,6 +232,7 @@ ICONS = [
 	("towerup-upkeep", "icons/hvif/towerup-upkeep.hvif", None, None),
 	("towerup-energy", "icons/hvif/towerup-energy.hvif", None, None),
 	("towerup-metro", "icons/hvif/towerup-metro.hvif", None, None),
+	("towerup-underground", "icons/hvif/towerup-underground.hvif", None, None),
 ]
 
 

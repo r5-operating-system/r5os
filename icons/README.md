@@ -170,6 +170,7 @@ also names the icons with a part of a Haiku icon in them.
 | `towerup-upkeep` | Maintenance |
 | `towerup-energy` | Gas and power |
 | `towerup-metro` | The metro |
+| `towerup-underground` | What is below the street |
 
 ## How the files are made
 
