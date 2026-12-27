@@ -351,6 +351,14 @@ Calculated from the length of the texts. The drafts are still not used in R5, so
 
 **Limits.** The driver does not empty the cache of the stick itself, which could still change the order. Moving many files to another folder is slower, as each file waits for the stick; how much has not been measured yet. Other changes of a name in two blocks, such as a new size, still go over the old one.
 
+## 2026-12-26 - checkfs: two faults in one folder no longer keep each other in place
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 1).** `checkfs` keeps an entry that leads to nothing when a file says that it has that name, because the file may need it. It did that too when the file was in the same folder under another name. The run was then incomplete, so the name of the file was not repaired either, and every next run ended the same way.
+
+**What changed.** Only a file that no entry in the folder leads to keeps the broken entry (`CheckVisitor::_HasEntryFor()`). In the other case the entry goes, and the file gets the name that the folder has.
+
+**Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
