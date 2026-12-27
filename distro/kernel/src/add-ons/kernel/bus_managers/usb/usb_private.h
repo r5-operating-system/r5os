@@ -418,10 +418,10 @@ virtual	status_t						CancelQueuedTransfers(bool force);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// With a controller that does not answer, a transfer waits for a few
-		// commands that time out before it is refused
-		// (XHCI::_RepairEndpoint()).
-		static const bigtime_t			kCloseTimeout = 5000000;
+		// With a controller that does not answer, a transfer or a cancel waits
+		// until that controller is stopped. That takes 5 seconds, or 11 when
+		// another command has to be taken back first (XHCI::DoCommand()).
+		static const bigtime_t			kCloseTimeout = 12000000;
 		void							Close(bigtime_t until);
 		void							WaitForTransfers(int32 others,
 											bigtime_t until);

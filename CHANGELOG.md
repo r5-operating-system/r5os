@@ -12,6 +12,35 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - USB: a controller that stops answering is stopped (#6123)
+
+**Problem ([#6123](https://github.com/r5-operating-system/r5os/issues/6123)).** When a request to a USB disk takes too long, the xHCI driver tells the controller to stop, and gives the memory back. It also did that when the controller gave no answer. If the controller then went on with the old request after all, it could write over memory that something else was using by then, or put wrong data on the disk. Found by reading, never seen happening.
+
+**What changed.** In the xHCI driver, by decision of the owner:
+
+- When the controller does not answer for 5 seconds to "stop this endpoint" or "go on here", it is stopped as a whole. It also loses its access to memory (PCI bus mastering), in case it does not halt. Only after that the requests end.
+- **Every USB device on that controller is gone until the computer restarts**, also a USB disk that R5 runs from, or the only keyboard. The syslog says "the controller does not answer any more" and "controller stopped. All USB devices on it are gone until the computer restarts". For the rest of the system the devices are unplugged.
+- Another command that gets no answer in 0.8 seconds is taken back, as the specification describes (xHCI 1.2, 4.6.1.2). It used to stay in front of all later commands. A controller that works can be stuck like that when a device never accepts its address, and then a stop would have waited behind it. If the controller does not take it back within 5 seconds either, it is stopped too.
+- An answer without an interrupt is seen within 50 ms, also when the thread that handles the events is busy. Before, there was one extra look.
+- An answer that comes too late is never taken for the answer to the next command.
+- The 5 seconds are counted in short waits. Time in which the whole computer stood still, such as a paused virtual machine, does not count.
+- After a sleep, a controller that does not start again is treated the same way.
+- The stack waits longer before it reports an endpoint as still in use (12 seconds, was 5) or stops the system (15 seconds, was 10), because a cancel can take longer now.
+
+**Other systems.** Linux stops the whole controller after 5 seconds without an answer to a stop, and also when a command cannot be taken back in 5 seconds (`xhci-ring.c`, `xhci_handle_command_timeout()`). FreeBSD takes the command back, and otherwise resets the controller (`xhci.c`, `xhci_do_command()`). No code was taken from either.
+
+**Other controllers.** UHCI, OHCI and EHCI need no change. Their drivers copy the data, so the controller never has the address of the caller's memory.
+
+**Limits.** The controller is not started again. A controller that does answer, but refuses to stop, is treated as before.
+
+**Tested.** On the host only. `scripts/test-xhci-fragments.sh` has 21 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, and a stuck command. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
+
+## 2026-12-27 - Appsolutely: TowerUp 1.1
+
+**What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
+
+**Tested.** In QEMU at 1280x800: two damaged towers of 1.0.1 open and are repaired, undo, a shorter elevator, names, four languages, R5 light, R5 Modern dark and 125 %. The package was downloaded again after the upload and has the same sha256. **Not tested:** 150 and 175 %, a real GPU.
+
 ## 2026-12-27 - USB: a keyboard keeps working when another program opens and closes it (#6233)
 
 **Problem ([#6233](https://github.com/r5-operating-system/r5os/issues/6233)).** Each time a program closed a USB keyboard, the driver canceled the transfer that the other programs waited for, input_server among them. On UHCI that cancel could fail without a sign. It cleared the "active" bit of a descriptor that was still in the schedule. If the controller had just read that descriptor, it wrote the old status back, and the descriptor was active again. The transfer stayed in front of the new one and took the next key, for a program that was no longer there. Each cancel that went wrong this way cost one report. After many of them the keyboard was silent, or the last key went on repeating because "key up" was lost. Unplugging helped, because the old transfers then ended with an error. Haiku has the same code.

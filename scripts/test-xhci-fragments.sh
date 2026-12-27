@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# Host test of large transfers on XHCI (issue #6220):
-# scripts/usb-host/xhci/xhci_test.cpp. It takes the functions that queue, finish
-# and cancel a transfer from xhci.cpp, and one header from the Haiku tree, and
-# changes nothing there. Under a minute.
+# Two host tests of the XHCI driver. scripts/usb-host/xhci/xhci_test.cpp is about
+# large transfers (issue #6220), and dead_test.cpp about a controller that does
+# not answer (issue #6123). They take the functions that they need from xhci.cpp,
+# and one header from the Haiku tree, and change nothing there. Under a minute.
 #
 #   scripts/test-xhci-fragments.sh          this tree: must pass
 #   scripts/test-xhci-fragments.sh <dir>    the xhci.cpp and xhci.h in <dir>
@@ -31,16 +31,41 @@ for name in "struct xhci_td" "struct xhci_endpoint"; do
 		| awk -v name="$name" 'index($0, name) == 1 && /{$/ { on = 1 }
 			on { print } on && /^};/ { exit }'
 done > "$out/structs.inc"
-for name in xhci_error_string xhci_error_status XHCI::_TakeTransfers \
+functions()
+{
+	for name in "$@"; do
+		tr -d '\r' < "$sources/xhci.cpp" \
+			| awk -v name="$name(" 'index($0, name) == 1 { print last; on = 1 }
+				on { print } on && /^}/ { found = 1; exit } { last = $0 }
+				END { exit !found }' || { echo "no $name" >&2; exit 1; }
+	done > "$out/functions.inc"
+}
+
+functions xhci_error_string xhci_error_status XHCI::_TakeTransfers \
 	XHCI::_EndTransfers XHCI::_FreeDescriptors XHCI::CancelQueuedTransfers \
 	XHCI::_LinkDescriptorLocked XHCI::_LinkDescriptorForPipe \
 	XHCI::_UnlinkDescriptorForPipe XHCI::HandleTransferComplete \
-	XHCI::FinishTransfers; do
-	tr -d '\r' < "$sources/xhci.cpp" \
-		| awk -v name="$name(" 'index($0, name) == 1 { print last; on = 1 }
-			on { print } on && /^}/ { found = 1; exit } { last = $0 }
-			END { exit !found }' || { echo "no $name" >&2; exit 1; }
-done > "$out/functions.inc"
-
+	XHCI::FinishTransfers
 g++ -std=c++17 -g -w -fpermissive -I"$out" -o "$out/test" "$out/xhci_test.cpp"
-timeout 60 "$out/test"
+result=0
+timeout 60 "$out/test" || result=1
+
+echo "-- a controller that does not answer"
+tr -d '\r' < "$sources/xhci.cpp" \
+	| grep -E '^static const bigtime_t kCo(mmand|ntroller)' > "$out/constants.inc"
+functions xhci_error_string XHCI::_TakeTransfers XHCI::_EndTransfers \
+	XHCI::_FreeDescriptors XHCI::CancelQueuedTransfers \
+	XHCI::_LinkDescriptorLocked XHCI::_LinkDescriptorForPipe \
+	XHCI::_UnlinkDescriptorForPipe XHCI::_WriteRingEntries \
+	XHCI::_RebuildRingLocked XHCI::_IsRingUnknown XHCI::_RingIfAllowed \
+	XHCI::_ReleaseDoorbell XHCI::_StopForRestart XHCI::_RestartRing \
+	XHCI::_RepairEndpoint XHCI::_GetEndpointState XHCI::GetPortStatus \
+	XHCI::SetPortFeature XHCI::ClearPortFeature XHCI::Ring XHCI::QueueCommand \
+	XHCI::HandleCmdComplete XHCI::DoCommand XHCI::_WaitForCommand \
+	XHCI::_FindCommandEvent XHCI::_AbortCommand XHCI::_DoEndpointCommand \
+	XHCI::_StopForGood XHCI::Noop XHCI::SetAddress XHCI::ResetEndpoint \
+	XHCI::StopEndpoint XHCI::SetTRDequeue XHCI::ProcessEvents XHCI::WaitOpBits
+g++ -std=c++17 -g -w -fpermissive -fsanitize=address,undefined -I"$out" \
+	-o "$out/test" "$out/dead_test.cpp"
+timeout 60 "$out/test" || result=1
+exit $result

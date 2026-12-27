@@ -317,6 +317,11 @@ private:
 			void				_LosePort(uint32 rootPort);
 			uint32				_EnableWakeDevices();
 			void				_SuspendPorts();
+			status_t			_WaitForCommand(bigtime_t timeout);
+			bool				_FindCommandEvent(uint32* result);
+			status_t			_AbortCommand();
+			status_t			_DoEndpointCommand(xhci_trb* trb);
+			void				_StopForGood();
 			// SPDX-SnippetEnd
 
 			// Interrupt functions
@@ -531,6 +536,9 @@ private:
 			// From Suspend() to Resume(). Written with the bus locked, so
 			// that no command is on its way when the controller stops.
 			bool				fAsleep;
+			// It did not answer, and was stopped. Never false again. Written
+			// with the bus locked, when it no longer uses memory.
+			volatile bool		fDead;
 			// S0ix: the function can be in D3hot, where its registers do not
 			// answer.
 			bool				fPoweredDown;

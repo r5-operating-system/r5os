@@ -53,16 +53,16 @@ Object::WaitForIdle()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Whoever still uses the object may be waiting for the controller, and lets
-	// go of it by itself: a request to a device takes up to 5 seconds, and one
-	// command to an xHCI controller that does not answer 0.8 seconds. A cancel
-	// or a repair sends two of those, and other threads' commands go first. An
-	// isochronous transfer can finish several frames after it was cancelled.
+	// go of it by itself: a request to a device takes up to 5 seconds, and so
+	// does an xHCI controller that does not answer, before it is stopped.
+	// Another command that has to be taken back can go first. An isochronous
+	// transfer can finish several frames after it was cancelled.
 	// Only what takes longer than all of that is a fault.
 	const bigtime_t start = system_time();
 	bool reported = false;
 	while (CountReferences() != 1) {
 		const bigtime_t waited = system_time() - start;
-		if (waited > 10000000)
+		if (waited > 15000000)
 			break;
 		if (waited > 500000 && !reported) {
 			TRACE_ERROR("USB object is still in use, waiting\n");
