@@ -870,6 +870,7 @@ def install_bfs_phase0() -> None:
         "src/add-ons/kernel/file_systems/bfs/Index.cpp",
         "src/add-ons/kernel/file_systems/bfs/Index.h",
         "src/add-ons/kernel/file_systems/bfs/Query.cpp",
+        "src/add-ons/kernel/file_systems/bfs/Query.h",
         "src/add-ons/disk_systems/bfs/BFSAddOn.cpp",
         "src/add-ons/disk_systems/bfs/BFSAddOn.h",
         "src/tools/bfs_shell/command_checkfs.cpp",

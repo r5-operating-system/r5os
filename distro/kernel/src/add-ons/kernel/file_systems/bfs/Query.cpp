@@ -31,6 +31,7 @@ struct Query::QueryPolicy {
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		const char* attribute;
+		Context* context;
 		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
@@ -40,7 +41,8 @@ struct Query::QueryPolicy {
 			:
 			::Index(context->fVolume),
 			isSpecialTime(false),
-			attribute(NULL)
+			attribute(NULL),
+			context(context)
 		{
 		}
 		// SPDX-SnippetEnd
@@ -56,6 +58,7 @@ struct Query::QueryPolicy {
 		uint8 key[MAX_INDEX_KEY_LENGTH + 1];
 		uint16 keyLength;
 			// as it is in the index
+		Context* context;
 		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
@@ -67,7 +70,8 @@ struct Query::QueryPolicy {
 			offset(0),
 			isSpecialTime(false),
 			attribute(NULL),
-			keyLength(0)
+			keyLength(0),
+			context(NULL)
 		{
 		}
 		// SPDX-SnippetEnd
@@ -139,9 +143,16 @@ struct Query::QueryPolicy {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			if (!index.HasRightType())
+				index.isSpecialTime = false;
 			index.attribute = attribute;
 			// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_NoteMissed(index.context, attribute, status);
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -179,6 +190,7 @@ struct Query::QueryPolicy {
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		iterator->attribute = index.attribute;
+		iterator->context = index.context;
 		// SPDX-SnippetEnd
 		return iterator;
 	}
@@ -200,7 +212,15 @@ struct Query::QueryPolicy {
 			value = &shiftedTime;
 		}
 
-		return iterator->Find((const uint8*)value, size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const status_t status = iterator->Find((const uint8*)value, size);
+		// (a value that is too long for a key is in no index)
+		if (status != B_BAD_VALUE)
+			_NoteMissed(iterator->context, iterator->attribute, status);
+		return status;
+		// SPDX-SnippetEnd
 	}
 
 	static status_t IndexIteratorFetchNextEntry(IndexIterator* iterator,
@@ -210,6 +230,11 @@ struct Query::QueryPolicy {
 		uint16 duplicate;
 		status_t status = iterator->GetNextEntry((uint8*)indexValue, &keyLength,
 			bufferSize, &iterator->offset, &duplicate);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_NoteMissed(iterator->context, iterator->attribute, status);
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
@@ -250,7 +275,8 @@ struct Query::QueryPolicy {
 		// SPDX-License-Identifier: MIT
 		// A damaged index is not kept up to date: this file may have another
 		// value by now, or be another file with the number of an old one.
-		if (context->fVolume->IsDamagedIndex(iterator->Tree()->Stream()->ID())
+		if ((context->fVolume->IsDamagedIndex(iterator->Tree()->Stream()->ID())
+				|| iterator->Tree()->IsLeftAlone())
 			&& !_HasKey(inode, iterator))
 			return B_ENTRY_NOT_FOUND;
 		// SPDX-SnippetEnd
@@ -262,6 +288,25 @@ struct Query::QueryPolicy {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	/*!	The query parser takes every error for the end of the index, and goes on
+		with the next part of the query: Query::GetNextEntry() tells it at last.
+	*/
+	static void _NoteMissed(Context* context, const char* attribute,
+		status_t status)
+	{
+		if (status == B_OK || status == B_ENTRY_NOT_FOUND
+			|| status == B_BUFFER_OVERFLOW)
+			return;
+
+		if (context->fMissed == B_OK) {
+			FATAL(("A query came to damage in the index \"%s\" of volume "
+				"\"%s\" (%s). Files can be missing from the answer.\n",
+				attribute, context->fVolume->Name(), strerror(status)));
+			context->fMissed = status;
+		}
+	}
+
+
 	static bool _HasKey(Inode* inode, const IndexIterator* iterator)
 	{
 		uint8 key[MAX_INDEX_KEY_LENGTH + 1];
@@ -442,6 +487,11 @@ Query::Create(Volume* volume, const char* queryString, uint32 flags,
 status_t
 Query::Rewind()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fMissed = B_OK;
+	// SPDX-SnippetEnd
 	return fImpl->Rewind();
 }
 
@@ -449,7 +499,18 @@ Query::Rewind()
 status_t
 Query::GetNextEntry(struct dirent* entry, size_t size)
 {
-	return fImpl->GetNextEntry(entry, size);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = fImpl->GetNextEntry(entry, size);
+	if (status == B_ENTRY_NOT_FOUND && fMissed != B_OK) {
+		// This is not the end of a whole answer. It is told once: who asks
+		// again gets the end.
+		status = fMissed;
+		fMissed = B_OK;
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 

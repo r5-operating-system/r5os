@@ -55,6 +55,14 @@ Index::Unset()
 	failed previously. In this case, it will only update live queries for
 	the updated attribute.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	There is no such index only after B_ENTRY_NOT_FOUND. After B_BAD_INDEX there
+	is one, and it cannot be opened: files are missing from it. Any other error
+	may pass: a change has to be taken back then.
+*/
+// SPDX-SnippetEnd
 status_t
 Index::SetTo(const char* name)
 {
@@ -80,27 +88,51 @@ Index::SetTo(const char* name)
 
 	ino_t id;
 	status_t status = tree->Find((uint8*)name, (uint16)strlen(name), &id);
-	if (status != B_OK)
-		return status;
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (status == B_ENTRY_NOT_FOUND)
+		return status;
+	if (status == B_IO_ERROR || r5_error_passes(status)) {
+		// Update() has to look for it again.
+		fName = NULL;
+		return status;
+	}
+	if (status != B_OK) {
+		// The folder itself is damaged, and stays so.
+		FATAL(("The folder of the indices of volume \"%s\" is damaged (%s): "
+			"\"%s\" is not changed\n", fVolume->Name(), strerror(status),
+			name));
+		return B_BAD_INDEX;
+	}
+
 	bool cannotBeOpened = false;
-	if (fVolume->IsDamagedIndex(id, &cannotBeOpened) && cannotBeOpened)
-		return B_ENTRY_NOT_FOUND;
+	const bool isDamaged = fVolume->IsDamagedIndex(id, &cannotBeOpened);
+	if (cannotBeOpened)
+		return B_BAD_INDEX;
 
 	Vnode vnode(fVolume, id);
 	status = vnode.Get(&fNode);
-	if (status != B_OK && status != B_NO_MEMORY && status != B_BUSY
-		&& status != B_INTERRUPTED && status != B_ENTRY_NOT_FOUND) {
-		// This tells it once, and the next time it is not even tried.
-		fVolume->AddDamagedIndex(id, name, status, true);
+	if (status == B_IO_ERROR) {
+		// When it works now, nothing was left out, and nothing is wrong.
+		vnode.SetTo(fVolume, id);
+		status = vnode.Get(&fNode);
 	}
-	if (status == B_NO_MEMORY)
+	if (status == B_ENTRY_NOT_FOUND)
 		return status;
-	if (status != B_OK)
-		return B_ENTRY_NOT_FOUND;
+	if (status != B_OK && !r5_error_passes(status)) {
+		// This tells it once, and the next time it is not even tried.
+		const status_t added = fVolume->AddDamagedIndex(id, name, status, true);
+		status = added == B_NO_MEMORY ? added : B_BAD_INDEX;
+	}
+	if (status != B_OK) {
+		fNode = NULL;
+		if (status != B_BAD_INDEX)
+			fName = NULL;
+		return status;
+	}
+	if (isDamaged)
+		fVolume->DamagedIndexOpened(id);
 	// SPDX-SnippetEnd
 
 	if (fNode == NULL) {
@@ -178,6 +210,26 @@ Index::KeySize()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether what BFS itself puts in this index fits in it. Anybody who may make
+	an index can make one with the name of these three, and with another type.
+*/
+bool
+Index::HasRightType()
+{
+	if (fName == NULL)
+		return true;
+	if (strcmp(fName, "name") == 0)
+		return Type() == B_STRING_TYPE;
+	if (strcmp(fName, "size") == 0 || strcmp(fName, "last_modified") == 0)
+		return Type() == B_INT64_TYPE;
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Index::Create(Transaction& transaction, const char* name, uint32 type)
 {
@@ -229,11 +281,13 @@ Index::Create(Transaction& transaction, const char* name, uint32 type)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Update() without the live queries. In a damaged index, B_BAD_DATA is
+/*!	Update() without the live queries, for the index that is open. In a damaged
+	index, B_BAD_DATA is
 	returned the first time: a part of the change can be in it. The caller has to
 	take back the whole transaction, and make the change again. From then on the
-	index is left alone (B_BAD_INDEX), until checkfs makes it again. Another
-	error, like no memory or a full disk, may pass: the index is not to blame.
+	index is left alone (B_BAD_INDEX), until checkfs makes it again. The first
+	change that does without it puts that on the disk. Another error, like no
+	memory or a full disk, may pass: the index is not to blame.
 */
 status_t
 Index::_UpdateTree(Transaction& transaction, const char* name,
@@ -241,17 +295,19 @@ Index::_UpdateTree(Transaction& transaction, const char* name,
 	uint16 newLength, Inode* inode)
 {
 	status_t status = B_OK;
-	if (name != fName || strcmp(name, fName) != 0) {
-		status = SetTo(name);
-		if (status == B_NO_MEMORY)
-			return status;
-	}
-	if (status != B_OK || fNode == NULL)
+	BPlusTree* tree = Node()->Tree();
+	if (tree == NULL)
 		return B_BAD_INDEX;
 
-	BPlusTree* tree = Node()->Tree();
-	if (tree == NULL || fVolume->IsDamagedIndex(Node()->ID()))
-		return B_BAD_INDEX;
+	const bool isKnown = fVolume->IsDamagedIndex(Node()->ID());
+	if (isKnown || tree->IsLeftAlone()) {
+		if (!isKnown) {
+			// The disk says so, from an earlier mount. This tells it once.
+			fVolume->AddDamagedIndex(Node()->ID(), name, B_BAD_DATA);
+		}
+		status = fVolume->MarkDamagedIndex(transaction, Node());
+		return status == B_OK ? B_BAD_INDEX : status;
+	}
 
 	Node()->WriteLockInTransaction(transaction);
 	tree->ForgetPassingError();
@@ -300,12 +356,6 @@ Index::Update(Transaction& transaction, const char* name, int32 type,
 		|| (oldKey != NULL && oldLength == 0)
 		|| (newKey != NULL && newLength == 0))
 		return B_BAD_VALUE;
-	if (newKey != NULL) {
-		const size_t keySize = KeySize();
-		if (keySize != 0 && newLength != keySize)
-			return B_BAD_VALUE;
-	}
-
 	// B_MIME_STRING_TYPE is the only supported non-standard type
 	if (type == B_MIME_STRING_TYPE)
 		type = B_STRING_TYPE;
@@ -324,11 +374,40 @@ Index::Update(Transaction& transaction, const char* name, int32 type,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	status_t status = B_OK;
+	if (fName == NULL || (name != fName && strcmp(name, fName) != 0)) {
+		status = SetTo(name);
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND
+			&& status != B_BAD_INDEX)
+			return status;
+	}
+
+	const uint8* treeKey = oldKey;
+	uint16 treeLength = oldLength;
+	const size_t keySize = KeySize();
+	if (keySize != 0) {
+		// A value of another length is not in an index of numbers. When it was
+		// made longer later, its first bytes are.
+		if (newKey != NULL && newLength != keySize) {
+			newKey = NULL;
+			newLength = 0;
+			if (oldKey == NULL)
+				return B_BAD_INDEX;
+		}
+		if (treeLength < keySize)
+			treeKey = NULL;
+		treeLength = treeKey != NULL ? keySize : 0;
+	}
+
 	// The live queries hear about it when it is in the index, or when there is
 	// none: a caller that gets another error takes the whole change back, and
 	// may make it again.
-	const status_t status = _UpdateTree(transaction, name, oldKey, oldLength,
-		newKey, newLength, inode);
+	if (fNode == NULL || !HasRightType())
+		status = B_BAD_INDEX;
+	else if (treeKey != NULL || newKey != NULL) {
+		status = _UpdateTree(transaction, name, treeKey, treeLength, newKey,
+			newLength, inode);
+	}
 	if (updateLiveQueries && (status == B_OK || status == B_BAD_INDEX
 			|| status == B_ENTRY_NOT_FOUND)) {
 		fVolume->UpdateLiveQueries(inode, name, type, oldKey, oldLength,

@@ -25,6 +25,11 @@ public:
 			Inode*			Node() const { return fNode; };
 			uint32			Type();
 			size_t			KeySize();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool			HasRightType();
+			// SPDX-SnippetEnd
 
 			status_t		Create(Transaction& transaction, const char* name,
 								uint32 type);
@@ -86,6 +91,20 @@ private:
 			Inode*			fNode;
 			const char*		fName;
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Errors that say nothing about the disk. B_IO_ERROR is not one of them: a block
+	that cannot be read may stay so.
+*/
+static inline bool
+r5_error_passes(status_t status)
+{
+	return status == B_NO_MEMORY || status == B_BUSY || status == B_INTERRUPTED;
+}
+// SPDX-SnippetEnd
 
 
 #endif	// INDEX_H

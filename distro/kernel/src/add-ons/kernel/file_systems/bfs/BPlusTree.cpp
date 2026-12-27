@@ -423,8 +423,13 @@ const bplustree_node*
 CachedNode::SetTo(off_t offset, bool check)
 {
 	const bplustree_node* node;
-	if (SetTo(offset, &node, check) == B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fStatus = SetTo(offset, &node, check);
+	if (fStatus == B_OK)
 		return node;
+	// SPDX-SnippetEnd
 
 	return NULL;
 }
@@ -999,11 +1004,13 @@ BPlusTree::SetTo(Inode* stream)
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// checkfs makes this index again. It has no magic number on the disk before
-	// it is whole (RebuildDone()), and neither does fHeader.
+	// An index that is not whole has no magic number (IsLeftAlone()). It can
+	// be read all the same, and fHeader has none either.
 	bplustree_header checked = fHeader;
 #if !_BOOT_MODE
-	if (stream->GetVolume()->IndexInRepair() == stream->ID()
+	if ((stream->Mode() & (S_STR_INDEX | S_INT_INDEX | S_UINT_INDEX
+			| S_LONG_LONG_INDEX | S_ULONG_LONG_INDEX | S_FLOAT_INDEX
+			| S_DOUBLE_INDEX)) != 0
 		&& fHeader.magic == 0) {
 		checked.magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
 	}
@@ -1290,6 +1297,7 @@ BPlusTree::MakeEmpty()
 	// RebuildDone(): an index that is not filled to its end looks damaged, also
 	// after a power cut, and the next checkfs makes it again.
 	FillHeader(header, fStream);
+	fInRebuild = true;
 	cached.Unset();
 		// now fHeader has it as well
 	fNodeSize = BPLUSTREE_NODE_SIZE;
@@ -1371,7 +1379,10 @@ BPlusTree::RebuildDone()
 
 	header->magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
 	cached.Unset();
-	return transaction.Done();
+	status_t status = transaction.Done();
+	if (status == B_OK)
+		fInRebuild = false;
+	return status;
 }
 
 
@@ -3432,7 +3443,13 @@ BPlusTree::Find(const uint8* key, uint16 keyLength, off_t* _value)
 	}
 	FATAL(("b+tree node at %" B_PRIdOFF " could not be loaded, inode %"
 		B_PRIdOFF "\n", nodeOffset, fStream->ID()));
-	RETURN_ERROR(B_ERROR);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// No memory, or a block that was not read: only B_ENTRY_NOT_FOUND says that
+	// the key is not there. A link to outside the tree is damage.
+	RETURN_ERROR(cached.Status() == B_BAD_VALUE ? B_BAD_DATA : cached.Status());
+	// SPDX-SnippetEnd
 }
 
 

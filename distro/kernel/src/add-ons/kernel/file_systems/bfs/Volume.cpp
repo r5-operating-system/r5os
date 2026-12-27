@@ -35,6 +35,11 @@
 
 
 static const int32 kDesiredAllocationGroups = 56;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const bigtime_t kDamagedIndexRetryTime = 10000000;
+// SPDX-SnippetEnd
 	// This is the number of allocation groups that will be tried
 	// to be given for newly initialized disks.
 	// That's only relevant for smaller disks, though, since any
@@ -891,7 +896,8 @@ Volume::RestoreIndexedKeys(Inode* inode)
 	as if there was none. A change that found the damage is taken back, and made
 	again (DamagedIndicesFound()). The files that change from here on are not in
 	the index, so it cannot be used again when its tree can be read later: only
-	checkfs, which makes it again from the files, or a new mount ends this.
+	checkfs, which makes it again from the files, ends this. The next mount knows
+	it from the disk (MarkDamagedIndex()).
 	Its vnode is not kept, or the volume could not be unmounted.
 */
 status_t
@@ -904,6 +910,18 @@ Volume::AddDamagedIndex(ino_t id, const char* name, status_t reason,
 		return B_NO_MEMORY;
 	index->id = id;
 	index->cannotBeOpened = cannotBeOpened;
+	// What is wrong on the disk stays wrong, and a mount sees it by itself. A
+	// block that was not read may be there later, but a disk can need long to say
+	// that it is not. B_NOT_ALLOWED: a file uses the same blocks, and nothing may
+	// be written in them.
+	const bool stays = reason == B_BAD_DATA || reason == B_BAD_VALUE
+		|| reason == B_ERROR;
+	if (reason == B_NOT_ALLOWED || (cannotBeOpened && stays))
+		index->nextTry = INT64_MAX;
+	else if (cannotBeOpened)
+		index->nextTry = system_time() + kDamagedIndexRetryTime;
+	else
+		index->nextTry = 0;
 
 	{
 		MutexLocker _(fDamagedIndicesLock);
@@ -912,6 +930,10 @@ Volume::AddDamagedIndex(ino_t id, const char* name, status_t reason,
 			if (other->id == id) {
 				// Nobody changes a marked index. Without this error a caller
 				// would make its change again and again if that went wrong.
+				if (cannotBeOpened)
+					other->cannotBeOpened = true;
+				if (index->nextTry != 0)
+					other->nextTry = index->nextTry;
 				delete index;
 				return B_ERROR;
 			}
@@ -952,12 +974,154 @@ Volume::IsDamagedIndex(ino_t id, bool* _cannotBeOpened)
 	for (damaged_index* index = fDamagedIndices; index != NULL;
 			index = index->next) {
 		if (index->id == id) {
-			if (_cannotBeOpened != NULL)
-				*_cannotBeOpened = index->cannotBeOpened;
+			if (_cannotBeOpened != NULL) {
+				*_cannotBeOpened = index->cannotBeOpened
+					&& system_time() < index->nextTry;
+			}
 			return true;
 		}
 	}
 	return false;
+}
+
+
+/*!	The error passed, and the index can be opened again. It stays marked. */
+void
+Volume::DamagedIndexOpened(ino_t id)
+{
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index* index = fDamagedIndices; index != NULL;
+			index = index->next) {
+		if (index->id == id && index->cannotBeOpened) {
+			index->cannotBeOpened = false;
+			index->nextTry = 0;
+		}
+	}
+}
+
+
+/*!	Takes the magic number out of the header of \a index: from then on it is
+	known on the disk that files are missing from it, for the next mount, for
+	checkfs, and for a system that does not know damaged indices. This is done in
+	the same transaction as the first change that does without the index, so the
+	disk never has only one of the two. Nothing else is written: when there is no
+	valid header at that place, a mount sees that by itself. When checkfs found
+	that a file uses the same blocks, nothing is written at all: only checkfs
+	knows about that index after a new start, and says so each time.
+	The only error is B_NO_MEMORY, and the change has to be taken back then. When
+	the block cannot be written, the change goes on without the mark. It is tried
+	again with a later change, and by sync(), which also runs before an unmount
+	(MarkDamagedIndices()). Only when none of these works, or the system stops
+	before them, the index looks whole at the next start.
+*/
+status_t
+Volume::MarkDamagedIndex(Transaction& transaction, Inode* index)
+{
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		for (damaged_index* other = fDamagedIndices; other != NULL;
+				other = other->next) {
+			if (other->id == index->ID() && system_time() < other->nextTry)
+				return B_OK;
+		}
+	}
+
+	const status_t status = _WriteMark(transaction, index);
+	if (status == B_NO_MEMORY || status == B_OK)
+		return status;
+
+	_NotMarked(index->ID(), status);
+	return B_OK;
+}
+
+
+/*!	Tries once more to write the marks that are not on the disk yet. An index
+	that could not be opened was left out without one.
+*/
+void
+Volume::MarkDamagedIndices()
+{
+	if (IsReadOnly() || !HasDamagedIndex())
+		return;
+
+	Stack<ino_t> ids;
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		for (damaged_index* index = fDamagedIndices; index != NULL;
+				index = index->next) {
+			if (index->nextTry == INT64_MAX)
+				continue;
+			// (without memory for all of them, the others are for the next time)
+			if (ids.Push(index->id) != B_OK)
+				break;
+			if (!index->cannotBeOpened)
+				index->nextTry = 0;
+		}
+	}
+
+	ino_t id;
+	while (ids.Pop(&id)) {
+		Transaction transaction(this, id);
+		if (!transaction.IsStarted())
+			return;
+		// (checkfs can have made it again by now)
+		if (!IsDamagedIndex(id))
+			continue;
+
+		// Not through its vnode: that may be what cannot be had.
+		Inode* index;
+		status_t status = r5_open_index_inode(this, id, "", &index);
+		if (status == B_BAD_DATA) {
+			// a mount sees this, too
+			continue;
+		}
+		if (status == B_OK) {
+			status = _WriteMark(transaction, index);
+			if (status == B_OK)
+				status = transaction.Done();
+			delete index;
+		}
+		if (status != B_OK)
+			_NotMarked(id, status);
+	}
+}
+
+
+status_t
+Volume::_WriteMark(Transaction& transaction, Inode* index)
+{
+	block_run run;
+	off_t offset;
+	status_t status = index->FindBlockRun(0, run, offset);
+	if (status != B_OK)
+		return status;
+
+	CachedBlock cached(this);
+	status = cached.SetTo(run);
+	if (status != B_OK
+		|| !((const bplustree_header*)cached.Block())->IsValid())
+		return status;
+
+	status = cached.SetToWritable(transaction, run);
+	if (status == B_OK)
+		((bplustree_header*)cached.WritableBlock())->magic = 0;
+	return status;
+}
+
+
+void
+Volume::_NotMarked(ino_t id, status_t reason)
+{
+	FATAL(("The disk of volume \"%s\" does not know yet that the index at %"
+		B_PRIdINO " is damaged: %s. Run checkfs before the next start.\n",
+		Name(), id, strerror(reason)));
+
+	MutexLocker _(fDamagedIndicesLock);
+	for (damaged_index* index = fDamagedIndices; index != NULL;
+			index = index->next) {
+		if (index->id == id && index->nextTry != INT64_MAX)
+			index->nextTry = system_time() + kDamagedIndexRetryTime;
+	}
 }
 // SPDX-SnippetEnd
 

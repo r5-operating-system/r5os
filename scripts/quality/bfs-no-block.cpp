@@ -13,6 +13,11 @@
 			the same, and there is no memory for it
 		r5noblock used
 			fails when the r5noblock before it was not used up, and forgets it
+		r5noread <skip> [<times>] [memory]
+			the same for blocks that BFS only reads, so many times in a row
+		r5noread used
+		r5say <words>
+			to find the answers in the log
 
 	The linker puts __wrap_...() in the place of the call (--wrap).
 */
@@ -26,18 +31,37 @@
 #include "fssh.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 
 static int sFailGet = -1;
 static fssh_status_t sGetError = FSSH_B_IO_ERROR;
+static int sFailRead = -1;
+static int sReadFailures = 0;
+static fssh_status_t sReadError = FSSH_B_IO_ERROR;
 
 
 static bool
 get_fails()
 {
 	return sFailGet >= 0 && sFailGet-- == 0;
+}
+
+
+static bool
+read_fails()
+{
+	if (sFailRead < 0)
+		return false;
+	if (sFailRead > 0) {
+		sFailRead--;
+		return false;
+	}
+	if (--sReadFailures <= 0)
+		sFailRead = -1;
+	return true;
 }
 
 
@@ -77,6 +101,55 @@ __wrap_fssh_block_cache_make_writable(void* cache, fssh_off_t block,
 }
 
 
+extern "C" const void* __real_fssh_block_cache_get(void* cache,
+	fssh_off_t block);
+extern "C" fssh_status_t __real_fssh_block_cache_get_etc(void* cache,
+	fssh_off_t block, const void** _block);
+
+
+extern "C" const void*
+__wrap_fssh_block_cache_get(void* cache, fssh_off_t block)
+{
+	return read_fails() ? NULL : __real_fssh_block_cache_get(cache, block);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_block_cache_get_etc(void* cache, fssh_off_t block,
+	const void** _block)
+{
+	return read_fails() ? sReadError
+		: __real_fssh_block_cache_get_etc(cache, block, _block);
+}
+
+
+static fssh_status_t
+command_say(int argc, const char* const* argv)
+{
+	for (int i = 1; i < argc; i++)
+		printf("%s%s", argv[i], i + 1 < argc ? " " : "\n");
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
+command_no_read(int argc, const char* const* argv)
+{
+	if (argc < 2)
+		return FSSH_B_BAD_VALUE;
+	if (strcmp(argv[1], "used") == 0) {
+		const bool left = sFailRead >= 0;
+		sFailRead = -1;
+		return left ? FSSH_B_ERROR : FSSH_B_OK;
+	}
+	const bool memory = strcmp(argv[argc - 1], "memory") == 0;
+	sFailRead = atoi(argv[1]);
+	sReadFailures = argc - memory > 2 ? atoi(argv[2]) : 1;
+	sReadError = memory ? FSSH_B_NO_MEMORY : FSSH_B_IO_ERROR;
+	return FSSH_B_OK;
+}
+
+
 static fssh_status_t
 command_no_block(int argc, const char* const* argv)
 {
@@ -97,6 +170,8 @@ static struct RegisterNoBlockCommand {
 	RegisterNoBlockCommand()
 	{
 		FSShell::CommandManager::Default()->AddCommands(
-			command_no_block, "r5noblock", "let a block not be there", NULL);
+			command_no_block, "r5noblock", "let a block not be there",
+			command_no_read, "r5noread", "let a block not be read",
+			command_say, "r5say", "write words in the log", NULL);
 	}
 } sRegisterNoBlockCommand;

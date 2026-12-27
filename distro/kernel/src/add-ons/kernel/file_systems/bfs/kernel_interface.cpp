@@ -237,6 +237,11 @@ bfs_unmount(fs_volume* _volume)
 	FUNCTION();
 	Volume* volume = (Volume*)_volume->private_volume;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	volume->MarkDamagedIndices();
+	// SPDX-SnippetEnd
 	status_t status = volume->Unmount();
 	delete volume;
 
@@ -394,6 +399,7 @@ bfs_sync(fs_volume* _volume)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	retry_indices(volume);
+	volume->MarkDamagedIndices();
 	// SPDX-SnippetEnd
 	return volume->Sync();
 }
@@ -596,9 +602,9 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 		leave_removed_inode(volume, inode);
 		return status;
 	}
-	if (status == B_NO_MEMORY && transaction.IsSeparate()) {
-		// With only a part of it an index could name blocks that belong to
-		// another file by then.
+	if (status != B_OK && transaction.IsSeparate()) {
+		// No memory, for example. With only a part of it an index could name
+		// blocks that belong to another file by then.
 		transaction.Abort();
 		leave_removed_inode(volume, inode);
 		return status;
