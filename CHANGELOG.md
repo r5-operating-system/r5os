@@ -27,6 +27,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On the host, with the real drivers against models of the controllers. `scripts/test-usb-fragments.sh` takes the place of `test-ohci-transfers.sh` and runs the same 14 checks for UHCI, OHCI and EHCI, also of the number that each packet has: all pass. Before this change 7 fail on UHCI and 1 on OHCI, and on EHCI the test fails and then crashes. `scripts/test-usb-stack.sh` has a new test in which no transfer of a mouse can be queued for half a second: 6 attempts, and the mouse goes on. Before, it made 1 attempt and stayed dead. In another new test the reader that tries it gets a signal, and the other reader takes over. The two older USB tests pass. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
 
+## 2026-12-27 - USB: nothing comes in between two parts of a large transfer on XHCI (#6220)
+
+**Problem ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)).** A transfer of more than 384 KB goes out in fragments. While the XHCI driver finished one fragment, that transfer was not on the list of its endpoint. A transfer of another thread on the same pipe was then accepted, and its data went in between two fragments. Found by reading; no program is known that ran into it.
+
+**What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
+
+**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
