@@ -123,6 +123,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested** with the group `bfs` of `scripts/quality/host-tests.py`, which uses this block cache: 226 checks passed. There is no test yet that has two threads at it. Found in the review of [#6211](https://github.com/r5-operating-system/r5os/pull/6211).
 
+## 2026-12-27 - Build: stop when a kernel file is not installed
+
+`scripts/apply-kernel-bugs.py` copies the files of `distro/kernel` with a list. When a new file was not in that list, the build went on with Haiku's own file and said nothing. That happened to four files in three pull requests of this week (#6168, #6180 and #6182, corrected there before they were merged), and to `PackageFileHeapAccessorBase.cpp`. That last one has the cache for unpacked parts of packages of 26 November, which this changelog called done, but no image has ever had it ([#6212](https://github.com/r5-operating-system/r5os/issues/6212)).
+
+`scripts/check-applied.py` now runs after all apply scripts and compares each file with the tree that is built. The build stops when one is missing. Three files are exceptions, with the reason next to them.
+
+**Tested** on the shared tree while it was being built: 10 seconds, and it named exactly the two files that are left out on purpose.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
