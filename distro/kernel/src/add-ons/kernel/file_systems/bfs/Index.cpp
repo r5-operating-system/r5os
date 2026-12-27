@@ -276,9 +276,9 @@ Index::Update(Transaction& transaction, const char* name, int32 type,
 		fVolume->UpdateLiveQueries(inode, name, type, oldKey, oldLength,
 			newKey, newLength);
 	}
-	// SPDX-SnippetEnd
 
 	RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 }
 
 

@@ -859,8 +859,10 @@ Volume::AddDamagedIndex(ino_t id, const char* name, status_t reason,
 		for (damaged_index* other = fDamagedIndices; other != NULL;
 				other = other->next) {
 			if (other->id == id) {
+				// Nobody changes a marked index. Without this error a caller
+				// would make its change again and again if that went wrong.
 				delete index;
-				return B_OK;
+				return B_ERROR;
 			}
 		}
 		index->next = fDamagedIndices;
