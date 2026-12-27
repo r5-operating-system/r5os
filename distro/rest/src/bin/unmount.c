@@ -60,9 +60,9 @@ main(int argc, char **argv)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	/* The path is not looked at first: the root of a network share whose server is
-	   gone has no answer to stat(), and that is when it has to be unmounted. The
-	   kernel says it when there is no such path. */
+	// The path is not looked at first: the root of a network share whose server
+	// is gone has no answer to stat(), and that is when it has to be unmounted.
+	// The kernel says it when there is no such path.
 	// SPDX-SnippetEnd
 
 	/* do the work */
