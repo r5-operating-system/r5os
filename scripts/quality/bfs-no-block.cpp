@@ -15,8 +15,9 @@
 			fails when the r5noblock before it was not used up, and forgets it
 		r5noread <skip> [<times>] [memory]
 			the same for blocks that BFS only reads, so many times in a row
-		r5noread at <block>
-			that block can never be read, until "r5noread used"
+		r5noread at <block> [timeout]
+			that block can never be read, until "r5noread used"; "timeout"
+			gives the error of a slow USB disk
 		r5noread used
 			fails when not one read did
 		r5rmdir <folder>
@@ -182,9 +183,10 @@ command_no_read(int argc, const char* const* argv)
 		sBadBlock = -1;
 		return sReadFailed ? FSSH_B_OK : FSSH_B_ERROR;
 	}
-	if (strcmp(argv[1], "at") == 0 && argc == 3) {
+	if (strcmp(argv[1], "at") == 0 && argc >= 3) {
 		sReadFailed = false;
-		sReadError = FSSH_B_IO_ERROR;
+		sReadError = argc == 4 && strcmp(argv[3], "timeout") == 0
+			? FSSH_B_TIMED_OUT : FSSH_B_IO_ERROR;
 		sBadBlock = atoll(argv[2]);
 		return FSSH_B_OK;
 	}

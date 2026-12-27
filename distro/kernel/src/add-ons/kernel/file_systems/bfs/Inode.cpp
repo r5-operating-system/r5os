@@ -1973,7 +1973,7 @@ Inode::GetAttribute(const char* name, Inode** _attribute)
 		FATAL(("get_vnode() failed in Inode::GetAttribute(name = \"%s\")\n",
 			name));
 		// (there are attributes)
-		return vnodeStatus == B_ENTRY_NOT_FOUND ? B_ERROR : vnodeStatus;
+		return vnodeStatus == B_ENTRY_NOT_FOUND ? B_BUSY : vnodeStatus;
 	}
 	// SPDX-SnippetEnd
 
@@ -1994,7 +1994,7 @@ Inode::GetAttribute(const char* name, Inode** _attribute)
 		// SPDX-License-Identifier: MIT
 		status = vnode.Get(&inode);
 		if (status != B_OK)
-			return status == B_ENTRY_NOT_FOUND ? B_ERROR : status;
+			return status == B_ENTRY_NOT_FOUND ? B_BUSY : status;
 		if (!inode->IsAttribute())
 			return B_ERROR;
 		// SPDX-SnippetEnd
@@ -4767,10 +4767,12 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status = vnode.Get(&inode);
-	if (r5_error_passes(status) || status == B_IO_ERROR) {
-		// Only its entry would go, and the file would keep its blocks. All
-		// files in a folder would be lost with it, and the next read may work.
-		return status;
+	if (status != B_OK && status != B_BAD_DATA && status != B_BAD_VALUE
+		&& status != B_ERROR && status != B_NOT_ALLOWED) {
+		// Those four say that there is no usable node. After any other error
+		// it may be there: with only its entry removed, all files in a folder
+		// would be lost. (B_ENTRY_NOT_FOUND: a forced unmount)
+		return status == B_ENTRY_NOT_FOUND ? B_BUSY : status;
 	}
 	// SPDX-SnippetEnd
 	if (status < B_OK) {

@@ -6,6 +6,7 @@ takes the change back, and the index is kept."""
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 import struct
@@ -1085,16 +1086,17 @@ def folder_not_read(volume: Volume) -> list[str]:
     runs = (volume.run_at(volume.inode("t") + 72 + 8 * i) for i in range(12))
     blocks = [(at + first) // volume.block_size for at, length in runs
         for first in range(0, length, volume.block_size)]
+    inode = volume.inode("t") // volume.block_size
     problems = []
-    refused = 0
-    for block in blocks:
+    refused = set()
+    for block, error in itertools.product((inode, *blocks), ("", " timeout")):
         volume.image.write_bytes(contents)
         statuses = {}
         more, output = volume.session(f"block {block} of a folder", [
-            (f"r5noread at {block}", False), ("r5rmdir /myfs/t", True),
+            (f"r5noread at {block}{error}", False), ("r5rmdir /myfs/t", True),
             ("r5noread used", None), ("sync", False)], statuses=statuses)
         if statuses["r5noread used"] == 0:
-            refused += 1
+            refused.add(block)
             if "not empty" in output.lower():
                 more.append("the reason was not told")
         again, output = volume.session(f"block {block} of a folder, after", [
@@ -1102,9 +1104,9 @@ def folder_not_read(volume: Volume) -> list[str]:
         more += again
         if WRONG.search(output):
             more.append("there is damage")
-        problems += [f"block {block}: {p}" for p in more]
-    if refused == 0:
-        problems.append("no block was asked for: the test does not work")
+        problems += [f"block {block}{error}: {p}" for p in more]
+    if inode not in refused or len(refused) == 1:
+        problems.append("the blocks were not asked for: the test does not work")
     return problems
 
 
