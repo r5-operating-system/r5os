@@ -50,8 +50,10 @@ struct OpenState : public NFS4Object, public KernelReferenceable,
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// who opened the file first
-			RPC::Credentials	fUser;
+			// As whom the server is asked about the open file: who opened it
+			// first, or later with more rights.
+			RPC::Credentials	User() const;
+			void			SetUser(const RPC::Credentials& user);
 			// SPDX-SnippetEnd
 
 			LockOwner*		GetLockOwner(uint32 owner);
@@ -73,6 +75,13 @@ struct OpenState : public NFS4Object, public KernelReferenceable,
 			void			Dump(void (*xprintf)(const char*, ...) = dprintf);
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+	mutable	mutex			fUserLock;
+			RPC::Credentials	fUser;
+
+			// SPDX-SnippetEnd
 			status_t		_ReclaimOpen(uint64 newClientID);
 			status_t		_ReclaimLocks(uint64 newClientID);
 			status_t		_ReleaseLockOwner(LockOwner* owner);

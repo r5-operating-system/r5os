@@ -415,6 +415,17 @@ virtual	void							SetDataToggle(bool toggle)
 
 		status_t						SubmitTransfer(Transfer *transfer);
 virtual	status_t						CancelQueuedTransfers(bool force);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// With a controller that does not answer, a transfer waits for a few
+		// commands that time out before it is refused
+		// (XHCI::_RepairEndpoint()).
+		static const bigtime_t			kCloseTimeout = 5000000;
+		void							Close(bigtime_t until);
+		void							WaitForTransfers(int32 others,
+											bigtime_t until);
+		// SPDX-SnippetEnd
 
 		void							SetControllerCookie(void *cookie)
 											{ fControllerCookie = cookie; }
@@ -442,6 +453,15 @@ private:
 		uint8							fHubPort;
 		bool							fDataToggle;
 		void *							fControllerCookie;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		enum { kClosed = 1, kClosedAndLeft = 3 };
+		int32							fClosed = 0;
+		// how many threads queue or cancel transfers now
+		int32							fUsers = 0;
+		int32							fEmpty = 0;
+		// SPDX-SnippetEnd
 };
 
 
@@ -486,8 +506,6 @@ static	void							SendRequestCallback(void *cookie,
 											void *data, size_t dataLength,
 											usb_callback_func callback,
 											void *callbackCookie);
-
-virtual	status_t						CancelQueuedTransfers(bool force);
 
 private:
 		mutex							fSendRequestLock;
@@ -656,7 +674,12 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 												interface);
 
 		void							InitEndpoints(int32 interfaceIndex);
-		void							ClearEndpoints(int32 interfaceIndex);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void							ClearEndpoints(int32 interfaceIndex,
+											bool force);
+		// SPDX-SnippetEnd
 
 virtual	status_t						ReportDevice(
 											usb_support_descriptor *
@@ -707,6 +730,14 @@ private:
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		void							_CloseEndpoints();
+		void							_CloseInterfaces(bigtime_t until,
+											bool wait);
+		void							_ClearConfiguration(bool force);
+
+		// The endpoints of the current configuration. Held while the device
+		// answers the request that changes them.
+		mutex							fEndpointsLock;
 		int32							fAddAgain = 0;
 		// SPDX-SnippetEnd
 };
@@ -882,6 +913,18 @@ public:
 		void						Finished(uint32 status,
 										size_t actualLength);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// For a controller that queues a transfer again for its next fragment
+		// (XHCI): how often the endpoint was cancelled when this one was first
+		// queued, or -1.
+		int64						QueuedAfter() const
+										{ return fQueuedAfter; }
+		void						SetQueuedAfter(int64 cancels)
+										{ fQueuedAfter = cancels; }
+		// SPDX-SnippetEnd
+
 		usb_id						USBID() const { return 0; }
 		const char *				TypeName() const { return "transfer"; }
 
@@ -915,6 +958,11 @@ private:
 		// for either isochronous, interrupt or control transfers.
 		// Not used for bulk transactions.
 		uint16						fBandwidth;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int64						fQueuedAfter = -1;
+		// SPDX-SnippetEnd
 };
 
 
