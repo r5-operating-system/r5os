@@ -174,9 +174,10 @@ def changes(volume: Volume) -> list[str]:
 # (index, change): the change is the one that finds the damage
 FIRST = (("name", "touch /myfs/t/new"), ("name", "mkdir /myfs/t/dir"),
     ("name", "ln -s f0 /myfs/t/link"), ("name", "mv /myfs/t/f3 /myfs/t/g3"),
-    ("size", "mv -f /myfs/t/f4 /myfs/t/f5"), ("name", "rm -f /myfs/t/f6"),
+    ("size", "r5rename /myfs/t/f4 /myfs/t/f5 all 0"),
+    ("name", "rm -f /myfs/t/f6"),
     ("name", "rm -r /myfs/t/old"), ("size", "r5size /myfs/t/f10 5000 all 0"),
-    ("size", "r5write /myfs/t/f11 - n 0 3000 all 0"),
+    ("size", "r5write /myfs/t/f11 - n 20000 3000 all 0"),
     ("R5:data", "r5rmattr /myfs/t/f8 R5:data"),
     ("R5:data", "r5write /myfs/t/f7 R5:data z 0 8 all 0"),
     ("R5:more", "r5write /myfs/t/f7 R5:more z 0 3000 all 0"))
@@ -186,17 +187,26 @@ def first(volume: Volume) -> list[str]:
     """Every kind of change goes on when it finds the damage itself."""
     problems = []
     volume.restore()
+    # (with different sizes the index of them has more than one leaf: one that
+    # has only the root cannot be opened, and then there is nothing to repeat)
     more, _ = volume.session("first, prepare", [("mkdir /myfs/t/old", False),
-        ("sync", False)])
+        *((f"r5size /myfs/t/f{i} {10000 + i * 100} all 0", False)
+            for i in range(volume.files)), ("sync", False)])
     problems += more
     contents = volume.image.read_bytes()
     volume.data = contents
     volume.find_nodes()
+    if len(volume.leaves("size")) < 2:
+        problems.append("size has one leaf: the test does not work")
     for index, command in FIRST:
         volume.image.write_bytes(contents)
         volume.break_index(index, "leaves")
         name = f"first, {command}"
-        more, output = volume.session(name, [(command, False), ("sync", False),
+        # (what is left for the sync is not told at once)
+        told = [("r5fail told 2", False)] if index == "size" \
+            and "rename" not in command else []
+        more, output = volume.session(name, [("r5fail told 0", None),
+            (command, False), *told, ("sync", False),
             ("checkfs", False)])
         if DAMAGED.findall(output) != [index]:
             more.append(f"it did not find the damage in {index}")
@@ -230,8 +240,9 @@ def half(volume: Volume) -> list[str]:
     problems += more
 
     # A search that stops at the damage may not lose memory.
-    later, output = volume.session("half, a search", [("query name==*", None)])
-    if "reading query failed" not in output:
+    later, output = volume.session("half, a search", [("query name==*", None),
+        ("r5fail query name==*", False)])
+    if "invalid node" not in output:
         later.append("the search did not come to the damage")
     problems += later
 
@@ -405,8 +416,7 @@ def gone(volume: Volume) -> list[str]:
         more, output = volume.session(f"removed, {how}", [
             ("r5write /myfs/t/f7 R5:data z 0 8 all 0", False),
             ("r5shrink /myfs 0", None), ("r5rmindex R5:data", False),
-            # (the new one gets the same place)
-            ("sync", False), ("sync", False),
+            ("r5shrink /myfs 1", None),
             ("mkindex R5:data", False),
             ("r5write /myfs/t/f7 R5:data y 0 8 all 0", False),
             ("query R5:data==yyyyyyyy", False), ("checkfs", False)])
