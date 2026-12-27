@@ -44,6 +44,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** In a folder with an index, a block that is full is split, and half of its names move to a new block. A listing that had passed them gives them a second time. The other half is sorted, so a name that the listing had not seen yet can end up before its place, and is left out. Both were so before, and #6130 stays open for them.
 
+## 2026-12-27 - NTFS: a file that could not be made leaves nothing behind
+
+**Problem ([#5978](https://github.com/r5-operating-system/r5os/issues/5978)).** When memory ran out while a file was made on an NTFS disk, three things could go wrong: the driver deleted a node that the kernel still used, a reference was never given back, and the file stayed on the disk although the program got an error.
+
+**What changed.** `fs_create()` makes its cookie before the file, so nothing can fail after it. When `fs_generic_create()` cannot publish the new node or give it a file cache, it removes the file from the disk again and gives the node back to the kernel with `remove_vnode()` and `put_vnode()`.
+
+**Limits.** Found and fixed by reading. These errors only happen when memory is nearly gone, and were not provoked.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
