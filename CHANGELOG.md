@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** ramfs, `attribute_overlay` and `cdda` fill the whole new part of an attribute with zeros. ramfs refuses a write or a size that goes past the largest number, and a negative size. The kernel refuses to set aside more memory than the sums can hold (`vm.cpp`).
 
-**Tested.** On a host, with the code of the three file systems and a `malloc()` that never gives empty memory: writes behind the end, two holes, longer again after a cut, and a write from a buffer that is not there. Each of the seven parts of the change was left out once, and the test failed each time. All three compile with the cross compiler. Not tested in an image yet, nor with a DVD or a music CD.
+**Tested.** On a host, with the code of the three file systems and a `malloc()` that never gives empty memory: writes behind the end, two holes, longer again after a cut, and a write from a buffer that is not there. Each of the seven parts of the change was left out once, and the test failed each time. All three compile with the cross compiler. In QEMU, with a file in `/var/shared_memory`: 200 attributes with a gap showed no old memory. A file of the largest possible size is refused; before, it was given, and the desktop stopped for lack of memory. Not tested: a DVD or a music CD.
 
 ## 2026-12-27 - Text on glass: no light rim around the letters (#6146)
 
