@@ -254,6 +254,14 @@ struct DoublyLinkedListLinkImpl {
 };
 
 
+struct BReferenceable {
+	virtual ~BReferenceable() {}
+	void AcquireReference() { fCount++; }
+	void ReleaseReference() { if (--fCount == 0) delete this; }
+	int fCount = 1;
+};
+
+
 struct AttributeFile {
 	dev_t	VolumeID() { return 1; }
 	ino_t	FileInode() { return 1; }
@@ -418,6 +426,65 @@ test()
 }
 
 
+//! What only attribute_overlay has: a limit, and entries that come from a disk.
+static void
+testOverlay()
+{
+	const size_t limit = 1024 * 1024;
+	Overlay data;
+	data.Write(0, "abc", 3);
+	expect("the largest size", data.Cut(limit) == B_OK);
+	expect("one more", data.Cut(limit + 1) == E2BIG);
+	expect("a write behind the limit", data.Write(limit, "x", 1) == E2BIG);
+	expect("a write far behind the limit",
+		data.Write(INT64_MAX - 3, "0123456789", 10) == E2BIG);
+	expect("a write before the start", data.Write(-4, "x", 1) == B_BAD_VALUE);
+	expect("still the largest size", data.data.Size() == limit);
+
+	data.Cut(3);
+	char buffer[8];
+	size_t length = sizeof(buffer);
+	expect("a read at the end", data.data.Read(3, buffer, &length) == B_OK
+		&& length == 0);
+	length = sizeof(buffer);
+	expect("a read behind the end",
+		data.data.Read(1000, buffer, &length) == B_OK && length == 0);
+	length = sizeof(buffer);
+	expect("a read before the start",
+		data.data.Read(-1, buffer, &length) == B_BAD_VALUE);
+
+	// As generate_attribute_stores writes them: type, size, length of the name
+	// with its 0, name, data.
+	std::string disk("TYPE\3\0\0\0\2a\0xyzTYPE\1\0\0\0\4bcd\0w", 28);
+	uint8* start = (uint8*)&disk[0];
+	expect("the first entry", overlay::AttributeEntry::IsValid(start, 28));
+	AttributeFile file;
+	overlay::AttributeEntry first(&file, start);
+	size_t next = first.EntrySize() + first.DataSize();
+	expect("the first entry's length", next == 14);
+	expect("the second entry",
+		overlay::AttributeEntry::IsValid(start + next, 14));
+	overlay::AttributeEntry second(&file, start + next);
+	expect("the second entry's name", second.Name(), "bcd");
+	expect("the second entry's data",
+		std::string((char*)second.Data(), second.DataSize()), "w");
+	for (size_t size = 0; size < 14; size++) {
+		if (overlay::AttributeEntry::IsValid(start + next, size))
+			expect("an entry that is cut off is refused", false);
+	}
+
+	// A copy stays right when the buffer from the disk is gone.
+	second.CopyData();
+	expect("a longer name", second.SetName("a longer name") == B_OK);
+	expect("a name that is too long",
+		second.SetName(std::string(255, 'n').c_str()) == B_NAME_TOO_LONG);
+	disk.assign(28, '?');
+	expect("the name of the copy", second.Name(), "a longer name");
+	expect("the data of the copy",
+		std::string((char*)second.Data(), second.DataSize()), "w");
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -437,9 +504,10 @@ main(int argc, char** argv)
 		expect("after what was refused", data.Read(), "abc");
 		expect("a large size", data.Cut(1024 * 1024) == B_OK
 			&& sCacheSize == 1024 * 1024);
-	} else if (name == "attribute_overlay")
+	} else if (name == "attribute_overlay") {
 		test<Overlay>();
-	else if (name == "cdda")
+		testOverlay();
+	} else if (name == "cdda")
 		test<Cdda>();
 	else
 		return 2;
