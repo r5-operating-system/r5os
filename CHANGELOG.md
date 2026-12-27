@@ -100,6 +100,25 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 
 **Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
 
+## 2026-12-27 - checkfs: an index with a damaged first block is made again
+
+**Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
+
+**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. The same goes for a damaged root node, and for a header in which only the size of the tree, the number of levels, the size of a node or, for `name`, `size` and `last_modified`, the type is wrong. The index itself is not touched before the walk through all files has succeeded.
+
+- **A repair that stops halfway is seen.** The files go into the index in many transactions. After Ctrl-C or a power cut in between, the index looked whole, and for an index of an attribute (`MAIL:subject`) the next `checkfs` found nothing wrong, while searches missed files. This could already happen with damage further on. Now the header has no magic number from the first write until all files are in, so the next run makes the index again. Haiku and older versions of R5 see an index that cannot be opened, as with other damage.
+- **A large index on a small volume** can be repaired. It was emptied in steps of 1 MB, which is more than the log of such a volume holds.
+- **One index that cannot be repaired no longer stops the others**, also when it only refuses one file.
+- **A file whose value cannot be read at that moment is not left out in silence.** The index stays marked as damaged, and `checkfs` says so. In the comparison of `name` with the files, such a file was seen as a wrong entry; now it is left as it is.
+- **A file with two entries in a folder** goes into a new index once, not twice.
+- **Blocks that something else uses are left alone.** `checkfs` wrote over them when it made the index again, and the file lost its contents. It now looks at all blocks of the index, also those with its block runs and those it keeps for later, and says why it leaves an index.
+- **With the name index damaged, blocks that nothing leads to stay in use** in that run, because only that index may have known the file. That also goes when its inode is damaged.
+- An index that programs made is left alone when its inode has another type than its tree. It no longer stops the other repairs.
+
+**Limits.** An index of which the inode itself is damaged is not repaired. It is left alone, or it is removed when the inode cannot be recognised at all; both are as before ([#6240](https://github.com/r5-operating-system/r5os/issues/6240)). A damaged name index together with a folder entry that leads to nothing is not repaired, and the blocks that were kept are freed by the next run ([#6232](https://github.com/r5-operating-system/r5os/issues/6232)).
+
+**Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, another type in the inode or in the header, a value that cannot be read, a folder with a wrong number of levels, and a file with two entries. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
+
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 
 **Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.

@@ -30,6 +30,9 @@
 										moved, another program fills the volume
 										with that file and deletes it
 		r5badcheck						starts checkfs in a way that BFS refuses
+		r5stopcheck <count>				starts checkfs with repairs, and stops
+										it like Ctrl-C, so many nodes after it
+										emptied the indices to fill them again
 		r5hold <file>					opens a file and keeps it open
 		r5hold							writes 3000 h to the end of it, and closes it
 		r5hold - write					the same, and it stays open
@@ -524,6 +527,35 @@ command_cache_split(int argc, const char* const* argv)
 
 
 static status_t
+command_stop_check(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return B_BAD_VALUE;
+	int fd = FSShell::_kern_open(-1, "/myfs", O_RDONLY, 0);
+	if (fd < 0)
+		return fd;
+
+	check_control control;
+	memset(&control, 0, sizeof(control));
+	control.magic = BFS_IOCTL_CHECK_MAGIC;
+	control.flags = BFS_FIX_BITMAP_ERRORS | BFS_REMOVE_WRONG_TYPES
+		| BFS_REMOVE_INVALID | BFS_FIX_NAME_MISMATCHES | BFS_FIX_BPLUSTREES;
+	status_t status = FSShell::_kern_ioctl(fd, BFS_IOCTL_START_CHECKING,
+		&control, sizeof(control));
+	int left = atoi(argv[1]);
+	while (status == B_OK) {
+		status = FSShell::_kern_ioctl(fd, BFS_IOCTL_CHECK_NEXT_NODE, &control,
+			sizeof(control));
+		if (control.pass == BFS_CHECK_PASS_INDEX && left-- <= 0)
+			break;
+	}
+	// (without BFS_IOCTL_STOP_CHECKING)
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+static status_t
 command_bad_check(int argc, const char* const* argv)
 {
 	int fd = FSShell::_kern_open_dir(-1, "/myfs");
@@ -557,6 +589,7 @@ static struct RegisterLogCommands {
 			command_hold, "r5hold", "keep a file open",
 			command_shrink, "r5shrink", "make the volume smaller",
 			command_bad_check, "r5badcheck", "start a check that is refused",
+			command_stop_check, "r5stopcheck", "start a check and stop it",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
 			NULL);
 	}
