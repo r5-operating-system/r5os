@@ -37,8 +37,11 @@ extern "C" {
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "pci_private.h"
+#include "r5_device_power.h"
 #include "r5_wake_power.h"
+#include <lock.h>
 #include <r5_sleep_idle.h>
+#include <util/AutoLock.h>
 
 
 // as in pci_root.cpp
@@ -934,7 +937,11 @@ struct wake_device {
 
 static const int32 kMaxWakeDevices = 16;
 
-// Only for the thread of a sleep. What the way back needs is allocated before.
+// Everything below, the roots of PCI and the devices in D3hot too: the thread of
+// a sleep uses it, and whoever asks what can wake the computer. The methods of
+// the firmware run with it; nothing they call comes back here.
+static mutex sPowerLock = MUTEX_INITIALIZER("acpi power");
+
 static acpi_power_backend sPowerBackend;
 static R5WakePower<acpi_power_backend> sWakePower(sPowerBackend);
 static wake_device sWakeDevices[kMaxWakeDevices];
@@ -986,10 +993,10 @@ find_power_resources()
 
 
 /*!	Reads _PRW: the GPE, the deepest sleep state it can wake from, and the
-	power resources that have to be on for that.
+	power resources that have to be on for that. Changes nothing here.
 */
 static bool
-get_wake_device(ACPI_HANDLE handle, uint8 state, wake_device& device)
+read_wake_device(ACPI_HANDLE handle, uint8 state, wake_device& device)
 {
 	ACPI_BUFFER buffer = { ACPI_ALLOCATE_BUFFER, NULL };
 	if (AcpiEvaluateObjectTyped(handle, (char*)"_PRW", NULL, &buffer,
@@ -1024,8 +1031,17 @@ get_wake_device(ACPI_HANDLE handle, uint8 state, wake_device& device)
 			valid = false;
 	}
 	AcpiOsFree(buffer.Pointer);
-	return valid && sWakePower.CanWakeFrom(device.resources,
-		device.resource_count, state);
+	return valid;
+}
+
+
+/*!	After find_power_resources(): also whether its power can stay on. */
+static bool
+get_wake_device(ACPI_HANDLE handle, uint8 state, wake_device& device)
+{
+	return read_wake_device(handle, state, device)
+		&& sWakePower.CanWakeFrom(device.resources, device.resource_count,
+			state);
 }
 
 
@@ -1100,6 +1116,476 @@ is_device_present(ACPI_HANDLE handle)
 }
 
 
+//	#pragma mark - the power of PCI devices in S0ix
+
+
+static bool
+get_integer(ACPI_HANDLE handle, const char* name, uint64* _value)
+{
+	ACPI_OBJECT object;
+	ACPI_BUFFER buffer = { sizeof(object), &object };
+	if (AcpiEvaluateObjectTyped(handle, (char*)name, NULL, &buffer,
+			ACPI_TYPE_INTEGER) != AE_OK) {
+		return false;
+	}
+	*_value = object.Integer.Value;
+	return true;
+}
+
+
+struct pci_roots {
+	ACPI_HANDLE	handles[8];
+	int32		count;
+};
+
+
+static ACPI_STATUS
+add_pci_root(ACPI_HANDLE handle, UINT32 /*level*/, void* _roots,
+	void** /*returnValue*/)
+{
+	pci_roots* roots = (pci_roots*)_roots;
+	for (int32 i = 0; i < roots->count; i++) {
+		if (roots->handles[i] == handle)
+			return AE_OK;
+	}
+	if (roots->count < (int32)B_COUNT_OF(roots->handles))
+		roots->handles[roots->count++] = handle;
+	return AE_OK;
+}
+
+
+static const pci_roots&
+get_pci_roots()
+{
+	// (AcpiGetDevices() looks at _CID, too)
+	static pci_roots sRoots;
+	if (sRoots.count == 0) {
+		AcpiGetDevices((char*)"PNP0A03", &add_pci_root, &sRoots, NULL);
+		AcpiGetDevices((char*)"PNP0A08", &add_pci_root, &sRoots, NULL);
+	}
+	return sRoots;
+}
+
+
+/*!	Looks for the function below \a parent, whose devices are on \a parentBus.
+	The bridges on the way have to be on.
+*/
+static ACPI_HANDLE
+find_pci_device_below(ACPI_HANDLE parent, uint8 parentBus, uint8 bus,
+	uint8 device, uint8 function, int32 depth = 0)
+{
+	ACPI_HANDLE child = NULL;
+	while (AcpiGetNextObject(ACPI_TYPE_DEVICE, parent, child, &child)
+			== AE_OK) {
+		uint64 address;
+		if (!get_integer(child, "_ADR", &address))
+			continue;
+		const uint32 childDevice = address >> 16;
+		const uint32 childFunction = address & 0xffff;
+		if (childDevice > 31 || childFunction > 7)
+			continue;
+		if (parentBus == bus) {
+			if (childDevice == device && childFunction == function)
+				return child;
+			continue;
+		}
+
+		ACPI_PCI_ID id = { 0, parentBus, (UINT16)childDevice,
+			(UINT16)childFunction };
+		UINT64 type;
+		UINT64 buses;
+		if (depth >= 8
+			|| AcpiOsReadPciConfiguration(&id, PCI_header_type, &type, 8)
+				!= AE_OK
+			|| type == 0xff || (type & PCI_header_type_mask)
+				!= PCI_header_type_PCI_to_PCI_bridge
+			|| AcpiOsReadPciConfiguration(&id, PCI_primary_bus, &buses, 32)
+				!= AE_OK) {
+			continue;
+		}
+		const uint8 first = buses >> 8;
+		const uint8 last = buses >> 16;
+		if (first <= parentBus || bus < first || bus > last)
+			continue;
+		return find_pci_device_below(child, first, bus, device, function,
+			depth + 1);
+	}
+	return NULL;
+}
+
+
+static ACPI_HANDLE
+find_pci_device(uint8 bus, uint8 device, uint8 function)
+{
+	const pci_roots& roots = get_pci_roots();
+	for (int32 i = 0; i < roots.count; i++) {
+		uint64 rootBus;
+		if (!get_integer(roots.handles[i], "_BBN", &rootBus))
+			rootBus = 0;
+		ACPI_HANDLE handle = find_pci_device_below(roots.handles[i], rootBus,
+			bus, device, function);
+		if (handle != NULL)
+			return handle;
+	}
+	return NULL;
+}
+
+
+/*!	The power resources in _PR0 or _PR3. False when there are more than fit, or
+	something else is in it.
+*/
+static bool
+get_power_list(ACPI_HANDLE handle, const char* name, void* (&list)[8],
+	int32& count)
+{
+	count = 0;
+	ACPI_BUFFER buffer = { ACPI_ALLOCATE_BUFFER, NULL };
+	if (AcpiEvaluateObjectTyped(handle, (char*)name, NULL, &buffer,
+			ACPI_TYPE_PACKAGE) != AE_OK) {
+		return true;
+	}
+	const ACPI_OBJECT* package = (ACPI_OBJECT*)buffer.Pointer;
+	bool valid = package->Package.Count <= B_COUNT_OF(list);
+	for (uint32 i = 0; valid && i < package->Package.Count; i++) {
+		const ACPI_OBJECT& element = package->Package.Elements[i];
+		valid = element.Type == ACPI_TYPE_LOCAL_REFERENCE;
+		if (valid)
+			list[count++] = element.Reference.Handle;
+	}
+	AcpiOsFree(buffer.Pointer);
+	return valid;
+}
+
+
+struct power_users {
+	void*	resource;
+	int32	count;
+};
+
+
+static ACPI_STATUS
+count_power_user(ACPI_HANDLE handle, UINT32 /*level*/, void* _users,
+	void** /*returnValue*/)
+{
+	power_users* users = (power_users*)_users;
+	void* list[8];
+	int32 count;
+	const bool valid = get_power_list(handle, "_PR0", list, count);
+	for (int32 i = 0; i < count; i++) {
+		if (list[i] == users->resource && is_device_present(handle)) {
+			users->count++;
+			break;
+		}
+	}
+	if (!valid) {
+		// Not known what else it needs: then nothing is switched off.
+		users->count += 1000;
+	}
+	return AE_OK;
+}
+
+
+struct acpi_device_power_backend : acpi_power_backend {
+	int32 CountUsers(void* resource)
+	{
+		power_users users = { resource, 0 };
+		AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
+			&count_power_user, NULL, &users, NULL);
+		return users.count;
+	}
+
+	bool Call(void* device, bool on)
+	{
+		ACPI_STATUS status = AcpiEvaluateObject((ACPI_HANDLE)device,
+			(char*)(on ? "_PS0" : "_PS3"), NULL, NULL);
+		return status == AE_OK || status == AE_NOT_FOUND;
+	}
+};
+
+
+struct sleeping_device {
+	ACPI_HANDLE					handle;
+	uint8						bus;
+	uint8						device;
+	uint8						function;
+	uint32						wake_sources;
+	void						(*woken)(uint32 wakeSources);
+	bool						hears;
+		// device_woke() is installed
+	bool						by_method;
+		// the message about a wake is the firmware's own
+	r5_device_resources_list	resources;
+};
+
+static acpi_device_power_backend sDevicePowerBackend;
+static R5DevicePower<acpi_device_power_backend> sDevicePower(
+	sDevicePowerBackend);
+static sleeping_device sSleepingDevices[48];
+	// Without a handle the place is free. An entry never moves: device_woke()
+	// has its address.
+
+
+/*!	Whether the firmware has a method for the GPE that wakes the device: _Lxx or
+	_Exx. Without one, ACPICA itself sends the message about a wake, for every
+	signal on that GPE, whoever sent it (enable_wake_gpe()).
+*/
+static bool
+has_wake_method(ACPI_HANDLE handle)
+{
+	wake_device wake;
+	if (!read_wake_device(handle, ACPI_POWER_STATE_ON, wake)
+		|| wake.gpe > 0xff) {
+		return false;
+	}
+	const char* const kNames[] = { "_L%02" B_PRIX32, "_E%02" B_PRIX32 };
+	ACPI_HANDLE block = wake.gpe_device;
+	if (block == NULL && AcpiGetHandle(NULL, "\\_GPE", &block) != AE_OK)
+		return false;
+	for (uint32 i = 0; i < B_COUNT_OF(kNames); i++) {
+		char name[8];
+		snprintf(name, sizeof(name), kNames[i], wake.gpe);
+		ACPI_HANDLE method;
+		if (AcpiGetHandle(block, name, &method) == AE_OK)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	A message that this device woke. Without a method of the firmware it is only
+	a reason to look at the device: no source is passed on. In a thread of ACPI,
+	and without sPowerLock: AcpiRemoveNotifyHandler() does not wait for a call
+	that is on its way, so the entry can be free by now.
+*/
+static void
+device_woke(ACPI_HANDLE handle, UINT32 value, void* _entry)
+{
+	const sleeping_device* entry = (const sleeping_device*)_entry;
+	if (value != ACPI_NOTIFY_DEVICE_WAKE || entry->handle != handle)
+		return;
+	void (*woken)(uint32) = entry->woken;
+	const uint32 sources = entry->wake_sources;
+	if (woken != NULL && sources != 0)
+		woken(entry->by_method ? sources : 0);
+}
+
+
+/*!	A PCI device that may wake the computer in this sleep: R5_WAKE_*, or 0. */
+static uint32
+pci_wake_source_of(ACPI_HANDLE handle)
+{
+	for (uint32 i = 0; i < B_COUNT_OF(sSleepingDevices); i++) {
+		if (sSleepingDevices[i].handle == handle)
+			return sSleepingDevices[i].wake_sources;
+	}
+	return 0;
+}
+
+
+/*!	Whether the properties of the device (_DSD) say StorageD3Enable. Microsoft:
+	"Power management for storage hardware devices".
+*/
+static bool
+has_storage_d3(ACPI_HANDLE handle)
+{
+	static const uint8 kProperties[16] = {
+		// 5025030f-842f-4ab4-a561-99a5189762d0
+		0x0f, 0x03, 0x25, 0x50, 0x2f, 0x84, 0xb4, 0x4a,
+		0xa5, 0x61, 0x99, 0xa5, 0x18, 0x97, 0x62, 0xd0
+	};
+	ACPI_BUFFER buffer = { ACPI_ALLOCATE_BUFFER, NULL };
+	if (AcpiEvaluateObjectTyped(handle, (char*)"_DSD", NULL, &buffer,
+			ACPI_TYPE_PACKAGE) != AE_OK) {
+		return false;
+	}
+	bool found = false;
+	const ACPI_OBJECT* data = (ACPI_OBJECT*)buffer.Pointer;
+	for (uint32 i = 0; i + 1 < data->Package.Count; i += 2) {
+		const ACPI_OBJECT& id = data->Package.Elements[i];
+		const ACPI_OBJECT& list = data->Package.Elements[i + 1];
+		if (id.Type != ACPI_TYPE_BUFFER
+			|| id.Buffer.Length != sizeof(kProperties)
+			|| memcmp(id.Buffer.Pointer, kProperties, sizeof(kProperties)) != 0
+			|| list.Type != ACPI_TYPE_PACKAGE) {
+			continue;
+		}
+		for (uint32 j = 0; j < list.Package.Count; j++) {
+			const ACPI_OBJECT& property = list.Package.Elements[j];
+			if (property.Type == ACPI_TYPE_PACKAGE
+				&& property.Package.Count == 2
+				&& property.Package.Elements[0].Type == ACPI_TYPE_STRING
+				&& strcmp(property.Package.Elements[0].String.Pointer,
+					"StorageD3Enable") == 0
+				&& property.Package.Elements[1].Type == ACPI_TYPE_INTEGER
+				&& property.Package.Elements[1].Integer.Value == 1) {
+				found = true;
+			}
+		}
+	}
+	AcpiOsFree(buffer.Pointer);
+	return found;
+}
+
+
+/*!	Whether the function can signal a wake (PME) from D3hot: PCI Power
+	Management 1.2, 3.2.3.
+*/
+static bool
+signals_from_d3hot(uint8 bus, uint8 device, uint8 function)
+{
+	const uint16 kPMEFromD3 = 0x4000;
+	ACPI_PCI_ID id = { 0, bus, device, function };
+	UINT64 value;
+	if (AcpiOsReadPciConfiguration(&id, PCI_status, &value, 16) != AE_OK
+		|| (value & PCI_status_capabilities) == 0
+		|| AcpiOsReadPciConfiguration(&id, PCI_capabilities_ptr, &value, 8)
+			!= AE_OK) {
+		return false;
+	}
+	uint8 offset = value & ~3;
+	for (int32 i = 0; offset != 0 && i < 48; i++) {
+		if (AcpiOsReadPciConfiguration(&id, offset, &value, 16) != AE_OK)
+			return false;
+		if ((value & 0xff) == PCI_cap_id_pm) {
+			return AcpiOsReadPciConfiguration(&id, offset + PCI_pm_ctrl,
+					&value, 16) == AE_OK
+				&& value != 0xffff && (value & kPMEFromD3) != 0;
+		}
+		offset = (value >> 8) & ~3;
+	}
+	return false;
+}
+
+
+/*!	Whether the firmware has an event for a wake of the device from D3hot while
+	the computer stays on. Leaves the list of a sleep alone.
+*/
+static bool
+can_wake_from_d3hot(ACPI_HANDLE handle)
+{
+	wake_device wake;
+	uint64 deepest;
+	if (!read_wake_device(handle, ACPI_POWER_STATE_ON, wake)
+		|| (get_integer(handle, "_S0W", &deepest) && deepest < 3)) {
+		return false;
+	}
+	for (int32 i = 0; i < wake.resource_count; i++) {
+		ACPI_OBJECT object;
+		ACPI_BUFFER buffer = { sizeof(object), &object };
+		if (AcpiEvaluateObject((ACPI_HANDLE)wake.resources[i], NULL, NULL,
+				&buffer) != AE_OK
+			|| object.Type != ACPI_TYPE_POWER) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
+uint32
+get_pci_power_flags(uint8 bus, uint8 device, uint8 function, uint32 asked)
+{
+	MutexLocker _(sPowerLock);
+	ACPI_HANDLE handle = find_pci_device(bus, device, function);
+	if (handle == NULL)
+		return 0;
+	uint32 flags = R5_ACPI_PCI_FOUND;
+	if ((asked & R5_ACPI_PCI_STORAGE_D3) != 0 && has_storage_d3(handle))
+		flags |= R5_ACPI_PCI_STORAGE_D3;
+	if ((asked & R5_ACPI_PCI_CAN_WAKE) != 0
+		&& signals_from_d3hot(bus, device, function)
+		&& can_wake_from_d3hot(handle)) {
+		flags |= R5_ACPI_PCI_CAN_WAKE;
+	}
+	return flags;
+}
+
+
+/*!	\a entry is not in use any more. */
+static void
+forget_sleeping_device(sleeping_device& entry)
+{
+	if (entry.hears) {
+		AcpiRemoveNotifyHandler(entry.handle, ACPI_DEVICE_NOTIFY,
+			&device_woke);
+	}
+	entry.hears = false;
+	entry.wake_sources = 0;
+	entry.handle = NULL;
+}
+
+
+status_t
+set_pci_device_power(uint8 bus, uint8 device, uint8 function, bool on,
+	uint32 wakeSources, void (*woken)(uint32 wakeSources))
+{
+	MutexLocker _(sPowerLock);
+	int32 index = -1;
+	int32 unused = -1;
+	for (int32 i = B_COUNT_OF(sSleepingDevices) - 1; i >= 0; i--) {
+		const sleeping_device& other = sSleepingDevices[i];
+		if (other.handle == NULL)
+			unused = i;
+		else if (other.bus == bus && other.device == device
+			&& other.function == function) {
+			index = i;
+		}
+	}
+
+	if (on) {
+		if (index < 0)
+			return B_ENTRY_NOT_FOUND;
+		sleeping_device& entry = sSleepingDevices[index];
+		const ACPI_HANDLE handle = entry.handle;
+		forget_sleeping_device(entry);
+		return sDevicePower.Up(handle, entry.resources) ? B_OK : B_ERROR;
+	}
+
+	if (index >= 0)
+		return B_BUSY;
+	if (unused < 0)
+		return B_NO_MEMORY;
+	ACPI_HANDLE handle = find_pci_device(bus, device, function);
+	if (handle == NULL)
+		return B_ENTRY_NOT_FOUND;
+
+	sleeping_device& entry = sSleepingDevices[unused];
+	memset(&entry, 0, sizeof(entry));
+	entry.handle = handle;
+	entry.bus = bus;
+	entry.device = device;
+	entry.function = function;
+	if (!get_power_list(handle, "_PR0", entry.resources.d0,
+			entry.resources.d0_count)
+		|| !get_power_list(handle, "_PR3", entry.resources.d3,
+			entry.resources.d3_count)) {
+		// Not known what it needs: only _PS3, nothing is switched off.
+		entry.resources.d0_count = 0;
+		entry.resources.d3_count = 0;
+	}
+	if (wakeSources != 0) {
+		// The GPE is armed in any case: its interrupt alone makes the PCI bus
+		// manager look at the device.
+		entry.wake_sources = wakeSources;
+		entry.woken = woken;
+		entry.by_method = has_wake_method(handle);
+		const ACPI_STATUS status = AcpiInstallNotifyHandler(handle,
+			ACPI_DEVICE_NOTIFY, &device_woke, &entry);
+		entry.hears = status == AE_OK;
+		if (!entry.hears) {
+			dprintf("acpi: PCI %u:%u.%u: the firmware's messages about its "
+				"wake are not heard: %s\n", bus, device, function,
+				AcpiFormatException(status));
+		}
+	}
+	if (!sDevicePower.Down(handle, entry.resources)) {
+		forget_sleeping_device(entry);
+		return B_ERROR;
+	}
+	return B_OK;
+}
+
+
 /*!	Which R5_WAKE_* the device is, or 0. The lid and the buttons are what Linux
 	lets wake the system by default. A keyboard and a mouse on PS/2 only count
 	in S3: in S0ix they have their own interrupts.
@@ -1107,6 +1593,8 @@ is_device_present(ACPI_HANDLE handle)
 static uint32
 wake_source_of(ACPI_HANDLE handle, uint8 state)
 {
+	if (state == ACPI_POWER_STATE_ON && pci_wake_source_of(handle) != 0)
+		return pci_wake_source_of(handle);
 	ACPI_DEVICE_INFO* info;
 	if (AcpiGetObjectInfo(handle, &info) != AE_OK)
 		return 0;
@@ -1200,6 +1688,7 @@ enable_wake_device(ACPI_HANDLE handle, UINT32 /*level*/, void* _request,
 uint32
 get_wake_sources(uint8 state)
 {
+	MutexLocker _(sPowerLock);
 	find_power_resources();
 	wake_request request = { state, 0 };
 	AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
@@ -1211,6 +1700,7 @@ get_wake_sources(uint8 state)
 int32
 enable_wake_devices(uint8 state, bool enable, uint32 sources)
 {
+	MutexLocker _(sPowerLock);
 	if (enable) {
 		wake_request request = { state, sources };
 		sWakeDeviceCount = 0;
@@ -1243,6 +1733,7 @@ enable_wake_devices(uint8 state, bool enable, uint32 sources)
 static void
 restore_power_resources()
 {
+	MutexLocker _(sPowerLock);
 	int32 count = sWakePower.Restore();
 	if (count > 0) {
 		dprintf("acpi: %" B_PRId32 " power resources were off after the "
@@ -1375,6 +1866,8 @@ struct acpi_module_info gACPIModule = {
 	write_bit_register,
 	leave_sleep_state,
 	enable_wake_devices,
-	get_wake_sources
+	get_wake_sources,
+	get_pci_power_flags,
+	set_pci_device_power
 };
 // SPDX-SnippetEnd
