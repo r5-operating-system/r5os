@@ -152,15 +152,12 @@ struct Query::QueryPolicy {
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// Before the search the parser only looks which side of an "and" has
-		// the smallest index, and the other side can have all files. (Not for
-		// these two: a file is then compared with an empty size or date.) With
+		// the smallest index, and the other side can have all files. With
 		// B_QUERY_NON_INDEXED, all files are looked at in the name index.
 		Context* context = index.context;
-		const bool isNumber = strcmp(attribute, "size") == 0
-			|| strcmp(attribute, "last_modified") == 0;
-		if (isNumber || (context->fIsSearching
-				&& ((context->fImpl->Flags() & B_QUERY_NON_INDEXED) == 0
-					|| strcmp(attribute, "name") == 0)))
+		if (context->fIsSearching
+			&& ((context->fImpl->Flags() & B_QUERY_NON_INDEXED) == 0
+				|| strcmp(attribute, "name") == 0))
 			_NoteMissed(context, attribute, status);
 		// SPDX-SnippetEnd
 		return status;
@@ -458,14 +455,6 @@ Query::Query(Volume* volume)
 
 Query::~Query()
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// A query that is closed before its end, like one that came to the damage
-	// in an index, still has its iterator, and only this deletes it.
-	if (fImpl != NULL)
-		fImpl->Rewind();
-	// SPDX-SnippetEnd
 	if (fImpl != NULL) {
 		if ((fImpl->Flags() & B_LIVE_QUERY) != 0)
 			fVolume->RemoveQuery(this);

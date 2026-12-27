@@ -136,11 +136,14 @@ LastModifiedIndex::~LastModifiedIndex()
 		fVolume->RemoveNodeListener(this, NULL);
 	if (fIterators) {
 		// unset the iterators
-		for (Iterator *iterator = fIterators->First();
-			 iterator;
-			 iterator = fIterators->GetNext(iterator)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (each one takes itself out of the list, and a search that is closed
+		// later must not look for this index)
+		while (Iterator* iterator = fIterators->First())
 			iterator->SetTo(NULL, 0);
-		}
+		// SPDX-SnippetEnd
 		delete fIterators;
 	}
 	if (fNodes)
