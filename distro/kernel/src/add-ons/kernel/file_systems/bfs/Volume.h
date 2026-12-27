@@ -163,7 +163,8 @@ public:
 								{ return fDamagedIndicesFound; }
 
 			void			AddUnsafeSize(Inode* inode, bool failed = false);
-			void			RemoveUnsafeSize(Inode* inode);
+			void			RemoveUnsafeSize(Inode* inode,
+								bool onlyWhenSafe = false);
 			void			HurrySizes();
 			status_t		SaveSizes();
 			bool			KeepSize(Inode* inode);
@@ -316,11 +317,12 @@ protected:
 			int32			fDamagedIndicesFound;
 				// only goes up
 
-			struct kept_size {
-				kept_size*		next;
+			struct kept_size : DoublyLinkedListLinkImpl<kept_size> {
+				kept_size*		nextInTable;
 				ino_t			id;
 				off_t			size;
 				uint32			round;
+					// in fKeptOfRound when this is not fSaveRound
 				bool			isShorter;
 					// than programs made it: AddShorterFile() was called
 			};
@@ -331,12 +333,20 @@ protected:
 			mutex			fUnsafeSizesLock;
 			Inode*			fUnsafeSizes;
 				// see AddUnsafeSize()
-			kept_size*		fKeptSizes;
-				// see KeepSize()
+			Inode*			fSizesOfRound;
+				// those that SaveSizes() still has to do. Their SaveRound() is
+				// not fSaveRound yet.
+			static const int32 kKeptTableSize = 256;
+			kept_size*		fKeptTable[kKeptTableSize];
+				// by ID, see KeepSize()
+			int32			fKeptCount;
+			DoublyLinkedList<kept_size> fKeptSizes;
+			DoublyLinkedList<kept_size> fKeptOfRound;
+				// the same two lists
 			bigtime_t		fSizesDue;
 				// when _SizeSaver() saves them, 0 without any
 			uint32			fSaveRound;
-				// of SaveSizes(): what it does not have to do is marked with it
+				// of SaveSizes(): what it is done with is marked with it
 			int32			fShorterFiles;
 			mutex			fSaveSizesLock;
 				// held while they are saved, so that a sync also waits for the
@@ -345,7 +355,12 @@ protected:
 			sem_id			fSizeSaverSem;
 
 			void			_SetSizesDue(bigtime_t due);
-			bool			_WaitsForSize(ino_t id);
+			bool			_WaitsForSize(ino_t id, Inode* inode);
+			void			_LinkUnsafeSize(Inode* inode);
+			void			_UnlinkUnsafeSize(Inode* inode);
+			kept_size*		_FindKeptSize(ino_t id);
+			void			_RemoveKeptSize(kept_size* kept);
+			ino_t			_NextOfRound();
 			void			_StartSizeSaver();
 			void			_StopSizeSaver();
 			void			_SaveKeptSizes();

@@ -496,8 +496,10 @@ def after_change(volume: Volume, old: int, new: int) -> list[str]:
     ask = [command for value in VALUES for command in
         (("r5say asked R5:more", False), (f"query R5:more=={value}*", False))]
     left = {}
+    # (all of them take minutes, and the others are the same for each length)
+    faults = FAULTS if (old, new) == (8, 8) else FAULTS[::2] + FAULTS[-1:]
     inode = volume.inodes["R5:more"] // volume.block_size
-    for fault in FAULTS:
+    for fault in faults:
         for skip in range(400):
             volume.image.write_bytes(contents)
             name = f"{old} to {new} bytes, {fault.format(skip)}"
@@ -553,7 +555,7 @@ def mark_cut(volume: Volume, left: dict, ask: list) -> list[str]:
     change that is not in the index, or before."""
     problems = []
     record = volume.work / "mark-record.bin"
-    marks = 0
+    marks = in_time = 0
     for fault, skip in left.items():
         volume.restore()
         before = volume.image.read_bytes()
@@ -566,6 +568,9 @@ def mark_cut(volume: Volume, left: dict, ask: list) -> list[str]:
             ("r5write /myfs/t/f3 R5:more z 0 8 all 0", False)],
             env={"R5_WRITE_RECORD": str(record)})
         problems += more
+        # (the inode of the index could not be read, also not for the mark: that
+        # comes with the sync)
+        late = fault[-1].isdigit()
         data = record.read_bytes()
         disk = bytearray(before)
         position = number = 0
@@ -582,13 +587,22 @@ def mark_cut(volume: Volume, left: dict, ask: list) -> list[str]:
             more, _ = volume.session("a cut, mount", [("sync", False)])
             marked = volume.marked("R5:more")
             marks += marked
+            in_time += marked and not late
             later, output = volume.session("a cut, after", [*ask,
-                ("checkfs", False), *ask])
-            found, wanted = values(output)
+                *((f"r5read /myfs/t/{file} R5:more {file}.bin", False)
+                    for file in ("f1", "f3")), ("checkfs", False), *ask])
+            found, repaired = values(output)
+            # (without the mark, checkfs would not make the index again)
+            wanted = {(volume.work / f"{file}.bin").read_text()[0] + file
+                for file in ("f1", "f3")}
+            if not marked and late:
+                wanted = repaired = found
+            if repaired != wanted:
+                more.append(f"{sorted(repaired)} after checkfs")
             if found - wanted or (not marked and found != wanted):
                 more.append(f"{sorted(found)}, and {sorted(wanted)} is right")
             problems += [f"{name}: {p}" for p in more + later]
-    if marks == 0:
+    if marks == 0 or in_time == 0:
         problems.append("no mark was written: the test does not work")
     return problems
 

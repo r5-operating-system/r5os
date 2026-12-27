@@ -214,7 +214,9 @@ Volume::Volume(fs_volume* volume)
 	mutex_init(&fUnsafeSizesLock, "bfs unsafe sizes");
 	mutex_init(&fSaveSizesLock, "bfs save sizes");
 	fUnsafeSizes = NULL;
-	fKeptSizes = NULL;
+	fSizesOfRound = NULL;
+	memset(fKeptTable, 0, sizeof(fKeptTable));
+	fKeptCount = 0;
 	fSizesDue = 0;
 	fSaveRound = 0;
 	fShorterFiles = 0;
@@ -1176,6 +1178,7 @@ Volume::_NotMarked(ino_t id, status_t reason)
 /*!	This file got longer, and the disk has a shorter size as long as it does not
 	have the new contents, too (Inode::MakeSizeSafe()). That is done soon by
 	_SizeSaver(), and by a sync, fsync() or unmount.
+	A file that is added while SaveSizes() is busy is for the next round.
 */
 void
 Volume::AddUnsafeSize(Inode* inode, bool failed)
@@ -1184,13 +1187,7 @@ Volume::AddUnsafeSize(Inode* inode, bool failed)
 		MutexLocker _(fUnsafeSizesLock);
 		if (inode->UnsafeLink() != NULL)
 			return;
-
-		inode->SaveRound() = fSaveRound;
-		inode->NextUnsafe() = fUnsafeSizes;
-		if (fUnsafeSizes != NULL)
-			fUnsafeSizes->UnsafeLink() = &inode->NextUnsafe();
-		inode->UnsafeLink() = &fUnsafeSizes;
-		fUnsafeSizes = inode;
+		_LinkUnsafeSize(inode);
 	}
 	_SetSizesDue(system_time()
 		+ (failed ? kSaveSizesAgainAfter : kSaveSizesAfter));
@@ -1198,17 +1195,39 @@ Volume::AddUnsafeSize(Inode* inode, bool failed)
 
 
 void
-Volume::RemoveUnsafeSize(Inode* inode)
+Volume::_LinkUnsafeSize(Inode* inode)
 {
-	MutexLocker _(fUnsafeSizesLock);
-	if (inode->UnsafeLink() == NULL)
-		return;
+	inode->SaveRound() = fSaveRound;
+	inode->NextUnsafe() = fUnsafeSizes;
+	if (fUnsafeSizes != NULL)
+		fUnsafeSizes->UnsafeLink() = &inode->NextUnsafe();
+	inode->UnsafeLink() = &fUnsafeSizes;
+	fUnsafeSizes = inode;
+}
 
+
+void
+Volume::_UnlinkUnsafeSize(Inode* inode)
+{
 	*inode->UnsafeLink() = inode->NextUnsafe();
 	if (inode->NextUnsafe() != NULL)
 		inode->NextUnsafe()->UnsafeLink() = inode->UnsafeLink();
 	inode->NextUnsafe() = NULL;
 	inode->UnsafeLink() = NULL;
+}
+
+
+/*!	With \a onlyWhenSafe, a file that got longer meanwhile stays where it is: a
+	sync that began since then has to come to it.
+*/
+void
+Volume::RemoveUnsafeSize(Inode* inode, bool onlyWhenSafe)
+{
+	MutexLocker _(fUnsafeSizesLock);
+	if (inode->UnsafeLink() == NULL
+		|| (onlyWhenSafe && inode->IsSizeBehind()))
+		return;
+	_UnlinkUnsafeSize(inode);
 }
 
 
@@ -1244,23 +1263,56 @@ Volume::_SetSizesDue(bigtime_t due)
 bool
 Volume::KeepSize(Inode* inode)
 {
-	kept_size* kept = new(std::nothrow) kept_size;
-	if (kept == NULL)
+	kept_size* newKept = new(std::nothrow) kept_size;
+	if (newKept == NULL)
 		return false;
-
-	ForgetSize(inode->ID());
-	kept->id = inode->ID();
-	kept->size = inode->WrittenSize();
-	kept->isShorter = inode->WrittenSize() < inode->Size();
 	{
 		MutexLocker _(fUnsafeSizesLock);
 		// (a sync that began before this still has to come to it)
-		kept->round = inode->SaveRound();
-		kept->next = fKeptSizes;
-		fKeptSizes = kept;
+		bool isOfRound = inode->UnsafeLink() != NULL
+			&& inode->SaveRound() != fSaveRound;
+		kept_size* kept = _FindKeptSize(inode->ID());
+		if (kept != NULL) {
+			// it was in memory for a while
+			isOfRound |= kept->round != fSaveRound;
+			_RemoveKeptSize(kept);
+			delete kept;
+		}
+		newKept->id = inode->ID();
+		newKept->size = inode->WrittenSize();
+		newKept->isShorter = inode->WrittenSize() < inode->Size();
+		newKept->round = isOfRound ? fSaveRound - 1 : fSaveRound;
+
+		kept_size*& first = fKeptTable[newKept->id % kKeptTableSize];
+		newKept->nextInTable = first;
+		first = newKept;
+		(isOfRound ? fKeptOfRound : fKeptSizes).Add(newKept);
+		fKeptCount++;
 	}
 	_SetSizesDue(system_time() + kSaveSizesAfter);
 	return true;
+}
+
+
+Volume::kept_size*
+Volume::_FindKeptSize(ino_t id)
+{
+	kept_size* kept = fKeptTable[id % kKeptTableSize];
+	while (kept != NULL && kept->id != id)
+		kept = kept->nextInTable;
+	return kept;
+}
+
+
+void
+Volume::_RemoveKeptSize(kept_size* kept)
+{
+	kept_size** link = &fKeptTable[kept->id % kKeptTableSize];
+	while (*link != kept)
+		link = &(*link)->nextInTable;
+	*link = kept->nextInTable;
+	(kept->round != fSaveRound ? fKeptOfRound : fKeptSizes).Remove(kept);
+	fKeptCount--;
 }
 
 
@@ -1268,27 +1320,26 @@ Volume::KeepSize(Inode* inode)
 off_t
 Volume::KeptSize(ino_t id)
 {
-	if (fKeptSizes == NULL)
+	if (fKeptCount == 0)
 		return -1;
 
 	MutexLocker _(fUnsafeSizesLock);
-	for (kept_size* kept = fKeptSizes; kept != NULL; kept = kept->next) {
-		if (kept->id == id)
-			return kept->size;
-	}
-	return -1;
+	const kept_size* kept = _FindKeptSize(id);
+	return kept != NULL ? kept->size : -1;
 }
 
 
+/*!	The \a inode is \c NULL when it could not be read. */
 bool
-Volume::_WaitsForSize(ino_t id)
+Volume::_WaitsForSize(ino_t id, Inode* inode)
 {
 	if (KeptSize(id) >= 0)
 		return true;
 
 	MutexLocker _(fUnsafeSizesLock);
-	for (Inode* inode = fUnsafeSizes; inode != NULL;
-			inode = inode->NextUnsafe()) {
+	if (inode != NULL)
+		return inode->UnsafeLink() != NULL;
+	for (inode = fUnsafeSizes; inode != NULL; inode = inode->NextUnsafe()) {
 		if (inode->ID() == id)
 			return true;
 	}
@@ -1300,18 +1351,37 @@ Volume::_WaitsForSize(ino_t id)
 void
 Volume::ForgetSize(ino_t id)
 {
-	if (fKeptSizes == NULL)
+	if (fKeptCount == 0)
 		return;
 
 	MutexLocker _(fUnsafeSizesLock);
-	for (kept_size** link = &fKeptSizes; *link != NULL; link = &(*link)->next) {
-		kept_size* kept = *link;
-		if (kept->id == id) {
-			*link = kept->next;
-			delete kept;
-			return;
-		}
+	kept_size* kept = _FindKeptSize(id);
+	if (kept != NULL) {
+		_RemoveKeptSize(kept);
+		delete kept;
 	}
+}
+
+
+/*!	Returns the next file of this round of SaveSizes(), or -1. It is not of this
+	round any more then.
+*/
+ino_t
+Volume::_NextOfRound()
+{
+	MutexLocker _(fUnsafeSizesLock);
+	if (fSizesOfRound != NULL) {
+		Inode* inode = fSizesOfRound;
+		_UnlinkUnsafeSize(inode);
+		_LinkUnsafeSize(inode);
+		return inode->ID();
+	}
+	kept_size* kept = fKeptOfRound.RemoveHead();
+	if (kept == NULL)
+		return -1;
+	kept->round = fSaveRound;
+	fKeptSizes.Add(kept);
+	return kept->id;
 }
 
 
@@ -1346,55 +1416,35 @@ Volume::SaveSizes()
 
 	MutexLocker locker(fSaveSizesLock);
 
-	mutex_lock(&fUnsafeSizesLock);
-	fSaveRound++;
-	atomic_set64(&fSizesDue, 0);
-	mutex_unlock(&fUnsafeSizesLock);
+	{
+		// What waits now is for this round. Files that come meanwhile are not
+		// looked at again and again.
+		MutexLocker _(fUnsafeSizesLock);
+		fSaveRound++;
+		fSizesOfRound = fUnsafeSizes;
+		fUnsafeSizes = NULL;
+		if (fSizesOfRound != NULL)
+			fSizesOfRound->UnsafeLink() = &fSizesOfRound;
+		fKeptOfRound.TakeFrom(&fKeptSizes);
+		atomic_set64(&fSizesDue, 0);
+	}
 
 	status_t status = B_OK;
 	int32 failures = 0;
-	int32 failed = 0;
 	int32 left = 0;
-	while (!IsReadOnly()) {
-		// the next one that was there before this round
-		ino_t id = -1;
-		left = 0;
-		{
-			MutexLocker _(fUnsafeSizesLock);
-			for (Inode* inode = fUnsafeSizes; inode != NULL;
-					inode = inode->NextUnsafe()) {
-				if (inode->SaveRound() != fSaveRound) {
-					if (failures >= kMaxFailures)
-						left++;
-					else {
-						id = inode->ID();
-						inode->SaveRound() = fSaveRound;
-						break;
-					}
-				}
-			}
-			for (kept_size* kept = fKeptSizes; id < 0 && kept != NULL;
-					kept = kept->next) {
-				if (kept->round != fSaveRound) {
-					if (failures >= kMaxFailures)
-						left++;
-					else {
-						id = kept->id;
-						kept->round = fSaveRound;
-						break;
-					}
-				}
-			}
-		}
+	while (!IsReadOnly() && failures < kMaxFailures) {
+		const ino_t id = _NextOfRound();
 		if (id < 0)
 			break;
 
 		Vnode vnode(this, id);
-		Inode* inode;
+		Inode* inode = NULL;
 		status_t error = vnode.Get(&inode);
 		if (error == B_OK)
 			error = inode->MakeSizeSafe(writeFailures);
-		if (error == B_OK || !_WaitsForSize(id)) {
+		else
+			inode = NULL;
+		if (error == B_OK || !_WaitsForSize(id, inode)) {
 			// (it can have been deleted meanwhile)
 			failures = 0;
 			continue;
@@ -1405,19 +1455,24 @@ Volume::SaveSizes()
 		if (pageFailures.IsDiskGone())
 			failures = kMaxFailures;
 #endif
-		failed++;
+		left++;
 		if (status == B_OK)
 			status = error;
 	}
 
-	left += failed;
+	// (those that were not tried)
+	while (_NextOfRound() >= 0) {
+		if (!IsReadOnly())
+			left++;
+	}
+
 	if (left > 0) {
 		FATAL(("%" B_PRId32 " files of volume \"%s\" are shorter on the disk "
 			"than in memory, as their contents could not be written: %s\n",
 			left, Name(), strerror(status)));
 	}
 
-	if ((fUnsafeSizes != NULL || fKeptSizes != NULL) && !IsReadOnly())
+	if ((fUnsafeSizes != NULL || fKeptCount != 0) && !IsReadOnly())
 		_SetSizesDue(system_time() + kSaveSizesAgainAfter);
 	return status;
 }
@@ -1482,7 +1537,7 @@ void
 Volume::_SaveKeptSizes()
 {
 	ino_t indexID;
-	if (fKeptSizes != NULL && fIndicesNode != NULL
+	if (fKeptCount != 0 && fIndicesNode != NULL
 		&& fIndicesNode->Tree() != NULL
 		&& fIndicesNode->Tree()->Find((const uint8*)"size", 4, &indexID)
 			== B_OK && !IsDamagedIndex(indexID)) {
@@ -1494,9 +1549,9 @@ Volume::_SaveKeptSizes()
 			delete index;
 	}
 
-	while (fKeptSizes != NULL) {
-		const ino_t id = fKeptSizes->id;
-		const bool isShorter = fKeptSizes->isShorter;
+	while (const kept_size* kept = fKeptSizes.First()) {
+		const ino_t id = kept->id;
+		const bool isShorter = kept->isShorter;
 		Inode* inode = new(std::nothrow) Inode(this, id);
 		status_t status = B_NO_MEMORY;
 		if (inode != NULL) {

@@ -19,10 +19,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.** The disk gets the size of a file only when the contents up to there are on the disk.
 
 - **A file that gets longer** keeps its old size on the disk until its contents are written. That happens after about 3 seconds, and at once with `fsync()`, a sync, or an unmount. After a power cut the file is shorter, and what it has is right. This goes for large attributes and long links too.
-- **A file that takes the name of another one**, the way most programs save, is written before it gets that name. After a power cut there is the whole old file or the whole new one.
+- **A file that takes the name of another one**, the way most programs save, is written before it gets that name, and so are its large attributes. That is also done when only a part was changed after its size was saved, like the header of a zip file or a picture. After a power cut there is the whole old file or the whole new one.
 - **A file that is emptied and written again** is saved as soon as it is closed. A power cut in the short time before that leaves a part of the new contents, or an empty file.
 - **Reading a file while another program makes it longer** gives zeros or the new contents, and no longer what the blocks held before.
-- **The size and the date of a file go to the disk together with the indices.** Before, a file could have a new size and date on the disk while the indices had the old ones. When that file was deleted after the next start, its old entry stayed in the indices for good. This happened at a normal shutdown too: the kernel writes a small file (`r5-shutdown-trail`) after the last sync, and deletes it at the next start.
+- **The size and the date of a file go to the disk together with the indices.** Before, a file could have a new size and date on the disk while the indices had the old ones. When that file was deleted after the next start, its old entry stayed in the indices for good. That also goes for a file that a program opens and empties, before anything is written to it. It happened at a normal shutdown too: the kernel writes a small file (`r5-shutdown-trail`) after the last sync, and deletes it at the next start.
+- **Deleting a file that was new at a power cut** gives back all of its blocks. Such a file has the size 0 and can have blocks already.
+- **A large attribute that is opened and emptied** leaves the index with its old value. That value stayed in the index for good, also without a power cut.
+- **After a change that failed**, a file does not say any more that it is longer than what the disk will have.
 - **A disk that takes no writes any more** does not stop a sync or an unmount: each file is tried once, and after 8 failures in a row the rest is not tried. The sync returns the error. The syslog says how many files are shorter on the disk than programs made them. A rename goes on, and the syslog names the file.
 
 The disk format is the same: older versions of R5 and Haiku read these volumes as before.
@@ -33,8 +36,8 @@ The disk format is the same: older versions of R5 and Haiku read these volumes a
 - After a power cut a file that was open can have an older date.
 - A search by size finds the new size of a file a few seconds later than before.
 - Saving a file over an old one takes longer, because the contents are written first. The speed is not measured yet.
-- When a file replaces another one, its large attributes are not written first. After a power cut they can be shorter; they never show old contents.
-- Changing a file in place, without making it longer, is as it was: after a power cut a part can be new and a part old.
+- A large attribute with an index can differ from that index after a power cut, as before ([#6263](https://github.com/r5-operating-system/r5os/issues/6263)).
+- Changing a file in place, without giving it the name of another one, is as it was: after a power cut a part can be new and a part old.
 
 **Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 337 passed, none failed. The new tests write on a volume that is full of one letter, stop the disk after each write, start again, and look for that letter in the files. They do this for a file that gets longer, that is cut, and that replaces another. Others have a page that cannot be written, a disk that is gone, too little memory, and a program that reads while another writes. Each of 27 parts of the change was changed or left out once. A test failed 26 times. The other one is what `checkfs` puts in the size index when it has no memory for its list, and that has no test. The tests found two mistakes in this change before it was done. After a transaction that failed, the size index did not get the new size. And a program that watches a file did not hear at its close that it was longer. The files compile for R5. Not tested: no image, no QEMU, no real disk.
 ## 2026-12-27 - BFS: a damaged index no longer stops you from saving, renaming or deleting files

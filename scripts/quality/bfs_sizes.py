@@ -67,6 +67,7 @@ def longer(crash) -> list[str]:
                 problems.append("the link is not whole")
         return problems
 
+    crash.remove_after = ["/myfs/new", "/myfs/doc", "/myfs/link"]
     problems = crash.run([*BEFORE, HOLD], [
         write("/myfs/new", "n", 0, 30000), *LOG,
         ("r5contents page /myfs/new 6", False), *LOG,
@@ -89,9 +90,13 @@ def cut(crash) -> list[str]:
     versions = [b"o" * 20000, b"c" * 25000, b"c" * 3000 + bytes(12000),
         b"c" * 3000 + bytes(12000) + b"d" * 30000, b"e" * 40000,
         b"f" * 12000]
+    crash.exact_indices = True
+    crash.remove_after = ["/myfs/doc", "/myfs/part"]
 
     def judge(done, seen):
         problems = start_of("doc", seen["/myfs/doc"], *versions)
+        if "part" in done:
+            problems += bfs_log.only("part", seen["/myfs/part"], b"g" * 9000)
         if "again" in done:
             problems += start_of("doc", seen["/myfs/doc"], *versions[1:])
         if "saved" in done:
@@ -99,6 +104,10 @@ def cut(crash) -> list[str]:
         return problems
 
     return crash.run([*BEFORE, HOLD], [
+        # the power goes between the open and the close
+        ("r5contents open /myfs/doc /myfs/log", False),
+        write("/myfs/doc", "c", 0, 25000), SAVE, *LOG,
+        ("r5contents open /myfs/doc /myfs/log create", False),
         write("/myfs/doc -cut", "c", 0, 25000), *LOG, SAVE, *LOG,
         crash.mark("again"),
         ("r5size /myfs/doc 3000 all 0", False), *LOG,
@@ -109,7 +118,11 @@ def cut(crash) -> list[str]:
         write("/myfs/doc -cut", "e", 0, 40000),
         ("r5contents late /myfs/doc f 0 12000 cut", False), SAVE, *LOG,
         SAVE, *LOG, crash.mark("saved"),
-    ], ["/myfs/doc"], judge)
+        # what stays after a cut is safe after fsync(), too
+        write("/myfs/part", "g", 0, 30000),
+        ("r5contents during /myfs/part r5size /myfs/part 9000 all 0", False),
+        ("r5fsync /myfs/part", False), crash.mark("part"), *LOG,
+    ], ["/myfs/doc", "/myfs/part"], judge)
 
 
 def shutdown(crash) -> list[str]:
@@ -178,7 +191,10 @@ def told(crash) -> list[str]:
     problems, _ = test.session("told", [HOLD,
         ("r5contents told /myfs/doc", False),
         ("r5contents told /myfs/new", False)])
-    return test.problems + problems
+    # The contents are written once for each fsync().
+    more, _ = test.session("once", [HOLD, ("r5contents once /myfs/doc", False),
+        ("r5contents once /myfs/newer", False)])
+    return test.problems + problems + more
 
 
 def renamed(crash) -> list[str]:
@@ -186,13 +202,17 @@ def renamed(crash) -> list[str]:
     contents are there, or all of the new ones."""
     old, new = b"o" * 20000, b"n" * 25000
     late = b"p" * 8000 + b"q" * 9000
+    filled = b"h" * 100 + b"i" * 24900
     seen_states = set()
 
     def judge(done, seen):
         contents = seen["/myfs/doc"]
         seen_states.add(contents)
+        if contents == filled and seen["/myfs/doc A"] != b"z" * 30000:
+            return ["the large attribute is not whole"]
         if "late" in done:
-            return bfs_log.only("doc", contents, late)
+            return bfs_log.only("doc", contents, *((filled,)
+                if "filled" in done else (late, filled)))
         if contents is not None and contents not in (old, new) \
                 and len(contents) >= 8000 and late.startswith(contents):
             return []
@@ -206,8 +226,14 @@ def renamed(crash) -> list[str]:
         ("r5contents late /myfs/tmp q 8000 9000", False),
         ("r5rename /myfs/tmp /myfs/doc all 0", False), *LOG,
         SAVE, *LOG, crash.mark("late"),
-    ], ["/myfs/doc"], judge)
-    if not {old, new, late} <= seen_states:
+        # the start is written last, when the size is on the disk already
+        write("/myfs/tmp", "i", 0, 25000), SAVE,
+        write("/myfs/tmp", "h", 0, 100),
+        write("/myfs/tmp A", "z", 0, 30000),
+        ("r5rename /myfs/tmp /myfs/doc all 0", False), *LOG,
+        crash.mark("filled"),
+    ], ["/myfs/doc", "/myfs/doc A"], judge)
+    if not {old, new, late, filled} <= seen_states:
         problems.append("not every state was seen")
     return problems
 
@@ -372,15 +398,70 @@ def taken_back(crash) -> list[str]:
         test.read("/myfs/d/a", "a.bin"), test.read("/myfs/d/b", "b.bin"),
         write("/myfs/d/a", "e", 30000, 5000), ("sync", False)])
     test.problems += problems
-    first = test.contents("a.bin")
-    if len(first) != 30000 or OLD.encode() in first:
-        test.problems += bfs_log.only("a", first, b"a" * 30000)
+    # (what was cut cannot come back)
+    test.problems += bfs_log.only("a", test.contents("a.bin"), b"")
     test.problems += bfs_log.only("b", test.contents("b.bin"), b"b" * 3000)
     test.check(test.read("/myfs/d/a", "a.bin"))
-    after = test.contents("a.bin")
-    if after != first + b"e" * 5000:
-        test.problems += bfs_log.only("a", after, first + b"e" * 5000)
-    return test.problems
+    test.problems += bfs_log.only("a", test.contents("a.bin"),
+        bytes(30000) + b"e" * 5000)
+
+    # The size is not more than what the disk will have.
+    problems, _ = test.session("the size", [HOLD, ("mkdir /myfs/e", False),
+        write("/myfs/e/a", "a", 0, 5000), ("r5fsync /myfs/e/a", False),
+        write("/myfs/e/a", "b", 5000, 10000), write("/myfs/e/b", "b", 0, 3000),
+        ("r5takeback /myfs/e a b 9000", True), test.read("/myfs/e/a", "a.bin")])
+    before = test.contents("a.bin")
+    test.check(test.read("/myfs/e/a", "a.bin"))
+    return test.problems + problems + bfs_log.only("a before", before,
+        b"a" * 5000) + bfs_log.only("a after", test.contents("a.bin"), before)
+
+
+def others_meanwhile(crash) -> list[str]:
+    """While the sizes are saved, a file gets fsync() and more contents, and many
+    new files are made."""
+    test = Sessions(crash, "others meanwhile")
+    problems, output = test.session("fsync", [HOLD,
+        write("/myfs/doc", "p", 20000, 5000), write("/myfs/first", "f", 0, 5000),
+        ("r5contents during /myfs/first r5fsync /myfs/doc", False),
+        ("r5contents during /myfs/doc r5write /myfs/doc - q 25000 5000 all 0",
+            False),
+        ("r5contents during /myfs/doc r5write /myfs/doc - r 30000 5000 all 0",
+            False), SAVE, *LOG, ("r5contents stop /myfs/log", None)])
+    problems = [problem for problem in problems if "r5contents stop" not in problem]
+    if output.count("during a write: 0") != 3:
+        test.problems.append("not all of it was done during a write")
+    test.check(test.read("/myfs/doc", "doc.bin"))
+    whole = b"o" * 20000 + b"p" * 5000 + b"q" * 5000 + b"r" * 5000
+    contents = test.contents("doc.bin")
+    test.problems += problems + start_of("doc", contents, whole)
+    if len(contents) < 30000:
+        test.problems.append(f"the sync skipped the file: {len(contents)} bytes")
+
+    problems, _ = test.session("many", [HOLD, ("mkdir /myfs/m", False),
+        ("r5contents many /myfs/m 150", False)])
+    if problems:
+        return test.problems + problems
+    numbers = range(1, 301)
+    test.check(*(test.read(f"/myfs/m/{i}", f"m{i}.bin") for i in numbers))
+    for i in numbers:
+        test.problems += bfs_log.only(f"m/{i}", test.contents(f"m{i}.bin"),
+            b"m" * (100 + i % 100))
+    return test.problems + problems
+
+
+def cut_attribute(crash) -> list[str]:
+    """A large attribute is opened with O_TRUNC, and gets another value: the old
+    one is not in the index any more."""
+    test = Sessions(crash, "cut attribute")
+    ask = [(f"query R5:key=={letter}*", False) for letter in "abc"]
+    problems, output = test.session("cut", [("mkindex R5:key", False),
+        write("/myfs/doc R5:key", "a", 0, 3000),
+        write("/myfs/doc -cut:R5:key", "b", 0, 3000), *ask,
+        write("/myfs/doc -new:R5:key", "c", 0, 3000), *ask])
+    if len(re.findall(r"^  /myfs/doc$", output, re.M)) != 2:
+        test.problems.append("a search finds an old value")
+    test.check()
+    return test.problems + problems
 
 
 TESTS = (("a file gets longer", longer), ("a file is cut", cut),
@@ -392,7 +473,9 @@ TESTS = (("a file gets longer", longer), ("a file is cut", cut),
     ("files leave the memory", out_of_memory),
     ("a disk that is gone", many_failures),
     ("reading while it gets longer", reading),
-    ("a change is taken back", taken_back))
+    ("a change is taken back", taken_back),
+    ("others are busy meanwhile", others_meanwhile),
+    ("an attribute is cut", cut_attribute))
 
 
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,

@@ -23,6 +23,16 @@
 		r5contents late <file> <letter> <pos> <length> [cut]	another program
 									writes this (and cuts the file first), while
 									somebody waits for the contents
+		r5contents during <file> <command...>	runs this command of the shell
+									while somebody waits for the contents
+		r5contents open <file> <other> [create]	cuts the file with O_TRUNC, and
+									then comes fsync() of another one, before
+									the close
+		r5contents once <file>		adds 100 bytes with fsync(), and fails when
+									that writes the contents more than once
+		r5contents many <folder> <count>	makes so many files, saves the
+									sizes, and makes one more each time that a
+									file is written; tells how long it took
 		r5contents trail <file> <letter> [other]	adds 100 bytes, with fsync()
 									and then close(), as the kernel does while
 									it shuts down. With another file, that one
@@ -57,6 +67,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <string>
 #include <vector>
@@ -91,6 +102,10 @@ static char sLateLetter;
 static fssh_off_t sLatePos;
 static fssh_size_t sLateLength;
 static bool sLateCut;
+static std::vector<std::pair<fssh_ino_t, std::vector<std::string> > > sDuring;
+static int sWritten;
+static std::string sManyFolder;
+static int sManyLeft;
 static uint32_t sTold;
 static bool sPowerCut;
 
@@ -216,11 +231,49 @@ __wrap_fssh_file_cache_sync(void* ref)
 }
 
 
+static fssh_status_t
+make_file(const std::string& folder, int number)
+{
+	const std::string path = folder + "/" + std::to_string(number);
+	int fd = FSShell::_kern_open(-1, path.c_str(),
+		FSSH_O_WRONLY | FSSH_O_CREAT | FSSH_O_TRUNC, 0644);
+	if (fd < 0)
+		return fd;
+	const std::vector<char> data(100 + number % 100, 'm');
+	fssh_ssize_t written = FSShell::_kern_write(fd, 0, &data[0], data.size());
+	fssh_status_t closed = FSShell::_kern_close(fd);
+	return written != (fssh_ssize_t)data.size() ? FSSH_B_ERROR : closed;
+}
+
+
 extern "C" fssh_status_t
 __wrap_fssh_file_cache_write_back(void* ref,
 	struct PageWriteFailures* failures)
 {
 	fssh_status_t status = write_pages(ref);
+	sWritten++;
+	static bool sMaking;
+	if (sManyLeft > 0 && !sMaking) {
+		// (this can write an older file that leaves the memory)
+		sMaking = true;
+		make_file(sManyFolder, sManyLeft--);
+		sMaking = false;
+	}
+	for (size_t i = 0; sFiles.count(ref) != 0 && i < sDuring.size(); i++) {
+		if (sDuring[i].first != sFiles[ref].id)
+			continue;
+		const std::vector<std::string> words = sDuring[i].second;
+		sDuring.erase(sDuring.begin() + i);
+		std::vector<const char*> argv;
+		for (size_t j = 0; j < words.size(); j++)
+			argv.push_back(words[j].c_str());
+		FSShell::Command* command
+			= FSShell::CommandManager::Default()->FindCommand(argv[0]);
+		const fssh_status_t done = command != NULL
+			? command->Do(argv.size(), &argv[0]) : FSSH_B_BAD_VALUE;
+		printf("r5contents: %s during a write: %d\n", argv[0], (int)done);
+		break;
+	}
 	if (!sLateFile.empty()) {
 		// another program is faster than the caller
 		std::string file;
@@ -239,8 +292,9 @@ __wrap_fssh_file_cache_write_back(void* ref,
 }
 
 
-extern "C" fssh_status_t
-__wrap_fssh_file_cache_read(void* ref, fssh_off_t offset,
+/*!	bfs-no-block.cpp calls this, like held_file_cache_write(). */
+fssh_status_t
+held_file_cache_read(void* ref, fssh_off_t offset,
 	void* buffer, fssh_size_t* _size)
 {
 	fssh_status_t status = __real_fssh_file_cache_read(ref, offset,
@@ -300,7 +354,7 @@ check_written(void* ref, fssh_off_t offset, const char* buffer,
 {
 	std::vector<char> data(size);
 	fssh_size_t length = size;
-	if (__wrap_fssh_file_cache_read(ref, offset, &data[0], &length)
+	if (held_file_cache_read(ref, offset, &data[0], &length)
 			!= FSSH_B_OK || length != size
 		|| memcmp(&data[0], buffer, size) != 0)
 		sPeekedShort = true;
@@ -451,6 +505,44 @@ cache_of(const char* path)
 
 
 static fssh_status_t
+open_and_sync(const char* path, const char* other, bool create)
+{
+	int fd = FSShell::_kern_open(-1, path, FSSH_O_WRONLY | FSSH_O_TRUNC
+		| (create ? FSSH_O_CREAT : 0), 0644);
+	if (fd < 0)
+		return fd;
+	fssh_status_t status = add_and_sync(other, 'y');
+	fssh_status_t closed = FSShell::_kern_close(fd);
+	return status != FSSH_B_OK ? status : closed;
+}
+
+
+static fssh_status_t
+make_many(const char* folder, int count)
+{
+	const char* argv[] = { "r5saver", folder };
+	FSShell::Command* saver
+		= FSShell::CommandManager::Default()->FindCommand(argv[0]);
+	fssh_status_t status = FSSH_B_OK;
+	for (int i = 0; i < count && status == FSSH_B_OK; i++)
+		status = make_file(folder, 2 * count - i);
+	if (status != FSSH_B_OK || saver == NULL)
+		return FSSH_B_ERROR;
+	sManyFolder = folder;
+	sManyLeft = count;
+	const auto start = std::chrono::steady_clock::now();
+	status = saver->Do(2, argv);
+	const std::chrono::duration<double> time
+		= std::chrono::steady_clock::now() - start;
+	printf("r5contents: %d files saved in %.3f s, %d made meanwhile\n", count,
+		time.count(), count - sManyLeft);
+	const bool all = sManyLeft == 0;
+	sManyLeft = 0;
+	return status != FSSH_B_OK ? status : all ? FSSH_B_OK : FSSH_B_ERROR;
+}
+
+
+static fssh_status_t
 command_contents(int argc, const char* const* argv)
 {
 	const std::string what = argc > 1 ? argv[1] : "";
@@ -490,6 +582,25 @@ command_contents(int argc, const char* const* argv)
 		printf("r5contents: the close told of 0x%x\n", (unsigned)sTold);
 		return status != FSSH_B_OK ? status
 			: (sTold & wanted) == wanted ? FSSH_B_OK : FSSH_B_ERROR;
+	}
+	if (what == "during" && argc > 3) {
+		void* ref = cache_of(argv[2]);
+		if (ref == NULL)
+			return FSSH_B_ENTRY_NOT_FOUND;
+		sDuring.push_back(std::make_pair(sFiles[ref].id,
+			std::vector<std::string>(argv + 3, argv + argc)));
+		return FSSH_B_OK;
+	}
+	if (what == "open" && (argc == 4 || argc == 5))
+		return open_and_sync(argv[2], argv[3], argc == 5);
+	if (what == "many" && argc == 4)
+		return make_many(argv[2], atoi(argv[3]));
+	if (what == "once" && argc == 3) {
+		sWritten = 0;
+		fssh_status_t status = add_and_sync(argv[2], 'x');
+		printf("r5contents: written %d times\n", sWritten);
+		return status != FSSH_B_OK ? status
+			: sWritten == 1 ? FSSH_B_OK : FSSH_B_ERROR;
 	}
 	if (what == "peek" && argc == 3) {
 		sPeekFile = argv[2];

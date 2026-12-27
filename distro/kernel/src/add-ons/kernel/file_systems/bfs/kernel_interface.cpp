@@ -1286,7 +1286,8 @@ bfs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 	// The size of the file, where its blocks are and its name can still be in a
 	// transaction that is only in memory. fdatasync() needs those, too.
 	if (inode->IsSizeBehind()) {
-		status = inode->MakeSizeSafe();
+		// (Sync() has written the contents)
+		status = inode->SaveWrittenSize(B_OK);
 		if (status != B_OK)
 			return status;
 	}
@@ -1331,7 +1332,7 @@ public:
 	void Wait()
 	{
 		if (fInode != NULL)
-			fInode->WaitForRemovedPages(false);
+			fInode->WaitForRemovedPages();
 		fInode = NULL;
 	}
 
@@ -1530,6 +1531,58 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For O_TRUNC. The size and the date go into their indices with it: when the
+	computer stops before the file is closed, nothing would take the old ones out
+	(#6248). As in bfs_write_stat(), an index that cannot be updated does not
+	keep the file from being cut.
+*/
+static status_t
+truncate_file(Volume* volume, Inode* inode)
+{
+	// Not while a write grows the file: it would find its data and its zeros
+	// behind the end.
+	WriteLocker gapLocker(inode->GapLock());
+	RemovedPagesWaiter pagesWaiter(inode);
+
+	bool updateIndices = true;
+	bool again;
+	status_t status;
+	do {
+		again = false;
+		Transaction transaction(volume, inode->BlockNumber());
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
+		inode->WriteLockInTransaction(transaction);
+
+		status = inode->SetFileSize(transaction, 0);
+		if (status != B_OK)
+			break;
+		inode->Node().last_modified_time = HOST_ENDIAN_TO_BFS_INT64(
+			bfs_inode::ToInode(real_time_clock_usecs()));
+		if (updateIndices && !inode->IsDeleted()) {
+			status = inode->UpdateIndices(transaction, true, true);
+			if (status != B_OK) {
+				// (a damaged index is left alone the next time)
+				updateIndices = status == B_BAD_DATA;
+				again = true;
+				continue;
+			}
+		}
+
+		status = inode->WriteBack(transaction);
+		if (status == B_OK)
+			status = transaction.Done();
+	} while (again);
+	if (status != B_OK)
+		inode->NoteOldIndices();
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	int openMode, int mode, void** _cookie, ino_t* _vnodeID)
@@ -1594,6 +1647,13 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 
 	if (status == B_OK)
 		status = transaction.Done();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the VFS always passes O_EXCL, so only fs_shell gets there)
+	if (status == B_OK && !created && (openMode & O_TRUNC) != 0)
+		status = truncate_file(volume, inode);
+	// SPDX-SnippetEnd
 
 	if (status == B_OK) {
 		// register the cookie
@@ -1814,15 +1874,35 @@ save_size_before_rename(Volume* volume, Inode* oldDirectory,
 
 	Vnode vnode(volume, id);
 	Inode* inode;
-	if (vnode.Get(&inode) != B_OK || !inode->IsSizeBehind())
+	if (vnode.Get(&inode) != B_OK || inode->FileCache() == NULL
+		|| inode->IsDeleted())
 		return true;
+	// (also when the size is on the disk: it can have been changed since)
 #ifndef FS_SHELL
 	// ends when nothing could be written for 30 seconds
-	PageWriteFailures failures;
-	const status_t status = inode->MakeSizeSafe(&failures);
+	PageWriteFailures pageFailures;
+	PageWriteFailures* failures = &pageFailures;
 #else
-	const status_t status = inode->MakeSizeSafe();
+	class PageWriteFailures* failures = NULL;
 #endif
+	status_t status = inode->SaveWrittenSize(inode->WriteContents(failures));
+	if (!inode->Attributes().IsZero()) {
+		// the large ones have a file of their own
+		AttributeIterator iterator(inode);
+		char name[B_FILE_NAME_LENGTH];
+		uint32 type;
+		size_t length;
+		while (iterator.GetNext(name, &length, &type, &id) == B_OK) {
+			Inode* attribute;
+			if (inode->GetAttribute(name, &attribute) != B_OK)
+				continue;
+			const status_t error = attribute->FileCache() == NULL ? B_OK
+				: attribute->SaveWrittenSize(attribute->WriteContents(failures));
+			if (status == B_OK)
+				status = error;
+			inode->ReleaseAttribute(attribute);
+		}
+	}
 	if (status != B_OK) {
 		FATAL(("\"%s\" gets the name of another file, and its contents could "
 			"not be written: %s\n", oldName, strerror(status)));
@@ -2007,8 +2087,8 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (!sawNewName && inode->IsSizeBehind()) {
-			// It was made since: save the size first, after all.
+		if (!sawNewName && inode->FileCache() != NULL) {
+			// It was made since: write the contents first, after all.
 			transaction.Abort();
 			return bfs_rename(_volume, _oldDir, oldName, _newDir, newName);
 		}
@@ -2183,30 +2263,10 @@ bfs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Not while a write grows the file, as in bfs_write_stat(): it would
-		// find its data and its zeros behind the end.
-		WriteLocker gapLocker(inode->GapLock());
-		RemovedPagesWaiter pagesWaiter(inode);
-		// SPDX-SnippetEnd
-		Transaction transaction(volume, inode->BlockNumber());
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (!transaction.IsStarted())
-			return B_NO_MEMORY;
-		// SPDX-SnippetEnd
-		inode->WriteLockInTransaction(transaction);
-
-		status_t status = inode->SetFileSize(transaction, 0);
-		if (status == B_OK) {
-			inode->Node().last_modified_time = HOST_ENDIAN_TO_BFS_INT64(
-				bfs_inode::ToInode(real_time_clock_usecs()));
-			status = inode->WriteBack(transaction);
-		}
-		if (status == B_OK)
-			status = transaction.Done();
+		status = truncate_file(volume, inode);
 		if (status != B_OK)
 			return status;
+		// SPDX-SnippetEnd
 
 		if (cookie->last_size != 0) {
 			cookie->last_size = inode->Size();

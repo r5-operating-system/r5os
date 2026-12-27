@@ -995,6 +995,12 @@ Inode::UpdateNodeFromDisk()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fSafeSize = Size();
+	if (fCutInTransaction) {
+		// It cannot get back what was cut: this is what it has, and what it
+		// will have after the next mount.
+		MutexLocker sizesLocker(fSizesLock);
+		fKnownSize = max_c(fFilledSize, fSafeSize);
+	}
 	if (NeedsFileCache() && fKnownSize > Size())
 		fNode.data.size = HOST_ENDIAN_TO_BFS_INT64(fKnownSize);
 	if (fCache != NULL && Size() < oldSize)
@@ -2301,25 +2307,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	bool locked = false;
 		// whether fLock was write locked along with the journal
 	if (changeSize && !transaction.IsStarted()) {
-		// The page writer's requests for this file hold fLock until they are
-		// on the disk, and it starts the next one as soon as fLock is free.
-		// Wait for them before the journal is locked, not with it: no other
-		// transaction on the volume could start meanwhile. Keeping fLock,
-		// the journal can only be tried (whoever has it may wait for fLock);
-		// if it is busy, wait for it without fLock and try again.
-		for (int32 tries = 0; tries < 4; tries++) {
-			rw_lock_write_lock(&fLock);
-			if (transaction.Start(fVolume, BlockNumber(), false) == B_OK) {
-				locked = true;
-				break;
-			}
-			rw_lock_write_unlock(&fLock);
-
-			Journal* journal = fVolume->GetJournal(BlockNumber());
-			if (journal == NULL)
-				break;
-			journal->WaitForLock();
-		}
+		locked = _LockWithJournal(transaction);
 		if (!locked)
 			transaction.Start(fVolume, BlockNumber());
 	}
@@ -2435,7 +2423,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 		status_t undoStatus = UndoGrowth(transaction, newSize, keepSize);
 		if (!transaction.IsStarted())
-			WaitForRemovedPages(false);
+			WaitForRemovedPages();
 			// (else this is an attribute or a new symbolic link, and the
 			// transaction can have locked other inodes, which the page writer
 			// may need: see StartAttributeWrite())
@@ -2504,13 +2492,21 @@ Inode::_InitSizes()
 	fKnownSize = 0;
 	fFilledSize = 0;
 	fWrittenSize = 0;
-	fTimesCut = 0;
+	fContentsWriters = NULL;
+	fCutInTransaction = false;
 	fWasCut = false;
 	fFilledPages = NULL;
 	fNextUnsafe = NULL;
 	fUnsafeLink = NULL;
 	fSaveRound = 0;
 }
+
+
+/*!	Somebody writes the contents of the file, up to \a end. */
+struct Inode::ContentsWriter {
+	ContentsWriter*	next;
+	off_t			end;
+};
 
 
 /*!	The file got shorter, in a transaction. */
@@ -2522,7 +2518,12 @@ Inode::_CutSizes(off_t size)
 	MutexLocker _(fSizesLock);
 	fFilledSize = min_c(fFilledSize, size);
 	fWrittenSize = min_c(fWrittenSize, size);
-	fTimesCut++;
+	// There can be new blocks from here on before all of it is written. What is
+	// before it stays where it was.
+	for (ContentsWriter* writer = fContentsWriters; writer != NULL;
+			writer = writer->next)
+		writer->end = min_c(writer->end, size);
+	fCutInTransaction = true;
 	if (size == 0)
 		fWasCut = true;
 }
@@ -2670,20 +2671,24 @@ Inode::PagesWritten(off_t offset, off_t length)
 status_t
 Inode::WriteContents(class PageWriteFailures* failures)
 {
-	mutex_lock(&fSizesLock);
-	const off_t filled = fFilledSize;
-	const uint32 timesCut = fTimesCut;
-	mutex_unlock(&fSizesLock);
+	ContentsWriter writer;
+	{
+		MutexLocker _(fSizesLock);
+		writer.end = fFilledSize;
+		writer.next = fContentsWriters;
+		fContentsWriters = &writer;
+	}
 
 	status_t status = file_cache_write_back(FileCache(), failures);
-	if (status != B_OK)
-		return status;
 
-	// When the file was cut, there can be new blocks at the same place.
 	MutexLocker _(fSizesLock);
-	if (timesCut == fTimesCut && fWrittenSize < filled)
-		fWrittenSize = filled;
-	return B_OK;
+	ContentsWriter** link = &fContentsWriters;
+	while (*link != &writer)
+		link = &(*link)->next;
+	*link = writer.next;
+	if (status == B_OK && fWrittenSize < writer.end)
+		fWrittenSize = writer.end;
+	return status;
 }
 
 
@@ -2701,6 +2706,44 @@ Inode::_SaveSize(Transaction& transaction, bool updateIndex)
 }
 
 
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Locks fLock and starts the \a transaction. Returns \c false when neither
+	was done, as others kept the journal busy.
+	The page writer's requests for this file hold fLock until they are on the
+	disk, and it starts the next one as soon as fLock is free. Wait for them
+	before the journal is locked, not with it: no other transaction on the volume
+	could start meanwhile. Keeping fLock, the journal can only be tried (whoever
+	has it may wait for fLock); if it is busy, wait for it without fLock and try
+	again.
+*/
+bool
+Inode::_LockWithJournal(Transaction& transaction)
+{
+	for (int32 tries = 0; tries < 4; tries++) {
+		rw_lock_write_lock(&fLock);
+		if (transaction.Start(fVolume, BlockNumber(), false) == B_OK)
+			return true;
+		rw_lock_write_unlock(&fLock);
+
+		Journal* journal = fVolume->GetJournal(BlockNumber());
+		if (journal == NULL)
+			break;
+		journal->WaitForLock();
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Lets the disk know the size up to which the contents are there. An inode
 	that is \a leaving the memory cannot be locked: nobody has it any more.
 	Not within another transaction. Only when it is \a leaving, this does not
@@ -2717,6 +2760,8 @@ Inode::SaveSize(bool canWait, bool leaving)
 	bool updateIndex = true;
 	while (true) {
 		Transaction transaction;
+		WriteLocker locker(fLock, !leaving && _LockWithJournal(transaction),
+			false);
 		if (transaction.Start(fVolume, BlockNumber(), canWait) != B_OK)
 			return canWait ? B_NO_MEMORY : B_WOULD_BLOCK;
 
@@ -2727,6 +2772,8 @@ Inode::SaveSize(bool canWait, bool leaving)
 			WriteLockInTransaction(transaction);
 		else if (!transaction.IsSeparate())
 			return B_WOULD_BLOCK;
+		locker.Unlock();
+			// (the transaction has it now)
 
 		if (IsDeleted() || IsAborted()) {
 			transaction.Abort();
@@ -2764,17 +2811,27 @@ Inode::SaveSize(bool canWait, bool leaving)
 status_t
 Inode::MakeSizeSafe(class PageWriteFailures* failures)
 {
-	status_t status = B_OK;
-	if (IsSizeBehind() && FileCache() != NULL && !IsDeleted()) {
-		status = WriteContents(failures);
-		if (status == B_OK)
-			status = SaveSize(true);
-	}
+	const bool isBehind = IsSizeBehind() && FileCache() != NULL && !IsDeleted();
+	return SaveWrittenSize(isBehind ? WriteContents(failures) : B_OK);
+}
 
-	// (in this order: another write can add it again at any time)
-	fVolume->RemoveUnsafeSize(this);
-	if (IsDeleted() || IsAborted())
+
+/*!	The second half of MakeSizeSafe(). \a written is what WriteContents()
+	returned.
+*/
+status_t
+Inode::SaveWrittenSize(status_t written)
+{
+	status_t status = written;
+	if (status == B_OK && !IsDeleted())
+		status = SaveSize(true);
+
+	if (IsDeleted() || IsAborted()) {
+		fVolume->RemoveUnsafeSize(this);
 		return B_OK;
+	}
+	// (another write can make it longer at any time)
+	fVolume->RemoveUnsafeSize(this, true);
 	if (IsSizeBehind())
 		fVolume->AddUnsafeSize(this, status != B_OK);
 	else {
@@ -3786,14 +3843,8 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	neither fGapLock nor the journal, and nobody waits for one of these two with
 	the fLock of an inode with pages held (WriteAt() only tries the journal).
 
-	- \a inTransaction \c false: for files. The caller holds fGapLock
-	  exclusively, which a write needs to make the file larger, and no
-	  transaction.
-	- \a inTransaction \c true: only for O_TRUNC in Create(). Its transaction is
-	  the one of bfs_create(), and has locked the folder, which has no pages, and
-	  this inode, which is unlocked here. The transaction keeps the file from
-	  growing. (The VFS always passes O_EXCL to bfs_create(), so only fs_shell
-	  gets there.)
+	This is for files. The caller holds fGapLock exclusively, which a write needs
+	to make the file larger, and no transaction.
 
 	A write to an attribute can have locked the inode it belongs to, to give it
 	an attribute directory. It must not call this: see StartAttributeWrite().
@@ -3801,18 +3852,10 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	Transaction::ReleaseForPageWriter().
 */
 void
-Inode::WaitForRemovedPages(bool inTransaction)
+Inode::WaitForRemovedPages()
 {
-	if (FileCache() == NULL)
-		return;
-
-	// (this flag only changes with the journal locked)
-	const bool unlock = inTransaction && (Flags() & INODE_IN_TRANSACTION) != 0;
-	if (unlock)
-		rw_lock_write_unlock(&fLock);
-	file_cache_wait_for_removed_pages(FileCache());
-	if (unlock)
-		rw_lock_write_lock(&fLock);
+	if (FileCache() != NULL)
+		file_cache_wait_for_removed_pages(FileCache());
 }
 
 
@@ -3966,6 +4009,14 @@ Inode::Free(Transaction& transaction)
 		status_t status = SetFileSize(transaction, 0);
 		if (status < B_OK)
 			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// After a power cut a new file has blocks, and still the size 0.
+		status = _ShrinkStream(transaction, 0);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	// Free all attributes, and remove their indices
@@ -4542,6 +4593,7 @@ Inode::TransactionDone(bool success)
 	fCreatedInTransaction = false;
 
 	if (success) {
+		fCutInTransaction = false;
 		fKnownSize = Size();
 		return;
 	}
@@ -4566,6 +4618,7 @@ Inode::TransactionDone(bool success)
 		_AbortCreation();
 		return;
 	}
+	fCutInTransaction = false;
 	Node().last_modified_time = fLockedModifiedTime;
 	Node().status_change_time = fLockedStatusTime;
 
@@ -4788,7 +4841,7 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 	don't use it anymore.
 	If the node already exists, this method will fail if \c O_EXCL is set, or
 	it's a directory or a symlink. Otherwise, it will just be returned.
-	If \c O_TRUNC has been specified, the file will also be truncated.
+	If \c O_TRUNC has been specified, bfs_create() truncates the file.
 */
 status_t
 Inode::Create(Transaction& transaction, Inode* parent, const char* name,
@@ -4855,20 +4908,6 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 			if ((openMode & O_TRUNC) != 0 && inode->IsSymLink())
 				return B_BAD_VALUE;
-
-			if ((openMode & O_TRUNC) != 0) {
-				// truncate the existing file
-				inode->WriteLockInTransaction(transaction);
-
-				status_t status = inode->SetFileSize(transaction, 0);
-				// Also after an error: the pages can be gone already.
-				inode->WaitForRemovedPages(true);
-				if (status == B_OK)
-					status = inode->WriteBack(transaction);
-
-				if (status != B_OK)
-					return status;
-			}
 
 			if (_created)
 				*_created = false;

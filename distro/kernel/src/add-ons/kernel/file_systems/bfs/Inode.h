@@ -203,7 +203,7 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			void				WaitForRemovedPages(bool inTransaction);
+			void				WaitForRemovedPages();
 
 			// what the disk may say about the size, see fSafeSize
 			off_t				IndexSize() const
@@ -218,6 +218,7 @@ public:
 									class PageWriteFailures* failures = NULL);
 			status_t			WriteContents(
 									class PageWriteFailures* failures = NULL);
+			status_t			SaveWrittenSize(status_t written);
 			status_t			SaveSize(bool canWait, bool leaving = false);
 			off_t				WrittenSize() const { return fWrittenSize; }
 			bool				WasCut() const { return fWasCut; }
@@ -456,7 +457,11 @@ private:
 				// disk; what is read behind it is zeros
 			off_t				fWrittenSize;
 				// up to here they are on the disk
-			uint32				fTimesCut;
+			struct ContentsWriter;
+			ContentsWriter*		fContentsWriters;
+				// see WriteContents()
+			bool				fCutInTransaction;
+				// the one that has it locked now
 			bool				fWasCut;
 				// to nothing, and there are new contents to save
 			struct FilledPages;
@@ -472,6 +477,7 @@ private:
 			void				_SetFilled(off_t size);
 			status_t			_Fill(off_t pos, const uint8* buffer,
 									size_t* _length);
+			bool				_LockWithJournal(Transaction& transaction);
 			status_t			_SaveSize(Transaction& transaction,
 									bool updateIndex);
 			status_t			fReadStatus = B_OK;
