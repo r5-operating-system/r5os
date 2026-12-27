@@ -23,7 +23,8 @@
 
 
 #undef TRACE_ERROR
-#define TRACE_ERROR(x...)
+static int sErrorLines;
+#define TRACE_ERROR(x...) sErrorLines++
 #define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define B_PAGE_SIZE 4096
 #define B_ANY_KERNEL_BLOCK_ADDRESS 0

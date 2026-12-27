@@ -333,7 +333,12 @@ status_t
 TouchpadProtocolHandler::_ReadReport(touchpad_movement* movement,
 	bigtime_t timeout, uint32* cookie)
 {
-	status_t result = fReport.WaitForReport(timeout);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t result = fReport.WaitForReport(timeout, (int32*)cookie,
+		PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED, 0);
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		if (fReport.Device()->IsRemoved())
 			return B_DEV_NOT_READY;

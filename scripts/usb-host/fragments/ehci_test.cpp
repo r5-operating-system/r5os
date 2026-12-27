@@ -40,6 +40,9 @@ controller_was_reset()
 }
 
 
+static void write_status_back() {}
+
+
 static void
 set_stopped(bool stopped)
 {
@@ -47,40 +50,76 @@ set_stopped(bool stopped)
 }
 
 
-/*!	Runs the transfer of one queue head until it has nothing to do. */
+/*!	Runs the transfer of one queue head until it has nothing to do. The
+	controller copies a descriptor into the queue head, works from there, and
+	writes the descriptor when it is done with it.
+*/
 static void
 run_queue_head(ehci_qh* head)
 {
-	while ((head->overlay.next_phy & EHCI_ITEM_TERMINATE) == 0) {
-		ehci_qtd* descriptor
-			= (ehci_qtd*)(addr_t)(head->overlay.next_phy & ~0x1f);
-		if ((descriptor->token & EHCI_QTD_STATUS_ACTIVE) == 0)
-			return;
+	while ((head->overlay.token & EHCI_QTD_STATUS_HALTED) == 0) {
+		if ((head->overlay.token & EHCI_QTD_STATUS_ACTIVE) == 0) {
+			if ((head->overlay.next_phy & EHCI_ITEM_TERMINATE) != 0)
+				return;
+			ehci_qtd* next
+				= (ehci_qtd*)(addr_t)(head->overlay.next_phy & ~0x1f);
+			if ((next->token & EHCI_QTD_STATUS_ACTIVE) == 0)
+				return;
+			head->current_qtd_phy = head->overlay.next_phy & ~0x1f;
+			head->overlay.next_phy = next->next_phy;
+			head->overlay.alt_next_phy = next->alt_next_phy;
+			head->overlay.token = next->token;
+			head->overlay.buffer_phy[0] = next->buffer_phy[0];
+		}
 
-		const size_t length = (descriptor->token >> EHCI_QTD_BYTES_SHIFT)
+		uint32 token = head->overlay.token;
+		const size_t length = (token >> EHCI_QTD_BYTES_SHIFT)
 			& EHCI_QTD_BYTES_MASK;
-		uint8* buffer = (uint8*)(addr_t)descriptor->buffer_phy[0];
+		uint8* buffer = (uint8*)(addr_t)head->overlay.buffer_phy[0];
 		size_t done = length;
-		const bool in = ((descriptor->token >> EHCI_QTD_PID_SHIFT)
+		const bool in = ((token >> EHCI_QTD_PID_SHIFT)
 			& EHCI_QTD_PID_MASK) == EHCI_QTD_PID_IN;
-		if (in) {
+		const bool stalls = sStallPacket;
+		sStallPacket = false;
+		const bool fails = !stalls && sFailPacket > 0
+			&& (size_t)sFailPacket <= (length + 63) / 64;
+		if (stalls)
+			done = 0;
+		else if (fails) {
+			// the packets before it go through
+			done = (sFailPacket - 1) * 64;
+			sFailPacket = 0;
+			send(buffer, done);
+		} else if (in) {
 			done = receive(buffer, length);
 			if (done == 0)
 				return;
 		} else
 			send(buffer, length);
 
-		const bool toggle = count_packets(in,
-			(descriptor->token & EHCI_QTD_DATA_TOGGLE) != 0, done);
-		descriptor->token &= ~EHCI_QTD_DATA_TOGGLE;
+		bool toggle = (token & EHCI_QTD_DATA_TOGGLE) != 0;
+		if (done > 0)
+			toggle = count_packets(in, toggle, done);
+		token &= ~EHCI_QTD_DATA_TOGGLE;
 		if (toggle)
-			descriptor->token |= EHCI_QTD_DATA_TOGGLE;
-		descriptor->token -= done << EHCI_QTD_BYTES_SHIFT;
-		descriptor->token &= ~EHCI_QTD_STATUS_ACTIVE;
-		if (done < length || (descriptor->token & EHCI_QTD_IOC) != 0)
+			token |= EHCI_QTD_DATA_TOGGLE;
+		token -= done << EHCI_QTD_BYTES_SHIFT;
+		token &= ~EHCI_QTD_STATUS_ACTIVE;
+		if (fails) {
+			// three tries, and no answer
+			token &= ~(EHCI_QTD_ERRCOUNT_MASK << EHCI_QTD_ERRCOUNT_SHIFT);
+			token |= EHCI_QTD_STATUS_TERROR;
+		}
+		if (fails || stalls)
+			token |= EHCI_QTD_STATUS_HALTED;
+		if (fails || stalls || done < length
+			|| (token & EHCI_QTD_IOC) != 0) {
 			release_sem(sController->fFinishTransfersSem);
-		head->overlay.next_phy = done < length
-			? descriptor->alt_next_phy : descriptor->next_phy;
+		}
+		head->overlay.token = token;
+		((ehci_qtd*)(addr_t)head->current_qtd_phy)->token = token;
+		if (done < length)
+			head->overlay.next_phy = head->overlay.alt_next_phy;
 	}
 }
 
@@ -162,6 +201,10 @@ cancel_while_reading(Pipe& pipe, uint32* _next)
 static void
 extra_tests()
 {
+	test_error();
+	test_submit_during_cancel();
+	test_stall();
+
 	static Pipe keyboard(1, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
 	static Pipe mouse(2, Pipe::In, USB_OBJECT_INTERRUPT_PIPE);
 	std::vector<uint8> data(8);
@@ -188,6 +231,31 @@ extra_tests()
 	check(next == sController->fAsyncQueueHead->this_phy && sWaited == 0
 			&& is_freed(sUnlinked),
 		"the asynchronous list only waits for the doorbell");
+
+	// a controller that does not answer three times
+	sErrorLines = 0;
+	for (int i = 0; i < 2; i++) {
+		Request request;
+		submit(sIn, data, request);
+		sUnlinked = sController->fLastTransfer->queue_head;
+		sUnlinkedAddress = sUnlinked->this_phy;
+		sSilentDoorbells = 1;
+		sController->CancelQueuedTransfers(&sIn, false);
+		check(request.callbacks == 1, "a cancel ends without an answer");
+		set_stopped(false);
+		sController->FinishTransfers();
+		set_stopped(false);
+		sWaited = 0;
+		sFreedTooEarly = false;
+		sSnoozeHook = note_wait;
+		sSilentDoorbells = 2;
+		sController->Cleanup();
+		sSnoozeHook = NULL;
+		set_stopped(false);
+		check(!sFreedTooEarly && sWaited > 0 && is_freed(sUnlinked),
+			"the cleanup asks again until there is an answer");
+	}
+	check(sErrorLines == 1, "it is logged once");
 }
 
 

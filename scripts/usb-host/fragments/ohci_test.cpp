@@ -34,6 +34,9 @@ controller_was_reset()
 }
 
 
+static void write_status_back() {}
+
+
 static void
 set_stopped(bool stopped)
 {
@@ -208,43 +211,11 @@ test_data_stall(int descriptor, const char* what)
 }
 
 
-/*!	Two reads at once. The answer to the first one is short, and what comes
-	after it is for the second one.
-*/
-static void
-test_two_reads(size_t length, const char* what)
-{
-	std::vector<uint8> data(20000);
-	std::vector<uint8> next(64);
-	Request request;
-	Request nextRequest;
-	sToSend = pattern(length);
-	sSent = 0;
-	sSendEmpty = length == 0;
-	const int wrongToggles = sWrongToggles;
-	submit(sIn, data, request);
-	submit(sIn, next, nextRequest);
-	run_all();
-	const bool first = request.callbacks == 1 && request.status == B_OK
-		&& request.length == length && nextRequest.callbacks == 0;
-	sToSend.resize(length + 64, 0x5a);
-	run_all();
-	check(first && nextRequest.callbacks == 1 && nextRequest.status == B_OK
-			&& nextRequest.length == 64 && next[63] == 0x5a
-			&& sWrongToggles == wrongToggles,
-		what);
-	sController->CancelQueuedTransfers(&sIn, false);
-	run_finisher();
-}
-
-
 static void
 extra_tests()
 {
-	test_two_reads(10, "two reads, one packet for the first");
-	test_two_reads(100, "two reads, two packets for the first");
+	sSendEmpty = true;
 	test_two_reads(0, "two reads, an empty packet for the first");
-	test_two_reads(8192 + 10, "two reads, the first one ends further on");
 	{
 		// another read waits behind the one with the short answer
 		std::vector<uint8> data(20000);

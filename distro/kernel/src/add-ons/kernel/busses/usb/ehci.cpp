@@ -61,6 +61,12 @@ typedef struct {
 // periodic list: a frame and a micro frame
 static const bigtime_t kPeriodicUnlinkDelay = 1125;
 
+// how long a cancel waits for a controller that does not answer the doorbell
+static const bigtime_t kAsyncAdvanceTimeout = 100000;
+
+// how long the cleanup waits before it asks such a controller again
+static const bigtime_t kCleanupRetryDelay = 100000;
+
 
 /*!	Whether the queue head is one of the periodic list. Only those have an
 	interrupt schedule mask; in the asynchronous list it has to be 0.
@@ -395,6 +401,11 @@ EHCI::EHCI(pci_info *info, pci_device_module_info* pci, pci_device* device, Stac
 
 	// Create a lock for the isochronous transfer list
 	mutex_init(&fIsochronousLock, "EHCI isochronous lock");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fDoorbellLock, "EHCI doorbell");
+	// SPDX-SnippetEnd
 
 	if (BusManager::InitCheck() != B_OK) {
 		TRACE_ERROR("bus manager failed to init\n");
@@ -837,6 +848,11 @@ EHCI::~EHCI()
 		isoTransfer = next;
 	}
 	mutex_destroy(&fIsochronousLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fDoorbellLock);
+	// SPDX-SnippetEnd
 
 	delete fRootHub;
 	delete [] fFrameBandwidth;
@@ -1851,7 +1867,7 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 		&& fProcessingFragmented->TransferPipe() == transfer->TransferPipe();
 	for (transfer_data* it = fFirstTransfer; it != NULL && !conflict;
 			it = it->link) {
-		conflict = it->transfer != NULL
+		conflict = it->transfer != NULL && !it->canceled
 			&& it->transfer->TransferPipe() == transfer->TransferPipe()
 			&& it->transfer->IsFragmented();
 	}
@@ -1860,6 +1876,17 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 		Unlock();
 		delete data;
 		return B_DEV_RESOURCE_CONFLICT;
+	}
+
+	// One transfer at a time for each pipe. With a queue head of its own the
+	// controller would run the next one at the same time, and with the data
+	// toggle of now. One that is being canceled counts too: the controller
+	// can still have it, and a packet that comes in would go there (#6233).
+	data->waiting = false;
+	for (transfer_data* it = fFirstTransfer; it != NULL && !data->waiting;
+			it = it->link) {
+		data->waiting = it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe();
 	}
 	// SPDX-SnippetEnd
 
@@ -1876,22 +1903,124 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 	// Link the queue head under the same lock. In between, a cancel could
 	// mark the transfer, and the finisher then unlinked and freed a queue
 	// head that was not linked yet: what was linked here afterwards was freed
-	// memory (#5885). The two link functions expect the lock to be held.
-#ifdef TRACE_USB
-	TRACE("linking queue\n");
-	print_queue(queueHead);
-#endif
-	Pipe* pipe = transfer->TransferPipe();
-	if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
-		LinkInterruptQueueHead(queueHead, pipe);
-	else
-		LinkQueueHead(queueHead);
+	// memory (#5885).
+	if (!data->waiting)
+		StartTransfer(data);
 	// SPDX-SnippetEnd
 
 	Unlock();
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives a transfer to the controller. The controller is locked. */
+void
+EHCI::StartTransfer(transfer_data* data)
+{
+	Pipe* pipe = data->transfer->TransferPipe();
+	ehci_qh* queueHead = data->queue_head;
+	if (data->data_descriptor == queueHead->element_log) {
+		// Not a request, which has its own toggles. The pipe can have got
+		// another one since the descriptors were made. They all have the same:
+		// each one but the last has an even number of packets.
+		const uint32 toggle = pipe->DataToggle() ? EHCI_QTD_DATA_TOGGLE : 0;
+		for (ehci_qtd* descriptor = data->data_descriptor;
+				descriptor != NULL && descriptor != queueHead->stray_log;
+				descriptor = descriptor->next_log) {
+			descriptor->token = (descriptor->token & ~EHCI_QTD_DATA_TOGGLE)
+				| toggle;
+		}
+	}
+
+	data->waiting = false;
+#ifdef TRACE_USB
+	TRACE("linking queue\n");
+	print_queue(queueHead);
+#endif
+	if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
+		LinkInterruptQueueHead(queueHead, pipe);
+	else
+		LinkQueueHead(queueHead);
+}
+
+
+/*!	The transfer before it on this pipe is off the list and has stored its data
+	toggle: starts the one that waited for that. The controller is locked.
+*/
+void
+EHCI::StartWaitingTransfer(Pipe* pipe)
+{
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer != NULL && it->transfer->TransferPipe() == pipe) {
+			if (it->waiting && !it->canceled)
+				StartTransfer(it);
+			return;
+		}
+	}
+}
+
+
+/*!	Whether a cancel for \a pipe (NULL: for any pipe) still waits for the
+	controller. The controller is locked.
+*/
+bool
+EHCI::IsBeingCanceled(Pipe* pipe)
+{
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->canceled && it->transfer != NULL
+			&& (pipe == NULL || it->transfer->TransferPipe() == pipe)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Waits until the controller no longer uses what was taken out of the
+	asynchronous list.
+*/
+status_t
+EHCI::WaitForAsyncAdvance(bigtime_t timeout)
+{
+	// there is one doorbell for the cleanup thread and all cancels
+	status_t status = mutex_lock(&fDoorbellLock);
+	if (status != B_OK)
+		return status;
+
+	// an answer that came too late for the one before
+	int32 count = 0;
+	get_sem_count(fAsyncAdvanceSem, &count);
+	if (count > 0)
+		acquire_sem_etc(fAsyncAdvanceSem, count, B_RELATIVE_TIMEOUT, 0);
+
+	WriteOpReg(EHCI_USBCMD, ReadOpReg(EHCI_USBCMD) | EHCI_USBCMD_INTONAAD);
+	status = acquire_sem_etc(fAsyncAdvanceSem, 1, B_RELATIVE_TIMEOUT, timeout);
+	mutex_unlock(&fDoorbellLock);
+	return status;
+}
+
+
+/*!	Gives the pipe the data toggle of the next packet of a transfer that was
+	taken from the controller. The descriptors only have the one of what is
+	finished, the queue head has the last one.
+*/
+void
+EHCI::StoreOverlayToggle(transfer_data* data)
+{
+	const ehci_qh* queueHead = data->queue_head;
+	if (data->data_descriptor == NULL || queueHead->current_qtd_phy == 0) {
+		// a request, or the controller has not started with it
+		return;
+	}
+
+	data->transfer->TransferPipe()->SetDataToggle(
+		(queueHead->overlay.token & EHCI_QTD_DATA_TOGGLE) != 0);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1948,11 +2077,45 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 	// SPDX-License-Identifier: MIT
 	// Wait for a transfer of this pipe that is being finished. It can have
 	// another fragment, and is on the list again after that.
-	while (fProcessingPipe == pipe) {
+	// The same for another cancel: only one of them stores the data toggle.
+	while (fProcessingPipe == pipe || IsBeingCanceled(pipe)) {
 		Unlock();
 		snooze(1000);
 		if (!Lock())
 			return B_ERROR;
+	}
+
+	// Take them out of the schedule first, and wait until the controller is done
+	// with them. Changing the descriptors while it has them does not work: it
+	// writes the status back as it was, and the transfer goes on (#6233). Until
+	// then they keep their transfer, and a new one on this pipe waits.
+	bool isLinked = false;
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer == NULL || it->transfer->TransferPipe() != pipe)
+			continue;
+
+		it->canceled = true;
+		if (!it->waiting) {
+			UnlinkQueueHead(it->queue_head, NULL);
+			isLinked = true;
+		}
+	}
+	if (isLinked) {
+		status_t status = B_OK;
+		Unlock();
+		if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
+			snooze(kPeriodicUnlinkDelay);
+		else
+			status = WaitForAsyncAdvance(kAsyncAdvanceTimeout);
+		if (!Lock())
+			return B_ERROR;
+
+		if (status != B_OK && !fDoorbellTimeoutLogged) {
+			// It has stopped, or is broken. Waiting for ever would be worse.
+			fDoorbellTimeoutLogged = true;
+			TRACE_ERROR("the controller did not confirm a canceled transfer: "
+				"%s\n", strerror(status));
+		}
 	}
 
 	// Linked through the transfers, so that no memory is needed: one that
@@ -1962,30 +2125,34 @@ EHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 	// SPDX-SnippetEnd
 	transfer_data *current = fFirstTransfer;
 	while (current) {
-		if (current->transfer && current->transfer->TransferPipe() == pipe) {
-			// clear the active bit so the descriptors are canceled
-			ehci_qtd *descriptor = current->queue_head->element_log;
-			while (descriptor) {
-				descriptor->token &= ~EHCI_QTD_STATUS_ACTIVE;
-				descriptor = descriptor->next_log;
-			}
-
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			if (last != NULL)
-				last->SetNext(current->transfer);
-			else
-				first = current->transfer;
-			last = current->transfer;
-			current->transfer = NULL;
-			// SPDX-SnippetEnd
-
-			current->canceled = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (one that was queued during the wait goes on)
+		if (!current->canceled || current->transfer == NULL
+			|| current->transfer->TransferPipe() != pipe) {
+			current = current->link;
+			continue;
 		}
 
+		// the packets that went through moved the toggle of the device
+		if (!current->waiting)
+			StoreOverlayToggle(current);
+
+		if (last != NULL)
+			last->SetNext(current->transfer);
+		else
+			first = current->transfer;
+		last = current->transfer;
+		current->transfer = NULL;
+		// SPDX-SnippetEnd
 		current = current->link;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	StartWaitingTransfer(pipe);
+	// SPDX-SnippetEnd
 
 	Unlock();
 
@@ -2115,7 +2282,12 @@ EHCI::CancelAllPendingTransfers()
 
 	transfer_data *transfer = fFirstTransfer;
 	while (transfer) {
-		transfer->transfer->Finished(B_CANCELED, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (transfer->transfer != NULL)
+			transfer->transfer->Finished(B_CANCELED, 0);
+		// SPDX-SnippetEnd
 		delete transfer->transfer;
 
 		transfer_data *next = transfer->link;
@@ -2165,6 +2337,17 @@ EHCI::FinishTransfers()
 			bool transferDone = false;
 			ehci_qtd *descriptor = transfer->queue_head->element_log;
 			status_t callbackStatus = B_OK;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (transfer->canceled) {
+				// Whatever its descriptors say. It is still being canceled
+				// while it has a transfer.
+				descriptor = NULL;
+				transferDone = transfer->transfer == NULL;
+			}
+			// SPDX-SnippetEnd
 
 			while (descriptor) {
 				uint32 status = descriptor->token;
@@ -2266,6 +2449,18 @@ EHCI::FinishTransfers()
 			// it doesn't get canceled while we still process it
 			transfer_data *next = transfer->link;
 			if (Lock()) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (transfer->canceled && transfer->transfer != NULL) {
+					// a cancel came first, and still waits for the controller
+					Unlock();
+					lastTransfer = transfer;
+					transfer = next;
+					continue;
+				}
+				// SPDX-SnippetEnd
+
 				if (lastTransfer)
 					lastTransfer->link = transfer->link;
 
@@ -2284,6 +2479,23 @@ EHCI::FinishTransfers()
 				// SPDX-License-Identifier: MIT
 				if (!transfer->canceled && transfer->transfer->IsFragmented())
 					fProcessingFragmented = transfer->transfer;
+
+				// Store the data toggle for next time, before another transfer
+				// can start. Also after an error: the packets before it moved
+				// the toggle on the device too. Clearing a stall starts at 0
+				// again.
+				if (!transfer->canceled) {
+					Pipe* pipe = transfer->transfer->TransferPipe();
+					if (transfer->data_descriptor != NULL
+						&& callbackStatus != B_DEV_STALLED) {
+						bool nextDataToggle = false;
+						ReadActualLength(transfer->data_descriptor,
+							&nextDataToggle);
+						pipe->SetDataToggle(nextDataToggle);
+					}
+					if (callbackStatus != B_DEV_STALLED)
+						StartWaitingTransfer(pipe);
+				}
 				// SPDX-SnippetEnd
 
 				transfer->link = NULL;
@@ -2308,39 +2520,18 @@ EHCI::FinishTransfers()
 								vector, vectorCount, transfer->transfer->IsPhysical(),
 								&nextDataToggle);
 						}
-						// SPDX-SnippetBegin
-						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-						// SPDX-License-Identifier: MIT
-						if (callbackStatus != B_OK) {
-							// The device did send it, so the toggle moved.
-							ReadActualLength(transfer->data_descriptor,
-								&nextDataToggle);
-						}
-						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor != NULL) {
 						// calculate transfered length
 						actualLength = ReadActualLength(
 							transfer->data_descriptor, &nextDataToggle);
 					}
-
-					transfer->transfer->TransferPipe()->SetDataToggle(
-						nextDataToggle);
 				} else if (transfer->data_descriptor != NULL) {
-					// The packets that went through before the error moved the
-					// toggle on the device too: the next transfer, with a queue
-					// head of its own, starts from the pipe's. Left behind, the
-					// device took its first packet for a repeated one and threw
-					// it away. A stall is different: clearing it resets both.
 					bool nextDataToggle = false;
 					size_t length = ReadActualLength(transfer->data_descriptor,
 						&nextDataToggle);
 					// what was sent; what came in was not copied out
 					if (!transfer->incoming)
 						actualLength = length;
-					if (callbackStatus != B_DEV_STALLED) {
-						transfer->transfer->TransferPipe()->SetDataToggle(
-							nextDataToggle);
-					}
 				}
 
 				if (callbackStatus == B_OK && transfer->transfer->IsFragmented()) {
@@ -2419,11 +2610,28 @@ EHCI::FinishTransfers()
 				}
 				// SPDX-SnippetEnd
 				transfer->transfer->Finished(callbackStatus, actualLength);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (callbackStatus == B_DEV_STALLED && Lock()) {
+					// Only now: the callback may have cleared the stall, and
+					// with that the data toggle.
+					StartWaitingTransfer(transfer->transfer->TransferPipe());
+					Unlock();
+				}
+				// SPDX-SnippetEnd
 				fProcessingPipe = NULL;
 			}
 
 			// unlink hardware queue and delete the transfer
-			UnlinkQueueHead(transfer->queue_head, &fFreeListHead);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (Lock()) {
+				UnlinkQueueHead(transfer->queue_head, &fFreeListHead);
+				Unlock();
+			}
+			// SPDX-SnippetEnd
 			delete transfer->transfer;
 			delete transfer;
 			transfer = next;
@@ -2464,10 +2672,14 @@ EHCI::Cleanup()
 		}
 		if (freeList == NULL)
 			continue;
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// set the doorbell and wait for the host controller to notify us
-		WriteOpReg(EHCI_USBCMD, ReadOpReg(EHCI_USBCMD) | EHCI_USBCMD_INTONAAD);
-		if (acquire_sem(fAsyncAdvanceSem) != B_OK) {
+		if (WaitForAsyncAdvance(kAsyncAdvanceTimeout) != B_OK) {
 			// the controller may still use them: put them back
 			ehci_qh* last = freeList;
 			while (last->next_log != NULL)
@@ -2477,6 +2689,11 @@ EHCI::Cleanup()
 				fFreeListHead = freeList;
 				Unlock();
 			}
+
+			// Try again, also when no transfer ends any more. The pause leaves
+			// the doorbell to the cancels, and the CPU to others.
+			snooze(kCleanupRetryDelay);
+			release_sem(fCleanupSem);
 			continue;
 		}
 		// SPDX-SnippetEnd
@@ -2888,12 +3105,14 @@ EHCI::LinkInterruptQueueHead(ehci_qh *queueHead, Pipe *pipe)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The controller is locked.
+// SPDX-SnippetEnd
 status_t
 EHCI::UnlinkQueueHead(ehci_qh *queueHead, ehci_qh **freeListHead)
 {
-	if (!Lock())
-		return B_ERROR;
-
 	ehci_qh *prevHead = queueHead->prev_log;
 	ehci_qh *nextHead = queueHead->next_log;
 	if (prevHead) {
@@ -2914,10 +3133,15 @@ EHCI::UnlinkQueueHead(ehci_qh *queueHead, ehci_qh **freeListHead)
 	// SPDX-SnippetEnd
 	queueHead->prev_log = NULL;
 
-	queueHead->next_log = *freeListHead;
-	*freeListHead = queueHead;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without a list the caller keeps it, and can come here with it again.
+	queueHead->next_log = freeListHead != NULL ? *freeListHead : NULL;
+	if (freeListHead != NULL)
+		*freeListHead = queueHead;
+	// SPDX-SnippetEnd
 
-	Unlock();
 	return B_OK;
 }
 

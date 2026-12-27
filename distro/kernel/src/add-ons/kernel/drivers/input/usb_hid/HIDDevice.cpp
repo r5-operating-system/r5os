@@ -368,12 +368,34 @@ HIDDevice::Open(ProtocolHandler *handler, uint32 flags)
 status_t
 HIDDevice::Close(ProtocolHandler *handler)
 {
-	atomic_add(&fOpenCount, -1);
-	gUSBModule->cancel_queued_transfers(fInterruptPipe);
-		// This will wake up any listeners. Whether they should close or retry
-		// is handeled internally by the handlers.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only for the last one: the others still wait for this transfer, and a
+	// report that comes in while it is canceled would be lost (#6233). This
+	// wakes up any listeners. Whether they should close or retry is handled
+	// internally by the handlers.
+	if (atomic_add(&fOpenCount, -1) == 1)
+		gUSBModule->cancel_queued_transfers(fInterruptPipe);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the listeners look whether they were closed. The transfer goes on, and
+	a report that one of them was just told about stays.
+*/
+void
+HIDDevice::WakeListeners()
+{
+	const uint8 count = fParser.CountReports(HID_REPORT_TYPE_INPUT);
+	for (uint8 i = 0; i < count; i++)
+		fParser.ReportAt(HID_REPORT_TYPE_INPUT, i)->WakeListeners();
+}
+// SPDX-SnippetEnd
 
 
 void
