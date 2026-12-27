@@ -793,6 +793,19 @@ Inode::Unlink(Transaction& transaction)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	The number of the block with the extended attributes, 0 if there is none. */
+uint64
+Inode::AttributesBlock() const
+{
+	uint64 block = fNode.ExtendedAttributesBlock();
+	if (fVolume->Has64bitFeature()) {
+		block |= (uint64)B_LENDIAN_TO_HOST_INT16(fNode.file_access_control_high)
+			<< 32;
+	}
+	return block;
+}
+
+
 /*!	Gives up the block with the extended attributes, for a node that is about to
 	be freed. On Linux, files with the same attributes can share one.
 	When it can't be read or is damaged, it is only lost: the file still goes.
@@ -800,11 +813,7 @@ Inode::Unlink(Transaction& transaction)
 status_t
 Inode::FreeAttributesBlock(Transaction& transaction)
 {
-	uint64 block = fNode.ExtendedAttributesBlock();
-	if (fVolume->Has64bitFeature()) {
-		block |= (uint64)B_LENDIAN_TO_HOST_INT16(fNode.file_access_control_high)
-			<< 32;
-	}
+	const uint64 block = AttributesBlock();
 	if (block == 0)
 		return B_OK;
 
@@ -951,6 +960,13 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			TRACE("Inode::Create(): (openMode & O_DIRECTORY) != 0\n");
 			return B_ENTRY_NOT_FOUND;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The folder could not be read, so the name may be there.
+		if (status != B_ENTRY_NOT_FOUND)
+			return status;
+		// SPDX-SnippetEnd
 
 		// Return to initial position
 		TRACE("Inode::Create(): Restarting iterator\n");

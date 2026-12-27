@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - ext4: three small faults, and the host test mounts again
+
+**Problem ([#5980](https://github.com/r5-operating-system/r5os/issues/5980)).** Making a file went on after a read error in the folder, so a name could end up in it twice. A new block with extents kept what the disk had behind its entries, so a bit of an old file stayed readable on the raw disk. And the number of the block with attributes was read without its high 16 bits, which gives the wrong block on a volume of more than 2^32 blocks.
+
+The host test of ext2 also failed in all cases since [#6213](https://github.com/r5-operating-system/r5os/pull/6213), which I only noticed now. That change starts a thread at the mount, and `fs_shell` has no threads. The checks on GitHub skip this test, and I had run other tests for that pull request.
+
+**What changed.** The error of the search is returned, new extent blocks are cleared, and `Inode::AttributesBlock()` gives the whole number for reading and for removing. A number behind the end of the volume is not read. For the test, the thread calls are stand-ins in `ext2_host.h`: the log is then written when it is full, by `sync()` and at the unmount.
+
+**Tested.** The host tests pass: 732 cases of renaming, removing and making files, with `e2fsck` after each. None of them looks at the three faults themselves. Not in QEMU.
+
 ## 2026-12-26 - BFS: a folder without a root node is not made
 
 **Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.

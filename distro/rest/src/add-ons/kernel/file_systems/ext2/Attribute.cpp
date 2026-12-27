@@ -297,13 +297,20 @@ Attribute::_Find(const char* name, int32 index)
 	}
 
 	// then, search in the attribute directory
-	if (fInode->Node().ExtendedAttributesBlock() != 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With all 48 bits, and not a number behind the end of the volume.
+	const uint64 attributesBlock = fInode->AttributesBlock();
+	if (attributesBlock >= (uint64)fVolume->NumBlocks())
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+	if (attributesBlock != 0) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS a345d71a9a.
-		const uint8* blockData = fBlock.SetTo(
-			fInode->Node().ExtendedAttributesBlock());
+		const uint8* blockData = fBlock.SetTo(attributesBlock);
 		if (blockData != NULL && _FindAttributeBlock(blockData,
 			blockData + fVolume->BlockSize(), name, index, NULL,
 			&fBlockEntry) == B_OK)
