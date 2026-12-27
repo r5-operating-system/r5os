@@ -140,7 +140,8 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			void				FlushDriveCache();
+			status_t			FlushDriveCache();
+			void				Fail(status_t status, const char* reason);
 			bool				HasFailed() const { return fFailed; }
 									// read-only since an error, and not
 									// because it was mounted like that
@@ -219,6 +220,10 @@ private:
 				// by the running transaction, so under the lock of the journal
 			Inode*				fAbortedInodes;
 				// under fLock
+			mutex				fFlushLock;
+			bool				fFlushWorked;
+			bool				fFlushErrorShown;
+				// both under fFlushLock
 			// SPDX-SnippetEnd
 };
 

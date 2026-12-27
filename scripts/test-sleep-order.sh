@@ -12,7 +12,9 @@
 # counters of S0ix, the NVMe
 # controller code with a controller that is played, the clock of the sound
 # cards, the mixer after a stop, the commands of HD Audio at a reset, and when
-# the computer goes to sleep by itself (docs/POWER.md, section 6). What it does
+# the computer goes to sleep by itself, which devices get their lowest power
+# state in S0ix, what they get back of their configuration, and in which order
+# an NVMe disk goes to sleep (docs/POWER.md, section 6). What it does
 # not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
@@ -27,6 +29,7 @@ mkdir "$out/include"
 cp "$root"/scripts/sleep-host/include/*.h "$out/include"
 cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_worker.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_mark.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_drivers.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_idle.h" \
@@ -47,6 +50,10 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/desktop/src/apps/deskbar/SleepReason.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_usb.h" \
 	"$root/distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk_wake.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_sleep_power.h" \
+	"$root/distro/kernel/headers/private/kernel/r5_pci_extended.h" \
+	"$root/distro/kernel/src/add-ons/kernel/drivers/disk/nvme/r5_nvme_sleep.h" \
+	"$root/distro/kernel/src/add-ons/kernel/bus_managers/acpi/r5_device_power.h" \
 	"$out/include"
 
 nvme=src/add-ons/kernel/drivers/disk/nvme
@@ -113,4 +120,7 @@ for sanitizer in address,undefined thread; do
 	g++ -std=c++17 -Wall -Wextra -g -fsanitize=$sanitizer -I"$out/include" \
 		-o "$out/hda_test" "$root/scripts/sleep-host/hda_commands_test.cpp"
 	"$out/hda_test"
+	g++ -std=c++17 -Wall -Wextra -g -pthread -fsanitize=$sanitizer \
+		-I"$out/include" -o "$out/power_test" "$root/scripts/sleep-host/sleep_power_test.cpp"
+	"$out/power_test"
 done
