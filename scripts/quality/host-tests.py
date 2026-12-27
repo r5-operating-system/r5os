@@ -573,6 +573,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
             "-Wl,--wrap=_ZN5Inode13ReadAttributeEPKcilPhPm",
             "-Wl,--wrap=_ZNK5Inode7GetNameEPcm",
+            "-Wl,--wrap=fssh_geteuid",
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
             "-Wl,--wrap=fssh_block_cache_make_writable",
@@ -1715,6 +1716,22 @@ def run_bfs_repairs(binary: pathlib.Path, work: pathlib.Path,
     problems, output, _ = session(name, [("r5badcheck", False),
         ("checkfs", False), ("quit", False)])
     finish(name, problems + checkfs_damage(output, 1))
+
+    # Any program could start a repair, or change the code that starts the
+    # computer.
+    name = "a check, a repair and the boot block are for root only"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output, _ = session(name, [("r5notroot", False),
+        ("checkfs", False), ("quit", False)])
+    problems += checkfs_damage(output, 1)
+    boot = (work / image).read_bytes()[512 + 504:512 + 508]
+    if boot == b"r5r5":
+        problems.append("the boot block was changed for another user")
+    problems += session(name, [("r5notroot boot", False), ("quit", False)])[0]
+    if (work / image).read_bytes()[512 + 504:512 + 508] != b"r5r5":
+        problems.append("root could not change the boot block")
+    finish(name, problems)
 
     # A node of a folder that lost its keys still has its last child. The leaf
     # before that child has to lead to it.
