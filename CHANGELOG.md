@@ -292,7 +292,7 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 
 **What changed.** The folder now has 138 icons, each as HVIF and as SVG: 116 more programs, settings, disks, servers and daemons, file types, store apps, and the 37 icons for TowerUp. `scripts/export-icons.py` has them in its table, and `--apps <checkout of r5-apps>` reads the icons of the store apps. `icons/overview.png` shows all of them. `icons/LICENSE` now names every icon that has a part of a Haiku icon in it.
 
-**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. The TowerUp icons are not in the game yet. Nothing in R5 itself changes.
+**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. Nothing in R5 itself changes.
 
 **Tested.** `scripts/export-icons.py --check` passes, with and without `--apps`. All 138 SVG files were drawn in a browser at 96 pixels and compared with the HVIF files: at most 2 % of the pixels of an icon differ clearly. Not built, because no program changes.
 
