@@ -141,6 +141,7 @@ Journal::Journal(Volume* fsVolume, Volume* jVolume)
 	fLogFlusher = -1;
 	fIdleFlushRequested = 0;
 	fEntriesFinished = 0;
+	fFlushedLogStart = 0;
 	// SPDX-SnippetEnd
 
 	HashRevokeManager* revokeManager = new(std::nothrow) HashRevokeManager(
@@ -200,6 +201,7 @@ Journal::Journal()
 	fLogFlusher = -1;
 	fIdleFlushRequested = 0;
 	fEntriesFinished = 0;
+	fFlushedLogStart = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -256,7 +258,17 @@ Journal::StartLog()
 
 	fCurrentCommitID = fFirstCommitID;
 
-	return _SaveSuperBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _SaveSuperBlock();
+	if (status == B_OK && fFlushedLogStart == 0) {
+		// The volume was just mounted, and the disk itself may still have the
+		// log that was replayed.
+		status = _FlushDriveCache();
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -292,19 +304,6 @@ Journal::Lock(Transaction* owner, bool separateSubTransactions)
 		owner->SetParent(fOwner);
 
 	fOwner = owner;
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (owner != NULL) {
-		status = _StartLogFlusher();
-		if (status != B_OK) {
-			fOwner = owner->Parent();
-			recursive_lock_unlock(&fLock);
-			return status;
-		}
-	}
-	// SPDX-SnippetEnd
 
 	if (fOwner != NULL) {
 		if (fUnwrittenTransactions > 0) {
@@ -390,10 +389,47 @@ Journal::FreeLogBlocks() const
 {
 	TRACE("Journal::FreeLogBlocks(): start: %" B_PRIu32 ", end: %" B_PRIu32
 		", size: %" B_PRIu32 "\n", fLogStart, fLogEnd, fLogSize);
-	return fLogStart <= fLogEnd
-		? fLogSize - fLogEnd + fLogStart - 1
-		: fLogStart - fLogEnd;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return _FreeLogBlocks(fLogStart);
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+uint32
+Journal::_FreeLogBlocks(uint32 logStart) const
+{
+	return logStart <= fLogEnd
+		? fLogSize - fLogEnd + logStart - fFirstLogBlock
+		: logStart - fLogEnd;
+}
+
+
+/*!	How many blocks _WritePartialTransactionToLog() can put behind one
+	descriptor block.
+*/
+uint32
+Journal::_TagsPerDescriptor() const
+{
+	return (fBlockSize - 2 * sizeof(JournalHeader) + sizeof(JournalBlockTag) - 1)
+		/ sizeof(JournalBlockTag);
+}
+
+
+/*!	The space that \a size blocks take in the log. Each part of a transaction
+	has a descriptor block and a commit block.
+*/
+size_t
+Journal::_LogEntryLength(size_t size) const
+{
+	const uint32 tags = _TagsPerDescriptor();
+	return size + 2 * ((size + tags - 1) / tags);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -505,6 +541,13 @@ Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 		// SPDX-SnippetEnd
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without this the rest of the transaction would be left out.
+	if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+		return status;
+	// SPDX-SnippetEnd
 	finished = status != B_OK;
 
 	// Write descriptor block
@@ -574,24 +617,33 @@ Journal::_WriteTransactionToLog()
 
 	TRACE("Journal::_WriteTransactionToLog(): free log blocks: %" B_PRIu32
 		"\n", FreeLogBlocks());
-	if (size > FreeLogBlocks()) {
-		TRACE("Journal::_WriteTransactionToLog(): Syncing block cache\n");
-		cache_sync_transaction(fFilesystemBlockCache, fTransactionID);
-
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		status_t status = _MoveLogStart(false);
-		if (status != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const size_t length = _LogEntryLength(size);
+	if (length >= FreeLogBlocks()) {
+		status_t status = _MakeSpaceInLog(length);
+		if (length >= FreeLogBlocks()) {
+			// The blocks of an older transaction cannot be written. They are only
+			// in the log, so that part of it cannot be used again.
+			if (status == B_OK)
+				status = B_IO_ERROR;
+			fFilesystemVolume->Fail(status,
+				"changes in the log could not be written back");
 			return status;
-		// SPDX-SnippetEnd
-
-		if (size > FreeLogBlocks()) {
-			panic("Transaction fits, but sync didn't result in enough"
-				"free space.\n\tGot %" B_PRIu32 " when at least %" B_PRIuSIZE
-				" was expected.", FreeLogBlocks(), size);
 		}
 	}
+	if (fFilesystemVolume->HasFailed())
+		return B_IO_ERROR;
+
+	// After a power cut the log starts where the superblock on the disk itself
+	// says. Nothing may be written over the part from there on.
+	if (fIsStarted && length >= _FreeLogBlocks(fFlushedLogStart)) {
+		status_t status = _FlushDriveCache();
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("Journal::_WriteTransactionToLog(): finished managing space for "
 		"the transaction\n");
@@ -602,8 +654,17 @@ Journal::_WriteTransactionToLog()
 	// fHasSubTransaction stays until the log is written: after an error only
 	// the last change is taken back. The ones before it have returned already.
 	// SPDX-SnippetEnd
-	if (!fIsStarted)
-		StartLog();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fIsStarted) {
+		status_t status = StartLog();
+		if (status != B_OK) {
+			fFilesystemVolume->Fail(status, "the log could not be started");
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	// Prepare Descriptor block
 	TRACE("Journal::_WriteTransactionToLog(): attempting to allocate space for "
@@ -662,8 +723,12 @@ Journal::_WriteTransactionToLog()
 	status = _WritePartialTransactionToLog(descriptorBlock, detached,
 		&escapedData, logBlock, blockNumber, cookie, escapedDataDeleter,
 		blockCount, finished);
-	if (!finished && status != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK)
 		return status;
+	// SPDX-SnippetEnd
 
 	uint32 commitBlockPos = logBlock;
 
@@ -673,8 +738,12 @@ Journal::_WriteTransactionToLog()
 		status = _WritePartialTransactionToLog(descriptorBlock, detached,
 			&escapedData, logBlock, blockNumber, cookie, escapedDataDeleter,
 			blockCount, finished);
-		if (!finished && status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK)
 			return status;
+		// SPDX-SnippetEnd
 
 		// It is okay to write the commit blocks of the partial transactions
 		// as long as the commit block of the first partial transaction isn't
@@ -708,9 +777,18 @@ Journal::_WriteTransactionToLog()
 	// SPDX-License-Identifier: MIT
 	// Whoever finds the commit block replays what is before it, so all of that
 	// has to be on the disk first.
-	status = fJournalVolume->FlushDriveCache();
+	status = _FlushDriveCache();
 	if (status != B_OK)
 		return status;
+
+	// There is no way back once the entry is in the log, so get the memory for
+	// it first.
+	LogEntry* logEntry = new(std::nothrow) LogEntry(this,
+		_WrapAroundLog(fLogEnd + blockCount + 1), fCurrentCommitID);
+	if (logEntry == NULL)
+		return B_NO_MEMORY;
+	ObjectDeleter<LogEntry> logEntryDeleter(logEntry);
+	logEntry->SetTransactionID(fTransactionID);
 	// SPDX-SnippetEnd
 
 	// Transaction will enter the Commit state
@@ -741,7 +819,7 @@ Journal::_WriteTransactionToLog()
 	// The blocks can go to their place from here on. The log has to be on the
 	// disk before them, in case the power goes halfway.
 	if (status == B_OK)
-		status = fJournalVolume->FlushDriveCache();
+		status = _FlushDriveCache();
 	if (status != B_OK) {
 		fFilesystemVolume->Fail(status, "the log could not be written");
 		return status;
@@ -749,17 +827,11 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetEnd
 
 	// Transaction will enter Finished state
-	LogEntry *logEntry = new LogEntry(this, fLogEnd, fCurrentCommitID++);
-	TRACE("Journal::_WriteTransactionToLog(): Allocating log entry at %p\n",
-		logEntry);
-	if (logEntry == NULL) {
-		panic("no memory to allocate log entries!");
-		return B_NO_MEMORY;
-	}
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	logEntry->SetTransactionID(fTransactionID);
+	fCurrentCommitID++;
+	logEntryDeleter.Detach();
 	// SPDX-SnippetEnd
 
 	mutex_lock(&fLogEntriesLock);
@@ -769,29 +841,111 @@ Journal::_WriteTransactionToLog()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fHasSubTransaction = false;
-	// SPDX-SnippetEnd
+	status = _EndTransaction(detached, logEntry);
+	if (status != B_OK)
+		return status;
 
-	if (detached) {
-		fTransactionID = cache_detach_sub_transaction(fFilesystemBlockCache,
-			fTransactionID, _TransactionWritten, logEntry);
-		fUnwrittenTransactions = 1;
-
-		if (status == B_OK && _FullTransactionSize() > fLogSize) {
-			// If the transaction is too large after writing, there is no way to
-			// recover, so let this transaction fail.
-			ERROR("transaction too large (%" B_PRIuSIZE " blocks, log size %"
-				B_PRIu32 ")!\n", _FullTransactionSize(), fLogSize);
-			return B_BUFFER_OVERFLOW;
-		}
-	} else {
-		cache_end_transaction(fFilesystemBlockCache, fTransactionID,
-			_TransactionWritten, logEntry);
-		fUnwrittenTransactions = 0;
+	if (detached && _FullTransactionSize() > fMaxTransactionSize) {
+		// If the transaction is too large after writing, there is no way to
+		// recover, so let this transaction fail.
+		ERROR("transaction too large (%" B_PRIuSIZE " blocks, log size %"
+			B_PRIu32 ")!\n", _FullTransactionSize(), fLogSize);
+		return B_BUFFER_OVERFLOW;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The current transaction is in the log: its blocks can go to their place.
+	With \a detached that is only its main part, and the sub transaction becomes
+	the current one.
+*/
+status_t
+Journal::_EndTransaction(bool detached, LogEntry* logEntry)
+{
+	if (detached) {
+		int32 id = cache_detach_sub_transaction(fFilesystemBlockCache,
+			fTransactionID, _TransactionWritten, logEntry);
+		if (id < B_OK) {
+			// The sub transaction is not in the log, so its owner has to know
+			fFilesystemVolume->Fail(id, "a transaction could not be split");
+			return id;
+		}
+
+		fTransactionID = id;
+		fHasSubTransaction = false;
+		fUnwrittenTransactions = 1;
+		return B_OK;
+	}
+
+	fHasSubTransaction = false;
+	status_t status = cache_end_transaction(fFilesystemBlockCache,
+		fTransactionID, _TransactionWritten, logEntry);
+	if (status != B_OK) {
+		// The transaction is complete in the log and counts, but the cache
+		// still has it open. It stays open until the volume is unmounted.
+		fFilesystemVolume->Fail(status, "a transaction could not be ended");
+		fUnwrittenTransactions = 1;
+		return B_OK;
+	}
+
+	fUnwrittenTransactions = 0;
+	return B_OK;
+}
+
+
+/*!	Writes the blocks of older transactions to their place, until an entry of
+	\a length blocks fits in the log. Returns the last error, also when there is
+	enough space: a block that cannot be written only keeps the log from its own
+	entry on. The caller holds fLock.
+*/
+status_t
+Journal::_MakeSpaceInLog(size_t length)
+{
+	// The log flusher may not have come to the entries that are finished
+	status_t status = _MoveLogStart(false);
+
+	while (length >= FreeLogBlocks() && !fFilesystemVolume->HasFailed()) {
+		uint32 before = FreeLogBlocks();
+
+		status = cache_sync_transaction(fFilesystemBlockCache, fTransactionID);
+		if (status != B_OK) {
+			// It did not wait for the notifications of what it could write.
+			// There is no transaction with this ID, so this only waits.
+			cache_sync_transaction(fFilesystemBlockCache, -1);
+		}
+
+		status_t moveStatus = _MoveLogStart(false);
+		if (moveStatus != B_OK)
+			return moveStatus;
+
+		if (FreeLogBlocks() <= before)
+			break;
+	}
+
+	return status;
+}
+
+
+/*!	What was written until now is on the disk after this, also the start of the
+	log. The caller holds fLock, so that does not move meanwhile.
+*/
+status_t
+Journal::_FlushDriveCache()
+{
+	status_t status = fFilesystemVolume->FlushDriveCache();
+	if (status == B_OK && fJournalVolume != fFilesystemVolume)
+		status = fJournalVolume->FlushDriveCache();
+	if (status == B_OK)
+		fFlushedLogStart = fLogStart;
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -901,13 +1055,19 @@ Journal::_LoadSuperBlock()
 	fLogStart = superblock.LogStart();
 	fLogSize = superblock.NumBlocks();
 
-	uint32 descriptorTags = (fBlockSize - sizeof(JournalHeader))
-		/ sizeof(JournalBlockTag);
-		// Maximum tags per descriptor block
-	uint32 maxDescriptors = (fLogSize - 1) / (descriptorTags + 2);
-		// Maximum number of full journal transactions
-	fMaxTransactionSize = maxDescriptors * descriptorTags;
-	fMaxTransactionSize += (fLogSize - 1) - fMaxTransactionSize - 2;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One block of the log stays free, as a full log looks like an empty one.
+	// See _LogEntryLength() for the rest.
+	uint32 descriptorTags = _TagsPerDescriptor();
+	uint32 usable = fLogSize > fFirstLogBlock + 1
+		? fLogSize - fFirstLogBlock - 1 : 0;
+	uint32 lastPart = usable % (descriptorTags + 2);
+	fMaxTransactionSize = usable / (descriptorTags + 2) * descriptorTags;
+	if (lastPart > 2)
+		fMaxTransactionSize += lastPart - 2;
+	// SPDX-SnippetEnd
 		// Maximum size of a "logical" transaction
 		// TODO: Why is "superblock.MaxTransactionBlocks();" zero?
 	//fFirstCacheCommitID = fFirstCommitID - fTransactionID /*+ 1*/;
@@ -1051,7 +1211,15 @@ Journal::Recover()
 	if (status != B_OK)
 		return status;
 
-	return _RecoverPassReplay(lastCommitID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// StartLog() makes the log empty next
+	status = _RecoverPassReplay(lastCommitID);
+	if (status == B_OK)
+		status = _FlushDriveCache();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1406,7 +1574,7 @@ Journal::_MoveLogStart(bool markClean)
 
 	// The log no longer has these blocks after this, so they have to be in their
 	// place, and not only in the cache of the drive.
-	status_t status = fFilesystemVolume->FlushDriveCache();
+	status_t status = _FlushDriveCache();
 	if (status != B_OK)
 		return status;
 
@@ -1434,6 +1602,10 @@ Journal::_MoveLogStart(bool markClean)
 		// The log is empty: FreeLogBlocks() is used before StartLog().
 		fLogStart = fFirstLogBlock;
 		fLogEnd = fFirstLogBlock;
+
+		// The next transaction starts at the front again, over what the disk
+		// may still see as the log.
+		status = _FlushDriveCache();
 	}
 
 	// Only this function removes entries, and new ones go to the end.
@@ -1441,7 +1613,7 @@ Journal::_MoveLogStart(bool markClean)
 	while (count-- > 0)
 		delete fLogEntries.RemoveHead();
 	mutex_unlock(&fLogEntriesLock);
-	return B_OK;
+	return status;
 }
 
 
@@ -1470,9 +1642,9 @@ Journal::_LogFlusher(void* _journal)
 }
 
 
-/*!	A volume that nobody writes to has no log flusher. The caller holds fLock. */
+/*!	Volume::Mount() calls this for a volume that can be written to. */
 status_t
-Journal::_StartLogFlusher()
+Journal::StartLogFlusher()
 {
 	if (fLogFlusher >= 0)
 		return B_OK;

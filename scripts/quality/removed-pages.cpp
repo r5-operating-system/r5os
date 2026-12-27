@@ -212,6 +212,10 @@ bool gFailDisk;
 	// for ext2-sync.cpp: nothing gets to the disk
 bool gFailFlush;
 	// also: the drive cannot write its cache
+fssh_off_t gBadBlock = -1;
+	// also: this place on the disk cannot be written
+int gFindBadBlock;
+	// also: it is the first one after this many flushes of the drive
 int gStopAtFlush;
 	// also: the power goes at this flush of the drive, counted from here
 std::function<void()> gBeforeBlockChange;
@@ -408,7 +412,11 @@ __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
 {
 	std::lock_guard<std::mutex> locker(io_lock());
-	if (gFailDisk)
+	if (gFindBadBlock == 1) {
+		gBadBlock = pos;
+		gFindBadBlock = 0;
+	}
+	if (gFailDisk || (gBadBlock >= pos && gBadBlock < pos + (fssh_off_t)count))
 		return FSSH_B_IO_ERROR;
 	check_hook();
 	gDiskEvents += 'W';
@@ -448,6 +456,8 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 	std::lock_guard<std::mutex> locker(io_lock());
 	check_hook();
 	gDiskEvents += 'F';
+	if (gFindBadBlock > 1)
+		gFindBadBlock--;
 	if (gStopAtFlush > 0 && --gStopAtFlush == 0)
 		_exit(0);
 	fssh_set_errno(gFailFlush ? FSSH_B_IO_ERROR : FSSH_ENOTTY);

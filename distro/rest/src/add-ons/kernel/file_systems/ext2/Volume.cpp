@@ -417,6 +417,18 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!IsReadOnly() && HasJournalFeature()) {
+		status = fJournal->StartLogFlusher();
+		if (status != B_OK) {
+			FATAL("could not start the log flusher!\n");
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	if (!IsReadOnly()) {
 		// Initialize allocators
 		fBlockAllocator = new(std::nothrow) BlockAllocator(this);
@@ -441,6 +453,12 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	status = get_vnode(fFSVolume, EXT2_ROOT_NODE, (void**)&fRootNode);
 	if (status != B_OK) {
 		FATAL("could not create root node: get_vnode() failed!\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// stops the log flusher
+		fJournal->Uninit();
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -462,9 +480,9 @@ Volume::Unmount()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Uninit() has written everything, and the journal is not called anymore.
-	// After an error the blocks must not go to their place without the log.
-	if (!HasFailed())
-		FlushDevice();
+	// The transactions that are not in the log are gone, so what is left can go
+	// to its place, also after an error.
+	FlushDevice();
 	// SPDX-SnippetEnd
 	delete fJournal;
 	delete fJournalInode;
