@@ -43,6 +43,16 @@ XHCI stops the endpoint and starts its ring again, and the controller keeps the 
 
 **Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
 
+## 2026-12-27 - Wi-Fi: Ralink and ZyDAS USB adapters use the endpoint that the driver asks for (#6229)
+
+**Problem ([#6229](https://github.com/r5-operating-system/r5os/issues/6229)).** A Ralink USB adapter has a bulk endpoint for each priority, and the driver from FreeBSD says with `ep_index` which one a transfer is for. `usbd_transfer_setup()` in the FreeBSD layer did not read that field and took the first endpoint of the right type, so all priorities went to one. The ZyDAS driver uses the same field for its commands, and these went to the endpoint for frames. Haiku has the same fault. An endpoint that was not there stopped the whole system with a panic, also where the driver says that it may be missing.
+
+**What changed.** The layer counts the endpoints of the interface as FreeBSD does (`usb_device.c`, `usbd_get_endpoint()`). It only looks at the interface that the driver asks for. An endpoint that may be missing leaves that transfer out. When another one is missing the driver gets an error, and the adapter is not used. The direction and the type also count when a driver gives a fixed address, as the Realtek 8187 driver does. The list of endpoints of a device has room for 32; one that says it has more no longer writes past the end. When the Realtek 8187 driver cannot set up its transfers it also frees its lock.
+
+**Limits.** A Ralink adapter with fewer than four bulk endpoints for sending is now refused, as in FreeBSD. Before, everything went to its first one. The newer Ralink driver (`if_mtw.c`) asks for the first endpoint in all its transfers, so nothing changes there.
+
+**Tested.** On the host, with the real `usb.cpp` and the transfer tables of `if_run.c` and `if_zyd.c`: `scripts/test-wlan-endpoints.sh`. The code from before this change fails it. Not tested with a Ralink, ZyDAS or Realtek adapter.
+
 ## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
 
 **Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
