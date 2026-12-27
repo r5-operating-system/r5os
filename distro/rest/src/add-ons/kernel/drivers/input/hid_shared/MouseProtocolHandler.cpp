@@ -141,6 +141,23 @@ MouseProtocolHandler::AddHandlers(HIDDevice &device, HIDCollection &collection,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+MouseProtocolHandler::Open(uint32 flags, uint32* cookie)
+{
+	status_t status = ProtocolHandler::Open(flags, cookie);
+	if (status != B_OK)
+		return status;
+
+	// what was moved while nobody read is over
+	fReport.ForgetReports();
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 MouseProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 	size_t length)

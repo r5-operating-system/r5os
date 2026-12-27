@@ -533,9 +533,12 @@ test_keyboard_mouse()
 
 	// typed before anybody reads: not for the new reader
 	device.Parser().SetReport(B_OK, down, sizeof(down));
+	device.Parser().SetReport(B_OK, press, sizeof(press));
 	CHECK(keyboard->Open(0, &cookie) == B_OK);
 	CHECK(mouse->Open(0, &mouseCookie) == B_OK);
 	CHECK(keyboard->_ReadReport(0, &cookie) == B_INTERRUPTED);
+	mouse_movement m;
+	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_INTERRUPTED);
 
 	device.Parser().SetReport(B_OK, down, sizeof(down));
 	device.Parser().SetReport(B_OK, press, sizeof(press));
@@ -548,7 +551,6 @@ test_keyboard_mouse()
 	CHECK(keyboard->fLastKeys[0] == 0);
 	CHECK(keyboard->_ReadReport(0, &cookie) == B_INTERRUPTED);
 
-	mouse_movement m;
 	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_OK);
 	CHECK(m.buttons == 1 && m.xdelta == 5);
 	CHECK(mouse->_ReadReport(&m, &mouseCookie) == B_OK);

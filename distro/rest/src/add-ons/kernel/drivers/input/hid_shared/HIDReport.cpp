@@ -27,6 +27,13 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const size_t kMaxKeptSize = 64 * 1024;
+// SPDX-SnippetEnd
+
+
 HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	:	fParser(parser),
 		fType(type),
@@ -368,6 +375,11 @@ HIDReport::WaitForReport(bigtime_t timeout, int32* value, int32 mask,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// What is there already does not wait for the next report: with i2c_hid
+	// that comes before MaybeScheduleTransfer() returns.
+	if (_TakeReport())
+		return B_OK;
+
 	status_t result = fParser->Device()->MaybeScheduleTransfer(this, value,
 		mask, expected);
 	// SPDX-SnippetEnd
@@ -437,6 +449,8 @@ HIDReport::KeepReports(uint32 count)
 	}
 	if (count == 0 || size == 0)
 		return B_BAD_VALUE;
+	// (a device says itself how large its reports are)
+	count = min_c(count, max_c(kMaxKeptSize / size, (size_t)1));
 
 	uint8* kept = (uint8*)malloc(size * (count + 1));
 	if (kept == NULL)
