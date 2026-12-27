@@ -90,7 +90,7 @@ public:
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		mutex*				Lock() { return &fLock; }
+		mutex*				Lock();
 		// SPDX-SnippetEnd
 
 private:
@@ -223,7 +223,6 @@ private:
 // SPDX-License-Identifier: MIT
 // The list of the file has a reference, and so has each open attribute.
 class AttributeEntry : public BReferenceable {
-// SPDX-SnippetEnd
 public:
 								AttributeEntry(AttributeFile *parent,
 									uint8 *buffer);
@@ -232,21 +231,13 @@ public:
 								~AttributeEntry();
 
 			status_t			InitCheck() { return fStatus; }
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			static bool			IsValid(const uint8* buffer, size_t size);
-			// SPDX-SnippetEnd
 
 			uint8 *				Entry() { return (uint8 *)fEntry; }
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// The type, the size, the length of the name, and the name.
 			size_t				EntrySize()
 									{ return sizeof(attribute_entry)
 										+ fEntry->name_length; }
-			// SPDX-SnippetEnd
 			uint8 *				Data() { return fData; }
 			size_t				DataSize() { return fEntry->size; }
 
@@ -257,12 +248,8 @@ public:
 			uint32				Size() { return fEntry->size; }
 
 			status_t			SetName(const char *name);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			status_t			CopyData();
 			void				SetParent(AttributeFile* parent);
-			// SPDX-SnippetEnd
 			const char *		Name() { return fEntry->name; }
 			uint8				NameLength() { return fEntry->name_length; }
 
@@ -286,26 +273,19 @@ private:
 				char			name[]; // 0 terminated, followed by data
 			} _PACKED;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// Not the file itself: it can go away while the attribute is open,
 			// when the attribute was moved.
 			dev_t				fVolumeID;
 			ino_t				fFileInode;
-			// SPDX-SnippetEnd
 			attribute_entry *	fEntry;
 			uint8 *				fData;
 			status_t			fStatus;
 			bool				fAllocatedEntry;
 			bool				fAllocatedData;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// Each one is kernel memory, and any program can write one.
 			static const off_t	kMaxSize = 1024 * 1024;
-			// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 //	#pragma mark OverlayVolume
@@ -331,6 +311,18 @@ OverlayVolume::~OverlayVolume()
 	mutex_destroy(&fLock);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+mutex*
+OverlayVolume::Lock()
+{
+	mutex* lock = &fLock;
+	return lock;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark OverlayInode
@@ -585,52 +577,6 @@ AttributeFile::AttributeFile(fs_volume *overlay, fs_volume *volume,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Takes the entries of an attribute file, and the \a buffer it is in. The file
-	comes from a disk that anybody can have made, so nothing in it is trusted.
-*/
-status_t
-AttributeFile::SetTo(uint8* buffer, size_t size)
-{
-	_Unset();
-
-	const size_t headerSize = offsetof(attribute_file, entries);
-	attribute_file* file = (attribute_file*)buffer;
-	if (size < headerSize || file->magic != ATTRIBUTE_OVERLAY_FILE_MAGIC
-		|| file->entry_count > size) {
-		free(buffer);
-		return B_BAD_VALUE;
-	}
-
-	const uint32 count = file->entry_count;
-	fFile = file;
-	fFile->entry_count = 0;
-	fEntries = (AttributeEntry**)malloc(max_c(count, 1)
-		* sizeof(AttributeEntry*));
-	if (fEntries == NULL)
-		return B_NO_MEMORY;
-
-	size_t offset = headerSize;
-	for (uint32 i = 0; i < count; i++) {
-		if (!AttributeEntry::IsValid(buffer + offset, size - offset))
-			return B_BAD_VALUE;
-
-		AttributeEntry* entry = new(std::nothrow) AttributeEntry(this,
-			buffer + offset);
-		if (entry == NULL)
-			return B_NO_MEMORY;
-
-		fEntries[fFile->entry_count++] = entry;
-		offset += entry->EntrySize() + entry->DataSize();
-	}
-
-	return B_OK;
-}
-// SPDX-SnippetEnd
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 AttributeFile::~AttributeFile()
 {
 	_Unset();
@@ -672,6 +618,52 @@ AttributeFile::CreateEmpty()
 	fFile->entry_count = 0;
 	fFile->magic = ATTRIBUTE_OVERLAY_FILE_MAGIC;
 	fStatus = B_OK;
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the entries of an attribute file, and the \a buffer it is in. The file
+	comes from a disk that anybody can have made, so nothing in it is trusted.
+*/
+status_t
+AttributeFile::SetTo(uint8* buffer, size_t size)
+{
+	_Unset();
+
+	const size_t headerSize = offsetof(attribute_file, entries);
+	attribute_file* file = (attribute_file*)buffer;
+	if (size < headerSize || file->magic != ATTRIBUTE_OVERLAY_FILE_MAGIC
+		|| file->entry_count > size) {
+		free(buffer);
+		return B_BAD_VALUE;
+	}
+
+	const uint32 count = file->entry_count;
+	fFile = file;
+	fFile->entry_count = 0;
+	fEntries = (AttributeEntry**)malloc(max_c(count, 1)
+		* sizeof(AttributeEntry*));
+	if (fEntries == NULL)
+		return B_NO_MEMORY;
+
+	size_t offset = headerSize;
+	for (uint32 i = 0; i < count; i++) {
+		if (!AttributeEntry::IsValid(buffer + offset, size - offset))
+			return B_BAD_VALUE;
+
+		AttributeEntry* entry = new(std::nothrow) AttributeEntry(this,
+			buffer + offset);
+		if (entry == NULL)
+			return B_NO_MEMORY;
+
+		fEntries[fFile->entry_count++] = entry;
+		offset += entry->EntrySize() + entry->DataSize();
+	}
+
 	return B_OK;
 }
 // SPDX-SnippetEnd
