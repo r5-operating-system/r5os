@@ -154,7 +154,11 @@ static status_t iterative_io_finished_hook(void* cookie, io_request* request, st
 // SPDX-License-Identifier: MIT
 static status_t _dosfs_sync(mount* volume);
 // SPDX-SnippetEnd
-static status_t _dosfs_fsync(vnode* bsdNode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t _dosfs_fsync(vnode* bsdNode, bool flushDrive = true);
+// SPDX-SnippetEnd
 static status_t _dosfs_read_vnode(mount* bsdVolume, const ino_t id, vnode** newNode, bool createFileCache = true);
 
 static status_t bsd_volume_init(fs_volume* fsVolume, const uint32 flags, mount** volume);
@@ -181,6 +185,24 @@ typedef struct FileCookie {
 	u_short fMtimeAtOpen; // inital modification time
 	u_short fMdateAtOpen; // initial modification date
 	bigtime_t fLastNotification; // time of last notify_stat_changed call
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+
+	~FileCookie()
+	{
+		if (fNode != NULL)
+			atomic_add(&fNode->v_open_count, -1);
+	}
+
+	void SetNode(struct vnode* node)
+	{
+		fNode = node;
+		atomic_add(&node->v_open_count, 1);
+	}
+
+	struct vnode* fNode = NULL;
+	// SPDX-SnippetEnd
 } FileCookie;
 
 typedef struct DirCookie {
@@ -1559,12 +1581,50 @@ dosfs_fsync(fs_volume* volume, fs_vnode* vnode, bool dataOnly)
 
 	FUNCTION_START("%p\n", bsdNode);
 
-	return _dosfs_fsync(bsdNode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With dataOnly this can also be free_vnode(), for every node that it throws out. That may
+	// not cost a flush of the drive each time; nobody has the file open then.
+	return _dosfs_fsync(bsdNode, !dataOnly || atomic_get(&bsdNode->v_open_count) > 0);
+	// SPDX-SnippetEnd
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*! Tell the drive to empty its write cache. Many drives have none, and say that in several ways.
+*/
+static status_t
+flush_drive_cache(int device)
+{
+	if (ioctl(device, B_FLUSH_DRIVE_CACHE) == 0)
+		return B_OK;
+
+	status_t error = errno;
+	switch (error) {
+		case B_DEV_INVALID_IOCTL:
+		case ENOTTY:
+		case B_UNSUPPORTED:
+		case B_NOT_SUPPORTED:
+		case B_BAD_VALUE:
+		case B_ERROR:
+			// usb_disk and scsi_periph only pass this on when no flush of the
+			// drive ever worked. It then does not know the command.
+			return B_OK;
+		case B_OK:
+		case B_INTERRUPTED:
+			// nobody has to call again for this
+			return B_IO_ERROR;
+	}
+	return error;
 }
 
 
 static status_t
-_dosfs_fsync(struct vnode* bsdNode)
+_dosfs_fsync(struct vnode* bsdNode, bool flushDrive)
+// SPDX-SnippetEnd
 {
 	mount* bsdVolume = bsdNode->v_mount;
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
@@ -1625,6 +1685,21 @@ _dosfs_fsync(struct vnode* bsdNode)
 
 	if (status == B_OK)
 		status = externStatus;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The disk has it all now, but the drive may still have it in its own memory.
+	locker.Unlock();
+	if (flushDrive && (bsdVolume->mnt_flag & MNT_RDONLY) == 0) {
+		status_t flushStatus = flush_drive_cache(fatVolume->pm_dev->si_fd);
+		if (flushStatus != B_OK) {
+			REPORT_ERROR(flushStatus);
+			if (status == B_OK)
+				status = flushStatus;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	RETURN_ERROR(status);
 }
@@ -2700,6 +2775,11 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 		cookie->fMdateAtOpen = existingFatNode->de_MDate;
 		cookie->fLastNotification = 0;
 		*_cookie = cookie;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		cookie->SetNode(existingBsdNode);
+		// SPDX-SnippetEnd
 		cookieDeleter.Detach();
 
 		return B_OK;
@@ -2819,6 +2899,11 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 	// SPDX-SnippetEnd
 	notify_entry_created(volume->id, fatDir->de_inode, name, fatNode->de_inode);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->SetNode(bsdNode);
+	// SPDX-SnippetEnd
 	cookieDeleter.Detach();
 
 	return B_OK;
@@ -2918,6 +3003,11 @@ dosfs_open(fs_volume* volume, fs_vnode* vnode, int openMode, void** _cookie)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->SetNode(bsdNode);
+	// SPDX-SnippetEnd
 	cookieDeleter.Detach();
 
 	return B_OK;

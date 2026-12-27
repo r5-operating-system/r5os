@@ -12,6 +12,53 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
+
+**Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
+
+**What changed.** The sleep takes the lock on the list of hooks (`sSleepLock`) only when all programs stand still, right before the first device sleeps, and lets go of it when the last device is awake. The checks run again at that moment, as before, so the new driver counts. A lock of its own (`sRunLock`) keeps a second sleep or the restart after a failed wake away for the whole time.
+
+**Limits.** A driver that is loaded by a thread of the kernel while the devices already sleep still waits until they are awake.
+
+**Tested.** `scripts/test-sleep-order.sh` passes; it does not have this lock. The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
+
+## 2026-12-26 - fsync() now empties the cache of the drive on FAT, NTFS, SMB and disks (#6145, #6150, #6151, #6152)
+
+**Problem.** `fsync()` promises that data is safe when the power goes. In four places it said so too early.
+
+- FAT and NTFS wrote everything to the drive, but never told it to empty its own write cache.
+- `fsync()` on a disk itself (`/dev/disk/.../raw`), as `dd conv=fsync` does, was empty.
+- On an SMB share the file was opened for reading to do the sync. The server only takes the request for a file that is open for writing, so `smbfs` did not send it.
+
+**What changed.**
+
+- FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
+- `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
+- The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
+- An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
+- The kernel calls the same function of a file system for every file that it no longer keeps in memory. FAT and NTFS then do not tell the drive anything, as that would cost a flush for each file. They count the programs that have a file open for that.
+- The first run in QEMU stopped in the kernel debugger when an NTFS disk was unmounted: the root folder was let go after the device was closed. Now it goes first, as on every other file system.
+
+**Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
+
+## 2026-12-26 - BFS: the first change on a damaged volume cannot hang it
+
+**Problem ([#6125](https://github.com/r5-operating-system/r5os/issues/6125)).** After a mount a thread reads the block bitmap, and keeps the allocator locked for that. When the bitmap said that a part of the log was free, that thread repaired it, and waited for the journal. Everybody else locks the journal first and then the allocator, so a program that changed a file at that moment could wait for the thread, and the thread for the program, for good. The unmount had the same order the other way: it kept the allocator locked while it waited for the log flusher, which needs that lock when a write of the log fails. Found by reading. Haiku has the first one as well.
+
+**What changed.** The mount looks at those bits itself, before the thread starts and before anybody can use the volume, and writes the repair to the disk (`BlockAllocator::_ReserveSystemBlocks()`). It waits until that is really there, because the thread reads the bitmap from the disk and not from the block cache. That costs reading one block of the bitmap on most volumes. The count of free space includes the repair now. The unmount only waits until the thread is done, and lets go of the lock.
+
+**Tested.** The host tests of BFS now stop as soon as anybody locks the journal while they have the allocator, in every test. Without the changes that happens at the first unmount, and with only the unmount changed at the mount of a volume with a hole in the bitmap. A new test makes such a hole, and checks that no file gets those blocks and that the repair is on the disk. The hang itself needs two threads and was not reproduced. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - ext4: three small faults, and the host test mounts again
+
+**Problem ([#5980](https://github.com/r5-operating-system/r5os/issues/5980)).** Making a file went on after a read error in the folder, so a name could end up in it twice. A new block with extents kept what the disk had behind its entries, so a bit of an old file stayed readable on the raw disk. And the number of the block with attributes was read without its high 16 bits, which gives the wrong block on a volume of more than 2^32 blocks.
+
+The host test of ext2 also failed in all cases since [#6213](https://github.com/r5-operating-system/r5os/pull/6213), which I only noticed now. That change starts a thread at the mount, and `fs_shell` has no threads. The checks on GitHub skip this test, and I had run other tests for that pull request.
+
+**What changed.** The error of the search is returned, new extent blocks are cleared, and `Inode::AttributesBlock()` gives the whole number for reading and for removing. A number behind the end of the volume is not read. For the test, the thread calls are stand-ins in `ext2_host.h`: the log is then written when it is full, by `sync()` and at the unmount.
+
+**Tested.** The host tests pass: 732 cases of renaming, removing and making files, with `e2fsck` after each. None of them looks at the three faults themselves. Not in QEMU.
+
 ## 2026-12-26 - Display: "Turn off the display" works, by the timer and the lid
 
 **Problem ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).** Two mistakes, one behind the other.

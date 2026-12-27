@@ -564,6 +564,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         status, output = run_compile([cxx, *SANITIZE, *linked,
             "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
             "-Wl,--wrap=fssh_file_cache_write,--wrap=fssh_ioctl",
+            "-Wl,--wrap=fssh_recursive_lock_init,--wrap=fssh_recursive_lock_lock",
             "-Wl,--wrap=_ZN9BPlusTree6InsertER11TransactionPKhtl",
             "-Wl,--wrap=_ZN11Transaction5StartEP6Volumelb",
             "-Wl,--wrap=_ZN7Journal6UnlockEP11Transactionb",
@@ -1427,6 +1428,38 @@ def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_reserved_blocks(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """The bitmap says that a part of the log is free: the mount repairs that,
+    and nobody may get those blocks (#6125)."""
+    name = "a part of the log is free in the bitmap"
+    print(f"== bfs: {name}")
+    image = "reserved.img"
+    shutil.copy2(work / "volume.img", work / image)
+    first, last = (byte // 2048
+        for byte in bfs_log_range(work / image))
+    with open(work / image, "r+b") as file:
+        # 8 blocks per byte; the bitmap starts in block 1
+        file.seek(2048 + first // 8 + 1)
+        file.write(bytes((last - first) // 8 - 2))
+    problems, output = fssh_session(binary, work, env, name, [
+        ("mkdir /myfs/new", False),
+        ("r5write /myfs/new/f - n 0 3000000 all 0", False), ("sync", False),
+        ("checkfs", False), ("quit", False)], image)
+    problems += checkfs_damage(output, 1)
+    if "was not reserved" not in output:
+        problems.append("the mount did not see it")
+    again, output = fssh_session(binary, work, env, name + ", mount again", [
+        ("ls /myfs/new", False), ("checkfs", False), ("quit", False)], image)
+    problems += again + checkfs_damage(output, 1)
+    if "was not reserved" in output:
+        problems.append("the repair was not written")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at BlockAllocator::_ReserveSystemBlocks()")
+    else:
+        result.passed.append(f"bfs: {name}")
 def run_bfs_repairs(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """Damage that takes checkfs more than one run, or that it cannot repair at
@@ -1875,6 +1908,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_two_names(binary, work, env, result)
     run_bfs_no_block(binary, work, env, result)
     run_bfs_links(binary, work, env, result)
+    run_bfs_reserved_blocks(binary, work, env, result)
     run_bfs_index_errors(binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
