@@ -577,6 +577,96 @@ Journal::_WritePartialTransactionToLog(JournalHeader* descriptorBlock,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The current transaction is in the log: its blocks can go to their place.
+	With \a detached that is only its main part, and the sub transaction becomes
+	the current one.
+*/
+status_t
+Journal::_EndTransaction(bool detached, LogEntry* logEntry)
+{
+	if (detached) {
+		int32 id = cache_detach_sub_transaction(fFilesystemBlockCache,
+			fTransactionID, _TransactionWritten, logEntry);
+		if (id < B_OK) {
+			// The sub transaction is not in the log, so its owner has to know
+			fFilesystemVolume->Fail(id, "a transaction could not be split");
+			return id;
+		}
+
+		fTransactionID = id;
+		fHasSubTransaction = false;
+		fUnwrittenTransactions = 1;
+		return B_OK;
+	}
+
+	fHasSubTransaction = false;
+	status_t status = cache_end_transaction(fFilesystemBlockCache,
+		fTransactionID, _TransactionWritten, logEntry);
+	if (status != B_OK) {
+		// The transaction is complete in the log and counts, but the cache
+		// still has it open. It stays open until the volume is unmounted.
+		fFilesystemVolume->Fail(status, "a transaction could not be ended");
+		fUnwrittenTransactions = 1;
+		return B_OK;
+	}
+
+	fUnwrittenTransactions = 0;
+	return status;
+}
+
+
+/*!	Writes the blocks of older transactions to their place, until an entry of
+	\a length blocks fits in the log. Returns the last error, also when there is
+	enough space: a block that cannot be written only keeps the log from its own
+	entry on. The caller holds fLock.
+*/
+status_t
+Journal::_MakeSpaceInLog(size_t length)
+{
+	// The log flusher may not have come to the entries that are finished
+	status_t status = _MoveLogStart(false);
+
+	while (length >= FreeLogBlocks() && !fFilesystemVolume->HasFailed()) {
+		uint32 before = FreeLogBlocks();
+
+		status = cache_sync_transaction(fFilesystemBlockCache, fTransactionID);
+		if (status != B_OK) {
+			// It did not wait for the notifications of what it could write.
+			// There is no transaction with this ID, so this only waits.
+			cache_sync_transaction(fFilesystemBlockCache, -1);
+		}
+
+		status_t moveStatus = _MoveLogStart(false);
+		if (moveStatus != B_OK)
+			return moveStatus;
+
+		if (FreeLogBlocks() <= before)
+			break;
+	}
+
+	return status;
+}
+
+
+/*!	What was written until now is on the disk after this, also the start of the
+	log. The caller holds fLock, so that does not move meanwhile.
+*/
+status_t
+Journal::_FlushDriveCache()
+{
+	status_t status = fFilesystemVolume->FlushDriveCache();
+	if (status == B_OK && fJournalVolume != fFilesystemVolume)
+		status = fJournalVolume->FlushDriveCache();
+	if (status == B_OK)
+		fFlushedLogStart = fLogStart;
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Journal::_WriteTransactionToLog()
 {
@@ -856,96 +946,6 @@ Journal::_WriteTransactionToLog()
 
 	return B_OK;
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	The current transaction is in the log: its blocks can go to their place.
-	With \a detached that is only its main part, and the sub transaction becomes
-	the current one.
-*/
-status_t
-Journal::_EndTransaction(bool detached, LogEntry* logEntry)
-{
-	if (detached) {
-		int32 id = cache_detach_sub_transaction(fFilesystemBlockCache,
-			fTransactionID, _TransactionWritten, logEntry);
-		if (id < B_OK) {
-			// The sub transaction is not in the log, so its owner has to know
-			fFilesystemVolume->Fail(id, "a transaction could not be split");
-			return id;
-		}
-
-		fTransactionID = id;
-		fHasSubTransaction = false;
-		fUnwrittenTransactions = 1;
-		return B_OK;
-	}
-
-	fHasSubTransaction = false;
-	status_t status = cache_end_transaction(fFilesystemBlockCache,
-		fTransactionID, _TransactionWritten, logEntry);
-	if (status != B_OK) {
-		// The transaction is complete in the log and counts, but the cache
-		// still has it open. It stays open until the volume is unmounted.
-		fFilesystemVolume->Fail(status, "a transaction could not be ended");
-		fUnwrittenTransactions = 1;
-		return B_OK;
-	}
-
-	fUnwrittenTransactions = 0;
-	return status;
-}
-
-
-/*!	Writes the blocks of older transactions to their place, until an entry of
-	\a length blocks fits in the log. Returns the last error, also when there is
-	enough space: a block that cannot be written only keeps the log from its own
-	entry on. The caller holds fLock.
-*/
-status_t
-Journal::_MakeSpaceInLog(size_t length)
-{
-	// The log flusher may not have come to the entries that are finished
-	status_t status = _MoveLogStart(false);
-
-	while (length >= FreeLogBlocks() && !fFilesystemVolume->HasFailed()) {
-		uint32 before = FreeLogBlocks();
-
-		status = cache_sync_transaction(fFilesystemBlockCache, fTransactionID);
-		if (status != B_OK) {
-			// It did not wait for the notifications of what it could write.
-			// There is no transaction with this ID, so this only waits.
-			cache_sync_transaction(fFilesystemBlockCache, -1);
-		}
-
-		status_t moveStatus = _MoveLogStart(false);
-		if (moveStatus != B_OK)
-			return moveStatus;
-
-		if (FreeLogBlocks() <= before)
-			break;
-	}
-
-	return status;
-}
-
-
-/*!	What was written until now is on the disk after this, also the start of the
-	log. The caller holds fLock, so that does not move meanwhile.
-*/
-status_t
-Journal::_FlushDriveCache()
-{
-	status_t status = fFilesystemVolume->FlushDriveCache();
-	if (status == B_OK && fJournalVolume != fFilesystemVolume)
-		status = fJournalVolume->FlushDriveCache();
-	if (status == B_OK)
-		fFlushedLogStart = fLogStart;
-	return status;
-}
-// SPDX-SnippetEnd
 
 
 status_t
