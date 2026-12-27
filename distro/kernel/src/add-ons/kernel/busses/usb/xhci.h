@@ -153,6 +153,9 @@ struct xhci_endpoint {
 	// How often its transfers were cancelled. A transfer with another fragment
 	// is not on td_list for a moment, and must not come back after that.
 	uint32			cancels;
+	// The fragmented transfer that is being finished. It is not on td_list then,
+	// and other transfers are refused until its next fragment is.
+	Transfer*		finishing_fragment;
 	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
