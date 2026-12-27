@@ -432,12 +432,6 @@ DataContainer::_DoCacheIO(off_t offset, uint8* buffer, ssize_t length,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (error != B_OK && isWrite) {
-		// The pages that were new are gone again, also those already filled.
-		offset -= originalLength - length;
-		buffer -= originalLength - length;
-		length = originalLength;
-	}
 	if ((error == B_BUSY || error == B_BAD_ADDRESS) && retriesAllowed) {
 		// The buffer may not be in memory yet, and that cannot be waited for
 		// while the pages are busy. As in the file cache, bring it in and keep
