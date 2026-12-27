@@ -84,6 +84,13 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	uint8		trb_completion_code;
 	int32		td_transferred;
 	int32		trb_left;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What the device sent or took in the data stage of a control transfer, -1
+	// as long as no event told.
+	int32		data_stage_length;
+	// SPDX-SnippetEnd
 };
 
 
@@ -349,8 +356,13 @@ private:
 
 			size_t				WriteDescriptor(xhci_td *descriptor,
 									generic_io_vec *vector, size_t vectorCount, bool physical);
-			size_t				ReadDescriptor(xhci_td *descriptor,
-									generic_io_vec *vector, size_t vectorCount, bool physical);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			size_t				ReadDescriptor(xhci_td* descriptor,
+									generic_io_vec* vector, size_t vectorCount,
+									bool physical, size_t maxLength);
+			// SPDX-SnippetEnd
 
 			status_t			_LinkDescriptorForPipe(xhci_td *descriptor,
 									xhci_endpoint *endpoint);
