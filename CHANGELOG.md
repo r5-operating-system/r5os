@@ -22,8 +22,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Every USB device on that controller is gone until the computer restarts**, also a USB disk that R5 runs from, or the only keyboard. The syslog says "the controller does not answer any more" and "controller stopped. All USB devices on it are gone until the computer restarts". For the rest of the system the devices are unplugged.
 - Another command that gets no answer in 0.8 seconds is taken back, as the specification describes (xHCI 1.2, 4.6.1.2). It used to stay in front of all later commands. A controller that works can be stuck like that when a device never accepts its address, and then a stop would have waited behind it. If the controller does not take it back within 5 seconds either, it is stopped too.
 - An answer without an interrupt is seen within 50 ms, also when the thread that handles the events is busy. Before, there was one extra look.
-- An answer that comes too late is never taken for the answer to the next command.
-- The 5 seconds are counted in short waits. Time in which the whole computer stood still, such as a paused virtual machine, does not count.
+- An answer that comes too late is never taken for the answer to the next command. That includes the answers to the empty commands that fill up the ring after a command is taken back, and old ones that the event thread has not processed yet.
+- When the controller does not disable the slot of a device, the driver keeps the memory of that slot and logs it. The controller may still use it. It used to free it.
+- A device whose port says "empty" is always taken away, on every USB hub. If it was unplugged while its port was settling, the stack could miss that, and the device stayed for ever.
+- The 5 seconds are counted in short waits. Time in which the whole computer stood still, such as a paused virtual machine, does not count. The stack now counts its own waits like that too: it could stop the system after such a pause. The driver does the same when it waits for a register. After a long pause it could report a time-out although the register was right, and after a sleep that would now cost all devices on the controller.
 - After a sleep, a controller that does not start again is treated the same way.
 - The stack waits longer before it reports an endpoint as still in use (12 seconds, was 5) or stops the system (15 seconds, was 10), because a cancel can take longer now.
 
@@ -31,9 +33,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Other controllers.** UHCI, OHCI and EHCI need no change. Their drivers copy the data, so the controller never has the address of the caller's memory.
 
-**Limits.** The controller is not started again. A controller that does answer, but refuses to stop, is treated as before.
+**Limits.** The controller is not started again. A controller that does answer, but refuses to stop an endpoint that runs, is treated as before: its transfers end. The issue stays open for that. QEMU always starts the command ring with cycle bit 1 again (reported in the review, from `hw/usb/hcd-xhci.c`), so after a command is taken back there, a working controller could be stopped. QEMU answers a command at once, so no normal way to get there is known. If the event ring fills up while the event thread waits for an endpoint, a working controller cannot answer either. No case of that is known.
 
-**Tested.** On the host only. `scripts/test-xhci-fragments.sh` has 21 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, and a stuck command. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
+**Tested.** On the host only. `scripts/test-xhci-fragments.sh` has 29 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, a stuck command, and a slot that is not disabled. `scripts/test-usb-stack.sh` has three more: a device that is lost while its port settles, and two with a computer that stands still. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
 
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 

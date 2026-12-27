@@ -736,6 +736,12 @@ Hub::Explore(change_item **changeList)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (fChildren[i] != NULL
+			&& (fPortStatus[i].status & PORT_STATUS_CONNECTION) == 0) {
+			// The device is gone. The change can have been cleared already, by
+			// _DebouncePort() for a device that did not stay.
+			fPortStatus[i].change |= PORT_STATUS_CONNECTION;
+		}
 		bool freshConnection = (fPortStatus[i].change & PORT_STATUS_CONNECTION)
 			!= 0;
 		// SPDX-SnippetEnd

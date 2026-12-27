@@ -387,7 +387,12 @@ private:
 
 			// Command
 			void				DumpRing(xhci_trb *trb, uint32 size);
-			void				QueueCommand(xhci_trb *trb);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				QueueCommand(xhci_trb* trb, bool wait);
+			void				_SkipOldEvents();
+			// SPDX-SnippetEnd
 			void				HandleCmdComplete(xhci_trb *trb);
 			void				HandleTransferComplete(xhci_trb *trb);
 			status_t			DoCommand(xhci_trb *trb);
@@ -581,6 +586,15 @@ private:
 			uint16				fEventIdx;
 			uint16				fCmdIdx;
 			uint8				fEventCcs;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32				fEventPosition;
+				// fEventIdx, and fEventCcs in the upper half, in one piece
+			uint16				fCmdEventIdx;
+			uint8				fCmdEventCcs;
+				// where the answer to the last command can be
+			// SPDX-SnippetEnd
 			uint8				fCmdCcs;
 
 			// SPDX-SnippetBegin

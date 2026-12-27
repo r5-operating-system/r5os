@@ -60,6 +60,7 @@ static const bigtime_t kCommandTimeout = 800000;
 // in Linux (XHCI_CMD_DEFAULT_TIMEOUT, xhci.h).
 static const bigtime_t kControllerTimeout = 5000000;
 static const bigtime_t kCommandPollInterval = 50000;
+static const bigtime_t kAbortPollInterval = 10000;
 // SPDX-SnippetEnd
 
 
@@ -478,6 +479,9 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	memset(fPortLost, 0, sizeof(fPortLost));
 	fAsleep = false;
 	fDead = false;
+	fEventPosition = 1 << 16;
+	fCmdEventIdx = 0;
+	fCmdEventCcs = 1;
 	fPoweredDown = false;
 	fSwitchedPorts = false;
 	// SPDX-SnippetEnd
@@ -1540,6 +1544,7 @@ XHCI::Resume()
 		memset(fEventRing, 0, XHCI_MAX_EVENTS * sizeof(xhci_trb));
 		fEventIdx = 0;
 		fEventCcs = 1;
+		atomic_set(&fEventPosition, 1 << 16);
 	}
 
 	WriteRunReg32(XHCI_ERSTSZ(0), XHCI_ERSTS_SET(1));
@@ -2090,6 +2095,21 @@ XHCI::_FreeDescriptors(DoublyLinkedList<xhci_td>& tdList, bool force)
 		FreeDescriptor(td);
 		if (transfer != NULL)
 			_EndTransfers(&transfer, 1, B_DEV_NOT_READY, force);
+	}
+}
+
+
+/*!	For descriptors that the controller may use for ever. They are not freed. A
+	transfer that one still has gets an error.
+*/
+void
+XHCI::_KeepDescriptors(DoublyLinkedList<xhci_td>& tdList)
+{
+	while (xhci_td* td = tdList.RemoveHead()) {
+		Transfer* transfer = td->transfer;
+		td->transfer = NULL;
+		if (transfer != NULL)
+			_EndTransfers(&transfer, 1, B_DEV_NOT_READY);
 	}
 }
 
@@ -3998,14 +4018,24 @@ XHCI::FreeDevice(Device* usbDevice)
 void
 XHCI::CleanupDevice(xhci_device* device)
 {
-	if (device->slot != 0) {
-		DisableSlot(device->slot);
-		fDcba->baseAddress[device->slot] = 0;
-	}
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (device->slot != 0) {
+		const status_t status = DisableSlot(device->slot);
+		if (status != B_OK && !fDead) {
+			// The controller may still use the contexts, the rings and what is
+			// on them.
+			TRACE_ERROR("slot %u: could not be disabled (%s), its memory is "
+				"kept\n", device->slot, strerror(status));
+			_KeepDescriptors(device->endpoints[0].td_list);
+			_KeepDescriptors(device->kept_tds);
+			memset((void*)device, 0, sizeof(xhci_device));
+			return;
+		}
+		fDcba->baseAddress[device->slot] = 0;
+	}
+
 	// After Disable Slot the controller no longer uses the contexts.
 	// SPDX-SnippetEnd
 	if (device->trb_addr != 0)
@@ -5035,8 +5065,12 @@ XHCI::Ring(uint8 slot, uint8 endpoint)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	As in Haiku, but only with \a wait does DoCommand() get the answer. */
 void
-XHCI::QueueCommand(xhci_trb* trb)
+XHCI::QueueCommand(xhci_trb* trb, bool wait)
 {
 	uint8 i, j;
 	uint32 temp;
@@ -5057,14 +5091,12 @@ XHCI::QueueCommand(xhci_trb* trb)
 	else
 		temp &= ~TRB_3_CYCLE_BIT;
 	temp &= ~TRB_3_TC_BIT;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// first, because the answer can come as soon as the cycle bit is there
-	atomic_set64((int64*)&fCmdAddr, fErst->rs_addr
-		+ (XHCI_MAX_EVENTS + i) * sizeof(xhci_trb));
+	if (wait) {
+		// first, because the answer can come as soon as the cycle bit is there
+		atomic_set64((int64*)&fCmdAddr, fErst->rs_addr
+			+ (XHCI_MAX_EVENTS + i) * sizeof(xhci_trb));
+	}
 	memory_write_barrier();
-	// SPDX-SnippetEnd
 	fCmdRing[i].flags = B_HOST_TO_LENDIAN_INT32(temp);
 
 	i++;
@@ -5082,6 +5114,7 @@ XHCI::QueueCommand(xhci_trb* trb)
 	fCmdIdx = i;
 	fCmdCcs = j;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -5412,7 +5445,14 @@ XHCI::DoCommand(xhci_trb* trb)
 	const bool mustAnswer = type == TRB_TYPE_STOP_ENDPOINT
 		|| type == TRB_TYPE_SET_TR_DEQUEUE;
 
-	QueueCommand(trb);
+	// Nothing from before is for this command.
+	int32 semCount = 0;
+	get_sem_count(fCmdCompSem, &semCount);
+	if (semCount > 0)
+		acquire_sem_etc(fCmdCompSem, semCount, B_RELATIVE_TIMEOUT, 0);
+	_SkipOldEvents();
+
+	QueueCommand(trb, true);
 	Ring(0, 0);
 
 	status_t status = _WaitForCommand(
@@ -5426,12 +5466,6 @@ XHCI::DoCommand(xhci_trb* trb)
 		Unlock();
 		return status;
 	}
-
-	// eat up sems that have been released by multiple interrupts
-	int32 semCount = 0;
-	get_sem_count(fCmdCompSem, &semCount);
-	if (semCount > 0)
-		acquire_sem_etc(fCmdCompSem, semCount, B_RELATIVE_TIMEOUT, 0);
 
 	uint32 completionCode = TRB_2_COMP_CODE_GET(fCmdResult[0]);
 	TRACE("command complete\n");
@@ -5487,40 +5521,63 @@ XHCI::_WaitForCommand(bigtime_t timeout)
 }
 
 
-/*!	Looks for the answer to the last command among the events that are not
-	processed yet, and leaves it there.
+/*!	The answer to the next command comes after the events that are there now.
+	Those can have one to an older command at the same place of its ring, when
+	the event thread has been waiting for long. The caller has the bus locked.
+*/
+void
+XHCI::_SkipOldEvents()
+{
+	const uint32 position = atomic_get(&fEventPosition);
+	fCmdEventIdx = position & 0xffff;
+	fCmdEventCcs = position >> 16;
+	for (int32 i = 0; i < XHCI_MAX_EVENTS; i++) {
+		const uint32 flags
+			= B_LENDIAN_TO_HOST_INT32(fEventRing[fCmdEventIdx].flags);
+		if (((flags & TRB_3_CYCLE_BIT) != 0 ? 1 : 0) != fCmdEventCcs)
+			break;
+		if (++fCmdEventIdx == XHCI_MAX_EVENTS) {
+			fCmdEventIdx = 0;
+			fCmdEventCcs ^= 1;
+		}
+	}
+}
+
+
+/*!	Looks for the answer to the last command among the events that came after it
+	was sent, and leaves it there. When the event thread has processed it, that
+	has taken fCmdAddr.
 */
 bool
 XHCI::_FindCommandEvent(uint32* result)
 {
-	// When the event thread has the lock, it changes the index only at its end.
-	const bool locked = mutex_trylock(&fEventLock) == B_OK;
-	bool found = false;
-	uint16 index = fEventIdx;
-	uint8 cycle = fEventCcs;
-	for (int32 i = 0; i < XHCI_MAX_EVENTS && !found; i++) {
+	const uint64 command = atomic_get64((int64*)&fCmdAddr);
+	if (command == 0)
+		return false;
+
+	uint16 index = fCmdEventIdx;
+	uint8 cycle = fCmdEventCcs;
+	for (int32 i = 0; i < XHCI_MAX_EVENTS; i++) {
 		const xhci_trb* event = &fEventRing[index];
 		const uint32 flags = B_LENDIAN_TO_HOST_INT32(event->flags);
 		if (((flags & TRB_3_CYCLE_BIT) != 0 ? 1 : 0) != cycle)
-			break;
+			return false;
 
 		memory_read_barrier();
 		if (TRB_3_TYPE_GET(flags) == TRB_TYPE_COMMAND_COMPLETION
-			&& event->address == fCmdAddr
+			&& event->address == command
 			&& TRB_2_COMP_CODE_GET(event->status)
 				!= COMP_COMMAND_RING_STOPPED) {
 			result[0] = event->status;
 			result[1] = flags;
-			found = true;
+			return true;
 		}
 		if (++index == XHCI_MAX_EVENTS) {
 			index = 0;
 			cycle ^= 1;
 		}
 	}
-	if (locked)
-		mutex_unlock(&fEventLock);
-	return found;
+	return false;
 }
 
 
@@ -5535,13 +5592,13 @@ XHCI::_AbortCommand()
 {
 	// The controller goes on at another place than that of the old command, so
 	// that a late answer is not taken for one to the next. That place has to be
-	// at a multiple of 64 bytes. The commands in between are not run.
+	// at a multiple of 64 bytes. The commands in between do nothing, and nobody
+	// waits for them: they are run when the old command ends just now.
 	while ((fCmdIdx * sizeof(xhci_trb)) % 64 != 0) {
 		xhci_trb noop = {};
 		noop.flags = TRB_3_TYPE(TRB_TYPE_CMD_NOOP);
-		QueueCommand(&noop);
+		QueueCommand(&noop, false);
 	}
-	atomic_set64((int64*)&fCmdAddr, 0);
 	memory_write_barrier();
 
 	const uint64 next = fErst->rs_addr
@@ -5556,8 +5613,8 @@ XHCI::_AbortCommand()
 		while ((ReadOpReg(XHCI_CRCR_LO) & CRCR_CRR) != 0) {
 			if (waited >= kControllerTimeout)
 				return B_TIMED_OUT;
-			snooze(1000);
-			waited += 1000;
+			snooze(kAbortPollInterval);
+			waited += kAbortPollInterval;
 		}
 	}
 
@@ -5666,7 +5723,16 @@ XHCI::DisableSlot(uint8 slot)
 	trb.status = 0;
 	trb.flags = TRB_3_TYPE(TRB_TYPE_DISABLE_SLOT) | TRB_3_SLOT(slot);
 
-	return DoCommand(&trb);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t status = DoCommand(&trb);
+	if (status == B_IO_ERROR
+		&& TRB_2_COMP_CODE_GET(trb.status) == COMP_SLOT_NOT_ENABLED) {
+		return B_OK;
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -5902,6 +5968,11 @@ XHCI::ProcessEvents()
 
 	fEventIdx = i;
 	fEventCcs = j;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_set(&fEventPosition, i | (j << 16));
+	// SPDX-SnippetEnd
 
 	uint64 addr = fErst->rs_addr + i * sizeof(xhci_trb);
 	WriteRunReg32(XHCI_ERDP_LO(0), (uint32)addr | ERDP_BUSY);
@@ -6233,17 +6304,18 @@ XHCI::ReadOpReg(uint32 reg)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 atomozero
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	One turn counts for 10 ms at most, so that time in which this thread, or the
+	whole computer, stood still is not held against the controller.
+*/
 inline status_t
 XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 {
-	bigtime_t start = system_time();
+	bigtime_t waited = 0;
 	bool reported = false;
 	uint32 value = ReadOpReg(reg);
 	while ((value & mask) != expected) {
-		snooze(1000);
-		value = ReadOpReg(reg);
-		bigtime_t waited = system_time() - start;
 		if (!reported && waited > 100000) {
 			TRACE("delay waiting on reg 0x%" B_PRIX32 " match 0x%" B_PRIX32
 				" (0x%" B_PRIX32 ")\n",	reg, expected, mask);
@@ -6255,6 +6327,10 @@ XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 				"\n", reg, expected, mask, value);
 			return B_ERROR;
 		}
+		const bigtime_t start = system_time();
+		snooze(1000);
+		waited += min_c(system_time() - start, 10000);
+		value = ReadOpReg(reg);
 	}
 	return B_OK;
 }

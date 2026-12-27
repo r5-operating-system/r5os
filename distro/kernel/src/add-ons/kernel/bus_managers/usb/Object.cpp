@@ -58,17 +58,13 @@ Object::WaitForIdle()
 	// Another command that has to be taken back can go first. An isochronous
 	// transfer can finish several frames after it was cancelled.
 	// Only what takes longer than all of that is a fault.
-	const bigtime_t start = system_time();
+	PatientWait wait(15000000);
 	bool reported = false;
-	while (CountReferences() != 1) {
-		const bigtime_t waited = system_time() - start;
-		if (waited > 15000000)
-			break;
-		if (waited > 500000 && !reported) {
+	while (CountReferences() != 1 && wait.Turn()) {
+		if (wait.Waited() > 500000 && !reported) {
 			TRACE_ERROR("USB object is still in use, waiting\n");
 			reported = true;
 		}
-		snooze(100);
 	}
 	// SPDX-SnippetEnd
 

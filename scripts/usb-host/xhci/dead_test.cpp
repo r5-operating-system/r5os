@@ -27,7 +27,9 @@ static std::string sLog;
 	} while (0)
 
 #define memory_read_barrier()
-#define memory_write_barrier()
+static void other_threads();
+#define memory_write_barrier() other_threads()
+	// where another thread and the controller can come in between
 #define B_PRIxPHYSADDR PRIx64
 #define B_PRIX32 PRIX32
 #define B_PRIu8 PRIu8
@@ -57,6 +59,15 @@ atomic_get_and_set64(int64* value, int64 set)
 }
 
 
+static inline int32 atomic_set(int32* value, int32 set)
+{
+	int32 old = *value;
+	*value = set;
+	return old;
+}
+
+
+static inline int64 atomic_get64(int64* value) { return *value; }
 static inline void atomic_set64(int64* value, int64 set) { *value = set; }
 
 
@@ -125,6 +136,13 @@ struct xhci_device;
 
 struct xhci_device {
 	uint8			slot;
+	area_id			trb_area;
+	addr_t			trb_addr;
+	area_id			input_ctx_area;
+	addr_t			input_ctx_addr;
+	area_id			device_ctx_area;
+	addr_t			device_ctx_addr;
+	DoublyLinkedList<xhci_td> kept_tds;
 	struct xhci_device_ctx* device_ctx;
 	xhci_endpoint	endpoints[XHCI_MAX_ENDPOINTS - 1];
 };
@@ -154,13 +172,17 @@ public:
 					bool force = false);
 	status_t	_WaitForCommand(bigtime_t timeout);
 	bool		_FindCommandEvent(uint32* result);
+	void		_SkipOldEvents();
+	void		_KeepDescriptors(DoublyLinkedList<xhci_td>& tdList);
+	void		CleanupDevice(xhci_device* device);
+	status_t	DisableSlot(uint8 slot);
 	status_t	_AbortCommand();
 	status_t	_DoEndpointCommand(xhci_trb* trb);
 	void		_StopForGood();
 	uint8		_GetEndpointState(xhci_endpoint* endpoint);
 	void		ProcessEvents();
 	void		HandleCmdComplete(xhci_trb* trb);
-	void		QueueCommand(xhci_trb* trb);
+	void		QueueCommand(xhci_trb* trb, bool wait);
 	status_t	DoCommand(xhci_trb* trb);
 	void		Ring(uint8 slot, uint8 endpoint);
 	status_t	Noop();
@@ -189,7 +211,9 @@ public:
 	uint32		ReadDoorReg32(uint32) { return 0; }
 	uint32		_ReadContext(uint32* p) { return *p; }
 	uint64		_ReadContext(uint64* p) { return *p; }
-	void		FreeDescriptor(xhci_td* td) { delete[] td->trbs; delete td; }
+	void		FreeDescriptor(xhci_td* td)
+					{ delete[] td->trbs; delete td; freed++; }
+	void		_FreeDMAArea(area_id, phys_addr_t) { freed++; }
 	void		HandleTransferComplete(xhci_trb*) {}
 
 	mutex		fLock = {};
@@ -212,6 +236,11 @@ public:
 	uint16		fCmdIdx = 0;
 	uint8		fEventCcs = 1;
 	uint8		fCmdCcs = 1;
+	int32		fEventPosition = 1 << 16;
+	uint16		fCmdEventIdx = 0;
+	uint8		fCmdEventCcs = 1;
+	struct { uint64 baseAddress[256]; }* fDcba;
+	int			freed = 0;
 	pci_info*	fPCIInfo;
 	pci_device_module_info* fPci;
 	pci_device*	fDevice = NULL;
@@ -238,11 +267,15 @@ struct Controller {
 	bool		eventThreadStuck = false;
 	bool		gone = false;
 		// every register is all ones
+	bigtime_t	between = 0;
+		// how long a thread is away at a barrier
+	int			disableResult = COMP_SUCCESS;
 
 	XHCI		driver;
 	Stack		stack;
 	pci_info	info = {};
 	pci_device_module_info pci = {};
+	std::remove_pointer<decltype(XHCI::fDcba)>::type dcba = {};
 	xhci_erst_element erst = {};
 	xhci_trb*	rings;
 	xhci_device_ctx context = {};
@@ -308,6 +341,7 @@ Controller::Controller()
 	driver.fCmdRing = next = rings + XHCI_MAX_EVENTS;
 	driver.fCmdRing[XHCI_MAX_COMMANDS - 1].address = (addr_t)driver.fCmdRing;
 	driver.fPCIInfo = &info;
+	driver.fDcba = &dcba;
 	driver.fStack = &stack;
 	pci.read_pci_config = [](pci_device*, uint16, uint8) -> uint32
 		{ return sIt->gone ? 0xffff : sIt->pciCommand; };
@@ -375,7 +409,7 @@ Controller::Answer()
 	const int type = TRB_3_TYPE_GET(current->flags);
 	if (type == TRB_TYPE_STOP_ENDPOINT)
 		Endpoint() = ENDPOINT_STATE_STOPPED;
-	Event(COMP_SUCCESS, current);
+	Event(type == TRB_TYPE_DISABLE_SLOT ? disableResult : COMP_SUCCESS, current);
 	current = NULL;
 	answerAt = kNever;
 }
@@ -478,11 +512,32 @@ XHCI::WriteDoorReg32(uint32 reg, uint32)
 }
 
 
+static void
+other_threads()
+{
+	static bool sInside;
+	if (sInside || sIt->between == 0)
+		return;
+	sInside = true;
+	const bigtime_t end = sNow + sIt->between;
+	while (sNow < end) {
+		const int answers = sIt->sems[0];
+		sIt->sems[0] = 0;
+			// (so that it does not stop for one)
+		sIt->RunUntil(end);
+		sIt->sems[0] += answers;
+	}
+	sInside = false;
+}
+
+
 // #pragma mark - kernel
 
 
 static bigtime_t sStandStill;
 	// once, this time passes and the controller gets none of it
+static bigtime_t sAway;
+	// once, a short wait takes this long
 
 
 status_t
@@ -552,7 +607,8 @@ get_sem_count(sem_id id, int32* count)
 void
 snooze(bigtime_t time)
 {
-	const bigtime_t end = sNow + time;
+	const bigtime_t end = sNow + time + sAway;
+	sAway = 0;
 	while (sNow < end)
 		sIt->RunUntil(end);
 }
@@ -769,6 +825,84 @@ main()
 			ok = ok && !it.driver.fDead;
 		}
 		check(ok, "its late answer is not taken for one to the next command");
+	}
+	{
+		// It is done while the driver takes it back, and the controller goes on.
+		// The next command must get its own answer.
+		bool ok = true;
+		for (bigtime_t late = 800000; ok && late < 800040; late++) {
+			for (int before = 0; ok && before < 5; before++) {
+				Controller it;
+				for (int i = 0; i < before; i++)
+					it.driver.Noop();
+				it.delays[TRB_TYPE_ADDRESS_DEVICE] = late;
+				it.delays[TRB_TYPE_DISABLE_SLOT] = 300;
+				it.between = 5;
+				it.driver.SetAddress(0, false, 1);
+				ok = it.sems[0] == 0;
+				it.between = 0;
+				const bigtime_t start = sNow;
+				ok = ok && it.driver.DisableSlot(1) == B_OK
+					&& sNow - start >= 300 && !it.driver.fDead;
+			}
+		}
+		check(ok, "nor is one to the commands that fill up the ring");
+	}
+	{
+		// The event thread is stuck for more than a lap of the command ring, so
+		// old answers to a command at the same place are still there.
+		Controller it;
+		it.eventThreadStuck = true;
+		it.delays[TRB_TYPE_CMD_NOOP] = 60000;
+		bool ok = true;
+		for (int i = 0; ok && i < 40; i++) {
+			const bigtime_t start = sNow;
+			ok = it.driver.Noop() == B_OK && sNow - start >= 60000;
+		}
+		check(ok, "an old answer is not taken for a new one");
+	}
+	for (int mode = 0; mode < 4; mode++) {
+		// (0: done, 1: no answer, 2: refused, 3: there was no such slot)
+		Controller it;
+		xhci_device& device = it.testDevice;
+		Request request;
+		it.Queue(request);
+		device.kept_tds.TakeFrom(&device.endpoints[0].td_list);
+		device.trb_addr = device.input_ctx_addr = device.device_ctx_addr = 64;
+		it.dcba.baseAddress[1] = 64;
+		if (mode == 1)
+			it.delays[TRB_TYPE_DISABLE_SLOT] = kNever;
+		it.disableResult = mode == 2 ? COMP_TRB
+			: mode == 3 ? COMP_SLOT_NOT_ENABLED : COMP_SUCCESS;
+		const bool kept = mode == 1 || mode == 2;
+		static xhci_td* sKept[4];
+			// (so that it is no leak for the sanitizer)
+		sKept[mode] = kept ? device.kept_tds.Head() : NULL;
+		it.driver.CleanupDevice(&device);
+		static const char* const kWhat[] = {
+			"a slot is disabled: its memory is free",
+			"a slot is not disabled in time: its memory is kept",
+			"the controller refuses to disable a slot: the same",
+			"a slot that was not enabled: its memory is free"
+		};
+		check(!it.driver.fDead && request.callbacks == 1 && device.slot == 0
+				&& it.driver.freed == (kept ? 0 : 4)
+				&& it.dcba.baseAddress[1] == (kept ? 64 : 0)
+				&& logged("its memory is kept") == kept,
+			kWhat[mode]);
+	}
+	{
+		// This thread, or the computer, is away while a register changes.
+		Controller it;
+		it.haltDelay = 5000;
+		it.driver.WriteOpReg(XHCI_CMD, 0);
+		sAway = 60 * kSecond;
+		check(it.driver.WaitOpBits(XHCI_STS, STS_HCH, STS_HCH) == B_OK,
+			"a register that is right after a long pause is right");
+		const bigtime_t start = sNow;
+		check(it.driver.WaitOpBits(XHCI_STS, STS_HCH, 0) != B_OK
+				&& sNow - start >= 250000 && sNow - start < 300000,
+			"one that stays wrong is given up in time");
 	}
 	{
 		Controller it;
