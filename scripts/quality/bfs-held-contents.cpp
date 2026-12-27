@@ -20,8 +20,9 @@
 									every page is written and thrown out
 		r5contents peeked <old>		how often, and fails when it ever read one of
 									these letters, or less than was written
-		r5contents late <file> <letter> <pos> <length>	another program writes
-									this while a rename waits for the contents
+		r5contents late <file> <letter> <pos> <length> [cut]	another program
+									writes this (and cuts the file first), while
+									somebody waits for the contents
 
 	A sync writes the contents before BFS is called, as in the kernel.
 */
@@ -71,6 +72,7 @@ static std::string sLateFile;
 static char sLateLetter;
 static fssh_off_t sLatePos;
 static fssh_size_t sLateLength;
+static bool sLateCut;
 
 
 extern "C" {
@@ -203,7 +205,8 @@ __wrap_fssh_file_cache_write_back(void* ref,
 		// another program is faster than the caller
 		std::string file;
 		file.swap(sLateFile);
-		int fd = FSShell::_kern_open(-1, file.c_str(), FSSH_O_RDWR, 0);
+		int fd = FSShell::_kern_open(-1, file.c_str(),
+			FSSH_O_RDWR | (sLateCut ? FSSH_O_TRUNC : 0), 0);
 		if (fd >= 0) {
 			std::vector<char> data(sLateLength, sLateLetter);
 			FSShell::_kern_write(fd, sLatePos, &data[0], data.size());
@@ -414,11 +417,12 @@ command_contents(int argc, const char* const* argv)
 			|| sSeen.find_first_of(argv[2]) != std::string::npos
 				? FSSH_B_ERROR : FSSH_B_OK;
 	}
-	if (what == "late" && argc == 6) {
+	if (what == "late" && (argc == 6 || argc == 7)) {
 		sLateFile = argv[2];
 		sLateLetter = argv[3][0];
 		sLatePos = atoll(argv[4]);
 		sLateLength = atoll(argv[5]);
+		sLateCut = argc == 7;
 		return FSSH_B_OK;
 	}
 	return FSSH_B_BAD_VALUE;

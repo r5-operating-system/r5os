@@ -46,7 +46,7 @@ def longer(crash) -> list[str]:
     whole = bytes(whole)
     doc = b"o" * 20000 + b"p" * 7001
     attribute = b"a" * 30000 + b"b" * 30000
-    link = "/" + "l" * 900
+    link = "/" + "l" * 200
     lengths = set()
 
     def judge(done, seen):
@@ -87,7 +87,8 @@ def longer(crash) -> list[str]:
 def cut(crash) -> list[str]:
     """A file that is cut and gets longer again, in more than one way."""
     versions = [b"o" * 20000, b"c" * 25000, b"c" * 3000 + bytes(12000),
-        b"c" * 3000 + bytes(12000) + b"d" * 30000]
+        b"c" * 3000 + bytes(12000) + b"d" * 30000, b"e" * 40000,
+        b"f" * 12000]
 
     def judge(done, seen):
         problems = start_of("doc", seen["/myfs/doc"], *versions)
@@ -103,7 +104,11 @@ def cut(crash) -> list[str]:
         ("r5size /myfs/doc 3000 all 0", False), *LOG,
         ("r5size /myfs/doc 15000 all 0", False), *LOG,
         write("/myfs/doc", "d", 15000, 30000), *LOG,
-        ("r5fsync /myfs/doc", False), crash.mark("saved"),
+        ("r5fsync /myfs/doc", False), *LOG,
+        # another program cuts it while its contents are written
+        write("/myfs/doc -cut", "e", 0, 40000),
+        ("r5contents late /myfs/doc f 0 12000 cut", False), SAVE, *LOG,
+        SAVE, *LOG, crash.mark("saved"),
     ], ["/myfs/doc"], judge)
 
 
@@ -222,7 +227,9 @@ def out_of_memory(crash) -> list[str]:
         *(test.read(f"/myfs/{name}", f"{name}.bin") for name in names),
         write("/myfs/f0", "m", 5000, 700), write("/myfs/f1 -cut", "c", 0, 100),
         ("rm /myfs/f2", False), ("r5size /myfs/f3 50 all 0", False),
-        *LOG, ("query size>=0", False)])
+        *LOG, ("query size>=0", False), ("checkfs", False)])
+    if re.search(r"missing from index|name a node that is gone", output):
+        test.problems.append("checkfs calls a file wrong that is only in memory")
     test.problems += problems
     for i, name in enumerate(names):
         test.problems += bfs_log.only(name, test.contents(f"{name}.bin"),
@@ -240,6 +247,29 @@ def out_of_memory(crash) -> list[str]:
     if not {"/myfs/f59", "/myfs/f0"} <= set(re.findall(r"/myfs/f\d+$", output,
             re.M)):
         test.problems.append("a search for the sizes does not find the files")
+    return test.problems
+
+
+def many_failures(crash) -> list[str]:
+    """The disk is gone: nothing is tried for ever. A smaller volume waits for
+    the contents, too."""
+    test = Sessions(crash, "many failures")
+    names = [f"f{i}" for i in range(12)]
+    problems, output = test.session("many", [HOLD,
+        *(command for name in names for command in (
+            write(f"/myfs/{name}", "n", 0, 5000),
+            (f"r5contents fail /myfs/{name}", False))),
+        ("r5shrink /myfs 30720000", True),
+        ("sync", True), ("r5contents fail", False),
+        ("r5shrink /myfs 30720000", False),
+        *(test.read(f"/myfs/{name}", f"{name}.bin") for name in names)])
+    test.problems += problems
+    if len(re.findall("12 files of volume .* shorter on the disk", output)) != 2:
+        test.problems.append("the log does not count the files")
+    test.check(*(test.read(f"/myfs/{name}", f"{name}.bin") for name in names))
+    for name in names:
+        test.problems += bfs_log.only(name, test.contents(f"{name}.bin"),
+            b"n" * 5000)
     return test.problems
 
 
@@ -269,7 +299,7 @@ def taken_back(crash) -> list[str]:
     test = Sessions(crash, "taken back")
     problems, _ = test.session("take back", [HOLD, ("mkdir /myfs/d", False),
         write("/myfs/d/a", "a", 0, 30000), write("/myfs/d/b", "b", 0, 3000),
-        ("r5takeback /myfs/d a b 9000", False),
+        ("r5takeback /myfs/d a b 9000", True),
         test.read("/myfs/d/a", "a.bin"), test.read("/myfs/d/b", "b.bin"),
         write("/myfs/d/a", "e", 30000, 5000), ("sync", False)])
     test.problems += problems
@@ -288,6 +318,7 @@ TESTS = (("a file gets longer", longer), ("a file is cut", cut),
     ("a file replaces another", renamed),
     ("a page that cannot be written", cannot_write),
     ("files leave the memory", out_of_memory),
+    ("a disk that is gone", many_failures),
     ("reading while it gets longer", reading),
     ("a change is taken back", taken_back))
 

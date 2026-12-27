@@ -406,6 +406,23 @@ def sync(volume: Volume) -> list[str]:
     return problems
 
 
+def behind(volume: Volume) -> list[str]:
+    """checkfs makes the index again while the size of a file is not on the disk
+    yet (#6124), and that size comes after it."""
+    volume.restore()
+    volume.break_index("size", "leaves")
+    problems, output = volume.session("behind", [("r5contents hold", False),
+        ("r5write /myfs/t/f11 - n 0 30000 all 0", False), ("checkfs", False),
+        ("query size==30000", False), ("r5saver /myfs", False),
+        ("query size==30000", False), ("checkfs", False)])
+    if WRONG.search(output.rpartition("query")[2].rpartition("Recreating")[2]):
+        problems.append("there is still damage")
+    if output.count("  /myfs/t/f11\n") != 1:
+        problems.append("the size came to the index too early, or not at all")
+    return problems + volume.repaired("behind",
+        {f"f{i}" for i in range(volume.files)}, {})
+
+
 def gone(volume: Volume) -> list[str]:
     """An index that is removed is not a damaged one any more, and resizefs waits
     for checkfs."""
@@ -431,8 +448,10 @@ def gone(volume: Volume) -> list[str]:
 
 
 TESTS = (("changes go on", changes), ("each change", first),
-    ("no half change", half), ("old values", reused), ("no memory, a full disk", passing),
-    ("files that wait", sync), ("the index is removed", gone))
+    ("no half change", half), ("old values", reused),
+    ("no memory, a full disk", passing),
+    ("files that wait", sync), ("a size that waits", behind),
+    ("the index is removed", gone))
 
 
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
