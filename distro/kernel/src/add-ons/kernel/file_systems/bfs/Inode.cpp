@@ -1478,12 +1478,8 @@ Inode::_RemoveAttribute(Transaction& transaction, const char* name,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bool valueKnown = true;
-	// SPDX-SnippetEnd
 	if (index != NULL) {
 		Inode* attribute;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status_t attributeStatus = B_ENTRY_NOT_FOUND;
 		if (hasIndex || fVolume->CheckForLiveQuery(name))
 			attributeStatus = GetAttribute(name, &attribute);
@@ -1494,36 +1490,24 @@ Inode::_RemoveAttribute(Transaction& transaction, const char* name,
 		valueKnown = attributeStatus == B_OK
 			|| attributeStatus == B_ENTRY_NOT_FOUND;
 		if (attributeStatus == B_OK) {
-		// SPDX-SnippetEnd
 			uint8 data[MAX_INDEX_KEY_LENGTH];
 			size_t length = MAX_INDEX_KEY_LENGTH;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			attributeStatus = attribute->ReadAt(0, data, &length);
 			valueKnown = attributeStatus == B_OK;
 			if (r5_error_passes(attributeStatus))
 				status = attributeStatus;
-			// SPDX-SnippetEnd
 			if (attributeStatus == B_OK) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				status = index->Update(transaction, name, attribute->Type(),
 					data, length, NULL, 0, this);
-				// SPDX-SnippetEnd
 			}
 
 			ReleaseAttribute(attribute);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// (the length of an empty value is not one)
 			if (is_index_incomplete(status) && status != B_BAD_VALUE)
 				return status;
-			// SPDX-SnippetEnd
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if ((status = attributes->Remove(transaction, name)) < B_OK)
 		return status;
@@ -1661,7 +1645,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		return attributeStatus;
 	}
 	if (attributeStatus != B_OK) {
-	// SPDX-SnippetEnd
 		// No attribute inode exists yet
 
 		// save the old attribute data
@@ -1712,6 +1695,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			status = WriteBack(transaction);
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (attribute != NULL) {
 		WriteLocker writeLocker(attribute->fLock);
@@ -4421,7 +4405,6 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		if (findStatus == B_IO_ERROR || r5_error_passes(findStatus))
 			return findStatus;
 		if (findStatus == B_OK) {
-		// SPDX-SnippetEnd
 			// Return if the file should be a directory/link or opened in
 			// exclusive mode
 			if (S_ISDIR(mode) || S_ISLNK(mode) || (openMode & O_EXCL) != 0)
@@ -4444,24 +4427,16 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			if (inode->CheckPermissions(open_mode_to_access(openMode)) != B_OK)
 				return B_NOT_ALLOWED;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if ((openMode & O_TRUNC) != 0 && inode->IsSymLink())
 				return B_BAD_VALUE;
-			// SPDX-SnippetEnd
 
 			if ((openMode & O_TRUNC) != 0) {
 				// truncate the existing file
 				inode->WriteLockInTransaction(transaction);
 
 				status_t status = inode->SetFileSize(transaction, 0);
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				// Also after an error: the pages can be gone already.
 				inode->WaitForRemovedPages(true);
-				// SPDX-SnippetEnd
 				if (status == B_OK)
 					status = inode->WriteBack(transaction);
 
@@ -4483,6 +4458,7 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 			return B_OK;
 		}
+		// SPDX-SnippetEnd
 	} else if (parent != NULL && (mode & S_ATTR_DIR) == 0) {
 		return B_BAD_VALUE;
 	} else if ((openMode & O_DIRECTORY) != 0) {
