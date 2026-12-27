@@ -583,21 +583,15 @@ Compositor::_ShareRetire()
 }
 
 
-/*!	Whether the ring has passed an image's present mark (from
-	r5_drm_mark_get). FENCE_WAIT with timeout 0: the compose never waits
-	for a program. GPU perf round 1, I1: with _budget (gpu_share_wait_us),
+/*!	Whether a job is done, by its number from a present mark. FENCE_WAIT
+	with timeout 0: the compose never waits for a program. GPU perf round 1, I1: with _budget (gpu_share_wait_us),
 	a mark that has not passed is waited for at most what is left of the
 	frame's budget, which the wait uses up; fShareLock is held, so a
 	present of that view waits as long.
 */
 bool
-Compositor::_ShareReady(uint64 sequence, bigtime_t* _budget)
+Compositor::_ShareWait(uint64 sequence, bigtime_t* _budget)
 {
-	// 0: no submit was ever marked on this image (a new buffer, or a mark
-	// set before the file's first submit). It is not shown; the WSI marks
-	// after the copy into the image, so its mark is never 0.
-	if (sequence == 0)
-		return false;
 	r5_gpu_fence wait;
 	memset(&wait, 0, sizeof(wait));
 	wait.size = sizeof(wait);
@@ -623,6 +617,26 @@ Compositor::_ShareReady(uint64 sequence, bigtime_t* _budget)
 	if (waited > fShareWaitMax)
 		fShareWaitMax = waited;
 	return landed;
+}
+
+
+/*!	Whether every job on an image is done (r5_mark_wait(), one of
+	R5_MARK_*). The waits of one image share the budget of _ShareWait().
+	R5_MARK_NONE: no submit was ever marked on this image (a new buffer, or
+	a mark set before the file's first submit). It is not shown; the WSI
+	marks after the copy into the image, so its mark is never 0.
+*/
+int
+Compositor::_ShareReady(uint32 importId, bigtime_t* _budget,
+	uint64* _sequence)
+{
+	return r5_mark_wait(
+		[&](uint64_t* sequence) {
+			return fVulkan->markGet(importId, sequence);
+		},
+		[&](uint64_t sequence) {
+			return _ShareWait(sequence, _budget);
+		}, _sequence);
 }
 
 
@@ -652,10 +666,11 @@ Compositor::_ShareRetireDone(int32 by, uint64* _next)
 			if (!image.retiring)
 				continue;
 			uint64 sequence = 0;
-			bool gone = share->ended || share->broken || fVulkan == NULL
-				|| share->generation != fGeneration
-				|| fVulkan->markGet(image.importId, &sequence) != 0;
-			if (gone) {
+			int mark = R5_MARK_GONE;
+			if (!share->ended && !share->broken && fVulkan != NULL
+				&& share->generation == fGeneration)
+				mark = _ShareReady(image.importId, NULL, &sequence);
+			if (mark == R5_MARK_GONE) {
 				// nothing reads it any more; an ended share's program
 				// has stopped waiting on it. M11 review: not when
 				// app_server ended it (giveBack): that program still waits.
@@ -666,7 +681,7 @@ Compositor::_ShareRetireDone(int32 by, uint64* _next)
 					_ShareGive(share, n);
 				continue;
 			}
-			if (!_ShareReady(sequence)) {
+			if (mark != R5_MARK_PASSED) {
 				waiting = true;
 				if (next == 0 || sequence < next)
 					next = sequence;
@@ -705,10 +720,11 @@ Compositor::_RetireThread(void* data)
 	a present may not), gives back what is ready, then waits in the kernel
 	(FENCE_WAIT, the ring's interrupt) for the lowest mark still waited
 	for and gives the image back as soon as it passed, not at the compose
-	thread's next refresh. One wait of at most kShareRetireSlice: a wait
-	that times out or fails (a lost context, a reset; the kernel logs a
-	timed-out wait) leaves the rest to the compose thread's look once per
-	refresh, as before.
+	thread's next refresh. With jobs on two rings the mark then gives the
+	other one, so it looks again and waits again; all waits together are at
+	most kShareRetireSlice. A wait that times out or fails (a lost context,
+	a reset; the kernel logs a timed-out wait) leaves the rest to the
+	compose thread's look once per refresh, as before.
 */
 void
 Compositor::_RetireLoop()
@@ -717,6 +733,7 @@ Compositor::_RetireLoop()
 		if (acquire_sem(fRetireSem) != B_OK)
 			return;
 		int32 by = kRetireAtOnce;
+		bigtime_t deadline = system_time() + kShareRetireSlice;
 		while (!fQuit && fShareRetiring) {
 			uint64 next = 0;
 			{
@@ -724,14 +741,15 @@ Compositor::_RetireLoop()
 				_ShareSlotsPoll();
 				_ShareRetireDone(by, &next);
 			}
-			if (next == 0 || fFenceFd < 0 || by == kRetireAfterWait)
+			bigtime_t left = deadline - system_time();
+			if (next == 0 || fFenceFd < 0 || left <= 0)
 				break;
 			r5_gpu_fence wait;
 			memset(&wait, 0, sizeof(wait));
 			wait.size = sizeof(wait);
 			wait.version = R5_GPU_SEQUENCE_VERSION;
 			wait.sequence = next;
-			wait.timeout_us = kShareRetireSlice;
+			wait.timeout_us = (uint64)left;
 			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
 				break;
 			by = kRetireAfterWait;
@@ -766,14 +784,14 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 			// M11 review: mark 0 never passes (the WSI marks after its
 			// copy, so it is never 0); retrying it would compose every
 			// refresh period for good. Such a share is broken.
-			if (fVulkan->markGet(next.importId, &sequence) != 0
-				|| sequence == 0) {
+			int mark = _ShareReady(next.importId, &budget, &sequence);
+			if (mark == R5_MARK_GONE || mark == R5_MARK_NONE) {
 				share->broken = true;
 				// M11 review: the program still waits on these
 				_ShareGiveBack(share);
 				continue;
 			}
-			if (_ShareReady(sequence, &budget)) {
+			if (mark == R5_MARK_PASSED) {
 				int32 old = share->current;
 				share->current = share->pending;
 				share->pending = -1;

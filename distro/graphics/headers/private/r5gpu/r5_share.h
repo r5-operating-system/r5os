@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "r5_gpu.h"
+
 /* Starting values (decision 15b). The stick measures the real ones. */
 #define R5_SHARE_EXPORTS_PER_FILE 32u
 #define R5_SHARE_LIFE_US 5000000ll
@@ -364,5 +366,46 @@ r5_share_limit_of_in(const r5_share_limits* limits, int reason)
 	return limits->max_bo;
 }
 
+
+#ifdef __cplusplus
+
+/* What a present mark says now. */
+enum r5_mark_state {
+	R5_MARK_GONE,		/* it cannot be read: the image went */
+	R5_MARK_NONE,		/* nothing was ever marked on it */
+	R5_MARK_WAITING,	/* a job on the image still runs */
+	R5_MARK_PASSED		/* every job on it is done */
+};
+
+
+/* Whether the image behind a present mark is done. With jobs on more than one
+ * ring BO_PRESENT_MARK gives the highest number that is not done yet, and an
+ * earlier one may still run when that one is. So it is read again after each
+ * wait, until it gives a number that was waited for: then none is left.
+ * read(uint64_t*) is 0 when it gave a number; wait(uint64_t) is true when
+ * that job is done. *_sequence is the last number read. */
+template<typename Read, typename Wait>
+static inline r5_mark_state
+r5_mark_wait(Read read, Wait wait, uint64_t* _sequence)
+{
+	uint64_t done[R5_GPU_RING_MAX];
+	*_sequence = 0;
+	for (uint32_t count = 0; count <= R5_GPU_RING_MAX; count++) {
+		if (read(_sequence) != 0)
+			return R5_MARK_GONE;
+		if (*_sequence == 0)
+			return R5_MARK_NONE;
+		for (uint32_t i = 0; i < count; i++) {
+			if (done[i] == *_sequence)
+				return R5_MARK_PASSED;
+		}
+		if (count == R5_GPU_RING_MAX || !wait(*_sequence))
+			break;
+		done[count] = *_sequence;
+	}
+	return R5_MARK_WAITING;
+}
+
+#endif
 
 #endif
