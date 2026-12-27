@@ -12,7 +12,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-28 - Input - closing a device ends every wait, and loses no key
+## 2026-12-27 - Input - closing a device ends every wait, and loses no key
 
 **Problem ([#6238](https://github.com/r5-operating-system/r5os/issues/6238), [#6237](https://github.com/r5-operating-system/r5os/issues/6237)).** A program can wait for a report from an input device in one thread, and close the device in another. With a touch screen or touchpad on I2C, and with the mouse of Hyper-V, nothing woke the thread that waited. It stayed until the next touch or movement. On I2C one thread watches the interrupt line for all programs that use the device. When that thread was interrupted, for instance because its program was stopped, the others were not told and waited for nobody.
 
