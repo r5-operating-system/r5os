@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - A file that a program makes longer no longer shows what was on the disk before
+
+**Problem.** `BFile::SetSize()` asked the file system to make a file longer without filling the new part with zeros. On BFS, ext2/3/4 and FAT a program could then read what was in deleted files at that place on the disk, also those of another person. This was found by reading the code. `ftruncate()` did not have this problem.
+
+**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on every file system. The program gets no error. The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
+
+**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written. How much is not measured yet.
+
+**Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
+
 ## 2026-12-27 - Appsolutely: TowerUp 1.1
 
 **What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
