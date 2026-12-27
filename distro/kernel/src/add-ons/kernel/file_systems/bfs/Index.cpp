@@ -31,6 +31,14 @@ Index::~Index()
 	if (fNode == NULL)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fNode->IsVnodeGone()) {
+		// it belongs to Volume::_SaveKeptSizes()
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (fVolume->ID() >= 0)
 		put_vnode(fVolume->FSVolume(), fNode->ID());
 }
@@ -42,8 +50,12 @@ Index::Unset()
 	if (fNode == NULL)
 		return;
 
-	if (fVolume->ID() >= 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fVolume->ID() >= 0 && !fNode->IsVnodeGone())
 		put_vnode(fVolume->FSVolume(), fNode->ID());
+	// SPDX-SnippetEnd
 	fNode = NULL;
 	fName = NULL;
 }
@@ -105,6 +117,12 @@ Index::SetTo(const char* name)
 		// without this index, and it cannot be marked: nobody knows where it is.
 		fVolume->IndicesNotFound(name, status);
 		return B_BAD_INDEX;
+	}
+	if (fVolume->UnmountedSizeIndex() != NULL) {
+		if (id != fVolume->UnmountedSizeIndex()->ID())
+			return B_ENTRY_NOT_FOUND;
+		fNode = fVolume->UnmountedSizeIndex();
+		return B_OK;
 	}
 
 	bool cannotBeOpened = false;

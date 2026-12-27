@@ -152,6 +152,8 @@ def changes(volume: Volume) -> list[str]:
                         # R5:data was removed, and all of it is done again
                         told = 6
                     commands.append((command, False))
+                    # (the size comes when the contents are on the disk)
+                    commands.append(("r5saver /myfs", False))
                     commands.append((f"r5fail told {told or 0}",
                         None if told is None else False))
                 commands.append(("sync", False))
@@ -217,7 +219,8 @@ def first(volume: Volume) -> list[str]:
         volume.break_index(index, "leaves")
         name = f"first, {command}"
         # (what is left for the sync is not told at once)
-        told = [("r5fail told 2", False)] if index == "size" \
+        told = [("r5saver /myfs", False),
+            ("r5fail told 2", False)] if index == "size" \
             and "rename" not in command else []
         more, output = volume.session(name, [("r5fail told 0", None),
             (command, False), *told, ("sync", False),
@@ -418,6 +421,23 @@ def sync(volume: Volume) -> list[str]:
     if re.search(r"old size or date of", output):
         problems.append("files still wait")
     return problems
+
+
+def behind(volume: Volume) -> list[str]:
+    """checkfs makes the index again while the size of a file is not on the disk
+    yet (#6124), and that size comes after it."""
+    volume.restore()
+    volume.break_index("size", "leaves")
+    problems, output = volume.session("behind", [("r5contents hold", False),
+        ("r5write /myfs/t/f11 - n 0 30000 all 0", False), ("checkfs", False),
+        ("query size==30000", False), ("r5saver /myfs", False),
+        ("query size==30000", False), ("checkfs", False)])
+    if WRONG.search(output.rpartition("query")[2].rpartition("Recreating")[2]):
+        problems.append("there is still damage")
+    if output.count("  /myfs/t/f11\n") != 1:
+        problems.append("the size came to the index too early, or not at all")
+    return problems + volume.repaired("behind",
+        {f"f{i}" for i in range(volume.files)}, {})
 
 
 def gone(volume: Volume) -> list[str]:
@@ -971,7 +991,8 @@ def not_opened_again(volume: Volume) -> list[str]:
 TESTS = (("changes go on", changes), ("each change", first),
     ("no half change", half), ("old values", reused),
     ("no memory, a full disk", passing),
-    ("files that wait", sync), ("the index is removed", gone),
+    ("files that wait", sync), ("a size that waits", behind),
+    ("the index is removed", gone),
     ("after a restart", survives), ("marked before", marked_before),
     ("another length", other_length), ("no mark at first", no_mark),
     ("checkfs is stopped", half_filled), ("another type", wrong_type),

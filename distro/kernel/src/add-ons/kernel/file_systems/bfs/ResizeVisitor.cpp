@@ -111,6 +111,10 @@ ResizeVisitor::Resize(off_t size, bool dryRun, disk_job_id job)
 	}
 	if (status != B_OK)
 		return status;
+	// The blocks of the inodes are copied, so they have to be right.
+	const status_t sizesStatus = GetVolume()->SaveSizes();
+	if (sizesStatus != B_OK)
+		return sizesStatus;
 	// SPDX-SnippetEnd
 
 	_CalculateNewSizes(size);
