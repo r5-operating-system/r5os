@@ -126,12 +126,22 @@ private:
 
 			status_t			_PrepareIndices();
 			void				_FreeIndices();
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			_PrepareIndex(check_index* index);
+			void				_LeaveIndex(check_index* index,
+									status_t reason);
+			void				_IndicesDone();
+			status_t			_AddInodeToIndices(Inode* inode);
+			// SPDX-SnippetEnd
 			status_t			_AddInodeToIndex(Inode* inode);
 
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			_OpenIndexChecks();
+			status_t			_OpenIndexCheck(const char* name);
 			void				_CloseIndexChecks();
 			index_check*		_FindIndexCheck(const char* name);
 			status_t			_IndexKeyOf(index_check* check, Inode* inode,
@@ -149,7 +159,14 @@ private:
 			status_t			_FixName(const name_fix& fix);
 			void				_AddMissingEntries(index_check* check);
 			status_t			_MarkIndexForRebuild(const char* name,
-									block_run run);
+									block_run run, bool unusable = false);
+			bool				_VisitUnusableIndex(ino_t id,
+									const char* name);
+			void				_NoteSharedBlocks(off_t first, off_t end);
+			bool				_IsShared(off_t first, off_t end);
+			status_t			_CheckIndexBlocks(Inode* inode);
+			bool				_NameIndexIsUnread();
+			status_t			_KeepUsedBlocks();
 			status_t			_CheckSmallData(Inode* inode, bool report);
 			bool				_FindBadSmallData(const bfs_inode* node,
 									small_data** _item, int32* _index,
@@ -180,6 +197,20 @@ private:
 				// how often this run could not visit a node, or all that a
 				// node leads to: what it knows of the volume is incomplete
 
+			struct shared_blocks {
+				off_t			first;
+				off_t			end;
+			};
+			Stack<shared_blocks> fSharedBlocks;
+				// that more than one node uses
+			bool				fSharedBlocksComplete = true;
+			bool*				fSharedFound = NULL;
+				// while _CheckIndexBlocks() looks for them
+			check_index*		fRefused = NULL;
+				// the index that _AddInodeToIndex() failed for
+			bool				fIndicesFilled = false;
+				// the index pass has seen every file until now
+
 			Stack<name_fix>		fNameFixes;
 			bool				fBitmapReady = false;
 				// the block bitmap on the disk is right: new blocks can be
@@ -194,6 +225,8 @@ private:
 				// where _FindLostFile() goes on
 			bool				fKnownFilesComplete = false;
 				// the name index was read to its end
+			bool				fNameIndexDamaged = false;
+				// its node could not be opened
 			bool				fKnownFilesSorted = false;
 			// SPDX-SnippetEnd
 

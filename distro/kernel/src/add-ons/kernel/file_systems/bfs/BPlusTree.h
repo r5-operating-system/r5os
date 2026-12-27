@@ -277,8 +277,16 @@ public:
 			status_t			Validate(bool repair, bool& _errorsFound,
 									bool* _entriesMissed = NULL);
 			status_t			DropFreeList();
+			void				IteratorsDone(bool success);
 			// SPDX-SnippetEnd
 			status_t			MakeEmpty();
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			RebuildDone();
+	static	void				FillHeader(bplustree_header* header,
+									Inode* stream);
+			// SPDX-SnippetEnd
 
 			status_t			Remove(Transaction& transaction,
 									const uint8* key, uint16 keyLength,
@@ -451,6 +459,8 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			void				Moved(off_t oldOffset, off_t newOffset,
 									int32 keyShift);
+			void				TransactionDone(bool success);
+			void				_SavePosition();
 			// SPDX-SnippetEnd
 			void				Stop();
 
@@ -472,6 +482,19 @@ private:
 			bool				fBetweenKeys;
 									// a merge put the iterator between two
 									// keys: fCurrentKey is the one before
+
+			// Where it was before the open transaction moved it
+			struct {
+				off_t			node;
+				int32			key;
+				off_t			duplicate_node;
+				uint16			duplicate;
+				uint16			num_duplicates;
+				bool			is_fragment;
+				bool			between_keys;
+				off_t			nodes_passed;
+			}					fSaved;
+			bool				fIsSaved;
 			// SPDX-SnippetEnd
 };
 

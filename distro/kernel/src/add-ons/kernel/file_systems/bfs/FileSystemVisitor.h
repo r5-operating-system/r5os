@@ -58,8 +58,10 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-private:
+protected:
 			status_t			_Push(block_run run);
+
+private:
 			void				_PushStart(block_run run);
 			// SPDX-SnippetEnd
 

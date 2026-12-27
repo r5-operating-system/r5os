@@ -1680,7 +1680,12 @@ fssh_block_cache_delete(void* _cache, bool allowWrites)
 	cache_transaction* transaction;
 	while ((transaction = (cache_transaction*)hash_remove_first(
 			cache->transaction_hash, &cookie)) != NULL) {
-		delete transaction;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (one that changed nothing is still here, with its listener)
+		delete_transaction(cache, transaction);
+		// SPDX-SnippetEnd
 	}
 
 	delete cache;
