@@ -1342,12 +1342,8 @@ AttributeEntry::FillDirent(struct dirent *dirent, size_t bufferSize,
 		*numEntries = 0;
 		return B_BAD_VALUE;
 	}
-	// SPDX-SnippetEnd
 
 	dirent->d_ino = (ino_t)this;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	dirent->d_dev = dirent->d_pdev = fVolumeID;
 	dirent->d_pino = fFileInode;
 	dirent->d_reclen = length;
