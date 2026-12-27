@@ -1061,7 +1061,9 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
         "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/AttributeIndexImpl.cpp",
         "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/SizeIndex.cpp",
         # R5: no old memory in an attribute that gets longer (#6253)
         "src/add-ons/kernel/file_systems/cdda/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/ramfs/DataContainer.cpp",
