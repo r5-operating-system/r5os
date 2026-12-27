@@ -56,6 +56,11 @@ static int gCurrentTeam = 1;
 static int gForceKernelClone;
 static uint64_t gSequence;
 static uint32_t gCsContext;
+static uint32_t gCsRing;
+/* Whether the driver's GET_INFO ends with the table of rings, and whether
+ * that table has a video ring (R5_TEST_RINGS, test-ac-drm.sh). */
+static int gRingTable;
+static int gVideoRing;
 static uint32_t gSyncPeak;
 static uint32_t gBoPeak;
 static int gEnosys;
@@ -289,6 +294,20 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 	if (op == R5_GPU_GET_INFO) {
 		if (bytes < sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info))
 			return host_err(EINVAL);
+		if (gRingTable && bytes >= sizeof(r5_gpu_info)
+				+ sizeof(r5_gpu_amd_info) + sizeof(r5_gpu_engine_table)) {
+			r5_gpu_engine_table table;
+			memset(&table, 0, sizeof(table));
+			table.size = (uint32_t)sizeof(table);
+			table.version = R5_GPU_ENGINE_INFO_VERSION;
+			table.ring_count = gVideoRing ? 2 : 1;
+			table.ring[0].engine = R5_GPU_ENGINE_3D;
+			table.ring[0].flags = R5_GPU_RING_USABLE;
+			table.ring[1].engine = R5_GPU_ENGINE_VIDEO_DEC;
+			table.ring[1].ring = 3;
+			memcpy((unsigned char *)buf + sizeof(r5_gpu_info)
+				+ sizeof(r5_gpu_amd_info), &table, sizeof(table));
+		}
 		r5_gpu_info *info = buf;
 		r5_gpu_amd_info *amd = (r5_gpu_amd_info *)((unsigned char *)buf
 			+ sizeof(*info));
@@ -567,6 +586,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		gWaitCount = cs->wait_count;
 		gSignalCount = cs->signal_count;
 		gCsContext = cs->context;
+		gCsRing = cs->ring;
 		if (cs->context != 1)
 			return host_err(EINVAL);
 		if (cs->ibs != 0 && cs->ib_count > 0) {
@@ -2103,6 +2123,7 @@ radv_replay(int fd)
 	chunks[2].chunk_data = (uint64_t)(uintptr_t)&sems[1];
 	CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 3, chunks, &sequence) == 0);
 	CHECK(gCsContext == 1);
+	CHECK(gCsRing == 0);
 	points[1] = 0;
 	timeline.count_handles = 1;
 	timeline.handles = (uint64_t)(uintptr_t)&handles[1];
@@ -2179,6 +2200,33 @@ radv_replay(int fd)
 	ib.ip_type = AMDGPU_HW_IP_COMPUTE;
 	chunks[0].chunk_data = (uint64_t)(uintptr_t)&ib;
 	CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &sequence) != 0);
+
+	/* Video decoding, step A2: the driver's table says which ring a video
+	 * job goes to. Without one it is refused, as before. */
+	{
+		struct drm_amdgpu_cs_chunk_ib second = ib;
+		struct drm_amdgpu_cs_chunk mixed[2];
+		uint64_t video = 0;
+		ib.ip_type = AMDGPU_HW_IP_VCN_DEC;
+		gCsRing = 77;
+		ret = amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &video);
+		CHECK((ret == 0) == (gVideoRing != 0));
+		CHECK(gCsRing == (gVideoRing ? 3u : 77u));
+		ib.ip_type = AMDGPU_HW_IP_VCN_ENC;
+		CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &video) != 0);
+		/* One job, two rings. */
+		ib.ip_type = AMDGPU_HW_IP_GFX;
+		second.ip_type = AMDGPU_HW_IP_VCN_DEC;
+		mixed[0] = chunks[0];
+		mixed[1] = chunks[0];
+		mixed[1].chunk_data = (uint64_t)(uintptr_t)&second;
+		gCsRing = 77;
+		CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 2, mixed, &video) != 0);
+		CHECK(gCsRing == 77);
+		second.ip_type = AMDGPU_HW_IP_GFX;
+		CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 2, mixed, &video) == 0);
+		CHECK(gCsRing == 0);
+	}
 	ib.ip_type = AMDGPU_HW_IP_GFX;
 	ib.flags = AMDGPU_IB_FLAG_PREEMPT;
 	CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &sequence) != 0);
@@ -2339,6 +2387,9 @@ radv_replay(int fd)
 int
 main(void)
 {
+	const char *rings = getenv("R5_TEST_RINGS");
+	gRingTable = rings != NULL && atoi(rings) >= 1;
+	gVideoRing = rings != NULL && atoi(rings) >= 2;
 	int fd = open("/dev/null", O_RDWR);
 	uint32_t major = 0;
 	uint32_t minor = 0;

@@ -184,6 +184,10 @@ HOST_TESTS = [
         "distro/desktop/headers/private/interface",
         "distro/desktop/src/servers/app",
         "distro/rest/src/servers/input"]),
+    ("scripts/test-r5-rings.cpp", [
+        "scripts/gpu-host",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu"]),
     ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
