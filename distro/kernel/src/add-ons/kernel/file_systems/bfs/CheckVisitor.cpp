@@ -107,7 +107,9 @@ struct index_check {
 
 static status_t r5_add_id(index_check* check, ino_t id);
 static bool r5_node_is_gone(status_t status);
-static Inode* r5_open_index_inode(Volume* volume, ino_t id);
+static status_t r5_open_index_inode(Volume* volume, ino_t id, const char* name,
+	Inode** _inode);
+static bool r5_has_other_type(Inode* inode);
 static status_t r5_reset_index_tree(Inode* inode);
 // SPDX-SnippetEnd
 
@@ -243,6 +245,43 @@ CheckVisitor::_WriteCheckBitmap()
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Whether there is a name index that was not read to its end. */
+bool
+CheckVisitor::_NameIndexIsUnread()
+{
+	Inode* indices = GetVolume()->IndicesNode();
+	if (fKnownFilesComplete || indices == NULL || indices->Tree() == NULL)
+		return false;
+
+	ino_t id;
+	return indices->Tree()->Find((const uint8*)"name", strlen("name"), &id)
+		!= B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	Adds the blocks that are in use on the disk to the check bitmap. */
+status_t
+CheckVisitor::_KeepUsedBlocks()
+{
+	const uint32 words = GetVolume()->BlockSize() / sizeof(uint32);
+	CachedBlock cached(GetVolume());
+	for (uint32 i = 0; i < GetVolume()->NumBitmapBlocks(); i++) {
+		status_t status = cached.SetTo(1 + i);
+		if (status != B_OK)
+			return status;
+
+		const uint32* used = (const uint32*)cached.Block();
+		for (uint32 j = 0; j < words; j++)
+			fCheckBitmap[i * words + j] |= used[j];
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 CheckVisitor::WriteBackCheckBitmap()
 {
@@ -263,6 +302,9 @@ CheckVisitor::WriteBackCheckBitmap()
 		Control().stats.freed = 0;
 		return B_OK;
 	}
+	// With the name index unread, a file or folder that no folder leads to
+	// may be missing here.
+	bool keepUsed = false;
 	// Blocks that are free in the bitmap but in use cannot be told apart from
 	// free ones when a repair needs a new block.
 	fBitmapReady = Control().stats.missing == 0;
@@ -285,6 +327,20 @@ CheckVisitor::WriteBackCheckBitmap()
 		+ Control().stats.missing;
 	if (Control().stats.freed < 0)
 		Control().stats.freed = 0;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (Control().stats.freed != 0 && _NameIndexIsUnread()) {
+		FATAL(("check: %" B_PRIu64 " blocks that nothing uses stay in use in "
+			"this run: the index \"name\" is damaged, and only that may lead "
+			"to them\n", Control().stats.freed));
+		Control().stats.freed = 0;
+		keepUsed = true;
+		if ((Control().flags & BFS_FIX_BITMAP_ERRORS) != 0)
+			fRepairFailed = true;
+	}
+	// SPDX-SnippetEnd
 
 	// Should we fix errors? Were there any errors we can fix?
 	if ((Control().flags & BFS_FIX_BITMAP_ERRORS) != 0
@@ -321,6 +377,8 @@ CheckVisitor::WriteBackCheckBitmap()
 		status_t status = GetVolume()->GetJournal(0)->WriteOutFreedBlocks();
 		if (status == B_OK && GetVolume()->Allocator().HasHeldBlocks())
 			status = B_BUSY;
+		if (status == B_OK && keepUsed)
+			status = _KeepUsedBlocks();
 		if (status != B_OK) {
 			fBitmapReady = false;
 			fRepairFailed = true;
@@ -380,6 +438,11 @@ CheckVisitor::StartIndexPass()
 	if (indices.IsEmpty())
 		return B_ENTRY_NOT_FOUND;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fIndicesFilled = true;
+	// SPDX-SnippetEnd
 	status_t status = _PrepareIndices();
 	if (status != B_OK) {
 		Control().status = status;
@@ -688,13 +751,14 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 		}
 
 		case BFS_CHECK_PASS_INDEX:
-			status = _AddInodeToIndex(inode);
+			status = _AddInodeToIndices(inode);
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			if (status != B_OK) {
 				FATAL(("check: could not add node %" B_PRIdINO " to the "
 					"rebuilt indices: %s\n", inode->ID(), strerror(status)));
+				fIndicesFilled = false;
 				fRepairFailed = true;
 			}
 			// SPDX-SnippetEnd
@@ -727,6 +791,7 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 	// In the index pass the node is missing from the indices that are being
 	// rebuilt. Nothing is removed any more.
 	if (Pass() != BFS_CHECK_PASS_BITMAP) {
+		fIndicesFilled = false;
 		fRepairFailed = true;
 		Control().errors |= BFS_COULD_NOT_OPEN;
 		Control().status = B_OK;
@@ -792,9 +857,16 @@ CheckVisitor::OpenInodeFailed(status_t reason, ino_t id, Inode* parent,
 bool
 CheckVisitor::_VisitUnusableIndex(ino_t id, const char* name)
 {
-	Inode* inode = r5_open_index_inode(GetVolume(), id);
-	if (inode == NULL)
+	Inode* inode;
+	if (r5_open_index_inode(GetVolume(), id, name, &inode) != B_OK)
 		return false;
+	if (r5_has_other_type(inode)) {
+		// The files do not tell which of the two is right.
+		FATAL(("index \"%s\" is left alone: its inode and its tree do not "
+			"agree on its type\n", name));
+		delete inode;
+		return false;
+	}
 
 	// The walk goes on with the next node, which has its own errors.
 	const uint32 previousErrors = Control().errors;
@@ -902,14 +974,18 @@ CheckVisitor::Next()
 			// the caller goes on.
 			if (Pass() == BFS_CHECK_PASS_BITMAP)
 				fIncompleteCount++;
-			else
+			else {
+				fIndicesFilled = false;
 				fRepairFailed = true;
+			}
 			return status;
 		}
 		if (status == B_ENTRY_NOT_FOUND && fUnreadFolders.IsEmpty()
 			&& Pass() == BFS_CHECK_PASS_BITMAP) {
 			_FindLostFile();
 		}
+		if (status == B_ENTRY_NOT_FOUND && Pass() == BFS_CHECK_PASS_INDEX)
+			_IndicesDone();
 		if (status == B_OK || fUnreadFolders.IsEmpty())
 			return status;
 		// The walk ended in the call that found the folder or file: report
@@ -1429,6 +1505,16 @@ CheckVisitor::_CheckAllocated(block_run run, const char* type)
 	off_t start = GetVolume()->ToBlock(run);
 	off_t end = start + run.Length();
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fSharedFound != NULL) {
+		if (_IsShared(start, end))
+			*fSharedFound = true;
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+
 	// check if the run is allocated in the block bitmap on disk
 	off_t block = start;
 
@@ -1510,38 +1596,61 @@ CheckVisitor::_NoteSharedBlocks(off_t first, off_t end)
 }
 
 
-/*!	Whether something else uses a block of the contents of \a inode as well, or
-	nobody can tell.
-*/
 bool
-CheckVisitor::_HasSharedBlocks(Inode* inode)
+CheckVisitor::_IsShared(off_t first, off_t end)
+{
+	for (int32 i = 0; i < fSharedBlocks.CountItems(); i++) {
+		const shared_blocks& blocks = fSharedBlocks.Array()[i];
+		if (blocks.first < end && first < blocks.end)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Whether the index \a inode can be written: every part of its tree has a
+	place, and nothing else uses one of its blocks (B_NOT_ALLOWED), also those
+	that it only keeps for later.
+*/
+status_t
+CheckVisitor::_CheckIndexBlocks(Inode* inode)
 {
 	if (!fSharedBlocksComplete)
-		return true;
-	if (fSharedBlocks.IsEmpty())
-		return false;
+		return B_NO_MEMORY;
 
-	Volume* volume = GetVolume();
+	bool shared = false;
+	const check_control previous = Control();
+	fSharedFound = &shared;
+	status_t status = _CheckInodeBlocks(inode, NULL);
+	fSharedFound = NULL;
+	Control() = previous;
+	if (status != B_OK)
+		return status;
+	if (shared)
+		return B_NOT_ALLOWED;
+
 	for (off_t offset = 0; offset < inode->Size();) {
 		block_run run;
 		off_t runOffset;
-		if (inode->FindBlockRun(offset, run, runOffset) != B_OK)
-			return true;
-
-		const off_t first = volume->ToBlock(run);
-		const off_t end = first + run.Length();
-		for (int32 i = 0; i < fSharedBlocks.CountItems(); i++) {
-			const shared_blocks& blocks = fSharedBlocks.Array()[i];
-			if (blocks.first < end && first < blocks.end)
-				return true;
-		}
-		offset = runOffset + ((off_t)run.Length() << volume->BlockShift());
+		status = inode->FindBlockRun(offset, run, runOffset);
+		if (status != B_OK)
+			return status;
+		if (run.IsZero())
+			return B_BAD_DATA;
+		offset = runOffset
+			+ ((off_t)run.Length() << GetVolume()->BlockShift());
 	}
-	return false;
+	return B_OK;
 }
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Empties the indices that are to be made again. One for which that fails is
+	left alone, and the others go on.
+*/
 status_t
 CheckVisitor::_PrepareIndices()
 {
@@ -1549,85 +1658,98 @@ CheckVisitor::_PrepareIndices()
 
 	for (int32 i = 0; i < Indices().CountItems(); i++) {
 		check_index* index = Indices().Array()[i];
-		// SPDX-SnippetBegin
-		// SPDX-License-Identifier: MIT
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		Inode* unusable = r5_open_index_inode(GetVolume(),
-			GetVolume()->ToVnode(index->run));
-		if (unusable == NULL || _HasSharedBlocks(unusable)) {
-			// The damage may well be the contents of a file, which must not be
-			// written over.
-			FATAL(("index \"%s\" is not repaired: something else uses its "
-				"blocks, too\n", index->name));
-			delete unusable;
-			fRepairFailed = true;
-			continue;
-		}
-		const status_t resetStatus = index->unusable
-			? r5_reset_index_tree(unusable) : B_OK;
-		delete unusable;
-		if (resetStatus != B_OK) {
-			FATAL(("index \"%s\" is not repaired: %s\n", index->name,
-				strerror(resetStatus)));
-			return resetStatus;
-		}
-		// SPDX-SnippetEnd
-		Vnode vnode(GetVolume(), index->run);
-		Inode* inode;
-		status_t status = vnode.Get(&inode);
-		if (status != B_OK) {
-			FATAL(("check: Could not open index at %" B_PRIdOFF "\n",
-				GetVolume()->ToBlock(index->run)));
-			return status;
-		}
-
-		BPlusTree* tree = inode->Tree();
-		if (tree == NULL) {
-			// TODO: We can't yet repair those
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			fRepairFailed = true;
-			// SPDX-SnippetEnd
-			continue;
-		}
-
-		index->inode = inode;
-		vnode.Keep();
-		count++;
-		// SPDX-SnippetBegin
-		// SPDX-License-Identifier: MIT
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		if (index->unusable) {
-			// This tells which key a file has in it.
-			status = _OpenIndexCheck(index->name);
-			if (status != B_OK)
-				return status;
-			index_check* check = _FindIndexCheck(index->name);
-			if (check != NULL)
-				check->broken = true;
-		}
-		// SPDX-SnippetEnd
+		status_t status = _PrepareIndex(index);
+		if (status == B_OK)
+			count++;
+		else
+			_LeaveIndex(index, status);
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// Emptied only when every index could be opened: a rebuild that cannot
-	// start leaves them all as they are.
+	return count == 0 ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+status_t
+CheckVisitor::_PrepareIndex(check_index* index)
+{
+	// First without writing anything. The damage may well be the contents of a
+	// file, which must not be written over.
+	Inode* unusable;
+	status_t status = r5_open_index_inode(GetVolume(),
+		GetVolume()->ToVnode(index->run), index->name, &unusable);
+	if (status != B_OK)
+		return status;
+
+	status = _CheckIndexBlocks(unusable);
+	if (status == B_OK && index->unusable)
+		status = r5_reset_index_tree(unusable);
+	delete unusable;
+	if (status != B_OK)
+		return status;
+
+	Vnode vnode(GetVolume(), index->run);
+	Inode* inode;
+	status = vnode.Get(&inode);
+	if (status != B_OK)
+		return status;
+	if (inode->Tree() == NULL)
+		return B_BAD_DATA;
+
+	if (index->unusable) {
+		// This tells which key a file has in it.
+		status = _OpenIndexCheck(index->name);
+		if (status != B_OK)
+			return status;
+		index_check* check = _FindIndexCheck(index->name);
+		if (check == NULL)
+			return B_ERROR;
+		check->broken = true;
+	}
+
+	status = inode->Tree()->MakeEmpty();
+	if (status != B_OK)
+		return status;
+
+	index->inode = inode;
+	vnode.Keep();
+	return B_OK;
+}
+
+
+/*!	This run does not make \a index again, or not to its end. */
+void
+CheckVisitor::_LeaveIndex(check_index* index, status_t reason)
+{
+	FATAL(("index \"%s\" is not repaired: %s\n", index->name,
+		reason == B_NOT_ALLOWED ? "something else uses its blocks, too"
+			: strerror(reason)));
+	fRepairFailed = true;
+
+	if (index->inode != NULL) {
+		put_vnode(GetVolume()->FSVolume(),
+			GetVolume()->ToVnode(index->inode->BlockRun()));
+		index->inode = NULL;
+	}
+}
+
+
+/*!	The walk has seen all files: the indices that got every one are whole. */
+void
+CheckVisitor::_IndicesDone()
+{
 	for (int32 i = 0; i < Indices().CountItems(); i++) {
 		check_index* index = Indices().Array()[i];
 		if (index->inode == NULL)
 			continue;
 
-		status_t status = index->inode->Tree()->MakeEmpty();
+		// The others stay damaged on the disk, for the next run.
+		status_t status = fIndicesFilled
+			? index->inode->Tree()->RebuildDone() : B_CANCELED;
 		if (status != B_OK)
-			return status;
+			_LeaveIndex(index, status);
 	}
-	// SPDX-SnippetEnd
-
-	return count == 0 ? B_ENTRY_NOT_FOUND : B_OK;
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -1645,8 +1767,30 @@ CheckVisitor::_FreeIndices()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Adds \a inode to all of the indices, in one transaction. An index that
+	refuses it is left out from then on.
+*/
 status_t
-CheckVisitor::_AddInodeToIndex(Inode* inode)
+CheckVisitor::_AddInodeToIndices(Inode* inode)
+{
+	while (true) {
+		check_index* refused = NULL;
+		status_t status = _AddInodeToIndex(inode, &refused);
+		if (refused == NULL)
+			return status;
+
+		// (what the others got was taken back with it)
+		_LeaveIndex(refused, status);
+	}
+}
+// SPDX-SnippetEnd
+
+
+status_t
+CheckVisitor::_AddInodeToIndex(Inode* inode, check_index** _refused)
 {
 	Transaction transaction(GetVolume(), inode->BlockNumber());
 	// SPDX-SnippetBegin
@@ -1661,6 +1805,11 @@ CheckVisitor::_AddInodeToIndex(Inode* inode)
 		if (index->inode == NULL)
 			continue;
 
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		*_refused = index;
+		// SPDX-SnippetEnd
 		index->inode->WriteLockInTransaction(transaction);
 
 		BPlusTree* tree = index->inode->Tree();
@@ -1721,6 +1870,11 @@ CheckVisitor::_AddInodeToIndex(Inode* inode)
 		if (status != B_OK)
 			return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	*_refused = NULL;
+	// SPDX-SnippetEnd
 
 	return transaction.Done();
 }
@@ -1950,20 +2104,21 @@ r5_append_id(ino_t*& list, int32& count, int32& capacity, ino_t id)
 }
 
 
-/*!	The inode of index \a id by itself, without its vnode, or \c NULL when that
-	is damaged, too. Its tree may be unusable.
+/*!	The inode of index \a id by itself, without its vnode. Its tree may be
+	unusable. When the inode is damaged, too, this fails with B_BAD_DATA.
 */
-static Inode*
-r5_open_index_inode(Volume* volume, ino_t id)
+static status_t
+r5_open_index_inode(Volume* volume, ino_t id, const char* name, Inode** _inode)
 {
 	if (id < volume->ToBlock(volume->Log()) + volume->Log().Length()
 		|| id >= volume->NumBlocks()) {
-		return NULL;
+		return B_BAD_DATA;
 	}
 
 	CachedBlock cached(volume);
-	if (cached.SetTo(id) != B_OK)
-		return NULL;
+	status_t status = cached.SetTo(id);
+	if (status != B_OK)
+		return status;
 
 	const bfs_inode* node = (const bfs_inode*)cached.Block();
 	const uint32 type = node->Mode() & (S_STR_INDEX | S_INT_INDEX | S_UINT_INDEX
@@ -1974,15 +2129,48 @@ r5_open_index_inode(Volume* volume, ino_t id)
 		|| volume->ToBlock(node->inode_num) != id || !is_index(node->Mode())
 		|| type == 0 || (type & (type - 1)) != 0
 		|| size < 2 * BPLUSTREE_NODE_SIZE || size % BPLUSTREE_NODE_SIZE != 0) {
-		return NULL;
+		return B_BAD_DATA;
 	}
 
-	return new(std::nothrow) Inode(volume, id);
+	// The type of these is known.
+	if ((!strcmp(name, "name") && type != S_STR_INDEX)
+		|| ((!strcmp(name, "size") || !strcmp(name, "last_modified"))
+			&& type != S_LONG_LONG_INDEX)) {
+		return B_BAD_DATA;
+	}
+
+	*_inode = new(std::nothrow) Inode(volume, id);
+	return *_inode != NULL ? B_OK : B_NO_MEMORY;
+}
+
+
+/*!	Whether the index has a header that is fine, but for another type than its
+	inode says.
+*/
+static bool
+r5_has_other_type(Inode* inode)
+{
+	Volume* volume = inode->GetVolume();
+	block_run run;
+	off_t runOffset;
+	if (inode->FindBlockRun(0, run, runOffset) != B_OK)
+		return false;
+
+	CachedBlock cached(volume);
+	if (cached.SetTo(volume->ToBlock(run)) != B_OK)
+		return false;
+
+	const bplustree_header* header = (const bplustree_header*)cached.Block();
+	return header->IsValid() && header->MaximumSize() == inode->Size()
+		&& header->DataType() <= BPLUSTREE_DOUBLE_TYPE
+		&& (int32)header->DataType() != BPlusTree::ModeToKeyType(inode->Mode());
 }
 
 
 /*!	Gives an index a new header and a root node without keys, so that its tree
-	can be opened again. BPlusTree::MakeEmpty() does the rest.
+	can be opened again. BPlusTree::MakeEmpty() does the rest. Until then the
+	header says that there are no levels: that is damage, too, if this is where
+	it ends.
 */
 static status_t
 r5_reset_index_tree(Inode* inode)
@@ -2014,17 +2202,8 @@ r5_reset_index_tree(Inode* inode)
 			continue;
 		}
 
-		bplustree_header* header = (bplustree_header*)node;
-		header->magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
-		header->node_size = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_NODE_SIZE);
-		header->max_number_of_levels = HOST_ENDIAN_TO_BFS_INT32(1);
-		header->data_type = HOST_ENDIAN_TO_BFS_INT32(
-			BPlusTree::ModeToKeyType(inode->Mode()));
-		header->root_node_pointer
-			= HOST_ENDIAN_TO_BFS_INT64(BPLUSTREE_NODE_SIZE);
-		header->free_node_pointer
-			= HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
-		header->maximum_size = HOST_ENDIAN_TO_BFS_INT64(inode->Size());
+		BPlusTree::FillHeader((bplustree_header*)node, inode, BPLUSTREE_MAGIC,
+			0);
 	}
 
 	return transaction.Done();

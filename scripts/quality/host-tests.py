@@ -55,6 +55,7 @@ import struct
 import subprocess
 import sys
 
+import bfs_index
 import bfs_log
 import ext2_volume
 import removed_pages
@@ -2012,6 +2013,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_links(binary, work, env, result)
     run_bfs_reserved_blocks(binary, work, env, result)
     run_bfs_index_errors(binary, work, env, result)
+    bfs_index.run(sys.modules[__name__], binary, work, env, result)
     bfs_log.run(sys.modules[__name__], binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)

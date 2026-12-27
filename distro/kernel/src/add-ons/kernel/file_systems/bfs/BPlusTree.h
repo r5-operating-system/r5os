@@ -279,6 +279,13 @@ public:
 			status_t			DropFreeList();
 			// SPDX-SnippetEnd
 			status_t			MakeEmpty();
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			RebuildDone();
+	static	void				FillHeader(bplustree_header* header,
+									Inode* stream, uint32 magic, uint32 levels);
+			// SPDX-SnippetEnd
 
 			status_t			Remove(Transaction& transaction,
 									const uint8* key, uint16 keyLength,

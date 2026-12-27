@@ -1061,6 +1061,29 @@ BPlusTree::Validate(bool repair, bool& _errorsFound, bool* _entriesMissed)
 		*_entriesMissed = true;
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	const uint32 levels = fHeader.MaxNumberOfLevels();
+	if (levels == 0 || levels > fStream->Size() / fNodeSize) {
+		// There is one node per level at least, and TreeCheck has a list that
+		// long.
+		dprintf("inode %" B_PRIdOFF ": the header says %" B_PRIu32
+			" levels!\n", fStream->ID(), levels);
+		_errorsFound = true;
+		return B_OK;
+	}
+	if (fStream->IsIndex()
+		&& (!fHeader.IsValid() || fNodeSize != BPLUSTREE_NODE_SIZE
+			|| fHeader.MaximumSize() != fStream->Size())) {
+		// The magic is missing when a rebuild did not get to its end
+		// (MakeEmpty()).
+		dprintf("inode %" B_PRIdOFF ": the header is damaged, or the index is "
+			"not complete!\n", fStream->ID());
+		_errorsFound = true;
+	}
+	// SPDX-SnippetEnd
+
 	TreeCheck check(this);
 	if (check.InitCheck() != B_OK)
 		return B_NO_MEMORY;
@@ -1194,14 +1217,17 @@ BPlusTree::MakeEmpty()
 	if (header == NULL)
 		return B_IO_ERROR;
 
-	header->max_number_of_levels = HOST_ENDIAN_TO_BFS_INT32(1);
-	header->root_node_pointer = HOST_ENDIAN_TO_BFS_INT64(NodeSize());
-	if (fStream->Size() > (off_t)NodeSize() * 2)
-		header->free_node_pointer = HOST_ENDIAN_TO_BFS_INT64(2 * NodeSize());
-	else {
-		header->free_node_pointer
-			= HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// All of it is written, whatever was wrong with it. There is no magic until
+	// RebuildDone(): an index that is not filled to its end looks damaged, also
+	// after a power cut, and the next checkfs makes it again.
+	FillHeader(header, fStream, 0, 1);
+	cached.Unset();
+		// now fHeader has it as well
+	fNodeSize = BPLUSTREE_NODE_SIZE;
+	// SPDX-SnippetEnd
 
 	bplustree_node* node = cached.SetToWritable(transaction, NodeSize(), false);
 	if (node == NULL)
@@ -1212,6 +1238,17 @@ BPlusTree::MakeEmpty()
 	node->overflow_link = HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
 	node->all_key_count = 0;
 	node->all_key_length = 0;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The log of a small volume is not larger than 1 MB.
+	Volume* volume = fStream->GetVolume();
+	off_t perTransaction = 1024 * 1024;
+	while (perTransaction > (off_t)NodeSize()
+		&& perTransaction >> volume->BlockShift() > volume->Log().Length() / 4)
+		perTransaction /= 2;
+	// SPDX-SnippetEnd
 
 	for (off_t offset = 2 * NodeSize(); offset < fStream->Size();
 			offset += NodeSize()) {
@@ -1229,7 +1266,12 @@ BPlusTree::MakeEmpty()
 
 		// It's not important to write it out in a single transaction; just
 		// make sure it doesn't get too large
-		if (offset % (1024 * 1024) == 0) {
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		const bool isFull = offset % perTransaction == 0;
+		// SPDX-SnippetEnd
+		if (isFull) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
@@ -1247,6 +1289,50 @@ BPlusTree::MakeEmpty()
 
 	return transaction.Done();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	All that belongs in the tree is in it again, after MakeEmpty(). */
+status_t
+BPlusTree::RebuildDone()
+{
+	Transaction transaction(fStream->GetVolume(), fStream->BlockNumber());
+	if (!transaction.IsStarted())
+		return B_NO_MEMORY;
+	fStream->WriteLockInTransaction(transaction);
+
+	CachedNode cached(this);
+	bplustree_header* header = cached.SetToWritableHeader(transaction);
+	if (header == NULL)
+		return B_IO_ERROR;
+
+	header->magic = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_MAGIC);
+	cached.Unset();
+	return transaction.Done();
+}
+
+
+/*!	A header for an empty tree in \a stream: after it comes the root node, and
+	then the free nodes.
+*/
+/*static*/ void
+BPlusTree::FillHeader(bplustree_header* header, Inode* stream, uint32 magic,
+	uint32 levels)
+{
+	header->magic = HOST_ENDIAN_TO_BFS_INT32(magic);
+	header->node_size = HOST_ENDIAN_TO_BFS_INT32(BPLUSTREE_NODE_SIZE);
+	header->max_number_of_levels = HOST_ENDIAN_TO_BFS_INT32(levels);
+	header->data_type
+		= HOST_ENDIAN_TO_BFS_INT32(ModeToKeyType(stream->Mode()));
+	header->root_node_pointer = HOST_ENDIAN_TO_BFS_INT64(BPLUSTREE_NODE_SIZE);
+	const off_t freeNode = stream->Size() > 2 * BPLUSTREE_NODE_SIZE
+		? 2 * BPLUSTREE_NODE_SIZE : (off_t)BPLUSTREE_NULL;
+	header->free_node_pointer = HOST_ENDIAN_TO_BFS_INT64((uint64)freeNode);
+	header->maximum_size = HOST_ENDIAN_TO_BFS_INT64(stream->Size());
+}
+// SPDX-SnippetEnd
 
 
 int32
@@ -1314,6 +1400,13 @@ BPlusTree::TransactionDone(bool success)
 		const bplustree_header* header = cached.SetToHeader();
 		if (header != NULL)
 			memcpy(&fHeader, header, sizeof(bplustree_header));
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// (MakeEmpty() can have changed it)
+		if (header != NULL)
+			fNodeSize = fHeader.NodeSize();
+		// SPDX-SnippetEnd
 	}
 }
 

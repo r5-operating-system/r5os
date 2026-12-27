@@ -16,13 +16,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
 
-**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. A damaged root node is handled the same way. The index itself is not touched before the walk through all files has succeeded.
+**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. The same goes for a damaged root node, and for a header in which only the size of the tree, the number of levels or the size of a node is wrong. The index itself is not touched before the walk through all files has succeeded.
 
-Blocks of an index can also be damaged because a file uses them, too. `checkfs` wrote over those when it made the index again, and the file lost its contents. Now it says that something else uses the blocks, and leaves them alone. That holds for every index that is made again, not only for this new case.
+- **A repair that stops halfway is seen.** The files go into the index in many transactions. After Ctrl-C or a power cut in between, the index looked whole, and for an index of an attribute (`MAIL:subject`) the next `checkfs` found nothing wrong, while searches missed files. This could already happen with damage further on. Now the header has no magic number until all files are in, so the next run makes the index again. Haiku and older versions of R5 see an index that cannot be opened, as with other damage.
+- **A large index on a small volume** can be repaired. It was emptied in steps of 1 MB, which is more than the log of such a volume holds.
+- **One index that cannot be repaired no longer stops the others**, also when it only refuses one file.
+- **Blocks that something else uses are left alone.** `checkfs` wrote over them when it made the index again, and the file lost its contents. It now looks at all blocks of the index, also those with its block runs and those it keeps for later, and says why it leaves an index.
+- **With the name index damaged, blocks that nothing leads to stay in use** in that run, because only that index may have known the file.
+- An index is also left alone when its inode has another type than its tree.
 
-**Limits.** An index of which the inode itself is damaged is still left alone. When a file uses the blocks of an index, copying that file, deleting the original and running `checkfs` again should do, but that was not tried.
+**Limits.** An index of which the inode itself is damaged is still left alone. A damaged name index together with a folder entry that leads to nothing is not repaired, and the blocks that were kept are freed by the next run ([#6232](https://github.com/r5-operating-system/r5os/issues/6232)).
 
-**Tested.** New host tests damage the header of `size`, of `name`, and of all three indices at once, and the root node of `name`: one run repairs it, searches find all files, and the next run finds nothing. Another one puts the contents of a file in the place of an index. The tests fail without each part of the change. Not run in QEMU or on a real disk.
+**Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, and another type in the inode. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

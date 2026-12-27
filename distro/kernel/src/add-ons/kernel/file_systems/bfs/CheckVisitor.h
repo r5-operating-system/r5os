@@ -126,7 +126,17 @@ private:
 
 			status_t			_PrepareIndices();
 			void				_FreeIndices();
-			status_t			_AddInodeToIndex(Inode* inode);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			_PrepareIndex(check_index* index);
+			void				_LeaveIndex(check_index* index,
+									status_t reason);
+			void				_IndicesDone();
+			status_t			_AddInodeToIndices(Inode* inode);
+			// SPDX-SnippetEnd
+			status_t			_AddInodeToIndex(Inode* inode,
+									check_index** _refused);
 
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
@@ -154,7 +164,10 @@ private:
 			bool				_VisitUnusableIndex(ino_t id,
 									const char* name);
 			void				_NoteSharedBlocks(off_t first, off_t end);
-			bool				_HasSharedBlocks(Inode* inode);
+			bool				_IsShared(off_t first, off_t end);
+			status_t			_CheckIndexBlocks(Inode* inode);
+			bool				_NameIndexIsUnread();
+			status_t			_KeepUsedBlocks();
 			status_t			_CheckSmallData(Inode* inode, bool report);
 			bool				_FindBadSmallData(const bfs_inode* node,
 									small_data** _item, int32* _index,
@@ -192,6 +205,10 @@ private:
 			Stack<shared_blocks> fSharedBlocks;
 				// that more than one node uses
 			bool				fSharedBlocksComplete = true;
+			bool*				fSharedFound = NULL;
+				// while _CheckIndexBlocks() looks for them
+			bool				fIndicesFilled = false;
+				// the index pass has seen every file until now
 
 			Stack<name_fix>		fNameFixes;
 			bool				fBitmapReady = false;
