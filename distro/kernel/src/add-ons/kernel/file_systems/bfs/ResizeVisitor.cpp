@@ -17,6 +17,32 @@
 #include "Inode.h"
 #include "Journal.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "file_systems/DeviceOpener.h"
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The folder of the indices, or its contents, moved. Without its new place
+	files would silently be left out of the indices, and the folder would be
+	written to its old one, which is free.
+*/
+static status_t
+r5_update_indices_node(Volume* volume)
+{
+	status_t status = volume->IndicesMoved();
+	if (status != B_OK) {
+		volume->GetJournal(0)->Abort(status,
+			"the folder of the indices cannot be read at its new place");
+	}
+	return status;
+}
+// SPDX-SnippetEnd
+
 
 ResizeVisitor::ResizeVisitor(Volume* volume)
 	:
@@ -143,6 +169,11 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 		strcpy(name, treeName);
 
 	off_t inodeBlock = inode->BlockNumber();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool isIndicesFolder = inode->BlockRun() == GetVolume()->Indices();
+	// SPDX-SnippetEnd
 
 	// start by moving the inode so we can place the stream close to it
 	// if possible
@@ -180,6 +211,17 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 #endif
 			// SPDX-SnippetEnd
 			inode->SetID(newInodeID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (before anything else can fail)
+			if (isIndicesFolder)
+				status = r5_update_indices_node(GetVolume());
+			if (status != B_OK) {
+				fError = true;
+				return status;
+			}
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -205,6 +247,18 @@ ResizeVisitor::VisitInode(Inode* inode, const char* treeName)
 			}
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (isIndicesFolder && !inRange && !fDryRun) {
+		status = r5_update_indices_node(GetVolume());
+		if (status != B_OK) {
+			fError = true;
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -308,6 +362,20 @@ ResizeVisitor::_IsResizePossible(off_t size) const
 
 	if (fShrinking)
 		return B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The next mount refuses a volume that is larger than its disk.
+	DeviceOpener opener(GetVolume()->Device(), O_RDONLY);
+	off_t diskSize;
+	if (opener.Device() < B_OK || opener.GetSize(&diskSize) != B_OK)
+		return B_ERROR;
+	if (size > diskSize) {
+		FATAL(("Resize: The disk has only %" B_PRIdOFF " bytes!\n", diskSize));
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 
 	// We cannot change the allocation group size
 	if (groupSize * 65535 < fNumBlocks) {
@@ -508,11 +576,28 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 		if (index.SetTo(attributeName) != B_OK)
 			continue;
 
-		keyLength = BPLUSTREE_MAX_KEY_LENGTH;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// as much of it as Inode::WriteAttribute() puts in the index
+		keyLength = MAX_INDEX_KEY_LENGTH;
+		// SPDX-SnippetEnd
 		status = inode->ReadAttribute(attributeName, attributeType, 0, key,
 			&keyLength);
 		if (status != B_OK)
 			return status;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// An empty attribute is in no index, and a number is there with its
+		// first bytes only.
+		const size_t keySize = index.KeySize();
+		if (keyLength == 0 || keyLength < keySize)
+			continue;
+		if (keySize != 0)
+			keyLength = keySize;
+		// SPDX-SnippetEnd
 
 		status = index.UpdateNodeID(transaction, key, (uint16)keyLength,
 			inode->ID(), newInodeID);
@@ -655,31 +740,25 @@ ResizeVisitor::_UpdateChildren(Transaction& transaction, Inode* inode,
 status_t
 ResizeVisitor::_UpdateSuperBlock(Inode* inode, off_t newInodeID)
 {
-	// we need to have our transaction written to disk before we can write
-	// the updated super block, otherwise we might end up with a dangling
-	// reference if something fails later on.
-	status_t status = GetVolume()->GetJournal(0)->FlushLogAndBlocks();
-	if (status != B_OK) {
-		FATAL(("Resize: Failed to flush log before updating super block!\n"));
-		return status;
-	}
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Until the transaction is in the log, the superblock on the disk has the
+	// old place. The write that makes the log entry count changes both.
 	MutexLocker locker(GetVolume()->Lock());
+	const status_t status = GetVolume()->GetJournal(0)->FlushLogAndBlocks();
 	disk_super_block& superBlock = GetVolume()->SuperBlock();
-
-	if (inode->BlockRun() == superBlock.root_dir) {
+	const block_run newRun = GetVolume()->ToBlockRun(newInodeID);
+	if (superBlock.root_dir == newRun) {
 		INFORM(("New root directory: block %" B_PRIdOFF "\n", newInodeID));
-		superBlock.root_dir = GetVolume()->ToBlockRun(newInodeID);
-	} else if (inode->BlockRun() == superBlock.indices) {
-		INFORM(("New index directory: block %" B_PRIdOFF "\n", newInodeID));
-		superBlock.indices = GetVolume()->ToBlockRun(newInodeID);
-	} else {
-		FATAL(("_UpdateSuperBlock: Expected inode %" B_PRIdINO
-			" to be root or index directory!\n", inode->ID()));
-		return B_BAD_VALUE;
+		return B_OK;
 	}
-
-	return GetVolume()->WriteSuperBlock();
+	if (superBlock.indices == newRun) {
+		INFORM(("New index directory: block %" B_PRIdOFF "\n", newInodeID));
+		return B_OK;
+	}
+	return status != B_OK ? status : B_ERROR;
+	// SPDX-SnippetEnd
 }
 
 
@@ -756,9 +835,22 @@ ResizeVisitor::_MoveInode(Inode* inode, off_t& newInodeID, const char* treeName)
 	if (status != B_OK)
 		RETURN_ERROR(status);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The superblock leads to these two.
+	Journal* journal = GetVolume()->GetJournal(0);
+	if (rootOrIndexDir) {
+		disk_super_block& superBlock = GetVolume()->SuperBlock();
+		journal->SetMovedFolder(inode->BlockRun() == superBlock.root_dir
+			? &superBlock.root_dir : &superBlock.indices, run);
+	}
 	status = transaction.Done();
-	if (status != B_OK)
+	if (status != B_OK) {
+		journal->SetMovedFolder(NULL, run);
 		RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	if (rootOrIndexDir) {
 		status = _UpdateSuperBlock(inode, newInodeID);

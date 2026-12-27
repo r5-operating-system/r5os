@@ -50,6 +50,29 @@
 device_manager_info* gDeviceManager;
 static usb_for_controller_interface* gUSB;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Most commands take far less than a millisecond. After this one is taken back.
+static const bigtime_t kCommandTimeout = 800000;
+// How long the controller may take to stop an endpoint, to give it the new start
+// of its ring, or to take back a command. After that it is stopped. The same as
+// in Linux (XHCI_CMD_DEFAULT_TIMEOUT, xhci.h).
+static const bigtime_t kControllerTimeout = 5000000;
+static const bigtime_t kCommandPollInterval = 50000;
+static const bigtime_t kAbortPollInterval = 10000;
+// An endpoint that does not stop at once gets 0.1 s for that. Some controllers
+// say for a few ms after a doorbell that it is stopped, and start it after that
+// (Linux: xhci_handle_cmd_stop_ep()).
+static const int32 kEndpointTries = 10;
+static const bigtime_t kEndpointTryInterval = 10000;
+// When the controller is slow with its refusals, the tries end after this time,
+// but not before the second refusal. With every answer just before
+// kControllerTimeout that is four commands, or 20 s. A pipe waits longer than
+// that (Pipe::kCloseTimeout).
+static const bigtime_t kEndpointTriesTime = 2000000;
+// SPDX-SnippetEnd
+
 
 #define XHCI_PCI_DEVICE_MODULE_NAME "busses/usb/xhci/pci/driver_v1"
 #define XHCI_PCI_USB_BUS_MODULE_NAME "busses/usb/xhci/device_v1"
@@ -465,6 +488,10 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	// SPDX-License-Identifier: MIT
 	memset(fPortLost, 0, sizeof(fPortLost));
 	fAsleep = false;
+	fDead = false;
+	fEventPosition = 1 << 16;
+	fCmdEventIdx = 0;
+	fCmdEventCcs = 1;
 	fPoweredDown = false;
 	fSwitchedPorts = false;
 	// SPDX-SnippetEnd
@@ -1391,7 +1418,7 @@ XHCI::_SuspendPorts()
 
 	Locks: the stack's explore lock for a moment, each endpoint's lock for a
 	moment, and the bus lock while fAsleep is set. Interrupts stay on. Each
-	command to the controller has an end (DoCommand(), 0.8 s).
+	command to the controller has an end (DoCommand()).
 */
 status_t
 XHCI::Suspend()
@@ -1431,6 +1458,9 @@ XHCI::Suspend()
 	fAsleep = true;
 	Unlock();
 
+	if (fDead)
+		return B_OK;
+
 	status = ControllerHalt();
 	if (status != B_OK) {
 		Resume();
@@ -1449,18 +1479,14 @@ XHCI::Suspend()
 }
 
 
-/*!	The controller does not run after a sleep. Commands and transfers keep
-	failing or waiting; nothing hangs in the controller. The devices are taken
-	away.
-*/
+/*!	The controller does not run after a sleep. The devices are taken away. */
 status_t
 XHCI::_GiveUpResume(status_t status)
 {
 	Lock();
 	fAsleep = true;
+	_StopForGood("the controller does not start again");
 	Unlock();
-	for (uint32 i = 0; i < fPortCount; i++)
-		fPortLost[i] = true;
 	fStack->ContinueExplore();
 	return status;
 }
@@ -1476,6 +1502,12 @@ XHCI::Resume()
 	{
 		InterruptsSpinLocker _(fSpinlock);
 		fPoweredDown = false;
+	}
+
+	if (fDead) {
+		// stopped before the sleep or during Suspend()
+		fStack->ContinueExplore();
+		return B_OK;
 	}
 
 	// A register that reads as 0 looks like a reset that is done and like a
@@ -1522,6 +1554,7 @@ XHCI::Resume()
 		memset(fEventRing, 0, XHCI_MAX_EVENTS * sizeof(xhci_trb));
 		fEventIdx = 0;
 		fEventCcs = 1;
+		atomic_set(&fEventPosition, 1 << 16);
 	}
 
 	WriteRunReg32(XHCI_ERSTSZ(0), XHCI_ERSTS_SET(1));
@@ -1978,7 +2011,7 @@ void
 XHCI::_RingIfAllowed(xhci_endpoint* endpoint)
 {
 	if (!endpoint->recovering && !endpoint->asleep && !endpoint->needs_restart
-		&& endpoint->doorbell_holds == 0) {
+		&& endpoint->doorbell_holds == 0 && !fDead) {
 		Ring(endpoint->device->slot, endpoint->id + 1);
 	}
 }
@@ -1999,31 +2032,116 @@ XHCI::_ReleaseDoorbell(xhci_endpoint* endpoint, bool ring)
 }
 
 
+/*!	How often to send the commands that stop an endpoint and give it the new start
+	of its ring. Without \a patient that is twice, without a pause, and then the
+	controller is not stopped for a refusal. The endpoint is locked.
+*/
+xhci_tries
+XHCI::_Tries(xhci_endpoint* endpoint, bool patient)
+{
+	xhci_tries tries;
+	tries.patient = patient;
+	tries.count = patient ? kEndpointTries : 1;
+	tries.refusals = 0;
+	tries.end = atomic_get64(&endpoint->tries_time) + kEndpointTriesTime;
+	return tries;
+}
+
+
+/*!	Called for every refusal, with the number of the try, from 0 on. Returns
+	whether it was the last one. One refusal alone can be a doorbell that was late,
+	so the time does not end the tries before the second. The time is the sum of
+	what the commands took and the pauses, see _WaitForCommand(). (With two threads
+	that try at the same time, it is the sum of both.)
+*/
+bool
+XHCI::_IsLastTry(xhci_endpoint* endpoint, xhci_tries& tries, int32 i)
+{
+	tries.refusals++;
+	return i >= tries.count || (tries.refusals >= 2
+		&& atomic_get64(&endpoint->tries_time) >= tries.end);
+}
+
+
+void
+XHCI::_PauseTries(xhci_endpoint* endpoint)
+{
+	snooze(kEndpointTryInterval);
+	atomic_add64(&endpoint->tries_time, kEndpointTryInterval);
+}
+
+
 /*!	Stops an endpoint, also one that is halted. The caller holds the doorbell
 	and does not have the lock: a transfer that completes meanwhile needs it.
 */
 status_t
-XHCI::_StopForRestart(xhci_endpoint* endpoint)
+XHCI::_StopForRestart(xhci_endpoint* endpoint, xhci_tries& tries)
 {
-	status_t status = StopEndpoint(false, endpoint);
-	if (status != B_OK && status != B_DEV_STALLED) {
+	for (int32 i = 0; ; i++) {
+		if (endpoint->device == NULL) {
+			// removed meanwhile
+			return B_NO_INIT;
+		}
+
+		status_t status = StopEndpoint(false, endpoint);
+		if (status == B_DEV_STALLED) {
+			// Only exit from a Halted state is a RESET. (XHCI 1.2 § 4.8.3 p163.)
+			TRACE("endpoint %u of slot %u is halted, reset!\n", endpoint->id,
+				endpoint->device->slot);
+			status = ResetEndpoint(false, endpoint);
+		}
+
 		// It is possible that the endpoint was stopped by the controller at the
 		// same time our STOP command was in progress, causing a "Context State"
-		// error. In that case, try again; if the endpoint is already stopped,
-		// StopEndpoint will notice this. (XHCI 1.2 § 4.6.9 p137.)
-		status = StopEndpoint(false, endpoint);
+		// error, or that another thread was first. In that case, try again; if
+		// the endpoint is already stopped, StopEndpoint will notice this.
+		// (XHCI 1.2 § 4.6.9 p137.)
+		if (status != B_IO_ERROR || _IsLastTry(endpoint, tries, i))
+			return status;
+		if (i > 0)
+			_PauseTries(endpoint);
 	}
-	if (status == B_DEV_STALLED) {
-		// Only exit from a Halted state is a RESET. (XHCI 1.2 § 4.8.3 p163.)
-		TRACE("endpoint %u of slot %u is halted, reset!\n", endpoint->id,
-			endpoint->device->slot);
-		status = ResetEndpoint(false, endpoint);
-		if (status != B_OK) {
-			// Another thread can have been first. Then it is stopped.
-			status = StopEndpoint(false, endpoint);
-		}
+}
+
+
+/*!	Whether a transfer on the ring uses the memory of its caller, and not a
+	buffer of this driver. The endpoint is locked.
+*/
+bool
+XHCI::_HasCallersMemory(xhci_endpoint* endpoint)
+{
+	for (xhci_td* td = endpoint->td_list.Head(); td != NULL;
+			td = endpoint->td_list.GetNext(td)) {
+		if (td->on_ring && td->dma_vecs != NULL)
+			return true;
 	}
-	return status;
+	return false;
+}
+
+
+/*!	For an endpoint that the controller still refused to stop, or to give the new
+	start of its ring, after all tries. Returns whether the controller was stopped
+	for that. It is only when the endpoint runs, and could write to the memory of
+	a caller, or read it, after the transfer has ended. An endpoint in another
+	state does not run before its doorbell rings, and needs_restart prevents that
+	until the controller has accepted a new start. The endpoint is locked.
+*/
+bool
+XHCI::_StopIfInUse(xhci_endpoint* endpoint)
+{
+	const uint8 state = _GetEndpointState(endpoint);
+	if (state != ENDPOINT_STATE_RUNNING || !_HasCallersMemory(endpoint)
+		|| !Lock()) {
+		return false;
+	}
+
+	char reason[96];
+	snprintf(reason, sizeof(reason), "endpoint %u of slot %u does not stop "
+		"(completion code %u, state %u)", endpoint->id, endpoint->device->slot,
+		endpoint->refusal, state);
+	_StopForGood(reason);
+	Unlock();
+	return true;
 }
 
 
@@ -2076,6 +2194,21 @@ XHCI::_FreeDescriptors(DoublyLinkedList<xhci_td>& tdList, bool force)
 }
 
 
+/*!	For descriptors that the controller may use for ever. They are not freed. A
+	transfer that one still has gets an error.
+*/
+void
+XHCI::_KeepDescriptors(DoublyLinkedList<xhci_td>& tdList)
+{
+	while (xhci_td* td = tdList.RemoveHead()) {
+		Transfer* transfer = td->transfer;
+		td->transfer = NULL;
+		if (transfer != NULL)
+			_EndTransfers(&transfer, 1, B_DEV_NOT_READY);
+	}
+}
+
+
 /*!	Lets a stopped endpoint go on at the first free place of its ring, and clears
 	the rest. The caller has the lock, holds the doorbell, and has taken the
 	transfers. The lock is released for the commands. The ring does not change
@@ -2083,12 +2216,26 @@ XHCI::_FreeDescriptors(DoublyLinkedList<xhci_td>& tdList, bool force)
 
 	\a tdList is for _FreeDescriptors(). On success it has what was on the ring.
 	If the controller refuses, that stays with the endpoint, as it may still be
-	used, and \a tdList has what was queued meanwhile.
+	used, and \a tdList has what was queued meanwhile. When the endpoint still
+	runs then, with the memory of a caller, the controller is stopped, and that is
+	a success. That needs \a tries that are patient.
+
+	The endpoint may also be one that _StopForRestart() did not stop.
 */
 status_t
 XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
-	DoublyLinkedList<xhci_td>& tdList)
+	DoublyLinkedList<xhci_td>& tdList, xhci_tries& tries)
 {
+	while (endpoint->restarting && _HasCallersMemory(endpoint)) {
+		// Another thread is doing it. Until it is done, the caller must not end
+		// the transfers. It only waits for the controller, so not for us.
+		endpointLocker.Unlock();
+		snooze(1000);
+		endpointLocker.Lock();
+		if (endpoint->trbs == NULL)
+			return B_OK;
+	}
+
 	if (endpoint->restarting) {
 		// Another thread is doing it, and takes care of what is on the ring.
 		xhci_td* next = endpoint->td_list.Head();
@@ -2119,12 +2266,19 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 			+ endpoint->next * sizeof(xhci_trb);
 		endpointLocker.Unlock();
 
-		status = SetTRDequeue(start, 0, id + 1, slot);
-		if (status == B_IO_ERROR && endpoint->device != NULL) {
+		for (int32 i = 0; ; i++) {
+			status = SetTRDequeue(start, 0, id + 1, slot);
+			if (status != B_IO_ERROR || endpoint->device == NULL
+				|| _IsLastTry(endpoint, tries, i)) {
+				break;
+			}
+
 			// Most likely it runs after all, or a transfer halted it.
-			status = _StopForRestart(endpoint);
-			if (status == B_OK)
-				status = SetTRDequeue(start, 0, id + 1, slot);
+			if (i > 0)
+				_PauseTries(endpoint);
+			status = _StopForRestart(endpoint, tries);
+			if (status != B_OK)
+				break;
 		}
 
 		endpointLocker.Lock();
@@ -2145,6 +2299,11 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 		return B_OK;
 	}
 
+	if (status == B_IO_ERROR && endpoint->ring_clears == ringClears
+		&& tries.patient && _StopIfInUse(endpoint)) {
+		status = B_OK;
+	}
+
 	const bool cleared = status == B_OK;
 	if (cleared) {
 		memset(endpoint->trbs, 0,
@@ -2156,8 +2315,9 @@ XHCI::_RestartRing(xhci_endpoint* endpoint, MutexLocker& endpointLocker,
 		// reset, and begins at the start of the new ring.
 		status = B_OK;
 	} else {
-		TRACE_ERROR("endpoint %u of slot %u: could not restart the ring: %s\n",
-			id, slot, strerror(status));
+		TRACE_ERROR("endpoint %u of slot %u: could not restart the ring: %s "
+			"(completion code %u, state %u)\n", id, slot, strerror(status),
+			endpoint->refusal, _GetEndpointState(endpoint));
 		endpoint->needs_restart = true;
 	}
 
@@ -2194,9 +2354,15 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 		return;
 	}
 
+	// This is on the way of a new transfer, and can be the thread that finishes
+	// all of them. So it does not try for long, unless the controller still uses
+	// the memory of a caller: that ends here, one way or the other.
+	xhci_tries tries = _Tries(endpoint,
+		_GetEndpointState(endpoint) == ENDPOINT_STATE_RUNNING
+			&& _HasCallersMemory(endpoint));
 	endpoint->doorbell_holds++;
 	endpointLocker.Unlock();
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 	endpointLocker.Lock();
 	if (endpoint->trbs == NULL)
 		return;
@@ -2211,8 +2377,8 @@ XHCI::_RepairEndpoint(xhci_endpoint* endpoint)
 	Transfer* transfers[XHCI_MAX_TRANSFERS];
 	int32 transfersCount = 0;
 	DoublyLinkedList<xhci_td> tdList;
-	if (status == B_OK)
-		status = _RestartRing(endpoint, endpointLocker, tdList);
+	if (status == B_OK || status == B_IO_ERROR)
+		status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 	else {
 		// (also when the computer slept, and the ring is a new one)
 		endpoint->needs_restart = true;
@@ -2825,9 +2991,12 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// SPDX-License-Identifier: MIT
 	const int32 transfersCount = _TakeTransfers(endpoint, transfers);
 	endpoint->cancels++;
+	// It does not come back, so what is queued from now on may go in.
+	endpoint->finishing_fragment = NULL;
 
 	// The doorbell would start the endpoint again.
 	endpoint->doorbell_holds++;
+	xhci_tries tries = _Tries(endpoint, true);
 	// SPDX-SnippetEnd
 
 	// It is possible that while waiting for the stop-endpoint command to
@@ -2837,7 +3006,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 	// SPDX-SnippetEnd
 	endpointLocker.Lock();
 
@@ -2851,15 +3020,16 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	Transfer* lateTransfers[XHCI_MAX_TRANSFERS];
 	const int32 lateTransfersCount = _TakeTransfers(endpoint, lateTransfers);
 	endpoint->cancels++;
+	endpoint->finishing_fragment = NULL;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	DoublyLinkedList<xhci_td> tdList;
-	if (status == B_OK) {
+	if (endpoint->trbs != NULL && (status == B_OK || status == B_IO_ERROR)) {
 		// When this fails, the TDs stay with the endpoint, as below.
-		status = _RestartRing(endpoint, endpointLocker, tdList);
+		status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 	} else {
 		// We couldn't stop the endpoint. Most likely the device has been
 		// removed and the endpoint was stopped by the hardware, or is
@@ -3977,14 +4147,24 @@ XHCI::FreeDevice(Device* usbDevice)
 void
 XHCI::CleanupDevice(xhci_device* device)
 {
-	if (device->slot != 0) {
-		DisableSlot(device->slot);
-		fDcba->baseAddress[device->slot] = 0;
-	}
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (device->slot != 0) {
+		const status_t status = DisableSlot(device->slot);
+		if (status != B_OK && !fDead) {
+			// The controller may still use the contexts, the rings and what is
+			// on them.
+			TRACE_ERROR("slot %u: could not be disabled (%s), its memory is "
+				"kept\n", device->slot, strerror(status));
+			_KeepDescriptors(device->endpoints[0].td_list);
+			_KeepDescriptors(device->kept_tds);
+			memset((void*)device, 0, sizeof(xhci_device));
+			return;
+		}
+		fDcba->baseAddress[device->slot] = 0;
+	}
+
 	// After Disable Slot the controller no longer uses the contexts.
 	// SPDX-SnippetEnd
 	if (device->trb_addr != 0)
@@ -4236,8 +4416,8 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 		// (After a sleep, the controller does not have the endpoints of a device
 		// that is added as a new one.)
 		const status_t status
-			= _GetEndpointState(endpoint) == ENDPOINT_STATE_DISABLED ? B_OK
-				: ConfigureEndpoint(device->input_ctx_addr, false,
+			= fDead || _GetEndpointState(endpoint) == ENDPOINT_STATE_DISABLED
+				? B_OK : ConfigureEndpoint(device->input_ctx_addr, false,
 					device->slot);
 
 		mutex_lock(&endpoint->lock);
@@ -4273,6 +4453,17 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 status_t
 XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
+	if (fDead)
+		return B_DEV_NOT_READY;
+
+	Transfer* transfer = descriptor->transfer;
+	if (transfer->QueuedAfter() >= 0
+		&& transfer->QueuedAfter() != endpoint->cancels) {
+		// It was cancelled between two fragments. This comes first: what is
+		// queued since then is no conflict for it.
+		return B_CANCELED;
+	}
+
 	if (endpoint->needs_restart && endpoint->doorbell_holds == 0) {
 		// It would never run, and _RepairEndpoint() could not change that.
 		return B_DEV_NOT_READY;
@@ -4293,13 +4484,14 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 		return B_DEV_RESOURCE_CONFLICT;
 	}
 
-	Transfer* transfer = descriptor->transfer;
-	if (transfer->QueuedAfter() >= 0
-		&& transfer->QueuedAfter() != endpoint->cancels) {
-		// It was cancelled between two fragments.
-		return B_CANCELED;
+	if (endpoint->finishing_fragment != NULL
+		&& endpoint->finishing_fragment != transfer) {
+		TRACE_ERROR("cannot submit transfer: a fragmented transfer is being "
+			"finished\n");
+		return B_DEV_RESOURCE_CONFLICT;
 	}
 	transfer->SetQueuedAfter(endpoint->cancels);
+	endpoint->finishing_fragment = NULL;
 
 	endpoint->used++;
 	endpoint->td_list.Add(descriptor);
@@ -4645,6 +4837,13 @@ XHCI::GetPortStatus(uint8 index, usb_port_status* status)
 		return B_OK;
 	}
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDead)
+		return B_OK;
+			// empty
+	// SPDX-SnippetEnd
 	uint32 portStatus = ReadOpReg(XHCI_PORTSC(index));
 	TRACE("port %" B_PRId8 " status=0x%08" B_PRIx32 "\n", index, portStatus);
 
@@ -4727,6 +4926,12 @@ XHCI::SetPortFeature(uint8 index, uint16 feature)
 	TRACE("set port feature index %u feature %u\n", index, feature);
 	if (index >= fPortCount)
 		return B_BAD_INDEX;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDead)
+		return B_DEV_NOT_READY;
+	// SPDX-SnippetEnd
 
 	uint32 portRegister = XHCI_PORTSC(index);
 	uint32 portStatus = ReadOpReg(portRegister) & ~PS_CLEAR;
@@ -4787,6 +4992,16 @@ XHCI::ClearPortFeature(uint8 index, uint16 feature)
 	TRACE("clear port feature index %u feature %u\n", index, feature);
 	if (index >= fPortCount)
 		return B_BAD_INDEX;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDead) {
+		// the hub has seen that the port is empty
+		if (feature == C_PORT_CONNECTION)
+			fPortLost[index] = false;
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	uint32 portRegister = XHCI_PORTSC(index);
 	uint32 portStatus = ReadOpReg(portRegister) & ~PS_CLEAR;
@@ -4926,7 +5141,7 @@ XHCI::Interrupt()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fPoweredDown)
+	if (fPoweredDown || fDead)
 		return B_UNHANDLED_INTERRUPT;
 			// another device on the same line
 	// SPDX-SnippetEnd
@@ -4979,8 +5194,12 @@ XHCI::Ring(uint8 slot, uint8 endpoint)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	As in Haiku, but only with \a wait does DoCommand() get the answer. */
 void
-XHCI::QueueCommand(xhci_trb* trb)
+XHCI::QueueCommand(xhci_trb* trb, bool wait)
 {
 	uint8 i, j;
 	uint32 temp;
@@ -5001,9 +5220,13 @@ XHCI::QueueCommand(xhci_trb* trb)
 	else
 		temp &= ~TRB_3_CYCLE_BIT;
 	temp &= ~TRB_3_TC_BIT;
+	if (wait) {
+		// first, because the answer can come as soon as the cycle bit is there
+		atomic_set64((int64*)&fCmdAddr, fErst->rs_addr
+			+ (XHCI_MAX_EVENTS + i) * sizeof(xhci_trb));
+	}
+	memory_write_barrier();
 	fCmdRing[i].flags = B_HOST_TO_LENDIAN_INT32(temp);
-
-	fCmdAddr = fErst->rs_addr + (XHCI_MAX_EVENTS + i) * sizeof(xhci_trb);
 
 	i++;
 
@@ -5020,19 +5243,42 @@ XHCI::QueueCommand(xhci_trb* trb)
 	fCmdIdx = i;
 	fCmdCcs = j;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Only one of this and _WaitForCommand() takes the address, so an answer that
+	comes too late is never one to the next command.
+*/
 void
 XHCI::HandleCmdComplete(xhci_trb* trb)
 {
-	if (fCmdAddr == trb->address) {
+	if (TRB_2_COMP_CODE_GET(trb->status) == COMP_COMMAND_RING_STOPPED) {
+		// not about a command, see _AbortCommand()
+		return;
+	}
+
+	// In this order, and each only once: _SkipOldEvents() clears the address of an
+	// old event before fCmdAddr is set for the next command.
+	const uint64 command = atomic_get64((int64*)&fCmdAddr);
+	memory_read_barrier();
+	const uint64 address = trb->address;
+	if (address == 0)
+		return;
+
+	if (address == command
+		&& (uint64)atomic_test_and_set64((int64*)&fCmdAddr, 0, command)
+			== command) {
 		TRACE("Received command event\n");
 		fCmdResult[0] = trb->status;
 		fCmdResult[1] = B_LENDIAN_TO_HOST_INT32(trb->flags);
 		release_sem_etc(fCmdCompSem, 1, B_DO_NOT_RESCHEDULE);
 	} else
-		TRACE_ERROR("received command event for unknown command!\n")
+		TRACE_ERROR("received command event for unknown command!\n");
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -5243,6 +5489,15 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 		if (offset == (td->trb_used - 1) || completionCode != COMP_SUCCESS) {
 			_UnlinkDescriptorForPipe(td, endpoint);
 			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (td->transfer != NULL && td->transfer->IsFragmented()
+				&& completionCode == COMP_SUCCESS) {
+				// FinishTransfers() may queue its next fragment
+				endpoint->finishing_fragment = td->transfer;
+			}
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 			// SPDX-License-Identifier: MIT
 			_ClearRingEntries(endpoint, td->ring_link, 1);
@@ -5303,6 +5558,14 @@ XHCI::DumpRing(xhci_trb* trbs, uint32 size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Sends a command and waits for the answer. Mostly as in Haiku, but one that has
+	no answer does not stay in the way of the next. An endpoint that has to stop
+	can be using the memory of a transfer. When the controller does not answer
+	that, all of it is stopped.
+*/
 status_t
 XHCI::DoCommand(xhci_trb* trb)
 {
@@ -5310,56 +5573,282 @@ XHCI::DoCommand(xhci_trb* trb)
 		TRACE("Unable to get lock!\n");
 		return B_ERROR;
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (fAsleep) {
+	if (fAsleep || fDead) {
 		Unlock();
 		return B_DEV_NOT_READY;
 	}
-	// SPDX-SnippetEnd
 
-	QueueCommand(trb);
-	Ring(0, 0);
+	const uint32 type = TRB_3_TYPE_GET(trb->flags);
+	const bool mustAnswer = type == TRB_TYPE_STOP_ENDPOINT
+		|| type == TRB_TYPE_SET_TR_DEQUEUE;
 
-	// Begin with a 50ms timeout.
-	if (acquire_sem_etc(fCmdCompSem, 1, B_RELATIVE_TIMEOUT, 50 * 1000) != B_OK) {
-		// We've hit the timeout. In some error cases, interrupts are not
-		// generated; so here we force the event ring to be polled once.
-		release_sem(fEventSem);
-
-		// Now try again, this time with a 750ms timeout.
-		if (acquire_sem_etc(fCmdCompSem, 1, B_RELATIVE_TIMEOUT, 750 * 1000) != B_OK) {
-			TRACE("Unable to obtain fCmdCompSem!\n");
-			fCmdAddr = 0;
-			Unlock();
-			return B_TIMED_OUT;
-		}
-	}
-
-	// eat up sems that have been released by multiple interrupts
+	// Nothing from before is for this command.
 	int32 semCount = 0;
 	get_sem_count(fCmdCompSem, &semCount);
 	if (semCount > 0)
 		acquire_sem_etc(fCmdCompSem, semCount, B_RELATIVE_TIMEOUT, 0);
+	_SkipOldEvents();
 
-	status_t status = B_OK;
+	QueueCommand(trb, true);
+	Ring(0, 0);
+
+	status_t status = _WaitForCommand(
+		mustAnswer ? kControllerTimeout : kCommandTimeout);
+	if (mustAnswer || type == TRB_TYPE_RESET_ENDPOINT) {
+		xhci_device& device = fDevices[TRB_3_SLOT_GET(trb->flags)];
+		atomic_add64(&device.endpoints[TRB_3_ENDPOINT_GET(trb->flags) - 1]
+			.tries_time, fCommandTime);
+	}
+	if (status != B_OK) {
+		if (status == B_TIMED_OUT) {
+			TRACE_ERROR("no answer to command %" B_PRIu32 "\n", type);
+			if (mustAnswer || _AbortCommand() != B_OK)
+				_StopForGood("the controller does not answer any more");
+		}
+		Unlock();
+		return status;
+	}
+
 	uint32 completionCode = TRB_2_COMP_CODE_GET(fCmdResult[0]);
 	TRACE("command complete\n");
 	if (completionCode != COMP_SUCCESS) {
-		TRACE_ERROR("unsuccessful command %" B_PRId32 ", error %s (%" B_PRId32 ")\n",
-			TRB_3_TYPE_GET(trb->flags), xhci_error_string(completionCode),
-			completionCode);
+		// (The commands that stop an endpoint are tried again, and who sends them
+		// has one line for all of that.)
+		if (!mustAnswer && type != TRB_TYPE_RESET_ENDPOINT) {
+			TRACE_ERROR("unsuccessful command %" B_PRId32 ", error %s (%" B_PRId32
+				")\n", type, xhci_error_string(completionCode), completionCode);
+		}
 		status = B_IO_ERROR;
 	}
 
 	trb->status = fCmdResult[0];
 	trb->flags = fCmdResult[1];
 
-	fCmdAddr = 0;
 	Unlock();
 	return status;
 }
+
+
+/*!	Waits for the answer to the last command. The caller has the bus locked. The
+	time is counted in short waits and not read from the clock: when the whole
+	computer stood still (a virtual machine, the kernel debugger), the controller
+	still gets its time after that. fCommandTime is how long it took, counted in
+	the same way.
+*/
+status_t
+XHCI::_WaitForCommand(bigtime_t timeout)
+{
+	for (bigtime_t waited = 0; waited < timeout;
+			waited += kCommandPollInterval) {
+		const bigtime_t start = system_time();
+		status_t status = acquire_sem_etc(fCmdCompSem, 1, B_RELATIVE_TIMEOUT,
+			kCommandPollInterval);
+		// (min_c() would read the clock twice)
+		const bigtime_t turn = system_time() - start;
+		fCommandTime = waited + min_c(turn, kCommandPollInterval);
+		if (status != B_TIMED_OUT)
+			return status;
+
+		// In some error cases there is no interrupt. And the event thread can be
+		// waiting for an endpoint that is locked by who sent this command.
+		uint32 result[2];
+		if (_FindCommandEvent(result)) {
+			if (atomic_get_and_set64((int64*)&fCmdAddr, 0) == 0) {
+				// the event thread has it after all
+				return acquire_sem(fCmdCompSem);
+			}
+			fCmdResult[0] = result[0];
+			fCmdResult[1] = result[1];
+			return B_OK;
+		}
+		release_sem(fEventSem);
+	}
+
+	// From here on an answer is too late, unless the event thread has it already.
+	if (atomic_get_and_set64((int64*)&fCmdAddr, 0) == 0)
+		return acquire_sem(fCmdCompSem);
+	return B_TIMED_OUT;
+}
+
+
+/*!	The answer to the next command comes after the events that are there now.
+	Those can have one to an older command at the same place of its ring, when
+	the event thread has been waiting for long. They lose their address, so that
+	thread does not take them for the answer either. The controller does not write
+	there before it has processed them. The caller has the bus locked.
+*/
+void
+XHCI::_SkipOldEvents()
+{
+	const uint32 position = atomic_get(&fEventPosition);
+	fCmdEventIdx = position & 0xffff;
+	fCmdEventCcs = position >> 16;
+	for (int32 i = 0; i < XHCI_MAX_EVENTS; i++) {
+		xhci_trb* event = &fEventRing[fCmdEventIdx];
+		const uint32 flags = B_LENDIAN_TO_HOST_INT32(event->flags);
+		if (((flags & TRB_3_CYCLE_BIT) != 0 ? 1 : 0) != fCmdEventCcs)
+			break;
+		if (TRB_3_TYPE_GET(flags) == TRB_TYPE_COMMAND_COMPLETION)
+			event->address = 0;
+		if (++fCmdEventIdx == XHCI_MAX_EVENTS) {
+			fCmdEventIdx = 0;
+			fCmdEventCcs ^= 1;
+		}
+	}
+	memory_write_barrier();
+}
+
+
+/*!	Looks for the answer to the last command among the events that came after it
+	was sent, and leaves it there. When the event thread has processed it, that
+	has taken fCmdAddr.
+*/
+bool
+XHCI::_FindCommandEvent(uint32* result)
+{
+	const uint64 command = atomic_get64((int64*)&fCmdAddr);
+	if (command == 0)
+		return false;
+
+	uint16 index = fCmdEventIdx;
+	uint8 cycle = fCmdEventCcs;
+	for (int32 i = 0; i < XHCI_MAX_EVENTS; i++) {
+		const xhci_trb* event = &fEventRing[index];
+		const uint32 flags = B_LENDIAN_TO_HOST_INT32(event->flags);
+		if (((flags & TRB_3_CYCLE_BIT) != 0 ? 1 : 0) != cycle)
+			return false;
+
+		memory_read_barrier();
+		if (TRB_3_TYPE_GET(flags) == TRB_TYPE_COMMAND_COMPLETION
+			&& event->address == command
+			&& TRB_2_COMP_CODE_GET(event->status)
+				!= COMP_COMMAND_RING_STOPPED) {
+			result[0] = event->status;
+			result[1] = flags;
+			return true;
+		}
+		if (++index == XHCI_MAX_EVENTS) {
+			index = 0;
+			cycle ^= 1;
+		}
+	}
+	return false;
+}
+
+
+/*!	Takes back a command that has no answer (XHCI 1.2 § 4.6.1.2). A controller
+	that works can be stuck in one, for example when a device never accepts its
+	address. No other command would run until then, also not one that has to stop
+	an endpoint. The caller has the bus locked. An error means that the controller
+	does not answer this either.
+*/
+status_t
+XHCI::_AbortCommand()
+{
+	// The controller goes on at another place than that of the old command, so
+	// that a late answer is not taken for one to the next. That place has to be
+	// at a multiple of 64 bytes. The commands in between do nothing, and nobody
+	// waits for them: they are run when the old command ends just now.
+	while ((fCmdIdx * sizeof(xhci_trb)) % 64 != 0) {
+		xhci_trb noop = {};
+		noop.flags = TRB_3_TYPE(TRB_TYPE_CMD_NOOP);
+		QueueCommand(&noop, false);
+	}
+	memory_write_barrier();
+
+	const uint64 next = fErst->rs_addr
+		+ (XHCI_MAX_EVENTS + fCmdIdx) * sizeof(xhci_trb);
+	const uint32 low = (uint32)next | (fCmdCcs != 0 ? CRCR_RCS : 0);
+	if ((ReadOpReg(XHCI_CRCR_LO) & CRCR_CRR) != 0) {
+		// The ring can stop between the two, and then the address counts.
+		WriteOpReg(XHCI_CRCR_LO, low | CRCR_CA);
+		WriteOpReg(XHCI_CRCR_HI, (uint32)(next >> 32));
+		// (counted as in _WaitForCommand())
+		bigtime_t waited = 0;
+		while ((ReadOpReg(XHCI_CRCR_LO) & CRCR_CRR) != 0) {
+			if (waited >= kControllerTimeout)
+				return B_TIMED_OUT;
+			snooze(kAbortPollInterval);
+			waited += kAbortPollInterval;
+		}
+	}
+
+	WriteOpReg(XHCI_CRCR_LO, low);
+	WriteOpReg(XHCI_CRCR_HI, (uint32)(next >> 32));
+	return B_OK;
+}
+
+
+/*!	For an endpoint that has to stop, or that is stopped already. When the
+	controller was stopped for good, so are all endpoints. B_IO_ERROR means that
+	the controller refuses, and B_DEV_NOT_READY that it does not know the endpoint
+	(any more), so it does not use its ring.
+*/
+status_t
+XHCI::_DoEndpointCommand(xhci_trb* trb)
+{
+	const uint8 slot = TRB_3_SLOT_GET(trb->flags);
+	const uint8 id = TRB_3_ENDPOINT_GET(trb->flags) - 1;
+	const status_t status = DoCommand(trb);
+	if (fDead)
+		return B_OK;
+	if (status == B_IO_ERROR) {
+		const uint8 code = TRB_2_COMP_CODE_GET(trb->status);
+		fDevices[slot].endpoints[id].refusal = code;
+		if (code == COMP_SLOT_NOT_ENABLED || code == COMP_ENDPOINT_NOT_ENABLED)
+			return B_DEV_NOT_READY;
+	}
+	return status;
+}
+
+
+/*!	The controller does not answer any more, or does not stop an endpoint, as
+	\a reason says. It must not touch the memory of a transfer after that has
+	ended, so it is stopped, and does not come back until the computer restarts.
+	Its ports are empty from now on: the stack takes the devices away, and that
+	ends their transfers. Linux does the same for a controller that does not
+	answer (xhci_hc_died()). The caller has the bus locked.
+*/
+void
+XHCI::_StopForGood(const char* reason)
+{
+	if (fDead)
+		return;
+
+	TRACE_ERROR("PCI %02x:%02x.%x: %s (status %#" B_PRIx32 ", command ring %#"
+		B_PRIx32 ")\n", fPCIInfo->bus, fPCIInfo->device, fPCIInfo->function,
+		reason,
+		ReadOpReg(XHCI_STS), ReadOpReg(XHCI_CRCR_LO));
+
+	// (this turns its interrupts off as well)
+	WriteOpReg(XHCI_CMD, 0);
+	const bool halted = WaitOpBits(XHCI_STS, STS_HCH, STS_HCH) == B_OK;
+
+	// Also when it says that it halted. A controller that is gone reads as all
+	// ones, and that looks the same.
+	uint16 command = fPci->read_pci_config(fDevice, PCI_command, 2);
+	command &= ~PCI_command_master;
+	command |= PCI_command_int_disable;
+	fPci->write_pci_config(fDevice, PCI_command, 2, command);
+	command = fPci->read_pci_config(fDevice, PCI_command, 2);
+	if (command != 0xffff && (command & PCI_command_master) != 0) {
+		TRACE_ERROR("it still has access to memory, and has %shalted\n",
+			halted ? "" : "not ");
+	}
+
+	for (uint32 i = 0; i < fPortCount; i++)
+		fPortLost[i] = true;
+
+	// Not before this: other threads give memory back when they see it.
+	memory_write_barrier();
+	fDead = true;
+
+	TRACE_ERROR("PCI %02x:%02x.%x: controller stopped. All USB devices on it "
+		"are gone until the computer restarts\n", fPCIInfo->bus,
+		fPCIInfo->device, fPCIInfo->function);
+	fStack->TriggerExplore();
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -5402,7 +5891,16 @@ XHCI::DisableSlot(uint8 slot)
 	trb.status = 0;
 	trb.flags = TRB_3_TYPE(TRB_TYPE_DISABLE_SLOT) | TRB_3_SLOT(slot);
 
-	return DoCommand(&trb);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t status = DoCommand(&trb);
+	if (status == B_IO_ERROR
+		&& TRB_2_COMP_CODE_GET(trb.status) == COMP_SLOT_NOT_ENABLED) {
+		return B_OK;
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -5481,7 +5979,11 @@ XHCI::ResetEndpoint(bool preserve, xhci_endpoint* endpoint)
 	if (preserve)
 		trb.flags |= TRB_3_PRSV_BIT;
 
-	return DoCommand(&trb);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return _DoEndpointCommand(&trb);
+	// SPDX-SnippetEnd
 }
 
 
@@ -5500,6 +6002,10 @@ XHCI::StopEndpoint(bool suspend, xhci_endpoint* endpoint)
 		case ENDPOINT_STATE_DISABLED:
 			// The controller does not have it, see Resume().
 			return B_OK;
+		case ENDPOINT_STATE_ERROR:
+			// It does not run, and Set TR Dequeue is what it needs.
+			// (XHCI 1.2 § 4.8.3.)
+			return B_OK;
 			// SPDX-SnippetEnd
 		case ENDPOINT_STATE_STOPPED:
 			TRACE("Stop Endpoint: already stopped");
@@ -5516,7 +6022,16 @@ XHCI::StopEndpoint(bool suspend, xhci_endpoint* endpoint)
 	if (suspend)
 		trb.flags |= TRB_3_SUSPEND_ENDPOINT_BIT;
 
-	return DoCommand(&trb);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const status_t status = _DoEndpointCommand(&trb);
+	if (suspend && status == B_IO_ERROR) {
+		TRACE_ERROR("could not stop endpoint %u of slot %u (completion code %u)\n",
+			endpoint->id, endpoint->device->slot, endpoint->refusal);
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -5532,7 +6047,11 @@ XHCI::SetTRDequeue(uint64 dequeue, uint16 stream, uint8 endpoint, uint8 slot)
 	trb.flags = TRB_3_TYPE(TRB_TYPE_SET_TR_DEQUEUE)
 		| TRB_3_SLOT(slot) | TRB_3_ENDPOINT(endpoint);
 
-	return DoCommand(&trb);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return _DoEndpointCommand(&trb);
+	// SPDX-SnippetEnd
 }
 
 
@@ -5626,6 +6145,11 @@ XHCI::ProcessEvents()
 
 	fEventIdx = i;
 	fEventCcs = j;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_set(&fEventPosition, i | (j << 16));
+	// SPDX-SnippetEnd
 
 	uint64 addr = fErst->rs_addr + i * sizeof(xhci_trb);
 	WriteRunReg32(XHCI_ERDP_LO(0), (uint32)addr | ERDP_BUSY);
@@ -5675,11 +6199,12 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		return;
 	}
 	endpoint->recovering = true;
+	xhci_tries tries = _Tries(endpoint, true);
 	endpointLocker.Unlock();
 
 	TRACE("recovering halted endpoint %" B_PRIu8 " of slot %" B_PRIu8 "\n",
 		endpoint->id, endpoint->device->slot);
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 
 	endpointLocker.Lock();
 	if (endpoint->trbs == NULL)
@@ -5688,6 +6213,7 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 
 	Transfer* transfers[XHCI_MAX_TRANSFERS];
 	int32 transfersCount = 0;
+	DoublyLinkedList<xhci_td> tdList;
 	if (endpoint->ring_clears != td->ring_clears) {
 		// The transfers were cancelled meanwhile. The controller goes on at
 		// another place now, and not at the TRB after this descriptor.
@@ -5714,11 +6240,19 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		// Nothing would ever finish what is queued.
 		endpoint->needs_restart = true;
 		transfersCount = _TakeTransfers(endpoint, transfers);
+		if (status == B_IO_ERROR) {
+			tries.refusals++;
+			// The controller refuses, and may still use what is on the ring.
+			endpoint->doorbell_holds++;
+			status = _RestartRing(endpoint, endpointLocker, tdList, tries);
+			_ReleaseDoorbell(endpoint, status == B_OK);
+		}
 	} else if (!endpoint->td_list.IsEmpty())
 		_RingIfAllowed(endpoint);
 	endpointLocker.Unlock();
 
 	_EndTransfers(transfers, transfersCount, B_DEV_NOT_READY);
+	_FreeDescriptors(tdList);
 }
 // SPDX-SnippetEnd
 
@@ -5747,16 +6281,19 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 		endpoint->id, endpoint->device->slot);
 
 	endpoint->doorbell_holds++;
+	xhci_tries tries = _Tries(endpoint, true);
 	endpointLocker.Unlock();
-	status_t status = _StopForRestart(endpoint);
+	status_t status = _StopForRestart(endpoint, tries);
 	endpointLocker.Lock();
+	if (endpoint->trbs == NULL)
+		return;
 
 	Transfer* transfers[XHCI_MAX_TRANSFERS];
 	const int32 transfersCount = _TakeTransfers(endpoint, transfers);
 	DoublyLinkedList<xhci_td> tdList;
 	endpoint->status = 0;
-	if (status == B_OK)
-		status = _RestartRing(endpoint, endpointLocker, tdList);
+	if (status == B_OK || status == B_IO_ERROR)
+		status = _RestartRing(endpoint, endpointLocker, tdList, tries);
 	else
 		endpoint->needs_restart = true;
 	_ReleaseDoorbell(endpoint, status == B_OK);
@@ -5918,6 +6455,17 @@ XHCI::FinishTransfers()
 				}
 				// SPDX-SnippetEnd
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// No fragment follows, so the callback may queue a transfer.
+				if (endpoint != NULL && transfer->IsFragmented()) {
+					MutexLocker endpointLocker(endpoint->lock);
+					if (endpoint->finishing_fragment == transfer)
+						endpoint->finishing_fragment = NULL;
+				}
+				// SPDX-SnippetEnd
+
 				// The actualLength was already handled in AdvanceByFragment.
 				transfer->Finished(callbackStatus, 0);
 				delete transfer;
@@ -5946,17 +6494,18 @@ XHCI::ReadOpReg(uint32 reg)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 atomozero
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	One turn counts for 10 ms at most, so that time in which this thread, or the
+	whole computer, stood still is not held against the controller.
+*/
 inline status_t
 XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 {
-	bigtime_t start = system_time();
+	bigtime_t waited = 0;
 	bool reported = false;
 	uint32 value = ReadOpReg(reg);
 	while ((value & mask) != expected) {
-		snooze(1000);
-		value = ReadOpReg(reg);
-		bigtime_t waited = system_time() - start;
 		if (!reported && waited > 100000) {
 			TRACE("delay waiting on reg 0x%" B_PRIX32 " match 0x%" B_PRIX32
 				" (0x%" B_PRIX32 ")\n",	reg, expected, mask);
@@ -5968,6 +6517,11 @@ XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 				"\n", reg, expected, mask, value);
 			return B_ERROR;
 		}
+		const bigtime_t start = system_time();
+		snooze(1000);
+		const bigtime_t turn = system_time() - start;
+		waited += min_c(turn, 10000);
+		value = ReadOpReg(reg);
 	}
 	return B_OK;
 }

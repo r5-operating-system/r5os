@@ -11255,6 +11255,15 @@ _user_write_stat(int fd, const char* userPath, bool traverseLeafLink,
 	if (statSize < sizeof(struct stat))
 		memset((uint8*)&stat + statSize, 0, sizeof(struct stat) - statSize);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With this flag a file is made longer without zeros in the new part, so a
+	// program could read there what was in deleted files. BFile::SetSize()
+	// asks for it. Only the kernel may, for its swap file.
+	statMask &= ~B_STAT_SIZE_INSECURE;
+	// SPDX-SnippetEnd
+
 	status_t status;
 
 	if (userPath != NULL) {

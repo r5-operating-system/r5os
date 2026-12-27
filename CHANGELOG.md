@@ -54,6 +54,25 @@ The disk format is the same: older versions of R5 and Haiku read these volumes a
 
 
 **Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 310 of 311 passed. The other one, "names that come and go" of ext2, went over its limit of 60 seconds while a compiler ran next to it. Alone it passed 8 of 8 times, in 21 to 33 seconds. The new tests damage each index in several ways, and then make every kind of change, with each change once as the one that finds the damage. They also take away the memory at every step, and fill the disk. Each part of the change was left out once, and a test failed each time, except for the special files that the test shell cannot make. The files compile for R5. Not tested: no image, no QEMU, no real disk.
+
+## 2026-12-27 - Text on glass: no light rim around the letters (#6146)
+
+**Problem ([#6146](https://github.com/r5-operating-system/r5os/issues/6146)).** Letters, stars and other smoothed shapes on a glass panel had a light rim when something dark was behind the glass (owner, seen in TowerUp 1.1). With `B_OP_COPY` and `B_OP_OVER` the edge of a letter was mixed with the color stored in the pixel, which on glass is the light tint, and written with alpha 255.
+
+**What changed.** app_server knows which windows have glass views. In those windows an edge on a pixel with an alpha below 255 now keeps the color of the letter and gets its coverage as alpha, as `B_ALPHA_COMPOSITE` already did, and the compositor mixes it with what is behind. This is in the shader (`over()` in `SkiaShaders.h`) and in the drawing on the CPU (`SkiaRasterBlend.cpp`), so every program gets it without a change. Windows without glass and bitmaps are drawn as before.
+
+**Tested.** On a host, the old and the new CPU code side by side with 60,000 random drawings: without glass, and on opaque pixels of a window with glass, no byte differs. On glass every edge pixel has the color of the letter and its coverage. In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark, next to the build before: the rim around letters and stars is gone, and a line that changes all the time (the clock at 10x) is drawn clean. **Limits.** The shader was not run on a real GPU.
+
+## 2026-12-27 - A file that a program makes longer no longer shows what was on the disk before
+
+**Problem.** `BFile::SetSize()` asked the file system to make a file longer without filling the new part with zeros. On BFS, ext2/3/4 and FAT a program could then read what was in deleted files at that place on the disk, also those of another person. This was found by reading the code. `ftruncate()` did not have this problem.
+
+**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on every file system. The program gets no error. The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
+
+**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written. How much is not measured yet.
+
+**Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
+
 ## 2026-12-27 - checkfs: an index with a damaged first block is made again
 
 **Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
@@ -72,6 +91,172 @@ The disk format is the same: older versions of R5 and Haiku read these volumes a
 **Limits.** An index of which the inode itself is damaged is not repaired. It is left alone, or it is removed when the inode cannot be recognised at all; both are as before ([#6240](https://github.com/r5-operating-system/r5os/issues/6240)). A damaged name index together with a folder entry that leads to nothing is not repaired, and the blocks that were kept are freed by the next run ([#6232](https://github.com/r5-operating-system/r5os/issues/6232)).
 
 **Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, another type in the inode or in the header, a value that cannot be read, a folder with a wrong number of levels, and a file with two entries. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - BFS: resizefs can make a volume larger
+
+**Problem ([#6102](https://github.com/r5-operating-system/r5os/issues/6102)).** `resizefs` in `bfs_shell` could only make a volume larger as long as the block bitmap and the log kept their size. Otherwise it stopped with "MoveLog: Could not allocate space to move log area!". The files had been moved out of the way of the new log, and to keep that place free, the allocator refused every block in it. That included the log itself, for which it was meant. Haiku has this as well.
+
+With that fixed, the test found more:
+
+- When the bitmap grew by more than the length of the old log, the blocks between the old and the new log were left out. They were free in the bitmap, so a file could get them while the bitmap was there.
+- The volume keeps an inode of its own for the folder of the indices. When that folder moved, this one still led to the old blocks. New files were left out of the indices without a word, and moved files kept their old number there.
+- An indexed attribute of 256 bytes or more was looked up with one byte too many. So a file with such an attribute, when it moved, was lost from that index. The same code moves files when a volume is made smaller.
+- Nothing looked at the size of the disk. The volume could become larger than its disk, and the next mount refused it.
+
+A review of this and the tests that it asked for found the rest. These are older and also count when a volume is made smaller:
+
+- A stop at the wrong moment, while the root folder or the folder of the indices moved, left a volume on which searches found nothing. The superblock got the new place in a later write than the folder itself.
+- `resizefs`, also a dry run, gave back spare blocks of the folder of the indices. The volume did not know that and could write the folder to them later, over the contents of something else.
+- A volume that was mounted read-only because its log could not be replayed was resized all the same, and that log was lost.
+- An indexed attribute without contents stopped the resize.
+- A large file could not be moved when the number of its blocks was a multiple of 65,536, and a file in very many pieces stopped the resize with "No space left on device".
+- `bfs_shell` could work with an old copy of the folder of the indices, when indices were made after something had looked at that folder. `resizefs` and `checkfs` then stopped with an error, on a healthy volume.
+- With groups of more than one bitmap block, the allocator could put something behind the new end.
+
+**What changed.** All of that is fixed, in `ResizeVisitor.cpp`, `Inode.cpp`, `Journal.cpp`, `BlockAllocator.cpp` and the new `Volume::IndicesMoved()`. The new place of such a folder now goes into the superblock with the write that makes its log entry count. When the log cannot be moved, the blocks for the new one are given back. The format of the disk stays the same.
+
+**Limits.** Only in `bfs_shell`. In R5 itself BFS still refuses to resize a volume (#6132). A volume cannot get so large that the bitmap and the log no longer fit in the first allocation group; that was refused before, too. With `--start-offset` and `--end-offset` on a real disk, `bfs_shell` still sees the size of the whole disk ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)). After a stop halfway, run `checkfs` before the next try, and also before a computer starts from that volume: the root folder can be in the log only, which the boot loader does not read.
+
+**Tested.** New host tests make seven volumes larger, with blocks of 1024 to 8192 bytes: one where nothing has to move, one with a second bitmap block, one with a larger log, one with many more bitmap blocks, one of 20 MB that becomes 5000 MB, and two with large blocks. After that the files have their contents, searches find them, also a new one, and `checkfs` finds nothing. On a disk that is too small nothing changes, and a dry run changes nothing. Then growing is stopped at many writes, the superblock is refused at every write, and every transaction is refused once: the files stay, searches find them, the volume can still be used after a stop, and the next try works. A read-only volume is not touched. A volume of 4 GB with large groups is made smaller, and one with only small holes. Indices are made before and after `checkfs` and `resizefs`, and none is lost. The tests fail without each part of the change, except one that only ends a failed resize a step earlier. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - BFS: a search no longer misses everything while a change is taken back
+
+**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all.
+
+A search that was already halfway had a second problem. It has a position in the tree, and that moves along when names come in or go away. When the change was taken back, the position stayed moved. The search then missed a name, found one twice, or ended early. A program that lists a folder reads it in the same way.
+
+Nothing wrong was written. Found by reading; Haiku has both as well.
+
+**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. A search keeps the position that it had before the open transaction moved it, and `Inode::TransactionDone()` gives that back. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
+
+**Limits.** A list of the attributes of a file has the same problem with its position, and needs another solution ([#6239](https://github.com/r5-operating-system/r5os/issues/6239)).
+
+**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. When a query leaves out the other files with a key that does not match, a take-back does not bring them back. The test fails without each part of the change. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - USB: a controller that stops answering is stopped (#6123)
+
+**Problem ([#6123](https://github.com/r5-operating-system/r5os/issues/6123)).** When a request to a USB disk takes too long, the xHCI driver tells the controller to stop, and gives the memory back. It also did that when the controller gave no answer. If the controller then went on with the old request after all, it could write over memory that something else was using by then, or put wrong data on the disk. Found by reading, never seen happening.
+
+**What changed.** In the xHCI driver, by two decisions of the owner (27 Dec 2026):
+
+- When the controller does not answer for 5 seconds to "stop this endpoint" or "go on here", it is stopped as a whole. It also loses its access to memory (PCI bus mastering), in case it does not halt. Only after that the requests end.
+- The same happens when the controller answers, but an endpoint goes on running, and a transfer on it uses the memory of the caller (`usb_disk` does that). It gets 0.1 seconds and about ten more tries, and no more than about 2 seconds when the controller is slow with its answers. One refusal alone is never enough: there are always at least two. An endpoint that is stopped, halted, in error or disabled does not run, so the controller goes on. If it refuses the new start of such an endpoint, that endpoint stays silent until the start is accepted. The next transfer on it tries that again, briefly. It is no refusal either when the controller does not know the slot or the endpoint. With a buffer of the driver, that buffer is kept, as before. The syslog has one line with the completion code and the state of the endpoint.
+- When two threads cancel at the same time, a transfer that uses the memory of the caller does not end while the other thread is still busy with the controller.
+- **Every USB device on that controller is gone until the computer restarts**, also a USB disk that R5 runs from, or the only keyboard. The syslog says "the controller does not answer any more" and "controller stopped. All USB devices on it are gone until the computer restarts". For the rest of the system the devices are unplugged.
+- Another command that gets no answer in 0.8 seconds is taken back, as the specification describes (xHCI 1.2, 4.6.1.2). It used to stay in front of all later commands. A controller that works can be stuck like that when a device never accepts its address, and then a stop would have waited behind it. If the controller does not take it back within 5 seconds either, it is stopped too.
+- An answer without an interrupt is seen within 50 ms, also when the thread that handles the events is busy. Before, there was one extra look.
+- An answer that comes too late is never taken for the answer to the next command. That includes the answers to the empty commands that fill up the ring after a command is taken back, and old ones that the event thread has not processed yet.
+- When the controller does not disable the slot of a device, the driver keeps the memory of that slot and logs it. The controller may still use it. It used to free it.
+- A device whose port says "empty" is always taken away, on every USB hub. If it was unplugged while its port was settling, the stack could miss that, and the device stayed for ever. The same happened when it was swapped quickly for a device that did not come up.
+- The 5 seconds are counted in short waits. Time in which the whole computer stood still, such as a paused virtual machine, does not count. The stack now counts its own waits like that too: it could stop the system after such a pause. The driver does the same when it waits for a register. After a long pause it could report a time-out although the register was right, and after a sleep that would now cost all devices on the controller.
+- After a sleep, a controller that does not start again is treated the same way.
+- The stack waits longer before it reports an endpoint as still in use (27 seconds, was 5) or stops the system (30 seconds, was 10), because a cancel can take longer now: 20 seconds when a controller takes almost 5 seconds for every answer, and 6 more when another command has to be taken back first.
+
+**Other systems.** Linux does not stop a controller that refuses: it tries a refused stop again for 0.1 seconds, and then ends the transfers. Linux stops the whole controller after 5 seconds without an answer to a stop, and also when a command cannot be taken back in 5 seconds (`xhci-ring.c`, `xhci_handle_command_timeout()`). FreeBSD takes the command back, and otherwise resets the controller (`xhci.c`, `xhci_do_command()`). No code was taken from either.
+
+**Other controllers.** UHCI, OHCI and EHCI need no change. Their drivers copy the data, so the controller never has the address of the caller's memory.
+
+**Limits.** The controller is not started again. QEMU always starts the command ring with cycle bit 1 again (reported in the review, from `hw/usb/hcd-xhci.c`), so after a command is taken back there, a working controller could be stopped. QEMU answers a command at once, so no normal way to get there is known. If the event ring fills up while the event thread waits for an endpoint, a working controller cannot answer either. No case of that is known.
+
+**Tested.** In QEMU with UHCI, OHCI, EHCI and XHCI: disks written, read back and compared, also behind a hub; a disk pulled out while it was written and read, and put back; a disk, a keyboard and a disk again in one port within seconds; typing on a USB keyboard that was pulled out and put back four times; and the sleep test with 1 and 4 processors. No controller was stopped, which is right, because all of them answered. A controller that really hangs was only played on the host. `scripts/test-xhci-fragments.sh` has 80 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, a stuck command, a slot that is not disabled, and the refusals: 25 cases in which the controller must go on, before those in which it must stop, and what happens after a refusal. `scripts/test-usb-stack.sh` has four more: a device that is lost without a change of its port, one that is swapped for a device that does not come up, and two with a computer that stands still. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
+
+## 2026-12-27 - Buttons on glass: no light rim or corners (#6246)
+
+**Problem ([#6246](https://github.com/r5-operating-system/r5os/issues/6246)).** A button on a glass panel had a light rim of one pixel in R5, and light square corners in R5 Modern (owner, seen in TowerUp 1.1). The control look painted the parent's color over the whole rectangle of the button before it drew the face. That is meant for a button on a card, whose color is not the button's own. On glass app_server has erased the view at alpha 0, and the fill covered the blur.
+
+**What changed.** `R5ModernControlLook` (the R5 look is built from the same source) no longer paints that color when the parent has the same color as the button's own view: it is there already. On a card nothing changes. `_DrawFace()` draws with `B_ALPHA_COMPOSITE`, so the round corners also blend on glass.
+
+A text field and a menu field drew the same line around themselves (`_DrawField()`); they follow the same rule now.
+
+**Tested.** In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark: plain, blue and gray buttons, a pop-up button and a text field with the focus on glass, and a Terminal window as a plain one. The rim and the corners are gone. A button on a card was not looked at again.
+
+## 2026-12-27 - Appsolutely: TowerUp 1.1
+
+**What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
+
+**Tested.** In QEMU at 1280x800: two damaged towers of 1.0.1 open and are repaired, undo, a shorter elevator, names, four languages, R5 light, R5 Modern dark and 125 %. The package was downloaded again after the upload and has the same sha256. **Not tested:** 150 and 175 %, a real GPU.
+
+## 2026-12-27 - USB: a keyboard keeps working when another program opens and closes it (#6233)
+
+**Problem ([#6233](https://github.com/r5-operating-system/r5os/issues/6233)).** Each time a program closed a USB keyboard, the driver canceled the transfer that the other programs waited for, input_server among them. On UHCI that cancel could fail without a sign. It cleared the "active" bit of a descriptor that was still in the schedule. If the controller had just read that descriptor, it wrote the old status back, and the descriptor was active again. The transfer stayed in front of the new one and took the next key, for a program that was no longer there. Each cancel that went wrong this way cost one report. After many of them the keyboard was silent, or the last key went on repeating because "key up" was lost. Unplugging helped, because the old transfers then ended with an error. Haiku has the same code.
+
+On EHCI a packet that came in right after a cancel could still go to the canceled transfer. And UHCI, EHCI and OHCI did not store the number (data toggle) of the packets that went through before a cancel, so the device and the driver could disagree about the next one, which was then dropped. QEMU does not check those numbers.
+
+**What changed.**
+
+- UHCI and EHCI first take a canceled transfer out of the schedule and wait until the controller is done with it: until the next frame, or for the asynchronous list of EHCI until it answers the doorbell. Until then the endpoint counts as busy, and a new transfer waits. What the controller writes into a canceled transfer no longer matters.
+- UHCI, EHCI and OHCI store the number of the next packet after a cancel, and UHCI also when it recovers from a halt.
+- `usb_hid` cancels its transfer only when the last program closes the device. A thread that still reads through the closed handle is woken without a cancel. A thread that is about to wait looks once more whether its handle was closed.
+- `usb_hid` counts the handles until they are freed, and deletes a device that was unplugged only when none is left ([#6228](https://github.com/r5-operating-system/r5os/issues/6228)). It counted until they were closed, so a thread that was still on its way out could use memory that was freed.
+- Closing a joystick wakes its update thread. `hid_shared` does that now, because the driver no longer cancels when the device is open elsewhere.
+- When an EHCI controller does not answer the doorbell, the driver tries again to free the memory of old transfers, and a cancel writes one line to the syslog.
+
+XHCI stops the endpoint and starts its ring again, and the controller keeps the number itself. I found no fault there, by reading only.
+
+**Limits.** A cancel takes a frame (about 1 ms) longer on UHCI and EHCI. A doorbell that is not answered is given up after 0.1 seconds. A report that comes in at the moment that a closed handle with a waiting thread is woken can still be missed by another reader.
+
+**Tested.** On the host, with the real drivers against a model of the controller. The UHCI model now writes the status back as the real one does: on the old driver 20 cancels lose the next 20 keys, on the new one none. `scripts/test-usb-fragments.sh` has checks for this, for the number after a cancel and after a halt, for a read that is queued during a cancel, and for one that waits behind a stall. `scripts/test-usb-stack.sh` opens and closes a mouse 50 times while another reader waits. It also runs the whole `usb_hid` driver: a device is unplugged, or another handle freed, while a thread still reads through a closed one; a handle is closed just before its reader waits; a joystick is opened and closed 8 times. Each of these fails without its fix. The keyboard handler is only compiled. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: two transfers at once on one endpoint, on UHCI and EHCI too (#6223)
+
+**Problem ([#6223](https://github.com/r5-operating-system/r5os/issues/6223)).** USB numbers the packets of a bulk or interrupt endpoint 0, 1, 0, 1, so that the other side can tell a repeated packet from a new one. A driver may queue a second transfer while the first one still runs. Bluetooth, Ralink Wi-Fi, Xbox controllers and USB floppy drives do that in normal use. In UHCI and EHCI the second one got its numbers when it was queued, before it was known where the first one would end. With an odd number of packets in the first one they were wrong, and the other side takes a packet with the wrong number for a repeated one and drops it. Both transfers were also in the schedule at the same time, so nothing kept their packets in order. In OHCI this was fixed with #6207.
+
+**What changed.** UHCI and EHCI give the controller one transfer at a time for each endpoint. The next one waits in the driver. When the first one ends, its last number is stored and the next one gets its numbers from that and starts, before the callback of the first one is called. This is also done after an error; UHCI did not store the number then. After a stall nothing is stored, because clearing the stall starts at 0 again; the next one starts after the callback, which can clear it.
+
+**Limits.** Between two transfers on one endpoint there is now an interrupt and a run of the finisher thread, so a driver that queues several small ones can get a little less through. That is not measured.
+
+**Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
+
+## 2026-12-27 - Wi-Fi: Ralink and ZyDAS USB adapters use the endpoint that the driver asks for (#6229)
+
+**Problem ([#6229](https://github.com/r5-operating-system/r5os/issues/6229)).** A Ralink USB adapter has a bulk endpoint for each priority, and the driver from FreeBSD says with `ep_index` which one a transfer is for. `usbd_transfer_setup()` in the FreeBSD layer did not read that field and took the first endpoint of the right type, so all priorities went to one. The ZyDAS driver uses the same field for its commands, and these went to the endpoint for frames. Haiku has the same fault. An endpoint that was not there stopped the whole system with a panic, also where the driver says that it may be missing.
+
+**What changed.** The layer counts the endpoints of the interface as FreeBSD does (`usb_device.c`, `usbd_get_endpoint()`). It only looks at the interface that the driver asks for. An endpoint that may be missing leaves that transfer out. When another one is missing the driver gets an error, and the adapter is not used. The direction and the type also count when a driver gives a fixed address, as the Realtek 8187 driver does. The list of endpoints of a device has room for 32; one that says it has more no longer writes past the end. When the Realtek 8187 driver cannot set up its transfers it also frees its lock.
+
+**Limits.** A Ralink adapter with fewer than four bulk endpoints for sending is now refused, as in FreeBSD. Before, everything went to its first one. The newer Ralink driver (`if_mtw.c`) asks for the first endpoint in all its transfers, so nothing changes there.
+
+**Tested.** On the host, with the real `usb.cpp` and the transfer tables of `if_run.c` and `if_zyd.c`: `scripts/test-wlan-endpoints.sh`. The code from before this change fails it. Not tested with a Ralink, ZyDAS or Realtek adapter.
+
+## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
+
+**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
+
+## 2026-12-27 - USB: a short answer ends a large read on OHCI (#6207)
+
+**Problem ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).** The OHCI driver cuts a transfer into parts of 8 KB. A device may answer a read with less than was asked for. When that happened in a part that was not the last one, the controller went on asking for the rest, and the read waited until it was canceled. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** Only the last part may be short without the controller stopping, as in Linux (`ohci-q.c`). When it stops at a short part, the driver ends the read with the bytes that came in and lets the endpoint go on with the next transfer. That one goes on with the number (data toggle) that the device expects; before, it had the number of when it was queued, and its first packet could be lost. This is the OHCI part of [#6223](https://github.com/r5-operating-system/r5os/issues/6223). For a request on the control pipe the last stage is still done after that, so an error there is no longer missed either. A cancel now waits until the endpoint has been put right.
+
+**Limits.** QEMU does not tell how many bytes came in when its controller stops at a short part (`hcd-ohci.c`, `ohci_service_td()`), so there such a read ends with 0 bytes of that part. Linux does read that number from the controller in this case. This needs a device on a real OHCI controller.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 19 new checks for OHCI, and the driver before this change fails 16 of them. Two of the new checks run for UHCI and EHCI as well, and pass there. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: the last faults of #5893, in UHCI, EHCI and the HID driver
+
+**Problem ([#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading; none of it was seen in use.
+
+- When a transfer of a keyboard, mouse or game controller could not be queued once, for example for lack of memory, the device stayed dead until it was plugged in again.
+- A cancel in UHCI and EHCI needed memory. Without it the callback did not come, and whoever waited for the transfer waited for ever.
+- UHCI and EHCI asked for the next part of a large read (over 384 KB) after the device had ended it with a short packet.
+- In UHCI and EHCI a transfer of another thread could come between two parts of a large one.
+
+**What changed.** The HID driver tries again every 0.1 seconds. It writes one line to the syslog and not one for each attempt; UHCI and EHCI still write their own lines each time that they have no memory. Other readers that wait for the same device are woken, so that they queue a transfer too. A lock keeps that wake-up from replacing a report that comes in at the same moment. UHCI and EHCI now do the other three as OHCI does since #6208. All three drivers now end a transfer with an error when the kernel cannot reach its buffer. Before, UHCI went on with a wrong address in that case, and so did OHCI after a read.
+
+**Limits.** XHCI still lets another transfer in between two parts of a large one ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)). A device that answers every transfer with an error is still asked again without a pause.
+
+**Tested.** On the host, with the real drivers against models of the controllers. `scripts/test-usb-fragments.sh` takes the place of `test-ohci-transfers.sh` and runs the same 14 checks for UHCI, OHCI and EHCI, also of the number that each packet has: all pass. Before this change 7 fail on UHCI and 1 on OHCI, and on EHCI the test fails and then crashes. `scripts/test-usb-stack.sh` has a new test in which no transfer of a mouse can be queued for half a second: 6 attempts, and the mouse goes on. Before, it made 1 attempt and stayed dead. In another new test the reader that tries it gets a signal, and the other reader takes over. The two older USB tests pass. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: nothing comes in between two parts of a large transfer on XHCI (#6220)
+
+**Problem ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)).** A transfer of more than 384 KB goes out in fragments. While the XHCI driver finished one fragment, that transfer was not on the list of its endpoint. A transfer of another thread on the same pipe was then accepted, and its data went in between two fragments. Found by reading; no program is known that ran into it.
+
+**What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
+
+**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
 
 ## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
 

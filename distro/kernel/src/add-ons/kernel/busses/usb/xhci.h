@@ -106,6 +106,19 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 #define XHCI_WAKE_LIMIT			10000000
 // how far a device can be from the controller: five hubs, and then itself
 #define XHCI_MAX_HUB_DEPTH		6
+
+
+// How long to go on with an endpoint that the controller does not stop, or for
+// which it refuses the new start of the ring. See _Tries().
+struct xhci_tries {
+	int32			count;
+	int32			refusals;
+		// so far, of all commands together
+	int64			end;
+		// tries_time of the endpoint at which they end, after two refusals
+	bool			patient;
+		// whether a refusal after that may stop the controller
+};
 // SPDX-SnippetEnd
 
 
@@ -145,6 +158,11 @@ struct xhci_endpoint {
 	// _RestartRing() waits for the controller. Transfers are only put on
 	// td_list, and get their place on the ring after that.
 	bool			restarting;
+	// The completion code of the last command for it that was refused.
+	uint8			refusal;
+	// How long the commands to stop and start it took, with the pauses between
+	// them. It is never set back, see _IsLastTry().
+	int64			tries_time;
 	// The controller did not accept a new start, so where it is on the ring is
 	// not known. The next transfer tries it again, see _RepairEndpoint().
 	bool			needs_restart;
@@ -153,6 +171,9 @@ struct xhci_endpoint {
 	// How often its transfers were cancelled. A transfer with another fragment
 	// is not on td_list for a moment, and must not come back after that.
 	uint32			cancels;
+	// The fragmented transfer that is being finished. It is not on td_list then,
+	// and other transfers are refused until its next fragment is.
+	Transfer*		finishing_fragment;
 	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -300,20 +321,35 @@ private:
 									bool ring);
 			status_t			_RestartRing(xhci_endpoint* endpoint,
 									MutexLocker& endpointLocker,
-									DoublyLinkedList<xhci_td>& tdList);
-			status_t			_StopForRestart(xhci_endpoint* endpoint);
+									DoublyLinkedList<xhci_td>& tdList,
+									xhci_tries& tries);
+			status_t			_StopForRestart(xhci_endpoint* endpoint,
+									xhci_tries& tries);
+			xhci_tries			_Tries(xhci_endpoint* endpoint, bool patient);
+			bool				_IsLastTry(xhci_endpoint* endpoint,
+									xhci_tries& tries, int32 i);
+			void				_PauseTries(xhci_endpoint* endpoint);
 			void				_RepairEndpoint(xhci_endpoint* endpoint);
 			int32				_TakeTransfers(xhci_endpoint* endpoint,
 									Transfer** transfers);
 			void				_EndTransfers(Transfer** transfers,
 									int32 count, status_t status,
 									bool force = false);
+			void				_KeepDescriptors(
+									DoublyLinkedList<xhci_td>& tdList);
 			void				_FreeDescriptors(
 									DoublyLinkedList<xhci_td>& tdList,
 									bool force = false);
 			void				_LosePort(uint32 rootPort);
 			uint32				_EnableWakeDevices();
 			void				_SuspendPorts();
+			status_t			_WaitForCommand(bigtime_t timeout);
+			bool				_FindCommandEvent(uint32* result);
+			status_t			_AbortCommand();
+			status_t			_DoEndpointCommand(xhci_trb* trb);
+			void				_StopForGood(const char* reason);
+			bool				_HasCallersMemory(xhci_endpoint* endpoint);
+			bool				_StopIfInUse(xhci_endpoint* endpoint);
 			// SPDX-SnippetEnd
 
 			// Interrupt functions
@@ -379,7 +415,12 @@ private:
 
 			// Command
 			void				DumpRing(xhci_trb *trb, uint32 size);
-			void				QueueCommand(xhci_trb *trb);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				QueueCommand(xhci_trb* trb, bool wait);
+			void				_SkipOldEvents();
+			// SPDX-SnippetEnd
 			void				HandleCmdComplete(xhci_trb *trb);
 			void				HandleTransferComplete(xhci_trb *trb);
 			status_t			DoCommand(xhci_trb *trb);
@@ -528,6 +569,9 @@ private:
 			// From Suspend() to Resume(). Written with the bus locked, so
 			// that no command is on its way when the controller stops.
 			bool				fAsleep;
+			// It did not answer, and was stopped. Never false again. Written
+			// with the bus locked, when it no longer uses memory.
+			volatile bool		fDead;
 			// S0ix: the function can be in D3hot, where its registers do not
 			// answer.
 			bool				fPoweredDown;
@@ -570,6 +614,17 @@ private:
 			uint16				fEventIdx;
 			uint16				fCmdIdx;
 			uint8				fEventCcs;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32				fEventPosition;
+				// fEventIdx, and fEventCcs in the upper half, in one piece
+			uint16				fCmdEventIdx;
+			uint8				fCmdEventCcs;
+				// where the answer to the last command can be
+			bigtime_t			fCommandTime;
+				// how long that answer took
+			// SPDX-SnippetEnd
 			uint8				fCmdCcs;
 
 			// SPDX-SnippetBegin

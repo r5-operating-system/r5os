@@ -330,6 +330,39 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A wait with a limit, in turns of 0.1 ms. A turn counts for 1 ms at most, and
+	not for what the clock says: when the whole computer stood still (a virtual
+	machine, the kernel debugger), the controller and the drivers did as well.
+*/
+class PatientWait {
+public:
+										PatientWait(bigtime_t limit)
+											: fLimit(limit), fWaited(0) {}
+
+		// false when the limit was reached
+		bool							Turn()
+		{
+			if (fWaited > fLimit)
+				return false;
+			const bigtime_t start = system_time();
+			snooze(100);
+			const bigtime_t turn = system_time() - start;
+			fWaited += min_c(turn, 1000);
+			return true;
+		}
+
+		bigtime_t						Waited() const { return fWaited; }
+
+private:
+		bigtime_t						fLimit;
+		bigtime_t						fWaited;
+};
+// SPDX-SnippetEnd
+
+
 class Object : public BReferenceable {
 public:
 										Object(Stack *stack, BusManager *bus);
@@ -418,13 +451,15 @@ virtual	status_t						CancelQueuedTransfers(bool force);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// With a controller that does not answer, a transfer waits for a few
-		// commands that time out before it is refused
-		// (XHCI::_RepairEndpoint()).
-		static const bigtime_t			kCloseTimeout = 5000000;
-		void							Close(bigtime_t until);
+		// With a controller that does not answer, a transfer or a cancel waits
+		// until that controller is stopped. That takes 5 seconds. With one that
+		// refuses to stop, and takes almost 5 seconds for each answer, it takes
+		// up to 20 (XHCI::_IsLastTry()). When another command has to be taken
+		// back first, it is 6 more (XHCI::DoCommand()).
+		static const bigtime_t			kCloseTimeout = 27000000;
+		void							Close(PatientWait& wait);
 		void							WaitForTransfers(int32 others,
-											bigtime_t until);
+											PatientWait& wait);
 		// SPDX-SnippetEnd
 
 		void							SetControllerCookie(void *cookie)
@@ -731,7 +766,7 @@ private:
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		void							_CloseEndpoints();
-		void							_CloseInterfaces(bigtime_t until,
+		void							_CloseInterfaces(PatientWait& patience,
 											bool wait);
 		void							_ClearConfiguration(bool force);
 

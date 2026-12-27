@@ -121,6 +121,12 @@ public:
 			off_t			VnodeToBlock(ino_t id) const { return (off_t)id; }
 
 			status_t		CreateIndicesRoot(Transaction& transaction);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		IndicesMoved();
+			status_t		UpdateIndicesVnode();
+			// SPDX-SnippetEnd
 
 			status_t		CreateVolumeID(Transaction& transaction);
 
