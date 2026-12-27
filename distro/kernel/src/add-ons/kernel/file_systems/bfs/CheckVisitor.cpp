@@ -483,6 +483,16 @@ CheckVisitor::StopChecking()
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (Control().flags != 0) {
+		// The repair changed the folder of the indices through its vnode, and
+		// the volume has an inode of its own for it.
+		status_t indicesStatus = GetVolume()->IndicesMoved();
+		if (indicesStatus != B_OK) {
+			FATAL(("check: could not read the folder of the indices again: "
+				"%s\n", strerror(indicesStatus)));
+			fRepairFailed = true;
+		}
+	}
 	if (Control().status == B_ENTRY_NOT_FOUND && fIncompleteCount > 0) {
 		FATAL(("CheckVisitor ran through, but could not visit every node (%"
 			B_PRId32 " errors): the block bitmap was left as it is\n",
@@ -1821,6 +1831,13 @@ CheckVisitor::_AddInodeToIndices(Inode* inode)
 		status_t status = _AddInodeToIndex(inode);
 		if (fRefused == NULL)
 			return status;
+
+		// so that a person can replace the file when it can never be read
+		char name[B_FILE_NAME_LENGTH];
+		if (inode->GetName(name, sizeof(name)) != B_OK)
+			strlcpy(name, "?", sizeof(name));
+		FATAL(("inode %" B_PRIdINO " (\"%s\") could not be put in the index "
+			"\"%s\"\n", inode->ID(), name, fRefused->name));
 
 		// (what the others got was taken back with it)
 		_LeaveIndex(fRefused, status);
