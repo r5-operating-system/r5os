@@ -230,6 +230,7 @@ public:
 	}
 
 	bool Linear() const { return fB.linear != 0; }
+	bool Glass() const { return fB.glass != 0; }
 
 	inline I4 OverPixel(const I4& d, const I4& s, int32 cov) const
 	{
@@ -319,6 +320,11 @@ private:
 				alpha = 255;
 				if (cov == 255)
 					return Channel(s, k);
+				if (fB.glass != 0 && d.a != 255) {
+					I4 r = Composite(d, s.r, s.g, s.b, cov);
+					alpha = r.a;
+					return Channel(r, k);
+				}
 				return AlphaChannel(dk, Channel(s, k), cov);
 			}
 			default:
@@ -382,6 +388,9 @@ private:
 	{
 		if (cov == 255)
 			return I4{ sr, sg, sb, 255 };
+		// see over() in SkiaShaders.h
+		if (fB.glass != 0 && d.a != 255)
+			return Composite(d, sr, sg, sb, cov);
 		I4 r;
 		AlphaRGB(d, sr, sg, sb, cov, r);
 		r.a = 255;
@@ -829,11 +838,13 @@ static const bool sOverAvx = (r5_x86_cpu_flags() & R5_CPU_AVX2) != 0;
 	pixels at a time: no coverage leaves the pixel, full coverage writes
 	the source with alpha 255, the rest ((s - d) * cov + d * 256) / 256
 	per channel with alpha 255. That sum is never negative (cov <= 255),
-	so the shift is the division. Returns how many pixels it did; the
-	caller does the rest one by one.
+	so the shift is the division. With glass it stops before the first 8 that
+	have a pixel with another alpha than 255. Returns how many pixels it did;
+	the caller does the rest one by one.
 */
 static int32 __attribute__((target("avx2")))
-over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s)
+over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s,
+	bool glass)
 {
 	const __m256i byteMask = _mm256_set1_epi32(0xff);
 	const __m256i sr = _mm256_set1_epi32(s.r);
@@ -853,6 +864,9 @@ over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s)
 		if (_mm256_movemask_epi8(none) == -1)
 			continue;
 		__m256i dst = _mm256_loadu_si256((const __m256i*)(row + i * 4));
+		if (glass && _mm256_movemask_epi8(_mm256_cmpeq_epi32(
+				_mm256_and_si256(dst, alpha), alpha)) != -1)
+			break;
 		__m256i db = _mm256_and_si256(dst, byteMask);
 		__m256i dg = _mm256_and_si256(_mm256_srli_epi32(dst, 8), byteMask);
 		__m256i dr = _mm256_and_si256(_mm256_srli_epi32(dst, 16), byteMask);
@@ -1007,8 +1021,10 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 			int32 count = to - from + 1;
 			int32 i = 0;
 #if defined(__x86_64__)
-			if (!blender.Linear() && sOverAvx)
-				i = over_span_avx(row, coverRow, count, overSource);
+			if (!blender.Linear() && sOverAvx) {
+				i = over_span_avx(row, coverRow, count, overSource,
+					blender.Glass());
+			}
 #endif
 			for (; i < count; i++) {
 				int32 cov = coverRow[i * 4 + 3];
