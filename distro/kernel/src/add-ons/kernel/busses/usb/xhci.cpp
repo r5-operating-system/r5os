@@ -5131,9 +5131,17 @@ XHCI::HandleCmdComplete(xhci_trb* trb)
 		return;
 	}
 
-	if (trb->address != 0
-		&& (uint64)atomic_test_and_set64((int64*)&fCmdAddr, 0, trb->address)
-			== trb->address) {
+	// In this order, and each only once: _SkipOldEvents() clears the address of an
+	// old event before fCmdAddr is set for the next command.
+	const uint64 command = atomic_get64((int64*)&fCmdAddr);
+	memory_read_barrier();
+	const uint64 address = trb->address;
+	if (address == 0)
+		return;
+
+	if (address == command
+		&& (uint64)atomic_test_and_set64((int64*)&fCmdAddr, 0, command)
+			== command) {
 		TRACE("Received command event\n");
 		fCmdResult[0] = trb->status;
 		fCmdResult[1] = B_LENDIAN_TO_HOST_INT32(trb->flags);
@@ -5523,7 +5531,9 @@ XHCI::_WaitForCommand(bigtime_t timeout)
 
 /*!	The answer to the next command comes after the events that are there now.
 	Those can have one to an older command at the same place of its ring, when
-	the event thread has been waiting for long. The caller has the bus locked.
+	the event thread has been waiting for long. They lose their address, so that
+	thread does not take them for the answer either. The controller does not write
+	there before it has processed them. The caller has the bus locked.
 */
 void
 XHCI::_SkipOldEvents()
@@ -5532,15 +5542,18 @@ XHCI::_SkipOldEvents()
 	fCmdEventIdx = position & 0xffff;
 	fCmdEventCcs = position >> 16;
 	for (int32 i = 0; i < XHCI_MAX_EVENTS; i++) {
-		const uint32 flags
-			= B_LENDIAN_TO_HOST_INT32(fEventRing[fCmdEventIdx].flags);
+		xhci_trb* event = &fEventRing[fCmdEventIdx];
+		const uint32 flags = B_LENDIAN_TO_HOST_INT32(event->flags);
 		if (((flags & TRB_3_CYCLE_BIT) != 0 ? 1 : 0) != fCmdEventCcs)
 			break;
+		if (TRB_3_TYPE_GET(flags) == TRB_TYPE_COMMAND_COMPLETION)
+			event->address = 0;
 		if (++fCmdEventIdx == XHCI_MAX_EVENTS) {
 			fCmdEventIdx = 0;
 			fCmdEventCcs ^= 1;
 		}
 	}
+	memory_write_barrier();
 }
 
 
@@ -6329,7 +6342,8 @@ XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 		}
 		const bigtime_t start = system_time();
 		snooze(1000);
-		waited += min_c(system_time() - start, 10000);
+		const bigtime_t turn = system_time() - start;
+		waited += min_c(turn, 10000);
 		value = ReadOpReg(reg);
 	}
 	return B_OK;

@@ -349,7 +349,8 @@ public:
 				return false;
 			const bigtime_t start = system_time();
 			snooze(100);
-			fWaited += min_c(system_time() - start, 1000);
+			const bigtime_t turn = system_time() - start;
+			fWaited += min_c(turn, 1000);
 			return true;
 		}
 

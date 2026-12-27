@@ -763,6 +763,18 @@ Hub::Explore(change_item **changeList)
 				TRACE_ALWAYS("port %" B_PRId32 ": new device connected\n", i);
 
 				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The old one is gone, also when the new one does not come up.
+				if (fChildren[i] != NULL) {
+					TRACE_ERROR("new device on a port that is already in "
+						"use\n");
+					fChildren[i]->Changed(changeList, false);
+					fChildren[i] = NULL;
+				}
+				// SPDX-SnippetEnd
+
+				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 jmgasper
 				// SPDX-License-Identifier: MIT
 				bool setupFailed = false;
@@ -793,13 +805,6 @@ Hub::Explore(change_item **changeList)
 						// device has vanished after reset, ignore
 						TRACE("device disappeared on reset\n");
 						break;
-					}
-
-					if (fChildren[i] != NULL) {
-						TRACE_ERROR("new device on a port that is already in "
-							"use\n");
-						fChildren[i]->Changed(changeList, false);
-						fChildren[i] = NULL;
 					}
 
 					// SPDX-SnippetBegin

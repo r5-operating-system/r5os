@@ -13,6 +13,7 @@
 
 #include "xhci_host.h"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -265,6 +266,7 @@ struct Controller {
 	bigtime_t	haltDelay = 100;
 	bool		interrupts = true;
 	bool		eventThreadStuck = false;
+	bigtime_t	stuckUntil = kNever;
 	bool		gone = false;
 		// every register is all ones
 	bigtime_t	between = 0;
@@ -437,6 +439,11 @@ Controller::Step()
 	if (sNow >= answerAt)
 		Answer();
 	Fetch();
+	if (sNow >= stuckUntil) {
+		eventThreadStuck = false;
+		stuckUntil = kNever;
+		sems[1]++;
+	}
 	while (sems[1] > 0 && !eventThreadStuck) {
 		sems[1] = 0;
 		driver.ProcessEvents();
@@ -449,7 +456,7 @@ Controller::RunUntil(bigtime_t time)
 {
 	Step();
 	while (sNow < time) {
-		sNow = min_c(time, min_c(haltAt, min_c(answerAt, abortedAt)));
+		sNow = std::min({ time, haltAt, answerAt, abortedAt, stuckUntil });
 		Step();
 		if (sems[0] > 0)
 			return;
@@ -860,6 +867,23 @@ main()
 			ok = it.driver.Noop() == B_OK && sNow - start >= 60000;
 		}
 		check(ok, "an old answer is not taken for a new one");
+	}
+	{
+		// The same, and the thread goes on while the next command runs.
+		bool ok = true;
+		for (int before = 0; ok && before < 40; before++) {
+			Controller it;
+			it.eventThreadStuck = true;
+			it.delays[TRB_TYPE_CMD_NOOP] = 100;
+			for (int i = 0; ok && i < before; i++)
+				ok = it.driver.Noop() == B_OK;
+			it.delays[TRB_TYPE_CMD_NOOP] = 60000;
+			it.stuckUntil = sNow + 10000;
+			const bigtime_t start = sNow;
+			ok = ok && it.driver.Noop() == B_OK && sNow - start == 60000
+				&& !it.eventThreadStuck && sLog.empty();
+		}
+		check(ok, "nor when the event thread goes on");
 	}
 	for (int mode = 0; mode < 4; mode++) {
 		// (0: done, 1: no answer, 2: refused, 3: there was no such slot)

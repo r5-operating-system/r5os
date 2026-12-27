@@ -482,6 +482,8 @@ public:
 	bool		portConnected = false;
 	bool		portChanged = false;
 	bool		portReset = false;
+	bool		portUnstable = false;
+		// its connection changes all the time
 	bool		portLostAtClear = false;
 		// the device goes, and that is no change any more
 
@@ -567,7 +569,7 @@ private:
 			usb_port_status status = {};
 			status.status = portConnected
 				? PORT_STATUS_CONNECTION | PORT_STATUS_ENABLE : 0;
-			status.change = (portChanged ? PORT_STATUS_CONNECTION : 0)
+			status.change = (portChanged || portUnstable ? PORT_STATUS_CONNECTION : 0)
 				| (portReset ? PORT_STATUS_RESET : 0);
 			length = min_c(request->Length, sizeof(status));
 			memcpy(transfer->Data(), &status, length);
@@ -1441,11 +1443,8 @@ explore(Hub* hub)
 }
 
 
-/*!	A device that is put back goes away for good while its port waits until it
-	is stable. The port then says "empty" without a change (#6123).
-*/
-static bool
-lost_while_debouncing()
+static Hub*
+plug_in_hub()
 {
 	usb_device_descriptor descriptor;
 	memcpy(&descriptor, kDeviceDescriptor, sizeof(descriptor));
@@ -1453,10 +1452,23 @@ lost_while_debouncing()
 	sController->hub = true;
 	Hub* hub = new Hub(sController->RootObject(), 0, 0, descriptor, 2,
 		USB_SPEED_HIGHSPEED, 1);
-	if (!expect(hub->InitCheck() == B_OK, "the hub starts"))
-		return false;
+	if (hub->InitCheck() != B_OK) {
+		printf("  the hub does not start\n");
+		_exit(1);
+	}
 	sController->hub = false;
+	return hub;
+}
 
+
+/*!	A device that is put back goes away for good while its port waits until it
+	is stable, or without a change at all. The port then only says "empty"
+	(#6123).
+*/
+static bool
+lost_without_a_change()
+{
+	Hub* hub = plug_in_hub();
 	sController->portConnected = sController->portChanged = true;
 	explore(hub);
 	Device* device = hub->ChildAt(0);
@@ -1469,7 +1481,37 @@ lost_while_debouncing()
 	sController->portChanged = sController->portLostAtClear = true;
 	explore(hub);
 	explore(hub);
-	return expect(hub->ChildAt(0) == NULL, "it is taken away");
+	if (!expect(hub->ChildAt(0) == NULL, "it is taken away"))
+		return false;
+
+	sController->portLostAtClear = false;
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) != NULL, "another one is found"))
+		return false;
+	sController->portConnected = false;
+	explore(hub);
+	return expect(hub->ChildAt(0) == NULL, "that one is taken away too");
+}
+
+
+/*!	A device is swapped for one that does not come up. */
+static bool
+swapped_for_a_bad_one()
+{
+	Hub* hub = plug_in_hub();
+	sController->portConnected = sController->portChanged = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) != NULL, "the device is found"))
+		return false;
+
+	sController->portUnstable = true;
+	explore(hub);
+	if (!expect(hub->ChildAt(0) == NULL, "the old one is taken away"))
+		return false;
+	sController->portUnstable = false;
+	explore(hub);
+	return expect(hub->ChildAt(0) != NULL, "the new one is found later");
 }
 
 
@@ -1558,7 +1600,9 @@ static const struct {
 		freed_while_another_reads },
 	{ "a handle is closed before its reader waits", closed_before_the_wait },
 	{ "a joystick is opened and closed", joystick_opened_and_closed },
-	{ "a device is lost while its port settles", lost_while_debouncing },
+	{ "a device is lost without a change of its port", lost_without_a_change },
+	{ "a device is swapped for one that does not come up",
+		swapped_for_a_bad_one },
 	{ "the computer stands still while an endpoint closes",
 		close_stood_still },
 	{ "the computer stands still while an object is deleted",
