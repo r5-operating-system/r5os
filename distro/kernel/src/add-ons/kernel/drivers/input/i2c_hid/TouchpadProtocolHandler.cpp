@@ -128,15 +128,6 @@ TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The pad shares its input with its mouse mode: without this a report
-	// that comes in while nobody waits is lost, such as the last one, which
-	// says the fingers were lifted.
-	report.KeepReports(kKeptReports);
-	// SPDX-SnippetEnd
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// The units of the two axes can differ in size.
 	fUnitRatio = 1;
 	if (fContactSlots > 0 && fMaxX > fMinX && fMaxY > fMinY) {
@@ -207,6 +198,15 @@ TouchpadProtocolHandler::AddHandlers(HIDDevice& device,
 			delete handler;
 			continue;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The pad shares its input with its mouse mode: without this a report
+		// that comes in while nobody waits is lost, such as the last one, which
+		// says the fingers were lifted.
+		report->KeepReports(kKeptReports);
+		// SPDX-SnippetEnd
 
 		handler->SetNextHandler(handlerList);
 		handlerList = handler;

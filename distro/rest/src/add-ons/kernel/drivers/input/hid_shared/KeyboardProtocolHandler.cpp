@@ -56,6 +56,13 @@ debug_get_keyboard_config(int argc, char **argv)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kKeptReports = 32;
+// SPDX-SnippetEnd
+
+
 KeyboardProtocolHandler::KeyboardProtocolHandler(HIDReport &inputReport,
 	HIDReport *outputReport)
 	:
@@ -131,6 +138,14 @@ KeyboardProtocolHandler::KeyboardProtocolHandler(HIDReport &inputReport,
 	}
 
 	memset(fLastKeys, 0, fKeyCount * 2 * sizeof(uint16));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A report that comes in between two reads would be lost, and a lost one
+	// can say that a key was let go: it would go on repeating.
+	fInputReport.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
 
 	// find leds if we have an output report
 	for (uint32 i = 0; i < MAX_LEDS; i++)
@@ -323,6 +338,14 @@ KeyboardProtocolHandler::Open(uint32 flags, uint32 *cookie)
 		fCurrentRepeatDelay = B_INFINITE_TIMEOUT;
 		fCurrentRepeatKey = 0;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what was typed while nobody read is not for this reader
+	if (atomic_get(&fHasReader) == 0)
+		fInputReport.ForgetReports();
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

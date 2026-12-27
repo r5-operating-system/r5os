@@ -23,6 +23,13 @@
 #include <util/AutoLock.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kKeptReports = 32;
+// SPDX-SnippetEnd
+
+
 JoystickProtocolHandler::JoystickProtocolHandler(HIDReport &report)
 	:
 	ProtocolHandler(report.Device(), "joystick/" DEVICE_PATH_SUFFIX "/", 0),
@@ -140,6 +147,14 @@ JoystickProtocolHandler::JoystickProtocolHandler(HIDReport &report)
 		" axes and %" B_PRIu32 " hats\n",
 		fButtonCount, fAxisCount, fHatCount);
 	TRACE("report id: %u\n", report.ID());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A report that comes in between two reads would be lost, and a lost one
+	// can say that a button was let go.
+	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
 }
 
 
@@ -233,6 +248,14 @@ JoystickProtocolHandler::Open(uint32 flags, uint32 *cookie)
 	status_t result = mutex_lock(&fUpdateLock);
 	if (result != B_OK)
 		return result;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what was played while nobody read is over
+	if (fUpdateThread < 0)
+		fReport.ForgetReports();
+	// SPDX-SnippetEnd
 
 	if (fUpdateThread < 0) {
 		fUpdateThread = spawn_kernel_thread(_UpdateThread, "joystick update",
