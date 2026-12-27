@@ -219,6 +219,8 @@ What the review of step A2 left for the later steps:
 - **A3, room on the ring.** The video ring must hold the 16 jobs that the core lets it have (`R5_RING_JOBS`).
 - **A3, the TLB.** The video engine's TLB is flushed before freed memory is used again. Today only the graphics engine's is.
 - **A3, `ring_holds`.** It answers from the driver's own memory, because the core also asks during a reset (`r5_gpu_backend.h`).
+- **A3, closing the graphics device.** When the last program closes it, `radeon_hd_uninit()` calls `r5_gpu_amd_detach()`, and `gpu_detach_clients()` marks every job as ended. A second ring may still run one then, and its buffers could be given back too early. The driver has to stop the other engines first, or keep that memory.
+- **A3, shutdown.** The other engines have to be stopped at a restart and at power off, before their memory goes. The hook that exists stops only the graphics engine.
 - **A6, after a sleep.** `restart` starts the other engines again after a reset. After a sleep nothing calls it, so A6 decides who does.
 - **A6 or earlier, sync files.** The export of a sync file can wait up to 5 seconds. Measure that with a real video ring.
 

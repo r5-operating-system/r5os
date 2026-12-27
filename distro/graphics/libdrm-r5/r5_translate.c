@@ -1939,11 +1939,12 @@ r5_fence_try_wait(int fd, const uint32_t *handles, const uint64_t *points,
 
 /* A WAIT_CS or a dependency on sequence, both one of fd's own jobs: done
  * when fd's retired jobs passed it. retired is the highest scheduler
- * number of fd's own retired jobs, and fd's queue runs in order, so this
- * holds only for fd's own numbers (K14). Another file's job can still be
- * queued below it; such a number, from a syncobj or a sync file, always
- * goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel looks
- * as well. */
+ * number below fd's oldest job that has not ended. Jobs on two rings can
+ * end out of order, and then retired stops before the one that still runs.
+ * So this holds only for fd's own numbers (K14). Another file's job can
+ * still be queued below it; such a number, from a syncobj or a sync file,
+ * always goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel
+ * looks as well. */
 static int
 r5_fence_sequence_done(int fd, uint64_t sequence)
 {

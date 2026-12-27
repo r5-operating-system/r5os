@@ -720,11 +720,13 @@ Compositor::_RetireThread(void* data)
 	a present may not), gives back what is ready, then waits in the kernel
 	(FENCE_WAIT, the ring's interrupt) for the lowest mark still waited
 	for and gives the image back as soon as it passed, not at the compose
-	thread's next refresh. With jobs on two rings the mark then gives the
-	other one, so it looks again and waits again; all waits together are at
-	most kShareRetireSlice. A wait that times out or fails (a lost context,
-	a reset; the kernel logs a timed-out wait) leaves the rest to the
-	compose thread's look once per refresh, as before.
+	thread's next refresh. Then it looks again: another image may still
+	wait, and with jobs on two rings the same mark can name the other one.
+	Each wait has the full kShareRetireSlice, because one that times out
+	makes the kernel dump the GPU's state. The first wait that times out or
+	fails (a lost context, a reset) ends the round and leaves the rest to
+	the compose thread's look once per refresh. The number of waits needs
+	no limit: each one that succeeds means that a job ended.
 */
 void
 Compositor::_RetireLoop()
@@ -733,7 +735,6 @@ Compositor::_RetireLoop()
 		if (acquire_sem(fRetireSem) != B_OK)
 			return;
 		int32 by = kRetireAtOnce;
-		bigtime_t deadline = system_time() + kShareRetireSlice;
 		while (!fQuit && fShareRetiring) {
 			uint64 next = 0;
 			{
@@ -741,15 +742,14 @@ Compositor::_RetireLoop()
 				_ShareSlotsPoll();
 				_ShareRetireDone(by, &next);
 			}
-			bigtime_t left = deadline - system_time();
-			if (next == 0 || fFenceFd < 0 || left <= 0)
+			if (next == 0 || fFenceFd < 0)
 				break;
 			r5_gpu_fence wait;
 			memset(&wait, 0, sizeof(wait));
 			wait.size = sizeof(wait);
 			wait.version = R5_GPU_SEQUENCE_VERSION;
 			wait.sequence = next;
-			wait.timeout_us = (uint64)left;
+			wait.timeout_us = kShareRetireSlice;
 			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
 				break;
 			by = kRetireAfterWait;
