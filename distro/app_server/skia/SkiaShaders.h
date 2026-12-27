@@ -133,6 +133,7 @@ int4 composite(int4 d, int3 s, int a) {
 	return int4((d.rgb * dstA + s * srcA) / temp, temp / 255);
 }
 
+
 int4 over(int4 d, int3 s, int cov) {
 	if (cov == 255)
 		return int4(s, 255);
@@ -142,6 +143,7 @@ int4 over(int4 d, int3 s, int cov) {
 		return composite(d, s, cov);
 	return int4(alphaRGB(d.rgb, s, cov), 255);
 }
+
 
 int4 alpha16(int4 d, int3 s, int a16, int compositeKind) {
 	if (a16 == 0)
