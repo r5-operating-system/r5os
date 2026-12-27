@@ -31,7 +31,7 @@ main()
 		return 1;
 	}
 	uint8_t bytes[sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info)
-		+ sizeof(r5_gpu_intel_info) + sizeof(r5_gpu_engine_info)];
+		+ sizeof(r5_gpu_intel_info) + sizeof(r5_gpu_engine_table)];
 	memset(bytes, 0, sizeof(bytes));
 	r5_gpu_info* info = (r5_gpu_info*)bytes;
 	info->size = (uint32_t)sizeof(r5_gpu_info);
@@ -59,8 +59,8 @@ main()
 	// The rings and video formats follow the vendor block (r5_gpu.h). A
 	// driver without that table leaves its size 0.
 	size_t offset = sizeof(r5_gpu_info) + (size_t)info->vendor_block_size;
-	if (offset <= sizeof(bytes) - sizeof(r5_gpu_engine_info)) {
-		r5_gpu_engine_info engines;
+	if (offset <= sizeof(bytes) - sizeof(r5_gpu_engine_table)) {
+		r5_gpu_engine_table engines;
 		memcpy(&engines, bytes + offset, sizeof(engines));
 		if (engines.size != sizeof(engines)
 			|| engines.ring_count > R5_GPU_RING_MAX

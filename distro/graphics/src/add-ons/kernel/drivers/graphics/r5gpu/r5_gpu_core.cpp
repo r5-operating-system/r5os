@@ -6612,7 +6612,7 @@ r5_gpu_set_sensors(int on)
 /* The rings the core knows now: ring 0 and what the driver adds, with the
  * driver's video formats. With the GPU lock. */
 static void
-gpu_engine_table(r5_gpu_engine_info* out)
+gpu_engine_table(r5_gpu_engine_table* out)
 {
 	memset(out, 0, sizeof(*out));
 	out->ring_count = 1;
@@ -6643,7 +6643,7 @@ gpu_ring_name(uint32 ring)
 {
 	if (ring == 0)
 		return "gfx";
-	r5_gpu_engine_info engines;
+	r5_gpu_engine_table engines;
 	gpu_engine_table(&engines);
 	for (uint32 i = 0; i < engines.ring_count; i++) {
 		if (engines.ring[i].ring == ring
@@ -6657,7 +6657,7 @@ gpu_ring_name(uint32 ring)
 status_t
 gpu_engine_info_out(void* buffer, size_t length, size_t offset)
 {
-	r5_gpu_engine_info engines;
+	r5_gpu_engine_table engines;
 	if (length < offset || length - offset < sizeof(engines))
 		return B_OK;
 	bool render = gpu_render_enabled();
@@ -6771,7 +6771,7 @@ gpu_get_activity(void* device, void* buffer, size_t length)
 		out.capabilities |= R5_GPU_CAP_AVAILABLE;
 	/* One row per ring. Compute work of RADV goes to ring 0, the 3D
 	 * (graphics) ring (docs/GPU-ARCHITECTURE.md). */
-	r5_gpu_engine_info engines;
+	r5_gpu_engine_table engines;
 	gpu_engine_table(&engines);
 	out.engine_count = engines.ring_count;
 	for (uint32 i = 0; i < engines.ring_count; i++) {
@@ -6843,7 +6843,7 @@ gpu_get_clients(void* buffer, size_t length)
 	}
 	out.team = team;
 	out.cookie = team + 1;
-	r5_gpu_engine_info engines;
+	r5_gpu_engine_table engines;
 	gpu_engine_table(&engines);
 	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
 		if (scan->team != team)
