@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The settings file and the window place of a game (Patience, Memory).
+ * The settings file and the window place of a game (Patience, Memory, Doubles).
  */
 
 
@@ -11,9 +11,11 @@
 #include <DataIO.h>
 #include <File.h>
 #include <FindDirectory.h>
+#include <Layout.h>
 #include <Message.h>
 #include <Path.h>
 #include <Screen.h>
+#include <View.h>
 #include <Window.h>
 
 #include <R5UI.h>
@@ -109,6 +111,22 @@ game_window_room(BWindow* window, BSize& maxSize)
 	}
 	maxSize.Set(usable.Width() - extraWidth, usable.Height() - extraHeight);
 	return usable;
+}
+
+
+void
+place_new_game_window(BWindow* window, BLayoutItem* cards, BView* board)
+{
+	window->Layout(false);
+	BSize size = window->GetLayout()->PreferredSize();
+	size.height += std::max(0.0f,
+		board->PreferredSize().height - cards->MinSize().height);
+
+	BSize maxSize;
+	BRect room = game_window_room(window, maxSize);
+	window->ResizeTo(std::min(size.width, maxSize.width),
+		std::min(size.height, maxSize.height));
+	window->CenterIn(room);
 }
 
 
