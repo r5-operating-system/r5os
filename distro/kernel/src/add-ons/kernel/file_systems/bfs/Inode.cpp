@@ -5214,11 +5214,11 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 
 	Volume* volume = fInode->GetVolume();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// if you haven't yet access to the attributes directory, get it
 	if (fAttributes == NULL) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// (B_ENTRY_NOT_FOUND would say that there are no more attributes, and
 		// what was found may be no folder of attributes)
 		status_t status = get_vnode(volume->FSVolume(),
@@ -5229,11 +5229,7 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 				"%s\n", fInode->ID(), strerror(status)));
 			return status == B_ENTRY_NOT_FOUND ? B_BAD_DATA : status;
 		}
-		// SPDX-SnippetEnd
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (fIterator == NULL) {
 		BPlusTree* tree = fAttributes->Tree();
 		if (tree == NULL) {
