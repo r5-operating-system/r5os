@@ -317,8 +317,8 @@ Attribute::_Find(const char* name, int32 index)
 		blockData + fVolume->BlockSize(), name, index, NULL,
 		&fBlockEntry) == B_OK)
 		return B_OK;
-	// SPDX-SnippetEnd
 	fBlock.Unset();
+	// SPDX-SnippetEnd
 
 	return B_ENTRY_NOT_FOUND;
 }
