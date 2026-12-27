@@ -337,6 +337,12 @@ It also helps when a program stood still for another reason, such as a computer 
 - **About windows** ([#6024](https://github.com/r5-operating-system/r5os/issues/6024)). In `BAboutPanel` a cell with one line next to a cell with more lines was stretched, with the label far above its value. The spare height now goes below the text. The icon no longer takes half of the spare width.
 - **A gray text field** ([#5921](https://github.com/r5-operating-system/r5os/issues/5921), first point). A click in a disabled `BTextControl` selected its text, black on black, and a selection stayed when the field was disabled. The text of a disabled field can no longer be selected. That also means it can no longer be copied from there, in any program.
 
+## 2026-12-27 - Power: shorter words in Dutch, German and French
+
+[#5997](https://github.com/r5-operating-system/r5os/issues/5997). "Put the computer to sleep after" made the Power page of a computer with a battery wider than the Settings window in the three draft translations: 798 to 868 pixels, where the page has 783. It is now "Naar slaapstand na", "Ruhezustand nach" and "Mettre en veille après", all shorter than the English line, which fits.
+
+Calculated from the length of the texts. The drafts are still not used in R5, so nobody has seen this on a screen.
+
 ## 2026-12-26 - Files: O_SYNC and O_DSYNC work
 
 **Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
