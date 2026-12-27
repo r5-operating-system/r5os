@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-27 - Searches - a search for a name and a size finds its files
+
+**The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.
+
+A search that was closed before its end also lost a small piece of kernel memory each time, on the volumes of packages and in ramfs ([#6244](https://github.com/r5-operating-system/r5os/issues/6244)). BFS had a repair of its own for that since #6249.
+
+**What changed.** `QueryParser.h`, which BFS, packagefs and ramfs share, is now in `distro/kernel`. `Equation::Match()` sets the length for `size` and `last_modified`, and the destructor of the query gives its place in the index back. The two workarounds in `Query.cpp` of BFS are gone: the `Rewind()` in the destructor, and the rule that a damaged index of sizes or dates counted for a search that does not go through it.
+
+**Limits.** A search on ramfs can still read memory of a file that is deleted at the same moment ([#6269](https://github.com/r5-operating-system/r5os/issues/6269)). That is older and has nothing to do with this change.
+
+**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. Not built as an image and not run in R5 yet; packagefs and ramfs were only read.
+
 ## 2026-12-27 - A plan for playing videos with the graphics card
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.

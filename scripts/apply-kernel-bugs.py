@@ -75,6 +75,7 @@ def install_kernel_sources() -> None:
         # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
         "src/system/runtime_loader/images.cpp",
         "src/system/runtime_loader/images.h",
+        "headers/private/file_systems/QueryParser.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
