@@ -167,7 +167,11 @@ ProtocolHandler::Open(uint32 flags, uint32 *cookie)
 status_t
 ProtocolHandler::Close(uint32 *cookie)
 {
-	*cookie |= PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_or((int32*)cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED);
+	// SPDX-SnippetEnd
 		// This lets the handlers know that this user is gone.
 
 	return fDevice->Close(this);

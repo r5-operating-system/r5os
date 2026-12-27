@@ -2825,6 +2825,8 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	// SPDX-License-Identifier: MIT
 	const int32 transfersCount = _TakeTransfers(endpoint, transfers);
 	endpoint->cancels++;
+	// It does not come back, so what is queued from now on may go in.
+	endpoint->finishing_fragment = NULL;
 
 	// The doorbell would start the endpoint again.
 	endpoint->doorbell_holds++;
@@ -2851,6 +2853,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	Transfer* lateTransfers[XHCI_MAX_TRANSFERS];
 	const int32 lateTransfersCount = _TakeTransfers(endpoint, lateTransfers);
 	endpoint->cancels++;
+	endpoint->finishing_fragment = NULL;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -4273,6 +4276,14 @@ XHCI::_RemoveEndpointForPipe(Pipe* pipe)
 status_t
 XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 {
+	Transfer* transfer = descriptor->transfer;
+	if (transfer->QueuedAfter() >= 0
+		&& transfer->QueuedAfter() != endpoint->cancels) {
+		// It was cancelled between two fragments. This comes first: what is
+		// queued since then is no conflict for it.
+		return B_CANCELED;
+	}
+
 	if (endpoint->needs_restart && endpoint->doorbell_holds == 0) {
 		// It would never run, and _RepairEndpoint() could not change that.
 		return B_DEV_NOT_READY;
@@ -4293,13 +4304,14 @@ XHCI::_LinkDescriptorLocked(xhci_td* descriptor, xhci_endpoint* endpoint)
 		return B_DEV_RESOURCE_CONFLICT;
 	}
 
-	Transfer* transfer = descriptor->transfer;
-	if (transfer->QueuedAfter() >= 0
-		&& transfer->QueuedAfter() != endpoint->cancels) {
-		// It was cancelled between two fragments.
-		return B_CANCELED;
+	if (endpoint->finishing_fragment != NULL
+		&& endpoint->finishing_fragment != transfer) {
+		TRACE_ERROR("cannot submit transfer: a fragmented transfer is being "
+			"finished\n");
+		return B_DEV_RESOURCE_CONFLICT;
 	}
 	transfer->SetQueuedAfter(endpoint->cancels);
+	endpoint->finishing_fragment = NULL;
 
 	endpoint->used++;
 	endpoint->td_list.Add(descriptor);
@@ -5243,6 +5255,15 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 		if (offset == (td->trb_used - 1) || completionCode != COMP_SUCCESS) {
 			_UnlinkDescriptorForPipe(td, endpoint);
 			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (td->transfer != NULL && td->transfer->IsFragmented()
+				&& completionCode == COMP_SUCCESS) {
+				// FinishTransfers() may queue its next fragment
+				endpoint->finishing_fragment = td->transfer;
+			}
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 			// SPDX-License-Identifier: MIT
 			_ClearRingEntries(endpoint, td->ring_link, 1);
@@ -5915,6 +5936,17 @@ XHCI::FinishTransfers()
 					xhci_endpoint* endpoint = (pipe != NULL)
 						? (xhci_endpoint*)pipe->ControllerCookie() : NULL;
 					RecoverHaltedEndpoint(endpoint);
+				}
+				// SPDX-SnippetEnd
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// No fragment follows, so the callback may queue a transfer.
+				if (endpoint != NULL && transfer->IsFragmented()) {
+					MutexLocker endpointLocker(endpoint->lock);
+					if (endpoint->finishing_fragment == transfer)
+						endpoint->finishing_fragment = NULL;
 				}
 				// SPDX-SnippetEnd
 

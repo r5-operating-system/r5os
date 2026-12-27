@@ -187,7 +187,12 @@ MouseProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 status_t
 MouseProtocolHandler::_ReadReport(void *buffer, uint32 *cookie)
 {
-	status_t result = fReport.WaitForReport(B_INFINITE_TIMEOUT);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t result = fReport.WaitForReport(B_INFINITE_TIMEOUT,
+		(int32*)cookie, PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED, 0);
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		if (fReport.Device()->IsRemoved()) {
 			TRACE("device has been removed\n");

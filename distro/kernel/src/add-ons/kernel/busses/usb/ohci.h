@@ -100,6 +100,13 @@ static	int32						_FinishThread(void *data);
 
 		void						_RemoveTransferFromEndpoint(
 										transfer_data *transfer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void						_StartStatusStage(
+										transfer_data* transfer);
+		void						_StoreDataToggle(transfer_data* first);
+		// SPDX-SnippetEnd
 
 		// Endpoint related methods
 		ohci_endpoint_descriptor *	_AllocateEndpoint();

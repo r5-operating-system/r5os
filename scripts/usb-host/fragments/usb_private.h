@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: MIT
  *
  * Stands in for the USB bus manager's usb_private.h and the kernel headers in
- * the host test of ohci.cpp. The kernel part is that of the UHCI test; a pipe
- * and a transfer can do more here: bulk, both directions, fragments.
+ * the host tests of uhci.cpp, ohci.cpp and ehci.cpp. The kernel part is that
+ * of the UHCI test in the folder above; a pipe and a transfer can do more here:
+ * bulk, both directions, fragments.
  */
-#ifndef USB_HOST_OHCI_USB_PRIVATE_H
-#define USB_HOST_OHCI_USB_PRIVATE_H
+#ifndef USB_HOST_FRAGMENTS_USB_PRIVATE_H
+#define USB_HOST_FRAGMENTS_USB_PRIVATE_H
 
 
 #define Pipe UHCITestPipe
@@ -22,7 +23,8 @@
 
 
 #undef TRACE_ERROR
-#define TRACE_ERROR(x...)
+static int sErrorLines;
+#define TRACE_ERROR(x...) sErrorLines++
 #define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define B_PAGE_SIZE 4096
 #define B_ANY_KERNEL_BLOCK_ADDRESS 0
@@ -31,10 +33,25 @@
 #define PCI_base_registers 0x10
 #define PCI_address_memory_32_mask 0xfffffff0
 #define PCI_usb_ohci 0x10
+#define PCI_usb_ehci 0x20
+#define PCI_command_int_disable 0x400
+#define B_DEVICE_VENDOR_ID "vendor"
+#define B_DEVICE_ID "device"
+#define B_UINT16_TYPE 2
+#define B_URGENT_PRIORITY 110
+#define B_SAFEMODE_DRIVER_SETTINGS "safemode"
+#define B_NOT_SUPPORTED B_UNSUPPORTED
+#define B_PRIxPHYSADDR PRIx64
+#define USB_SPEED_HIGHSPEED ((usb_speed)2)
+#define PORT_STATUS_HIGH_SPEED 0x400
+#define _PACKED __attribute__((packed))
+#define B_HAIKU_64_BIT 1
+#define STATIC_ASSERT(x) static_assert(x, #x)
+#define panic(x...) do { printf(x); abort(); } while (0)
 #define USB_DELAY_BUS_RESET 0
 
 enum {
-	B_DEV_TOO_LATE = -900, B_DEV_BAD_PID,
+	B_DEV_TOO_LATE = -900, B_DEV_BAD_PID, B_DEV_TIMEOUT,
 	USB_CHANGE_PIPE_POLICY_CHANGED = 100,
 	PORT_SUSPEND = 2, PORT_STATUS_OVER_CURRENT = 8
 };
@@ -42,6 +59,13 @@ enum {
 area_id map_physical_memory(const char* name, phys_addr_t address, size_t size,
 	uint32 flags, uint32 protection, void** _virtual);
 void controller_spin();
+typedef int32 cpu_status;
+static inline cpu_status disable_interrupts() { return 0; }
+static inline void restore_interrupts(cpu_status) {}
+static inline void* load_driver_settings(const char*) { return NULL; }
+static inline status_t unload_driver_settings(void*) { return B_OK; }
+static inline bool get_driver_boolean_parameter(void*, const char*, bool, bool)
+	{ return false; }
 #define spin(time) controller_spin()
 
 
@@ -56,17 +80,27 @@ private:
 };
 
 
+// Only EHCI has high speed devices.
+#ifndef PIPE_SPEED
+#define PIPE_SPEED USB_SPEED_FULLSPEED
+#endif
+
+
 class Pipe : public Object {
 public:
 	enum pipeDirection { In, Out, Default };
 
-				Pipe(int8 address, pipeDirection direction)
-					: fAddress(address), fDirection(direction), fToggle(false),
-						fCookie(NULL) {}
-	uint32		Type() const { return USB_OBJECT_BULK_PIPE; }
+				Pipe(int8 address, pipeDirection direction,
+						uint32 type = USB_OBJECT_BULK_PIPE)
+					: fAddress(address), fDirection(direction), fType(type),
+						fToggle(false), fCookie(NULL) {}
+	uint32		Type() const { return fType; }
 	int8		DeviceAddress() const { return fAddress; }
 	uint8		EndpointAddress() const { return 1; }
-	usb_speed	Speed() const { return USB_SPEED_FULLSPEED; }
+	usb_speed	Speed() const { return PIPE_SPEED; }
+	uint8		MaxBurst() const { return 0; }
+	int8		HubAddress() const { return 0; }
+	uint8		HubPort() const { return 0; }
 	size_t		MaxPacketSize() const { return 64; }
 	pipeDirection Direction() const { return fDirection; }
 	uint8		Interval() const { return 1; }
@@ -78,6 +112,7 @@ public:
 private:
 	int8		fAddress;
 	pipeDirection fDirection;
+	uint32		fType;
 	bool		fToggle;
 	void*		fCookie;
 };
@@ -86,6 +121,8 @@ private:
 extern int gTransfers;
 extern void (*gPrepareHook)();
 	// runs once, when a transfer is prepared: another thread
+extern bool gNoAccess;
+	// the kernel cannot map the buffer of a transfer
 
 
 class Transfer {
@@ -96,12 +133,14 @@ public:
 						usb_callback_func callback, void* cookie)
 					: fPipe(pipe), fData(data), fFragmented(length > kFragment),
 						fActualLength(0), fCallback(callback), fCookie(cookie),
-						fNext(NULL)
+						fRequest(NULL), fNext(NULL)
 					{ fVector.base = (addr_t)data; fVector.length = length;
 						gTransfers++; }
 				~Transfer() { gTransfers--; }
 	Pipe*		TransferPipe() const { return fPipe; }
-	usb_request_data* RequestData() const { return NULL; }
+	usb_request_data* RequestData() const { return fRequest; }
+	void		SetRequestData(usb_request_data* request)
+					{ fRequest = request; }
 	usb_isochronous_data* IsochronousData() const { return NULL; }
 	generic_io_vec* Vector() { return &fVector; }
 	size_t		VectorCount() const { return 1; }
@@ -117,7 +156,11 @@ public:
 	status_t	InitKernelAccess() { return B_OK; }
 	status_t	PrepareKernelAccess()
 					{ void (*hook)() = gPrepareHook; gPrepareHook = NULL;
-						if (hook != NULL) hook(); return B_OK; }
+						if (hook != NULL) hook();
+						return gNoAccess ? B_NO_MEMORY : B_OK; }
+	void		SetCallback(usb_callback_func callback, void* cookie)
+					{ fCallback = callback; fCookie = cookie; }
+	void*		CallbackCookie() const { return fCookie; }
 	Transfer*	Next() const { return fNext; }
 	void		SetNext(Transfer* next) { fNext = next; }
 	void		Finished(uint32 status, size_t length)
@@ -132,6 +175,7 @@ private:
 	size_t		fActualLength;
 	usb_callback_func fCallback;
 	void*		fCookie;
+	usb_request_data* fRequest;
 	Transfer*	fNext;
 };
 
@@ -162,4 +206,4 @@ protected:
 };
 
 
-#endif	// USB_HOST_OHCI_USB_PRIVATE_H
+#endif	// USB_HOST_FRAGMENTS_USB_PRIVATE_H

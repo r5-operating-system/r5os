@@ -342,14 +342,28 @@ HIDReport::Usages()
 
 
 #ifndef USERLAND_HID
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-HIDReport::WaitForReport(bigtime_t timeout)
+HIDReport::WaitForReport(bigtime_t timeout, int32* value, int32 mask,
+	int32 expected)
+// SPDX-SnippetEnd
 {
 	while (atomic_get(&fBusyCount) != 0)
 		snooze(1000);
 
 	ConditionVariableEntry conditionVariableEntry;
 	fConditionVariable.Add(&conditionVariableEntry);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only now: a wakeup that comes after this look ends the wait below, and
+	// what was changed before it is seen here.
+	if (value != NULL && (atomic_get(value) & mask) != expected)
+		return B_CANCELED;
+	// SPDX-SnippetEnd
+
 	status_t result = fParser->Device()->MaybeScheduleTransfer(this);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -359,10 +373,16 @@ HIDReport::WaitForReport(bigtime_t timeout)
 	if (_TakeReport())
 		return B_OK;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result != B_OK) {
-		TRACE_ALWAYS("scheduling transfer failed\n");
+		// "busy": the device says itself why, and the reader tries again
+		if (result != B_BUSY && result != B_INTERRUPTED)
+			TRACE_ALWAYS("scheduling transfer failed\n");
 		return result;
 	}
+	// SPDX-SnippetEnd
 
 	result = conditionVariableEntry.Wait(B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT, timeout);
 	TRACE("waiting for report returned with result: %s\n", strerror(result));
@@ -411,6 +431,14 @@ HIDReport::KeepReports(uint32 count)
 	fKeptSize = count;
 	fKept = kept;
 	return B_OK;
+}
+
+
+/*!	Ends the waits with B_CANCELED. The last report stays as it is. */
+void
+HIDReport::WakeListeners()
+{
+	fConditionVariable.NotifyAll(B_CANCELED);
 }
 
 
