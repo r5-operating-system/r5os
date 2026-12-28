@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Intel graphics: small buffers share a large one (#6383)
+
+**Problem ([#6383](https://github.com/r5-operating-system/r5os/issues/6383)).** On a laptop with Intel graphics the desktop stopped drawing on the GPU after four minutes with several programs and a game open. The log says `buffer limit 4096 reached` for app_server: 4032 of its 4096 buffers were 64 KB or smaller. The restart of the GPU drawing then ended with "window memory", so glass and animations stayed off until the next start.
+
+**Cause.** ANV, the Intel driver of Mesa, puts small allocations together in buffers of 2 MB. It only does so when the kernel can map a part of a buffer, which it asks with `I915_PARAM_MMAP_GTT_VERSION`: 5 or more means yes. The R5 DRM library answered 4, with the comment "no partial maps". So every descriptor pool, batch and small allocation became a kernel buffer of its own. Mapping a part has worked since the R5 patch `haiku-anv-bo-cpu-map.patch`: the whole buffer is mapped once, and the driver adds the offset.
+
+**What changed.** The library answers 5 (libdrm 2.4.134-13). A batch now often starts inside a larger buffer; the library and the kernel already took `batch_start_offset`. The limit of 4096 stays. When a window gets no memory, app_server now logs its size, the window memory in use and the budget, because the old log does not say why the restart failed.
+
+**Cost.** ANV gives no length for a batch, so the kernel checks every page up to the end of the 2 MB buffer, at most 512 for each submit, where it was a few.
+
+**Tested.** `scripts/test-r5-i915.sh`: the new answer, and a batch at an offset with and without a length. Not run on an Intel GPU yet; QEMU has none.
+
 ## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
 
 **Problem ([#6341](https://github.com/r5-operating-system/r5os/issues/6341)).** `select_fd()` releases the lock of the I/O context while it calls the select hook of the file. A forced unmount in that moment disconnects the descriptor and takes its list of waiting programs away. The new one was added to the list after that, and removing it later could use the hooks of the file after they were gone. Haiku has the same fault.

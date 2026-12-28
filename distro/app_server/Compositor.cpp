@@ -2457,6 +2457,12 @@ Compositor::ClippingChanged()
 			if (newBuffer == NULL) {
 				fEntryLock.Unlock();
 				delete layers;
+				// #6383: over the budget, or did the GPU driver refuse?
+				log_line("no room for a window of %" B_PRIu32 "x%" B_PRIu32
+					": window memory %" B_PRId64 " of %" B_PRIu64 " KB",
+					width, height,
+					atomic_get64(&gCompositorTotalWindowBytes) / 1024,
+					fBudget / 1024);
 				// Not enough room for a window on this workspace: the
 				// CPU mode for the rest of the session. The compose
 				// thread switches, because that takes the window lock.
