@@ -8,8 +8,8 @@
 # the processor (test-media-video.cpp; arguments are for this one). At the end
 # pictures that go from the decoder to BVideoView of the Graphics Kit without a
 # copy (test-video-view.cpp, with the window and the Vulkan of
-# test-vulkan-view.sh, on Lavapipe). It needs an
-# FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
+# test-vulkan-view.sh, on Lavapipe), and MediaPlayer's choice between those
+# and pixels (test-video-supplier.cpp). It needs an FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
 # pcm_f32le, pcm_s16le, mjpeg, mpeg1video, mpeg2video and mpeg4. FFMPEG names
 # the folder it is installed in; without it pkg-config
 # finds the one of the computer. HAIKU names a Haiku tree, for Utilities.h.
@@ -25,6 +25,7 @@ fi
 HEADERS=${VULKAN_HEADERS:-$HOME/r5os/mesa-build/vulkan-headers-r5/install/include}
 VULKAN=$(ldconfig -p | sed -n 's/.*libvulkan.so.1 .*x86-64.* => //p' | head -1)
 KIT=$ROOT/distro/graphics/lib
+PLAYER=$ROOT/distro/rest/src/apps/mediaplayer
 HOST=$ROOT/scripts/graphics-host
 include=$(pkg-config --variable=includedir libavcodec)
 libs=$(pkg-config --libs libavformat libavfilter libavcodec libswscale libswresample libavutil)
@@ -42,14 +43,15 @@ mkdir "$dir/kit"
 for header in Application AutoDeleter Autolock Bitmap ByteOrder CodecTable Debug \
 		DecoderPlugin DemuxerTable EncoderPlugin EncoderTable FindDirectory GraphicsDefs Locker MediaDefs \
 		MediaFormats MediaIO OS Path ReaderPlugin Roster String SupportDefs WriterPlugin \
-		driver_settings gfx_util Alert Errors MediaTrack Message Messenger View Window; do
+		driver_settings gfx_util MediaNode Alert Errors MediaTrack Message Messenger View Window; do
 	echo '#include "MediaHostKit.h"' > "$dir/kit/$header.h"
 done
 cp "$HAIKU/$PLUGIN/Utilities.h" "$dir/kit/"
 
 flags=(-I "$dir/kit" -I "$ROOT/scripts/media-host" -I "$R5"
 	-I "$ROOT/distro/media/headers/private/media" -I "$KIT" -I "$HOST" -isystem "$HEADERS"
-	-DVK_USE_PLATFORM_VIEW_RFIVE -Ddlopen=shim_dlopen -Ddlsym=shim_dlsym -isystem "$include")
+	-DVK_USE_PLATFORM_VIEW_RFIVE -Ddlopen=shim_dlopen -Ddlsym=shim_dlsym -isystem "$include"
+	-iquote "$PLAYER/media_node_framework/video" -iquote "$PLAYER/supplier")
 for lib in avcodec avfilter avformat avutil swscale swresample; do
 	flags+=(-idirafter "$include/lib$lib")
 done
@@ -84,7 +86,9 @@ decoder=(AVCodecDecoder HardwareVideo DecodedPicture)
 for source in "$KIT"/{GPUDevice,SharedDevice,VideoPicture,VideoView,VulkanView}.cpp \
 		"$HOST"/{GraphicsHostKit,VulkanShim}.cpp \
 		"$R5"/{AVCodecDecoder,AVCodecEncoder,AVFormatWriter,DecodedPicture,HardwareVideo}.cpp \
-		"$ROOT"/scripts/test-{media-encoder,media-file,media-video,video-view}.cpp; do
+		"$ROOT"/scripts/test-{media-encoder,media-file,media-video,video-supplier,video-view}.cpp \
+		"$PLAYER"/media_node_framework/video/VideoSupplier.cpp \
+		"$PLAYER"/supplier/{ProxyVideoSupplier,VideoTrackSupplier}.cpp; do
 	compile "$source" &
 	jobs+=($!)
 done
@@ -97,12 +101,16 @@ link test-media-video "${decoder[@]}" &
 jobs+=($!)
 link test-video-view "${decoder[@]}" &
 jobs+=($!)
+link test-video-supplier ProxyVideoSupplier VideoSupplier VideoTrackSupplier &
+jobs+=($!)
 together
 
 if [ $# -eq 0 ]; then
 	"$dir/test-media-encoder" &
 	jobs+=($!)
 	"$dir/test-media-file" &
+	jobs+=($!)
+	"$dir/test-video-supplier" &
 	jobs+=($!)
 	for test in $("$dir/test-video-view" --list); do
 		# Lavapipe keeps some memory when the program ends.

@@ -8,6 +8,14 @@
 
 
 #include <MediaNode.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+#include <VideoPicture.h>
+
+#include <map>
+// SPDX-SnippetEnd
 
 #include "PlaybackManager.h"
 
@@ -83,6 +91,18 @@ public:
 			void				SetVideoTarget(VideoTarget* vcTarget);
 			VideoTarget*		GetVideoTarget() const;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A frame goes from the producer to the consumer in a buffer.
+			// When there is a picture for it, that waits here under the ID
+			// of the buffer, and nothing is in the buffer.
+			bool				WantsPictures() const;
+			void				PutPicture(int32 buffer,
+									const BGraphicsKit::BVideoPicture& picture);
+			BGraphicsKit::BVideoPicture TakePicture(int32 buffer);
+			// SPDX-SnippetEnd
+
 	virtual	void				SetVolume(float percent);
 
 			void				SetPeakListener(BHandler* handler);
@@ -135,6 +155,13 @@ private:
 			status_t			fStatus;
 			//
 			VideoTarget*		fVideoTarget;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+	mutable	BLocker				fPictureLock;
+									// for fVideoTarget, too
+			std::map<int32, BGraphicsKit::BVideoPicture> fPictures;
+			// SPDX-SnippetEnd
 			AudioSupplier*		fAudioSupplier;
 			VideoSupplier*		fVideoSupplier;
 			BRect				fVideoBounds;

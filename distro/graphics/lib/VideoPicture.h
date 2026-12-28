@@ -14,6 +14,7 @@
 #include <SupportDefs.h>
 
 
+class BBitmap;
 class BMediaTrack;
 
 
@@ -44,6 +45,9 @@ public:
 			// object is empty.
 			status_t			ReadFrom(BMediaTrack* track,
 									media_header* header = NULL);
+			// A copy of a bitmap, for a video or an image that is one
+			// already. This object is empty after an error.
+			status_t			SetTo(const BBitmap* bitmap);
 			void				Unset();
 
 			// In pixels of the video, and what is to be seen of them.

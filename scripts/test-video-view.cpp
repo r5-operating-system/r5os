@@ -860,9 +860,50 @@ test_lost(const Video& video, int after)
 #endif
 
 
+/*!	A picture from a bitmap, as MediaPlayer needs for cover art. */
+static void
+test_bitmap()
+{
+	Screen screen(40, 30);
+	screen.view->SetVideoFrame(BRect(0, 0, 39, 29));
+	for (color_space space : {B_RGB32, B_RGBA32, B_GRAY8}) {
+		BVideoPicture picture;
+		{
+			BBitmap bitmap(BRect(0, 0, 39, 29), space);
+			uint32* bits = (uint32*)bitmap.Bits();
+			if (space == B_GRAY8)
+				memset(bits, 0x55, 40 * 30);
+			else {
+				for (int i = 0; i < 40 * 30; i++)
+					bits[i] = i % 40 < 20 ? 0x00ff8010 : 0x802040ff;
+			}
+			check(picture.SetTo(&bitmap) == B_OK, "SetTo()");
+		}
+		check(picture.Width() == 40 && picture.Height() == 30 && !picture.IsOnGPU(),
+			"the size of a bitmap");
+		screen.view->SetPicture(picture);
+		const shim_picture shown = screen.Look();
+		int wrong = 0;
+		for (int i = 0; i < 40 * 30; i++) {
+			const uint32 expected = space == B_GRAY8 ? 0x555555
+				: i % 40 < 20 ? 0xff8010 : 0x2040ff;
+			wrong += (shown.pixels[i] & 0xffffff) != expected;
+		}
+		check(wrong == 0, "a bitmap, " + std::to_string(wrong) + " pixels wrong");
+	}
+	BVideoPicture picture;
+	check(picture.SetTo(NULL) == B_BAD_VALUE && picture.InitCheck() == B_NO_INIT, "no bitmap");
+	BBitmap other(BRect(0, 0, 1, 1), B_NO_COLOR_SPACE);
+	check(picture.SetTo(&other) == B_BAD_VALUE && picture.InitCheck() == B_NO_INIT,
+		"a bitmap of another kind");
+	printf("bitmap: done\n");
+}
+
+
 static void
 test_kit()
 {
+	test_bitmap();
 	test_errors();
 	test_place();
 	test_scale();

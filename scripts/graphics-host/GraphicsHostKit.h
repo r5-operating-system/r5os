@@ -76,7 +76,7 @@ enum {
 };
 
 typedef uint32 color_space;
-enum { B_NO_COLOR_SPACE, B_RGB32 = 8, B_RGBA32 = 0x2008 };
+enum { B_NO_COLOR_SPACE, B_GRAY8 = 2, B_RGB32 = 8, B_RGBA32 = 0x2008 };
 
 bigtime_t system_time();
 void snooze(bigtime_t time);
@@ -224,6 +224,17 @@ public:
 			void*				Bits() const
 									{ return (void*)fBits.data(); }
 			bool				IsValid() const { return true; }
+			status_t			InitCheck() const { return B_OK; }
+			// Gray, the only one that a test converts.
+			status_t			ImportBits(const BBitmap* bitmap)
+								{
+									if (bitmap->fSpace != B_GRAY8)
+										return B_BAD_VALUE;
+									const uint8* from = (const uint8*)bitmap->Bits();
+									for (uint32& pixel : fBits)
+										pixel = *from++ * 0x010101;
+									return B_OK;
+								}
 			BRect				Bounds() const { return fBounds; }
 			color_space			ColorSpace() const { return fSpace; }
 			int32				BytesPerRow() const

@@ -6,9 +6,12 @@
 
 #include <VideoPicture.h>
 
+#include <Bitmap.h>
 #include <MediaTrack.h>
 
 #include <new>
+
+#include <string.h>
 
 #include "VideoPicturePrivate.h"
 
@@ -95,6 +98,70 @@ BVideoPicture::ReadFrom(BMediaTrack* track, media_header* header)
 	fPrivate = made;
 	if (header != NULL)
 		*header = request.header;
+	return B_OK;
+}
+
+
+static void
+delete_pixels(void* cookie)
+{
+	delete[] (uint8*)cookie;
+}
+
+
+status_t
+BVideoPicture::SetTo(const BBitmap* bitmap)
+{
+	Unset();
+	if (bitmap == NULL || !bitmap->IsValid())
+		return B_BAD_VALUE;
+
+	const color_space space = bitmap->ColorSpace();
+	if (space != B_RGB32 && space != B_RGBA32) {
+		BBitmap converted(bitmap->Bounds(), B_RGB32);
+		status_t status = converted.InitCheck();
+		if (status == B_OK)
+			status = converted.ImportBits(bitmap);
+		return status == B_OK ? SetTo(&converted) : status;
+	}
+
+	const uint32 width = bitmap->Bounds().IntegerWidth() + 1;
+	const uint32 height = bitmap->Bounds().IntegerHeight() + 1;
+	const size_t bytesPerRow = (size_t)width * 4;
+	Private* made = new(std::nothrow) Private;
+	uint8* pixels = new(std::nothrow) uint8[bytesPerRow * height];
+	if (made == NULL || pixels == NULL) {
+		delete made;
+		delete[] pixels;
+		return B_NO_MEMORY;
+	}
+	for (uint32 y = 0; y < height; y++) {
+		memcpy(pixels + y * bytesPerRow, (const uint8*)bitmap->Bits()
+			+ (size_t)y * bitmap->BytesPerRow(), bytesPerRow);
+	}
+
+	decoder_picture& picture = made->picture;
+	picture = decoder_picture();
+	picture.width = width;
+	picture.height = height;
+	picture.aspect = (float)width / height;
+	picture.shape = 1;
+	picture.plane_count = 1;
+	picture.planes[0].width = width;
+	picture.planes[0].height = height;
+	picture.planes[0].channels = 4;
+	picture.planes[0].bytes_per_channel = 1;
+	picture.planes[0].data = pixels;
+	picture.planes[0].bytes_per_row = bytesPerRow;
+	for (int i = 0; i < 3; i++)
+		picture.matrix[i][i] = 1;
+	picture.chroma_step[0] = picture.chroma_step[1] = 1;
+	picture.release = &delete_pixels;
+	picture.cookie = pixels;
+
+	made->references = 1;
+	made->number = atomic_add64(&sLastNumber, 1) + 1;
+	fPrivate = made;
 	return B_OK;
 }
 
