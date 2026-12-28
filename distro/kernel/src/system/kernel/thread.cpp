@@ -281,6 +281,7 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	flags(0),
 	serial_number(-1),
 	hash_next(NULL),
+	going_to_suspend(false),
 	priority(-1),
 	io_priority(-1),
 	cpu(cpu),
@@ -295,7 +296,9 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	signal_stack_enabled(false),
 	in_kernel(true),
 	has_yielded(false),
+	scheduler_data(NULL),
 	user_thread(NULL),
+	cancel_function(NULL),
 	fault_handler(0),
 	page_faults_allowed(1),
 	page_fault_waits_allowed(1),
@@ -421,10 +424,12 @@ Thread::Get(thread_id id)
 		return thread;
 	}
 
+	// look it up and acquire a reference
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
 	Thread* thread = sThreadHash.Lookup(id);
 	if (thread == NULL || !thread->TryAcquireReference())
 		return NULL;
+
 	return thread;
 }
 
@@ -442,11 +447,16 @@ Thread::GetAndLock(thread_id id)
 	// look it up and acquire a reference
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
 	Thread* thread = sThreadHash.Lookup(id);
-	if (thread == NULL || !thread->TryAcquireReference())
+	if (thread == NULL || !thread->visible || !thread->TryAcquireReference())
 		return NULL;
-
 	threadHashLocker.Unlock();
+
 	thread->Lock();
+	if (!thread->visible) {
+		// don't return non-visible threads
+		thread->UnlockAndReleaseReference();
+		return NULL;
+	}
 	return thread;
 }
 
@@ -455,14 +465,6 @@ Thread::GetAndLock(thread_id id)
 Thread::GetDebug(thread_id id)
 {
 	return sThreadHash.Lookup(id, false);
-}
-
-
-/*static*/ bool
-Thread::IsAlive(thread_id id)
-{
-	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
-	return sThreadHash.Lookup(id) != NULL;
 }
 
 
@@ -514,7 +516,6 @@ bool
 Thread::IsAlive() const
 {
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
-
 	return sThreadHash.Lookup(id) != NULL;
 }
 
@@ -1035,7 +1036,7 @@ thread_create_thread(const ThreadCreationAttributes& attributes, bool kernel)
 			(int32)THREAD_MIN_SET_PRIORITY);
 	thread->priority = std::min(thread->priority,
 			(int32)THREAD_MAX_SET_PRIORITY);
-	thread->state = B_THREAD_SUSPENDED;
+	thread->state = THREAD_STATE_BIRTH;
 
 	thread->sig_block_mask = attributes.signal_mask;
 
@@ -1301,13 +1302,13 @@ send_data_etc(thread_id id, int32 code, const void *buffer, size_t bufferSize,
 	int32 flags)
 {
 	// get the thread
-	Thread *target = Thread::Get(id);
+	Thread *target = Thread::GetAndLock(id);
 	if (target == NULL)
 		return B_BAD_THREAD_ID;
 	BReference<Thread> targetReference(target, true);
+	ThreadLocker targetLocker(target, true);
 
 	// get the write semaphore
-	ThreadLocker targetLocker(target);
 	status_t status = target->InitMsg();
 	if (status != B_OK)
 		return status;
@@ -1663,12 +1664,11 @@ make_thread_resumed(int argc, char **argv)
 		if (thread->id != id)
 			continue;
 
-		if (thread->state == B_THREAD_SUSPENDED || thread->state == B_THREAD_ASLEEP
-				|| thread->state == B_THREAD_WAITING) {
+		if (thread->state != B_THREAD_READY && thread->state != B_THREAD_RUNNING) {
 			scheduler_enqueue_in_run_queue(thread);
 			kprintf("thread %" B_PRId32 " resumed\n", thread->id);
 		} else
-			kprintf("thread %" B_PRId32 " is already running\n", thread->id);
+			kprintf("thread %" B_PRId32 " is not blocked or suspended\n", thread->id);
 		found = true;
 		break;
 	}
@@ -1698,7 +1698,7 @@ drop_into_debugger(int argc, char **argv)
 	err = _user_debug_thread(id);
 		// TODO: This is a non-trivial syscall doing some locking, so this is
 		// really nasty and may go seriously wrong.
-	if (err)
+	if (err != B_OK)
 		kprintf("drop failed\n");
 	else
 		kprintf("thread %" B_PRId32 " dropped into user debugger\n", id);
@@ -1742,6 +1742,9 @@ state_to_text(Thread *thread, int32 state)
 
 		case B_THREAD_SUSPENDED:
 			return "suspended";
+
+		case THREAD_STATE_BIRTH:
+			return "birth";
 
 		case THREAD_STATE_FREE_ON_RESCHED:
 			return "death";
@@ -2078,7 +2081,7 @@ dump_thread_list(int argc, char **argv)
 		argv++;
 		argc--;
 		if (argc == 0) {
-			kprintf("calling: Not enough arguments.\n");
+			print_debugger_command_usage(argv[-1]);
 			return -1;
 		}
 
@@ -3502,6 +3505,14 @@ fill_thread_info(Thread *thread, thread_info *info, size_t size)
 	} else
 		info->state = (thread_state)thread->state;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the state of a new thread is not one that programs know)
+	if (thread->state == THREAD_STATE_BIRTH)
+		info->state = B_THREAD_SUSPENDED;
+	// SPDX-SnippetEnd
+
 	info->priority = thread->priority;
 	info->stack_base = (void *)thread->user_stack_base;
 	info->stack_end = (void *)(thread->user_stack_base
@@ -3747,9 +3758,26 @@ suspend_thread(thread_id id)
 static status_t
 thread_resume_thread(thread_id id, bool kernel)
 {
-	// Using the kernel internal SIGNAL_CONTINUE_THREAD signal retains
-	// compatibility to BeOS which documents the combination of suspend_thread()
-	// and resume_thread() to interrupt threads waiting on semaphores.
+	Thread* thread = Thread::Get(id);
+	if (thread == NULL)
+		return B_BAD_THREAD_ID;
+	BReference<Thread> threadReference(thread, true);
+
+	if (!thread_check_permissions(thread_get_current_thread(), thread, kernel))
+		return B_NOT_ALLOWED;
+
+	InterruptsSpinLocker locker(thread->scheduler_lock);
+
+	if (thread->state == THREAD_STATE_BIRTH) {
+		// The thread has never been run before: we can enqueue it directly.
+		scheduler_enqueue_in_run_queue(thread);
+		return B_OK;
+	}
+
+	locker.Unlock();
+
+	// suspend_thread() combined with resume_thread() must interrupt
+	// waiting threads, hence the internal SIGNAL_CONTINUE_THREAD.
 	return thread_send_signal(id, SIGNAL_CONTINUE_THREAD, SI_USER, B_OK, kernel);
 }
 

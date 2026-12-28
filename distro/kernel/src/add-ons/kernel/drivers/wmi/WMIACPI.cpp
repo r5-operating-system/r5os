@@ -380,7 +380,7 @@ wmi_acpi_support(device_node *parent)
 
 	// make sure parent is really the ACPI bus manager
 	const char *bus;
-	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false))
+	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false) != B_OK)
 		return -1;
 
 	if (strcmp(bus, "acpi"))
@@ -487,6 +487,7 @@ module_info *modules[] = {
 	(module_info*)&gWMIHPDriverModule,
 	(module_info*)&gWMIHPDeviceModule,
 	(module_info *)&gWMIDeviceModule,
+	(module_info *)&gWMIQC71DriverModule,
 	NULL
 };
 // SPDX-SnippetEnd
