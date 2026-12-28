@@ -460,13 +460,17 @@ DirectoryIterator::_NextEntry()
 		// The last entry stays valid only when all of this works.
 		fCurrent = NULL;
 		if (fOffset / volume->EntriesPerCluster() > fClusterChainCount) {
-			if (fInode->CheckChain() != B_OK)
-				return B_BAD_DATA;
+			status_t status = fInode->CheckChain();
+			if (status != B_OK)
+				return status;
 			if (fClusterChainCount >= volume->SuperBlock().ClusterCount())
 				return B_BAD_DATA;
 			// The folder can get longer after its end was read.
-			const cluster_t next = fInode->NextCluster(fCluster);
-			if (next < 2 || next >= EXFAT_CLUSTER_RESERVED)
+			cluster_t next;
+			status = fInode->NextCluster(fCluster, next);
+			if (status != B_OK)
+				return status;
+			if (next == EXFAT_CLUSTER_END)
 				return B_ENTRY_NOT_FOUND;
 			fCluster = next;
 			fClusterChainCount++;
@@ -480,7 +484,7 @@ DirectoryIterator::_NextEntry()
 		TRACE("DirectoryIterator::_NextEntry() block %" B_PRIu64 "\n", block);
 		const uint8* blockData = fBlock.SetTo(block);
 		if (blockData == NULL)
-			return B_IO_ERROR;
+			return fBlock.Status();
 		fCurrent = (struct exfat_entry*)blockData + fOffset % perBlock;
 	} else
 		fCurrent++;
