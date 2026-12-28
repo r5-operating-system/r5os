@@ -1735,6 +1735,10 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	const bool replace = pos == 0;
 	bool wasMoved = false;
 		// whether it got its file just now, with what it had in the inode
+	bool knowsOldKey = true;
+		// whether oldBuffer has the start of what was there
+	bool keepsRest = !replace;
+		// whether what the write does not reach stays
 
 	const status_t attributeStatus = GetAttribute(name, &attribute);
 	if (attributeStatus == B_IO_ERROR || r5_error_passes(attributeStatus)) {
@@ -1828,8 +1832,9 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		// An attribute that was moved here has its old data already. Reading it
 		// could wait for a page that the page writer has, which waits for this
 		// inode, and this transaction holds that.
-		if (!wasMoved
-			&& (hasIndex || fVolume->CheckForLiveQuery(name))) {
+		if (!wasMoved)
+			knowsOldKey = hasIndex || fVolume->CheckForLiveQuery(name);
+		if (!wasMoved && knowsOldKey) {
 			// Save the old attribute data (if this fails, oldLength will
 			// reflect it)
 			while (attribute->Size() > 0) {
@@ -1889,6 +1894,12 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			// The attribute type might have been changed - we need to
 			// adopt the new one
 			attribute->Node().type = HOST_ENDIAN_TO_BFS_INT32(type);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (attribute->Size() > 0)
+				keepsRest = true;
+			// SPDX-SnippetEnd
 			status = attribute->WriteBack(transaction);
 			writeLocker.Unlock();
 
@@ -1910,43 +1921,44 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		ReleaseAttribute(attribute);
 	}
 
-	// TODO: find a better way than this "pos" thing (the begin of the old key
-	//	must be copied to the start of the new one for a comparison)
-	if (status == B_OK && pos == 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK && (knowsOldKey || replace)
+		&& pos < MAX_INDEX_KEY_LENGTH) {
 		// Index only the first MAX_INDEX_KEY_LENGTH bytes
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		const uint16 length = min_c(*_length, (size_t)MAX_INDEX_KEY_LENGTH);
-		// SPDX-SnippetEnd
+		uint16 length = min_c(*_length, (size_t)(MAX_INDEX_KEY_LENGTH - pos));
 
 		uint8 indexBuffer[MAX_INDEX_KEY_LENGTH];
+		if (keepsRest) {
+			// The key is what was there, with the new part in it. A gap before
+			// that part has zeros.
+			memset(indexBuffer, 0, sizeof(indexBuffer));
+			memcpy(indexBuffer, oldBuffer, oldLength);
+		}
 		// _AddSmallData() already read the buffer
-		user_memcpy(indexBuffer, buffer, length);
+		if (user_memcpy(indexBuffer + pos, buffer, length) != B_OK)
+			return B_BAD_ADDRESS;
+		length += pos;
+		if (keepsRest && length < oldLength)
+			length = oldLength;
 
 		// Update index. Note, Index::Update() may be called even if
 		// initializing the index failed - it will just update the live
 		// queries in this case
-		if (pos < length || (uint64)pos < (uint64)oldLength) {
+		if (length > 0 || oldLength > 0) {
 			status_t indexStatus = index.Update(transaction, name, type,
 				oldData, oldLength, indexBuffer, length, this);
 			if (indexStatus == B_BAD_VALUE) {
 				// Just remove the key instead.
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				indexStatus = index.Update(transaction, name, type,
 					oldData, oldLength, NULL, 0, this);
-				// SPDX-SnippetEnd
 			}
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (is_index_incomplete(indexStatus) && indexStatus != B_BAD_VALUE)
 				status = indexStatus;
-			// SPDX-SnippetEnd
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (_created != NULL)
 		*_created = created;

@@ -28,6 +28,34 @@ Three more faults came out of the test:
 
 **Tested.** On the build computer: `run_bfs_part_of_disk` makes an image look like a disk of 96 MiB with an `ioctl()` of its own. It makes a volume in a part of it, writes a file, asks for a larger size, which has to fail, and compares every byte around the part. With both limits, with only the start, and with an end behind the disk. Without the change no volume can be made. Not tested with a real disk, or on FreeBSD and macOS.
 
+## 2026-12-28 - BFS: a search finds an attribute that was changed halfway
+
+**Problem.** BFS changed the index of an attribute only for a write at its start. After a write from a later position the index kept the old value, so a search found the file by what it had before and not by what it has now ([#6340](https://github.com/r5-operating-system/r5os/issues/6340)). The same happened when the start of a long attribute was written and the rest stayed. Haiku has this fault too.
+
+**What changed.** `Inode::WriteAttribute()` puts the new part into the first 255 bytes that were there and gives that to the index and to open searches. A write behind those bytes changes nothing in the index. A program that opened an attribute and wrote to it also gave it a type by chance, because `Attribute::Open()` left that empty: it keeps its own type now. And an open search with a pattern read past the end of the value.
+
+**Tested.** `run_bfs_attribute_search` in `scripts/quality/host-tests.py`, on the live volume and after mounting it again: in the middle, over the end, in a file, on the way from the inode to a file, and behind the key. Without the change six of the nine cases fail, and the case for the type. All 365 BFS host tests pass. In QEMU on image b118: after a write halfway, a search finds the new value and not the old one.
+
+## 2026-12-28 - Media - HD video has the right colours (#6312)
+
+**Problem ([#6312](https://github.com/r5-operating-system/r5os/issues/6312)).** Video was converted with the colour matrix of SD video (BT.601), whatever the file said. HD video is normally BT.709 and many 4K files are BT.2020, so reds and greens were a little off. Haiku has the same fault. Saving had it too: an HD video was written with BT.601 and the file did not say so, and other players show such a file with the wrong colours.
+
+**What changed.** The FFmpeg plug-in takes the matrix and the range from each decoded picture. When the file names no matrix, a video of 1280 pixels wide or more, or higher than 576 lines, is BT.709, and a smaller one BT.601. Saving uses the same rule and names the matrix in the file when the format can. Motion JPEG stays BT.601, as JPEG prescribes. Both sides use `VideoColors.h`.
+
+**Limits.** An HD video that R5 saved before this change, in a format that does not name its colours, now looks a little different in R5. It already did in other players. HDR (PQ and HLG) is still shown without its own tone curve.
+
+**The time of pictures in an MPEG-2 file.** With the names of the colours the sequence header is longer. FFmpeg's MPEG writer then gives a packet the time of the wrong picture when that header is still in the packet before, and a picture came up to two pictures too early. In MPEG-1 and MPEG-2 the decoder no longer takes a time that is not after the last picture, and counts on by itself. `scripts/test-media-file.cpp` failed with the names of the colours alone and passes now, with FFmpeg 6.1.5 and 8.1.4. With files of 41 to 86 pictures (8.1.4), 24 of 736 results were wrong before and none after. Tested on the host only.
+
+**Tested.** In QEMU on images b117 and b118, without a GPU, with videos of eight pure colours: SD, HD, HD in the full range, and files that name BT.601, BT.709 or BT.2020. Every colour is within 4 of 255. After saving as MPEG-4, Motion JPEG and MPEG-1 it is the same. On build 115 the HD video was wrong. H.264, H.265 and VP9 files of 120 pictures gave all 120. Saving as VP8 or VP9 is not possible in this image. **Not tested in R5:** the time of the pictures in an MPEG file.
+
+## 2026-12-28 - Media - Routing shows every cable once (#6361)
+
+**Problem ([#6361](https://github.com/r5-operating-system/r5os/issues/6361)).** With the Routing page of Media open, a program that started to play could get two outputs and two cables to the Audio Mixer, while there was one.
+
+**What changed.** A program that starts to play gives two messages, a new node and a new connection. When the node manager had seen both before the page handled the first, `_addMissingWires()` added the cable and the second message added it again. `MediaRoutingView::_addWireFor()` now looks whether the page has the cable.
+
+**Tested.** In QEMU on image b118 with the Routing page open: two MediaPlayers together gave two cards with one cable each, MediaPlayer started and stopped three times left nothing behind, and after the last one its card and its cable were gone.
+
 ## 2026-12-28 - Disks: an NVMe disk reports a read or write error
 
 **Problem ([#6342](https://github.com/r5-operating-system/r5os/issues/6342)).** `nvme_disk_read()` and `nvme_disk_write()` returned `B_OK` with a length of 0 when the disk reported an error, because `nvme_disk_io()` always returns `B_OK`. A program that reads the disk directly saw the end of the disk. Haiku has the same fault.
