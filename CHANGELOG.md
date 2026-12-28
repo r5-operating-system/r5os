@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - MediaConverter - the start of the sound is no longer missing
+
+**Problem.** Found while testing FFmpeg 8.1 in QEMU, but older: it is Haiku's code.
+
+- MediaConverter asks a track of sound for its format twice, and each time the decoder takes the first piece of the track to find out. Those pieces were not in the new file. At the end the converter still wanted them, got "Last buffer", called that an error, and left the file in its list although the new file was made.
+- Converting a file from that list again crashed MediaConverter. The track still stood at its end, so asking for the format failed. Nobody looked at the answer, and the decoder was read all the same.
+- A picture that failed halfway was reported as done when the sound after it went well.
+
+**What changed.** `MediaConverterApp::_ConvertFile()` goes back to the start of a track before it asks for the format, and once more before it reads the sound. It stops with an error when there is no format. "Last buffer" after at least one piece is the end of the track, because the length of a track can be an estimate. A failed picture is reported.
+
+**Limits.** A file that cannot go back to its start still loses the first pieces. `AVCodecDecoder` still crashes when another program reads a track without a format; that gets a check with the next change of the decoder.
+
+**Tested.** In QEMU, with FFmpeg 8.1. A video with H.264 and AAC was saved as AVI with AC-3 and MJPEG: the file left the list, and the new one plays with picture and sound. A FLAC in which every sample has its own number was saved as raw WAV: before this change the first 19200 samples were missing, now the file starts at sample 0. The last 14400 samples are still missing, because the decoder does not give its last blocks ([#6296](https://github.com/r5-operating-system/r5os/issues/6296)). A WAV with the same samples comes out complete.
+
 ## 2026-12-28 - BFS - programs that append to one file no longer overwrite each other
 
 **Problem.** Two programs that write to the end of the same file at the same moment (`O_APPEND`, for example a log file) could get the same place in it. The second one then wrote over what the first had written. `bfs_write()` took the size of the file as the place before it had a lock. Fixes [#5927](https://github.com/r5-operating-system/r5os/issues/5927); Haiku has the same code.
