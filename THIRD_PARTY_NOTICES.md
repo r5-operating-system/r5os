@@ -758,6 +758,14 @@ Location: `CODE_OF_CONDUCT.md`. Not part of the image.
 
 The attribution is the last section of the file itself. The license text is `LICENSES/CC-BY-4.0.txt`. The website repository carries the same file.
 
+### Interface skill from air/OS
+
+Location: `.claude/skills/r5-native-ui/`. Instructions for coding agents, not part of the image.
+
+| Piece | Project | License |
+|---|---|---|
+| Rules for menus, alerts, keyboard, threads and layout, and the order of the checklist | air/OS skills (https://github.com/airos-works/airos-skills), `skills/airos-native-ui` at commit `39c6f7599`, Copyright (c) 2026 The air/OS contributors. Shortened and rewritten for R5; its icon and touch skills are not used. | MIT |
+
 ## Built outside this repository, not in the image
 
 ### VirtualBox Guest Additions 7.2.22
