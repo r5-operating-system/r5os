@@ -433,22 +433,14 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
-		// SPDX-SnippetEnd
 			TRACE("ETHER_NONBLOCK\n");
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			uint8 value;
 			if (length < sizeof(value))
 				return B_BAD_VALUE;
 			if (user_memcpy(&value, buffer, sizeof(value)) != B_OK)
 				return B_BAD_ADDRESS;
 			fNonBlocking = value;
-			// SPDX-SnippetEnd
 			return B_OK;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 
@@ -460,11 +452,7 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
-		// SPDX-SnippetEnd
 			TRACE("ETHER_SETPROMISC\n");
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			uint8 value;
 			if (length < sizeof(value))
 				return B_BAD_VALUE;
@@ -472,7 +460,7 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 				return B_BAD_ADDRESS;
 			return _SetPromiscuousMode(value);
 		}
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		case ETHER_ADDMULTI:
 		case ETHER_REMMULTI:
@@ -498,15 +486,11 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		{
 			if (length < sizeof(sem_id))
 				return B_BAD_VALUE;
-		// SPDX-SnippetEnd
 			if (IS_USER_ADDRESS(buffer))
 				return B_NOT_ALLOWED;
 
 			fLinkStateChangeSem = *(sem_id *)buffer;
 			return B_OK;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 

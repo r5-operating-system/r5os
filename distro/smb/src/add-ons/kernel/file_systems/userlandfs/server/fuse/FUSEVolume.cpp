@@ -519,6 +519,9 @@ struct FUSEVolume::LockIterator {
 				return B_ERROR;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// Unlocking goes from child to parent as they are by then, so a
 			// node that is not the parent anymore would stay locked for good.
 			if (lastLockedNode != NULL && lastLockedNode->Parent() != nextNode) {
@@ -531,6 +534,7 @@ struct FUSEVolume::LockIterator {
 				*_done = false;
 				return B_OK;
 			}
+			// SPDX-SnippetEnd
 		}
 
 		lastLockedNode = nextNode;

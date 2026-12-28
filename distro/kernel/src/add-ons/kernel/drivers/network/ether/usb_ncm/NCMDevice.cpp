@@ -495,14 +495,10 @@ NCMDevice::Control(uint32 op, void *buffer, size_t length)
 		{
 			if (length < sizeof(sem_id))
 				return B_BAD_VALUE;
-		// SPDX-SnippetEnd
 			if (IS_USER_ADDRESS(buffer))
 				return B_NOT_ALLOWED;
 			fLinkStateChangeSem = *(sem_id *)buffer;
 			return B_OK;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 

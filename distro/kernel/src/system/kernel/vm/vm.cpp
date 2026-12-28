@@ -7540,8 +7540,8 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 				// is in the cache still.
 				page = lookup_wired_cache_page(area, nextAddress);
 			}
-			if (page != NULL) {
 			// SPDX-SnippetEnd
+			if (page != NULL) {
 				decrement_page_wired_count(page);
 			} else {
 				panic("unlock_memory_etc(): Failed to unwire page: address "

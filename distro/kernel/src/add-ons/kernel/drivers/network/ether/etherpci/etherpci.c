@@ -1209,9 +1209,9 @@ enable_addressing(etherpci_private_t *data)
 	if ((data->ioarea = map_physical_memory(kDevName "_regs", base, size,
 			B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
 			(void **)&data->reg_base)) < 0) {
-// SPDX-SnippetEnd
 		return B_ERROR;
 	}
+// SPDX-SnippetEnd
 
 	data->reg_base = data->reg_base + offset;
 
@@ -1742,18 +1742,14 @@ control_hook(void *_data, uint32 msg, void *buf, size_t len)
 		// SPDX-License-Identifier: MIT
 		{
 			char address[6];
-		// SPDX-SnippetEnd
 			ETHER_DEBUG(FUNCTION, data->debug, kDevName ": control: DO_MULTI\n");
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (len < sizeof(address))
 				return B_BAD_VALUE;
 			if (user_memcpy(address, buf, sizeof(address)) != B_OK)
 				return B_BAD_ADDRESS;
 			return domulti(data, address);
 		}
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	return B_ERROR;
