@@ -126,7 +126,7 @@ The files stay Haiku's, MIT, copyright the authors named in each file. Ported fr
 
 Location: `distro/desktop/src/kits/support/ByteOrder.cpp`; `distro/rest/src/kits/app/MessageAdapter.cpp`; `distro/kernel/src/system/kernel/device_manager/` (`IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`); `scripts/message-host/message_adapter_test.cpp`.
 
-The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), copyright 2026 Ian Dumych (idumych), marked `2026 idumych` in SPDX snippets: `1ec0488e86` (`swap_data()` swaps whole values only), `fab766631d` (a damaged message in an old format is left empty), and the draft pull request #2178, which was closed and not merged there (a disk request that cannot be carried out fails). The test has the cases of the tests in the first two.
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets. Copyright 2026 Ian Dumych (`2026 idumych`): `1ec0488e86` (`swap_data()` swaps whole values only) and `fab766631d` (a damaged message in an old format is left empty). Copyright 2026 Alan Shearer: `d421481141` of the draft pull request #2178, which was closed and not merged there (a disk request that cannot be carried out fails); `IORequest::Abort()` is R5's. The test has the cases of the tests in the first two.
 
 ### USB, input and Bluetooth fixes from air/OS
 

@@ -321,7 +321,7 @@ IOSchedulerSimple::ScheduleRequest(IORequest* request)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 // SPDX-License-Identifier: MIT
 /*!	Ends \a request where it is: what has not been translated into operations
 	yet is not transferred, and the request fails with \a status, as a partial
@@ -375,7 +375,7 @@ IOSchedulerSimple::Dump() const
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 // SPDX-License-Identifier: MIT
 /*!	Notifies \a request, which is finished and no longer in a list of its
 	\a owner, and lets the owner go if it has nothing left.
@@ -495,7 +495,7 @@ IOSchedulerSimple::_Finisher()
 		if (request->IsFinished()) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 wainohito
-			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 			// SPDX-License-Identifier: MIT
 			if (request->Status() == B_OK && request->RemainingBytes() > 0
 				&& !request->IsPartialTransfer()) {
@@ -992,7 +992,7 @@ IOSchedulerSimple::_Scheduler()
 		IOOperationList removedOperations;
 		int32 operationCount = 0;
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 		// SPDX-License-Identifier: MIT
 		int32 abortedCount = 0;
 			// requests AbortRequest() ended with none of their operations in
@@ -1039,7 +1039,7 @@ IOSchedulerSimple::_Scheduler()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-SnippetCopyrightText: 2026 wainohito
-		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 		// SPDX-License-Identifier: MIT
 		// An iteration takes operations from the active owners in turn, a
 		// quantum each, until its bandwidth is used up, the operations or DMA

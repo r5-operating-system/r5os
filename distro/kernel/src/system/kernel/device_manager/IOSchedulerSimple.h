@@ -61,7 +61,7 @@ private:
 
 			void				_Finisher();
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 			// SPDX-License-Identifier: MIT
 			void				_RequestFinished(IORequest* request,
 									RequestOwner* owner);
